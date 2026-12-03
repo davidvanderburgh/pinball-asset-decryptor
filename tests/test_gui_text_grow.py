@@ -4,7 +4,7 @@ Write tab's grow option and its pending-row status.
 David (2026-09-07): "on the TEXT tab, it still gives me grief that it is too
 long with a Max column still persisting. Ideally, changes here would
 propagate everywhere and I would be able to easily view them to confirm it
-looks good."  The engine side (plans/spike2_longer_program_text.md) places a
+looks good."  The engine side (the old spike2 longer program text notes) places a
 longer program string in a new area of the game program; this is the UI
 half: the Max column shows the manifest's budget (96 for a growable row),
 Apply accepts anything within it, "Replace everywhere…" changes a word in

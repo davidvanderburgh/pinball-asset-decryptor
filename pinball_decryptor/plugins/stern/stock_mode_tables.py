@@ -5,7 +5,7 @@ bytes, not by a file name. The grammar and what every token means are in MODE_SD
 game's own modes"); :mod:`.stock_modes` reads it.
 
 THE ROWS ARE ITEM 144'S, verbatim: the fenced ``stock-modes`` blocks of its
-``plans/spike2_stock_modes_godzilla.md`` (2026-09-17 03:06, the survey of Godzilla Pro 1.15 and
+the old spike2 stock modes godzilla notes (2026-09-17 03:06, the survey of Godzilla Pro 1.15 and
 Premium/LE 1.16 by ``tools/spike2_emu/modes/sdk/stock_modes.py``, live values folded in from its
 Run A: ``seen runA`` = the same value at the same call site in that run's ``padmode.log``).
 Regenerate this file from a newer table rather than editing rows by hand; the real-ELF test in

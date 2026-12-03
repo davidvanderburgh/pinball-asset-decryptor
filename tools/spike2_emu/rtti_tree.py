@@ -11,7 +11,7 @@ singletons off `HookListener` (the numbered event bus), one `cmode_*` class per 
 (cmode -> cmode_timed / cmode_mball / cmode_hurry_up / cmode_battle -> one leaf per
 monster), a `cmode_manager` singleton, `BDL<Mode>Start/BG/Total` display layers off
 `SceneLoaderLayeredDisplayElement`, `ctimer_manager` / `cgodzilla_timer`. No script
-layer anywhere. That is the starting map for plans/spike2_new_mode_plan.md.
+layer anywhere. That is the starting map for the old spike2 new mode plan notes.
 
 Usage:
     rtti_tree.py <game_elf> [--filter REGEX] [--vtables] [--json OUT]

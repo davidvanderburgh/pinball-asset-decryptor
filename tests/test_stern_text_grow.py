@@ -2,7 +2,7 @@
 ELF (program strings placed in an appended read-only PT_LOAD) and a grown
 ``scene.radium`` (re-serialised at the new length).
 
-``plans/spike2_longer_program_text.md`` proved the ELF mechanism under qemu;
+the old spike2 longer program text notes proved the ELF mechanism under qemu;
 what is under test here is the CARD side, ``engine``:
 
 * the extension-segment allocator generalised from the blip-free cave stays

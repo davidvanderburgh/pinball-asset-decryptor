@@ -208,12 +208,12 @@ foreground-block on a CI run, and never poll in a sleep loop.
 
     Do only the SAFE, MECHANICAL half here.  **Never decide FOR the user
     whether a queue item is actually finished** — that is a judgment
-    call about whether every open thread in the item's `plans/TODO.md`
-    entry is really closed, and it belongs to whoever notices it (as
+    call about whether every open thread in the item's ticket
+    is really closed, and it belongs to whoever notices it (as
     David did live, 2026-08-10: "we should clean up this worktree too as
     part of the release process" — asked, and answered, after his own
-    review of the shipped feature). **This step never edits
-    `plans/TODO.md` and never moves an item to Done on its own.**  What
+    review of the shipped feature). **This step never closes
+    an item on its own.**  What
     it DOES do is git-level tidiness: a worktree whose every commit
     already lives on main and holds nothing uncommitted is safe to
     remove regardless of the item's real-world status, because removing

@@ -8957,7 +8957,7 @@ class App:
         self._save_settings()
 
     #: Settings key for the Write tab's "grow the game program for longer
-    #: text" option (plans/spike2_longer_program_text.md).  Default ON.
+    #: text" option (the old spike2 longer program text notes).  Default ON.
     _TEXT_GROW_KEY = "text_grow"
 
     def _text_grow_setting(self):

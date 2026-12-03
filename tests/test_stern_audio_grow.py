@@ -2,7 +2,7 @@
 
 The card's sound bank records where every sound starts and how long it is, so a
 sound cannot be made longer in place — every later sound's offset would be
-stranded.  ``plans/spike2_longer_audio.md`` proved the way round in the PC
+stranded.  the old spike2 longer audio notes proved the way round in the PC
 emulator: append a copy of the record pointing at a body past the old end of
 the file, leave every stock record and body untouched, and deliver the bank as
 one whole-file copy.

@@ -31,7 +31,7 @@ local calls between ``fstat`` and ``mmap`` — the right stub is the one whose
 decode yields real audio.  A bad guess is gated out by a cheap "did the category
 register?" probe BEFORE ``MASTERDIR_DECODE`` runs, so it skips instead of spinning.
 
-See ``plans/spike2_multicat_handoff.md``.
+See the old spike2 multicat handoff notes.
 """
 
 import collections

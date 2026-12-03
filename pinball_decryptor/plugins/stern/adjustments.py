@@ -7,7 +7,7 @@ reset, so patching e.g. free-play's default flips a fresh card to free play.  A
 machine that already has a stored value keeps it and ignores the default.
 
 The layout was reverse-engineered across Led Zeppelin (1.21/1.22) and Elvira HoH
-(see ``plans/spike2_settings_defaults_handoff.md``):
+(see the old spike2 settings defaults handoff notes):
 
   * ``names[]`` — a packed ``char*[N]`` of the ``AD_*`` strings, indexed by
     adjustment id (``AD_INVALID`` = 0).

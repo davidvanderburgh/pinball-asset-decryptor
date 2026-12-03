@@ -9,7 +9,7 @@ inside /live/filesystem.squashfs, named by ocs_live_run= in both boot configs.
 That installer partitions the machine's disk into JJP's A/B layout and restores
 sda3 into BOTH root slots (p3 = root A, p5 = root B); grub always boots A.
 
-THE MULTI-BOOT INSTALL (plans/jjp_multiboot_plan.md 2.1 / 2.4).  Image 0's root
+THE MULTI-BOOT INSTALL (the old jjp multiboot plan notes 2.1 / 2.4).  Image 0's root
 goes into root A with the boot menu staged into it; image 1's root goes into
 root B VERBATIM - JJP's installer already restores a full root there, this tool
 only changes WHICH image.  On the machine, rungame.sh runs the hook

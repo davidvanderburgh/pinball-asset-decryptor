@@ -461,7 +461,7 @@ byte for byte; a copy of JJP's own installer on the stick, `/jjp/pad_install.sh`
 restores root B from the second image's pieces (`sda5.ext4-ptcl-img.gz.a?`)
 instead of from a second copy of the first, and both boot configs name that
 copy. Perm A is shared, so settings and scores are one set. The design and its
-invariants are `plans/jjp_multiboot_plan.md`; the mechanics are in the tool's
+invariants are the old jjp multiboot plan notes; the mechanics are in the tool's
 own docstring; the hook is `tools/spike2_emu/codeselect/padselect.sh` (item
 115) and the selector `make PLATFORM=jjp` there (item 114).
 
@@ -566,5 +566,5 @@ installed app) take no lock, as before.
 
 ## See also
 
-`plans/jjp_pc_emulation_plan.md` — the full architecture and phased plan,
+the old jjp pc emulation plan notes — the full architecture and phased plan,
 including the GUI integration seams and the switch-matrix strategy.

@@ -10,7 +10,7 @@ just "what did Stern ship?".
 
 Deliberately a STATIC frame.  The keyframe timeline (animation) is not
 decoded, so a scene that slides in is drawn in its resting position; see
-``plans/spike2_scene_renderer_handoff.md``.
+the old spike2 scene renderer handoff notes.
 
 Fidelity notes, all learned from visual spot-checks against the machine's own
 output:

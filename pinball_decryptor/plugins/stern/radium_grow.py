@@ -13,7 +13,7 @@ keyframe blocks that carry display text ``[HANDLE][seq][u64 0][rect][rgba]
 [u16][align][spacing][u32][STR][font handle]...``.  A format census over
 Godzilla's scenes (2026-09-07: the attract score display, the HUD, the
 battle intros, the 794 KB / 1.5 MB twin families, the texture and video
-catalogues -- see ``plans/spike2_longer_program_text.md``'s scene half)
+catalogues -- see the scene half of the old spike2 longer program text notes)
 found NO absolute file offset and NO total-size field anywhere: every count
 is a count (object count, glyph count, kern count, dictionary length), every
 length is the record's own, the video/texture ``u32`` after an asset path is

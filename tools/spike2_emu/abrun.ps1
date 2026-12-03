@@ -14,7 +14,7 @@
 # through exactly the same steps in the same order, and the run refuses to start
 # at all when the machine is not fit to measure.
 #
-# WHAT IT WILL NOT DO, because these are standing rules in plans/TODO.md:
+# WHAT IT WILL NOT DO, because these are standing rules in the old task queue:
 #   * it never wraps a run in `timeout` - watch.sh's own MINS backstop is the
 #     cap and killgame.sh is the teardown.
 #   * it never starts a run when one is already up. Two concurrent runs share

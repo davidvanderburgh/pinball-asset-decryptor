@@ -2,7 +2,7 @@
 
 The JJP twin of `tools/spike2_emu/codeselect/DESIGN.md`: how a multi-boot
 install ISO (`mkjjpmulti.py`, item 116) boots in this rig, which script does
-what, and what has been proven. The plan is `plans/jjp_multiboot_plan.md`
+what, and what has been proven. The plan is the old jjp multiboot plan notes
 (gitignored, on David's machine); the menu is `jjpselect` (item 114) and the
 hook `padselect.sh` (item 115), both in `tools/spike2_emu/codeselect/`.
 
@@ -400,7 +400,7 @@ e2fsprogs and util-linux do the rest.
 Proof: the self-test installs the synthetic multi ISO onto a 120 GB sparse file on a
 loop device and checks it (plus the in-use and too-small refusals); the rig proof of
 2026-09-15 wrote the GNR multi-boot ISO onto a 120 GB sparse disk on D: the same way
-and booted it under qemu with UEFI firmware (see plans/TODO.md item 123).
+and booted it under qemu with UEFI firmware (see the old task queue item 123).
 
 ### Only the menu, or only one image (item 124)
 
@@ -436,5 +436,5 @@ the menu write, image 1 from fake0, and image 0 from fake1 with the menu re-stag
 a 03.04 image and a multi-boot ISO as `--from`, and a blank disk, are refused); the
 rig proof of 2026-09-15 on the item 123 disk: a copy of the GNR multi ISO injected
 with new titles, `--menu-only`, then `--image 1 --from` the LOTLJ ISO, then the VM
-boot showing the new titles (plans/TODO.md item 124).
+boot showing the new titles (the old task queue item 124).
 

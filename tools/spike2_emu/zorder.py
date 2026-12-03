@@ -34,7 +34,7 @@ Three deliberate choices, each because the obvious version would lie:
     to say so rather than leave the next pass guessing.
 
 Reading only. It never moves, raises or activates a window: SetWindowPos on an
-emulator window is a standing non-negotiable in plans/TODO.md - it froze
+emulator window is a standing non-negotiable in the old task queue - it froze
 David's windows once - and an instrument that could cause the fault it measures
 is not an instrument.
 

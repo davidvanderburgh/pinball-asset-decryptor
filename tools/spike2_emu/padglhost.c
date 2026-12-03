@@ -2716,7 +2716,7 @@ static void win_init_gl(void)
  *
  * RAISED FROM INSIDE X, never with SetWindowPos. A Windows-side raise on a
  * RAIL proxy is the same move that broke dragging (see the delayed-move
- * comment below) and is a standing non-negotiable in plans/TODO.md.
+ * comment below) and is a standing non-negotiable in the old task queue.
  * XRaiseWindow asks the compositor, so both sides of the mirror agree - the
  * same reason the position restore moves from here rather than from Windows.
  *

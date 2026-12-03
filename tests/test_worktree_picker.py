@@ -167,57 +167,7 @@ def test_discover_git_failure_is_empty(monkeypatch):
     assert wp.discover_other_checkouts("C:/anywhere") == []
 
 
-def test_item_title():
-    todo = (
-        "- [ ] **33. Save-state slots need visibility.** `S2 D3`\n"
-        "- [ ] **1b. LED fade decode.** `S2 D2`\n")
-    assert wp.item_title(todo, "item/33") == "Save-state slots need visibility"
-    assert wp.item_title(todo, "item/1b") == "LED fade decode"
-    assert wp.item_title(todo, "item/99") is None
-    assert wp.item_title(todo, "main") is None
-    assert wp.item_title(todo, None) is None
-
-
-def test_item_title_wrapped_across_lines():
-    # Most real queue titles hard-wrap mid-bold — the match must cross
-    # newlines and collapse the wrap indentation.
-    todo = (
-        "- [ ] **27. Any Spike 2 title should load, show a switch layout, "
-        "and start a\n"
-        "      game. Today only Godzilla does.** `S1 D3`\n")
-    assert wp.item_title(todo, "item/27") == (
-        "Any Spike 2 title should load, show a switch layout, and start a "
-        "game. Today only Godzilla does")
-
-
-def test_item_title_number_is_anchored():
-    todo = "- [ ] **13. Save and load save states.** `S2 D2`\n"
-    # item/1 must not match inside **13. — the dot anchors the number.
-    assert wp.item_title(todo, "item/1") is None
-
-
-def test_item_title_against_real_todo():
-    """The regex must keep matching the REAL queue file's format."""
-    import re
-    root = os.path.dirname(os.path.dirname(os.path.abspath(wp.__file__)))
-    with open(os.path.join(root, "plans", "TODO.md"),
-              encoding="utf-8") as fh:
-        todo = fh.read()
-    nums = re.findall(r"^- \[ \] \*\*(\w+)\.", todo, re.M)
-    assert nums, "no open queue items found — format changed?"
-    for num in nums:
-        title = wp.item_title(todo, "item/" + num)
-        assert title, "item %s title did not parse" % num
-        assert "\n" not in title and "  " not in title
-
-
 def test_checkout_badge(tmp_path, monkeypatch):
-    plans = tmp_path / "plans"
-    plans.mkdir()
-    (plans / "TODO.md").write_text(
-        "- [ ] **27. Any Spike 2 title should load, show a switch layout, "
-        "and start a\n      game. Today only Godzilla does.** `S1 D3`\n",
-        encoding="utf-8")
     answers = {}
     monkeypatch.setattr(
         wp, "_git", lambda args, cwd, timeout=10: answers.get(tuple(args)))
@@ -227,12 +177,9 @@ def test_checkout_badge(tmp_path, monkeypatch):
         answers[("rev-parse", "--abbrev-ref", "HEAD")] = quiet
         assert wp.checkout_badge(str(tmp_path)) is None
 
-    # An item worktree names the branch AND the queue item.
+    # Any other branch names itself.
     answers[("rev-parse", "--abbrev-ref", "HEAD")] = "item/27\n"
-    badge = wp.checkout_badge(str(tmp_path))
-    assert badge.startswith("item/27 — Any Spike 2 title should load")
-
-    # A non-item branch still names itself, without a title.
+    assert wp.checkout_badge(str(tmp_path)) == "item/27"
     answers[("rev-parse", "--abbrev-ref", "HEAD")] = "american-pinball\n"
     assert wp.checkout_badge(str(tmp_path)) == "american-pinball"
 

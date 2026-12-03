@@ -825,6 +825,29 @@ def restart_game(machine):
     return machine.restart_game()
 
 
+#: PAD-1793: "play one game with PAD's modes off". PAD's mode runtime (pad_mode_runtime.c, STOCK_ONCE) deletes this
+#: file as the game starts and then hooks nothing, so that run of the game is the stock game. The flight recorder
+#: still records it, so Check this machine can compare games with and without the modes.
+STOCK_ONCE = '/dump/pad_stock_once'
+STOCK_ONCE_SCRIPT = ('[ -f /usr/local/padmode/mode.so ] || { echo NO_MODES; exit 0; }; '
+                     ': > ' + STOCK_ONCE + ' && sync && echo FLAGGED')
+STOCK_ONCE_LEFT = '[ -f ' + STOCK_ONCE + ' ] && { rm -f ' + STOCK_ONCE + '; echo LEFT; } || echo TAKEN'
+
+
+def play_stock_once(machine):
+    """Restart the game once without PAD's modes. Their next start (a restart or power on) has them again."""
+    out = _sh(machine, STOCK_ONCE_SCRIPT, 30)
+    if 'NO_MODES' in out:
+        raise CareError("This machine's card has none of PAD's modes, so its game is already the stock game.")
+    if 'FLAGGED' not in out:
+        raise CareError("Couldn't leave the note on the machine that turns PAD's modes off.")
+    line = restart_game(machine)
+    if 'LEFT' in _sh(machine, STOCK_ONCE_LEFT, 30):
+        raise CareError("The game restarted with PAD's modes on: the modes on this card are from an older PAD. "
+                        "Write the card again with this version to play a game without them.")
+    return line
+
+
 def restart_machine(machine):
     machine.restart_why = 'app'
     machine.reboot()

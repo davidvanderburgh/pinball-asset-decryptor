@@ -7,6 +7,7 @@ import { useNs } from "../core/store.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
+import { MachineCheck } from "./machine_check.js";
 import { GameTimeline } from "./game_timeline.js";
 
 export const css = true;
@@ -558,6 +559,8 @@ function GameHistory({ n, off }) {
     </table></div>` : null}
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
+        title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>
       <${Button} onClick=${() => call("network.timeline_open_zip")}
         title="Shows a game from a logs zip as a timeline. The zip can come from any computer.">Open a logs zip…<//>
@@ -612,6 +615,8 @@ function MachineCare({ n }) {
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.restart_game")}>Restart the game<//>
       <${Button} disabled=${off} onClick=${() => call("network.restart_machine")}>Restart the machine<//>
+      ${jjp ? null : html`<${Button} disabled=${off} onClick=${() => call("network.play_stock_once")}
+        title="Restarts the game once without PAD's modes, to see if a fault happens in the stock game too. The modes are back at the next restart.">Play one game with PAD's modes off<//>`}
     </div>
     ${n.care_busy ? html`<span class="small">${n.care_busy}…</span>` : null}
     ${n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
@@ -658,6 +663,7 @@ export default function NetworkTab() {
       </section>` : null}
     </div>
     ${n.health_open ? html`<${MachineHealth} n=${n} />` : null}
+    ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
     ${n.tl && n.tl.open ? html`<${GameTimeline} n=${n} />` : null}
   </div>`;
 }

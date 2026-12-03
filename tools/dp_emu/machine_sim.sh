@@ -130,9 +130,9 @@ chown -R "$DP_USER": "$S"
 
 # ---- 4. power-up: run.sh ----------------------------------------------------------
 DISP=$DP_DISPLAY
-setsid -f Xvfb "$DISP" -screen 0 1366x768x24 -nolisten tcp -noreset </dev/null >"$OUT/xvfb.log" 2>&1
+setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 1366x768x24 -noreset </dev/null >"$OUT/xvfb.log" 2>&1
 dp_wait_display "$DISP" || verdict "FAIL the display did not come up"
-XPID=$(pgrep -xf "Xvfb $DISP .*" | head -1)
+XPID=$(pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1)
 # the machine's own run.sh, with the rig's arguments for the machine's (the header)
 cat > "$G/run.sh" <<'RUN'
 # ~/game/run.sh as a TBL machine has it (TBL_justin_113_v10.img, 2021-12-02), the rig's arguments

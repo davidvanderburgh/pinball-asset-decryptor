@@ -50,12 +50,12 @@ def _tar(files):
     return out.getvalue()
 
 
-def jjp_zip(path, trace=TRACE, settings=True):
+def jjp_zip(path, trace=TRACE, settings=True, mode_log=MODE_LOG):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("README.txt", "logs")
         z.writestr("jjpe/temp/game.log", "game")
         z.writestr("jjpe/temp/pad_input_trace.log", trace)
-        z.writestr("jjpe/temp/jjpmodes.log", MODE_LOG)
+        z.writestr("jjpe/temp/jjpmodes.log", mode_log)
         z.writestr("jjpe/gen1/padmodes/build.json", json.dumps(dict(title="Wonka", game_version="03.03",
                                                                     source_iso="Wonka-v03.03.iso")))
         z.writestr("padmode.txt", "1024 abc ./jjpmodes.so\n")

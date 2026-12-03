@@ -783,7 +783,8 @@ default; `input_trace = off` in title.cfg, or `JJP_INPUT_TRACE=0` in the game's 
   input frame (`idx=byte.mask[i].name`, `i` when the switch is inverted), so a trace replays without the port.
 - **Game events.** `jjpmodes.log` gets the game's state changes, each ball's start and end, the balls in play and
   the game modes running, with or without modes: a title with no mode files is only watched, nothing in the game
-  changed (PAD-1816; before, it logged none and a replay of it compared only the scores).
+  changed (PAD-1816; before, it logged none and a replay of it compared only the scores). A machine still on a stick
+  from before v1.700.0 logs none: the replay card says so, and that writing the stick again fixes it (PAD-1829).
 
 A replay boots the stock ISO with PAD's mode runtime and the title's mode folder, the machine's `/jjpe/perm` laid
 in (the rig's own is kept and put back after), waits for attract, drops coins (credits are not in the trace),

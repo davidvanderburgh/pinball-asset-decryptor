@@ -27,3 +27,21 @@
 .at-grip { cursor: grab; color: var(--ink-3); display: inline-flex; }
 .at-text { flex: 1 1 260px; min-width: 160px; resize: vertical; font: inherit; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+
+/* PAD-1843: the look editor of a photo or text card */
+.at-look.on { color: var(--accent); }
+.at-look-modal.modal { width: min(1180px, 96vw); }
+.at-look { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.at-look-prev { flex: 0 1 640px; display: flex; flex-direction: column; gap: 6px; min-width: 280px; }
+.at-look-prev img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #000; }
+.at-look-side { flex: 1 1 360px; display: flex; flex-direction: column; gap: 14px; min-width: 320px; }
+.at-look-side section { gap: 8px; }
+.at-look-side .at-text { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+.at-lbl, .at-pic .muted { flex: 0 0 auto; white-space: nowrap; }
+.at-pic { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); }
+.at-pic.bad { border-color: var(--bad, #c0392b); }
+.at-swatch { position: relative; display: inline-flex; width: 30px; height: 24px; border-radius: 5px; overflow: hidden;
+  border: 1px solid var(--line); cursor: pointer; }
+.at-swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.at-swatch .chip-c { flex: 1 1 auto; }

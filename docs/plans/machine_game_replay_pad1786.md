@@ -88,6 +88,11 @@ replay compared only the scores. With no modes the runtime now only watches: `wa
 and balls-in-play getters and finds the game's modes, and `per_frame` runs on each frame with no modes of ours, so
 both sides log the same game-event lines. Logs from an older runtime say "only the scores are compared".
 
+PAD-1829: a machine on a PAD mode stick from before v1.700.0 still logs only "no modes to run" for a title with no
+modes. `old_jjp_runtime` reads that off the boot the game was played in; the card says so when the game is picked
+(a note, the replay still runs), the recording keeps it (`machine.old_runtime` in run.json) and the report says the
+machine's side is empty because the stick is old, and that writing the mode stick again brings the lines back.
+
 PAD-1828: a replay can lose a press. PAD-1816's Wonka replay scored 10 less at ball 2 and 3,000 less at the end: the
 machine's trace has the G(U)M standup (switch 71) pressed 409 ms at 73.49 s into ball 2, the replay's own trace has no
 switch 71 at all, so the U was never lit and the GUM award of 3,000 went missing a ball later. Nothing else writes the

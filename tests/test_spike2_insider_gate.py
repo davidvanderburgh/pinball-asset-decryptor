@@ -60,6 +60,7 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
     # card adds go straight after the port gate, before the game's start-up reads its light tables (they score nothing)
     assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
                      r"\s*mset_arm\(\);[^\n]*\n"
+                     r"\s*hist_arm\(\);[^\n]*\n"          # PAD-1790: GAME HISTORY, after the shared rows
                      r"\s*clipv_arm\(\);[^\n]*\n\s*sndm_arm\(\);[^\n]*\n"
                      r"\s*pic_arm\(\);[^\n]*\n\s*scnv_arm\(\);[^\n]*\n[^\n]*\n"
                      r"\s*hl_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1789: the health numbers, after both eglSwapBuffers wraps

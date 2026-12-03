@@ -75,6 +75,8 @@ LOG_SEED_LINES = 600
 #: Settings > Join our Discord open it.  A permanent invite (never expires,
 #: no use limit) into #read-me-first, made by the PAD bot.
 DISCORD_URL = "https://discord.gg/343hTHykka"
+#: PAD's GitHub page (PAD-1865): the Animal shelters window's Star on GitHub.
+GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 
 #: ⚙ → Let AI agents control PAD (PAD-844)
 AGENT_ACCESS_TIP = (
@@ -973,6 +975,13 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
         """The top bar's Discord button (PAD-815): the PAD server's invite
         in the browser, or on the clipboard when nothing can open it."""
         self.open_link_checked(DISCORD_URL, what="the PAD Discord server")
+        return True
+
+    @rpc
+    def open_github(self):
+        """The Animal shelters window's Star on GitHub button (PAD-1865):
+        PAD's GitHub page, where a star helps other owners find it."""
+        self.open_link_checked(GITHUB_URL, what="PAD's GitHub page")
         return True
 
     def open_link_checked(self, url, what="that link"):

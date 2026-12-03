@@ -1,0 +1,58 @@
+name: Guides website
+
+# Publishes the README and docs/guide as a website on GitHub Pages
+# (https://davidvanderburgh.github.io/pinball-asset-decryptor/), so search
+# engines find the guides.  scripts/build_guide_site.py gathers the pages and
+# points links outside the guides at GitHub; mkdocs.yml lays the site out.
+# Runs only when a page the site shows changes, and never holds up a release.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - docs/guide/**
+      - docs/screenshots/**
+      - mkdocs.yml
+      - scripts/build_guide_site.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the site
+        run: |
+          pip install "mkdocs==1.6.1" "mkdocs-material==9.6.23"
+          python scripts/build_guide_site.py
+          mkdocs build --strict
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

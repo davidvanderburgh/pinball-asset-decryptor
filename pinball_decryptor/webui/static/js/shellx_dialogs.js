@@ -1393,6 +1393,8 @@ function DonationsDialog({ close, auto = false }) {
   }
   return html`<${Modal} title="Donate to an animal shelter" icon="paw" wide onClose=${onClose} cls=${"sx-don " + uid}
     footer=${html`<${Button} kind="ghost" onClick=${() => loadHistory(0)} disabled=${!d.known}>All donations<//>
+      <${Button} kind="ghost" onClick=${() => call("shellx.open_github")}
+          ...${tip("Opens PAD's page on GitHub. A star there helps other machine owners find the app, and costs nothing.")}><${Icon} name="star" />Star on GitHub<//>
       <span class="grow small dim wrap">${d.offline ? "The total can't be reached right now; this is the last it answered." : ""}</span>
       <${Button} onClick=${() => call("shellx.donations_refresh")}>Refresh<//><${Button} kind="primary" onClick=${close}>Close<//>`}>
     <div class="sx-don-nomoney" role="note">

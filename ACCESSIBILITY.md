@@ -17,10 +17,12 @@ scaling and high-contrast settings reach it through that window.
   animations are turned down.
 - **Screen readers:** most icon-only buttons carry a text label, tabs say
   which one is open, and pop-up dialogs are announced as dialogs.
+- **Look and size:** the ⚙ settings menu has a light or dark look (or follows
+  your system), a zoom to make everything larger, and a choice of language.
+
 ## Known limits
 
-- The app has a dark look only. There is no light or high-contrast theme of
-  its own yet.
+- There is no high-contrast look of the app's own yet.
 - The emulator windows, the playfield view and the image and video editors are
   visual. A screen reader can't describe what they show.
 - Some steps happen on the machine itself, such as its operator menu. Those

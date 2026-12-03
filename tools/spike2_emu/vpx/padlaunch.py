@@ -87,6 +87,26 @@ def remember_card(title, card):
     kit_save(d)
 
 
+#: PAD-1842 (Mike: "is it possible to run the LE code with John Wick?"): one
+#: download with maps for more than one machine (John Wick: Pro and LE) plays
+#: as the one the person picked on its row, kept by the patched table's name.
+def remember_model(output, title):
+    d = kit_load()
+    models = d.setdefault("models", {})
+    if title:
+        models[output] = title
+    else:
+        models.pop(output, None)
+    kit_save(d)
+
+
+def model_for(output):
+    """The title picked for the patched table `output`, or None."""
+    if not output:
+        return None
+    return (kit_load().get("models") or {}).get(output)
+
+
 #: PAD-964: whether a run copies its card into the emulator's cache first
 #: (the kit's `card_cache`, on unless turned off: `padvpx cache off`, the
 #: Visual Pinball tab's box). Off, the game reads the image where it lies

@@ -183,7 +183,8 @@
     "Light8": {"leds": [[8, 16]], "name": "RIGHT RETURN LANE-BOT (by place, 4 px)"},
     "Light45": {"leds": [[9, 68], [9, 69], [9, 70]], "rgb": true, "name": "LEFT ORBIT (by place, 4 px)"},
     "Lenemy1": {"leds": [[8, 61]], "name": "LEFT EJECT 1 (by place, 4 px)"},
-    "Lclub6": {"leds": [[9, 14]], "name": "DANCE FLOOR 4 (by place, 4 px)"},
+    "Lclub5": {"leds": [[9, 14]], "name": "DANCE FLOOR 4 (the top oval, 9 px; PAD-1842: it was dark)"},
+    "Lclub6": {"leds": [[9, 15]], "name": "DANCE FLOOR LARGE (the grid insert, 7 px; PAD-1842: an added light at its corner stood in)"},
     "Lenemy17": {"leds": [[9, 28]], "name": "RIGHT ORBIT 2 (by place, 4 px)"},
     "Lightsave": {"leds": [[8, 36]], "name": "LEFT BALL SAVE (by place, 4 px)"},
     "Light33": {"leds": [[8, 26]], "name": "CENTER ARROW 3 (by place, 4 px)"},
@@ -279,7 +280,6 @@
       "PadCarSpotlight": {"leds": [[9, 22]], "name": "CAR SPOTLIGHT", "clone": "Light21", "at": [749, 981]},
       "PadContinentalFlashRed": {"leds": [[9, 39]], "name": "CONTINENTAL FLASH RED", "clone": "Light49", "at": [633, 249]},
       "PadContinentalFlashWht": {"leds": [[9, 38]], "name": "CONTINENTAL FLASH WHT", "clone": "Light49", "at": [633, 266]},
-      "PadDanceFloorLarge": {"leds": [[9, 15]], "name": "DANCE FLOOR LARGE", "clone": "Lclub6", "at": [235, 273]},
       "PadDancefloorFlashLeft": {"leds": [[9, 43]], "name": "DANCEFLOOR FLASH LEFT", "clone": "Lclub6", "at": [155, 359]},
       "PadDancefloorFlashRight": {"leds": [[9, 44]], "name": "DANCEFLOOR FLASH RIGHT", "clone": "Lclub3", "at": [225, 407]},
       "PadJobStartFlash": {"leds": [[8, 51]], "name": "JOB START FLASH", "clone": "Lenemy20", "at": [812, 1018]},
@@ -293,7 +293,6 @@
   },
   "full_colour": true,
   "dark": [
-    "Lclub5",
     "Light001",
     "Light002",
     "Light1",
@@ -354,6 +353,7 @@
     "lock"
   ],
   "repatch": [
+    {"old": "PadLamps.Add \"1914\", Array(Lclub6)", "why": "the big insert under the pop bumper lit as DANCE FLOOR 4 with a second light at its corner, and the top oval stayed dark", "since": "PAD-1842: the dance floor inserts light as the machine's"},
     {"old": "Case 1 KArche1.CreateBall", "why": "a ball can get stuck behind the post at the top of the center ramp", "since": "PAD-1098: the table's own arch lock stays shut"},
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1066) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},
     {"old": "Sub swPlungerRest_Hit : Controller.Switch(1066) = True : swPlungerRest_Hit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},

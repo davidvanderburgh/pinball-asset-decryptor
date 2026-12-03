@@ -444,6 +444,10 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
 .mach-hist-t th, .mach-hist-t td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .mach-hist-t th { color: var(--ink-3, var(--ink-2)); font-weight: 600; }
 .mach-hist-t td:last-child { white-space: normal; }
+/* PAD-1794: the reports the machine sent by itself */
+.mach-cloud { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.mach-cloud tr.cloud-row { cursor: pointer; }
+.cloud-body { white-space: pre-wrap; font-size: 11px; max-height: 260px; overflow: auto; margin: 4px 0; }
 .mach-log { max-height: 220px; overflow: auto; font-size: 11.5px; line-height: 1.35; margin: 0; padding: 8px; background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mach-remote-foot { align-items: center; gap: 10px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }

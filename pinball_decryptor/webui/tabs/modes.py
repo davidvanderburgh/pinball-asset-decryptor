@@ -4474,6 +4474,49 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._say("saved %s to %s" % (", ".join("modes/" + s for s in done), path))
         return path
 
+    @rpc
+    def maker_crashes(self):
+        """PAD-1794: the crashes of the modes this maker shared, from the machines whose owners share them (no sign
+        of which machine), in a text file opened to read."""
+        from ...core import machine_cloud as MC
+        if not MC.url():
+            compat.messagebox.showinfo("Crashes of your modes", "This copy of the app has no report server set.")
+            return False
+        if not MC.maker_key() and not compat.messagebox.askyesno(
+                "Crashes of your modes",
+                "Modes you save to a file from now on carry an id of yours. When a machine owner lets their machine "
+                "send its crash reports and shares them with makers, a crash in one of your modes reaches you here. "
+                "You never see which machine it came from.\n\nModes you shared before keep working. They just "
+                "don't carry the id until you save them again.\n\nTurn it on?"):
+            return False
+        MC.maker_key(create=True)
+
+        def run():
+            from ..shellx_common import open_in_text_viewer
+            try:
+                rows = MC.maker_reports()
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                why = str(e)
+                self.ctx.loop.post(lambda: compat.messagebox.showinfo(
+                    "Crashes of your modes", "Couldn't read them: %s" % why))
+                return
+            if not rows:
+                self.ctx.loop.post(lambda: compat.messagebox.showinfo(
+                    "Crashes of your modes", "No machine has sent a crash in one of your modes in the last 30 days."))
+                return
+            import tempfile
+            import time as _t
+            path = os.path.join(tempfile.gettempdir(), "pad_mode_crashes.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Crashes in your modes, sent by machines whose owners share them (last 30 days)\n\n")
+                for r in rows:
+                    f.write("=== %s  %s  %s\n%s\n\n" % (
+                        _t.strftime("%Y-%m-%d %H:%M", _t.localtime(r.get("at") or 0)), r.get("game") or "",
+                        (r.get("mode") or "").split(" (")[0], r.get("body") or ""))
+            self.ctx.loop.post(lambda: open_in_text_viewer(path))
+        threading.Thread(target=run, daemon=True, name="pad-maker-crashes").start()
+        return True
+
     def _card_image(self, key, title):
         """A card image picked for Load from / Save from a card image (PAD-432), or ""."""
         path = self.window.ask_open(key, title, [("Card images", "*.raw *.img"),

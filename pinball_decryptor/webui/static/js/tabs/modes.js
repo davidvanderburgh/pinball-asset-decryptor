@@ -358,6 +358,10 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
             { label: "Save a card image's modes to a file…", icon: "download",
               title: "The modes on a card the app wrote modes onto, in one .zip file to keep or load into another project",
               onClick: () => call("modes.save_card") },
+            { sep: true },
+            { label: "Crashes of the modes you share…", icon: "file",
+              title: "Shows crashes in your modes that machine owners chose to share with you. You don't see which machine they came from.",
+              onClick: () => call("modes.maker_crashes") },
           ])}>Save / load<//>
         <${Button} size="sm" icon="file" disabled=${!s.project || !own.length} onClick=${onSheet}
           title="The printable rules sheet of this project's modes, made from the mode files: how each starts, its stages and its cash out. Save it as a PDF or a web page.">Rules sheet…<//>

@@ -25126,6 +25126,39 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # the emulator's window (soundbank.alone_bank_room).  The longest is placed first.
     one_of = {id(u): SB.unit_bytes([u], stride) for u in units}
 
+    def _acl_unit(u):
+        """PAD-1797: unit *u* is an attract item's sound alone (it plays only in attract)."""
+        return bool(acl) and all(e.idx in acl for e in u.edits)
+
+    def _acl_bank(g):
+        return bool(g) and all(_acl_unit(u) for u in g)
+
+    def _any_time(g):
+        """PAD-1797: bank *g* holds a game sound of its own, which may play in attract too (a
+        mode's sounds and a music mode's files play only in a game)."""
+        return any(e.idx in game_sids or e.idx in seq_of for u in g for e in u.edits)
+
+    def _beside(bank_units, u=None):
+        """PAD-1797: the banks that can be held beside long sound *u*: in a game not an attract
+        item's, which the game stops when a game begins; in attract (an item's sound) only the
+        game's own sounds' banks, as one item plays at a time."""
+        keep = _any_time if u is not None and _acl_unit(u) else (lambda g: not _acl_bank(g))
+        return sorted((g for g in bank_units if keep(g)),
+                      key=lambda g: -SB.unit_bytes(g, stride))[:chans - 1]
+
+    def _starved(bank_units, longs):
+        """PAD-1797: the first long sound the banks *bank_units* leave without room, or None."""
+        placed = list(bank_units)
+        for u in longs:
+            room = min(cap_alone, max(0, cap - mem_img - sum(
+                SB.unit_bytes(g, stride) for g in _beside(placed, u))))
+            if one_of[id(u)] > room:
+                return u
+            placed.append([u])
+        return None
+
+    cap_alone = _alone_room(mem_img + game_bank, staged)
+
     def _cut(at):
         """``(small, longs, bank_units)`` with banks sliced at *at* bytes."""
         sm = [u for u in units if one_of[id(u)] <= at]
@@ -25133,13 +25166,17 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     key=lambda u: (-one_of[id(u)], u.edits[0].idx))
         if not sm:
             return sm, lg, []
-        fresh = SB.split_units(sm, limit=at, stride=stride)
+        # PAD-1797: an attract item's sound shares a bank only with another's: the game stops
+        # it when a game begins, so its bank is never held beside a game's songs (_acl_bank)
+        parts = [[u for u in sm if not _acl_unit(u)], [u for u in sm if _acl_unit(u)]]
+        fresh = [b for p in parts if p for b in SB.split_units(p, limit=at, stride=stride)]
         # PAD-1765: the banks of the build before keep their members, unless that takes
         # more banks than image.bin's header can name where packing afresh takes fewer
         was = (getattr(_SOUND_PLAN, "prev", None) or {}).get("banks")
         if was:
             from . import bank_reuse as _BR
-            kept_b = _BR.split_units_kept(sm, was, limit=at, stride=stride)
+            kept_b = [b for p in parts if p
+                      for b in _BR.split_units_kept(p, was, limit=at, stride=stride)]
             if len(kept_b) <= max(len(fresh), _room - len(lg)):
                 return sm, lg, kept_b
         return sm, lg, fresh
@@ -25160,6 +25197,22 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             at = min(share, at + 1_000_000)
             got = _cut(at)
             if len(got[2]) + len(got[1]) <= _room:
+                base = _cut(limit)
+                if (_starved(got[2], got[1]) is not None and want_n <= _room_moved
+                        and _starved(base[2], base[1]) is None):
+                    # PAD-1797: banks made bigger to share the names also make the ones a song
+                    # plays beside bigger: an owner's attract songs took 218 sounds from 47 to
+                    # 52 MB banks and left Stoner Rock 77 MB of the 80 it needs, where it fitted
+                    # the day before. Rather than refuse, the banks keep their size and
+                    # image.bin's fragment table moves to its end so the header names them all
+                    log("%d sounds go into %d sound banks, more than the %d image.bin's header "
+                        "can name beside its fragment table, and banks made bigger to share "
+                        "them would leave a long sound too little room: the banks stay up to "
+                        "%d MB and the table moves to image.bin's end, so the list can name up "
+                        "to %d." % (len(units), want_n, _room, limit // 10**6, _room_moved),
+                        "info")
+                    small, longs, bank_units = base
+                    break
                 small, longs, bank_units = got
                 log("%d sounds go into sound banks, and image.bin's header can name only %d "
                     "more: the banks are made up to %d MB rather than %d MB so the sounds share "
@@ -25186,7 +25239,6 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
                     "random or in turn, or shorter ones."
                     % (n_best, _room, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
-    cap_alone = _alone_room(mem_img + game_bank, staged)
     def _bank_words(g):
         """The sounds of bank *g* a user can shorten, one line of the refusal (PAD-880)."""
         names = [os.path.basename(str(audio_edits[e.idx]))
@@ -25198,7 +25250,7 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
         return "    %d MB  %s" % (SB.unit_bytes(g, stride) // 10**6, ", ".join(names))
     for n, u in enumerate(longs):
         e = u.edits[0]
-        others_g = sorted(bank_units, key=lambda g: -SB.unit_bytes(g, stride))[:chans - 1]
+        others_g = _beside(bank_units, u)
         others = [SB.unit_bytes(g, stride) for g in others_g]
         room = min(cap_alone, max(0, cap - mem_img - sum(others)))
         if one_of[id(u)] > room:
@@ -25208,7 +25260,8 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             # machine's memory) to make room: name every bank that can play beside it, and
             # how much the longest of the card's sounds, this one and the rest still to
             # place, have to lose all told
-            top = sorted(others + [one_of[id(x)] for x in longs[n:]], reverse=True)[:chans]
+            top = sorted(others + [one_of[id(x)] for x in longs[n:] if x is u or (
+                _any_time([x]) if _acl_unit(u) else not _acl_unit(x))], reverse=True)[:chans]
             over = mem_img + sum(top) - cap
             what = (
                 "%s is too long for this card: it goes into a sound bank, and the game holds "
@@ -25235,7 +25288,8 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                            # attract clip's song went unnamed, so its maker blamed the EQ)
                            + [((-one_of[id(x)], 0 if x is u else 1),
                                _bank_words([x]) + ("  (this one)" if x is u else ""))
-                              for x in longs[n:]])[:chans])))
+                              for x in longs[n:] if x is u or (
+                                  _any_time([x]) if _acl_unit(u) else not _acl_unit(x))])[:chans])))
             else:
                 what += " Shorten it, or make fewer of the card's other sounds longer."
             raise SoundRoomError(
@@ -25252,8 +25306,13 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     seen.add(e.idx)
                     one.append(e)
         groups.append(one)
-    sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units), reverse=True)
-    live = sum(sizes[:chans])
+    # (PAD-1797: in a game no attract item's bank; in attract one of them at a time)
+    sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units if not _acl_bank(g)),
+                   reverse=True)
+    acl_sizes = [SB.unit_bytes(g, stride) for g in bank_units if _acl_bank(g)]
+    any_sizes = sorted((SB.unit_bytes(g, stride) for g in bank_units if _any_time(g)),
+                       reverse=True)
+    live = max(sum(sizes[:chans]), sum(any_sizes[:chans - 1]) + max(acl_sizes or [0]))
     if mem_img + live > cap:
         raise SoundRoomError(
             "The game holds image.bin and every sound bank it is playing a sound from in "

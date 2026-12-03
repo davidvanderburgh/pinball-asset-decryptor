@@ -39,6 +39,8 @@
  *   rescene             the game makes its HUD scene again (PAD-390): every node found so far is an old copy,
  *                       renamed "STALE:<name>", and the next lookups find fresh ones
  *   clipend             PAD-1660: the clip playing comes to its end by itself (pm_clip_playing falls)
+ *   cliptaken           PAD-1835: the game plays a clip of its own over ours ("CLIP TAKEN"): pm_clip_playing falls and
+ *                       pm_clip_taken counts it, as the runtime does
  *   service             PAD-1660: the coin door's Service Select pressed (pm_service_presses counts it)
  *   lamps               print every insert held now: "HELD <name> <rrggbb> <pattern> <ms> <mode>"
  *   scoop               a ball settles in the scoop: held for the running mode's pm_scoop_hold, then kicked
@@ -384,6 +386,8 @@ int pm_clip(const char *name)
     return 1;
 }
 int pm_clip_playing(void) { return clip_on; }
+static unsigned clip_taken;                /* PAD-1835 */
+unsigned pm_clip_taken(void) { return clip_taken; }
 void pm_clip_stop(void)
 {
     if (clip_on) printf("%6lu CLIP STOPPED\n", now_ms);
@@ -1749,6 +1753,10 @@ int main(int argc, char **argv)
         } else if (!strcmp(c, "service")) {     /* PAD-1660: the coin door's Service Select (the service menu) */
             desk_service++;
             printf("%6lu >> service\n", now_ms);
+            ticks_for_ms(50);
+        } else if (!strcmp(c, "cliptaken")) {   /* PAD-1835: the game's own clip takes the one surface */
+            if (clip_on) { printf("%6lu CLIP TAKEN\n", now_ms); clip_taken++; }
+            clip_on = 0;
             ticks_for_ms(50);
         } else if (!strcmp(c, "clipend")) {     /* PAD-1660: the clip playing comes to its end by itself */
             if (clip_on) printf("%6lu CLIP ENDED\n", now_ms);

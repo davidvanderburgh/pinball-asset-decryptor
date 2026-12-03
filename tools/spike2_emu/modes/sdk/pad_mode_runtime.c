@@ -4532,6 +4532,9 @@ static int clip_close_again(unsigned long now)
 }
 
 int pm_clip_playing(void) { return clip.on; }
+/* PAD-1835: how many clips of ours the game's own clip took off the one surface this boot (a change is the edge) */
+static unsigned clip_taken;
+unsigned pm_clip_taken(void) { return clip_taken; }
 
 /* PAD-707: the last mode's finish is still on the glass (above, at pm_end) */
 static int finish_on(void)
@@ -4614,6 +4617,7 @@ static void clip_tick(void)
     if (disp_clip_lost) {                     /* item 154 display: the game played a clip of its own */
         clip.on = 0;
         disp_clip_lost = 0;
+        clip_taken++;                         /* PAD-1835 */
         say("clip: the game played its own clip \"%s\" on the one surface - ours stops drawing", disp_lost_name);
         return;
     }

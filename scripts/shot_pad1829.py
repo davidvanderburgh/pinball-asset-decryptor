@@ -66,7 +66,7 @@ def main():
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=180000)
-            webui_shot.api(url, "ui.select_tab", "emulate")
+            webui_shot.api(url, "ui.select_tab", "emulate_jjp")
             time.sleep(3)
             print("pick:", webui_shot.api(url, "emulate_jjp.mreplay_pick"), flush=True)
             t0 = time.time()
@@ -79,7 +79,14 @@ def main():
             print("games:", [g.get("label") for g in mr.get("games") or []], "why:", mr.get("why"), flush=True)
             print("report:", (mr.get("report") or {}).get("text"), flush=True)
             time.sleep(2)
-            card_el = page.locator(".emu-mreplay")
+            # the Stern card is on the page too: take the one that shows this zip
+            card_el = page.locator(".emu-mreplay", has_text=os.path.basename(_arg("--zip"))).first
+            try:
+                card_el.wait_for(timeout=30000)
+            except Exception:
+                page.screenshot(path=os.path.join(out, "debug_page.png"))
+                print("cards:", page.locator(".emu-mreplay").all_inner_texts(), flush=True)
+                raise
             card_el.scroll_into_view_if_needed()
             time.sleep(1.5)
             path = os.path.join(out, "%s_emulate_jjp_replay.png" % prefix)

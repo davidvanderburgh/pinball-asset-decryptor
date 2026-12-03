@@ -8441,5 +8441,6 @@ seeds it the same way. It finds the generator in a different way, by the one pla
 generator. That was found on all 20 Spike 3 builds tried (Pokémon LE 0.82: init at 0x923600, generator at 0x31a0290).
 A Spike 3 game can load at a different address on each run, so each place that calls `rand()` is known by its
 address inside the game program. Spike 3 has no small LCG beside the generator. `s3replay.sh` hands the rig the
-seed as `replayrun.sh` does. Not covered: generators a game seeds from the clock for one pick of its own (a local
+seed as `replayrun.sh` does. Every rig boot (`watch.sh`, `s3run.sh`) removes a seed a cut-short replay left
+behind, so an ordinary run never takes a replay's draws. Not covered: generators a game seeds from the clock for one pick of its own (a local
 one on the stack).

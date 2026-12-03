@@ -78,6 +78,20 @@ def test_s3replay_hands_the_seed_to_the_rig_before_the_record():
     assert rm < cp < s.index('touch "$GO"')
 
 
+@pytest.mark.parametrize("script, line, before", [
+    (("spike2_emu", "watch.sh"), 'rm -f "$ROOT/dump/pad_replay_seed"', None),
+    (("spike3_emu", "s3run.sh"), 'rm -f "$SD/connectivity.up/dump/pad_replay_seed"', "exec /games/"),
+])
+def test_every_rig_boot_drops_a_replay_seed_left_behind(script, line, before):
+    # A replay cut short before its game started leaves its seed in the rig's dump, and the next game to start takes
+    # it: an ordinary run (a recording, on PAD-1845's own rig) then played a replay's draws. Each boot clears it; the
+    # replay scripts write theirs after the boot, once the game is in attract.
+    s = open(os.path.join(ROOT, "tools", *script), encoding="utf-8").read()
+    assert re.search(r"(?m)^" + re.escape(line) + r"$", s), "cleared at top level, on every boot"
+    if before and before in s:
+        assert s.index(line) < s.index(before)
+
+
 # ---- the 64-bit finder, compiled out of the runtime and run on made-up 64-bit code ------------------------------
 
 def _c_function(src, name, nth=-1):

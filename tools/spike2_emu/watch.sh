@@ -1886,6 +1886,10 @@ rm -f "$ROOT/dump/padbinds"
 # PAD-484: the game's speed as the shim last said it. A run nobody speeds up
 # must read 1 (padpath.sh pad_speed), not the last run's x4.
 rm -f "$ROOT/dump/padspeed"
+# PAD-1845: a replay's random seed it never got to hand over (cut short before its game started). The next game
+# to start takes the file, so left here it would give an ordinary run a replay's draws. A replay writes its own
+# after this boot, once the game is in attract.
+rm -f "$ROOT/dump/pad_replay_seed"
 # And the ball feeder's status (PAD-134): the playfield's BALLS section shows
 # its count and newest lines, and the LAST run's would read as this one's
 # until the feeder says something.

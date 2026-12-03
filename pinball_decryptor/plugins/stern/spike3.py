@@ -40,7 +40,7 @@ import struct
 
 from . import ext4 as _ext4
 
-# luks_otp lives outside the package (stern-spike-3/tools); import it by path so
+# luks_otp lives outside the package (tools/stern-spike-3/tools); import it by path so
 # both the app and the bare-interpreter rigs can load this leaf module.
 import importlib.util as _ilu
 
@@ -60,7 +60,7 @@ _LUKS_OTP = None
 
 
 def _luks_otp():
-    """Import ``stern-spike-3/tools/luks_otp.py`` once and cache it."""
+    """Import ``tools/stern-spike-3/tools/luks_otp.py`` once and cache it."""
     global _LUKS_OTP
     if _LUKS_OTP is not None:
         return _LUKS_OTP
@@ -68,7 +68,7 @@ def _luks_otp():
     #   plugins/stern/spike3.py -> plugins/stern -> plugins -> pinball_decryptor -> <root>
     root = os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
-    path = os.path.join(root, "stern-spike-3", "tools", "luks_otp.py")
+    path = os.path.join(root, "tools", "stern-spike-3", "tools", "luks_otp.py")
     spec = _ilu.spec_from_file_location("luks_otp", path)
     mod = _ilu.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -12,7 +12,14 @@ standard **Waveshare CM4-IO-BASE-A** (which exposes the CM4's PCIe lane on its M
 the DMA card goes in that M.2 slot, and a separate host PC drives PCILeech. The machine's
 own board is untouched and the CM4 goes back when finished.
 
-## Status: viable, but the last link is unproven
+## Status: this route recovered the universal key (2026-11-09)
+
+A DMA read of the live dm-crypt key succeeded: the recovered key is **universal /
+fleet-wide** and opens every Spike 3 title's volumes. The key is held privately
+and is never committed to this repository; the app ships the method, not the key.
+The detailed field path (host/driver setup, the stock-firmware PCIe lock, and the
+carrier used for the successful read) is recorded privately. The procedure below
+stands as the method record.
 
 Verified from the Star Wars SD image (`boot.img`, the signed device tree):
 
@@ -27,13 +34,15 @@ Verified from the Star Wars SD image (`boot.img`, the signed device tree):
 - Stern uses the CM4's **native** USB (`dtoverlay=dwc2` / `otg_mode=1`), so PCIe is
   unused on their board — nothing competes for the lane on the test carrier.
 
-Still unproven, and the whole route hinges on it:
+The hard part proven in the field:
 
-- **Will `pcileech-fpga` enumerate and DMA through the BCM2711 root complex?** There is no
-  published case of PCILeech run against a Pi/CM4 target; it is x86-proven only. Two
-  BCM2711 PCIe quirks may need gateware attention: it **cannot do 64-bit accesses (use
-  32-bit)** and has a **single outbound window**. Treat this attempt as the experiment
-  that answers the question.
+- **`pcileech-fpga` does enumerate and DMA through a BCM2711 root complex** — there was no
+  published case before this; it was x86-proven only. Two BCM2711 PCIe quirks matter: it
+  **cannot do 64-bit accesses (use 32-bit)** and has a **single outbound window**, and the
+  inbound window is offset (PCIe bus `0x400000000` maps to RAM physical `0x0`). Note also
+  that stock shipped Spike 3 firmware disables PCIe on the machine's own CM4
+  (`dtoverlay=pcie_disable` inside the signed `config.txt`), so the read is done on a
+  carrier, not on Stern's board.
 
 ## THE ONE RULE (unchanged, non-negotiable)
 

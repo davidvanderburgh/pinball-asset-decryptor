@@ -29,7 +29,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "requirements*.txt"
+      - "requirements/*.txt"
       - "installer/build.ps1"
       - ".github/workflows/release-caches.yml"
   schedule:
@@ -66,7 +66,7 @@ jobs:
           cache: 'pip'
 
       - name: Install build dependencies
-        run: pip install -r requirements.txt -r requirements-build.txt
+        run: pip install -r requirements/requirements.txt -r requirements/requirements-build.txt
 
   # build-windows (release.yml): its pip cache and the bundled Python.
   windows:
@@ -91,7 +91,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/pad-python
-          key: pad-python-win-${{ steps.py.outputs.python-version }}-${{ steps.pybundle.outputs.month }}-${{ hashFiles('installer/build.ps1', 'requirements.txt', 'requirements-windows.txt', 'requirements-ui.txt') }}
+          key: pad-python-win-${{ steps.py.outputs.python-version }}-${{ steps.pybundle.outputs.month }}-${{ hashFiles('installer/build.ps1', 'requirements/requirements.txt', 'requirements/requirements-windows.txt', 'requirements/requirements-ui.txt') }}
 
       - name: Make the bundled Python
         shell: pwsh

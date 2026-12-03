@@ -1,5 +1,7 @@
 # HUD layers: modes that look like Stern made them (Godzilla)
 
+> **Status 2026-12-03:** merged to main as `a5a5d6f7f` (v1.25.0); the "ready for `/finish`" line below is history.
+
 ## What and why
 
 David, 2026-09-26, on the Godzilla example modes (the five intricate modes and ANGUIRUS):

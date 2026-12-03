@@ -10,17 +10,21 @@ the privilege wall. This README is the operational quick-start.
 
 ## Status
 
-With the device model (patched qemu-user + the `s1hwshim` CUSE daemon), the
-firmware boots **through board + EEPROM init** — SoC detect → assets → NVRAM →
-the board-identity EEPROM → full i2c EEPROM provisioning (~1500 guest
-syscalls/boot). The patched qemu models the board EEPROM (`I2C_SLAVE` +
-`I2C_RDWR`), persisted across a `game_monitor`-style restart loop. It currently
-stalls on **EEPROM content validation** — the firmware re-formats the EEPROM
-every boot, so it wants a valid board config (magic/version/checksum) that must
-be reverse-engineered from the firmware or a real EEPROM dump. See
+**The game plays** (shipped in v0.174.0, 2026-08-31). With the device model
+(patched qemu-user + the `s1hwshim` CUSE daemon) Game of Thrones LE,
+Ghostbusters LE and WWE boot to attract, take coins, start a game, serve a
+ball and score. `start.sh` is the everyday entry point: it boots the game,
+installs the title's switch map, and starts the `s1ball.py` ball keeper
+(`S1_BALL=0` turns it off). The app's Spike 1 Emulate tab drives the same
+scripts, with the switch window's play keys, coin door and service buttons.
+Sound is off unless `PAD_AUDIO=1`; it plays through Spike 2's audio chain on
+its own port. The Default Settings tab reads and writes Spike 1 adjustments.
+`s1savestate.sh` / `s1restorestate.sh` save and restore a running game
+(root, criu, a guest booted with `S1_PIVOT=1`).
+
+The board-EEPROM wall described in
 [`docs/architecture/spike1_emulation.md`](../../docs/architecture/spike1_emulation.md)
-for the details and next step. The switch/LED **viewer** below works today
-(synthetic feed, and live data once the node decoder is built).
+is behind us; that file still has the architecture and the boot trace.
 
 There are two run paths:
 
@@ -147,5 +151,5 @@ The viewer shows the **switch matrix**, the **lamps / RGB LEDs** at their live
 colours, and the **coils**; click a switch cell to inject a press. It consumes
 the format-agnostic hardware-state model in
 `pinball_decryptor/plugins/stern/spike1_emulate.py` (`HardwareState` /
-`StateBlock` / `SwitchInput`), which the node-bus decoder will populate once
-the device model is in place.
+`StateBlock` / `SwitchInput`), which the rig's node-bus decoder fills on a
+live run.

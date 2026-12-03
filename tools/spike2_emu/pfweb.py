@@ -13,7 +13,7 @@ to install anything (project rule: no user ever resolves a dependency).
 THE WINDOW, best first, and each rung is a property of the machine:
 
   1. pywebview, when it imports. PAD's bundled Python on Windows carries it
-     (requirements-ui.txt, the same library the app's own window uses), so
+     (requirements/requirements-ui.txt, the same library the app's own window uses), so
      the normal Windows playfield is a native Edge WebView2 window.
   2. GTK WebKit (gi + WebKit2), when it imports: the macOS container
      (docker/Dockerfile installs gir1.2-webkit2-4.1 for exactly this) and most

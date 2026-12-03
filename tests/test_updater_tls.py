@@ -18,7 +18,7 @@ from pinball_decryptor.core import musicid, net, updater
 def test_tls_context_has_trust_roots():
     ctx = net.tls_context()
     assert isinstance(ctx, ssl.SSLContext)
-    # certifi is a hard dependency (requirements.txt) precisely so the
+    # certifi is a hard dependency (requirements/requirements.txt) precisely so the
     # frozen builds always have trust roots — with it installed the
     # context must actually contain CA certs, not be an empty store.
     import certifi  # noqa: F401

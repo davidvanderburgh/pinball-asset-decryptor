@@ -110,13 +110,13 @@ jobs:
           # pyyaml: the P-ROC and American Pinball rigs read their machine
           # yaml (tools/proc_emu, tools/ap_emu), and their tests with them.
           pip install pytest pytest-xdist pytest-rerunfailures pycryptodome pyyaml olefile
-          # Pillow is in requirements.txt — Williams' DMD render
+          # Pillow is in requirements/requirements.txt — Williams' DMD render
           # path (dmd_render.py, capture_pipeline.py) imports it at
           # module load, so missing it causes the Williams plugin
           # to silently fail to load and disappear from the
-          # manufacturer registry.  Installing requirements.txt
+          # manufacturer registry.  Installing requirements/requirements.txt
           # picks that up.
-          pip install -r requirements.txt
+          pip install -r requirements/requirements.txt
 
       # gpg is needed for the BOF .fun round-trip + Spooky's GPG-symmetric
       # flows, where the app calls a host-side gpg directly.

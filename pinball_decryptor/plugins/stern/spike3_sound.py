@@ -5,7 +5,7 @@ spike3_sound.py - decode a Stern "Spike 3" image.bin sound container to per-soun
 The Spike 3 extract pipelines (spike3_extract / spike3_spk) call
 :func:`decode_container` on every image.bin they pull out (PAD-1077), so a
 project gets ``sound/<game>/audio/idxNNNN.wav``; the standalone CLI
-``stern-spike-3/tools/image_sound.py`` loads this same file.
+``tools/stern-spike-3/tools/image_sound.py`` loads this same file.
 
 Pure Python, stdlib only (struct + wave). NO keys and NO machine required: the
 sound container inside an already-extracted image.bin is plaintext, so once the

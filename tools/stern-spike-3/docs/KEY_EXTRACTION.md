@@ -6,10 +6,11 @@ and decryption runs entirely on a PC. The one thing not in the SD image is the
 **once** from a physical Spike 3 board. This doc covers the ways to do that, and
 what to do once you have it.
 
-If the key turns out to be **global** (shared across machines — plausible for
-golden release images, but unproven), one read decrypts every Spike 3 game on
-any PC forever. The first key recovered should be tested against all three game
-images to settle that (see "Once you have the key").
+The key turned out to be **global / fleet-wide**: it has been recovered (by the
+PCIe DMA read in [SPIKE3_DMA_KEY_EXTRACTION.md](SPIKE3_DMA_KEY_EXTRACTION.md)) and
+confirmed to open every title's volumes, so one read decrypts every Spike 3 game
+on any PC. The recovered key is held privately and is never committed here; this
+doc stays as the record of how an owner reads the key from their own board.
 
 ---
 

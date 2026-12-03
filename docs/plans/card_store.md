@@ -1,5 +1,7 @@
 # The shared card store: the Spike 2 library lives in WSL once (PAD-651)
 
+> **Status 2026-12-03:** since PAD-1453 (2026-11-19) the store `pad-cards.vhdx` is **XFS with shared (reflinked) blocks**, not ext4 (a `.fstype` sidecar says which; attach with `--type xfs`). Since PAD-966 the library's one working copy is `/mnt/wsl/cards/library` on the store; D: is intake and archive.
+
 David, 2026-10-20: *"is it just going to be faster long term to have all the spike2 images on the c drive instead
 of the D drive? this constant copying them back and forth is inefficient in many ways. especially because we
 aren't cleaning up after ourselves. or, can we have wsl use our d drive instead?"* Then: *"we only ever need the

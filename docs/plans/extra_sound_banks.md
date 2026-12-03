@@ -764,7 +764,7 @@ the user's calls into banks (PAD-593/606): those still hold their channel after 
 
 PAD-994's hold, found. The channel struct (196 bytes at `data sound_channels`) is the game's
 sound-script state (`sscr_state`, named in a Spike 2 build that kept its symbols,
-`reference/spike2 decompile`): `+0x88`/`+0x8c` the script's two read pointers (the descriptor
+`reference/spike2 decompile`, in git at 57d54941b): `+0x88`/`+0x8c` the script's two read pointers (the descriptor
 in the mapped file, and the vf2 keystream: a byte is their XOR), `+0x90` the WAIT op's count
 down, `+0x5c` the eight voice pointers (a voice's `+0x2d` says it is playing). Dumped once a
 second on the rig (`C:\tmp\PAD-995\rig`, `voicedump_mode.c`), the same 7.4 s call from

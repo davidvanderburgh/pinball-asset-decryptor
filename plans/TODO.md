@@ -1,5 +1,11 @@
 # Spike 2 PC emulator — task queue
 
+> **Frozen since 2026-09-27 (note added 2026-12-03).** This queue is no longer
+> worked. Its open items were imported as PAD-n tickets, and all new work goes
+> through a ticket. `/next`, `/add` and `/branch` are retired. The file stays
+> as the record of the numbered items and their history, because code, tools
+> and the ticket importer still read it. Do not add or rank items here.
+
 **`/next` takes the OPEN item with the LEAST PROGRESS**, tie-broken on which is
 easiest — the full rule lives in `~/.claude/skills/next/SKILL.md` under "Which
 item to take" and is not restated here, because two places defining one fact is

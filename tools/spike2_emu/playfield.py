@@ -262,7 +262,7 @@ def topper_off_nodes():
 #: class), while PIL seeks INCREMENTALLY at ~1 ms/frame flat; and the clips
 #: are lossless WEBP now (David, 2026-08-24: GIF's 8-bit palette "looks off
 #: ... like it's not rendering the correct bit depth" - it was), which Tk
-#: cannot read at all. Pillow is a hard app dependency (requirements.txt,
+#: cannot read at all. Pillow is a hard app dependency (requirements/requirements.txt,
 #: and Field.__init__ imports it unguarded for the playfield artwork); this
 #: guard only decides whether the TVs MOVE or stay on their stills, so a
 #: stripped environment degrades instead of crashing the window.

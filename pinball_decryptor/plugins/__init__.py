@@ -6,7 +6,7 @@ it, so an eager ``from .manufacturer import X`` here means that reading one
 small leaf module drags in the whole application: that manufacturer's
 pipelines, every plugin they reach sideways (stern -> pinmame_classic ->
 williams -> spooky), and with them pycryptodome, Pillow and the rest of
-``requirements.txt``.
+``requirements/requirements.txt``.
 
 That matters because the emulator rigs import leaf modules from a **bare**
 interpreter — the WSL distro's own ``python3``, which has nothing

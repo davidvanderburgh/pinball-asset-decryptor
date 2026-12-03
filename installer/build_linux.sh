@@ -18,10 +18,10 @@ mkdir -p "$BUILD_DIR" "$APPDIR"
 
 # --- PyInstaller build --------------------------------------------------
 echo "Installing build deps..."
-# Install the FULL runtime dep set (requirements.txt: unicorn / capstone /
+# Install the FULL runtime dep set (requirements/requirements.txt: unicorn / capstone /
 # numpy / zstandard / pycryptodome / Pillow) PLUS the build-only extras
 # (pyinstaller, the UnityPy/fsb5/pyogg Godot-asset libs) and faster-whisper.
-# Must stay in sync with requirements.txt -- a runtime dep missing here means
+# Must stay in sync with requirements/requirements.txt -- a runtime dep missing here means
 # PyInstaller's --collect-all / import analysis collects nothing and the
 # AppImage silently ships without it (this is how Stern's unicorn/capstone/
 # numpy went missing on the frozen builds).  Absolute path: this runs before
@@ -77,7 +77,7 @@ pyinstaller \
     `# LUKS2/OTP code and the app's own Spike 3 + ext4 readers, as plain files` \
     `# (the frozen archive is not readable from the rig's python3).` \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
-    --add-data "$ROOT_DIR/stern-spike-3/tools/luks_otp.py:stern-spike-3/tools" \
+    --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3_keys.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/ext4.py:pinball_decryptor/plugins/stern" \
@@ -137,10 +137,10 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/cgc/vm_cgc_runtime.h:pinball_decryptor/plugins/cgc" \
     `# Spike 3 LUKS2 verifier/decryptor: stern/spike3.py loads it by path at run` \
     `# time (_luks_otp(), four parents up from the plugin then` \
-    `# stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
+    `# tools/stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
     `# throws without it. It lives outside the package; ship it at the exact` \
     `# _MEIPASS-relative path _luks_otp() rebuilds.` \
-    --add-data "$ROOT_DIR/stern-spike-3/tools/luks_otp.py:stern-spike-3/tools" \
+    --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     `# THE PREREQUISITE INSTALLER ITSELF, which this AppImage has never` \
     `# carried. The gear menu's "Install Prerequisites" looks for it beside` \
     `# the package (app.py::_find_prereqs_script_linux) and an AppImage user` \

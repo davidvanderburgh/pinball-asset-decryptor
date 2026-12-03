@@ -78,7 +78,7 @@ def test_the_runtime_reads_the_random_line_and_picks_at_random():
     assert c.count("t->pick = sndt_next(t);") == 2          # at the lookup and at the worker
     nxt = c[c.index("static unsigned char sndt_next("):]
     nxt = nxt[:nxt.index("\n}\n")]
-    assert "clipv_rand()" in nxt and "if (!t->random)" in nxt
+    assert "rand_draw(RAND_SOUNDS + (unsigned)(t - sndt), &t->rd)" in nxt and "if (!t->random)" in nxt   # PAD-1824
 
 
 # ---- the pick, compiled out of pad_mode_runtime.c -------------------------------------------------
@@ -115,6 +115,18 @@ def _c_function(src, signature_re):
     raise AssertionError(signature_re)
 
 
+def _rand_c(src):
+    """PAD-1824: the runtime's seeded draw, lifted verbatim (rand_mix, rand_pick, rand_draw), and a stub for its
+    per-game check: a seed from the clock, one generation. ``(struct, funcs)``: struct rdraw goes before the pickers'
+    structs, the functions before the pickers."""
+    rd = src[src.index("struct rdraw {"):src.index("};", src.index("struct rdraw {")) + 2]
+    stub = ("static unsigned rand_seed, rand_gen = 1;\n"
+            "static void rand_check(void) { if (!rand_seed) rand_seed = (unsigned)time(0) * 2654435761u | 1u; }\n"
+            + "\n".join(re.findall(r"^#define RAND_\w+ .*$", src, re.M)) + "\n")
+    return rd + "\n", stub + "\n".join(_c_function(src, r) for r in (
+        r"static unsigned rand_mix\(", r"static unsigned rand_pick\(", r"static unsigned rand_draw\("))
+
+
 @pytest.fixture(scope="module")
 def picks(tmp_path_factory):
     if os.name == "nt" or sys.platform == "darwin":
@@ -125,10 +137,9 @@ def picks(tmp_path_factory):
     with open(RUNTIME, encoding="utf-8") as f:
         src = f.read()
     struct = src[src.index("struct sndt {"):src.index("};", src.index("struct sndt {")) + 2]
-    state = ("#define SNDT_MAX 16\n" + struct + "\nstatic unsigned clipv_rng;\n"
-             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n")
-    funcs = [_c_function(src, r) for r in (r"static unsigned clipv_rand\(void\)",
-                                            r"static unsigned bag_pick\(",
+    rd, rand = _rand_c(src)
+    state = ("#define SNDT_MAX 16\n" + rd + struct + "\nstatic struct sndt sndt[SNDT_MAX];\n")
+    funcs = [rand] + [_c_function(src, r) for r in (r"static unsigned bag_pick\(",
                                             r"static unsigned char sndt_next\(")]
     d = tmp_path_factory.mktemp("sndt")
     (d / "h.c").write_text(_HARNESS.replace("@STATE@", state).replace("@FUNCS@", "\n".join(funcs)))

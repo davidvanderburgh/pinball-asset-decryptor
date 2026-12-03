@@ -279,6 +279,18 @@ def _c_function(src, signature_re):
     raise AssertionError(signature_re)
 
 
+def _rand_c(src):
+    """PAD-1824: the runtime's seeded draw, lifted verbatim (rand_mix, rand_pick, rand_draw), and a stub for its
+    per-game check: a seed from the clock, one generation. ``(struct, funcs)``: struct rdraw goes before the pickers'
+    structs, the functions before the pickers."""
+    rd = src[src.index("struct rdraw {"):src.index("};", src.index("struct rdraw {")) + 2]
+    stub = ("static unsigned rand_seed, rand_gen = 1;\n"
+            "static void rand_check(void) { if (!rand_seed) rand_seed = (unsigned)time(0) * 2654435761u | 1u; }\n"
+            + "\n".join(re.findall(r"^#define RAND_\w+ .*$", src, re.M)) + "\n")
+    return rd + "\n", stub + "\n".join(_c_function(src, r) for r in (
+        r"static unsigned rand_mix\(", r"static unsigned rand_pick\(", r"static unsigned rand_draw\("))
+
+
 @pytest.fixture(scope="module")
 def draws(tmp_path_factory):
     if os.name == "nt" or sys.platform == "darwin":
@@ -290,15 +302,14 @@ def draws(tmp_path_factory):
         src = f.read()
     defs = "\n".join(re.findall(r"^#define JUKE_\w+.*$", src, re.M))
     jsong = src[src.index("struct jsong {"):src.index("};", src.index("struct jsong {")) + 2]
-    state = (defs + "\ntypedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n" + jsong + "\nstatic struct jsong jsong[JUKE_SONGS];\nstatic unsigned n_jsong;\n"
+    rd, rand = _rand_c(src)
+    state = (defs + "\n" + rd + "typedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n" + jsong + "\nstatic struct jsong jsong[JUKE_SONGS];\nstatic unsigned n_jsong;\n"
              "static short juke_recent[JUKE_RECENT * JUKE_POOLS];\nstatic unsigned n_juke_recent;\n"
-             "static unsigned clipv_rng;\n"
-             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n"
+             "static struct rdraw juke_rd[JUKE_POOLS];\n"
              # PAD-1012: the songs drawn this game; a harness "g" starts a new game
              "static unsigned char juke_in_game[JUKE_SONGS];\nstatic unsigned juke_in_game_of;\n"
              "static unsigned harness_game;\nstatic unsigned juke_game(void) { return harness_game; }\n")
-    funcs = [_c_function(src, r) for r in (r"static unsigned clipv_rand\(void\)",
-                                           r"static int juke_played_elsewhere\(unsigned i, unsigned pool\)",
+    funcs = [rand] + [_c_function(src, r) for r in (r"static int juke_played_elsewhere\(unsigned i, unsigned pool\)",
                                            r"static short juke_draw\(unsigned pool, unsigned \*passed\)")]
     d = tmp_path_factory.mktemp("juke")
     (d / "h.c").write_text(_HARNESS.replace("@STATE@", state).replace("@FUNCS@", "\n".join(funcs)))

@@ -827,6 +827,18 @@ def _c_function(src, signature_re):
     raise AssertionError(signature_re)
 
 
+def _rand_c(src):
+    """PAD-1824: the runtime's seeded draw, lifted verbatim (rand_mix, rand_pick, rand_draw), and a stub for its
+    per-game check: a seed from the clock, one generation. ``(struct, funcs)``: struct rdraw goes before the pickers'
+    structs, the functions before the pickers."""
+    rd = src[src.index("struct rdraw {"):src.index("};", src.index("struct rdraw {")) + 2]
+    stub = ("static unsigned rand_seed, rand_gen = 1;\n"
+            "static void rand_check(void) { if (!rand_seed) rand_seed = (unsigned)time(0) * 2654435761u | 1u; }\n"
+            + "\n".join(re.findall(r"^#define RAND_\w+ .*$", src, re.M)) + "\n")
+    return rd + "\n", stub + "\n".join(_c_function(src, r) for r in (
+        r"static unsigned rand_mix\(", r"static unsigned rand_pick\(", r"static unsigned rand_draw\("))
+
+
 @pytest.fixture(scope="module")
 def clipv_reader(tmp_path_factory):
     if os.name == "nt" or sys.platform == "darwin":
@@ -839,16 +851,16 @@ def clipv_reader(tmp_path_factory):
     sec = src[src.index("/* ---- clip variants (PAD-446)"):src.index("static int clipv_read(void)")]
     defines = "\n".join(l for l in sec.splitlines() if l.startswith("#define CLIPV_"))
     struct = sec[sec.index("struct clipv {"):sec.index("};", sec.index("struct clipv {")) + 2]
-    state = ("#include <stdlib.h>\ntypedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n"
-             + struct + "\nstatic const char *CLIPV_FILES_0;\n"
+    rd, rand = _rand_c(src)
+    state = ("#include <stdlib.h>\n#include <time.h>\ntypedef unsigned pm_str;   /* PAD-1284: a std::string as Spike 2 holds it */\n"
+             + rd + struct + "\nstatic const char *CLIPV_FILES_0;\n"
              "static char clipv_raw[CLIPV_FILE_MAX + 1];\nstatic struct clipv clipv[CLIPV_SLOTS];\n"
-             "static unsigned n_clipv, clipv_rng;\nstatic int clipv_only, clipv_dropped;\n"
-             "static unsigned rnd_own(int *ok) { *ok = 0; return 0; }   /* PAD-1825: outside a seeded game, as the runtime's */\n")
+             "static unsigned n_clipv;\nstatic int clipv_only, clipv_dropped;\n")
     funcs = [_c_function(src, r) for r in (r"static void clipv_line\(", r"static int clipv_read\(void\)",
                                             r"static struct clipv \*clipv_find\(",
-                                            r"static unsigned clipv_rand\(void\)",
                                             r"static unsigned bag_pick\(",
                                             r"static unsigned clipv_pick\(")]
+    funcs.insert(3, rand)
     funcs[1] = funcs[1].replace("sizeof CLIPV_FILES / sizeof CLIPV_FILES[0]", "1") \
                        .replace("CLIPV_FILES[k]", "CLIPV_FILES_0")
     d = tmp_path_factory.mktemp("clipv")
@@ -929,7 +941,7 @@ def test_the_runtime_empties_the_bag_at_a_new_game():
     ch = _c_function(c, r"static unsigned clipv_choose\(")
     assert "rand_game_now() != v->game" in ch and "v->played = 0" in ch
     assert ch.index("v->played = 0") < ch.index("k = clipv_pick(v);")
-    g = _c_function(c, r"static unsigned rand_game_now\(void\)")
+    g = _c_function(c, r"static unsigned rand_game_now\(void\)\s*\{")   # PAD-1824: not its declaration
     assert 'pm_event("game_start")' in g and "hand_new_game(" in g and 'data("coop_player")' in g
     arm = _c_function(c, r"static void clipv_arm\(void\)")
     assert "events_arm();" in arm                         # a card of variants only counts the game's starts too

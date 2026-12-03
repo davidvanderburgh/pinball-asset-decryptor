@@ -226,6 +226,9 @@ const OFF_COLOUR = "#7a7f88";
 // Simon (2026-12-03): "a little more space between the folders to make it more spaced, cleaner less cluttered (width,
 // not height)" - the gaps between the columns about doubled (COL_GAP)
 const COL_GAP = 75;
+// the hover lines' delays (Simon, 2026-12-03: no flicker as the pointer passes over the map)
+const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
+let hoverTimer = null;
 const MAP = { rootX: 0, rootW: 190, fX: 300, fW: 230, sX: 300 + 230 + COL_GAP, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30,
   pageH: 36, rootGap: 40 };
 // Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree? ... In the visual chart include all locations
@@ -615,7 +618,13 @@ function MenuMap({ lay, onOpen }) {
       for (const q of kidsOf(id)) hotLines.add("w" + q.id);
     }
   }
-  const hoverOn = (what) => ({ onMouseEnter: () => setHot(what), onMouseLeave: () => setHot((h) => (h === what ? null : h)) });
+  // Simon (2026-12-03): "ease it in so when you just run the mouse across it doesn't instantly respond which causes
+  // flicker" - the lines light only once the pointer rests on an item, and stay lit a moment after it leaves (moving
+  // straight onto another item goes from one to the other with no flash in between)
+  const hoverOn = (what) => ({
+    onMouseEnter: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(what), HOVER_IN_MS); },
+    onMouseLeave: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(null), HOVER_OUT_MS); },
+  });
   // a folder over a folder beside it (the same parent) swaps with it; otherwise the top edge puts it before
   const sibling = (to) => {
     if (!drag || drag.kind !== "page" || !to.startsWith("pg:")) return false;

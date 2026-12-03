@@ -120,12 +120,14 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-scroll { overflow-x: auto; padding: 4px 0; }
 .mm { position: relative; }
 .mm-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
-.mm-wire { fill: none; stroke-width: 2; opacity: .7; transition: d .25s; }
+.mm-wire { fill: none; stroke-width: 2; opacity: .7; transition: d .25s, opacity .35s; }
 .mm-wire.lit { stroke-width: 4; opacity: 1; animation: mm-pulse 1.2s ease-in-out 2; }
 @keyframes mm-pulse { 50% { opacity: .35; } }
 /* Simon (2026-12-03): the hovered item's lines pulse, drawn over everything (boxes and the other lines) */
 .mm-wires.mm-hot { z-index: 6; }
-.mm-wire.hot { stroke-width: 4; opacity: 1; animation: mm-hot 1s ease-in-out infinite; filter: drop-shadow(0 0 3px currentColor); }
+.mm-wire.hot { stroke-width: 4; opacity: 1; animation: mm-hot-in .35s ease-out, mm-hot 1s ease-in-out .35s infinite;
+  filter: drop-shadow(0 0 3px currentColor); }
+@keyframes mm-hot-in { from { opacity: 0; stroke-width: 2; } }
 @keyframes mm-hot { 50% { stroke-width: 6; opacity: .55; } }
 .mm-wire.dim { opacity: .25; }
 .mm-node, .mm-tile, .mm-empty { position: absolute; box-sizing: border-box; border-radius: 8px; transition: top .25s, box-shadow .2s; }

@@ -87,7 +87,28 @@ static struct stream {
     long drain_since;                   /* PAD-1234: ms (monotonic) a drain began waiting, 0 = not */
     unsigned eof_flush;                 /* the drain is a teardown (send_packet(NULL)) */
     unsigned eof_said;                  /* an early EOF reported */
+    unsigned long busy_frame;           /* PAD-1882: sends answered EAGAIN, a frame ready */
+    unsigned long busy_held;            /* and EAGAIN, the game holding every slot */
+    unsigned long_wait_said;            /* a send's long wait for room reported */
 } st[S3VID_CHANNELS];
+
+/* PAD-1882: a decoded frame is ready for the game (a real decoder's EAGAIN) */
+static int frame_waiting(int c)
+{
+    return feed->ch[c].flush_ack == feed->ch[c].flush_gen &&
+           vshm->ch[c].write_idx != st[c].handed;
+}
+
+/* PAD-1882: the game holds a decoded frame in every slot, so the host has
+ * nowhere to decode the next one into until the game frees one */
+static int holds_every_slot(int c)
+{
+    unsigned k, held = 0;
+    for (k = vshm->ch[c].read_idx; k != st[c].handed; k++)
+        if (st[c].released[k % 64] != k + 1 && ++held >= PADVID_SLOTS)
+            return 1;
+    return 0;
+}
 
 /* PAD-1234: how long a drained stream with frames still owed waits for the
  * next one before it is called ended - well past the host's first frame
@@ -427,7 +448,24 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
     /* A real decoder answers EAGAIN only while a decoded frame waits to be
      * read, and the game calls anything else "Unexpected busy error when
      * SENDING PACKET". So a full ring is waited out (the host drains it as
-     * fast as ffmpeg takes it), and EAGAIN is the last resort. */
+     * fast as ffmpeg takes it), and EAGAIN is the last resort.
+     *
+     * PAD-1882: BUT A FRAME WAITING IS THE REAL DECODER'S EAGAIN. AC/DC's
+     * song select reads ~10 s of each song's clip ahead, 320-380 packets
+     * sent before it takes a frame: more than the ring, the host's queue and
+     * ffmpeg hold together, so the ring stayed full and every send waited
+     * out the full 2 s - on the game's dispatch thread, while its decoded
+     * frames sat unread. Scrolling songs froze the game at 0.5-20 fps for
+     * ~10 s. Now a full ring with a frame ready answers EAGAIN at once (the
+     * game reads its frames, which frees the decoder, and sends again), and
+     * the wait is only for a ring with nothing to read.
+     *
+     * Nor is a game holding EVERY slot waited for: the host has nowhere to
+     * decode into, and in AC/DC's song select the game freed none of its 16
+     * frames in the whole 2 s, which then ended in EAGAIN all the same. It
+     * gets EAGAIN after 20 ms instead. The game logs that busy error and
+     * sends the same packet again later (proven on rig 5: 52 of 52 resent),
+     * so nothing is lost. */
     {
         unsigned need = pkt && pkt->size > 0 ? (unsigned)pkt->size : 0;
         int i;
@@ -437,11 +475,24 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
             if (ch->pkt_w - ch->pkt_r < S3VID_PKTS &&
                 ch->data_w + pad + need - ch->data_r <= S3VID_DATA)
                 break;
+            if (frame_waiting(c)) {
+                st[c].busy_frame++;
+                return AVERROR(EAGAIN);
+            }
+            if (i >= 20 && holds_every_slot(c)) {
+                if (!st[c].busy_held++)
+                    sayf("[s3vid] ch%ld: the game holds all %ld decoded frames: "
+                         "told it to send the packet again later\n", c, (long)PADVID_SLOTS, 0);
+                return AVERROR(EAGAIN);
+            }
             {
                 struct timespec ts = { 0, 1000000 };
                 nanosleep(&ts, 0);
             }
         }
+        if (i >= 250 && !st[c].long_wait_said++)
+            sayf("[s3vid] ch%ld: a packet waited %ld ms for room with no frame to read "
+                 "(the host decoder is behind)\n", c, (long)i, 0);
     }
     if (ch->pkt_w - ch->pkt_r >= S3VID_PKTS) return AVERROR(EAGAIN);
     d = &ch->pkt[ch->pkt_w % S3VID_PKTS];
@@ -660,7 +711,9 @@ frame:
     if (st[c].frames == 1 || st[c].frames % 600 == 0)
     {
         sayf("[s3vid] ch%ld: frame %ld (%ld packets in, ", c, (long)st[c].frames, (long)st[c].packets);
-        sayf("at most %ld packet times pending, %ld lost)\n", (long)st[c].npts_peak, (long)st[c].pts_lost, 0);
+        sayf("at most %ld packet times pending, %ld lost, ", (long)st[c].npts_peak, (long)st[c].pts_lost, 0);
+        sayf("%ld sends told to read a frame first, %ld told the game holds every frame)\n",
+             (long)st[c].busy_frame, (long)st[c].busy_held, 0);
     }
     return 0;
 }

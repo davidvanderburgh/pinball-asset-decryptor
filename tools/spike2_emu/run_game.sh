@@ -583,6 +583,22 @@ ln -sfn "$GAME/game"     "$R/games/game"
 ln -sfn "$GAME/conagent" "$R/games/conagent"
 ln -sfn "$GAME/data"     "$R/games/data"
 
+# THE ROOT'S OWN null/zero/random/urandom ARE REAL DEVICE NODES (PAD-1840).
+# The run binds the host's nodes over them inside its private namespace (below),
+# but anything that enters the slot root from outside a run - a side process, a
+# chroot proof, the uploader of PAD-1794 - used to find empty plain files:
+# /dev/urandom read 0 bytes (openssl could not seed) and writes to /dev/null
+# piled up on disk. As root, make them the same char nodes the host has (an
+# empty placeholder from an older run is replaced). Unprivileged runs cannot
+# mknod and keep the placeholder, which the bind still covers in the run.
+if [ "$(id -u)" = 0 ]; then
+  for d in null:1:3 zero:1:5 random:1:8 urandom:1:9; do
+    n=${d%%:*}; mm=${d#*:}
+    [ -c "$R/dev/$n" ] && continue
+    rm -f "$R/dev/$n" && mknod -m 666 "$R/dev/$n" c "${mm%:*}" "${mm#*:}" \
+      || echo "[run] could not make /dev/$n a device node in the root" >&2
+  done
+fi
 # placeholder files that host device nodes get bind-mounted onto
 for f in null zero urandom random tty console spidev1.0 i2c-1 ttymxc1 ttymxc0 rtc mxc_vpu; do
   [ -e "$R/dev/$f" ] || : > "$R/dev/$f"

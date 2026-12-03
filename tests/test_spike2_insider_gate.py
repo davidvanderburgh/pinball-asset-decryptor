@@ -58,8 +58,10 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
     # carrying nothing but the log (soundlog.only) stops there. PAD-1382's shared MORE SETTINGS rows arm next (a thread
     # of their own that scores nothing), before any setting's reader takes its address. PAD-1448: the cabinet lights a
     # card adds go straight after the port gate, before the game's start-up reads its light tables (they score nothing)
+    # PAD-1790: GAME HISTORY's row arms after the shared rows (its row may be one of them); it hooks and scores nothing
     assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
                      r"\s*mset_arm\(\);[^\n]*\n"
+                     r"\s*hist_arm\(\);[^\n]*\n"
                      r"\s*clipv_arm\(\);[^\n]*\n\s*sndm_arm\(\);[^\n]*\n"
                      r"\s*pic_arm\(\);[^\n]*\n\s*scnv_arm\(\);[^\n]*\n[^\n]*\n"
                      r"\s*hl_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1789: the health numbers, after both eglSwapBuffers wraps

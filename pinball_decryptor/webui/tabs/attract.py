@@ -28,6 +28,21 @@ CLIP_TYPES = [("Videos", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpe
 SOUND_TYPES = [("Sounds", "*.wav *.mp3 *.ogg *.flac *.m4a *.aac *.wma *.opus"),
                ("Videos (their sound)", "*.mp4 *.mov *.m4v *.mkv *.avi *.webm *.wmv *.mpg *.mpeg"), ("All files", "*.*")]
 NEW_TEXT = "Your words here"
+#: PAD-1843: the fonts a text card may be drawn in
+FONT_TYPES = [("Fonts", "*.ttf *.otf *.ttc"), ("All files", "*.*")]
+#: the look editor's preview, this wide (the game's screen shape)
+PREVIEW_W = 640
+
+
+def _font_dir():
+    """Where the font picker opens: the system's fonts."""
+    import sys
+    if sys.platform == "win32":
+        return os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    for d in ("/System/Library/Fonts", "/Library/Fonts", "/usr/share/fonts"):
+        if os.path.isdir(d):
+            return d
+    return ""
 
 
 def _sound_of(it):
@@ -58,7 +73,10 @@ class AttractTab(TabService):
                  replaced=False,
                  champions_tip="", champions_shown=False, insider="", insider_kind="warn", running=False, intro=INTRO,
                  count=0, max=0, code="", code_words="", code_set=[], code_loop=True, code_min=3, code_max=16,
-                 code_items_max=16, code_seconds_max=1200, code_why="")
+                 code_items_max=16, code_seconds_max=1200, code_why="", look=None)
+        self._look = None               # PAD-1843: the item whose look is open: ("round" | "set", index)
+        self._screen = None             # the game's screen size the items are made at
+        self._seq = 0
 
     # -- the project ---------------------------------------------------------------------------------------------
     def _folder(self):
@@ -167,14 +185,15 @@ class AttractTab(TabService):
                 seq.append({"t": "item", "i": k, "kind": it.kind, "label": it.label(), "text": it.text,
                             "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
                             "missing": bool(it.file) and not os.path.isfile(it.file),
-                            "past": it.entry >= len(self._pages), **_sound_of(it)})
+                            "past": it.entry >= len(self._pages), "styled": bool(it.look), **_sound_of(it)})
         # the modes' challenge champions (PAD-660): a part of the mode maker, so only with its preview on
         from ...core import preview
         shown = bool(preview.enabled("modes"))
         n_off = sum(1 for p in self._pages if p.entry in hidden)
         code_set = [{"i": k, "kind": it.kind, "label": it.label(), "text": it.text,
                      "file": os.path.basename(it.file) if it.file else "", "seconds": it.seconds,
-                     "missing": bool(it.file) and not os.path.isfile(it.file), **_sound_of(it)}
+                     "missing": bool(it.file) and not os.path.isfile(it.file), "styled": bool(it.look),
+                     **_sound_of(it)}
                     for k, it in enumerate(rec.code_items)]
         code_only = rec.round_empty() and rec.code_live()
         self.set(hidden=n_off, replaced=bool(self._pages) and n_off == sum(
@@ -578,6 +597,207 @@ class AttractTab(TabService):
             return bool(emu.toggle()) if not (getattr(emu, "_last_up", False) or emu._launched()) else True
         except Exception:                               # noqa: BLE001 - the Emulate tab says why
             return False
+
+
+    # -- PAD-1843: an item's look (font, colours, background, pictures turned, cropped, several on one slide) ------
+    def _look_item(self):
+        if not self._look or self._rec is None:
+            return None
+        where, i = self._look
+        items = self._rec.code_items if where == "set" else self._rec.items
+        return items[i] if 0 <= i < len(items) and items[i].kind in ("text", "photo") else None
+
+    def _screen_size(self):
+        """The game's screen, as the build makes the items (its biggest clip), else 16:9."""
+        if self._screen is None:
+            from ...plugins.stern import attract_items as AI
+            w, h = 1920, 1080
+            try:
+                rel, info = AI.reference_slot(self._project, self._prof) if self._prof else (None, None)
+                if rel is not None and info.width and info.height:
+                    w, h = int(info.width), int(info.height)
+            except Exception:                           # noqa: BLE001 - 16:9, as most of the games are
+                pass
+            self._screen = (w, h)
+        return self._screen
+
+    def _look_paint(self):
+        from ...plugins.stern import attract_items as AI
+        it = self._look_item()
+        if it is None:
+            self._look = None
+            self.set(look=None)
+            return
+        lk = dict(AI.DEFAULT_LOOK, **it.look)
+        w, h = self._screen_size()
+        pw, ph = PREVIEW_W, max(1, int(round(PREVIEW_W * h / w)))
+        from ...core import pad_temp
+        self._seq += 1
+        if not getattr(self, "_tmp", None) or not os.path.isdir(self._tmp):
+            self._tmp = pad_temp.mkdtemp(prefix="pad-attract-look-")
+        for old in os.listdir(self._tmp):               # the last preview only
+            try:
+                os.remove(os.path.join(self._tmp, old))
+            except OSError:
+                pass
+        out = os.path.join(self._tmp, "look%d.png" % self._seq)
+        try:
+            _png, missing = AI.render_card(it, out, pw, ph, quick=True)
+        except Exception as e:                          # noqa: BLE001 - said in the editor
+            out, missing = "", ["(%s)" % e]
+        font = lk.get("font") or ""
+        pics = [{"name": os.path.basename(p["file"]), "turn": int(p.get("turn") or 0),
+                 "crop": list(p.get("crop") or [0, 0, 0, 0]), "fill": bool(p.get("fill")),
+                 "missing": not os.path.isfile(p["file"])} for p in it.pictures()]
+        self.set(look={"where": self._look[0], "i": self._look[1], "kind": it.kind, "label": it.label(),
+                       "text": it.text, "color": lk["color"], "bg": lk["bg"], "size": lk["size"],
+                       "place": lk["place"], "font": AI.font_name(font) if font else "",
+                       "font_missing": bool(font) and not os.path.isfile(font),
+                       "bg_file": os.path.basename(lk.get("bg_file") or ""),
+                       "bg_missing": bool(lk.get("bg_file")) and not os.path.isfile(lk["bg_file"]),
+                       "pics": pics, "max_pics": AI.LOOK_PICS, "crop_max": AI.CROP_MAX,
+                       "preview": out, "pw": pw, "ph": ph, "screen": "%d x %d" % (w, h),
+                       "missing": [os.path.basename(m) for m in missing if m]})
+
+    def _look_save(self, it, look, what=""):
+        from ...plugins.stern import attract_items as AI
+        it.look = AI.clean_look(look, it.kind, it.file)
+        if it.kind == "photo":
+            pics = it.look.get("pics") or []
+            if pics:
+                it.file = pics[0]["file"]
+        self._save(what)
+        self._look_paint()
+        return True
+
+    @rpc
+    def look_open(self, where, i):
+        """Open the look editor on a photo or text card (``where``: "round" or "set")."""
+        if self._rec is None:
+            return False
+        self._look = ("set" if where == "set" else "round", int(i))
+        self._look_paint()
+        return self._look is not None
+
+    @rpc
+    def look_close(self):
+        self._look = None
+        self.set(look=None)
+        return True
+
+    @rpc
+    def look_set(self, key, value):
+        """A plain setting of the look: ``color``, ``bg``, ``size``, ``place`` or (a text card's) ``text``."""
+        from ...plugins.stern import attract_items as AI
+        it = self._look_item()
+        if it is None or self.get("running"):
+            return False
+        if key == "text":
+            if it.kind != "text":
+                return False
+            t = AI.clean_text(value)
+            if not t or t == it.text:
+                return False
+            it.text = t
+            self._save("")
+            self._look_paint()
+            return True
+        if key not in ("color", "bg", "size", "place"):
+            return False
+        look = dict(it.look)
+        look[key] = value
+        return self._look_save(it, look)
+
+    @rpc
+    def look_file(self, what, action):
+        """The text card's font (``font``) or the slide's background picture (``bg_file``): ``pick`` or ``clear``."""
+        from ...plugins.stern import attract_items as AI
+        it = self._look_item()
+        if it is None or self.get("running") or what not in ("font", "bg_file"):
+            return False
+        look = dict(it.look)
+        if action == "clear":
+            if not look.pop(what, None):
+                return False
+            return self._look_save(it, look, "%s: %s" % (
+                it.label(), "the app's own font" if what == "font" else "no background picture"))
+        if what == "font":
+            start = _font_dir()
+            got = compat.filedialog.askopenfilename(title="Choose a font for the text card", initialdir=start,
+                                                    filetypes=FONT_TYPES)
+        else:
+            start = self.window.last_browse_dir("attract")
+            got = compat.filedialog.askopenfilename(title="Choose a background picture", filetypes=PHOTO_TYPES,
+                                                    initialdir=start if start and os.path.isdir(start) else "")
+        got = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not got:
+            return False
+        got = os.path.normpath(got)
+        if what == "font":
+            if os.path.splitext(got)[1].lower() not in AI.FONT_EXTS:
+                compat.messagebox.showinfo("Attract", "%s is not a font file (TTF or OTF)." % os.path.basename(got))
+                return False
+        else:
+            self.window.remember_browse_dir("attract", os.path.dirname(got))
+        look[what] = got
+        return self._look_save(it, look, "%s: %s %s" % (
+            it.label(), "font" if what == "font" else "background picture", os.path.basename(got)))
+
+    @rpc
+    def look_pic(self, n, action, value=None):
+        """A picture of the slide: ``add`` (several files), ``remove``, ``up``, ``down``, ``turn`` (value +90 or
+        -90), ``crop`` (value [left, top, right, bottom] percent) or ``fill`` (value true / false)."""
+        from ...plugins.stern import attract_items as AI
+        it = self._look_item()
+        if it is None or self.get("running"):
+            return False
+        pics = [dict(p) for p in it.pictures()]
+        look = dict(it.look)
+        n = int(n or 0)
+        if action == "add":
+            room = AI.LOOK_PICS - len(pics)
+            if room <= 0:
+                return False
+            start = self.window.last_browse_dir("attract")
+            got = compat.filedialog.askopenfilenames(title="Choose pictures for this slide", filetypes=PHOTO_TYPES,
+                                                     initialdir=start if start and os.path.isdir(start) else "")
+            files = list(got) if isinstance(got, (list, tuple)) else ([got] if got else [])
+            files = [os.path.normpath(f) for f in files if f][:room]
+            if not files:
+                return False
+            self.window.remember_browse_dir("attract", os.path.dirname(files[0]))
+            pics += [{"file": f} for f in files]
+        elif not 0 <= n < len(pics):
+            return False
+        elif action == "remove":
+            if it.kind == "photo" and len(pics) == 1:
+                return False                            # a photo slide keeps a picture: take the item off instead
+            pics.pop(n)
+        elif action in ("up", "down"):
+            m = n - 1 if action == "up" else n + 1
+            if not 0 <= m < len(pics):
+                return False
+            pics[n], pics[m] = pics[m], pics[n]
+        elif action == "turn":
+            pics[n]["turn"] = (int(pics[n].get("turn") or 0) + (90 if int(value or 90) > 0 else 270)) % 360
+        elif action == "crop":
+            pics[n]["crop"] = list(value or [0, 0, 0, 0])
+        elif action == "fill":
+            pics[n]["fill"] = bool(value)
+        else:
+            return False
+        look["pics"] = pics
+        if it.kind == "photo":
+            it.file = pics[0]["file"]
+        return self._look_save(it, look)
+
+    @rpc
+    def look_reset(self):
+        """The item drawn as it always was: white words on black, a photo alone and whole."""
+        it = self._look_item()
+        if it is None or self.get("running") or not it.look:
+            return False
+        return self._look_save(it, {}, "%s: back to the plain look" % it.label())
 
 
 TAB = AttractTab

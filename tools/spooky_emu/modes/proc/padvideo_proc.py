@@ -27,6 +27,8 @@ import traceback
 IN_LEFT, IN_RIGHT, IN_ACTION, IN_CLIP_DONE = 1, 2, 4, 8
 EV_CLIP_START, EV_CLIP_STOP, EV_PHASE_START, EV_PHASE_WON, EV_PHASE_LOST, EV_FINISHED = 1, 2, 3, 4, 5, 12
 STRAIGHT = 2
+TOTAL_MS = 3000                    # PAD-1849: the last frame and its total stay this long
+TOTAL_FADE_MS = 250                # the band fades in over this
 GATED = ("pulse", "future_pulse", "patter", "pulsed_patter", "schedule", "enable")
 #: drivers that only light something (SkeletonGame keeps flashers and lamp strings among its coils): never held back,
 #: never the kick
@@ -80,6 +82,8 @@ def library(pad_dir):
         L.pvm_draw_ms.restype = ctypes.c_double
         L.pvm_step_no.restype = ctypes.c_uint32
         L.pvm_atlas_file.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        if hasattr(L, "pvm_total"):    # PAD-1849: an older card's libpadvm has no total
+            L.pvm_total.argtypes = [ctypes.c_int32, ctypes.c_longlong, ctypes.c_int32]
         _LIB[0] = L
     except OSError as e:
         _LIB[1] = "%s: %s" % (p, e)
@@ -239,6 +243,10 @@ class Play(object):
         self.clip, self.clip_step, self.clip_done, self.clip_layer = -1, 0, False, None
         self.last_sub = -1
         self.ended = False
+        self.tot_at = 0.0             # PAD-1849: the play is over and its total is up since (time.time()), else 0
+        self.tot_pts = 0
+        self.tot_a = -1
+        self.tot_word = ""
         # the ball held, the flippers dead, the ball search waiting
         self.gate = Gate(g, self.log, (self.m.get("start") or [""])[0])
         try:
@@ -346,6 +354,12 @@ class Play(object):
             return None
         L, v = self.L, self.v
         now = time.time()
+        if self.tot_at:                # the total on the last frame, then the game has its screen back
+            if (now - self.tot_at) * 1000.0 >= TOTAL_MS:
+                self.finish(self.tot_word, False)
+                return self.tot_word
+            self.draw()
+            return None
         if now - self.search_t >= 2.0:
             self.search_t = now
             self.search(True)
@@ -391,8 +405,13 @@ class Play(object):
             self.log("vm %s: pays %d (%d x %d%s)" % (v["slug"], paid, L.pvm_score(), v["pay"][0],
                                                    ", its floor" if pts == v["pay"][1] and v["pay"][1] else ""))
             word = "won" if o == 1 else "lost"
-            self.finish(word, False)
-            return word
+            if not hasattr(L, "pvm_total"):
+                self.finish(word, False)
+                return word
+            self.stop_clip()
+            self.tot_at, self.tot_pts, self.tot_a, self.tot_word = now, paid, -1, word
+            self.log("vm %s: the play is over (%s): its total, %d points, stays on its last frame for %d ms" % (
+                v["slug"], word, paid, TOTAL_MS))
         self.draw()
         return None
 
@@ -400,7 +419,14 @@ class Play(object):
         import sdl2
         L = self.L
         sn = L.pvm_step_no()
-        if sn != self.last_sub and L.pvm_submit(self.fw, self.fh, 0 if L.pvm_cover() else STRAIGHT):
+        if self.tot_at:                # the band fading in: the same list again, a frame a fade
+            ms = (time.time() - self.tot_at) * 1000.0
+            a = 256 if ms >= TOTAL_FADE_MS else int(ms * 256 / TOTAL_FADE_MS)
+            if a != self.tot_a:
+                L.pvm_total(1, self.tot_pts, a)
+                if L.pvm_submit(self.fw, self.fh, 0 if L.pvm_cover() else STRAIGHT):
+                    self.tot_a = a
+        elif sn != self.last_sub and L.pvm_submit(self.fw, self.fh, 0 if L.pvm_cover() else STRAIGHT):
             self.last_sub = sn
         step = ctypes.c_uint32()
         px = L.pvm_take(ctypes.byref(step))

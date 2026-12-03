@@ -93,11 +93,13 @@ public static class PadVideo {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate IntPtr FTake(out uint step);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FCoils(int[] coils, int[] counts, int cap);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int FKick(int coil);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FTotal(int on, long points, int a256);
 
     static FLoad pLoad; static FStart pStart; static FInt pOffset, pGate; static FStep pStep; static FList pEvents, pCues;
     static FHash pHash; static FU pStepNo; static FI pScore, pOutcome, pCover; static FAtlas pAtlas; static FSubmit pSubmit;
     static FTake pTake; static FV pFree; static FD pDrawMs; static FL pDropped; static FCoils pCoils; static FKick pKick;
     static FI pHolder;
+    static FTotal pTotal;              // PAD-1849: null on an older card's libpadvm (no total)
     static bool bound, gateBound;
     static string bindErr = "";
 
@@ -119,6 +121,8 @@ public static class PadVideo {
             pOutcome = Fn<FI>(h, "pvm_outcome"); pCover = Fn<FI>(h, "pvm_cover"); pAtlas = Fn<FAtlas>(h, "pvm_atlas_file");
             pSubmit = Fn<FSubmit>(h, "pvm_submit"); pTake = Fn<FTake>(h, "pvm_take"); pFree = Fn<FV>(h, "pvm_free");
             pDrawMs = Fn<FD>(h, "pvm_draw_ms");
+            IntPtr tp = dlsym(h, "pvm_total");
+            pTotal = tp == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer(tp, typeof(FTotal)) as FTotal;
             bound = true;
         } catch (Exception e) { bindErr = lib + ": " + e.Message; return false; }
         try {   // padunity.so is in the process already (preloaded, or Mono's MonoPosixHelper on a dllmap title)
@@ -160,6 +164,11 @@ public static class PadVideo {
     static VideoPlayer vp;
     static int fw, fh;
     static uint lastSub = uint.MaxValue, heldAt;
+    const int TOTAL_MS = 3000, TOTAL_FADE_MS = 250;   // PAD-1849: the last frame and its total stay this long
+    static float totAt = -1f;          // the play is over and its total is up since (unscaled s), else -1
+    static long totPts;
+    static int totA = -1;
+    static string totWord = "";
     static AudioSource fx, bed;
     static List<AudioSource> muted = new List<AudioSource>();
     static readonly int[] evbuf = new int[4 * 64], cuebuf = new int[4 * 16];
@@ -218,7 +227,7 @@ public static class PadVideo {
         for (int i = 0; i < 3; i++) btn[i] = vf.Buttons[i].Length > 0 ? PadRuntime.FindSwitch(vf.Buttons[i]) : -1;
         on = m;
         began = t0 = lastSearch = statT = Time.unscaledTime;
-        steps = behind = frames = 0; drawMs = drawMax = 0; lastSub = uint.MaxValue; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
+        steps = behind = frames = 0; drawMs = drawMax = 0; lastSub = uint.MaxValue; totAt = -1f; totA = -1; nchg = 0; lastIn = 0; clip = -1; clipDone = false; finished = false;
         outcome = -1; paid = 0;
         // the ball held, the flippers dead, the ball search waiting, the game's music quiet
         if (gateBound) pGate(1);
@@ -299,6 +308,11 @@ public static class PadVideo {
     public static void Tick(PadRuntime r) {
         if (on == null) return;
         float now = Time.unscaledTime;
+        if (totAt >= 0f) {             // the total on the last frame, then the game has its screen back
+            if ((now - totAt) * 1000f >= TOTAL_MS) { var tm = on; Finish(r, totWord, false); r.EndVideo(tm, totWord); return; }
+            Draw();
+            return;
+        }
         if (now - lastSearch >= 2f) { lastSearch = now; Glue.SearchPause(true); if (flippersOff) Glue.FlippersKeepOff(); }
         long due = (long)((now - t0) * 60f);
         int more = 1;
@@ -333,10 +347,11 @@ public static class PadVideo {
             if (pts < vf.PayFloor) pts = vf.PayFloor;
             if (pts > 0) { paid = r.Score(pts); on.Total += paid; }
             Loader.Log("vm " + vf.Slug + ": pays " + paid + " (" + pScore() + " x " + vf.PayScale + (pts == vf.PayFloor && vf.PayFloor > 0 ? ", its floor" : "") + ")");
-            var m = on;
-            Finish(r, o == 1 ? "won" : "lost", false);
-            r.EndVideo(m, o == 1 ? "won" : "lost");
-            return;
+            string word = o == 1 ? "won" : "lost";
+            if (pTotal == null) { var m = on; Finish(r, word, false); r.EndVideo(m, word); return; }
+            if (clip >= 0) { clip = -1; StopClip(); }
+            totAt = now; totPts = paid; totA = -1; totWord = word;
+            Loader.Log("vm " + vf.Slug + ": the play is over (" + word + "): its total, " + paid + " points, stays on its last frame for " + TOTAL_MS + " ms");
         }
         Draw();
     }
@@ -345,7 +360,11 @@ public static class PadVideo {
         if (pCover == null) return;
         bool clipOurs = clip >= 0 && vp != null;
         uint sn = pStepNo();
-        if (sn != lastSub && pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) lastSub = sn;   // a new list only
+        if (totAt >= 0f) {             // the band fading in: the same list again, a frame a fade
+            float ms = (Time.unscaledTime - totAt) * 1000f;
+            int a = ms >= TOTAL_FADE_MS ? 256 : (int)(ms * 256f / TOTAL_FADE_MS);
+            if (a != totA) { pTotal(1, totPts, a); if (pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) totA = a; }
+        } else if (sn != lastSub && pSubmit(fw, fh, pCover() != 0 ? 0u : STRAIGHT) != 0) lastSub = sn;   // a new list only
         uint step;
         IntPtr px = pTake(out step);
         if (px != IntPtr.Zero && !clipOurs) {

@@ -30,6 +30,9 @@ int pvm_submit(int W, int H, uint32_t flags);
 uint8_t *pvm_take(uint32_t *step);
 double pvm_draw_ms(void);
 void pvm_free(void);
+void pvm_total(int32_t on, long long points, int32_t a256);
+
+#include "vm_total.h"
 
 #define IN_LEFT 1u
 #define IN_RIGHT 2u
@@ -243,6 +246,9 @@ static struct {
     long holds[64];
     int nholds;
     double draw_ms_sum;
+    double tot_at;                     /* PAD-1849: the play is over and its total is up since (now_s), else 0 */
+    long tot_pts;
+    int tot_a;                         /* the fade the last frame was drawn with */
 } P;
 
 static void read_replay(void)
@@ -284,6 +290,7 @@ static int play_begin(const char *why)
     pvm_start(C.seed, 0);
     P.steps = 0; P.last_sub = 0xffffffffu; P.last_in = 0; P.clip = -1; P.held = 0; P.nchg = 0; P.frames = 0;
     P.draw_ms_sum = 0;
+    P.tot_at = 0; P.tot_pts = 0; P.tot_a = -1;
     P.on = 1;
     P.t0 = now_s();
     say("%s: begins (%s) - %s, seed %u, %d of %d picture sheets, %s", C.slug, why, C.title, C.seed, okp, C.npics,
@@ -306,6 +313,7 @@ static void play_end(const char *why, const char *note)
         P.frames ? P.draw_ms_sum / P.frames : 0.0, note ? note : "");
     say("%s: END steps=%u hash=%016llx outcome=%d score=%d", C.slug, P.steps, (unsigned long long)pvm_hash(),
         pvm_outcome(), pvm_score());
+    P.tot_at = 0;
     pvm_free();
     free(P.rec);
     P.rec = NULL;
@@ -382,10 +390,27 @@ static int play_step(uint32_t (*buttons)(void))
     return more ? 1 : 0;
 }
 
+/* PAD-1849: the play is over: its last frame stays up for VMT_MS with "TOTAL" and the points it pays over it */
+static void play_total(long pts)
+{
+    P.tot_at = now_s(); P.tot_pts = pts; P.tot_a = -1;
+    pvm_total(1, pts, 0);
+    say("%s: the play is over: its total, %ld points, stays on its last frame for %u ms", C.slug, pts, VMT_MS);
+}
+
+/* 1 once the total has been up its VMT_MS */
+static int play_total_over(void)
+{
+    return P.tot_at > 0 && (now_s() - P.tot_at) * 1000.0 >= VMT_MS;
+}
+
 /* the newest list to the drawing thread, the newest finished frame back (W x H, `flags` as vm_host's), or NULL */
 static uint8_t *play_frame(int W, int H, uint32_t flags, uint32_t *st)
 {
-    if (pvm_step_no() != P.last_sub && pvm_submit(W, H, flags)) P.last_sub = pvm_step_no();
+    if (P.tot_at > 0) {                                 /* the total fading in: the same list again, a frame a fade */
+        int a = vmt_alpha256((unsigned long)((now_s() - P.tot_at) * 1000.0));
+        if (a != P.tot_a) { pvm_total(1, P.tot_pts, a); if (pvm_submit(W, H, flags)) P.tot_a = a; }
+    } else if (pvm_step_no() != P.last_sub && pvm_submit(W, H, flags)) P.last_sub = pvm_step_no();
     uint8_t *px = pvm_take(st);
     if (px) {
         P.frames++;

@@ -64,6 +64,11 @@ var holds := []
 var held := false
 var held_at := -1
 var ended := false
+var tot_at := 0.0               # PAD-1849: the play is over and its total is up since (s), else 0
+var tot_word := ""
+var tot_box: Control = null
+const TOTAL_MS := 3000
+const TOTAL_FADE_MS := 250
 
 
 static func read_files(d: String, slug: String) -> Dictionary:
@@ -257,6 +262,13 @@ func _process(_delta: float) -> void:
 		return
 	_gate()
 	var now := Time.get_ticks_msec() / 1000.0
+	if tot_at > 0.0:                 # the total on the last frame, then the game has its screen back
+		var ms := (now - tot_at) * 1000.0
+		tot_box.modulate.a = minf(1.0, ms / TOTAL_FADE_MS)
+		if ms >= TOTAL_MS:
+			finish(tot_word, false)
+			rt.end_video(m, tot_word)
+		return
 	var due := int((now - t0) * 60.0)
 	var more := 1
 	for k in range(4):
@@ -295,8 +307,8 @@ func _process(_delta: float) -> void:
 		m["total"] += paid
 		rt.plog("vm %s: pays %d (%d x %d)" % [v["slug"], paid, vm.call("info", 1), v["pay"][0]])
 		var word := "won" if o == 1 else "lost"
-		finish(word, false)
-		rt.end_video(m, word)
+		_draw()
+		_total(paid, word)
 		return
 	_draw()
 
@@ -378,6 +390,59 @@ func _events() -> void:
 			4: rt.plog("vm %s: step %d phase %d WON, health %d" % [v["slug"], sn, a, c])
 			5: rt.plog("vm %s: step %d phase %d LOST, %d tries left" % [v["slug"], sn, a, b])
 			12: rt.plog("vm %s: step %d FINISHED %s, score %d" % [v["slug"], sn, "WON" if a else "LOST", b])
+
+
+# n with a comma every three digits
+static func commas(n: int) -> String:
+	var d := str(absi(n))
+	var out := ""
+	while d.length() > 3:
+		out = "," + d.substr(d.length() - 3) + out
+		d = d.substr(0, d.length() - 3)
+	return ("-" if n < 0 else "") + d + out
+
+
+# PAD-1849 (Stern's own is PAD-1835): the play's last frame stays up for TOTAL_MS with a band across its middle,
+# "TOTAL" over the points it paid, fading in over TOTAL_FADE_MS
+func _total(paid: int, word: String) -> void:
+	player.stop()
+	player.visible = false
+	bed.stop()
+	var vs := get_viewport().get_visible_rect().size
+	var y0 := vs.y * 0.32
+	var bh := vs.y * 0.36
+	var e := maxf(2.0, vs.y * 0.006)
+	tot_box = Control.new()
+	tot_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tot_box.modulate.a = 0.0
+	var band := ColorRect.new()
+	band.color = Color(0, 0, 1.0 / 255.0, 0.78)
+	band.position = Vector2(0, y0)
+	band.size = Vector2(vs.x, bh)
+	tot_box.add_child(band)
+	for y in [y0, y0 + bh - e]:
+		var edge := ColorRect.new()
+		edge.color = Color8(255, 210, 40)
+		edge.position = Vector2(0, y)
+		edge.size = Vector2(vs.x, e)
+		tot_box.add_child(edge)
+	var rows := [["TOTAL", Color.WHITE, 0.08, 0.26], [commas(paid), Color8(255, 210, 40), 0.36, 0.52]]
+	for r in rows:
+		var l := Label.new()
+		l.text = r[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_color_override("font_color", r[1])
+		l.add_theme_font_size_override("font_size", maxi(8, int(bh * r[3] * 0.8)))
+		l.position = Vector2(0, y0 + bh * r[2])
+		l.size = Vector2(vs.x, bh * r[3])
+		tot_box.add_child(l)
+	layer.add_child(tot_box)
+	tot_word = word
+	tot_at = Time.get_ticks_msec() / 1000.0
+	rt.plog("vm %s: the play is over (%s): its total, %d points, stays on its last frame for %d ms" % [v["slug"],
+		word, paid, TOTAL_MS])
 
 
 # the coil named after the holder that started the play (its switch "vuk" -> Coils.VUK), else -1

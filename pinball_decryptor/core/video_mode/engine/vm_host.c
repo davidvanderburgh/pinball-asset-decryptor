@@ -36,6 +36,8 @@
  *   pvm_frame(W, H, flags)       draw the newest list now, on the caller's thread; returns its pixels
  *                                (PVM_FLIP_Y: rows bottom up, as a Unity texture takes them; PVM_STRAIGHT: straight
  *                                alpha out, for a runtime that blends straight)
+ *   pvm_total(on, points, a256)  PAD-1849: every frame drawn from now carries the play's total over its last list
+ *                                ("TOTAL" and the points, vm_total.h), the band at a256 of 256 (its fade in); 0 = off
  *   pvm_draw_ms()                the last frame's drawing time
  *   pvm_free()                   atlases and frame given back (the play is over)
  */
@@ -48,6 +50,7 @@
 #include <stddef.h>
 
 #include "vm_engine.h"
+#include "vm_total.h"
 
 #if defined(_WIN32)
 #define PVM_API __declspec(dllexport)
@@ -92,7 +95,10 @@ PVM_API int pvm_load(const uint8_t *pack, uint32_t len)
     return vm_load(&pvm_e, pack, len);
 }
 
-PVM_API void pvm_start(uint32_t seed, int32_t level) { vm_start(&pvm_e, seed, level); }
+/* PAD-1849: the play's total over its last frame (pvm_total), read by draw_list on whichever thread draws */
+static volatile int pvm_tot_on, pvm_tot_a256;
+static volatile long long pvm_tot_pts;
+PVM_API void pvm_start(uint32_t seed, int32_t level) { pvm_tot_on = 0; vm_start(&pvm_e, seed, level); }
 PVM_API void pvm_set_audio_offset(int32_t ms) { vm_set_audio_offset(&pvm_e, ms); }
 PVM_API int32_t pvm_outcome(void) { return pvm_e.outcome; }
 PVM_API int pvm_step(uint32_t input) { return vm_step(&pvm_e, input); }
@@ -165,6 +171,7 @@ static void stop_thread(void);
 PVM_API void pvm_free(void)
 {
     stop_thread();
+    pvm_tot_on = 0;
     for (int i = 0; i < PVM_ATLASES; i++) { free(pvm_at[i].px); pvm_at[i].px = NULL; pvm_at[i].w = pvm_at[i].h = 0; }
     free(pvm_fb); pvm_fb = NULL; pvm_fb_cap = 0;
 }
@@ -330,6 +337,42 @@ static double now_ms(void)
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
+/* PAD-1849: the total's band over the stage (vm_total.h): "TOTAL" over the points, each font px a box */
+typedef struct { const target *t; float x, y, k; px4 c; } tot_pen;
+static void tot_put(void *ctx, int x, int y)
+{
+    const tot_pen *p = (const tot_pen *)ctx;
+    draw_rect(p->t, p->x + (float)x * p->k, p->y + (float)y * p->k, p->x + (float)(x + 1) * p->k,
+              p->y + (float)(y + 1) * p->k, p->c, 0);
+}
+static void tot_words(const target *t, const char *s, float W, float y, float h, uint32_t rgb, float a)
+{
+    float wide = (float)vmt_width(s), k = h / (float)VMT_GH;
+    tot_pen p;
+    if (wide * k > W * 0.92f) k = W * 0.92f / wide;
+    p.t = t; p.k = k; p.x = (W - wide * k) / 2.0f; p.y = y + (h - (float)VMT_GH * k) / 2.0f;
+    p.c = col(rgb << 8 | 0xffu, a);
+    vmt_text(s, tot_put, &p);
+}
+static void draw_total(const target *t, float W, float H)
+{
+    float a = (float)pvm_tot_a256 / 256.0f, y0 = H * 0.32f, bh = H * 0.36f, e = H * 0.006f;
+    char num[40];
+    vmt_points(pvm_tot_pts, num, sizeof num);
+    draw_rect(t, 0, y0, W, y0 + bh, col(VMT_RGB_BAND << 8 | 0xffu, 0.78f * a), 0);
+    draw_rect(t, 0, y0, W, y0 + e, col(VMT_RGB_EDGE << 8 | 0xffu, a), 0);
+    draw_rect(t, 0, y0 + bh - e, W, y0 + bh, col(VMT_RGB_EDGE << 8 | 0xffu, a), 0);
+    tot_words(t, VMT_WORDS, W, y0 + bh * 0.10f, bh * 0.26f, VMT_RGB_WORDS, a);
+    tot_words(t, num, W, y0 + bh * 0.44f, bh * 0.42f, VMT_RGB_EDGE, a);
+}
+
+PVM_API void pvm_total(int32_t on, long long points, int32_t a256)
+{
+    pvm_tot_pts = points;
+    pvm_tot_a256 = a256 < 0 ? 0 : a256 > 256 ? 256 : a256;
+    pvm_tot_on = on != 0;
+}
+
 /* list l into fb (W x H RGBA), the backend's rules; returns the milliseconds it took */
 static double draw_list(const pm_vm_list *l, uint8_t *pvm_fb, int W, int H, uint32_t flags)
 {
@@ -363,6 +406,7 @@ static double draw_list(const pm_vm_list *l, uint8_t *pvm_fb, int W, int H, uint
         }
     }
     if (l->frame.flash & 0xffu) draw_rect(&t, 0, 0, sw, sh, col(l->frame.flash, 1.0f), 0);
+    if (pvm_tot_on) draw_total(&t, sw, sh);     /* PAD-1849 */
     if (flags & PVM_STRAIGHT) {
         /* straight alpha for a runtime whose blend is SRC_ALPHA, ONE_MINUS_SRC_ALPHA: light an additive quad left on
          * a clear part keeps by taking its brightest channel as its alpha */

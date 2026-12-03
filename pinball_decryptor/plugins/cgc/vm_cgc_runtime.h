@@ -84,6 +84,10 @@ static vm_engine vmc_e;
 static vm_dots_pic vmc_pics[VMD_MAX_PICS];
 static vm_dots_cfg vmc_cfg;
 static uint8_t vmc_dots[VMD_W * VMD_H * 3];
+/* PAD-1849: won or lost, the play's last dots stay VMT_MS (vm_total.h) with the points it pays over them, the game
+ * still frozen, before it pays and the game goes on (when; 0 not) */
+static unsigned long vmc_tot_at;
+static const char *vmc_tot_word;
 static int vmc_ready, vmc_on;
 static unsigned long vmc_t0, vmc_steps, vmc_hold_since;
 static int32_t vmc_clip = -1;
@@ -479,6 +483,7 @@ static void vmc_end(const char *why, int pay)
 {
     uint64_t paid = 0;
     vmc_on = 0;
+    vmc_tot_at = 0;
     vmc_freeze_end();
     if (pay && vmc_py.points > 0) {
         paid = (uint64_t)vmc_py.points;
@@ -536,8 +541,15 @@ static void vmc_frame(void)
         vmc_settled = settled;
         if (!vmc_on) return;
     }
-    if (vmc_outside()) { vmc_end("CGC's menu came up", 0); return; }
+    /* an end from outside while the total is up: the play was over, so it pays what the total showed (in a game) */
+    if (vmc_outside()) { vmc_end("CGC's menu came up", vmc_tot_at != 0); return; }
     if (!vmc_in_game()) { vmc_end("the game is over", 0); return; }
+    if (vmc_tot_at) {                                  /* PAD-1849: its total on its last dots, then it pays */
+        if (now - vmc_tot_at >= VMT_MS) { vmc_end(vmc_tot_word, 1); return; }
+        vm_dots_render(&vmc_e, vmc_pics, VMD_MAX_PICS, &vmc_cfg, vmc_dots);
+        vmt_dots(vmc_dots, vmc_py.points > 0 ? (long long)vmc_py.points : 0, vmt_alpha256(now - vmc_tot_at), 0, 0);
+        return;
+    }
     due = (now - vmc_t0) * 60ul / 1000ul;
     for (k = 0; k < VMC_STEPS_PER_FRAME && vmc_steps < due && more; k++) {
         uint32_t in;
@@ -554,7 +566,13 @@ static void vmc_frame(void)
     }
     if (vmc_steps + VMC_STEPS_PER_FRAME < due && !vmc_held) vmc_t0 = now - vmc_steps * 1000ul / 60ul;
     vm_dots_render(&vmc_e, vmc_pics, VMD_MAX_PICS, &vmc_cfg, vmc_dots);
-    if (!more) vmc_end(vmc_e.outcome == 1 ? "won" : "lost", 1);
+    if (!more) {                                     /* PAD-1849: its total first */
+        vmc_tot_word = vmc_e.outcome == 1 ? "won" : "lost";
+        vmc_tot_at = now ? now : 1;
+        vmt_dots(vmc_dots, vmc_py.points > 0 ? (long long)vmc_py.points : 0, 0, 0, 0);
+        vmc_log("vm %s: the play is over (%s): its total, %lld points, stays on its last dots for %u ms", VMC_SLUG,
+                vmc_tot_word, vmc_py.points > 0 ? (long long)vmc_py.points : 0LL, VMT_MS);
+    }
 }
 
 /* ------------------------------------------------------------------ drawing on the LCD -- */

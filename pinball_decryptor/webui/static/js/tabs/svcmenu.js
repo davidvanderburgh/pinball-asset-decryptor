@@ -538,7 +538,7 @@ function MenuMap({ lay, onOpen }) {
       if (how === "inside") { p.in = t.id; p.under = t.under; }
       else { p.in = t.in; p.under = t.under; }
       const at = ps.indexOf(t);
-      ps.splice(how === "inside" ? ps.length : at, 0, p);
+      ps.splice(how === "inside" ? ps.length : how === "after" ? at + 1 : at, 0, p);
     }
     for (const q of ps) if (q.in === p.id) q.under = p.under;        // its folders go with it
     save(home, machine, ps, "page:" + p.id);
@@ -644,11 +644,16 @@ function MenuMap({ lay, onOpen }) {
     const me = byId(drag.id), t = byId(to.slice(3));
     return !!(me && t && me.id !== t.id && (me.in || null) === (t.in || null) && me.under === t.under);
   };
+  // Simon (2026-12-03: "I still cant move a folder 'up' by dragging - accessibility, can't put it above custom code or
+  // in between that and another folder"): the top edge of a folder puts the dragged one above it, the bottom edge
+  // below it (beside it, in the same list); the middle swaps with a folder beside it, or puts it inside another
   const howAt = (e, to) => {
-    if (sibling(to)) return "swap";
     if (!to.startsWith("pg:")) return "inside";
     const r = e.currentTarget.getBoundingClientRect();
-    return e.clientY - r.top < r.height * 0.35 ? "before" : "inside";
+    const at = (e.clientY - r.top) / r.height;
+    if (at < 0.3) return "before";
+    if (at > 0.7) return "after";
+    return sibling(to) ? "swap" : "inside";
   };
   const whyNot = (to, how) => (drag.kind === "set" ? whySet(to, drag.key)
     : whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how));
@@ -678,7 +683,7 @@ function MenuMap({ lay, onOpen }) {
   const ring = (to) => {
     if (warning && warning.at === to && Date.now() - warning.n < 1400) return "deny";
     if (!drag) return "";
-    if (over && over.to === to) return over.bad ? "deny-over" : over.how === "before" ? "over-before" : "over";
+    if (over && over.to === to) return over.bad ? "deny-over" : over.how === "before" ? "over-before" : over.how === "after" ? "over-after" : "over";
     if (drag.kind === "set") return canTake(to, drag.key) ? "can" : "full";
     return canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside") || canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "before") ? "can" : "full";
   };
@@ -763,7 +768,8 @@ function MenuMap({ lay, onOpen }) {
       ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press
           <b>Example layout</b> to see every setting in place.</p>` : null}
     <p class="small muted">Two places in the machine's menu, top first. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""}, and
-      folders go ${FOLDER_DEPTH} deep. Drop a folder on one beside it to swap them, or on another folder to put it inside.
+      folders go ${FOLDER_DEPTH} deep. Drop a folder on the top or bottom edge of another to put it above or below it, on the middle of one beside it to
+      swap them, or on the middle of another folder to put it inside.
       Click a name to rename it. On the machine a list shows its folders first, then its settings.</p>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}

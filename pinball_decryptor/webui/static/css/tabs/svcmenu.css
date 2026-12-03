@@ -177,6 +177,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-wrap .mm-scroll { flex: 1 1 auto; min-width: 0; }
 .mm-folder { flex: none; opacity: .85; }
 .mm-node.over-before { box-shadow: 0 -4px 0 0 #4cc47c; }
+.mm-node.over-after { box-shadow: 0 4px 0 0 #4cc47c; }
 .mm-pool { flex: 0 0 220px; box-sizing: border-box; padding: 10px; border: 1px solid var(--line-2, #555); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 8px; }
 .mm-pool.over, .mm-pool.can { box-shadow: 0 0 0 3px #4cc47c88; }
 .mm-pool-hd { display: flex; align-items: center; gap: 8px; }

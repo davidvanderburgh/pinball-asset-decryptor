@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in the app didn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Report a problem** in the app's top bar is usually faster: it sends the log and your card's details for you.
+        Never attach a game image, update file or extracted assets here. They are the manufacturer's copyrighted work.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the top bar of the app, such as v1.707.16.
+      placeholder: v1.707.16
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and code version
+      placeholder: Godzilla (Stern Spike 2), 1.99
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The steps, in order, so someone else can do the same.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Paste any error message, and screenshots if they help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Optional. The app's log around the problem.
+      render: text

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or share a mod
+    url: https://discord.gg/343hTHykka
+    about: The PAD Discord server is the quickest place to get help.
+  - name: Report a security problem privately
+    url: https://github.com/davidvanderburgh/pinball-asset-decryptor/security/advisories/new
+    about: Please don't post security problems in a public issue.

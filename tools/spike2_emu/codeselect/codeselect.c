@@ -54,7 +54,7 @@
 #include "settings.h"
 #include "gstclip.h"
 
-#define VERSION "3.2"
+#define VERSION "3.3"           /* Simon (2026-12-03): 3.3 reads edition=pad|... */
 
 /* the card's paths.  Stern's unless the build says otherwise: the JJP build
  * (make PLATFORM=jjp) puts the selector under /jjpe/gen1/padselect and its
@@ -1622,13 +1622,56 @@ static int home_card(const struct conf *c, int opened)
  * button is read: the operator chose in the game's menu, and this boot is the
  * next power-up.  Whatever cannot be read boots edition 1, which is what the
  * game's own default says too.  Exit 0 with the choice written, as a confirm. */
+/* Simon (2026-12-03): the runtime's settings file (pad_mode_runtime.c MSET_STATE), "<key> <value>" a line, written
+ * whenever the operator changes one of PAD's shared settings - on sub-pages EDITION is one of them, so it takes no
+ * spare row of its own. CODESELECT_PAD_STATE names another file (the tests). 0 = *v read */
+#define ED_PAD_STATE "/dump/pad_settings.state"
+static int pad_state_value(const char *key, int *v, char *from, size_t fromsz, char *why, size_t whysz)
+{
+    const char *path = getenv("CODESELECT_PAD_STATE");
+    char line[256];
+    size_t klen = strlen(key);
+    FILE *f;
+    if (!path || !*path) path = ED_PAD_STATE;
+    snprintf(from, fromsz, "%s", path);
+    f = fopen(path, "r");
+    if (!f) {
+        snprintf(why, whysz, "%s: %s", path, strerror(errno));
+        return -1;
+    }
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, key, klen) && line[klen] == ' ') {
+            char *end;
+            long n = strtol(line + klen + 1, &end, 10);
+            if (end != line + klen + 1) {
+                fclose(f);
+                *v = (int)n;
+                return 0;
+            }
+        }
+    }
+    fclose(f);
+    snprintf(why, whysz, "%s has no %s line yet", path, key);
+    return -1;
+}
+
 static int edition_boot(const struct opts *o, const struct conf *c)
 {
     char why[400] = "", from[600] = "";
     struct conf_bags bags;
-    int v = -1, boot = 0;
+    int v = -1, boot = 0, got;
     memset(&bags, 0, sizeof bags);
-    if (nvm_read_value(c->ed_store, c->ed_key, &v, from, sizeof from, why, sizeof why) == 0) {
+    got = c->ed_pad ? pad_state_value(c->ed_name, &v, from, sizeof from, why, sizeof why)
+                    : nvm_read_value(c->ed_store, c->ed_key, &v, from, sizeof from, why, sizeof why);
+    if (got != 0 && c->ed_pad) {
+        /* no value yet (never changed in the service menu): the edition the card starts on */
+        sel_log("edition: no EDITION in PAD's settings file (%s); the card's default, edition %d, boots",
+                why[0] ? why : "unread", c->ed_default);
+        v = c->ed_default;
+        got = 0;
+        snprintf(from, sizeof from, "the card's default");
+    }
+    if (got == 0) {
         if (v >= 1 && v <= c->ed_values && v <= c->n) {
             boot = v - 1;
             sel_log("edition: the machine's EDITION is %d of %d (%s)", v, c->ed_values, from);

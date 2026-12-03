@@ -402,6 +402,11 @@ struct conf {
     unsigned char ed_key[20];      /* ...EDITION's SHA1 key... */
     int ed_key_set;                /* ...(1 when a valid one was given)... */
     int ed_values;                 /* ...and how many editions (0 = not an editions card) */
+    /* Simon (2026-12-03): edition=pad|<key>|<n>|<default> - EDITION kept as one of PAD's shared settings, its pick read
+     * from the runtime's settings file (ED_PAD_STATE, "<key> <value>" lines) instead of the game's NVM mirror */
+    int ed_pad;                    /* 1 for that kind... */
+    char ed_name[CONF_STR];        /* ...the setting's key in the file ("edition")... */
+    int ed_default;                /* ...and the edition booted while the file has no value for it (1..n) */
     int mixer_volume;  /* mixer_volume= 0..63 (-1 when absent = leave the mixer alone) */
     int volume_max;    /* volume_max= 0..100 (-1 when absent = the build's ceiling) */
     char theme[CONF_STR];          /* theme= ("" when absent = the default) */

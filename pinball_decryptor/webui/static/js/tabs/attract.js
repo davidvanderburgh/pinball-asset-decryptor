@@ -4,7 +4,7 @@
 // flipper sounds (kept by the Audio tab) are set here too. Python half: webui/tabs/attract.py.
 
 import { html, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Spinner, tip, call, cx,
-         openMenu } from "../core/ui.js";
+         openMenu, Modal, Seg, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { FilePlay, FileEq } from "./audio.js";
 
@@ -29,6 +29,19 @@ const T = {
   codeSeconds: "How long it stays on the screen, in seconds. A clip at 0 plays to its end (at most 20 minutes).",
   sound: "What the machine plays while this is on the screen: nothing, a clip's own sound, or a sound file of "
     + "yours (music under a photo or a text card). It stops when the item ends.",
+  look: "Change how it looks: the font and colors, a background, and pictures you can turn, crop and put "
+    + "several of on one slide.",
+  font: "The font the words are drawn in. Pick any TTF or OTF font on this PC.",
+  size: "How big the words are. Large fills the width.",
+  place: "Where the words go. With pictures on the card, Top and Bottom put the words beside them and Middle puts "
+    + "them over the pictures.",
+  bgFile: "A picture that fills the whole background, its edges cut to fit.",
+  turn: "Turn the picture a quarter turn.",
+  crop: "How much to cut off each side, in percent of the picture: left, top, right, bottom.",
+  fill: "On: the picture fills its space and its edges are cut. Off: the whole picture shows, with bars of the "
+    + "background color.",
+  addPics: "Put more pictures on this slide. They are laid out side by side, or two by two for four.",
+  reset: "Go back to the plain look: white words on black, or the photo alone.",
 };
 
 // PAD-1747: the item's sound: silent, a clip's own, or a sound file
@@ -45,6 +58,126 @@ function SoundButton({ it, running, rpc }) {
       it.sound === "own" ? "Its own sound" : it.sound ? it.sound_label : "Silent"}${it.sound_missing ? " (not on this PC)" : ""}<//>`;
 }
 
+
+const SIZES = [{ value: "large", label: "Large" }, { value: "medium", label: "Medium" }, { value: "small", label: "Small" }];
+const PLACES = [{ value: "top", label: "Top" }, { value: "middle", label: "Middle" }, { value: "bottom", label: "Bottom" }];
+
+// PAD-1843: a colour box that sends its colour once the picker closes
+function Colour({ value, title, disabled, onPick }) {
+  return html`<label class="at-swatch" ...${tip(title)}>
+    <input type="color" value=${value} disabled=${disabled} aria-label=${title}
+      onChange=${(e) => onPick(e.target.value)} />
+    <span class="chip-c" style=${`background:${value}`}></span>
+  </label>`;
+}
+
+function PicRow({ p, n, count, L, running }) {
+  const pic = (a, v) => call("attract.look_pic", n, a, v);
+  const crop = (k) => (v) => {
+    const c = [...p.crop];
+    c[k] = Math.max(0, Math.min(L.crop_max, parseInt(v, 10) || 0));
+    pic("crop", c);
+  };
+  const sides = ["Left", "Top", "Right", "Bottom"];
+  return html`<div class=${cx("at-pic", p.missing && "bad")}>
+    <div class="row">
+      <span class="muted small">${n + 1}.</span>
+      <span class="at-name">${p.name}${p.missing ? html` <span class="bad small">(not on this PC)</span>` : null}</span>
+      <span class="sp"></span>
+      <${Button} size="sm" kind="ghost" icon="undo" title=${T.turn + " (to the left)"} disabled=${running} onClick=${() => pic("turn", -90)} />
+      <${Button} size="sm" kind="ghost" icon="redo" title=${T.turn + " (to the right)"} disabled=${running} onClick=${() => pic("turn", 90)} />
+      <${Button} size="sm" kind="ghost" icon="up" title="Earlier on the slide" disabled=${running || n === 0} onClick=${() => pic("up")} />
+      <${Button} size="sm" kind="ghost" icon="down" title="Later on the slide" disabled=${running || n === count - 1} onClick=${() => pic("down")} />
+      <${Button} size="sm" kind="ghost" icon="x" title="Take this picture off the slide"
+        disabled=${running || (L.kind === "photo" && count === 1)} onClick=${() => pic("remove")} />
+    </div>
+    <div class="row small">
+      <span class="muted" ...${tip(T.crop)}>Crop %</span>
+      ${sides.map((side, k) => html`<${Field} sm type="number" width="62px" min=${0} max=${L.crop_max}
+        value=${String(p.crop[k])} title=${`${side}: ${T.crop}`} disabled=${running} onCommit=${crop(k)} />`)}
+      <span class="sp"></span>
+      ${p.turn ? html`<${Chip} sm>turned ${p.turn}°<//>` : null}
+      <${Check} checked=${p.fill} disabled=${running} title=${T.fill} label="Fill its space"
+        onChange=${(v) => pic("fill", v)} />
+    </div>
+  </div>`;
+}
+
+function LookEditor({ s }) {
+  const L = s.look;
+  const running = s.running;
+  const set = (k) => (v) => call("attract.look_set", k, v);
+  const close = () => call("attract.look_close");
+  const isText = L.kind === "text";
+  const pics = L.pics || [];
+  const footer = html`<${Button} kind="ghost" icon="undo" title=${T.reset} disabled=${running}
+      onClick=${() => call("attract.look_reset")}>Plain look<//>
+    <span class="sp"></span>
+    <${Button} kind="primary" onClick=${close}>Done<//>`;
+  return html`<${Modal} title=${isText ? "Text card look" : "Photo slide look"} icon="brush" wide cls="at-look-modal"
+      onClose=${close} footer=${footer}>
+    <div class="at-look">
+      <div class="at-look-prev">
+        ${L.preview ? html`<img src=${mediaUrl(L.preview)} width=${L.pw} height=${L.ph} alt="The slide as it shows" />` : null}
+        <span class="small muted">How it shows on the machine's screen (${L.screen}).</span>
+        ${L.missing && L.missing.length ? html`<${Note} kind="warn">Not on this PC, so left off: ${L.missing.join(", ")}<//>` : null}
+      </div>
+      <div class="at-look-side">
+        ${isText ? html`<section class="stack">
+          <span class="h3">Words</span>
+          <textarea class="at-text" rows="3" disabled=${running}
+            onChange=${(e) => set("text")(e.target.value)}>${L.text}</textarea>
+          <div class="row">
+            <span class="small muted at-lbl">Font</span>
+            <span class=${cx("at-name", L.font_missing && "bad")}>${L.font || "The app's own"}${L.font_missing ? " (not on this PC)" : ""}</span>
+            <span class="sp"></span>
+            <${Button} size="sm" icon="text" title=${T.font} disabled=${running} onClick=${() => call("attract.look_file", "font", "pick")}>Choose font…<//>
+            ${L.font ? html`<${Button} size="sm" kind="ghost" icon="x" title="Use the app's own font" disabled=${running}
+              onClick=${() => call("attract.look_file", "font", "clear")} />` : null}
+          </div>
+          <div class="row">
+            <span class="small muted at-lbl">Color</span>
+            <${Colour} value=${L.color} title="The color of the words" disabled=${running} onPick=${set("color")} />
+            <span class="small muted at-lbl" ...${tip(T.size)}>Size</span>
+            <${Seg} value=${L.size} options=${SIZES} disabled=${running} onChange=${set("size")} />
+          </div>
+          <div class="row">
+            <span class="small muted at-lbl" ...${tip(T.place)}>Place</span>
+            <${Seg} value=${L.place} options=${PLACES} disabled=${running} onChange=${set("place")} />
+          </div>
+        </section>` : null}
+        <section class="stack">
+          <span class="h3">Background</span>
+          <div class="row">
+            <span class="small muted at-lbl">Color</span>
+            <${Colour} value=${L.bg} title="The background color" disabled=${running} onPick=${set("bg")} />
+            <span class="small muted at-lbl" ...${tip(T.bgFile)}>Picture</span>
+            <span class=${cx("at-name", L.bg_missing && "bad")}>${L.bg_file || "None"}</span>
+            <span class="sp"></span>
+            <${Button} size="sm" icon="image" title=${T.bgFile} disabled=${running} onClick=${() => call("attract.look_file", "bg_file", "pick")}>Choose…<//>
+            ${L.bg_file ? html`<${Button} size="sm" kind="ghost" icon="x" title="No background picture" disabled=${running}
+              onClick=${() => call("attract.look_file", "bg_file", "clear")} />` : null}
+          </div>
+        </section>
+        <section class="stack">
+          <span class="h3">Pictures <span class="muted small">${pics.length} of ${L.max_pics}</span></span>
+          ${pics.map((p, n) => html`<${PicRow} p=${p} n=${n} count=${pics.length} L=${L} running=${running} />`)}
+          <div class="row">
+            <${Button} size="sm" icon="plus" title=${T.addPics} disabled=${running || pics.length >= L.max_pics}
+              onClick=${() => call("attract.look_pic", 0, "add")}>Add pictures…<//>
+          </div>
+        </section>
+      </div>
+    </div>
+  <//>`;
+}
+
+function LookButton({ it, where, running }) {
+  if (it.kind === "clip") return null;
+  return html`<${Button} size="sm" kind="ghost" icon="brush" cls=${cx("at-look", it.styled && "on")} title=${T.look}
+    disabled=${running} onClick=${() => call("attract.look_open", where, it.i)}>Look…<//>`;
+}
+
 function CodeRow({ it, n, last, running }) {
   return html`<div class=${cx("at-row at-item", it.missing && "bad")}>
     <span class="muted small">${n + 1}.</span>
@@ -57,6 +190,7 @@ function CodeRow({ it, n, last, running }) {
     <span class="small muted">seconds</span>
     <${Field} sm type="number" width="72px" min=${it.kind === "clip" ? 0 : 1} max=${1200} value=${String(it.seconds)}
       title=${T.codeSeconds} disabled=${running} onCommit=${(v) => call("attract.code_seconds", it.i, v)} />
+    <${LookButton} it=${it} where="set" running=${running} />
     <${SoundButton} it=${it} running=${running} rpc="attract.code_sound" />
     <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${running || n === 0} onClick=${() => call("attract.code_move", it.i, -1)} />
     <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${running || last} onClick=${() => call("attract.code_move", it.i, 1)} />
@@ -141,6 +275,7 @@ function ItemRow({ it, running, onDragStart, onDrop, dragging }) {
     <span class="small muted">seconds</span>
     <${Field} sm type="number" width="64px" min=${it.kind === "clip" ? 0 : 1} max=${120} value=${String(it.seconds)}
       title=${T.seconds} disabled=${running} onCommit=${(v) => call("attract.set_seconds", it.i, v)} />
+    <${LookButton} it=${it} where="round" running=${running} />
     <${SoundButton} it=${it} running=${running} rpc="attract.set_sound" />
     <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${running} onClick=${() => call("attract.move", it.i, -1)} />
     <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${running} onClick=${() => call("attract.move", it.i, 1)} />
@@ -230,5 +365,6 @@ export default function AttractTab() {
     <${Card} title="Flipper sounds" sub=${T.flipper}>
       <${FlipperSounds} />
     <//>
+    ${s.look ? html`<${LookEditor} s=${s} />` : null}
   </div>`;
 }

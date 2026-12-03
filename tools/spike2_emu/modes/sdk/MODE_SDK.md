@@ -8407,7 +8407,7 @@ board and bit, so a replay there needs it; a trace with that line is a Spike 3 g
 **The game's random draws (PAD-1825).** Each game draws from one seed, and the trace keeps it on the line
 after the game's start: `[rand] 325086 ms seed 2946157335`. A replay hands the rig that seed (the recording's
 `replay_seed`, put in `/dump/pad_replay_seed`), so the game picks what the machine picked: its start film, its
-screen clips, the modes' random picks. Two things draw:
+screen clips. Two things draw:
 
 - **The game's own generator.** The Spike 2 and Spike 3 framework keeps one TinyMT32 generator that the game's picks come
   from (Godzilla LE 1.16: at 0x714990, 168 places draw from it). The game seeds it once at boot, from the clock
@@ -8418,8 +8418,7 @@ screen clips, the modes' random picks. Two things draw:
   keeps beside it is set from the seed too.
 - **`rand()`.** The C library's, used by the engine (a shuffle). Its slot in the game program points at the
   runtime: in a game each place that calls it draws from its own stream made from the seed, so a place's
-  draws do not depend on how the PC's frames interleave with the machine's. The runtime's own random picks
-  (clip variants, songs at random) are one more such stream.
+  draws do not depend on how the PC's frames interleave with the machine's.
 
 On the machine the seed is new each game (from the clock), so the game is as random as before. A port's
 `value random_seeded 0` leaves the draws the game's own. mode.log says `random draws: game N seed S (new)` at
@@ -8442,5 +8441,30 @@ generator. That was found on all 20 Spike 3 builds tried (Pokémon LE 0.82: init
 A Spike 3 game can load at a different address on each run, so each place that calls `rand()` is known by its
 address inside the game program. Spike 3 has no small LCG beside the generator. `s3replay.sh` hands the rig the
 seed as `replayrun.sh` does. Every rig boot (`watch.sh`, `s3run.sh`) removes a seed a cut-short replay left
-behind, so an ordinary run never takes a replay's draws. Not covered: generators a game seeds from the clock for one pick of its own (a local
-one on the stack).
+behind, so an ordinary run never takes a replay's draws. Not covered: generators a game seeds from the clock for
+one pick of its own (a local one on the stack).
+
+**Random picks and saved progress (PAD-1824).** The runtime's own random picks (a clip variant, a sound slot's file,
+a jukebox song) come from a seed of their own each game, drawn at the game's start; each picker draws from a stream of
+its own, so one picking more often does not move another's picks. A mode's saved progress (Mystery Video's
+turn counter, a mode's best) is read from `/dump/pad_saved_progress`, each player's own. The trace writes
+both at each game's start, after `[swstate]`:
+
+```
+[picks] 77579 ms seed 5eed1824 counts 159 0 0 0 clips 10:1
+[saved] 77579 ms u67c866452cb84a1f8e0ad78cc096fbfd vm_mystery:next 3
+[owner] 77579 ms 1 u67c866452cb84a1f8e0ad78cc096fbfd
+```
+
+`[picks]` is the seed and what carries over from the last game (the pickers' sizes and each one's last pick,
+so a bag that never plays the same clip twice in a row stays that way). `[saved]` is the store as the game
+began, a line a value; its owner is a player's Insider login (`u` and 32 hex) or `p1`..`p4`. `[owner]` says
+whose store a player's is, again whenever a login changes in the game. A co-op player's first ball can
+write a new `[picks]` line.
+
+A replay hands these to the rig before it boots (replayplan.py): `/dump/pad_replay_plan` with the seeds,
+the carry-over and the owners, and `/dump/pad_saved_progress` with the store. The runtime reads the plan
+at its start and renames it `pad_replay_plan.used`, so only the first game after the boot is the replay.
+The rig's SAVED PROGRESS row can read Clear there (it boots without every byte of the machine's NVRAM);
+during a replay the store it was handed is kept. A recording from an older runtime has no `[picks]` line; the report then says the machine's
+runtime is older than the one that records its picks.

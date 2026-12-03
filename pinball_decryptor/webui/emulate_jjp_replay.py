@@ -140,6 +140,8 @@ class JJPReplayMixin:
         isos = MRP.jjp_iso_candidates(self._mr_logs, g, iso_folders(self.iso_path()))
         why = "" if isos else ("Pick the %s %s ISO under Game ISO first. The replay runs the game the machine ran."
                                % (g.title, g.version))
+        if MRP.old_jjp_runtime(self._mr_logs.mode_log, g):       # PAD-1829: say before the run, not only after it
+            why = (why + " " + MRP.OLD_RUNTIME_NOTE).strip()
         self._mr_push(isos=isos, iso=isos[0] if isos else "", why=why)
         return True
 

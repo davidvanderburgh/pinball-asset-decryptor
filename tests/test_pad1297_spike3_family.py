@@ -74,7 +74,7 @@ def test_a_card_of_the_score_feed_alone_gets_the_runtime_and_its_file(build, tmp
     assert build["score_feed_prof"] == "PROF" and build["arch"] == "a64"
     assert build["elf"].startswith(b"\x7fELF\x02")      # the card's own 64-bit program
     assert build["hud"] == b"" and build["bank"] == b""  # no mode: no scene is read or rewritten
-    assert [(n, m) for n, _p, m in mp.files()] == [("mode.so", 0o755), ("scorefeed.cfg", 0o644),
+    assert [(n, m) for n, _p, m in mp.files()] == [("mode.so", 0o755), ("pad-rec.so", 0o755), ("scorefeed.cfg", 0o644),
                                                    ("game.port", 0o644)]
     assert mp.lines == ["Score feed: " + SF.HOW % URL]
 

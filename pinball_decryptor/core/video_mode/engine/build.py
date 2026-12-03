@@ -135,7 +135,7 @@ def build_host(out=HOST_LINUX, target="linux"):
 def host_hash():
     """The hash of the sources libpadvm is built from (the committed prebuilt names it in libpadvm.so.sha)."""
     h = hashlib.sha256()
-    for n in [x for x in SOURCES if x not in ("vm_bot.h", "vm_bot.c", "vm_wasm.c")] + ["vm_host.c"]:
+    for n in [x for x in SOURCES if x not in ("vm_bot.h", "vm_bot.c", "vm_wasm.c")] + ["vm_host.c", "vm_total.h"]:
         with open(os.path.join(HERE, n), "rb") as f:
             h.update(n.encode() + b"\0" + f.read().replace(b"\r\n", b"\n"))
     return h.hexdigest()

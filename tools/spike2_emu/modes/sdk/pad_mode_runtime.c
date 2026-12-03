@@ -4431,12 +4431,19 @@ static void ck_wait_tick(void)
 }
 
 /* PAD-725, for a test: a clip of the bank on its surface as the game puts one there - set and play, NOT marked ours, so
- * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock) */
+ * the surface_set_video / surface_play hooks take it for the game's (a sweep's stand-in for the game's own Ball Lock);
+ * on a build without the bank's surface (Godzilla) clip_play is called as the game calls it (PAD-1835) */
 int pm_game_clip(const char *name, int loop)
 {
     void *surf;
     pm_str str;
     int ok;
+    if ((can & PM_CAN_CLIPS) && !clip_v2 && !clip_layer && name && *name && fn("clip_play")) {
+        /* PAD-1835: the older clip path - clip_play called as the game calls it, so its hook takes it for the game's */
+        ((void (*)(const char *, int, const char *))(unsigned long)fn("clip_play"))(name, loop ? 1 : 0, 0);
+        say("clip: \"%s\" played through clip_play as the game's own%s, for a test", name, loop ? ", looped" : "");
+        return 1;
+    }
     if (!(can & PM_CAN_CLIPS) || !clip_v2 || !name || !*name || !(surf = clip2_surface())) return 0;
     str = std_string(name);
     ok = ((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));
@@ -4539,6 +4546,9 @@ static int clip_close_again(unsigned long now)
 }
 
 int pm_clip_playing(void) { return clip.on; }
+/* PAD-1835: how many clips of ours the game's own clip took off the one surface this boot (a change is the edge) */
+static unsigned clip_taken;
+unsigned pm_clip_taken(void) { return clip_taken; }
 
 /* PAD-707: the last mode's finish is still on the glass (above, at pm_end) */
 static int finish_on(void)
@@ -4621,6 +4631,7 @@ static void clip_tick(void)
     if (disp_clip_lost) {                     /* item 154 display: the game played a clip of its own */
         clip.on = 0;
         disp_clip_lost = 0;
+        clip_taken++;                         /* PAD-1835 */
         say("clip: the game played its own clip \"%s\" on the one surface - ours stops drawing", disp_lost_name);
         return;
     }
@@ -7213,9 +7224,39 @@ int pm_block_game_modes(int on)
  * that is not lit and a scoop with no battle lit, so the scoop kicks the ball out as it always does
  * then. Nothing of the handler is skipped and nothing else it sees changes; a battle lit before the mode
  * stays lit for after it. */
+static int lit_takes_scoop(void);            /* PAD-1822: the scoop section */
+
+/* PAD-1822 (from PAD-1801's rig proof: "the game's own scoop award (e.g. a lit battle) runs before ours; the video
+ * mode then waits for the next scoop"): a video mode lit at the scoop (pm_scoop_lit) takes the next ball that lands
+ * there. The game's rules hear the scoop as a shot when the ball goes in, before it settles, and a lit battle opens
+ * its BATTLE SELECTION screen from that shot (a power-up, an ally or a Mecha spot theirs). So while a mode is lit
+ * there, the battle rule and every rule the port names (block_rule_<n>) are shown that shot without the scoop's bits
+ * (`value scoop_shot_lo` / `scoop_shot_hi`), as PAD-347 does while a mode blocks: the ball settles with nothing of the
+ * game's waiting for it, is held for the lit mode, and its play begins. Whatever the game had lit at the scoop stays
+ * lit, for the next ball there after the play. A port without the values is as before: the game's award first.
+ * PAD-1844: a scoop's shot may also carry a bit other shots send as well (Sword of Rage's castle VUK 0x20080000: its
+ * left 1-bank drop target sends 0x20000008). The port names that bit apart (`value scoop_shot_also_lo` / `_hi`): it is
+ * taken off a shot that carries the scoop's own bits, and left on every other shot while the mode is lit. */
+static int scoop_shot_ours(pm_reg *r)
+{
+    static unsigned long said_at;
+    unsigned lo = (unsigned)pm_port_value("scoop_shot_lo", 0), hi = (unsigned)pm_port_value("scoop_shot_hi", 0);
+    if (!(lo | hi) || !(r[2] & lo || r[3] & hi) || !pm_in_game() || !lit_takes_scoop()) return 0;
+    lo |= (unsigned)pm_port_value("scoop_shot_also_lo", 0);
+    hi |= (unsigned)pm_port_value("scoop_shot_also_hi", 0);
+    if (!said_at || pm_ms() - said_at > 1000ul)      /* every rule hears the one shot: one line for it */
+        say("scoop: the game's rules did not hear the scoop shot - a video mode is lit there and takes this ball (an "
+            "award of the game's lit at the scoop stays lit for the next one)");
+    said_at = pm_ms() | 1;
+    r[2] &= ~lo;
+    r[3] &= ~hi;
+    return 1;
+}
+
 static void on_battle_shots(pm_reg *r)
 {
     unsigned lo = (unsigned)pm_port_value("block_battle_lo", 0), hi = (unsigned)pm_port_value("block_battle_hi", 0);
+    scoop_shot_ours(r);                          /* PAD-1822 */
     if (!block_live() || !pm_in_game()) return;
     if (!(r[2] & lo) && !(r[3] & hi)) return;
     if (block_battle_said++ < 20)
@@ -7240,6 +7281,7 @@ static void on_rule_shots(pm_reg *r, unsigned n)
     char key[28];
     unsigned lo, hi;
     const char *nm;
+    if (n < BLOCK_RULES) scoop_shot_ours(r);    /* PAD-1822 */
     if (n >= BLOCK_RULES || !block_live() || !pm_in_game()) return;
     if (block_rules_keep & (1u << n)) return;    /* PAD-398: the mode keeps this one counting */
     pm_snprintf(key, sizeof key, "block_rule_lo_%u", n);
@@ -8873,6 +8915,8 @@ static const struct pm_mode *lit_by;
 static unsigned long lit_at;
 static int lit_held;                        /* the ball in the scoop now is held for the lit mode */
 static int lit_waits(void) { return lit_by && pm_in_game() && pm_ms() - lit_at < LIT_FRESH_MS; }
+/* PAD-1822: the ball going into the scoop now is the lit mode's (no screen game has it, one ball in play) */
+static int lit_takes_scoop(void) { return lit_waits() && !sg_owner && !sg_waits() && pm_balls_in_play() < 2; }
 
 int pm_scoop_lit(int on)
 {
@@ -8892,18 +8936,39 @@ int pm_scoop_lit(int on)
 
 int pm_scoop_lit_held(void) { return lit_held && scoop.until && lit_by && lit_by == current; }
 
+/* PAD-1855 (from PAD-1844: "the older Spike 2 titles' rules have no per-shot handler to filter, so their own scoop
+ * awards still come first"): the game's own scoop award runs INSIDE its handler's settled event (the game's own hold:
+ * Godzilla's battle selection screen, James Bond's ~5 s keep), so a hold of ours placed after it came too late for a
+ * mode lit there. When a mode of ours waits for this ball (lit at the scoop, or begun and waiting for a ball held; one
+ * ball in play, nothing of ours holding it otherwise), the ball is held for it FIRST and the game's handler runs once
+ * its play is over: whatever the game does at the scoop (an award, a lock, its own keep) then happens as ever, on this
+ * same ball, after ours. Every title with a scoop hold, plain C or not; the PAD-1822 shot filter still keeps a rule's
+ * award that starts as the ball goes in (before it settles) off this ball. */
+static int scoop_ours_first(void)
+{
+    return pm_in_game() && !sg_owner && pm_balls_in_play() < 2 && (lit_waits() || sg_waits())
+        && !(scoop.hold_ms && any_ours()) && !(!running && finish_on());
+}
+
 static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
 {
     int held_sg = 0;                        /* PAD-1656: a screen game held it */
-    unsigned r, e;
-    unsigned long t0;
+    int first;                              /* PAD-1855: held for ours before the game's handler runs */
+    unsigned r = 0, e;
+    unsigned long t0, tg;
     const char *why;
     if (scoop.log && scoop.logged < 64)     /* for whoever finds a title's "settled" event: what the game hands it */
         say("scoop: the handler's call %u: event %u, args %u %u %u%s", ++scoop.logged, ev, a1, a2, a3,
             running ? " (a mode runs)" : "");
     pick_at = 0;
-    r = scoop.orig(ev, a1, a2, a3);
     e = scoop.event_arg == 1 ? a1 : scoop.event_arg == 2 ? a2 : scoop.event_arg == 3 ? a3 : ev;
+    first = e == scoop.event && scoop_ours_first();
+    if (!first) {
+        tg = pm_ms();
+        r = scoop.orig(ev, a1, a2, a3);
+        if (scoop.log && scoop.logged <= 64 && e == scoop.event)
+            say("scoop: the game's handler kept the settled ball %lu ms", pm_ms() - tg);
+    }
     if (e != scoop.event || !pm_in_game()) return r;
     if (pick_at) {                          /* PAD-707: a pick a mode took on the screen: its intro first */
         unsigned long tc = pm_ms(), started = 0;
@@ -8922,7 +8987,7 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     if (!(scoop.hold_ms && any_ours()) && !(!running && finish_on()) && !sg_owner   /* PAD-707: or the last one's finish */
         && !sg_waits() && !lit_waits())                         /* PAD-1656: or a screen game; PAD-1785: or one waiting;
                                                                  * PAD-1801: or a mode lit to start here */
-        return r;
+        return first ? scoop.orig(ev, a1, a2, a3) : r;
     t0 = pm_ms();
     lit_held = !sg_owner && !sg_waits() && lit_waits();
     scoop.until = t0 + (any_ours() && !lit_held ? scoop.hold_ms : SCOOP_MAX_MS);
@@ -8930,7 +8995,8 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
     scoop.release = 0;
     if (sg_owner) say("scoop: a ball settled - held while the game on the screen lasts");
     else if (sg_waits()) say("scoop: a ball settled - held for the game on the screen that waited for it");
-    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here", lit_by->name ? lit_by->name : "a mode");
+    else if (lit_held) say("scoop: a ball settled - held for %s, lit to begin here%s", lit_by->name ? lit_by->name : "a mode",
+                           first ? " (first: the game's own scoop handling waits for its play)" : "");
     else if (any_ours()) say("scoop: a ball settled - holding it %u ms for the mode; then the game kicks it out", scoop.hold_ms);
     else say("scoop: a ball settled while %s's finish plays - held until it is over", fin.mode && fin.mode->name ? fin.mode->name : "a mode");
     /* PAD-707: a mode that ends while it holds the ball keeps it through its finish, so the kick-out comes as it ends */
@@ -8948,10 +9014,17 @@ static unsigned scoop_wrap(unsigned ev, unsigned a1, unsigned a2, unsigned a3)
         : lit_held ? "the lit mode did not begin"
         : pm_ms() - t0 >= SCOOP_MAX_MS ? "the most a ball is held" : any_ours() ? "its time ran out"
         : fin.seen ? "the mode's finish is over" : "the mode ended";
-    say("scoop: let go after %lu ms (%s) - the game kicks it out", pm_ms() - t0, why);
+    say("scoop: let go after %lu ms (%s) - %s", pm_ms() - t0, why,
+        first ? "the game's own scoop handling (its award, its keep) runs now, then it kicks the ball out"
+              : "the game kicks it out");
     scoop.until = 0;
     scoop.release = 0;
     lit_held = 0;
+    if (first) {                            /* PAD-1855: the game's own, after ours */
+        tg = pm_ms();
+        r = scoop.orig(ev, a1, a2, a3);
+        say("scoop: the game's own scoop handling took %lu ms after ours", pm_ms() - tg);
+    }
     return r;
 }
 
@@ -12705,6 +12778,10 @@ static void rec_tick(void);                    /* PAD-1280: the records section 
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void trace_tick(void);                  /* PAD-1786: the input trace, below */
+static void rand_trace(unsigned ms, int start);  /* PAD-1824: the game's seed in the trace, with the clip variants */
+static void rand_arm(void);
+static int sv_trace_owner(unsigned p, char *out, unsigned cap);   /* PAD-1824: saved progress, with its code */
+static void sv_trace_store(unsigned ms);
 static void trace_edge(unsigned id, unsigned closed);
 static void in_tick(void);                     /* PAD-1656: the buttons section */
 static void sg_tick(void);                     /* PAD-1656: the same section */
@@ -20624,6 +20701,11 @@ static int edge_hook(struct site *e)
  *   [sw] <ms> ms +<id>h | -<id>h                  closed / opened (h: the machine's hardware)
  *   [trace] <ms> ms ball_end <k> player <p> scores <s1> <s2> <s3> <s4>
  *   [trace] <ms> ms game <n> over scores <s1> <s2> <s3> <s4>
+ *   [rand] <ms> ms seed <n>                       PAD-1825: the seed of the game's own draws (rnd_game_start)
+ *   [picks] <ms> ms seed <hex> counts ...         PAD-1824: the runtime's random picks' seed and what they carry over
+ *                                                 from the game before (rand_trace); a later one: a new seed in it
+ *   [saved] <ms> ms <owner> <key> <value>         PAD-1824: the saved progress store as the game starts, a line each
+ *   [owner] <ms> ms <player> <owner>              PAD-1824: whose saved progress a player's is (u<login>: logged in)
  * <ms> is pm_ms(): the runtime's own clock, the one mode.log is stamped with. The file moves to pad_input_trace.1
  * at a game's start once it passes TRACE_CAP, so the two hold the last games in 2 x TRACE_CAP. */
 #define TRACE_FILE "/dump/pad_input_trace"
@@ -20770,7 +20852,6 @@ static void chip_arm(void);
 static void rnd_arm(void);                       /* PAD-1825: the game's random draws (the end of this file) */
 static void rnd_game_start(unsigned ms);
 static void rnd_game_over(void);
-static unsigned rnd_own(int *ok);
 
 /* PAD-1787: the machine's flight recorder (pad-rec.so, loaded before the game when the card carries it) takes the
  * same marks as its own records: a game's start and end and each ball's end with the scores, then writes what it
@@ -20922,6 +21003,22 @@ static void trace_over(const char *why)
     trace_game = 0;
 }
 
+/* PAD-1824: whose saved progress each player's is, written when it changes (a player logs in to Insider Connected):
+ * a replay's rig, with no login, plays each player's from the machine's owner (replayplan.py, rplan_owner) */
+static char trace_own[5][40];
+static void trace_owners(unsigned ms, int start)
+{
+    char o[40];
+    unsigned p;
+    for (p = 1; p <= 4; p++) {
+        if (start) pm_snprintf(trace_own[p], sizeof trace_own[p], "p%u", p);
+        if (!sv_trace_owner(p, o, sizeof o)) return;
+        if (str_eq(o, trace_own[p])) continue;
+        str_copy(trace_own[p], sizeof trace_own[p], o, sizeof o);
+        trace_line("[owner] %u ms %u %s\n", ms, p, o);
+    }
+}
+
 /* the game's tick: a game's start and end, a ball's end, the ring written or trimmed */
 static void trace_tick(void)
 {
@@ -20950,6 +21047,9 @@ static void trace_tick(void)
         rnd_game_start(ms);                    /* PAD-1825: the game's seed, for the replay */
         trace_snapshot(ms);
         trace_swmap();
+        rand_trace(ms, 1);                     /* PAD-1824: the seed, the picks' carry-over, saved progress, owners */
+        sv_trace_store(ms);
+        trace_owners(ms, 1);
         trace_drain(1);                        /* the lead: the Start press and the seconds before it */
         rec_swmap();                           /* PAD-1813: the flight record's switches by the game's id */
         rec_mark(1 /* game start */, (unsigned)trace_games, (unsigned)wall.s, 0);
@@ -20968,6 +21068,10 @@ static void trace_tick(void)
         if (trace_head - trace_tail >= TRACE_RING * 3u / 4u) trace_drain(1);
     } else {
         trace_drain(0);
+    }
+    if (trace_game) {                          /* PAD-1824: a new seed in the game, a login */
+        rand_trace((unsigned)pm_ms(), 0);
+        trace_owners((unsigned)pm_ms(), 0);
     }
     trace_overs = overs;
     chip_tick(ended, trace_game);             /* PAD-1808: the chip's copy, at a ball's or the game's end */
@@ -21881,6 +21985,17 @@ static struct {
                                           * 2 CHARACTERS (a pick, no abilities), 3 ENHANCED; 0: none asked */
     unsigned hold;                       /* PAD-1449 round 10: coop.cfg `hold on` (1) / `hold off` (2); 0: as the start
                                           * menu says (coop_hold_starts) */
+    unsigned grid;                       /* Nathan Hestley (2026-12-01): coop.cfg `grid <n>`, the Co-op & Teams tab's
+                                          * ticks, bit group*3 + style-1 (sty_grid_ok); 0: no line, COOP_GRID_STOCK */
+    pm_addr alt_avail, alt_style, alt_pick;   /* ... coop.cfg `alt_avail` / `alt_style` / `alt_pick <address>`: the
+                                          * rows read at ALTERNATIVE MODES 2 - MODES AVAILABLE, DEFAULT STYLE, STYLE
+                                          * SELECTION (0: no such row) */
+    pm_addr awards_row, pick_row;        /* Simon (2026-12-03: "All five co-op settings please"): coop.cfg
+                                          * `awards_row` CO-OP AWARDS (0 Off: no awards given), `pick_row` CHARACTER
+                                          * PICK TIME (seconds, 0 no limit) - each <address>, 0: no such row */
+    int rows;                          /* Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is
+                                          * unnecessary"): coop.cfg `styles rows` - those three rows alone, each ticked
+                                          * on its own, no ALTERNATIVE MODES row: read as its 2 (coop_alt_value) */
     unsigned style_default;              /* PAD-1558: coop.cfg `style normal|characters|enhanced` (1-3), the style of a
                                           * co-op or team game no chooser step took one for; 0: no line (NORMAL) */
     unsigned round;                      /* PAD-1042: the round of turns on this ball (1..the larger team) */
@@ -22139,8 +22254,24 @@ static int coop_row_styles(void)
 /* The style a co-op or team game plays when none was chosen on the start menu (1 NORMAL, 2 CHARACTERS, 3 ENHANCED; 0
  * none): the CO-OP PLAY row's where it picks the style (coop.cfg `styles`; David, PR #53 review: "The user should have
  * the option to place the co-op selection style in either place"), else the card's coop.cfg `style` (PAD-1558) */
+/* Nathan Hestley (2026-12-01): DEFAULT STYLE (1-3) where ALTERNATIVE MODES says 2 (coop_alt_value's own test, here
+ * before it); 0 none */
+static unsigned alt_style_now(void)
+{
+    unsigned v;
+    if (coop.rows && coop.alt_style) {                       /* Simon (2026-12-02): DEFAULT STYLE alone */
+        v = *(volatile const unsigned *)(unsigned long)coop.alt_style;
+        return v > 2u ? 3u : v + 1u;
+    }
+    if (!coop.setting || !coop.onoff || !coop.alt || !coop.alt_style) return 0u;
+    if (coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting) != 2u) return 0u;
+    v = *(volatile const unsigned *)(unsigned long)coop.alt_style;
+    return v > 2u ? 3u : v + 1u;
+}
+
 static unsigned coop_card_style(void)
 {
+    if (alt_style_now()) return alt_style_now();             /* Nathan: DEFAULT STYLE */
     if (coop.rowsty && coop.setting) {
         unsigned v = *(volatile const unsigned *)(unsigned long)coop.setting;
         return v >= 2u && v <= 4u ? v - 1u : 1u;
@@ -22155,6 +22286,7 @@ static unsigned coop_card_style(void)
  * place's row, nothing below acts. -1: no such row. */
 static int coop_alt_value(void)
 {
+    if (coop.rows) return 2;                                 /* Simon (2026-12-02): the three rows alone - as 2 */
     if (!coop.setting || !coop.onoff || !coop.alt) return -1;
     return (int)coop_row_mode(*(volatile const unsigned *)(unsigned long)coop.setting);
 }
@@ -22169,6 +22301,134 @@ static int coop_regular_only(void)
 static int coop_alt_off(void)
 {
     return coop_alt_value() == 0;
+}
+
+/* ---- Nathan Hestley (2026-12-01): which style each game may be played at ----------------------------------------
+ * "Co-op/Teams grid of checkboxes": the card's author ticks the styles each game offers - STANDARD, CO-OP, TEAMS and
+ * the challenges, each NORMAL / CHARACTERS / ENHANCED (coop.cfg `grid`, bit group*3 + style-1). The game's own
+ * STANDARD and challenges at NORMAL are always there. With ALTERNATIVE MODES 2 the operator narrows it further
+ * (coop.cfg `alt_avail`, `alt_style`, `alt_pick`): MODES AVAILABLE (0 Standard only, 1 Co-op only, 2 Teams only,
+ * 3 All), DEFAULT STYLE (0 Normal, 1 Characters, 2 Enhanced) and STYLE SELECTION (0 Default only, 1 Player choice);
+ * "service menu can only choose from what the grid allows" - a default the grid leaves out falls back to the first
+ * style it allows. Nathan's rule: only "IF service menu item = this then.." checks in front of the chooser - each
+ * use below is a line of its own before (or after) the chooser's own code, which is unchanged. */
+#define COOP_GRID_STOCK 0x3FFu           /* no `grid` line: every style but a challenge's CHARACTERS / ENHANCED (PAD-1449
+                                          * round 5), as every card before the grid played */
+
+/* the grid's group of a chooser kind: 0 STANDARD (and ENHANCED STANDARD), 1 CO-OP, 2 TEAMS, 3 a challenge; 4 none
+ * (tests lift it verbatim) */
+static unsigned sty_group(unsigned kind)
+{
+    if (kind == STY_STANDARD || kind == 2u) return 0u;
+    if (kind == 1u || kind == 6u) return 1u;
+    if (kind == 3u || kind == 4u || kind == 5u || kind == TEAM_TEAMS) return 2u;
+    if (kind == STY_CHALLENGE) return 3u;
+    return 4u;
+}
+
+/* may a game of `group` be played at style `st` (1 NORMAL, 2 CHARACTERS, 3 ENHANCED): the grid's tick (`grid`), and
+ * the ALTERNATIVE MODES row `alt` (-1 none, 0 Off, 1 normal only, 2 all) with, at 2, MODES AVAILABLE `avail`
+ * (0-3). The game's own STANDARD or challenge at NORMAL always (tests lift it verbatim) */
+static int sty_grid_ok(unsigned grid, unsigned group, unsigned st, int alt, unsigned avail)
+{
+    int own = group == 0u || group == 3u;
+    if (group > 3u || st < 1u || st > 3u) return 0;
+    if (own && st == 1u) return 1;
+    if (!((grid >> (group * 3u + st - 1u)) & 1u)) return 0;
+    if (alt == 0) return 0;
+    if (alt == 1) return st == 1u;
+    if (alt == 2 && avail < 3u) return own ? avail == 0u : avail == group;
+    return 1;
+}
+
+/* the style a game of `group` plays when `want` (1-3; 0 NORMAL) is not one the grid allows: the first it allows; 0
+ * none (tests lift it verbatim) */
+static unsigned sty_grid_fallback(unsigned grid, unsigned group, unsigned want, int alt, unsigned avail)
+{
+    unsigned st;
+    if (!want) want = 1u;
+    if (sty_grid_ok(grid, group, want, alt, avail)) return want;
+    for (st = 1u; st <= 3u; st++)
+        if (sty_grid_ok(grid, group, st, alt, avail)) return st;
+    return 0u;
+}
+
+/* a row's live word, `none` with no row */
+static unsigned coop_row_word(pm_addr row, unsigned none)
+{
+    return row ? *(volatile const unsigned *)(unsigned long)row : none;
+}
+
+/* MODES AVAILABLE (0 Standard only, 1 Co-op only, 2 Teams only, 3 All): read at ALTERNATIVE MODES 2 only */
+static unsigned alt_avail_now(void)
+{
+    unsigned v = coop_alt_value() == 2 ? coop_row_word(coop.alt_avail, 3u) : 3u;
+    return v > 3u ? 3u : v;
+}
+
+/* STYLE SELECTION says Default only (at ALTERNATIVE MODES 2) */
+static int alt_default_only(void)
+{
+    return coop_alt_value() == 2 && coop.alt_pick && coop_row_word(coop.alt_pick, 1u) == 0u;
+}
+
+static unsigned coop_grid_now(void)
+{
+    return coop.grid ? coop.grid : COOP_GRID_STOCK;
+}
+
+/* the style a game of `kind` plays given `want` (0: none chosen): `want` where it may be played and STYLE SELECTION
+ * is not Default only, else the default - DEFAULT STYLE's (the card's for co-op and teams; NORMAL for STANDARD and a
+ * challenge) or, where the grid leaves that out, the first it allows. 1 when nothing is allowed (the caller's
+ * entry is not on the menu then) */
+static int sty_grid_style(unsigned kind, unsigned want)
+{
+    unsigned g = sty_group(kind), d, st;
+    int alt = coop_alt_value();
+    if (g > 3u) return want >= 1u && want <= 3u ? (int)want : 1;
+    d = alt_style_now();
+    if (!d) d = g == 0u || g == 3u ? 1u : coop.style_default;
+    if (want && !alt_default_only() && sty_grid_ok(coop_grid_now(), g, want, alt, alt_avail_now())) return (int)want;
+    st = sty_grid_fallback(coop_grid_now(), g, d, alt, alt_avail_now());
+    return st ? (int)st : 1;
+}
+
+/* how many styles a game of `kind` may be played at now (0: its entry is left off the menu; 1: no style step) */
+static unsigned sty_grid_count(unsigned kind)
+{
+    unsigned g = sty_group(kind), st, n = 0;
+    if (g > 3u) return 3u;
+    if (alt_default_only()) return sty_grid_ok(coop_grid_now(), g, (unsigned)sty_grid_style(kind, 0u), coop_alt_value(),
+                                               alt_avail_now()) ? 1u : 0u;
+    for (st = 1u; st <= 3u; st++)
+        if (sty_grid_ok(coop_grid_now(), g, st, coop_alt_value(), alt_avail_now())) n++;
+    return n;
+}
+
+/* the chooser's step is not asked for `kind`: one style or none. TEAMS' own team step still is (its style after) */
+static int sty_grid_closes(unsigned kind)
+{
+    return kind && kind != TEAM_TEAMS && sty_group(kind) <= 3u && sty_grid_count(kind) < 2u;
+}
+
+/* the chooser's cursor `at` (0-2) of game `kind` after a walk of `w`: on the next style the grid allows, the way it
+ * walked (a cursor on an allowed one stays) */
+static int sty_grid_skip(unsigned kind, int at, int w)
+{
+    int k;
+    for (k = 0; k < 3 && sty_grid_style(kind, (unsigned)at + 1u) != at + 1; k++)
+        at = ((at + (w < 0 ? -1 : 1)) % 3 + 3) % 3;
+    return at;
+}
+
+/* the start menu's entries of ours, less those whose game the grid (and MODES AVAILABLE) leaves no style for */
+static unsigned team_menu_kinds(unsigned *kinds);
+static unsigned team_menu_kinds_shown(unsigned *kinds)
+{
+    unsigned n = team_menu_kinds(kinds), i, j = 0;
+    for (i = 0; i < n; i++)
+        if (kinds[i] == 2u || sty_grid_count(kinds[i] == TEAM_TEAMS ? 4u : kinds[i]) > 0u) kinds[j++] = kinds[i];
+    return j;
 }
 
 /* PAD-1065: CO-OP PLAY says Classic: the characters are picked but have no abilities */
@@ -22317,6 +22577,8 @@ static int coop_hold_starts(unsigned hold, int menu)
 /* PAD-1449 round 10: the button held, as a Start's co-op button (0 where it starts no co-op) */
 static int coop_start_button_held(void)
 {
+    if (!sty_grid_count(1u)) return 0;                       /* Nathan: no co-op style ticked or available - the hold
+                                                              * at Start adds no teammate (a plain add, the game's own) */
     return coop_hold_starts(coop.hold, tm.armed) && coop_button_held();
 }
 
@@ -22511,6 +22773,10 @@ static void coop_awards_end(unsigned n)
     char counts[64];
     coop_won_n = 0;
     coop_won_game = chg_game_now();
+    if (coop_aw_n && coop.awards_row && coop_row_word(coop.awards_row, 1u) == 0u) {
+        say("co-op: CO-OP AWARDS says Off - no awards for this game");       /* Simon (2026-12-03) */
+        return;
+    }
     for (i = 0; i < coop_aw_n; i++) {
         struct coop_award *a = &coop_aw[i];
         unsigned long long top = coop_award_winner(a->got, n, coop_won[coop_won_n].who);
@@ -22875,6 +23141,16 @@ static struct coop_char {
 } coop_ch[COOP_CHARS];
 static int coop_ch_n, coop_pick_on;
 static unsigned long coop_pick_ms = COOP_PICK_MS;   /* coop.cfg `pick_time`; 0: no limit */
+
+/* Simon (2026-12-03): CHARACTER PICK TIME's row, when the card has one, is the pick's seconds (0 no limit) - read as
+ * each pick opens, so a change in the service menu counts from the next pick */
+static void coop_pick_time_from_row(void)
+{
+    unsigned v;
+    if (!coop.pick_row) return;
+    v = coop_row_word(coop.pick_row, 0u);
+    coop_pick_ms = (unsigned long)(v > COOP_PICK_MAX_S ? COOP_PICK_MAX_S : v) * 1000ul;
+}
 static unsigned coop_left, coop_action;
 static int coop_pick_of[5];                 /* teammate (1-4) -> character, -1 none yet */
 static struct {
@@ -23537,6 +23813,7 @@ static void sty_open(unsigned kind)
 {
     sty.kind = kind;
     sty.at = 0;
+    sty.at = sty_grid_skip(kind, sty.at, 1);                  /* Nathan: the first style the grid allows */
     sty.phase = 0;
     sty.walk = sty.take = 0;
     sty.said_ms = sty.walk_ms = sty.opened_ms = sty.down_ms = pm_ms();
@@ -23636,6 +23913,7 @@ static void sty_tick(void)
     if ((w = sty.walk) != 0) {
         __sync_fetch_and_sub(&sty.walk, w);
         sty.at = ((sty.at + w) % 3 + 3) % 3;
+        sty.at = sty_grid_skip(sty.kind, sty.at, w);          /* Nathan: past a style the grid leaves out */
         sty.phase = 0;
         sty.said_ms = sty.walk_ms = pm_ms();
         say("styles: %s shows %s", sty_label(sty.kind), STY_NAMES[sty.at]);
@@ -23818,6 +24096,7 @@ static unsigned sty_menu_kind(void)
     if (coop_regular_only() && !(tm.pending && (tm.kind == 3u || tm.kind == 4u || tm.kind == 5u ||
                                                 tm.kind == TEAM_TEAMS)))
         return 0u;                                            /* Simon: ALTERNATIVE MODES On - no version step */
+    if (sty_grid_closes(tm.pending ? tm.kind : tm.own)) return 0u;   /* Nathan: one style ticked (or none) - no step */
     if (tm.pending)
         return tm.kind == 1u || tm.kind == 3u || tm.kind == 4u || tm.kind == 5u || tm.kind == TEAM_TEAMS ? tm.kind : 0u;
     return tm.own;
@@ -23920,6 +24199,7 @@ static void sty_menu_walk(pm_reg *buttons, unsigned lbit, unsigned rbit)
         return;
     }
     smn.at = ((smn.at + w) % 3 + 3) % 3;
+    smn.at = sty_grid_skip(smn.kind, smn.at, w);              /* Nathan: past a style the grid leaves out */
     say("styles: the start menu's %s shows %s", sty_label(smn.kind), STY_NAMES[smn.at]);
 }
 
@@ -23939,6 +24219,7 @@ static int sty_default_for(unsigned kind, unsigned dflt)
 static void coop_style_held(void)
 {
     unsigned d = coop_card_style();
+    if (d) d = (unsigned)sty_grid_style(coop.teams ? coop.team_kind : 1u, d);   /* Nathan: a style the grid allows */
     if (coop_regular_only()) {                                /* Simon: ALTERNATIVE MODES On - NORMAL */
         coop.style = 1u;
         coop.plain = 1;
@@ -23967,6 +24248,7 @@ static void sty_menu_go(void)
     if (!smn.taken && !(smn.open && !smn.shaping))            /* PAD-1558: none chosen - the card's default */
         smn.go_style = sty_default_for(kind, coop_card_style());
     if (coop_regular_only()) smn.go_style = 1;               /* Simon: ALTERNATIVE MODES On - NORMAL */
+    smn.go_style = sty_grid_style(kind, (unsigned)smn.go_style);   /* Nathan: a style the grid allows */
     smn.go_kind = kind;
     smn.go_team = team;
     smn.go_ms = pm_ms() | 1ul;
@@ -24235,6 +24517,7 @@ static void sty_menu_frame(unsigned c, int teams, int ours, unsigned std_msg, un
     case 1:
         smn.kind = kind;
         smn.at = smn.taken ? smn.taken - 1 : 0;
+        smn.at = sty_grid_skip(kind, smn.at, 1);              /* Nathan: the first style the grid allows */
         smn.taken = 0;
         smn.open = 1;
         smn.walk_ms = pm_ms();
@@ -24256,6 +24539,16 @@ static void sty_menu_frame(unsigned c, int teams, int ours, unsigned std_msg, un
         tm.kind = smn.team;                                   /* the team game ball 1 fills (team_menu_frame keeps it) */
         smn.shaping = 0;
         smn.at = 0;
+        smn.at = sty_grid_skip(smn.kind, smn.at, 1);          /* Nathan: the first style the grid allows */
+        if (sty_grid_closes(smn.kind)) {                      /* Nathan: one style ticked - taken with the team */
+            smn.taken = sty_grid_style(smn.kind, 0u);
+            smn.taken_kind = smn.kind;
+            smn.open = 0;
+            say("teams: TEAMS %s taken on the start menu - %s (the only style ticked) - Start begins it",
+                sty_label(smn.kind), STY_NAMES[smn.taken - 1]);
+            if (smn.go_ms) sty_menu_go();
+            break;
+        }
         smn.walk_ms = pm_ms();
         say("teams: TEAMS %s taken on the start menu - then its style", sty_label(smn.kind));
         break;
@@ -24334,6 +24627,8 @@ static void sty_begin(unsigned kind)
         say("styles: no version chosen on the start menu (its Action was the game's: the Home Team screen) - %s%s",
             STY_NAMES[sty.preset - 1], sty.preset != 1 ? " (the card's default style)" : "");
     }
+    if (sty.preset || sty_grid_closes(kind))                  /* Nathan: a style the grid allows; one alone, no step */
+        sty.preset = sty_grid_style(kind, (unsigned)sty.preset);
     sty_open(kind);
     if (sty.preset == 1) {                                    /* PAD-1449 round 5: co-op and teams at NORMAL too -
                                                               * "identical to standard game behavior": ball 1 served
@@ -24359,6 +24654,7 @@ static void coop_pick_open(unsigned t)
     pk.who = t;
     pk.at = coop_pick_step(coop_ch_n, coop_ch_n, 1, coop_taken(t));   /* the first one free */
     pk.said_ms = pk.clock_ms = pm_ms();
+    coop_pick_time_from_row();                                /* Simon (2026-12-03): CHARACTER PICK TIME */
     pk.left = coop_pick_ms;
     pk.held = 0;
     pk.waited = pk.moved = 0;
@@ -28186,6 +28482,42 @@ static void coop_line(const char *s)
     if (str_starts(s, "coop on")) { coop.on = 1; return; }
     if (str_starts(s, "hold on")) { coop.hold = 1; return; }          /* PAD-1449 round 10: the held button's co-op */
     if (str_starts(s, "hold off")) { coop.hold = 2; return; }
+    if (str_starts(s, "grid ")) {                                         /* Nathan: the Co-op & Teams grid */
+        p = s + 5;
+        coop.grid = (unsigned)number(&p, &ok) & 0xFFFu;
+        if (!ok) coop.grid = 0;
+        return;
+    }
+    if (str_starts(s, "alt_avail ")) {                                    /* ... MODES AVAILABLE's row */
+        p = s + 10;
+        coop.alt_avail = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_avail = 0;
+        return;
+    }
+    if (str_starts(s, "alt_style ")) {                                    /* ... DEFAULT STYLE's */
+        p = s + 10;
+        coop.alt_style = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_style = 0;
+        return;
+    }
+    if (str_starts(s, "alt_pick ")) {                                     /* ... STYLE SELECTION's */
+        p = s + 9;
+        coop.alt_pick = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.alt_pick = 0;
+        return;
+    }
+    if (str_starts(s, "awards_row ")) {                                   /* Simon (2026-12-03): CO-OP AWARDS' row */
+        p = s + 11;
+        coop.awards_row = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.awards_row = 0;
+        return;
+    }
+    if (str_starts(s, "pick_row ")) {                                     /* ... CHARACTER PICK TIME's */
+        p = s + 9;
+        coop.pick_row = setting_addr((pm_addr)number(&p, &ok));
+        if (!ok) coop.pick_row = 0;
+        return;
+    }
     if (str_starts(s, "style normal")) { coop.style_default = 1; return; }       /* PAD-1558: the default style */
     if (str_starts(s, "style characters")) { coop.style_default = 2; return; }
     if (str_starts(s, "style enhanced")) { coop.style_default = 3; return; }
@@ -28330,6 +28662,7 @@ static void coop_line(const char *s)
     if (str_starts(s, "styles service")) coop.rowsty = 1u;   /* PR #53 review: the row picks the style */
     if (str_starts(s, "styles both")) coop.rowsty = 2u;
     if (str_starts(s, "styles alt")) coop.alt = 1;           /* Simon (2026-11-28): ALTERNATIVE MODES 0 / 1 / 2 */
+    if (str_starts(s, "styles rows")) coop.rows = 1;         /* Simon (2026-12-02): the three rows alone */
 }
 
 /* round 2: the CO-OP PLAY row's live value from coop.cfg when the card carries no modes ("only"), read before the gate
@@ -29333,6 +29666,14 @@ static struct {
     unsigned flag, caption, caption_end, game_id, ball_id, over_id, games;
 } comp;
 static char comp_name_on[40] = "UNTIL POWERED OFF", comp_name_off[40] = "ENDS PROLONGED COMPETITION";
+/* Simon (2026-12-03: "All five co-op settings please"): comp.cfg `setting <address>`, PROLONGED COMPETITION's row
+ * (0 Off: no entry on the start menu, and a prolonged run ends at the next game's start); 0: no row, always offered */
+static pm_addr comp_row;
+
+static int comp_row_off(void)
+{
+    return comp_row && *(volatile const unsigned *)(unsigned long)comp_row == 0u;
+}
 
 /* Whether the next game is prolonged, from the flags alone (tests lift it verbatim): on = prolonged now, picked = the
  * entry was the menu's pick */
@@ -29376,7 +29717,7 @@ static void comp_menu_built(pm_reg *r)
     unsigned short caption = (unsigned short)(comp.on ? comp.caption_end : comp.caption);
     unsigned i, k, n0, tmpl = 0;
     static int room_said, said;
-    if (!count) return;
+    if (!count || comp_row_off()) return;
     n0 = *count;
     if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es
         || nat + sizeof(pm_addr) > es || cat + 2 > es || (sizeof(pm_addr) == 8 && (nat & 7)))
@@ -29423,6 +29764,7 @@ static void comp_menu_picked(pm_reg *r)
     unsigned char *e8 = back > 0 ? (unsigned char *)(unsigned long)(r[3] - (unsigned)back) - MENU_KIND_AT : 0;
     int was = comp.pending;       /* the game runs this on every frame of the menu: say only a change */
     if (back <= 0 && (kreg < 0 || kreg > (sizeof(pm_addr) == 8 ? 8 : 3))) return;   /* the argument registers a plain hook saves */
+    if (comp_row_off()) { comp.pending = 0; return; }       /* Simon (2026-12-03): no entry to pick */
     comp.pending = back > 0 ? comp_entry_at(e8, MENU_KIND_AT, MENU_NAME_AT) : (unsigned)r[kreg] == COMP_KIND;
     if (comp.pending) {                                     /* the game plays it as Standard */
         if (back > 0) *(unsigned *)(e8 + MENU_KIND_AT) = 0;
@@ -29482,6 +29824,11 @@ static void comp_menu_frame(pm_reg *r)
     static int room_said;
     int was = comp.pending, copy = 0;
     if (lreg > FULL_REG_LAST || nreg > FULL_REG_LAST || creg > FULL_REG_LAST || breg > FULL_REG_LAST) return;
+    if (comp_row_off()) {                                   /* Simon (2026-12-03): PROLONGED COMPETITION says Off */
+        comp_frame_restore();
+        comp.pending = 0;
+        return;
+    }
     list = lreg >= 0 ? (unsigned *)(unsigned long)r[lreg]
                      : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_list_at", 0));
     count = nreg >= 0 ? (unsigned *)&r[nreg] : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_count_at", 0));
@@ -29540,7 +29887,7 @@ static void comp_menu_obj_built(pm_reg *r)
           fn("comp_menu_obj_add_fn");
     unsigned char *menu;
     unsigned n;
-    if (reg > 12 || !vec || !add) return;
+    if (reg > 12 || !vec || !add || comp_row_off()) return;   /* Simon (2026-12-03): Off - no entry */
     menu = (unsigned char *)(unsigned long)r[reg];
     n = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
     add(r[reg], 1u, (unsigned)pm_port_value(comp.on ? "comp_menu_obj_end_kind" : "comp_menu_obj_kind", 0),
@@ -29559,6 +29906,7 @@ static void comp_menu_obj_pick(pm_reg *r)
     unsigned reg = (unsigned)pm_port_value("comp_menu_obj_pick_reg", 13);
     unsigned at = (unsigned)pm_port_value("comp_menu_obj_index", 0);
     if (reg > 12 || !at) return;
+    if (comp_row_off()) { comp.pending = 0; return; }       /* Simon (2026-12-03) */
     int was = comp.pending;      /* the game runs this every frame of the menu: say only a change */
     comp.pending = (unsigned long)r[reg] == comp_obj_menu
         && *(const unsigned *)(unsigned long)(r[reg] + at) == comp_obj_at;
@@ -29570,6 +29918,7 @@ static void comp_game_start(void)
 {
     int was = comp.on, flag = game_flag(comp.flag);
     comp_frame_restore();                               /* the menu's words back as it ends in a game */
+    if (comp_row_off()) comp.pending = comp.on;         /* Simon (2026-12-03): Off ends a prolonged run here */
     comp.on = comp_next(comp.on, comp.pending);
     comp.pending = 0;
     comp.games++;
@@ -29622,6 +29971,8 @@ static void comp_arm(void)
             p = raw + i + 12; comp.caption_end = (unsigned)number(&p, &ok); if (!ok) comp.caption_end = 0;
         } else if (str_starts(raw + i, "caption ")) {
             p = raw + i + 8; comp.caption = (unsigned)number(&p, &ok); if (!ok) comp.caption = 0;
+        } else if (str_starts(raw + i, "setting ")) {          /* Simon (2026-12-03): PROLONGED COMPETITION's row */
+            p = raw + i + 8; comp_row = setting_addr((pm_addr)number(&p, &ok)); if (!ok) comp_row = 0;
         }
     }
     if (!comp.flag || !comp.caption || !comp.caption_end || !data("game_flags")) {
@@ -31259,8 +31610,9 @@ static unsigned sty_chooser_own(unsigned own)
 
 static void sty_menu_own(unsigned own)
 {
-    unsigned was = tm.own;
+    unsigned was = tm.own, asked = own;
     own = sty_chooser_own(own);
+    if (asked == STY_CHALLENGE && !sty_grid_closes(asked)) own = asked;   /* Nathan: a challenge's styles ticked */
     if (!sty_wanted()) own = 0;
     tm.own = own;
     if (own) tm.seen_ms = pm_ms();
@@ -31277,7 +31629,7 @@ static void team_menu_built(pm_reg *r)
     unsigned char *list = fsp + pm_port_value("challenge_menu_list_at", 0);
     unsigned cap = (unsigned)pm_port_value("challenge_menu_cap", 0), es = (unsigned)pm_port_value("challenge_menu_entry", 12);
     unsigned kat = MENU_KIND_AT, cat = MENU_CAPTION_AT, nat = MENU_NAME_AT;
-    unsigned i, j, k, n0 = *count, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds(kinds);
+    unsigned i, j, k, n0 = *count, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds);
     static int room_said, said;
     if (!nk) return;                                       /* the row says Off: no entry */
     if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es || nat + 4 > es || cat + 2 > es)
@@ -31374,7 +31726,7 @@ static void team_menu_frame(pm_reg *r)
     unsigned breg = (unsigned)pm_port_value("comp_menu_frame_buttons_reg", 13);
     unsigned idx = (unsigned)pm_port_value("comp_menu_end_index", 0);
     unsigned msg = (unsigned)pm_port_value("comp_menu_end_msg", 0);
-    unsigned n = *count + last, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds(kinds), was_kind = tm.kind;
+    unsigned n = *count + last, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds), was_kind = tm.kind;
     static int room_said;
     int was = tm.pending;
     if (!nk && coop_alt_off()) sty_alt_off_tidy();     /* Simon: ALTERNATIVE MODES Off - the game's words back */
@@ -31997,6 +32349,7 @@ static int insider_arm(void)
 #define CLIPV_PICKS     16                  /* the game's own clip and up to 15 more */
 #define CLIPV_SAY_MAX   200
 static const char *const CLIPV_FILES[] = { "/usr/local/padmode/clips.cfg", "/dump/clips.cfg" };
+struct rdraw { unsigned gen, n; };          /* PAD-1824: a picker's random draws: n this game (gen: the seed's) */
 struct clipv {
     const char *scene;                      /* PAD-723: the bank scene of an sclip line, 0 = the port's video_bank */
     int only;                               /* PAD-723: `*<id>`: the card's only scene with the name */
@@ -32004,10 +32357,11 @@ struct clipv {
     pm_str str[CLIPV_PICKS];                /* clip v2: each name as a std::string, made at first use */
     unsigned n, last, plays;
     unsigned played, game;                  /* PAD-1428: bit k: clip k played this round; the game it is of */
+    struct rdraw rd;                        /* PAD-1824: its random draws */
 };
 static char clipv_raw[CLIPV_FILE_MAX + 1];
 static struct clipv clipv[CLIPV_SLOTS];
-static unsigned n_clipv, clipv_rng, clipv_says;
+static unsigned n_clipv, clipv_says;
 static int clipv_only, clipv_dropped;
 static struct clipv *volatile clipv_now;    /* the clip the game asked for last */
 static volatile int clipv_in;               /* clip v2: inside our own surface lookup */
@@ -32147,23 +32501,83 @@ static struct clipv *clipv_find(const char *name)
     return 0;
 }
 
-/* xorshift32, stirred with the clock at every pick: when the game asks varies with the play. PAD-1825: in a game
- * whose draws are seeded, a stream of that seed instead, so a replay picks what the machine picked */
-static unsigned clipv_rand(void)
+/* ---- PAD-1824: a game's random picks, from a seed of its own --------------------------------------------------
+ * Every pick the runtime makes at random (a clip variant, a sound slot's file, a jukebox song) comes from the game's
+ * seed: a new one from the clocks at each game's start (rand_game_now moving), or on a replay the machine's
+ * (/dump/pad_replay_plan, replayplan.py). Each picker draws from a stream of its own (its slot): its n-th draw of a
+ * game is a hash of the seed, the stream and n, so a replay that asks one clip a tick later, or one picker once more,
+ * still deals every other picker what the machine dealt. The input trace writes the seed at the game's start, with
+ * what the pickers carry over from the game before (rand_carry_text): before this, the clock stirred every pick and
+ * the machine kept no record of it, so a replay parted at the first random pick (PAD-1803). */
+static unsigned rand_seed, rand_gen, rand_game_of, rand_begins, rand_begun_ms;
+static int rand_primed;
+static void rand_begun(void);               /* the replay plan and the carry-over, after the pickers' code */
+
+/* murmur3's finaliser (tests lift it verbatim) */
+static unsigned rand_mix(unsigned x)
 {
-    struct { long s, ns; } t;
-    unsigned x;
-    int ok;
-    x = rnd_own(&ok);
-    if (ok) return x;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    x = clipv_rng ^ (unsigned)t.ns ^ ((unsigned)t.s << 20);
-    if (!x) x = 0x9e3779b9u;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    return clipv_rng = x;
+    x ^= x >> 16;
+    x *= 0x85ebca6bu;
+    x ^= x >> 13;
+    x *= 0xc2b2ae35u;
+    x ^= x >> 16;
+    return x;
 }
+
+/* a seed from the clocks: no two games alike */
+static unsigned rand_clock(void)
+{
+    struct { long s, ns; } t, w;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(0 /* CLOCK_REALTIME */, &w);
+    return rand_mix((unsigned)t.ns ^ ((unsigned)t.s << 20) ^ rand_mix((unsigned)w.s ^ ((unsigned)w.ns << 7)));
+}
+
+static unsigned rand_game_now(void);
+
+/* a new game for the picks: a new seed (or the replay's), every picker's draws from 0 */
+static void rand_begin(void)
+{
+    rand_game_of = rand_game_now();
+    rand_primed = 1;
+    rand_seed = rand_clock();
+    rand_gen++;
+    rand_begins++;
+    rand_begun_ms = (unsigned)pm_ms();
+    rand_begun();
+}
+
+/* at the runtime's start: the game as it stands is no new one (attract draws from a seed of its own) */
+static void rand_prime(void)
+{
+    if (rand_primed) return;
+    rand_primed = 1;
+    rand_game_of = rand_game_now();
+    rand_seed = rand_clock();
+    rand_gen++;
+}
+
+static void rand_check(void)
+{
+    if (!rand_primed) rand_prime();
+    else if (rand_game_now() != rand_game_of) rand_begin();
+}
+
+/* picker `stream`'s next draw (tests lift it verbatim) */
+static unsigned rand_pick(unsigned seed, unsigned stream, unsigned n)
+{
+    return rand_mix(rand_mix(seed + stream * 0x9e3779b9u) ^ (n * 0x85ebca6bu + 0x27d4eb2fu));
+}
+
+static unsigned rand_draw(unsigned stream, struct rdraw *d)
+{
+    rand_check();
+    if (d->gen != rand_gen) d->gen = rand_gen, d->n = 0;
+    return rand_pick(rand_seed, stream, d->n++);
+}
+#define RAND_CLIPS  0u                      /* + the clip slot */
+#define RAND_SOUNDS 0x1000u                 /* + the sound slot */
+#define RAND_JUKE   0x2000u                 /* + the pool */
 
 /* PAD-1428: a shuffle bag of n (2..32) picks. *played has bit k set for each pick dealt this round; a round
  * deals every pick once, at random, before any comes again (a new game empties the bag: a new round). A round's
@@ -32197,7 +32611,7 @@ static unsigned rand_game_now(void)
 /* which of the slot's clips plays: none twice in a game before all have played (bag_pick) */
 static unsigned clipv_pick(struct clipv *v)
 {
-    return bag_pick(&v->played, v->n, v->last, clipv_rand());
+    return bag_pick(&v->played, v->n, v->last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
 }
 
 static int clipv_playing(void *surface)
@@ -32482,6 +32896,7 @@ struct sndt {                               /* a sound that plays files in turn 
     unsigned char random;                   /* PAD-638: at random, not the next one (PAD-1428: each once a game) */
     unsigned plays;
     unsigned played, game;                  /* PAD-1428: random: bit k dealt this round (bag_pick); its game */
+    struct rdraw rd;                        /* PAD-1824: its random draws */
     unsigned long last;                     /* pm_ms() of its last lookup (of its last play: by_worker) */
 };
 static struct sndt sndt[SNDT_SLOTS];
@@ -33634,6 +34049,7 @@ static struct jsong jsong[JUKE_SONGS];
 static unsigned n_jmode, n_jsong, juke_says;
 static short juke_recent[JUKE_RECENT * JUKE_POOLS];
 static unsigned n_juke_recent;
+static struct rdraw juke_rd[JUKE_POOLS];       /* PAD-1824: each pool's random draws */
 static unsigned char juke_in_game[JUKE_SONGS];    /* PAD-1012: the songs drawn since the game started */
 static unsigned juke_in_game_of;                  /* the game_start count they are of */
 static unsigned juke_game(void);
@@ -33740,7 +34156,7 @@ static short juke_draw(unsigned pool, unsigned *passed)
         if (jsong[juke_recent[j]].pool == pool && !skip[juke_recent[j]]) skip[juke_recent[j]] = 1, kept++;
     for (i = 0; i < n_jsong; i++) if (jsong[i].pool == pool && !skip[i]) total += jsong[i].weight;
     if (!total) return -1;
-    r = clipv_rand() % total;
+    r = rand_draw(RAND_JUKE + pool, &juke_rd[pool % JUKE_POOLS]) % total;
     for (i = 0; i < n_jsong; i++) {
         if (jsong[i].pool != pool || skip[i]) continue;
         if (r < jsong[i].weight) break;
@@ -33759,6 +34175,223 @@ static unsigned juke_game(void)
 {
     int ev = pm_event("game_start");
     return ev >= 0 ? event_count(ev) : 0;
+}
+
+/* ---- PAD-1824: what the picks carry from one game into the next, and a replay's plan ---------------------------
+ * Some picks look back past the game's start: a clip or sound slot's first deal is never the one it played last
+ * (bag_pick's `last`), a sound in turn goes on from its turn, the jukebox passes over its last songs and a mode with
+ * no start site keeps its song. So at each game's start the input trace writes, after the seed (rand_trace):
+ *   counts <clip slots> <sound slots> <songs> <music modes> [clips <i>:<last>,...] [sounds <i>:<pick>:<plays>,...]
+ *       [jukebox <song>,...] [modes <m>:<song>,...]
+ * A replay's rig is handed the machine's in /dump/pad_replay_plan (replayplan.py writes it from the recording):
+ *   seed 0x<hex> [the carry-over above]     a line a seed, in turn: the game's start, then any new one in the game
+ *   owner <ms> <player> <owner>             whose saved progress the player's is from <ms> into the game (a login)
+ * It is read at the runtime's start and moved to pad_replay_plan.used: the first game after the boot is the replay. */
+#define RPLAN_FILE "/dump/pad_replay_plan"
+#define RPLAN_MAX 32768
+#define RPLAN_SEEDS 32
+#define RPLAN_OWNERS 32
+#define RPLAN_OWNER_MAX 40                  /* SAVED_OWNER_MAX */
+#define RAND_CARRY_MAX 16384
+static char rplan_raw[RPLAN_MAX + 1];
+static const char *rplan_seed_at[RPLAN_SEEDS];
+static unsigned rplan_n_seeds, rplan_next, rplan_begin;  /* rplan_begin: rand_begins of the replayed game, 0 none */
+static struct { unsigned ms, p; char owner[RPLAN_OWNER_MAX]; } rplan_own[RPLAN_OWNERS];
+static unsigned rplan_n_own;
+static char rand_carry[RAND_CARRY_MAX];
+static unsigned rand_traced;                /* rand_begins the input trace has written */
+
+/* the word w and a space at *p: step over both */
+static int rplan_word(const char **p, const char *w)
+{
+    const char *s = *p;
+    while (*w && *s == *w) s++, w++;
+    if (*w || (*s != ' ' && *s != '\t')) return 0;
+    while (*s == ' ' || *s == '\t') s++;
+    *p = s;
+    return 1;
+}
+
+/* the pickers' state as the carry-over text (tests lift it) */
+static void rand_carry_take(void)
+{
+    char *b = rand_carry;
+    unsigned cap = RAND_CARRY_MAX, k = 0, i, first;
+    k += (unsigned)pm_snprintf(b + k, cap - k, "counts %u %u %u %u", n_clipv, n_sndt, n_jsong, n_jmode);
+    for (i = 0, first = 1; i < n_clipv && k < cap - 24; i++)
+        if (clipv[i].last < clipv[i].n) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%u", first ? " clips " : ",", i, clipv[i].last);
+            first = 0;
+        }
+    for (i = 0, first = 1; i < n_sndt && k < cap - 32; i++)
+        if (sndt[i].plays) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%u:%u", first ? " sounds " : ",", i,
+                                       (unsigned)sndt[i].pick, sndt[i].plays);
+            first = 0;
+        }
+    for (i = 0; i < n_juke_recent && k < cap - 16; i++)
+        k += (unsigned)pm_snprintf(b + k, cap - k, "%s%d", i ? "," : " jukebox ", (int)juke_recent[i]);
+    for (i = 0, first = 1; i < n_jmode && k < cap - 24; i++)
+        if (jmode[i].pick >= 0) {
+            k += (unsigned)pm_snprintf(b + k, cap - k, "%s%u:%d", first ? " modes " : ",", i, (int)jmode[i].pick);
+            first = 0;
+        }
+    if (k >= cap) k = cap - 1;
+    b[k] = 0;
+}
+
+/* the machine's carry-over in place of the rig's own: every slot as the machine had it, none the rig's (its attract
+ * dealt some); nothing when the tables differ (another card or modes) - 1 put, 0 not */
+static int rand_carry_put(const char *p)
+{
+    unsigned c[4], i, j, k;
+    int ok = 1;
+    if (!rplan_word(&p, "counts")) return 0;
+    for (i = 0; i < 4; i++) {
+        int got;
+        c[i] = (unsigned)number(&p, &got);
+        ok &= got;
+    }
+    if (!ok || c[0] != n_clipv || c[1] != n_sndt || c[2] != n_jsong || c[3] != n_jmode) {
+        say("replay: the machine's game had %u clip slot(s), %u sound slot(s), %u song(s), %u music mode(s), this one "
+            "%u, %u, %u, %u - its picks' carry-over from the game before is not used", c[0], c[1], c[2], c[3],
+            n_clipv, n_sndt, n_jsong, n_jmode);
+        return 0;
+    }
+    for (i = 0; i < n_clipv; i++) clipv[i].last = CLIPV_PICKS;
+    for (i = 0; i < n_sndt; i++) sndt[i].pick = 0, sndt[i].plays = 0;
+    for (i = 0; i < n_jmode; i++) jmode[i].pick = -1;
+    n_juke_recent = 0;
+    while (*p) {
+        int got;
+        if (rplan_word(&p, "clips")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (got && i < n_clipv && j < clipv[i].n) clipv[i].last = j;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "sounds")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                k = (unsigned)number(&p, &got);
+                if (got && i < n_sndt && j < sndt[i].n) sndt[i].pick = (unsigned char)j, sndt[i].plays = k;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "jukebox")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (got && i < n_jsong && n_juke_recent < JUKE_RECENT * JUKE_POOLS)
+                    juke_recent[n_juke_recent++] = (short)i;
+            } while (*p == ',' && p++);
+        } else if (rplan_word(&p, "modes")) {
+            do {
+                i = (unsigned)number(&p, &got);
+                if (*p == ':') p++;
+                j = (unsigned)number(&p, &got);
+                if (got && i < n_jmode && j < n_jsong) jmode[i].pick = (short)j;
+            } while (*p == ',' && p++);
+        } else {
+            while (*p && *p != ' ') p++;        /* a word of a later runtime's */
+            while (*p == ' ') p++;
+        }
+    }
+    return 1;
+}
+
+/* a game's picks have begun (rand_begin): on a replay, the machine's seed for it, and at its start its carry-over */
+static void rand_begun(void)
+{
+    if (rplan_next < rplan_n_seeds) {
+        const char *p = rplan_seed_at[rplan_next++];
+        int ok, put = 0;
+        unsigned s = (unsigned)number(&p, &ok);
+        if (ok) rand_seed = s;
+        if (rplan_next == 1) {
+            rplan_begin = rand_begins;
+            put = rand_carry_put(p);
+        }
+        say("replay: the game's random picks come from the machine's seed %08x%s", rand_seed,
+            rplan_next > 1 ? " (a new one in the game)" : put ? ", with what its picks carried in from the game before"
+                                                              : "");
+    }
+    rand_carry_take();
+}
+
+/* the replay's owner of player p's saved progress now, or 0: the rig's own (the machine's player was logged in to
+ * Insider Connected, which the rig is not) */
+static const char *rplan_owner(unsigned p)
+{
+    const char *o = 0;
+    unsigned i, at;
+    if (!rplan_begin || rand_begins < rplan_begin) return 0;
+    at = (unsigned)pm_ms() - rand_begun_ms;
+    for (i = 0; i < rplan_n_own; i++)
+        if (rplan_own[i].p == p && rplan_own[i].ms <= at) o = rplan_own[i].owner;
+    return o;
+}
+
+/* the plan, at the runtime's start (rand_arm) */
+static void rplan_load(void)
+{
+    long n = pm_read_file(RPLAN_FILE, rplan_raw, RPLAN_MAX), i, start = 0;
+    if (n <= 0) return;
+    rename(RPLAN_FILE, RPLAN_FILE ".used");      /* the first game after this boot, never a later one */
+    rplan_raw[n] = 0;
+    for (i = 0; i <= n; i++) {
+        const char *p;
+        if (i < n && rplan_raw[i] != '\n' && rplan_raw[i] != '\r') continue;
+        rplan_raw[i] = 0;
+        p = rplan_raw + start;
+        start = i + 1;
+        if (rplan_word(&p, "seed")) {
+            if (rplan_n_seeds < RPLAN_SEEDS) rplan_seed_at[rplan_n_seeds++] = p;
+        } else if (rplan_word(&p, "owner") && rplan_n_own < RPLAN_OWNERS) {
+            int a, b;
+            unsigned ms = (unsigned)number(&p, &a), pl = (unsigned)number(&p, &b), k;
+            if (!a || !b || pl < 1 || pl > 4 || !*p) continue;
+            rplan_own[rplan_n_own].ms = ms;
+            rplan_own[rplan_n_own].p = pl;
+            for (k = 0; p[k] && p[k] != ' ' && k + 1 < RPLAN_OWNER_MAX; k++) rplan_own[rplan_n_own].owner[k] = p[k];
+            rplan_own[rplan_n_own].owner[k] = 0;
+            rplan_n_own++;
+        }
+    }
+    say("replay: %s holds %u seed(s) and %u saved-progress owner(s) of the machine's game - the next game takes them",
+        RPLAN_FILE, rplan_n_seeds, rplan_n_own);
+}
+
+/* with the modes: the plan, then the picks primed (attract is no game) */
+static void rand_arm(void)
+{
+    rplan_load();
+    rand_prime();
+}
+
+/* the input trace's [picks] line: at a game's start the seed and the carry-over (the game begun here if no pick began
+ * it: a game no rand_game_now count sees), in the game a new seed when one began (a co-op player's first ball) */
+static void rand_trace(unsigned ms, int start)
+{
+    char b[64];
+    int n;
+    if (start) {
+        rand_check();
+        if (rand_begins == rand_traced) rand_begin();
+    } else if (rand_begins == rand_traced) {
+        return;
+    }
+    rand_traced = rand_begins;
+    n = pm_snprintf(b, sizeof b, "[picks] %u ms seed %08x%s", ms, rand_seed, start ? " " : "\n");
+    if (n > 0) trace_write(b, (unsigned)n);
+    if (start) {
+        unsigned len = 0;
+        while (rand_carry[len]) len++;
+        trace_write(rand_carry, len);
+        trace_write("\n", 1);
+    }
+    rec_mark(15 /* the game's seed (PAD-1824); 12-14 are pad-rec.so's crash and hang marks */, rand_seed, (unsigned)start, 0);
 }
 
 static void juke_start(unsigned m, const char *how)
@@ -34101,12 +34734,13 @@ static int msw_lookup(pm_reg *r)
 #endif
 
 /* PAD-565 / PAD-638: the file a new play of sndt `t` takes - the next in turn (its own one first), or
- * at random (clipv_rand, the clip variants' generator), PAD-1428: none twice in a game before all have
+ * at random (rand_draw, the game's seed: PAD-1824), PAD-1428: none twice in a game before all have
  * played in it (bag_pick; the caller empties t->played at a new game) */
 static unsigned char sndt_next(struct sndt *t)
 {
     if (!t->random) return t->plays ? (unsigned char)((t->pick + 1) % t->n) : 0;
-    return (unsigned char)bag_pick(&t->played, t->n, t->plays ? t->pick : SNDT_MAX, clipv_rand());
+    return (unsigned char)bag_pick(&t->played, t->n, t->plays ? t->pick : SNDT_MAX,
+                                   rand_draw(RAND_SOUNDS + (unsigned)(t - sndt), &t->rd));
 }
 
 /* PAD-1428: a random slot's bag empties when a new game starts */
@@ -34987,12 +35621,43 @@ static void pic_arm(void)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
  * Spike 2 only (the app never shares rows on a 64-bit program). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     8
+#define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
 static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
 static const char MSET_STATE[] = "/dump/pad_settings.state";
-static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176]; } mset_opt[MSET_N + 1];
+static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176], pick[176]; } mset_opt[MSET_N + 1];
+/* Simon (2026-12-02: "the two do not appear to be connected in any way"): MORE SETTINGS' own help line, rewritten at
+ * each pick to name the setting the number picks (settings.cfg `selhelp <help string> <room>`, `pick <k> <line>`) */
+static pm_addr mset_sel_help;
+static unsigned mset_sel_room;
+
+/* ---- Simon (2026-12-02): SUB-PAGES of Custom Code ("Yes, build it", after the page-swap check in the emulator) -----
+ * menu_settings.plan_pages moves hidden pages of the game's menu under Custom Code and lists the spare rows on every
+ * one of them; settings.cfg names them:
+ *   slot   <n> <record> <descriptor> <help string> <help room> <row caption string> <caption room>   a spare row
+ *   onpage <page> <slot> <k>          on that page, that row is option k (an `option` line, as for MORE SETTINGS)
+ *   pmenu  <fn> <stack start> <stack finish> <Custom Code>   the function that builds the menu's page tree (its r0 is
+ *                                     the menu object) and where in that object its navigation stack's iterators are
+ *   pname  <page> <name line> <help pointer> <name> <help>   the page's name and the help Custom Code shows for it
+ * The menu keeps a navigation stack (a std::deque of 28-byte entries {page, cursor, ...}, 18 a 504-byte buffer): its
+ * last entry is the page on the glass. When that page changes, each row of it becomes its option's - caption, help,
+ * range, display kind and value - and an accepted change of a row is that option's new value (mset_word, kept in
+ * MSET_STATE with the shared rows'). Read by the "more settings" thread. */
+#define MSUB_SLOTS 3
+#define MSUB_PAGES 16
+#define MSUB_ENTRY 28u
+#define MSUB_BUF   504u
+static struct msub_slot { pm_addr rec, desc, help, row; unsigned help_room, row_room, k, seen; } msub_slot[MSUB_SLOTS];
+static unsigned msub_slots;
+static struct { unsigned page, slot, k; } msub_on[MSET_N];
+static unsigned msub_ons;
+static struct msub_name { unsigned page; pm_addr line, help_ptr; char name[48], help[96]; } msub_name[MSUB_PAGES];
+static unsigned msub_names;
+static pm_addr msub_fn;
+static unsigned msub_start_off, msub_finish_off, msub_home;
+static volatile unsigned msub_obj, msub_vptr;             /* the menu object, its vtable word when seen */
+static unsigned msub_cur = 0xffffffffu;                   /* the page on the glass when last looked */
 static volatile unsigned mset_word[MSET_N + 1];           /* what each shared setting's reader reads ([0] always 0) */
 static unsigned mset_n;                                   /* options 1..mset_n; 0: settings.cfg carries none */
 static pm_addr mset_sel, mset_val, mset_desc, mset_help, mset_row;
@@ -35061,6 +35726,69 @@ static void mset_line(char *s)
     if (n == 5 && str_eq(f[0], "fields")) {
         for (k = 0; k < 4 && ok; k++) mset_off[k] = (int)mset_num(f[k + 1], &ok);
         if (!ok || mset_off[0] < 0 || mset_off[1] < 0 || mset_off[2] < 0) { mset_off[0] = -1; mset_bad++; }
+        return;
+    }
+    if (n == 3 && str_eq(f[0], "selhelp")) {                     /* Simon (2026-12-02) */
+        mset_sel_help = (pm_addr)mset_num(f[1], &ok);
+        mset_sel_room = ok ? (unsigned)mset_num(f[2], &ok) : 0;
+        if (!ok || mset_sel_room >= sizeof mset_opt[0].pick) { mset_sel_help = 0; mset_sel_room = 0; mset_bad++; }
+        return;
+    }
+    if (n == 8 && str_eq(f[0], "slot")) {                         /* Simon (2026-12-02): sub-pages */
+        struct msub_slot *sl;
+        k = (unsigned)mset_num(f[1], &ok);
+        if (!ok || k >= MSUB_SLOTS || k != msub_slots) { mset_bad++; return; }
+        sl = &msub_slot[k];
+        sl->rec = (pm_addr)mset_num(f[2], &ok);
+        if (ok) sl->desc = (pm_addr)mset_num(f[3], &ok);
+        if (ok) sl->help = (pm_addr)mset_num(f[4], &ok);
+        if (ok) sl->help_room = (unsigned)mset_num(f[5], &ok);
+        if (ok) sl->row = (pm_addr)mset_num(f[6], &ok);
+        if (ok) sl->row_room = (unsigned)mset_num(f[7], &ok);
+        if (!ok || sl->help_room >= sizeof mset_opt[0].help || sl->row_room >= sizeof mset_opt[0].cap) {
+            mset_bad++;
+            return;
+        }
+        msub_slots = k + 1;
+        return;
+    }
+    if (n == 4 && str_eq(f[0], "onpage")) {
+        if (msub_ons >= MSET_N) { mset_bad++; return; }
+        msub_on[msub_ons].page = (unsigned)mset_num(f[1], &ok);
+        if (ok) msub_on[msub_ons].slot = (unsigned)mset_num(f[2], &ok);
+        if (ok) msub_on[msub_ons].k = (unsigned)mset_num(f[3], &ok);
+        if (!ok || msub_on[msub_ons].slot >= MSUB_SLOTS || !msub_on[msub_ons].k || msub_on[msub_ons].k > MSET_N) {
+            mset_bad++;
+            return;
+        }
+        msub_ons++;
+        return;
+    }
+    if (n == 5 && str_eq(f[0], "pmenu")) {
+        msub_fn = (pm_addr)mset_num(f[1], &ok);
+        if (ok) msub_start_off = (unsigned)mset_num(f[2], &ok);
+        if (ok) msub_finish_off = (unsigned)mset_num(f[3], &ok);
+        if (ok) msub_home = (unsigned)mset_num(f[4], &ok);
+        if (!ok) { msub_fn = 0; mset_bad++; }
+        return;
+    }
+    if (n == 6 && str_eq(f[0], "pname")) {
+        struct msub_name *pn;
+        if (msub_names >= MSUB_PAGES) { mset_bad++; return; }
+        pn = &msub_name[msub_names];
+        pn->page = (unsigned)mset_num(f[1], &ok);
+        if (ok) pn->line = (pm_addr)mset_num(f[2], &ok);
+        if (ok) pn->help_ptr = (pm_addr)mset_num(f[3], &ok);
+        if (!ok) { mset_bad++; return; }
+        mset_copy(pn->name, sizeof pn->name, f[4]);
+        mset_copy(pn->help, sizeof pn->help, f[5]);
+        msub_names++;
+        return;
+    }
+    if (n == 3 && str_eq(f[0], "pick")) {
+        k = (unsigned)mset_num(f[1], &ok);
+        if (!ok || k < 1 || k > MSET_N) { mset_bad++; return; }
+        mset_copy(mset_opt[k].pick, sizeof mset_opt[k].pick, f[2]);
         return;
     }
     if (n == 9 && str_eq(f[0], "option")) {
@@ -35214,6 +35942,11 @@ static void mset_load(void)
         mset_line(raw + start);
         start = i + 1;
     }
+    if (mset_n >= 2 && msub_slots && msub_ons && msub_fn && mset_off[0] >= 0) {     /* Simon (2026-12-02) */
+        mset_state_read();
+        return;
+    }
+    msub_slots = 0;
     if (mset_n < 2 || !mset_sel || !mset_val || !mset_desc || mset_off[0] < 0) {
         if (mset_n || mset_sel || mset_val)
             say("more settings: off - settings.cfg does not say where both rows are (%d line(s) not read)", mset_bad);
@@ -35263,6 +35996,7 @@ static void mset_show(unsigned k)
     if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
     mset_text(mset_row, mset_row_room, o->cap);
     mset_text(mset_help, mset_help_room, o->help);
+    if (mset_sel_help && o->pick[0]) mset_text(mset_sel_help, mset_sel_room, o->pick);   /* Simon (2026-12-02) */
     mset_put(mset_val, mset_word[k]);
     mset_seen = mset_word[k];
 }
@@ -35304,6 +36038,97 @@ static void mset_step(void)
     mset_state_write();
 }
 
+/* ---- Simon (2026-12-02): the sub-pages' rows ---- */
+/* the menu object, caught as the page tree is built (its first argument) */
+static void msub_tree_seen(pm_reg *r)
+{
+    msub_obj = (unsigned)r[0];
+    msub_vptr = r[0] ? *(volatile const unsigned *)(unsigned long)r[0] : 0u;
+}
+
+/* the page on the glass: the navigation stack's last entry (the deque's finish iterator {cur, first, last, node});
+ * 0xffffffff when the menu object is not known or no longer the one seen */
+static unsigned msub_page(void)
+{
+    unsigned o = msub_obj, cur, first, node, top;
+    if (!o || *(volatile const unsigned *)(unsigned long)o != msub_vptr) return 0xffffffffu;
+    cur = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off);
+    first = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off + 4u);
+    node = *(volatile const unsigned *)(unsigned long)(o + msub_finish_off + 12u);
+    if (!cur || cur == *(volatile const unsigned *)(unsigned long)(o + msub_start_off)) return 0xffffffffu;
+    if (cur == first) {
+        if (!node) return 0xffffffffu;
+        top = *(volatile const unsigned *)(unsigned long)(node - 4u) + MSUB_BUF - MSUB_ENTRY;
+    } else {
+        top = cur - MSUB_ENTRY;
+    }
+    return *(volatile const unsigned *)(unsigned long)top;
+}
+
+/* row `s` becomes option k's: range and kind first (the menu's own checks), its words, then its value */
+static void msub_show(unsigned s, unsigned k)
+{
+    struct msub_slot *sl = &msub_slot[s];
+    const struct mset_opt *o = &mset_opt[k];
+    volatile int *d = (volatile int *)(unsigned long)sl->desc;
+    d[mset_off[1] / 4] = o->min;
+    d[mset_off[2] / 4] = o->max;
+    d[mset_off[0] / 4] = o->def;
+    if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
+    mset_text(sl->row, sl->row_room, o->cap);
+    mset_text(sl->help, sl->help_room, o->help);
+    mset_put(sl->rec, mset_word[k]);
+    sl->k = k;
+    sl->seen = mset_word[k];
+}
+
+static void msub_step(void)
+{
+    unsigned page = msub_page(), s, i, v, k;
+    if (page != msub_cur && page != 0xffffffffu) {
+        msub_cur = page;
+        for (s = 0; s < msub_slots; s++)
+            for (i = 0; i < msub_ons; i++)
+                if (msub_on[i].page == page && msub_on[i].slot == s) {
+                    msub_show(s, msub_on[i].k);
+                    say("sub-pages: page %u row %u is %s (%u)", page, s, mset_opt[msub_on[i].k].cap,
+                        mset_word[msub_on[i].k]);
+                }
+    }
+    for (s = 0; s < msub_slots; s++) {
+        k = msub_slot[s].k;
+        if (!k) continue;
+        v = *(volatile const unsigned *)(unsigned long)msub_slot[s].rec;
+        if (v == msub_slot[s].seen) continue;
+        if ((int)v < mset_opt[k].min || (int)v > mset_opt[k].max) {
+            mset_put(msub_slot[s].rec, mset_word[k]);
+            msub_slot[s].seen = mset_word[k];
+            continue;
+        }
+        mset_word[k] = v;
+        msub_slot[s].seen = v;
+        say("sub-pages: %s set to %u", mset_opt[k].cap, v);
+        mset_state_write();
+    }
+}
+
+/* each sub-page's name and its help on Custom Code: the page's line of name pointers (five languages) and its entry's
+ * help pointer pointed at our words (a name the game shares with other text cannot be written over in place) */
+static int msub_names_put(void)
+{
+    unsigned i, j;
+    for (i = 0; i < msub_names; i++) {
+        struct msub_name *pn = &msub_name[i];
+        if (!pn->line) continue;                              /* a page the Write added: named where it was made */
+        if (!maps_has(pn->line, 20, MAP_R) || !maps_has(pn->help_ptr, 4, MAP_R)) return 0;
+        mprotect((void *)((unsigned long)pn->line & ~0xffful), 0x2000, 7);
+        mprotect((void *)((unsigned long)pn->help_ptr & ~0xffful), 0x2000, 7);
+        for (j = 0; j < 5; j++) ((volatile unsigned *)(unsigned long)pn->line)[j] = (unsigned)(unsigned long)pn->name;
+        if (pn->help[0]) *(volatile unsigned *)(unsigned long)pn->help_ptr = (unsigned)(unsigned long)pn->help;
+    }
+    return 1;
+}
+
 /* The thread and its nap are the runtime's own and run on no thread of the game's, so the rule that keeps a mode from
  * sleeping or starting threads (MODE_SDK.md rule 2: a mode's code runs on the game's threads) is not broken: both are
  * looked up by name rather than imported, so build_mode.sh's check still holds every mode's own code to it. */
@@ -35317,7 +36142,8 @@ static void *mset_loop(void *u)
     (void)u;
     note_thread("more settings", &said);
     for (;;) {
-        mset_step();
+        if (mset_sel) mset_step();
+        if (msub_slots) msub_step();                         /* Simon (2026-12-02): the sub-pages */
         mset_nap(&nap, 0);
     }
     return 0;
@@ -35338,9 +36164,43 @@ static void mset_arm(void)
     mset_n = 0;
     return;
 #endif
+    if (msub_slots) {                                         /* Simon (2026-12-02): sub-pages of Custom Code */
+        for (k = 0; k < msub_slots; k++) {
+            struct msub_slot *sl = &msub_slot[k];
+            if (!maps_has(sl->rec, 5, MAP_R) || !maps_has(sl->desc, 44, MAP_R)
+                || !maps_has(sl->help, sl->help_room + 1, MAP_R) || !maps_has(sl->row, sl->row_room + 1, MAP_R)) {
+                say("sub-pages: off - row %u's record, descriptor or words are not in the game's memory", k);
+                return;
+            }
+            span = ((unsigned long)sl->desc & 0xfffu) + 44u;
+            mprotect((void *)((unsigned long)sl->desc & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+            span = ((unsigned long)sl->help & 0xfffu) + sl->help_room + 1u;
+            mprotect((void *)((unsigned long)sl->help & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+            span = ((unsigned long)sl->row & 0xfffu) + sl->row_room + 1u;
+            mprotect((void *)((unsigned long)sl->row & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+        }
+        if (!msub_names_put()) say("sub-pages: a page's name could not be written - it keeps the game's");
+        if (!hook((unsigned)msub_fn, msub_tree_seen)) {
+            say("sub-pages: off - the menu's page tree (0x%08" PMA ") could not be hooked", msub_fn);
+            return;
+        }
+        start = (thread_fn)dlsym((void *)0, "pthread_create");
+        mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
+        if (!start || !mset_nap || start(&tid, 0, mset_loop, 0) != 0) {
+            say("sub-pages: off - no thread to watch the rows");
+            return;
+        }
+        say("sub-pages: armed - %u settings on %u page(s) of %u row(s); the page tree 0x%08" PMA " hooked%s", mset_n,
+            msub_names, msub_slots, msub_fn, mset_bad ? ", some lines of settings.cfg not read" : "");
+        for (k = 0; k < msub_ons; k++)
+            say("sub-pages: page %u row %u = %s (%s) %u", msub_on[k].page, msub_on[k].slot,
+                mset_opt[msub_on[k].k].cap, mset_opt[msub_on[k].k].key, mset_word[msub_on[k].k]);
+        return;
+    }
     if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, 44, MAP_R)
         || (mset_help && !maps_has(mset_help, mset_help_room + 1, MAP_R))
-        || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))) {
+        || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))
+        || (mset_sel_help && !maps_has(mset_sel_help, mset_sel_room + 1, MAP_R))) {
         say("more settings: off - a row's record, descriptor or words are not in the game's memory; every shared "
             "setting keeps the value it last had");
         return;
@@ -35355,6 +36215,10 @@ static void mset_arm(void)
     if (mset_row) {
         span = ((unsigned long)mset_row & 0xfffu) + mset_row_room + 1u;
         mprotect((void *)((unsigned long)mset_row & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
+    }
+    if (mset_sel_help) {                                      /* Simon (2026-12-02): MORE SETTINGS' own help */
+        span = ((unsigned long)mset_sel_help & 0xfffu) + mset_sel_room + 1u;
+        mprotect((void *)((unsigned long)mset_sel_help & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
     }
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
@@ -35540,6 +36404,11 @@ static void sv_login(unsigned p, unsigned char *login)
 static void sv_owner(unsigned p, char *out, unsigned cap)
 {
     unsigned char login[16];
+    const char *o = rplan_owner(p);           /* PAD-1824: a replay plays the machine's player's own */
+    if (o) {
+        pm_snprintf(out, cap, "%s", o);
+        return;
+    }
     sv_login(p, login);
     sv_owner_of(p, login, out, cap);
 }
@@ -35599,6 +36468,35 @@ unsigned pm_saved_stamp(unsigned player)
     for (k = 0; owner[k]; k++) h = (h ^ (unsigned char)owner[k]) * 16777619u;
     h ^= sv_gen * 0x9e3779b9u;
     return h ? h : 1;
+}
+
+/* PAD-1824: player p's owner for the input trace; 0 while the store is off */
+static int sv_trace_owner(unsigned p, char *out, unsigned cap)
+{
+    if (!sv_on || p < 1 || p > 4) return 0;
+    sv_owner(p, out, cap);
+    return 1;
+}
+
+/* PAD-1824: the store as a game starts, a [saved] line each, for a replay to start from (replayplan.py) */
+static void sv_trace_store(unsigned ms)
+{
+    static char b[1024];
+    unsigned n = 0;
+    long i = 0;
+    if (!sv_on) return;
+    while (i < sv_len) {
+        long e = i;
+        while (e < sv_len && sv_buf[e] != '\n') e++;
+        if (e > i && e - i < 200) {
+            if (n > sizeof b - 240) { trace_write(b, n); n = 0; }
+            n += (unsigned)pm_snprintf(b + n, sizeof b - n, "[saved] %u ms ", ms);
+            for (; i < e; i++) b[n++] = sv_buf[i];
+            b[n++] = '\n';
+        }
+        i = e + 1;
+    }
+    trace_write(b, n);
 }
 
 /* a setting's value put back: a row of the game's store (its record), or a shared one's word (PAD-1382) */
@@ -35702,7 +36600,12 @@ static void sv_settled(unsigned v, int first)
     }
     if (v == SAVED_CLEAR) {
         unsigned long long now = sv_nvm_stamp();
-        if (first && pending && (now == 0 || (long long)now == pending)) {
+        if (rplan_n_seeds) {
+            /* PAD-1824: a replay's rig boots with the machine's settings but not always its NVRAM chip, so the row
+             * can read Clear at its first boot; the store replayplan.py handed over is the machine's, kept */
+            say("saved progress: SAVED PROGRESS reads Clear, but this is a replay of a machine game: the machine's "
+                "saved progress it was handed is kept");
+        } else if (first && pending && (now == 0 || (long long)now == pending)) {
             say("saved progress: SAVED PROGRESS reads Clear as the game last saved it, before the runtime put it back "
                 "to Keep after the last clear (settings generation %u) - not cleared again; Keep again", sv_nvm_gen);
         } else {
@@ -37461,6 +38364,7 @@ static void pad_mode_start(void)
     }
     events_arm();
     switches_arm();                           /* shots from switches, when the port maps some */
+    rand_arm();                               /* PAD-1824: a replay's plan, the picks' seed */
     trace_arm();                              /* PAD-1786: the input trace, on the same drain */
     buttons_arm();                            /* PAD-1403: the cabinet buttons as shots (buttons.cfg) */
     {   /* item 146: the battle roster, when the port has one */
@@ -40139,7 +41043,8 @@ static void chip_arm(void) {}
  * the program that calls rand() draws from a stream of its own, all of them made from that game's ONE seed. A
  * place's draws then depend only on the seed and on how many times that place drew before in the game, not on the
  * order the program's threads and frames call in (the PC draws a frame's worth at another rate than the machine).
- * The runtime's own picks (clip variants, songs at random, PAD-446/638) are one more such stream.
+ * The runtime's own picks (clip variants, songs at random, PAD-446/638) have a seed of their own (PAD-1824's
+ * rand_draw streams, the trace's [picks] line).
  *
  * rand() turned out to be the engine's alone (Godzilla LE 1.16: one caller, a shuffle; 0 draws in a whole game). The
  * game's own picks - its start film, its screen clips - come from the Spike 2 framework's generator: ONE global
@@ -40509,14 +41414,6 @@ static void on_rnd_below(pm_reg *r)
     if ((pm_addr)r[0] != rnd_tmt || !(ep = rnd_epoch)) return;
     rnd_tmt_seed(rnd_draw(ep, (unsigned long)(r[PM_REG_LR] - game_base) ^ 0x80000000ul));
     rnd_keyed++;
-}
-
-/* the runtime's own picks (clipv_rand): 0 with *ok 0 outside a seeded game */
-static unsigned rnd_own(int *ok)
-{
-    unsigned ep = rnd_current();
-    *ok = ep != 0;
-    return ep ? rnd_draw(ep, 1ul) : 0;
 }
 
 /* at the trace's game start: the game's seed, to the trace and the mode log */

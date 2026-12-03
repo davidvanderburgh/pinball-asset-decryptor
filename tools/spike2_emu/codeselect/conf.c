@@ -303,6 +303,9 @@ int conf_load(struct conf *c, const char *path, char *err, int errlen)
     c->ed_store[0] = 0;
     c->ed_key_set = 0;
     c->ed_values = 0;
+    c->ed_pad = 0;
+    c->ed_name[0] = 0;
+    c->ed_default = 1;
     c->mixer_volume = -1;
     c->volume_max = -1;
     /* ONE TEXT SIZE FOR THE WHOLE MENU unless the file asks for the other
@@ -488,7 +491,27 @@ int conf_load(struct conf *c, const char *path, char *err, int errlen)
             snprintf(tmp, sizeof tmp, "%s", val);
             q = strchr(p, '|');
             r = q ? strchr(q + 1, '|') : NULL;
-            if (!q || !r) {
+            if (q && r && q - p == 3 && !strncmp(p, "pad", 3)) {
+                /* Simon (2026-12-03): pad|<key>|<n>[|<default>] - the pick is in the runtime's settings file */
+                char *s4 = strchr(r + 1, '|');
+                int dflt = 1;
+                *q++ = 0;
+                *r++ = 0;
+                if (s4) {
+                    *s4++ = 0;
+                    dflt = (*s4 && strspn(s4, "0123456789") == strlen(s4)) ? atoi(s4) : 1;
+                }
+                n = (*r && strspn(r, "0123456789") == strlen(r)) ? atoi(r) : 0;
+                if (!*q || strlen(q) >= CONF_STR || n < 2 || n > CONF_MAX_IMAGES) {
+                    conf_warn(c, "%s:%d: edition=%s names no key or no 2..%d editions: the menu is shown",
+                              path, lineno, val, CONF_MAX_IMAGES);
+                } else {
+                    copy_field(c->ed_name, q);
+                    c->ed_pad = 1;
+                    c->ed_default = dflt >= 1 && dflt <= n ? dflt : 1;
+                    c->ed_values = n;
+                }
+            } else if (!q || !r) {
                 conf_warn(c, "%s:%d: edition=%s is not <store>|<key>|<n>: the menu is shown",
                           path, lineno, val);
             } else {

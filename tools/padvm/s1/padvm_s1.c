@@ -33,6 +33,7 @@
 #include <stdint.h>
 #include "vm_engine.h"
 #include "vm_dots.h"
+#include "vm_total.h"         /* PAD-1849: the total at the end */
 #include "s1_data.h"
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
@@ -138,6 +139,10 @@ static int owned(int node, int idx)
 static vm_engine E;
 static vm_dots_pic pics[VMD_MAX_PICS];
 static vm_dots_cfg dcfg;
+/* PAD-1849: won or lost, the play's last dots stay VMT_MS with the points it pays over them (when; 0 not) */
+static int64_t tot_at;
+static long long tot_pts;
+static const char *tot_word;
 static uint8_t dots[VMD_W * VMD_H * 3];
 static const uint8_t PACK[] = S1_PACK;
 static const uint8_t SET[] = S1_SET;
@@ -213,6 +218,7 @@ static void finish(const char *why, int pays)
 {
     if (!playing) return;
     playing = 0;
+    tot_at = 0;
     g_flippers_on();
 #if !S1_NO_PLUNGER
     if (plunger_kept) {                                  /* the ball goes on as the game meant it to: launched */
@@ -316,9 +322,17 @@ static void tick(void)
         else if (now - both_since >= S1_START_MS) { both_since = 0; begin("both flippers held, the ball in the shooter lane"); }
         return;
     }
-    if (end_why == 1) { finish("an end switch (tilt or slam) went active", 0); return; }
-    if (end_why == 2) { finish("the ball left the shooter lane", 0); return; }
-    if (end_why == 3) { finish("the game ended", 0); return; }
+    /* an end from outside while the total is up: the play was over, so it pays what the total showed */
+    if (end_why == 1) { finish("an end switch (tilt or slam) went active", tot_at != 0); return; }
+    if (end_why == 2) { finish("the ball left the shooter lane", tot_at != 0); return; }
+    if (end_why == 3) { finish("the game ended", tot_at != 0); return; }
+    if (tot_at) {                                       /* PAD-1849: its total on its last dots, then it pays and ends */
+        if (now - tot_at >= (int64_t)VMT_MS) { finish(tot_word, 1); return; }
+        vm_dots_render(&E, pics, VMD_MAX_PICS, &dcfg, dots);
+        vmt_dots(dots, tot_pts, vmt_alpha256((unsigned long)(now - tot_at)), 1, S1_MONO_RGB);
+        have_dots = 1;
+        return;
+    }
     long due = (long)((now - t0) * 60 / 1000);
     int more = 1;
     for (int k = 0; k < 4 && (long)steps < due && more; k++) {
@@ -340,7 +354,18 @@ static void tick(void)
     }
     if (!held && (long)steps + 4 < due) t0 = now - (int64_t)steps * 1000 / 60;      /* a stall: not owed */
     if (more && (steps & 1) == 0) { vm_dots_render(&E, pics, VMD_MAX_PICS, &dcfg, dots); have_dots = 1; }
-    if (!more) finish(E.outcome == 1 ? "won" : "lost", 1);
+    if (!more) {
+        const char *word = E.outcome == 1 ? "won" : "lost";
+        long long pts = (long long)E.score * S1_PAY_SCALE;
+        if (pts < S1_PAY_FLOOR) pts = S1_PAY_FLOOR;
+        if (E.outcome < 0 || !in_game) { finish(word, 1); return; }
+        tot_pts = pts; tot_word = word; tot_at = now ? now : 1;     /* PAD-1849 */
+        vm_dots_render(&E, pics, VMD_MAX_PICS, &dcfg, dots);
+        vmt_dots(dots, tot_pts, 0, 1, S1_MONO_RGB);
+        have_dots = 1;
+        SAY("%s: the play is over (%s): its total, %d points, stays on its last dots for %u ms", S1_SLUG, word, (int)pts,
+            VMT_MS);
+    }
 }
 
 /* the display thread packing a frame (one byte a dot, its shade 0-15) into the 4 bit-planes /dev/spi0 takes: every

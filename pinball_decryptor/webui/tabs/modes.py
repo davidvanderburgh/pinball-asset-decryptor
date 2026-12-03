@@ -860,14 +860,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
                         + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
                            else " This project's modes keep the card's scores off Insider Connected anyway."))
-            if _CP.menu_asked(project):                 # Simon: the Service menu tab's Off / On row
-                note += (" The operator switches it in the service menu: CO-OP PLAY, Off or On (On to start with; "
-                         "the Service menu tab's Co-op Play row)." if _CP.load_place(project) == "start" else
-                         " Style picked: the operator picks the style in the service menu (CO-OP PLAY: Off, Normal, "
-                         "Characters or Enhanced)" + (", and the start menu's step starts on it." if
-                                                      _CP.load_place(project) == "both" else
-                                                      " instead, so the start menu asks nothing and every co-op and "
-                                                      "team game plays that style."))
+            rows = _CP.alt_ticked(project) if not a64 else []
+            if rows:                                    # Simon (2026-12-02): the service menu's co-op rows
+                names = {"alt_avail": "Modes Available", "alt_style": "Default Style", "alt_pick": "Style Selection"}
+                note += " In the service menu the operator can change: %s." % ", ".join(names[k] for k in rows)
         self.set(coop_shown=bool(project), coop_on=on, coop_locked=locked, coop_note=note,
                  coop_note_kind=kind,
                  coop_awards_ok=on and kind != "err" and not a64,                               # PAD-1028/1326
@@ -877,10 +873,46 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                  coop_style=_CP.load_style(project) if project else "normal",                    # PAD-1558
                  coop_style_opts=[{"value": k, "label": _CP.STYLE_LABELS[k]} for k in _CP.STYLES_DEFAULT],
                  coop_style_tip=self.COOP_STYLE_TIP,
-                 # David (PR #53 review): where the style is picked - the start menu, the service menu, or both
-                 coop_place=_CP.load_place(project) if project else "start",
-                 coop_place_opts=[{"value": k, "label": _CP.PLACE_LABELS[k]} for k in _CP.PLACES],
-                 coop_place_tip=self.COOP_PLACE_TIP)
+                 # Nathan Hestley (2026-12-01): the Co-op & Teams grid and ALTERNATIVE MODES (Play options); the
+                 # Modes tab's "Style picked" is gone (STYLE SELECTION is the operator's)
+                 **self._coop_grid_state(project, on and kind != "err" and not a64))
+        self._coop_dots(project)
+
+    def _coop_dots(self, project):
+        """Simon (2026-12-01): the Play options pages' dots in the left column follow co-op play's switch."""
+        po = self.window.service("playopts") if getattr(self, "window", None) is not None else None
+        if po is not None and hasattr(po, "_subs"):
+            try:
+                po.set(subs=po._subs(project))
+            except Exception:                           # noqa: BLE001 - the dots wait for the tab's own publish
+                pass
+
+    def _coop_grid_state(self, project, usable):
+        """Nathan Hestley (2026-12-01): the Co-op & Teams page's state - the grid's cells, ALTERNATIVE MODES and its
+        rows' starting values. *usable*: co-op play is on and this game can have it (else the page greys it)."""
+        from ...plugins.stern import coop_play as _CP
+        mask = _CP.load_grid(project) if project else _CP.GRID_STOCK
+        chars = bool(project) and bool(_CP.load_characters(project).get("pick"))
+        cells = []
+        for g in _CP.GRID_GROUPS:
+            for st in _CP.STYLES_DEFAULT:
+                always = (g, st) in _CP.GRID_ALWAYS
+                why = ("The game's own game: always offered." if always else
+                       self.COOP_CHARS_NEEDED if st != "normal" and not chars else "")
+                cells.append({"group": g, "style": st, "on": bool(mask & _CP.grid_bit(g, st)), "can": not why,
+                              "why": why})
+        d = _CP.alt_defaults(project) if project else {"avail": "all", "pick": "player"}
+        return dict(coop_grid=cells, coop_grid_tip=self.COOP_GRID_TIP, coop_grid_usable=bool(usable),
+                    coop_grid_groups=[{"key": g, "label": _CP.GRID_GROUP_LABELS[g]} for g in _CP.GRID_GROUPS],
+                    coop_grid_styles=[{"key": k, "label": _CP.STYLE_LABELS[k]} for k in _CP.STYLES_DEFAULT],
+                    coop_grid_stock=mask == _CP.GRID_STOCK, coop_chars=chars,
+                    coop_rows=_CP.alt_ticked(project) if project else [],      # Simon (2026-12-02)
+                    coop_alt_avail=d["avail"], coop_alt_pick=d["pick"],
+                    coop_alt_avail_opts=[{"value": k, "label": "%d  %s" % (n, nm)} for n, (k, nm) in
+                                         enumerate(zip(_CP.AVAIL_KEYS, _CP.AVAIL_NAMES))],
+                    coop_alt_pick_opts=[{"value": k, "label": "%d  %s" % (n, nm)} for n, (k, nm) in
+                                        enumerate(zip(_CP.PICK_KEYS, _CP.PICK_NAMES))],
+                    coop_alt_help={"avail": _CP.AVAIL_HELP, "style": _CP.STYLE_ROW_HELP, "pick": _CP.PICK_HELP})
 
     @staticmethod
     def _coop_locked(why):
@@ -1775,31 +1807,49 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                       "on the start menu (both flipper buttons, Action on CO-OP) always wins, and the game's own "
                       "Standard and challenges are never changed. Needs the characters' pick on.")
 
-    COOP_PLACE_TIP = ("Where the co-op style (Normal, Characters or Enhanced) is picked. On the start menu: each game's "
-                      "own step on the start menu (both flipper buttons in attract, Action on CO-OP or a team game); "
-                      "the service menu's Co-op Play row, if you tick it on the Service menu tab, only switches co-op "
-                      "Off or On. In the service menu: the operator picks the style once, in the service menu's CO-OP "
-                      "PLAY row (Off, Normal, Characters, Enhanced), and every co-op and team game plays it, with no "
-                      "step on the start menu. Both: that row sets the style the start menu's step starts on, and "
-                      "players can still change it there. The row starts on the style chosen above. Alternative "
-                      "Modes: the service menu's row is ALTERNATIVE MODES, 0 Off (the stock game), 1 On (the co-op "
-                      "and team games, regular only, with no step but TEAMS' team step) or 2 Enhanced (everything, "
-                      "with the start menu's step, as On the start menu); 2 to start with.")
+    #: Nathan Hestley (2026-12-01): the Co-op & Teams grid (Play options > Co-op & Teams)
+    COOP_GRID_TIP = ("The styles each game offers on this card. Unticked, the start menu never offers it; with one "
+                     "style left a game has no style step and plays it. The game's own Standard and challenges at "
+                     "Normal are always there. The service menu can only choose from what is ticked here.")
+    COOP_CHARS_NEEDED = "Needs the co-op characters' pick on (Characters... under Co-op play)."
 
     @rpc
-    def set_coop_place(self, place):
-        """Where the co-op style is picked (coop_play.PLACES): the service menu's row goes on the card for two of them."""
+    def set_coop_grid(self, group, style, on):
+        """Nathan Hestley (2026-12-01): tick or untick one cell of the Co-op & Teams grid."""
+        from ...core import history_log
+        from ...plugins.stern import coop_play as _CP
+        project = self.project()
+        if not project or group not in _CP.GRID_GROUPS or style not in _CP.STYLES_DEFAULT:
+            return False
+        if (group, style) in _CP.GRID_ALWAYS:
+            return False
+        was = bool(_CP.save_grid(project, group, style, bool(on)) & _CP.grid_bit(group, style))
+        name = "%s %s" % (_CP.GRID_GROUP_LABELS[group], _CP.STYLE_LABELS[style])
+        hist = history_log.diff_scalar("modes  co-op grid " + name.lower(), "offered" if was else "not offered",
+                                       "offered" if on else "not offered")
+        history_log.record(project, [hist] if hist else [])
+        self._say("co-op grid: %s %s" % (name, "offered" if on else "not offered"))
+        self._publish_coop(project)
+        return True
+
+    @rpc
+    def set_coop_alt_default(self, key, value):
+        """Nathan Hestley (2026-12-01): the value MODES AVAILABLE ("avail") or STYLE SELECTION ("pick") starts on."""
         from ...core import history_log
         from ...plugins.stern import coop_play as _CP
         project = self.project()
         if not project:
             return False
-        was = _CP.save_place(project, place)
-        now = _CP.load_place(project)
-        hist = history_log.diff_scalar("modes  co-op style picked", _CP.PLACE_LABELS[was], _CP.PLACE_LABELS[now])
+        try:
+            was = _CP.save_alt_default(project, key, value)
+        except ValueError:
+            return False
+        names = dict(zip(_CP.AVAIL_KEYS, _CP.AVAIL_NAMES)) if key == "avail" else dict(zip(_CP.PICK_KEYS,
+                                                                                          _CP.PICK_NAMES))
+        what = "modes available" if key == "avail" else "style selection"
+        hist = history_log.diff_scalar("modes  co-op " + what + " starts on", names[was], names[value])
         history_log.record(project, [hist] if hist else [])
-        self._say("co-op style picked: %s%s" % (_CP.PLACE_LABELS[now].lower(), "" if now == "start" else
-                                                 " (the service menu's CO-OP PLAY row goes on the card)"))
+        self._say("co-op: the service menu's %s starts on %s" % (what.upper(), names[value]))
         self._publish_coop(project)
         return True
 

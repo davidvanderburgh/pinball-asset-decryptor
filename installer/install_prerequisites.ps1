@@ -618,6 +618,11 @@ $ManufacturerPrereqs = [ordered]@{
         # the WSL2 + Ubuntu framework step for Stern users.
         WslPackages  = @(
             @{ probe="losetup"; pkg="util-linux mount"; label="util-linux (losetup/mount, in WSL)"; reason="Blip-free callouts + full-size video replacement: loop-mounts the card image to grow files in its ext4 partition" }
+            # Simon (2026-12-03): the Multi-boot tab's card of editions reads every image's settings table INSIDE WSL
+            # (mkmulticard.edition_for_plan -> AdjustmentTable, whose name scan is numpy since PAD-626); a WSL Python
+            # without numpy refused every editions card ("settings could not be read (No module named 'numpy')")
+            @{ probe="python3-numpy"; pkg="python3-numpy"; label="numpy (in WSL)"; reason="Multi-boot tab: reads each image's settings when building a card of editions";
+               probeCmd="python3 -c 'import numpy'" }
             # The Emulate tab.  These are what let the rig in tools\spike2_emu
             # build the guest and run the machine's own armhf binary; without
             # them the tab starts and the run dies at the first missing tool.

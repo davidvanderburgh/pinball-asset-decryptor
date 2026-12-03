@@ -313,6 +313,26 @@ through the end of a ball, waits out a multiball until one ball is left, and goe
 that asked for it hears "lit" (`played` 2) after 2 s, so the mode ends and stops holding off the game's modes. A ball
 already on its way to the scoop in those 2 s plays it for that mode instead.
 
+**Ours first at the scoop (PAD-1822).** The game also lights its own awards at the scoop (on Godzilla a battle, a
+power-up, an ally, a Mecha spot). Before, a ball that reached the scoop with a battle lit there opened the battle's
+selection screen first; the battle started, and the video mode only began about 30 s later, over the running battle.
+Now, while a video mode is lit there, the game's rules do not hear that scoop shot, so this ball is the video mode's
+and its play begins at once. Whatever the game had lit at the scoop stays lit and is awarded on the next ball there.
+A port says which bits of the rules' shot are the scoop (`value scoop_shot_lo` / `scoop_shot_hi`; Godzilla LE and Pro:
+hi 0x20). A port without them behaves as before.
+PAD-1844 gave the same values to the other titles whose rules hear the scoop as a shot: Avengers LE, Deadpool,
+Dungeons & Dragons, John Wick, King Kong, Mandalorian, Sword of Rage and Venom. Each bit was read on the rig and is
+sent by the scoop alone, so no other shot goes unheard while a mode is lit. Sword of Rage's castle shares one bit with
+a drop target, so that bit (`scoop_shot_also_lo`) is taken off only a shot that also carries the castle's own bit.
+The older Spike 2 titles' rules have no per-shot handler to filter, so their own scoop awards still came first.
+PAD-1855 fixed that at the scoop itself. The game gives its scoop award inside its scoop handler, when the ball has
+settled. So while a mode of ours waits for that ball, the runtime holds it for our mode first and only runs the game's
+handler once the play is over: the game's award, its own keep or its lock then happens on that same ball, after ours.
+This holds on every title with a scoop hold. Rig proof, newest build of each of the 21 plain-C and James Bond ports
+plus Godzilla LE, King Kong Pro and Sword of Rage LE: before, the game's scoop score was in before the ball was held
+(Star Wars LE 1,440,990, James Bond LE 135,070, Aerosmith 505,070); now the score is unchanged through the play and
+the same award lands after it, then the game kicks the ball out as ever.
+
 **Ready at the scoop (PAD-1831).** While a video mode is lit, its pictures are read from the card in the background
 (`pm_gfx_preload`) and sent to the GPU a little each frame. So the ball in the scoop starts the play at once, instead
 of the screen standing still for about 3 s while a 40 MB set loads. If the mode goes out unplayed, the pictures are let

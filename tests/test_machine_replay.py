@@ -379,3 +379,31 @@ def test_the_runs_own_counts_and_the_recorders_map_line_are_not_compared(tmp_pat
     replay = [(g.start_ms + 9, "pad", "NVRAM chip: 10355 of 65536 bytes known (267 reads and 14 writes of the game's "
                                       "so far), copied to /dump/pad_nvram")] + mine
     assert mr.divergence(machine, g, replay, g)["parted"] is None
+
+
+def test_a_swap_in_the_same_moment_is_no_parting_but_a_line_seconds_late_is():
+    """PAD-1846, the PAD-1824 proof: the replay logged a flipper release 17 ms after the machine's, on the other side
+    of a hud line; matching words alone called that release the parting, and missed that the hud line itself came
+    3.1 s late (the game's own display held the screen longer)."""
+    flip = "button shot: Right flipper button released (0x0002000000000000, release)"
+    machine = [(1000, "pad", "start"), (34309, "GODZILLA ANGRY", "hud godzilla_angry: its words are back"),
+               (35276, "pad", flip), (40000, "pad", "after")]
+    replay = [(1000, "pad", "start"), (35293, "pad", flip),
+              (37400, "GODZILLA ANGRY", "hud godzilla_angry: its words are back"), (40010, "pad", "after")]
+    c = mr._compare(mr._events(machine, 0), mr._events(replay, 0))
+    assert c["same_lines"] == 4
+    p = c["parted"]
+    assert p["at_ms"] == 34309 and p["late_ms"] == 3091 and (p["machine_index"], p["replay_index"]) == (1, 2)
+    assert p["machine"] == p["replay"] == ["[GODZILLA ANGRY] hud godzilla_angry: its words are back"]
+    v = mr.live(machine, 0, replay, 0, 45000)
+    assert v["text"] == ("The mode logs match for 1 line, then part 34.3 s into the game. The replay logged "
+                         "\"[GODZILLA ANGRY] hud godzilla_angry: its words are back\" 3.1 s later than the machine did.")
+    # the swap alone, the hud line on time: no parting at all
+    replay = [(1000, "pad", "start"), (35260, "pad", flip),
+              (35300, "GODZILLA ANGRY", "hud godzilla_angry: its words are back"), (40010, "pad", "after")]
+    machine[1] = (35280, "GODZILLA ANGRY", "hud godzilla_angry: its words are back")
+    assert mr._compare(mr._events(machine, 0), mr._events(replay, 0))["parted"] is None
+    # a line seconds apart that is not the same is still a parting by its words, as before
+    replay[1] = (35260, "pad", "button shot: Left flipper button released (0x0004000000000000, release)")
+    p = mr._compare(mr._events(machine, 0), mr._events(replay, 0))["parted"]
+    assert p is not None and "late_ms" not in p

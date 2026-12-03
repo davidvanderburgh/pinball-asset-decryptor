@@ -307,6 +307,31 @@ class VideoModesTab(VmMachineMixin, TabService):
         self._open(str(slug or ""))
         return True
 
+    # PAD-1838: the recorded games a video mode was played in, as the Modes tab's mode page lists a mode's (PAD-1792).
+    # Only a Stern project's video modes: the game history is the Stern card's flight recorder.
+    @rpc
+    def recorded_games(self, slug):
+        if self._place or not slug:
+            return []
+        from ...core import game_timeline
+        try:
+            if slug == self._slug and self._doc is not None:
+                title = self._doc.get("title") or slug
+            else:
+                _, _, D, _ = _mods()
+                title = D.load(os.path.join(self._mode_dir(slug), D.FILE_NAME)).get("title") or slug
+            return game_timeline.games_with_mode(title, video=True)
+        except Exception:                               # noqa: BLE001 - an empty list, never an error on the page
+            return []
+
+    @rpc
+    def open_recorded_game(self, mid, file, mode=None):
+        net = self.window.service("network")
+        if net is None:
+            return False
+        self.window.select_tab("network")
+        return net.timeline_open(mid, file, focus=mode)
+
     @rpc
     def kinds(self):
         """The game kinds' catalog (PAD-1662): what the phase picker offers and what each kind's inspector page shows."""

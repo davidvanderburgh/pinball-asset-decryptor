@@ -7,12 +7,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HARNESS = os.path.join(REPO, "tests", "padvm_health_harness.c")
-needs_gcc = pytest.mark.skipif(os.name == "nt" or not shutil.which("gcc"), reason="needs gcc on Linux")
+needs_gcc = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"),
+                               reason="needs gcc on Linux")  # the machines' own preload code: glibc, link.h, ucontext
 
 
 def _run(tmp_path, *mode):

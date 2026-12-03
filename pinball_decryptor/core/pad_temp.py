@@ -139,6 +139,7 @@ NAMES = (
     _n("pad-decprobe-", APP, "video decoder check"),
     _n("pad-audio-", APP, "Audio tab scratch"),
     _n("pad-fonts-", APP, "Text fonts scratch"),
+    _n("pad-attract-look-", APP, "Attract slide look previews"),
     _n("pad-scenes-", APP, "Scenes tab scratch"),
     _n("pad-card-", APP, "card file association"),
     _n("pad_pex_", APP, "Partition Explorer preview"),
@@ -147,6 +148,7 @@ NAMES = (
     _n("pad-update-", APP, "update download staging"),
     _n("pad-swap-", APP, "update swap staging"),
     _n("pad-splash-", APP, "update splash"),
+    _n("pad-report-machine-", APP, "machine logs for a problem report"),
     _n("pad_prereq_", APP, "installer staging"),
     _n("pad_prereqs_started_", APP, "installer started marker"),
     _n("pad_colour_luts", APP, "color profile tables", exact=True, kept=True),
@@ -155,6 +157,7 @@ NAMES = (
     _n("pad_vpx_register.log", APP, "Visual Pinball set-up log", exact=True),
     _n("pad_update_swap_failed.txt", APP, "why the last update did not finish",
        exact=True, kept=True),
+    _n("pad_mode_crashes.txt", APP, "crashes in your modes, as last shown", exact=True),
     _n("pad_playfield_rig", APP, "Emulate playfield log"),
     _n("pad-vpx-fetched", TOOLS, "Visual Pinball fetched files", exact=True),
     # -- the emulator tools (most run in the Linux side's /tmp) -------------

@@ -125,5 +125,6 @@ def test_the_panel_offers_the_style_and_saves_it(tmp_path, monkeypatch):
     assert "Insider Connected Home Team screen" in state["coop_style_tip"]
     assert svc.set_coop_style("characters") is True
     assert state["coop_style"] == "characters" and CP.load_style(str(tmp_path)) == "characters"
-    js = (REPO / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
-    assert 'call("modes.set_coop_style", v)' in js and "Style when none is chosen" in js
+    # Simon (2026-12-02): one default-style control, Play options > Co-op & Teams' Default Style
+    js = (REPO / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "playopts.js").read_text(encoding="utf-8")
+    assert 'call("modes.set_coop_style", v)' in js and "Default Style" in js

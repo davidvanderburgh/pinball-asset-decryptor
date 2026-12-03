@@ -98,6 +98,14 @@ __attribute__((weak)) struct pad_vm_link VMR_LINK;
 #define VMR_STEPS_PER_TICK 4
 #define VMR_PICS_WAIT_MS 3000
 #define VMR_CLIP_START_MS 3000   /* a clip that has not begun this long after it was asked for is taken as ended */
+/* PAD-1835 (David's Godzilla: the game's own scoop award clip took the one video surface 65 ms into TORPEDO BAY's opening
+ * clip, and the play showed black for 3 s waiting for it): a clip of ours the game's own clip takes this soon after it
+ * was asked for is played again at once, once; taken later, or again, it is taken as ended at once */
+#define VMR_CLIP_AGAIN_MS 1000
+/* PAD-1835 (David: "at the end of the video mode, we should show the total score you got for that in the final frames
+ * before it goes back to the game"): the play's last frame stays this long with the points it paid over it */
+#define VMR_TOTAL_MS 3000ul
+#define VMR_TOTAL_FADE_MS 250ul
 #define VMR_NO_FILE_CLIP_STEPS 120   /* a clip with no file stands as the engine's card this long (as the app's player) */
 #define VMR_REPLAY_CAP  65536
 #define VMR_HOLDS_MAX   32
@@ -112,6 +120,11 @@ static unsigned long vmr_behind, vmr_max_n_all;   /* PAD-1669: the play's larges
 /* the clip the engine asked for */
 static int vmr_clip = -1, vmr_clip_seen, vmr_clip_ours;
 static unsigned long vmr_clip_ms, vmr_clip_step;
+static unsigned vmr_clip_taken;          /* PAD-1835: pm_clip_taken() when it was asked for */
+static int vmr_clip_again;               /* PAD-1835: played again once already */
+/* PAD-1835: the play is over and its total is on the glass (when; 0 not), and why it ended */
+static unsigned long vmr_total_at;
+static const char *vmr_total_why;
 /* the proof's replay and holds */
 static unsigned char vmr_rec[VMR_REPLAY_CAP];
 static unsigned long vmr_nrec, vmr_hold[VMR_HOLDS_MAX];
@@ -160,16 +173,15 @@ static void vmr_say_end(const char *why)
 
 /* The draw list on the glass: the engine's fixed point to the backend's floats at the last moment, shake as an
  * offset on every entry, flash as a last full-stage box (the app's player, vmodes_play.js, does the same). */
-static void vmr_draw(int blank)
+static int vmr_draw_list(int blank)     /* the list, begun and not ended (PAD-1835: the total goes over it); 1 = open */
 {
     const pm_vm_list *l = &vmr_e.list;
     float sx = vmr_fx(l->frame.shake_x), sy = vmr_fx(l->frame.shake_y);
     unsigned i;
-    if (!pm_gfx_begin()) return;
+    if (!pm_gfx_begin()) return 0;
     if (blank) {                          /* a clip of the mode's own is on the glass: nothing of ours over it */
         pm_gfx_cover(0, 0);
-        pm_gfx_end();
-        return;
+        return 1;
     }
     pm_gfx_cover(l->frame.cover_game ? 1 : 0, vmr_rgb(l->frame.clear));
     if (l->frame.cover_game)
@@ -210,9 +222,14 @@ static void vmr_draw(int blank)
     if (l->frame.flash & 0xff)
         pm_gfx_box(0, 0, (float)vmr_e.doc.stage_w, (float)vmr_e.doc.stage_h, vmr_colour(l->frame.flash),
                    (float)(l->frame.flash & 0xff) / 255.0f, (float)l->n + 1);
-    pm_gfx_end();
     if (l->n > vmr_stat_max_n) vmr_stat_max_n = l->n;
     if (l->n > vmr_max_n_all) vmr_max_n_all = l->n;
+    return 1;
+}
+
+static void vmr_draw(int blank)
+{
+    if (vmr_draw_list(blank)) pm_gfx_end();
 }
 
 /* Every way a play ends comes here: nothing of it stays behind. */
@@ -272,6 +289,7 @@ static void vmr_finish(const char *why)
     int played, standalone_mb = 0;
     if (!vmr_on) return;
     vmr_on = 0;
+    vmr_total_at = 0;                    /* PAD-1835 */
     vmr_prompt_hide(vmr_waiting ? "it ended unplayed" : "the play ended");
     vmr_say_end(why);
     /* PAD-1669: what the play cost, for the editor's budget meter (the minute lines miss a play under a minute) */
@@ -402,6 +420,7 @@ static void vmr_save_renew(unsigned long now)
 #endif
 #define VMR_PROMPT_WORDS "SHOOT THE SCOOP"
 #define VMR_PROMPT_RGB PM_RGB(255, 210, 40)
+#define VMR_TOTAL_WORDS "TOTAL"           /* PAD-1835: over the points the play paid, at its end */
 #define VMR_CUE_CHASE_RGB PM_RGB(0, 190, 255)
 #define VMR_CUE_FLASH_RGB PM_RGB(255, 255, 255)
 #define VMR_CUE_STEP_MS 90ul
@@ -461,6 +480,41 @@ static float vmr_fit(const char *s, float size, float room)   /* the size that k
 {
     float w = pm_gfx_text_width(vmr_prompt_font, s, size);
     return w > room && w > 0 ? size * room / w : size;
+}
+
+/* PAD-1835: n with a comma every three digits */
+static void vmr_commas(long long n, char *out, unsigned room)
+{
+    char d[32];
+    unsigned i = 0, o = 0, k;
+    unsigned long long u = n < 0 ? (unsigned long long)-n : (unsigned long long)n;
+    do { d[i++] = (char)('0' + u % 10u); u /= 10u; } while (u && i < sizeof d);
+    if (n < 0 && o + 1 < room) out[o++] = '-';
+    for (k = i; k > 0 && o + 1 < room; k--) {
+        out[o++] = d[k - 1];
+        if (k > 1 && (k - 1) % 3 == 0 && o + 1 < room) out[o++] = ',';
+    }
+    out[o] = 0;
+}
+
+/* PAD-1835: the play's last frame with the points it paid over it, a band across the middle that fades in */
+static void vmr_total_draw(unsigned long now)
+{
+    float W = (float)vmr_e.doc.stage_w, H = (float)vmr_e.doc.stage_h, y0, bh, a, z = (float)vmr_e.list.n + 2;
+    char num[40];
+    unsigned long t = now - vmr_total_at;
+    if (!vmr_draw_list(0)) return;
+    a = t >= VMR_TOTAL_FADE_MS ? 1.0f : (float)t / (float)VMR_TOTAL_FADE_MS;
+    y0 = H * 0.32f; bh = H * 0.36f;
+    vmr_commas(vmr_py.points, num, sizeof num);
+    pm_gfx_box(0, y0, W, bh, PM_RGB(0, 0, 1), 0.78f * a, z);
+    pm_gfx_box(0, y0, W, H * 0.006f, VMR_PROMPT_RGB, a, z + 1);
+    pm_gfx_box(0, y0 + bh - H * 0.006f, W, H * 0.006f, VMR_PROMPT_RGB, a, z + 1);
+    pm_gfx_text(vmr_prompt_font, VMR_TOTAL_WORDS, W / 2, y0 + bh * 0.10f, vmr_fit(VMR_TOTAL_WORDS, bh * 0.24f, W * 0.92f),
+                PM_ALIGN_CENTER, PM_RGB(255, 255, 255), a, z + 2);
+    pm_gfx_text(vmr_prompt_font, num, W / 2, y0 + bh * 0.40f, vmr_fit(num, bh * 0.48f, W * 0.92f), PM_ALIGN_CENTER,
+                VMR_PROMPT_RGB, a, z + 2);
+    pm_gfx_end();
 }
 
 static void vmr_banner(unsigned long now)  /* the banner, when the mode asked for it */
@@ -634,7 +688,7 @@ static int vmr_begin(const char *why, int mult, int asked)
     vm_pays_begin(&vmr_py, &vmr_pt, mult, (int32_t)level, vmr_e.doc.sps);
     vmr_paid = 0;
     vmr_save_t = 0; vmr_save_said = 0; vmr_wait_said = 0;
-    vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0;
+    vmr_on = 1; vmr_finished = 0; vmr_pics_ready = 0; vmr_total_at = 0;
     vmr_steps = 0; vmr_behind = 0; vmr_max_n_all = 0;
     vmr_clip = -1; vmr_clip_ours = 0; vmr_last_in = 0; vmr_nchg = 0;
     vmr_began = vmr_t0 = vmr_stat_t = pm_ms();
@@ -809,6 +863,22 @@ static uint32_t vmr_clip_bit(void)
 {
     if (vmr_clip < 0) return 0;
     if (!vmr_clip_ours) return vmr_e.step_no - vmr_clip_step >= VMR_NO_FILE_CLIP_STEPS ? VM_IN_CLIP_DONE : 0;
+    if (pm_clip_taken() != vmr_clip_taken) {   /* PAD-1835: the game's own clip took the one surface */
+        unsigned long in = pm_ms() - vmr_clip_ms;
+        const char *cue = vmr_clip < VM_NCLIPS ? VM_CLIP_CUES[vmr_clip] : "";
+        vmr_clip_taken = pm_clip_taken();
+        if (!vmr_clip_again && in < VMR_CLIP_AGAIN_MS && cue[0]) {
+            vmr_clip_again = 1;
+            pm_log("vm %s: clip %d was taken by the game's own clip %lu ms in - played again at once", VM_FOLDER,
+                   vmr_clip, in);
+            vmr_clip_ours = pa_clip_full(&vmr_own, cue);
+            vmr_clip_seen = 0; vmr_clip_ms = pm_ms(); vmr_clip_taken = pm_clip_taken();
+            return 0;
+        }
+        pm_log("vm %s: clip %d was taken by the game's own clip %lu ms in%s - taken as ended", VM_FOLDER, vmr_clip, in,
+               vmr_clip_again ? ", after it was played again" : "");
+        return VM_IN_CLIP_DONE;
+    }
     if (pm_clip_playing()) { vmr_clip_seen = 1; return 0; }
     if (vmr_clip_seen) return VM_IN_CLIP_DONE;
     if (pm_ms() - vmr_clip_ms >= VMR_CLIP_START_MS) {
@@ -828,6 +898,7 @@ static void vmr_events(void)
             const char *cue = ev->a >= 0 && ev->a < VM_NCLIPS ? VM_CLIP_CUES[ev->a] : "";
             vmr_clip = ev->a; vmr_clip_seen = 0; vmr_clip_ms = pm_ms(); vmr_clip_step = vmr_e.step_no;
             vmr_clip_ours = cue[0] ? pa_clip_full(&vmr_own, cue) : 0;
+            vmr_clip_taken = pm_clip_taken(); vmr_clip_again = 0;   /* PAD-1835 */
             pm_log("vm %s: step %lu clip %d %s", VM_FOLDER, (unsigned long)vmr_e.step_no, (int)ev->a,
                    vmr_clip_ours ? "plays full screen" : "has no file on this card: its card stands 2 s");
             break;
@@ -929,6 +1000,13 @@ static void vmr_tick(void)
         if (!vmr_try_go()) { vmr_prompt_show(); return; }
     }
     if (vmr_sg_bits && !pm_screen_game_on()) { vmr_finish("the game took its wait back (a tilt, the ball's end or the cap)"); return; }
+    if (vmr_total_at) {                   /* PAD-1835: its total on its last frame, then the game has its screen back */
+        now = pm_ms();
+        vmr_save_renew(now);
+        if (now - vmr_total_at >= VMR_TOTAL_MS) { vmr_finish(vmr_total_why); return; }
+        vmr_total_draw(now);
+        return;
+    }
     if (!vmr_pics_ready) {
         now = pm_ms();                    /* the play may have begun on this very tick */
         if (vmr_set && !pm_gfx_ready(vmr_set) && now - vmr_began < VMR_PICS_WAIT_MS) return;
@@ -972,7 +1050,20 @@ static void vmr_tick(void)
                vmr_behind, vmr_stat_max_n);
         vmr_stat_t = now; vmr_stat_steps = 0; vmr_stat_max_n = 0;
     }
-    if (!more) { vmr_finish(vmr_e.outcome == 1 ? "won" : "lost"); return; }
+    if (!more) {
+        vmr_total_why = vmr_e.outcome == 1 ? "won" : "lost";
+        if (!vmr_prompt_font) {          /* PAD-1835: a card built before the total had its words */
+            pm_log("vm %s: no total on the glass - its picture set has no font for it (write the card again)", VM_FOLDER);
+            vmr_finish(vmr_total_why);
+            return;
+        }
+        vmr_total_at = pm_ms() ? pm_ms() : 1;
+        if (vmr_clip_ours && pm_clip_playing()) pm_clip_stop();   /* its last frame, not a clip, under the total */
+        pm_log("vm %s: the play is over (%s): its total, %lld points, stays on its last frame for %lu ms", VM_FOLDER,
+               vmr_total_why, (long long)vmr_py.points, VMR_TOTAL_MS);
+        vmr_total_draw(vmr_total_at);
+        return;
+    }
     vmr_draw(vmr_clip >= 0 && vmr_clip_ours && pm_clip_playing());
 }
 

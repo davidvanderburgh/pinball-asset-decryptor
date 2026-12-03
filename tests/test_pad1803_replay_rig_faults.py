@@ -155,10 +155,10 @@ def test_a_random_award_is_named_where_the_games_part(tmp_path):
     d = mr.divergence(mine + [(at, "MYSTERY VIDEO", pick % "gz_torpedo_bay")], g,
                       mine + [(at, "MYSTERY VIDEO", pick % "gz_tokyo_twilight")], g)
     assert d["random"] == dict(what="Mystery Video's award", at_ms=64477, machine="gz_torpedo_bay",
-                               replay="gz_tokyo_twilight")
+                               replay="gz_tokyo_twilight", recorded=False)
     s = mr.summary(d)
-    assert ("At 64.5 s Mystery Video's award was drawn at random: gz_torpedo_bay on the machine, gz_tokyo_twilight "
-            "on the replay.") in s
+    assert ("At 64.5 s Mystery Video's award came out differently: gz_torpedo_bay on the machine, gz_tokyo_twilight "
+            "on the replay. The machine's mode runtime is older than the one that records") in s
     assert "In all, %d of the machine's lines are in the replay." % len(mine) in s
     same = mr.divergence(mine + [(at, "MYSTERY VIDEO", pick % "a")], g, mine + [(at, "MYSTERY VIDEO", pick % "a")], g)
     assert same["random"] is None and "random" not in mr.summary(same)

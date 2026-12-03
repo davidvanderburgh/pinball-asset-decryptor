@@ -13,11 +13,12 @@
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio, Chip, Note, Empty,
          InfoBadge, Icon, Progress, tip, cx, call, setField, openMenu, mediaUrl, fmtClock } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { StockDialog, FilmDialog, ClipDialog, PlayButton, CoopAwardsDialog, CoopCharsDialog,
+import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
 import { NewModeWizard, KindTiles } from "./modes_new.js";
 import { BlocksEditor, BlocksCode, ProgramBar, useModeProgram } from "./modes_blocks.js";
 import { PlayfieldView } from "./modes_playfield.js";
+import { RecordedGamesList } from "./recorded_games.js";   // PAD-1838: shared with the Video modes tab
 import { LightShowsView } from "./modes_lightshows.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
@@ -252,7 +253,7 @@ function ListRow({ r, i, selIdx, isSel }) {
 // GAME_FOLD_AT of them (a person's choice to open or fold them is kept in this browser).
 const GAME_FOLD_AT = 6;
 
-function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, onHandLevels, onRecords }) {
+function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) {
   const [fold, setFold] = useStored("pad.modes.game_fold2", "auto");
   const sel = s.sel || {};
   const allGame = s.game_rows || [];
@@ -298,26 +299,12 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
       </div>` : s.project ? html`<div class="small muted modes-list-empty">No modes yet.</div>` : null}
     </div>
     <div class="ft modes-list-ft">
-      ${s.coop_shown ? html`<div class="stack modes-coop">
-        <${Check} checked=${s.coop_on} disabled=${s.coop_locked} wrap label="Co-op play" title=${s.coop_tip}
-          onChange=${(v) => call("modes.set_coop", v)} />
-        ${s.coop_note ? html`<span class=${cx("small", s.coop_note_kind === "err" ? "err-ink" : "muted")}>${s.coop_note}</span>` : null}
-        ${s.coop_awards_ok ? html`<div class="row modes-coop-btns">
-          <${Button} size="sm" icon="star" onClick=${onCoopAwards} title=${s.coop_awards_tip}>Awards…<//>
-          <${Button} size="sm" icon="list" onClick=${onCoopChars} title=${s.coop_chars_tip}>Characters…<//>
-          <${Button} size="sm" icon="save" onClick=${() => call("modes.coop_settings_save")} title=${s.coop_save_tip}>Save…<//>
-          <${Button} size="sm" icon="folder" onClick=${() => call("modes.coop_settings_load")} title=${s.coop_load_tip}>Load…<//>
-        </div>` : null}
-        ${s.coop_awards_ok && s.coop_style_opts ? html`<div class="row modes-coop-style small">
-          <span>Style when none is chosen</span>
-          <${Select} sm value=${s.coop_style || "normal"} options=${s.coop_style_opts} width="100%" title=${s.coop_style_tip}
-            onChange=${(v) => call("modes.set_coop_style", v)} />
-        </div>` : null}
-        ${s.coop_awards_ok && s.coop_place_opts ? html`<div class="row modes-coop-style small">
-          <span>Style picked</span>
-          <${Select} sm value=${s.coop_place || "start"} options=${s.coop_place_opts} width="100%" title=${s.coop_place_tip}
-            onChange=${(v) => call("modes.set_coop_place", v)} />
-        </div>` : null}
+      ${/* Simon (2026-12-02): "Move the following from Modes Tab to the Co-Op/Teams section of Play Options: Awards
+          designer, Characters designer, Save button, and Load button" - co-op has one home now */
+        s.coop_shown ? html`<div class="row modes-coop-style small">
+        <span class=${s.coop_on ? "" : "muted"}>Co-op play: ${s.coop_on ? "on" : "off"}</span>
+        <${Button} size="sm" kind="ghost" icon="right" onClick=${() => call("playopts.open_sub", "coop")}
+          title="Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows">Play options › Co-op & Teams<//>
       </div>` : null}
       ${s.cap_text ? html`<span class="small muted">${s.cap_text}</span>` : null}
       ${s.recs_shown ? html`<div class="row modes-rec-btn">
@@ -374,22 +361,10 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onCoopAwards, onCoopChars, 
 // ------------------------------------------------------------------ the pages
 // PAD-1792: the games this computer holds that this mode ran in, from every machine's game history
 function RecordedGames({ name }) {
-  const [games, setGames] = useState(null);
-  useEffect(() => {
-    let live = true;
-    setGames(null);
-    if (name) call("modes.recorded_games", name).then((g) => { if (live) setGames(g || []); });
-    return () => { live = false; };
-  }, [name]);
   if (!name) return null;
   return html`<${Sec} title="Recorded games"
     tipText="Games your machine recorded that this mode started in. Open one to see the mode, the switches and the coils on one timeline.">
-    ${games == null ? html`<div class="small muted">Looking…</div>`
-      : !games.length ? html`<div class="small muted">None yet. This computer copies the games your machine records whenever it finds the machine on your network. Your machine needs a card written with this version of the app.</div>`
-      : html`<div class="stack">${games.map((g) => html`<div class="row" key=${g.mid + g.file}>
-          <span class="small grow">${g.label}</span>
-          <${Button} size="xs" onClick=${() => call("modes.open_recorded_game", g.mid, g.file, name)}
-            title="Shows the game as a timeline, starting where this mode started.">Open<//></div>`)}</div>`}
+    <${RecordedGamesList} ns="modes" arg=${name} />
   <//>`;
 }
 
@@ -1542,9 +1517,7 @@ export default function ModesTab() {
   const s = useNs("modes");
   if (s.spin) SPIN = s.spin;
   const [stock, setStock] = useState(false);
-  const [coopAw, setCoopAw] = useState(false);                                // PAD-1028
   const [recs, setRecs] = useState(false);                                    // PAD-1280
-  const [coopCh, setCoopCh] = useState(false);                                // PAD-1031
   const [handLv, setHandLv] = useState(false);                                // PAD-1033
   const [sheet, setSheet] = useState(false);        // PAD-664: the rules sheet dialog
   const [newMode, setNewMode] = useState(null);      // the wizard: { kind: "" | "blocks" | "c" | "form" }
@@ -1563,8 +1536,8 @@ export default function ModesTab() {
     ${s.insider_note ? html`<div class="modes-note"><${Note} kind="info">${s.insider_note}<//></div>` : null}
     <div class="modes-body">
       <${ModeList} s=${s} onNew=${(k) => setNewMode({ kind: k })} onAllNumbers=${() => setStock(true)}
-        onSheet=${() => { setSheet(true); call("modes.sheet_open"); }} onCoopAwards=${() => setCoopAw(true)}
-        onCoopChars=${() => setCoopCh(true)} onRecords=${() => setRecs(true)}
+        onSheet=${() => { setSheet(true); call("modes.sheet_open"); }}
+        onRecords=${() => setRecs(true)}
         onHandLevels=${() => setHandLv(true)} />
       ${s.game_mode ? html`<${GameModePage} g=${s.game_mode} s=${s} onClip=${showClips} />`
         : s.code && s.code.blocks ? html`<${BlocksPane} s=${withClip} />`
@@ -1579,9 +1552,7 @@ export default function ModesTab() {
     </div>
     <${TryFooter} s=${s} />
     ${stock ? html`<${StockDialog} s=${s} onClose=${() => setStock(false)} />` : null}
-    ${coopAw ? html`<${CoopAwardsDialog} s=${s} onClose=${() => setCoopAw(false)} />` : null}
     ${recs ? html`<${RecordsDialog} s=${s} onClose=${() => setRecs(false)} />` : null}
-    ${coopCh ? html`<${CoopCharsDialog} s=${s} onClose=${() => setCoopCh(false)} />` : null}
     ${handLv ? html`<${HandicapLevelsDialog} s=${s} onClose=${() => setHandLv(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
     ${s.film ? html`<${FilmDialog} film=${s.film} key=${s.film.seq} />` : null}

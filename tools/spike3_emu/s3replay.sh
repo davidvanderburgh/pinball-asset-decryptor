@@ -81,6 +81,8 @@ elif [ -d "$REC/nvram/nv/$TITLE" ]; then
 else
     ts "the recording has no settings of the machine: the card's own defaults"
 fi
+# PAD-1824: the machine's random picks and saved progress as the game began (replayplan.py), in the slot's /dump
+ts "$(python3 "$S/../spike2_emu/replayplan.py" "$REC" "$DUMP")"
 MODES=$SD.modes; rm -rf "$MODES"; mkdir -p "$MODES/files"
 SO=""
 if [ -d "$REC/modes" ]; then

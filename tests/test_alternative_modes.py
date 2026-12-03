@@ -32,36 +32,26 @@ def _project(tmp_path, data):
     return p
 
 
-def test_alternative_modes_is_a_fourth_place(tmp_path):
+def test_alternative_modes_is_no_longer_written(tmp_path):
+    """Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary and does not offer any
+    functionality that the other rows ... provide"): the place is kept in old projects (PLACES unchanged, the runtime
+    still reads `styles alt` on the cards written before), but no Write asks for the ALTERNATIVE MODES row any more."""
     from pinball_decryptor.plugins.stern import service_menu as SM
     assert CP.PLACES == ("start", "service", "both", "alt")                       # v1.635.0's three kept, in order
-    assert CP.PLACE_LABELS["alt"] == "Alternative Modes in the service menu"
     p = _project(tmp_path, {"coop_play": {"on": True}})
     CP.save_place(p, "alt")
-    assert CP.load_place(p) == "alt" and CP.menu_asked(p)
-    assert CP.menu_row(p) == (3, (), 3, "0 Off. 1 On: co-op and teams, regular. 2 Enhanced: all")
-    assert (CP.ALT_OFF, CP.ALT_ON, CP.ALT_ENHANCED, CP.ALT_DEFAULT) == (0, 1, 2, 3)   # counted from 1: 3 is 2
-    assert len(CP.ALT_HELP) <= 63
-    assert CP.place_line(p, _GZ_HEAD) == "styles alt\n"
-    assert CP.place_line(p, b"\x7fELF\x02\x01" + bytes(58)) == ""                 # Spike 3 keeps its own row
-    key, values, names, opts = E._CoopMenu(lambda *a, **k: None, p).wanted()
-    assert (key, values, names) == ("alt_modes", 3, ())
-    assert opts == {"default": 3, "help_text": CP.ALT_HELP, "from_zero": True}    # shown as 0 / 1 / 2
-    assert MS.SETTINGS["alt_modes"][1:3] == ("ALTERNATIVE MODES", "Alternative Modes")
-    assert MS.SETTINGS["coop_play"][1:3] == ("CO-OP PLAY", "Co-op Play")          # the other places' row as it was
-    assert "alt_modes" in [r[0] for r in SM.wanted(p)]
-    for place in ("start", "service", "both"):                                    # the others unchanged
-        CP.save_place(p, place)
-        assert E._CoopMenu(lambda *a, **k: None, p).wanted()[0] == "coop_play"
-        assert CP.place_line(p, _GZ_HEAD) == ("" if place == "start" else "styles %s\n" % place)
+    assert CP.load_place(p) == "start" and not CP.menu_asked(p)
+    assert CP.place_line(p, _GZ_HEAD) == ""
+    assert MS.SETTINGS["alt_modes"][1:3] == ("ALTERNATIVE MODES", "Alternative Modes")   # kept for old cards' stores
+    assert not {"alt_modes", "coop_play"} & {r[0] for r in SM.wanted(p)}
 
 
-def test_the_card_says_switch_and_styles_alt(tmp_path):
-    """The Write's coop.cfg: ``switch`` (cfg_text, as an Off / On row) and ``styles alt`` (place_line)."""
+def test_the_card_says_switch_and_styles_rows(tmp_path):
+    """The Write's coop.cfg: ``switch`` (cfg_text, Spike 3's Off / On row) and ``styles rows`` (the three rows)."""
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = inspect.getsource(MW.coop_into)
-    assert "text += CP.place_line(project, game_elf)" in src
-    assert 'if place == "alt":' in src and "by ALTERNATIVE MODES, 2 by default. 0 Off" in src
+    assert "text += CP.place_line(project, game_elf)" in src and "text += CP.rows_text(rows)" in src
+    assert 'if place == "alt":' not in src
     assert '+ ("switch\\n" if setting and not wide else "")' in inspect.getsource(CP.cfg_text)
 
 
@@ -149,7 +139,9 @@ def test_the_online_coop_row(tmp_path):
     assert "online_coop" in SM.TICK_KEYS
     p = _project(tmp_path, {})
     SM.save(p, {"on": ["online_coop"]})
-    assert "online_coop" not in [r[0] for r in SM.wanted(p)]        # ticked, but online co-op is not set up
+    # ticked, but online co-op is not set up: Simon's emulator round (2026-12-02) - a placeholder row (NULL1, NULL2),
+    # as Music Mode and Edition are, so the folder the owner put it in stays; nothing reads it (no score feed)
+    assert [r[:3] for r in SM.wanted(p) if r[0] == "online_coop"] == [("online_coop", 2, ["NULL1", "NULL2"])]
     src = _src()
     assert 'str_starts(raw + i, "online_row ")' in src
     into = R._lift(src, "static void feed_online_into(struct feed_report *r)\n{")
@@ -158,7 +150,7 @@ def test_the_online_coop_row(tmp_path):
         R._lift(src, "int pm_online(void)\n{")
     assert 'text += "online_row 0x%08x\\n" % online_setting' in inspect.getsource(MW.feed_into)
     eng = inspect.getsource(E)
-    assert "show_menu, timer_menu, online_menu], log)" in eng
+    assert "show_menu, timer_menu, online_menu, hist_menu, *extra_menus], log)" in eng
     assert "online_setting=online_setting," in eng
 
 

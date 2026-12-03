@@ -5,6 +5,14 @@ import os
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _more_settings_only(monkeypatch):
+    """Simon (2026-12-02): these test MORE SETTINGS itself - Godzilla 1.16 now puts the settings on sub-pages of Custom
+    Code first (tests/test_svcmenu_sub_pages.py), so they are turned off here."""
+    from pinball_decryptor.plugins.stern import menu_settings as _MS_sub
+    monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
+
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
 LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 

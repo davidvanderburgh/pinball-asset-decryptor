@@ -565,6 +565,12 @@ mount -t tmpfs tmpfs "$R/sys"
 for d in tmp run dev/shm; do mkdir -p "$R/$d"; mount -t tmpfs tmpfs "$R/$d"; done
 mkdir -p "$R/dev/pts"
 mount -t devpts devpts "$R/dev/pts" -o newinstance,ptmxmode=0666
+# null/zero/random/urandom are real char nodes in the root itself (PAD-1840), so
+# anything entering it outside this namespace reads real bytes, not an empty file
+for d in null:1:3 zero:1:5 random:1:8 urandom:1:9; do
+    n=${d%%:*}; mm=${d#*:}
+    [ -c "$R/dev/$n" ] || { rm -f "$R/dev/$n"; mknod -m 666 "$R/dev/$n" c "${mm%:*}" "${mm#*:}" 2>/dev/null; }
+done
 for f in null zero urandom random tty; do
     [ -e "$R/dev/$f" ] || touch "$R/dev/$f"
     mount --bind /dev/$f "$R/dev/$f"

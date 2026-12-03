@@ -10397,7 +10397,17 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if picture_prof is not None else [])
         from . import coop_play as _CP_m
         # PAD-1017 round 2: CO-OP PLAY, when the service menu switches co-op
-        coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) else None)
+        # Simon (2026-12-02): Spike 3 only - Spike 2's co-op rows are the three below, each ticked on its own
+        coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) and _is_spike3(disk_f)
+                     else None)
+        # Nathan Hestley (2026-12-01): MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION; Simon (2026-12-02, with
+        # Nathan: "Alternative modes row is unnecessary"): no ALTERNATIVE MODES row, each on its own tick
+        alt_menus = (_alt_row_jobs(assets_dir, log) if _coop_on and not _is_spike3(disk_f) else [])
+        # Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME
+        # (each ticked on its own, when the project has what it switches) and PROLONGED COMPETITION
+        extra_menus = (_extra_row_jobs(assets_dir, log, comp=_comp_on) if not _is_spike3(disk_f) else [])
+        if not _coop_on:
+            extra_menus = [m for m in extra_menus if m.KEY == "prolonged_comp"]
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
         hand_menu = _HandicapMenu(log) if _hand_on else None
         # PAD-1589: COLOR BLIND (the project's preset to start with) and SPOKEN SCORES (once the words are in sounds.cfg)
@@ -10437,21 +10447,29 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import service_menu as _SvM
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on, with placeholder values (NULL1, NULL2)
-            for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu)
+            for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu,
+                                                                          online_menu, *extra_menus)
                                                           if j is not None}, log):
-                if _ph.KEY == "music_mode":
+                if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
+                    online_menu = _ph
+                elif _ph.KEY in _SvM.EXTRA_KEYS:        # Simon (2026-12-03): before awards / a pick are set up
+                    extra_menus.append(_ph)
+                elif _ph.KEY == "music_mode":
                     music_menu = _ph
                 elif _ph.KEY == "edition":
                     edition_menu = _ph
                 else:
                     image_menu = _ph
-        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, hand_menu,
+        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
+                                              hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu], log)
+                                              show_menu, timer_menu, online_menu, hist_menu, *extra_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
         settings_cfg = ""
         coop_setting = 0
+        coop_rows = {}                       # Nathan Hestley (2026-12-01): ALTERNATIVE MODES' rows' value words
+        comp_setting = 0                     # Simon (2026-12-03): PROLONGED COMPETITION's row (0: none)
         online_setting = 0
         hand_setting = 0
         image_setting = 0
@@ -10482,7 +10500,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _coop_on = False
             elif coop_menu is not None:
                 coop_setting = coop_menu.setting.live
-            if online_menu is not None and online_menu.ok:
+            coop_rows = {m.KEY: m.setting.live for m in alt_menus if m.ok}    # Simon (2026-12-02): on their own
+            coop_rows.update({m.KEY: m.setting.live for m in extra_menus        # Simon (2026-12-03): the co-op three
+                              if m.ok and not m.placeholder and m.KEY != "prolonged_comp"})
+            comp_setting = next((m.setting.live for m in extra_menus
+                                 if m.ok and not m.placeholder and m.KEY == "prolonged_comp"), 0)
+            if online_menu is not None and online_menu.ok and not online_menu.placeholder:
                 online_setting = online_menu.setting.live           # Simon: ONLINE CO-OP, for scorefeed.cfg
             if image_menu is not None and image_menu.ok:
                 image_setting = image_menu.setting.live
@@ -10936,6 +10959,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     attract=_attract_on, attract_prof=attract_prof,   # PAD-782
                     coop=_coop_on, coop_prof=coop_prof,               # PAD-1017
                     coop_setting=coop_setting,                         # PAD-1017 round 2
+                    coop_rows=coop_rows,                               # Nathan Hestley: ALTERNATIVE MODES' rows
                     idle=_idle_on, idle_prof=idle_prof,               # PAD-1022
                     handicap=_hand_on, handicap_prof=hand_prof,       # PAD-1033
                     handicap_setting=hand_setting,
@@ -10945,6 +10969,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     cabs=cabs_shows if _cabs_on else None, cabs_prof=cabs_prof,   # PAD-1040
                     cabs_sids=_cabs_sids,
                     comp=_comp_on, comp_prof=comp_prof,               # PAD-1041
+                    comp_setting=comp_setting,                         # Simon (2026-12-03): PROLONGED COMPETITION
                     screen_times=stime_lines, screen_prof=stime_prof,  # PAD-1115
                     score_feed=feed_url, score_feed_prof=feed_prof,   # PAD-1204
                     online_setting=online_setting,                     # Simon: ONLINE CO-OP
@@ -12477,7 +12502,7 @@ class _MusicModeMenu:
             return False
         self.ok = True
         self.log("Operator menu: %s is on the card (%s) as a placeholder, values %s - nothing on this card uses it "
-                 "yet." % (self.KEY.replace("_", " ").upper(), self.setting.where, ", ".join(self.names)), "info")
+                 "yet." % (_placeholder_caption(self.KEY), self.setting.where, ", ".join(self.names)), "info")
         return True
 
     def _placeholder_fail(self, why):
@@ -12487,7 +12512,7 @@ class _MusicModeMenu:
         if not (self.why or self.ok):
             self.why = str(why).rstrip(".") or "unknown"
             self.log("Operator menu: the placeholder %s row could not be added (%s)."
-                     % (self.KEY.replace("_", " ").upper(), self.why), "warning")
+                     % (_placeholder_caption(self.KEY), self.why), "warning")
         return True
 
     def done(self):
@@ -13334,11 +13359,11 @@ class _CoopMenu(_MusicModeMenu):
     def done(self):
         self.ok = True
         if self.alt:
-            self.log("Co-op play: ALTERNATIVE MODES is in the operator menu (%s), 2 to start with. 2 Enhanced, the "
-                     "start menu (both flipper buttons in attract) offers the co-op and team games as it does on a "
-                     "card with no such row, with its own version step; 1 On, the same games played regular only "
-                     "(no version step; TEAMS keeps its team step); 0 Off, the game is the stock game: no co-op or "
-                     "team games." % self.setting.where, "info")
+            self.log("Co-op play: ALTERNATIVE MODES is in the operator menu (%s), 2 to start with. 2 All, the start "
+                     "menu (both flipper buttons in attract) offers the co-op and team games the Co-op & Teams grid "
+                     "ticks, as MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION say; 1 Normal only, the same games "
+                     "played Normal (no version step; TEAMS keeps its team step); 0 Off, the game is the stock game: "
+                     "no co-op or team games." % self.setting.where, "info")
             return
         if self.row[1]:                                 # the row picks the style (the Modes tab's "Style picked")
             self.log("Co-op play: CO-OP PLAY is in the operator menu (%s): Off, Normal, Characters or Enhanced, %s by "
@@ -13360,6 +13385,43 @@ class _CoopMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Co-op play: %s could not be added to the operator menu (%s), so co-op play is left out of "
                  "this card." % ("ALTERNATIVE MODES" if self.alt else "CO-OP PLAY", self.why), "warning")
+
+
+class _AltRowMenu(_MusicModeMenu):
+    """Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES - MODES AVAILABLE, DEFAULT STYLE and STYLE
+    SELECTION (:func:`.coop_play.alt_rows`), read by the runtime at ALTERNATIVE MODES 2 (coop.cfg ``alt_avail`` /
+    ``alt_style`` / ``alt_pick``). Each a row of its own or one of the MORE SETTINGS rows' settings (PAD-1382). Shown as
+    the numbers, the help naming them."""
+
+    _WORDS = {"alt_avail": ("MODES AVAILABLE", "the start menu offers what the grid ticks"),
+              "alt_style": ("DEFAULT STYLE", "a game whose style is not chosen plays the project's default style"),
+              "alt_pick": ("STYLE SELECTION", "the player chooses the style on the start menu")}
+
+    def __init__(self, key, values, help_text, default, log):
+        self.KEY = key
+        self.help_text, self.default = help_text, default
+        super().__init__(values, (), log)
+
+    def wanted(self):
+        return self.KEY, self.count, (), {"default": self.default, "help_text": self.help_text, "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Co-op play: %s is in the operator menu (%s), %d to start with, its help line \"%s\"."
+                 % (self._WORDS[self.KEY][0], self.setting.where, self.default - 1, self.setting.help), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Co-op play: %s could not be added to the operator menu (%s), so at ALTERNATIVE MODES 2 %s."
+                 % (self._WORDS[self.KEY][0], self.why, self._WORDS[self.KEY][1]), "warning")
+
+
+def _alt_row_jobs(project, log):
+    """The :class:`_AltRowMenu` jobs of the rows the Service menu tab ticks for *project* (Spike 2)."""
+    from . import coop_play as _CP
+    return [_AltRowMenu(k, n, h, d, log) for k, n, h, d in _CP.alt_rows(project)]
 
 
 class _OnlineCoopMenu(_MusicModeMenu):
@@ -13417,6 +13479,69 @@ class _GameHistoryMenu(_MusicModeMenu):
                  "games; Machine care turns that off." % self.why, "warning")
 
 
+class _ExtraRowMenu(_MusicModeMenu):
+    """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
+    CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
+    COMPETITION (comp.cfg ``setting``), each ticked on its own on the Service menu tab, a
+    row of its own or one of the MORE SETTINGS rows' settings."""
+
+    #: (caption, what it does at its values, what the card does without the row)
+    _WORDS = {"coop_awards": ("CO-OP AWARDS", "Off, a co-op game ends with no awards", "the awards are always given"),
+              "coop_pick_time": ("CHARACTER PICK TIME", "the seconds a player has to pick a character, 0 no limit",
+                                 "the pick keeps the Co-op & Teams tab's time"),
+              "prolonged_comp": ("PROLONGED COMPETITION", "Off, the start menu has no Prolonged Competition and a "
+                                 "prolonged run ends at the next game", "the start menu always offers it")}
+
+    def __init__(self, key, values, help_text, default, opts, log):
+        self.KEY = key
+        self.help_text, self.default, self.opts = help_text, default, dict(opts)
+        super().__init__(values, (), log)
+
+    def wanted(self):
+        return self.KEY, self.count, (), dict(self.opts, default=self.default, help_text=self.help_text)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        caption, what, _none = self._WORDS[self.KEY]
+        self.log("Co-op play: %s is in the operator menu (%s): %s." % (caption, self.setting.where, what)
+                 if self.KEY != "prolonged_comp" else
+                 "Prolonged Competition: %s is in the operator menu (%s), On to start with: %s."
+                 % (caption, self.setting.where, what), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        caption, _what, none = self._WORDS[self.KEY]
+        self.log("%s: %s could not be added to the operator menu (%s), so %s."
+                 % ("Prolonged Competition" if self.KEY == "prolonged_comp" else "Co-op play", caption, self.why,
+                    none), "warning")
+
+
+def _extra_row_jobs(project, log, comp=None):
+    """The :class:`_ExtraRowMenu` jobs of the rows the Service menu tab ticks for *project* whose setting it has
+    (Spike 2); PROLONGED COMPETITION when *comp* (the build's own say; None: the project's tick)."""
+    from . import coop_play as _CP
+    from . import prolonged_comp as _PCo
+    from . import service_menu as _SvM
+    jobs = [_ExtraRowMenu(k, n, h, d, o, log) for k, n, h, d, o in _CP.extra_rows(project)]
+    has = _PCo.load(project) if comp is None else comp
+    if has and _PCo.ROW_KEY in _SvM.on_keys(project):
+        jobs.append(_ExtraRowMenu(_PCo.ROW_KEY, 2, _PCo.ROW_HELP, 2, {"onoff": True}, log))
+    return jobs
+
+
+def _placeholder_caption(key):
+    """The row's own caption (SETTINGS: "ONLINE CO-OP"), else the key in capitals."""
+    from . import menu_settings as _MSet
+    got = _MSet.SETTINGS.get(key)
+    return got[1] if got and got[1] else key.replace("_", " ").upper()
+
+
 def _picture_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     """PAD-537: the title of the card the picture settings go on, or ``None`` when the
     project does not ask for them or they are left out (one warning says why). The music
@@ -13465,6 +13590,14 @@ def _shared_settings_cfg(menu_job, work, log):
     path = os.path.join(work, _MSet.SHARED_CFG)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write(menu_job.shared_text)
+    if any(j.setting.pages for j in shared):           # Simon (2026-12-02): on pages of their own under Custom Code
+        pages = {}
+        for j in shared:
+            pages.setdefault(j.setting.where, []).append(_MSet.SETTINGS[j.KEY][1])
+        log("Sub-pages: the game has too few spare settings for each of ours to have a row, so they go on pages of "
+            "their own, the spare rows turned into each page's settings: %s. The card keeps each "
+            "one's value." % "; ".join("%s (%s)" % (p, ", ".join(k)) for p, k in pages.items()), "info")
+        return path
     log("More settings: the game has too few spare settings for each of ours to have a row, so %s share two: MORE "
         "SETTINGS picks one and the row under it shows its value (%s). The card keeps each one's value."
         % (", ".join(_MSet.SETTINGS[j.KEY][1] for j in shared),
@@ -13669,6 +13802,17 @@ class _MenuJobs:
         if cat is not None:
             blob = _MSet.table_blob(cat, *settings)
             out += list(_MSet.table_writes(t, cat, va, *settings).items())
+        # Simon (2026-12-02): more pages under Custom Code than the game has spare - its page table grown, placed after
+        # the category table
+        grow = _MSet.page_grow_of(settings)
+        if grow is not None:
+            blob = bytes(blob) + bytes(-len(blob) % 4)
+            g_writes, g_blob = _MSet.page_table_grow(t, writes, grow, va + len(blob))
+            out += list(g_writes.items())
+            blob += g_blob
+            if getattr(self.jobs[0], "log", None):
+                self.jobs[0].log("Operator menu: %d page(s) added to the menu (%s)." % (
+                    len(grow[3]), ", ".join(nm for _p, nm, *_r in grow[3])), "info")
         return out, blob
 
     def done(self):

@@ -18,6 +18,14 @@ What it does, on a rig whose game is up (watch.sh; jjpreplayrun.sh runs both):
    coin dropped long before the start is not in the lead either);
 4. feeds every edge at the time the machine saw it, the first one MACHINE_LEAD_MS in.
 
+A press is never lost (PAD-1828). A stall of the feeder or the game (this PC is busy, and the
+state and ctl files live on the Windows drive) could land a press and its release back to
+back, so the game never read the switch closed: one Wonka standup, 10 points, then its GUM
+award of 3,000 a ball later. So a switch's next edge waits until the game has read the frame
+since its last one (READS_PER_EDGE reads, counted by the rig's driver) and the switch has
+held its state as long as on the machine, at most HOLD_MAX_S. On time, that changes nothing.
+The state and ctl files are written and read by a side thread, never between two edges.
+
 The JJP game runs at the PC's real time: a replay goes at 1x, with no pause or jump (the
 Spike 2 rig's speed control is the emulator's own clock; the JJP game has none). --ctl
 takes "stop".  --state gets a JSON line of where it is, twice a second.
@@ -31,6 +39,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +54,17 @@ OVER = re.compile(r"^\[trace\] (\d+) ms game \d+ over")
 MACHINE_KEEP_LEAD_MS = 2000
 #: the first fed edge comes this long after the feed starts
 MACHINE_LEAD_MS = 1000
+#: reads of the input frame the game must make between two edges of one switch: the rig's
+#: driver counts the reads of every board (5 on Wonka), so two rounds of them at least
+READS_PER_EDGE = 12
+#: the longest a switch is kept in its state to match the machine's hold
+HOLD_MAX_S = 0.25
+#: an edge on time is not held back for the timer's own jitter
+HOLD_SLACK_S = 0.01
+#: past this a frozen read count no longer holds an edge back (a game that reads nothing)
+READ_WAIT_MAX_S = 1.0
+#: an edge this late is counted as late in the report
+LATE_MS = 50
 ATTRACT = "input trace: attract is state"
 GAME_OVER = re.compile(r"input trace: game \d+ over")
 
@@ -166,6 +186,119 @@ def set_sw(shm, trace, idx, on):
         shm.set_switch(v[0], v[1], on)
 
 
+class Side(threading.Thread):
+    """The state file and the ctl file, off the feed loop: both are on the Windows drive, whose
+    reads and writes can stall for half a second on a busy PC (PAD-1828)."""
+
+    def __init__(self, st, ctl):
+        super().__init__(daemon=True)
+        self.st, self.ctl = st, ctl
+        self.stop = threading.Event()
+        self.done = threading.Event()
+        self.lock = threading.Lock()
+        self.info = {}
+
+    def put(self, **kw):
+        with self.lock:
+            self.info.update(kw)
+
+    def run(self):
+        while not self.done.is_set():
+            if self.ctl and read_ctl(self.ctl) == "stop":
+                self.stop.set()
+            with self.lock:
+                info = dict(self.info)
+            if info:
+                self.st.put(**info)
+            self.done.wait(0.25)
+
+    def finish(self):
+        self.done.set()
+        self.join(2.0)
+
+
+def reads(shm):
+    """The game's reads of the input frame so far, or None on a rig that does not count them."""
+    try:
+        return shm.counters()[0]
+    except Exception:
+        return None
+
+
+class Fed:
+    """How the feed went: edges fed, the latest one, and the ones held for the game."""
+
+    def __init__(self, total):
+        self.total, self.fed, self.latest_ms, self.late, self.held = total, 0, 0, 0, 0
+
+    def text(self):
+        out = "fed %d of %d edges, latest %d ms after its time" % (self.fed, self.total, self.latest_ms)
+        if self.late:
+            out += ", %d more than %d ms late" % (self.late, LATE_MS)
+        if self.held:
+            out += "; %d held until the game had read the one before" % self.held
+        return out
+
+
+def feed(shm, trace, edges, first, side, clock=None, sleep=None):
+    """Feed *edges* in the machine's time. A switch's edge waits for the game to have read its
+    last one (see the module's doc); the other switches' edges go on in their time meanwhile.
+    The Fed report, or None when told to stop."""
+    # looked up per call, not bound at import, so a clock put in place of the module's own reaches here
+    clock = time.monotonic if clock is None else clock
+    sleep = time.sleep if sleep is None else sleep
+    t0 = clock() + MACHINE_LEAD_MS / 1000.0
+    out = Fed(len(edges))
+    last = {}                       # idx -> (machine ms, fed at, reads then) of its last edge
+    pending = list(range(len(edges)))
+    held = set()                    # edges that waited, past their time, for the game
+    while pending:
+        if side.stop.is_set():
+            return None
+        now = clock()
+        side.put(fed=out.fed, at_s=round(max(0.0, now - t0), 1))
+        go = wait = None
+        seen = set()
+        for n in pending:
+            ms, idx, _on = edges[n]
+            if idx in seen:         # one switch's edges keep their order
+                continue
+            seen.add(idx)
+            due = t0 + (ms - first) / 1000.0
+            if now < due:
+                wait = due - now if wait is None else min(wait, due - now)
+                break               # the rest are later still
+            prev = last.get(idx)
+            if prev is not None:
+                pms, at, rd = prev
+                hold = min((ms - pms) / 1000.0, HOLD_MAX_S)
+                ready = now - at >= hold - HOLD_SLACK_S
+                if ready and rd is not None and now - at < READ_WAIT_MAX_S:
+                    cur = reads(shm)
+                    ready = cur is None or (cur - rd) & 0xFFFFFFFF >= READS_PER_EDGE
+                if not ready:
+                    held.add(n)
+                    wait = 0.001 if wait is None else min(wait, 0.001)
+                    continue
+            go = n
+            break
+        if go is None:
+            sleep(min(0.05, wait if wait is not None else 0.001))
+            continue
+        ms, idx, on = edges[go]
+        due = t0 + (ms - first) / 1000.0
+        set_sw(shm, trace, idx, on)
+        at = clock()
+        late = int((at - due) * 1000)
+        out.latest_ms = max(out.latest_ms, late)
+        out.late += late > LATE_MS
+        out.held += go in held
+        last[idx] = (ms, at, reads(shm))
+        pending.remove(go)
+        out.fed += 1
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("trace")
@@ -214,19 +347,14 @@ def main(argv=None):
     if coins:
         time.sleep(1.5)
     st.put(True, phase="feeding")
-    t0 = time.monotonic() + MACHINE_LEAD_MS / 1000.0
-    for n, (ms, idx, on) in enumerate(edges):
-        due = t0 + (ms - first) / 1000.0
-        while True:
-            now = time.monotonic()
-            if now >= due:
-                break
-            if a.ctl and read_ctl(a.ctl) == "stop":
-                st.put(True, phase="stopped")
-                return 5
-            st.put(fed=n, at_s=round(max(0.0, now - t0), 1))
-            time.sleep(min(0.05, due - now))
-        set_sw(shm, trace, idx, on)
+    side = Side(st, a.ctl)
+    side.start()
+    fed = feed(shm, trace, edges, first, side)
+    side.finish()
+    if fed is None:
+        st.put(True, phase="stopped")
+        return 5
+    print("jjpreplay: " + fed.text(), flush=True)
     st.put(True, phase="game over wait", fed=len(edges), at_s=round(span, 1))
     # the recorder writes the over once the game is back in attract: Wonka shows its
     # match and high scores first, 2 min on the rig

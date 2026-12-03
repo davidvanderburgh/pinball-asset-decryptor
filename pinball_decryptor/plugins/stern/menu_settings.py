@@ -82,6 +82,10 @@ COOP_PLAY = "coop_play"
 ALT_MODES = "alt_modes"
 #: Simon (2026-11-27): ONLINE CO-OP (:mod:`.online_coop`), Off / On - Off, the machine's score feed reports carry no
 #: online co-op fields (the scores still go)
+#: Nathan Hestley (2026-12-01): the rows that follow ALTERNATIVE MODES, read at its 2 (:func:`.coop_play.alt_rows`)
+ALT_AVAIL = "alt_avail"
+ALT_STYLE = "alt_style"
+ALT_PICK = "alt_pick"
 ONLINE_COOP = "online_coop"
 #: PAD-1033: a handicap for each player (:mod:`.handicap`), switched in the service menu: Off/On (stored 0, 1)
 HANDICAP = "handicap"
@@ -108,6 +112,14 @@ BOOT_SHOW = "boot_show"
 BOOT_TIMER = "boot_timer"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
 GAME_HISTORY = "game_history"
+#: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
+#: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
+#: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
+#: game's own ALLOW INACTIVITY TO PAUSE TIMERS, which the runtime already obeys; CHARACTER ON BONUS was taken out again
+#: (Simon, 2026-12-03: "Please remove the setting")
+COOP_AWARDS = "coop_awards"
+COOP_PICK_TIME = "coop_pick_time"
+PROLONGED_COMP = "prolonged_comp"
 #: each setting of ours: the adjustment it takes over, its descriptor caption, its row caption and
 #: the menu category whose page lists it. EDITION sits on Attract Mode (16), beside the game's own
 #: BOOT SCREEN and 70TH BOOT SCREEN, which is where an operator already picks how the game looks.
@@ -121,6 +133,9 @@ SETTINGS = {
     SATURATION: (None, "SATURATION", "Saturation", 11),
     COOP_PLAY: (None, "CO-OP PLAY", "Co-op Play", 16),
     ALT_MODES: (None, "ALTERNATIVE MODES", "Alternative Modes", 16),   # Simon (2026-11-28): Off / On / Enhanced
+    ALT_AVAIL: (None, "MODES AVAILABLE", "Modes Available", 16),       # Nathan Hestley (2026-12-01): 0-3
+    ALT_STYLE: (None, "DEFAULT STYLE", "Default Style", 16),           # ... 0 Normal, 1 Characters, 2 Enhanced
+    ALT_PICK: (None, "STYLE SELECTION", "Style Selection", 16),        # ... 0 Default only, 1 Player choice
     ONLINE_COOP: (None, "ONLINE CO-OP", "Online Co-op", 16),            # Simon (2026-11-27): Off / On
     HANDICAP: (None, "HANDICAP", "Handicap", 16),
     IMAGE_SET: (None, "IMAGE SET", "Image Set", 16),
@@ -132,6 +147,9 @@ SETTINGS = {
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
+    COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
+    COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
+    PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
 }
 
 
@@ -151,8 +169,32 @@ MORE_SELECT = "more_select"
 MORE_VALUE = "more_value"
 SETTINGS[MORE_SELECT] = (None, "MORE SETTINGS", "More Settings", 16)
 SETTINGS[MORE_VALUE] = (None, "SETTING VALUE", "Setting Value", 16)
+#: Simon (2026-12-02): "Adjusting the more settings row to change the row below it is a bit confusing" - with five or
+#: six settings sharing it, a help line listing them cut each name to a few letters ("1 Music M 2 Alterna 3 Availab").
+#: Then (screenshots, "the two do not appear to be connected in any way"): MORE SETTINGS' help names the setting its
+#: number picks, and says where to change it - rewritten by the runtime at each step (settings.cfg ``pick``), so the
+#: number and the row under it read as one
+PICK_HELP = "%d = %s: change it on the row below"
+MORE_HELP = "Picks the setting the row below shows. Change it there"
+
+
+def pick_help(k, caption, room):
+    """MORE SETTINGS' help line while it reads *k*: the picked setting's *caption* and where to change it, in *room*
+    characters (the name cut first, the words after it kept)."""
+    name = " ".join(str(caption or "Setting").split())
+    text = PICK_HELP % (k, name)
+    if len(text) > room:
+        tail = len(PICK_HELP % (k, ""))
+        name = name[:max(1, room - tail)].rstrip()
+        text = (PICK_HELP % (k, name))[:room]
+    return text
 #: never shared: EDITION is read off the board's store before the game (and the runtime) starts (codeselect)
 NOT_SHARED = frozenset({EDITION, MORE_SELECT, MORE_VALUE})
+#: Simon (2026-12-03: Edition "changes nothing with functionality it is fine"): on sub-pages (folders) EDITION is a setting
+#: like the others - kept as a runtime value in /dump/pad_settings.state, which the card's boot program reads at power-up
+#: (codeselect, images.conf edition=pad|...) - so it no longer takes a spare row of its own. Everywhere else (a row of
+#: its own, MORE SETTINGS, Spike 3) it stays the game's own row, read off the NVM mirror as before (PAD-495)
+PAGES_NOT_SHARED = frozenset({MORE_SELECT, MORE_VALUE})
 #: a shared setting's address in its cfg line: SHARED_BASE + 4 x its number on MORE SETTINGS (above the user space of
 #: a 32-bit process, so never a .nonvol address)
 SHARED_BASE = 0xFADE0000
@@ -165,7 +207,7 @@ NO_SPARE = "the game has no spare setting left for"
 #: menu lists the categories 8-17 that have rows, and on every one of the 38 newest builds with category pages, category
 #: 15 (Wireless Audio Devices) has none - so the page is never shown. Our rows take it, and its name is rewritten in place.
 OWN_CATEGORY = 15
-OWN_PAGE = "Custom Code"
+OWN_PAGE = "Special Settings"
 #: and the Machine Settings list's help line for it
 OWN_HELP = "Settings added by this card's custom code."
 #: Simon and David (2026-11-18): "When we know an item will require a reboot we should put an asterisk on it" - the
@@ -195,7 +237,8 @@ VALUES_CEILING = 9
 #: (the high scores step by a million) - 0 Off, 15, 30 ... 120. A setting here offers its values that far apart on a
 #: row of its own; on the shared MORE SETTINGS rows (the runtime's value row has no step) it is every value between,
 #: and its reader rounds (padmenu.so: 1 to 14 is 15).
-STEPS = {"boot_flip": 15, "boot_timer": 15}          # BOOT MENU TIMER: 0 Off, 15, 30 (Simon)
+STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15, 30 (Simon)
+         "coop_pick_time": 15}                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3
@@ -288,6 +331,9 @@ class MenuSetting:
     #: offsets in the descriptor, kind's -1 when it has none)
     shared: tuple = ()
     step: int = 1           # STEPS: how far apart its values are (low, low + step, ...); values counts them
+    #: Simon (2026-12-02): on a sub-page of Custom Code (:func:`plan_pages`) - a setting's (page, row), a turned row's
+    #: places as ``shared`` holds them for MORE SETTINGS' value row
+    pages: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -1190,7 +1236,7 @@ def _help_text(names, values, help_text, room):
 
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
-         category=None):
+         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1202,6 +1248,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     the values as plain numbers from 0 (the help line says what each is; *default* still counts from 1), so a row that
     was Off/On (0 and 1) keeps an operator's pick when it grows a value."""
     from . import menu_visibility as MV
+    owner_name = caption                            # Simon (2026-12-02): the owner's name (the caption below is PAD's)
     if key not in SETTINGS:
         raise MenuSettingError("no such setting: %s" % key)
     fixed, caption, row_caption, own_category = SETTINGS[key]
@@ -1268,7 +1315,9 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("%s's row caption is shared with other text" % ad)
     cap_room, help_room = _room(table, cap_va, consts), _room(table, help_va, consts)
     row_room = _room(table, row_va, consts)
-    if row_room >= len(row_caption):
+    if owner_name:                                  # Simon (2026-12-02): the owner's name for it
+        row_caption = owner_caption(key, owner_name, row_room)
+    elif row_room >= len(row_caption):
         row_caption = shown_caption(key, row_room)  # "Image Set (*)": a change shows from the next power-up
     if cap_room < len(caption) or row_room < len(row_caption):
         raise MenuSettingError("%s's caption has no room for \"%s\"" % (ad, row_caption))
@@ -1336,7 +1385,60 @@ def _category_rows(table, cat, category):
     return ids
 
 
-def own_page(table, starred=False):
+def name_room(table, va):
+    """Simon (2026-12-03): how many characters the string at *va* can hold when rewritten in place: the string and the
+    zeros after it but the last, so a card an earlier Write gave a shorter name keeps the room the game's own had -
+    stopping before any byte something in the program points at."""
+    o = table._off(va)
+    if o is None:
+        return 0
+    data = table.data
+    end = data.find(b"\x00", o)
+    pad = end
+    while pad + 1 < len(data) and data[pad + 1] == 0:
+        va1 = table._va(pad + 1)
+        if va1 and data.find(struct.pack("<I", va1)) >= 0:       # an empty string of someone else's: not ours
+            break
+        pad += 1
+    return pad - o
+
+
+def page_name_writes(table, page, name):
+    """Simon (2026-12-03): ``{file offset: bytes}`` that rename the game's *page* (its line in the table of page names:
+    five language pointers) to *name*, each string rewritten in place. Raises :class:`MenuSettingError` when a string
+    is used elsewhere too or has no room."""
+    line = category_name_line(table, page)
+    if line is None:
+        raise MenuSettingError("the game's table of page names could not be read")
+    ptrs = struct.unpack_from("<5I", table.data, line)
+    writes = {}
+    for va in set(ptrs):
+        o = table._off(va)
+        if o is None:
+            raise MenuSettingError("the page's name is not in the program")
+        old = table.data[o:table.data.find(b"\x00", o)]
+        if table.data.count(struct.pack("<I", va)) != ptrs.count(va):
+            raise MenuSettingError("the page's name \"%s\" is used elsewhere too" % old.decode("latin1"))
+        room = name_room(table, va)
+        if room < len(name):
+            raise MenuSettingError("the page's name has room for %d characters, not \"%s\"" % (room, name))
+        writes[o] = name.encode("ascii") + b"\x00" * (room + 1 - len(name))
+    return writes
+
+
+def page_name_room(table, page):
+    """The most characters *page*'s name can be (the shortest of its strings' rooms), or 0 when it cannot be renamed
+    (a string used elsewhere, or no line)."""
+    line = category_name_line(table, page)
+    if line is None:
+        return 0
+    ptrs = struct.unpack_from("<5I", table.data, line)
+    if any(table.data.count(struct.pack("<I", va)) != ptrs.count(va) for va in set(ptrs)):
+        return 0
+    return min(name_room(table, va) for va in set(ptrs))
+
+
+def own_page(table, starred=False, name=None):
     """PAD-1382: ``{file offset: bytes}`` that name :data:`OWN_CATEGORY`'s page :data:`OWN_PAGE` in the game's own table
     of page names, or raise :class:`MenuSettingError` when this program cannot have a page of our own (its rows go on the
     pages each setting names, as before): a category table (not the older Standard Adjustments list, nor a 64-bit
@@ -1364,9 +1466,12 @@ def own_page(table, starred=False):
         refs = table.data.count(struct.pack("<I", va))
         if refs != ptrs.count(va):
             raise MenuSettingError("the page's name \"%s\" is used elsewhere too" % old.decode("latin1"))
-        if len(old) < len(OWN_PAGE):
-            raise MenuSettingError("the page's name has no room for \"%s\"" % OWN_PAGE)
-        writes[o] = OWN_PAGE.encode("ascii") + b"\x00" * (len(old) - len(OWN_PAGE))
+        # Simon (2026-12-03): the owner's name for the page, in the room the game's own name had
+        own = name or OWN_PAGE
+        room = name_room(table, va)
+        if room < len(own):
+            raise MenuSettingError("the page's name has no room for \"%s\"" % own)
+        writes[o] = own.encode("ascii") + b"\x00" * (room + 1 - len(own))
     # the Machine Settings list's help for the page ("Wireless audio devices, such as headphones, can be connected to
     # this game." on Godzilla LE 1.16 in the emulator): the menu entry that names the page's name line has it two
     # words after, a string of its own - rewritten in place when it is the entry's alone and has room
@@ -1400,6 +1505,7 @@ def plan_many(table, wanted, share=True):
     settings, writes, cat, refused = _plan_many(table, wanted, share)
     if not settings:
         return settings, writes, cat, refused
+    settings, writes = _root_names(table, wanted, settings, writes)
     try:
         current = menu_table(table)
         rows = stale_rows(table, current, settings) if current is not None else []
@@ -1410,6 +1516,51 @@ def plan_many(table, wanted, share=True):
     except MenuSettingError:                # a copy that cannot be re-sized keeps its rows, as before
         pass
     return settings, writes, cat, refused
+
+
+#: Simon (2026-12-03): the game's own name of Machine Settings, as the "where" lines say it
+MACHINE_PAGE = "Machine Settings"
+
+
+def _roots(wanted):
+    """The owner's names of the top pages (``{"custom": ..., "machine": ...}``), from the settings' options."""
+    for w in wanted:
+        if len(w) > 3 and isinstance(w[3].get("roots"), dict):
+            return w[3]["roots"]
+    return {}
+
+
+def _root_names(table, wanted, settings, writes):
+    """Simon (2026-12-03: "Make Special Settings and the other main panels name editable"): the owner's names of
+    Special Settings (written over the page's name instead of :data:`OWN_PAGE`) and Machine Settings (the game's own
+    page, rewritten in place when its strings are its own), in the writes and in every setting's "where". A name that
+    does not fit is left as it was."""
+    roots = _roots(wanted)
+    own, mach = roots.get("custom"), roots.get("machine")
+    if not (own or mach) or getattr(table, "wide", False):
+        return settings, writes
+    writes = dict(writes)
+    if own and any(s.category == OWN_CATEGORY or OWN_PAGE in (s.where or "") for s in settings):
+        try:
+            writes.update(own_page(table, starred=any(s.key in POWER_UP for s in settings), name=own))
+        except MenuSettingError:
+            own = None
+    mpage = page_parent(table, OWN_CATEGORY) if mach else None
+    if mach and mpage is not None:
+        try:
+            writes.update(page_name_writes(table, mpage, mach))
+        except MenuSettingError:
+            mach = None
+    else:
+        mach = None
+
+    def where(w):
+        if own:
+            w = w.replace("> %s" % OWN_PAGE, "> %s" % own)
+        if mach:
+            w = w.replace("> %s" % MACHINE_PAGE, "> %s" % mach)
+        return w
+    return [dataclasses.replace(s, where=where(s.where)) if s.where else s for s in settings], writes
 
 
 def _plan_many(table, wanted, share=True):
@@ -1427,12 +1578,34 @@ def _plan_many(table, wanted, share=True):
             page = {}
     if page:
         wanted = [(w[0], w[1], w[2], dict(w[3] if len(w) > 3 else {}, category=OWN_CATEGORY)) for w in wanted]
+    # Simon (2026-12-02): the owner laid the menu out on the Service menu tab's map (folders, settings with no row) -
+    # that layout, even when every setting would have a row of its own
+    laid = [w for w in wanted if len(w) > 3 and (w[3].get("tree") or w[3].get("page") or w[3].get("pool"))]
+    if (SUB_PAGES and page and share and laid and not getattr(table, "wide", False)
+            and len([w for w in wanted if w[0] not in PAGES_NOT_SHARED]) >= 2):
+        try:
+            settings, writes, cat, refused = plan_pages(table, [tuple(w) for w in wanted])
+            if settings:
+                writes = {**writes, **page}
+            return settings, writes, cat, refused
+        except MenuSettingError:
+            pass
     settings, writes, cat, refused = _plan_rows(table, wanted)
     if page and settings:
         writes = {**writes, **page}
     if not share or getattr(table, "wide", False):
         return settings, writes, cat, refused
     rows = [tuple(w) + ({},) if len(w) == 3 else tuple(w) for w in wanted]
+    # Simon (2026-12-02): too many for rows of their own - on sub-pages of Custom Code first, where the menu allows
+    if (SUB_PAGES and page and any(k not in PAGES_NOT_SHARED for k in refused)
+            and len([r for r in rows if r[0] not in PAGES_NOT_SHARED]) >= 2):
+        try:
+            settings, writes, cat, refused = plan_pages(table, rows)
+            if settings:
+                writes = {**writes, **page}
+            return settings, writes, cat, refused
+        except MenuSettingError:
+            pass
     # a shareable setting refused a row of its own - no spare left, or the spare it last tried cannot be used (Iron
     # Maiden Pro 1.18's first shares its row caption: the library sweep, round 4) - is tried on the shared rows
     if (not any(k not in NOT_SHARED for k in refused)
@@ -1569,7 +1742,7 @@ def plan_shared(table, rows):
     # as the one with the fewest values (Simon, 2026-11-27: BOOT MENU FLIPPER first, its 121 seconds, refused the lot)
     tmpl = min(share, key=lambda e: e[1])
     settings, writes, cat, own_refused = _plan_rows(
-        table, own + [(MORE_SELECT, len(share), picks, on),
+        table, own + [(MORE_SELECT, len(share), picks, dict(on, help_text=pick_help(1, SETTINGS[share[0][0]][2], 63))),
                       (MORE_VALUE, tmpl[1], tmpl[2], dict(tmpl[3], **on))])
     refused.update({k: v for k, v in own_refused.items() if k not in (MORE_SELECT, MORE_VALUE)})
     by_key = {st.key: st for st in settings}
@@ -1578,8 +1751,10 @@ def plan_shared(table, rows):
         raise MenuSettingError(own_refused.get(MORE_SELECT) or own_refused.get(MORE_VALUE) or "unknown")
     desc, help_va, help_room, row_va, row_room = _row_places(table, value.id)
     kind_off = OFF_KIND if table.elem == _kind_elem(table) else -1
+    _pd, pick_help_va, pick_help_room, _pr, _prr = _row_places(table, pick.id)      # Simon (2026-12-02)
     value = dataclasses.replace(value, shared=(desc, help_va, help_room, row_va, row_room, OFF_DEFAULT, OFF_MIN,
-                                               OFF_MAX, kind_off))
+                                               OFF_MAX, kind_off, pick_help_va, pick_help_room))
+    pick = dataclasses.replace(pick, help=pick_help(1, shown_caption(share[0][0], row_room), pick_help_room))
     out = [st for st in settings if st.key not in (MORE_SELECT, MORE_VALUE)] + [pick, value]
     for k, (key, values, names, opts, kind) in enumerate(share, 1):
         low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
@@ -1592,7 +1767,9 @@ def plan_shared(table, rows):
 
 def shared_cfg_text(settings):
     """``settings.cfg``, the runtime's table of the shared rows (pad_mode_runtime.c "more settings") for *settings*
-    from :func:`plan_many`; ``""`` when none share."""
+    from :func:`plan_many`; ``""`` when none share. Simon (2026-12-02): or of the sub-pages (:func:`pages_cfg_text`)."""
+    if any(is_slot(st) for st in settings):
+        return pages_cfg_text(settings)
     by_key = {st.key: st for st in settings}
     pick, value = by_key.get(MORE_SELECT), by_key.get(MORE_VALUE)
     opts = sorted((st for st in settings if is_shared(st)), key=lambda st: st.shared[0])
@@ -1603,7 +1780,8 @@ def shared_cfg_text(settings):
         return " ".join(str(t).replace("\t", " ").split())
 
     lines = ["# PAD-1382: settings of ours sharing MORE SETTINGS and the row under it"]
-    desc, help_va, help_room, row_va, row_room, o_def, o_min, o_max, o_kind = value.shared
+    desc, help_va, help_room, row_va, row_room, o_def, o_min, o_max, o_kind = value.shared[:9]
+    pick_va, pick_room = value.shared[9:11] if len(value.shared) >= 11 else (0, 0)
     lines += ["select\t0x%08x\t%d" % (pick.live, len(opts)),
               "value\t0x%08x\t0x%08x\t0x%08x\t%d\t0x%08x\t%d" % (value.live, desc, help_va, help_room, row_va,
                                                                   row_room),
@@ -1612,12 +1790,710 @@ def shared_cfg_text(settings):
         lines.append("option\t%d\t%s\t%d\t%d\t%d\t%d\t%s\t%s" % (
             st.shared[0], st.key, st.low, st.values - 1 + st.low, st.default, st.kind,
             clean(st.caption) or "Setting", clean(st.help)))
+    if pick_va and pick_room:                   # Simon (2026-12-02): MORE SETTINGS' help names each number's setting
+        lines.append("selhelp\t0x%08x\t%d" % (pick_va, pick_room))
+        for st in opts:
+            lines.append("pick\t%d\t%s" % (st.shared[0], clean(pick_help(st.shared[0], st.caption, pick_room))))
     return "\n".join(lines) + "\n"
 
 
 def is_shared(setting):
-    """PAD-1382: does *setting* (a :class:`MenuSetting`) live on the shared rows?"""
-    return bool(setting is not None and setting.shared and setting.key not in (MORE_SELECT, MORE_VALUE))
+    """PAD-1382: does *setting* (a :class:`MenuSetting`) live on the shared rows? (Simon, 2026-12-02: or on a
+    sub-page - its value is the runtime's word all the same)"""
+    return bool(setting is not None and setting.shared and setting.key not in (MORE_SELECT, MORE_VALUE)
+                and setting.key not in SLOT_KEYS)
+
+
+# ---- Simon (2026-12-02): SUB-PAGES under Custom Code ----------------------------------------------------------------
+# "When you change 1 to 2 the line below changes. the problem is is that the two do not appear to be be connected in
+# any way." - then, the page-swap check (emulator, Godzilla LE 1.16) and "Yes, build it". A game's spare rows cannot be
+# added to (three on Godzilla 1.16), but its menu has hidden pages (no rows) that can be moved under Custom Code by their
+# PARENT word, and ONE adjustment can be listed on several pages. So: the settings go on sub-pages of Custom Code, a
+# page each for a kind of setting (Co-op & Teams, Players, Picture ...), and the spare rows are listed on every one of
+# them. The runtime (pad_mode_runtime.c "sub-pages") reads the open page off the menu's navigation stack and turns
+# each row into that page's setting - its caption, help, range and value - as MORE SETTINGS' value row is turned into
+# the picked setting. Every setting keeps its own value (SHARED_BASE + 4k, as on the shared rows). EDITION keeps a row
+# of its own on Custom Code (codeselect reads it before the game runs). Tried before MORE SETTINGS; a game whose menu
+# cannot be read this way, or with too many settings for its pages, shares MORE SETTINGS as before.
+SLOT_KEYS = ("page_slot_1", "page_slot_2", "page_slot_3")
+#: sub-pages before MORE SETTINGS (False: MORE SETTINGS only, as before - its own tests turn them off)
+SUB_PAGES = True
+# each its own caption: the game refuses to start on two adjustments of one name ("FATAL: error 249 (NVMigration:
+# ADJUSTMENT hash is NOT UNIQUE)", Godzilla LE 1.16 in the emulator, both captioned SETTING)
+for _n, _k in enumerate(SLOT_KEYS, 1):
+    SETTINGS[_k] = (None, "SETTING %d" % _n, "Setting %d" % _n, OWN_CATEGORY)
+#: a page for each kind of setting, in this order; its name on the menu and the help Custom Code shows for it
+PAGE_KINDS = (
+    ("Co-op & Teams", "Co-op and team games: which are offered and how", (ALT_AVAIL, ALT_STYLE, ALT_PICK, ONLINE_COOP,
+                                                                          COOP_PLAY, ALT_MODES)),
+    ("Players", "Handicap and the players' own settings", (HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
+    ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
+    ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
+    ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, IMAGE_SET, VIDEO_MODES,
+                                                                        SAVED_PROGRESS)),
+)
+#: the navigation stack (a std::deque of 28-byte entries {page, cursor, ...}) sits after the page nodes' vector:
+#: its start iterator 20 bytes on, its finish iterator 36 bytes on (Mpna, Godzilla LE 1.16: nodes +332, +352, +368)
+PAGE_STACK_START = 20
+PAGE_STACK_FINISH = 36
+
+
+def _page_entries(table):
+    """``(file offset of page 0's entry, count)``: the game's page table, a 20-byte entry a page - {name line, fn, help,
+    u16 parent, u16 flags, u32 type} - its first word naming the page's line in the table of page names
+    (:func:`category_name_line`). None when it cannot be read."""
+    line0 = category_name_line(table, 0)
+    if line0 is None:
+        return None
+    raw = table.data
+    va0 = table._va(line0)
+    at = raw.find(struct.pack("<I", va0))
+    while at >= 0 and at % 4:
+        at = raw.find(struct.pack("<I", va0), at + 1)
+    if at < 0:
+        return None
+    n = 0
+    while n < 256:
+        line = category_name_line(table, n)
+        if line is None or at + 20 * n + 20 > len(raw):
+            break
+        if struct.unpack_from("<I", raw, at + 20 * n)[0] != table._va(line):
+            break
+        n += 1
+    return (at, n) if n > OWN_CATEGORY else None
+
+
+def page_parent(table, page):
+    got = _page_entries(table)
+    return None if got is None else struct.unpack_from("<H", table.data, got[0] + 20 * page + 12)[0]
+
+
+def free_pages(table, cat=None):
+    """The hidden pages a sub-page can be made of: beside Special Settings (the same parent), no rows, no pages of their own.
+    Godzilla LE 1.16: System Settings (7), Accessories (18), Stern Insider Connected (19), Topper (24)."""
+    got = _page_entries(table)
+    cat = cat or menu_table(table)
+    if got is None or not isinstance(cat, CategoryTable):
+        return []
+    at, n = got
+    parents = [struct.unpack_from("<H", table.data, at + 20 * c + 12)[0] for c in range(n)]
+    home = parents[OWN_CATEGORY]
+    out = []
+    for c in range(1, n):
+        if c == OWN_CATEGORY or parents[c] not in (home, OWN_CATEGORY) or c in parents[1:c] + parents[c + 1:]:
+            continue
+        if any(i for i in _category_rows(table, cat, c) if menu_label(table, i) not in
+               {v[1] for v in SETTINGS.values()}):
+            continue
+        out.append(c)
+    return out
+
+
+def _movw_movt(raw, start, end, va):
+    """File offsets of each ``movw rd, #lo`` whose ``movt rd, #hi`` (within six words) makes *va*."""
+    lo, hi = va & 0xFFFF, va >> 16
+    out = []
+    for o in range(start, end - 4, 4):
+        w = struct.unpack_from("<I", raw, o)[0]
+        if (w & 0x0FF00000) != 0x03000000 or (((w >> 4) & 0xF000) | (w & 0xFFF)) != lo:
+            continue
+        rd = (w >> 12) & 0xF
+        for o2 in range(o + 4, min(o + 28, end), 4):
+            w2 = struct.unpack_from("<I", raw, o2)[0]
+            if (w2 & 0x0FF00000) == 0x03400000 and (w2 >> 12) & 0xF == rd:
+                if (((w2 >> 4) & 0xF000) | (w2 & 0xFFF)) == hi:
+                    out.append(o)
+                break
+    return out
+
+
+def page_tree(table):
+    """``(va of the function that builds the menu's page tree, offset of its page nodes in the menu object)``: the
+    runtime hooks it to know the menu object (its first argument), whose navigation stack names the open page. Found as
+    the function that addresses the page table (:func:`_page_entries`) and opens by loading its nodes' vector
+    (``ldr rX, [r0, #n]``). None when not found once."""
+    got = _page_entries(table)
+    if got is None:
+        return None
+    raw = table.data
+    va = table._va(got[0])
+    found = {}
+    for fo, fva, size in getattr(table, "_loads", ()):
+        for o in _movw_movt(raw, fo, fo + size, va):
+            s = o
+            while s > fo and (struct.unpack_from("<I", raw, s)[0] & 0xFFFF4000) != 0xE92D4000:
+                s -= 4
+            if o - s > 4096:
+                continue
+            for k in range(1, 6):
+                w = struct.unpack_from("<I", raw, s + 4 * k)[0]
+                if (w & 0xFFFF0000) == 0xE5900000 and (w & 0xFFF) >= 64:      # ldr rX, [r0, #n]
+                    key = (table._va(s), w & 0xFFF)
+                    found[key] = found.get(key, 0) + 1
+                    break
+    # Godzilla LE 1.16: the tree's builder (0x1f6e00, two references) and a page lookup (0x1f6318, one), both opening
+    # with the nodes' vector at +332 - the builder, which addresses the table most, is the one hooked
+    if len({n for _f, n in found}) != 1:
+        return None
+    return max(found, key=lambda k: (found[k], -k[0]))
+
+
+def page_layout(keys, slots, pages):
+    """``[(name, help, [key, ...])]``: *keys* (in order) on at most *pages* sub-pages of *slots* rows each - a page for
+    each kind of setting (:data:`PAGE_KINDS`, a big kind over two), else plain "More Settings n" pages; None when they
+    do not fit."""
+    if slots < 1 or pages < 1:
+        return None
+    out, left = [], list(keys)
+    for name, help_text, kind in PAGE_KINDS:
+        mine = [k for k in keys if k in kind]
+        left = [k for k in left if k not in kind]
+        for n in range(0, len(mine), slots):
+            part = mine[n:n + slots]
+            out.append(("%s %d" % (name, n // slots + 1) if len(mine) > slots else name, help_text, part))
+    for n in range(0, len(left), slots):
+        out.append(("Other Settings", "More settings added by custom code", left[n:n + slots]))
+    # Simon (2026-12-02: Boot Menu ticked turned the pages into "Settings 1..3"): more kinds than pages - the smallest
+    # pages that fit together share one, named for both ("Players & Boot Menu")
+    groups = [([name], part) for name, _h, part in out]
+    while len(groups) > pages:
+        best = None
+        for i in range(len(groups)):
+            for j in range(i + 1, len(groups)):
+                size = len(groups[i][1]) + len(groups[j][1])
+                # the fewest settings, then names that read well together ("Co-op & Teams" is kept to itself)
+                amp = sum("&" in n for n in groups[i][0] + groups[j][0])
+                if size <= slots and (best is None or (size, amp) < best[0]):
+                    best = ((size, amp), i, j)
+        if best is None:
+            break
+        _size, i, j = best
+        groups[i] = (groups[i][0] + groups[j][0], groups[i][1] + groups[j][1])
+        del groups[j]
+    out = [(names[0] if len(names) == 1 else ", ".join(names[:-1]) + " & " + names[-1], "", part)
+           for names, part in groups]
+    if len(out) > pages:
+        # too many kinds for the pages: filled in order, a page named for what is on it (its help lists them)
+        order = [k for _n, _h, kind in PAGE_KINDS for k in keys if k in kind] + [k for k in keys if k not in
+                                                                                 {x for p in PAGE_KINDS for x in p[2]}]
+        out = [("Settings %d" % (n // slots + 1), "", order[n:n + slots]) for n in range(0, len(order), slots)]
+        if len(out) > pages:
+            return None
+    # the help Custom Code shows for a page names what is on it
+    return [(name, ", ".join(SETTINGS[k][2] for k in part)[:63], part) for name, _h, part in out]
+
+
+def owner_caption(key, name, room):
+    """Simon (2026-12-02): the owner's *name* for setting *key* as its row shows it - its " (*)" kept when there is
+    room, cut to *room*; PAD's own (:func:`shown_caption`) when *name* is empty."""
+    name = " ".join("".join(c if 32 <= ord(c) < 127 else " " for c in str(name or "")).split())
+    if not name:
+        return shown_caption(key, room)
+    if key in POWER_UP and not name.endswith(POWER_UP_MARK) and len(name) + len(POWER_UP_MARK) <= room:
+        name += POWER_UP_MARK
+    return name[:room].rstrip()
+
+
+def _caption_for(key, opts, room):
+    return owner_caption(key, opts.get("caption"), room) if opts.get("caption") else shown_caption(key, room)
+
+
+def owner_layout(share, slots, pages, keep=None):
+    """Simon (2026-12-02): the owner's pages for *share* (``(key, values, names, opts, kind)``; ``opts["page"]`` is
+    ``(index, name)``) as :func:`page_layout` gives PAD's - each page in the owner's order, a page over *slots* over
+    two ("Name 2"), the settings the owner placed nowhere on PAD's pages after them; None when they do not fit."""
+    groups, order = {}, []
+    loose = []
+    for idx, name in (keep or {}).items():          # a page of the owner's that holds only EDITION
+        groups[idx] = (str(name) or "Settings", [])
+        order.append(idx)
+    for s in sorted(share, key=lambda s: s[3].get("pos", 0)):
+        got = s[3].get("page")
+        if got and got[0] < 0:                      # on Custom Code or Machine Settings itself: plan_pages places it
+            continue
+        if got:
+            if got[0] not in groups:
+                groups[got[0]] = (str(got[1]) or "Settings", [])
+                order.append(got[0])
+            groups[got[0]][1].append(s[0])
+        else:
+            loose.append(s[0])
+    out = []
+    for idx in sorted(order):                       # the owner's page order, whatever order the settings came in
+        name, keys = groups[idx]
+        for n in range(0, max(1, len(keys)), slots):
+            out.append((name if n == 0 else ("%s %d" % (name, n // slots + 1))[:24], "", keys[n:n + slots]))
+    if loose:
+        rest = page_layout(loose, slots, pages - len(out))
+        if rest is None:
+            return None
+        out += [(n, "", k) for n, _h, k in rest]
+    return out if len(out) <= pages else None
+
+
+def _share_checks(table, rows):
+    """The settings of *rows* that can be shown on a row the runtime turns into them (each as its own row would show
+    it): ``([(key, values, names, opts, kind)], refused)``."""
+    share, refused = [], {}
+    for key, values, names, opts in rows:
+        values, default = int(values), int(opts.get("default", 1))
+        ceiling = MAX_VALUES if opts.get("help_text") is None else VALUES_CEILING
+        try:
+            if key not in SETTINGS:
+                raise MenuSettingError("no such setting: %s" % key)
+            if not 2 <= values <= ceiling:
+                raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
+            if not 1 <= default <= values:
+                raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
+            if opts.get("onoff") and values != 2:
+                raise MenuSettingError("an Off/On setting has two values, not %d" % values)
+            kind = (onoff_kind(table) if opts.get("onoff") else number_kind(table)
+                    if table.elem == _kind_elem(table) else 0)
+        except MenuSettingError as e:
+            refused[key] = str(e)
+            continue
+        if key in STEPS:
+            opts = dict(opts, default=(default - 1) * STEPS[key] + 1)
+            values = (values - 1) * STEPS[key] + 1
+        share.append((key, values, names, opts, kind))
+    return share, refused
+
+
+def plan_pages(table, rows):
+    """Simon (2026-12-02): the settings of *rows* on sub-pages of Special Settings, EDITION on a row of its own there: the
+    same ``(settings, writes, cat, refused)`` as :func:`plan_many`. *settings* holds EDITION's, each row the runtime
+    turns (:data:`SLOT_KEYS`, ``pages`` its places and - the first - the menu's) and each setting on its page
+    (``shared`` ``(k,)``, ``live`` SHARED_BASE + 4k, ``category`` its sub-page, ``pages`` ``(page, slot)``). Raises
+    :class:`MenuSettingError` when the program cannot have them."""
+    if getattr(table, "wide", False) or table.elem != 44:
+        raise MenuSettingError("this game's menu pages cannot be read for sub-pages")
+    cat = menu_table(table)
+    if not isinstance(cat, CategoryTable):
+        raise MenuSettingError("the game's menu has no pages of categories")
+    got, tree = _page_entries(table), page_tree(table)
+    if got is None or tree is None:
+        raise MenuSettingError("the game's menu pages could not be read for sub-pages")
+    pages = free_pages(table, cat)
+    # Simon (2026-12-02: "Ideally in custom code we could do with more initial pages"): the page table grown - new
+    # pages after the game's own, when its page count is the one number the menu reads (page_count_word)
+    count_va = page_count_word(table, tree[0], got[1])
+    extra = MAX_NEW_PAGES if count_va else 0
+    own = [r for r in rows if r[0] in PAGES_NOT_SHARED]
+    share, refused = _share_checks(table, [r for r in rows if r[0] not in PAGES_NOT_SHARED])
+    # Simon (2026-12-02: "If they don't it will ALWAYS have that setting"): a setting left in the map's Settings panel
+    # has no row; the runtime keeps its value at the one chosen (FIXED_OK) - the rest are not written then
+    for r in [r for r in own if r[3].get("pool")]:
+        refused[r[0]] = FIXED_NOT
+        own.remove(r)
+    for s in [s for s in share if s[3].get("pool") and s[0] not in FIXED_OK]:
+        refused[s[0]] = FIXED_NOT
+        share.remove(s)
+    fixed = [s for s in share if s[3].get("pool")]
+    if len(share) < 2:
+        raise MenuSettingError("fewer than two settings for sub-pages")
+    if len(share) > MSET_MAX:
+        raise MenuSettingError("more than %d settings of ours" % MSET_MAX)
+    slots = min(len(SLOT_KEYS), len(spare(table)) - len(own))
+    # Simon (2026-12-02: "drag and drop anything to anywhere (within the limitations we have) So music mode should be
+    # placeable under custom code"): settings on Custom Code itself - its rows turned as a sub-page's are - and EDITION
+    # on any page
+    home = sorted((s for s in share if (s[3].get("page") or (None,))[0] == -1), key=lambda s: s[3].get("pos", 0))
+    # Simon (2026-12-03): with no layout of the owner's, EDITION (now a shared setting) goes on Custom Code itself, as
+    # PAD's own layout puts it (service_menu.DEFAULT_HOME) - not on a page of PAD's for "other settings"
+    if not any(s[3].get("page") or s[3].get("tree") for s in share):
+        home += [s for s in share if s[0] == EDITION and not s[3].get("pool") and s not in home]
+    if len(home) > slots:
+        raise MenuSettingError("Special Settings holds %d settings of its own, not %d" % (slots, len(home)))
+    # Simon (2026-12-02: "Can we put new items ABOVE custom code in the tree?" - proven in the emulator): pages under
+    # Machine Settings and under Adjustments, settings on Machine Settings itself (the Adjustments list shows pages only)
+    machine_pg = page_parent(table, OWN_CATEGORY)
+    adjust_pg = page_parent(table, machine_pg) if machine_pg is not None else None
+    parent_of = {"custom": OWN_CATEGORY, "machine": machine_pg, "adjust": adjust_pg}
+    mach = sorted((s for s in share if (s[3].get("page") or (None,))[0] == -2), key=lambda s: s[3].get("pos", 0))
+    if mach and machine_pg is None:
+        raise MenuSettingError("the game's Machine Settings page could not be found")
+    if len(mach) > slots:
+        raise MenuSettingError("Machine Settings holds %d settings of ours, not %d" % (slots, len(mach)))
+    ed = next((r for r in own if r[0] == EDITION), None)
+    ed_at = (ed[3].get("page") or (None,))[0] if ed is not None else None
+    ed_page = ed[3]["page"] if ed_at is not None and ed_at >= 0 else None
+    loose = [s for s in share if s not in home and s not in mach and s not in fixed]
+    # Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders as a tree (one in another)
+    otree = next((r[3].get("tree") for r in list(share) + list(own) if r[3].get("tree")), None)
+    order = None
+    if otree:
+        order = _tree_layout(otree, loose, ed, slots, len(pages) + extra)
+        layout = None if order is None else [o[:3] for o in order]
+    elif any(s[3].get("page") for s in loose) or ed_page:     # Simon (2026-12-02): the owner's own pages
+        layout = owner_layout(loose, slots, len(pages) + extra, keep=dict([ed_page]) if ed_page else None)
+    else:
+        layout = page_layout([s[0] for s in loose], slots, len(pages) + extra) if loose else []
+    if layout is None:
+        raise MenuSettingError("%d settings do not fit on %d sub-pages of %d rows" % (len(share), len(pages) + extra,
+                                                                                     slots))
+    by = {s[0]: s for s in share}
+    # each page's parent: its settings' (one page's settings share it), an EDITION-only page EDITION's - a parent of the
+    # menu's ("custom", "machine", "adjust") or the position of the folder it is in
+    refs = []
+    for n, (_name, _h, keys) in enumerate(layout):
+        if order is not None:                       # the tree says: a folder it is in, else a parent of the menu's
+            refs.append(order[n][3])
+        else:
+            o = by[keys[0]][3] if keys else (ed[3] if ed is not None else {})
+            refs.append(o.get("under") or "custom")
+    # Simon's emulator round (2026-12-02): the menu lists a page's pages by number, so a folder of ours under Machine
+    # Settings numbered 7 came above Machine Operation (8) - each folder takes the lowest free number above every page
+    # of the game's own under the same parent (Godzilla 1.16 Machine Settings: above 17), so it lists after them, and
+    # the folders under one parent keep the owner's order (each takes the next number up)
+    game_pages = set(range(got[1])) - set(pages)
+    game_last = {}
+    for c in game_pages:
+        dad_c = struct.unpack_from("<H", table.data, got[0] + 20 * c + 12)[0]
+        if dad_c != c:
+            game_last[dad_c] = max(game_last.get(dad_c, -1), c)
+    pool = sorted(pages) + list(range(got[1], got[1] + extra))
+    pages, under = [], []
+    for n, ref in enumerate(refs):
+        dad = pages[ref] if isinstance(ref, int) else parent_of.get(ref)
+        if dad is None:
+            raise MenuSettingError("the game's Adjustments pages could not be found")
+        pick = next((c for c in pool if c > game_last.get(dad, -1)), None)
+        if pick is None:
+            raise MenuSettingError("%d settings do not fit on the game's free pages" % len(share))
+        pool.remove(pick)
+        pages.append(pick)
+        under.append(dad)
+    new_pages = sorted(c for c in pages if c >= got[1])
+    if new_pages != list(range(got[1], got[1] + len(new_pages))):
+        raise MenuSettingError("the new pages are not the next ones")
+    parents = {pages[n]: under[n] for n in range(len(layout))}
+    pnames = {pages[n]: layout[n][0][:24] for n in range(len(layout))}
+    # every page holding settings, Custom Code's and Machine Settings' own rows first: (page, name, keys)
+    placed = (([(OWN_CATEGORY, OWN_PAGE, [s[0] for s in home])] if home else [])
+              + ([(machine_pg, "Machine Settings", [s[0] for s in mach])] if mach else [])
+              + [(pages[n], name, keys) for n, (name, _h, keys) in enumerate(layout)])
+    used = max([len(p[2]) for p in placed] or [0])
+    ed_cat = OWN_CATEGORY
+    if ed_at == -2:
+        ed_cat = machine_pg
+    elif ed_page and order is not None:
+        ed_cat = next((pages[n] for n, o in enumerate(order) if o[4] == ed_page[0]), OWN_CATEGORY)
+    elif ed_page:
+        ed_cat = next((pages[n] for n, (name, _h, _k) in enumerate(layout) if name == str(ed_page[1])[:24]),
+                      OWN_CATEGORY)
+    plan_rows = [tuple(r[:3]) + (dict(r[3], category=ed_cat if r[0] == EDITION else OWN_CATEGORY),) for r in own]
+    for i in range(used):
+        first = next(n for n, p in enumerate(placed) if len(p[2]) > i)
+        part = [by[k] for p in placed for k in p[2][i:i + 1]]
+        tmpl = min(part, key=lambda e: e[1])
+        plan_rows.append((SLOT_KEYS[i], tmpl[1], tmpl[2], dict(tmpl[3], category=placed[first][0])))
+    settings, writes, cat2, own_refused = _plan_rows(table, plan_rows)
+    slot_st = [next((s for s in settings if s.key == SLOT_KEYS[i]), None) for i in range(used)]
+    if any(s is None for s in slot_st):
+        raise MenuSettingError(next(iter(own_refused.values()), "no spare row for the sub-pages"))
+    refused.update({k: v for k, v in own_refused.items() if k not in SLOT_KEYS})
+    places = [_row_places(table, s.id) for s in slot_st]
+    kind_off = OFF_KIND if table.elem == _kind_elem(table) else -1
+    names = []
+    out = [s for s in settings if s.key not in SLOT_KEYS]
+    k = 0
+    for page, name, keys in placed:
+        help_text = ""
+        name = name[:24]
+        # the help Custom Code shows for a page names what is on it, by the names its rows show (the owner's too)
+        help_text = ", ".join(_caption_for(key, by[key][3], 40).replace(POWER_UP_MARK, "") for key in keys)[:63]
+        inner = [nm for pg, nm in pnames.items() if parents.get(pg) == page and pg != page]
+        if inner:                                   # the folders in it are named too (Simon: "ONE more folder level")
+            help_text = ", ".join(inner + ([help_text] if help_text else []))[:63]
+        if page in (OWN_CATEGORY, machine_pg):      # Custom Code or Machine Settings itself: its own name, no move
+            pass
+        elif page in new_pages:                     # a page of the grown table: named where it is made
+            names.append((page, 0, 0, name, help_text))
+        else:
+            line = category_name_line(table, page)
+            entry = got[0] + 20 * page
+            writes[entry + 12] = struct.pack("<H", parents[page])      # the page under its parent
+            names.append((page, table._va(line), table._va(entry + 8), name, help_text))
+        for slot, key in enumerate(keys):
+            k += 1
+            _k, values, nms, opts, kind = by[key]
+            desc, help_va, help_room, row_va, row_room = places[slot]
+            low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
+            out.append(MenuSetting(
+                key, slot_st[slot].id, _caption_for(key, opts, row_room),
+                _help_text(nms, values, opts.get("help_text"), help_room), values, SHARED_BASE + 4 * k, page,
+                int(opts.get("default", 1)) - 1 + low,
+                _page_path(page, name, parents, machine_pg, pnames),
+                low, kind, (k,), pages=(page, slot)))
+    # Simon (2026-12-02): the settings with no row - each a value of the runtime's, never shown, so never changed
+    for key in [s[0] for s in fixed]:
+        if not slot_st:
+            refused[key] = FIXED_NOT
+            continue
+        k += 1
+        _k, values, nms, opts, kind = by[key]
+        low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
+        value = int(opts.get("default", 1)) - 1 + low
+        out.append(MenuSetting(
+            key, slot_st[0].id, _caption_for(key, opts, places[0][4]), _help_text(nms, values, opts.get("help_text"),
+                                                                                  places[0][2]),
+            values, SHARED_BASE + 4 * k, placed[next(n for n, p in enumerate(placed) if p[2])][0], value,
+            "not in the menu: always %s" % (nms[value - low] if 0 <= value - low < len(nms) else value),
+            low, kind, (k,), pages=(None, 0)))
+    # the game reads the grown copy: the free pages' help on Custom Code goes in it too (the runtime's help pointers are
+    # the old table's), their names stay the runtime's (the lines of names are not moved)
+    grow = ((got[0], got[1], count_va, tuple((p, nm, hp, parents[p]) for p, _l, _h, nm, hp in names
+                                             if p in new_pages),
+             tuple((p, hp) for p, _l, _h, _nm, hp in names if p not in new_pages))
+            if new_pages else None)
+    meta = (tree[0], tree[1], tuple(names), grow, tuple(sorted(parents.items())))
+    for i, s in enumerate(slot_st):
+        out.append(dataclasses.replace(s, pages=places[i] + (OFF_DEFAULT, OFF_MIN, OFF_MAX, kind_off)
+                                       + ((meta,) if i == 0 else ())))
+    # each page's rows in the owner's order (the menu lists a page's records as the table has them): EDITION where its
+    # place among them says
+    ed_pos = ed[3].get("pos", -1) if ed is not None else -1
+    rank = {}
+    for page, _name, keys in placed:
+        for n, key in enumerate(keys):
+            rank[(page, key)] = n + (1 if page == ed_cat and n >= ed_pos >= 0 else 0)
+    if ed is not None:
+        rank[(ed_cat, EDITION)] = ed_pos if ed_pos >= 0 else -1
+    out = [s for _n, s in sorted(enumerate(out), key=lambda x: (rank.get((x[1].category, x[1].key), 99), x[0]))]
+    cat2 = cat2 or cat
+    if not _new_rows(cat2, out):
+        cat2 = None
+    return out, writes, cat2, refused
+
+
+def _page_path(page, name, parents, machine_pg, names=None):
+    """Where a setting on *page* is at the machine (Simon, 2026-12-02: pages under Special Settings, Machine Settings or
+    Adjustments, or in another page)."""
+    if page == OWN_CATEGORY:
+        return "Adjustments > Machine Settings > %s" % OWN_PAGE
+    if page == machine_pg:
+        return "Adjustments > Machine Settings"
+    dad = parents.get(page, OWN_CATEGORY)
+    if dad == OWN_CATEGORY:
+        return "Adjustments > Machine Settings > %s > %s" % (OWN_PAGE, name)
+    if dad == machine_pg:
+        return "Adjustments > Machine Settings > %s" % name
+    if dad in parents and dad != page:              # a folder in a folder
+        return "%s > %s" % (_page_path(dad, (names or {}).get(dad, "Page %d" % dad), parents, machine_pg, names), name)
+    return "Adjustments > %s" % name
+
+
+def _tree_layout(tree, loose, ed, slots, room):
+    """Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders *tree* (``(index, name, under,
+    index of the folder it is in or None)``) as pages, each before the folders in it: ``[(name, help, keys, parent,
+    index)]`` - *parent* a parent of the menu's ("custom", "machine", "adjust") or the position of the folder it is in -
+    then PAD's own pages under Special Settings for the settings placed in none. A folder with nothing in it (no settings, no
+    folder that has any) is not made. None when they do not fit in *room* pages."""
+    nodes = {t[0]: t for t in tree}
+    keys = {t[0]: [] for t in tree}
+    rest = []
+    for s in sorted(loose, key=lambda s: s[3].get("pos", 0)):
+        got = s[3].get("page")
+        if got and got[0] in keys:
+            keys[got[0]].append(s[0])
+        else:
+            rest.append(s[0])
+    ed_idx = None
+    if ed is not None and (ed[3].get("page") or (None,))[0] in keys:
+        ed_idx = ed[3]["page"][0]
+    kids = {}
+    for t in tree:
+        if t[3] in nodes and t[3] != t[0]:
+            kids.setdefault(t[3], []).append(t[0])
+
+    def needed(i, seen=()):
+        return bool(keys[i]) or i == ed_idx or any(needed(c, seen + (i,)) for c in kids.get(i, []) if c not in seen)
+    order = []
+
+    def walk(i, ref, depth):
+        if not needed(i):
+            return
+        if len(keys[i]) > slots:
+            raise MenuSettingError("%s holds %d settings, not %d" % (nodes[i][1], len(keys[i]), slots))
+        n = len(order)
+        order.append((str(nodes[i][1])[:24] or "Settings", "", keys[i], ref, i))
+        if depth < 2:
+            for c in kids.get(i, []):
+                walk(c, n, depth + 1)
+    for t in tree:
+        if t[3] not in nodes or t[3] == t[0]:
+            walk(t[0], t[2] if t[2] in ("custom", "machine", "adjust") else "custom", 1)
+    if rest:
+        auto = page_layout(rest, slots, room - len(order))
+        if auto is None:
+            return None
+        order += [(nm, "", k, "custom", None) for nm, _h, k in auto]
+    return order if len(order) <= room else None
+
+
+def page_parents(settings):
+    """``{page: parent page}`` of the sub-pages *settings* (:func:`plan_pages`) make; {} when none."""
+    for st in settings:
+        if is_slot(st) and len(st.pages) > 9 and len(st.pages[9]) > 4:
+            return dict(st.pages[9][4])
+    return {}
+
+
+#: Simon (2026-12-02): the settings that can be left with no row at a value of their own - every setting kept as a
+#: runtime value (each feature reads that word); EDITION is a row of the game's, and the boot menu's three are kept on
+#: the card by the boot menu (padmenu), so those are not written when left out of the menu
+# Simon (2026-12-03): EDITION too, now a runtime value on sub-pages - left out of the menu, the card boots the edition
+# chosen (the boot program falls back to the default the card names when the settings file has no "edition" line)
+FIXED_OK = frozenset(k for k in SETTINGS if k not in ("boot_flip", "boot_show", "boot_timer"))
+FIXED_NOT = "left in the Settings panel: this one cannot run at a fixed value without a row, so it is not written"
+
+
+def is_fixed(setting):
+    """A setting with no row (left in the map's Settings panel), kept at its value by the runtime."""
+    return setting is not None and bool(setting.pages) and setting.pages[0] is None and not is_slot(setting)
+
+
+def is_slot(setting):
+    return setting is not None and setting.key in SLOT_KEYS
+
+
+def pages_cfg_text(settings):
+    """``settings.cfg`` for settings on sub-pages (:func:`plan_pages`): the runtime's table of them; "" when none."""
+    slots = [st for st in settings if is_slot(st)]
+    opts = sorted((st for st in settings if st.pages and not is_slot(st)), key=lambda st: st.shared[0])
+    if not slots or not opts:
+        return ""
+
+    def clean(t):
+        return " ".join(str(t).replace("\t", " ").split())
+
+    meta = next(st.pages[9] for st in slots if len(st.pages) > 9)
+    lines = ["# Simon (2026-12-02): settings of ours on sub-pages of Special Settings, the spare rows turned into each",
+             "fields\t%d\t%d\t%d\t%d" % slots[0].pages[5:9]]
+    for st in opts:
+        # a setting with no row: its range is its one value, so a value kept from when it had a row is not read back
+        lo, hi = (st.default, st.default) if is_fixed(st) else (st.low, st.values - 1 + st.low)
+        lines.append("option\t%d\t%s\t%d\t%d\t%d\t%d\t%s\t%s" % (
+            st.shared[0], st.key, lo, hi, st.default, st.kind,
+            clean(st.caption) or "Setting", clean(st.help)))
+    for n, st in enumerate(slots):
+        desc, help_va, help_room, row_va, row_room = st.pages[:5]
+        lines.append("slot\t%d\t0x%08x\t0x%08x\t0x%08x\t%d\t0x%08x\t%d" % (n, st.live, desc, help_va, help_room, row_va,
+                                                                             row_room))
+    for st in opts:
+        if not is_fixed(st):
+            lines.append("onpage\t%d\t%d\t%d" % (st.pages[0], st.pages[1], st.shared[0]))
+    lines.append("pmenu\t0x%08x\t%d\t%d\t%d" % (meta[0], meta[1] + PAGE_STACK_START, meta[1] + PAGE_STACK_FINISH,
+                                                OWN_CATEGORY))
+    for page, line_va, help_ptr_va, name, help_text in meta[2]:
+        lines.append("pname\t%d\t0x%08x\t0x%08x\t%s\t%s" % (page, line_va, help_ptr_va, clean(name), clean(help_text)))
+    return "\n".join(lines) + "\n"
+
+
+#: the most settings the runtime keeps (pad_mode_runtime.c MSET_N)
+MSET_MAX = 24
+#: the most pages a Write adds to the game's page table
+MAX_NEW_PAGES = 8
+
+
+def page_count_word(table, tree_fn, count):
+    """The address of the word holding the game's page count (Godzilla LE 1.16: 0x5eef8c, 37), found as the one the
+    page tree's builder addresses (movw/movt) that holds *count*; None when not exactly one does."""
+    raw = table.data
+    start = table._off(tree_fn)
+    if start is None:
+        return None
+    found = set()
+    for o in range(start, min(start + 4096, len(raw) - 4), 4):
+        w = struct.unpack_from("<I", raw, o)[0]
+        if o > start and (w & 0xFFFF4000) == 0xE92D4000:              # the next function's push
+            break
+        if (w & 0x0FF00000) != 0x03000000:
+            continue
+        rd, lo = (w >> 12) & 0xF, ((w >> 4) & 0xF000) | (w & 0xFFF)
+        for o2 in range(o + 4, o + 28, 4):
+            w2 = struct.unpack_from("<I", raw, o2)[0]
+            if (w2 & 0x0FF00000) == 0x03400000 and (w2 >> 12) & 0xF == rd:
+                va = ((((w2 >> 4) & 0xF000) | (w2 & 0xFFF)) << 16) | lo
+                off = table._off(va)
+                if off is not None and off + 4 <= len(raw) and struct.unpack_from("<I", raw, off)[0] == count:
+                    found.add(va)
+                break
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def _movw_movt_set(raw, o, value):
+    """``{file offset: bytes}``: the ``movw`` at *o* and its ``movt`` making *value*."""
+    w = struct.unpack_from("<I", raw, o)[0]
+    rd = (w >> 12) & 0xF
+    lo, hi = value & 0xFFFF, value >> 16
+    out = {o: struct.pack("<I", (w & 0xFFF0F000) | ((lo & 0xF000) << 4) | (lo & 0xFFF))}
+    for o2 in range(o + 4, o + 28, 4):
+        w2 = struct.unpack_from("<I", raw, o2)[0]
+        if (w2 & 0x0FF00000) == 0x03400000 and (w2 >> 12) & 0xF == rd:
+            out[o2] = struct.pack("<I", (w2 & 0xFFF0F000) | ((hi & 0xF000) << 4) | (hi & 0xFFF))
+            break
+    return out
+
+
+def page_table_grow(table, writes, grow, at_va):
+    """Simon (2026-12-02): ``({file offset: bytes}, blob)`` placing the game's page table, grown by *grow*'s new pages
+    (:func:`plan_pages`), at *at_va*: a copy of its entries (with *writes*' changes to them - the free pages moved under
+    Special Settings), each new page an entry like Special Settings's own under it, its line of name pointers and its name and
+    help; the menu's references to the table moved to the copy and its page count raised. Proven in the emulator on
+    Godzilla LE 1.16 (37 pages to 41, the new ones listed under Special Settings and opened)."""
+    at, n, count_va, new = grow[:4]
+    helps = grow[4] if len(grow) > 4 else ()
+    raw = table.data
+    copy = bytearray(raw[at:at + 20 * n])
+    for off, b in (writes or {}).items():
+        if at <= off < at + 20 * n:
+            copy[off - at:off - at + len(b)] = b
+    pages = [p for p, *_r in new]
+    if pages != list(range(n, n + len(pages))):
+        raise MenuSettingError("the new pages are not the next ones")
+    total = n + len(new)
+    lines_at = 20 * total
+    strs_at = lines_at + 24 * len(new)
+    strs = bytearray()
+    blob = bytearray(copy)
+    template = bytes(copy[20 * OWN_CATEGORY:20 * OWN_CATEGORY + 20])
+    spots = []
+    for _p, name, help_text, *_dad in new:
+        spots.append((len(strs), None))
+        strs += name.encode("ascii", "replace") + b"\x00"
+        spots[-1] = (spots[-1][0], len(strs))
+        strs += (help_text or name).encode("ascii", "replace") + b"\x00"
+    for k, (_p, _nm, _hp, *dad) in enumerate(new):
+        e = bytearray(template)
+        struct.pack_into("<I", e, 0, at_va + lines_at + 24 * k)
+        struct.pack_into("<I", e, 8, at_va + strs_at + spots[k][1])
+        struct.pack_into("<H", e, 12, dad[0] if dad else OWN_CATEGORY)     # Simon: under its parent
+        blob += e
+    for k in range(len(new)):
+        blob += struct.pack("<6I", *([at_va + strs_at + spots[k][0]] * 5 + [0]))
+    for page, help_text in helps:                   # a free page's help, Custom Code's line for it
+        struct.pack_into("<I", blob, 20 * page + 8, at_va + strs_at + len(strs))
+        strs += (help_text or "").encode("ascii", "replace") + bytes(1)
+    blob += strs
+    blob += bytes(-len(blob) % 4)
+    out = {}
+    entries_va = table._va(at)
+    for fo, _fva, size in getattr(table, "_loads", ())[:1]:
+        for o in _movw_movt(raw, fo, fo + size, entries_va):
+            out.update(_movw_movt_set(raw, o, at_va))
+    if not out:                                     # PR #62 review: a count raised over the old table would run
+        raise MenuSettingError("no reference to the page table to move")     # the menu off its end
+    out[table._off(count_va)] = struct.pack("<I", total)
+    return out, bytes(blob)
+
+
+def page_grow_of(settings):
+    """The page table growth *settings* (:func:`plan_pages`) ask for, or None."""
+    for st in settings:
+        if is_slot(st) and len(st.pages) > 9 and len(st.pages[9]) > 3:
+            return st.pages[9][3]
+    return None
 
 
 def table_blob(cat, *settings):

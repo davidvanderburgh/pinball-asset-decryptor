@@ -77,6 +77,13 @@ JJP_LOGLINE = re.compile(r"^\[jjpmodes (\d+)\.(\d{3})\] (.*)$")
 SWMAP_LINE = re.compile(r"^\[swmap\] \d+ ms (.*)$")
 #: how long after a game's end its mode log is still its own
 AFTER_MS = 5000
+#: PAD-1829: all a JJP mode runtime from before v1.700.0 logs when it has no modes; from v1.700.0 (PAD-1816) the line
+#: goes on "; logging the game's events only" and the game's events follow
+OLD_NO_MODES = "no modes to run"
+#: PAD-1829: what the Emulate JJP tab says about a game played on such a runtime
+OLD_RUNTIME_NOTE = ("This game was played with a PAD mode stick from before v1.700.0. With no modes, that version "
+                    "logs nothing about the game, so the replay can compare only the scores. Write the mode stick "
+                    "again and the machine logs the game's events too.")
 
 
 class ReplayError(Exception):
@@ -329,8 +336,35 @@ def _with_flight_games(trace_games, blobs, title, version):
         marked += sum(1 for e in s.events if e.kind == FR.MARK and e.node == FR.MARK_GAME_START)
         flight_games += [g._replace(source="flight") for g in games_in(FR.trace_text(s, title, version))]
     seen = {g.started for g in flight_games}
+    by_start = {g.started: g for g in trace_games}
+    flight_games = [_with_start_state(g, by_start.get(g.started)) for g in flight_games]
     games = sorted(flight_games + [g for g in trace_games if g.started not in seen], key=lambda g: g.started)
     return [g._replace(index=i) for i, g in enumerate(games)], dict(marked=marked, mapped=len(flight_games))
+
+
+#: PAD-1824: what a game's trace says of how the machine stood as it began - the random picks' seed and carry-over,
+#: the saved progress store, whose each player's was. replayplan.py hands them to the rig.
+START_STATE = re.compile(r"^\[(rand|picks|saved|owner)\] ")
+
+
+def _with_start_state(flight_game, trace_game):
+    """PAD-1824: a game rebuilt from the flight record, with the start state of the same game's trace (the record
+    holds the picks' seed alone, by a mark): the trace's [rand], [picks], [saved] and [owner] lines in place of its
+    own [picks] lines, after its start and [swstate] lines."""
+    if trace_game is None:
+        return flight_game
+    state = [ln for ln in trace_game.lines if START_STATE.match(ln)]
+    if not state:
+        return flight_game
+    lines = [ln for ln in flight_game.lines if not START_STATE.match(ln)]
+    at = next((i + 1 for i, ln in enumerate(lines) if ln.startswith("[swstate] ")),
+              next((i + 1 for i, ln in enumerate(lines) if START.match(ln)), 0))
+    return flight_game._replace(lines=lines[:at] + state + lines[at:])
+
+
+def has_start_state(game):
+    """PAD-1824: the game's trace carries its seed (a mode runtime that records its random picks and saved progress)"""
+    return any(ln.startswith("[picks] ") for ln in (game.lines if game else ()))
 
 
 def chip_image(raw):
@@ -453,6 +487,31 @@ def mode_log_part(mode_log, game, after_ms=AFTER_MS):
         if boot and boot[0][0] <= lo <= boot[-1][0] + 60000:
             return [e for e in boot if lo <= e[0] <= hi]
     return []
+
+
+def old_jjp_runtime(mode_log, game):
+    """PAD-1829: True when *game* was played on a JJP mode runtime from before v1.700.0 with no modes, which logs
+    nothing about the game. *mode_log*: the machine's, in :func:`jjp_mode_log`'s form. Read off the boot the game
+    was played in, whose "no modes to run" line stops there on such a runtime. The input trace logs each game's
+    start, so that boot's clock covers it; failing that, the last boot that started before it."""
+    if game.runtime:
+        return False
+    boots, cur, last = [], [], -1
+    for line in mode_log.splitlines():
+        mm = LOGLINE.match(line)
+        if not mm:
+            continue
+        ms = int(mm.group(1))
+        if ms < last:                            # the clock went back: a new boot
+            boots.append(cur)
+            cur = []
+        last = ms
+        cur.append((ms, mm.group(3).strip()))
+    boots.append(cur)
+    lo = game.start_ms                           # the boot whose clock covers the start, as mode_log_part's
+    boot = (next((b for b in reversed(boots) if b and b[0][0] <= lo <= b[-1][0] + 60000), None)
+            or next((b for b in reversed(boots) if b and b[0][0] <= lo), []))
+    return any(text == OLD_NO_MODES for _ms, text in boot)
 
 
 def _sha1_tree(files):
@@ -612,7 +671,8 @@ def build_jjp_recording(logs, game, dest, iso_wsl, modes=None):
             ("zip", os.path.abspath(logs.path)), ("game", game.index), ("title", game.title),
             ("version", game.version), ("start_ms", game.start_ms), ("end_ms", game.end_ms),
             ("scores", list(game.scores)), ("complete", game.complete), ("settings", bool(perm)),
-            ("padmode", logs.padmode.splitlines())])),
+            ("padmode", logs.padmode.splitlines()),
+            ("old_runtime", old_jjp_runtime(logs.mode_log, game))])),       # PAD-1829
     ])
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
@@ -676,6 +736,8 @@ _NOISE = re.compile(r"input trace:|runs? on thread|\bus\b of|first seen|"
                     # PAD-1803, the first replay of a game played on the machine: the network (Insider Connected is
                     # the machine's alone) and the runtime's random clip variants (a draw the machine keeps no record of)
                     r"not sent to Insider Connected|clip variants: |"
+                    # PAD-1824: the replay's own word on the seed and saved progress it was handed
+                    r"random picks come from the machine's seed|pad_replay_plan|this is a replay of a machine game|"
                     # PAD-1825: the seed line and the draw counts (the PC's frames draw at their own rate)
                     r"random draws: ", re.I)
 
@@ -694,7 +756,10 @@ _START_MS = 1000
 
 #: Picks the game or a mode makes at random, read from the whole mode log (noise too: the start film's lines are not
 #: compared, but its pick is). A runtime from PAD-1825 on records each game's seed and the replay draws from it, so
-#: these come out the same; where one still differs (an older card: no seed; or a place that drew more often on the
+#: these come out the same. PAD-1824: Mystery Video's award is no random draw - the mode plays its videos in turn
+#: from a counter kept in saved progress, which the trace carries since then, as it does the runtime's own picks
+#: (clip variants: the [picks] line), so those come out the same too. Where one still differs (an older card: no
+#: seed; or a place that drew more often on the
 #: PC) the replay cannot follow the machine any further, and the check says so by name instead of calling it a fault.
 #: A clip is taken for a random pick only when the two names differ in their number alone (intro4 / intro6,
 #: vs_saucer4 / vs_saucer2): another clip altogether is the game going another way, which the compare already says.
@@ -750,19 +815,70 @@ def _all_lines(part, start_ms):
     return [((ms - start_ms), "[%s] %s" % (tag, text)) for ms, tag, text in part]
 
 
+#: PAD-1846: two lines logged this close together can come out in either order on the two sides (a flipper release
+#: and a mode's line in the same tick or two); the same line swapped past another within this long is not a parting
+REORDER_MS = 250
+
+#: PAD-1846: the same line this much later (or earlier) on one side is a parting, though its words match. A replay's
+#: lines land within ~100 ms of the machine's; the PAD-1824 proof's first real difference was a hud line 3.1 s late
+#: (the game's own display held the screen longer), which matching words alone counted as the same and so blamed a
+#: flipper release 17 ms apart that the two sides had only logged in the other order.
+LATE_MS = 1000
+
+
 def _compare(a, b):
-    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part."""
+    """The two lists of :func:`_events` side by side: how many lines each, how many the same, and where they part.
+
+    Lines are matched by their words; then the same line swapped past a neighbour within :data:`REORDER_MS` counts
+    as matched, and a matched line more than :data:`LATE_MS` apart counts as where the two part (``late_ms`` in
+    ``parted``: how much later the replay logged it, negative when earlier)."""
     sm = difflib.SequenceMatcher(None, [e[2] for e in a], [e[2] for e in b], autojunk=False)
-    same = sum(blk.size for blk in sm.get_matching_blocks())
-    first = next((op for op in sm.get_opcodes() if op[0] != "equal"), None)
-    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=same, parted=None,
+    pairs, only_a, only_b = [], [], []           # (i, j); (i, j where it would be); (j, i where it would be)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            pairs.extend((i1 + k, j1 + k) for k in range(i2 - i1))
+        else:
+            only_a.extend((i, j1) for i in range(i1, i2))
+            only_b.extend((j, i1) for j in range(j1, j2))
+    # a line one side logged a moment before a neighbour and the other a moment after: the matcher keeps one of the
+    # two in step and leaves the other on each side alone; pair those back up
+    used = set()
+    for i, _j in list(only_a):
+        for j, _i in only_b:
+            if j not in used and a[i][2] == b[j][2] and abs(a[i][0] - b[j][0]) <= REORDER_MS:
+                used.add(j)
+                pairs.append((i, j))
+                only_a.remove((i, _j))
+                break
+    only_b = [x for x in only_b if x[0] not in used]
+    out = dict(machine_lines=len(a), replay_lines=len(b), same_lines=len(pairs), parted=None,
                machine=[(t, s) for t, s, _ in a], replay=[(t, s) for t, s, _ in b])
-    if first:
-        _tag, i1, i2, j1, j2 = first
-        at = a[i1][0] if i1 < len(a) else b[j1][0] if j1 < len(b) else 0
-        out["parted"] = dict(at_ms=at, machine=[e[1] for e in a[i1:min(i2, i1 + 3)]],
-                             replay=[e[1] for e in b[j1:min(j2, j1 + 3)]], machine_index=i1, replay_index=j1)
+    # every way the two part, each at its time; the first is the parting
+    cand = [(a[i][0], i, j, None) for i, j in only_a]
+    cand += [(b[j][0], i, j, None) for j, i in only_b]
+    cand += [(min(a[i][0], b[j][0]), i, j, b[j][0] - a[i][0]) for i, j in pairs
+             if abs(b[j][0] - a[i][0]) > LATE_MS]
+    if cand:
+        at, i1, j1, late = min(cand, key=lambda c: (c[0], c[1], c[2]))
+        if late is None:
+            # the lines of each side from there that the other does not have
+            ma = [e[1] for k, e in enumerate(a[i1:i1 + 3], i1) if any(k == x[0] for x in only_a)]
+            rb = [e[1] for k, e in enumerate(b[j1:j1 + 3], j1) if any(k == x[0] for x in only_b)]
+        else:
+            ma, rb = [a[i1][1]], [b[j1][1]]
+        out["parted"] = dict(at_ms=at, machine=ma, replay=rb, machine_index=i1, replay_index=j1)
+        if late is not None:
+            out["parted"]["late_ms"] = late
     return out
+
+
+def _late_words(parted):
+    """PAD-1846: what a parting by time says after its sentence: which line came late, and by how much; else ""."""
+    late = parted.get("late_ms")
+    if late is None:
+        return ""
+    return " The replay logged \"%s\" %.1f s %s than the machine did." % (
+        parted["machine"][0], abs(late) / 1000.0, "later" if late > 0 else "earlier")
 
 
 #: while a replay plays, a difference newer than this is not called a parting yet: the replay's game logs a line a
@@ -795,8 +911,8 @@ def live(machine_part, machine_start_ms, replay_boot, replay_start_ms, upto_ms, 
                        % (len(a), out["parted"]["at_ms"] / 1000.0))
     else:
         n = out["parted"]["machine_index"]
-        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game."
-                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0))
+        out["text"] = ("The mode logs match for %d line%s, then part %.1f s into the game.%s"
+                       % (n, "" if n == 1 else "s", out["parted"]["at_ms"] / 1000.0, _late_words(out["parted"])))
     return out
 
 
@@ -815,6 +931,8 @@ def divergence(machine_part, machine_game, replay_part, replay_game):
     out["picks"] = _picks(ra, rb_)
     out["random"] = _random_pick(ra, rb_)
     out["seed"] = dict(machine=game_seed(machine_game), replay=game_seed(replay_game) if replay_game else None)
+    if out["random"]:
+        out["random"]["recorded"] = has_start_state(machine_game)   # PAD-1824: its picks and saved progress
     # the scores at each ball's end, side by side, then at the game's end. The rig can log one ball end more than
     # the machine (its last ball's end and game over come apart): that is said, and the game over still compared.
     def steps(game):
@@ -840,8 +958,13 @@ def _scores_of(line):
 def summary(div):
     """The check in a few plain sentences."""
     said = []
-    if not div["machine_lines"] and not div["replay_lines"]:
-        # PAD-1816: logs from a mode runtime older than v1.696 (or no mode card) have no game events at all
+    if div.get("machine_old_runtime") and not div["machine_lines"]:
+        # PAD-1829: the machine's mode stick is from before v1.700.0 and the title has no modes: say why it is empty
+        said.append("The machine's PAD mode stick is from before v1.700.0. With no modes, that version logs nothing "
+                    "about the game, so only the scores are compared. Write the mode stick again and the machine "
+                    "logs the game's events too.")
+    elif not div["machine_lines"] and not div["replay_lines"]:
+        # PAD-1816: no game events on either side (no mode runtime on the machine, or an old one on both)
         said.append("Neither mode log has lines from the game, so only the scores are compared.")
     elif div["parted"] is not None and not div["machine_lines"]:
         said.append("The machine's mode log has no lines from the game; the replay's has %d, from %.1f s into it."
@@ -852,21 +975,36 @@ def summary(div):
         said.append("The replay's mode log has all %d of the machine's lines, then %d more from %.1f s into the game."
                     % (div["machine_lines"], div["replay_lines"] - div["same_lines"], div["parted"]["at_ms"] / 1000.0))
     else:
-        said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game." % (
-            div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0))
+        said.append("The mode logs match for %d of the machine's %d lines, then part %.1f s into the game.%s" % (
+            div["parted"]["machine_index"], div["machine_lines"], div["parted"]["at_ms"] / 1000.0,
+            _late_words(div["parted"])))
     if div["parted"] is not None and div["machine_lines"]:
         said.append("In all, %d of the machine's lines are in the replay." % div["same_lines"])
     pick = div.get("random")
     seed = div.get("seed") or {}
     seeded = seed.get("machine") is not None and seed.get("machine") == seed.get("replay")
     if pick:
-        why = ("The replay used the machine's seed, but one of them drew more random numbers before this pick."
-               if seeded else
-               "The machine's card is too old to record its random seed, so the replay could not use it."
-               if seed.get("machine") is None else
-               "The replay did not use the machine's seed.")
-        said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s From there the "
-                    "two games differ." % (pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"], why))
+        if pick["what"] == "Mystery Video's award":         # PAD-1824: saved progress, not a draw
+            said.append("At %.1f s %s came out differently: %s on the machine, %s on the replay. %s" % (
+                pick["at_ms"] / 1000.0, pick["what"], pick["machine"], pick["replay"],
+                "The machine's trace carried its random picks and saved progress, so the game had already gone "
+                "another way before it." if pick.get("recorded") else
+                "The machine's mode runtime is older than the one that records its random picks and saved progress "
+                "for a replay, so from there the two games differ."))
+        else:
+            if pick["what"] == "a clip variant":        # PAD-1824: the runtime's own picks, from the [picks] line
+                why = ("The replay used the machine's picks, but one of them asked for clips more often before "
+                       "this one." if pick.get("recorded") else
+                       "The machine's card is too old to record its clip picks, so the replay could not use them.")
+            else:
+                why = ("The replay used the machine's seed, but one of them drew more random numbers before this "
+                       "pick." if seeded else
+                       "The machine's card is too old to record its random seed, so the replay could not use it."
+                       if seed.get("machine") is None else
+                       "The replay did not use the machine's seed.")
+            said.append("At %.1f s %s was drawn at random: %s on the machine, %s on the replay. %s From there "
+                        "the two games differ." % (pick["at_ms"] / 1000.0, pick["what"], pick["machine"],
+                                                   pick["replay"], why))
     elif seeded and div.get("picks"):
         n = len(div["picks"])
         said.append("The replay used the machine's seed, so %s drawn at random came out the same%s." % (

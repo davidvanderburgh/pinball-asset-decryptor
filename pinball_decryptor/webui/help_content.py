@@ -181,7 +181,7 @@ HELP_CONTENT = {
         ("Music modes",
          "Spike 2, the latest version of each game (not James Bond 007 Premium/LE, James Bond 60th or Star Wars Premium/LE, whose game programs cannot grow). One card can carry more "
          "than one set of sounds, and the machine's service menu picks the set: **Music "
-         "Mode** under Adjustments > Machine Settings > Custom Code (on a game whose "
+         "Mode** under Adjustments > Machine Settings > Special Settings (on a game whose "
          "Adjustments have Standard Adjustments: at the end of that list).\n\n"
          "- Right-click a sound > **Music modes** > **Mode 2 (Custom A): choose a "
          "sound…** (modes 2 to 4 are offered; **Add a music mode…** adds more, up to "
@@ -1747,8 +1747,8 @@ HELP_CONTENT = {
     "Service Menu": [
         ("What it's for", [
             "The settings the app adds to the game's own **service menu** (Music Mode, Edition, Handicap), "
-            "as this card will show them at the machine. They all go on a page of their own, **Custom Code**: "
-            "Service menu > Adjustments > Machine Settings > Custom Code. The tab draws that page as the machine "
+            "as this card will show them at the machine. They all go on a page of their own, **Special Settings**: "
+            "Service menu > Adjustments > Machine Settings > Special Settings. The tab draws that page as the machine "
             "does, with the way there and the Machine Settings list where it sits.",
             "Click a row to see its help and its Current and Default values, as the machine shows them.",
             "A game with the older dot-matrix menu (Aerosmith, Venom, TMNT and others) has no pages to add to: there "
@@ -1810,7 +1810,7 @@ HELP_CONTENT = {
             "the service menu. **Defaults** puts the app's choices back.\n"
             "- The machine's settings are never changed: the game reads the player's level while they "
             "are up.\n"
-            "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Custom Code, "
+            "- The service menu gets a **HANDICAP** row (Adjustments > Machine Settings > Special Settings, "
             "or at the end of Standard Adjustments), Off to start with: set it to **On** to play with "
             "handicaps. Off: no player is asked and the game plays as it always has. When a card has more "
             "settings of the app's than the game has spare rows, they share two: pick HANDICAP's number on "
@@ -1856,6 +1856,9 @@ HELP_CONTENT = {
          "read off the game's program, with yours between them.\n\n"
          "- **Add** on a game screen: photos (several at once make a slideshow), a clip or a text card, "
          "after or before it.\n"
+         "- **Look**: change how a photo or text card looks, with a preview. Pick the font, the color and "
+         "size of the words and where they sit, a background color or picture, and up to four pictures on "
+         "one slide, each turned, cropped, or filling its space.\n"
          "- Drag an item, or use its arrows, to move it between the game's screens.\n"
          "- **seconds**: how long it stays up. A clip at 0 plays to its end.\n"
          "- **Sound**: what plays while it is up. **Silent**, a clip's **own sound**, or **a sound file** "
@@ -2038,7 +2041,7 @@ HELP_CONTENT = {
          "editions...** and give every project the same names in the same order: "
          "Standard, 70th Anniversary.\n"
          "2. Write each one. Its card gets **EDITION** in the operator menu "
-         "(Adjustments > Machine Settings > Custom Code, its help line naming the editions; "
+         "(Adjustments > Machine Settings > Special Settings, its help line naming the editions; "
          "on a game whose Adjustments have Standard Adjustments, the last row of that list).\n"
          "3. On the Multi-boot tab, add the images in that order, edition 1 first, "
          "and tick **No menu: boot the edition the game's EDITION setting names** "
@@ -3573,7 +3576,7 @@ HELP_CONTENT = {
          "each written with the same edition names on its Write tab (Editions). "
          "Add them edition 1 first.\n\n"
          "On the machine there is no menu. The operator sets **EDITION** in the "
-         "game's menu (Adjustments > Machine Settings > Custom Code, or the last row of "
+         "game's menu (Adjustments > Machine Settings > Special Settings, or the last row of "
          "Standard Adjustments) and the edition it names boots "
          "at the next power-up. No setting yet means edition 1.\n\n"
          "- The build refuses an image without EDITION, another game or version, "

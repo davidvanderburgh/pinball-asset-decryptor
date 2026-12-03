@@ -413,6 +413,11 @@ text held_coils            control_gates
 site scoop_handler         0x000e3dfc 0xe2400002 0xe92d4030
 data scoop_slot           0x006628a8
 value scoop_event          2
+# PAD-1844: the scoop's bits in the rules' shot mask (PAD-1822: while a video mode is lit at the scoop the rules do not
+# hear it, so an award of the game's lit there waits for a later ball and the lit mode takes this one). Read on the
+# rig with every rule's shot handler logged, the newest build of the title: the Hellhouse eject (switch 51) sends 0x100, which no other switch sends
+value scoop_shot_lo           0x00000100
+value scoop_shot_hi           0x00000000
 
 # ---- PAD-420: the game's own clean-up of a show's lamp groups (pad_mode_runtime.c show_exit_hook): the
 # game's "free every lamp group this process owns" (its process exit calls it for a show it started

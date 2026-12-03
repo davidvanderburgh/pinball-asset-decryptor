@@ -100,9 +100,12 @@ TITLE_VALUES = ("light_owner", "light_lts", "award_screen_type", "magnet_shot", 
                 "stock_slot_start", "stock_slot_active",
                 # PAD-1555: the scoop's event and the argument its handler reads it from (D&D's and Venom's handlers
                 # take it in the second; King Kong's, Metallica's in the first - another title's held no ball)
-                "scoop_event", "scoop_event_arg")
+                "scoop_event", "scoop_event_arg",
+                # PAD-1844: bits of the title's own shot mask (the scoop's, the battle rule's ramps and scoop): another
+                # title's bits are other shots, so a lit video mode would hide one of those from its rules instead
+                "scoop_shot_lo", "scoop_shot_hi", "block_battle_lo", "block_battle_hi")
 #: values that are a shot mask, not an address, however large: copied within a title
-SHOT_VALUES = ("magnet_shot",)
+SHOT_VALUES = ("magnet_shot", "scoop_shot_lo", "scoop_shot_hi", "block_battle_lo", "block_battle_hi")
 MIN_N, MAX_N = 8, 48
 # globals ONE lined-up place may place (the rule is two), each with the reason one is enough
 ONE_PLACE_DATA = {

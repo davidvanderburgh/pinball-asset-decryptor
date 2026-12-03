@@ -875,12 +875,12 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          log=None, end_sound="choose", own_sounds=None, progress=None, stock_font=b"", hud_font=b"", stock_select=b"",
          modes_on=True, variants=False, variants_prof=None, cancel=None, sound_modes="",
          sound_modes_prof=None, picture="", picture_prof=None, read_card=None, scan_card=None,
-         attract=False, attract_prof=None, find_scene=None, coop=False, coop_prof=None, coop_setting=0, idle=False,
+         attract=False, attract_prof=None, find_scene=None, coop=False, coop_prof=None, coop_setting=0, coop_rows=None, idle=False,
          idle_prof=None, handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0):
+         video_setting=0, comp_setting=0):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -983,7 +983,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                 result = coop_plan(project, game_elf, coop_prof or attract_prof or variants_prof
                                    or sound_modes_prof or picture_prof)
             coop_into(result, game_elf, scratch, coop_setting, only=True, stock_hud=stock_hud, stock_font=stock_font,
-                      stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card)
+                      stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card, rows=coop_rows)
         if idle:                                     # PAD-1022: inactivity pausing the timers, alone or with the above
             if result is None:
                 result = idle_plan(project, game_elf, idle_prof or coop_prof or attract_prof or variants_prof
@@ -1003,7 +1003,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             if result is None:
                 result = comp_plan(project, game_elf, comp_prof or handicap_prof or idle_prof or coop_prof
                                    or attract_prof or variants_prof or sound_modes_prof or picture_prof)
-            comp_into(result, game_elf, scratch, only=True)
+            comp_into(result, game_elf, scratch, only=True, setting=comp_setting)
         if screen_times:                             # PAD-1115: screen times, alone or with the above
             if result is None:
                 result = screen_plan(project, game_elf, screen_prof or comp_prof or handicap_prof or idle_prof
@@ -1123,7 +1123,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         result.scenes_file, result.scene_files = scenes[0], list(scenes[1])
     if coop:                                         # PAD-1017
         coop_into(result, game_elf, scratch, coop_setting,   # PAD-1031: the pick's screens went in with the modes' build
-                  stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card)
+                  stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card, rows=coop_rows)
     if idle:                                         # PAD-1022
         idle_into(result, scratch, only=False)
     if handicap:                                     # PAD-1033
@@ -1133,7 +1133,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
-        comp_into(result, game_elf, scratch, only=False)
+        comp_into(result, game_elf, scratch, only=False, setting=comp_setting)
     if screen_times:                                 # PAD-1115
         screen_into(result, os.path.join(scratch, "screens"), screen_times, only=False)
     if score_feed:                                   # PAD-1204
@@ -1346,15 +1346,16 @@ def comp_plan(project, game_elf, prof):
     return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
-def comp_into(result, game_elf, scratch, only):
+def comp_into(result, game_elf, scratch, only, setting=0):
     """``comp.cfg`` for *result*'s card: the Competition flag and the menu's captions read off *game_elf*; *only* when
-    the card carries no modes (the runtime then arms this alone)."""
+    the card carries no modes (the runtime then arms this alone); *setting* PROLONGED COMPETITION's row (Simon,
+    2026-12-03)."""
     from . import prolonged_comp as PCo
     why = PCo.title_refusal(result.profile)
     if why:
         raise ModeWriteError(why)
     try:
-        text = PCo.cfg_text(game_elf, only)
+        text = PCo.cfg_text(game_elf, only, setting=setting)
     except PCo.CompError as e:
         raise ModeWriteError(str(e)) from None
     os.makedirs(scratch, exist_ok=True)
@@ -2021,7 +2022,7 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
 
 
 def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", stock_font=b"", stock_bank=b"",
-              ffmpeg=None, progress=None, read_card=None):
+              ffmpeg=None, progress=None, read_card=None, rows=None):
     """``coop.cfg`` for *result*'s card: co-op on, the right flipper button read off *game_elf*, and (round 2) the
     service menu's CO-OP PLAY value *setting* when it switches co-op. PAD-1031: the pick's screens go into the HUD
     scene - with the modes' own when *result* built them (mode_assets.build), else here from *stock_hud* - and
@@ -2057,8 +2058,13 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         if CP.load_characters(project).get("pick"):          # PAD-1449 round 2: the start menu's ENHANCED line
             text += "team_words %s\n" % CP.team_words(project).upper()
         text += CP.style_line(project)                       # PAD-1558: the style when none is chosen
+        if not a64:
+            text += CP.grid_line(project)                    # Nathan Hestley (2026-12-01): the Co-op & Teams grid
         if setting:
             text += CP.place_line(project, game_elf)         # PR #53 review: the row picks the style
+        if rows and not a64:
+            text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
+            text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
         if screens:
             text += "screens %s\n" % result.profile.hud_scene
             text += "award_cards on\n"            # PAD-1028 round 2: the awards on the winners' cards
@@ -2099,14 +2105,17 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         result.lines.append("co-op play: %s" % CP.A64_LEFT_OUT)
         return result
     result.lines.append("co-op play: %s" % CP.HOW)
+    if CP.load_grid(project) != CP.GRID_STOCK:           # Nathan Hestley (2026-12-01): the Co-op & Teams grid
+        result.lines.append("co-op play: the styles each game offers (the Co-op & Teams grid): %s"
+                            % CP.grid_words(CP.load_grid(project)))
     place = CP.load_place(project) if setting and not a64 else "start"
-    if place == "alt":                                   # Simon (2026-11-28, with Nathan Hestley)
-        result.lines.append("co-op play: switched in the service menu by ALTERNATIVE MODES, 2 by default. 0 Off: no "
-                            "co-op or team games. 1 On: co-op and team games, Normal style only. 2 Enhanced: every "
-                            "style, and the start menu asks which. %s." % (
-            "At 0 every game reports to Insider Connected as usual" if only
-            else "The card's modes keep its scores off Insider Connected either way"))
-    elif place != "start":                                 # PR #53 review: the row picks the style
+    if rows:                                             # Simon (2026-12-02, with Nathan Hestley)
+        words = {"alt_avail": "MODES AVAILABLE: 0 Standard only, 1 Co-op only, 2 Teams only, 3 All.",
+                 "alt_style": "DEFAULT STYLE: 0 Normal, 1 Characters, 2 Enhanced.",
+                 "alt_pick": "STYLE SELECTION: 0 Default style only, 1 Player choice."}
+        result.lines.append("co-op play: the operator narrows it in the service menu, within the Co-op & Teams grid. %s"
+                            % " ".join(words[k] for k in CP.ALT_KEYS if rows.get(k)))
+    if place != "start":                                 # PR #53 review: the row picks the style
         result.lines.append("co-op play: the style is picked in the service menu by CO-OP PLAY (Off, Normal, "
                             "Characters or Enhanced; %s by default). %s" % (
                                 CP.STYLE_LABELS[CP.load_style(project)],

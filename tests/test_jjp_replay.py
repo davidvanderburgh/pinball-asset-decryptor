@@ -50,12 +50,12 @@ def _tar(files):
     return out.getvalue()
 
 
-def jjp_zip(path, trace=TRACE, settings=True):
+def jjp_zip(path, trace=TRACE, settings=True, mode_log=MODE_LOG):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("README.txt", "logs")
         z.writestr("jjpe/temp/game.log", "game")
         z.writestr("jjpe/temp/pad_input_trace.log", trace)
-        z.writestr("jjpe/temp/jjpmodes.log", MODE_LOG)
+        z.writestr("jjpe/temp/jjpmodes.log", mode_log)
         z.writestr("jjpe/gen1/padmodes/build.json", json.dumps(dict(title="Wonka", game_version="03.03",
                                                                     source_iso="Wonka-v03.03.iso")))
         z.writestr("padmode.txt", "1024 abc ./jjpmodes.so\n")
@@ -150,6 +150,15 @@ def test_the_trace_gives_the_start_state_and_what_is_fed(feeder):
 
 def test_the_feeder_lays_down_the_state_then_feeds_in_time(feeder, tmp_path, monkeypatch):
     calls = []
+    # the feeder's own clock, run as a virtual one: the schedule is what is checked, not how promptly a busy
+    # CI runner wakes a sleeping thread (a loaded macOS runner was 80 ms late)
+    now = [1000.0]
+    monkeypatch.setattr(feeder, "time", types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + max(0.0, s))))
+    # feed() takes its clock as arguments, bound when the module loads (PAD-1828): hand it the virtual one too
+    real_feed = feeder.feed
+    monkeypatch.setattr(feeder, "feed", lambda *a, **kw: real_feed(
+        *a, clock=feeder.time.monotonic, sleep=feeder.time.sleep, **kw))
 
     class Shm:
         inverted = frozenset([(9, 9)])
@@ -215,3 +224,98 @@ def test_a_title_with_no_modes_still_logs_the_games_events():
     assert "watching = 1;" in body and "state_get = " in body and "balls_in_play = " in body
     flip = src[src.index("void al_flip_display(void)"):src.index("static void hook_crashes(int chain);")]
     assert "} else if (watching) {" in flip and "per_frame();" in flip.split("} else if (watching) {")[1]
+
+
+# ------------------------------------------------ PAD-1828: a press is never lost
+class _Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += max(s, 0.0005)
+
+
+class _Side:
+    def __init__(self):
+        import threading
+        self.stop = threading.Event()
+
+    def put(self, **kw):
+        pass
+
+
+def _feed(feeder, edges, stall=None, counts=True, reads_per_ms=1.0):
+    """Feed *edges* through a fake game that reads the frame *reads_per_ms*; *stall* =
+    (edge number, seconds) stalls the feeder just as it sets that edge, as a busy PC did."""
+    clock = _Clock()
+    log = []
+
+    class Shm:
+        def set_switch(self, fb, mask, on):
+            n = len(log)
+            if stall and n == stall[0]:
+                clock.t += stall[1]
+            log.append((round(clock.t, 4), fb, on))
+
+    if counts:
+        Shm.counters = lambda self: (int(clock.t * 1000 * reads_per_ms) & 0xFFFFFFFF, 0, 1)
+    trace = types.SimpleNamespace(swmap={71: (12, 64, False, "Standup G(U)M"), 70: (12, 32, False, "GU(M)"),
+                                         51: (6, 4, False, "Spinner")})
+    out = feeder.feed(Shm(), trace, edges, edges[0][0], _Side(), clock=clock, sleep=clock.sleep)
+    return out, log
+
+
+# the ball-2 standups of the PAD-1816 Wonka game: U pressed 409 ms, M a second later
+GUM = [(73490, 71, True), (73899, 71, False), (74501, 70, True), (74830, 70, False)]
+
+
+def test_on_time_edges_are_fed_in_the_machines_time(feeder):
+    out, log = _feed(feeder, GUM)
+    assert out.fed == 4 and out.held == 0 and out.late == 0
+    starts = [t - log[0][0] for t, *_ in log]
+    for got, want in zip(starts, (0, 0.409, 1.011, 1.340)):
+        assert abs(got - want) < 0.003, (got, want)
+
+
+def test_a_stalled_press_is_held_until_the_game_has_read_it(feeder):
+    # the feeder stalls 600 ms as it presses U: its release is overdue by then. Before
+    # PAD-1828 the release went straight after, the game never read U closed and the
+    # replay lost 10 points (and the GUM award of 3,000 a ball later)
+    out, log = _feed(feeder, GUM, stall=(0, 0.6))
+    press, release = log[0][0], log[1][0]
+    assert (log[0][1:], log[1][1:]) == ((12, True), (12, False))
+    assert release - press >= feeder.HOLD_MAX_S - feeder.HOLD_SLACK_S   # kept down as on the machine (capped)
+    assert out.held == 1 and out.fed == 4
+    assert "1 held until the game had read the one before" in out.text()
+
+
+def test_a_held_switch_does_not_hold_back_the_others(feeder):
+    edges = [(1000, 71, True), (1050, 71, False), (1100, 51, True), (1130, 51, False)]
+    out, log = _feed(feeder, edges, stall=(0, 0.06))
+    order = [fb for _t, fb, _on in log]
+    assert order == [12, 6, 12, 6] or order == [12, 6, 6, 12]   # the spinner goes in its time
+    spin = [t for t, fb, on in log if fb == 6 and on][0]
+    assert abs(spin - (log[0][0] - 0.06 + 0.1)) < 0.003
+    assert out.fed == 4
+
+
+def test_the_game_must_read_the_frame_before_the_next_edge(feeder):
+    # a game reading slowly (one frame in 50 ms, i.e. 12 reads in 600 ms): a short press waits for them
+    out, log = _feed(feeder, [(1000, 70, True), (1010, 70, False)], reads_per_ms=0.02)
+    assert log[1][0] - log[0][0] >= 0.55
+    assert out.held == 1
+
+
+def test_a_rig_that_counts_no_reads_still_keeps_the_machines_hold(feeder):
+    out, log = _feed(feeder, GUM, stall=(0, 0.6), counts=False)
+    assert log[1][0] - log[0][0] >= feeder.HOLD_MAX_S - feeder.HOLD_SLACK_S
+    assert out.fed == 4
+
+
+def test_the_feeder_never_touches_the_state_or_ctl_files_between_edges(feeder):
+    import inspect
+    src = inspect.getsource(feeder.feed)
+    assert "read_ctl" not in src and "st.put" not in src and "open(" not in src

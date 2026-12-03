@@ -394,6 +394,9 @@ def as_text(report):
         lines.append("Picture: %s (%s, %d KB)" % (
             p.get("name") or "picture", p.get("type") or "image",
             (len(p.get("data") or b"") + 512) // 1024))
+    if report.get("machine_logs"):
+        # PAD-1795: the machine's own logs, a zip that follows the report
+        lines.append("Machine logs: %s" % report["machine_logs"])
     said = {"follow_up": "What they added", "answer": "Their answer"}.get(
         report.get("kind") or "", "What happened")
     lines += ["", said, "-" * len(said), report.get("text") or "", ""]
@@ -625,6 +628,11 @@ def load_cache(path):
         pass
     if re.fullmatch(r"[0-9a-f]{16}", str(data.get("install") or "")):
         out["install"] = data["install"]
+    # PAD-1795: the machine's logs still waiting to go onto a report
+    # (core/report_machine.py)
+    if isinstance(data.get("machine_logs"), dict):
+        out["machine_logs"] = {k: v for k, v in data["machine_logs"].items()
+                               if isinstance(v, dict) and v.get("file")}
     return out
 
 
@@ -888,8 +896,8 @@ def default_zip_name(at=None):
 
 
 def save_zip(report, path):
-    """The same bundle as a .zip beside the user: ``report.txt`` and the
-    picture, for a Discord post or a mail when the service is out of
+    """The same bundle as a .zip beside the user: ``report.txt``, the
+    picture and the machine's logs when they go too, for a Discord post or a mail when the service is out of
     reach.  Returns *path*."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("report.txt", as_text(report))
@@ -897,4 +905,7 @@ def save_zip(report, path):
         if p and p.get("data"):
             ext = ".jpg" if (p.get("type") or "").endswith("jpeg") else ".png"
             z.writestr("picture" + ext, p["data"])
+        if report.get("machine_zip"):
+            # PAD-1795: the machine's logs, ticked in the window
+            z.writestr("machine-logs.zip", report["machine_zip"])
     return path

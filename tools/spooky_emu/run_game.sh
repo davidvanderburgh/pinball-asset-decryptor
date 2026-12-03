@@ -221,6 +221,19 @@ echo "$GL" > "$SPK_RIG/gl"
 SPK_GL_REFUSED='glx: failed|X_GLXCreateContext|libGL error|Unable to create .*context|Your video card drivers seem not to support'
 mkdir -p "$SPK_RIG/hud"; chown "$SPK_USER": "$SPK_RIG/hud"
 GL_ENV="GALLIUM_DRIVER=$GL GALLIUM_HUD=fps GALLIUM_HUD_VISIBLE=false GALLIUM_HUD_PERIOD=1 GALLIUM_HUD_DUMP_DIR=$SPK_RIG/hud"
+# WHICH GPU (PAD-1881): d3d12 renders on DXCore's adapter 0, which on a machine
+# with an integrated GPU as well as a discrete one is often the integrated one
+# (David's Radeon iGPU beside the RTX 5090). gpupick.py names the fast one, as
+# Spike 2, Spike 3 and Barrels of Fun do; it prints nothing with one adapter.
+# PAD_GL_ADAPTER names another, PAD_GL_ADAPTER=default keeps Mesa's own pick.
+# The name has spaces and GL_ENV is pasted into ns.sh below: quoted there.
+if [ "$GL" = d3d12 ]; then
+    ADAPTER=${PAD_GL_ADAPTER:-$(python3 "$SPK_TOOLS/../spike2_emu/gpupick.py" 2>/dev/null)}
+    ADAPTER=${ADAPTER//\'/}
+    [ "$ADAPTER" = default ] && ADAPTER=
+    [ -n "$ADAPTER" ] && GL_ENV="$GL_ENV MESA_D3D12_DEFAULT_ADAPTER_NAME='$ADAPTER'" \
+        && echo "[spooky] rendering on the $ADAPTER"
+fi
 # libd3d12 lives in /usr/lib/wsl/lib; it joins $LIBS (a Godot title's
 # libXinerama stub folder may already be there) - one LD_LIBRARY_PATH.
 if [ "$GL" = d3d12 ]; then

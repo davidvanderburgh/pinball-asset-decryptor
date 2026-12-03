@@ -706,6 +706,10 @@ if [ "${PAD_S3_AUDIO:-0}" = 1 ] && [ -n "$PRELOAD" ] && [ -d "$SD/audio" ]; then
     mount --bind "$SD/audio" "$R/run/padaudio" && echo "[s3run] /run/padaudio -> $SD/audio"
     PRELOAD="$PRELOAD PAD_S3_AUDIO_PLAY=/run/padaudio/audio.fifo PAD_S3_AUDIO_FMT=/run/padaudio/audio.fmt"
 fi
+# PAD-1845: a replay's random seed it never got to hand over (cut short before its game started). The next game
+# to start takes the file, so left here it would give an ordinary run a replay's draws (it did: a recording run took
+# one). s3replay.sh writes its own after this boot, once the game is in attract.
+rm -f "$SD/connectivity.up/dump/pad_replay_seed"
 # PAD-1282: PAD_S3_AUDIO_OUT=1 keeps the game's sound, still MUTED: s3alsa.so writes each sound card's raw PCM
 # to the slot's connectivity.up/dump/pcm.<card> (no player), for a proof that a sound played - its level is
 # read from the file, nobody hears it.

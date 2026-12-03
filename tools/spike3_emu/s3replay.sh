@@ -145,6 +145,13 @@ rm -f "$HANDS"; sleep 1
 
 ts "handing the game the record"
 rm -f "$DUMP/pad_input_trace" "$DUMP/pad_input_trace.1"
+# PAD-1845: the machine game's random seed (its trace's [rand] line), as replayrun.sh hands it on Spike 2 (PAD-1825).
+# The runtime seeds the game's own generator from it when the game starts, so the start film and every other random
+# pick come out as the machine's; it removes the file as it reads it.
+rm -f "$DUMP/pad_replay_seed"
+if [ -f "$REC/replay_seed" ]; then
+    cp "$REC/replay_seed" "$DUMP/pad_replay_seed" && ts "the game's random draws: the machine's seed, $(cat "$REC/replay_seed")"
+fi
 touch "$GO"
 wait "$FEED"; RC=$?
 ts "$(tail -1 "$OUT/replay.txt")"

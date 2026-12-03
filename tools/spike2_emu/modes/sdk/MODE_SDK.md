@@ -8409,7 +8409,7 @@ after the game's start: `[rand] 325086 ms seed 2946157335`. A replay hands the r
 `replay_seed`, put in `/dump/pad_replay_seed`), so the game picks what the machine picked: its start film, its
 screen clips. Two things draw:
 
-- **The game's own generator.** The Spike 2 framework keeps one TinyMT32 generator that the game's picks come
+- **The game's own generator.** The Spike 2 and Spike 3 framework keeps one TinyMT32 generator that the game's picks come
   from (Godzilla LE 1.16: at 0x714990, 168 places draw from it). The game seeds it once at boot, from the clock
   and `/dev/urandom`, so by a game's start it holds every draw of the attract mode too. The runtime finds it in
   the game's code (TinyMT's init, by its constants, and the one place the framework seeds a global one with it;
@@ -8423,8 +8423,26 @@ screen clips. Two things draw:
 On the machine the seed is new each game (from the clock), so the game is as random as before. A port's
 `value random_seeded 0` leaves the draws the game's own. mode.log says `random draws: game N seed S (new)` at
 each start, `(the replay's, ...)` on a replay. A card older than PAD-1825 has no seed in its trace: the
-divergence check then says the replay could not draw from the machine's seed where a pick differs. Not covered:
-Spike 3 games, and generators a game seeds from the clock for one pick of its own (a local one on the stack).
+divergence check then says the replay could not draw from the machine's seed where a pick differs. After the game's
+start, at each ball's start and at its end, mode.log says where the generator stands, as one number
+(`random draws: at ball 2's start, the game's generator stands at 8dbc7fbb`). A replay that drew what the machine
+drew shows the same numbers.
+During play the game draws about once a frame (4342 draws in a 70 s ball), so how far its generator has gone when
+a switch's handler picks something hangs on the frame count, which a rig never matches. So each event the game's
+logic hands out, on its own thread, seeds the generator again from the game's seed, the event and how many of it
+came before: a handler's picks are then the same on the machine and the replay. On Spike 3 the game's draw
+function ("a number below n") is hooked too, so each place that picks draws from its own stream. A whole Star
+Wars ELG 1.10 game replayed from the machine's seed stood at the machine's number at every ball and at the end,
+and played the machine's random films; without the seed it played others.
+
+Spike 3 games (PAD-1845) carry the same framework generator, seeded the same way at boot, and the 64-bit runtime
+seeds it the same way. It finds the generator in a different way, by the one place the framework seeds its global
+generator. That was found on all 20 Spike 3 builds tried (Pokémon LE 0.82: init at 0x923600, generator at 0x31a0290).
+A Spike 3 game can load at a different address on each run, so each place that calls `rand()` is known by its
+address inside the game program. Spike 3 has no small LCG beside the generator. `s3replay.sh` hands the rig the
+seed as `replayrun.sh` does. Every rig boot (`watch.sh`, `s3run.sh`) removes a seed a cut-short replay left
+behind, so an ordinary run never takes a replay's draws. Not covered: generators a game seeds from the clock for
+one pick of its own (a local one on the stack).
 
 **Random picks and saved progress (PAD-1824).** The runtime's own random picks (a clip variant, a sound slot's file,
 a jukebox song) come from a seed of their own each game, drawn at the game's start; each picker draws from a stream of

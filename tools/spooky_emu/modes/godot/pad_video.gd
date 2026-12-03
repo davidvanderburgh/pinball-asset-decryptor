@@ -66,6 +66,7 @@ var held_at := -1
 var ended := false
 var tot_at := 0.0               # PAD-1849: the play is over and its total is up since (s), else 0
 var tot_word := ""
+var start_paid := 0              # the start award the play paid: its total counts it, as Stern's
 var tot_box: Control = null
 const TOTAL_MS := 3000
 const TOTAL_FADE_MS := 250
@@ -158,8 +159,10 @@ func begin(runtime, mode: Dictionary) -> bool:
 	_overlay()
 	t0 = Time.get_ticks_msec() / 1000.0
 	began = t0
+	start_paid = 0
 	if v["pay"][2] > 0:
-		m["total"] += rt._award(v["pay"][2])
+		start_paid = rt._award(v["pay"][2])
+		m["total"] += start_paid
 	rt.plog("vm %s: begins - %s, seed %d level %d, %d picture sheet(s); ball held (the Warden's coil messages held back); flippers off (were %s); buttons %s; %s; frame %dx%d" % [
 		v["slug"], v["title"], seed, level, v["pics"], "on" if flippers_were else "off",
 		"%s=%d %s=%d %s=%d" % [v["buttons"][0], btn[0], v["buttons"][1], btn[1], v["buttons"][2], btn[2]],
@@ -308,7 +311,7 @@ func _process(_delta: float) -> void:
 		rt.plog("vm %s: pays %d (%d x %d)" % [v["slug"], paid, vm.call("info", 1), v["pay"][0]])
 		var word := "won" if o == 1 else "lost"
 		_draw()
-		_total(paid, word)
+		_total(start_paid + paid, word)
 		return
 	_draw()
 

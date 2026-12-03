@@ -247,6 +247,7 @@ class Play(object):
         self.tot_pts = 0
         self.tot_a = -1
         self.tot_word = ""
+        self.start_paid = 0           # the start award the play paid: its total counts it, as Stern's
         # the ball held, the flippers dead, the ball search waiting
         self.gate = Gate(g, self.log, (self.m.get("start") or [""])[0])
         try:
@@ -262,6 +263,7 @@ class Play(object):
         self.search(True)
         if v["pay"][2] > 0:
             got = self.rt.pad_award_points(v["pay"][2])
+            self.start_paid = got or 0
             self.m["total"] += got
         self.make_layer()
         self.log("vm %s: begins - %s, seed %d level %d, %d of %d picture sheet(s); ball %s; flippers %s; buttons %s; %s; "
@@ -409,9 +411,9 @@ class Play(object):
                 self.finish(word, False)
                 return word
             self.stop_clip()
-            self.tot_at, self.tot_pts, self.tot_a, self.tot_word = now, paid, -1, word
+            self.tot_at, self.tot_pts, self.tot_a, self.tot_word = now, self.start_paid + paid, -1, word
             self.log("vm %s: the play is over (%s): its total, %d points, stays on its last frame for %d ms" % (
-                v["slug"], word, paid, TOTAL_MS))
+                v["slug"], word, self.tot_pts, TOTAL_MS))
         self.draw()
         return None
 

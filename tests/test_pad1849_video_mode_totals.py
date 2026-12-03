@@ -151,11 +151,11 @@ def test_pinball_brothers_holds_and_pays_an_end_during_the_total():
 
 def test_spooky_runtimes_hold_for_the_total():
     gd = _read(TOOLS, "spooky_emu", "modes", "godot", "pad_video.gd")
-    assert "const TOTAL_MS := 3000" in gd and "_total(paid, word)" in gd and 'commas(paid)' in gd
+    assert "const TOTAL_MS := 3000" in gd and "_total(start_paid + paid, word)" in gd and 'commas(paid)' in gd
     pr = _read(TOOLS, "spooky_emu", "modes", "proc", "padvideo_proc.py")
-    assert "TOTAL_MS = 3000" in pr and "L.pvm_total(1, self.tot_pts, a)" in pr
+    assert "TOTAL_MS = 3000" in pr and "L.pvm_total(1, self.tot_pts, a)" in pr and "self.start_paid + paid" in pr
     cs = _read(TOOLS, "spooky_emu", "modes", "unity", "PadVideo.cs")
-    assert 'dlsym(h, "pvm_total")' in cs and "pTotal(1, totPts, a)" in cs
+    assert 'dlsym(h, "pvm_total")' in cs and "pTotal(1, totPts, a)" in cs and "totPts = startPaid + paid" in cs
     needle = "pvm_total".encode("utf-16-le")
     for d in ("scooby_doo", "beetlejuice", "evil_dead", "halloween_78", "ultraman", "texas_chainsaw"):
         with open(os.path.join(TOOLS, "spooky_emu", "modes", "unity", "prebuilt", d, "PadModes.dll"), "rb") as f:

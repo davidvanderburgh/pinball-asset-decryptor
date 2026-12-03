@@ -166,7 +166,7 @@ public static class PadVideo {
     static uint lastSub = uint.MaxValue, heldAt;
     const int TOTAL_MS = 3000, TOTAL_FADE_MS = 250;   // PAD-1849: the last frame and its total stay this long
     static float totAt = -1f;          // the play is over and its total is up since (unscaled s), else -1
-    static long totPts;
+    static long totPts, startPaid;   // startPaid: the start award the play paid (its total counts it, as Stern's)
     static int totA = -1;
     static string totWord = "";
     static AudioSource fx, bed;
@@ -235,7 +235,8 @@ public static class PadVideo {
         Glue.SearchPause(true);
         muted = Glue.MusicSources().Where(s => s != null && !s.mute).ToList();
         foreach (var s in muted) s.mute = true;
-        if (vf.PayStart > 0) { long got = r.Score(vf.PayStart); m.Total += got; }
+        startPaid = 0;
+        if (vf.PayStart > 0) { long got = r.Score(vf.PayStart); m.Total += got; startPaid = got; }
         Overlay();
         Loader.Log("vm " + vf.Slug + ": begins - " + vf.Title + ", seed " + seed + " level " + level + ", " + okPics + " of " +
             vf.Pics.Count + " picture sheet(s); ball " + (gateBound ? "held (the game's coil messages held back)" : "NOT held (no coil gate)") +
@@ -350,8 +351,8 @@ public static class PadVideo {
             string word = o == 1 ? "won" : "lost";
             if (pTotal == null) { var m = on; Finish(r, word, false); r.EndVideo(m, word); return; }
             if (clip >= 0) { clip = -1; StopClip(); }
-            totAt = now; totPts = paid; totA = -1; totWord = word;
-            Loader.Log("vm " + vf.Slug + ": the play is over (" + word + "): its total, " + paid + " points, stays on its last frame for " + TOTAL_MS + " ms");
+            totAt = now; totPts = startPaid + paid; totA = -1; totWord = word;
+            Loader.Log("vm " + vf.Slug + ": the play is over (" + word + "): its total, " + totPts + " points, stays on its last frame for " + TOTAL_MS + " ms");
         }
         Draw();
     }

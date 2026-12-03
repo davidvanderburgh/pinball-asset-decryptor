@@ -150,7 +150,7 @@ def test_the_online_coop_row(tmp_path):
         R._lift(src, "int pm_online(void)\n{")
     assert 'text += "online_row 0x%08x\\n" % online_setting' in inspect.getsource(MW.feed_into)
     eng = inspect.getsource(E)
-    assert "show_menu, timer_menu, online_menu, hist_menu, *extra_menus], log)" in eng
+    assert "show_menu, timer_menu, online_menu, hist_menu, *extra_menus," in eng
     assert "online_setting=online_setting," in eng
 
 

@@ -82,6 +82,9 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 /* Nathan Hestley (2026-12-01): ALTERNATIVE MODES' three rows, hung under it on a guide line */
 .sm-our.sm-our-sub { margin: -4px 0 0 22px; padding-left: 12px; border-left: 1px solid var(--line-2); }
 
+/* Simon (2026-12-03): the first thing a fresh map says */
+.sm-start-hint { margin: 6px 0 10px; padding: 8px 12px; border-left: 3px solid var(--accent, #e0a030);
+  background: color-mix(in srgb, var(--accent, #e0a030) 10%, transparent); }
 /* Simon (2026-12-02): back from a sub-page of Custom Code */
 .sm-sub-back { margin-bottom: 6px; }
 

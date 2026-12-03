@@ -344,9 +344,14 @@ class ServiceMenuTab(TabService):
         # it keeps its chosen value), and "Not used", every setting switched off (not written at all)
         placed = {k for p in shown for k in p["keys"]} | set(home) | set(machine)
         pool = [x["key"] for x in rows if x["on"] and x["key"] not in placed]
-        unused = [x["key"] for x in rows if not x["on"]]
+        # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
+        # there, not one of the Not used panel's
+        unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
         info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note")}
                 for x in rows}
+        for k in placed:
+            if k in info and not info[k]["on"]:
+                info[k] = dict(info[k], empty=True, standin=True)
         labels["brightness"] = labels.get("brightness") or "Brightness"
         for k in ("contrast", "saturation"):
             labels.setdefault(k, k.capitalize())
@@ -579,6 +584,24 @@ class ServiceMenuTab(TabService):
         auto = SM.default_layout(on, _rows_a_folder(lay, "edition" in on))
         data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
         self._save(project, data, "pages back to automatic")
+        return True
+
+    @rpc
+    def example_pages(self):
+        """Simon (2026-12-03): "lets have another button - Example layout. Automatic works with what the person
+        currently has turned on" - every setting the project can have, in PAD's own folders. Nothing is switched on or
+        off ("Stand-ins only"): one whose feature is off goes on the card as a stand-in row that does nothing."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        data = SM.load(project)
+        lay = self.get("layout") or {}
+        keys = [x["key"] for x in (self.get("settings") or []) if x["key"] in SM.STANDIN_OK]
+        most = lay.get("rows_ed") if "edition" in keys else lay.get("rows_no_ed")
+        auto = SM.default_layout(keys, int(most or lay.get("rows_a_page") or 2))
+        data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
+        self._save(project, data, "example layout of the menu")
         return True
 
     @rpc

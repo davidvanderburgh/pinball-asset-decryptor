@@ -622,7 +622,8 @@ function MenuMap({ lay, onOpen }) {
       class=${cx("mm-tile", k === "edition" && "fixed", flash === k && "flash", drag && drag.key === k && "dragging",
         warning && warning.at === "tile:" + k && "deny",
         to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank")}
-      title=${[(info[k] || {}).empty ? "Nothing set up for this yet: it can still go in the menu (with stand-in values), and does nothing." : "",
+      title=${[(info[k] || {}).standin ? "A stand-in: this setting is switched off, so its row is in the menu but does nothing.\nSwitch it on where it is set up to make it real."
+        : (info[k] || {}).empty ? "Nothing set up for this yet: it can still go in the menu (with stand-in values), and does nothing." : "",
         k === "edition" ? "Edition: lets the operator choose which image a Multi-boot SD card starts when the machine is next turned on." : "",
         k === "edition" && edCost ? `Edition needs a row of its own. In the menu, every folder holds ${lay.rows_ed} settings instead of ${lay.rows_no_ed}.` : ""]
         .filter(Boolean).join("\n")}
@@ -658,9 +659,14 @@ function MenuMap({ lay, onOpen }) {
           title="Load a layout saved before (from this project or another). Settings this project does not have are skipped.">Load layout…<//>
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-hero")}
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
-        ${lay.custom ? html`<${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => call("svcmenu.auto_pages")}
-          title="PAD puts everything back on Special Settings, a folder for each kind. Your names for the settings stay.">Back to automatic<//>` : null}
+        <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
+          title="Puts the settings you have switched on into PAD's folders, a folder for each kind. Your names stay.">Automatic layout<//>
+        <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
+          title=${"Puts every setting into PAD's folders, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
       </div>`}>
+    ${!lay.custom && !(lay.home || []).length && !(lay.machine || []).length && !(lay.pages || []).length
+      ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press
+          <b>Example layout</b> to see every setting in place.</p>` : null}
     <p class="small muted">Three places in the machine's menu, top first. Special Settings keeps everything in one place and is
       the easiest for an operator to find. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""} and can hold one more level of folders. Drop on the top edge of a folder to put
       something before it, anywhere else on it to put it inside. Click a name to rename it. On the machine a list shows

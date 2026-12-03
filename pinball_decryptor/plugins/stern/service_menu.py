@@ -152,7 +152,31 @@ def placeholder_jobs(project, have, log):
         job.KEY = key
         job.placeholder = True
         out.append(job)
+    # Simon (2026-12-03, the map's Example layout: "Stand-ins only"): a setting the owner put on the map whose feature
+    # is switched off (Handicap, Color Blind, a music mode left off the card, the co-op rows without co-op play...)
+    # goes on as a stand-in row nothing reads - the menu as laid out, the game as it was
+    done = have | {j.KEY for j in out}
+    for key in sorted(placed_keys(load(project)) - done, key=lambda k: STANDIN_ORDER.get(k, 99)):
+        if key not in STANDIN_OK:
+            continue
+        job = E._MusicModeMenu(len(names), names, log)
+        job.KEY = key
+        job.placeholder = True
+        out.append(job)
     return out
+
+
+#: the settings that can go on as a stand-in when placed on the map with their feature off (the picture settings are
+#: switched off for every card, and Spike 3's CO-OP PLAY has no map)
+STANDIN_OK = frozenset(k for k in MS.SETTINGS if k not in ("brightness", "contrast", "saturation", "coop_play",
+                                                            "alt_modes", MS.MORE_SELECT, MS.MORE_VALUE))
+STANDIN_ORDER = {}
+
+
+def placed_keys(data):
+    """The settings the owner's layout *data* (:func:`load`) puts somewhere: Special Settings, Machine Settings or a
+    folder."""
+    return set(data["home"]) | set(data["machine"]) | {k for p in data["pages"] for k in p["keys"]}
 
 
 # ---- the owner's order of the app's rows (PAD-1382 round 3) ---------------------------------------------------------

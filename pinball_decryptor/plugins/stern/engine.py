@@ -10445,15 +10445,21 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                      else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
+        standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on, with placeholder values (NULL1, NULL2)
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu,
-                                                                          online_menu, *extra_menus)
+                                                                          online_menu, *extra_menus, *alt_menus,
+                                                                          hand_menu, cvd_menu, spk_menu, saved_menu,
+                                                                          video_menu, flip_menu, show_menu,
+                                                                          timer_menu, hist_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
                 elif _ph.KEY in _SvM.EXTRA_KEYS:        # Simon (2026-12-03): before awards / a pick are set up
                     extra_menus.append(_ph)
+                elif _ph.KEY not in ("music_mode", "edition", "image_set"):
+                    standin_menus.append(_ph)           # Simon (2026-12-03): the map's stand-ins
                 elif _ph.KEY == "music_mode":
                     music_menu = _ph
                 elif _ph.KEY == "edition":
@@ -10463,7 +10469,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, *extra_menus], log)
+                                              show_menu, timer_menu, online_menu, hist_menu, *extra_menus,
+                                              *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
         settings_cfg = ""

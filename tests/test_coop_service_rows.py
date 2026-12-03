@@ -83,7 +83,7 @@ def test_the_cfg_lines():
     src = inspect.getsource(PCo.cfg_text)
     assert '"setting 0x%08x\\n" % setting if setting else ""' in src
     eng = inspect.getsource(E)
-    assert "comp_setting=comp_setting," in eng and "*extra_menus], log)" in eng
+    assert "comp_setting=comp_setting," in eng and "*standin_menus], log)" in eng
 
 
 def test_the_runtime_reads_each_row():

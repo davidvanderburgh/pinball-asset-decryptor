@@ -595,9 +595,9 @@ function MachineCare({ n }) {
     </div>
     <span class="small muted">${jjp ? `One zip: the game's own logs, the system, kernel and display logs, the
       systemd journal and a report of the machine's state. It names your network and the machine's addresses; it
-      holds no password.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
+      holds no password. If a game is being played, it waits for the game to end, so the whole game is in the logs.` : `One zip: the system and kernel logs, PAD's mode log, the connectivity logs, the
       game history you pick and a report of the machine's state. It names your Wi-Fi network and the machine's addresses; it holds no
-      password.`}</span>
+      password. If a game is being played, it waits for the game to end, so the whole game is in the logs.`}</span>
     ${n.care_following || n.care_log ? html`<pre class="net-log">${n.care_log || ""}</pre>` : null}
     ${jjp ? null : html`<${GameHistory} n=${n} off=${off} />`}
     <div class="lbl">Settings, audits and high scores</div>
@@ -614,6 +614,8 @@ function MachineCare({ n }) {
       <${Button} disabled=${off} onClick=${() => call("network.restart_machine")}>Restart the machine<//>
     </div>
     ${n.care_busy ? html`<span class="small">${n.care_busy}…</span>` : null}
+    ${n.care_wait ? html`<div class="row wrap"><span class="small grow">${n.care_wait}</span>
+      <${Button} title="Grab the logs now. The ball being played is left out." onClick=${() => call("network.grab_now")}>Grab now<//></div>` : null}
     ${n.care_pct != null ? html`<${Progress} pct=${n.care_pct} />` : null}
     <${Said} text=${n.care_note} kind=${n.care_kind} />
   <//>`;

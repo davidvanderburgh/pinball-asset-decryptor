@@ -638,22 +638,18 @@ function MenuMap({ lay, onOpen }) {
     onMouseEnter: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(what), HOVER_IN_MS); },
     onMouseLeave: () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHot(null), HOVER_OUT_MS); },
   });
-  // a folder over a folder beside it (the same parent) swaps with it; otherwise the top edge puts it before
-  const sibling = (to) => {
-    if (!drag || drag.kind !== "page" || !to.startsWith("pg:")) return false;
-    const me = byId(drag.id), t = byId(to.slice(3));
-    return !!(me && t && me.id !== t.id && (me.in || null) === (t.in || null) && me.under === t.under);
-  };
   // Simon (2026-12-03: "I still cant move a folder 'up' by dragging - accessibility, can't put it above custom code or
   // in between that and another folder"): the top edge of a folder puts the dragged one above it, the bottom edge
-  // below it (beside it, in the same list); the middle swaps with a folder beside it, or puts it inside another
+  // below it (beside it, in the same list)
   const howAt = (e, to) => {
     if (!to.startsWith("pg:")) return "inside";
     const r = e.currentTarget.getBoundingClientRect();
     const at = (e.clientY - r.top) / r.height;
     if (at < 0.3) return "before";
     if (at > 0.7) return "after";
-    return sibling(to) ? "swap" : "inside";
+    // Simon (2026-12-03: "I can't put accessibility into custom code - won't drag into it"): the middle always puts
+    // it inside; the edges move it above or below (the swap the middle once did is no longer needed)
+    return "inside";
   };
   const whyNot = (to, how) => (drag.kind === "set" ? whySet(to, drag.key)
     : whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how));
@@ -771,8 +767,8 @@ function MenuMap({ lay, onOpen }) {
       ? html`<p class="sm-start-hint">To start, drag settings out of <b>Not used</b> onto a folder, or press
           <b>Example layout</b> to see every setting in place.</p>` : null}
     <p class="small muted">Two places in the machine's menu, top first. A folder holds ${most} setting${most === 1 ? "" : "s"}${edCost ? " (Edition is a row of its own and goes anywhere a setting can)" : ""}, and
-      folders go ${FOLDER_DEPTH} deep. Drop a folder on the top or bottom edge of another to put it above or below it, on the middle of one beside it to
-      swap them, or on the middle of another folder to put it inside.
+      folders go ${FOLDER_DEPTH} deep. Drop a folder on the top or bottom edge of another to put it above or below it, or on the middle to put
+      it inside.
       Click a name to rename it. On the machine a list shows its folders first, then its settings.</p>
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}

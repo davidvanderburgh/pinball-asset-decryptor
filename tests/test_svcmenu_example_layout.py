@@ -82,7 +82,7 @@ def test_folders_swap_and_followers_go_in_as_stand_ins():
     just bounce back" - a setting that follows the project goes in as a stand-in, still switched off."""
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
               encoding="utf-8").read()
-    assert 'return sibling(to) ? "swap" : "inside";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
+    assert 'if (at > 0.7) return "after";' in js and "[ps[a], ps[b]] = [ps[b], ps[a]];" in js
     assert 'if (how === "swap") return "";' in js
     assert "if (!standIn && (info[key] || {}).can !== false) switchTo(key, to !== \"unused\");" in js
     assert "} else if (!wantOn && it.on === false) {" in js

@@ -5152,14 +5152,40 @@ def test_the_tables_folder_can_be_chosen(tmp_path, monkeypatch):
     assert vs.set_tables("") == "ok" and "tables" not in pl.kit_load()
 
 
-def test_tmnt_lists_only_the_pro():
-    # PAD-848: the TMNT LE card starts no game in the emulator (PAD-829); the
-    # tab lists the Pro alone, and Patch still takes the Pro for the download
+def test_tmnt_row_picks_pro_or_le(tmp_path):
+    # PAD-1868 (Mike: "The pro and LE are the same file. how do I see the
+    # glider?"): the LE map was off the tab (PAD-848), so Patch only ever made
+    # the Pro and the LE's glider could not be had. One row, Pro or LE picked
+    # on it, one "(PAD).vpx" either way; the Pro when nothing says otherwise
     vs = pytest.importorskip("vpxsetup")
     pv = pytest.importorskip("padvpx")
-    titles = [t for row in vs.known_tables("") for t in row["titles"]]
-    assert "turtles_pro" in titles and "turtles_le" not in titles
-    assert pv.maps()["turtles_le"]["listed"] is False and pv.maps()["turtles_pro"]["listed"]
+    rows = [r for r in vs.known_tables(str(tmp_path)) if "turtles_pro" in r["titles"]]
+    assert len(rows) == 1 and sorted(rows[0]["titles"]) == ["turtles_le", "turtles_pro"]
+    assert rows[0]["models"] == {"turtles_le": "LE", "turtles_pro": "Pro"}
+    assert pv.maps()["turtles_le"]["listed"] and pv.maps()["turtles_le"]["output"] == pv.maps()["turtles_pro"]["output"]
+    fits = [(t, pv.maps()[t]) for t in ("turtles_pro", "turtles_le")]
+    assert pv.choose(fits, title="turtles_le")[0] == "turtles_le"
+
+
+def test_le_only_marks_nag_only_an_le_copy(tmp_path):
+    # PAD-1868: the glider's repatch mark is the LE map's alone; a Pro copy on
+    # the shared row is not told it lacks a glider, an LE copy without it is
+    vs = pytest.importorskip("vpxsetup")
+    pv = pytest.importorskip("padvpx")
+    out = pv.maps()["turtles_pro"]["output"]
+    glider = "it has no glider"
+
+    def row_for(game):
+        (tmp_path / out).write_bytes(b"x")
+        (tmp_path / (out[:-4] + ".script.vbs")).write_text('Const cGameName = "%s"' % game + chr(10))
+        return [r for r in vs.known_tables(str(tmp_path)) if r["output"] == out][0]
+
+    pro = row_for("turtles_pro")
+    assert pro["patched_title"] == "turtles_pro"
+    assert not [w for w in pro["repatch"] if w.startswith(glider)]
+    assert [w for w in pro["repatch"] if "Training lights" in w]      # shared marks still count
+    le = row_for("turtles_le")
+    assert [w for w in le["repatch"] if w.startswith(glider)]
 
 
 def test_every_table_row_links_its_download():

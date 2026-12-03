@@ -300,8 +300,19 @@ def test_the_board_refuses_a_full_box(tmp_path):
     tab = Tab()
     assert tab.set_layout(["music_mode", "edition", "handicap"], [{"name": "A", "keys": ["alt_avail"]}]) is True
     assert saved[-1]["home"] == ["music_mode", "edition", "handicap"] and saved[-1]["pages"][0]["name"] == "A"
-    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap"]}]) is False
+    # PAD-1863: a folder holds rows_ed with EDITION in the menu and rows_no_ed without it, as the map counts them -
+    # not rows_a_page, which is measured with EDITION as the card has it now
+    assert tab.set_layout(["edition"], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap"]}]) is False
     assert len(saved) == 1
+    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap"]}]) is True
+    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap", "music_mode"]}]) is False
+    assert len(saved) == 2
+    tab.state = {"layout": {"rows_a_page": 3, "rows_ed": 2, "rows_no_ed": 3}}       # measured without EDITION
+    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap"], "under": "machine"},
+                               {"name": "B", "keys": ["edition"]}]) is False
+    tab.state = {"layout": {"rows_a_page": 2}}                                     # an older layout: rows_a_page
+    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick", "handicap"]}]) is False
+    assert tab.set_layout([], [{"name": "A", "keys": ["alt_avail", "alt_pick"]}]) is True
     tab.state = {"layout": {"rows_a_page": 2, "rows_ed": 2, "rows_no_ed": 2}}       # sub-pages: EDITION counts
     assert tab.set_layout(["music_mode", "edition", "handicap"], []) is False
     assert tab.set_layout(["music_mode", "edition"], []) is True

@@ -395,7 +395,6 @@ class ServiceMenuTab(TabService):
         if not project:
             return False
         lay = self.get("layout") or {}
-        most = int(lay.get("rows_a_page") or 2)
 
         def keys_of(v):
             return [k for k in (v or []) if isinstance(k, str)]
@@ -413,7 +412,9 @@ class ServiceMenuTab(TabService):
         if any(p.get("in") and ins.get(p["in"]) for p in clean):
             return False
         machine = keys_of(machine)
-        for keys in [home, machine] + [p["keys"] for p in clean]:
+        boxes = [home, machine] + [p["keys"] for p in clean]
+        most = _rows_a_folder(lay, any("edition" in keys for keys in boxes))      # PAD-1863: as the map counts them
+        for keys in boxes:
             if _counted(keys, lay) > most:
                 return False
         data = SM.load(project)
@@ -458,7 +459,7 @@ class ServiceMenuTab(TabService):
         on = set(listed(st.get("on")))
         ed = "edition" in on if "edition" in on | off else bool(rows.get("edition", {}).get("on"))
         # PR #62 review: a folder's rows as the map counts them (EDITION in the menu or not)
-        most = int((lay.get("rows_ed") if ed else lay.get("rows_no_ed")) or lay.get("rows_a_page") or 2)
+        most = _rows_a_folder(lay, ed)
         home, machine = keys_of(st.get("home")), keys_of(st.get("machine"))
         if any(_counted(keys, lay) > most for keys in [home, machine] + [p["keys"] for p in pages]):
             return None
@@ -567,8 +568,7 @@ class ServiceMenuTab(TabService):
         lay = self.get("layout") or {}
         on = [x["key"] for x in (self.get("settings") or []) if x.get("on")]
         # a folder's size as it will be: EDITION in the layout (switched on) takes its row
-        most = lay.get("rows_ed") if "edition" in on else lay.get("rows_no_ed")
-        auto = SM.default_layout(on, int(most or lay.get("rows_a_page") or 2))
+        auto = SM.default_layout(on, _rows_a_folder(lay, "edition" in on))
         data["pages"], data["home"], data["machine"] = auto["pages"], auto["home"], auto["machine"]
         self._save(project, data, "pages back to automatic")
         return True
@@ -819,6 +819,13 @@ def _switched_off(key, project):
     except Exception:                                   # noqa: BLE001 - the stand-in values then
         return None
     return None
+
+
+def _rows_a_folder(lay, edition_in):
+    """PAD-1863: how many settings a folder holds, as the map counts them - rows_ed with EDITION in the menu, rows_no_ed
+    without it. The layout's rows_a_page (measured with EDITION as the card has it now) only for a layout without them."""
+    most = lay.get("rows_ed") if edition_in else lay.get("rows_no_ed")
+    return int(most if most is not None else (lay.get("rows_a_page") or 2))
 
 
 def _counted(keys, lay):

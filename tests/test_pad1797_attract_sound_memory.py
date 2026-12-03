@@ -203,3 +203,119 @@ def test_the_memory_meter_counts_the_attract_sounds_as_the_write_builds_them(tmp
     # each cut to its card's time, mono as the carrier plays it; ONE and THREE share one record
     assert sum(est["banks"]) == MB.pcm_bytes(3, 1) + MB.pcm_bytes(5, 1)
     assert est["image"] == MB.pcm_bytes(10, 2)
+
+
+# ---- reopened again: the attract songs' banks pushed a music mode's song out ------------------------------------
+# His next Write had 14 attract songs (2,000 s) beside 1.5 GB of the game's longer sounds in banks: 218 sounds for
+# the 35 banks image.bin can name, so every bank grew from 47 to 52 MB, and the 7 biggest beside Stoner Rock left it
+# 77 MB of the 80 it needs. The attract songs' banks were among those 7, though the game stops them when a game
+# begins; and the grown banks themselves took the room.
+
+def _plan(monkeypatch, tmp_path, sizes, used, mapped, names=None, moved=None):
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import bank_build as BB
+    img = tmp_path / "image.bin"
+    img.write_bytes(_image_header(md_off=1000, count=10))
+    params = [{"idx": i, "chan": 2, "length": 100, "findkey": bytes([i % 256]) * 8} for i in sizes]
+    grows = {i: (100, n // 4) for i, n in sizes.items()}
+    audio_edits = {i: "s%d.wav" % i for i in grows}
+    monkeypatch.setenv(BB.BANK_CAP_ENV, "1000000")
+    n = max(sizes) + 1
+    recs = b"".join(_record(0x100 ^ 0xDEADBEEF, body_off=0x1000 * i) for i in range(n))
+    monkeypatch.setattr(E, "_read_stock_directory", lambda gr, im: MD.Directory(recs, n, 0x9000, 0))
+    monkeypatch.setattr(SB, "MAPPED_MAX", mapped)
+    if names is not None:
+        real = SB.category_slots
+        monkeypatch.setattr(SB, "category_slots", lambda h: real(h)[:2] + (names,))
+        monkeypatch.setattr(SB, "moved_table_room", lambda h: moved)
+
+    class Reader(object):
+        def iter_regular_files(self, **kw):
+            return iter([("/godzilla_le/image.bin", 5, {})])
+    logs = []
+    plan, _e, _g = E._plan_sound_banks("game", str(img), params, audio_edits, grows, {}, used, Reader(), None,
+                                       None, lambda m, *a: logs.append(m))
+    return plan, logs
+
+
+def _music(i):
+    return {"idx": i, "swap": False, "music": True, "sid": 0x90 + i, "key": "music", "name": "M%d" % i}
+
+
+def _call(i):
+    return {"idx": i, "swap": True, "key": "call:%d" % i, "name": "C%d" % i}
+
+
+def _attract(i):
+    return {"idx": i, "aclip": True, "swap": True, "key": "aclip", "name": "Attract sounds",
+            "what": "attract item %d" % i, "request": 77}
+
+
+def test_a_game_song_has_room_beside_the_game_banks_alone(monkeypatch, tmp_path):
+    """A 100 MB song beside three 16 MB game sounds and four 16 MB attract songs, in 160 MB: with every bank
+    counted beside it, 112 MB of the 7 others left it 48 MB; the attract songs' banks are never held in a game."""
+    sizes = {1: 100_000_000}
+    sizes.update({i: 16_000_000 for i in range(2, 9)})
+    used = [_music(1)] + [_call(i) for i in (2, 3, 4)] + [_attract(i) for i in (5, 6, 7, 8)]
+    plan, logs = _plan(monkeypatch, tmp_path, sizes, used, 160_000_000)
+    assert plan is not None and 1 in plan.grows
+    # each bank is the game's sounds or the attract songs, never both
+    acl = {5, 6, 7, 8}
+    for _name, g in plan.banks:
+        ids = {e.idx for e in g}
+        assert ids <= acl or not ids & acl, ids
+
+
+def test_banks_keep_their_size_when_bigger_ones_would_leave_a_song_no_room(monkeypatch, tmp_path):
+    """40 game sounds of 9 MB and a 100 MB song in 400 MB, with 9 bank names: made 45 MB to share 8 banks the
+    7 beside the song take 315 MB and leave it 85; at 36 MB they take 252 and it fits, with the table moved."""
+    sizes = {1: 100_000_000}
+    sizes.update({i: 9_000_000 for i in range(2, 42)})
+    used = [_music(1)] + [_call(i) for i in range(2, 42)]
+    plan, logs = _plan(monkeypatch, tmp_path, sizes, used, 400_000_000, names=9, moved=40)
+    assert plan is not None and 1 in plan.grows
+    assert len(plan.banks) == 11                      # ten 36 MB banks and the song's
+    assert sorted(len(g) for _n, g in plan.banks) == [1] + [4] * 10
+    assert any("the table moves to image.bin's end" in m and "would leave a long sound" in m for m in logs)
+    # with no more names to be had it is refused, as before
+    with pytest.raises(RuntimeError):
+        _plan(monkeypatch, tmp_path, sizes, used, 400_000_000, names=9, moved=9)
+
+
+def test_the_meter_never_counts_an_attract_bank_beside_a_game_bank():
+    from pinball_decryptor.plugins.stern import memory_budget as MB
+    game = [("g%d" % i, 30_000_000) for i in range(8)]
+    acl = [("a%d" % i, 35_000_000) for i in range(6)]
+    est = MB.estimate(1_000_000_000, game, attract=acl)
+    # a game: the 8 game banks; attract: 7 of them and one attract bank
+    assert est["live"] == max(8 * 30_000_000, 7 * 30_000_000 + 35_000_000)
+    assert len(est["banks"]) == 14
+    # 9 names: bigger banks to share them would hold more than the machine has; the table moves instead
+    big = [("g%d" % i, 10_000_000) for i in range(40)] + [("song", 100_000_000)]
+    old = MB.estimate(1_780_000_000, big, names=9)
+    new = MB.estimate(1_780_000_000, big, names=9, moved=40)
+    assert old["total"] > old["cap"] and new["total"] <= new["cap"]
+    assert new["names"] == 40 and new["bank_n"] == 11
+
+
+def test_the_owners_card_writes_with_his_attract_songs_back(monkeypatch, tmp_path):
+    """His numbers off the logs: image.bin 1,740 MB (so 442 MB beside it), about 1.5 GB of music modes' files
+    and 74 MB of the game's sounds in banks, Stoner Rock's 80.9 MB and Orch's 49.1 MB songs, and the attract
+    songs of his flipper code set as the Write cut them (mono). With 35 bank names alone it is refused as he saw;
+    with the table moved, the banks stay 40 MB and Stoner Rock fits."""
+    secs = [5.0, 322.21, 304.23, 276.16, 133.54, 281.30, 59.40, 205.60, 248.67, 124.25]
+    sizes = {1: 80_900_000, 2: 49_100_000}
+    sizes.update({i: 15_000_000 for i in range(3, 101)})          # the music modes' files
+    sizes.update({i: 800_000 for i in range(101, 194)})            # the game's sounds
+    acl = list(range(200, 200 + len(secs)))
+    sizes.update({i: int(s * 44100) * 2 for i, s in zip(acl, secs)})
+    used = ([_music(i) for i in range(1, 101)] + [_call(i) for i in range(101, 194)]
+            + [_attract(i) for i in acl])
+    with pytest.raises(RuntimeError):
+        _plan(monkeypatch, tmp_path, sizes, used, 442_000_000, names=35, moved=35)
+    plan, logs = _plan(monkeypatch, tmp_path, sizes, used, 442_000_000, names=35, moved=99)
+    assert plan is not None and 1 in plan.grows and 2 in plan.grows
+    assert any("the table moves to image.bin's end" in m for m in logs)
+    for _name, g in plan.banks:
+        ids = {e.idx for e in g}
+        assert ids <= set(acl) or not ids & set(acl)

@@ -116,6 +116,8 @@ def test_the_real_case_fits_one_file_at_a_time_not_beside_every_one():
     assert root_view(m) == want_view(NEW_ROOT)
     assert m.low >= 0 and m.rebooted
     assert not any(p.endswith(R.TMP_TAG) for p in m.fs)
+    # room for a copy beside each: nothing was removed before its new copy was in (PAD-1874)
+    assert not [e for e in m.events if e[0] == "rm" and not e[1].endswith(R.TMP_TAG)]
 
 
 def test_data_changes_before_programs_and_libraries():
@@ -167,16 +169,38 @@ def test_a_cut_off_sends_leftover_copy_is_cleared_first_and_its_room_counted():
 def test_a_held_file_keeps_its_old_copy_so_its_room_counts_whole():
     m = TightMachine(used(OLD_ROOT) + 1)
     m.held = {"/usr/local/codeselect/codeselect"}
-    need, parts = R.root_room_parts(m, [R.Op("put", "/usr/local/codeselect/codeselect", size=280),
+    need, parts = R.root_room_parts(m, [R.Op("put", "/usr/local/codeselect/codeselect", size=280, mode=0o755),
+                                        R.Op("put", "/usr/local/codeselect/modes/img2/mode.so", size=1024,
+                                             mode=0o755),
                                         R.Op("put", "/usr/local/codeselect/modes/img2/torpedo.padgfx", size=3136),
                                         R.Op("put", "/usr/local/codeselect/trees.json", size=602),
                                         R.Op("put", "/usr/local/new.cfg", size=10)],
                                     {"/usr/local/codeselect/codeselect": 280,
+                                     "/usr/local/codeselect/modes/img2/mode.so": 1024,
                                      "/usr/local/codeselect/modes/img2/torpedo.padgfx": 3072,
                                      "/usr/local/codeselect/trees.json": 602})
-    # held 281, the biggest other 3137, the new file 11, torpedo's growth 64, the margin
-    assert need == 281 + 3137 + 11 + 64 + R.ROOT_SPARE
-    assert [w for _p, _n, w in parts] == ["replaced", "held", "new"]
+    # held 281, the biggest program replaced 1025, the new file 11, torpedo's growth 64 (PAD-1874: a data file
+    # nothing holds needs only that: its old copy can go first), the margin
+    assert need == 281 + 1025 + 11 + 64 + R.ROOT_SPARE
+    assert [w for _p, _n, w in parts] == ["replaced", "held", "grows", "new"]
+
+
+def test_a_file_with_another_name_keeps_its_old_copy_so_its_room_counts_whole():
+    m = TightMachine(used(OLD_ROOT) + 1)
+    m.names = {"/usr/local/codeselect/modes/img2/torpedo.padgfx": 2}
+    need, parts = R.root_room_parts(m, [R.Op("put", "/usr/local/codeselect/modes/img2/torpedo.padgfx", size=3136)],
+                                    {"/usr/local/codeselect/modes/img2/torpedo.padgfx": 3072})
+    assert need == 3137 + R.ROOT_SPARE and parts[0][2] == "named"
+
+
+def test_a_machine_that_cannot_say_how_many_names_a_file_has_never_removes_it_first():
+    class Unsure(TightMachine):
+        def link_counts(self, paths):
+            raise R.SendError("no stat")
+    m = Unsure(used(OLD_ROOT) + 1)
+    need, parts = R.root_room_parts(m, [R.Op("put", "/usr/local/codeselect/modes/img2/torpedo.padgfx", size=3136)],
+                                    {"/usr/local/codeselect/modes/img2/torpedo.padgfx": 3072})
+    assert parts[0][2] == "replaced" and need == 3137 + 64 + R.ROOT_SPARE
 
 
 def test_what_still_cannot_fit_is_refused_before_anything_changes_naming_the_files():
@@ -228,3 +252,124 @@ def test_a_build_send_that_cannot_fit_even_one_at_a_time_is_refused_before_anyth
     with pytest.raises(R.SendError, match="short"):
         R.send(make_plan(STOCK_GAMES, STOCK_GAMES, src_root=OLD_ROOT, out_root=NEW_ROOT), m)
     assert m.fs == before
+
+
+# ------------------------------------------------------------------ PAD-1874: no room for a copy beside a file
+TORPEDO = "/usr/local/codeselect/modes/img2/torpedo.padgfx"
+PROGRAMS = ("/usr/local/codeselect/codeselect", "/usr/local/codeselect/modes/img2/mode.so")
+#: less than a copy of the video mode beside it, enough for what it grows by and a copy of the biggest program
+SHORT = 64 + 1025 + 200
+
+
+def test_no_room_for_a_copy_beside_a_data_file_nothing_holds_removes_its_old_copy_first():
+    """David's Godzilla: 16 MB free, img2's picture sets up to 40 MB each, every one a little bigger.  Each old
+    copy goes just before its new one, so the Send needs only what they grow by."""
+    m = TightMachine(used(OLD_ROOT) + SHORT)
+    assert m.free(R.ROOT) < len(NEW_ROOT[TORPEDO[1:]][1])
+    said = []
+    R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m, log=lambda t, l="info": said.append(t))
+    assert root_view(m) == want_view(NEW_ROOT) and m.low >= 0 and m.rebooted
+    assert not any(p.endswith(R.TMP_TAG) for p in m.fs)
+    rm = m.events.index(("rm", TORPEDO))
+    assert rm < m.events.index(("mv", TORPEDO))
+    assert ("copy", TORPEDO) not in m.events
+    # the programs and libraries were copied beside and renamed over as before, never removed first
+    for p in PROGRAMS:
+        assert ("rm", p) not in m.events and ("copy", p) in m.events
+    assert any("old copy is removed first" in t for t in said)
+
+
+def test_a_held_data_file_is_never_removed_first_and_what_cannot_fit_is_refused():
+    m = TightMachine(used(OLD_ROOT) + SHORT)
+    m.held = {TORPEDO}
+    before = dict(m.fs)
+    with pytest.raises(R.SendError) as e:
+        R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m)
+    assert "in use" in str(e.value) and TORPEDO in str(e.value)
+    assert m.fs == before and not m.rebooted
+
+
+def test_a_data_file_with_another_name_is_never_removed_first():
+    m = TightMachine(used(OLD_ROOT) + SHORT)
+    m.names = {TORPEDO: 2}
+    with pytest.raises(R.SendError, match="another name"):
+        R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m)
+
+
+def test_no_room_for_a_copy_of_a_program_is_still_refused():
+    m = TightMachine(used(OLD_ROOT) + 64 + 600)                 # the data fits; mode.so's copy beside doesn't
+    before = dict(m.fs)
+    with pytest.raises(R.SendError) as e:
+        R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m)
+    assert "mode.so" in str(e.value) and m.fs == before
+
+
+class CutUpload(TightMachine):
+    """The connection drops while the new copy of *cut* goes on, once."""
+
+    def __init__(self, *a, cut=TORPEDO, **k):
+        super().__init__(*a, **k)
+        self.cut = cut
+
+    def upload(self, path, *a, **k):
+        if self.cut and path.endswith(R.posixpath.basename(self.cut) + R.TMP_TAG):
+            self.cut = None
+            raise R.SendError("The connection to the machine dropped.")
+        super().upload(path, *a, **k)
+
+
+def test_a_send_cut_off_after_a_removal_says_so_and_the_next_send_puts_the_file_back():
+    m = CutUpload(used(OLD_ROOT) + SHORT)
+    said = []
+    with pytest.raises(R.SendError, match="dropped"):
+        R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m, log=lambda t, l="info": said.append(t))
+    assert TORPEDO not in m.fs                                  # the machine lacks it until the next Send
+    for p in PROGRAMS:
+        assert m.fs[p][1] == OLD_ROOT[p[1:]][1]                 # every program as it was: the machine starts
+    assert not any(p.endswith(R.TMP_TAG) for p in m.fs)
+    assert any(TORPEDO + " isn't on the machine until a Send puts it there" in t for t in said)
+    R.sync(FakeTarget(STOCK_GAMES, NEW_ROOT), m)
+    assert root_view(m) == want_view(NEW_ROOT) and m.low >= 0 and m.rebooted
+
+
+def test_a_build_send_short_of_room_for_a_copy_removes_a_data_files_old_copy_first():
+    m = TightMachine(used(OLD_ROOT) + SHORT)
+    said = []
+    R.send(make_plan(STOCK_GAMES, STOCK_GAMES, src_root=OLD_ROOT, out_root=NEW_ROOT), m,
+           log=lambda t, l="info": said.append(t))
+    assert root_view(m) == want_view(NEW_ROOT) and m.low >= 0
+    assert m.events.index(("rm", TORPEDO)) < m.events.index(("mv", TORPEDO))
+    assert any("old copy is removed first" in t for t in said)
+
+
+def test_a_build_send_cut_off_after_a_removal_is_finished_by_the_next_one():
+    m = CutUpload(used(OLD_ROOT) + SHORT)
+    plan = make_plan(STOCK_GAMES, STOCK_GAMES, src_root=OLD_ROOT, out_root=NEW_ROOT)
+    with pytest.raises(R.SendError, match="dropped"):
+        R.send(plan, m)
+    assert TORPEDO not in m.fs and m.ledger["pending"]
+    R.send(make_plan(STOCK_GAMES, STOCK_GAMES, src_root=OLD_ROOT, out_root=NEW_ROOT), m)
+    assert root_view(m) == want_view(NEW_ROOT) and m.low >= 0 and not m.ledger["pending"]
+
+
+def test_a_build_send_clears_a_copy_an_earlier_send_left_and_counts_its_room():
+    left = "/usr/local/codeselect/modes/img2/.torpedo.padgfx" + R.TMP_TAG
+    m = TightMachine(used(OLD_ROOT) + SHORT + 2000)
+    m.fs[left] = ("file", b"x" * 2000, 0o644)                   # no room for the Send until it is gone
+    R.send(make_plan(STOCK_GAMES, STOCK_GAMES, src_root=OLD_ROOT, out_root=NEW_ROOT), m)
+    assert left not in m.fs and root_view(m) == want_view(NEW_ROOT) and m.low >= 0
+
+
+def test_the_machine_says_how_many_names_each_file_has():
+    class Stub(R.SshMachine):
+        def __init__(self):
+            self.asked = []
+
+        def sh(self, script, stdin=b"", timeout=600, check=True):
+            self.asked.append(script)
+            return 0, ("81a4 1 /usr/a.padgfx\n81a4 2 /usr/b padgfx\n41ed 3 /usr/dir\nnoise\n"
+                       "81a4 1 /not/asked\n")
+    s = Stub()
+    assert s.link_counts(["/usr/a.padgfx", "/usr/b padgfx", "/usr/dir"]) == {"/usr/a.padgfx": 1,
+                                                                             "/usr/b padgfx": 2}
+    assert "stat -c '%f %h %n'" in s.asked[0]

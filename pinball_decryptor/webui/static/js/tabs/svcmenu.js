@@ -215,7 +215,6 @@ const SET_UP_WHERE = {
   alt_pick: "switch co-op play on (Play options > Co-op & Teams)",
   coop_awards: "choose the awards on Play options > Co-op & Teams (Awards...)",
   coop_pick_time: "switch on the character pick on Play options > Co-op & Teams (Characters...)",
-  coop_char_bonus: "switch on the characters on the bonus on Play options > Co-op & Teams (Characters...)",
   prolonged_comp: "tick Prolonged Competition on the Play options tab",
 };
 // Simon (2026-12-02): "Settings has ALL unused settings in it. Lets colour them all red with dotted lines but keep the
@@ -279,6 +278,26 @@ function jumpTo(sel) {
   setTimeout(() => el.classList.remove("sm-landed"), 1600);
 }
 
+// Simon (2026-12-03): "make sure the boxes in the chart area are large enough to show all characters" - a name's
+// width in the map's font (14px IBM Plex Sans), measured once per text
+const NAME_FONT = '14px "IBM Plex Sans", system-ui, "Segoe UI", sans-serif';
+const nameWidths = new Map();
+function nameWidth(text) {
+  const t = String(text || "");
+  if (nameWidths.has(t)) return nameWidths.get(t);
+  let w = t.length * 8.5;                                   // no canvas (tests): a wide letter's width
+  try {
+    const c = nameWidth.ctx || (nameWidth.ctx = document.createElement("canvas").getContext("2d"));
+    c.font = NAME_FONT;
+    w = c.measureText(t).width;
+  } catch (e) { /* the estimate stands */ }
+  nameWidths.set(t, Math.ceil(w) + 6);
+  return nameWidths.get(t);
+}
+// what a box holds beside its name: a folder's icon, count and remove button; a setting's grip and value box
+const FOLDER_CHROME = 112;
+const TILE_CHROME = 140;
+
 function MenuMap({ lay, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
     pages: (lay.pages || []).map((p, i) => ({ ...p, id: p.id || "p" + i, under: p.under || "custom", in: p.in || null })) });
@@ -292,6 +311,13 @@ function MenuMap({ lay, onOpen }) {
   const [names, setNames] = useState(lay.names || {});
   const [hist, setHist] = useState({ undo: [], redo: [] });
   useEffect(() => { setLocal(fresh()); setNames(lay.names || {}); }, [lay]);
+  // Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): Special
+  // Settings and Machine Settings take the owner's names (each in the room its name has on the machine); Adjustments'
+  // name is not in the game's table of page names, so it stays
+  const rootName = (id) => ((lay.roots || {})[id]) || ROOTS.find((r) => r.id === id).name;
+  const rootRoom = (id) => ((lay.root_room || {})[id]) || 0;
+  const rootPath = (id) => (id === "adjust" ? "Service menu › Adjustments"
+    : id === "machine" ? `Adjustments › ${rootName("machine")}` : `${rootName("machine")} › ${rootName("custom")}`);
   // Simon (2026-12-03): "a click away on a blank piece of background should deselect" - a press anywhere but on a
   // name or value box lets go of the one being changed (a name box saves what was typed as it closes)
   useEffect(() => {
@@ -334,8 +360,8 @@ function MenuMap({ lay, onOpen }) {
   const overflowAt = (n) => {
     const out = [];
     const chk = (keys, where) => keys.filter((k) => k !== "edition").slice(n).forEach((k) => out.push({ k, where }));
-    chk(home, "Special Settings");
-    chk(machine, "Machine Settings");
+    chk(home, rootName("custom"));
+    chk(machine, rootName("machine"));
     pages.forEach((q) => chk(q.keys, q.name));
     return out;
   };
@@ -408,7 +434,7 @@ function MenuMap({ lay, onOpen }) {
     if (kind === "root") {
       if (id === "adjust") return "You can only attach folders to Adjustments. Settings are not allowed.";
       const r = ROOTS.find((q) => q.id === id);
-      return fits(own[id], key) ? "" : `${r.name} already has ${most} settings on it, the most it can take directly. Put this one in a folder.`;
+      return fits(own[id], key) ? "" : `${rootName(id)} already has ${most} settings on it, the most it can take directly. Put this one in a folder.`;
     }
     const p = byId(id);
     if (!p) return "That folder is gone.";
@@ -478,40 +504,46 @@ function MenuMap({ lay, onOpen }) {
   const removeFolder = (id) => save(home, machine, pages.filter((q) => q.id !== id && q.in !== id), null);
   // where everything sits: each parent's own settings, then its folders (each folder's settings, then its folders)
   const hasSub = pages.some((p) => p.in);
-  const tileX = hasSub ? MAP.sX + MAP.sW + 35 : MAP.sX;   // Simon (2026-12-02): "widen them please - within reason"
+  // each column as wide as its longest name needs (Simon, 2026-12-03), never narrower than before
+  const widest = (xs, min, chrome) => Math.max(min, ...xs.map((x) => nameWidth(x) + chrome));
+  const fW = widest(pages.filter((p) => !p.in).map((p) => p.name), MAP.fW, FOLDER_CHROME);
+  const sW = widest(pages.filter((p) => p.in).map((p) => p.name), MAP.sW, FOLDER_CHROME);
+  const tW = widest([...placed].map((k) => names[k] || label(k)), MAP.tW, TILE_CHROME);
+  const M = { ...MAP, fW, sX: MAP.fX + fW + (MAP.sX - MAP.fX - MAP.fW), sW, tW };
+  const tileX = hasSub ? M.sX + M.sW + 35 : M.sX;         // Simon (2026-12-02): "widen them please - within reason"
   let y = 0;
   const tiles = [], nodeY = {}, rootY = {}, bands = [];
-  const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * MAP.row })); y += keys.length * MAP.row; };
-  const centre = (top) => top + (y - top - (MAP.row - MAP.tileH)) / 2 - MAP.pageH / 2;
+  const putTiles = (keys, to) => { keys.forEach((k, j) => tiles.push({ k, to, y: y + j * M.row })); y += keys.length * M.row; };
+  const centre = (top) => top + (y - top - (M.row - M.tileH)) / 2 - M.pageH / 2;
   for (const r of ROOTS) {
     const top = y;
-    if (r.sets && own[r.id].length) { putTiles(own[r.id], "root:" + r.id); y += MAP.groupGap; }
+    if (r.sets && own[r.id].length) { putTiles(own[r.id], "root:" + r.id); y += M.groupGap; }
     for (const f of pages.filter((p) => !p.in && p.under === r.id)) {
       const fTop = y;
       putTiles(f.keys, "pg:" + f.id);
       for (const s of kidsOf(f.id)) {
         const sTop = y;
-        if (s.keys.length) putTiles(s.keys, "pg:" + s.id); else y += MAP.row;
+        if (s.keys.length) putTiles(s.keys, "pg:" + s.id); else y += M.row;
         nodeY[s.id] = centre(sTop);
       }
-      if (y === fTop) y += MAP.row;
+      if (y === fTop) y += M.row;
       nodeY[f.id] = centre(fTop);
-      y += MAP.groupGap;
+      y += M.groupGap;
     }
     if (y - top < 84) y = top + 84;                  // a parent's box is 80 high
     rootY[r.id] = top + (y - top) / 2 - 40;
-    bands.push({ id: r.id, top: top - MAP.rootGap / 2 });
-    y += MAP.rootGap;
+    bands.push({ id: r.id, top: top - M.rootGap / 2 });
+    y += M.rootGap;
   }
   const H = y;
-  const W = tileX + MAP.tW + 4;
-  const nodeX = (p) => (p.in ? MAP.sX : MAP.fX);
-  const nodeW = (p) => (p.in ? MAP.sW : MAP.fW);
+  const W = tileX + M.tW + 4;
+  const nodeX = (p) => (p.in ? M.sX : M.fX);
+  const nodeW = (p) => (p.in ? M.sW : M.fW);
   const outOf = (to) => {
     const [kind, id] = to.split(":");
-    if (kind === "root") return [MAP.rootX + ROOT_X[id] + MAP.rootW, rootY[id] + 40];
+    if (kind === "root") return [M.rootX + ROOT_X[id] + M.rootW, rootY[id] + 40];
     const p = byId(id);
-    return [nodeX(p) + nodeW(p), nodeY[id] + MAP.pageH / 2];
+    return [nodeX(p) + nodeW(p), nodeY[id] + M.pageH / 2];
   };
   const wire = (from, x2, y2, c, lit, key) => {
     const [x1, y1] = from;
@@ -658,20 +690,25 @@ function MenuMap({ lay, onOpen }) {
         ${[["adjust", "machine"], ["machine", "custom"]].map(([a, b]) => html`<path key=${"h" + b} class="mm-hier"
           d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
           marker-end="url(#mm-arrow)" />`)}
-        ${pages.map((p) => wire(p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under), nodeX(p), nodeY[p.id] + MAP.pageH / 2,
+        ${pages.map((p) => wire(p.in ? outOf("pg:" + p.in) : outOf("root:" + p.under), nodeX(p), nodeY[p.id] + M.pageH / 2,
           colourOf(p.id), flash === "page:" + p.id, "w" + p.id))}
-        ${tiles.map((t) => wire(outOf(t.to), tileX, t.y + MAP.tileH / 2,
+        ${tiles.map((t) => wire(outOf(t.to), tileX, t.y + M.tileH / 2,
           t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3)), flash === t.k, "t" + t.k))}
       </svg>
       ${ROOTS.map((r) => html`<div key=${"root" + r.id}
           class=${cx("mm-node mm-root", "mm-r-" + r.id, r.id === "custom" && "mm-home", ring("root:" + r.id))}
-          style=${{ left: MAP.rootX + ROOT_X[r.id] + "px", top: rootY[r.id] + "px", width: MAP.rootW + "px" }}
-          title=${r.sets ? `You can attach up to ${room || "several"} folders to here and directly attach up to ${most} settings`
-            : "You can only attach folders to here. Settings are not allowed."}
+          style=${{ left: M.rootX + ROOT_X[r.id] + "px", top: rootY[r.id] + "px", width: M.rootW + "px" }}
+          title=${(r.sets ? `You can attach up to ${room || "several"} folders to here and directly attach up to ${most} settings`
+            : "You can only attach folders to here. Settings are not allowed.")
+            + (rootRoom(r.id) ? `\nClick the name to rename it (up to ${rootRoom(r.id)} characters).`
+              : r.id === "adjust" ? "\nThis name is the game's own and can't be changed." : "")}
           onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)}>
-        <b>${r.name}</b>
+        ${rootRoom(r.id) ? html`<b><${MapName} value=${rootName(r.id)} placeholder=${r.name} max=${rootRoom(r.id)}
+            editing=${edit === "root:" + r.id} onEdit=${(on) => setEdit(on ? "root:" + r.id : null)}
+            onSave=${(v) => call("svcmenu.set_root_name", r.id, v || r.name)} /></b>`
+          : html`<b>${rootName(r.id)}</b>`}
         <span class="small">${r.sets ? `${count(own[r.id])}/${most} settings on it` : "folders only"}</span>
-        <span class="small muted mm-path">${r.path}</span>
+        <span class="small muted mm-path">${rootPath(r.id)}</span>
       </div>`)}
       ${pages.map((p) => html`<div key=${"p" + p.id} draggable=${edit !== "page:" + p.id}
           class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
@@ -688,7 +725,7 @@ function MenuMap({ lay, onOpen }) {
         <button type="button" class="mm-x" title="Remove this folder (and the folders in it): its settings go back to the Settings panel"
           onClick=${(e) => { e.stopPropagation(); removeFolder(p.id); }}>×</button>
       </div>`)}
-      ${tiles.map((t) => tileEl(t.k, t.to, { left: tileX + "px", top: t.y + "px", width: MAP.tW + "px" },
+      ${tiles.map((t) => tileEl(t.k, t.to, { left: tileX + "px", top: t.y + "px", width: M.tW + "px" },
         t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3))))}
     </div></div>
     ${ask ? html`<${Modal} title="Put Edition in the menu?" onClose=${() => setAsk(null)}
@@ -751,6 +788,10 @@ const LEVELS = {
     "Stern Insider Connected", "Utilities"], go: { Adjustments: "adjust" } },
   adjust: { title: "Adjustments", rows: ["Pricing", "Game Play Settings", "Machine Settings"], go: { "Machine Settings": "machine" } },
 };
+// Simon (2026-12-03): the owner's name for Machine Settings, where the screens name it
+const machineName = (menu) => ((menu && menu.roots) || {}).machine || "Machine Settings";
+const levelOf = (level, menu) => (level !== "adjust" ? LEVELS[level] : {
+  title: "Adjustments", rows: ["Pricing", "Game Play Settings", machineName(menu)], go: { [machineName(menu)]: "machine" } });
 
 function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
   const own = menu.own;
@@ -764,7 +805,7 @@ function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
   // Simon (2026-12-02): a page of ours may hang under Adjustments or Machine Settings too
   const under = page && page.parent != null ? page.under || "custom" : "custom";
   const steps = [["Service menu", "menu"], ["Adjustments", "adjust"],
-    ...(under !== "adjust" ? [["Machine Settings", "machine"]] : []),
+    ...(under !== "adjust" ? [[machineName(menu), "machine"]] : []),
     ...(under === "custom" ? [[own || (page && page.name) || "…", "own"]] : []),
     // Simon (2026-12-02: "ONE more folder level"): a folder in a folder is reached through that folder
     ...(page && page.parent != null && (menu.pages || []).some((q) => q.category === page.parent && q.parent != null)
@@ -788,8 +829,8 @@ function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
 function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf }) {
   const own = menu.own || "Special Settings";
   const lv = level === "machine"
-    ? { title: "Machine Settings", rows: menu.machine_list || [], go: { [own]: "own" } }
-    : LEVELS[level];
+    ? { title: machineName(menu), rows: menu.machine_list || [], go: { [own]: "own" } }
+    : levelOf(level, menu);
   // Simon (2026-12-02): the app's pages here (a list shows its pages, then its settings), and its settings on Machine
   // Settings itself
   const links = (level === "machine" ? menu.machine_links : level === "adjust" ? menu.adjust_links : null) || [];

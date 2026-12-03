@@ -113,13 +113,12 @@ BOOT_TIMER = "boot_timer"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
 GAME_HISTORY = "game_history"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
-#: the awards after a co-op game), CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`), CHARACTER ON BONUS (Off / On,
-#: the teammate's character on the End of Ball Bonus) - coop.cfg ``awards_row`` / ``pick_row`` / ``bonus_row`` - and
-#: PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause, the fifth, is the game's
-#: own ALLOW INACTIVITY TO PAUSE TIMERS, which the runtime already obeys
+#: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
+#: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
+#: game's own ALLOW INACTIVITY TO PAUSE TIMERS, which the runtime already obeys; CHARACTER ON BONUS was taken out again
+#: (Simon, 2026-12-03: "Please remove the setting")
 COOP_AWARDS = "coop_awards"
 COOP_PICK_TIME = "coop_pick_time"
-COOP_CHAR_BONUS = "coop_char_bonus"
 PROLONGED_COMP = "prolonged_comp"
 #: each setting of ours: the adjustment it takes over, its descriptor caption, its row caption and
 #: the menu category whose page lists it. EDITION sits on Attract Mode (16), beside the game's own
@@ -150,7 +149,6 @@ SETTINGS = {
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
-    COOP_CHAR_BONUS: (None, "CHARACTER ON BONUS", "Character On Bonus", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
 }
 
@@ -1238,7 +1236,7 @@ def _help_text(names, values, help_text, room):
 
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
-         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None):
+         category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1387,7 +1385,60 @@ def _category_rows(table, cat, category):
     return ids
 
 
-def own_page(table, starred=False):
+def name_room(table, va):
+    """Simon (2026-12-03): how many characters the string at *va* can hold when rewritten in place: the string and the
+    zeros after it but the last, so a card an earlier Write gave a shorter name keeps the room the game's own had -
+    stopping before any byte something in the program points at."""
+    o = table._off(va)
+    if o is None:
+        return 0
+    data = table.data
+    end = data.find(b"\x00", o)
+    pad = end
+    while pad + 1 < len(data) and data[pad + 1] == 0:
+        va1 = table._va(pad + 1)
+        if va1 and data.find(struct.pack("<I", va1)) >= 0:       # an empty string of someone else's: not ours
+            break
+        pad += 1
+    return pad - o
+
+
+def page_name_writes(table, page, name):
+    """Simon (2026-12-03): ``{file offset: bytes}`` that rename the game's *page* (its line in the table of page names:
+    five language pointers) to *name*, each string rewritten in place. Raises :class:`MenuSettingError` when a string
+    is used elsewhere too or has no room."""
+    line = category_name_line(table, page)
+    if line is None:
+        raise MenuSettingError("the game's table of page names could not be read")
+    ptrs = struct.unpack_from("<5I", table.data, line)
+    writes = {}
+    for va in set(ptrs):
+        o = table._off(va)
+        if o is None:
+            raise MenuSettingError("the page's name is not in the program")
+        old = table.data[o:table.data.find(b"\x00", o)]
+        if table.data.count(struct.pack("<I", va)) != ptrs.count(va):
+            raise MenuSettingError("the page's name \"%s\" is used elsewhere too" % old.decode("latin1"))
+        room = name_room(table, va)
+        if room < len(name):
+            raise MenuSettingError("the page's name has room for %d characters, not \"%s\"" % (room, name))
+        writes[o] = name.encode("ascii") + b"\x00" * (room + 1 - len(name))
+    return writes
+
+
+def page_name_room(table, page):
+    """The most characters *page*'s name can be (the shortest of its strings' rooms), or 0 when it cannot be renamed
+    (a string used elsewhere, or no line)."""
+    line = category_name_line(table, page)
+    if line is None:
+        return 0
+    ptrs = struct.unpack_from("<5I", table.data, line)
+    if any(table.data.count(struct.pack("<I", va)) != ptrs.count(va) for va in set(ptrs)):
+        return 0
+    return min(name_room(table, va) for va in set(ptrs))
+
+
+def own_page(table, starred=False, name=None):
     """PAD-1382: ``{file offset: bytes}`` that name :data:`OWN_CATEGORY`'s page :data:`OWN_PAGE` in the game's own table
     of page names, or raise :class:`MenuSettingError` when this program cannot have a page of our own (its rows go on the
     pages each setting names, as before): a category table (not the older Standard Adjustments list, nor a 64-bit
@@ -1415,9 +1466,12 @@ def own_page(table, starred=False):
         refs = table.data.count(struct.pack("<I", va))
         if refs != ptrs.count(va):
             raise MenuSettingError("the page's name \"%s\" is used elsewhere too" % old.decode("latin1"))
-        if len(old) < len(OWN_PAGE):
-            raise MenuSettingError("the page's name has no room for \"%s\"" % OWN_PAGE)
-        writes[o] = OWN_PAGE.encode("ascii") + b"\x00" * (len(old) - len(OWN_PAGE))
+        # Simon (2026-12-03): the owner's name for the page, in the room the game's own name had
+        own = name or OWN_PAGE
+        room = name_room(table, va)
+        if room < len(own):
+            raise MenuSettingError("the page's name has no room for \"%s\"" % own)
+        writes[o] = own.encode("ascii") + b"\x00" * (room + 1 - len(own))
     # the Machine Settings list's help for the page ("Wireless audio devices, such as headphones, can be connected to
     # this game." on Godzilla LE 1.16 in the emulator): the menu entry that names the page's name line has it two
     # words after, a string of its own - rewritten in place when it is the entry's alone and has room
@@ -1451,6 +1505,7 @@ def plan_many(table, wanted, share=True):
     settings, writes, cat, refused = _plan_many(table, wanted, share)
     if not settings:
         return settings, writes, cat, refused
+    settings, writes = _root_names(table, wanted, settings, writes)
     try:
         current = menu_table(table)
         rows = stale_rows(table, current, settings) if current is not None else []
@@ -1461,6 +1516,51 @@ def plan_many(table, wanted, share=True):
     except MenuSettingError:                # a copy that cannot be re-sized keeps its rows, as before
         pass
     return settings, writes, cat, refused
+
+
+#: Simon (2026-12-03): the game's own name of Machine Settings, as the "where" lines say it
+MACHINE_PAGE = "Machine Settings"
+
+
+def _roots(wanted):
+    """The owner's names of the top pages (``{"custom": ..., "machine": ...}``), from the settings' options."""
+    for w in wanted:
+        if len(w) > 3 and isinstance(w[3].get("roots"), dict):
+            return w[3]["roots"]
+    return {}
+
+
+def _root_names(table, wanted, settings, writes):
+    """Simon (2026-12-03: "Make Special Settings and the other main panels name editable"): the owner's names of
+    Special Settings (written over the page's name instead of :data:`OWN_PAGE`) and Machine Settings (the game's own
+    page, rewritten in place when its strings are its own), in the writes and in every setting's "where". A name that
+    does not fit is left as it was."""
+    roots = _roots(wanted)
+    own, mach = roots.get("custom"), roots.get("machine")
+    if not (own or mach) or getattr(table, "wide", False):
+        return settings, writes
+    writes = dict(writes)
+    if own and any(s.category == OWN_CATEGORY or OWN_PAGE in (s.where or "") for s in settings):
+        try:
+            writes.update(own_page(table, starred=any(s.key in POWER_UP for s in settings), name=own))
+        except MenuSettingError:
+            own = None
+    mpage = page_parent(table, OWN_CATEGORY) if mach else None
+    if mach and mpage is not None:
+        try:
+            writes.update(page_name_writes(table, mpage, mach))
+        except MenuSettingError:
+            mach = None
+    else:
+        mach = None
+
+    def where(w):
+        if own:
+            w = w.replace("> %s" % OWN_PAGE, "> %s" % own)
+        if mach:
+            w = w.replace("> %s" % MACHINE_PAGE, "> %s" % mach)
+        return w
+    return [dataclasses.replace(s, where=where(s.where)) if s.where else s for s in settings], writes
 
 
 def _plan_many(table, wanted, share=True):

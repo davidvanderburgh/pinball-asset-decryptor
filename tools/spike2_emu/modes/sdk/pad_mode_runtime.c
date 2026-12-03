@@ -21886,10 +21886,9 @@ static struct {
     pm_addr alt_avail, alt_style, alt_pick;   /* ... coop.cfg `alt_avail` / `alt_style` / `alt_pick <address>`: the
                                           * rows read at ALTERNATIVE MODES 2 - MODES AVAILABLE, DEFAULT STYLE, STYLE
                                           * SELECTION (0: no such row) */
-    pm_addr awards_row, pick_row, bonus_row;  /* Simon (2026-12-03: "All five co-op settings please"): coop.cfg
+    pm_addr awards_row, pick_row;        /* Simon (2026-12-03: "All five co-op settings please"): coop.cfg
                                           * `awards_row` CO-OP AWARDS (0 Off: no awards given), `pick_row` CHARACTER
-                                          * PICK TIME (seconds, 0 no limit), `bonus_row` CHARACTER ON BONUS (0 Off:
-                                          * the game's own bonus loop) - each <address>, 0: no such row */
+                                          * PICK TIME (seconds, 0 no limit) - each <address>, 0: no such row */
     int rows;                          /* Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is
                                           * unnecessary"): coop.cfg `styles rows` - those three rows alone, each ticked
                                           * on its own, no ALTERNATIVE MODES row: read as its 2 (coop_alt_value) */
@@ -27105,8 +27104,6 @@ static void on_coop_bonus_play(pm_reg *r)
     int c;
     static int attract_said;
     if (!name || !cb.loop[0] || !str_eq(name, cb.loop) || !coop_teammates()) return;
-    if (coop.bonus_row && coop_row_word(coop.bonus_row, 1u) == 0u) return;   /* Simon (2026-12-03): CHARACTER ON
-                                                              * BONUS says Off - the game's own loop plays */
     /* PAD-1243 (DoomWalrus666: "held left flipper and start button to reset the game. The players character image was
      * still on screen during attract mode"): Godzilla's attract plays the same loop behind its pages, every 3-5 s
      * (emulator, LE 1.16), and a co-op game is this game's until the next one starts - a reset (or any game's end)
@@ -28415,12 +28412,6 @@ static void coop_line(const char *s)
         p = s + 9;
         coop.pick_row = setting_addr((pm_addr)number(&p, &ok));
         if (!ok) coop.pick_row = 0;
-        return;
-    }
-    if (str_starts(s, "bonus_row ")) {                                    /* ... CHARACTER ON BONUS' */
-        p = s + 10;
-        coop.bonus_row = setting_addr((pm_addr)number(&p, &ok));
-        if (!ok) coop.bonus_row = 0;
         return;
     }
     if (str_starts(s, "style normal")) { coop.style_default = 1; return; }       /* PAD-1558: the default style */

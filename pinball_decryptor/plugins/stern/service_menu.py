@@ -89,7 +89,7 @@ def wanted(project, honour_off=True):
         jobs.append(E._OnlineCoopMenu(log))
     if HISTORY_KEY in on_keys(project):                 # PAD-1790: GAME HISTORY
         jobs.append(E._GameHistoryMenu(log))
-    # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS, PROLONGED COMPETITION - ticked, set up
+    # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION - ticked, set up
     jobs += E._extra_row_jobs(project, log)
     if honour_off:
         off = off_keys(project)
@@ -106,7 +106,7 @@ def wanted(project, honour_off=True):
 ENGINE_ORDER = ("music_mode", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style",
                 "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
-                "coop_char_bonus", "prolonged_comp")
+                "prolonged_comp")
 
 
 #: Simon: "in all cases I should be able to add service menu items for these things even if they don't work because
@@ -185,9 +185,8 @@ HISTORY_KEY = "game_history"
 #: Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): MODES AVAILABLE, DEFAULT STYLE and
 #: STYLE SELECTION, each ticked on its own (coop_play.ALT_KEYS), no ALTERNATIVE MODES row
 ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
-#: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS
-#: (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
-EXTRA_KEYS = ("coop_awards", "coop_pick_time", "coop_char_bonus", "prolonged_comp")
+#: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
+EXTRA_KEYS = ("coop_awards", "coop_pick_time", "prolonged_comp")
 TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
@@ -230,7 +229,6 @@ DEFAULT_FOLDERS = (
     ("Players", ("handicap", "saved_progress", "prolonged_comp"), ()),
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
-                                                                                         "coop_char_bonus",
                                                                                          "coop_awards")))),
     ("Accessibility", ("colour_blind", "spoken_scores"), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
@@ -306,7 +304,8 @@ def load(project):
     """``{"order": [...], "on": [...], "coop": bool, "pages": [...], "names": {...}}`` from the project's sidecar
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
     off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
-    out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}}
+    out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {},
+           "roots": {}}
     if not project:
         return out
     from ...core import staged_changes
@@ -338,7 +337,21 @@ def load(project):
     if isinstance(raw, dict) and isinstance(raw.get("values"), dict):  # Simon: the value each setting starts at
         out["values"] = {k: int(v) for k, v in raw["values"].items()
                          if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
+    if isinstance(raw, dict) and isinstance(raw.get("roots"), dict):   # Simon (2026-12-03): the top pages' names
+        out["roots"] = _roots_of(raw["roots"])
     return out
+
+
+#: Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): the top
+#: pages the owner can name - Special Settings (written over a page the game does not use) and Machine Settings (the
+#: game's own page, its name rewritten in place). Adjustments is not one: its name is not in the game's table of page
+#: names, so there is nothing to rewrite.
+ROOT_NAMES = ("custom", "machine")
+
+
+def _roots_of(raw):
+    return {k: _clean_name(v, PAGE_NAME_MAX) for k, v in raw.items()
+            if k in ROOT_NAMES and isinstance(v, str) and _clean_name(v, PAGE_NAME_MAX)}
 
 
 def save(project, data):
@@ -358,10 +371,11 @@ def save(project, data):
     home = [k for k in (data.get("home") or []) if isinstance(k, str)]
     machine = [k for k in (data.get("machine") or []) if isinstance(k, str)]
     values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
-    if order or on or coop or pages or names or home or machine or values:
+    roots = _roots_of(data.get("roots") or {})
+    if order or on or coop or pages or names or home or machine or values or roots:
         side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
                                               ("names", names), ("home", home), ("machine", machine),
-                                              ("values", values)) if v}
+                                              ("values", values), ("roots", roots)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -410,6 +424,8 @@ def arrange(project, jobs, log=None):
             extra["caption"] = mine["names"][j.KEY]
         if tree:
             extra["tree"] = tree
+        if mine["roots"]:
+            extra["roots"] = dict(mine["roots"])          # Simon (2026-12-03): the top pages' own names
         if extra:
             _dress(j, extra)
     return out
@@ -513,6 +529,15 @@ def pages(raw, rows):
     parents = MS.page_parents(settings)
     machine_pg = MS.page_parent(t, MS.OWN_CATEGORY) if not wide else None
     adjust_pg = MS.page_parent(t, machine_pg) if machine_pg is not None else None
+    # Simon (2026-12-03): the owner's names of Special Settings and Machine Settings, and the room each has
+    roots = MS._roots(rows)
+    out["root_room"] = {"custom": MS.page_name_room(t, MS.OWN_CATEGORY) if not wide else 0,
+                        "machine": MS.page_name_room(t, machine_pg) if machine_pg is not None else 0}
+    own_name = roots.get("custom") if roots.get("custom") and len(roots["custom"]) <= out["root_room"]["custom"] \
+        else MS.OWN_PAGE
+    out["roots"] = {"custom": own_name,
+                    "machine": roots["machine"] if roots.get("machine")
+                    and len(roots["machine"]) <= out["root_room"]["machine"] else MS.MACHINE_PAGE}
     own = [s for s in settings if not MS.is_shared(s) and not MS.is_slot(s)]
     shared = [s for s in settings if MS.is_shared(s) and not s.pages]
     out["used"] = len(own) + len(slots)
@@ -561,8 +586,10 @@ def pages(raw, rows):
     if cc_used and (subs or sub_names) and not wide:
         machine = sorted(set(machine) | {MS.OWN_CATEGORY})
     if cc_used and not wide:
-        names[MS.OWN_CATEGORY] = MS.OWN_PAGE
-    out["own"] = MS.OWN_PAGE if cc_used else ""
+        names[MS.OWN_CATEGORY] = own_name
+    if machine_pg is not None and not wide:
+        names[machine_pg] = out["roots"]["machine"]
+    out["own"] = own_name if cc_used else ""
     # the page's help on the Machine Settings list, as menu_settings.own_page writes it (Simon and David: an asterisk
     # on a setting that takes effect on the next power-up, and the help line saying so)
     out["own_help"] = (MS.OWN_HELP_POWER_UP[0] if any(s.key in MS.POWER_UP for s in own) else MS.OWN_HELP) \
@@ -618,7 +645,7 @@ def pages(raw, rows):
     def path_of(sp):
         dad = parents.get(sp, MS.OWN_CATEGORY)
         if dad == MS.OWN_CATEGORY:
-            return "Adjustments > %s > %s > %s" % (names.get(3, "Machine Settings"), MS.OWN_PAGE, sub_name[sp])
+            return "Adjustments > %s > %s > %s" % (names.get(3, "Machine Settings"), own_name, sub_name[sp])
         if dad == machine_pg:
             return "Adjustments > %s > %s" % (names.get(3, "Machine Settings"), sub_name[sp])
         if dad in sub_name and dad != sp:           # Simon (2026-12-02): a folder in a folder

@@ -10403,7 +10403,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # Nathan Hestley (2026-12-01): MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION; Simon (2026-12-02, with
         # Nathan: "Alternative modes row is unnecessary"): no ALTERNATIVE MODES row, each on its own tick
         alt_menus = (_alt_row_jobs(assets_dir, log) if _coop_on and not _is_spike3(disk_f) else [])
-        # Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS
+        # Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME
         # (each ticked on its own, when the project has what it switches) and PROLONGED COMPETITION
         extra_menus = (_extra_row_jobs(assets_dir, log, comp=_comp_on) if not _is_spike3(disk_f) else [])
         if not _coop_on:
@@ -13481,16 +13481,14 @@ class _GameHistoryMenu(_MusicModeMenu):
 
 class _ExtraRowMenu(_MusicModeMenu):
     """Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS,
-    CHARACTER PICK TIME and CHARACTER ON BONUS (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row`` /
-    ``bonus_row``) and PROLONGED COMPETITION (comp.cfg ``setting``), each ticked on its own on the Service menu tab, a
+    CHARACTER PICK TIME (:data:`.coop_play.EXTRA_KEYS`, coop.cfg ``awards_row`` / ``pick_row``) and PROLONGED
+    COMPETITION (comp.cfg ``setting``), each ticked on its own on the Service menu tab, a
     row of its own or one of the MORE SETTINGS rows' settings."""
 
     #: (caption, what it does at its values, what the card does without the row)
     _WORDS = {"coop_awards": ("CO-OP AWARDS", "Off, a co-op game ends with no awards", "the awards are always given"),
               "coop_pick_time": ("CHARACTER PICK TIME", "the seconds a player has to pick a character, 0 no limit",
                                  "the pick keeps the Co-op & Teams tab's time"),
-              "coop_char_bonus": ("CHARACTER ON BONUS", "Off, the End of Ball Bonus shows the game's own picture",
-                                  "the character is always on the bonus"),
               "prolonged_comp": ("PROLONGED COMPETITION", "Off, the start menu has no Prolonged Competition and a "
                                  "prolonged run ends at the next game", "the start menu always offers it")}
 

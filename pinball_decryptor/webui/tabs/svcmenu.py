@@ -58,8 +58,6 @@ SETTINGS = (
     ("coop_pick_time", "Character Pick Time", "How long a player has to pick a character: 15 to 90 seconds, or 0 for "
                                               "no limit. It starts at the time set on Play options > Co-op & Teams "
                                               "(Characters...)."),
-    ("coop_char_bonus", "Character On Bonus", "Lets the operator switch off the teammate's character on the End of "
-                                              "Ball Bonus. Set it up on Play options > Co-op & Teams (Characters...)."),
     ("prolonged_comp", "Prolonged Competition", "Lets the operator take Prolonged Competition off the start menu. "
                                                 "Off: it is not offered, and a running one ends at the next game. Set "
                                                 "it up on the Play options tab."),
@@ -356,7 +354,35 @@ class ServiceMenuTab(TabService):
                 # Simon (2026-12-02: "tell the user that Edition will remove the facility to have 3 options"): the
                 # settings a folder holds with EDITION in the menu and without it
                 "rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
-                "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0}
+                "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0,
+                # Simon (2026-12-03): the names of Special Settings and Machine Settings, and the room each has
+                "roots": (menu or {}).get("roots") or {}, "root_room": (menu or {}).get("root_room") or {}}
+
+    @rpc
+    def set_root_name(self, which, name):
+        """Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): the
+        owner's name for Special Settings ("custom") or Machine Settings ("machine"); the game's own name ("" or the same)
+        puts it back. Refused when it does not fit the room the name has on the machine."""
+        from ...plugins.stern import menu_settings as MS
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project or which not in SM.ROOT_NAMES:
+            return False
+        name = SM._clean_name(name, SM.PAGE_NAME_MAX)
+        room = int(((self.get("layout") or {}).get("root_room") or {}).get(which) or 0)
+        game = MS.OWN_PAGE if which == "custom" else MS.MACHINE_PAGE
+        if name and name != game and (not room or len(name) > room):
+            self.toast("That name is too long: the machine has room for %d characters there." % room, "error")
+            return False
+        data = SM.load(project)
+        roots = dict(data["roots"])
+        if name and name != game:
+            roots[which] = name
+        else:
+            roots.pop(which, None)
+        data["roots"] = roots
+        self._save(project, data, "name of %s" % game)
+        return True
 
     @rpc
     def set_layout(self, home, pages, machine=None):
@@ -438,6 +464,8 @@ class ServiceMenuTab(TabService):
             return None
         data = SM.load(project)
         data["home"], data["machine"], data["pages"] = home, machine, pages
+        if isinstance(st.get("roots"), dict):               # Simon (2026-12-03): the top pages' names
+            data["roots"] = SM._roots_of(st["roots"])
         names = st.get("names") if isinstance(st.get("names"), dict) else {}
         room = int(lay.get("name_max") or 16)           # PR #62 review: as set_name, the game's room for a name
         data["names"] = {k: SM._clean_name(v, room) for k, v in names.items()
@@ -481,7 +509,7 @@ class ServiceMenuTab(TabService):
         data = SM.load(project)
         rows = self.get("settings") or []
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "pages": data["pages"], "home": data["home"],
-               "machine": data["machine"], "names": data["names"],
+               "machine": data["machine"], "names": data["names"], "roots": data["roots"],
                "values": {x["key"]: x.get("value") for x in rows if x.get("value")},
                "on": [x["key"] for x in rows if x.get("on")], "off": [x["key"] for x in rows if not x.get("on")]}
         try:
@@ -770,7 +798,7 @@ def _switched_off(key, project):
     """The ``wanted()`` of a setting switched off on its own tab (Handicap, Colour Blind, Spoken Scores), for its values."""
     from ...plugins.stern import engine as E
     try:
-        if key in ("coop_awards", "coop_char_bonus", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
+        if key in ("coop_awards", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
             return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
         if key == "coop_pick_time":
             from ...plugins.stern import coop_play as CP
@@ -801,8 +829,8 @@ def _counted(keys, lay):
 
 
 def _extra_set_up(project, key):
-    """Simon (2026-12-03): whether the project has what CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS or
-    PROLONGED COMPETITION switches."""
+    """Simon (2026-12-03): whether the project has what CO-OP AWARDS, CHARACTER PICK TIME or PROLONGED COMPETITION
+    switches."""
     try:
         if key == "prolonged_comp":
             from ...plugins.stern import prolonged_comp as PCo

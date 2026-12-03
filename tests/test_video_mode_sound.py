@@ -136,9 +136,33 @@ def test_music_changes_only_when_the_bed_changes_with_its_fade():
     # chase's bed fades in over its 1 s, boss's takes over over its 1.5 s, the charge has none: boss's fades out
     assert [(n, op, f) for _s, n, op, f in music] == [("chase_music", MUSIC, 60), ("boss_music", MUSIC, 90),
                                                      ("boss_music", STOP, 90)]
-    # each at its phase's start: the music plays on through the result cards between
+    # the first bed with the opening clip (PAD-1876), the others at their phase's start: the music plays on through
+    # the result cards between
+    clip0 = [s for s, t, _a, _b, _c in events if t == 1][0]   # VM_EV_CLIP_START
     starts = [s for s, t, a, _b, _c in events if t == 3]       # VM_EV_PHASE_START
-    assert [s for s, _n, _op, _f in music] == starts[:3]
+    assert [s for s, _n, _op, _f in music] == [clip0] + starts[1:3]
+
+
+def test_the_opening_clip_plays_under_the_first_phases_music():
+    """PAD-1876: a play began in silence - the runtime quiets the game's music, and the bed waited for phase 0.
+    Now the opening clip starts the first phase's bed, and that phase lets it play on (no second cue)."""
+    doc = example()
+    comp, events, cues, _end = cues_of(doc, *golden_inputs()[:1])
+    names = comp.names["sounds"]
+    first_clip = [s for s, t, _a, _b, _c in events if t == 1][0]
+    first_phase = [s for s, t, _a, _b, _c in events if t == 3][0]
+    assert first_clip < first_phase
+    music = [(s, names[snd], op) for s, snd, op, _d, _f in cues if op != PLAY]
+    assert music[0] == (first_clip, "chase_music", MUSIC)
+    assert all(s != first_phase for s, _n, _op in music)
+    # a flow that opens on a phase starts the bed at that phase, as before
+    doc = example()
+    first = next(c for c in doc["flow"]["cards"] if c["id"] == doc["flow"]["start"])
+    doc["flow"]["start"] = first["then"]                      # no opening clip: the bed at the phase, as before
+    doc["flow"]["cards"].remove(first)
+    _c, events, cues, _end = cues_of(doc, *golden_inputs()[:1])
+    first_phase = [s for s, t, _a, _b, _c in events if t == 3][0]
+    assert [s for s, _snd, op, _d, _f in cues if op != PLAY][0] == first_phase
 
 
 def test_a_phase_tried_again_and_a_next_phase_on_the_same_bed_play_on():

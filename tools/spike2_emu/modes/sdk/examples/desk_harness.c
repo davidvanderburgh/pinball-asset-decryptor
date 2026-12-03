@@ -118,6 +118,7 @@ static const struct { const char *name; int id; } EVENTS[] = {
     { "game_start", 0x4d }, { "ball_start", 0x25 }, { "ball_end", 0x34 }, { "bonus_start", 0x27 },
     { "bonus_end", 0x28 }, { "tilt_warning", 0xc8 }, { "tilt", 0xc6 }, { "game_over", 0x47 },
     { "skill_shot", 0xd0 }, { "multiball_start", 0xd1 }, { "multiball_end", 0xd2 },
+    { "mystery_award", 0xd3 },   /* PAD-1876: the game's mystery award (PAD-1715: a port's `event mystery_award`) */
 };
 #define N_EVENTS (int)(sizeof EVENTS / sizeof EVENTS[0])
 

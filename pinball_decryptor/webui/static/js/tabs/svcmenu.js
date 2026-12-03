@@ -155,10 +155,10 @@ function Rows({ s, menu }) {
 // Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the character
 // limits you define" - a page picker and a name for each setting, and the pages under Custom Code to rename, reorder
 // and remove. Names are kept as typed and sent when the box is left (or Enter).
-function NameBox({ value, placeholder, max, onSave, title, focus }) {
+function NameBox({ value, placeholder, max, onSave, title, focus, onClose }) {
   const [v, setV] = useState(value || "");
   useEffect(() => { setV(value || ""); }, [value]);
-  const save = () => { if ((v || "") !== (value || "")) onSave(v); };
+  const save = () => { if ((v || "") !== (value || "")) onSave(v); else if (onClose) onClose(); };
   return html`<span class="sm-name">
     <input type="text" value=${v} maxLength=${max} placeholder=${placeholder} title=${title}
       ref=${(el) => {
@@ -256,13 +256,18 @@ function FolderIcon() {
       fill="none" stroke="currentColor" stroke-width="1.4" /></svg>`;
 }
 
+let editEnded = 0;
+
 function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
   if (editing) {
     // Simon (2026-12-03: "When I try and edit this - I cant although I can retype?"): the box opens with the name as it
     // shows, to edit - not empty with the name greyed in; left as PAD's own name, it stays PAD's (no name of the owner's)
-    return html`<${NameBox} focus=${true} value=${value || placeholder} placeholder=${placeholder} max=${max}
-      title=${`Up to ${max} characters`}
-      onSave=${(v) => { onSave(v === placeholder && !value ? "" : v); onEdit(false); }} />`;
+    // Simon (2026-12-03: "when editing a folder or item - don't let the view jump to the service display"): clicks in
+    // the box stay in it, and a click that ends the edit does not open the machine screen
+    return html`<span class="mm-edit" onClick=${(e) => e.stopPropagation()} onMouseDown=${(e) => e.stopPropagation()}>
+      <${NameBox} focus=${true} value=${value || placeholder} placeholder=${placeholder} max=${max}
+      title=${`Up to ${max} characters`} onClose=${() => { editEnded = Date.now(); onEdit(false); }}
+      onSave=${(v) => { editEnded = Date.now(); onSave(v === placeholder && !value ? "" : v); onEdit(false); }} /></span>`;
   }
   // Simon (2026-12-02): "Click in the panels in all cases to let the user rename"
   return html`<span class="mm-name" title=${`${value || placeholder}: click to rename`} onClick=${(e) => { e.stopPropagation(); onEdit(true); }}>
@@ -684,6 +689,7 @@ function MenuMap({ lay, onOpen }) {
     return canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside") || canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "before") ? "can" : "full";
   };
   const openFor = (to) => {
+    if (edit || Date.now() - editEnded < 400) return;        // renaming: stay on the map (Simon, 2026-12-03)
     const [kind, id] = to.split(":");
     if (kind === "root") onOpen(id === "custom" ? null : { level: id });
     else { const p = byId(id); if (p && p.category != null) onOpen(p.category); }

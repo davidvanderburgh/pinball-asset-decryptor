@@ -221,12 +221,12 @@ HEALTH = ('# pad_health 1 start 1796000000 godzilla_le 1.16 cores=4 memtotal=100
           'm 1796000010 calls=600 us=60000 max=%d over=%d refused=0 logs=0 heap=%d name=frenzy\n') * 1
 
 
-def health(temp=55000, wifi=-50, free=400000, top=900, over=0, heaps=(0, 0, 0)):
+def health(temp=55000, wifi=-50, free=400000, top=900, over=0, heaps=(0, 0, 0), name='frenzy', tops=None):
     out = '# pad_health 1 start 1796000000 godzilla_le 1.16 cores=4 memtotal=1000000\n'
     for i, h in enumerate(heaps):
         out += 's %d temp=%d wifi=%d drops=0 disk=/dump:%d/500000\n' % (1796000010 + i * 10, temp, wifi, free)
-        out += 'm %d calls=600 us=60000 max=%d over=%d refused=0 logs=0 heap=%d name=frenzy\n' % (
-            1796000010 + i * 10, top, over, h)
+        out += 'm %d calls=600 us=60000 max=%d over=%d refused=0 logs=0 heap=%d name=%s\n' % (
+            1796000010 + i * 10, tops[i] if tops else top, over, h, name)
     return {'dump/pad_health': out.encode()}
 
 
@@ -238,6 +238,31 @@ def test_a_slow_mode_and_a_mode_keeping_memory():
     assert rules(ev_of([], files=health(top=20000))) == ['mode-slow']
     assert rules(ev_of([], files=health(over=200))) == ['mode-slow']
     assert rules(ev_of([], files=health(heaps=(0, 3 << 20, 6 << 20)))) == ['mode-memory']
+
+
+def test_attract_recordings_are_not_games():
+    # the machine on in attract with PAD's runtime: a recording with no game start (rig proof, PAD-1793)
+    def attract(i):
+        name, blob = game(i, mods=False, skip=PLAY)
+        e = text('E', '/games/godzilla_le/game')
+        return name, blob.replace(e, e + text('G', 'godzilla_le 1.16'), 1)
+    games = [game(i) for i in range(4)] + [attract(i) for i in range(4, 8)]
+    ev = ev_of(games)
+    assert [g.played for g in ev.games] == [True] * 4 + [False] * 4
+    assert C.games_line(ev) == "Checked 4 recorded games, all with PAD's modes on."
+    # silent in the four newest recordings, but those were attract: no dead switches
+    assert C.check(ev) == []
+    # a recording without PAD's runtime may be a stock game: it counts
+    assert C.games_line(ev_of([game(0), game(1, mods=False)])) == (
+        "Checked 2 recorded games, 1 with PAD's modes on and 1 without.")
+
+
+def test_one_slow_call_at_a_busy_moment_is_not_a_slow_mode():
+    # the library sweep: one 18 ms call as a clean Godzilla game started, on a busy emulator
+    assert rules(ev_of([], files=health(tops=(2072, 18289, 1176)))) == []
+    assert rules(ev_of([], files=health(tops=(900, 60000, 900)))) == ['mode-slow']
+    f = C.check(ev_of([], files=health(top=20000, name='mode')))[0]
+    assert f.title == "PAD's modes are slow" and f.means.startswith("Most likely PAD's modes do too much")
 
 
 def test_heat_card_and_wifi():

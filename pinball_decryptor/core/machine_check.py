@@ -60,7 +60,9 @@ CHATTER_BURSTS = 3
 EJECT_FOLLOW_MS = 4000
 EJECT_MISSES = 2
 #: a mode is slow when its longest call passes this, or this share of its calls pass 2 ms
-SLOW_MAX_US = 16000
+SLOW_MAX_US = 16000            # a call this long, in 2+ of the 10 s samples (one alone: a busy moment, PAD-1793 sweep)
+SLOW_SPIKES = 2
+SLOW_ONCE_US = 50000           # or once this long: three frames, a stutter a player sees
 SLOW_OVER_SHARE = 0.05
 #: a mode keeps memory when what it keeps grows by this much over the samples
 HEAP_GROWS = 4 << 20
@@ -90,6 +92,14 @@ class Game:
     runtime: bool = False                     # PAD's mode library was in this game
     modes: set = field(default_factory=set)   # the PAD modes that ran in it
     label: str = ''
+    what: str = 'game'                        # flight_record.summary's: 'game', or 'session' (no game start marked)
+
+    @property
+    def played(self):
+        """A game was played in it: one the runtime marked, or a recording without PAD's runtime (the stock game
+        marks nothing, so it may be one). A recording where the runtime ran and marked no game start is the
+        machine on in attract or booting: not counted as a game, and not judged for its switches."""
+        return self.what == 'game' or not self.runtime
 
 
 @dataclass
@@ -136,7 +146,7 @@ def _game_of(name, blob):
         return None
     s = fr.summary(blob, name)
     g = Game(name=name, sessions=sessions, start=s.get('start') or 0, seconds=s.get('seconds') or 0,
-             title=s.get('title') or '', ending=s.get('ending') or '')
+             title=s.get('title') or '', ending=s.get('ending') or '', what=s.get('what') or 'game')
     for se in sessions:
         if se.texts.get('G') or fr.switch_ids(se):
             g.runtime = True
@@ -604,27 +614,38 @@ def _num(d, k):
     return int(v) if v.lstrip('-').isdigit() else None
 
 
+def _cap(t):
+    return t[:1].upper() + t[1:]
+
+
 def rule_mode_cost(ev):
     """A PAD mode over its tick budget, or keeping more and more memory, from the health numbers."""
     _samples, modes = _health_rows(ev)
     out = []
     for name, rows in modes.items():
         calls = sum(_num(r, 'calls') or 0 for r in rows)
-        top = max([_num(r, 'max') or 0 for r in rows] or [0])
+        tops = [_num(r, 'max') or 0 for r in rows]
+        top = max(tops or [0])
+        spikes = sum(1 for t in tops if t >= SLOW_MAX_US)
         over = max([_num(r, 'over') or 0 for r in rows] or [0])
-        if calls and (top >= SLOW_MAX_US or over >= max(5, calls * SLOW_OVER_SHARE)):
-            out.append(Finding('mode-slow', OURS, LOOK, 'The mode %s is slow' % name,
-                               'Its longest call took %.1f ms, and %s of %s took over 2 ms.' % (
+        # "mode" is the runtime's own name for the card's whole set of PAD modes
+        many = name == 'mode'
+        who = "PAD's modes" if many else 'the mode %s' % name
+        if calls and (spikes >= SLOW_SPIKES or top >= SLOW_ONCE_US or over >= max(5, calls * SLOW_OVER_SHARE)):
+            out.append(Finding('mode-slow', OURS, LOOK, '%s %s slow' % (_cap(who), 'are' if many else 'is'),
+                               'The longest call took %.1f ms, and %s of %s took over 2 ms.' % (
                                    top / 1000.0, _plural(over, 'call'), '{:,}'.format(calls)),
-                               'Most likely the mode %s does too much in one go, which can make the game stutter. '
-                               'Report it.' % name, []))
+                               'Most likely %s %s too much in one go, which can make the game stutter. '
+                               'Report it.' % (who, 'do' if many else 'does'), []))
         heaps = [_num(r, 'heap') for r in rows if _num(r, 'heap') is not None]
         if len(heaps) >= 3 and heaps[-1] - heaps[0] >= HEAP_GROWS and heaps[-1] >= max(heaps) * 0.9:
-            out.append(Finding('mode-memory', OURS, LOOK, 'The mode %s keeps more and more memory' % name,
-                               'Over %s it kept %.1f MB more, and did not give it back.' % (
-                                   _plural(len(heaps), 'sample'), (heaps[-1] - heaps[0]) / 1048576.0),
-                               'Most likely the mode %s leaks memory. A long session could run the machine out. '
-                               'Report it.' % name, []))
+            out.append(Finding('mode-memory', OURS, LOOK, '%s %s more and more memory' % (
+                                   _cap(who), 'keep' if many else 'keeps'),
+                               'Over %s %s kept %.1f MB more, and did not give it back.' % (
+                                   _plural(len(heaps), 'sample'), 'they' if many else 'it',
+                                   (heaps[-1] - heaps[0]) / 1048576.0),
+                               'Most likely %s %s memory. A long session could run the machine out. '
+                               'Report it.' % (who, 'leak' if many else 'leaks'), []))
     return out
 
 
@@ -724,7 +745,7 @@ def rule_board_faults(ev):
 
 def _playing(ev):
     """The games long enough to judge switches by, oldest first."""
-    return [g for g in ev.games if g.seconds >= QUIET_MIN_S]
+    return [g for g in ev.games if g.played and g.seconds >= QUIET_MIN_S]
 
 
 def rule_switches(ev):
@@ -902,16 +923,17 @@ def rule_only_with_mode(ev):
             elif e.kind in (fr.FAULT, fr.FAULTS):
                 kinds.add('board faults')
         return kinds
-    marked = [(g, faulted(g)) for g in ev.games]
-    modes = sorted({m for g in ev.games for m in g.modes})
+    games = [g for g in ev.games if g.played]
+    marked = [(g, faulted(g)) for g in games]
+    modes = sorted({m for g in games for m in g.modes})
     out = []
     for kind in ('a crash', 'a hang', 'board faults'):
         bad = [g for g, k in marked if kind in k]
         if len(bad) < WITH_MODE_GAMES:
             continue
         for mode in modes:
-            with_m = [g for g in ev.games if mode in g.modes]
-            without = [g for g in ev.games if mode not in g.modes]
+            with_m = [g for g in games if mode in g.modes]
+            without = [g for g in games if mode not in g.modes]
             if (all(mode in g.modes for g in bad) and len(without) >= WITHOUT_MODE_GAMES
                     and not any(kind in k for g, k in marked if g in without)):
                 out.append(Finding('only-with-mode', OURS, SERIOUS, '%s only with the mode %s' % (
@@ -945,8 +967,8 @@ def check(ev):
 
 def games_line(ev):
     """One sentence on what was checked: how many games, and how many with PAD's modes on."""
-    n = len([g for g in ev.games if g.sessions])
-    with_mods = sum(1 for g in ev.games if g.runtime)
+    n = len([g for g in ev.games if g.sessions and g.played])
+    with_mods = sum(1 for g in ev.games if g.sessions and g.played and g.runtime)
     if not n:
         return 'There are no recorded games to check.'
     said = 'Checked %s' % _plural(n, 'recorded game')

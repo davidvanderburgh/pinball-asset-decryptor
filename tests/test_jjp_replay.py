@@ -155,6 +155,10 @@ def test_the_feeder_lays_down_the_state_then_feeds_in_time(feeder, tmp_path, mon
     now = [1000.0]
     monkeypatch.setattr(feeder, "time", types.SimpleNamespace(
         monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + max(0.0, s))))
+    # feed() takes its clock as arguments, bound when the module loads (PAD-1828): hand it the virtual one too
+    real_feed = feeder.feed
+    monkeypatch.setattr(feeder, "feed", lambda *a, **kw: real_feed(
+        *a, clock=feeder.time.monotonic, sleep=feeder.time.sleep, **kw))
 
     class Shm:
         inverted = frozenset([(9, 9)])

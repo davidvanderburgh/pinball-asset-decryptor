@@ -215,7 +215,6 @@ const SET_UP_WHERE = {
   alt_pick: "switch co-op play on (Play options > Co-op & Teams)",
   coop_awards: "choose the awards on Play options > Co-op & Teams (Awards...)",
   coop_pick_time: "switch on the character pick on Play options > Co-op & Teams (Characters...)",
-  coop_char_bonus: "switch on the characters on the bonus on Play options > Co-op & Teams (Characters...)",
   prolonged_comp: "tick Prolonged Competition on the Play options tab",
 };
 // Simon (2026-12-02): "Settings has ALL unused settings in it. Lets colour them all red with dotted lines but keep the

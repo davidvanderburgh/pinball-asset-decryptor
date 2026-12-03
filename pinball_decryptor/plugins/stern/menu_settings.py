@@ -113,13 +113,12 @@ BOOT_TIMER = "boot_timer"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
 GAME_HISTORY = "game_history"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
-#: the awards after a co-op game), CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`), CHARACTER ON BONUS (Off / On,
-#: the teammate's character on the End of Ball Bonus) - coop.cfg ``awards_row`` / ``pick_row`` / ``bonus_row`` - and
-#: PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause, the fifth, is the game's
-#: own ALLOW INACTIVITY TO PAUSE TIMERS, which the runtime already obeys
+#: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
+#: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
+#: game's own ALLOW INACTIVITY TO PAUSE TIMERS, which the runtime already obeys; CHARACTER ON BONUS was taken out again
+#: (Simon, 2026-12-03: "Please remove the setting")
 COOP_AWARDS = "coop_awards"
 COOP_PICK_TIME = "coop_pick_time"
-COOP_CHAR_BONUS = "coop_char_bonus"
 PROLONGED_COMP = "prolonged_comp"
 #: each setting of ours: the adjustment it takes over, its descriptor caption, its row caption and
 #: the menu category whose page lists it. EDITION sits on Attract Mode (16), beside the game's own
@@ -150,7 +149,6 @@ SETTINGS = {
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
-    COOP_CHAR_BONUS: (None, "CHARACTER ON BONUS", "Character On Bonus", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
 }
 

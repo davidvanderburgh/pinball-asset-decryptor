@@ -58,8 +58,6 @@ SETTINGS = (
     ("coop_pick_time", "Character Pick Time", "How long a player has to pick a character: 15 to 90 seconds, or 0 for "
                                               "no limit. It starts at the time set on Play options > Co-op & Teams "
                                               "(Characters...)."),
-    ("coop_char_bonus", "Character On Bonus", "Lets the operator switch off the teammate's character on the End of "
-                                              "Ball Bonus. Set it up on Play options > Co-op & Teams (Characters...)."),
     ("prolonged_comp", "Prolonged Competition", "Lets the operator take Prolonged Competition off the start menu. "
                                                 "Off: it is not offered, and a running one ends at the next game. Set "
                                                 "it up on the Play options tab."),
@@ -756,7 +754,7 @@ def _switched_off(key, project):
     """The ``wanted()`` of a setting switched off on its own tab (Handicap, Colour Blind, Spoken Scores), for its values."""
     from ...plugins.stern import engine as E
     try:
-        if key in ("coop_awards", "coop_char_bonus", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
+        if key in ("coop_awards", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
             return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
         if key == "coop_pick_time":
             from ...plugins.stern import coop_play as CP
@@ -782,8 +780,8 @@ def _counted(keys, lay):
 
 
 def _extra_set_up(project, key):
-    """Simon (2026-12-03): whether the project has what CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS or
-    PROLONGED COMPETITION switches."""
+    """Simon (2026-12-03): whether the project has what CO-OP AWARDS, CHARACTER PICK TIME or PROLONGED COMPETITION
+    switches."""
     try:
         if key == "prolonged_comp":
             from ...plugins.stern import prolonged_comp as PCo

@@ -449,12 +449,12 @@ def alt_rows(project):
 
 #: Simon (2026-12-03: "All five co-op settings please"): the co-op settings with a service menu row of their own, each
 #: ticked on its own on the Service menu tab; coop.cfg names each row's value (pad_mode_runtime.c coop.awards_row,
-#: pick_row, bonus_row). A ticked row with nothing behind it (no awards, no character pick) is a placeholder.
-EXTRA_KEYS = ("coop_awards", "coop_pick_time", "coop_char_bonus")
-EXTRA_LINES = {"coop_awards": "awards_row", "coop_pick_time": "pick_row", "coop_char_bonus": "bonus_row"}
+#: pick_row). A ticked row with nothing behind it (no awards, no character pick) is a placeholder. CHARACTER ON BONUS
+#: was taken out again (Simon, 2026-12-03: "Please remove the setting")
+EXTRA_KEYS = ("coop_awards", "coop_pick_time")
+EXTRA_LINES = {"coop_awards": "awards_row", "coop_pick_time": "pick_row"}
 AWARDS_ROW_HELP = "On: co-op games end with the awards"
 PICK_ROW_HELP = "Seconds to pick a character. 0 no limit"
-BONUS_ROW_HELP = "On: the teammate's character shows on the bonus"
 #: CHARACTER PICK TIME's values: 0 (no limit), 15 ... 90 seconds (menu_settings.STEPS)
 PICK_ROW_STEP = 15
 PICK_ROW_VALUES = 90 // PICK_ROW_STEP + 1
@@ -462,7 +462,7 @@ PICK_ROW_VALUES = 90 // PICK_ROW_STEP + 1
 
 def extra_set_up(project, key):
     """Whether the project has what setting *key* of :data:`EXTRA_KEYS` switches (co-op on and awards ticked, a
-    character pick, the characters on the bonus)."""
+    character pick)."""
     try:
         if not load(project):
             return False
@@ -473,7 +473,7 @@ def extra_set_up(project, key):
         chars = load_characters(project)
         if not (chars.get("pick") and chars.get("list")):
             return False
-        return key == "coop_pick_time" or (key == "coop_char_bonus" and bool(chars.get("bonus")))
+        return key == "coop_pick_time"
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: not set up
         return False
 
@@ -492,8 +492,7 @@ def extra_rows(project):
     from . import service_menu as SM
     on = SM.load(project)["on"] if project else []
     rows = {"coop_awards": (2, AWARDS_ROW_HELP, 2, {"onoff": True}),
-            "coop_pick_time": (PICK_ROW_VALUES, PICK_ROW_HELP, pick_row_default(project), {"from_zero": True}),
-            "coop_char_bonus": (2, BONUS_ROW_HELP, 2, {"onoff": True})}
+            "coop_pick_time": (PICK_ROW_VALUES, PICK_ROW_HELP, pick_row_default(project), {"from_zero": True})}
     return [(k,) + rows[k] for k in EXTRA_KEYS if k in on and extra_set_up(project, k)]
 
 

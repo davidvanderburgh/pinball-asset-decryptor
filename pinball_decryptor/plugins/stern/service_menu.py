@@ -89,7 +89,7 @@ def wanted(project, honour_off=True):
         jobs.append(E._OnlineCoopMenu(log))
     if HISTORY_KEY in on_keys(project):                 # PAD-1790: GAME HISTORY
         jobs.append(E._GameHistoryMenu(log))
-    # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS, PROLONGED COMPETITION - ticked, set up
+    # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION - ticked, set up
     jobs += E._extra_row_jobs(project, log)
     if honour_off:
         off = off_keys(project)
@@ -106,7 +106,7 @@ def wanted(project, honour_off=True):
 ENGINE_ORDER = ("music_mode", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style",
                 "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
-                "coop_char_bonus", "prolonged_comp")
+                "prolonged_comp")
 
 
 #: Simon: "in all cases I should be able to add service menu items for these things even if they don't work because
@@ -185,9 +185,8 @@ HISTORY_KEY = "game_history"
 #: Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): MODES AVAILABLE, DEFAULT STYLE and
 #: STYLE SELECTION, each ticked on its own (coop_play.ALT_KEYS), no ALTERNATIVE MODES row
 ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
-#: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME, CHARACTER ON BONUS
-#: (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
-EXTRA_KEYS = ("coop_awards", "coop_pick_time", "coop_char_bonus", "prolonged_comp")
+#: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
+EXTRA_KEYS = ("coop_awards", "coop_pick_time", "prolonged_comp")
 TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
@@ -230,7 +229,6 @@ DEFAULT_FOLDERS = (
     ("Players", ("handicap", "saved_progress", "prolonged_comp"), ()),
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
-                                                                                         "coop_char_bonus",
                                                                                          "coop_awards")))),
     ("Accessibility", ("colour_blind", "spoken_scores"), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),

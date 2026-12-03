@@ -85,3 +85,13 @@ PAD-1816: a title with no mode files logged no game events (the installer stoppe
 replay compared only the scores. With no modes the runtime now only watches: `watch_only` resolves the state, ball
 and balls-in-play getters and finds the game's modes, and `per_frame` runs on each frame with no modes of ours, so
 both sides log the same game-event lines. Logs from an older runtime say "only the scores are compared".
+
+PAD-1828: a replay can lose a press. PAD-1816's Wonka replay scored 10 less at ball 2 and 3,000 less at the end: the
+machine's trace has the G(U)M standup (switch 71) pressed 409 ms at 73.49 s into ball 2, the replay's own trace has no
+switch 71 at all, so the U was never lit and the GUM award of 3,000 went missing a ball later. Nothing else writes the
+input frame in a hidden run; a stall of the feeder (its state and ctl files are on the Windows drive) or of the game
+had put the press and its release back to back. `jjpreplay.feed` now holds a switch's next edge until the game has
+read the frame since its last one (`READS_PER_EDGE`, the driver's read count over all boards) and it has kept its state
+as long as on the machine (at most `HOLD_MAX_S`); the other switches go on in their time meanwhile, and the files are
+handled by a side thread. The feeder ends with "fed N of N edges, latest X ms after its time; K held until the game had
+read the one before".

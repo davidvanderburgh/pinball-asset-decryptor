@@ -160,18 +160,20 @@ def _memory_estimate(project, slots, modes, mturns, turns, assign, juke, uses=No
     # PAD-1797: the attract items' sounds go into sound banks of their own (engine
     # _aclip_bank_entries), each as long as its item stays up and at its carrier's one channel (a
     # spoken word's request); an owner's meter read 2,040 of 2,182 MB while the Write refused
-    banked.extend(_attract_sounds(project, dur))
+    # (in banks of their own, none of them held in a game: memory_budget.estimate)
+    attract = _attract_sounds(project, dur)
     # PAD-1744: the banks image.bin can name on the project's card, the other limit Write has
-    names = None
+    names = moved = None
     try:
         from ...plugins.stern import mode_project as _MP
         card = _MP.project_card(project)
         if card is not None and card.image and os.path.isfile(card.image):
             names = _MB.bank_names(card.image)
+            moved = _MB.bank_names_moved(card.image)
     except Exception:                                       # noqa: BLE001 - left out
-        names = None
+        names = moved = None
     est = _MB.estimate(stock, banked, credit=credit, grow=grow, vendor=list(vendor.values()),
-                       names=names)
+                       names=names, attract=attract, moved=moved)
     est["unplayed"] = [(os.path.basename(rel), n) for rel, n in sorted(unplayed.items())]
     return est
 def _attract_sounds(project, dur):

@@ -403,6 +403,15 @@ def _isolate_pad_ssh_key(tmp_path_factory):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def _isolate_maker_key(tmp_path_factory):
+    """PAD-1794: a mode maker's key (core/machine_cloud.py) lives beside settings.json; a build reads it for the
+    card's makers list, so a test would otherwise see (or make) the developer's own."""
+    from pinball_decryptor.core import machine_cloud
+    d = tmp_path_factory.mktemp("maker_key")
+    machine_cloud._maker_path = lambda: str(d / "pad_maker.key")
+
+
+@pytest.fixture(scope="session", autouse=True)
 def _no_announce_questions():
     """PAD-1627: no test puts the "which PAD machines are here?" question to the developer's real network (a test
     that wants answers patches ``machine_scan.announced``)."""

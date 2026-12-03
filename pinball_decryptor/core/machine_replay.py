@@ -34,6 +34,7 @@ import zipfile
 TRACE_NAMES = ("dump/pad_input_trace.1", "dump/pad_input_trace")
 #: PAD-1813: the flight recorder's two files, oldest first (core/flight_record.py reads them)
 FLIGHT_NAMES = ("dump/pad_flight.1", "dump/pad_flight")
+HISTORY_FILE = re.compile(r"^\d{10}-\d{3}\.(part|rec|crash|cut)$")
 MODE_LOG = "dump/mode.log"
 BUILD = "usr/local/codeselect/build.json"
 PADMODE = "padmode.txt"
@@ -292,6 +293,9 @@ def read_logs(path):
             padmode = text(PADMODE)
             chip = chip_image(z.read(NVRAM_COPY)) if NVRAM_COPY in names else None
             flight_blobs = [z.read(n) for n in FLIGHT_NAMES if n in names]
+            # PAD-1792: Grab logs packs the game history (PAD-1790) too; its files carry every game since
+            flight_blobs += [z.read(n) for n in sorted(names) if n.startswith("dump/pad_history/")
+                             and HISTORY_FILE.match(n[len("dump/pad_history/"):])]
     except (OSError, zipfile.BadZipFile):
         raise ReplayError("That is not a logs zip (Grab logs on the Network tab makes one) or the pad_logs folder "
                           "PAD puts on a Spooky machine's USB stick.") from None

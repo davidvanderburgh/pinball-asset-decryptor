@@ -5633,6 +5633,14 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
         for arc, path, _size, _media in files:
             if arc not in skip:
                 z.write(path, arc)
+        # PAD-1794: a mode carries its maker's public id, so a machine that shares crashes with makers can tell
+        # them; one made here gets this PC's when its maker turned that on (a mode loaded from someone keeps theirs)
+        from ...core import machine_cloud as _MC
+        own = _MC.maker_id()
+        if own:
+            for slug in want:
+                if not _MC.read_maker_id(mode_folder(project, slug)):
+                    z.writestr("%s/%s/%s" % (MODES_DIRNAME, slug, _MC.MAKER_FILE), own + "\n")
     return want
 
 

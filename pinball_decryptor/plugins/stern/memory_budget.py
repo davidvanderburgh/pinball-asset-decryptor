@@ -41,7 +41,8 @@ def pcm_bytes(seconds, channels):
     return int(round(max(0.0, float(seconds or 0.0)) * RATE)) * max(1, int(channels or 1)) * 2
 
 
-def estimate(stock, banked=(), credit=0, grow=0, vendor=(), names=None):
+def estimate(stock, banked=(), credit=0, grow=0, vendor=(), names=None, attract=(),
+             moved=None):
     """The memory the game will hold at most: *stock* ``image.bin``'s bytes as shipped, *banked*
     ``[(name, bytes)]`` the sounds that go into the app's sound banks, *credit* the bytes of the
     game's own recordings those replace (they come out of ``image.bin``), *grow* what ``image.bin``
@@ -58,15 +59,24 @@ def estimate(stock, banked=(), credit=0, grow=0, vendor=(), names=None):
     an owner kept inside it twice and Write still refused "need 37 sound banks, image.bin can
     name only 35 more". Over *names*, the banks are made bigger, 1 MB at a time up to each
     channel's share of the room, as the build does (``engine._plan_sound_banks``, PAD-1089), and
-    ``names`` / ``bank_n`` say how many it names and how many the sounds still need."""
+    ``names`` / ``bank_n`` say how many it names and how many the sounds still need.
+
+    PAD-1797: *attract* ``[(name, bytes)]`` are the attract items' sounds: they share banks only
+    with each other, and the game stops them when a game begins, so a game holds none of their
+    banks and attract one at a time. *moved* is how many banks the header can name with its
+    fragment table moved (:func:`bank_names`): when banks made bigger to share *names* would hold
+    more memory, the Write keeps them their own size and moves the table instead."""
     image = max(0, int(stock) - int(credit) + int(grow))
     game, room, chans = SB.room_beside(vendor)
-    units = sorted(((str(n), int(b)) for n, b in banked if int(b) > 0), key=lambda u: -u[1])
+
+    def _units(xs):
+        return sorted(((str(n), int(b)) for n, b in xs if int(b) > 0), key=lambda u: -u[1])
+    units, acl = _units(banked), _units(attract)
     limit = min(SB.BANK_SLICE, max(0, room - image) // chans)
 
-    def _pack(at):
+    def _pack1(us, at):
         alone, shared = [], []
-        for _n, b in units:
+        for _n, b in us:
             if b > at:
                 alone.append(b)
                 continue
@@ -77,15 +87,31 @@ def estimate(stock, banked=(), credit=0, grow=0, vendor=(), names=None):
             else:
                 shared.append(b)
         return sorted(alone + shared, reverse=True)
-    banks = _pack(limit)
-    if names is not None and len(banks) > names:
+
+    def _pack(at):
+        return _pack1(units, at), _pack1(acl, at)
+
+    def _live(packed):
+        g, a = packed
+        return max(sum(g[:chans]), sum(g[:chans - 1]) + (a[0] if a else 0))
+
+    def _n(packed):
+        return len(packed[0]) + len(packed[1])
+    packed = _pack(limit)
+    if names is not None and _n(packed) > names:
+        base = packed
         share = min(SB.MAX_BANK_BYTES, max(0, room - image) // chans)
         at = limit
-        while at < share and len(banks) > names:
+        while at < share and _n(packed) > names:
             at = min(share, at + 1_000_000)
-            banks = _pack(at)
-    live = sum(banks[:chans])
+            packed = _pack(at)
+        if (moved is not None and _n(base) <= moved and _n(packed) <= names
+                and image + _live(packed) + game > SB.MAPPED_MAX):
+            packed, names = base, moved
+    banks = sorted(packed[0] + packed[1], reverse=True)
+    live = _live(packed)
     total = image + live + game
+    units = sorted(units + acl, key=lambda u: -u[1])
     return {"image": image, "banks": banks, "chans": chans, "live": live, "game": game,
             "game_n": len([b for b in vendor or () if int(b) > 0]), "total": total,
             "cap": SB.MAPPED_MAX, "left": SB.MAPPED_MAX - total,
@@ -114,7 +140,9 @@ def bank_names(card_image):
         with open(engine._lp(card_image), "rb") as f:
             reader, _fw, img = engine._locate(f, parts)
             if img is not None:
-                _c, ids, room = SB.category_slots(reader.read_range(img, 0, 0x200))
+                head = reader.read_range(img, 0, 0x200)
+                _c, ids, room = SB.category_slots(head)
+                more = SB.moved_table_room(head) - room
                 named = {int(i) for i in ids}
                 ours = 0
                 for path, _i, node in reader.iter_regular_files(min_size=1):
@@ -128,14 +156,29 @@ def bank_names(card_image):
                                          int(node["size"])):
                         ours += 1
                 got = room + ours
+                _MOVED[key] = got + max(0, more)
     except Exception:                                   # noqa: BLE001 - the meter leaves it out
         got = None
     _NAMES[key] = got
     return got
 
 
+def bank_names_moved(card_image):
+    """PAD-1797: :func:`bank_names` with ``image.bin``'s fragment table moved to its end
+    (:func:`.spike2.soundbank.moved_table_room`, PAD-1715), or None."""
+    import os
+    bank_names(card_image)
+    try:
+        st = os.stat(card_image)
+    except (OSError, TypeError, ValueError):
+        return None
+    return _MOVED.get((os.path.abspath(card_image), st.st_size, st.st_mtime_ns))
+
+
 #: bank_names' answers by (card, size, mtime)
 _NAMES = {}
+#: bank_names_moved's answers by (card, size, mtime)
+_MOVED = {}
 
 
 def minutes(nbytes, channels=2):
@@ -198,7 +241,8 @@ def words(est):
                                             if over else "")],
         {"sec": "What counts"},
         ["Main sound file", "%s MB, held all the time (image.bin)" % _mb(est["image"])],
-        ["This card's banks", ("%s MB: the %d biggest of %d" % (_mb(est["live"]), chans, n)
+        ["This card's banks", ("%s MB: the %d biggest that play at once, of %d"
+                               % (_mb(est["live"]), chans, n)
                                if n > chans else "%s MB: %d bank%s" % (_mb(est["live"]), n,
                                                                        "" if n == 1 else "s"))
          if n else "none"],
@@ -245,7 +289,9 @@ def words(est):
     lines += [{"sec": "How it works"},
               {"li": "The machine holds the main sound file in memory all the time."},
               {"li": "Beside it, every sound bank it is playing a sound from, up to %d at once "
-                     "(one for each sound channel)." % SB.SOUND_CHANNELS}]
+                     "(one for each sound channel)." % SB.SOUND_CHANNELS},
+              {"li": "Attract songs stop when a game starts, so they never count beside a "
+                     "game's songs."}]
     if est["game"]:
         lines.append({"li": "This game ships sound banks of its own: its biggest takes one of "
                             "those places."})

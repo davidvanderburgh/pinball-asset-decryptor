@@ -317,7 +317,7 @@ class OpenPartition:
 def _app_stern():
     """The app's own spike3.py + ext4.py (pinball_decryptor/plugins/stern),
     loaded as a bare package so none of the app's other imports come along;
-    spike3.py finds luks_otp.py (stern-spike-3/tools) beside the app."""
+    spike3.py finds luks_otp.py (tools/stern-spike-3/tools) beside the app."""
     import importlib
     import types
     if "pad_s3_stern" not in sys.modules:

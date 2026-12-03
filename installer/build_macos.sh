@@ -24,10 +24,10 @@ iconutil -c icns "$ICONSET" -o "$SCRIPT_DIR/build/icon.icns"
 # --- PyInstaller build --------------------------------------------------
 echo "Running PyInstaller..."
 cd "$ROOT_DIR"
-# Install the FULL runtime dep set (requirements.txt: unicorn / capstone /
+# Install the FULL runtime dep set (requirements/requirements.txt: unicorn / capstone /
 # numpy / zstandard / pycryptodome / Pillow) PLUS the build-only extras
 # (pyinstaller, the UnityPy/fsb5/pyogg Godot-asset libs) and faster-whisper.
-# This MUST stay in sync with requirements.txt -- if a runtime dep isn't
+# This MUST stay in sync with requirements/requirements.txt -- if a runtime dep isn't
 # installed here, PyInstaller's --collect-all / import analysis below collects
 # nothing and the frozen .app silently ships without it.  Stern audio was
 # dead-on-arrival on macOS for exactly this reason: the build installed
@@ -121,7 +121,7 @@ pyinstaller \
     `# build_linux.sh); luks_otp.py is also what the app's own Spike 3` \
     `# decryption loads, which no macOS build carried.` \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
-    --add-data "$ROOT_DIR/stern-spike-3/tools/luks_otp.py:stern-spike-3/tools" \
+    --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3_keys.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/ext4.py:pinball_decryptor/plugins/stern" \
@@ -192,10 +192,10 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/cgc/vm_cgc_runtime.h:pinball_decryptor/plugins/cgc" \
     `# Spike 3 LUKS2 verifier/decryptor: stern/spike3.py loads it by path at run` \
     `# time (_luks_otp(), four parents up from the plugin then` \
-    `# stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
+    `# tools/stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
     `# throws without it. It lives outside the package; ship it at the exact` \
     `# _MEIPASS-relative path _luks_otp() rebuilds.` \
-    --add-data "$ROOT_DIR/stern-spike-3/tools/luks_otp.py:stern-spike-3/tools" \
+    --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/crypto.py:pinball_decryptor/plugins/jjp" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/crypto_v3.py:pinball_decryptor/plugins/jjp" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/filelist.py:pinball_decryptor/plugins/jjp" \

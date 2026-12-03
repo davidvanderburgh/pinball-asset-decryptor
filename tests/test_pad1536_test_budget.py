@@ -301,7 +301,7 @@ def test_eligibility():
     assert testpick.graph_eligible(*_why("pinball_decryptor/app.py"))
     assert testpick.graph_eligible(*_why("tools/spike3_emu/mks3multi.py"))
     assert testpick.graph_eligible(*_why("installer/build_linux.sh"))
-    for hard in ("tests/conftest.py", "pytest.ini", "requirements.txt",
+    for hard in ("tests/conftest.py", "pytest.ini", "requirements/requirements.txt",
                  ".github/workflows/tests.yml",
                  "pinball_decryptor/__init__.py"):
         assert not testpick.graph_eligible(*_why(hard)), hard

@@ -14,7 +14,7 @@ web UI in [pinball_decryptor/webui/](../pinball_decryptor/webui/).
 ```bash
 git clone https://github.com/davidvanderburgh/pinball-asset-decryptor.git
 cd pinball-asset-decryptor
-pip install -r requirements.txt
+pip install -r requirements/requirements.txt
 pip install pycryptodome UnityPy fsb5 pyogg   # only needed for Spooky
 python -m pinball_decryptor
 ```
@@ -129,7 +129,7 @@ that manufacturer's `detect()` before persisting.
 ## Tests
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements/requirements-dev.txt
 pytest tests
 ```
 

@@ -156,7 +156,7 @@ def test_runs_on_main_when_a_key_input_changes():
     paths = on["push"]["paths"]
     key = _step(CACHES["jobs"]["windows"], uses="actions/cache@")["with"]["key"]
     hashed = re.findall(r"'([^']+)'", key[key.index("hashFiles("):])
-    for f in hashed + ["requirements.txt", "requirements-build.txt"]:
+    for f in hashed + ["requirements/requirements.txt", "requirements/requirements-build.txt"]:
         assert any(Path(f).match(p) for p in paths), f
     crons = [c["cron"] for c in on["schedule"]]
     # The bundled Python's key names the month: something must run on the 1st.

@@ -107,9 +107,9 @@ $cacheHit = $false
 if ($PythonCache) {
     $fpParts = @("python=$PythonVersion")
     foreach ($f in @($MyInvocation.MyCommand.Path,
-                     (Join-Path $ProjectDir "requirements.txt"),
-                     (Join-Path $ProjectDir "requirements-windows.txt"),
-                     (Join-Path $ProjectDir "requirements-ui.txt"))) {
+                     (Join-Path $ProjectDir "requirements/requirements.txt"),
+                     (Join-Path $ProjectDir "requirements/requirements-windows.txt"),
+                     (Join-Path $ProjectDir "requirements/requirements-ui.txt"))) {
         $fpParts += "$(Split-Path -Leaf $f)=$((Get-FileHash -Algorithm SHA256 $f).Hash)"
     }
     $fingerprint = $fpParts -join "`n"
@@ -180,14 +180,14 @@ if (-not $cacheHit) {
     & $pythonExe -m pip install --no-warn-script-location --target $sitePackages setuptools wheel 2>&1 | ForEach-Object { Write-Host "    $_" }
 
     # Runtime deps bundled into the app's isolated embeddable Python.  This MUST
-    # install the FULL runtime set from requirements.txt (Pillow / zstandard /
+    # install the FULL runtime set from requirements/requirements.txt (Pillow / zstandard /
     # pycryptodome / numpy / unicorn / capstone) -- the app uses ONLY this bundled
     # interpreter (its ._pth sandboxes it from any system Python), so anything
     # missing here is missing for the user with no fix: a manual `pip install` into
     # their own Python is invisible to the app.  That's exactly what bit a
     # fresh-install user whose system pip reported "already satisfied" while the
     # app still showed the Stern deps (unicorn/capstone/numpy) missing.  The extras
-    # below aren't in requirements.txt: UnityPy/fsb5/pyogg power Spooky's Unity
+    # below aren't in requirements/requirements.txt: UnityPy/fsb5/pyogg power Spooky's Unity
     # asset extraction; imageio-ffmpeg bundles a real ffmpeg.exe so Replace
     # Audio/Video format conversion + resampling work out of the box, with no
     # system install or PATH hunting -- find_ffmpeg() falls back to it and
@@ -198,7 +198,7 @@ if (-not $cacheHit) {
     # it works there (bundled Python + a functional elevated installer), so it's
     # kept out of the base installer for size; Mac/Linux bundle it because their
     # frozen apps can't install it later.  sounddevice is the Spike 2 emulator's
-    # SPEAKER, and it is here rather than in requirements.txt because only this
+    # SPEAKER, and it is here rather than in requirements/requirements.txt because only this
     # platform can use it: a WSL run serves the guest's PCM to a Windows Python
     # that opens the sound device directly, because WSLg's own audio hop is
     # measurably damaged (+16 dB of error).  Shipping it means a fresh install has
@@ -210,10 +210,10 @@ if (-not $cacheHit) {
     # written out inline in five places (three release jobs, build_linux.sh,
     # build_macos.sh and this line), which is how a dependency gets added to the
     # app on one platform only.  Both files pin exact versions - see their headers.
-    $reqFile = Join-Path $ProjectDir "requirements.txt"
-    $winFile = Join-Path $ProjectDir "requirements-windows.txt"
-    $uiFile = Join-Path $ProjectDir "requirements-ui.txt"
-    Write-Host "  Installing pinned deps from requirements.txt + requirements-windows.txt + requirements-ui.txt..."
+    $reqFile = Join-Path $ProjectDir "requirements/requirements.txt"
+    $winFile = Join-Path $ProjectDir "requirements/requirements-windows.txt"
+    $uiFile = Join-Path $ProjectDir "requirements/requirements-ui.txt"
+    Write-Host "  Installing pinned deps from requirements/requirements.txt + requirements/requirements-windows.txt + requirements/requirements-ui.txt..."
     $ErrorActionPreference = "Continue"
     & $pythonExe -m pip install --no-warn-script-location --target $sitePackages -r $reqFile -r $winFile -r $uiFile 2>&1 | ForEach-Object { Write-Host "    $_" }
     $ErrorActionPreference = "Stop"

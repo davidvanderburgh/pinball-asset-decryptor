@@ -4,7 +4,7 @@ r"""The emulator rigs import plugin leaf modules on a BARE interpreter.
 own pure-Python ext reader, and ``start.sh`` runs it with the WSL distro's
 ``python3`` — deliberately, because a rootfs full of symlinks cannot be
 written to a drvfs target.  That interpreter is whatever the distro shipped:
-stdlib and nothing else, no pip, no ``requirements.txt``.
+stdlib and nothing else, no pip, no ``requirements/requirements.txt``.
 
 Importing ``pinball_decryptor.plugins.stern.ext4`` runs the *package*
 ``__init__`` first, so while those entry points imported their manufacturer

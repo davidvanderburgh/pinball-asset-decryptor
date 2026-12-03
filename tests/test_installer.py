@@ -64,10 +64,10 @@ WINDOWS_BUILD = INSTALLER / "build.ps1"
 
 #: Every pinned requirement file in the repo, and which build each belongs to.
 REQ_FILES = {
-    "requirements.txt": "the app's own runtime dependencies",
-    "requirements-build.txt": "what the frozen Mac/Linux builds add",
-    "requirements-windows.txt": "what the Windows bundled Python adds",
-    "requirements-ui.txt": "the app window: pywebview and its web view backends",
+    "requirements/requirements.txt": "the app's own runtime dependencies",
+    "requirements/requirements-build.txt": "what the frozen Mac/Linux builds add",
+    "requirements/requirements-windows.txt": "what the Windows bundled Python adds",
+    "requirements/requirements-ui.txt": "the app window: pywebview and its web view backends",
 }
 _REQ_NAME_RE = re.compile(r"requirements(?:-[a-z]+)?\.txt")
 
@@ -96,7 +96,7 @@ def _declared_packages(script):
     src = script.read_text(encoding="utf-8", errors="replace")
     names = set()
     for fname in set(_REQ_NAME_RE.findall(src)):
-        f = REPO / fname
+        f = REPO / "requirements" / fname
         if f.is_file():
             names |= _requirement_names(f)
     # Anything still installed by name on a pip line, so a script that goes
@@ -407,18 +407,18 @@ def test_pyinstaller_build_installs_runtime_deps(script):
     --collect-all and import analysis can only collect what is INSTALLED in the
     build environment.  The v0.15.0 macOS DMG shipped with all four Stern
     prerequisites missing because the build installed a hardcoded list
-    (UnityPy/fsb5/pyogg/Pillow) that omitted the requirements.txt deps
+    (UnityPy/fsb5/pyogg/Pillow) that omitted the requirements/requirements.txt deps
     (unicorn/capstone/numpy) entirely — and a frozen bundle cannot be
     pip-fixed by the user, so the whole Stern audio feature was dead.
 
-    The build MUST install the runtime deps from requirements.txt (the single
+    The build MUST install the runtime deps from requirements/requirements.txt (the single
     source of truth) so the collect step actually has something to collect.
     """
     if not script.exists():
         pytest.skip(f"{script.name} not present in this checkout")
     src = script.read_text(encoding="utf-8", errors="replace")
-    assert "requirements.txt" in src, (
-        f"{script.name} must `pip install -r requirements.txt` so the frozen "
+    assert "requirements/requirements.txt" in src, (
+        f"{script.name} must `pip install -r requirements/requirements.txt` so the frozen "
         f"bundle includes the declared runtime deps (unicorn/capstone/numpy/"
         f"zstandard/...).  Installing a hardcoded subset is exactly what shipped "
         f"the v0.15.0 macOS DMG with every Stern prerequisite missing.")
@@ -516,7 +516,7 @@ def test_windows_build_installs_runtime_deps():
     The Windows app ships an isolated embeddable Python under {app}\\python;
     its bundled site-packages is the ONLY interpreter the app uses (the ._pth
     sandboxes it from any system Python).  build.ps1 must pre-install the
-    runtime deps from requirements.txt into that bundle -- otherwise a fresh
+    runtime deps from requirements/requirements.txt into that bundle -- otherwise a fresh
     install has no unicorn/capstone/numpy and Stern audio fails, and a user's
     manual `pip install` into their system Python can't help (wrong
     interpreter: pip reports "already satisfied" while the app still can't
@@ -525,8 +525,8 @@ def test_windows_build_installs_runtime_deps():
     if not WINDOWS_BUILD.exists():
         pytest.skip("build.ps1 not present in this checkout")
     src = WINDOWS_BUILD.read_text(encoding="utf-8", errors="replace")
-    assert "requirements.txt" in src, (
-        "build.ps1 must `pip install -r requirements.txt` into the bundled "
+    assert "requirements/requirements.txt" in src, (
+        "build.ps1 must `pip install -r requirements/requirements.txt` into the bundled "
         "Python so a fresh Windows install ships the runtime deps "
         "(unicorn/capstone/numpy/zstandard).  A hardcoded subset is what left "
         "Stern's deps out and pushed users to a wrong-interpreter manual pip.")
@@ -1532,7 +1532,7 @@ def test_windows_ships_and_repairs_the_emulator_speaker():
     its own at all.  It ships one: the bundled interpreter beside the app.
 
     BOTH SCRIPTS, because they answer for different machines.  build.ps1 seeds
-    a FRESH install (the extras list, not requirements.txt: this is the only
+    a FRESH install (the extras list, not requirements/requirements.txt: this is the only
     platform that can use it); install_prerequisites.ps1 is how an EXISTING
     install picks it up through the gear menu, which is exactly what the
     Emulate tab's notice now points at.
@@ -2836,18 +2836,18 @@ def test_a_distro_that_logs_in_as_somebody_is_not_touched(tmp_path, login, pad):
 
 def test_installers_ship_the_spike3_rig_and_luks_otp():
     """PAD-1090: the Spike 3 rig (tools/spike3_emu) and the LUKS2/OTP code the
-    app's Spike 3 decryption loads by path (stern-spike-3/tools/luks_otp.py)
+    app's Spike 3 decryption loads by path (tools/stern-spike-3/tools/luks_otp.py)
     ship in all three installers; the frozen builds also carry the readers
     the rig's card store loads by path."""
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[1]
     iss = (root / "installer" / "pinball_decryptor.iss").read_text(encoding="utf-8")
     assert r'"{#ProjectDir}\tools\spike3_emu\*"' in iss
-    assert r'"{#ProjectDir}\stern-spike-3\tools\luks_otp.py"' in iss
+    assert r'"{#ProjectDir}\tools\stern-spike-3\tools\luks_otp.py"' in iss
     for name in ("build_linux.sh", "build_macos.sh"):
         text = (root / "installer" / name).read_text(encoding="utf-8")
         for need in ("tools/spike3_emu:tools/spike3_emu",
-                     "stern-spike-3/tools/luks_otp.py:stern-spike-3/tools",
+                     "tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools",
                      "plugins/stern/spike3.py:pinball_decryptor/plugins/stern",
                      "plugins/stern/spike3_keys.py:pinball_decryptor/plugins/stern",
                      "plugins/stern/ext4.py:pinball_decryptor/plugins/stern"):

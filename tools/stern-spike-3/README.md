@@ -63,7 +63,7 @@ python tools/image_sound.py extract path/to/image.bin --out out/audio
 
 ```sh
 # prove the crypto + the decryptor work (no hardware, no Stern data)
-cd stern-spike-3 && python -m pytest tests/ -v
+cd tools/stern-spike-3 && python -m pytest tests/ -v
 python tools/luks_otp.py selftest
 
 # build an OTP-key extractor card from a Spike 3 image (see docs/KEY_EXTRACTION.md FIRST)

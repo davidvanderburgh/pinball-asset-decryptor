@@ -14,7 +14,7 @@ key itself.  Two halves:
 
 This only works on boards that do **not** enforce Raspberry Pi secure boot.  On
 an enforced board the patched card simply refuses to boot (harmless), and there
-is no software route - see ``stern-spike-3/docs/SPIKE3_SELF_EXTRACTOR_SCOPE.md``
+is no software route - see ``tools/stern-spike-3/docs/SPIKE3_SELF_EXTRACTOR_SCOPE.md``
 (the rootfs has no getty/login/remote-shell surface; enforced boards are
 DMA-only).  :data:`ENFORCED_BOARD_MESSAGE` is the honest result to show then.
 
@@ -34,7 +34,7 @@ class Spike3SelfExtractError(Exception):
     pass
 
 
-# The build tool ships under stern-spike-3/tools/ (outside the package).  Find it
+# The build tool ships under tools/stern-spike-3/tools/ (outside the package).  Find it
 # relative to the repo root, which is three levels up from this file
 # (pinball_decryptor/plugins/stern/ -> repo root).
 def _repo_root():
@@ -43,7 +43,7 @@ def _repo_root():
 
 
 def _tool_path():
-    p = os.path.join(_repo_root(), "stern-spike-3", "tools",
+    p = os.path.join(_repo_root(), "tools", "stern-spike-3", "tools",
                      "build_extractor_card.py")
     if not os.path.exists(p):
         raise Spike3SelfExtractError(

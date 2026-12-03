@@ -32,14 +32,14 @@ Early/service/dev units, or modules where secure boot was never fused, will boot
 unsigned/modified code. The existing **Method A** tool already does exactly the
 self-extract:
 
-- `stern-spike-3/tools/build_extractor_card.py` patches the initramfs so `/init`
+- `tools/stern-spike-3/tools/build_extractor_card.py` patches the initramfs so `/init`
   writes the key (read byte-for-byte as Stern does) to `OTP_KEY.TXT` on the FAT
   boot partition (p1) — readable on any PC. Game boot is otherwise unchanged.
 - No DMA, no shell, no SD surgery beyond swapping two files on a FAT partition.
   `--no-sig` + deleting `boot.sig` is also the definitive enforced-vs-not test.
-- On-board read is validated by `stern-spike-3/tools/spike3_otp_probe.sh`
+- On-board read is validated by `tools/stern-spike-3/tools/spike3_otp_probe.sh`
   (read-only; refuses a malformed/partial key rather than emitting a wrong one),
-  and the result verifies offline with `stern-spike-3/tools/luks_otp.py verify`.
+  and the result verifies offline with `tools/stern-spike-3/tools/luks_otp.py verify`.
 
 **Self-extractor work here is packaging/UX, not new mechanism**: turn Method A
 into a one-click PAD step (build card image → user boots → pull card → read

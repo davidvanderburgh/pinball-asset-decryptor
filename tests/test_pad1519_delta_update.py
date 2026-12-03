@@ -185,7 +185,7 @@ def test_the_file_list_is_read_from_the_installers_own_files_section(tmp_path):
     assert "pinball_decryptor/__init__.py" in files
     assert "pinball_decryptor/core/update_delta.py" in files
     assert "launcher.vbs" in files and "LICENSE" in files
-    assert "stern-spike-3/tools/luks_otp.py" in files
+    assert "tools/stern-spike-3/tools/luks_otp.py" in files
     assert "tools/rigboard.sh" in files
     assert files["python/Lib/a.py"] == os.path.join(str(py), "Lib", "a.py")
     # Excludes: no compiled files from the project, no rig pictures or

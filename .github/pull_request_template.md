@@ -8,6 +8,6 @@
 
 ## Checklist
 
-- [ ] Words shown in the app follow the style rules in CLAUDE.md.
+- [ ] Words shown in the app follow the style rules in .claude/CLAUDE.md.
 - [ ] No game code, audio, video or art from a manufacturer is included.
 - [ ] Any new tool the app needs is pinned and shipped prebuilt.

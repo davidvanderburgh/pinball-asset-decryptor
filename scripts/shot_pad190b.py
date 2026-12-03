@@ -50,7 +50,7 @@ def shoot(url, out, scratch):
     in webui_shot.py); otherwise the installed Edge in headless mode, which
     every Windows machine already has - a screenshot is all this needs, and
     the browser's own --screenshot does it without a dependency nobody
-    declared (there is no playwright in requirements-dev.txt)."""
+    declared (there is no playwright in requirements/requirements-dev.txt)."""
     if os.environ.get("PAD_PWLIB"):
         sys.path.insert(0, os.environ["PAD_PWLIB"])
     try:

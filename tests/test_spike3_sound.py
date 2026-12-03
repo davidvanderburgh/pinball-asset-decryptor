@@ -75,7 +75,7 @@ def test_decode_container_cancel(tmp_path):
 
 
 def test_tool_cli_loads_the_package_decoder(tmp_path):
-    tool = os.path.join(REPO, "stern-spike-3", "tools", "image_sound.py")
+    tool = os.path.join(REPO, "tools", "stern-spike-3", "tools", "image_sound.py")
     r = subprocess.run([sys.executable, tool, "selftest"],
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr

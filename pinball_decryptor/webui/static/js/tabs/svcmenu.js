@@ -311,6 +311,13 @@ function MenuMap({ lay, onOpen }) {
   const [names, setNames] = useState(lay.names || {});
   const [hist, setHist] = useState({ undo: [], redo: [] });
   useEffect(() => { setLocal(fresh()); setNames(lay.names || {}); }, [lay]);
+  // Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): Special
+  // Settings and Machine Settings take the owner's names (each in the room its name has on the machine); Adjustments'
+  // name is not in the game's table of page names, so it stays
+  const rootName = (id) => ((lay.roots || {})[id]) || ROOTS.find((r) => r.id === id).name;
+  const rootRoom = (id) => ((lay.root_room || {})[id]) || 0;
+  const rootPath = (id) => (id === "adjust" ? "Service menu › Adjustments"
+    : id === "machine" ? `Adjustments › ${rootName("machine")}` : `${rootName("machine")} › ${rootName("custom")}`);
   // Simon (2026-12-03): "a click away on a blank piece of background should deselect" - a press anywhere but on a
   // name or value box lets go of the one being changed (a name box saves what was typed as it closes)
   useEffect(() => {
@@ -353,8 +360,8 @@ function MenuMap({ lay, onOpen }) {
   const overflowAt = (n) => {
     const out = [];
     const chk = (keys, where) => keys.filter((k) => k !== "edition").slice(n).forEach((k) => out.push({ k, where }));
-    chk(home, "Special Settings");
-    chk(machine, "Machine Settings");
+    chk(home, rootName("custom"));
+    chk(machine, rootName("machine"));
     pages.forEach((q) => chk(q.keys, q.name));
     return out;
   };
@@ -427,7 +434,7 @@ function MenuMap({ lay, onOpen }) {
     if (kind === "root") {
       if (id === "adjust") return "You can only attach folders to Adjustments. Settings are not allowed.";
       const r = ROOTS.find((q) => q.id === id);
-      return fits(own[id], key) ? "" : `${r.name} already has ${most} settings on it, the most it can take directly. Put this one in a folder.`;
+      return fits(own[id], key) ? "" : `${rootName(id)} already has ${most} settings on it, the most it can take directly. Put this one in a folder.`;
     }
     const p = byId(id);
     if (!p) return "That folder is gone.";
@@ -691,12 +698,17 @@ function MenuMap({ lay, onOpen }) {
       ${ROOTS.map((r) => html`<div key=${"root" + r.id}
           class=${cx("mm-node mm-root", "mm-r-" + r.id, r.id === "custom" && "mm-home", ring("root:" + r.id))}
           style=${{ left: M.rootX + ROOT_X[r.id] + "px", top: rootY[r.id] + "px", width: M.rootW + "px" }}
-          title=${r.sets ? `You can attach up to ${room || "several"} folders to here and directly attach up to ${most} settings`
-            : "You can only attach folders to here. Settings are not allowed."}
+          title=${(r.sets ? `You can attach up to ${room || "several"} folders to here and directly attach up to ${most} settings`
+            : "You can only attach folders to here. Settings are not allowed.")
+            + (rootRoom(r.id) ? `\nClick the name to rename it (up to ${rootRoom(r.id)} characters).`
+              : r.id === "adjust" ? "\nThis name is the game's own and can't be changed." : "")}
           onClick=${() => openFor("root:" + r.id)} ...${target("root:" + r.id)}>
-        <b>${r.name}</b>
+        ${rootRoom(r.id) ? html`<b><${MapName} value=${rootName(r.id)} placeholder=${r.name} max=${rootRoom(r.id)}
+            editing=${edit === "root:" + r.id} onEdit=${(on) => setEdit(on ? "root:" + r.id : null)}
+            onSave=${(v) => call("svcmenu.set_root_name", r.id, v || r.name)} /></b>`
+          : html`<b>${rootName(r.id)}</b>`}
         <span class="small">${r.sets ? `${count(own[r.id])}/${most} settings on it` : "folders only"}</span>
-        <span class="small muted mm-path">${r.path}</span>
+        <span class="small muted mm-path">${rootPath(r.id)}</span>
       </div>`)}
       ${pages.map((p) => html`<div key=${"p" + p.id} draggable=${edit !== "page:" + p.id}
           class=${cx("mm-node mm-page", p.in && "mm-sub", ring("pg:" + p.id), flash === "page:" + p.id && "flash")}
@@ -776,6 +788,10 @@ const LEVELS = {
     "Stern Insider Connected", "Utilities"], go: { Adjustments: "adjust" } },
   adjust: { title: "Adjustments", rows: ["Pricing", "Game Play Settings", "Machine Settings"], go: { "Machine Settings": "machine" } },
 };
+// Simon (2026-12-03): the owner's name for Machine Settings, where the screens name it
+const machineName = (menu) => ((menu && menu.roots) || {}).machine || "Machine Settings";
+const levelOf = (level, menu) => (level !== "adjust" ? LEVELS[level] : {
+  title: "Adjustments", rows: ["Pricing", "Game Play Settings", machineName(menu)], go: { [machineName(menu)]: "machine" } });
 
 function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
   const own = menu.own;
@@ -789,7 +805,7 @@ function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
   // Simon (2026-12-02): a page of ours may hang under Adjustments or Machine Settings too
   const under = page && page.parent != null ? page.under || "custom" : "custom";
   const steps = [["Service menu", "menu"], ["Adjustments", "adjust"],
-    ...(under !== "adjust" ? [["Machine Settings", "machine"]] : []),
+    ...(under !== "adjust" ? [[machineName(menu), "machine"]] : []),
     ...(under === "custom" ? [[own || (page && page.name) || "…", "own"]] : []),
     // Simon (2026-12-02: "ONE more folder level"): a folder in a folder is reached through that folder
     ...(page && page.parent != null && (menu.pages || []).some((q) => q.category === page.parent && q.parent != null)
@@ -813,8 +829,8 @@ function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
 function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf }) {
   const own = menu.own || "Special Settings";
   const lv = level === "machine"
-    ? { title: "Machine Settings", rows: menu.machine_list || [], go: { [own]: "own" } }
-    : LEVELS[level];
+    ? { title: machineName(menu), rows: menu.machine_list || [], go: { [own]: "own" } }
+    : levelOf(level, menu);
   // Simon (2026-12-02): the app's pages here (a list shows its pages, then its settings), and its settings on Machine
   // Settings itself
   const links = (level === "machine" ? menu.machine_links : level === "adjust" ? menu.adjust_links : null) || [];

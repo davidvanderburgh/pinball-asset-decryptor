@@ -145,10 +145,10 @@ def test_the_on_list_keeps_the_order_and_only_known_keys(tmp_path):
     p = str(tmp_path)
     assert SM.off_keys(p) == set(SM.OFF_KEYS)               # round 3: everything off until ticked
     SM.save(p, {"order": ["handicap"], "on": ["image_set", "handicap", "bogus"]})
-    assert SM.load(p) == {"order": ["handicap"], "on": ["image_set"], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}}
+    assert SM.load(p) == {"order": ["handicap"], "on": ["image_set"], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}}
     assert SM.off_keys(p) == {"music_mode", "edition"}
     SM.save(p, {"order": [], "on": []})
-    assert SM.load(p) == {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}}
+    assert SM.load(p) == {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}}
 
 
 def test_round3_every_row_starts_unticked(tmp_path):

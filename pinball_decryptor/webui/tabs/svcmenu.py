@@ -354,7 +354,35 @@ class ServiceMenuTab(TabService):
                 # Simon (2026-12-02: "tell the user that Edition will remove the facility to have 3 options"): the
                 # settings a folder holds with EDITION in the menu and without it
                 "rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
-                "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0}
+                "name_max": (menu or {}).get("name_room") or 16, "room": (menu or {}).get("sub_count") or 0,
+                # Simon (2026-12-03): the names of Special Settings and Machine Settings, and the room each has
+                "roots": (menu or {}).get("roots") or {}, "root_room": (menu or {}).get("root_room") or {}}
+
+    @rpc
+    def set_root_name(self, which, name):
+        """Simon (2026-12-03: "Make Special Settings and the other main panels name editable if this is possible"): the
+        owner's name for Special Settings ("custom") or Machine Settings ("machine"); the game's own name ("" or the same)
+        puts it back. Refused when it does not fit the room the name has on the machine."""
+        from ...plugins.stern import menu_settings as MS
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project or which not in SM.ROOT_NAMES:
+            return False
+        name = SM._clean_name(name, SM.PAGE_NAME_MAX)
+        room = int(((self.get("layout") or {}).get("root_room") or {}).get(which) or 0)
+        game = MS.OWN_PAGE if which == "custom" else MS.MACHINE_PAGE
+        if name and name != game and (not room or len(name) > room):
+            self.toast("That name is too long: the machine has room for %d characters there." % room, "error")
+            return False
+        data = SM.load(project)
+        roots = dict(data["roots"])
+        if name and name != game:
+            roots[which] = name
+        else:
+            roots.pop(which, None)
+        data["roots"] = roots
+        self._save(project, data, "name of %s" % game)
+        return True
 
     @rpc
     def set_layout(self, home, pages, machine=None):
@@ -428,6 +456,8 @@ class ServiceMenuTab(TabService):
             return None
         data = SM.load(project)
         data["home"], data["machine"], data["pages"] = home, machine, pages
+        if isinstance(st.get("roots"), dict):               # Simon (2026-12-03): the top pages' names
+            data["roots"] = SM._roots_of(st["roots"])
         names = st.get("names") if isinstance(st.get("names"), dict) else {}
         data["names"] = {k: SM._clean_name(v, 40) for k, v in names.items() if k in known and SM._clean_name(v, 40)}
         values = st.get("values") if isinstance(st.get("values"), dict) else {}
@@ -470,7 +500,7 @@ class ServiceMenuTab(TabService):
         data = SM.load(project)
         rows = self.get("settings") or []
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "pages": data["pages"], "home": data["home"],
-               "machine": data["machine"], "names": data["names"],
+               "machine": data["machine"], "names": data["names"], "roots": data["roots"],
                "values": {x["key"]: x.get("value") for x in rows if x.get("value")},
                "on": [x["key"] for x in rows if x.get("on")], "off": [x["key"] for x in rows if not x.get("on")]}
         try:

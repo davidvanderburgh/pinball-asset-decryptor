@@ -608,7 +608,7 @@ function MachineCare({ n }) {
       <${Button} disabled=${off} onClick=${() => call("network.backup_settings")}>Back up…<//>
       <${Button} disabled=${off} onClick=${() => call("network.restore_settings")}>Restore…<//>
     </div>
-    <span class="small muted">${jjp ? "The game keeps them on a small partition of its own that a full install wipes." : "The game keeps them on a small part of the card that writing a whole card wipes."}
+    <span class="small muted">${jjp ? "The game keeps them on a small partition of its own that a full install wipes." : "The game keeps them on a small part of the card that writing a whole card wipes."}${" "}
       A backup is a small zip; a restore holds the game for a few seconds and keeps what it replaces on the
       machine once.</span>
     <div class="lbl">Restart</div>

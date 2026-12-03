@@ -13,6 +13,11 @@
 .net-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (max-width: 1500px) { .net-cols2 { grid-template-columns: 1fr; } }
 html.bp-1100 .net-layout, html.bp-1100 .net-cols2 { grid-template-columns: 1fr; }
+/* PAD-1880: a card with no Network settings group (Spike 3, JJP) has Remote access alone, which sat in the narrow
+   first column with two thirds of the window empty: a lone group takes the whole width.  And a card's button
+   rows wrap instead of running out of the card (Machine care's game history row has six buttons) */
+.net-layout > .net-group:only-child { grid-column: 1 / -1; }
+.net-opt .row { flex-wrap: wrap; }
 .net-opt .bd { display: flex; flex-direction: column; gap: 10px; }
 .net-does { margin: 0; color: var(--ink-2); line-height: 1.45; }
 .net-uses { margin: 0; padding-left: 20px; color: var(--ink-2); line-height: 1.5; }

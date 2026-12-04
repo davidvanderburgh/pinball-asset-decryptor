@@ -128,9 +128,6 @@ EDITIONS_TIP = (
     "EDITION setting names\" ticked: the card shows no menu, and the edition "
     "the setting names boots at the next power-up.")
 EDITIONS_NONE = "None. This card is not one of several editions."
-#: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
-#: picture_settings.py); PAD-575: a change shows from the game's next start, and at 5 the
-#: game draws as it does without them
 #: Simon (2026-12-04): the card carries the project it was built from (plugins/stern/project_on_card.py), so an Extract
 #: of it gives the project back
 PROJECT_CARD_LABEL = "Carry the project on the card"
@@ -141,6 +138,9 @@ PROJECT_CARD_TIP = (
     "Your file locations, your name and this computer's name are never included, and pictures, videos and sounds go "
     "without their hidden data.\n"
     "It needs room on the card. When there is not enough, the card is written without it and the log says so.")
+#: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
+#: picture_settings.py); PAD-575: a change shows from the game's next start, and at 5 the
+#: game draws as it does without them
 PICTURE_LABEL = "Picture settings in the service menu"
 PICTURE_TIP = (
     "Gives the card BRIGHTNESS, CONTRAST and SATURATION in its operator menu "

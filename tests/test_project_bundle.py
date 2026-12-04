@@ -135,3 +135,43 @@ def test_restore_puts_the_project_back_with_the_settings_pointed_at_this_compute
     assert (fresh / "text" / "strings.tsv").read_text(encoding="utf-8").endswith("HEISEI\n")
     assert json.loads((fresh / "modes" / "m1" / "mode.json").read_text(encoding="utf-8")) == {"title": "My Mode"}
     assert "host" not in (fresh / ".pad-lineage.json").read_text(encoding="utf-8")
+
+
+# PAD-1905 review: a card can come from anyone, so a restore never writes outside the project folder
+@pytest.mark.parametrize("files, outside", [
+    ([{"rel": "../escaped.txt", "piece": "a" * 64, "size": 1}], []),
+    ([{"rel": "sub/../../escaped.txt", "piece": "a" * 64, "size": 1}], []),
+    ([{"rel": "C:/escaped.txt", "piece": "a" * 64, "size": 1}], []),
+    ([{"rel": "/escaped.txt", "piece": "a" * 64, "size": 1}], []),
+    ([{"rel": "..\\escaped.txt", "piece": "a" * 64, "size": 1}], []),
+    ([{"rel": "fine.txt", "piece": "../../escaped.txt", "size": 1}], []),
+    ([], [{"name": "../escaped.txt", "piece": "a" * 64, "size": 1}]),
+    ([{"rel": "s.wav", "piece": "a" * 64, "size": 1, "flac": "-f;rm"}], []),
+])
+def test_a_crafted_card_never_writes_outside_the_project(tmp_path, files, outside):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / ("a" * 64)).write_bytes(b"x")
+    (bundle / PB.MANIFEST).write_text(json.dumps({"format": 1, "files": files, "outside": outside}))
+    project = tmp_path / "deep" / "project"
+    project.mkdir(parents=True)
+    with pytest.raises(PB.BundleError):
+        PB.restore_files(str(bundle), str(project))
+    assert not list((tmp_path / "deep").rglob("escaped.txt")) and not (tmp_path / "escaped.txt").exists()
+    assert not os.listdir(project)
+
+
+def test_an_edit_made_in_the_same_second_as_the_extract_still_goes(tmp_path):
+    # PAD-1905 review: a real Write + restore lost a display-text edit made right after the extract (the quick
+    # check's whole-second mtime shortcut took it for untouched); the bundle uses the exact check
+    proj = tmp_path / "proj"
+    _extraction(proj)
+    (proj / "text" / "strings.tsv").write_text("idx\ttext\n1\tOLLEH\n", encoding="utf-8")
+    t = os.path.getmtime(proj / ".checksums.md5")
+    os.utime(proj / "text" / "strings.tsv", (t, t))
+    man = PB.assemble(str(proj), str(tmp_path / "b"))
+    assert "text/strings.tsv" in [e["rel"] for e in man["files"]]
+    out = tmp_path / "restored"
+    _extraction(out)
+    PB.restore_files(str(tmp_path / "b"), str(out))
+    assert "OLLEH" in (out / "text" / "strings.tsv").read_text(encoding="utf-8")

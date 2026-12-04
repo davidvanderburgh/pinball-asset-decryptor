@@ -97,7 +97,10 @@ def assemble(project, out_dir, replaced=(), log=None):
     except Exception:                                   # noqa: BLE001 - no baseline: every file is the project's
         baseline = {}
     try:
-        changed = set(checksums.all_changed(project, baseline=baseline, quick=True)) if baseline else set()
+        # PAD-1905 review: the exact check, not quick=True's whole-second mtime shortcut, which takes a file edited
+        # in the same second as the extract for untouched and would leave that edit off the card. The Write has just
+        # hashed the project, so the hash cache answers for nearly every file.
+        changed = set(checksums.all_changed(project, baseline=baseline)) if baseline else set()
     except Exception:                                   # noqa: BLE001
         changed = set()
     outside = _Outside(project, pieces)
@@ -440,6 +443,7 @@ def restore_files(bundle_dir, project, log=None):
     project = os.path.abspath(project)
     restored_dir = os.path.join(project, "Restored files")
     tokens = {}
+    _check_manifest(man)
     for e in man.get("outside") or []:
         os.makedirs(restored_dir, exist_ok=True)
         dst = os.path.join(restored_dir, e["name"])
@@ -458,6 +462,32 @@ def restore_files(bundle_dir, project, log=None):
             _untoken(os.path.join(project, *rel.split("/")), project, tokens)
     log("Restored the card's project: %d file(s) and %d picked file(s)." % (n, len(man.get("outside") or [])), "info")
     return n
+
+
+_PIECE = re.compile(r"^[0-9a-f]{64}$")
+_OUTSIDE_NAME = re.compile(r"^file-[0-9a-f]{12}\.[A-Za-z0-9]{1,8}$")
+_PCM = re.compile(r"^pcm_[suf]\d+(le|be)?$")
+
+
+def _safe_rel(rel):
+    """True when project path *rel* (from a card, so not trusted) stays inside the project folder."""
+    if not isinstance(rel, str) or not rel or "\\" in rel or ":" in rel or rel.startswith("/"):
+        return False
+    return all(p not in ("", ".", "..") for p in rel.split("/"))
+
+
+def _check_manifest(man):
+    """PAD-1905 review: a card can come from anyone, so its list of files is checked before anything is written:
+    every file stays inside the project, every piece is named by its hash, every sound format is a plain one."""
+    for e in man.get("files") or []:
+        if not _safe_rel(e.get("rel")) or not _PIECE.match(str(e.get("piece"))):
+            raise BundleError("this card's project names a file outside the project folder (%r)" % e.get("rel"))
+    for e in man.get("outside") or []:
+        if not _OUTSIDE_NAME.match(str(e.get("name"))) or not _PIECE.match(str(e.get("piece"))):
+            raise BundleError("this card's project names a picked file it should not (%r)" % e.get("name"))
+    for e in list(man.get("files") or []) + list(man.get("outside") or []):
+        if e.get("flac") and not _PCM.match(str(e["flac"])):
+            raise BundleError("this card's project names a sound format PAD does not know (%r)" % e["flac"])
 
 
 def _put_piece(bundle_dir, entry, dst):

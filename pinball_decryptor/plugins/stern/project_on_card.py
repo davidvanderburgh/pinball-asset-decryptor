@@ -254,6 +254,8 @@ def read_from_card(image, dst):
             if kind != "file" or not rel.startswith(PB.CARD_DIR + "/") or rel.count("/") != 1:
                 continue
             name = rel.split("/", 1)[1]
+            if name in ("", ".", "..") or "\\" in name or ":" in name:
+                continue                                # PAD-1905 review: never a name outside dst
             if node["size"] == 0 and name != PB.MANIFEST:
                 continue                                # a piece an earlier Write left, emptied
             with open(os.path.join(dst, name), "wb") as out:

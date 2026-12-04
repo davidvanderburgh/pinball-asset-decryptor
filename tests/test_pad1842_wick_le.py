@@ -129,7 +129,11 @@ def test_the_le_car_rides_the_motor_switches(tmp_path):
 	Public Property Get Switch(n) : Switch = sw.Exists(n) And sw(n) : End Property
 End Class
 Class FakeCar : Public TransZ : End Class
+Class FakeItem : Public Collidable, Enabled : End Class
 Dim Controller, car : Set Controller = New FakeCtl : Set car = New FakeCar : car.TransZ = 0
+Dim PadCarOut, Ramp034, PadCarHit
+Set PadCarOut = New FakeItem : Set Ramp034 = New FakeItem : Set PadCarHit = New FakeItem
+PadCarOut.Collidable = False : Ramp034.Collidable = True : PadCarHit.Enabled = True
 Dim PadCarFrom : PadCarFrom = ""
 Sub Ticks(n) : Dim i : For i = 1 To n : PadCarTimer_Timer : Next : WScript.Echo car.TransZ : End Sub
 """
@@ -142,9 +146,10 @@ Controller.sw(1083) = False : Ticks 10
 Controller.sw(1084) = True : Ticks 30
 """
     got = _cscript(tmp_path, head + sub(vbs, "PadCarTimer_Timer") + "\n" + tail)
-    # no switch seen: stays; home: 0; leaving home glides out to -220; away
-    # then leaving it glides back; home again: 0
-    assert got == ["0", "0", "-80", "-220", "-220", "-140", "0"]
+    # no switch seen: stays; home: 0; leaving home glides out to where the
+    # machine's car stops (-160, PAD-1904); away then leaving it glides back;
+    # home again: 0
+    assert got == ["0", "0", "-80", "-160", "-160", "-80", "0"]
 
 
 @CSCRIPT

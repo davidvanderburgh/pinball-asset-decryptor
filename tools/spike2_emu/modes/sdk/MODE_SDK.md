@@ -7702,6 +7702,27 @@ Port lines (one set per build):
 plus `adjustment`, `score_add` and `cur_player`. `idle_test_mode.c` is the rig instrument: it starts the mission
 whose song is playing and logs its clock each second.
 
+## Phone Wi-Fi QR codes (PAD-1894)
+
+Stern's game joins Wi-Fi from a scanned QR code (Stern Insider Connected Setup > Scan WiFi QR Code), but reads only
+Stern's own layout: fields split on `;`, the network name in `S:<name>` and the password in `P:<password>`. A phone's
+share code is `WIFI:S:<name>;T:WPA;P:<password>;H:false;;` (Android puts `S:` first, other phones `T:`), with
+`\ ; , : "` escaped by a backslash. Stern's parser misses Android's name (its first field is `WIFI:S:<name>`) and
+keeps the backslashes of an escaped password.
+
+    site  wifi_qr_store <addr> <w0> <w1>   the framework's store of a scanned text (bytes, length, in the menu);
+                                           read off each build by portwifi.py (generated: not in a recipe's hash)
+
+The runtime wraps the store (`hook_wrap_at(..., 0)`: it opens `cmp r2, #0`, not a push). A text that opens `WIFI:`
+(any case) is handed on as `S:<name>;P:<password>;`, unescaped and unquoted; anything else goes on as it came, and so
+does a phone's code whose name or password has a `;` of its own (Stern's layout cannot say it). It arms whenever the
+port names the site, before the score gate (it scores nothing). The Play options tab's tick puts `wifiqr.cfg` beside
+the runtime (`wifiqr on`, and `only` on a card with no modes). A shipped port of an older build gets the line from
+the card's own program when the card is written (`mode_write.with_wifi_qr`); a derived port from port_derive.
+
+Proven on the emulator (Godzilla Pro 1.16): the Android code above, scanned in the operator menu, kept by the game as
+`TS:Home Net;P:secret123;`; Stern's own `REG:T:WPA;S:..;P:..;` kept as it came. Spike 2 only for now.
+
 ## Prolonged Competition (PAD-1041)
 
 Venom and Dungeons & Dragons offer **COMPETITION GAME PLAY UNTIL POWERED OFF** on their start menu (CHOOSE YOUR MODE OF

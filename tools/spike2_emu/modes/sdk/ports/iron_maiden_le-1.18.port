@@ -725,3 +725,6 @@ site  device_fire_3       0x00111664 0xe0803100 0xe30321c0
 data  plunger_device      0x00627fc0
 # PAD-1715: the game's mystery award (its AUD_MYSTERY_AWARDS audit, counted through the audit add) as an event
 event mystery_award   site audit_add arg 311
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x0036d3a8 0xe3520000 0xe301cb2c

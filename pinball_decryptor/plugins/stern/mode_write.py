@@ -458,6 +458,33 @@ def with_framework(port, elf, scratch):
     return out
 
 
+def with_wifi_qr(port, elf, scratch):
+    """PAD-1894: a port without the ``site wifi_qr_store`` line (a shipped port of an older build) gets it from THIS
+    card's program (portwifi.py), in a copy beside the build (the port itself is left as it is). The port as it was
+    when it has the line already or the card's program has no scan store the app can read."""
+    from . import wifi_qr as WQ
+    try:
+        with open(port, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return port
+    if WQ.text_has_site(text):
+        return port
+    from . import portwifi
+    try:
+        lines, _why = portwifi.lines(elf)
+    except Exception:                                   # noqa: BLE001 - a program it cannot read: the port as it was
+        return port
+    if not lines:
+        return port
+    os.makedirs(scratch, exist_ok=True)
+    out = os.path.join(scratch, "game.wifiqr.port")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.rstrip("\n") + "\n\n# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----\n"
+                + "\n".join(lines) + "\n")
+    return out
+
+
 def request_sids(game_elf, image_head, request):
     """The sid chain the game's request table gives *request* (what ``callout N`` plays)."""
     from .info import container_counts
@@ -620,6 +647,8 @@ class ModePlan:
     access_file: str = ""
     #: PAD-1022: ``idle.cfg`` beside the mode files, inactivity pausing the timers ("" = none)
     idle_file: str = ""
+    #: PAD-1894: ``wifiqr.cfg`` beside the mode files, phone Wi-Fi QR codes ("" = none)
+    wifiqr_file: str = ""
     #: PAD-1040: ``cabshow.cfg`` beside the mode files, the card's expression light shows ("" = none)
     cabshow_file: str = ""
     #: PAD-1448: ``addcab.cfg`` beside it, the cabinet lights the owner's cabinet adds ("" = none)
@@ -876,7 +905,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          modes_on=True, variants=False, variants_prof=None, cancel=None, sound_modes="",
          sound_modes_prof=None, picture="", picture_prof=None, read_card=None, scan_card=None,
          attract=False, attract_prof=None, find_scene=None, coop=False, coop_prof=None, coop_setting=0, coop_rows=None, idle=False,
-         idle_prof=None, handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
+         idle_prof=None, wifi_qr=False, wifi_qr_prof=None,
+         handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
@@ -913,6 +943,9 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
 
     PAD-1022: *idle* puts ``idle.cfg`` beside the mode files (inactivity pauses the game's timers); with nothing
     else it is a plan of its own, for *idle_prof*, and the file says the card has no modes.
+
+    PAD-1894: *wifi_qr* puts ``wifiqr.cfg`` beside the mode files (the game's Wi-Fi QR scan also takes a phone's share
+    code); with nothing else it is a plan of its own, for *wifi_qr_prof*, and the file says the card has no modes.
 
     PAD-1033: *handicap* puts ``handicap.cfg`` beside the mode files (a handicap for each player, its levels worked out
     of *game_elf*); with nothing else it is a plan of its own, for *handicap_prof*. *handicap_setting* is the live value
@@ -989,6 +1022,11 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                 result = idle_plan(project, game_elf, idle_prof or coop_prof or attract_prof or variants_prof
                                    or sound_modes_prof or picture_prof)
             idle_into(result, scratch, only=True)
+        if wifi_qr:                                  # PAD-1894: phone Wi-Fi QR codes, alone or with the above
+            if result is None:
+                result = wifi_qr_plan(project, game_elf, wifi_qr_prof or idle_prof or coop_prof or attract_prof
+                                      or variants_prof or sound_modes_prof or picture_prof, scratch)
+            wifi_qr_into(result, game_elf, scratch, only=True)
         if handicap:                                 # PAD-1033: the players' handicaps, alone or with the above
             if result is None:
                 result = handicap_plan(project, game_elf, handicap_prof or idle_prof or coop_prof or attract_prof
@@ -1051,6 +1089,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     except MP.ModeProjectError as e:
         raise ModeWriteError(str(e)) from None
     port = with_framework(find_port(prof, game_elf), game_elf, scratch)
+    if wifi_qr:                                      # PAD-1894: an older build's port gets its scan store
+        port = with_wifi_qr(port, game_elf, scratch)
     if (any(spec.clip != "none" for _s, spec in modes) or any(c.clip_list() for _s, c in code)) and not ffmpeg:
         from ...core.audio import find_ffmpeg
         ffmpeg = find_ffmpeg()
@@ -1126,6 +1166,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                   stock_bank=stock_bank, ffmpeg=ffmpeg, progress=progress, read_card=read_card, rows=coop_rows)
     if idle:                                         # PAD-1022
         idle_into(result, scratch, only=False)
+    if wifi_qr:                                      # PAD-1894
+        wifi_qr_into(result, game_elf, scratch, only=False)
     if handicap:                                     # PAD-1033
         handicap_into(result, game_elf, scratch, handicap_setting, only=False)
     if access:                                       # PAD-1589
@@ -1395,6 +1437,45 @@ def idle_into(result, scratch, only):
         f.write(IP.cfg_text(only))
     result.idle_file = path
     result.lines.append("inactivity pauses timers: %s" % IP.HOW)
+    return result
+
+
+# ---- PAD-1894: phone Wi-Fi QR codes ---------------------------------------------------------------------------
+def wifi_qr_plan(project, game_elf, prof, scratch):
+    """A plan carrying only phone Wi-Fi QR codes: no mode, no scene; the runtime and the title's port on p2 with
+    ``wifiqr.cfg`` (:func:`wifi_qr_into`). An older build's port gets its scan store from the card's own program
+    (:func:`with_wifi_qr`)."""
+    from . import wifi_qr as WQ
+    why = WQ.title_refusal(prof)
+    if why:
+        raise ModeWriteError(why)
+    try:
+        port = with_wifi_qr(find_port(prof, game_elf), game_elf, scratch)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows how to read phone Wi-Fi QR codes "
+                             "on" % prof.label) from None
+    if not WQ.port_file_has_site(port):
+        raise ModeWriteError(WQ.NO_SCAN)
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def wifi_qr_into(result, game_elf, scratch, only):
+    """``wifiqr.cfg`` for *result*'s card; *only* when the card carries no modes (the runtime then arms this alone).
+    A port without the scan store gets it from the card's own program (:func:`with_wifi_qr`)."""
+    from . import wifi_qr as WQ
+    why = WQ.title_refusal(result.profile)
+    if why:
+        raise ModeWriteError(why)
+    if result.port:
+        result.port = with_wifi_qr(result.port, game_elf, scratch)
+    if not WQ.port_file_has_site(result.port):
+        raise ModeWriteError(WQ.NO_SCAN)
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, WQ.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(WQ.cfg_text(only))
+    result.wifiqr_file = path
+    result.lines.append("phone wi-fi qr codes: %s" % WQ.HOW)
     return result
 
 
@@ -2816,6 +2897,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import idle_pause as IP
             dst = os.path.join(out_dir, IP.CFG_NAME)
             shutil.copyfile(result.idle_file, dst)
+            extras.append(dst)
+        if getattr(result, "wifiqr_file", ""):         # PAD-1894: wifiqr.cfg, phone Wi-Fi QR codes
+            from . import wifi_qr as WQ
+            dst = os.path.join(out_dir, WQ.CFG_NAME)
+            shutil.copyfile(result.wifiqr_file, dst)
             extras.append(dst)
         if getattr(result, "handicap_file", ""):       # PAD-1033: handicap.cfg, a handicap for each player
             from . import handicap as HC

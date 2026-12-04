@@ -64,11 +64,11 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
                      r"\s*clipv_arm\(\);[^\n]*\n\s*sndm_arm\(\);[^\n]*\n"
                      r"\s*pic_arm\(\);[^\n]*\n\s*scnv_arm\(\);[^\n]*\n[^\n]*\n"
                      r"\s*hl_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1789: the health numbers, after both eglSwapBuffers wraps
-                     r"\s*idle_arm\(\);[^\n]*\n\s*hand_arm\(\);[^\n]*\n"
+                     r"\s*idle_arm\(\);[^\n]*\n\s*wqr_arm\(\);[^\n]*\n\s*hand_arm\(\);[^\n]*\n"
                      r"\s*acc_arm\(\);[^\n]*\n"          # PAD-1589: nor do color-blind inserts or spoken scores
                      r"\s*comp_arm\(\);[^\n]*\n\s*cabs_arm\(\);[^\n]*\n"
                      r"\s*feed_arm\(\);[^\n]*\n"
-                     r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
+                     r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| wqr_cfg_only\(\) \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
                      r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\)\)"
                      r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\)\) \{.*?"
                      r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on\) && !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"

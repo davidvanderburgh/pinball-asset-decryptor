@@ -359,6 +359,8 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/coop_presets:pinball_decryptor/plugins/stern/coop_presets" \
     --hidden-import "pinball_decryptor.plugins.stern.portcoop" \
     --hidden-import "pinball_decryptor.plugins.stern.idle_pause" \
+    --hidden-import "pinball_decryptor.plugins.stern.wifi_qr" \
+    --hidden-import "pinball_decryptor.plugins.stern.portwifi" \
     --hidden-import "pinball_decryptor.plugins.stern.handicap" \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \

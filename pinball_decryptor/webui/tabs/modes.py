@@ -458,6 +458,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                        "error": "", "saved": ""})
         self.set(idle_on=False, idle_note="", idle_note_kind="", idle_shown=False,   # PAD-1022
                  idle_tip=self.IDLE_TIP)
+        self.set(wqr_on=False, wqr_note="", wqr_note_kind="", wqr_shown=False,       # PAD-1894
+                 wqr_tip=self.WQR_TIP)
         self.set(hand_on=False, hand_note="", hand_note_kind="", hand_shown=False,   # PAD-1033
                  hand_levels={"why": "", "rows": []},
                  hand_tip=self.HAND_TIP)
@@ -787,6 +789,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._show_cap(project, len(found))
         self._publish_coop(project)                          # PAD-1017
         self._publish_idle(project)                          # PAD-1022
+        self._publish_wifi_qr(project)                       # PAD-1894
         self._publish_handicap(project)                      # PAD-1033
         self._publish_access(project)                        # PAD-1589
         self._publish_comp(project)                          # PAD-1041
@@ -2004,6 +2007,45 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._say("inactivity pauses timers: %s" % ("the card gets it at the next Write" if on
                                                     else "not on the card"))
         self._publish_idle(project)
+        return True
+
+    #: PAD-1894: phone Wi-Fi QR codes (plugins/stern/wifi_qr.py), offered on the games whose port names the game's
+    #: store of a scanned Wi-Fi code. It runs on the mode runtime and changes no score, so a card with it and no modes
+    #: keeps its scores on Insider Connected
+    WQR_TIP = (
+        "Lets the machine join Wi-Fi from the QR code a phone shows when it shares its Wi-Fi, as well as from "
+        "Stern's own code. Off by default. Write puts it on the card.")
+
+    def _publish_wifi_qr(self, project):
+        """PAD-1894: the Phone Wi-Fi QR codes tick, shown only for a game the app can find the scan of, and under it
+        what the card does, or in red why it cannot."""
+        from ...plugins.stern import wifi_qr as _WQ
+        prof = _WQ.project_title(project) if project else None
+        shown = bool(project) and prof is not None and not _WQ.title_refusal(prof)
+        on = bool(project) and _WQ.load(project)
+        note, kind = "", ""
+        if on:
+            why = _WQ.title_refusal(prof)
+            if why:
+                note, kind = why, "err"
+            else:
+                note = _WQ.NOTE
+        self.set(wqr_shown=shown or on, wqr_on=on, wqr_note=note, wqr_note_kind=kind)
+
+    @rpc
+    def set_wifi_qr(self, on):
+        """Tick or untick phone Wi-Fi QR codes for this project (PAD-1894)."""
+        from ...core import history_log
+        from ...plugins.stern import wifi_qr as _WQ
+        project = self.project()
+        if not project:
+            return False
+        was = _WQ.save(project, bool(on))
+        hist = history_log.diff_scalar("modes  phone wi-fi qr codes", "on" if was else "off", "on" if on else "off")
+        history_log.record(project, [hist] if hist else [])
+        self._say("phone Wi-Fi QR codes: %s" % ("the card gets them at the next Write" if on
+                                                else "not on the card"))
+        self._publish_wifi_qr(project)
         return True
 
     #: PAD-1041: Prolonged Competition on the start menu (plugins/stern/prolonged_comp.py), as Venom and Dungeons &

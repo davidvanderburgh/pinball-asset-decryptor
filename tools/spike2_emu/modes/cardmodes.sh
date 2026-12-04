@@ -73,7 +73,7 @@ forget() {
     [ -f "$MARK" ] || return 0
     rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP/game.port" \
           "$DUMP"/mode.start "$DUMP"/mode[1-7].start "$DUMP/mode.stop" "$DUMP/mode.clip" \
-          "$DUMP/mode.log" "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP/stock.cfg" "$DUMP/clips.cfg" "$DUMP/sounds.cfg" "$DUMP/picture.cfg" "$DUMP/settings.cfg" "$DUMP/attract.cfg" "$DUMP/coop.cfg" "$DUMP/idle.cfg" "$DUMP/handicap.cfg" "$DUMP/access.cfg" "$DUMP/comp.cfg" "$DUMP/cabshow.cfg" "$DUMP"/cabrec[0-7].bin "$DUMP/addcab.cfg" "$DUMP/scorefeed.cfg" "$DUMP/records.cfg" "$DUMP/saved.cfg" "$DUMP/videomodes.cfg" "$DUMP/buttons.cfg" "$DUMP/padmenu.cfg" "$DUMP/history.cfg" "$DUMP/scenes.cfg" "$DUMP"/scn_*.radium "$MARK" 2>/dev/null
+          "$DUMP/mode.log" "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP/stock.cfg" "$DUMP/clips.cfg" "$DUMP/sounds.cfg" "$DUMP/picture.cfg" "$DUMP/settings.cfg" "$DUMP/attract.cfg" "$DUMP/coop.cfg" "$DUMP/idle.cfg" "$DUMP/wifiqr.cfg" "$DUMP/handicap.cfg" "$DUMP/access.cfg" "$DUMP/comp.cfg" "$DUMP/cabshow.cfg" "$DUMP"/cabrec[0-7].bin "$DUMP/addcab.cfg" "$DUMP/scorefeed.cfg" "$DUMP/records.cfg" "$DUMP/saved.cfg" "$DUMP/videomodes.cfg" "$DUMP/buttons.cfg" "$DUMP/padmenu.cfg" "$DUMP/history.cfg" "$DUMP/scenes.cfg" "$DUMP"/scn_*.radium "$MARK" 2>/dev/null
     return 0
 }
 
@@ -191,12 +191,20 @@ if [ "$IDLE" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ]; then WHAT="inactivity pausing the timers"
     else WHAT="$WHAT and inactivity pausing the timers"; fi
 fi
+# PAD-1894: wifiqr.cfg (phone Wi-Fi QR codes) is a reason of its own too
+WQR=0
+[ -f "$S/wifiqr.cfg" ] && WQR=$(grep -c "^wifiqr on" "$S/wifiqr.cfg" 2>/dev/null)
+case "$WQR" in ''|*[!0-9]*) WQR=0 ;; esac
+if [ "$WQR" != 0 ]; then
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ]; then WHAT="phone Wi-Fi QR codes"
+    else WHAT="$WHAT and phone Wi-Fi QR codes"; fi
+fi
 # PAD-1033: handicap.cfg (a handicap for each player) is a reason of its own too
 HAND=0
 [ -f "$S/handicap.cfg" ] && HAND=$(grep -c "^handicap on" "$S/handicap.cfg" 2>/dev/null)
 case "$HAND" in ''|*[!0-9]*) HAND=0 ;; esac
 if [ "$HAND" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ]; then WHAT="handicaps"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ]; then WHAT="handicaps"
     else WHAT="$WHAT and handicaps"; fi
 fi
 # PAD-1040: cabshow.cfg (the card's expression light shows) is a reason of its own too
@@ -204,7 +212,7 @@ CABS=0
 [ -f "$S/cabshow.cfg" ] && CABS=$(grep -c "^show " "$S/cabshow.cfg" 2>/dev/null)
 case "$CABS" in ''|*[!0-9]*) CABS=0 ;; esac
 if [ "$CABS" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ]; then WHAT="expression light shows"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ]; then WHAT="expression light shows"
     else WHAT="$WHAT and expression light shows"; fi
 fi
 # PAD-1041: comp.cfg (Prolonged Competition on the start menu) is a reason of its own too
@@ -212,7 +220,7 @@ COMP=0
 [ -f "$S/comp.cfg" ] && COMP=$(grep -c "^comp on" "$S/comp.cfg" 2>/dev/null)
 case "$COMP" in ''|*[!0-9]*) COMP=0 ;; esac
 if [ "$COMP" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ]; then WHAT="prolonged competition"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ]; then WHAT="prolonged competition"
     else WHAT="$WHAT and prolonged competition"; fi
 fi
 # PAD-1204: scorefeed.cfg (each game's final scores posted to the owner's server) is a reason of its own too
@@ -220,7 +228,7 @@ FEED=0
 [ -f "$S/scorefeed.cfg" ] && FEED=$(grep -c "^feed " "$S/scorefeed.cfg" 2>/dev/null)
 case "$FEED" in ''|*[!0-9]*) FEED=0 ;; esac
 if [ "$FEED" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ]; then WHAT="the score feed"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ]; then WHAT="the score feed"
     else WHAT="$WHAT and the score feed"; fi
 fi
 # PAD-1280: records.cfg (the owner's records on the game's high scores) is a reason of its own too
@@ -228,7 +236,7 @@ REC=0
 [ -f "$S/records.cfg" ] && REC=$(grep -c "^rec " "$S/records.cfg" 2>/dev/null)
 case "$REC" in ''|*[!0-9]*) REC=0 ;; esac
 if [ "$REC" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ]; then WHAT="records on the high scores"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ]; then WHAT="records on the high scores"
     else WHAT="$WHAT and records on the high scores"; fi
 fi
 # Image sets (PAD-1390; Simon 2026-11-18: a card whose only runtime feature was its image sets booted without the
@@ -237,7 +245,7 @@ SCENES=0
 [ -f "$S/scenes.cfg" ] && SCENES=$(grep -c "^scene	" "$S/scenes.cfg" 2>/dev/null)
 case "$SCENES" in ''|*[!0-9]*) SCENES=0 ;; esac
 if [ "$SCENES" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ]; then WHAT="image sets ($SCENES scene file(s))"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ]; then WHAT="image sets ($SCENES scene file(s))"
     else WHAT="$WHAT and image sets ($SCENES scene file(s))"; fi
 fi
 # PAD-1589: access.cfg (colour-blind insert colours, spoken scores) is a reason of its own too
@@ -245,7 +253,7 @@ ACC=0
 [ -f "$S/access.cfg" ] && ACC=$(grep -c -E "^(cvd|spoken)	" "$S/access.cfg" 2>/dev/null)
 case "$ACC" in ''|*[!0-9]*) ACC=0 ;; esac
 if [ "$ACC" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ]; then WHAT="accessibility"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ]; then WHAT="accessibility"
     else WHAT="$WHAT and accessibility"; fi
 fi
 
@@ -255,7 +263,7 @@ FLIPROW=0
 [ -f "$S/padmenu.cfg" ] && FLIPROW=$(grep -c "^flip_secs	" "$S/padmenu.cfg" 2>/dev/null)
 case "$FLIPROW" in ''|*[!0-9]*) FLIPROW=0 ;; esac
 if [ "$FLIPROW" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ]; then WHAT="the BOOT MENU FLIPPER row"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ]; then WHAT="the BOOT MENU FLIPPER row"
     else WHAT="$WHAT and the BOOT MENU FLIPPER row"; fi
 fi
 # PAD-1790: history.cfg (where the service menu's GAME HISTORY row keeps its value, for the runtime) is one too
@@ -263,7 +271,7 @@ HISTROW=0
 [ -f "$S/history.cfg" ] && HISTROW=$(grep -c "^row	" "$S/history.cfg" 2>/dev/null)
 case "$HISTROW" in ''|*[!0-9]*) HISTROW=0 ;; esac
 if [ "$HISTROW" != 0 ]; then
-    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ]; then WHAT="the GAME HISTORY row"
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ]; then WHAT="the GAME HISTORY row"
     else WHAT="$WHAT and the GAME HISTORY row"; fi
 fi
 
@@ -289,7 +297,7 @@ if [ -n "${PAD_MODE_SO:-}" ]; then
         "(PAD_MODE_SO=$PAD_MODE_SO): that one runs, the card's own modes are left out"
     exit 0
 fi
-if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ]; }; then
+if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ]; }; then
     forget
     say "$WHO carries a mode object but no $([ -f "$S/game.port" ] && echo "mode file" || echo "port file") beside it:"
     say "  nothing the emulator can run. This run boots without it"

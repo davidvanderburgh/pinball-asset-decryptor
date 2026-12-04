@@ -752,6 +752,12 @@ def merge(drafts, refs, tgt, game, version, family):
             if line.split()[:2] not in [l.split()[:2] for l in body if l.strip()]] if b else []
     if coop:
         body += ["", "# ---- PAD-1017: co-op play (portcoop.py) ----"] + coop
+    # PAD-1894: phone Wi-Fi QR codes - the framework's store of a scanned text
+    from . import portwifi
+    wifi = [line for line in portwifi.lines(b)[0]
+            if line.split()[:2] not in [l.split()[:2] for l in body if l.strip()]] if b else []
+    if wifi:
+        body += ["", "# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----"] + wifi
     # PAD-710: the game's own mode framework, read off this build's program (a mode in the place of one of the game's
     # modes counts as it)
     from . import mode_framework

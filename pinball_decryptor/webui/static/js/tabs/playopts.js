@@ -49,7 +49,7 @@ const SUB_DOES = {
 
 function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
-  const rest = s.comp_shown || s.idle_shown || s.cvd_shown || s.spk_shown;
+  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown;
   return html`
     ${subs.length ? html`<div class="po-tiles">
       ${subs.map((x) => html`<button type="button" key=${x.key} class="po-tile" onClick=${() => call("playopts.open_sub", x.key)}>
@@ -64,6 +64,10 @@ function Overview({ p, s, setLevels }) {
       ${s.idle_shown ? html`<${Option} title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
           onChange=${(v) => call("modes.set_idle_pause", v)}>
         <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
+      <//>` : null}
+      ${s.wqr_shown ? html`<${Option} title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
+          onChange=${(v) => call("modes.set_wifi_qr", v)}>
+        <${Said} text=${s.wqr_note} kind=${s.wqr_note_kind} />
       <//>` : null}
       ${s.cvd_shown ? html`<${Option} goto="colour_blind" title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
           onChange=${(v) => call("modes.set_colour_blind", v, s.cvd_preset)}>
@@ -305,7 +309,7 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.comp_shown || s.idle_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">

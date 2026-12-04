@@ -484,7 +484,8 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
         assert call not in js, call
     from pinball_decryptor.webui import help_content as HD
     assert [t for t, _b in HD.sections_for("Play Options")] == [
-        "What it's for", "Handicap per player", "Prolonged Competition", "Inactivity pauses timers"]
+        "What it's for", "Handicap per player", "Prolonged Competition", "Inactivity pauses timers",
+        "Phone Wi-Fi QR codes"]   # PAD-1894
     assert [t for t, _b in HD.sections_for("Network")] == [
         "What it's for", "Score feed", "Remote access (SSH)", "Building and changing remote access",
         "Wi-Fi start-up", "5 GHz", "How fast Send to machine is"]                # PAD-1480: the Wi-Fi notes
@@ -509,7 +510,7 @@ def test_the_play_options_tab_asks_the_modes_service_to_publish(monkeypatch):
     tab.on_show()
     assert sorted(said) == sorted([("_publish_handicap", "P"), ("_publish_comp", "P"),
                                    ("_publish_idle", "P"), ("_publish_access", "P"),
-                                   ("_publish_coop", "P")]) and state["project"] == "P"   # Simon: the co-op pages
+                                   ("_publish_coop", "P"), ("_publish_wifi_qr", "P")]) and state["project"] == "P"   # Simon: the co-op pages; PAD-1894
 
 
 def test_the_network_tab_asks_the_modes_service_for_the_score_feed(monkeypatch):

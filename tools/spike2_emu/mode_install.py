@@ -84,6 +84,7 @@ EXTRA_CFGS = tuple(("mode%d.cfg" % i, 0o100644) for i in range(1, 64))
 #: PAD-782: attract.cfg, the owner's attract items (pad_mode_runtime.c "attract items") - a whole install too.
 #: PAD-1017: coop.cfg, co-op play (pad_mode_runtime.c "co-op play") - a whole install too.
 #: PAD-1022: idle.cfg, inactivity pausing the game's timers (pad_mode_runtime.c) - a whole install too.
+#: PAD-1894: wifiqr.cfg, phone Wi-Fi QR codes (pad_mode_runtime.c "phone Wi-Fi QR codes") - a whole install too.
 #: PAD-1033: handicap.cfg, a handicap for each player (pad_mode_runtime.c) - a whole install too.
 #: PAD-1040: cabshow.cfg, the card's expression light shows (pad_mode_runtime.c "SONG SHOWS") - a whole install too.
 #: PAD-1041: comp.cfg, Prolonged Competition on the start menu (pad_mode_runtime.c) - a whole install too.
@@ -97,7 +98,7 @@ EXTRA_CFGS = tuple(("mode%d.cfg" % i, 0o100644) for i in range(1, 64))
 #: alone: it comes with the cfg of a setting that shares them.
 EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 0o100644),
                ("picture.cfg", 0o100644), ("attract.cfg", 0o100644), ("coop.cfg", 0o100644),
-               ("idle.cfg", 0o100644), ("handicap.cfg", 0o100644), ("access.cfg", 0o100644), ("cabshow.cfg", 0o100644),
+               ("idle.cfg", 0o100644), ("wifiqr.cfg", 0o100644), ("handicap.cfg", 0o100644), ("access.cfg", 0o100644), ("cabshow.cfg", 0o100644),
                ("addcab.cfg", 0o100644),
                *(("cabrec%d.bin" % _n, 0o100644) for _n in range(8)),
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
@@ -121,7 +122,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: the extra file that is enough for an install without a mode (PAD-446)
 CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)
-STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "handicap.cfg",
+STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "wifiqr.cfg",
+                    "handicap.cfg",
                     "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
                     "history.cfg")
 #: image sets: a scene's variant beside scenes.cfg (scene_variants.file_name), any number of them; one an earlier
@@ -268,7 +270,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
                          % (1 + len(EXTRA_CFGS)))
     if not cfg_path and not assets and not set(STANDALONE_FILES) & {os.path.basename(x) for x in extras}:
         raise mk.Refused("no mode file, no code mode's assets, no clips.cfg, no sounds.cfg, no "
-                         "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no handicap.cfg, no access.cfg, no comp.cfg, no "
+                         "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no wifiqr.cfg, no handicap.cfg, no access.cfg, no comp.cfg, no "
                          "cabshow.cfg, no scorefeed.cfg and no records.cfg - "
                          "nothing has been written")
     if extra_cfgs and not cfg_path:
@@ -465,6 +467,7 @@ def main(argv=None):
                         "sounds.cfg, the music modes (PAD-494), picture.cfg, the picture "
                         "settings (PAD-537), attract.cfg, the attract items (PAD-782), coop.cfg, "
                         "co-op play (PAD-1017), idle.cfg, inactivity pausing the timers (PAD-1022), "
+                        "wifiqr.cfg, phone Wi-Fi QR codes (PAD-1894), "
                         "handicap.cfg, a handicap for each player (PAD-1033), access.cfg, colour-blind inserts and "
                         "spoken scores (PAD-1589), cabshow.cfg, the card's "
                         "expression light shows (PAD-1040), comp.cfg, Prolonged "

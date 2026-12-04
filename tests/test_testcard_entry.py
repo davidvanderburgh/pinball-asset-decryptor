@@ -112,9 +112,13 @@ def test_the_panel_stages_the_test_card_list_before_the_write():
     assert 'getattr(self, "_stage_busy", False)' in inspect.getsource(mbc.MultibootPanel._drain)
 
 
-def test_a_loaded_card_shows_its_entry():
-    src = open(os.path.join(ROOT, "tools", "spike2_emu", "mkmulticard.py"), encoding="utf-8").read()
-    assert '("test_entry", bool(conf.get("test_entry"))),' in src
+def test_a_loaded_card_shows_its_entry(mk):
+    # the READ of a card (inspect), not only the build record: the build record had the line and the read did
+    # not, so every loaded card came back with the box unticked and an update in place took the entry off
+    # (Simon, 2026-12-04: "Fix the test card box bug")
+    import inspect
+    for fn in (mk.inspect_card, mk.build_manifest):
+        assert '("test_entry", bool(conf.get("test_entry"))),' in inspect.getsource(fn), fn.__name__
     from pinball_decryptor.webui import multiboot_core as mbc
     assert "test_entry=bool(info.get(\"test_entry\"))," in __import__("inspect").getsource(mbc)
 

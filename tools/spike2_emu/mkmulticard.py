@@ -8978,6 +8978,10 @@ def inspect_card(card, media_out=None):
         ("timeout", conf["timeout"]), ("back_hold", conf.get("back_hold")),
         ("boot_menu", conf.get("boot_menu")), ("flip_guard", conf.get("flip_guard")),
         ("menu_rows", bool(conf.get("menu_rows"))), ("default", conf["default"]),
+        # the TEST CARD entry: the build record had it, this report did not, so a loaded card came back with
+        # the Multi-boot tab's Test card box unticked and its update in place took the entry off (Simon,
+        # 2026-12-04: "Fix the test card box bug")
+        ("test_entry", bool(conf.get("test_entry"))),
         ("volume", conf["volume"]), ("machine_volume", conf.get("machine_volume")),
         ("edition", conf.get("edition")),
         ("mixer_volume", conf["mixer_volume"]),

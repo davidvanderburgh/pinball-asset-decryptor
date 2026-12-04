@@ -1193,14 +1193,15 @@ def _fake_p2(mk, monkeypatch, files, dirs, trees=None):
 
 
 def _loaded_card(mk, tmp_path, monkeypatch, with_build=True, with_media_json=True, sources=None,
-                 trees=None, theme=None, colors=None):
+                 trees=None, theme=None, colors=None, test_entry=None):
     out, srcs, plan = _synth_card(mk, tmp_path)
     conf = mk.render_images_conf(plan.devices(), ["STERN 1.59.0", "TMNT 1987"],
                                  ["Original Stern code", "1987 cartoon upscale"], 1, 20,
                                  mk.SELECT_DIR + "/font.ttf",
                                  media=[("art0.png", "", ""), ("art1.png", "anim1.gif", "music1.wav")],
                                  sound_move="move.wav", sound_confirm="confirm.wav", volume=35,
-                                 theme=theme, colors=colors)
+                                 theme=theme, colors=colors, test_entry=test_entry,
+                                 test_dir=("/games/" + mk.TEST_ENTRY_SUBDIR) if test_entry else None)
     media_json = json.dumps({"images": [{"art": "art0.png", "anim": None, "music": None,
                                          "art_source": "auto@20", "anim_source": None},
                                         {"art": "art1.png", "anim": "anim1.gif", "music": "music1.wav",
@@ -1758,6 +1759,22 @@ def test_conf_for_plan_takes_the_theme_from_the_flags_else_the_card(mk):
     # a typo in the flag is refused
     with pytest.raises(mk.Refused):
         mk.conf_for_plan(plan, argparse.Namespace(theme="nosuch"), existing=ex)
+
+
+@pytest.mark.parametrize("with_build", [True, False])
+def test_inspect_reports_the_test_card_entry(mk, tmp_path, monkeypatch, with_build):
+    """PR #67: reading a card says whether its menu has the TEST CARD entry, off images.conf itself
+    (so a card with no build.json too). Without it the Multi-boot tab loaded the card with its Test card
+    box unticked, and an update in place then took the entry off."""
+    entry = (mk.TEST_ENTRY_TITLE, mk.TEST_ENTRY_SUBTITLE)
+    out, _srcs, _plan = _loaded_card(mk, tmp_path, monkeypatch, with_build=with_build, test_entry=entry)
+    rep = mk.inspect_card(out)
+    assert rep["test_entry"] is True
+    assert [im["title"] for im in rep["images"]] == ["STERN 1.59.0", "TMNT 1987"]   # the entry is not a game
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    out, _srcs, _plan = _loaded_card(mk, plain, monkeypatch, with_build=with_build)
+    assert mk.inspect_card(out)["test_entry"] is False
 
 
 def test_inspect_degrades_when_the_card_carries_no_json_sidecars(mk, tmp_path, monkeypatch):

@@ -451,7 +451,10 @@ def _clean_media(src, dst):
     ff = audio.find_ffmpeg()
     if not ff:
         return "ffmpeg is not installed"
-    cmd = [ff, "-v", "error", "-y", "-i", src, "-map", "0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
+    # the picture and sound tracks only: a timecode or other data track (DaVinci Resolve writes one) is not needed to
+    # play the clip and an mp4 cannot take it back without its labels; an attached picture (a song's cover) goes too
+    cmd = [ff, "-v", "error", "-y", "-i", src, "-map", "0:V?", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters",
+           "-1", "-c", "copy",
            "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact"]
     if os.path.splitext(dst)[1].lower() in (".mp4", ".m4v", ".mov", ".m4a", ".3gp"):
         cmd += ["-movflags", "+faststart"]
@@ -604,9 +607,14 @@ def _streams(path):
         return None
     try:
         r = subprocess.run([probe, "-v", "error", "-show_entries",
-                            "stream=codec_type,codec_name,width,height,sample_rate,channels,nb_frames",
+                            "stream=codec_type,codec_name,width,height,sample_rate,channels,nb_frames:"
+                            "stream_disposition=attached_pic",
                             "-of", "compact", path], capture_output=True, text=True, timeout=120, creationflags=_FLAGS)
     except Exception:                                   # noqa: BLE001
         return None
-    lines = [re.sub(r"\|nb_frames=(N/A|\d+)", "", ln) for ln in r.stdout.strip().splitlines()]
+    # the picture and sound tracks a clean copy keeps (not data tracks, not an attached picture)
+    lines = [re.sub(r"\|nb_frames=(N/A|\d+)", "", ln) for ln in r.stdout.strip().splitlines()
+             if ("codec_type=video" in ln or "codec_type=audio" in ln) and "attached_pic=1" not in ln
+             and not ln.startswith("stream_group")]      # a group (the timecode's) lists its streams again
+    lines = [re.sub(r"\|disposition:attached_pic=\d", "", ln) for ln in lines]
     return lines

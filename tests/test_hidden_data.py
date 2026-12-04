@@ -155,3 +155,19 @@ def test_clean_in_place_cleans_pads_own_copy(tmp_path):
     assert HD.found(p) == []
     with Image.open(p) as im:
         assert im.getexif().get(HD.ORIENTATION) == 3
+
+
+@needs_ffmpeg
+def test_a_clip_with_a_timecode_track_is_cleaned(tmp_path):
+    """Found 2026-12-04: a DaVinci Resolve export carries a timecode (tmcd) data track an mp4 cannot take back once
+    its labels are gone - the clean copy keeps the picture and sound tracks only."""
+    src = str(tmp_path / "resolve.mp4")
+    subprocess.run([audio.find_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=1:s=64x48",
+                    "-timecode", "01:00:00:00", "-pix_fmt", "yuv420p",
+                    "-metadata", "creation_time=2026-01-01T10:00:00Z", src], check=True)
+    assert HD.found(src)
+    dst = str(tmp_path / "clean.mp4")
+    r = HD.clean_copy(src, dst)
+    assert r and not r.problem, r.problem
+    assert HD.found(dst) == []
+    assert HD._streams(src) == HD._streams(dst)

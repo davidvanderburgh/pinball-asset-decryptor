@@ -177,6 +177,36 @@ def _parse_macos_diskutil_info(raw_output):
     return model, size
 
 
+def _parse_macos_sd_media(raw_output):
+    """True when ``diskutil info`` describes an SD card (PAD-1887).
+
+    A Mac's built-in SDXC slot lists as ``(internal, physical)``, so the
+    summary alone would make the card look like a fixed internal disk and
+    the picker would pass it over.  ``Protocol: Secure Digital`` (or a
+    removable medium whose name says it is a card reader) is what tells it
+    apart from the Mac's own SSD."""
+    if not raw_output:
+        return False
+    proto = removable = ""
+    model = ""
+    for line in raw_output.splitlines():
+        m = re.match(r'\s*Protocol:\s+(.+?)\s*$', line)
+        if m:
+            proto = m.group(1)
+            continue
+        m = re.match(r'\s*Removable Media:\s+(.+?)\s*$', line)
+        if m:
+            removable = m.group(1)
+            continue
+        m = re.match(r'\s*Device / Media Name:\s+(.+?)\s*$', line)
+        if m:
+            model = m.group(1)
+    if re.search(r'secure\s*digital|\bSD\b|\bMMC\b', proto, re.IGNORECASE):
+        return True
+    return (removable.lower().startswith("removable")
+            and bool(_CARD_READER_RE.search(model)))
+
+
 def _parse_linux_lsblk(raw_output):
     """Parse ``lsblk -dbno NAME,MODEL,SIZE,TRAN`` into drives.
 
@@ -439,13 +469,14 @@ def _list_physical_drives_macos():
                 capture_output=True, text=True, timeout=10,
                 creationflags=_NO_WINDOW)
             model, size = _parse_macos_diskutil_info(info.stdout)
+            sd = _parse_macos_sd_media(info.stdout)
         except (OSError, subprocess.SubprocessError):
-            model, size = None, None
+            model, size, sd = None, None, False
         out.append(PhysicalDrive(
             device_path=d.device_path,
             model=model or d.model,
             size_bytes=size or 0,
-            bus_type=d.bus_type))
+            bus_type="SD" if sd else d.bus_type))
     return out
 
 
@@ -695,11 +726,16 @@ def _pick_sd_card(drives, externals):
                 f"{best.size_bytes / 1e9:.1f} GB) as the likely SD card — "
                 f"confirm it's the card before writing")
 
+    # No external at all: what is left is the computer's own disks, never
+    # the card (PAD-1887: a Mac's own SSD was pre-selected and flashed).
+    if not externals:
+        return (None, "low",
+                "no SD card found - put the card in (or connect its reader) "
+                "and click Refresh")
     # Every external is large (or sizeless): almost certainly NOT the
     # card.  Tentatively select the smallest, but be loud about it so
     # the user plugs the card in rather than writing to a backup drive.
-    pool = externals or drives
-    best = min(pool, key=lambda d: d.size_bytes or 1 << 62)
+    best = min(externals, key=lambda d: d.size_bytes or 1 << 62)
     return (best, "low",
             f"no SD-card-sized drive found — connect the SD card (or its "
             f"reader) and click Refresh. Tentatively selected the smallest "

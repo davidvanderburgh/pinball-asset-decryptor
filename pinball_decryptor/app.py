@@ -3150,6 +3150,7 @@ class App:
         # A flash is a raw-device write — mark it so a success auto-dismisses
         # the macOS Full Disk Access banner (proof FDA works), same as Direct-SD.
         self._current_run_is_direct_ssd = True
+        self._flash_run_active = True
         self._cancel_requested = False
         # Show the flash-specific phase row (Check card / Write image / Flush)
         # - and PUT IT IN THE FOOTER, whatever tab the flash was started from.
@@ -3219,6 +3220,7 @@ class App:
             self.pipeline = None
             self._active_mode = None
             self._current_run_is_direct_ssd = False
+            self._flash_run_active = False
             self.window.set_running(False, mode="write")
             raise
         run = self.pipeline.run
@@ -6245,6 +6247,10 @@ class App:
         self._chain_flash_after_build = None
         chain_send = getattr(self, "_chain_send_after_build", None)
         self._chain_send_after_build = None
+        # PAD-1887: a flash writes a finished image; the build before it
+        # already put the staged defaults in, so its end must not again
+        flash_run = getattr(self, "_flash_run_active", False)
+        self._flash_run_active = False
         # PAD-1397: a Send's own end - nothing of a build's completion applies
         if getattr(self, "_send_active", False):
             self._send_active = False
@@ -6542,11 +6548,12 @@ class App:
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
                 self._defaults_baked = False
-                self._apply_active_preset_to_build()
-                # Then the folder's staged settings (Defaults tab "Apply at
-                # Next Build") — applied second so an explicit staging wins
-                # over the standing preset on any overlapping setting.
-                self._apply_staged_settings_to_build()
+                if not flash_run:
+                    self._apply_active_preset_to_build()
+                    # Then the folder's staged settings (Defaults tab "Apply
+                    # at Next Build") — applied second so an explicit staging
+                    # wins over the standing preset on any overlapping setting.
+                    self._apply_staged_settings_to_build()
                 if self._defaults_baked:
                     self._note_defaults_on_machine()
                 fails = self._staging_failures

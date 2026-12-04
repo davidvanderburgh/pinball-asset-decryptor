@@ -4204,11 +4204,28 @@ def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwa
             raise
     if allow_empty:
         log('No asset replacements: preparing the complete image for remote access (SSH).', 'info')
-        return [], _with_stock_modes((0, 0, 0, 0)), None, None, None
+        return (_empty_build_bypass(args[0], args[1], log) if len(args) >= 2 else [],
+                _with_stock_modes((0, 0, 0, 0)), None, None, None)
     log("Nothing is staged any more (the game's own modes are all back at "
         "stock), so this Write puts the card back to the original: the last "
         "build's changes come out.", "info")
     return [], _with_stock_modes((0, 0, 0, 0), 0, restored=True), None, None, None
+
+
+def _empty_build_bypass(disk_f, parts, log):
+    """PAD-1887: the writes that switch Stern's validator off on a build with
+    no asset changes (remote access alone).  Remote access changes system
+    files the validator checks (its "SF" check, #6 on the machine), so a card
+    built without the bypass shows GAME VALIDATION ERROR - UPDATE SD CARD.
+    Best-effort: a title without the validator, or any failure, gives none."""
+    try:
+        from . import valpatch
+        reader, _fw, _img = _locate(disk_f, parts)
+        writes, _status = valpatch.compute_writes(reader, log)
+        return list(writes or [])
+    except Exception as e:
+        log("Validation bypass skipped (%s)." % e, "warning")
+        return []
 
 
 def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,

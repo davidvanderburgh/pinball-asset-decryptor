@@ -800,8 +800,8 @@ class FlashDialog:
             self.publish()
             return
         conf = pick[1] if pick and len(pick) > 1 else None
-        if prefer == "sd_card" and len(drives) > 1 and (
-                best is None or conf != "high"):
+        if prefer == "sd_card" and (best is None or (
+                len(drives) > 1 and conf != "high")):
             # PAD-305: a guess is not a pick.  "The smallest external" chose
             # a 30.8 GB SanDisk stick over the 31.9 GB card beside it and the
             # flash erased the stick; with more than one drive, only a drive

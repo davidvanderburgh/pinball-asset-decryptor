@@ -248,7 +248,8 @@ function Editions({ s }) {
 // applied live.  The tick, and a note: where the rows land and how many fit
 // beside Music Mode and Edition, or, in red, why this game cannot have them.
 function Picture({ s }) {
-  return html`<div class="stack wr-build">
+  // goto-picture: the Service menu tab's go-to icon for Picture settings lands here (core/goto.js)
+  return html`<div class="stack wr-build goto-picture">
     <${Check} checked=${s.picture_on} wrap label=${s.picture_label} title=${s.picture_tip}
       disabled=${s.running} onChange=${(v) => call("write.set_picture", v)} />
     ${s.picture_note ? html`<span class=${cx("small", s.picture_note_kind === "err" ? "err-ink" : "muted")}>${s.picture_note}</span>` : null}

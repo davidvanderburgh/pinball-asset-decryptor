@@ -24,7 +24,7 @@ def _goto():
 def test_every_setting_but_game_history_has_a_place():
     where = _goto()
     from pinball_decryptor.webui.tabs import svcmenu
-    keys = {row[0] for row in svcmenu.SETTINGS} - {"brightness", "coop_play"}   # the Write tab's / Spike 3's rows
+    keys = {row[0] for row in svcmenu.SETTINGS}       # Spike 3's Co-op Play and the Write tab's Picture settings too
     missing = sorted(k for k in keys if k not in where and k != "game_history")
     assert not missing, missing
     assert "game_history" not in where

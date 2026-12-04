@@ -234,7 +234,7 @@ def test_the_host_and_guest_agree_on_the_slot_map_layout():
 
 def test_the_guest_opts_in_and_frees_a_slot_as_it_releases():
     c = read("s3vid.c")
-    assert "ch->slotmap_guest = 1;" in c
+    assert "ch->slotmap_guest = 2;" in c
     assert "feed->ch[h->c].slot_busy[h->slot] = 0;" in c
     assert "slot_of[n % S3VID_SLOTMAP]" in c
 

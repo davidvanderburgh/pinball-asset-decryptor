@@ -23,7 +23,8 @@ def define(src, name):
 
 
 def test_the_pending_times_hold_far_more_than_the_packet_ring():
-    pkts = define(read("s3vid.h"), "S3VID_PKTS")
+    pkts = max(define(read("s3vid.h"), "S3VID_PKTS"),
+               define(read("s3vid.h"), "S3VID_PKTS_WIDE"))     # PAD-1884
     maxpts = define(read("s3vid.c"), "MAXPTS")
     # the ring, plus what the host has fed ffmpeg's pipe and decoder: a clip's
     # open alone had 271-326 packets in before its first frame

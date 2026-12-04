@@ -30,6 +30,7 @@
 #define S3VID_VERSION  1
 #define S3VID_CHANNELS 8                /* = PADVID_CHANNELS: channel c is padvid channel c */
 #define S3VID_PKTS     256              /* packet descriptors per channel */
+#define S3VID_PKTS_WIDE 1024            /* PAD-1884: the wide ring's (pkt_wide) */
 #define S3VID_DATA     (8u << 20)       /* packet bytes per channel, circular */
 #define S3VID_EXTRA    4096             /* codec extradata (hvcC / avcC / Annex B) */
 #define S3VID_PATH     256              /* a clip's file name (PAD-1183) */
@@ -80,9 +81,11 @@ struct s3vid_chan {
      * frees a slot as it releases that frame. Both sides opt in at open, so
      * an older build on either side keeps the in-order ring. */
     unsigned slotmap_guest;             /* guest, before open_gen: 1 = it
-                                         * clears slot_busy[] as it releases */
+                                         * clears slot_busy[] as it releases;
+                                         * 2 = and sends into pkt_wide (PAD-1884) */
     unsigned slotmap_host;              /* host, before open_ack: 1 = frame n
-                                         * is in slot slot_of[n % S3VID_SLOTMAP] */
+                                         * is in slot slot_of[n % S3VID_SLOTMAP];
+                                         * 2 = and reads pkt_wide */
     unsigned char slot_busy[S3VID_SLOTMAP]; /* host: 1 filling a slot;
                                              * guest: 0 when its frame is released */
     unsigned char slot_of[S3VID_SLOTMAP];   /* host: the slot of frame n */
@@ -103,6 +106,16 @@ struct s3vid_feed {
      * from, as the game has it open ("/games/<title>/.../scene.assets/2.asset
      * /247.asset"), "" when it could not be told */
     char clip[S3VID_CHANNELS][S3VID_PATH];
+    /* PAD-1884: THE WIDE PACKET RING, 1024 descriptors a channel, for a
+     * guest that sets slotmap_guest = 2 (the host answers 2). Fallout's
+     * attract opens with a 349-packet clip it sends at once, and every send
+     * the 256 in its channel refused is a line in the game's log: 2112-5777
+     * a 4-minute run, about ten with these. It lives in the header's spare
+     * room so neither file changes size: criu loads a save state only into
+     * files the size they were when it was saved ("File run/s3vid has bad
+     * size"), so a bigger file - 32 slots, more packet bytes - would refuse
+     * every save made before it. A guest from such a save (1) keeps pkt[]. */
+    struct s3vid_pkt pkt_wide[S3VID_CHANNELS][S3VID_PKTS_WIDE];
 };
 
 typedef char s3vid_hdr_fits[(int)(S3VID_HDR - (int)sizeof(struct s3vid_feed))];

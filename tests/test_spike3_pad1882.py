@@ -49,14 +49,15 @@ def test_a_game_holding_every_slot_is_not_waited_for():
     loop = wait_loop()
     m = re.search(r"if \(i >= (\d+) && holds_every_slot\(c\)\)", loop)
     assert m and int(m.group(1)) <= 50       # a short grace, not the 2 s
-    f = func(read("s3vid.c"), "static int holds_every_slot(int c)")
-    assert "PADVID_SLOTS" in f and "released[" in f
+    f = re.sub(r"/\*.*?\*/", "", func(read("s3vid.c"), "static int holds_every_slot(int c)"), flags=re.S)
+    # PAD-1884: counted (handed, not yet released), not walked
+    assert "st[c].held >= PADVID_SLOTS" in f and "released[" not in f
 
 
 def test_the_wait_for_room_stays_bounded():
     body = func(read("s3vid.c"), "int avcodec_send_packet")
     assert "for (i = 0; i < 2000; i++)" in body
-    assert "if (ch->pkt_w - ch->pkt_r >= S3VID_PKTS) return AVERROR(EAGAIN);" in body
+    assert "if (ch->pkt_w - ch->pkt_r >= npkts(c)) return AVERROR(EAGAIN);" in body
 
 
 def test_a_long_wait_and_a_held_ring_are_logged_once_a_stream():

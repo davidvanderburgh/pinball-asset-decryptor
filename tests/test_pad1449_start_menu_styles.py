@@ -587,18 +587,18 @@ def test_round11_the_language_bar_stays_up_through_the_intro_screen_in_ball_1(tm
     refused (answers 0)."""
     src = _src()
     code = r"""#include <stdio.h>
-""" + R._lift(src, "static int lang_bar_kept(int in_game, int film_up, unsigned ball)\n{") + r"""
+""" + R._lift(src, "static int lang_bar_kept(int in_game, int film_up, unsigned ball, int launched)\n{") + r"""
 int main(void)
 {
     /* up in ball 1 - kept; not in a game, screen down or unknown, ball 2 - the game's own answer */
-    printf("%d %d %d %d %d %d\n", lang_bar_kept(1, 1, 1), lang_bar_kept(1, 1, 0), lang_bar_kept(0, 1, 1),
-           lang_bar_kept(1, 0, 1), lang_bar_kept(1, -1, 1), lang_bar_kept(1, 1, 2));
+    printf("%d %d %d %d %d %d\n", lang_bar_kept(1, 1, 1, 0), lang_bar_kept(1, 1, 0, 0), lang_bar_kept(0, 1, 1, 0),
+           lang_bar_kept(1, 0, 1, 0), lang_bar_kept(1, -1, 1, 0), lang_bar_kept(1, 1, 2, 0));
     return 0;
 }
 """
     assert R._host_run(tmp_path, code, flags=("-no-pie",)).strip() == "1 1 0 0 0 0"
     on = R._lift(src, "static int on_language_begun(pm_reg *r, unsigned n)\n{")
-    assert "lang_bar_kept(pm_in_game(), ci_film_up(), coop_ball_byte ? *coop_ball_byte : 1u)" in on
+    assert "lang_bar_kept(pm_in_game(), ci_film_up(), coop_ball_byte ? *coop_ball_byte : 1u, launched)" in on
     assert "return 1;" in on.rstrip().splitlines()[-2]            # refused: the check answers 0, "not begun"
     arm = R._lift(src, "static void coop_chars_arm(struct site *e)\n{")
     assert 'hook_veto_n(fn("language_begun"), on_language_begun, 0, 0)' in arm   # refused = returns 0

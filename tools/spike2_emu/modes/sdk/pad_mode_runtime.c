@@ -24814,10 +24814,25 @@ static int on_language_keys(pm_reg *r)
  * still rolling or kicked out of the playfield after a reset or a quick restart sets it during the intro, so the bar never
  * came. While the game's intro screen is up in ball 1 (ci_film_up), the check answers "not yet", so the bar and its flips
  * last as long as the intro (ours swapped in, or the game's own film). After that the game's answer is used again
- * (tests lift it verbatim) */
-static int lang_bar_kept(int in_game, int film_up, unsigned ball)
+ * (tests lift it verbatim).
+ * PAD-1891 (DoomWalrus666, Godzilla Pro, Standard: "the language selection is locked once you launch the ball" in the
+ * stock game): the player's own launch ends it, as it does stock. Once ball 1 of this game has waited in the plunger
+ * and then left it, as the game's own plunger flags say (coop_ball_waits), the game's answer is used again, so its bar
+ * clears and the flippers flip nothing. A stray switch from a ball still rolling after a restart moves no plunger flag,
+ * so it still cannot take the bar. */
+static int lang_bar_kept(int in_game, int film_up, unsigned ball, int launched)
 {
-    return in_game && film_up == 1 && ball <= 1;
+    return in_game && film_up == 1 && ball <= 1 && !launched;
+}
+
+/* PAD-1891: has ball 1 of game `game` left the plunger? Fed the plunger state (coop_ball_waits: 1 waits, 0 none, -1
+ * the port does not say) at each check; a launch is a wait seen, then none, in the same game (tests lift it verbatim) */
+static int lang_launched(unsigned game, int waits)
+{
+    static unsigned waited_game, launched_game;           /* chg_game_now() + 1 of the game they were seen in */
+    if (waits == 1) waited_game = game;
+    else if (waits == 0 && waited_game == game) launched_game = game;
+    return launched_game == game;
 }
 
 static int on_language_begun(pm_reg *r, unsigned n)
@@ -24825,16 +24840,23 @@ static int on_language_begun(pm_reg *r, unsigned n)
     static unsigned said_game;
     pm_addr flag = data("language_play_begun");
     int begun;
+    static unsigned said_launch;
+    unsigned game = chg_game_now() + 1;
+    int launched = lang_launched(game, coop_ball_waits());
     (void)n;
-    if (!lang_bar_kept(pm_in_game(), ci_film_up(), coop_ball_byte ? *coop_ball_byte : 1u)) return 0;
+    if (launched && pm_in_game() && said_launch != game) {
+        said_launch = game;
+        say("language: ball 1 launched - the game's PLAYER LANGUAGE SELECT is locked, as in the stock game");
+    }
+    if (!lang_bar_kept(pm_in_game(), ci_film_up(), coop_ball_byte ? *coop_ball_byte : 1u, launched)) return 0;
     /* the game's own answer, for the log: the rule's cached byte (+8, what a launch sets; emulator: the global byte
      * poked alone changed nothing), else the global one */
     begun = (r[0] >= 0x10000u && *(volatile unsigned char *)(unsigned long)(r[0] + 8u))
             || (flag && *(volatile unsigned char *)(unsigned long)flag);
     if (begun && said_game != chg_game_now() + 1) {
         said_game = chg_game_now() + 1;
-        say("language: play began (the ball launched, or a playfield switch) while the game's intro screen is up in ball 1 - its PLAYER "
-            "LANGUAGE SELECT bar and flips are kept until that screen closes");
+        say("language: a playfield switch before the launch, while the game's intro screen is up in ball 1 - its PLAYER "
+            "LANGUAGE SELECT bar and flips are kept until the ball is launched or that screen closes");
     }
     return 1;                                                 /* refused: the check returns 0, "not begun" */
 }
@@ -26087,8 +26109,8 @@ static void coop_chars_arm(struct site *e)
     if (fn("language_begun")) {                               /* PAD-1449 round 11 */
         static int begun_hooked;
         if (!begun_hooked && (begun_hooked = hook_veto_n(fn("language_begun"), on_language_begun, 0, 0)) != 0)
-            say("language: the game's PLAYER LANGUAGE SELECT bar stays up through the intro screen in ball 1, whatever "
-                "the playfield switches do");
+            say("language: the game's PLAYER LANGUAGE SELECT bar stays up through the intro screen in ball 1 until the "
+                "ball is launched, whatever the playfield switches do");
         else if (!begun_hooked)
             say("language: the game's play-begun check (language_begun) could not be hooked - a playfield switch in "
                 "the intro still clears its language bar");

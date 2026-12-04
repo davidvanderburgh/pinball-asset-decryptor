@@ -1,0 +1,28 @@
+"""Simon (2026-12-04): "is it possible in PAD generally to have forward and back mouse buttons work?" - the shell keeps
+the tabs (and Play options pages) visited; mouse buttons 4 / 5 and Alt+Left / Alt+Right step through them, an open
+dialog stops them, and the buttons' own browser "back" is always stopped so the page never navigates away."""
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js")
+
+
+def _read(*parts):
+    with open(os.path.join(JS, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_the_shell_keeps_the_places_visited():
+    shell = _read("shell.js")
+    assert 'import { useNavHistory } from "./core/navhistory.js";' in shell
+    assert "useNavHistory(shell.tab, po.sub);" in shell
+
+
+def test_buttons_keys_and_dialogs():
+    js = _read("core", "navhistory.js")
+    assert 'e.button === 3 ? -1 : e.button === 4 ? 1 : 0' in js          # back / forward mouse buttons
+    assert 'e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0' in js and "e.altKey" in js
+    assert 'if (document.querySelector(".scrim")) return false;' in js   # a dialog is open: nothing
+    assert js.count("e.preventDefault()") >= 3                            # the browser's own back never runs
+    assert 'call("playopts.open_sub", to.sub)' in js and 'call("ui.select_tab", to.tab)' in js
+    assert "SETTLE_MS" in js                                              # a jump records where it settles

@@ -147,9 +147,13 @@ if [ "$CLIPS" != 0 ]; then
     if [ "$N" = 0 ]; then WHAT="$CLIPS clip(s) that play one of several at random"
     else WHAT="$WHAT and $CLIPS clip(s) that play one of several at random"; fi
 fi
-# PAD-494: sounds.cfg (the music modes) is a reason of its own too
+# PAD-494: sounds.cfg (the music modes) is a reason of its own too. PAD-1889: every line the runtime acts on
+# counts, not only `sound` lines - a card whose music modes' files all went into sound banks has `bsid` lines and
+# no `sound` line (and a jukebox's, a shot's or an attract sound's lines are theirs), and the runtime plays those
+# (sndm_read); counting `sound` alone booted such a card here with no runtime at all, every mode playing mode 1's
 SOUNDS=0
-[ -f "$S/sounds.cfg" ] && SOUNDS=$(grep -c "^sound	" "$S/sounds.cfg" 2>/dev/null)
+[ -f "$S/sounds.cfg" ] && SOUNDS=$(tr -d '\r' < "$S/sounds.cfg" \
+    | awk '$1 != "" && $1 !~ /^#/ && $1 != "only" && $1 != "setting" && $1 != "force" { n++ } END { print n + 0 }')
 case "$SOUNDS" in ''|*[!0-9]*) SOUNDS=0 ;; esac
 if [ "$SOUNDS" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ]; then WHAT="music modes ($SOUNDS sound id(s))"

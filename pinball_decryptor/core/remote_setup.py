@@ -174,6 +174,61 @@ def _cancelled(cancel):
 
 def set_up(path, *, pad_line=None, log=None, progress=None, cancel=None, key_source=None, own='',
            keep_others=None):
+    """:func:`_set_up`, and then (PAD-1887) on a Spike 2 card with remote access on, Stern's SD-card check
+    switched off: remote access changes system files that check looks at, and a card it still checks shows GAME
+    VALIDATION ERROR - UPDATE SD CARD (#6) on the machine."""
+    res = _set_up(path, pad_line=pad_line, log=log, progress=progress, cancel=cancel, key_source=key_source,
+                  own=own, keep_others=keep_others)
+    if res in ('done', 'already'):
+        validator_off(path, log or (lambda *_a: None))
+    return res
+
+
+def validator_off(path, say):
+    """PAD-1887: switch off Stern's SD-card check (``valpatch``) on the Spike 2 card or image at *path*, in place.
+    Only the game program's first instruction of that check and its manifest record change.  True when it wrote
+    something.  Best-effort: a Spike 3 card, a game without the check, one already switched off, or any failure
+    leaves the card as it is (a failure is logged)."""
+    try:
+        f, size = ssh_spike3.open_stream(path, False)
+        try:
+            _p2, encrypted = ssh_card.system_partition(f, size)
+            if encrypted:                       # Spike 3: a different check, not this one
+                return False
+            parts = sorted(((lo, n) for _i, kind, lo, n in ssh_card._partitions(f, size) if kind == 0x83),
+                           key=lambda p: -p[1])
+            from ..plugins.stern import engine, valpatch
+            reader, _fw, _img = engine._locate(f, parts)
+            writes, _status = valpatch.compute_writes(reader, say)
+            writes = [(off, b) for off, b in writes or () if _read_at(f, off, len(b)) != b]
+        finally:
+            f.close()
+        if not writes:
+            return False
+        with _device_guard(path, say):
+            f, _size = ssh_spike3.open_stream(path, True)
+            try:
+                for off, b in writes:
+                    f.seek(off)
+                    f.write(b)
+                ssh_spike3.sync_stream(f)
+            finally:
+                f.close()
+        say("Switched off the game's SD-card check, so the machine doesn't show GAME VALIDATION ERROR.", 'ok')
+        return True
+    except Exception as e:
+        say("Couldn't switch off the game's SD-card check (%s). The machine may show GAME VALIDATION ERROR - "
+            "UPDATE SD CARD." % e, 'warning')
+        return False
+
+
+def _read_at(f, off, n):
+    f.seek(off)
+    return f.read(n)
+
+
+def _set_up(path, *, pad_line=None, log=None, progress=None, cancel=None, key_source=None, own='',
+            keep_others=None):
     """Put remote access on the card or card image at *path*, letting in this computer's key (*pad_line*, the
     public key line; this computer's own when None) and the card's keys that are in *own* (the project's saved
     keys).  Any other key on the card: *keep_others* None stops and returns :data:`ASK` with them, the card

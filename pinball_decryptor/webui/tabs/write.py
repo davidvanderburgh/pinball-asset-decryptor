@@ -868,8 +868,8 @@ class WriteTab(TabService):
         hidden = len(drives) - len(shown)
         self._drives_cache = list(shown)
         self.set(drives=[d.display for d in shown], drive_text="")
-        if prefer == "sd_card" and len(shown) > 1 and (
-                best is None or confidence != "high"):
+        if prefer == "sd_card" and (best is None or (
+                len(shown) > 1 and confidence != "high")):
             # PAD-305: a guess is not a pick (a size guess erased a USB
             # stick beside the card); only a drive that IS the card - its
             # Stern boot partition says so - is pre-selected.

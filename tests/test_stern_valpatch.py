@@ -492,3 +492,20 @@ def test_two_restore_shapes_are_no_answer():
     elf, _first = _with_restore(_build_elf(), 40)
     elf, _second = _with_restore(elf, 60)
     assert valpatch.find_grade_restore(elf) is None
+
+
+def test_the_defaults_step_switches_the_validator_off_pad1887():
+    """PAD-1887: a remote-access-only build never reaches the build's own
+    bypass, and the Defaults step (the topper unlock, a volume) then changed
+    the program with the validator still on: GAME VALIDATION ERROR #1/#3/#6.
+    The Defaults step now bakes the bypass into the bytes it writes."""
+    from pinball_decryptor.plugins.stern.explorer import CardImage
+    elf = _build_elf(trailer=VALIDATOR_STRINGS)
+    out = CardImage._with_validator_off(elf)
+    eoff = valpatch.find_validation_exec(elf)
+    assert out[eoff:eoff + 4] == valpatch._BX_LR
+    assert len(out) == len(elf)
+    assert CardImage._with_validator_off(out) == out      # idempotent
+    # a firmware with no validator is left byte for byte
+    plain = _build_elf(inline_crc_loops=0)
+    assert CardImage._with_validator_off(plain) == plain

@@ -776,8 +776,35 @@ class CardImage:
         if topper:
             title = path.strip("/").split("/")[0]
             new = self._with_topper(new, title, log)
+        new = self._with_validator_off(new, log)
         _n, refreshed = self.replace_file_bytes(part_index, path, new)
         return n, refreshed
+
+    @staticmethod
+    def _with_validator_off(elf, log=None):
+        """*elf* with Stern's self/asset validator switched off (see
+        :mod:`.valpatch`), so the program these defaults just changed does not
+        put GAME VALIDATION ERROR on the machine (PAD-1887).  A build with
+        nothing else to write (remote access alone) never reaches the build's
+        own bypass, and the game checks its own program: a changed one with the
+        validator still on raises #1, #3 and #6.  Idempotent: an image the
+        build already patched comes back unchanged."""
+        from . import valpatch
+        try:
+            overlay, status = valpatch.bypass_overlay(bytes(elf))
+        except Exception as e:                          # noqa: BLE001
+            if log:
+                log("Couldn't switch off the game's SD-card check (%s): the "
+                    "machine may show GAME VALIDATION ERROR." % e, "warning")
+            return elf
+        if not overlay:
+            if log and status[0] == "unlocated":
+                valpatch.log_status(log, status)
+            return elf
+        out = bytearray(elf)
+        for off, b in overlay.items():
+            out[off:off + len(b)] = b
+        return bytes(out)
 
     @staticmethod
     def _with_coin_door(table, elf, log=None):

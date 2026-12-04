@@ -98,6 +98,11 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
     # already Administrator/root, or the target is a plain file (backing-file
     # tests, or any non-device path), write in-process — spawning an elevated
     # child there would be pointless (and would pop a UAC/password prompt).
+    # PAD-1887: the computer's own disk is refused before any password prompt.
+    from .rawdevice import system_disk_refusal
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise FlashError(refused)
     write = flash_menu_to_device if menu_only else flash_image_to_device
     # only ever handed to the whole-image write, and only when asked for
     keep = {"keep_data": True} if keep_data and not menu_only else {}

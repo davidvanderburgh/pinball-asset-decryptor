@@ -369,6 +369,91 @@ def is_device_path(path):
     return p.startswith("/dev/")
 
 
+def _run_text(args, timeout=15):
+    """stdout of *args*, or "" when it can't run (best-effort probes)."""
+    try:
+        kw = {}
+        if sys.platform == "win32":
+            kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run(args, capture_output=True, text=True,
+                           timeout=timeout, **kw)
+        return r.stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _macos_whole_disk(name):
+    """``disk3`` for ``/dev/rdisk3s2``, ``disk3s2`` or ``disk3``."""
+    m = re.search(r"disk(\d+)", name or "")
+    return "disk%s" % m.group(1) if m else ""
+
+
+def _macos_system_disk_reason(info, root_info):
+    """Why a macOS disk must not be flashed, from ``diskutil info`` of the
+    disk (*info*) and of ``/`` (*root_info*), or None.  A pure function so it
+    unit-tests on canned output."""
+    fields = {}
+    for line in (info or "").splitlines():
+        k, sep, v = line.partition(":")
+        if sep:
+            fields[k.strip()] = v.strip()
+    disk = _macos_whole_disk(fields.get("Device Identifier", ""))
+    stores = set()
+    for line in (root_info or "").splitlines():
+        k, sep, v = line.partition(":")
+        if sep and k.strip() in ("APFS Physical Store", "Part of Whole"):
+            stores.add(_macos_whole_disk(v.strip()))
+    if disk and disk in stores:
+        return "it holds this Mac's system"
+    if (fields.get("Device Location", "").lower() == "internal"
+            and fields.get("Removable Media", "").lower() == "fixed"
+            and "secure digital" not in fields.get("Protocol", "").lower()):
+        return "it is this Mac's own built-in disk"
+    return None
+
+
+def system_disk_refusal(device_path):
+    """A plain sentence saying why *device_path* is the computer's own disk
+    and must never be flashed, or None (PAD-1887: a Mac's own SSD was picked
+    as the card and a flash was started on it).
+
+    Best-effort: a probe that can't run says nothing, so it never blocks a
+    real card.  macOS refuses the disk holding ``/`` and any fixed internal
+    disk (the built-in SD slot is removable); Windows refuses a boot or
+    system disk; Linux refuses the disk holding ``/``."""
+    if not is_device_path(device_path):
+        return None
+    dev = device_path.strip()
+    why = None
+    try:
+        if sys.platform == "darwin":
+            why = _macos_system_disk_reason(
+                _run_text(["diskutil", "info", _macos_whole_disk(dev)]),
+                _run_text(["diskutil", "info", "/"]))
+        elif sys.platform == "win32":
+            m = re.search(r"PHYSICALDRIVE(\d+)$", dev.upper())
+            if m:
+                out = _run_text(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                     "$d = Get-Disk -Number %s -ErrorAction Stop; "
+                     "'{0} {1}' -f $d.IsBoot, $d.IsSystem" % m.group(1)])
+                if "True" in out.split():
+                    why = "it holds this PC's Windows"
+        else:
+            src = _run_text(["findmnt", "-no", "SOURCE", "/"]).strip()
+            if src.startswith("/dev/"):
+                parent = _run_text(["lsblk", "-no", "PKNAME", src]).strip()
+                root = "/dev/" + parent if parent else src
+                if root == dev or src == dev:
+                    why = "it holds this computer's system"
+    except Exception:                                   # noqa: BLE001
+        why = None
+    if not why:
+        return None
+    return ("%s is not an SD card: %s. Nothing was written. Put the SD card "
+            "in, click Refresh and pick the card." % (dev, why))
+
+
 # ---------------------------------------------------------------------------
 # macOS raw-disk access.
 #
@@ -1567,6 +1652,9 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
     (:func:`copy_ranges`): the card keeps whatever it held there, which
     nothing reads.  ``PAD_COPY_ALL_BLOCKS=1`` writes every byte, as before.
     """
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise FlashError(refused)
     img_size = os.path.getsize(image_path)
     # Probe the capacity read-only and guard BEFORE taking the disk offline, so a
     # too-big image is rejected without disturbing the card's mount state.
@@ -2506,6 +2594,9 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
     """
     if not os.path.isfile(image_path):
         raise FlashError("Image file not found: %s" % image_path)
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise FlashError(refused)
     plan = menu_write_plan(image_path)
     dev_size = device_size(device_path)
     need = max(off + length for off, length, _w in plan["write"])

@@ -29,6 +29,8 @@ import tempfile
 import threading
 import time
 
+from .hidden_data import with_clean_args as _clean_args
+
 from .audio import (_CREATE_FLAGS, _ffmpeg_banner, find_ffmpeg, find_ffprobe,
                     parse_banner_duration, probe_duration)
 from . import pad_temp
@@ -1767,7 +1769,7 @@ def transcode_video_to(src_path, dst_path, original_info,
                     cmd += ["-t", f"{cap_to:.3f}"]
                 cmd += _pass_args(two_pass, pass_no, passlog)
                 cmd.append(out or dst_path)
-                return cmd
+                return _clean_args(cmd)          # Simon (2026-12-04): no hidden personal data
 
             try:
                 rc, stderr, abort = _run_budgeted_attempt(
@@ -1852,6 +1854,7 @@ def remux_video_to(src_path, dst_path, original_info, cancel_cb=None):
         cmd += ["-an"]
         actions.append("no audio (slot has none)")
     cmd.append(dst_path)
+    cmd = _clean_args(cmd)                 # Simon (2026-12-04): no hidden personal data
 
     limit = _encode_timeout(probe_duration(src_path))
     try:
@@ -1953,7 +1956,7 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
                     cmd += ["-an"]
                 cmd += _pass_args(two_pass, pass_no, passlog)
                 cmd.append(out or dst_path)
-                return cmd
+                return _clean_args(cmd)          # Simon (2026-12-04): no hidden personal data
 
             limit = _encode_timeout(dur)
             try:

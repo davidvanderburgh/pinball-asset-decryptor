@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from .audio_slots import replace_with_retry
+from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
 from .image import (IMAGE_EXTS, ImageInfo, detect_image_info, pil_available,
                     transcode_image_to)
@@ -172,6 +173,7 @@ def stage_replacement(slot: ImageSlot, replacement_path: str,
                 except OSError:
                     pass
             return False, detail
+        _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
         if _same_bytes(tmp, slot.abs_path):
             os.remove(tmp)
         else:

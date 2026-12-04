@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
 from .audio_slots import replace_with_retry
+from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
 from .video import (VIDEO_EXTS, VideoInfo, backend_for, detect_video_info,
                     encode_replacement, find_ffmpeg, isobmff_brand,
@@ -476,6 +477,7 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                 f"need ffmpeg to convert {rep_ext or 'this file'} "
                 f"→ {slot.ext}")
 
+        _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
         replace_with_retry(tmp, slot.abs_path)
         return True, detail
     except (OSError, ValueError) as e:

@@ -128,6 +128,16 @@ EDITIONS_TIP = (
     "EDITION setting names\" ticked: the card shows no menu, and the edition "
     "the setting names boots at the next power-up.")
 EDITIONS_NONE = "None. This card is not one of several editions."
+#: Simon (2026-12-04): the card carries the project it was built from (plugins/stern/project_on_card.py), so an Extract
+#: of it gives the project back
+PROJECT_CARD_LABEL = "Carry the project on the card"
+PROJECT_CARD_TIP = (
+    "Puts this project on the card beside the game: its settings, edits and picked files. Extracting the card later "
+    "gives the whole project back, not only its pictures and sounds.\n"
+    "On by default. Off by default for a card built for sharing.\n"
+    "Your file locations, your name and this computer's name are never included, and pictures, videos and sounds go "
+    "without their hidden data.\n"
+    "It needs room on the card. When there is not enough, the card is written without it and the log says so.")
 #: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
 #: picture_settings.py); PAD-575: a change shows from the game's next start, and at 5 the
 #: game draws as it does without them
@@ -762,6 +772,7 @@ class WriteTab(TabService):
         self._refresh_card_size()
         self._publish_editions()
         self._publish_picture()
+        self._publish_project_card()
         self._sync_buttons()
 
     @staticmethod
@@ -1981,6 +1992,48 @@ class WriteTab(TabService):
         self.set(picture_cap=True, picture_on=on, picture_note=note,
                  picture_note_kind=kind)
 
+    def _publish_project_card(self):
+        """Simon (2026-12-04): the "Carry the project on the card" tick (Stern Spike 2 image builds)."""
+        mfr = self.mfr
+        if not (mfr is not None and mfr.key == "stern" and getattr(mfr, "current_era", "spike2") == "spike2"
+                and self.cap("write") and not self._is_direct()):
+            self.set(project_card_cap=False)
+            return
+        from ...plugins.stern import project_on_card as POC
+        assets = self._info_assets_dir()
+        on = bool(assets) and POC.wanted(assets)
+        note = ""
+        if assets:
+            try:
+                from ...core import card_extras
+                if card_extras.load_share(assets) and not on:
+                    note = "Off: this card is built for sharing."
+            except Exception:                           # noqa: BLE001
+                pass
+        self.set(project_card_cap=True, project_card_on=on, project_card_note=note,
+                 project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP)
+
+    @rpc
+    def set_project_card(self, on):
+        """Tick or untick "Carry the project on the card" for this project."""
+        from ...core import history_log
+        from ...plugins.stern import project_on_card as POC
+        if self.window._running:
+            return False
+        assets = self._info_assets_dir()
+        if not assets:
+            compat.messagebox.showinfo("Carry the project on the card",
+                                       "Set the project folder on the Extract tab first.")
+            self._publish_project_card()
+            return False
+        was = POC.wanted(assets)
+        POC.set_wanted(assets, bool(on))
+        hist = history_log.diff_scalar("write  project on the card", "on" if was else "off", "on" if on else "off")
+        history_log.record(assets, [hist] if hist else [])
+        self.log("The card %s the project it is built from." % ("carries" if on else "does not carry"), "info")
+        self._publish_project_card()
+        return True
+
     @rpc
     def set_picture(self, on):
         """Tick or untick the picture settings for this project."""
@@ -2924,6 +2977,7 @@ class WriteTab(TabService):
         self._refresh_card_size()
         self._publish_editions()
         self._publish_picture()
+        self._publish_project_card()
         self.set_admin_warning_collapsed(self._shared_admin_collapsed())
 
     def on_close(self):

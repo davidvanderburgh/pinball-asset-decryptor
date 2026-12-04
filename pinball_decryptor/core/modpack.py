@@ -360,6 +360,13 @@ def _attract_asks(raw):
     return asks(raw)
 
 
+def _tidy(path):
+    """Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data and if it
+    does, remove it" - another person's picture, clip or sound from a pack is cleaned in the project."""
+    from .hidden_data import tidy
+    tidy(path)
+
+
 def _unpack_attract(zip_path, assets_folder, rec, log_cb=None):
     """Write a pack's attract files (photos, clips, sounds and the looks'
     fonts and pictures) into the project's :data:`checksums.ATTRACT_FILES_DIR`
@@ -392,6 +399,7 @@ def _unpack_attract(zip_path, assets_folder, rec, log_cb=None):
                 else:
                     with zf.open(member) as g, open(dest, "wb") as f:
                         shutil.copyfileobj(g, f)
+                    _tidy(dest)                         # no hidden personal data
                 written[member] = dest
             return written[member]
 
@@ -1296,6 +1304,7 @@ def import_mod_pack(zip_path, assets_folder, log_cb=None, progress_cb=None,
             if md5 is not None:
                 staged_originals.snapshot(assets_folder, rel, md5)
             zf.extract(name, assets_folder)
+            _tidy(os.path.join(assets_folder, *rel.split("/")))    # no hidden personal data
             if progress_cb:
                 progress_cb(i + 1, len(applicable), name)
 
@@ -1458,6 +1467,7 @@ def _unpack_variants(zip_path, assets_folder, rec, log_cb=None):
                     else:
                         with zf.open(member) as g, open(dest, "wb") as f:
                             shutil.copyfileobj(g, f)
+                        _tidy(dest)                         # no hidden personal data
                     written[member] = dest
                 keep.append(written[member])
             if keep:
@@ -1511,6 +1521,7 @@ def _unpack_sound_modes(zip_path, assets_folder, rec, log_cb=None):
                     else:
                         with open(dest, "wb") as f:
                             f.write(data)
+                        _tidy(dest)                         # no hidden personal data
                     written[member] = dest
                 keep[str(m)] = written[member]
             if keep:

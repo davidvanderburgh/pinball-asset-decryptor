@@ -156,6 +156,10 @@ def _put(folder, name, data=None, src=None):
             f.write(data)
     else:
         shutil.copyfile(src, dest)
+    # Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data and if it
+    # does, remove it" - PAD's copy is cleaned (core/hidden_data; the user's own file is never changed)
+    from ...core.hidden_data import tidy
+    tidy(dest, os.path.basename(src) if src else name)
     return dest
 
 

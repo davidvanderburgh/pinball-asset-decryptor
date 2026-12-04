@@ -42,6 +42,7 @@ import shutil
 import time
 
 from . import staged_changes
+from .hidden_data import tidy as _tidy
 
 #: the subfolder each kind of file is copied into, the names the modder asked for
 KIND_DIRS = {"video": "Video", "audio": "Audio", "image": "Images"}
@@ -294,6 +295,7 @@ def _copy(src, to, progress, done_bytes, total, cancel):
                     progress(done_bytes, total, os.path.basename(to))
         shutil.copystat(src, part)
         os.replace(part, to)
+        _tidy(to, os.path.basename(src))  # Simon (2026-12-04): no hidden personal data
     except BaseException:
         try:
             os.remove(part)

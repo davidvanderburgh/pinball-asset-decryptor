@@ -225,6 +225,7 @@ function Destination({ s }) {
     ${s.card_fit_cap && !direct ? html`<${CardFit} s=${s} />` : null}
     ${s.editions_cap && !direct ? html`<${Editions} s=${s} />` : null}
     ${s.picture_cap && !direct ? html`<${Picture} s=${s} />` : null}
+    ${s.project_card_cap && !direct ? html`<${ProjectCard} s=${s} />` : null}
   <//>`;
 }
 
@@ -253,6 +254,16 @@ function Picture({ s }) {
     <${Check} checked=${s.picture_on} wrap label=${s.picture_label} title=${s.picture_tip}
       disabled=${s.running} onChange=${(v) => call("write.set_picture", v)} />
     ${s.picture_note ? html`<span class=${cx("small", s.picture_note_kind === "err" ? "err-ink" : "muted")}>${s.picture_note}</span>` : null}
+  </div>`;
+}
+
+// Simon (2026-12-04): "Carry the project on the card" - the card carries the project it was built from, so an
+// Extract of it gives the project back (plugins/stern/project_on_card.py)
+function ProjectCard({ s }) {
+  return html`<div class="stack wr-build goto-project-card">
+    <${Check} checked=${s.project_card_on} wrap label=${s.project_card_label} title=${s.project_card_tip}
+      disabled=${s.running} onChange=${(v) => call("write.set_project_card", v)} />
+    ${s.project_card_note ? html`<span class="small muted">${s.project_card_note}</span>` : null}
   </div>`;
 }
 

@@ -50,6 +50,7 @@ from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from .base import TabService, rpc
 from ...core import pad_temp
+from ...core.hidden_data import bring_in as _bring_in
 
 SAVE_DELAY_MS = 500
 
@@ -4296,7 +4297,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         os.makedirs(folder, exist_ok=True)
         dest = os.path.join(folder, dest_name)
         if os.path.abspath(src) != os.path.abspath(dest):
-            shutil.copyfile(src, dest)
+            _bring_in(src, dest)  # Simon (2026-12-04): no hidden personal data
         return dest_name
 
     def _choose(self, title, types, dest_stem, attr, mode_var, fallback):
@@ -5391,7 +5392,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         try:
             os.makedirs(folder, exist_ok=True)
             if not _same_file(path, os.path.join(folder, dest)):
-                shutil.copyfile(path, os.path.join(folder, dest))
+                _bring_in(path, os.path.join(folder, dest))  # Simon (2026-12-04): no hidden personal data
         except OSError as e:
             self._say("%s could not be copied into the mode's folder: %s" % (os.path.basename(path), e))
             return None
@@ -5417,7 +5418,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         try:
             os.makedirs(folder, exist_ok=True)
             if not _same_file(path, dest):
-                shutil.copyfile(path, dest)
+                _bring_in(path, dest)  # Simon (2026-12-04): no hidden personal data
         except OSError as e:
             self._say("%s could not be copied into the mode's folder: %s" % (os.path.basename(path), e))
             return None

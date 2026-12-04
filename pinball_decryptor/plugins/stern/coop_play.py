@@ -2360,7 +2360,7 @@ def save_video(project, index, source=None):
     for f in os.listdir(folder):                        # one video a character: another extension's goes
         if os.path.splitext(f)[0] == stem and f != stem + ext:
             os.remove(os.path.join(folder, f))
-    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    _bring_in(source, os.path.join(folder, stem + ext))
     c["video"] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
     return save_characters(project, chars)
 
@@ -2457,7 +2457,7 @@ def _save_game_video(project, source, key, stem):
     for f in os.listdir(folder):                        # one of each: another extension's goes
         if os.path.splitext(f)[0] == stem and f != stem + ext:
             os.remove(os.path.join(folder, f))
-    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    _bring_in(source, os.path.join(folder, stem + ext))
     chars[key] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
     return save_characters(project, chars)
 
@@ -2532,7 +2532,7 @@ def _save_sound(project, source, key, stem):
         return save_characters(project, chars)
     os.makedirs(folder, exist_ok=True)
     ext = os.path.splitext(source)[1].lower()
-    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    _bring_in(source, os.path.join(folder, stem + ext))
     chars[key] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
     return save_characters(project, chars)
 
@@ -2582,10 +2582,25 @@ def select_audio(src, out, ffmpeg):
 FFMPEG_TIMEOUT = 600
 
 
+def _bring_in(source, dst):
+    """Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data and if it
+    does, remove it" - a picked picture, clip or sound is copied into the project without its hidden data."""
+    from ...core.hidden_data import bring_in
+    bring_in(source, dst)
+
+
+def _tidy(path):
+    """Another person's picture, clip or sound from a loaded settings file: cleaned in the project (core/hidden_data)."""
+    from ...core.hidden_data import tidy
+    tidy(path)
+
+
 def _ffmpeg_run(cmd, what):
     """*cmd* run with :data:`FFMPEG_TIMEOUT`; a run that does not end is killed and :class:`CoopError` names *what*."""
     import subprocess
     from . import mode_assets as MA
+    from ...core.hidden_data import with_clean_args
+    cmd = with_clean_args(cmd)                          # Simon (2026-12-04): no hidden personal data in what it makes
     try:
         return subprocess.run(cmd, capture_output=True, text=True, creationflags=MA._NO_WINDOW,
                               stdin=subprocess.DEVNULL, timeout=FFMPEG_TIMEOUT)
@@ -2716,7 +2731,7 @@ def _put_sound_file(project, source, stem):
         return ""
     os.makedirs(folder, exist_ok=True)
     ext = os.path.splitext(source)[1].lower()
-    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    _bring_in(source, os.path.join(folder, stem + ext))
     return "%s/%s%s" % (PICTURE_DIR, stem, ext)
 
 
@@ -2888,7 +2903,7 @@ def _save_char_file(project, index, source, field, stem, exts, what):
         return save_characters(project, chars)
     os.makedirs(folder, exist_ok=True)
     ext = os.path.splitext(source)[1].lower()
-    shutil.copyfile(source, os.path.join(folder, stem + ext))
+    _bring_in(source, os.path.join(folder, stem + ext))
     c[field] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
     return save_characters(project, chars)
 
@@ -3201,7 +3216,7 @@ def save_picture(project, index, source):
     os.makedirs(folder, exist_ok=True)
     ext = os.path.splitext(source)[1].lower() or ".png"
     name = "character_%d%s" % (int(index) + 1, ext)
-    shutil.copyfile(source, os.path.join(folder, name))
+    _bring_in(source, os.path.join(folder, name))
     chars["list"][int(index)]["picture"] = "%s/%s" % (PICTURE_DIR, name)
     return save_characters(project, chars)
 
@@ -3266,7 +3281,7 @@ def save_backdrop(project, source=None):
         for f in os.listdir(folder):                    # one background: another extension's goes
             if os.path.splitext(f)[0] == BACKDROP_FILE and f != name:
                 os.remove(os.path.join(folder, f))
-        shutil.copyfile(source, os.path.join(folder, name))
+        _bring_in(source, os.path.join(folder, name))
         theme["backdrop"] = "%s/%s" % (PICTURE_DIR, name)
     chars["theme"] = theme
     return save_characters(project, chars)
@@ -4304,6 +4319,7 @@ def import_settings(project, path):
         name = "character_%d%s" % (i + 1, ext)
         with open(os.path.join(folder, name), "wb") as f:
             f.write(blob)
+        _tidy(os.path.join(folder, name))                 # no hidden personal data
         c["picture"] = "%s/%s" % (PICTURE_DIR, name)
         pictures += 1
     for i, c in enumerate(chars["list"]):                       # PAD-1079: each character's video
@@ -4316,6 +4332,7 @@ def import_settings(project, path):
         name = "character_%d_video%s" % (i + 1, ext)
         with open(os.path.join(folder, name), "wb") as f:
             f.write(blob)
+        _tidy(os.path.join(folder, name))                 # no hidden personal data
         c["video"] = "%s/%s" % (PICTURE_DIR, name)
         pictures += 1
     for i, c in enumerate(chars["list"]):                       # PAD-1123: each character's clip and sound once picked
@@ -4330,6 +4347,7 @@ def import_settings(project, path):
             name = (stem % (i + 1)) + ext
             with open(os.path.join(folder, name), "wb") as f:
                 f.write(blob)
+            _tidy(os.path.join(folder, name))                 # no hidden personal data
             c[field] = "%s/%s" % (PICTURE_DIR, name)
             pictures += 1
         got = {}                                                # PAD-1637: its sounds once picked by music mode
@@ -4342,6 +4360,7 @@ def import_settings(project, path):
             name = (CHAR_MODE_SOUND_FILE % (i + 1, int(m))) + ext
             with open(os.path.join(folder, name), "wb") as f:
                 f.write(blob)
+            _tidy(os.path.join(folder, name))                 # no hidden personal data
             got[m] = "%s/%s" % (PICTURE_DIR, name)
             pictures += 1
         c["picked_modes"] = got
@@ -4359,6 +4378,7 @@ def import_settings(project, path):
                     os.remove(os.path.join(folder, f))
             with open(os.path.join(folder, stem + ext), "wb") as f:
                 f.write(blob)
+            _tidy(os.path.join(folder, stem + ext))                 # no hidden personal data
             chars[key] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
             pictures += 1
     ms = {}                                                     # PAD-1637: the co-op sounds by music mode
@@ -4377,6 +4397,7 @@ def import_settings(project, path):
                     os.remove(os.path.join(folder, f))
             with open(os.path.join(folder, stem + ext), "wb") as f:
                 f.write(blob)
+            _tidy(os.path.join(folder, stem + ext))                 # no hidden personal data
             ms.setdefault(kind, {})[m] = "%s/%s%s" % (PICTURE_DIR, stem, ext)
             pictures += 1
     if ms:
@@ -4391,6 +4412,7 @@ def import_settings(project, path):
             os.makedirs(folder, exist_ok=True)
             with open(os.path.join(folder, BACKDROP_FILE + ext), "wb") as f:
                 f.write(blob)
+            _tidy(os.path.join(folder, BACKDROP_FILE + ext))                 # no hidden personal data
             theme["backdrop"] = "%s/%s%s" % (PICTURE_DIR, BACKDROP_FILE, ext)
             pictures += 1
         except Exception:                               # noqa: BLE001 - not a picture: the stock panel

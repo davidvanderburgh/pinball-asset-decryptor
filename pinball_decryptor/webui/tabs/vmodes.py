@@ -30,6 +30,7 @@ from .. import compat
 from .base import TabService, rpc
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
+from ...core.hidden_data import bring_in as _bring_in
 
 log = logging.getLogger(__name__)
 
@@ -624,7 +625,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         old = str(entry.get("file") or "")
         if os.path.normcase(os.path.abspath(path)) != os.path.normcase(os.path.abspath(dest)):
             tmp = dest + ".part"
-            shutil.copyfile(path, tmp)
+            _bring_in(path, tmp)  # Simon (2026-12-04): no hidden personal data
             os.replace(tmp, dest)
         entry["file"] = rel
         named = {str(a.get("file") or "") for k in ("pictures", "sounds", "clips") for a in assets.get(k) or []}
@@ -654,7 +655,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         while os.path.exists(os.path.join(folder, name)):
             name = "%s_%d%s" % (stem, k, ext)
             k += 1
-        shutil.copyfile(path, os.path.join(folder, name))
+        _bring_in(path, os.path.join(folder, name))  # Simon (2026-12-04): no hidden personal data
         sounds = self._doc.setdefault("assets", {}).setdefault("sounds", [])
         taken = {x.get("id") for x in sounds}
         sid = re.sub(r"[^a-z0-9_]+", "_", stem.lower()).strip("_") or "sound"

@@ -278,6 +278,8 @@ def place_clip(src, dst, placement, stage, fps=None, cancel=None):
            "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-level", "4.1",
            "-movflags", "+faststart", dst]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    from pinball_decryptor.core.hidden_data import with_clean_args
+    cmd = with_clean_args(cmd)                      # Simon (2026-12-04): no hidden personal data
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
     while proc.poll() is None:
         if cancel and cancel():

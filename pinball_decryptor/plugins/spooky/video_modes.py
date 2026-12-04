@@ -272,7 +272,8 @@ def _webm(src, dst, log, args=None):
     from ...core.video_mode import sound as SND
     ff = SND._ffmpeg()
     try:
-        r = subprocess.run([ff, "-y", "-v", "error", "-i", src, "-an"] + (args or CLIP_FORMATS["unity"][1]) + [dst],
+        from ...core.hidden_data import with_clean_args       # Simon (2026-12-04): no hidden personal data
+        r = subprocess.run(with_clean_args([ff, "-y", "-v", "error", "-i", src, "-an"] + (args or CLIP_FORMATS["unity"][1]) + [dst]),
                            capture_output=True, timeout=600,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode == 0 and os.path.isfile(dst) and os.path.getsize(dst) > 0:

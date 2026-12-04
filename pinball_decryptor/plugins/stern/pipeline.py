@@ -12,6 +12,8 @@ derive every sound's keystream, then decode/re-encode.
 """
 
 import os
+import shutil
+import tempfile
 import re
 
 from ...core.checksums import generate_checksums
@@ -358,8 +360,50 @@ class SternExtractPipeline(BasePipeline):
         self.output_dir = output_dir
         self.extract_categories = extract_categories
         self.duration_names = duration_names
+        #: Simon (2026-12-04): set by the app when the user chose to restore the project the card carries:
+        #: {"built": the card, "stock": the original picked | "original_out": where it is made again}
+        self.restore_project = None
 
     def _run(self):
+        bundle = None
+        try:
+            bundle = self._restore_start()
+            summary = self._extract()
+            if bundle:
+                from ...core import project_bundle as PB
+                self._log("Putting the card's project back...", "info")
+                PB.restore_files(bundle, self.output_dir, log=self._log)
+                summary += "\nThe project the card was built from is restored."
+            self._done(True, summary)
+        finally:
+            if bundle:
+                shutil.rmtree(bundle, ignore_errors=True)
+
+    def _restore_start(self):
+        """The card's project read into a scratch folder, and the card to extract switched to the original (made
+        again from the built card, or the official image picked); None when no restore was asked for."""
+        r = self.restore_project
+        if not r:
+            return None
+        from . import project_on_card as POC
+        self._set_phase(0)
+        self._log("This card carries the project it was built from: reading it...", "info")
+        from ...core import pad_temp
+        bundle = pad_temp.mkdtemp(prefix="pad_restore_")
+        POC.read_from_card(r["built"], bundle)
+        self._check_cancel()
+        if r.get("stock"):
+            self.input_path = r["stock"]
+            self._log("Extracting the card it was built from: %s" % os.path.basename(self.input_path), "info")
+        else:
+            self._log("Making the card it was built from again, as %s..." % os.path.basename(r["original_out"]),
+                      "info")
+            POC.rebuild_original(r["built"], bundle, r["original_out"], log=self._log)
+            self.input_path = r["original_out"]
+        self._check_cancel()
+        return bundle
+
+    def _extract(self):
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike card...", "info")
         key = detect_game(self.input_path)
@@ -414,7 +458,7 @@ class SternExtractPipeline(BasePipeline):
                            cancel=lambda: self._cancelled)
         self._check_cancel()
         _read_back(self.input_path, self.output_dir, flags, self._log)
-        self._done(True, _extract_summary(n, self.output_dir, flags))
+        return _extract_summary(n, self.output_dir, flags)
 
 
 def _note_build_lineage(original_path, assets_dir, output_path, record, log):
@@ -447,6 +491,31 @@ def _note_build_lineage(original_path, assets_dir, output_path, record, log):
     log("This card is rev %d of %s." % (entry["rev"],
                                         lineage.base_words(lin)), "info")
     return entry
+
+
+def _is_multi_image(original_path):
+    try:
+        from .multiimage import images_for_path
+        return len(images_for_path(original_path)) > 1
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def _without_hidden_data(assets_dir, log):
+    """Simon (2026-12-04): "in Pad, every single image brought in - needs to be checked if it has personal EXIF data
+    and if it does, remove it" - the Write's last check: every picture, clip and sound the project changed (its
+    replacements: PAD's own copies, never the user's files and never the game's own) goes onto the card without
+    hidden data, a project staged before this check came in included (core/hidden_data). The game's unchanged files
+    are not touched."""
+    from ...core import checksums, hidden_data
+    try:
+        changed = checksums.all_changed(assets_dir, quick=True)
+    except Exception:                                   # noqa: BLE001 - no baseline: nothing to check against
+        return
+    paths = [os.path.join(assets_dir, *rel.split("/")) for rel in changed]
+    n = hidden_data.tidy_all(p for p in paths if hidden_data.kind_of(p))
+    if n:
+        log("Hidden personal data removed from %d replaced file(s) before the Write." % n, "info")
 
 
 class SternWritePipeline(BasePipeline):
@@ -516,6 +585,7 @@ class SternWritePipeline(BasePipeline):
         self._check_cancel()
         self._set_phase(1)  # Stage
         _require_engine()
+        _without_hidden_data(self.assets_dir, self._log)
         self._set_phase(2)  # Re-encode audio (+ patch, inside the engine)
         # Item 149: the modes the build already at the output carried, if any.
         try:
@@ -612,11 +682,28 @@ class SternWritePipeline(BasePipeline):
                         pass  # pending marker continues to refuse flashes
                 raise PipelineError(step, str(e)) from e
         guard_note = _guard_updater_on(self) if not self._cancelled else ''
+        # Simon (2026-12-04): "how on earth we can lose settings etc.. when the entire build was created by PAD
+        # itself" - the card carries the project it was built from (plugins/stern/project_on_card.py), last, so
+        # nothing changes the card after it; a project that does not fit is said, never a failed Write
+        project_note = ''
+        if not self._cancelled and after.get('complete'):
+            from . import project_on_card
+            try:
+                if _is_multi_image(self.original_path):
+                    pass                                # a multi-boot card carries each game's project in its image
+                elif project_on_card.wanted(self.assets_dir):
+                    project_note = project_on_card.put_on_card(self.output_path, self.assets_dir, log=self._log,
+                                                               cancel=lambda: self._cancelled)
+            except Exception as e:                      # noqa: BLE001 - the card itself is written and good
+                self._log("The project could not be put on the card (%s). The card is written without it." % e,
+                          "warning")
         if summary == 'no changes' and (ssh_note or wifi_note or buttons_note or bluetooth_note):
             named = [name for name, said in (('remote access (SSH)', ssh_note), ('Wi-Fi start-up', wifi_note),
                                              ('remote buttons', buttons_note),
                                              ('Bluetooth headphones', bluetooth_note)) if said]
             summary = named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]
+        if project_note:
+            guard_note = (guard_note + '\n' if guard_note else '') + 'The card carries %s.' % project_note
         for extra in (wifi_note, buttons_note, bluetooth_note, guard_note):
             if extra:
                 ssh_note = (ssh_note + '\n' + extra) if ssh_note else extra

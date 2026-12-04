@@ -247,6 +247,14 @@ def _prep_mode(im, fmt, alpha):
     return im.convert("RGBA" if _has_alpha(im) else "RGB")
 
 
+def _kept_info(info):
+    """Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data and if it
+    does, remove it" - of a picture's own notes only its colour profile goes on into a saved copy (a JPEG or GIF
+    comment the user's file carried does not; core/hidden_data)."""
+    icc = (info or {}).get("icc_profile")
+    return {"icc_profile": icc} if icc else {}
+
+
 def transcode_image_to(src_path, dst_path, original_info, keep_size=False,
                        colour=None):
     """Scale *src_path* to *original_info*'s pixel dimensions and save it into
@@ -285,6 +293,7 @@ def transcode_image_to(src_path, dst_path, original_info, keep_size=False,
                 save_kw = {"optimize": True}
             elif fmt == "JPEG":
                 save_kw = {"quality": 92}
+            im.info = _kept_info(im.info)        # Simon (2026-12-04): no comments or other hidden data
             im.save(dst_path, fmt, **save_kw)
         return True, ", ".join(actions)
     except (OSError, ValueError) as e:
@@ -317,6 +326,7 @@ def recompress_image_to_size(src_path, dst_path, max_bytes,
 
             def _write(image, **kw):
                 buf = io.BytesIO()
+                image.info = _kept_info(image.info)    # no comments or other hidden data
                 image.save(buf, fmt, **kw)
                 data = buf.getvalue()
                 return data

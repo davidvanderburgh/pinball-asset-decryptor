@@ -256,8 +256,9 @@ def _clip_sound(src, out):
     import subprocess
     from ...core.video_mode import sound as SND
     try:
-        r = subprocess.run([SND._ffmpeg(), "-v", "error", "-y", "-i", src, "-vn", "-ar", "48000", "-ac", "2",
-                            "-c:a", "pcm_s16le", out], capture_output=True,
+        from ...core.hidden_data import with_clean_args       # Simon (2026-12-04): no hidden personal data
+        r = subprocess.run(with_clean_args([SND._ffmpeg(), "-v", "error", "-y", "-i", src, "-vn", "-ar", "48000",
+                                            "-ac", "2", "-c:a", "pcm_s16le", out]), capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -354,7 +355,8 @@ def build(label, slug, force=False, log=None):
         src = os.path.join(folder, *rel.split("/")) if rel else ""
         if src and os.path.isfile(src):
             fn = "%s.v%d%s" % (slug, i, os.path.splitext(src)[1].lower())
-            shutil.copyfile(src, os.path.join(root, fn))
+            from ...core.hidden_data import bring_in            # Simon (2026-12-04): no hidden personal data
+            bring_in(src, os.path.join(root, fn))
             wav = _clip_sound(src, os.path.join(root, "%s.v%d.wav" % (slug, i)))
             lines.append("clip %d %s%s" % (i, fn, (" " + os.path.basename(wav)) if wav else ""))
             nclip += 1

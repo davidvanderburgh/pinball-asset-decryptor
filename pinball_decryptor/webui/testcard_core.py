@@ -423,6 +423,18 @@ CLIP_EXTS = (".mp4", ".mov", ".m4v")
 CLIP_MAX = (1920, 1088)
 
 
+def clean_for_card(path, work, stem):
+    """Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data and if it
+    does, remove it" - a file from the PC that goes onto the test card as it is goes as a copy in *work* without its
+    hidden data (core/hidden_data), or as itself when it carries none. The user's own file is never changed."""
+    from pinball_decryptor.core import hidden_data as HD
+    if not path or not os.path.isfile(path) or not HD.found(path):
+        return path
+    dst = os.path.join(work, stem + os.path.splitext(path)[1].lower())
+    r = HD.bring_in(path, dst)
+    return dst if os.path.isfile(dst) and not r.problem else path
+
+
 def as_clip(path, work, n, log=print, cancel=None):
     """The file the machine's decoder plays for the test video *path*: *path* itself when it already is one (H.264
     in .mp4/.mov/.m4v, 8-bit 4:2:0 at an even size, no bigger than :data:`CLIP_MAX`), else an H.264 .mp4 made from it in *work*, fitted inside
@@ -440,7 +452,7 @@ def as_clip(path, work, n, log=print, cancel=None):
     fmt_ok = (info.pix_fmt or "yuv420p").lower() in ("yuv420p", "yuvj420p")
     if (ext in CLIP_EXTS and (info.vcodec or "").lower() == "h264" and fmt_ok
             and w % 2 == 0 and h % 2 == 0 and w <= CLIP_MAX[0] and h <= CLIP_MAX[1]):
-        return path
+        return clean_for_card(path, work, "clip%02d" % n)
     s = min(1.0, CLIP_MAX[0] / float(w), CLIP_MAX[1] / float(h))
     target = video.VideoInfo(path, vcodec="h264", width=max(2, int(w * s) // 2 * 2),
                              height=max(2, int(h * s) // 2 * 2), fps=info.fps, duration=info.duration,
@@ -522,7 +534,7 @@ def stage(items, work, render_scene=None, log=print, cancel=None, resolver=None,
                         resolvers[it.project] = cp.asset_resolver(it.project)
                     prof = resolvers[it.project](PROFILE_KIND[it.kind], it.rel)
             if prof is None:
-                out.append((it, it.kind, it.path, it.label))
+                out.append((it, it.kind, clean_for_card(it.path, work, "file%02d" % n), it.label))
                 continue
             if it.kind == "image":
                 dst = os.path.join(work, "image%02d.png" % n)

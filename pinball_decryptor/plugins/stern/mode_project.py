@@ -26,6 +26,7 @@ import shutil
 from dataclasses import dataclass, field, fields, replace
 
 from . import cabinet_buttons as _CB
+from ...core.hidden_data import tidy as _tidy
 
 FORMAT = 1
 MODES_DIRNAME = "modes"
@@ -5686,6 +5687,7 @@ def import_modes(zip_path, project, replace=(), skip=()):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with z.open(info) as src, open(dest, "wb") as out:
                 shutil.copyfileobj(src, out)
+            _tidy(dest)  # Simon (2026-12-04): no hidden personal data
         if not slugs:
             raise bad
         slugs = [s for s in slugs if s not in set(skip)]

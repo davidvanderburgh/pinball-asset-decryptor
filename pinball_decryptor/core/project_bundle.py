@@ -1,0 +1,562 @@
+"""The project a card was built from, carried on the card itself.
+
+Simon (2026-12-04): "I don't really understand how on earth we can lose settings etc.. when the entire build was
+created by PAD itself. Can we fix this?" - a card holds what PAD BUILT (pictures fitted and profiled, a patched game
+program, compiled settings files), not the project it was built from, so extracting it gives back the pictures and
+sounds but not the choices behind them. A Write that carries its project puts the project on the card as well, and
+an Extract of that card can restore it as the author had it.
+
+This module makes the bundle (:func:`assemble`) and reads it back (:func:`restore_files`); putting it on a card and
+taking it off is the manufacturer's (plugins/stern/project_on_card.py for Stern Spike 2).
+
+A bundle is a folder of PIECES, each named by the SHA-256 of its bytes (the same file is one piece however often it
+is used, and a network Send only uploads the pieces the machine does not have), and a ``manifest.json`` listing them:
+
+- ``files``: every file of the project folder that is not simply the extraction - its settings (``.staged_changes
+  .json``), its edits, its mode folders, its music mode / random clip / attract / shared picture files, the extracted
+  files it changed in place - each as ``{rel, piece, size}``. The extracted files it only REPLACED from a picked file
+  are not carried: the restored project stages them again from the picked file, which travels as an outside file.
+- ``outside``: every file the settings name somewhere else on the author's computer, carried under a neutral name;
+  the settings name it as ``@outside/<name>`` and a restore points them at its copy.
+- ``undo``: added after the Write (the manufacturer's): the original bytes of what the Write changed on the card.
+
+Privacy (Simon: "It is important that the authors file locations, name, personal info is NOT included"):
+
+- no file location: a path into the project becomes ``@project/<rel>``, one outside it ``@outside/<name>``, one
+  that is no longer there ``@missing``; outside files get neutral names;
+- left out: the history log, logs, backups, team files, the SSH keys (``extras``), online co-op and score-feed
+  connection details, the computer's name in the lineage, the extraction's own record of where the card was;
+- every picture, video and sound goes in without hidden data (core/hidden_data);
+- :func:`privacy_problems` searches the finished bundle for the user's home folder, user name (in a path), computer
+  name and e-mail address, and :func:`assemble` refuses to finish when it finds one.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+FORMAT = 1
+MANIFEST = "manifest.json"
+#: Where on the card's games partition a Stern Spike 2 bundle goes (outside the game's own folder, which the game
+#: checks; the game never looks here)
+CARD_DIR = ".pad_project"
+
+# the project folder's own files and folders that never travel
+SKIP_DIRS = frozenset({"build", "logs", "Backups", ".orig", ".write_cache", ".hydrate", ".uncorrected", "card_files",
+                       ".pad_game", "Team files", ".git", "__pycache__", ".from_card"})
+SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".team_sync.json", "fl_decrypted.dat",
+                        ".pinproj", ".extract_source.json", ".checksums.md5", ".extract_dirs", ".modpack.json",
+                        "hidden_data_checked.json", "desktop.ini", "Thumbs.db", ".DS_Store"})
+SKIP_EXTS = frozenset({".img", ".raw", ".part", ".tmp", ".stage"})
+# sidecar keys that never travel: the SSH keys and remote-access settings
+SIDECAR_DROP = frozenset({"extras"})
+# connection details inside a sidecar record: dropped, the rest of the record kept
+CONNECTION_KEYS = frozenset({"url", "key", "token", "machine", "secret", "password", "campaign", "team", "host",
+                             "address", "user", "email", "server", "join_key"})
+CONNECTION_RECORDS = frozenset({"online_coop", "score_feed"})
+# sounds stored losslessly compressed (the same sound, about half the size)
+FLAC_EXTS = frozenset({".wav", ".aif", ".aiff"})
+#: files named outside the project that travel: pictures, clips and sounds (core/hidden_data), and these
+OUTSIDE_EXTS = frozenset({".ttf", ".otf", ".fnt", ".json", ".txt", ".tsv", ".csv", ".c", ".h", ".lua", ".srt", ".ass"})
+#: card images: never carried (a setting naming one is ``@card``: the card being restored)
+CARD_EXTS = frozenset({".raw", ".img", ".iso", ".bin", ".sdcard", ".dd", ".vhd", ".vhdx"})
+TEXT_EXTS = frozenset({".json", ".tsv", ".txt", ".cfg", ".csv", ".ini", ".xml", ".yaml", ".yml", ".md"})
+
+_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+# an absolute path in text: C:\..., C:/..., \\server\..., /home/..., /Users/... (to the next quote, tab or line end)
+# PAD-1905 review: never from inside a word or a URL - a game's "response:\n" (escaped line end) read as drive e:
+_ABS_PATH = re.compile(r'(?<![\w/\\.:])(?:[A-Za-z]:[\\/]|\\\\[^\\/"\t\r\n]+[\\/]|/(?:home|Users|mnt|media|Volumes)/)'
+                       r'(?:\\\\|\\"|[^"\t\r\n<>|])*')
+
+
+class BundleError(Exception):
+    """The bundle could not be made; the message says why, in plain words."""
+
+
+# ---------------------------------------------------------------- making it
+
+def assemble(project, out_dir, replaced=(), log=None):
+    """Make the bundle of *project* in *out_dir* (made empty first). *replaced*: the project rels a Write stages from
+    a picked file (not carried: the picked file is). Returns the manifest (also written as
+    ``out_dir/manifest.json``). Raises :class:`BundleError` when personal details would go into it."""
+    from . import checksums, hidden_data
+    log = log or (lambda *a, **k: None)
+    project = os.path.abspath(project)
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir)
+    os.makedirs(out_dir)
+    pieces = _Pieces(out_dir)
+    replaced = {r.replace("\\", "/") for r in replaced}
+    try:
+        baseline = checksums.read_checksums(project) or {}
+    except Exception:                                   # noqa: BLE001 - no baseline: every file is the project's
+        baseline = {}
+    try:
+        # PAD-1905 review: the exact check, not quick=True's whole-second mtime shortcut, which takes a file edited
+        # in the same second as the extract for untouched and would leave that edit off the card. The Write has just
+        # hashed the project, so the hash cache answers for nearly every file.
+        changed = set(checksums.all_changed(project, baseline=baseline)) if baseline else set()
+    except Exception:                                   # noqa: BLE001
+        changed = set()
+    outside = _Outside(project, pieces)
+    files = []
+    for rel, path in _project_files(project):
+        if rel in baseline and rel not in changed:
+            continue                                    # the extraction itself: the restore extracts it again
+        if rel in replaced:
+            continue                                    # staged again from the picked file
+        ext = os.path.splitext(rel)[1].lower()
+        if rel == ".staged_changes.json":
+            data = _sidecar_bytes(path, project, outside)
+            entry = pieces.add_bytes(data, rel)
+        elif rel == ".pad-lineage.json":
+            entry = pieces.add_bytes(_lineage_bytes(path), rel)
+        elif ext in TEXT_EXTS:
+            entry = pieces.add_bytes(_text_bytes(path, project, outside), rel)
+        elif hidden_data.kind_of(path):
+            entry = pieces.add_media(path, rel)
+        else:
+            entry = pieces.add_file(path, rel)
+        files.append(entry)
+    from .. import __version__
+    manifest = {"format": FORMAT, "app": __version__, "made": time.strftime("%Y-%m-%d"),
+                "files": files, "outside": outside.entries, "undo": None}
+    _write_json(os.path.join(out_dir, MANIFEST), manifest)
+    why = privacy_problems(out_dir)
+    if why:
+        raise BundleError("The project was not put on the card: %s" % why)
+    log("Project for the card: %d file(s) of the project and %d picked file(s), %s."
+        % (len(files), len(outside.entries), _size_words(pieces.total)), "info")
+    return manifest
+
+
+def _project_files(project):
+    for root, dirs, names in os.walk(project):
+        rel_root = os.path.relpath(root, project).replace("\\", "/")
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS
+                         and not (rel_root == "." and _is_nested_project(os.path.join(root, d))))
+        for n in sorted(names):
+            if n in SKIP_FILES or os.path.splitext(n)[1].lower() in SKIP_EXTS or n.endswith(".bak"):
+                continue
+            rel = n if rel_root == "." else rel_root + "/" + n
+            yield rel, os.path.join(root, n)
+
+
+def _is_nested_project(path):
+    """A whole other extraction kept inside the project folder (it has its own baseline): never carried."""
+    return os.path.isfile(os.path.join(path, ".checksums.md5"))
+
+
+class _Pieces:
+    """The bundle's pieces: each stored once, named by the SHA-256 of its bytes."""
+
+    def __init__(self, out_dir):
+        self.dir = out_dir
+        self.total = 0
+        self._have = set()
+
+    def _store(self, data, name_ext=""):
+        h = hashlib.sha256(data).hexdigest()
+        if h not in self._have:
+            with open(os.path.join(self.dir, h), "wb") as f:
+                f.write(data)
+            self._have.add(h)
+            self.total += len(data)
+        return h
+
+    def _store_file(self, path):
+        h = _sha256(path)
+        if h not in self._have:
+            shutil.copyfile(path, os.path.join(self.dir, h))
+            self._have.add(h)
+            self.total += os.path.getsize(path)
+        return h
+
+    def add_bytes(self, data, rel):
+        return {"rel": rel, "piece": self._store(data), "size": len(data)}
+
+    def add_file(self, path, rel):
+        return {"rel": rel, "piece": self._store_file(path), "size": os.path.getsize(path)}
+
+    def add_media(self, path, rel):
+        """A picture, clip or sound, without its hidden data; a WAV / AIFF stored as FLAC (the same sound)."""
+        from . import hidden_data
+        from . import pad_temp
+        tmpd = pad_temp.mkdtemp(prefix="pad_bundle_")
+        try:
+            clean = os.path.join(tmpd, "f" + os.path.splitext(path)[1].lower())
+            r = hidden_data.clean_copy(path, clean)
+            src = clean if os.path.isfile(clean) and not r.problem else path
+            entry = {"rel": rel, "size": os.path.getsize(src)}
+            if os.path.splitext(path)[1].lower() in FLAC_EXTS:
+                flac = os.path.join(tmpd, "f.flac")
+                pcm = _pcm_codec(src)
+                if pcm and _to_flac(src, flac):
+                    entry["piece"] = self._store_file(flac)
+                    entry["flac"] = pcm
+                    entry["sha256"] = _sha256(src)
+                    return entry
+            entry["piece"] = self._store_file(src)
+            return entry
+        finally:
+            shutil.rmtree(tmpd, ignore_errors=True)
+
+
+class _Outside:
+    """Files the settings name outside the project: carried under neutral names, the settings pointed at them."""
+
+    def __init__(self, project, pieces):
+        self.project = os.path.normcase(project)
+        self.root = project
+        self.pieces = pieces
+        self.entries = []
+        self._by_path = {}
+
+    def token(self, path):
+        """What a path in a setting becomes: ``@project/<rel>``, ``@outside/<name>`` or ``@missing``."""
+        p = os.path.abspath(path.replace("/", os.sep) if os.sep == "\\" else path)
+        n = os.path.normcase(p)
+        if n == self.project or n.startswith(self.project + os.sep):
+            rel = os.path.relpath(p, self.root).replace("\\", "/")
+            return "@project/" + rel
+        ext = os.path.splitext(p)[1].lower()
+        if ext in CARD_EXTS:
+            return "@card"                              # a card image: the restore has its own card in hand
+        if not os.path.isfile(p) or not (_is_media(p) or ext in OUTSIDE_EXTS):
+            return "@missing"
+        if n in self._by_path:
+            return self._by_path[n]
+        ext = os.path.splitext(p)[1].lower()
+        entry = self.pieces.add_media(p, "") if _is_media(p) else self.pieces.add_file(p, "")
+        name = "file-%s%s" % (entry["piece"][:12], ".wav" if entry.get("flac") else ext)
+        out = {"name": name, "piece": entry["piece"], "size": entry["size"]}
+        if entry.get("flac"):
+            out["flac"] = entry["flac"]
+            out["sha256"] = entry.get("sha256")
+        if all(e["name"] != name for e in self.entries):
+            self.entries.append(out)
+        tok = "@outside/" + name
+        self._by_path[n] = tok
+        return tok
+
+
+def _is_media(path):
+    from . import hidden_data
+    return bool(hidden_data.kind_of(path))
+
+
+def _rewrite(obj, outside):
+    """*obj* (parsed JSON) with every absolute path in a string swapped for its token."""
+    if isinstance(obj, dict):
+        return {k: _rewrite(v, outside) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_rewrite(v, outside) for v in obj]
+    if isinstance(obj, str):
+        # A SETTING THAT IS A PATH, wherever it points: the pattern below only knows the usual homes, and a Linux or
+        # macOS pick from /tmp, /opt, /srv, /data... was left as it was (and not carried) - found by PR #66's CI
+        s = obj.strip()
+        if s and s == obj and _whole_path(s, outside):
+            return outside.token(s)
+        return _rewrite_text(obj, outside)
+    return obj
+
+
+def _whole_path(s, outside):
+    """Whether the string *s* is itself an absolute path to the project or to a file that exists."""
+    if not os.path.isabs(s) or "\n" in s or "\t" in s:
+        return False
+    n = os.path.normcase(os.path.abspath(s))
+    return n == outside.project or n.startswith(outside.project + os.sep) or os.path.isfile(s)
+
+
+def _rewrite_text(text, outside):
+    def swap(m):
+        return outside.token(m.group(0).rstrip())
+    return _ABS_PATH.sub(swap, text)
+
+
+def _sidecar_bytes(path, project, outside):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        data = {k: v for k, v in data.items() if k not in SIDECAR_DROP}
+        for k in CONNECTION_RECORDS:
+            rec = data.get(k)
+            if isinstance(rec, dict):
+                data[k] = {kk: vv for kk, vv in rec.items() if kk not in CONNECTION_KEYS}
+    return json.dumps(_rewrite(data, outside), indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
+
+
+def _lineage_bytes(path):
+    """The project's history without the computers it was built on, or where its cards were."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+
+    def strip(o):
+        if isinstance(o, dict):
+            return {k: strip(v) for k, v in o.items() if k not in ("host", "path", "input_path", "output", "assets")}
+        if isinstance(o, list):
+            return [strip(v) for v in o]
+        return o
+    return json.dumps(strip(data), indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
+
+
+def _text_bytes(path, project, outside):
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    if path.lower().endswith(".json"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return _rewrite_text(text, outside).encode("utf-8")
+        return json.dumps(_rewrite(data, outside), indent=1, ensure_ascii=False).encode("utf-8")
+    return _rewrite_text(text, outside).encode("utf-8")
+
+
+def _to_flac(src, dst):
+    from . import audio
+    ff = audio.find_ffmpeg()
+    if not ff:
+        return False
+    try:
+        r = subprocess.run([ff, "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-c:a", "flac",
+                            "-compression_level", "8", "-map_metadata", "-1", "-fflags", "+bitexact", dst],
+                           capture_output=True, timeout=1800, creationflags=_FLAGS)
+    except Exception:                                   # noqa: BLE001
+        return False
+    return r.returncode == 0 and os.path.isfile(dst) and os.path.getsize(dst) > 0
+
+
+def _pcm_codec(path):
+    """The sample format (ffmpeg's codec name, e.g. ``pcm_s24le``) of WAV / AIFF *path*, or "" (not plain PCM: kept
+    as it is)."""
+    from . import audio
+    probe = audio.find_ffprobe()
+    if not probe:
+        return ""
+    try:
+        r = subprocess.run([probe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
+                            "-of", "default=nw=1:nk=1", path], capture_output=True, text=True, timeout=60,
+                           creationflags=_FLAGS)
+    except Exception:                                   # noqa: BLE001
+        return ""
+    c = r.stdout.strip()
+    return c if re.match(r"^pcm_[suf]\d+(le|be)?$", c) else ""
+
+
+def _from_flac(src, dst, pcm):
+    """FLAC piece *src* back to a WAV / AIFF at *dst* in its original sample format *pcm* (e.g. ``pcm_s24le``)."""
+    from . import audio
+    ff = audio.find_ffmpeg()
+    if not ff:
+        raise BundleError("ffmpeg is needed to restore the project's sounds")
+    r = subprocess.run([ff, "-v", "error", "-y", "-i", src, "-c:a", pcm, "-map_metadata", "-1", "-fflags",
+                        "+bitexact", dst],
+                       capture_output=True, timeout=1800, creationflags=_FLAGS)
+    if r.returncode != 0 or not os.path.isfile(dst):
+        raise BundleError("a sound of the project could not be restored")
+
+
+# ---------------------------------------------------------------- privacy
+
+def personal_words():
+    """What must never appear in a bundle: ``[(what, text)]`` - the home folder, the user name as part of a path,
+    the computer's name and the e-mail addresses git knows (each searched for in any case, as UTF-8 and UTF-16)."""
+    out = []
+    home = os.path.expanduser("~")
+    user = os.environ.get("USERNAME") or os.environ.get("USER") or os.path.basename(home)
+    if home and len(home) > 3:
+        out += [("your home folder", home.replace("/", "\\")), ("your home folder", home.replace("\\", "/"))]
+    if user and len(user) >= 2:
+        for lead in ("Users", "home", "Documents and Settings"):
+            out += [("your user name", "%s\\%s" % (lead, user)), ("your user name", "%s/%s" % (lead, user))]
+    host = os.environ.get("COMPUTERNAME") or socket.gethostname()
+    if host and len(host) >= 4 and host.lower() != "localhost":
+        out.append(("this computer's name", host))
+    for mail in _known_emails():
+        out.append(("your e-mail address", mail))
+    seen, uniq = set(), []
+    for w, t in out:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            uniq.append((w, t))
+    return uniq
+
+
+def _known_emails():
+    out = []
+    try:
+        r = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True, timeout=10,
+                           creationflags=_FLAGS)
+        if r.returncode == 0 and "@" in r.stdout:
+            out.append(r.stdout.strip())
+    except Exception:                                   # noqa: BLE001
+        pass
+    return out
+
+
+def privacy_problems(bundle_dir, words=None):
+    """"" when no piece of the bundle in *bundle_dir* carries a personal detail, else what was found and where."""
+    words = personal_words() if words is None else words
+    if not words:
+        return ""
+    needles = []
+    for what, text in words:
+        low = text.lower()
+        needles.append((what, low.encode("utf-8"), low.encode("utf-16-le")))
+    names = {}
+    try:
+        with open(os.path.join(bundle_dir, MANIFEST), encoding="utf-8") as f:
+            man = json.load(f)
+        for e in man.get("files") or []:
+            names[e["piece"]] = e.get("rel") or "a file"
+        for e in man.get("outside") or []:
+            names[e["piece"]] = "a picked file"
+    except (OSError, ValueError, KeyError):
+        pass
+    for n in sorted(os.listdir(bundle_dir)):
+        path = os.path.join(bundle_dir, n)
+        if not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            data = f.read().lower()
+        for what, b8, b16 in needles:
+            if b8 in data or b16 in data:
+                where = "the bundle's list" if n == MANIFEST else names.get(n, n)
+                return "%s was found in %s." % (what[0].upper() + what[1:], where)
+    return ""
+
+
+# ---------------------------------------------------------------- reading it back
+
+def read_manifest(bundle_dir):
+    with open(os.path.join(bundle_dir, MANIFEST), encoding="utf-8") as f:
+        man = json.load(f)
+    if int(man.get("format") or 0) > FORMAT:
+        raise BundleError("This card's project was made by a newer version of PAD (%s). Update PAD to restore it."
+                          % man.get("app", "?"))
+    return man
+
+
+def restore_files(bundle_dir, project, log=None):
+    """Lay the bundle in *bundle_dir* over the freshly extracted *project*: its files, its picked files (under
+    ``Restored files/``), every ``@project`` / ``@outside`` token in the settings pointed at the restored copy.
+    Returns how many files were restored."""
+    log = log or (lambda *a, **k: None)
+    man = read_manifest(bundle_dir)
+    project = os.path.abspath(project)
+    restored_dir = os.path.join(project, "Restored files")
+    tokens = {}
+    _check_manifest(man)
+    for e in man.get("outside") or []:
+        os.makedirs(restored_dir, exist_ok=True)
+        dst = os.path.join(restored_dir, e["name"])
+        _put_piece(bundle_dir, e, dst)
+        tokens["@outside/" + e["name"]] = dst
+    n = 0
+    for e in man.get("files") or []:
+        dst = os.path.join(project, *e["rel"].split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        _put_piece(bundle_dir, e, dst)
+        n += 1
+    # the settings and text files name restored files by token: point them at this computer's copies
+    for e in man.get("files") or []:
+        rel = e["rel"]
+        if os.path.splitext(rel)[1].lower() in TEXT_EXTS or rel == ".staged_changes.json":
+            _untoken(os.path.join(project, *rel.split("/")), project, tokens)
+    log("Restored the card's project: %d file(s) and %d picked file(s)." % (n, len(man.get("outside") or [])), "info")
+    return n
+
+
+_PIECE = re.compile(r"^[0-9a-f]{64}$")
+_OUTSIDE_NAME = re.compile(r"^file-[0-9a-f]{12}\.[A-Za-z0-9]{1,8}$")
+_PCM = re.compile(r"^pcm_[suf]\d+(le|be)?$")
+
+
+def _safe_rel(rel):
+    """True when project path *rel* (from a card, so not trusted) stays inside the project folder."""
+    if not isinstance(rel, str) or not rel or "\\" in rel or ":" in rel or rel.startswith("/"):
+        return False
+    return all(p not in ("", ".", "..") for p in rel.split("/"))
+
+
+def _check_manifest(man):
+    """PAD-1905 review: a card can come from anyone, so its list of files is checked before anything is written:
+    every file stays inside the project, every piece is named by its hash, every sound format is a plain one."""
+    for e in man.get("files") or []:
+        if not _safe_rel(e.get("rel")) or not _PIECE.match(str(e.get("piece"))):
+            raise BundleError("this card's project names a file outside the project folder (%r)" % e.get("rel"))
+    for e in man.get("outside") or []:
+        if not _OUTSIDE_NAME.match(str(e.get("name"))) or not _PIECE.match(str(e.get("piece"))):
+            raise BundleError("this card's project names a picked file it should not (%r)" % e.get("name"))
+    for e in list(man.get("files") or []) + list(man.get("outside") or []):
+        if e.get("flac") and not _PCM.match(str(e["flac"])):
+            raise BundleError("this card's project names a sound format PAD does not know (%r)" % e["flac"])
+
+
+def _put_piece(bundle_dir, entry, dst):
+    src = os.path.join(bundle_dir, entry["piece"])
+    if not os.path.isfile(src):
+        raise BundleError("a piece of the card's project is missing (%s)" % (entry.get("rel") or entry.get("name")))
+    if entry.get("flac"):
+        _from_flac(src, dst, entry["flac"])
+    else:
+        shutil.copyfile(src, dst)
+
+
+def _untoken(path, project, tokens):
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return
+    is_json = path.lower().endswith(".json")
+
+    def real(tok):
+        if tok.startswith("@project/"):
+            return os.path.join(project, *tok[len("@project/"):].split("/"))
+        if tok in ("@missing", "@card"):
+            return ""
+        return tokens.get(tok, "")
+
+    def swap(m):
+        p = real(m.group(0))
+        return json.dumps(p)[1:-1] if is_json else p
+    new = re.sub(r"@project/[^\"\t\r\n]*|@outside/file-[0-9a-f]{12}\.[A-Za-z0-9]+|@missing|@card", swap, text)
+    if new != text:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+
+
+# ---------------------------------------------------------------- small helpers
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _write_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, sort_keys=True, ensure_ascii=False)
+
+
+def _size_words(n):
+    return "%.0f MB" % (n / 1048576.0) if n >= 1048576 else "%d KB" % max(1, n // 1024)
+
+
+def bundle_size(bundle_dir):
+    return sum(os.path.getsize(os.path.join(bundle_dir, n)) for n in os.listdir(bundle_dir)
+               if os.path.isfile(os.path.join(bundle_dir, n)))

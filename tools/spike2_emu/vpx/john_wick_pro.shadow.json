@@ -75,6 +75,7 @@
     "Targetsave": {"id": 57, "event": "hit", "name": "MID RIGHT TGT BOT (the life-ring target where the machine's is, made solid)"},
     "Target2": {"id": 63, "event": "hit", "name": "CRATE (the crate's face)"},
     "Target3": {"id": 63, "event": "hit", "name": "CRATE (the crate's face)"},
+    "Topencoffre": {"id": 63, "event": "hit", "name": "CRATE (the table's drop target on the crate's face, PAD-1904: it counts as CRATE, not the table's own three hits)"},
     "sw5": {"id": 78, "event": "hit", "name": "LEFT ORBIT (the left orbit's lane across the top)"},
     "Tenemy5": {"id": 80, "event": "hit", "name": "CENTER RAMP EXIT OPTO (the table's trigger on the center ramp where it turns right, past the diverter; the gate Gate001 there is on the floor under the ramp, so the ball never passed it: PAD-1767)"},
     "sw6": {"id": 81, "event": "hit", "name": "RIGHT ORBIT"},
@@ -87,7 +88,7 @@
     "sw8": {"id": 92, "event": "hit", "name": "POP EXIT OPTO"},
     "Bumper1": {"id": 93, "event": "hit", "name": "POP BUMPER"},
     "lock": {"id": 79, "event": "hit", "name": "CAPTIVE BALL TGT (the Continental: the self-kicking hole at its mouth, PAD-922)"},
-    "PadCarHit": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (a trigger on the car's nose, where the ball meets the car, PAD-922)"},
+    "PadCarHit": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (a trigger on the car's nose, where the ball meets the car, PAD-922)", "also": "PlaySoundAt \"Fx_crash3\", car"},
     "Target11": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (the standup in front of the car, PAD-1767)"}
   },
   "plunger": {"lane_trigger": "swPlungerRest", "lane_switch": 66, "autoplunge": "plungerIM"},
@@ -120,7 +121,7 @@
     "KArche3.CreateBall",
     "Tenemy5.Enabled = 0"
   ],
-  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTenemy5.Enabled = 1                              ' CENTER RAMP EXIT OPTO (PAD-1767)\n' PAD-1767: the car is the machine's: the standup in front of it (Target11) is a car hit, and the table's bonus rules (UpdateBonusXLights) never move it\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the Pro has no drop target at the pops' entrance\nTargetclub.IsDropped = 1\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1742: the arch's red arrow (Flasharche) and the BUILDING SPOTLIGHT and RIGHT VUK FLASH stand-ins stay out\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\n",
+  "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTenemy5.Enabled = 1                              ' CENTER RAMP EXIT OPTO (PAD-1767)\n' PAD-1767: the car is the machine's: the standup in front of it (Target11) is a car hit, and the table's bonus rules (UpdateBonusXLights) never move it\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the Pro has no drop target at the pops' entrance\nTargetclub.IsDropped = 1\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1742: the arch's red arrow (Flasharche) and the BUILDING SPOTLIGHT and RIGHT VUK FLASH stand-ins stay out\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\n' PAD-1904: the car's nose counts each ball once (its trigger runs the editor's way round).\n\n' PAD-1904: the crate stays shut, as on the machine (the Pro has no crate coil);\n' the table's own three-hit count is gone (the face is CRATE).\nTargetgun.IsDropped = 1",
   "retrofit_triggers": {
     "_": "switches with no table object: a Trigger cloned from `clone`, given `shape` (its drag points), live and drawn as nothing",
     "PadCarHit": {"clone": "Tclub6", "shape": [[478, 474], [557, 449], [571, 492], [492, 517]], "name": "the car's nose (the table's invisible wall Ramp034 in front of the car), 5 to 50 units out"}
@@ -275,15 +276,15 @@
     "PadGiChange": {"leds": [[8, 0]], "call": "PadGiChange", "arg": 118, "name": "the GI's DOF event, on the machine's first GI string", "show": ["gi1"]}
   },
   "retrofit_lights": {
-    "_": "inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io place through the fit, vpxlamps.py suggest)",
+    "_": "inserts with no table light: a new Light cloned from `clone`, at [x, y] (the led_io place through the fit, vpxlamps.py suggest). PAD-1904: the spotlights and flashes are round halos copied from the table's flasher bulb f2; a copy of an insert lit a second insert beside the real one (the left BALL SAVE)",
     "lights": {
-      "PadCarSpotlight": {"leds": [[9, 22]], "name": "CAR SPOTLIGHT", "clone": "Light21", "at": [749, 981]},
-      "PadContinentalFlashRed": {"leds": [[9, 39]], "name": "CONTINENTAL FLASH RED", "clone": "Light49", "at": [633, 249]},
-      "PadContinentalFlashWht": {"leds": [[9, 38]], "name": "CONTINENTAL FLASH WHT", "clone": "Light49", "at": [633, 266]},
-      "PadDancefloorFlashLeft": {"leds": [[9, 43]], "name": "DANCEFLOOR FLASH LEFT", "clone": "Lclub6", "at": [155, 359]},
-      "PadDancefloorFlashRight": {"leds": [[9, 44]], "name": "DANCEFLOOR FLASH RIGHT", "clone": "Lclub3", "at": [225, 407]},
-      "PadJobStartFlash": {"leds": [[8, 51]], "name": "JOB START FLASH", "clone": "Lenemy20", "at": [812, 1018]},
-      "PadLeftEjectFlash": {"leds": [[8, 68]], "name": "LEFT EJECT FLASH", "clone": "Light49a", "at": [73, 850]},
+      "PadCarSpotlight": {"leds": [[9, 22]], "name": "CAR SPOTLIGHT", "clone": "f2", "at": [749, 981], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadContinentalFlashRed": {"leds": [[9, 39]], "name": "CONTINENTAL FLASH RED", "clone": "f2", "at": [633, 249], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadContinentalFlashWht": {"leds": [[9, 38]], "name": "CONTINENTAL FLASH WHT", "clone": "f2", "at": [633, 266], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadDancefloorFlashLeft": {"leds": [[9, 43]], "name": "DANCEFLOOR FLASH LEFT", "clone": "f2", "at": [155, 359], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadDancefloorFlashRight": {"leds": [[9, 44]], "name": "DANCEFLOOR FLASH RIGHT", "clone": "f2", "at": [225, 407], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadJobStartFlash": {"leds": [[8, 51]], "name": "JOB START FLASH", "clone": "f2", "at": [812, 1018], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
+      "PadLeftEjectFlash": {"leds": [[8, 68]], "name": "LEFT EJECT FLASH", "clone": "f2", "at": [73, 850], "round": true, "fields": {"RADI": 45.0, "BINT": 250.0}},
       "PadLeftOutlaneTop": {"leds": [[8, 32]], "name": "LEFT OUTLANE-TOP", "clone": "Light5", "at": [68, 1423]},
       "PadLeftReturnLaneTop": {"leds": [[8, 34]], "name": "LEFT RETURN LANE-TOP", "clone": "Light6", "at": [138, 1382]},
       "PadRightBallSave": {"leds": [[8, 19]], "name": "RIGHT BALL SAVE", "clone": "Light9", "at": [811, 1709]},
@@ -353,6 +354,8 @@
     "lock"
   ],
   "repatch": [
+    {"absent": "' PAD-1904: the crate stays shut", "why": "the weapons crate opened on the table's own count of three hits, and the machine's crate never opens", "since": "PAD-1904: the crate stays shut"},
+    {"absent": "' PAD-1904: the car's nose counts each ball once", "why": "one shot at the car counts as many car hits", "since": "PAD-1904: the car counts each ball once"},
     {"old": "PadLamps.Add \"1914\", Array(Lclub6)", "why": "the big insert under the pop bumper lit as DANCE FLOOR 4 with a second light at its corner, and the top oval stayed dark", "since": "PAD-1842: the dance floor inserts light as the machine's"},
     {"old": "Case 1 KArche1.CreateBall", "why": "a ball can get stuck behind the post at the top of the center ramp", "since": "PAD-1098: the table's own arch lock stays shut"},
     {"old": "Sub swPlungerRest_UnHit : Controller.Switch(1066) = False : swPlungerRest_UnHit_orig : End Sub", "why": "the table's own rules ran at every launch: its skill shot, songs and light effects, over the machine's lights", "since": "PAD-1099: the plunger lane's own subs stay out of the way"},

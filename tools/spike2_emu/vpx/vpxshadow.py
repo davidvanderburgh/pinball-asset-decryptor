@@ -2073,6 +2073,18 @@ def patch(script, m):
     return text, rep
 
 
+def trigger_winding(points):
+    """PAD-1904: a trigger's drag points in the order Visual Pinball's editor
+    draws them (every trigger on the tables checked runs this way round). A
+    trigger drawn the other way round lets a ball in and out over and over as
+    it crosses the edge: John Wick's car nose sent CAR FRONT OPTO 14 times a
+    shot. Same points, turned round when they run the other way."""
+    n = len(points)
+    area = sum(points[i][0] * points[(i + 1) % n][1] - points[(i + 1) % n][0] * points[i][1]
+               for i in range(n))
+    return list(reversed(points)) if area > 0 else list(points)
+
+
 def retrofit_items(table, m):
     by_name, first = {}, {}
     for data in table.items:
@@ -2124,7 +2136,7 @@ def retrofit_items(table, m):
                   "SURF": struct.pack("<I", len(surf)) + surf.encode("latin1")}
         if "radius" in v:
             fields["RADI"] = struct.pack("<f", float(v["radius"]))
-        item = vpxfile.reshape_item(vpxfile.clone_item(src, name, 0, 0), v["shape"])
+        item = vpxfile.reshape_item(vpxfile.clone_item(src, name, 0, 0), trigger_winding(v["shape"]))
         items.append(vpxfile.set_fields(item, fields))
     # PAD-1392: a drop target's look on a primitive the script can move - Visual
     # Pinball 10.8 bakes a drop target's place into its mesh when play starts

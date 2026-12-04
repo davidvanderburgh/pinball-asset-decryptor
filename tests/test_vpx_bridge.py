@@ -3956,7 +3956,8 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
     assert pro["retrofit_triggers"] == le["retrofit_triggers"]
-    assert set(le["switches"]) == set(pro["switches"])
+    # PAD-1904: only the LE's car swings out, so only it has the solid copy
+    assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut"}
     # PAD-1767: the standup in front of the car is a car hit on the Pro too
     assert pro["switches"]["Target11"]["id"] == le["switches"]["Target11"]["id"] == 77
     assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")

@@ -35,6 +35,8 @@ CHAN_SZ = 32 * 4 + EXTRA + PKTS * 24
 SLOTMAP_GUEST, SLOTMAP_HOST = 18, 19     # PAD-1213: s3vid.h slotmap_guest/host
 SLOT_BUSY, SLOT_OF, SLOTMAP = 20 * 4, 24 * 4, 16   # byte offsets in the channel; S3VID_SLOTMAP
 PATH = 256                              # S3VID_PATH: clip[c] after the channels
+PKTS_WIDE = 1024                        # PAD-1884: S3VID_PKTS_WIDE, pkt_wide after clip[]
+PKT_WIDE = 16 + CH * CHAN_SZ + CH * PATH
 PKT_EOF = 0x80000000
 # ---- ../spike2_emu/padvid.h ----
 PADVID_MAGIC, PADVID_VERSION = 0x56444150, 3
@@ -86,7 +88,10 @@ class Shm:
         return bytes(self.f[o:o + n])
 
     def pkt(self, c, k):
-        o = 16 + c * CHAN_SZ + 128 + EXTRA + (k % PKTS) * 24
+        if self.fget(c, SLOTMAP_HOST) == 2:     # PAD-1884: the wide ring
+            o = PKT_WIDE + (c * PKTS_WIDE + k % PKTS_WIDE) * 24
+        else:
+            o = 16 + c * CHAN_SZ + 128 + EXTRA + (k % PKTS) * 24
         pos, size, lo, hi, flags, _ = struct.unpack_from("<6I", self.f, o)
         return pos, size, flags
 
@@ -127,7 +132,9 @@ class Shm:
         o = 16 + c * CHAN_SZ
         self.f[o + SLOT_BUSY:o + SLOT_BUSY + SLOTMAP] = bytes(SLOTMAP)
         self.f[o + SLOT_OF:o + SLOT_OF + SLOTMAP] = bytes(SLOTMAP)
-        self.fset(c, SLOTMAP_HOST, 1 if self.fget(c, SLOTMAP_GUEST) else 0)
+        # PAD-1884: 2 = the wide packet ring too; a guest from an older save
+        # state says 1 and keeps the 256 descriptors in its channel
+        self.fset(c, SLOTMAP_HOST, min(self.fget(c, SLOTMAP_GUEST), 2))
 
     def next_free(self, c, after):
         """The first free slot after slot `after`, round robin, or None."""

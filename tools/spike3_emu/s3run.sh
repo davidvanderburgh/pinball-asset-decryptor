@@ -567,7 +567,10 @@ set -u
 TREE=$1; SD=$2; SECS=$3; STRACE=$4; BRIDGE=$5; B=$6; PROG=$7; shift 7
 R=$SD/root
 mount --make-rprivate /
-ip link set lo up 2>/dev/null   # loopback only: no route off the PC
+# loopback only: no route off the PC. PAD-1884: PAD-Runtime has no iproute2,
+# so busybox raises it there - a namespace with lo down is one criu cannot
+# save ("Unable to connect a socket: Network is unreachable")
+ip link set lo up 2>/dev/null || /bin/busybox ip link set lo up 2>/dev/null
 ov() {  # lower mountpoint name
     mkdir -p "$SD/$3.up" "$SD/$3.wk" "$2"
     mount -t overlay overlay -o "lowerdir=$1,upperdir=$SD/$3.up,workdir=$SD/$3.wk" "$2"

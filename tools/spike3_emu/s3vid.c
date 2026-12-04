@@ -90,6 +90,8 @@ static struct stream {
     unsigned long busy_frame;           /* PAD-1882: sends answered EAGAIN, a frame ready */
     unsigned long busy_held;            /* and EAGAIN, the game holding every slot */
     unsigned long_wait_said;            /* a send's long wait for room reported */
+    unsigned held, held_peak;           /* PAD-1884: frames handed and not yet freed */
+    unsigned queued_peak;               /* most packets waiting in the ring at once */
 } st[S3VID_CHANNELS];
 
 /* PAD-1882: a decoded frame is ready for the game (a real decoder's EAGAIN) */
@@ -99,15 +101,36 @@ static int frame_waiting(int c)
            vshm->ch[c].write_idx != st[c].handed;
 }
 
+/* PAD-1884: a stream's packet descriptors - the wide ring's 1024 when the
+ * host answered 2, else the 256 in its channel */
+static unsigned npkts(int c)
+{
+    return feed->ch[c].slotmap_host == 2 ? S3VID_PKTS_WIDE : S3VID_PKTS;
+}
+
+static struct s3vid_pkt *pkt_desc(int c, unsigned k)
+{
+    if (feed->ch[c].slotmap_host == 2)
+        return &feed->pkt_wide[c][k % S3VID_PKTS_WIDE];
+    return &feed->ch[c].pkt[k % S3VID_PKTS];
+}
+
 /* PAD-1882: the game holds a decoded frame in every slot, so the host has
  * nowhere to decode the next one into until the game frees one */
 static int holds_every_slot(int c)
 {
-    unsigned k, held = 0;
-    for (k = vshm->ch[c].read_idx; k != st[c].handed; k++)
-        if (st[c].released[k % 64] != k + 1 && ++held >= PADVID_SLOTS)
-            return 1;
-    return 0;
+    /* PAD-1884: COUNTED, NOT WALKED. This walked read_idx..handed through
+     * released[] (64 entries, by frame number % 64). A game that keeps ONE
+     * frame - Fallout's main screen - pins read_idx while handed runs on,
+     * and past 64 frames every entry the walk met had been overwritten by a
+     * later frame's, so freed frames counted as held: a send waiting for
+     * the host's decoder was told "the game holds all 16" after 20 ms, and
+     * the walk grew by a step a frame. held is exact. The in-order ring (an
+     * older host) is full once SLOTS frames past the oldest held one are
+     * out, whatever was freed after it. */
+    if (!feed->ch[c].slotmap_host)
+        return st[c].handed - vshm->ch[c].read_idx >= PADVID_SLOTS;
+    return st[c].held >= PADVID_SLOTS;
 }
 
 /* PAD-1234: how long a drained stream with frames still owed waits for the
@@ -345,7 +368,8 @@ static int host_open(int c)
     ch->extra_size = n;
     if (n) memcpy(ch->extra, ctx->extradata, n);
     ch->closed = 0;
-    ch->slotmap_guest = 1;              /* PAD-1213: slots freed as released */
+    ch->slotmap_guest = 2;              /* PAD-1213: slots freed as released;
+                                         * PAD-1884: into the wide packet ring */
     vshm->ch[c].read_idx = 0;
     st[c].session = feed->session;
     __sync_synchronize();
@@ -465,14 +489,26 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
      * frames in the whole 2 s, which then ended in EAGAIN all the same. It
      * gets EAGAIN after 20 ms instead. The game logs that busy error and
      * sends the same packet again later (proven on rig 5: 52 of 52 resent),
-     * so nothing is lost. */
+     * so nothing is lost.
+     *
+     * PAD-1884: THE GAME LOGS BOTH KINDS. Every EAGAIN here, a frame waiting
+     * or not, is one "Unexpected busy error when SENDING PACKET" in its log
+     * (pad_game.out). Fallout's attract opens with a 349-packet clip it sends
+     * at once: 256 descriptors refused it 2112-5777 times in a 4-minute run,
+     * the wide ring's 1024 (s3vid.h pkt_wide) about ten for the whole
+     * attract. AC/DC's song scroll did not change with any size tried (1024
+     * descriptors, 32 MB, 32 slots: 0.9-2.6 refusals a clip opened either
+     * way): it sends a clip's packets as fast as they are taken and holds as
+     * many frames as it is given. What is left only a send that waits for
+     * the decoder would quiet, and that is the stall above. Each stream says
+     * its counts as it closes. */
     {
         unsigned need = pkt && pkt->size > 0 ? (unsigned)pkt->size : 0;
         int i;
         for (i = 0; i < 2000; i++) {
             unsigned off0 = ch->data_w % S3VID_DATA;
             unsigned pad = off0 + need > S3VID_DATA ? S3VID_DATA - off0 : 0;
-            if (ch->pkt_w - ch->pkt_r < S3VID_PKTS &&
+            if (ch->pkt_w - ch->pkt_r < npkts(c) &&
                 ch->data_w + pad + need - ch->data_r <= S3VID_DATA)
                 break;
             if (frame_waiting(c)) {
@@ -494,8 +530,8 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
             sayf("[s3vid] ch%ld: a packet waited %ld ms for room with no frame to read "
                  "(the host decoder is behind)\n", c, (long)i, 0);
     }
-    if (ch->pkt_w - ch->pkt_r >= S3VID_PKTS) return AVERROR(EAGAIN);
-    d = &ch->pkt[ch->pkt_w % S3VID_PKTS];
+    if (ch->pkt_w - ch->pkt_r >= npkts(c)) return AVERROR(EAGAIN);
+    d = pkt_desc(c, ch->pkt_w);
     if (!pkt || !pkt->data || pkt->size <= 0) {         /* drain */
         /* PAD-1234: WHO DRAINS. Stern's player drains in two places: its
          * decode loop at the end of the input, with its own (empty) packet,
@@ -539,6 +575,7 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
     __sync_synchronize();
     ch->pkt_w++;
     st[c].packets++;
+    if (ch->pkt_w - ch->pkt_r > st[c].queued_peak) st[c].queued_peak = ch->pkt_w - ch->pkt_r;
     return 0;
 }
 
@@ -557,6 +594,7 @@ static void release(void *opaque, uint8_t *data)
         return;
     }
     s->released[h->n % 64] = h->n + 1;
+    if (s->held) s->held--;
     tracef("F", h->c, h->n, h->slot, 0);
     trace_callers("F");
     if (feed->ch[h->c].slotmap_host) {  /* PAD-1213: this frame's slot is free */
@@ -704,6 +742,7 @@ frame:
     st[c].last_pts = pts;
     st[c].handed++;
     st[c].frames++;
+    if (++st[c].held > st[c].held_peak) st[c].held_peak = st[c].held;
     pthread_mutex_unlock(&mu);
     frame->pts = frame->best_effort_timestamp = pts;
     tracef("R", c, n, slot, (long)pts);
@@ -750,6 +789,15 @@ void avcodec_free_context(AVCodecContext **pctx)
         feed->ch[c].closed = 1;
         st[c].ctx = 0;
         pthread_mutex_unlock(&mu);
+        /* PAD-1884: each busy answer is one "Unexpected busy error when
+         * SENDING PACKET" in the game's own log; a stream that got any says
+         * which kind, once, as it closes */
+        if (st[c].busy_frame || st[c].busy_held)
+            sayf("[s3vid] ch%ld: closed after %ld sends told to read a frame first, "
+                 "%ld told the game holds every frame\n",
+                 c, (long)st[c].busy_frame, (long)st[c].busy_held);
+        sayf("[s3vid] ch%ld: closed: at most %ld frames held, %ld packets queued\n",
+             c, (long)st[c].held_peak, (long)st[c].queued_peak);
     }
     if (!real_free) real_free = dlsym(RTLD_NEXT, "avcodec_free_context");
     real_free(pctx);

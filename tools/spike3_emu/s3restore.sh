@@ -105,7 +105,7 @@ cat > "$INNER" <<'EOF'
 set -u
 SD=$1 TREE=$2 EXTD=$3; shift 3
 mount --make-rprivate /
-ip link set lo up 2>/dev/null
+ip link set lo up 2>/dev/null || /bin/busybox ip link set lo up 2>/dev/null   # PAD-1884: no iproute2
 ov() { mount -t overlay overlay -o "lowerdir=$1,upperdir=$SD/$3.up,workdir=$SD/$3.wk" "$2"; }
 ov "$TREE/rootfs" "$SD/root" root || exit 1
 for d in games data connectivity; do

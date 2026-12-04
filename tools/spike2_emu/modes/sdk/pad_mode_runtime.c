@@ -40285,8 +40285,26 @@ static void *hl_slot(const char *sym, const char *lib, void *wrap)
     v = *(volatile const pm_addr *)(unsigned long)s;
     if (!v) return 0;
     if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
-        void *h = dlopen(lib, PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
-        next = h ? dlsym(h, sym) : 0;
+        /* PAD-1889: the lazy stub would have bound the FIRST definition in the global scope, not lib's own: asking
+         * lib alone skipped anything preloaded ahead of it, so on the emulator the game's sound went past the fake
+         * card into a real libasound with no card, and the rig heard nothing from a PAD-built card. The game's own
+         * dynsym answers the global lookup with its PLT address (an undefined symbol with a value), so that answer
+         * is refused and the next definition after this runtime is taken: the preload's on the emulator, lib's on
+         * the machine. lib's own only when neither has one. */
+        const char *how = "global";
+        next = dlsym((void *)0 /* RTLD_DEFAULT */, sym);
+        if (next && maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) next = 0;
+        if (!next) {
+            how = "next";
+            next = dlsym((void *)-1L /* RTLD_NEXT */, sym);
+            if (next && maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) next = 0;
+        }
+        if (!next) {
+            void *h = dlopen(lib, PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+            how = lib;
+            next = h ? dlsym(h, sym) : 0;
+        }
+        say("health: %s's slot was the lazy stub; calls on to 0x%08lx (%s)", sym, (unsigned long)next, how);
     } else {
         next = (void *)v;
     }

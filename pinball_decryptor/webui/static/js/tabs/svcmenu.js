@@ -3,8 +3,46 @@
 // in our app". The pages come from webui/tabs/svcmenu.py (plugins/stern/service_menu.py, planned exactly as a Write
 // plans); here they are drawn the way the machine draws them (Godzilla 1.16, emulator), a row is picked as the
 // operator picks one, and stepping MORE SETTINGS turns the row under it into the setting picked, as on the machine.
-import { html, useState, useEffect, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, call, cx, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, Icon, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { goTo } from "../core/goto.js";
+
+// Simon (2026-12-04): "On each setting we need one of those small shortcut icons. On mouse over - 'Take me to this
+// settings tab'. On mouse click - jump to the page and on arrival flash ... a red border around the section" - where
+// each setting is made: the tab (and Play options page), the section it lands on, and (also) what to flash when that
+// section is not shown yet. Game History is made nowhere else.
+const GOTO = {
+  handicap: { tab: "playopts", sub: "handicap", sel: ".goto-handicap" },
+  colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
+  spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },
+  prolonged_comp: { tab: "playopts", sub: "", sel: ".goto-prolonged_comp" },
+  alt_avail: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  alt_style: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  alt_pick: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  coop_play: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },     // Spike 3's row
+  coop_awards: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
+  coop_pick_time: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
+  online_coop: { tab: "playopts", sub: "online", sel: ".goto-online-row" },
+  image_set: { tab: "images", sel: ".unlock-box" },
+  music_mode: { tab: "audio", sel: ".aud-card" },
+  edition: { tab: "write", sel: ".goto-editions" },
+  brightness: { tab: "write", sel: ".goto-picture" },
+  saved_progress: { tab: "modes", sel: ".modes-list" },
+  video_modes: { tab: "vmodes", sel: ".vm-page" },
+  boot_show: { tab: "multiboot", sel: ".mb-menu" },
+  boot_timer: { tab: "multiboot", sel: ".mb-menu" },
+  boot_flip: { tab: "multiboot", sel: ".mb-menu" },
+};
+
+function GoTo({ k }) {
+  const where = GOTO[k];
+  // not disabled (a disabled button shows no tooltip): greyed with aria-disabled, and a click does nothing
+  return html`<button type="button" class=${cx("mm-goto", !where && "off")} aria-disabled=${!where}
+      title=${where ? "Take me to this setting's tab" : "Only set here, in the service menu"}
+      aria-label=${where ? "Take me to this setting's tab" : "Only set here, in the service menu"}
+      draggable=${false} onMouseDown=${(e) => e.stopPropagation()}
+      onClick=${(e) => { e.stopPropagation(); goTo(where); }}><${Icon} name="external" /></button>`;
+}
 
 export const css = true;
 
@@ -311,7 +349,7 @@ function nameWidth(text) {
 }
 // what a box holds beside its name: a folder's icon, count and remove button; a setting's grip and value box
 const FOLDER_CHROME = 112;
-const TILE_CHROME = 140;
+const TILE_CHROME = 166;                // + the go-to icon (Simon, 2026-12-04)
 
 function MenuMap({ lay, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
@@ -767,6 +805,7 @@ function MenuMap({ lay, onOpen }) {
       editing=${edit === k} onEdit=${(on) => setEdit(on ? k : null)}
       onSave=${(v) => { remember(); setNames({ ...names, [k]: v }); call("svcmenu.set_name", k, v); }} />
     ${valueEl(k, to)}
+    <${GoTo} k=${k} />
   </div>`;
   return html`<${Card} cls="sm-board-card" title="Arrange the menu"
       sub="drag a setting onto a folder; click a box to see it on the machine"

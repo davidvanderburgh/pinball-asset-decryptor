@@ -772,8 +772,12 @@ def test_the_page_is_up_on_the_state_alone_and_the_rest_comes_after(tab, monkeyp
     while not tab.get("loaded") and time.time() < deadline:
         time.sleep(0.02)
     assert tab.get("loaded") and tab.get("busy") == ""   # up, and not busy, while the titles are looked for
-    assert tab.get("authors_busy") and tab.get("coverage_busy")
+    # PAD-1900: the worker sets 'loaded' a moment before it lets go of the
+    # buttons, so wait for that, with the titles' walk still held at the gate
+    while tab._busy and time.time() < deadline:
+        time.sleep(0.02)
     assert not tab._busy                                    # a button works meanwhile
+    assert tab.get("authors_busy") and tab.get("coverage_busy")
     gate.set()
     _wait(tab)
     assert seen[0][0] == "titles" and seen[0][1] is True and seen[0][2] == ""

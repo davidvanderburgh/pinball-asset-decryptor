@@ -29661,6 +29661,119 @@ static void idle_arm(void)
         ? "the song clocks" : "the hurry-ups", fn("score_add"), songs ? ", song tracker" : "", check ? ", check" : "");
 }
 
+/* ---- PAD-1894: phone Wi-Fi QR codes --------------------------------------------------------------------------------
+ * DoomWalrus666: "Can we make the game read the QR code from a smart phone sharing the Wi-Fi access?" Stern's game
+ * joins Wi-Fi from a scanned code (Stern Insider Connected Setup > Scan WiFi QR Code), but reads Stern's own layout
+ * only: fields split on ';', the network's name in "S:<name>" and its password in "P:<password>". A phone's share code
+ * is "WIFI:S:<name>;T:WPA;P:<password>;H:false;;" (Android; others put T: first), with \ ; , : and " escaped by a
+ * backslash. Android's loses the name (its first field is "WIFI:S:<name>", which does not start with "S:") and an
+ * escaped password reaches the network with its backslashes.
+ *      site  wifi_qr_store <addr> <w0> <w1>   the framework's store of a scanned text (bytes, length, in the menu),
+ *                                             wrapped (portwifi.py; opens `cmp r2, #0 ; movw ip, "T"`)
+ * A text that opens "WIFI:" (any case) is handed on as "S:<name>;P:<password>;", unescaped; anything else as it came.
+ * A name or password with a ';' of its own cannot be said in Stern's layout: that code goes on as it came. It arms
+ * whenever the port names the site, before the score gate (it scores nothing); the Modes tab's tick puts wifiqr.cfg
+ * beside the runtime so a card with no modes carries it, and its `only` line says so. */
+static const char *const WQR_FILES[] = { "/usr/local/padmode/wifiqr.cfg", "/dump/wifiqr.cfg" };
+static unsigned long (*wqr_game)(unsigned long, unsigned long, unsigned long, unsigned long);
+static char wqr_out[600];
+
+/* "WIFI:..." (n bytes, not 0-terminated) into Stern's "S:<name>;P:<password>;" in out (cap bytes, 0-terminated);
+ * its length, or -1: not a phone's code, no name, a ';' in the name or password, or too long (tests lift it) */
+static int wqr_rewrite(const char *s, unsigned n, char *out, unsigned cap)
+{
+    char name[256], pass[256], key = 0;
+    unsigned i, j, kn = 0, nn = 0, pn = 0, have_name = 0, o = 0;
+    int which = -1;                                     /* -1 a field's key; 0 a field we drop; 1 the name; 2 the password */
+    if (!s || n < 5 || !out || cap < 8) return -1;
+    for (i = 0; i < 5; i++)
+        if ((s[i] | 0x20) != "wifi:"[i] && s[i] != ':') return -1;
+    if (s[4] != ':') return -1;
+    for (i = 5; i < n; i++) {
+        char c = s[i];
+        if (which < 0) {
+            if (c == ';') { kn = 0; continue; }         /* an empty field: the code's ";;" end */
+            if (c == ':') {
+                which = kn == 1 && (key | 0x20) == 's' ? 1 : kn == 1 && (key | 0x20) == 'p' ? 2 : 0;
+                if (which == 1) { have_name = 1; nn = 0; }
+                if (which == 2) pn = 0;
+                continue;
+            }
+            if (!kn) key = c;
+            kn++;
+            continue;
+        }
+        if (c == '\\' && i + 1 < n) {                   /* an escaped character is itself */
+            c = s[++i];
+            if (c == ';' && which) return -1;           /* Stern's layout has no way to say it */
+        } else if (c == ';') {
+            which = -1;
+            kn = 0;
+            continue;
+        }
+        if (which == 1) { if (nn >= sizeof name) return -1; name[nn++] = c; }
+        if (which == 2) { if (pn >= sizeof pass) return -1; pass[pn++] = c; }
+    }
+    if (nn >= 2 && name[0] == '"' && name[nn - 1] == '"') {   /* a quoted value: the quotes are not its own */
+        for (j = 1; j + 1 < nn; j++) name[j - 1] = name[j];
+        nn -= 2;
+    }
+    if (pn >= 2 && pass[0] == '"' && pass[pn - 1] == '"') {
+        for (j = 1; j + 1 < pn; j++) pass[j - 1] = pass[j];
+        pn -= 2;
+    }
+    if (!have_name || !nn || nn + pn + 7 > cap) return -1;
+    out[o++] = 'S'; out[o++] = ':';
+    for (j = 0; j < nn; j++) out[o++] = name[j];
+    out[o++] = ';'; out[o++] = 'P'; out[o++] = ':';
+    for (j = 0; j < pn; j++) out[o++] = pass[j];
+    out[o++] = ';';
+    out[o] = 0;
+    return (int)o;
+}
+
+/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns) */
+static unsigned long wqr_wrap(unsigned long r0, unsigned long r1, unsigned long r2, unsigned long r3)
+{
+    int m = r1 < 4096 ? wqr_rewrite((const char *)r0, (unsigned)r1, wqr_out, sizeof wqr_out) : -1;
+    if (m < 0) return wqr_game(r0, r1, r2, r3);
+    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", r1,
+        r2 ? ", in the operator menu" : "", m);
+    return wqr_game((unsigned long)wqr_out, (unsigned long)m, r2, r3);
+}
+
+/* wifiqr.cfg's `only`: the card carries no modes (read before the gate) */
+static int wqr_cfg_only(void)
+{
+    static char raw[256];
+    long n = -1, i;
+    unsigned k;
+    for (k = 0; k < sizeof WQR_FILES / sizeof WQR_FILES[0] && n < 0; k++)
+        n = pm_read_file(WQR_FILES[k], raw, sizeof raw - 1);
+    if (n <= 0) return 0;
+    raw[n] = 0;
+    for (i = 0; i < n; i++)
+        if ((!i || raw[i - 1] == '\n') && str_starts(raw + i, "only")) return 1;
+    return 0;
+}
+
+static void wqr_arm(void)
+{
+    struct site *w = site("wifi_qr_store");
+    if (!w) return;                                 /* a build without the scan (or a port from before it) */
+    if (!w->ok) {
+        say("wifi qr: off - wifi_qr_store does not match this build");
+        return;
+    }
+    wqr_game = (unsigned long (*)(unsigned long, unsigned long, unsigned long, unsigned long))
+        hook_wrap_at(fn("wifi_qr_store"), (void *)wqr_wrap, 0);
+    if (!wqr_game) {
+        say("wifi qr: off - the scan's store could not be wrapped");
+        return;
+    }
+    say("wifi qr: armed - a phone's Wi-Fi code is read as Stern's (store 0x%08" PMA ")", fn("wifi_qr_store"));
+}
+
 /* ---- PAD-1041: Prolonged Competition on the start menu -------------------------------------------------------------
  * Joe_Blasi: "can the prolonged comp (in player menu) be added to all games?" Venom and Dungeons & Dragons offer it on
  * CHOOSE YOUR MODE OF PLAY: COMPETITION GAME PLAY UNTIL POWERED OFF - picked once, every game after it plays as
@@ -38254,22 +38367,25 @@ static void pad_mode_start(void)
     hl_arm();                                 /* PAD-1789: the health numbers (after pic_arm and scnv_arm, which want
                                                * eglSwapBuffers' slot as the game left it; they call on to ours) */
     idle_arm();                              /* PAD-1022: nor does inactivity pausing the timers */
+    wqr_arm();                                /* PAD-1894: nor does reading a phone's Wi-Fi QR code */
     hand_arm();                               /* PAD-1033: nor does a player's handicap (the operator's settings) */
     acc_arm();                                /* PAD-1589: nor do colour-blind inserts or spoken scores */
     comp_arm();                               /* PAD-1041: nor does Prolonged Competition (the game's own Competition) */
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
-    if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
+    if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
-            idle_only ? "inactivity pausing timers " : "", hand_cfg_only() ? "handicaps " : "",
+            idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
+            hand_cfg_only() ? "handicaps " : "",
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
+            : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;

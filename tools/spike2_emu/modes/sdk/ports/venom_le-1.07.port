@@ -1085,3 +1085,6 @@ site  device_fire_1       0x00289bf4 0xe0803100 0xe3002164
 site  device_fire_2       0x00288078 0xe0803100 0xe3002164
 site  device_fire_3       0x002896f8 0xe0803100 0xe3002164
 data  plunger_device      0x00744de4
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x0021c818 0xe3520000 0xe30ec314

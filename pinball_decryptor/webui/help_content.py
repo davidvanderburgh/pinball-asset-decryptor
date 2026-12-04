@@ -1847,6 +1847,15 @@ HELP_CONTENT = {
             "- On its own, it keeps the card's scores on Insider Connected. With modes or co-op play on "
             "the same card, the scores stay on the machine as those always do.",
         ]),
+        ("Phone Wi-Fi QR codes", [
+            "**Phone Wi-Fi QR codes** lets the machine join Wi-Fi from the QR code a phone shows when it "
+            "shares its Wi-Fi (Android's Share, or an iPhone's). Off by default. Tick it, then Write.\n\n"
+            "- Scan the code under **Stern Insider Connected Setup > Scan WiFi QR Code** in the operator "
+            "menu, as you would scan Stern's own code. Stern's own codes still work.\n"
+            "- A network name or password with a semicolon in it cannot be passed on. Such a code is read "
+            "as the game always read it.\n"
+            "- It changes no score: on its own it keeps the card on Insider Connected.",
+        ]),
     ],
     "Attract": [
         ("What it's for",

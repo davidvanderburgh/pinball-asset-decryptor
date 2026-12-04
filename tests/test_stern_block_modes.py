@@ -1443,7 +1443,7 @@ def test_a_note_waits_out_a_display_of_the_games_then_shows_for_its_time(tmp_pat
     assert "its words are back" in after and "Hud_Award: MASER" in after
     back = _at(out, ">> covered 0")
     hidden = [int(t) for t in re.findall(r"^\s*(\d+) SHOW PadMode_maser_Hud 0", after, re.M)]
-    assert hidden and 1800 <= hidden[0] - back <= 2200, (back, hidden)
+    assert hidden and 2000 <= hidden[0] - back <= 2400, (back, hidden)   # its 2 s, after the 250 ms settle
 
 
 def test_a_clip_behind_the_hud_as_the_mode_ends_plays_full_screen(tmp_path, monkeypatch):
@@ -1610,6 +1610,20 @@ def test_a_ball_in_the_trough_is_a_hat_of_its_own(tmp_path):
     assert [x for x in BM.problems(p, **pro) if "trough" in x]
     c = BM.to_c(p, "blk")
     assert '"Trough"' in c and "IN THE TROUGH" in c
+
+
+def test_a_waiting_note_does_not_flash_up_between_two_of_the_games_displays(tmp_path):
+    """PAD-1886: between two of the game's displays the screen is clear for a frame or two (17 ms on David's
+    Godzilla); a note waiting for it comes back only once the screen has been clear for 250 ms."""
+    p = maser_hud()
+    p["scripts"].append({"hat": {"kind": "shot", "shot": "Big loop", "when": "idle"}, "do": [
+        {"op": "hud_award", "text": "MASER", "value": {"k": "hits", "shot": "Big loop"}, "sub": "",
+         "seconds": 2}]})
+    out = play(tmp_path, p, "covered", 1, "shot", "Big loop", "secs", 1, "covered", 0, "ms", 100, "covered", 1,
+               "secs", 1, "covered", 0, "secs", 3, slug="maser")
+    gap = out[out.index(">> covered 0"):out.rindex(">> covered 1")]
+    assert "Hud_Award: MASER" not in gap and "its words are back" not in gap
+    assert "Hud_Award: MASER" in out[out.rindex(">> covered 0"):]
 
 
 def test_every_note_under_a_display_of_the_games_shows_once_it_is_gone(tmp_path):

@@ -941,6 +941,7 @@ struct kit_hud {
     char pend_big[KIT_HUD_WORDS], pend_sub[KIT_HUD_WORDS];
     unsigned pend_ms;
     unsigned long pend_at;                 /* 0 = none waiting */
+    unsigned long clear_since;             /* PAD-1886: when the game's display last went (0 = it is up, or no wait) */
 };
 
 /* The pack's HUD that is up now: a HUD coming up takes the place of the one showing (a mode's TOTAL
@@ -1422,6 +1423,9 @@ static KIT_UNUSED void kit_hud_recheck(struct kit_hud *h)
 }
 
 #define KIT_NOTE_WAIT_MS 8000
+/* PAD-1886: how long the game's display must be gone before a waiting note's words come back. Between two of the
+ * game's displays the screen is clear for a frame or two (17 ms on David's Godzilla), and a note flashed in that gap */
+#define KIT_CLEAR_MS 250
 
 /* every tick: find, expire the award, and send the glass what changed */
 static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
@@ -1473,6 +1477,12 @@ static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
      * the time it had (below). A screen of one of the game's modes is not covered - a note still shows through it
      * in the award line (PAD-662), which is what PAD-680 was for: those screens have the middle for a minute */
     off = covered || (h->noting && h->metering && aside);   /* a meter's note also waits out a game mode (PAD-390) */
+    if (off) h->clear_since = 0;
+    else if (h->off && h->noting && !h->metering) {          /* PAD-1886: a note back only once the screen settles */
+        unsigned long now = pm_ms();
+        if (!h->clear_since) h->clear_since = now ? now : 1;
+        if (now - h->clear_since < KIT_CLEAR_MS) off = 1;
+    }
     if (h->noting && !h->metering && h->hide_at) {
         /* PAD-658: a note WAITS out a display of the game's (run agm_pro_r3: ANGUIRUS IS READY over the Pro's MASER
          * CANNON CHARGING), then shows for the time it had left; held up to KIT_NOTE_WAIT_MS, then let go */

@@ -432,6 +432,11 @@ static void *vmr_hud;                     /* the mode's HUD object (0 = not foun
 static int vmr_hud_shown = -1;
 static void *vmr_hud_title, *vmr_hud_line; /* PAD-1886: its two lines in the middle (Texts: written, not hidden) */
 static int vmr_hud_words = -1;            /* PAD-1886: 1 its lines written, 0 blanked while the middle is taken */
+static unsigned long vmr_free_since;      /* PAD-1886: when the middle was last seen clear; 0 = taken now */
+/* PAD-1886: the middle free this long before its lines come back - longer than a note's own settle (KIT_CLEAR_MS),
+ * so a note waiting for the same gap has it first, and a gap of a frame between two of the game's displays (17 ms on
+ * David's Godzilla) never flashes them */
+#define VMR_FREE_MS 500ul
 #define VMR_HUD_LINE "SHOOT THE SCOOP"   /* the line the card build gives it (video_mode_build.hud_spec) */
 static unsigned vmr_hud_tries;
 
@@ -488,7 +493,13 @@ static void vmr_hud_tick(void)
         vmr_hud_words = -1;
     }
     want = vmr_prompt_up > 0;
-    words = want && !vmr_middle_taken();
+    words = 0;
+    if (!want || vmr_middle_taken()) vmr_free_since = 0;
+    else {
+        unsigned long now = pm_ms();
+        if (!vmr_free_since) vmr_free_since = now ? now : 1;
+        words = now - vmr_free_since >= VMR_FREE_MS || vmr_hud_words < 0;
+    }
     if (want && words != vmr_hud_words) {
         if (vmr_hud_title) pm_set_text(vmr_hud_title, words ? VM_TITLE : " ");
         if (vmr_hud_line) pm_set_text(vmr_hud_line, words ? VMR_HUD_LINE : " ");

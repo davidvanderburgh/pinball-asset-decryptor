@@ -5171,8 +5171,10 @@ def test_every_table_row_links_its_download():
     assert rows["godzilla_le"]["url"] == "https://vpuniverse.com/files/file/8449-godzilla-limited-edition/"
     assert rows["got_le"]["url"] == "https://vpuniverse.com/files/file/12510-game-of-thrones-le-stern-2015-vpw/"
     assert "showfile=15967" in rows["deadpool_pro"]["url"]
+    # PAD-1902: ninuzzu put AC/DC Premium 1.4 on vpinball.com
+    assert rows["ac_dc_remastered"]["url"] == "https://vpinball.com/?p=54131"
     for r in rows.values():
-        assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$)", r["url"]), r
+        assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$|vpinball\.com/\?p=\d+$)", r["url"]), r
     # the ones no page could be found for say so by having none (PAD-1171:
     # the original-layout Ghostbusters LE was withdrawn from VPForums)
     assert sorted(t for t, r in rows.items() if not r["url"]) == ["aerosmith", "beatles", "ghostbusters_le_replica", "star_wars_pro"]

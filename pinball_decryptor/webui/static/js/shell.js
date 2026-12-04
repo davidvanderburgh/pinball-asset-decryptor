@@ -10,6 +10,7 @@ import { DialogHost, openDialog } from "./core/dialogs.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
+import { useNavHistory } from "./core/navhistory.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { MachCloud } from "./core/machine_cloud.js";
@@ -1461,6 +1462,9 @@ export function Shell() {
   const [logH, setLogH] = useState(() => { try { return Number(localStorage.getItem("pad.log.h")) || 150; } catch (e) { return 150; } });
   useEffect(() => { try { localStorage.setItem("pad.log.open", logOpen ? "1" : "0"); localStorage.setItem("pad.log.h", String(Math.round(logH))); } catch (e) {} }, [logOpen, logH]);
   useEffect(() => applyZoom(shell.zoom), [shell.zoom]);
+  // Simon (2026-12-04): the mouse's back / forward buttons (and Alt+Left / Alt+Right) go through the tabs visited
+  const po = useNs("playopts");
+  useNavHistory(shell.tab, po.sub);
   useEffect(() => applyTheme(shell.theme), [shell.theme]);
   useEffect(() => { setLanguage(shell.lang || "en"); }, [shell.lang]);
   useEffect(() => { document.title = shell.title || "Pinball Asset Decryptor"; }, [shell.title]);

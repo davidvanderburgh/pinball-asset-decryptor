@@ -142,7 +142,6 @@ def patch_script(src, m):
 
 def gen_pad_block(m):
     """PadLamp, PadSync and the test timer."""
-    holds = m["switch_holds"]
     out = ["", "",
            "'---- PAD: the controller reports each lamp as its Remastered LED's level",
            "'     0..255 (ac_dc_remastered.vpxmap.json `raw_lamp_rewrite`). The table's",
@@ -162,8 +161,15 @@ def gen_pad_block(m):
            "\t\tFadingLevel(n) = v + 4",
            "\tEnd If",
            "End Sub",
-           "",
-           "'---- PAD: TROUGH 5 and 6 are two balls the table does not have: the",
+           ""]
+    return out + sync_block(m, "ACDC")
+
+
+def sync_block(m, keys):
+    """PadSync (TROUGH 5 and 6 held) and PadTestTimer, which feeds
+    %TEMP%\\padvpx_keys.txt to the table's <keys>_KeyDown / <keys>_KeyUp."""
+    holds = m["switch_holds"]
+    out = ["'---- PAD: TROUGH 5 and 6 are two balls the table does not have: the",
            "'     Remastered game is a six-ball game and the table's trough holds four, so",
            "'     the game counts the table's four plus two. Re-sent every two seconds.",
            "Sub PadSync"]
@@ -185,8 +191,8 @@ def gen_pad_block(m):
             "\tDo While Not f.AtEndOfStream",
             "\t\tparts = Split(Trim(f.ReadLine), \" \")",
             "\t\tIf UBound(parts) = 1 Then",
-            "\t\t\tIf parts(0) = \"down\" Then ACDC_KeyDown CInt(parts(1))",
-            "\t\t\tIf parts(0) = \"up\" Then ACDC_KeyUp CInt(parts(1))",
+            "\t\t\tIf parts(0) = \"down\" Then %s_KeyDown CInt(parts(1))" % keys,
+            "\t\t\tIf parts(0) = \"up\" Then %s_KeyUp CInt(parts(1))" % keys,
             "\t\tEnd If",
             "\tLoop",
             "\tf.Close",

@@ -2,8 +2,8 @@
 # hashing and compiling). tests/test_stern_mode_runtime.py compares them with the SDK.
 082791f8914f050d61d6e7712df6ee083b285a7d60808076e8c476f809682afe  pad_mode.h
 9dd3264a8dab132e2879b224678c78e66536320a78d7f55606bb55f2eed9806e  pad_stock.h
-fe104603ee44c9b9e30c8aca97118b8467bd40d7a60e453a6669b9a7989981dc  pad_mode_runtime.c
+192de58468d53c77212b5b07c099573c5119fd23ecec99c022b10f23b56a6791  pad_mode_runtime.c
 eb14b8547197a0a67160c53f4fe5ad17cc946b99c936cee4acc2ad81ab7c6b01  mode_file.c
 cf56ecb6ba9fcb9c3513ec5c708a5fa7c27a5b1dcdabb9b370f4f7a44fcf3586  build_mode.sh
-054678005e2795db05f1b43455c3eb034a3c139b30d8d705a787a5775d29ef32  mode.so
+b01b3246ce405840d44d8957d386bad70eac0f1fc5ec594c255e64b5d8588f36  mode.so
 compiler arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

@@ -279,11 +279,18 @@ def available():
 MAKE_DIR = "scene.assets"
 
 
+#: Simon (2026-12-04): the folder at the games partition's root that carries the project a card was built from
+#: (core/project_bundle.CARD_DIR): a delivery may create it too
+BUNDLE_DIR = ".pad_project"
+
+
 def _makes_dir(card_rel):
     """The ``(dir, its parent)`` a job may create, or ``None``."""
     parts = card_rel.strip("/").split("/")
     if len(parts) >= 3 and parts[-2] == MAKE_DIR:
         return "/".join(parts[:-1]), "/".join(parts[:-2])
+    if len(parts) == 2 and parts[0] == BUNDLE_DIR:
+        return BUNDLE_DIR, ""
     return None
 
 
@@ -1440,3 +1447,59 @@ def _write_native(image_path, part_offset, jobs, native, out):
                         left -= len(data)
         img.flush()
         os.fsync(img.fileno())
+
+
+_REMOVE_SCRIPT = r'''set -e
+export E2FSPROGS_FAKE_TIME=@EPOCH@ E2FSCK_TIME=@EPOCH@
+DEV=@DEV@
+command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
+LOG=$(mktemp /var/tmp/pad_remove_XXXXXX)
+trap 'rm -f "$LOG" "$LOG.cmd"' EXIT
+cat > "$LOG.cmd" <<'PAD_RM_EOF'
+@CMDS@
+PAD_RM_EOF
+debugfs -w -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1 || true
+rc=0; e2fsck -fy "$DEV" > "$LOG" 2>&1 || rc=$?
+if [ "$rc" -gt 2 ]; then echo "PAD_GROW_FSCK rc=$rc" >&2; tail -n 20 "$LOG" >&2; exit 8; fi
+echo "PAD_REMOVE_DONE fsck=$rc"
+'''
+
+
+def remove_paths(image_path, part_offset, paths, epoch, log=None, timeout=600):
+    """Simon (2026-12-04, the card that carries its project): take *paths* (partition-relative, files, links and
+    folders) off the ext4 partition at *part_offset* of *image_path* - files first, then folders deepest first - with
+    the clock pinned to *epoch*, then check the filesystem. A path that is not there is skipped."""
+    log = log or (lambda *a, **k: None)
+    # a folder is said with a trailing "/" (kept: it decides rm or rmdir)
+    paths = ["/" + p.strip("/") + ("/" if p.endswith("/") else "") for p in paths if p.strip("/")]
+    if not paths:
+        return 0
+    for p in paths:
+        if '"' in p or "\n" in p:
+            raise Ext4GrowError("a path contains a character debugfs cannot take: %r" % p)
+    files = [p for p in paths if not p.endswith("/")]
+    dirs = sorted({p.rstrip("/") for p in paths if p.endswith("/")}, key=lambda d: -d.count("/"))
+    cmds = ['rm "%s"' % p for p in files] + ['rmdir "%s"' % d for d in dirs]
+    ex = create_executor()
+    ok, msg = ex.check_available()
+    if not ok:
+        raise Ext4GrowUnavailable("Can't change the card's files on this system: %s." % msg)
+    image_exec = ex.to_exec_path(os.path.abspath(image_path))
+    script = (_REMOVE_SCRIPT.replace("@EPOCH@", str(int(epoch)))
+              .replace("@DEV@", shlex.quote("%s?offset=%d" % (image_exec, int(part_offset))))
+              .replace("@CMDS@", "\n".join(cmds)))
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".b64", prefix="pad_remove_")
+    try:
+        os.write(fd, base64.b64encode(script.encode("utf-8")))
+        os.close(fd)
+        out = ex.run("base64 -d < %s | bash" % shlex.quote(ex.to_exec_path(tmp)), timeout=timeout)
+    except Exception as e:  # noqa: BLE001 - executor raises CommandError
+        raise Ext4GrowError("Couldn't take files off the card:\n%s" % e) from e
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    log("Took %d file(s) and %d folder(s) off the card." % (len(files), len(dirs)), "info")
+    return len(files) + len(dirs)

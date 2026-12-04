@@ -449,6 +449,14 @@ def _note_build_lineage(original_path, assets_dir, output_path, record, log):
     return entry
 
 
+def _is_multi_image(original_path):
+    try:
+        from .multiimage import images_for_path
+        return len(images_for_path(original_path)) > 1
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 def _without_hidden_data(assets_dir, log):
     """Simon (2026-12-04): "in Pad, every single image brought in - needs to be checked if it has personal EXIF data
     and if it does, remove it" - the Write's last check: every picture, clip and sound the project changed (its
@@ -630,11 +638,28 @@ class SternWritePipeline(BasePipeline):
                         pass  # pending marker continues to refuse flashes
                 raise PipelineError(step, str(e)) from e
         guard_note = _guard_updater_on(self) if not self._cancelled else ''
+        # Simon (2026-12-04): "how on earth we can lose settings etc.. when the entire build was created by PAD
+        # itself" - the card carries the project it was built from (plugins/stern/project_on_card.py), last, so
+        # nothing changes the card after it; a project that does not fit is said, never a failed Write
+        project_note = ''
+        if not self._cancelled and after.get('complete'):
+            from . import project_on_card
+            try:
+                if _is_multi_image(self.original_path):
+                    pass                                # a multi-boot card carries each game's project in its image
+                elif project_on_card.wanted(self.assets_dir):
+                    project_note = project_on_card.put_on_card(self.output_path, self.assets_dir, log=self._log,
+                                                               cancel=lambda: self._cancelled)
+            except Exception as e:                      # noqa: BLE001 - the card itself is written and good
+                self._log("The project could not be put on the card (%s). The card is written without it." % e,
+                          "warning")
         if summary == 'no changes' and (ssh_note or wifi_note or buttons_note or bluetooth_note):
             named = [name for name, said in (('remote access (SSH)', ssh_note), ('Wi-Fi start-up', wifi_note),
                                              ('remote buttons', buttons_note),
                                              ('Bluetooth headphones', bluetooth_note)) if said]
             summary = named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]
+        if project_note:
+            guard_note = (guard_note + '\n' if guard_note else '') + 'The card carries %s.' % project_note
         for extra in (wifi_note, buttons_note, bluetooth_note, guard_note):
             if extra:
                 ssh_note = (ssh_note + '\n' + extra) if ssh_note else extra

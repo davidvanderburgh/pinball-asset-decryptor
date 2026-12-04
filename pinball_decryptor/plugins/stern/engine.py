@@ -24058,16 +24058,24 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
         clen = int(pc.get("length", 0) or 0)
         short = not s.get("music") and want > clen
         free = cidx not in mine and cidx not in audio_edits
+        # PAD-1886: a call copies a plain record before any carrier's own (its carrier's included), so the carriers'
+        # records stay as they are for the sounds that need one left alone; only when no plain record fits does it
+        # take one, as before. Music keeps its carrier's own.
+        resv = set() if s.get("music") else ctx.get("reserved", set())
         host = None
         if kept is not None and kept[0] == req:
             hq = ctx["byidx"].get(kept[1])
             if kept[1] == cidx:
-                host = cidx if free else None
-            elif (hq is not None and kept[1] not in mine and kept[1] not in audio_edits
+                host = cidx if free and cidx not in resv else None
+            elif (hq is not None and kept[1] not in mine and kept[1] not in audio_edits and kept[1] not in resv
                   and not hq.get("grown") and hq.get("findkey")
                   and hq.get("chan") == pc.get("chan")
                   and 0 < int(hq.get("length", 0) or 0) <= clen):
                 host = kept[1]
+        if host is None and resv:
+            host = _mode_host_record(pc, clen, ctx["params"], set(mine) | held | resv, audio_edits)
+            if host is None:
+                host = _mode_host_record(pc, clen, ctx["params"], set(mine) | resv, audio_edits)
         if host is None and free and cidx not in held:
             host = cidx
         if host is None and held:
@@ -24171,7 +24179,19 @@ def _mode_own_sounds_grow(gr_path, img_path, params, sites, audio_edits, grows,
                                    -(_wav_frames_44k(s["wav"]) or 0)))                   # music before its beds
     own = [s for s in own if not s.get("candidates")] + shared
     ctx = {"elf": elf, "head": head, "params": params, "sites": sites, "mask": mask,
-           "byidx": byidx, "located": {}, "by_mode": {}}
+           "byidx": byidx, "located": {}, "by_mode": {}, "reserved": set()}
+    # PAD-1886: the records under the calls' carriers (requests the game never plays), which a call copies only when
+    # no plain record fits: the co-op, attract, shot and spoken-score sounds ride the first carrier whose record the
+    # modes left alone, and with every one taken they were left out (Godzilla LE 1.16 on David's card: SHIN
+    # GODZILLA's beam took 1247's own record, KING CAESAR's absorb 979's, and the co-op intro's sound and the awards
+    # ceremony's music went missing)
+    for req in sorted({int(r) for s in own if not s.get("music") for r in (s.get("candidates") or ())}):
+        try:
+            ctx["located"][req] = rec = _MW.request_record(elf, head, params, sites, req, mask)
+        except (RuntimeError, OSError, ValueError, LookupError, struct.error) as e:
+            ctx["located"][req] = e
+            continue
+        ctx["reserved"].add(rec)
     for s in own:
         what = "%s's own %s" % (s["name"], _MW.sound_words(s["key"]))
         if s.get("candidates"):

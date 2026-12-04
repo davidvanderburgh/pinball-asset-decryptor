@@ -224,6 +224,21 @@ def _on_card_names(image):
         return []
 
 
+def card_manifest(image):
+    """The manifest of the project card image *image* carries, or None (no project on it, or not a Spike 2 card)."""
+    import json
+    try:
+        with open(image, "rb") as f:
+            r = _reader(f)
+            for rel, kind, _ino, node in r.iter_tree():
+                if kind == "file" and rel == "%s/%s" % (PB.CARD_DIR, PB.MANIFEST):
+                    data = b"".join(chunk for _off, chunk in r.read_file_chunks(node))
+                    return json.loads(data.decode("utf-8"))
+    except Exception:                                   # noqa: BLE001
+        return None
+    return None
+
+
 def carries_project(image):
     """True when the card image *image* carries a project (its ``/.pad_project/manifest.json``)."""
     return PB.MANIFEST in _on_card_names(image)

@@ -12,6 +12,8 @@ derive every sound's keystream, then decode/re-encode.
 """
 
 import os
+import shutil
+import tempfile
 import re
 
 from ...core.checksums import generate_checksums
@@ -358,8 +360,49 @@ class SternExtractPipeline(BasePipeline):
         self.output_dir = output_dir
         self.extract_categories = extract_categories
         self.duration_names = duration_names
+        #: Simon (2026-12-04): set by the app when the user chose to restore the project the card carries:
+        #: {"built": the card, "stock": the original picked | "original_out": where it is made again}
+        self.restore_project = None
 
     def _run(self):
+        bundle = None
+        try:
+            bundle = self._restore_start()
+            summary = self._extract()
+            if bundle:
+                from ...core import project_bundle as PB
+                self._log("Putting the card's project back...", "info")
+                PB.restore_files(bundle, self.output_dir, log=self._log)
+                summary += "\nThe project the card was built from is restored."
+            self._done(True, summary)
+        finally:
+            if bundle:
+                shutil.rmtree(bundle, ignore_errors=True)
+
+    def _restore_start(self):
+        """The card's project read into a scratch folder, and the card to extract switched to the original (made
+        again from the built card, or the official image picked); None when no restore was asked for."""
+        r = self.restore_project
+        if not r:
+            return None
+        from . import project_on_card as POC
+        self._set_phase(0)
+        self._log("This card carries the project it was built from: reading it...", "info")
+        bundle = tempfile.mkdtemp(prefix="pad_restore_")
+        POC.read_from_card(r["built"], bundle)
+        self._check_cancel()
+        if r.get("stock"):
+            self.input_path = r["stock"]
+            self._log("Extracting the card it was built from: %s" % os.path.basename(self.input_path), "info")
+        else:
+            self._log("Making the card it was built from again, as %s..." % os.path.basename(r["original_out"]),
+                      "info")
+            POC.rebuild_original(r["built"], bundle, r["original_out"], log=self._log)
+            self.input_path = r["original_out"]
+        self._check_cancel()
+        return bundle
+
+    def _extract(self):
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike card...", "info")
         key = detect_game(self.input_path)
@@ -414,7 +457,7 @@ class SternExtractPipeline(BasePipeline):
                            cancel=lambda: self._cancelled)
         self._check_cancel()
         _read_back(self.input_path, self.output_dir, flags, self._log)
-        self._done(True, _extract_summary(n, self.output_dir, flags))
+        return _extract_summary(n, self.output_dir, flags)
 
 
 def _note_build_lineage(original_path, assets_dir, output_path, record, log):

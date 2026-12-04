@@ -2033,6 +2033,12 @@ class App:
             ):
                 return
 
+        # Simon (2026-12-04): a card PAD wrote can carry the project it was built from (project_on_card): restore
+        # it, or extract the card as it is
+        restore = {} if hydrating else self._card_project_restore(in_path)
+        if restore is None:
+            return
+
         if hydrating:
             try:
                 aside = project_ops.pre_hydrate(output_path)
@@ -2074,12 +2080,14 @@ class App:
         # copy of that original (Stern's card .img/.raw, JJP's .iso/.upd, etc.).
         # Default it to this extract's input so the user doesn't re-pick it.  A
         # fresh extract means a fresh workflow, so overwrite any prior value.
+        # A restored project's Original is the card it was built from (rebuilt, or the official image picked)
+        original = restore.get("stock") or restore.get("original_out") or in_path
         if self._current_mfr.capabilities.write:
-            self.window.write_upd_var.set(in_path)
+            self.window.write_upd_var.set(original)
 
         self._active_mode = "extract"
         self._cancel_requested = False
-        self._last_extract_io = (in_path, output_path)
+        self._last_extract_io = (original, output_path)
         self.window.set_running(True, mode="extract")
         # A prior run's chained Auto-transcribe / Music-ID may have left the
         # phase row showing THEIR step list; restore the standard Extract tuple
@@ -2193,7 +2201,64 @@ class App:
         # thread started, leaving a phantom "running" UI (no worker, no log).
         if hasattr(self.pipeline, "set_log_line_cb"):
             self.pipeline.set_log_line_cb(self._post_log_line)
+        if restore and hasattr(self.pipeline, "restore_project"):
+            self.pipeline.restore_project = dict(restore, built=in_path)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
+
+    def _card_project_restore(self, in_path):
+        """Simon (2026-12-04): "how on earth we can lose settings etc.. when the entire build was created by PAD
+        itself" - when the card *in_path* carries the project it was built from, ask whether to restore it. Returns
+        ``{}`` (extract the card as it is), ``None`` (cancelled) or ``{"stock": path}`` / ``{"original_out": path}``:
+        the card to extract instead (the official image picked, or where the original is made again)."""
+        if not str(getattr(self._current_mfr, "key", "")).startswith("stern"):
+            return {}
+        try:
+            from .plugins.stern import project_on_card as POC
+            man = POC.card_manifest(in_path)
+        except Exception:                                   # noqa: BLE001 - not a card that carries one
+            man = None
+        if not man:
+            return {}
+        made = " on %s" % man["made"] if man.get("made") else ""
+        choice = messagebox.askyesnocancel(
+            "Restore the card's project?",
+            "PAD wrote this card, and the card carries the project it was built from (made with PAD %s%s).\n\n"
+            "Yes: restore the project. PAD makes the original card again, extracts it, and puts the project back: "
+            "its settings, edits and picked files.\n\n"
+            "No: extract the card as it is, without its project.\n\n"
+            "Cancel: don't extract." % (man.get("app", "?"), made), icon="question")
+        if choice is None:
+            return None
+        if not choice:
+            return {}
+        orig = man.get("original") or {}
+        name = os.path.basename(str(orig.get("name") or "")) or "original card.raw"
+        beside = os.path.join(os.path.dirname(in_path), name)
+        if (os.path.isfile(beside) and orig.get("size") and os.path.getsize(beside) == orig.get("size")
+                and os.path.normcase(os.path.abspath(beside)) != os.path.normcase(os.path.abspath(in_path))):
+            return {"stock": beside}                        # the original is already here
+        if man.get("undo"):
+            stem, ext = os.path.splitext(name)
+            out = beside
+            if os.path.exists(out):
+                out = os.path.join(os.path.dirname(in_path), "%s (original)%s" % (stem, ext or ".raw"))
+            return {"original_out": out}
+        messagebox.showinfo(
+            "Pick the original card",
+            "This card's project was written without the original card's bytes (the card had no room for them), "
+            "so PAD needs the card it was built from: %s.\n\nPick that card image next. It is the official "
+            "release, downloadable from Stern." % name)
+        picked = self.window.ask_open("extract_input", "Pick the original card image (%s)" % name)
+        if not picked:
+            return None
+        picked = picked[0] if isinstance(picked, (list, tuple)) else picked
+        if orig.get("size") and os.path.getsize(picked) != orig.get("size"):
+            messagebox.showerror(
+                "Not the original card",
+                "%s is not the card this project was built from (its size is different).\n\nPick %s."
+                % (os.path.basename(picked), name))
+            return None
+        return {"stock": picked}
 
     @staticmethod
     def _extract_both_folder(parent, image_path, other_path):

@@ -459,7 +459,9 @@ class VpxTab(TabService):
         reads it again; nothing else does."""
         kit = kit_dir()
         parts = []
-        for f in sorted(glob.glob(os.path.join(kit, "*.shadow.json"))) + [os.path.join(kit, "vpxauthor.py")]:
+        # PAD-1902: a ROM table's map (*.vpxmap.json) counts as much as a shadow
+        maps = glob.glob(os.path.join(kit, "*.shadow.json")) + glob.glob(os.path.join(kit, "*.vpxmap.json"))
+        for f in sorted(maps) + [os.path.join(kit, "vpxauthor.py")]:
             try:
                 parts.append("%s:%d" % (os.path.basename(f), int(os.path.getmtime(f))))
             except OSError:

@@ -87,3 +87,17 @@ def test_the_patcher_rewires_the_tables_script():
     assert "SetLampMod n, v" in text
     with pytest.raises(SystemExit, match="lamp"):
         pa.patch_script(ACDC_SCRIPT.replace("LampState(chgLamp(ii, 0) ) = chgLamp(ii, 1)", "x"), m)
+
+
+def test_a_new_or_edited_rom_map_reads_coverage_again(tmp_path, monkeypatch):
+    # PAD-1902: the Coverage column's cache key counts the kit's *.vpxmap.json
+    # maps too, so adding AC/DC's map (or editing one) reads the column again
+    from pinball_decryptor.webui.tabs import vpx
+    (tmp_path / "vpxauthor.py").write_text("")
+    (tmp_path / "a.shadow.json").write_text("{}")
+    monkeypatch.setattr(vpx, "kit_dir", lambda: str(tmp_path))
+    cls = next(c for c in vars(vpx).values() if isinstance(c, type) and hasattr(c, "_coverage_key"))
+    before = cls._coverage_key(["a"])
+    (tmp_path / "ac_dc_remastered.vpxmap.json").write_text("{}")
+    assert cls._coverage_key(["a"]) != before
+    assert "ac_dc_remastered.vpxmap.json" in cls._coverage_key(["a"])

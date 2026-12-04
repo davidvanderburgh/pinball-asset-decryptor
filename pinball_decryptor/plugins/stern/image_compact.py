@@ -113,7 +113,7 @@ def _up(x, phase):
     return x + ((phase - x) % ALIGN)
 
 
-def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=()):
+def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=(), cut=None):
     """The :class:`Layout` that drops the bodies of *dead* records.
 
     *records* ``{record: (body offset, body bytes)}`` is every record of the directory at
@@ -121,7 +121,9 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=()):
     [(rel, n)]}`` the bytes the derive reads of each dead one.  A dead record with no window
     or a body too short to gain anything is kept whole.  A kept range holding one of the
     *pinned* offsets (the play tables' descriptors) moves by a multiple of
-    :data:`DESC_ALIGN`."""
+    :data:`DESC_ALIGN`.  PAD-1890: *cut*, when given, is where a fragment table moved to the
+    file's end starts (:func:`moved_table`): it and all after it are left out, to go back on
+    after the new end (:func:`moved_table_writes`)."""
     pinned = sorted(int(o) for o in pinned)
 
     def holds(a, b):
@@ -137,7 +139,8 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=()):
     if not gone:
         raise CompactError("no record's body can come out")
     drops = _merge([(off + MARGIN, off + size - MARGIN) for off, size in gone.values()]
-                   + [(md_off, md_off + tail_len)])
+                   + [(md_off, md_off + tail_len)]
+                   + ([(int(cut), file_size)] if cut is not None else []))
     keeps, at = [], 0
     for a, b in drops:
         if a > at:
@@ -207,6 +210,59 @@ def plan_layout(file_size, md_off, tail_len, records, dead, windows, pinned=()):
     size = md + tail_len
     return Layout(moves, offsets, sorted(region), region_at, region_len, md, size,
                   file_size - size, frozenset(gone))
+
+
+def moved_table(path, head):
+    """PAD-1890: ``(offset, table bytes, home)`` of a fragment table a build moved to
+    ``image.bin``'s end (:func:`.spike2.soundbank.fragment_table_move`, a card with more
+    sound banks than its header names beside the table), or ``None`` for one in its place.
+    It lies after the directory, so a compaction that kept it there would write its slots
+    back at the old end and give the file its old length again (and the trailer a later
+    build finds it by would no longer end the file)."""
+    import struct
+    from .spike2 import soundbank as SB
+    if not SB.table_moved(head):
+        return None
+    at = struct.unpack_from("<I", head, SB.HDR_FRAG_TABLE)[0]
+    data = struct.unpack_from("<I", head, SB.HDR_DATA)[0]
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(at)
+        blob = f.read(max(0, size - at))
+    if len(blob) < 12 or blob[-12:-8] != SB.MOVED_TABLE_MAGIC:
+        raise CompactError("image.bin's fragment table (offset %d) is past its data block "
+                           "and not where this app moves it" % at)
+    home, _before = struct.unpack("<II", blob[-8:])
+    if home >= data or len(blob) - 12 != data - home:
+        raise CompactError("image.bin's moved fragment table (offset %d) does not fit its "
+                           "home" % at)
+    return at, blob[:-12], home
+
+
+def moved_table_writes(layout, moved, slot_writes_at):
+    """PAD-1890: ``(writes, layout)``: the moved fragment table *moved* (:func:`moved_table`)
+    put back after *layout*'s end, its slots as *slot_writes_at* (:func:`slot_writes`'
+    ``{offset in the old file: word}``) name the descriptors, ``hdr[0x28]`` pointing at it,
+    and its trailer naming the compacted file without it as the size a later build cuts the
+    file back to; *layout* with the size and saving that count it."""
+    import struct
+    from .spike2 import soundbank as SB
+    old_at, table, home = moved
+    table = bytearray(table)
+    for off, word in slot_writes_at.items():
+        rel = off - old_at
+        if not 0 <= rel <= len(table) - len(word):
+            raise CompactError("a fragment slot write (offset %d) is outside the moved "
+                               "table" % off)
+        table[rel:rel + len(word)] = word
+    base = layout.size
+    at = -(-base // SB.MOVED_TABLE_ALIGN) * SB.MOVED_TABLE_ALIGN
+    blob = (bytes(at - base) + bytes(table) + SB.MOVED_TABLE_MAGIC
+            + struct.pack("<II", home, base))
+    size = base + len(blob)
+    return ({base: blob, SB.HDR_FRAG_TABLE: struct.pack("<I", at)},
+            layout._replace(size=size, saved=layout.size + layout.saved - size))
 
 
 def translate(layout, off):
@@ -333,8 +389,12 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
             if not dead:
                 raise CompactError("every body that could come out shares its bytes")
             windows = {r: windows_of(reads, *records[r]) for r in dead}
+            # PAD-1890: a fragment table moved past the directory goes back on after the
+            # new end, not where the old end was
+            moved = moved_table(src_path, head)
             layout = plan_layout(file_size, md_off, MD.tail_len(count), records, dead,
-                                 windows, pinned=set(slots.values()))
+                                 windows, pinned=set(slots.values()),
+                                 cut=moved[0] if moved else None)
             # the sounds that stay, decoded before: the shortest few and the first after
             # the first body that comes out
             first_gone = min(records[r][0] for r in dead)
@@ -353,7 +413,12 @@ def compact(fw_path, src_path, dst_path, dead, log, firmware_for=None, samples=8
         d2 = d.with_records(bytes(recs), d.count)
         d2.md_off = layout.md_off
         tail = MD.write_directory(d2, keys)
-        tail.update(slot_writes(head, slots, vf2, layout))
+        if moved:
+            table_writes, layout = moved_table_writes(
+                layout, moved, slot_writes(head, slots, vf2, layout))
+            tail.update(table_writes)
+        else:
+            tail.update(slot_writes(head, slots, vf2, layout))
         with open(src_path, "rb") as f:
             tail.update(sequence_writes(layout, fields, tables, lambda o, n: _read(f, o, n)))
     finally:

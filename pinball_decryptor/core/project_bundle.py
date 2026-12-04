@@ -70,7 +70,8 @@ TEXT_EXTS = frozenset({".json", ".tsv", ".txt", ".cfg", ".csv", ".ini", ".xml", 
 
 _FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 # an absolute path in text: C:\..., C:/..., \\server\..., /home/..., /Users/... (to the next quote, tab or line end)
-_ABS_PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\\\\[^\\/"\t\r\n]+[\\/]|/(?:home|Users|mnt|media|Volumes)/)'
+# PAD-1905 review: never from inside a word or a URL - a game's "response:\n" (escaped line end) read as drive e:
+_ABS_PATH = re.compile(r'(?<![\w/\\.:])(?:[A-Za-z]:[\\/]|\\\\[^\\/"\t\r\n]+[\\/]|/(?:home|Users|mnt|media|Volumes)/)'
                        r'(?:\\\\|\\"|[^"\t\r\n<>|])*')
 
 

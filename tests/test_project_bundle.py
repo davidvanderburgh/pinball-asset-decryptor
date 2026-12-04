@@ -161,6 +161,24 @@ def test_a_crafted_card_never_writes_outside_the_project(tmp_path, files, outsid
     assert not os.listdir(project)
 
 
+def test_display_text_that_only_looks_like_a_path_comes_back_unchanged(tmp_path):
+    # PAD-1905 review: Godzilla's strings.tsv escapes line ends, and "response:\n" was read as drive e: and lost
+    proj = tmp_path / "proj"
+    _extraction(proj)
+    picked = tmp_path / "pic.png"
+    Image.new("RGB", (8, 8), (7, 7, 7)).save(picked)
+    text = ("idx\ttext\n1\tSoftware version info response:\\n\n2\tReset to current values:\\n\n"
+            "3\tsee https://example.org/home/x and file:///C:/y\n4\tplan\t%s\n" % picked)
+    (proj / "text" / "strings.tsv").write_text(text, encoding="utf-8")
+    man = PB.assemble(str(proj), str(tmp_path / "b"))
+    assert len(man["outside"]) == 1                                         # the real path is still carried
+    out = tmp_path / "restored"
+    _extraction(out)
+    PB.restore_files(str(tmp_path / "b"), str(out))
+    back = (out / "text" / "strings.tsv").read_text(encoding="utf-8")
+    assert back == text.replace(str(picked), str(out / "Restored files" / man["outside"][0]["name"]))
+
+
 def test_an_edit_made_in_the_same_second_as_the_extract_still_goes(tmp_path):
     # PAD-1905 review: a real Write + restore lost a display-text edit made right after the extract (the quick
     # check's whole-second mtime shortcut took it for untouched); the bundle uses the exact check

@@ -21,6 +21,16 @@ def _read(*p):
         return f.read()
 
 
+def _engine_build():
+    """The engine's build.py, loaded by its path: tools/padvm has a build.py too, and a bare "import build" takes
+    whichever another test on the same worker put first on sys.path (PAD-1895)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vm_engine_build_1849", os.path.join(ENG, "build.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 HARNESS = r"""
 #include <stdio.h>
 #include <string.h>
@@ -58,7 +68,7 @@ int main(void)
 
 @pytest.fixture(scope="module")
 def harness_out(tmp_path_factory):
-    import build as EB
+    EB = _engine_build()
     cc = EB.native_cc()
     if not cc:
         pytest.skip("needs a C compiler (cc, gcc, clang or zig)")
@@ -112,7 +122,7 @@ def test_libpadvm_draws_the_total_and_ships_it():
     assert "if (pvm_tot_on) draw_total(" in src
     with open(os.path.join(ENG, "prebuilt", "libpadvm.so"), "rb") as f:
         assert b"pvm_total" in f.read()
-    import build as EB
+    EB = _engine_build()
     with open(os.path.join(ENG, "prebuilt", "libpadvm.so.sha")) as f:
         assert f.read().strip() == EB.host_hash()                             # vm_total.h is in its hash
 

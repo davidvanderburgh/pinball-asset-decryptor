@@ -2811,11 +2811,68 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                     out.append((rel, m, f))
         return out
 
+    @staticmethod
+    def _music_mode_of(m):
+        """PAD-1893: the music mode pane mode *m*'s file belongs to: 0 for the sound's own part
+        (its replacement and its files in turn), N for music mode N's file and its files in turn."""
+        m = int(m or 0)
+        if m >= _MODE_TURN_BASE:
+            return (m - _MODE_TURN_BASE) // 20
+        return 0 if m >= _TURN_BASE else m
+
+    def _eq_scope_jobs(self, scope="all"):
+        """PAD-1893: the listed files the EQ window's bulk buttons work on: every one ("all"),
+        the sounds' own part ("own"), music mode N's files ("mode:N") or every music mode's
+        ("modes"), each mode's files in turn with it. None for a scope it does not know."""
+        jobs = self._eq_targets_shown()
+        if not scope or scope == "all":
+            return jobs
+        if scope == "own":
+            return [j for j in jobs if not self._music_mode_of(j[1])]
+        if scope == "modes":
+            return [j for j in jobs if self._music_mode_of(j[1])]
+        kind, _c, arg = str(scope).partition(":")
+        try:
+            n = int(arg) if kind == "mode" else 0
+        except ValueError:
+            n = 0
+        if n < 2:
+            return None
+        return [j for j in jobs if self._music_mode_of(j[1]) == n]
+
+    def _eq_scope_words(self, scope, n):
+        """How a confirm dialog names *scope*'s *n* files."""
+        if scope == "own":
+            return "the listed sounds' own %d replacement file(s), sounds in turn included" % n
+        if scope == "modes":
+            return "every music mode's %d file(s) for the listed sounds, files in turn included" % n
+        if scope and scope != "all":
+            m = int(str(scope).partition(":")[2])
+            return "%s's %d file(s) for the listed sounds, files in turn included" % (
+                self._mode_said(m), n)
+        return ("all %d replacement file(s) of the listed sounds, music modes and sounds in "
+                "turn included" % n)
+
+    def _eq_modes(self, jobs):
+        """PAD-1893: the EQ window's bulk menu: how many listed files are the sounds' own and
+        how many each music mode's ([{"m", "label", "files"}])."""
+        own, out = 0, {}
+        for _r, m, _f in jobs:
+            n = self._music_mode_of(m)
+            if n:
+                out[n] = out.get(n, 0) + 1
+            else:
+                own += 1
+        return own, [{"m": n, "label": self._mode_label(n), "files": c}
+                     for n, c in sorted(out.items())]
+
     def _eq_state(self, rel):
         from ...core import audio_eq
         m = self._pane_mode(rel)
         eq = self._eq_get(rel, m)
         f = self._eq_src(rel, m) if m else None
+        shown = self._eq_targets_shown()
+        own, modes = self._eq_modes(shown)
         return {"rel": rel,
                 "name": ("%s (%s)" % (self._mode_label_of(m, f), os.path.basename(rel))
                          if f else os.path.basename(rel)),
@@ -2825,7 +2882,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 "presets": [{"name": n, "eq": audio_eq.normalize(v)}
                             for n, v in audio_eq.PRESETS],
                 "can_match": bool(self._stock_path(rel)),
-                "shown": len(self._eq_targets_shown()),
+                "shown": len(shown),
+                "own": own, "modes": modes,
                 "busy": self._eq_busy}
 
     @rpc
@@ -3038,24 +3096,25 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._eq_preview_soon(rel)
 
     @rpc
-    def eq_apply_all(self, eq):
+    def eq_apply_all(self, eq, scope="all"):
         """The window's settings on every listed sound's replacement and
-        music mode files (search, Type and Show filters included)."""
+        music mode files (search, Type and Show filters included). PAD-1893:
+        *scope* narrows it to the sounds' own files ("own"), one music mode's
+        ("mode:N") or every music mode's ("modes")."""
         from ...core import audio_eq
-        jobs = self._eq_targets_shown()
+        jobs = self._eq_scope_jobs(scope)
+        if jobs is None:
+            return False
         if not jobs:
             compat.messagebox.showinfo(
-                "EQ", "No sound listed has a replacement to apply it to.")
+                "EQ", "No sound listed has a file there to apply it to.")
             return False
         on = audio_eq.is_active(eq)
+        what = self._eq_scope_words(scope, len(jobs))
         if not compat.messagebox.askyesno(
                 "EQ",
-                ("Put this EQ on all %d replacement file(s) of the listed "
-                 "sounds, music modes and sounds in turn included?\n\n%s"
-                 % (len(jobs), audio_eq.describe(eq)))
-                if on else
-                ("Take the EQ off all %d replacement file(s) of the listed "
-                 "sounds, music modes and sounds in turn included?" % len(jobs))):
+                ("Put this EQ on %s?\n\n%s" % (what, audio_eq.describe(eq)))
+                if on else ("Take the EQ off %s?" % what)):
             return False
         for rel, m, _f in jobs:
             self._eq_put(rel, eq, m)
@@ -3069,23 +3128,26 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         return True
 
     @rpc
-    def eq_match_all(self):
+    def eq_match_all(self, scope="all"):
         """Match every listed sound's replacement and music mode files to
-        that sound's own stock sound (a worker; one log line each)."""
+        that sound's own stock sound (a worker; one log line each). PAD-1893:
+        *scope* as ``eq_apply_all``'s."""
         if self._eq_busy:
             return False
-        jobs = [(r, m, self._stock_path(r), f) for r, m, f in self._eq_targets_shown()]
+        jobs = self._eq_scope_jobs(scope)
+        if jobs is None:
+            return False
+        jobs = [(r, m, self._stock_path(r), f) for r, m, f in jobs]
         jobs = [j for j in jobs if j[2]]
         if not jobs:
             compat.messagebox.showinfo(
-                "EQ", "No sound listed has both a replacement and its stock "
+                "EQ", "No sound listed has both a file there and its stock "
                 "sound to match it to.")
             return False
         if not compat.messagebox.askyesno(
                 "EQ",
-                "Match each of the %d replacement file(s) of the listed sounds, "
-                "music modes and sounds in turn included, to its sound's stock sound?\n\n"
-                "This replaces their EQ settings." % len(jobs)):
+                "Match %s to their sounds' stock sounds?\n\n"
+                "This replaces their EQ settings." % self._eq_scope_words(scope, len(jobs))):
             return False
         self._eq_busy = True
         self.set(eq_busy=True)

@@ -47,6 +47,8 @@ const T = {
   eqMatch: "Measures the stock sound and your replacement, then sets the filters, compressor and gain so your file comes close to the stock sound's tone, evenness and loudness. You can change the result after.",
   eqMatchAll: "Matches every replacement file of the listed sounds, music modes and sounds in turn included, each to its sound's stock sound. It replaces their EQ settings.",
   eqApplyAll: "Puts these settings on every replacement file of the listed sounds, music modes and sounds in turn included. The search box and the filters decide what is listed.",
+  eqMatchAllModes: "Matches replacement files of the listed sounds to their stock sounds. Pick which: every file, the sounds' own replacements, one music mode's files or every music mode's. It replaces their EQ settings.",
+  eqApplyAllModes: "Puts these settings on replacement files of the listed sounds. Pick which: every file, the sounds' own replacements, one music mode's files or every music mode's. Reset first, then apply, to take the EQ off them.",
   eqHp: "Cuts everything below this pitch. Small cabinet speakers can't play deep bass, so cutting it leaves room for the rest. 0 is off.",
   eqLs: "Turns the bass up or down, below the pitch you set.",
   eqBell: "Turns one range of pitches up or down, around the pitch you set. A higher Q makes the range narrower.",
@@ -413,11 +415,27 @@ export function EqModal({ data, s, onClose }) {
     step=${step || 1} unit=${unit} set=${set} label=${label} width=${unit === "Hz" ? 76 : 60} />`;
   const row = (name, tipText, ...cells) => html`<div class="row" style="gap:8px;align-items:center" ...${tip(tipText)}>
     <span class="lbl nw" style="width:96px">${name}</span>${cells}</div>`;
+  // PAD-1893: with music mode files listed, the bulk buttons ask which files: all, the sounds'
+  // own replacements, one music mode's or every music mode's
+  const modes = data.modes || [];
+  const scopeMenu = (go) => [
+    { label: `Every file listed (${data.shown})`, icon: "audio", onClick: () => go("all") },
+    { label: `The listed sounds' own replacements (${data.own || 0})`, icon: "audio", disabled: !data.own,
+      onClick: () => go("own") },
+    { sep: true },
+    ...modes.map((x) => ({ label: `${x.label}'s files (${x.files})`, icon: "music", onClick: () => go(`mode:${x.m}`) })),
+    modes.length > 1 ? { label: `Every music mode's files (${modes.reduce((a, x) => a + x.files, 0)})`, icon: "music",
+      onClick: () => go("modes") } : null,
+  ];
   const presets = [{ value: "", label: "Presets…" }, ...data.presets.map((p, i) => ({ value: String(i), label: p.name }))];
   return html`<${Modal} title=${`EQ: ${data.name}`} icon="audio" onClose=${onClose}
     footer=${html`
-      ${data.extra ? null : html`<${Button} kind="ghost" title=${T.eqMatchAll} disabled=${busy} onClick=${() => call("audio.eq_match_all")}>Match all shown<//>
-      <${Button} kind="ghost" title=${T.eqApplyAll} disabled=${busy || !data.shown} onClick=${() => call("audio.eq_apply_all", eq)}>Apply to all shown<//>`}
+      ${data.extra ? null : html`<${Button} kind="ghost" title=${modes.length ? T.eqMatchAllModes : T.eqMatchAll} disabled=${busy}
+        onClick=${(e) => modes.length ? openMenu(e.currentTarget, scopeMenu((sc) => call("audio.eq_match_all", sc)), { align: "right" })
+          : call("audio.eq_match_all")}>Match all shown<//>
+      <${Button} kind="ghost" title=${modes.length ? T.eqApplyAllModes : T.eqApplyAll} disabled=${busy || !data.shown}
+        onClick=${(e) => modes.length ? openMenu(e.currentTarget, scopeMenu((sc) => call("audio.eq_apply_all", eq, sc)), { align: "right" })
+          : call("audio.eq_apply_all", eq)}>Apply to all shown<//>`}
       <span class="grow"></span>
       <${Button} kind="ghost" onClick=${() => { setPreset(""); setAll({ ...data.defaults }); }}>Reset<//>
       <${Button} icon="play" title=${T.eqPlay} onClick=${() => call("audio.eq_play", data.rel)}>Play<//>

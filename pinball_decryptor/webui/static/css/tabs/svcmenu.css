@@ -195,6 +195,10 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-tile:not(.mm-blank) { background: transparent !important; }
 .mm-val { margin-left: auto; flex: none; max-width: 118px; font: inherit; font-size: 12px; padding: 1px 2px; background: var(--panel, #1e2126); color: inherit; border: 1px solid var(--line-2, #555); border-radius: 4px; }
 .mm-val:disabled { opacity: .45; }
+.mm-goto { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; padding: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #e8862a; cursor: pointer; }
+.mm-goto:hover:not(.off) { border-color: #e8862a; background: rgba(232, 134, 42, .15); }
+.mm-goto.off { color: inherit; opacity: .3; cursor: default; }
+.mm-goto svg { width: 13px; height: 13px; }
 .mm-tile .mm-name { min-width: 0; flex: 1 1 auto; }
 .sm-layout.map-on { grid-template-columns: 1fr; }
 .mm-tile { color: var(--ink, #e8e8e8); }

@@ -233,7 +233,8 @@ function Destination({ s }) {
 // button to change them, and a note: where the setting lands, or in red why
 // this game cannot have it.
 function Editions({ s }) {
-  return html`<div class="stack wr-build">
+  // goto-editions: the Service menu tab's go-to icon for Edition lands here (core/goto.js, Simon 2026-12-04)
+  return html`<div class="stack wr-build goto-editions">
     <span class="lbl" ...${tip(s.editions_tip)}>${s.editions_label}</span>
     <div class="row">
       <span class="small grow wr-editions">${s.editions_text}</span>

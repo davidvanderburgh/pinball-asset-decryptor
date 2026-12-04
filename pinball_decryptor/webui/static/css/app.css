@@ -620,3 +620,8 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .rail .rail-sub .item .st.on { background: var(--ok); box-shadow: none; }
 html.w-rail .rail .rail-sub { margin: 0; padding: 0; border-left: 0; }
 html.w-rail .rail .rail-sub .item .st { display: none; }
+
+/* Simon (2026-12-04): the Service menu tab's "Take me to this setting's tab" icon - the section it lands on flashes a
+   red border for a few seconds (core/goto.js) */
+.goto-flash { outline: 3px solid #e5484d; outline-offset: 3px; border-radius: 8px; animation: goto-flash .6s ease-in-out 5; }
+@keyframes goto-flash { 50% { outline-color: rgba(229, 72, 77, .25); } }

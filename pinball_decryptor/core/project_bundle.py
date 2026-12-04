@@ -183,7 +183,8 @@ class _Pieces:
     def add_media(self, path, rel):
         """A picture, clip or sound, without its hidden data; a WAV / AIFF stored as FLAC (the same sound)."""
         from . import hidden_data
-        tmpd = tempfile.mkdtemp(prefix="pad_bundle_")
+        from . import pad_temp
+        tmpd = pad_temp.mkdtemp(prefix="pad_bundle_")
         try:
             clean = os.path.join(tmpd, "f" + os.path.splitext(path)[1].lower())
             r = hidden_data.clean_copy(path, clean)

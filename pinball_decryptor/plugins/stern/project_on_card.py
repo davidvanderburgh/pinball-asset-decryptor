@@ -74,7 +74,8 @@ def put_on_card(output, assets_dir, log=None, cancel=None):
     rec = engine.read_build_manifest(output) or {}
     if not rec.get("complete"):
         return ""
-    work = tempfile.mkdtemp(prefix="pad_project_")
+    from ...core import pad_temp
+    work = pad_temp.mkdtemp(prefix="pad_project_")
     try:
         bundle = os.path.join(work, "bundle")
         try:

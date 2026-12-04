@@ -388,7 +388,8 @@ class SternExtractPipeline(BasePipeline):
         from . import project_on_card as POC
         self._set_phase(0)
         self._log("This card carries the project it was built from: reading it...", "info")
-        bundle = tempfile.mkdtemp(prefix="pad_restore_")
+        from ...core import pad_temp
+        bundle = pad_temp.mkdtemp(prefix="pad_restore_")
         POC.read_from_card(r["built"], bundle)
         self._check_cancel()
         if r.get("stock"):

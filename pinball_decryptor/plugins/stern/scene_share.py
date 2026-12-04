@@ -49,6 +49,7 @@ import zipfile
 
 from . import scene_edit
 from ...core.checksums import SHARED_PICTURES_DIR
+from ...core.hidden_data import tidy as _tidy
 
 #: where the pictures of a loaded file are copied, inside the project folder (never
 #: scanned as slots: core.checksums.NON_ASSET_DIRS)
@@ -374,6 +375,7 @@ def import_themes(assets_dir, zip_path, themes, skip=(), report=None):
                         os.makedirs(folder, exist_ok=True)
                         with open(dest, "wb") as f:
                             f.write(blob)
+                        _tidy(dest)  # Simon (2026-12-04): no hidden personal data
                     SV.set_picture(assets_dir, n, rel, dest)
                     SV.set_keep_size(assets_dir, n, rel, e["keep"])
                 colours.append((SV.theme_key(n, rel), e))
@@ -1133,6 +1135,7 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
                 os.makedirs(folder, exist_ok=True)
                 with open(dest, "wb") as f:
                     f.write(blob)
+                _tidy(dest)  # Simon (2026-12-04): no hidden personal data
             picks[rel] = dest
             if p.get("keep"):
                 keep.add(rel)

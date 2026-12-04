@@ -102,6 +102,8 @@ def save_image(src, dst, prof):
     with Image.open(src) as im:
         im.load()
         out = prof.apply_image(im) if prof is not None else im.copy()
+    icc = out.info.get("icc_profile")
+    out.info = {"icc_profile": icc} if icc else {}    # Simon (2026-12-04): no hidden personal data
     fmt = IMAGE_FORMATS.get(os.path.splitext(dst)[1].lower(), "PNG")
     tmp = _part_path(dst)
     try:

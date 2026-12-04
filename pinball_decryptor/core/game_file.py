@@ -40,6 +40,7 @@ from . import modpack
 from . import staged_originals
 from .checksums import NON_ASSET_DIRS, read_baseline_any
 from . import pad_temp
+from .hidden_data import tidy as _tidy
 
 GAME_MANIFEST = "pad_game.json"
 GAME_KIND = "pad-game"
@@ -489,6 +490,7 @@ def import_game(zip_path, project, log_cb=None, progress_cb=None):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             with open(dest, "wb") as f:
                 f.write(data)
+            _tidy(dest)  # Simon (2026-12-04): no hidden personal data
             out["mode_files"].append(leaf)
         # the maker's compiled code modes
         code_dir = os.path.join(project, PROJECT_DIR, "code")

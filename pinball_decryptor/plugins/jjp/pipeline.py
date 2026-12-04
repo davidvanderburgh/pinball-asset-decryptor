@@ -6686,6 +6686,7 @@ class StandaloneModPipeline(ModPipeline):
                 f"-ar {tgt_fmt['framerate']} "
                 f"-ac {tgt_fmt['nchannels']} "
                 f"-c:a {codec} "
+                f"-map_metadata -1 -fflags +bitexact "    # Simon (2026-12-04): no hidden personal data
                 f"'{out_exec}' 2>&1"
             )
             self.executor.run(cmd, timeout=120)
@@ -7005,6 +7006,7 @@ class StandaloneModPipeline(ModPipeline):
                 f"-ar {tgt_fmt['sample_rate']} "
                 f"-ac {tgt_fmt['nchannels']} "
                 f"-c:a libvorbis -b:a {bitrate} "
+                f"-map_metadata -1 -fflags +bitexact "    # Simon (2026-12-04): no hidden personal data
                 f"'{out_exec}' 2>&1"
             )
             self.executor.run(cmd, timeout=120)
@@ -7111,6 +7113,7 @@ class StandaloneModPipeline(ModPipeline):
                     f"-ar {orig_fmt['sample_rate']} "
                     f"-ac {orig_fmt['nchannels']} "
                     f"-c:a libvorbis -b:a {bitrate} "
+                    f"-map_metadata -1 -fflags +bitexact "    # Simon (2026-12-04): no hidden personal data
                     f"'{out_exec}' 2>&1"
                 )
             else:
@@ -7122,6 +7125,7 @@ class StandaloneModPipeline(ModPipeline):
                     f"-ar {orig_fmt['sample_rate']} "
                     f"-ac {orig_fmt['nchannels']} "
                     f"-c:a libvorbis -b:a {bitrate} "
+                    f"-map_metadata -1 -fflags +bitexact "    # Simon (2026-12-04): no hidden personal data
                     f"'{out_exec}' 2>&1"
                 )
             self.executor.run(cmd, timeout=120)

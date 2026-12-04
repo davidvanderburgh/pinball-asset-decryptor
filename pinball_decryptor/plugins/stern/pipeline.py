@@ -449,6 +449,23 @@ def _note_build_lineage(original_path, assets_dir, output_path, record, log):
     return entry
 
 
+def _without_hidden_data(assets_dir, log):
+    """Simon (2026-12-04): "in Pad, every single image brought in - needs to be checked if it has personal EXIF data
+    and if it does, remove it" - the Write's last check: every picture, clip and sound the project changed (its
+    replacements: PAD's own copies, never the user's files and never the game's own) goes onto the card without
+    hidden data, a project staged before this check came in included (core/hidden_data). The game's unchanged files
+    are not touched."""
+    from ...core import checksums, hidden_data
+    try:
+        changed = checksums.all_changed(assets_dir, quick=True)
+    except Exception:                                   # noqa: BLE001 - no baseline: nothing to check against
+        return
+    paths = [os.path.join(assets_dir, *rel.split("/")) for rel in changed]
+    n = hidden_data.tidy_all(p for p in paths if hidden_data.kind_of(p))
+    if n:
+        log("Hidden personal data removed from %d replaced file(s) before the Write." % n, "info")
+
+
 class SternWritePipeline(BasePipeline):
     """Re-encode edited WAVs back into a copy of the card image (size-neutral)."""
 
@@ -516,6 +533,7 @@ class SternWritePipeline(BasePipeline):
         self._check_cancel()
         self._set_phase(1)  # Stage
         _require_engine()
+        _without_hidden_data(self.assets_dir, self._log)
         self._set_phase(2)  # Re-encode audio (+ patch, inside the engine)
         # Item 149: the modes the build already at the output carried, if any.
         try:

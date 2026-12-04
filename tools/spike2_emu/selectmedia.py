@@ -1339,7 +1339,8 @@ def normalise_wav(src, out, max_seconds=None, fade_ms=0):
                 af.append("afade=t=out:st=%.3f:d=%.3f" % (st, fade_ms / 1000.0))
         if af:
             cmd += ["-af", ",".join(af)]
-        cmd += ["-ar", str(WAV_RATE), "-ac", "2", "-c:a", "pcm_s16le", out]
+        # Simon (2026-12-04): no hidden personal data (the picked sound's artist / title / comment tags)
+        cmd += ["-ar", str(WAV_RATE), "-ac", "2", "-c:a", "pcm_s16le", "-map_metadata", "-1", "-fflags", "+bitexact", out]
         run(cmd, "ffmpeg wav")
         return out
     info = wav_info(src)

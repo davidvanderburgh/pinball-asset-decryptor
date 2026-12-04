@@ -23,6 +23,7 @@ from typing import Dict, List, Optional
 
 from .audio import (AudioInfo, detect_audio_info, find_ffmpeg,
                     process_modified_audio, transcode_to)
+from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
 
 # Audio containers we treat as replaceable slots.
@@ -235,6 +236,7 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
             actions.extend(process_modified_audio(
                 tmp, slot.info, keep_original_length=not trim_to_length))
 
+        _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
         replace_with_retry(tmp, slot.abs_path)
         return True, ", ".join(actions)
     except (OSError, ValueError) as e:

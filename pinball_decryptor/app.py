@@ -314,6 +314,10 @@ class App:
         _runtime.ui_thread_check = ctx.loop.in_loop
         self.msg_queue = UiQueue(
             lambda: self.root.after(0, self._poll_queue))
+        # Simon (2026-12-04): each file that had hidden personal data removed says so in the log (core/hidden_data);
+        # through the queue, so a worker thread's clean-up reaches the log safely
+        from .core import hidden_data as _hidden_data
+        _hidden_data.set_reporter(lambda text, level: self.msg_queue.put(LogMsg(text, level)))
         self.pipeline = None
         self._active_mode = "extract"
         # Set when the user clicks Cancel; checked by the post-job chain

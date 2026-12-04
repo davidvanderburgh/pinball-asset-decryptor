@@ -2968,6 +2968,13 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
     except OSError as e:
         raise ModeWriteError("the modes' system-partition files could not be staged (%s)"
                              % e) from None
+    # Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data" - the
+    # Write's last check: every picture, clip and sound staged for the system partition goes without hidden data, a
+    # project made before the check came in included (these are PAD's staged copies; core/hidden_data)
+    from ...core.hidden_data import tidy
+    for root, _dirs, files in os.walk(out_dir):
+        for n in files:
+            tidy(os.path.join(root, n))
     out = {"so": so, "cfgs": cfgs, "port": port, "assets": assets, "extras": extras}
     if project:
         out["bundle"] = card_bundle(project, os.path.join(out_dir, MP.CARD_BUNDLE))

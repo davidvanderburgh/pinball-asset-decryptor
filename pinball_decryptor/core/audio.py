@@ -735,6 +735,13 @@ def convert_wav_bit_depth(path, target_bit_depth):
 # ffmpeg-based processing
 # ---------------------------------------------------------------------------
 
+def _clean_args(cmd):
+    """Simon (2026-12-04): "every single image brought in - needs to be checked if it has personal EXIF data" - an
+    ffmpeg conversion of a user's sound leaves its tags (artist, title, comment, date) behind (core/hidden_data)."""
+    from .hidden_data import with_clean_args
+    return with_clean_args(cmd)
+
+
 def _ffmpeg_convert_wav(path, info, target_channels=None, target_sample_rate=None,
                         target_bit_depth=None):
     """Convert a WAV file using ffmpeg (for compressed WAV or resampling)."""
@@ -762,7 +769,7 @@ def _ffmpeg_convert_wav(path, info, target_channels=None, target_sample_rate=Non
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -853,7 +860,7 @@ def trim_ogg(path, target_duration):
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -897,7 +904,7 @@ def pad_ogg(path, target_duration):
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -931,7 +938,7 @@ def convert_ogg(path, target_channels=None, target_sample_rate=None,
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -1131,7 +1138,7 @@ def transcode_to(src_path, dst_path, original_info, af=None):
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=300,
+            _clean_args(cmd), capture_output=True, timeout=300,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         return result.returncode == 0 and os.path.isfile(dst_path)
     except (subprocess.TimeoutExpired, OSError):

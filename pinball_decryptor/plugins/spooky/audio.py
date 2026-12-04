@@ -32,6 +32,12 @@ _ffmpeg_path = None
 _ffprobe_path = None
 
 
+
+def _clean_args(cmd):
+    """Simon (2026-12-04): an ffmpeg conversion leaves a sound's tags (artist, title, comment) behind (core/hidden_data)."""
+    from ...core.hidden_data import with_clean_args
+    return with_clean_args(cmd)
+
 def find_ffmpeg():
     """Find the ffmpeg executable."""
     global _ffmpeg_path
@@ -602,7 +608,7 @@ def _ffmpeg_convert_wav(path, info, target_channels=None, target_sample_rate=Non
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -658,7 +664,7 @@ def trim_ogg(path, target_duration):
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -702,7 +708,7 @@ def pad_ogg(path, target_duration):
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)
@@ -736,7 +742,7 @@ def convert_ogg(path, target_channels=None, target_sample_rate=None,
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, timeout=120,
+            _clean_args(cmd), capture_output=True, timeout=120,      # no hidden personal data
             creationflags=_CREATE_FLAGS)
         if result.returncode == 0 and os.path.isfile(tmp):
             os.replace(tmp, path)

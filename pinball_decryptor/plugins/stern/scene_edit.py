@@ -113,6 +113,7 @@ import json
 import math
 import os
 import re
+from ...core.hidden_data import tidy as _tidy
 
 RELDIR = ("images", "scene_textures")
 FILENAME = "scene_edits.json"
@@ -704,6 +705,7 @@ def import_edits(assets_dir, zip_path, cards_here=None, renamed=None, skip=()):
                     os.makedirs(os.path.dirname(dest), exist_ok=True)
                     with open(dest, "wb") as f:
                         f.write(data)
+                    _tidy(dest)  # Simon (2026-12-04): no hidden personal data
                 renamed[rel] = new
     for ops in scenes.values():
         for op in ops:

@@ -468,9 +468,132 @@ def _clean_media(src, dst):
 
 
 def media_clean_args():
-    """The ffmpeg output options that leave every container and stream tag out (for a conversion PAD runs anyway)."""
-    return ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact",
-            "-flags:a", "+bitexact"]
+    """The ffmpeg OUTPUT options (they go after the inputs, before the output file) that leave every container and
+    stream tag out of a conversion PAD runs anyway: no title, artist, comment, date or location, and no encoder tag.
+    Only the container's own fields: the encoding itself is unchanged."""
+    return ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"]
+
+
+def with_clean_args(cmd):
+    """ffmpeg command list *cmd* (its last item the output file) with :func:`media_clean_args` put just before the
+    output; *cmd* unchanged when it already has them."""
+    cmd = list(cmd)
+    if "-map_metadata" in cmd or len(cmd) < 2:
+        return cmd
+    return cmd[:-1] + media_clean_args() + cmd[-1:]
+
+
+# ---------------------------------------------------------------- reporting and the Write's check
+
+_reporter = None
+
+
+def set_reporter(fn):
+    """*fn(text, level)* hears each "Removed hidden data from ..." line (the app's log); None stops it."""
+    global _reporter
+    _reporter = fn
+
+
+def report(result, name):
+    """Send *result*'s line for file *name* to the reporter (nothing when the file carried nothing)."""
+    text = result.line(name) if result is not None else ""
+    if text and _reporter is not None:
+        try:
+            _reporter(text, "warning" if result.problem else "info")
+        except Exception:                               # noqa: BLE001 - a log is never a reason to fail
+            pass
+
+
+def bring_in(src, dst):
+    """Copy a file the user brought in (*src*, never changed) to PAD's *dst* without its hidden data, and say what
+    was removed. The one call for every place PAD copies a user's picture, video or sound."""
+    if not kind_of(src):
+        if os.path.isdir(dst):
+            dst = os.path.join(dst, os.path.basename(src))
+        shutil.copyfile(src, dst)
+        return Result()
+    r = clean_copy(src, dst)
+    report(r, os.path.basename(src))
+    return r
+
+
+def tidy(path, name=None):
+    """Clean PAD's own file *path* in place and say what was removed (``name`` for the log, default its file name).
+    Quick for a clean file: a picture's header is read, a clip is asked of ffprobe once per size and date."""
+    if not kind_of(path) or not os.path.isfile(path):
+        return Result()
+    seen = _seen()
+    key = _key(path)
+    if key is not None and key in seen:
+        return Result()
+    r = clean_in_place(path)
+    report(r, name or os.path.basename(path))
+    if not r.problem:
+        k2 = _key(path)
+        if k2 is not None:
+            seen.add(k2)
+            _seen_dirty[0] = True
+    return r
+
+
+def tidy_all(paths):
+    """:func:`tidy` each of *paths*, then remember the clean ones on disk, so the next Write of a big project does
+    not ask ffprobe about the same clips again. Returns how many files had hidden data removed."""
+    n = 0
+    for p in paths:
+        if tidy(p):
+            n += 1
+    _save_seen()
+    return n
+
+
+_clean_seen = None
+_seen_dirty = [False]
+_SEEN_MAX = 50000
+
+
+def _seen_file():
+    from . import config
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "hidden_data_checked.json")
+
+
+def _seen():
+    """The files already found clean, as ``(path, size, mtime_ns)`` (kept on disk between sessions)."""
+    global _clean_seen
+    if _clean_seen is None:
+        import json
+        _clean_seen = set()
+        try:
+            with open(_seen_file(), encoding="utf-8") as f:
+                for row in json.load(f):
+                    _clean_seen.add((row[0], int(row[1]), int(row[2])))
+        except (OSError, ValueError, TypeError, IndexError):
+            pass
+    return _clean_seen
+
+
+def _save_seen():
+    import json
+    if not _seen_dirty[0] or _clean_seen is None:
+        return
+    rows = [list(k) for k in _clean_seen][-_SEEN_MAX:]
+    try:
+        os.makedirs(os.path.dirname(_seen_file()), exist_ok=True)
+        tmp = _seen_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+        os.replace(tmp, _seen_file())
+        _seen_dirty[0] = False
+    except OSError:
+        pass
+
+
+def _key(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (os.path.normcase(os.path.abspath(path)), st.st_size, int(st.st_mtime_ns))
 
 
 def _streams(path):

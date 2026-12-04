@@ -129,7 +129,11 @@ def clean_still(src, out_png):
 def _encode_args(ffmpeg, out):
     return [ffmpeg, "-v", "error", "-y"], ["-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0",
                                            "-pix_fmt", "yuv420p", "-b:v", "2500k", "-g", str(FPS), "-an",
-                                           "-movflags", "+faststart", "-f", "mp4", out]
+                                           "-movflags", "+faststart",
+                                           # Simon (2026-12-04): no hidden personal data (a picked clip's artist,
+                                           # date or location tags; core/hidden_data)
+                                           "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
+                                           "-f", "mp4", out]
 
 
 def title_frames(title, w, h, seconds, panel_color, title_color):

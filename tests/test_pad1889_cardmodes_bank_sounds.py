@@ -48,3 +48,24 @@ def test_count_runs(tmp_path, cfg, want):
     if not m:
         pytest.skip("bash gave no answer: %r" % out[-200:])
     assert int(m.group(1)) == want
+
+
+# PAD-1889: the health hook re-points the game's snd_pcm_writei/avail slots. When a slot was still the lazy stub
+# it called lib's own (libasound) and skipped the emulator's preloaded fake sound card, so a PAD-built card was
+# silent on the rig. The next definition after the runtime must be tried before lib's own.
+RUNTIME = os.path.join(HERE, os.pardir, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
+
+
+def _hl_slot_body():
+    with open(RUNTIME, encoding="utf-8", errors="replace") as f:
+        src = f.read()
+    at = src.index("static void *hl_slot(const char *sym, const char *lib, void *wrap)")
+    return src[at:src.index("\n}\n", at)]
+
+
+def test_health_slot_takes_the_preload_before_the_library():
+    body = _hl_slot_body()
+    nxt = body.index("RTLD_NEXT")
+    assert body.index("RTLD_DEFAULT") < nxt < body.index("dlopen(lib")
+    # the game's own PLT address is never taken as the thing to call on (it would loop back into the hook)
+    assert body.count("MAP_GAME)) next = 0") == 2

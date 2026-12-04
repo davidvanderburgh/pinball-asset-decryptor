@@ -5174,6 +5174,8 @@ def test_every_table_row_links_its_download():
     assert "showfile=15967" in rows["deadpool_pro"]["url"]
     # PAD-1902: ninuzzu put AC/DC Premium 1.4 on vpinball.com
     assert rows["ac_dc_remastered"]["url"] == "https://vpinball.com/?p=54131"
+    # PAD-1907: fAthAwg's AC/DC Remastered is on VPUniverse
+    assert rows["ac_dc_remastered_fathawg"]["url"] == "https://vpuniverse.com/files/file/32736-acdc-remastered/"
     for r in rows.values():
         assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$|vpinball\.com/\?p=\d+$)", r["url"]), r
     # the ones no page could be found for say so by having none (PAD-1171:

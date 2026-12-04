@@ -18,11 +18,14 @@ opcodes they have (:data:`ENGINES`, argument lengths as the game's own
 dispatch table measures them), so the one a file uses is the one that
 parses all of its scripts and finds samples at their PLAYs.
 
-*A sample* is an 8-byte header -- ``u32 count``, three bytes, ``kind`` --
-then its data.  ``kind`` 1/2/3 is IMA ADPCM (4-bit, low nibble first,
-predictor and step index starting at 0, the standard tables) played at
-24 / 12 / 8 kHz, ``count`` nibbles; kind 0 is 16-bit PCM at 24 kHz (no
-title uses it).  Samples tile the sound area end to end, never across an
+*A sample* is an 8-byte header -- ``u32 count``, two bytes, ``rate``,
+``kind`` -- then its data.  ``rate`` 1/2/3 plays it at 24 / 12 / 8 kHz.
+``kind`` 1-3 is IMA ADPCM (4-bit, low nibble first, predictor and step
+index starting at 0, the standard tables), ``count`` nibbles; kind 0 is
+16-bit PCM (no title uses it).  Most titles store the same value in both
+bytes (``01 00 02 02``: 12 kHz speech), but Iron Man stores its speech as
+``01 00 02 01``: 12 kHz, read off the ``rate`` byte (PAD-1888: reading
+the rate off ``kind`` played 811 of its 1030 sounds at double speed).  Samples tile the sound area end to end, never across an
 8 MB bank.
 
 *Checksums*: right before the data area a table of ``(start, end,
@@ -54,7 +57,7 @@ ENGINES = {
     "v14": ((0, 2, 2, 0, 2, 6, 1, 15, 5, 1, 2, 1, 4, 1), 8),
 }
 
-#: sample kind -> playback rate (Hz)
+#: sample header rate byte (and kind) -> playback rate (Hz)
 RATES = {0: 24000, 1: 24000, 2: 12000, 3: 8000}
 
 SCRIPT_MAGIC = 5
@@ -103,11 +106,13 @@ def bank_pointer(offset):
 class Sample:
     offset: int          # of the 8-byte header in the file
     count: int           # samples (ADPCM: nibbles)
-    kind: int
+    kind: int            # 0 PCM, else IMA ADPCM
+    #: the header's rate byte (None: the same as *kind*)
+    speed: int = None
 
     @property
     def rate(self):
-        return RATES[self.kind]
+        return RATES[self.kind if self.speed is None else self.speed]
 
     @property
     def data_offset(self):
@@ -186,9 +191,10 @@ def _walk(data, rec, engine):
 
 
 def _is_sample(data, off):
-    if off + 8 > len(data) or data[off + 7] not in RATES:
+    if off + 8 > len(data) or data[off + 7] not in RATES             or data[off + 6] not in RATES:
         return False
-    s = Sample(off, struct.unpack_from("<I", data, off)[0], data[off + 7])
+    s = Sample(off, struct.unpack_from("<I", data, off)[0], data[off + 7],
+               data[off + 6])
     return s.count > 0 and s.data_offset + s.data_size <= len(data)
 
 
@@ -228,10 +234,12 @@ def read_bank(data):
         if off + 8 > len(data):
             raise SamSoundError(f"sample at {off:#x} is past the end")
         cnt = struct.unpack_from("<I", data, off)[0]
-        kind = data[off + 7]
+        speed, kind = data[off + 6], data[off + 7]
         if kind not in RATES:
             raise SamSoundError(f"sample at {off:#x} has unknown kind {kind}")
-        s = Sample(off, cnt, kind)
+        if speed not in RATES:
+            raise SamSoundError(f"sample at {off:#x} has unknown rate {speed}")
+        s = Sample(off, cnt, kind, speed)
         if s.data_offset + s.data_size > len(data):
             raise SamSoundError(f"sample at {off:#x} runs past the end")
         samples.append(s)

@@ -50,10 +50,11 @@ def _song_script(engine, ptrs):
 
 
 def make_image(engine="v18", n_sounds=20, trailer=True, kinds=None,
-               songs=()):
+               songs=(), split_rate=False):
     """``(bytes, [pcm per sample])`` of a synthetic SAM image.  *songs*:
     lists of sample indices, each one more sound whose script plays them
-    back to back."""
+    back to back.  *split_rate*: headers the way Iron Man has them,
+    ``01 00 <rate> 01`` (rate byte = *kind*, kind byte always ADPCM 1)."""
     kinds = kinds or [1, 2, 3]
     code = bytes((i * 7 + 3) & 0xFF for i in range(BASE))
     table_at = BASE + 0x48
@@ -70,7 +71,8 @@ def make_image(engine="v18", n_sounds=20, trailer=True, kinds=None,
         pcm = _tone(rate // 10 + i * 36 + (i & 1), 300 + 40 * i, rate)
         enc = sam_sound.encode_adpcm(pcm)
         off = samples_at + len(blobs)
-        hdr = struct.pack("<I", len(pcm)) + bytes([1, 0, kind, kind])
+        hdr = struct.pack("<I", len(pcm)) + bytes(
+            [1, 0, kind, 1 if split_rate else kind])
         blob = hdr + enc
         blob += b"\xff" * (-len(blob) % 4)
         blobs += blob
@@ -686,3 +688,53 @@ def test_extract_plus_capture_runs_the_sounds_first(stern, sam_file,
     assert len(seen["audio"]) == 20
     assert res["msg"].startswith("Sounds: 20 WAV(s)")
     assert res["msg"].endswith("captured")
+
+
+# ---------------------------------------------------------------------------
+# PAD-1888: the rate is the header's rate byte, not its kind byte
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def split_rate_file(tmp_path, monkeypatch):
+    """An image whose headers read ``01 00 <rate> 01``, as Iron Man's do."""
+    return _register(tmp_path, monkeypatch, *make_image(split_rate=True))
+
+
+def test_rate_comes_from_the_rate_byte():
+    data, pcms = make_image(split_rate=True)
+    bank = sam_sound.read_bank(data)
+    assert [s.kind for s in bank.samples] == [1] * 20
+    assert [s.rate for s in bank.samples[:3]] == [24000, 12000, 8000]
+    for s, pcm in zip(bank.samples, pcms):
+        assert s.count == len(pcm)
+        assert abs(s.seconds - len(pcm) / s.rate) < 1e-9
+    # the usual layout, both bytes equal, reads the same rates
+    same = sam_sound.read_bank(make_image()[0])
+    assert [s.rate for s in same.samples] == [s.rate for s in bank.samples]
+
+
+def test_extract_split_rate_speech_at_its_own_rate(split_rate_file, tmp_path):
+    path, _data, pcms = split_rate_file
+    out_dir = _extract(path, tmp_path)
+    for i, want in ((0, 24000), (1, 12000), (2, 8000)):
+        rate, ch, a = _read_wav(os.path.join(out_dir, "audio",
+                                             "idx%04d.wav" % i))
+        assert (rate, ch, len(a)) == (want, 1, len(pcms[i]))
+
+
+def test_write_split_rate_slot_plays_at_its_rate(split_rate_file, tmp_path):
+    path, data, _pcms = split_rate_file
+    out_dir = _extract(path, tmp_path)
+    s = sam_sound.read_bank(data).samples[1]
+    assert s.rate == 12000
+    _write_wav(os.path.join(out_dir, "audio", "idx0001.wav"),
+               _tone(int(44100 * s.seconds), 1000, 44100), 44100)
+    out = str(tmp_path / "built.bin")
+    res = _run(SamWritePipeline(path, out_dir, out, _log()[1],
+                                lambda i: None, lambda *a: None, None))
+    assert res["ok"], res
+    got = np.asarray(sam_sound.decode(open(out, "rb").read(), s), float)
+    spec = np.abs(np.fft.rfft(got))
+    peak = np.fft.rfftfreq(len(got), 1 / 12000)[int(np.argmax(spec))]
+    assert abs(peak - 1000) < 30

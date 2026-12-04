@@ -25,7 +25,7 @@ def body(src, start, end):
 
 def test_a_null_drain_is_told_apart_from_an_empty_packet():
     send = body(read("s3vid.c"), "int avcodec_send_packet", "struct held {")
-    drain = send[send.index("/* drain */"):]
+    drain = send[send.index("if (drain) {"):]   # PAD-1885: before the ring or the spill
     # the teardown's NULL is marked BEFORE the repeat-drain early return,
     # so a FlushDecoder after a natural drain still gets its quick EOF
     assert drain.index("if (!pkt) st[c].eof_flush = 1;") < drain.index("if (st[c].eof_sent) return AVERROR_EOF;")
@@ -34,11 +34,11 @@ def test_a_null_drain_is_told_apart_from_an_empty_packet():
 def test_a_natural_drain_waits_for_the_frames_still_owed():
     recv = body(read("s3vid.c"), "int avcodec_receive_frame", "void avcodec_flush_buffers")
     drain = recv[recv.index("st[c].eof_sent) {"):recv.index("frame:")]
-    assert "owed = st[c].npts;" in drain
+    assert "owed = st[c].npts + (int)st[c].sp_n;" in drain     # PAD-1885: spilled are owed
     assert re.search(r"if \(!owed \|\| v->eos \|\| ms - st\[c\]\.drain_since >= EOF_WAIT_MS\)", drain)
     assert "return AVERROR(EAGAIN);" in drain
     # the teardown branch comes first and still ends quickly
-    assert drain.index("if (st[c].eof_flush)") < drain.index("owed = st[c].npts;")
+    assert drain.index("if (st[c].eof_flush)") < drain.index("owed = st[c].npts")
 
 
 def test_the_wait_for_an_owed_frame_outlasts_the_first_frame_and_is_bounded():

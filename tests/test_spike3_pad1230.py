@@ -34,7 +34,7 @@ def test_the_pending_times_hold_far_more_than_the_packet_ring():
 
 def test_a_full_table_is_said_not_silent():
     src = read("s3vid.c")
-    body = src[src.index("int avcodec_send_packet"):src.index("struct held {")]
+    body = src[src.index("static void ring_put"):src.index("struct held {")]   # PAD-1885
     assert "pts_lost" in body and "the table is full" in body
 
 

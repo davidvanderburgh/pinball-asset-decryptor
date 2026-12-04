@@ -92,7 +92,33 @@ static struct stream {
     unsigned long_wait_said;            /* a send's long wait for room reported */
     unsigned held, held_peak;           /* PAD-1884: frames handed and not yet freed */
     unsigned queued_peak;               /* most packets waiting in the ring at once */
+    struct spill *sp_head, *sp_tail;    /* PAD-1885: packets the ring had no room for */
+    unsigned sp_n, sp_peak;             /* how many, and most at once */
+    unsigned long sp_bytes;
 } st[S3VID_CHANNELS];
+
+/* PAD-1885: THE SPILL. AC/DC's song select sends 400-1100 packets of a
+ * song's clip before it takes its first frame - it sends until it is told
+ * EAGAIN - and the shared ring holds 1024 (8 MB). Every EAGAIN is one
+ * "Unexpected busy error when SENDING PACKET" in its log, 1-2.6 a clip
+ * scrolled past. The ring cannot grow (a save state loads only into files
+ * of the size it was saved with) and a send that waits for room is the
+ * PAD-1882 freeze. So a packet the ring has no room for is copied into the
+ * game's own memory and taken at once; spilled packets go into the ring in
+ * order as the host frees room (each send and each receive moves them).
+ * Only a full spill falls back to the old wait-or-EAGAIN. */
+#define SPILL_PKTS  4096
+#define SPILL_BYTES (64ul << 20)
+struct spill {
+    struct spill *next;
+    unsigned size, flags;
+    int64_t t;
+    unsigned char data[];
+};
+/* ring and spill writes: send_packet and receive_frame may be on two threads */
+static pthread_mutex_t spill_mu = PTHREAD_MUTEX_INITIALIZER;
+static void spill_free(int c);
+static void spill_drop(int c);
 
 /* PAD-1882: a decoded frame is ready for the game (a real decoder's EAGAIN) */
 static int frame_waiting(int c)
@@ -388,6 +414,7 @@ static int host_open(int c)
 static void resync(int c)
 {
     if (feed->session == st[c].session) return;
+    spill_drop(c);              /* PAD-1885: before the memset, outside mu (take() locks mu inside spill_mu) */
     pthread_mutex_lock(&mu);
     if (feed->session != st[c].session && st[c].ctx) {
         AVCodecContext *ctx = st[c].ctx;
@@ -439,6 +466,7 @@ int avcodec_open2(AVCodecContext *ctx, const AVCodec *codec, AVDictionary **opts
     }
     {
         unsigned ep = st[c].epoch;
+        spill_free(c);                          /* PAD-1885: dropped at close; never leaked */
         memset(&st[c], 0, sizeof st[c]);
         st[c].epoch = ep + 1;
     }
@@ -457,18 +485,117 @@ int avcodec_open2(AVCodecContext *ctx, const AVCodec *codec, AVDictionary **opts
     return r;
 }
 
+/* PAD-1885: room in the shared ring for a packet of `need` bytes (0: the
+ * drain's end marker) */
+static int ring_room(int c, unsigned need)
+{
+    struct s3vid_chan *ch = &feed->ch[c];
+    unsigned off0 = ch->data_w % S3VID_DATA;
+    unsigned pad = off0 + need > S3VID_DATA ? S3VID_DATA - off0 : 0;
+    return ch->pkt_w - ch->pkt_r < npkts(c) &&
+           ch->data_w + pad + need - ch->data_r <= S3VID_DATA;
+}
+
+/* one packet into the ring; ring_room() said it fits. spill_mu held. */
+static void ring_put(int c, const unsigned char *data, unsigned size, unsigned flags, int64_t t)
+{
+    struct s3vid_chan *ch = &feed->ch[c];
+    struct s3vid_pkt *d = pkt_desc(c, ch->pkt_w);
+    unsigned off;
+    if (flags & S3VID_PKT_EOF) {
+        d->pos = ch->data_w; d->size = 0; d->flags = S3VID_PKT_EOF;
+        d->pts_lo = d->pts_hi = 0;
+    } else {
+        off = ch->data_w % S3VID_DATA;
+        if (off + size > S3VID_DATA) {                  /* no wrap inside a packet */
+            ch->data_w += S3VID_DATA - off;
+            off = 0;
+        }
+        memcpy((unsigned char *)feed + S3VID_HDR + (unsigned long)c * S3VID_DATA + off, data, size);
+        d->pos = ch->data_w; d->size = size;
+        d->flags = flags;
+        d->pts_lo = (unsigned)t; d->pts_hi = (unsigned)((uint64_t)t >> 32);
+        pthread_mutex_lock(&mu);
+        if (st[c].npts < MAXPTS) st[c].pts[st[c].npts++] = t;
+        else if (!st[c].pts_lost++)
+            sayf("[s3vid] ch%ld: %ld packet times pending, the table is full: frames will be mistimed\n",
+                 c, (long)MAXPTS, 0);
+        if (st[c].npts > st[c].npts_peak) st[c].npts_peak = st[c].npts;
+        pthread_mutex_unlock(&mu);
+        ch->data_w += size;
+    }
+    __sync_synchronize();
+    ch->pkt_w++;
+    if (ch->pkt_w - ch->pkt_r > st[c].queued_peak) st[c].queued_peak = ch->pkt_w - ch->pkt_r;
+}
+
+/* spilled packets into the ring, oldest first, while they fit. spill_mu held. */
+static void spill_flush(int c)
+{
+    struct spill *p;
+    while ((p = st[c].sp_head) && ring_room(c, p->size)) {
+        ring_put(c, p->data, p->size, p->flags, p->t);
+        st[c].sp_head = p->next;
+        if (!st[c].sp_head) st[c].sp_tail = 0;
+        st[c].sp_n--;
+        st[c].sp_bytes -= p->size;
+        free(p);
+    }
+}
+
+static void spill_free(int c)
+{
+    struct spill *p;
+    while ((p = st[c].sp_head)) {
+        st[c].sp_head = p->next;
+        free(p);
+    }
+    st[c].sp_tail = 0;
+    st[c].sp_n = 0;
+    st[c].sp_bytes = 0;
+}
+
+/* a seek, a close or a new run: spilled packets are not wanted. Never with
+ * mu held: take() locks mu inside spill_mu. */
+static void spill_drop(int c)
+{
+    pthread_mutex_lock(&spill_mu);
+    spill_free(c);
+    pthread_mutex_unlock(&spill_mu);
+}
+
+/* the packet into the ring if nothing is spilled and it fits, else onto the
+ * spill if that has room: 1 taken, 0 not. spill_mu held. */
+static int take(int c, const unsigned char *data, unsigned size, unsigned flags, int64_t t)
+{
+    struct spill *p;
+    spill_flush(c);
+    if (!st[c].sp_head && ring_room(c, size)) {
+        ring_put(c, data, size, flags, t);
+        return 1;
+    }
+    if (st[c].sp_n >= SPILL_PKTS || st[c].sp_bytes + size > SPILL_BYTES) return 0;
+    p = malloc(sizeof *p + size);
+    if (!p) return 0;
+    p->next = 0; p->size = size; p->flags = flags; p->t = t;
+    if (size) memcpy(p->data, data, size);
+    if (st[c].sp_tail) st[c].sp_tail->next = p;
+    else st[c].sp_head = p;
+    st[c].sp_tail = p;
+    st[c].sp_n++;
+    st[c].sp_bytes += size;
+    if (st[c].sp_n > st[c].sp_peak) st[c].sp_peak = st[c].sp_n;
+    return 1;
+}
+
 int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
 {
     int c = chan_of(ctx);
-    struct s3vid_chan *ch;
-    struct s3vid_pkt *d;
-    unsigned size, off;
     if (c < 0) {
         if (!real_send) real_send = dlsym(RTLD_NEXT, "avcodec_send_packet");
         return real_send(ctx, pkt);
     }
     resync(c);
-    ch = &feed->ch[c];
     /* A real decoder answers EAGAIN only while a decoded frame waits to be
      * read, and the game calls anything else "Unexpected busy error when
      * SENDING PACKET". So a full ring is waited out (the host drains it as
@@ -499,18 +626,35 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
      * attract. AC/DC's song scroll did not change with any size tried (1024
      * descriptors, 32 MB, 32 slots: 0.9-2.6 refusals a clip opened either
      * way): it sends a clip's packets as fast as they are taken and holds as
-     * many frames as it is given. What is left only a send that waits for
-     * the decoder would quiet, and that is the stall above. Each stream says
-     * its counts as it closes. */
+     * many frames as it is given. Each stream says its counts as it closes.
+     *
+     * PAD-1885: so a packet the ring has no room for goes on the spill (see
+     * struct spill) and is taken at once: no EAGAIN and no wait. The wait
+     * and both EAGAINs below are for a spill that is full too. */
     {
-        unsigned need = pkt && pkt->size > 0 ? (unsigned)pkt->size : 0;
-        int i;
+        int drain = !pkt || !pkt->data || pkt->size <= 0;
+        unsigned need = drain ? 0 : (unsigned)pkt->size;
+        int i, taken = 0;
+        /* PAD-1234: WHO DRAINS. Stern's player drains in two places: its
+         * decode loop at the end of the input, with its own (empty) packet,
+         * and SpiVideoStreamDecoderBase::FlushDecoder, a teardown that sends
+         * NULL and then reads up to 99 frames, freeing each, 0.5 ms apart.
+         * The first must get every frame before EOF; the second must get
+         * its EOF at once, or a stop or seek waits out the whole clip. */
+        if (drain) {
+            if (!pkt) st[c].eof_flush = 1;
+            if (st[c].eof_sent) return AVERROR_EOF;
+        } else if (need > S3VID_DATA / 2) {
+            return AVERROR(ENOMEM);
+        }
         for (i = 0; i < 2000; i++) {
-            unsigned off0 = ch->data_w % S3VID_DATA;
-            unsigned pad = off0 + need > S3VID_DATA ? S3VID_DATA - off0 : 0;
-            if (ch->pkt_w - ch->pkt_r < npkts(c) &&
-                ch->data_w + pad + need - ch->data_r <= S3VID_DATA)
-                break;
+            pthread_mutex_lock(&spill_mu);
+            taken = take(c, drain ? 0 : pkt->data, need, drain ? S3VID_PKT_EOF :
+                         (pkt->flags & AV_PKT_FLAG_KEY) ? S3VID_PKT_KEY : 0,
+                         drain ? 0 : pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
+            pthread_mutex_unlock(&spill_mu);
+            if (taken) break;
+            /* PAD-1885: only a full spill (4096 packets or 64 MB behind) gets here */
             if (frame_waiting(c)) {
                 st[c].busy_frame++;
                 return AVERROR(EAGAIN);
@@ -529,53 +673,10 @@ int avcodec_send_packet(AVCodecContext *ctx, const AVPacket *pkt)
         if (i >= 250 && !st[c].long_wait_said++)
             sayf("[s3vid] ch%ld: a packet waited %ld ms for room with no frame to read "
                  "(the host decoder is behind)\n", c, (long)i, 0);
+        if (!taken) return AVERROR(EAGAIN);
+        if (drain) st[c].eof_sent = 1;
+        else st[c].packets++;
     }
-    if (ch->pkt_w - ch->pkt_r >= npkts(c)) return AVERROR(EAGAIN);
-    d = pkt_desc(c, ch->pkt_w);
-    if (!pkt || !pkt->data || pkt->size <= 0) {         /* drain */
-        /* PAD-1234: WHO DRAINS. Stern's player drains in two places: its
-         * decode loop at the end of the input, with its own (empty) packet,
-         * and SpiVideoStreamDecoderBase::FlushDecoder, a teardown that sends
-         * NULL and then reads up to 99 frames, freeing each, 0.5 ms apart.
-         * The first must get every frame before EOF; the second must get
-         * its EOF at once, or a stop or seek waits out the whole clip. */
-        if (!pkt) st[c].eof_flush = 1;
-        if (st[c].eof_sent) return AVERROR_EOF;
-        d->pos = ch->data_w; d->size = 0; d->flags = S3VID_PKT_EOF;
-        d->pts_lo = d->pts_hi = 0;
-        __sync_synchronize();
-        ch->pkt_w++;
-        st[c].eof_sent = 1;
-        return 0;
-    }
-    size = (unsigned)pkt->size;
-    if (size > S3VID_DATA / 2) return AVERROR(ENOMEM);
-    off = ch->data_w % S3VID_DATA;
-    if (off + size > S3VID_DATA) {                      /* no wrap inside a packet */
-        if (ch->data_w + (S3VID_DATA - off) + size - ch->data_r > S3VID_DATA) return AVERROR(EAGAIN);
-        ch->data_w += S3VID_DATA - off;
-        off = 0;
-    }
-    if (ch->data_w + size - ch->data_r > S3VID_DATA) return AVERROR(EAGAIN);
-    memcpy((unsigned char *)feed + S3VID_HDR + (unsigned long)c * S3VID_DATA + off, pkt->data, size);
-    d->pos = ch->data_w; d->size = size;
-    d->flags = (pkt->flags & AV_PKT_FLAG_KEY) ? S3VID_PKT_KEY : 0;
-    {
-        int64_t t = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
-        d->pts_lo = (unsigned)t; d->pts_hi = (unsigned)((uint64_t)t >> 32);
-        pthread_mutex_lock(&mu);
-        if (st[c].npts < MAXPTS) st[c].pts[st[c].npts++] = t;
-        else if (!st[c].pts_lost++)
-            sayf("[s3vid] ch%ld: %ld packet times pending, the table is full: frames will be mistimed\n",
-                 c, (long)MAXPTS, 0);
-        if (st[c].npts > st[c].npts_peak) st[c].npts_peak = st[c].npts;
-        pthread_mutex_unlock(&mu);
-    }
-    ch->data_w += size;
-    __sync_synchronize();
-    ch->pkt_w++;
-    st[c].packets++;
-    if (ch->pkt_w - ch->pkt_r > st[c].queued_peak) st[c].queued_peak = ch->pkt_w - ch->pkt_r;
     return 0;
 }
 
@@ -641,6 +742,12 @@ int avcodec_receive_frame(AVCodecContext *ctx, AVFrame *frame)
     }
     resync(c);
     v = &vshm->ch[c];
+    /* PAD-1885: spilled packets into the room the host has made (a send on
+     * another thread doing it already is as good) */
+    if (st[c].sp_head && !pthread_mutex_trylock(&spill_mu)) {
+        spill_flush(c);
+        pthread_mutex_unlock(&spill_mu);
+    }
     if (feed->ch[c].flush_ack != feed->ch[c].flush_gen) return AVERROR(EAGAIN);
     if (v->write_idx == st[c].handed && st[c].eof_sent) {
         /* DRAINING (send_packet(NULL)): the game reads until AVERROR_EOF
@@ -679,7 +786,7 @@ int avcodec_receive_frame(AVCodecContext *ctx, AVFrame *frame)
         }
         if (v->write_idx == st[c].handed) {
             pthread_mutex_lock(&mu);
-            owed = st[c].npts;
+            owed = st[c].npts + (int)st[c].sp_n;   /* PAD-1885: spilled are owed too */
             pthread_mutex_unlock(&mu);
             clock_gettime(CLOCK_MONOTONIC, &now);
             ms = now.tv_sec * 1000L + now.tv_nsec / 1000000;
@@ -767,6 +874,7 @@ void avcodec_flush_buffers(AVCodecContext *ctx)
         return;
     }
     ch = &feed->ch[c];
+    spill_drop(c);                              /* PAD-1885: packets from before the seek */
     pthread_mutex_lock(&mu);
     st[c].npts = 0;
     st[c].eof_sent = 0;
@@ -789,6 +897,7 @@ void avcodec_free_context(AVCodecContext **pctx)
         feed->ch[c].closed = 1;
         st[c].ctx = 0;
         pthread_mutex_unlock(&mu);
+        spill_drop(c);                          /* PAD-1885 */
         /* PAD-1884: each busy answer is one "Unexpected busy error when
          * SENDING PACKET" in the game's own log; a stream that got any says
          * which kind, once, as it closes */
@@ -798,6 +907,9 @@ void avcodec_free_context(AVCodecContext **pctx)
                  c, (long)st[c].busy_frame, (long)st[c].busy_held);
         sayf("[s3vid] ch%ld: closed: at most %ld frames held, %ld packets queued\n",
              c, (long)st[c].held_peak, (long)st[c].queued_peak);
+        if (st[c].sp_peak)                      /* PAD-1885 */
+            sayf("[s3vid] ch%ld: the ring was full: at most %ld packets waited in the game's memory\n",
+                 c, (long)st[c].sp_peak, 0);
     }
     if (!real_free) real_free = dlsym(RTLD_NEXT, "avcodec_free_context");
     real_free(pctx);

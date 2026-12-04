@@ -26,8 +26,9 @@ function Said({ text, kind }) {
   return text ? html`<span class=${cx("small", kind === "err" ? "err-ink" : "muted")}>${text}</span>` : null;
 }
 
-function Option({ title, on, tip: does, onChange, children, disabled, lockTip }) {
-  return html`<${Card} cls="po-opt" title=${title}>
+// goto: the Service menu tab's go-to icon finds the card by its "goto-<name>" class (core/goto.js, Simon 2026-12-04)
+function Option({ title, on, tip: does, onChange, children, disabled, lockTip, goto }) {
+  return html`<${Card} cls=${cx("po-opt", goto && "goto-" + goto)} title=${title}>
     <p class="po-does">${does}</p>
     <${Check} checked=${on} wrap label=${title} disabled=${disabled} title=${lockTip} onChange=${onChange} />
     ${children}
@@ -56,7 +57,7 @@ function Overview({ p, s, setLevels }) {
         <p>${SUB_DOES[x.key]}</p></button>`)}
     </div>` : null}
     ${rest ? html`<div class="po-grid">
-      ${s.comp_shown ? html`<${Option} title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
+      ${s.comp_shown ? html`<${Option} goto="prolonged_comp" title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
           onChange=${(v) => call("modes.set_prolonged_comp", v)}>
         <${Said} text=${s.comp_note} kind=${s.comp_note_kind} />
       <//>` : null}
@@ -64,7 +65,7 @@ function Overview({ p, s, setLevels }) {
           onChange=${(v) => call("modes.set_idle_pause", v)}>
         <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
       <//>` : null}
-      ${s.cvd_shown ? html`<${Option} title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
+      ${s.cvd_shown ? html`<${Option} goto="colour_blind" title="Color-blind insert colors" on=${s.cvd_on} tip=${s.cvd_tip}
           onChange=${(v) => call("modes.set_colour_blind", v, s.cvd_preset)}>
         <div class="row po-presets" role="group" aria-label="Color-blind preset">
           ${(s.cvd_presets || []).map((c) => html`<label key=${c.key} class="chk">
@@ -73,7 +74,7 @@ function Overview({ p, s, setLevels }) {
         </div>
         <${Said} text=${s.cvd_note} kind=${s.cvd_note_kind} />
       <//>` : null}
-      ${s.spk_shown ? html`<${Option} title="Spoken scores" on=${s.spk_on} tip=${s.spk_tip}
+      ${s.spk_shown ? html`<${Option} goto="spoken_scores" title="Spoken scores" on=${s.spk_on} tip=${s.spk_tip}
           onChange=${(v) => call("modes.set_spoken_scores", v)}>
         <${Said} text=${s.spk_note} kind=${s.spk_note_kind} />
       <//>` : null}
@@ -82,7 +83,7 @@ function Overview({ p, s, setLevels }) {
 }
 
 function HandicapCard({ s, setLevels }) {
-  return html`<${Option} title="Handicap per player" on=${s.hand_on} tip=${s.hand_tip}
+  return html`<${Option} goto="handicap" title="Handicap per player" on=${s.hand_on} tip=${s.hand_tip}
       onChange=${(v) => call("modes.set_handicap", v)}>
     <${Said} text=${s.hand_note} kind=${s.hand_note_kind} />
     ${s.hand_on && s.hand_note_kind !== "err" ? html`<div class="row"><${Button} size="sm" icon="list"
@@ -168,7 +169,7 @@ function RowsCard({ s }) {
     alt_pick: html`<${Select} sm value=${s.coop_alt_pick || "player"} options=${s.coop_alt_pick_opts} disabled=${!usable}
       title=${off || h.pick} onChange=${(v) => call("modes.set_coop_alt_default", "pick", v)} />`,
   };
-  return html`<${Card} cls="po-opt" title="Service menu rows" sub="the operator decides"
+  return html`<${Card} cls="po-opt goto-coop-rows" title="Service menu rows" sub="the operator decides"
       extra=${html`<${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")}
         title="Tick which rows go on the card on the Service menu tab">Service menu tab<//>`}>
     <p class="po-does">Each row is ticked on the Service menu tab. A ticked row lets the operator change it at the machine,
@@ -240,7 +241,7 @@ function CoopPage({ s }) {
   const why = can ? "" : s.coop_on ? "Not for this game." : "Switch co-op play on first.";
   return html`<div class="po-sub-grid">
     <div class="po-col">
-      <${Option} title="Co-op play" on=${s.coop_on} tip="2-4 players share one game and one score, or play as teams (2 vs 2, 2 vs 1, 3 vs 1). Hold both flipper buttons in attract for the start menu."
+      <${Option} goto="coop-play" title="Co-op play" on=${s.coop_on} tip="2-4 players share one game and one score, or play as teams (2 vs 2, 2 vs 1, 3 vs 1). Hold both flipper buttons in attract for the start menu."
           disabled=${s.coop_locked} onChange=${(v) => call("modes.set_coop", v)}>
         <${Said} text=${s.coop_note} kind=${s.coop_note_kind} />
         <div class="row po-coop-btns">
@@ -274,7 +275,7 @@ function OnlinePage({ p }) {
           ${o.team} in campaign ${o.campaign}.`}<//>` : html`<${Note}>Not set up for this project.<//>`}
         <div class="row"><${Button} size="sm" icon="globe" onClick=${() => call("ui.select_tab", "network")}>Set it up on the Network tab<//></div>
       <//>
-      <${Card} cls="po-opt" title="Service menu: Online Co-op">
+      <${Card} cls="po-opt goto-online-row" title="Service menu: Online Co-op">
         <p class="po-does">Puts ONLINE CO-OP (Off / On, On to start with) in the game's service menu, so the operator can
           stop this machine sending its online co-op counts. Its scores still go.</p>
         <${Check} checked=${!!o.row} wrap label="Online Co-op in the service menu" disabled=${!o.ready && !o.row}

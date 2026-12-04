@@ -3,8 +3,44 @@
 // in our app". The pages come from webui/tabs/svcmenu.py (plugins/stern/service_menu.py, planned exactly as a Write
 // plans); here they are drawn the way the machine draws them (Godzilla 1.16, emulator), a row is picked as the
 // operator picks one, and stepping MORE SETTINGS turns the row under it into the setting picked, as on the machine.
-import { html, useState, useEffect, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, call, cx, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, Icon, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { goTo } from "../core/goto.js";
+
+// Simon (2026-12-04): "On each setting we need one of those small shortcut icons. On mouse over - 'Take me to this
+// settings tab'. On mouse click - jump to the page and on arrival flash ... a red border around the section" - where
+// each setting is made: the tab (and Play options page), the section it lands on, and (also) what to flash when that
+// section is not shown yet. Game History is made nowhere else.
+const GOTO = {
+  handicap: { tab: "playopts", sub: "handicap", sel: ".goto-handicap" },
+  colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
+  spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },
+  prolonged_comp: { tab: "playopts", sub: "", sel: ".goto-prolonged_comp" },
+  alt_avail: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  alt_style: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  alt_pick: { tab: "playopts", sub: "coop", sel: ".goto-coop-rows", also: ".goto-coop-play" },
+  coop_awards: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
+  coop_pick_time: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
+  online_coop: { tab: "playopts", sub: "online", sel: ".goto-online-row" },
+  image_set: { tab: "images", sel: ".unlock-box" },
+  music_mode: { tab: "audio", sel: ".aud-card" },
+  edition: { tab: "write", sel: ".goto-editions" },
+  saved_progress: { tab: "modes", sel: ".modes-list" },
+  video_modes: { tab: "vmodes", sel: ".vm-page" },
+  boot_show: { tab: "multiboot", sel: ".mb-menu" },
+  boot_timer: { tab: "multiboot", sel: ".mb-menu" },
+  boot_flip: { tab: "multiboot", sel: ".mb-menu" },
+};
+
+function GoTo({ k }) {
+  const where = GOTO[k];
+  // not disabled (a disabled button shows no tooltip): greyed with aria-disabled, and a click does nothing
+  return html`<button type="button" class=${cx("mm-goto", !where && "off")} aria-disabled=${!where}
+      title=${where ? "Take me to this setting's tab" : "Only set here, in the service menu"}
+      aria-label=${where ? "Take me to this setting's tab" : "Only set here, in the service menu"}
+      draggable=${false} onMouseDown=${(e) => e.stopPropagation()}
+      onClick=${(e) => { e.stopPropagation(); goTo(where); }}><${Icon} name="external" /></button>`;
+}
 
 export const css = true;
 
@@ -311,7 +347,7 @@ function nameWidth(text) {
 }
 // what a box holds beside its name: a folder's icon, count and remove button; a setting's grip and value box
 const FOLDER_CHROME = 112;
-const TILE_CHROME = 140;
+const TILE_CHROME = 166;                // + the go-to icon (Simon, 2026-12-04)
 
 function MenuMap({ lay, onOpen }) {
   const fresh = () => ({ home: lay.home || [], machine: lay.machine || [], off: lay.unused || [], values: {},
@@ -656,13 +692,33 @@ function MenuMap({ lay, onOpen }) {
     // it inside; the edges move it above or below (the swap the middle once did is no longer needed)
     return "inside";
   };
+  // Simon (2026-12-04: "If I drag Alt. Mode Options ... It ends up attached to machine settings. In fact this basically
+  // applies to all of the folders"): a folder let go on the empty space of the map goes beside the nearest folder in the
+  // column under the pointer (above it or below it, whichever side the pointer is), in that parent's part of the map; left
+  // of the folder columns it goes to the bottom of that parent's own list
+  const spaceAt = (x, y) => {
+    const band = [...bands].reverse().find((b) => y >= b.top) || bands[0];
+    const root = { to: "root:" + band.id, how: "inside" };
+    if (x < colX[1] - COL_GAP / 2) return root;
+    const mine = drag && drag.id ? drag.id : null;
+    const within = (p) => { for (let q = p, n = 0; q && n <= FOLDER_DEPTH; q = q.in ? byId(q.in) : null, n++) if (q.id === mine) return true; return false; };
+    const last = Math.max(1, deepest);
+    let d = last;
+    while (d > 1 && x < colX[d] - COL_GAP / 2) d--;
+    for (; d >= 1; d--) {
+      const near = pages.filter((p) => p.under === band.id && depthOf(p) === d && !within(p) && nodeY[p.id] != null)
+        .sort((a, b) => Math.abs(nodeY[a.id] + M.pageH / 2 - y) - Math.abs(nodeY[b.id] + M.pageH / 2 - y))[0];
+      if (near) return { to: "pg:" + near.id, how: y < nodeY[near.id] + M.pageH / 2 ? "before" : "after" };
+    }
+    return root;
+  };
   const whyNot = (to, how) => (drag.kind === "set" ? whySet(to, drag.key)
     : whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how));
   // every target takes the drop, so a refused one can say why (and flash red) instead of doing nothing
   const target = (to) => ({
     onDragOver: (e) => {
       if (!drag) return;
-      e.preventDefault();
+      e.preventDefault(); e.stopPropagation();       // the map's own empty-space drop must not take this over
       const how = drag.kind === "set" ? "inside" : howAt(e, to);
       const bad = !!whyNot(to, how);
       if (!over || over.to !== to || over.how !== how || over.bad !== bad) setOver({ to, how, bad });
@@ -747,6 +803,7 @@ function MenuMap({ lay, onOpen }) {
       editing=${edit === k} onEdit=${(on) => setEdit(on ? k : null)}
       onSave=${(v) => { remember(); setNames({ ...names, [k]: v }); call("svcmenu.set_name", k, v); }} />
     ${valueEl(k, to)}
+    <${GoTo} k=${k} />
   </div>`;
   return html`<${Card} cls="sm-board-card" title="Arrange the menu"
       sub="drag a setting onto a folder; click a box to see it on the machine"
@@ -780,18 +837,25 @@ function MenuMap({ lay, onOpen }) {
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
     <div class="mm-scroll"><div class="mm" style=${{ width: W + "px", height: H + "px" }}
-        onDragOver=${(e) => { if (drag && drag.kind !== "set") e.preventDefault(); }}
-        onDrop=${(e) => {
-          // Simon (2026-12-03: "I can't drag this folder to below custom code"): a folder dropped on the empty space of
-          // a parent's part of the map goes to the bottom of that parent's list
+        onDragOver=${(e) => {
           if (!drag || drag.kind === "set") return;
           e.preventDefault();
-          const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-          const band = [...bands].reverse().find((b) => y >= b.top) || bands[0];
-          const to = "root:" + band.id;
-          const why = whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside");
+          // the folder it will go beside shows its green line while the pointer is over empty space (spaceAt)
+          const r = e.currentTarget.getBoundingClientRect();
+          const { to, how } = spaceAt(e.clientX - r.left, e.clientY - r.top);
+          const bad = !!whyNot(to, how);
+          if (!over || over.to !== to || over.how !== how || over.bad !== bad) setOver({ to, how, bad });
+        }}
+        onDrop=${(e) => {
+          // Simon (2026-12-03: "I can't drag this folder to below custom code"): a folder dropped on the empty space
+          // goes where spaceAt says
+          if (!drag || drag.kind === "set") return;
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          const { to, how } = spaceAt(e.clientX - r.left, e.clientY - r.top);
+          const why = whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how);
           if (why) warn(to, why);
-          else moveFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside");
+          else moveFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how);
           setDrag(null); setOver(null);
         }}>
       ${bands.map((b, i) => (i ? html`<div key=${"b" + b.id} class="mm-band" style=${{ top: b.top + "px", width: W + "px" }} />` : null))}

@@ -120,3 +120,15 @@ def test_automatic_is_the_example_with_the_switched_on_settings():
     other = next(p for p in more["pages"] if p["name"] == SM.AUTO_SPILL)
     cc = next(p for p in more["pages"] if p["name"] == "Custom Code")
     assert other["keys"] == ["boot_flip", "new_thing"] and other["in"] == cc["id"]
+
+
+def test_a_folder_let_go_on_empty_space_goes_beside_the_nearest_folder():
+    """Simon (2026-12-04): "If I drag Alt. Mode Options ... It ends up attached to machine settings" - empty space no
+    longer means "the parent at the top"; the folder goes above or below the nearest folder in the column under the
+    pointer (its green line shows first), and a folder's own target does not let the map's drop take over."""
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
+              encoding="utf-8").read()
+    assert "const spaceAt = (x, y) =>" in js
+    assert js.count("spaceAt(e.clientX - r.left, e.clientY - r.top)") == 2       # dragover shows it, drop does it
+    assert '"before" : "after"' in js
+    assert "e.preventDefault(); e.stopPropagation();       // the map's own empty-space drop" in js

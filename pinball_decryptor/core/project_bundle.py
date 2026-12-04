@@ -257,8 +257,21 @@ def _rewrite(obj, outside):
     if isinstance(obj, list):
         return [_rewrite(v, outside) for v in obj]
     if isinstance(obj, str):
+        # A SETTING THAT IS A PATH, wherever it points: the pattern below only knows the usual homes, and a Linux or
+        # macOS pick from /tmp, /opt, /srv, /data... was left as it was (and not carried) - found by PR #66's CI
+        s = obj.strip()
+        if s and s == obj and _whole_path(s, outside):
+            return outside.token(s)
         return _rewrite_text(obj, outside)
     return obj
+
+
+def _whole_path(s, outside):
+    """Whether the string *s* is itself an absolute path to the project or to a file that exists."""
+    if not os.path.isabs(s) or "\n" in s or "\t" in s:
+        return False
+    n = os.path.normcase(os.path.abspath(s))
+    return n == outside.project or n.startswith(outside.project + os.sep) or os.path.isfile(s)
 
 
 def _rewrite_text(text, outside):

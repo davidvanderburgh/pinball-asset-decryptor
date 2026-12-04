@@ -430,6 +430,14 @@ static int vmr_cue_lamp[VMR_CUE_LAMPS], vmr_cue_n;
 static unsigned vmr_cue_said[VMR_CUE_LAMPS];
 static void *vmr_hud;                     /* the mode's HUD object (0 = not found yet, or this card has none) */
 static int vmr_hud_shown = -1;
+static void *vmr_hud_title, *vmr_hud_line; /* PAD-1886: its two lines in the middle (Texts: written, not hidden) */
+static int vmr_hud_words = -1;            /* PAD-1886: 1 its lines written, 0 blanked while the middle is taken */
+static unsigned long vmr_free_since;      /* PAD-1886: when the middle was last seen clear; 0 = taken now */
+/* PAD-1886: the middle free this long before its lines come back - longer than a note's own settle (KIT_CLEAR_MS),
+ * so a note waiting for the same gap has it first, and a gap of a frame between two of the game's displays (17 ms on
+ * David's Godzilla) never flashes them */
+#define VMR_FREE_MS 500ul
+#define VMR_HUD_LINE "SHOOT THE SCOOP"   /* the line the card build gives it (video_mode_build.hud_spec) */
 static unsigned vmr_hud_tries;
 
 static int vmr_has_scoop(const char *s)   /* "SCOOP" in an insert's name, any case */
@@ -453,11 +461,23 @@ static unsigned vmr_cue_rgb(int k, unsigned long t)
     return f < 120ul || (f >= 240ul && f < 360ul) ? VMR_CUE_FLASH_RGB : 0;
 }
 
+/* PAD-1886: a blocks mode's HUD with words in the middle (intricate_kit.h); none in a mode.so with no blocks mode */
+__attribute__((weak, visibility("hidden"))) int kit_middle_busy(void);
+
+/* PAD-1886: the middle of the glass is someone else's - an award or effect of the game's, a screen of one of its modes
+ * with its words up, or a note or mode of ours. One text at a time (David, 2026-12-03, of GODZILLA: TORPEDO BAY / SHOOT
+ * THE SCOOP stacked on EBIRAH's note and the game's TAIL WHIPS award): the lit reminder is the one that waits */
+static int vmr_middle_taken(void)
+{
+    return pm_display_covered() || pm_game_words() || (kit_middle_busy && kit_middle_busy());
+}
+
 /* every tick: find the mode's HUD object (built visible: hidden the moment it is found) and show it only while the
- * mode is lit */
+ * mode is lit; its title and line only while nothing else has the middle (PAD-1886), its VIDEO MODE LIT badge on the
+ * left edge all the while */
 static void vmr_hud_tick(void)
 {
-    int want;
+    int want, words;
     if (!vmr_hud) {
         void *n;
         if (!pm_can(PM_CAN_SCREENS) || (vmr_hud_tries++ % 30u) != 0) return;
@@ -467,9 +487,27 @@ static void vmr_hud_tick(void)
         if (n) pm_show(n, 0);
         n = pm_text("hud", VMR_HUD "." VMR_HUD "_Timer." VMR_HUD "_Timer_Num");
         if (n) pm_set_text(n, " ");
+        vmr_hud_title = pm_text("hud", VMR_HUD "." VMR_HUD "_Title");
+        vmr_hud_line = pm_text("hud", VMR_HUD "." VMR_HUD "_Line");
         vmr_hud_shown = -1;
+        vmr_hud_words = -1;
     }
     want = vmr_prompt_up > 0;
+    words = 0;
+    if (!want || vmr_middle_taken()) vmr_free_since = 0;
+    else {
+        unsigned long now = pm_ms();
+        if (!vmr_free_since) vmr_free_since = now ? now : 1;
+        words = now - vmr_free_since >= VMR_FREE_MS || vmr_hud_words < 0;
+    }
+    if (want && words != vmr_hud_words) {
+        if (vmr_hud_title) pm_set_text(vmr_hud_title, words ? VM_TITLE : " ");
+        if (vmr_hud_line) pm_set_text(vmr_hud_line, words ? VMR_HUD_LINE : " ");
+        if (vmr_hud_words >= 0)
+            pm_log("vm %s: its HUD's lines %s", VM_FOLDER, words ? "are back - the middle of the screen is free"
+                                                                  : "wait - something else has the middle of the screen");
+        vmr_hud_words = words;
+    }
     if (want == vmr_hud_shown) return;
     pm_show(vmr_hud, want);
     if (want || vmr_hud_shown > 0) pm_log("vm %s: its HUD object %s", VM_FOLDER, want ? "is up while it is lit" : "comes down");

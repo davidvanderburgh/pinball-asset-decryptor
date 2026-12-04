@@ -936,11 +936,27 @@ struct kit_hud {
     unsigned long checked_at;              /* PAD-390: the last look at the scene's HUD group */
     unsigned begun;                        /* PAD-413: pm_begun() when its mode last ran, or it was last down */
     int beside;                            /* PAD-658: its meter is a corner bar - up BESIDE another pack HUD */
+    /* PAD-1886: a note that came while another HUD of the pack had the glass waits its turn here (the newest of this
+     * HUD's), shown once that one is down, or dropped after KIT_NOTE_WAIT_MS (it is on the progress panel anyway) */
+    char pend_big[KIT_HUD_WORDS], pend_sub[KIT_HUD_WORDS];
+    unsigned pend_ms;
+    unsigned long pend_at;                 /* 0 = none waiting */
+    unsigned long clear_since;             /* PAD-1886: when the game's display last went (0 = it is up, or no wait) */
 };
 
 /* The pack's HUD that is up now: a HUD coming up takes the place of the one showing (a mode's TOTAL
  * from a moment ago). Weak and shared, like the ledger. */
 __attribute__((weak, visibility("hidden"))) struct kit_hud *kit_hud_up;
+
+/* PAD-1886: 1 while a HUD of the pack has words in the middle of the glass (a mode's lines, its total, a note), so
+ * the other texts of ours wait for it: a video mode's SHOOT THE SCOOP while it is lit (vm_runtime.h). A meter alone
+ * is on the right edge and does not count. Weak and shared, as kit_hud_up; a mode.so with no blocks mode has none. */
+__attribute__((weak, visibility("hidden"))) int kit_middle_busy(void)
+{
+    const struct kit_hud *h = kit_hud_up;
+    if (!h || !h->up || h->off) return 0;
+    return !(h->metering && !h->want_award[0]);
+}
 
 static KIT_UNUSED void kit_hud_text(void *node, char *written, unsigned cap, const char *want)
 {
@@ -1274,8 +1290,20 @@ static KIT_UNUSED void kit_hud_award(struct kit_hud *h, unsigned ms, const char 
 static KIT_UNUSED int kit_hud_note(struct kit_hud *h, unsigned ms, const char *big, const char *sub)
 {
     int k;
-    if (!h->metering) kit_prog_set(h->slug, big, sub);   /* PAD-680: on the progress panel whatever becomes of the note */
-    if (kit_hud_up && kit_hud_up != h && !kit_hud_up->metering) return 0;
+    /* PAD-680: on the progress panel whatever becomes of the note - once: a note that waited its turn (PAD-1886) is
+     * there already, and sending it again would move its mode back to the top over newer ones */
+    if (!h->metering && big != h->pend_big) kit_prog_set(h->slug, big, sub);
+    if (kit_hud_up && kit_hud_up != h && !kit_hud_up->metering) {
+        /* PAD-1886: another HUD of the pack has the glass - this note waits its turn (one text at a time; David,
+         * 2026-12-03, of five lines stacked on his Godzilla: "look at all the overlapping text here") */
+        if (big != h->pend_big) kit_copy(h->pend_big, sizeof h->pend_big, big ? big : "");
+        if (sub != h->pend_sub) kit_copy(h->pend_sub, sizeof h->pend_sub, sub ? sub : "");
+        h->pend_ms = ms;
+        if (!h->pend_at) pm_log("hud %s: its note waits its turn - %s's HUD has the glass", h->slug, kit_hud_up->slug);
+        h->pend_at = pm_ms() ? pm_ms() : 1;
+        return 0;
+    }
+    h->pend_at = 0;
     /* PAD-390 held a note while one of the game's modes or multiballs had the middle (its line IS the award line, in
      * the middle, with no place to step aside to). PAD-680 takes that back: on David's Premium the game's own timed
      * modes had the middle 39% of a game, 50-70 s at a time, and a note held through them was progress never seen.
@@ -1395,6 +1423,9 @@ static KIT_UNUSED void kit_hud_recheck(struct kit_hud *h)
 }
 
 #define KIT_NOTE_WAIT_MS 8000
+/* PAD-1886: how long the game's display must be gone before a waiting note's words come back. Between two of the
+ * game's displays the screen is clear for a frame or two (17 ms on David's Godzilla), and a note flashed in that gap */
+#define KIT_CLEAR_MS 250
 
 /* every tick: find, expire the award, and send the glass what changed */
 static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
@@ -1405,6 +1436,15 @@ static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
     kit_hud_recheck(h);
     kit_prog_tick(h->slug);                            /* PAD-680: the pack's progress panel */
     if (h->up && !h->noting && !h->metering) kit_prog_clear(h->slug);   /* the mode is running: its badge goes */
+    if (h->pend_at) {                                  /* PAD-1886: a note waiting its turn */
+        if (pm_ms() - h->pend_at >= KIT_NOTE_WAIT_MS) {
+            h->pend_at = 0;
+            pm_log("hud %s: its waiting note dropped - the glass was not free in %d ms", h->slug, KIT_NOTE_WAIT_MS);
+        } else if (h->found && (!kit_hud_up || kit_hud_up == h || kit_hud_up->metering)) {
+            pm_log("hud %s: its waiting note shows now (%lu ms late)", h->slug, pm_ms() - h->pend_at);
+            kit_hud_note(h, h->pend_ms, h->pend_big, h->pend_sub);
+        }
+    }
     if (kit_gives_way(h->up && !h->metering, &h->begun)) {   /* a meter waits its turn by itself */
         pm_log("hud %s: another mode began - its %s gives way", h->slug, h->noting ? "note" : "ending");
         kit_hud_show(h, 0);
@@ -1431,12 +1471,18 @@ static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
      * step aside as they do for the game's modes: the lines in the award line, the counters hidden; a note goes in the
      * award line, which those screens keep clear */
     words = !aside && pm_game_words();
-    /* PAD-680: a progress note shows at once, over the game's own shot screens, as the code modes' did (David: "i
-     * almost never saw on-screen progress towards modes ... that I used to"). The game puts a screen up for nearly
-     * every shot, and a note that waited them out ran out behind them: the emulator, the same 32 shots, showed a
-     * note after 8 of the first 15 on the 2026-10-07 card and 4 on the one that waited */
-    if (h->noting && !h->metering) covered = 0;
-    off = covered || (h->noting && h->metering && aside);   /* PAD-680: a note is never off; a meter's is (PAD-390) */
+    /* PAD-680 let a progress note show at once, over the game's own shot screens. PAD-1886 takes that back for the
+     * game's awards and effects (pm_display_covered): on David's Godzilla a note sat on the game's TAIL WHIPS award,
+     * five lines in one place. David chose one text at a time: the game's award first, the note right after it, for
+     * the time it had (below). A screen of one of the game's modes is not covered - a note still shows through it
+     * in the award line (PAD-662), which is what PAD-680 was for: those screens have the middle for a minute */
+    off = covered || (h->noting && h->metering && aside);   /* a meter's note also waits out a game mode (PAD-390) */
+    if (off) h->clear_since = 0;
+    else if (h->off) {                       /* PAD-1886: its words back only once the screen settles (a meter's too) */
+        unsigned long now = pm_ms();
+        if (!h->clear_since) h->clear_since = now ? now : 1;
+        if (now - h->clear_since < KIT_CLEAR_MS) off = 1;
+    }
     if (h->noting && !h->metering && h->hide_at) {
         /* PAD-658: a note WAITS out a display of the game's (run agm_pro_r3: ANGUIRUS IS READY over the Pro's MASER
          * CANNON CHARGING), then shows for the time it had left; held up to KIT_NOTE_WAIT_MS, then let go */

@@ -377,6 +377,19 @@ def test_the_progress_panel_lists_every_modes_latest_note_newest_first(harness):
     assert "SHOW PadMode_Progress 0" in after and re.search(r"PadMode_Progress_S\d_maser_barrage 0", after)
 
 
+def test_a_note_waits_for_another_modes_note_then_shows(harness):
+    """PAD-1886 (David's Godzilla, 2026-12-03: our texts stacked in one place; one text at a time): a note that comes
+    while another mode's note has the glass waits its turn and shows once that one is down, instead of being lost."""
+    out = play(harness, "shot", "Powerline left", "ms", 300, "shot", "Maser target", "secs", 6)
+    first = hud_at(out, "ghidorah_heads", "Award", "POWERLINES 1 OF 3")
+    assert first is not None
+    assert "hud maser_barrage: its note waits its turn - ghidorah_heads's HUD has the glass" in out
+    down = [t for t in _hid(out, "ghidorah_heads") if t > first]
+    shown = hud_at(out, "maser_barrage", "Award", "MASER 1 OF 3")
+    assert down and shown is not None and shown >= down[0], (first, down, shown)
+    assert "hud maser_barrage: its waiting note shows now" in out
+
+
 def test_ghidorah_counts_the_powerlines_on_its_hud_until_it_starts(harness):
     out = play(harness, "shot", "Powerline left", "secs", 1, "shot", "Powerline right", "secs", 3)
     s = "ghidorah_heads"

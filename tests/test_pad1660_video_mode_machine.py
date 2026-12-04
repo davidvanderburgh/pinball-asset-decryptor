@@ -355,6 +355,23 @@ def test_desk_while_it_is_lit_the_scoop_runs_its_pattern_and_the_hud_object_is_u
     assert "PAINT" not in tail[end:]
 
 
+def test_desk_its_lit_reminder_waits_while_something_else_has_the_middle(desk):
+    """PAD-1886 (David's Godzilla, 2026-12-03: GODZILLA: TORPEDO BAY / SHOOT THE SCOOP stacked on a note of ours and
+    the game's TAIL WHIPS award; one text at a time): while a display of the game's has the screen the HUD object's
+    title and line are blank, its VIDEO MODE LIT badge stays; they come back once it is gone."""
+    log = _run(desk, "lane", 0, "trigger", "night_harbour.start", "secs", 2, "covered", 1, "secs", 1, "covered", 0,
+               "secs", 1)
+    lit, rest = _before(log, ">> covered 1")
+    under, back = _before(rest, ">> covered 0")
+    assert "WORDS PadMode_night_harbour_Hud_Title: NIGHT HARBOUR" in lit
+    assert "WORDS PadMode_night_harbour_Hud_Line: SHOOT THE SCOOP" in lit
+    assert "WORDS PadMode_night_harbour_Hud_Title:  " in under and "WORDS PadMode_night_harbour_Hud_Line:  " in under
+    assert "vm night_harbour: its HUD's lines wait - something else has the middle of the screen" in under
+    assert "SHOW PadMode_night_harbour_Hud 0" not in under             # the badge on the left edge stays
+    assert "WORDS PadMode_night_harbour_Hud_Title: NIGHT HARBOUR" in back
+    assert "vm night_harbour: its HUD's lines are back - the middle of the screen is free" in back
+
+
 def test_desk_the_hud_object_is_hidden_until_it_is_lit(desk):
     log = _run(desk, "lane", 0, "secs", 2, "trigger", "night_harbour.start", "secs", 2)
     before = log.split("vm night_harbour: lit (", 1)[0]

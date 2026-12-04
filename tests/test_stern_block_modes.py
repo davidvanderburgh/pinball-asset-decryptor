@@ -1427,20 +1427,23 @@ def test_keep_at_least_puts_the_clock_up_only_when_it_is_under(tmp_path):
     assert _hud_words(out[out.rindex(">> shot Big loop"):], "Timer_Num")[0] == "15"   # 10 s left: up to 15
 
 
-def test_a_note_shows_at_once_over_a_display_of_the_games(tmp_path):
-    """PAD-680 (David, after PAD-658's notes waited out the game's displays: "i almost never saw on-screen progress
-    towards modes"): the game puts a screen up for nearly every shot, so a note shows at once, over it, for its time."""
+def test_a_note_waits_out_a_display_of_the_games_then_shows_for_its_time(tmp_path):
+    """PAD-1886 (David's Godzilla, 2026-12-03: EBIRAH's note on the game's TAIL WHIPS award, "look at all the
+    overlapping text here"; he chose one text at a time): a note that comes under one of the game's displays waits it
+    out, then shows for the time it had. PAD-680 had it show at once, over the game's words."""
     p = maser_hud()
     p["scripts"].append({"hat": {"kind": "shot", "shot": "Big loop", "when": "idle"}, "do": [
         {"op": "hud_award", "text": "MASER", "value": {"k": "hits", "shot": "Big loop"}, "sub": "",
          "seconds": 2}]})
     out = play(tmp_path, p, "covered", 1, "shot", "Big loop", "secs", 4, "covered", 0, "secs", 3, slug="maser")
     under = out[out.index(">> shot Big loop"):out.index(">> covered 0")]
-    assert "its words wait while a display" not in under
-    assert "Hud_Award: MASER" in under
-    shot = _at(out, ">> shot Big loop")
-    hidden = [int(t) for t in re.findall(r"^\s*(\d+) SHOW PadMode_maser_Hud 0", under, re.M)]
-    assert hidden and 1900 <= hidden[0] - shot <= 2100, (shot, hidden)
+    after = out[out.index(">> covered 0"):]
+    assert "its words wait while a display" in under
+    assert "Hud_Award: MASER" not in under
+    assert "its words are back" in after and "Hud_Award: MASER" in after
+    back = _at(out, ">> covered 0")
+    hidden = [int(t) for t in re.findall(r"^\s*(\d+) SHOW PadMode_maser_Hud 0", after, re.M)]
+    assert hidden and 1800 <= hidden[0] - back <= 2200, (back, hidden)
 
 
 def test_a_clip_behind_the_hud_as_the_mode_ends_plays_full_screen(tmp_path, monkeypatch):
@@ -1609,15 +1612,17 @@ def test_a_ball_in_the_trough_is_a_hat_of_its_own(tmp_path):
     assert '"Trough"' in c and "IN THE TROUGH" in c
 
 
-def test_every_note_under_a_display_of_the_games_shows_at_once(tmp_path):
-    """PAD-680 (emulator, the same shots on the 2026-10-07 code-mode card and on the blocks card: a note after 8 of 15
-    shots against 4): each note shows at once over the game's shot screen, the second as the first."""
+def test_every_note_under_a_display_of_the_games_shows_once_it_is_gone(tmp_path):
+    """PAD-1886: each note under the game's shot screen waits it out and then shows, the second as the first -
+    never on top of the game's words."""
     out = play(tmp_path, _noting_prog(), "covered", 1, "shot", "Big loop", "secs", 4, "covered", 0, "secs", 1,
                "covered", 1, "shot", "Big loop", "secs", 1, "covered", 0, "secs", 1)
-    first = out[out.index(">> shot Big loop"):out.index(">> covered 0")]
-    second = out[out.rindex(">> covered 1"):out.rindex(">> covered 0")]
+    first = out[out.index(">> covered 0"):out.rindex(">> covered 1")]
+    second = out[out.rindex(">> covered 0"):]
+    under = [out[out.index(">> shot Big loop"):out.index(">> covered 0")],
+             out[out.rindex(">> shot Big loop"):out.rindex(">> covered 0")]]
     assert "Hud_AwardSub: 1  -  TO GO" in first and "Hud_AwardSub: 2  -  TO GO" in second
-    assert "its words wait while a display" not in out
+    assert all("Hud_AwardSub: 1  -  TO GO" not in u and "Hud_AwardSub: 2  -  TO GO" not in u for u in under)
 
 
 def test_a_note_shows_over_the_modes_loop(tmp_path, monkeypatch):

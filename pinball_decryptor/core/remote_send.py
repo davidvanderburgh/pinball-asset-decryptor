@@ -1971,7 +1971,9 @@ class SshMachine(Machine):
                     raise EOFError("Server connection dropped")
                 if time.monotonic() > until:
                     chan.close()
-                    raise SendError("The machine stopped answering; check it and Send again.")
+                    # PAD-1899: the connection is still up here, so the machine is busy, not gone: said as that
+                    raise SendError("The machine took longer than %s over one step, so the Send stopped. Check the "
+                                    "machine and Send again." % _span(timeout))
                 time.sleep(0.005)
         rc = chan.recv_exit_status()
         chan.close()
@@ -1994,7 +1996,10 @@ class SshMachine(Machine):
         paths = list(paths)
         if not paths:
             return {}
-        _rc, out = self.sh(STATE_SCRIPT, stdin=("\n".join(paths) + "\n").encode("utf-8", "surrogateescape"))
+        # PAD-1899: it hashes every file it is given (a Send's new files: gigabytes, at ~20 MB/s on a Godzilla), so
+        # it gets the time the other hashing steps get, not the 10 minutes of a quick command
+        _rc, out = self.sh(STATE_SCRIPT, stdin=("\n".join(paths) + "\n").encode("utf-8", "surrogateescape"),
+                           timeout=7200)
         lines = out.splitlines()
         if len(lines) != len(paths):
             raise SendError("The machine's answer about its files didn't add up; try again.")
@@ -2493,7 +2498,7 @@ class SshMachine(Machine):
             return
         self._screen["pct"] = max(0, min(100, int(done * 100 / total))) if total else 0
         self._screen["what"] = {"Uploading": "RECEIVING", "Updating": "UPDATING", "Comparing": "CHECKING",
-                                "Finishing": "FINISHING"}.get((what or "").split(" ")[0], "WORKING")
+                                "Checking": "CHECKING", "Finishing": "FINISHING"}.get((what or "").split(" ")[0], "WORKING")
         self._screen["done"], self._screen["total"] = done, total
         if "pace" in self._screen:
             self._screen["pace"].add(done, total, self._screen["what"])
@@ -2593,6 +2598,43 @@ def parse_address(address):
 
 
 # ===================================================================== the Send
+#: PAD-1899: the files that arrived are checked a batch of about this many bytes per command, so the bar moves
+#: while the machine hashes gigabytes of them
+CHECK_BATCH = 1 << 30
+
+
+def check_arrived(machine, temps, ops, progress, cancel):
+    """PAD-1899: the paths of *ops* whose uploaded copy (*temps*) didn't hash as built.  Checked a batch at a time
+    with the bar on "Checking": one command over a whole big Send ran past its time limit on the machine."""
+    total = sum(op.size for op in ops) or 1
+    done, bad, i = 0, [], 0
+    while i < len(temps):
+        j, size = i, 0
+        while j < len(temps) and (j == i or size + ops[j].size <= CHECK_BATCH):
+            size += ops[j].size
+            j += 1
+        progress(done, total, "Checking the files that arrived")
+        got = machine.state(temps[i:j])
+        bad += [op.path for op, tmp in zip(ops[i:j], temps[i:j]) if got.get(tmp) != ("file", op.sha1)]
+        done += size
+        i = j
+        if cancel():
+            raise SendError("Send canceled.")
+    progress(total, total, "Checking the files that arrived")
+    return bad
+
+
+def _span(seconds):
+    """*seconds* as a person says it: "10 minutes", "2 hours"."""
+    if seconds >= 3600 and seconds % 3600 == 0:
+        n, unit = seconds // 3600, "hour"
+    elif seconds >= 60:
+        n, unit = round(seconds / 60), "minute"
+    else:
+        n, unit = int(seconds), "second"
+    return "%d %s%s" % (n, unit, "" if n == 1 else "s")
+
+
 def _human(n):
     for unit in ("bytes", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -2980,8 +3022,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             machine.upload(tmp, _ChunkFile(out_t, op.node), op.size, op.mode, op.uid, op.gid, cb)
             sent += op.size
         if temps:
-            got = machine.state(temps)
-            bad = [op.path for op, tmp in zip(temp_ops, temps) if got.get(tmp) != ("file", op.sha1)]
+            bad = check_arrived(machine, temps, temp_ops, progress, cancel)
             if bad:
                 raise SendError("%s didn't arrive whole on the machine (its check failed); nothing was changed. "
                                 "Send again." % ", ".join(bad[:3]))
@@ -4329,7 +4370,8 @@ from .pipeline_base import BasePipeline, PipelineError  # noqa: E402
 #: PAD-1433: a Send's own chips in the status bar (it used to borrow the Write build's, and never moved them)
 SEND_PHASES = ("Connect", "Compare", "Send", "Finish")
 #: the word a Send's progress starts with -> its chip
-_PHASE_OF = (("Comparing", 1), ("Updating", 2), ("Uploading", 2), ("Writing", 2), ("Finishing", 3))
+_PHASE_OF = (("Comparing", 1), ("Updating", 2), ("Uploading", 2), ("Writing", 2), ("Checking", 3),
+             ("Finishing", 3))
 
 
 class SendPipeline(BasePipeline):

@@ -769,7 +769,8 @@ def test_a_send_holds_the_game_and_shows_how_far_it_is_on_the_machine():
     assert m.events[0] == ("pause",)                                  # held before anything is touched
     assert m.events.index(("sync",)) < m.events.index(("resume",))    # back only on the new files
     assert ("changing",) not in m.events and ("stopped", False) not in m.events
-    assert m.screen and all(what in ("Uploading", "Updating", "Finishing") for _d, _t, what in m.screen)
+    assert m.screen and all(what.split(" ")[0] in ("Uploading", "Updating", "Checking", "Finishing")
+                            for _d, _t, what in m.screen)
     assert m.screen[-1] == (1, 1, "Finishing")                        # PAD-1433: it reached 100%, then Finish
 
 
@@ -921,7 +922,8 @@ def test_a_send_refused_before_any_change_gives_the_game_back(monkeypatch):
     m = HeldFull(root=SSH_ROOT)
 
     def unreadable(root, skip=()):
-        raise R.SendError("The machine stopped answering; check it and Send again.")
+        raise R.SendError("The machine took longer than 10 minutes over one step, so the Send stopped. Check the "
+                          "machine and Send again.")
     m.walk = unreadable
     _through_send_image(monkeypatch, FakeTarget(NEW_VERSION, NEW_ROOT, boot=b"boot v2"))
     with pytest.raises(R.SendError):

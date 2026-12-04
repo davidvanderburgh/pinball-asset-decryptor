@@ -1478,7 +1478,7 @@ static KIT_UNUSED void kit_hud_tick(struct kit_hud *h)
      * in the award line (PAD-662), which is what PAD-680 was for: those screens have the middle for a minute */
     off = covered || (h->noting && h->metering && aside);   /* a meter's note also waits out a game mode (PAD-390) */
     if (off) h->clear_since = 0;
-    else if (h->off && h->noting && !h->metering) {          /* PAD-1886: a note back only once the screen settles */
+    else if (h->off) {                       /* PAD-1886: its words back only once the screen settles (a meter's too) */
         unsigned long now = pm_ms();
         if (!h->clear_since) h->clear_since = now ? now : 1;
         if (now - h->clear_since < KIT_CLEAR_MS) off = 1;

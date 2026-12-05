@@ -3315,10 +3315,11 @@ class App:
         fresh image's changes to the machine at *address* (chained from :meth:`_on_done`)."""
         self._start_write(chain_send=address)
 
-    def _start_send(self, image_path, address, replace_menu_card=False):
+    def _start_send(self, image_path, address, replace_menu_card=False, grow_first=False):
         """PAD-1397: send *image_path* to the machine at *address* over remote access (core/remote_send.py), as a
         run of its own: the log, the progress bar and the Write tab's Cancel.  *replace_menu_card*: a test card may
-        replace the PAD multi-boot card the machine runs (the Test card tab asked, Simon 2026-11-26)."""
+        replace the PAD multi-boot card the machine runs (the Test card tab asked, Simon 2026-11-26).
+        *grow_first* (PAD-1915): the machine's game partition is grown into its SD card's unused room first."""
         from .core import remote_send
         if self.window._running:
             return
@@ -3337,7 +3338,8 @@ class App:
         from .core import machine_backups
         keep = machine_backups.keep_of(self._settings) if machine_backups.auto_on(self._settings) else None
         self.pipeline = remote_send.SendPipeline(image_path, address, log_cb, phase_cb, progress_cb, done_cb,
-                                                 backup_keep=keep, replace_menu_card=replace_menu_card)
+                                                 backup_keep=keep, replace_menu_card=replace_menu_card,
+                                                 grow_first=grow_first)
         threading.Thread(target=self.pipeline.run, daemon=True, name="pad-send").start()
 
     def _start_grow(self, address):
@@ -6353,7 +6355,16 @@ class App:
             else:
                 self.window.set_status("Send failed")
                 self.window.append_log(summary, "error")
-                messagebox.showerror("Send to machine", summary)
+                pipe = self.pipeline
+                offer = getattr(pipe, "grow_offer", None)
+                if offer:
+                    # PAD-1915: the build doesn't fit the machine's game partition, but its SD card has room to
+                    # grow it: grow, then send the same image again
+                    if messagebox.askyesno("Send to machine", offer, icon="warning"):
+                        self.root.after(0, lambda: self._start_send(
+                            pipe.image, pipe.address, replace_menu_card=pipe.replace_menu_card, grow_first=True))
+                else:
+                    messagebox.showerror("Send to machine", summary)
             return
         # Same up-front consume for the Extract Both pair, and for the same
         # reason: a cancelled or failed first card must not leave the second

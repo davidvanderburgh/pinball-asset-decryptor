@@ -110,6 +110,16 @@ def unreachable_reason(host, port, err, waited):
             "access?" % (where, detail))
 
 
+class NoGameRoom(SendError):
+    """PAD-1915: the machine's game partition (/games) hasn't the room this Send needs.  *need* and *free* are in
+    bytes; *platform* is the image's, filled in by :func:`send_image`.  Nothing has changed on the machine yet, so
+    the app can offer to grow the partition into the SD card's unused room (core/testcard_grow.py) and send again."""
+
+    def __init__(self, message, need=0, free=0):
+        super().__init__(message)
+        self.need, self.free, self.platform = need, free, ""
+
+
 class NotThisCard(SendError):
     """The machine isn't running the card a build was made from: the quick Send can't be used, the full one can."""
 
@@ -2919,9 +2929,9 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         has = {op.path: getattr(op, "cur", None) for op in mine}
         grow = sum(op.size for op in mine if not (has[op.path] and has[op.path][0] == "file"))
         if free < grow + SPARE:
-            raise SendError("There isn't room on the machine's %s partition for the %s of new files this Send "
-                            "puts there. Write the card instead." % ("game" if mount == GAMES else "system",
-                                                                    _human(grow)))
+            raise NoGameRoom("There isn't room on the machine's game partition for the %s of new files this Send "
+                             "puts there (%s free). Nothing was changed." % (_human(grow), _human(free)),
+                             need=grow + SPARE, free=free)
         tight = True
     if tight:
         log("Not enough room on the machine for a second copy of the changed files: the game is stopped and they "
@@ -3594,9 +3604,12 @@ def _check_games_room(machine, all_ops, walks, shared):
         need, freed = games_room(ops, existing, mount in shared)
         free = machine.free(mount)
         if free + freed < need:
-            raise SendError("There isn't room on the machine's game partition for this card (%s needed, %s "
-                            "free): nothing was changed. Write the card instead."
-                            % (_human(need), _human(free + freed)))
+            words = ("There isn't room on the machine's game partition for this card (%s needed, %s free). Nothing "
+                     "was changed." % (_human(need), _human(free + freed)))
+            if mount != GAMES:
+                # a multi-boot card's other games (partition 7): a grow can't enlarge that one
+                raise SendError(words + " Write the card instead.")
+            raise NoGameRoom(words, need=need, free=free + freed)
 
 
 def open_target(image, log=None):
@@ -4356,11 +4369,48 @@ def send_image(image, machine, log=None, progress=None, cancel=None, replace_men
                                     "machine couldn't be reached from here again. Build it with Remote access on, "
                                     "on this computer.")
             return sync(target, machine, log, progress, cancel)
+        except NoGameRoom as e:
+            # PAD-1915: refused before anything changed; the app may offer to grow the game partition
+            e.platform = getattr(target, "platform", "")
+            with contextlib.suppress(Exception):
+                machine.screen_stopped(False)
+            raise
         except BaseException:
             # refused before anything changed: the game back (a Send that stopped part way has said so already)
             with contextlib.suppress(Exception):
                 machine.screen_stopped(False)
             raise
+
+
+def grow_offer(machine, err, image):
+    """PAD-1915 (a Send told a user "no room" when the SD card had plenty): what to do about a Send refused for
+    want of room on the game partition.  -> (question, ""): the SD card has unused room past the card's partitions
+    and growing the game partition into it makes the Send fit, so the app asks whether to grow it and send again;
+    or (None, words to add to the refusal saying why the card can't simply grow).  Reads the machine; changes
+    nothing.  A Spike 2 card only: Spike 3's game partition is laid out and locked differently."""
+    from . import testcard_grow as tg
+    if err.platform != "stern-spike2":
+        return None, " Write the card instead."
+    try:
+        p, sys_need, sys_free = tg.survey(machine)
+    except SendError as e:
+        if "already fills" in str(e) or "grown already" in str(e):
+            return None, (" The game partition already fills the machine's SD card, so it can't grow: write this "
+                          "image to a bigger SD card.")
+        return None, " Write the card instead."
+    if sys_need > sys_free:
+        return None, (" The game partition could grow into the SD card's unused room, but the system partition "
+                      "hasn't the %s free that growing it needs. Write the card instead." % _human(sys_need))
+    # a grown file system keeps a little of its new room for its own tables
+    after = err.free + int(p.gain * 0.97)
+    if after < err.need:
+        return None, (" Even grown to fill the machine's %s SD card, the game partition would have only %s free. "
+                      "Write this image to a bigger SD card." % (_human(p.card * tg.SECTOR), _human(after)))
+    return ("This build needs %s free on the machine's game partition, and it has %s.\n\nThe machine's %s SD card "
+            "has unused room. Grow the game partition from %s to %s, then send %s? The machine restarts once while "
+            "the partition grows (a few minutes). Its games, settings, high scores and remote access are kept."
+            % (_human(err.need), _human(err.free), _human(p.card * tg.SECTOR), _human(p.old[3][1] * tg.SECTOR),
+               _human(p.p3[1] * tg.SECTOR), os.path.basename(image)), "")
 
 
 # ===================================================================== the app's run
@@ -4378,10 +4428,15 @@ class SendPipeline(BasePipeline):
     """A Send as one of the app's runs: its log, its progress bar, its Cancel (the Write tab's)."""
 
     def __init__(self, image, address, log_cb, phase_cb, progress_cb, done_cb, connect_fn=None, backup_keep=None,
-                 replace_menu_card=False):
+                 replace_menu_card=False, grow_first=False, sleep=None, clock=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.image, self.address = image, address
         self.replace_menu_card = bool(replace_menu_card)
+        # PAD-1915: grow the machine's game partition into its SD card's unused room before the Send (the user
+        # said yes to grow_offer, the question a Send short of room left behind)
+        self.grow_first = bool(grow_first)
+        self.grow_offer = None
+        self._sleep, self._clock = sleep, clock
         # PAD-1588: the machine's settings backed up before anything is sent (None: the owner turned that off)
         self.backup_keep = backup_keep
         self._connect = connect_fn or connect
@@ -4432,6 +4487,10 @@ class SendPipeline(BasePipeline):
                     machine.close()
                     machine = card_relayout.run(self._connect_logged, self.image, self._log, self._send_progress,
                                                 lambda: self._cancelled)
+            if self.grow_first:
+                from . import testcard_grow
+                machine, _room = testcard_grow.grow(machine, self._connect_logged, self._log, lambda: self._cancelled,
+                                             sleep=self._sleep, clock=self._clock)
             if hasattr(machine, "widen"):
                 machine.widen(self._log)
             # PAD-1690: what the machine has stored now, before the Send changes anything
@@ -4440,6 +4499,9 @@ class SendPipeline(BasePipeline):
             more = {"replace_menu_card": True} if self.replace_menu_card else {}
             summary = send_image(self.image, machine, self._log, self._send_progress, lambda: self._cancelled,
                                  **more)
+        except NoGameRoom as e:
+            self.grow_offer, more = grow_offer(machine, e, self.image)
+            raise PipelineError("Send", str(e) + more) from None
         except SendError as e:
             raise PipelineError("Send", str(e)) from None
         finally:

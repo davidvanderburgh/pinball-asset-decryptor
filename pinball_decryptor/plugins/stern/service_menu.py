@@ -438,6 +438,16 @@ def _clean_name(text, most):
     return " ".join(text.split())[:most].strip()
 
 
+def layout_shape(data):
+    """Simon (2026-12-05): a layout's folders and settings as a comparable value - each folder's name, where it hangs
+    (its parent folder's name, else Machine Settings / Adjustments) and its settings, in order; ids left out."""
+    pages = data.get("pages") or []
+    by_id = {p.get("id"): p for p in pages}
+    folders = tuple((p.get("name"), p.get("under", "custom"), (by_id.get(p.get("in")) or {}).get("name"),
+                     tuple(p.get("keys") or ())) for p in pages)
+    return folders, tuple(data.get("machine") or ()), tuple(data.get("home") or ())
+
+
 def untouched(project):
     """Simon (2026-12-05): True when the project's Service menu was never laid out, ticked or cleared (the Service menu
     tab then starts it on the Example layout)."""

@@ -392,6 +392,9 @@ class ServiceMenuTab(TabService):
             labels.setdefault(k, k.capitalize())
         return {"on": bool(menu and (menu.get("sub_pages") or (menu.get("sub_count") or 0) > 0) and not menu.get("wide")),
                 "custom": bool(mine["pages"] or mine["home"] or mine["machine"]),
+                # Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border
+                # please. User needs to be aware it isnt really the best idea"
+                "example": _is_example(mine, rows, menu),
                 "pages": shown, "home": home, "machine": machine, "pool": pool, "unused": unused, "info": info,
                 "names": mine["names"],
                 "labels": labels,
@@ -904,6 +907,18 @@ def _switched_off(key, project):
     except Exception:                                   # noqa: BLE001 - the stand-in values then
         return None
     return None
+
+
+def _is_example(mine, rows, menu):
+    """Simon (2026-12-05): the map is laid out as Example layout lays it (:meth:`ServiceMenuTab.example_pages`) - the
+    same folders, nested the same way, holding the same settings. Names the owner gave the settings do not count."""
+    from ...plugins.stern import service_menu as SM
+    if not (mine["pages"] or mine["machine"]):
+        return False
+    keys = [x["key"] for x in rows if x["key"] in SM.STANDIN_OK]
+    most = _rows_a_folder({"rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
+                           "rows_a_page": (menu or {}).get("rows_a_page")}, "edition" in keys)
+    return SM.layout_shape(mine) == SM.layout_shape(SM.example_layout(keys, most))
 
 
 def _rows_a_folder(lay, edition_in):

@@ -162,3 +162,24 @@ def test_a_project_with_nothing_set_starts_on_the_example(tmp_path):
     src = inspect.getsource(svcmenu.ServiceMenuTab._done)
     assert "SM.untouched(project)" in src and 'not any(r.get("on")' in src and "self.example_pages()" in src
     assert staged_changes  # imported for the sidecar's name
+
+
+def test_the_example_button_pulses_while_the_map_is_the_example():
+    """Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border please.
+    User needs to be aware it isnt really the best idea"."""
+    from pinball_decryptor.webui.tabs import svcmenu
+    rows = [{"key": k} for k in SM.STANDIN_OK]
+    menu = {"rows_ed": 3, "rows_no_ed": 3}
+    ex = SM.example_layout([r["key"] for r in rows], 3)
+    mine = {"pages": [dict(p, id="other_" + p["id"], **({"in": "other_" + p["in"]} if p.get("in") else {}))
+                      for p in ex["pages"]], "machine": ex["machine"], "home": []}
+    assert svcmenu._is_example(mine, rows, menu)                 # ids differ: still the example
+    moved = dict(mine, machine=list(reversed(mine["machine"])))
+    assert not svcmenu._is_example(moved, rows, menu)            # a setting moved: not any more
+    assert not svcmenu._is_example({"pages": [], "machine": [], "home": []}, rows, menu)
+    js = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
+                           "svcmenu.js"), encoding="utf-8").read()
+    assert 'cls=${lay.example ? "sm-example-on" : ""}' in js
+    css = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "css", "tabs",
+                            "svcmenu.css"), encoding="utf-8").read()
+    assert ".btn.sm-example-on" in css and "@keyframes sm-example-pulse" in css

@@ -3944,7 +3944,7 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["preferred"] and not le["preferred"] and pro["model"] == "Pro"
     assert pro["output"] == le["output"] and pro["detect"] == le["detect"]
     # the LE numbers its switches higher past the car's five and the drop target
-    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit", "Target11"}
+    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit", "PadCarHome", "Target11"}
     for obj in shared:
         p, e = pro["switches"][obj], le["switches"][obj]
         assert p["name"] == e["name"] and p["event"] == e["event"], obj
@@ -3954,6 +3954,10 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["name"].startswith("CAR HIT OPTO")
     assert le["switches"]["PadCarHit"]["name"].startswith("CAR FRONT OPTO")
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
+    # PAD-1904: the whole car counts on both, under each machine's name for switch 77
+    assert pro["switches"]["PadCarHome"]["name"].startswith("CAR HIT OPTO")
+    assert le["switches"]["PadCarHome"]["name"].startswith("CAR FRONT OPTO")
+    assert pro["switches"]["PadCarHome"]["id"] == le["switches"]["PadCarHome"]["id"] == 77
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
     assert pro["retrofit_triggers"] == le["retrofit_triggers"]
     # PAD-1904: only the LE's car swings out, so only it has the solid copy

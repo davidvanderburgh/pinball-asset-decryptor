@@ -131,11 +131,11 @@ End Class
 Class FakeCar : Public TransZ, TransX, ObjRotZ : End Class
 Class FakeItem : Public Collidable, Enabled : End Class
 Dim Controller, car : Set Controller = New FakeCtl : Set car = New FakeCar : car.TransZ = 0
-Dim PadCarOut, Ramp034, PadCarHit
-Set PadCarOut = New FakeItem : Set Ramp034 = New FakeItem : Set PadCarHit = New FakeItem
-PadCarOut.Collidable = False : Ramp034.Collidable = True : PadCarHit.Enabled = True
+Dim PadCarOut, PadCarHome, Ramp034, PadCarHit
+Set PadCarOut = New FakeItem : Set PadCarHome = New FakeItem : Set Ramp034 = New FakeItem : Set PadCarHit = New FakeItem
+PadCarOut.Collidable = False : PadCarHome.Collidable = True : Ramp034.Collidable = True : PadCarHit.Enabled = True
 Dim PadCarFrom : PadCarFrom = ""
-Sub Ticks(n) : Dim i : For i = 1 To n : PadCarTimer_Timer : Next : WScript.Echo car.TransZ & "/" & car.ObjRotZ & "/" & car.TransX : End Sub
+Sub Ticks(n) : Dim i : For i = 1 To n : PadCarTimer_Timer : Next : WScript.Echo car.TransZ & "/" & car.ObjRotZ & "/" & car.TransX & "/" & PadCarHome.Collidable & PadCarOut.Collidable : End Sub
 """
     tail = """Ticks 5
 Controller.sw(1084) = True : Ticks 5
@@ -151,7 +151,9 @@ Controller.sw(1084) = True : Ticks 30
     # home again: 0
     # out it also turns (ObjRotZ -14 to -60) and moves aside (TransX to -60),
     # across the Continental's mouth (Mike's photo, PAD-1904)
-    assert got == ["0//", "0/-14/0", "-80/-37/-30", "-160/-60/-60", "-160/-60/-60", "-80/-37/-30", "0/-14/0"]
+    # the whole car is solid where it is: the home copy home, the out copy out
+    assert got == ["0///TrueFalse", "0/-14/0/TrueFalse", "-80/-37/-30/TrueFalse", "-160/-60/-60/FalseTrue",
+                   "-160/-60/-60/FalseTrue", "-80/-37/-30/FalseTrue", "0/-14/0/TrueFalse"]
 
 
 @CSCRIPT

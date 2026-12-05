@@ -68,7 +68,7 @@ def test_the_grown_table(tmp_path):
 def test_a_card_that_cannot_grow_is_refused():
     with pytest.raises(tg.GrowError, match="already fills"):
         tg.plan(LAYOUT, 5173248 + 262144 + 4096, _mbr())
-    with pytest.raises(tg.GrowError, match="isn't laid out as a PAD test card or multi-boot card"):
+    with pytest.raises(tg.GrowError, match="isn't laid out the way PAD grows a card"):
         tg.plan({**LAYOUT, 7: (9000000, 100)}, CARD, _mbr())
     with pytest.raises(tg.GrowError, match="no partition table"):
         tg.plan(LAYOUT, CARD, bytes(512))
@@ -203,9 +203,12 @@ def test_a_table_the_card_does_not_take_is_put_back():
     assert any(s.startswith("rm -rf %s; rm -f %s" % (tg.GROW_DIR, tg.BOOT_SCRIPT_PATH)) for s in m.scripts)
 
 
-def test_only_a_pad_card_is_grown_and_an_unfinished_grow_is_said():
-    with pytest.raises(tg.GrowError, match="isn't running a PAD test card or multi-boot card"):
-        tg.survey(_Card(testcard=False))
+def test_a_one_game_card_grows_too_and_an_unfinished_grow_is_said():
+    # PAD-1915: a one-game card has the same partitions; only a layout PAD can't grow is refused
+    p, _need, _free = tg.survey(_Card(testcard=False))
+    assert p.expect == GROWN
+    with pytest.raises(tg.GrowError, match="isn't laid out the way PAD grows a card"):
+        tg.survey(_Card(testcard=False, layout={n: v for n, v in LAYOUT.items() if n != 6}))
     with pytest.raises(tg.GrowError, match="still under way.*p3 /games enlarged"):
         tg.survey(_Card(left="UNFINISHED\np3 /games enlarged\n"))
     grown = _Card(layout={**LAYOUT, **GROWN, 4: (16248832, 2)}, left="GROWN\n")
@@ -289,8 +292,8 @@ def test_the_tab_asks_with_the_sizes_then_starts_the_run(monkeypatch):
     assert "games, test files, remote access and settings are kept" in asked[0][1]
     with pytest.raises(RpcError, match="Network tab"):
         _tab(cb=started.append, address="").grow()
-    monkeypatch.setattr(rs, "connect", lambda address: _Card(testcard=False))
-    with pytest.raises(RpcError, match="isn't running a PAD test card or multi-boot card"):
+    monkeypatch.setattr(rs, "connect", lambda address: _Card(left="UNFINISHED\nstart-up\n"))
+    with pytest.raises(RpcError, match="still under way"):
         _tab(cb=started.append).grow()
     assert started == ["192.168.1.50"]
 

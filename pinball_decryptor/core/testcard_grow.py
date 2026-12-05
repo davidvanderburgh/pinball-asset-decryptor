@@ -1,10 +1,14 @@
-"""Grow a PAD test card or multi-boot card over the network to fill its SD card, keeping its files.
+"""Grow a PAD card (a test card, a multi-boot card or, PAD-1915, a one-game card) over the network to fill its
+SD card, keeping its files.
 
 Simon (2026-11-22): "when updating on the network ... the user can grow their write as much as they want (or should
 be able to) within the limits of their SD card", and the card "can be grown remotely but will require reboots".
 
-A test card and a multi-boot card are both p1 boot, p2 system, p3 /games (the test files, or the games), then the
-extended p4 holding p5 (/data) and p6 (/dump), all packed at the front of the SD card.  Growing it:
+PAD-1915: a one-game card too (DoomWalrus666: a Send said the build didn't fit when his SD card had room to
+spare); the Send offers this when its build doesn't fit the game partition.
+
+A test card, a multi-boot card and a one-game card are all p1 boot, p2 system, p3 /games (the test files, or the
+games), then the extended p4 holding p5 (/data) and p6 (/dump), all packed at the front of the SD card.  Growing it:
 
 1. Over the network (this module, on the running machine): /data and /dump are saved onto the system partition, a
    start-up script and its expected layout go beside them, and the new partition table is written - p1 and p2
@@ -100,16 +104,16 @@ def plan(layout, card_sectors, mbr):
     if len(mbr) != SECTOR or mbr[510:512] != b"\x55\xaa":
         raise GrowError("The machine's card has no partition table PAD can read.")
     if sorted(layout) != [1, 2, 3, 4, 5, 6]:
-        raise GrowError("The machine's card isn't laid out as a PAD test card or multi-boot card (partitions %s)."
+        raise GrowError("The machine's card isn't laid out the way PAD grows a card (partitions %s)."
                         % ", ".join(map(str, sorted(layout))))
     types = [mbr[0x1BE + 16 * i + 4] for i in range(4)]
     if types[2] != 0x83 or types[3] not in (0x05, 0x0F):
-        raise GrowError("The machine's card isn't laid out as a PAD test card or multi-boot card.")
+        raise GrowError("The machine's card isn't laid out the way PAD grows a card.")
     p3s, p3c = layout[3]
     p5s, p5c = layout[5]
     p6s, p6c = layout[6]
     if not (layout[2][0] + layout[2][1] <= p3s and p3s + p3c <= p5s < p6s):
-        raise GrowError("The machine's card isn't laid out as a PAD test card or multi-boot card.")
+        raise GrowError("The machine's card isn't laid out the way PAD grows a card.")
     n6 = _down(card_sectors - p6c)
     ebr6 = n6 - ALIGN
     n5 = _down(ebr6 - p5c)
@@ -202,13 +206,6 @@ def startup_script():
 
 
 # ---- on the machine --------------------------------------------------------------------------------------------
-def _is_pad_card(machine):
-    """A PAD test card or multi-boot card: its system partition has the boot menu's list (images.conf).  A one-game
-    card's partitions are the game's own (Stern's layout), and are left alone."""
-    _rc, text = machine.sh("[ -f %s ] && echo PAD_MENU_CARD" % rs.TESTCARD_CONF, check=False)
-    return "PAD_MENU_CARD" in (text or "")
-
-
 def tools():
     """{name: bytes} of the tools the start-up uses; a PAD without them can't grow a card."""
     out = {}
@@ -242,9 +239,6 @@ def _sectors_hex(machine, lbas):
 
 def survey(machine):
     """-> (plan, bytes /data and /dump need on the system partition, its free bytes).  Changes nothing."""
-    if not _is_pad_card(machine):
-        raise GrowError("The machine isn't running a PAD test card or multi-boot card: only those can be grown (a "
-                        "one-game card's partitions are the game's).")
     _rc, left = machine.sh("[ -f %s/grow.conf ] && { echo UNFINISHED; tail -n 1 %s/grow.log 2>/dev/null; }; "
                            "[ -f %s ] && echo GROWN" % (GROW_DIR, GROW_DIR, LOG_ON_DATA), check=False)
     if "UNFINISHED" in (left or ""):
@@ -328,6 +322,87 @@ def check_grown(machine, p):
     return machine.free(rs.GAMES)
 
 
+class GrowCanceled(GrowError):
+    """The grow stopped on the user's Cancel."""
+
+
+def wait_back(connect, booted, cancelled, sleep, clock, progress):
+    """The machine once it has restarted.  *booted* is its boot id before the restart (remote_send's ``_boot``): a
+    machine that still answers with that one hasn't gone down yet (its shutdown can take longer than the wait before
+    the first try), and its kernel still shows the old table, so it is not taken for the grown one."""
+    sleep(20)
+    until = clock() + BACK_WITHIN
+    while True:
+        try:
+            machine = connect()
+            if not booted or getattr(machine, "_boot", "") != booted:
+                return machine
+            machine.close()
+            raise rs.Unreachable("it has not restarted yet")
+        except GrowError:
+            raise
+        except rs.SendError:
+            if cancelled():
+                # the table is written: the machine finishes the grow at its start-up whether PAD waits or not
+                raise GrowCanceled("Stopped waiting for the machine; it finishes growing its card as it starts "
+                                   "up.") from None
+            if clock() > until:
+                raise GrowError("The machine didn't come back on the network after its restart. Check its screen; "
+                                "once it is up, try again: PAD says whether the grow finished.") from None
+            progress(0, 0, "Waiting for the machine to come back")
+            sleep(10)
+
+
+def grow(machine, connect, log, cancelled=lambda: False, sleep=None, clock=None, phase=None, progress=None):
+    """Grow the card of *machine* (connected) to fill its SD card: the survey, the game held, the saved copies, the
+    start-up script and the table, the restart, the wait and the check.  *connect()* connects to the machine again.
+    Closes *machine*; returns ``(machine connected again after its restart, its game partition's free bytes)``.
+    PAD-1915: a Send short of room on the game partition runs this first, when the user says yes."""
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    phase = phase or (lambda i: None)
+    progress = progress or (lambda *a: None)
+    try:
+        phase(1)
+        p, need, free = survey(machine)
+        if need > free:
+            raise GrowError("The machine's system partition has %s free, and /data and /dump need %s to be "
+                            "kept safe while the card grows." % (rs._human(free), rs._human(need)))
+        log("The games partition grows from %s to %s (the SD card is %s); its files stay."
+            % (rs._human(p.old[3][1] * SECTOR), rs._human(p.p3[1] * SECTOR), rs._human(p.card * SECTOR)), "info")
+        if cancelled():
+            raise GrowCanceled("Grow canceled; nothing changed.")
+        # PAD-1427 as a Send (David: "a clean isolated update path"): the game is held, its screen saying PAD is
+        # updating it, before /data is saved - a game writing its settings meanwhile would be lost
+        log("Holding the machine's game for the grow (a game being played ends).", "info")
+        machine.pause_game()
+        try:
+            prepare(machine, p, log)
+        except BaseException:
+            # the table is as it was (prepare puts it back): the game back
+            with contextlib.suppress(Exception):
+                machine.screen_stopped(False)
+            raise
+        machine.screen_changing()
+        phase(2)
+        log("Restarting the machine: its start-up enlarges the games partition and moves /data and /dump (a few "
+            "minutes).", "info")
+        booted = getattr(machine, "_boot", "")
+        machine.reboot()
+    finally:
+        machine.close()
+    machine = wait_back(connect, booted, cancelled, sleep, clock, progress)
+    try:
+        phase(3)
+        room = check_grown(machine, p)
+    except BaseException:
+        machine.close()
+        raise
+    log("The card on the machine is grown: its games partition has %s free, its files as they were."
+        % rs._human(room), "info")
+    return machine, room
+
+
 # ---- the app's run ---------------------------------------------------------------------------------------------
 from .pipeline_base import BasePipeline, PipelineError  # noqa: E402
 
@@ -352,71 +427,14 @@ class GrowPipeline(BasePipeline):
         except rs.SendError as e:
             raise PipelineError("Connect", str(e)) from None
         try:
-            self._set_phase(1)
-            p, need, free = survey(machine)
-            if need > free:
-                raise GrowError("The machine's system partition has %s free, and /data and /dump need %s to be "
-                                "kept safe while the card grows." % (rs._human(free), rs._human(need)))
-            self._log("The games partition grows from %s to %s (the SD card is %s); its files stay."
-                      % (rs._human(p.old[3][1] * SECTOR), rs._human(p.p3[1] * SECTOR),
-                         rs._human(p.card * SECTOR)), "info")
-            self._check_cancel()
-            # PAD-1427 as a Send (David: "a clean isolated update path"): the game is held, its screen saying PAD
-            # is updating it, before /data is saved - a game writing its settings meanwhile would be lost
-            self._log("Holding the machine's game for the grow (a game being played ends).", "info")
-            machine.pause_game()
-            try:
-                prepare(machine, p, self._log)
-            except BaseException:
-                # the table is as it was (prepare puts it back): the game back
-                with contextlib.suppress(Exception):
-                    machine.screen_stopped(False)
-                raise
-            machine.screen_changing()
-            self._set_phase(2)
-            self._log("Restarting the machine: its start-up enlarges the games partition and moves /data and "
-                      "/dump (a few minutes).", "info")
-            booted = getattr(machine, "_boot", "")
-            machine.reboot()
+            machine, room = grow(machine, lambda: self._connect(self.address), self._log, lambda: self._cancelled,
+                                 self._sleep, self._clock, self._set_phase, self._progress)
+        except GrowCanceled as e:
+            raise PipelineError("Canceled", str(e)) from None
         except rs.SendError as e:
             raise PipelineError("Grow", str(e)) from None
-        finally:
-            machine.close()
-        machine = self._back(booted)
-        try:
-            self._set_phase(3)
-            room = check_grown(machine, p)
-        except rs.SendError as e:
-            raise PipelineError("Check", str(e)) from None
-        finally:
-            machine.close()
+        machine.close()
         summary = ("The card on the machine is grown: its games partition has %s free, its files as they were."
                    % rs._human(room))
         self._log(summary, "success")
         self._done(True, summary)
-
-    def _back(self, booted=""):
-        """The machine once it has restarted.  *booted* is its boot id before the restart (remote_send's
-        ``_boot``): a machine that still answers with that one hasn't gone down yet (its shutdown can take longer
-        than the wait before the first try), and its kernel still shows the old table, so it is not taken for the
-        grown one."""
-        self._sleep(20)
-        until = self._clock() + BACK_WITHIN
-        while True:
-            try:
-                machine = self._connect(self.address)
-                if not booted or getattr(machine, "_boot", "") != booted:
-                    return machine
-                machine.close()
-                raise rs.Unreachable("it has not restarted yet")
-            except rs.SendError:
-                if self._cancelled:
-                    # the table is written: the machine finishes the grow at its start-up whether PAD waits or not
-                    raise PipelineError("Canceled", "Stopped waiting for the machine; it finishes the grow as it "
-                                                    "starts up. Grow again later to see that it is done.") from None
-                if self._clock() > until:
-                    raise PipelineError("Check", "The machine didn't come back on the network after its restart. "
-                                                 "Check its screen; once it is up, Grow again: it says whether the "
-                                                 "grow finished.") from None
-                self._progress(0, 0, "Waiting for the machine to come back")
-                self._sleep(10)

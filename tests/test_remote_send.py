@@ -951,6 +951,6 @@ def test_a_send_that_cannot_fit_the_game_partition_refuses_before_touching_anyth
             return R.SPARE + 10
 
     walks = {R.GAMES: {"/games/x": ("file", 5)}}
-    with pytest.raises(R.SendError, match="nothing was changed"):
+    with pytest.raises(R.SendError, match="Nothing was changed"):
         R._check_games_room(M(), {R.ROOT: [put("/etc/a", 1)], R.GAMES: [put("/games/new", 100)]}, walks, {})
     R._check_games_room(M(), {R.GAMES: [put("/games/x", 5)]}, walks, {})          # no growth: fits

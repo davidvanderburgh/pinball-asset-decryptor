@@ -195,9 +195,11 @@ def _mac_arm(monkeypatch):
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
 
 
-def _no_mac(tag):
-    return _release(tag, assets=[a for a in ASSETS
+def _no_mac(tag, **kw):
+    data = _release(tag, assets=[a for a in ASSETS
                                  if "macos" not in a["name"].lower()])
+    data.update(kw)
+    return data
 
 
 def test_a_mac_is_offered_the_newest_release_that_is_ready(monkeypatch):
@@ -233,3 +235,95 @@ def test_the_fallback_never_offers_this_copy_or_older(monkeypatch):
     assert updater.check_for_update(
         "1.669.1", not_ready_cb=withheld.append) is None
     assert withheld == ["1.669.2"]
+
+
+# ------------------------------------- PAD-1919 failed builds, deep pages --
+
+#: 2026-12-05 13:28:28 UTC, when v1.719.0 went out (Windows only).
+_PUBLISHED = "2026-12-05T13:28:28Z"
+_PUBLISHED_TS = 1796477308
+
+
+def _paged_feed(monkeypatch, releases):
+    """Serve *releases* page by page as GitHub does; return the URLs."""
+    import urllib.parse
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        calls.append(req.full_url)
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
+        size = int(q["per_page"][0])
+        page = int(q.get("page", ["1"])[0])
+        return _FakeResp(json.dumps(
+            releases[(page - 1) * size:page * size]).encode())
+
+    monkeypatch.setattr(net, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_published_stamp_parses():
+    assert updater._publish_overdue({"published_at": _PUBLISHED},
+                                    now=_PUBLISHED_TS + 1) is False
+    assert updater._publish_overdue(
+        {"published_at": _PUBLISHED},
+        now=_PUBLISHED_TS + updater.PUBLISH_GRACE_S + 1) is True
+    assert updater._publish_overdue({}, now=_PUBLISHED_TS) is False
+
+
+def test_a_build_that_failed_hours_ago_is_not_being_published(monkeypatch):
+    """The reporter: on v1.707.18, the last Apple Silicon DMG, with
+    v1.719.0 out for hours and no DMG.  It is named as having no download
+    for this computer, never as "being published"."""
+    _mac_arm(monkeypatch)
+    withheld, missing = [], []
+    _feed(monkeypatch, [_no_mac("v1.719.0", published_at=_PUBLISHED),
+                        _release("v1.707.18")])
+    assert updater.check_for_update(
+        "1.707.18", not_ready_cb=withheld.append,
+        no_installer_cb=missing.append,
+        now=_PUBLISHED_TS + 5 * 3600) is None
+    assert missing == ["1.719.0"] and withheld == []
+
+
+def test_a_fresh_release_is_still_being_published(monkeypatch):
+    _mac_arm(monkeypatch)
+    withheld, missing = [], []
+    _feed(monkeypatch, [_no_mac("v1.719.0", published_at=_PUBLISHED),
+                        _release("v1.707.18")])
+    updater.check_for_update("1.707.18", not_ready_cb=withheld.append,
+                             no_installer_cb=missing.append,
+                             now=_PUBLISHED_TS + 30 * 60)
+    assert withheld == ["1.719.0"] and missing == []
+
+
+def test_the_fallback_pages_back_past_a_run_of_windows_only_releases(
+        monkeypatch):
+    """50 Windows-only releases on top of the last one with a DMG: one
+    page of 20 can't see it, so the check reads further back."""
+    _mac_arm(monkeypatch)
+    feed = [_no_mac("v1.719.%d" % n) for n in range(50, 0, -1)]
+    feed += [_release("v1.708.0"), _release("v1.707.18")]
+    calls = _paged_feed(monkeypatch, feed)
+    got = updater.check_for_update("1.707.0")
+    assert got[0] == "1.708.0"
+    assert len(calls) == 3 and calls[-1].endswith("&page=3")
+
+
+def test_paging_stops_at_this_copys_own_version(monkeypatch):
+    """A page that already reaches the running version ends the search:
+    nothing older can be an update."""
+    _mac_arm(monkeypatch)
+    feed = [_no_mac("v1.719.%d" % n) for n in range(19, 0, -1)]
+    feed += [_release("v1.707.18")] + [_release("v1.700.%d" % n)
+                                       for n in range(30)]
+    calls = _paged_feed(monkeypatch, feed)
+    assert updater.check_for_update("1.707.18") is None
+    assert len(calls) == 1
+
+
+def test_paging_gives_up_after_the_page_cap(monkeypatch):
+    _mac_arm(monkeypatch)
+    feed = [_no_mac("v1.719.%d" % n) for n in range(200, 0, -1)]
+    calls = _paged_feed(monkeypatch, feed)
+    assert updater.check_for_update("1.0.0") is None
+    assert len(calls) == updater.RELEASES_MAX_PAGES

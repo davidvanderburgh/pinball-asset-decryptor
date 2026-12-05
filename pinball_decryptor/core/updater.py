@@ -65,6 +65,16 @@ REQUEST_TIMEOUT = 5
 # asset-holder releases; each row carries its notes and asset list, so
 # there is no reason to pull a hundred of them.
 RELEASES_PAGE_SIZE = 20
+# PAD-1919: when the newest release has no installer for this platform the
+# check pages further back for one that does, up to this many pages.  A
+# broken Mac build left Mac copies on v1.707.18 while 50+ Windows-only
+# releases went out in a day and a half, far past one page.
+RELEASES_MAX_PAGES = 5
+# PAD-1919: the Mac and Linux installers land 20 to 85 minutes after the
+# release is published.  A release still missing this platform's installer
+# this long after it went out is not "being published": its build failed,
+# and the app says so instead of promising a download for days.
+PUBLISH_GRACE_S = 3 * 3600
 # Generous cap for the installer download itself — the Windows setup exe
 # is a few hundred MB (bundled Python + whisper stack) and GitHub's CDN
 # can be slow; this is a per-read timeout, not a whole-download one.
@@ -236,7 +246,8 @@ def _pick_installer_asset(assets, platform=None, machine=None):
     return picked
 
 
-def check_for_update(current_version, repo=None, not_ready_cb=None):
+def check_for_update(current_version, repo=None, not_ready_cb=None,
+                     no_installer_cb=None, now=None):
     """Return (latest_version, download_url, notes, installer) if newer,
     else None.
 
@@ -256,34 +267,18 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
     when given, is called with the withheld version string so the app
     can log/say "publishing now" instead of a false "up to date".
 
+    ``no_installer_cb`` is called instead of ``not_ready_cb`` when that
+    release went out more than :data:`PUBLISH_GRACE_S` ago and still has no
+    installer for this platform (its build failed): the app then says so
+    rather than "being published", and does not wait for it (PAD-1919).
+    ``now`` (epoch seconds) is for tests.
+
     Raises on network/API failure (URLError, timeout, bad JSON) so the
     caller can tell "couldn't check" apart from "checked, no newer
     version" — the app logs the two outcomes differently.
     """
     target_repo = repo or GITHUB_REPO
-    url = (f"https://api.github.com/repos/{target_repo}/releases"
-           f"?per_page={RELEASES_PAGE_SIZE}")
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github.v3+json",
-            "User-Agent": "Pinball-Asset-Decryptor-UpdateCheck",
-        },
-    )
-    # net.urlopen, not a bare urlopen: the frozen macOS app has no
-    # OpenSSL default CA path, so the default context can't verify
-    # api.github.com and every check fails (see core/net.py).
-    with net.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-        payload = json.loads(resp.read().decode())
-
-    if not isinstance(payload, list):
-        # Anything but a list means we didn't get the release feed (an API
-        # message body, say).  Raise rather than return None: the caller
-        # then reports "couldn't check", which is true, where "no update"
-        # would be exactly the false reassurance this function is here to
-        # stop giving.
-        raise ValueError("unexpected release feed from GitHub: %s"
-                         % str(payload)[:200])
+    payload = _fetch_release_page(target_repo, 1)
 
     newest = _latest_version_release(payload)
     if newest is None:
@@ -298,7 +293,10 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
     current = _parse_version(current_version)
     if current and latest > current:
         if not _release_ready(release):
-            if not_ready_cb:
+            if _publish_overdue(release, now):
+                if no_installer_cb:
+                    no_installer_cb(tag.lstrip("v"))
+            elif not_ready_cb:
                 not_ready_cb(tag.lstrip("v"))
             # PAD-1697: the Mac and Linux installers upload from their own
             # CI jobs, 20 to 85 minutes after Windows', and on a day of
@@ -309,6 +307,18 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
             # newer than this copy; the not-ready one stays named above,
             # and the app moves on to it once its download is up.
             release = _newest_ready_release(payload, current, latest)
+            page = 1
+            # PAD-1919: nothing ready on this page - look further back,
+            # until a page reaches this copy's own version.
+            while (release is None and page < RELEASES_MAX_PAGES
+                   and len(payload) >= RELEASES_PAGE_SIZE * page
+                   and not _reaches(payload, current)):
+                page += 1
+                more = _fetch_release_page(target_repo, page)
+                if not more:
+                    break
+                payload = payload + more
+                release = _newest_ready_release(payload, current, latest)
             if release is None:
                 return None
             tag = release.get("tag_name", "")
@@ -318,6 +328,63 @@ def check_for_update(current_version, repo=None, not_ready_cb=None):
         return (tag.lstrip("v"), html_url, release.get("body", "") or "",
                 _pick_installer_asset(release.get("assets")))
     return None
+
+
+def _fetch_release_page(target_repo, page):
+    """One page of the repo's release list (a list), raising on anything
+    else."""
+    url = (f"https://api.github.com/repos/{target_repo}/releases"
+           f"?per_page={RELEASES_PAGE_SIZE}")
+    if page > 1:
+        url += f"&page={page}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github.v3+json",
+            "User-Agent": "Pinball-Asset-Decryptor-UpdateCheck",
+        },
+    )
+    # net.urlopen, not a bare urlopen: the frozen macOS app has no
+    # OpenSSL default CA path, so the default context can't verify
+    # api.github.com and every check fails (see core/net.py).
+    with net.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        payload = json.loads(resp.read().decode())
+    if not isinstance(payload, list):
+        # Anything but a list means we didn't get the release feed (an API
+        # message body, say).  Raise rather than return None: the caller
+        # then reports "couldn't check", which is true, where "no update"
+        # would be exactly the false reassurance this function is here to
+        # stop giving.
+        raise ValueError("unexpected release feed from GitHub: %s"
+                         % str(payload)[:200])
+    return payload
+
+
+def _reaches(releases, current):
+    """True when *releases* already holds a version at or below *current*
+    (older pages can only hold older ones)."""
+    for data in releases:
+        if isinstance(data, dict):
+            version = _parse_version(data.get("tag_name") or "")
+            if version and version <= current:
+                return True
+    return False
+
+
+def _publish_overdue(release, now=None):
+    """True when *release* was published more than PUBLISH_GRACE_S ago."""
+    import datetime
+    stamp = release.get("published_at") or ""
+    try:
+        published = datetime.datetime.strptime(
+            stamp, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return False
+    if now is None:
+        import time
+        now = time.time()
+    return now - published > PUBLISH_GRACE_S
 
 
 def _newest_ready_release(releases, current, below):

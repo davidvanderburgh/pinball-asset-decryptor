@@ -266,9 +266,9 @@ function ProjectCard({ s }) {
       <${Seg} value=${s.project_card_level} options=${s.project_card_levels || []} disabled=${s.running}
         onChange=${(v) => call("write.set_project_level", v)} />
     </div>
-    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_coop} wrap
-      label=${s.project_card_coop_label} title=${s.project_card_coop_tip} disabled=${s.running}
-      onChange=${(v) => call("write.set_project_coop", v)} />` : null}
+    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_chars} wrap
+      label=${s.project_card_chars_label} title=${s.project_card_chars_tip} disabled=${s.running}
+      onChange=${(v) => call("write.set_project_chars", v)} />` : null}
     ${s.project_card_note ? html`<span class="small err-ink">${s.project_card_note}</span>` : null}
   </div>`;
 }

@@ -748,3 +748,34 @@ def test_a_folder_whose_third_setting_is_the_flipper_seconds(tmp_path):
     assert by["boot_flip"].where == "Adjustments > Machine Settings > Custom Code > Boot Menu"
     assert by["music_mode"].where == "Adjustments > Machine Settings > Custom Code > Look & Sound"
     assert all(s.values <= MS.VALUES_CEILING for s in st if MS.is_slot(s))
+
+
+def test_a_program_an_earlier_write_gave_folders_gets_them_again():
+    """Simon (2026-12-05, a card written from a card PAD gave folders): the earlier Write moved the page table into
+    the extension segment, so a second Write found no page tree and refused every folder ("no spare setting left").
+    menu_settings.ungrown undoes that Write's folders and the plan starts from the game's own menu."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    elf = _elf()
+    t = AdjustmentTable(elf)
+    rows = _rows() + [E._BootShowMenu(_log).wanted()]
+    st, writes, cat, refused = MS.plan_many(t, rows)
+    grow = MS.page_grow_of(st)
+    assert grow is not None and not refused
+    raw = bytearray(elf)
+    seg_va, at_off, _gap = E._append_extension_segment(raw, 1 << 16, 4)
+    raw = bytearray(raw)
+    if len(raw) < at_off + (1 << 16):
+        raw += bytes(at_off + (1 << 16) - len(raw))
+    g_writes, blob = MS.page_table_grow(t, writes, grow, seg_va)
+    for off, b in list(writes.items()) + list(g_writes.items()):
+        raw[off:off + len(b)] = b
+    raw[at_off:at_off + len(blob)] = blob
+    grown = AdjustmentTable(bytes(raw))
+    assert MS.page_tree(grown) is None                     # what the second Write met
+    back, undo = MS.ungrown(grown)
+    assert undo and MS.page_tree(back) == MS.page_tree(t)
+    assert MS.free_pages(back) == MS.free_pages(t)
+    at, n = MS._page_entries(back)
+    assert struct.unpack_from("<I", back.data, back._off(0x5eef8c))[0] == n == 37
+    st2, _w2, _c2, refused2 = MS.plan_many(grown, rows)
+    assert not refused2 and {s.key for s in st2} >= {s.key for s in st}

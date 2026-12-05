@@ -146,8 +146,8 @@ PROJECT_LEVELS = (
      "Not for a public release: anyone who has the card gets your original files.\n"
      "It needs room on the card. When there is not enough, the card is written without it and the log says so."),
 )
-PROJECT_COOP_LABEL = "With the co-op characters' pictures, clips and sounds"
-PROJECT_COOP_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
+PROJECT_CHARS_LABEL = "With the co-op characters' pictures, clips and sounds"
+PROJECT_CHARS_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
                     "co-op can be written again exactly.\n"
                     "Off by default: anyone who has the card gets those files.")
 PROJECT_CARD_TIP = ("What PAD puts on the card beside the game, so that extracting the card later gives more back.\n"
@@ -2026,8 +2026,8 @@ class WriteTab(TabService):
                 pass
         coop = bool(assets) and POC.coop_media(assets)
         self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
-                 project_card_coop=coop, project_card_coop_label=PROJECT_COOP_LABEL,
-                 project_card_coop_tip=PROJECT_COOP_TIP,
+                 project_card_chars=coop, project_card_chars_label=PROJECT_CHARS_LABEL,
+                 project_card_chars_tip=PROJECT_CHARS_TIP,
                  project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
                  project_card_levels=[{"value": v, "label": label, "title": tip} for v, label, tip in PROJECT_LEVELS])
 
@@ -2053,7 +2053,7 @@ class WriteTab(TabService):
         return True
 
     @rpc
-    def set_project_coop(self, on):
+    def set_project_chars(self, on):
         """Simon (2026-12-05): the Standard level carries the co-op characters' pictures, clips and sounds too."""
         from ...plugins.stern import project_on_card as POC
         assets = self._info_assets_dir()

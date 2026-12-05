@@ -176,8 +176,20 @@ class ServiceMenuTab(TabService):
         out = []
         try:                                            # PAD-1393: the settings the project has, ticked or not
             got = SM.wanted(project, honour_off=False)
-        except Exception:                               # noqa: BLE001 - shown as off then
+        except Exception as e:                          # noqa: BLE001 - shown as off then
             got = []
+            # Simon (2026-12-05: "Yes, add logging"): once, just after a start, every setting showed "Not set up yet"
+            # (Music Mode, Handicap...) and nothing said why; the reason now goes in the log, once per reason
+            why = "%s: %s" % (type(e).__name__, e)
+            if why != getattr(self, "_settings_why", None):
+                self._settings_why = why
+                import traceback
+                where = traceback.extract_tb(e.__traceback__)[-1]
+                self.log("[service menu] could not read this project's settings, so they show as not set up "
+                         "(%s, at %s line %d). Read again may fix it." % (why, os.path.basename(where.filename),
+                                                                         where.lineno), "warning")
+        else:
+            self._settings_why = None
         has = {w[0] for w in got}
         info = {w[0]: w for w in got}
         mine = SM.load(project)

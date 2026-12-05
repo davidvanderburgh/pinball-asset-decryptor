@@ -86,6 +86,10 @@ AGENT_ACCESS_TIP = (
     "through the same checks as clicking. Off by default; only programs "
     "running as you on this PC can reach it.")
 
+DISK_WARNING_TIP = (
+    "Shows a warning each time PAD's disk space passes another %d GiB. "
+    "On by default.")
+
 CARD_IMAGES_TIP = (
     "Double-click a .raw card image, or right-click a .raw, .img or .iso "
     "and pick Write to a card with PAD: PAD opens on that machine's write "
@@ -260,6 +264,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
             "toggle_card_images": self._toggle_card_images,
+            "toggle_disk_warning": self._toggle_disk_warning,
             "agent_setup": self._show_agent_setup,
             "voice_quality": self._pick_voice_quality,
             "clear_voice_models": self._clear_voice_models,
@@ -292,6 +297,10 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
             return
         self.window._current_theme = theme
         self.ctx.store.set("shell", theme=theme)
+
+    def _toggle_disk_warning(self):
+        from ...core import disk_warning
+        return self.disk_warn_set(on=not disk_warning.enabled())
 
     def _open_dialog(self, name, **props):
         self.ctx.bus.publish("open_dialog", name=name, props=props)
@@ -466,6 +475,17 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
                 label += "   %s" % self.disk_badge_suffix
             items.append({"id": "disk_space", "label": label,
                           "warn": bool(self.disk_badge_suffix)})
+            # DragonRR (2026-12-05): "In the settings panel - let the user
+            # turn this warning off ... choose the warning steps"
+            from ...core import disk_warning
+            items.append({"label": "Disk space warning", "submenu": [
+                {"id": "toggle_disk_warning",
+                 "label": "Warn when PAD uses a lot of disk space",
+                 "checked": disk_warning.enabled(),
+                 "title": DISK_WARNING_TIP % disk_warning.step_gb()},
+                {"id": "disk_space",
+                 "label": "Warn every %d GiB…" % disk_warning.step_gb(),
+                 "title": "Change the step in Manage disk space."}]})
         # the cascade's LABEL is the live prerequisite summary, so the state
         # shows without opening it (the page counts shell.prereqs, which
         # the probes fill in)

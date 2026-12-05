@@ -14090,7 +14090,15 @@ class _MenuJobs:
         grow = _MSet.page_grow_of(settings)
         if grow is not None:
             blob = bytes(blob) + bytes(-len(blob) % 4)
-            g_writes, g_blob = _MSet.page_table_grow(t, writes, grow, va + len(blob))
+            # Simon (2026-12-05): a program an earlier Write gave folders was planned with them undone
+            # (menu_settings.ungrown, its writes in *writes*): the table moves from the program as undone
+            gt = t
+            if _MSet.ungrown(t) is not None:
+                undone = bytearray(raw)
+                for off, b in writes.items():
+                    undone[off:off + len(b)] = b
+                gt = AdjustmentTable(bytes(undone))
+            g_writes, g_blob = _MSet.page_table_grow(gt, writes, grow, va + len(blob))
             out += list(g_writes.items())
             blob += g_blob
             if getattr(self.jobs[0], "log", None):

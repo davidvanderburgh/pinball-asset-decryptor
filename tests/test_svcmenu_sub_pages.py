@@ -779,3 +779,12 @@ def test_a_program_an_earlier_write_gave_folders_gets_them_again():
     assert struct.unpack_from("<I", back.data, back._off(0x5eef8c))[0] == n == 37
     st2, _w2, _c2, refused2 = MS.plan_many(grown, rows)
     assert not refused2 and {s.key for s in st2} >= {s.key for s in st}
+    # ...and the Write places the grown table from the program as undone (engine _MenuJobs.plan): found on the round
+    # trip, "no reference to the page table to move" when it looked at the program as the earlier Write left it
+    grow2 = MS.page_grow_of(st2)
+    if grow2 is not None:
+        undone = bytearray(raw)
+        for off, b in _w2.items():
+            undone[off:off + len(b)] = b
+        g2, _blob2 = MS.page_table_grow(AdjustmentTable(bytes(undone)), _w2, grow2, seg_va + 0x8000)
+        assert g2

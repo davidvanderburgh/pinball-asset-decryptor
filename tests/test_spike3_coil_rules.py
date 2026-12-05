@@ -239,3 +239,66 @@ def test_the_short_clear_of_the_newer_frameworks_drops_the_rule(monkeypatch):
     br.rules.tick()
     assert fired == [(8, 0, 0xF5)]
     _send(br, 8, short(5))                                # a coil with no rule: nothing to drop
+
+
+def _cannon(node=10, stop=0x5A):
+    """PAD-1912: AC/DC Remastered 0.87's CANNON MOTOR (n10 #5) as the game
+    arms it with a ball in the gun: 70/255 for 1000 ticks, hold 70/255, let
+    go by input 26 CANNON HOME (bridge.log: `armed: pulse 70/255 10000 ms,
+    hold 70/255, let go by input 26`)."""
+    body = bytes.fromhex("410546e80346" + "0000" + "00" * 20 + "%02x" % stop + "00" * 19)
+    return body + bytes([-(0xC0 | node) - len(body) - 1 - sum(body) & 0xFF])
+
+
+def _run_cannon(node=10):
+    body = bytes.fromhex("4005")
+    return body + bytes([-(0xC0 | node) - len(body) - 1 - sum(body) & 0xFF])
+
+
+def test_a_held_run_stays_on_until_its_input_closes_again(monkeypatch, tmp_path):
+    """PAD-1912: Jim-Beam's AC/DC cannon never moved. The game turns the
+    cannon motor on by its rule and holds it until CANNON HOME closes again
+    (the cannon starts at home, swings out and back); published as a fire
+    alone it read as a 20 ms pulse and the VPX table's cannon moved one
+    degree. Now the run is held in padled's drive table until that input
+    closes after opening, its time runs out, or its rule is cleared."""
+    br, fired, clk = _rig(monkeypatch)
+    led = s3leds.PadLed(str(tmp_path / "padled"))
+    drives = []
+
+    def drive(*a):
+        drives.append(a)
+        led.drive(*a)
+    br.rules = s3rules.Rules(br.sw, fire=lambda n, c, p: fired.append((n, c, p)), clock=clk, drive=drive)
+    until = lambda: s3leds.struct.unpack_from("<I", led.m, s3leds.DRIVE_UNTIL + 4 * (10 * s3leds.COILS + 5))[0]
+    r = s3rules.parse(_cannon())
+    assert s3rules.is_held_run(r) and not s3rules.is_motor(r)
+    assert not s3rules.is_held_run(s3rules.parse(BALLOON)) and not s3rules.is_held_run(s3rules.parse(RIGHT_FLIPPER))
+    _sw(br, 10, 26, True)                                   # at home
+    _send(br, 10, _cannon())
+    _send(br, 10, _run_cannon())
+    assert fired == [(10, 5, 0x46)] and drives == [(10, 5, 0x46, 1000, 0x46, 0)] and until()
+    br.rules.tick()
+    assert (10, 5) in br.rules.runs                         # home made from the start: not a let-go
+    _sw(br, 10, 26, False)                                  # the cannon swings out
+    clk.t += 3.6
+    br.rules.tick()
+    assert (10, 5) in br.rules.runs and len(drives) == 1
+    _sw(br, 10, 26, True)                                   # and back home
+    br.rules.tick()
+    assert drives[-1] == (10, 5) and until() == 0 and not br.rules.runs
+    assert not _made(br, 10, 25) and _made(br, 10, 26)      # nothing here moves a switch
+
+    _send(br, 10, _run_cannon())                            # again, and the cannon is stuck at home
+    assert until()
+    clk.t += 9.9
+    br.rules.tick()
+    assert (10, 5) in br.rules.runs
+    clk.t += 0.2
+    br.rules.tick()
+    assert until() == 0 and not br.rules.runs                # its time ran out
+
+    _send(br, 10, _run_cannon())
+    _send(br, 10, bytes.fromhex("4105") + bytes([-(0xCA) - 3 - 0x41 - 5 & 0xFF]))   # the short clear
+    assert until() == 0 and not br.rules.runs and (10, 5) not in br.rules.rules
+    led.close()

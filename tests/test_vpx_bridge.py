@@ -7556,6 +7556,7 @@ def test_the_backglass_hands_the_foreground_back_once_per_window(monkeypatch):
     only for a run the bridge started, and nothing else is ever taken."""
     pc = pytest.importorskip("padcontroller")
     monkeypatch.setattr(pc, "log", lambda s: None)
+    monkeypatch.setattr(pc, "mouse_held", lambda: False)
     b = pc.Bridge()
     b.b2s_handed = set()
     assert pc.b2s_window("B2S Backglass Server") and pc.b2s_window("B2S DMD")
@@ -7577,7 +7578,7 @@ def test_the_backglass_hands_the_foreground_back_once_per_window(monkeypatch):
     b.launch = object()
     b.attached, b.attached_t, b.ready_t = True, -1e9, -1e9          # long up: the start rule is over
     assert handed(104, lcd) and b.front_done
-    assert not handed(104, lcd)                                     # once
+    assert handed(104, lcd)                                         # PAD-1912: every later click too
     assert handed(105, "B2S Backglass Server")                      # a new backglass window
 
 
@@ -7592,6 +7593,7 @@ def test_the_started_runs_windows_are_handed_back_until_the_player_has_it(monkey
     after that the old rules: the LCD window once, never the user's windows."""
     pc = pytest.importorskip("padcontroller")
     monkeypatch.setattr(pc, "log", lambda s: None)
+    monkeypatch.setattr(pc, "mouse_held", lambda: False)
     b = pc.Bridge()
     lcd = "[rig 1: %s] beatles - Stern Spike 2 emulator (PAD-Runtime)" % pc.padlaunch.LABEL
     b.launch = object()
@@ -7612,19 +7614,62 @@ def test_the_started_runs_windows_are_handed_back_until_the_player_has_it(monkey
         assert b._hand_back_from(108, lcd)
         b._handed_back(108, lcd, False)
     assert not b._hand_back_from(108, lcd)
-    b.ready_t -= pc.FRONT_SETTLE_S + 1                              # settled: a click on it is the user's
+    b.ready_t -= pc.FRONT_SETTLE_S + 1                              # settled
     b._loading = None
-    assert not b._hand_back_from(104, lcd)
+    assert not b._hand_back_from(106, "C:\Python314\pythonw.exe", 777)  # the loading window: no more
     b.front_tries.clear()
-    b.front_done = False                                            # its first grab after the start: once
-    assert b._hand_back_from(104, lcd)
-    b._handed_back(104, lcd, False)                                 # refused: not done
+    b.front_done = False
+    assert b._hand_back_from(104, lcd)                              # PAD-1912: a click on the LCD: every time
+    b._handed_back(104, lcd, False)                                 # refused: tried again
     assert not b.front_done and b._hand_back_from(104, lcd)
     b._handed_back(104, lcd, True)
-    assert b.front_done and not b._hand_back_from(104, lcd)
+    assert b.front_done and b._hand_back_from(104, lcd)
     b.launch = None                                                 # a run it did not start: never
     b.front_done = False
     assert not b._hand_back_from(104, lcd)
+
+
+def test_a_click_on_the_games_window_gives_the_keyboard_back_all_game_long(monkeypatch):
+    """PAD-1912: Jim-Beam's AC/DC Remastered table played with PAD's keys
+    (the arrows flipped, Shift did nothing, the coin door keys were wrong)
+    whenever he had clicked the game's screen, and a screen laid over the
+    table took the keyboard every time it was touched. Only the first grab
+    after the start was handed back, and only for the first five minutes.
+    Now every grab of the run's own windows goes back to the player once the
+    mouse is let go (a drag or a resize still works), all game long, from
+    the quarter-second focus watch; the user's other windows never."""
+    pc = pytest.importorskip("padcontroller")
+    monkeypatch.setattr(pc, "log", lambda s: None)
+    lcd = "[rig 7: %s] ac_dc_remastered - Stern Spike 3 emulator" % pc.padlaunch.LABEL
+    held = [False]
+    monkeypatch.setattr(pc, "mouse_held", lambda: held[0])
+    clock = [1000.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: clock[0])
+    b = pc.Bridge()
+    b.launch = object()
+    b.attached, b.attached_t, b.ready_t = True, 100.0, 100.0       # up for a quarter hour
+    b.front_done = True                                             # its first grab long handed back
+    held[0] = True                                                  # dragging it: left alone
+    assert not b._hand_back_from(104, lcd)
+    held[0] = False
+    assert not b._hand_back_from(104, lcd)                          # just let go
+    clock[0] += b.MOUSE_SETTLE_S + 0.01
+    assert b._hand_back_from(104, lcd)                              # then back to the player
+    assert not b._hand_back_from(103, "Untitled - Notepad")
+    b.launch = None                                                 # a run it did not start: never
+    assert not b._hand_back_from(104, lcd)
+
+    # the focus watch calls the hand-back when the game's window is in front
+    b.launch = object()
+    calls = []
+    monkeypatch.setattr(b, "_keep_player_front", lambda: calls.append(1))
+    monkeypatch.setattr(b, "_release_buttons", lambda: None)
+    monkeypatch.setattr(pc, "kit_window_in_front", lambda: True)
+    if sys.platform == "win32":
+        import ctypes
+        monkeypatch.setattr(ctypes.windll.user32, "GetForegroundWindow", lambda: 0)
+        b._watch_focus()
+        assert calls == [1] and b._player_front is False
 
 
 def _fake_win32com(monkeypatch, objects):

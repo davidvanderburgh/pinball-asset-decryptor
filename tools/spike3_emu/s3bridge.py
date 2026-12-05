@@ -748,7 +748,8 @@ def main():
             log.write("# padled: not published (%s)\n" % e)
     try:
         import s3rules
-        br.rules = s3rules.Rules(br.sw, log, fire=leds.fire if leds else None)
+        br.rules = s3rules.Rules(br.sw, log, fire=leds.fire if leds else None,
+                                  drive=leds.drive if leds else None)
     except Exception as e:                                 # noqa: BLE001
         log.write("# [rule] no rule model (%s): ruled coils never fire\n" % e)
     ws_nodes, ws_said = ws2812_nodes(), set()

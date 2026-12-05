@@ -91,6 +91,20 @@ def test_the_le_car_is_solid_where_it_stops():
 
 
 @pytest.mark.parametrize("t", ["john_wick_le", "john_wick_pro"])
+def test_every_part_of_the_car_counts(t):
+    # Mike: "every part of the car should register a hit like a bash toy"
+    m = load(t)
+    home = m["retrofit_items"]["PadCarHome"]
+    assert home["clone"] == "car" and home["at"] == [490.4, 386.6]
+    assert home["fields"] == {"CLDR": 1, "TVIS": 0, "ISTO": 0, "HTEV": 1}   # where the car sits
+    sw = m["switches"]["PadCarHome"]
+    assert sw["id"] == 77 and "Fx_crash3" in sw["also"]
+    assert "Sub PadCarHome_Hit" in marks(m)
+    if t == "john_wick_le":   # it gives way to the out copy while the car is out
+        assert "PadCarHome.Collidable = Not outside" in sub(m["extra_vbs"], "PadCarTimer_Timer")
+
+
+@pytest.mark.parametrize("t", ["john_wick_le", "john_wick_pro"])
 def test_the_flashes_are_round_bulb_halos(t):
     lights = load(t)["retrofit_lights"]["lights"]
     names = FLASHES + (["PadLowerLeftSpotlight"] if t == "john_wick_le" else [])

@@ -1,9 +1,9 @@
 # What the game sends each JJP board, and what it expects back
 
-Read out of the shipping Wonka game (3.03) and its kernel modules (Wonka image,
-`/lib/modules/5.13.0-40-generic/extra/jjp_*.ko`) for PAD-1925.  What is proven
-and what is not is marked; the byte-level layouts of the mechanism boards need
-a live run with the key attached (see "Still to measure").
+Read out of the shipping Wonka game (3.03), its kernel modules (Wonka image,
+`/lib/modules/5.13.0-40-generic/extra/jjp_*.ko`) and a live run for PAD-1925.  What is proven
+and what is not is marked.  Wonka never talks to the stepper, LilyPad, ACC,
+TOP or TOP2 boards (see the census below).
 
 ## The boards are frame pipes, nothing more
 
@@ -49,7 +49,33 @@ game writes the frame about every millisecond and does the timing itself.
   the gobstopper is `switch_gobstopper_disc_home`, an ordinary switch in the IN
   frame (the mech bytes 20-36).
 
-## Stepper boards (from the game's symbols; the bytes still need a live run)
+## What Wonka actually drives (live census, key attached, PAD-1925)
+
+An 8-minute recorded run on the rig: attract, coin-up, start, plunge, target
+hits.  All 16 stepper and 16 LilyPad nodes and the TOP2 node were up, and the
+game ran normally.
+
+- **The game only talked to the IO and LED boards.**  It held `/dev/jjpio100`
+  and `/dev/jjpled100` open and wrote about 387,000 frames to each, one every
+  1.2 ms.  It never opened a stepper, LilyPad or TOP2 node, and wrote nothing
+  to ACC, CAB or TOP.  The stepper and LilyPad code is in the game but unused
+  on Wonka, so it has no frame layout to measure here.
+- **Wonka's stepper is four IO bits.**  `Stepper Motor Drive #1..#4` are IO
+  byte 5, bits 0-3.  The game walks an 8-phase half-step sequence (bit i =
+  drive #(i+1)):
+
+      0001 0101 0100 0110 0010 1010 1000 1001   ('+' direction)
+
+  It moves at about 490 half-steps/s (one phase every 2 ms) and leaves the last
+  phase energised when it stops.  At power-up it took a short '+' run, then a
+  14-second '-' run, which is homing.  `jjpblock.stepper_state()` decodes this
+  into moving / direction / half-steps per second / held, and `jjpblock.py
+  state` prints it.
+- **Duties measured** (bits high per 32 writes, the game's k/32): Trough VUK
+  16/32 while held, Gobstopper Motor 3/32, flipper holds 16/32, Ramp Lower
+  Diverter 5-6/32.  Optional Topper and the Start Button Light sit on.
+
+## Stepper boards (from the game's symbols; Wonka does not use them)
 
 Up to 16 boards, each with its motors.  The game talks to each through comm
 pages (`jjpe_cb_stepper_NN_*`, 96 bytes each), one per kind of message:
@@ -135,11 +161,11 @@ the drivers' own publish code, so the timing, decoder and unit rows read just
 as they did live.  Replay will not write into a block a running game is
 using, unless you pass `--force`.
 
-## Still to measure (needs the key attached, and a live run)
+## Still to measure
 
-- The byte layout inside a stepper board's OUT frame (which bytes carry
-  motor, target, speed, direction) and inside its IN reply (step, speed, home
-  and limit bits).  Record a run with `JJP_MECH_NODES` set and compare the
-  frames against the motion commands in the game's log.
-- The same for the LilyPad, ACC, TOP and TOP2 frames.
-- A servo survey across the other titles.
+- The stepper-board, LilyPad, ACC, TOP and TOP2 frame layouts.  Wonka sends
+  them nothing (see the census above), so this needs a title that uses them.
+  Record it with `JJP_MECH_NODES` set and compare the frames with the game's
+  motion commands.
+- A servo survey across the other titles.  None is unpacked on this machine
+  yet.

@@ -353,6 +353,50 @@ class Block:
         return (t, kind, board, unit, data[:n])
 
 
+# A stepper driven straight off four IO bits (Wonka: coil_motor_stepper_1..4 =
+# IO byte 5 bits 0-3).  Measured on the rig (PAD-1925): the game walks this
+# 8-phase half-step sequence, bit i = Stepper Motor Drive #(i+1), about one
+# phase every 2 ms while it moves, and leaves the last phase energised when it
+# stops.  The board has no stepper logic; the game does it all.
+STEPPER_PHASES = (0b0001, 0b0101, 0b0100, 0b0110, 0b0010, 0b1010, 0b1000, 0b1001)
+STEPPER_IO = ((BOARD_IO, 5, 0),)          # (board, frame byte, first bit)
+STEPPER_STOPPED_US = 250000
+
+
+def stepper_state(block, board, fb, shift=0, now=None):
+    """Decode an IO-driven stepper from its four bits.
+
+    Returns {'nibble', 'phase' (index into STEPPER_PHASES or None), 'moving',
+    'direction' ('+' = the order of STEPPER_PHASES, '-' = reverse, None),
+    'steps_per_s' (half-steps, None when stopped), 'energised'}."""
+    now = now_us() if now is None else now
+    nib = (block.buf[OFF_OUT + board * FRAME_LEN + fb] >> shift) & 0xf
+    phase = STEPPER_PHASES.index(nib) if nib in STEPPER_PHASES else None
+    hist = [block.history(board, fb, shift + i) for i in range(4)]
+    seq = [sum(hist[i][j] << i for i in range(4)) for j in range(len(hist[0]))]
+    steps = 0
+    prev = None
+    for v in seq:
+        if v not in STEPPER_PHASES:
+            prev = None
+            continue
+        p = STEPPER_PHASES.index(v)
+        if prev is not None and p != prev:
+            d = (p - prev) % 8
+            steps += {1: 1, 2: 1, 6: -1, 7: -1}.get(d, 0)
+        prev = p
+    ages = [(now - block.out_timing(board, rise_index(fb, shift + i))[0]) & M32
+            for i in range(4)]
+    moving = bool(steps) and max(ages) < STEPPER_STOPPED_US
+    rate = None
+    if moving and max(ages) > min(ages):
+        # each bit rises once per 8 half-steps, two half-steps apart
+        rate = 6e6 / (max(ages) - min(ages))
+    return {'nibble': nib, 'phase': phase, 'moving': moving,
+            'direction': ('+' if steps > 0 else '-') if moving else None,
+            'steps_per_s': rate, 'energised': nib != 0}
+
+
 def state_lines(block, now=None):
     """Every OUT bit that is not off, decoded, and each mechanism unit's last
     frame: what `jjpblock.py state` prints."""
@@ -370,6 +414,19 @@ def state_lines(block, now=None):
                     ('duty %.0f%%' % (st['duty'] * 100))
                 lines.append('%-5s byte %2d bit %d  %-5s %s'
                              % (BOARD_NAMES[b], fb, bit, st['state'], extra))
+    for b, fb, shift in STEPPER_IO:
+        if not any(block.buf[OFF_OUT_RISE + b * OUT_BITS + rise_index(fb, shift + i)]
+                   for i in range(4)):
+            continue
+        s = stepper_state(block, b, fb, shift, now)
+        if s['moving']:
+            what = 'moving %s  %.0f half-steps/s' % (s['direction'],
+                                                    s['steps_per_s'] or 0)
+        else:
+            what = 'stopped, ' + ('held at phase %s' % s['phase']
+                                  if s['energised'] else 'off')
+        lines.append('%-5s byte %2d bits %d-%d  stepper %s'
+                     % (BOARD_NAMES[b], fb, shift, shift + 3, what))
     for kind, name in ((UNIT_LILY, 'lily'), (UNIT_STEP, 'step')):
         for u in range(UNIT_MAX):
             n = block.unit_writes(kind, u)

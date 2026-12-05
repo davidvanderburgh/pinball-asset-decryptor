@@ -55,13 +55,17 @@ esac
 
 modprobe cuse 2>/dev/null
 for spec in $BOARDS; do
-    name=${spec%%:*}; rest=${spec#*:}; board=${rest%%:*}; unit=0
-    [ "$rest" != "$board" ] && unit=${rest#*:}
+    name=${spec%%:*}; rest=${spec#*:}; board=${rest%%:*}
+    # --unit only for a LilyPad / stepper node.  A daemon built before
+    # PAD-1925 refuses the option outright, and /var/tmp/jjpcuse is shared by
+    # every branch's runs, so the base boards must start with either build.
+    unitopt=
+    [ "$rest" != "$board" ] && unitopt="--unit=${rest#*:}"
     if [ -e "/dev/$name" ]; then
         echo "/dev/$name already present - skipping"
         continue
     fi
-    setsid "$BIN" --name="$name" --board="$board" --unit="$unit" -f \
+    setsid "$BIN" --name="$name" --board="$board" $unitopt -f \
         >>/var/tmp/jjpcuse_$name.log 2>&1 &
 done
 

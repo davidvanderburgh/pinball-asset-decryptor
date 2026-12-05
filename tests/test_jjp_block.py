@@ -256,3 +256,32 @@ def test_state_lines_name_what_is_moving():
     lines = jb.state_lines(blk, seq[-1][2])
     assert any(l.startswith("io    byte  5 bit 2  hold") for l in lines)
     assert any(l.startswith("step3  2 writes") for l in lines)
+
+
+def _stepper_run(order, t0=1000000, frames=200):
+    """IO frames every 1 ms, the stepper (byte 5 bits 0-3) one phase per 2 ms."""
+    blk = jb.Block(bytearray(jb.SHM_SIZE))
+    blk.init()
+    f = bytearray(64)
+    for j in range(frames):
+        f[5] = jb.STEPPER_PHASES[order[(j // 2) % 8]]
+        blk.out_publish(jb.BOARD_IO, 0, f, t0 + j * 1000)
+    return blk, t0 + frames * 1000
+
+
+def test_io_stepper_direction_rate_and_stop():
+    fwd, now = _stepper_run(list(range(8)))
+    s = jb.stepper_state(fwd, jb.BOARD_IO, 5, 0, now)
+    assert s['moving'] and s['direction'] == '+'
+    assert abs(s['steps_per_s'] - 500) < 30
+    rev, now = _stepper_run(list(range(7, -1, -1)))
+    s = jb.stepper_state(rev, jb.BOARD_IO, 5, 0, now)
+    assert s['moving'] and s['direction'] == '-'
+    # stopped: the last phase stays energised, nothing rises any more
+    f = bytearray(fwd.out_frame(jb.BOARD_IO))
+    for j in range(40):
+        fwd.out_publish(jb.BOARD_IO, 0, f, now + j * 1000)
+    s = jb.stepper_state(fwd, jb.BOARD_IO, 5, 0, now + 400000)
+    assert not s['moving'] and s['energised'] and s['phase'] is not None
+    assert any('stepper stopped, held at phase' in ln
+               for ln in jb.state_lines(fwd, now + 400000))

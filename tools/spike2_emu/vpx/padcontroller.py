@@ -342,6 +342,18 @@ def kit_window_in_front():
         return False
 
 
+def mouse_held():
+    """Whether a mouse button (left, right, middle) is down right now."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        return any(u.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
 def at_reset_spot(rect):
     """Where WSLg puts a window back: the screen's top-left corner."""
     return rect[0] <= 0 and rect[1] <= 0
@@ -3295,6 +3307,10 @@ class Bridge:
         if getattr(self, "_player_front", True) and not front:
             self._release_buttons()
         self._player_front = front
+        if not front and self.launch is not None and kit_window_in_front():
+            # PAD-1912: the game's own window took the keyboard (a click on
+            # it): back to the player once the mouse is let go, all game long
+            self._keep_player_front()
 
     #: the kit's windows a started run opens, by the word in their title,
     #: and the kit setting that places each
@@ -3617,8 +3633,13 @@ class Bridge:
         """Whether the window in front is one whose grab is undone. The
         started run's own windows (the LCD window, the loading window): every
         time while it starts (_starting) - the loading window by its process
-        (Tk's windows are not all titled) - and the LCD window's first grab
-        after that once. THE BACKGLASS (PAD-893): PADSPIKE2.vbs starts
+        (Tk's windows are not all titled) - and after that the LCD window's
+        (and the playfield window's) every grab too, once no mouse button is
+        held (PAD-1912: Jim-Beam's AC/DC played with PAD's keys - the arrows
+        flipped, Shift did nothing - whenever he had clicked the game's
+        screen, and a screen laid over the table took the keyboard each time
+        it was touched; a drag or a resize still works, the hand-back waits
+        for the button to come up). THE BACKGLASS (PAD-893): PADSPIKE2.vbs starts
         B2S.Server from LoadVPM, and its window takes the foreground as it
         opens; B2S hands it back only to a VISIBLE "Visual Pinball Player"
         window, at the moment it shows and 2 s later (formBackglass.vb
@@ -3636,7 +3657,20 @@ class Bridge:
         loading = getattr(self, "_loading", None)
         if self._starting() and (padlaunch.LABEL in title or (pid and loading and pid == loading.pid)):
             return True
-        return not self.front_done and padlaunch.LABEL in title
+        return padlaunch.LABEL in title and self._mouse_settled()
+
+    #: PAD-1912: how long the mouse buttons are up before a click on the
+    #: game's own window gives the keyboard back to Visual Pinball
+    MOUSE_SETTLE_S = 0.3
+
+    def _mouse_settled(self):
+        """No mouse button held, and none for MOUSE_SETTLE_S: a click, a
+        drag or a resize of the game's window is over."""
+        now = time.monotonic()
+        if mouse_held():
+            self._mouse_down_t = now
+            return False
+        return now - getattr(self, "_mouse_down_t", -1e9) >= self.MOUSE_SETTLE_S
 
     def _handed_back(self, fg, title, ok):
         """Marks a hand-back: a refused one is tried again next second, a
@@ -3648,7 +3682,7 @@ class Bridge:
         if b2s_window(title):
             self.b2s_handed.add(fg)
         elif padlaunch.LABEL in title:
-            self.front_done = True       # after the start, a click on the LCD window is the user's own
+            self.front_done = True       # handed back once (PAD-1912: and again at every later click)
 
     def _poll_once(self):
         if self.slots:

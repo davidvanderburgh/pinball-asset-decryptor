@@ -106,7 +106,8 @@ import os, re
 # Derive the out_changes offset from jjpshm.h so this mirror can never drift
 # from the struct - the rig's one-definition rule.  Layout: magic+version+pid
 # (12) + in_frame(FRAME_LEN) + out(BOARD_COUNT*FRAME_LEN), then everything this
-# zeroes: out_changes, the per-bit out_rise counters, read_count, write_count.
+# zeroes: out_changes, the per-bit out_rise counters, read_count, write_count,
+# and (JJP4) the per-page LED counters and page frames.
 # in_frame is deliberately NOT touched - it is the machine's resting state and
 # zeroing it jams every cabinet switch (see jjpshm.h).
 h = open(os.environ["JJPSHM"]).read()
@@ -116,7 +117,9 @@ names = [n.split('=')[0].strip()
          if n.strip()]
 boards = names.index('JJP_BOARD_COUNT')
 off = 12 + frame + boards * frame
-tail = boards * 4 + boards * frame * 8 + 8
+pages = int(re.search(r'JJP_LED_PAGES\s+(\d+)', h).group(1))
+tail = (boards * 4 + boards * frame * 8 + 8
+        + boards * pages * 4 + boards * pages * frame)
 try:
     f = open(os.environ["SHMDEV"], 'r+b')
     f.seek(off); f.write(bytes(tail))

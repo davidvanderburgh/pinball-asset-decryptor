@@ -9,15 +9,20 @@
 #ifndef JJPSHM_H
 #define JJPSHM_H
 
+#include <stddef.h>
+
 #define JJP_SHM_DEFAULT_NAME "/jjp_switches"
-/* "JJP3".  Bumped whenever the layout changes, so a stale block from an older
+/* "JJP4".  Bumped whenever the layout changes, so a stale block from an older
  * build REINITIALISES instead of being read at the wrong offsets:
  *   JJP1 -> JJP2  the IN region grew from the 16-byte matrix to the whole frame
  *   JJP2 -> JJP3  per-OUT-bit rising-edge counters (out_rise), and the direct
  *                 region now idles at 0xff rather than 0 (polarity, below)
+ *   JJP3 -> JJP4  the last frame of every LED PAGE (led_pages) and a write
+ *                 counter per page (led_page_count), appended at the end so
+ *                 every older offset stays where it was
  */
-#define JJP_SHM_MAGIC   0x4a4a5033u          /* "JJP3" */
-#define JJP_SHM_VERSION 3
+#define JJP_SHM_MAGIC   0x4a4a5034u          /* "JJP4" */
+#define JJP_SHM_VERSION 4
 
 /* Board ids.  Order is ours, not JJP's - it only indexes our own out[] rows. */
 enum {
@@ -79,6 +84,17 @@ enum {
  */
 #define JJP_DIRECT_IDLE       0xff
 
+/* LED boards write 64-byte PAGES: bytes 0..62 are the payload (RGB triplets,
+ * full scale 0x80) and byte 63 is the page id, 0x80 | page number.  The game
+ * cycles about 11 pages some 2,000 times a second, so the single out[] frame
+ * per board only ever holds whichever page came last, and a reader saw one
+ * page per look.  led_pages keeps the last frame of EVERY page instead, so one
+ * read of the block is the whole LED state.  32 slots is room to spare: the
+ * most any title has been seen to use is 11 per board. */
+#define JJP_LED_PAGES         32
+#define JJP_LED_PAGE_FLAG     0x80
+#define JJP_LED_PAYLOAD       63
+
 struct jjp_shm {
     unsigned int magic;
     unsigned int version;
@@ -121,6 +137,13 @@ struct jjp_shm {
 
     volatile unsigned int read_count;
     volatile unsigned int write_count;
+
+    /* JJP4.  Per LED page: how many times the game has written it (wrapping),
+     * then its last 64-byte frame, id byte included.  A page whose counter is
+     * still 0 has never been written.  Only the LED-type boards (not IO, not
+     * CAB) are recorded; see jjp_led_page_store(). */
+    volatile unsigned int led_page_count[JJP_BOARD_COUNT][JJP_LED_PAGES];
+    volatile unsigned char led_pages[JJP_BOARD_COUNT][JJP_LED_PAGES][JJP_FRAME_LEN];
 };
 
 /* (frame byte, bit NUMBER 0..7) -> index into one board's out_rise row. */
@@ -136,6 +159,32 @@ static inline void jjp_in_frame_idle(volatile unsigned char *f)
         f[i] = (i >= JJP_DIRECT_FIRST_BYTE
                 && i < JJP_DIRECT_FIRST_BYTE + JJP_DIRECT_BYTES)
                ? JJP_DIRECT_IDLE : 0;
+}
+
+/* Keep one OUT frame in its LED page slot, if it is an LED page.  Both
+ * writers (the LD_PRELOAD shim and the CUSE daemon) call this, so the rule for
+ * what counts as a page lives in one place.  IO and CAB frames are coil and
+ * switch traffic, never pages, and are skipped; so is anything whose last byte
+ * lacks the 0x80 page flag or names a page past JJP_LED_PAGES. */
+static inline void jjp_led_page_store(struct jjp_shm *s, int board,
+                                      const unsigned char *frame, size_t n)
+{
+    unsigned char id;
+    unsigned int page;
+    int i;
+    if (!s || board < 0 || board >= JJP_BOARD_COUNT
+        || board == JJP_BOARD_IO || board == JJP_BOARD_CAB
+        || n < JJP_FRAME_LEN)
+        return;
+    id = frame[JJP_FRAME_LEN - 1];
+    if (!(id & JJP_LED_PAGE_FLAG))
+        return;
+    page = id & (unsigned char)~JJP_LED_PAGE_FLAG;
+    if (page >= JJP_LED_PAGES)
+        return;
+    for (i = 0; i < JJP_FRAME_LEN; i++)
+        s->led_pages[board][page][i] = frame[i];
+    s->led_page_count[board][page]++;
 }
 
 #endif /* JJPSHM_H */

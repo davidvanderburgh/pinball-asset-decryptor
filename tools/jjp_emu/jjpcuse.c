@@ -168,6 +168,9 @@ static void jjp_write(fuse_req_t req, const char *buf, size_t size, off_t off,
             }
             dst[i] = now;
         }
+        /* And the page slot, so a reader gets every LED page, not just the
+         * one that happened to come last (JJP4). */
+        jjp_led_page_store(g_shm, g_board, (const unsigned char *)buf, n);
         g_shm->write_count++;
     }
     fuse_reply_write(req, size);            /* the driver clamps, never fails */

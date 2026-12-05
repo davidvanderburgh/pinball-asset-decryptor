@@ -438,6 +438,21 @@ def _clean_name(text, most):
     return " ".join(text.split())[:most].strip()
 
 
+def untouched(project):
+    """Simon (2026-12-05): True when the project's Service menu was never laid out, ticked or cleared (the Service menu
+    tab then starts it on the Example layout)."""
+    if not project:
+        return False
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: leave it alone
+        return False
+    if not isinstance(raw, dict):
+        return raw is None
+    return not (any(k in raw for k in ("pages", "home", "machine", "cleared")) or raw.get("on") or raw.get("coop"))
+
+
 def load(project):
     """``{"order": [...], "on": [...], "coop": bool, "pages": [...], "names": {...}}`` from the project's sidecar
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it

@@ -319,6 +319,15 @@ class ServiceMenuTab(TabService):
         if isinstance(lay, dict):
             lay = dict(lay, rev=rid)
         self.set(reading=False, why=why, menu=menu, layout=lay)
+        # Simon (2026-12-05: what to show when nothing is set: "Answer is Example", and "Rows are fine" - each setting
+        # whose feature is not set up goes on the card as a stand-in row): a project that never laid the menu out and has
+        # nothing switched on starts with the Example layout, once (Clear empties it for good)
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if (isinstance(lay, dict) and lay.get("on") and project and SM.untouched(project)
+                and not any(r.get("on") for r in (self.get("settings") or []))):
+            self.log("[service menu] nothing was set up yet, so the menu starts with the Example layout")
+            self.example_pages()
 
     # -- Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the
     # character limits you define" - the pages under Custom Code and the names, the owner's -------------------------

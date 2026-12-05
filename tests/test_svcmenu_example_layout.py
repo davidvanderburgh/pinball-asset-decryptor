@@ -136,3 +136,29 @@ def test_a_folder_let_go_on_empty_space_goes_beside_the_nearest_folder():
     assert js.count("spaceAt(e.clientX - r.left, e.clientY - r.top)") == 2       # dragover shows it, drop does it
     assert '"before" : "after"' in js
     assert "e.preventDefault(); e.stopPropagation();       // the map's own empty-space drop" in js
+
+
+def test_a_project_with_nothing_set_starts_on_the_example(tmp_path):
+    """Simon (2026-12-05): what to show when nothing is set - "Answer is Example", and "Rows are fine"."""
+    import json
+    from pinball_decryptor.core import staged_changes
+
+    def proj(name, data):
+        p = tmp_path / name
+        p.mkdir()
+        if data is not None:
+            (p / ".staged_changes.json").write_text(json.dumps(data), encoding="utf-8")
+        return str(p)
+    assert SM.untouched(proj("none", None))
+    assert SM.untouched(proj("other", {"sound_modes": {}}))
+    assert SM.untouched(proj("empty", {SM.STAGED_KEY: {"names": {"x": "y"}}}))
+    assert not SM.untouched(proj("laid", {SM.STAGED_KEY: {"pages": []}}))
+    assert not SM.untouched(proj("cleared", {SM.STAGED_KEY: {"cleared": True}}))
+    assert not SM.untouched(proj("ticked", {SM.STAGED_KEY: {"on": ["boot_show"]}}))
+    assert not SM.untouched("")
+    # the tab lays it out once, after the menu is read, only with the map shown and nothing switched on
+    from pinball_decryptor.webui.tabs import svcmenu
+    import inspect
+    src = inspect.getsource(svcmenu.ServiceMenuTab._done)
+    assert "SM.untouched(project)" in src and 'not any(r.get("on")' in src and "self.example_pages()" in src
+    assert staged_changes  # imported for the sidecar's name

@@ -342,6 +342,28 @@ def kit_window_in_front():
         return False
 
 
+def is_topmost(hwnd):
+    """Whether a window is an always-on-top one (WS_EX_TOPMOST)."""
+    import ctypes
+    return bool(ctypes.windll.user32.GetWindowLongW(ctypes.c_void_p(hwnd), -20) & 0x8)
+
+
+def window_above(a, b):
+    """Whether window `a` is above window `b` in the z-order: `a` is met
+    walking up from `b` (GW_HWNDPREV)."""
+    import ctypes
+    u = ctypes.windll.user32
+    u.GetWindow.restype = ctypes.c_void_p
+    h = b
+    for _ in range(4096):
+        h = u.GetWindow(ctypes.c_void_p(h), 3)
+        if not h:
+            return False
+        if h == a:
+            return True
+    return False
+
+
 def mouse_held():
     """Whether a mouse button (left, right, middle) is down right now."""
     if sys.platform != "win32":
@@ -3311,6 +3333,47 @@ class Bridge:
             # PAD-1912: the game's own window took the keyboard (a click on
             # it): back to the player once the mouse is let go, all game long
             self._keep_player_front()
+        self._keep_on_top()
+
+    def _keep_on_top(self):
+        """PAD-1912: the started run's windows that are set on top (the LCD
+        window unless the tab's Always on top is off, the virtual playfield
+        when its setting asks) are kept above Visual Pinball's playfield
+        ALL GAME. They were raised once as they opened, but the player's
+        window is an always-on-top one too, and each time it takes the
+        foreground back (a click on the game's screen, _keep_player_front)
+        it lands above them: Jim-Beam's game screen, laid half over the
+        table, went behind it. Put back on top, without the keyboard, the
+        moment the player is above one of them; never while a mouse button
+        is held (a drag), and never for a run this bridge did not start."""
+        if sys.platform != "win32" or self.launch is None or mouse_held():
+            return
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            if not hasattr(self, "_on_top"):
+                kit = padlaunch.kit_load()
+                self._on_top = {k: bool((kit.get(k) or {}).get("topmost", k == "lcd"))
+                                for k, _ in self.WINDOWS
+                                if k == "lcd" or kit.get(k)}
+                self._top_hwnd = {}
+            player = getattr(self, "player_hwnd", 0) or find_player_window()
+            if not player:
+                return
+            for key, word in self.WINDOWS:
+                if not self._on_top.get(key):
+                    continue
+                hwnd = self._top_hwnd.get(key)
+                if not hwnd or not u.IsWindow(ctypes.c_void_p(hwnd)):
+                    hwnd = self._top_hwnd[key] = find_kit_window(word)
+                if not hwnd:
+                    continue
+                if is_topmost(hwnd) and not window_above(player, hwnd):
+                    continue
+                raise_window(hwnd, True)
+                log("%s window back on top of the table" % key)
+        except Exception as exc:                            # noqa: BLE001
+            log("keeping the windows on top failed: %s" % exc)
 
     #: the kit's windows a started run opens, by the word in their title,
     #: and the kit setting that places each
@@ -3618,6 +3681,7 @@ class Bridge:
             self._handed_back(fg, buf.value, ok)
             if ok:
                 log("foreground: [%s] -> the player again" % buf.value)
+                self._keep_on_top()      # PAD-1912: the player came up over them
             else:
                 log("foreground: [%s] kept it, Windows refused the player (try %d of %d)"
                     % (buf.value, self.front_tries.get(fg, 0), FRONT_TRIES))

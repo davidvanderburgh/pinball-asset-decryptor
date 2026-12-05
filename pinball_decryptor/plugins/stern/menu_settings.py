@@ -1601,10 +1601,19 @@ def ungrown(table):
             put(t2._off(count_va), struct.pack("<I", n))
             break
     home = struct.unpack_from("<H", raw, at + 20 * OWN_CATEGORY + 12)[0]
-    for p in range(n):
-        dad = struct.unpack_from("<H", raw, at + 20 * p + 12)[0]
-        if p != OWN_CATEGORY and dad != p and (dad == OWN_CATEGORY or dad >= n):
+    dads = [struct.unpack_from("<H", raw, at + 20 * p + 12)[0] for p in range(n)]
+    # PR #69 review: a folder inside a folder (Boot Menu > Flipper) is a free page under a free page the earlier
+    # Write moved - back beside page 15 too, or both stay taken and every later Write grows two more pages. A free
+    # page has no page of its own on the game's menu (free_pages), so a page under a moved one is always ours.
+    moved = set()
+    while True:
+        more = [p for p in range(n) if p not in moved and p != OWN_CATEGORY and dads[p] != p
+                and (dads[p] == OWN_CATEGORY or dads[p] >= n or dads[p] in moved)]
+        if not more:
+            break
+        for p in more:
             put(at + 20 * p + 12, struct.pack("<H", home))
+            moved.add(p)
     t3 = AdjustmentTable(bytes(raw))
     ov, _captions = retire(t3)
     for off, b in ov.items():

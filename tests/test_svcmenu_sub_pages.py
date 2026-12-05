@@ -788,3 +788,40 @@ def test_a_program_an_earlier_write_gave_folders_gets_them_again():
             undone[off:off + len(b)] = b
         g2, _blob2 = MS.page_table_grow(AdjustmentTable(bytes(undone)), _w2, grow2, seg_va + 0x8000)
         assert g2
+
+
+def test_folders_inside_a_folder_an_earlier_write_made_are_undone_too(tmp_path):
+    """PR #69 review (a round trip: Write, settings back, Write again): Flipper inside Boot Menu is a free page
+    under a free page; undoing only the pages straight under Special Settings left the inner ones taken, so every later
+    Write of the card grew more pages than the first and the game's free pages ran out."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    elf = _elf()
+    t = AdjustmentTable(elf)
+    keys = ["music_mode", "image_set", "boot_show", "boot_timer", "boot_flip"]
+    pages = SM.default_layout(keys, 3)["pages"]           # Special Settings > Boot Menu > Flipper
+    assert any(pg.get("in") not in (None, "special") for pg in pages)
+    p = _project(tmp_path, {"service_menu": {"on": ["boot_show", "boot_timer", "boot_flip"], "pages": pages}})
+    jobs = SM.arrange(p, [E._MusicModeMenu(2, ["A", "B"], _log), E._ImageSetMenu(["N", "D"], _log),
+                          E._BootShowMenu(_log), E._BootTimerMenu(_log), E._BootFlipMenu(_log)])
+    st, writes, _cat, refused = MS.plan_many(t, [j.wanted() for j in jobs])
+    assert not refused
+    raw = bytearray(elf)
+    seg_va, at_off, _gap = E._append_extension_segment(raw, 1 << 16, 4)
+    raw = bytearray(raw)
+    if len(raw) < at_off + (1 << 16):
+        raw += bytes(at_off + (1 << 16) - len(raw))
+    g_writes = {}
+    grow = MS.page_grow_of(st)
+    if grow is not None:
+        g_writes, blob = MS.page_table_grow(t, writes, grow, seg_va)
+        raw[at_off:at_off + len(blob)] = blob
+    for off, b in list(writes.items()) + list(g_writes.items()):
+        raw[off:off + len(b)] = b
+    grown = AdjustmentTable(bytes(raw))
+    assert MS.free_pages(grown) != MS.free_pages(t)              # the Write took nested free pages
+    back, undo = MS.ungrown(grown)
+    assert undo and MS.free_pages(back) == MS.free_pages(t)
+    at, n = MS._page_entries(back)
+    t_at, t_n = MS._page_entries(t)
+    parent = lambda tab, a, i: struct.unpack_from("<H", tab.data, a + 20 * i + 12)[0]   # noqa: E731
+    assert n == t_n and [parent(back, at, i) for i in range(n)] == [parent(t, t_at, i) for i in range(n)]

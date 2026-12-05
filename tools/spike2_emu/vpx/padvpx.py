@@ -400,6 +400,25 @@ def vpx_ini_path():
     return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "VPinballX", "VPinballX.ini")
 
 
+def vpx_ini_get(section="Player", path=None):
+    """The `Key = Value` lines of one section of Visual Pinball's ini, keys
+    lower-cased ({} when there is no ini yet)."""
+    path = path or vpx_ini_path()
+    out, in_sect = {}, False
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            in_sect = s[1:-1].lower() == section.lower()
+        elif in_sect and "=" in s and not s.startswith(";"):
+            k, v = s.split("=", 1)
+            out[k.strip().lower()] = v.strip()
+    return out
+
+
 def vpx_ini_set(keys, section="Player", path=None):
     """Set `keys` in a section of Visual Pinball's ini (`Key = Value` lines
     under `[Section]`), keeping everything else as it is."""

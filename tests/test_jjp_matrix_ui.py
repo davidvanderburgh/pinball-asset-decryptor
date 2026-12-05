@@ -205,15 +205,21 @@ def test_led_rgb_reads_scales_and_wraps(m, shm):
     off = m.OFF_OUT_CHANGES + m.BOARD_LED * 4
     shm.map[off:off + 4] = (1).to_bytes(4, "little")
     buf = shm.led_buffer()
-    stub = types.SimpleNamespace(lamps=[{"index": 0}, {"index": 2}])
-    # A lamp is three bytes at index*3; index 2 -> byte 6.
-    assert m.MatrixUI.led_rgb(stub, 1, buf) == (
-        m.led_level(0x10), m.led_level(0x20), m.led_level(0x30))
+    stub = types.SimpleNamespace(lamps=[{"index": 1}, {"index": 3},
+                                        {"index": 9, "channel": 3},
+                                        {"index": 3, "lamp_kind": 4}])
+    # A lamp is three bytes at (channel-1)*3 (PAD-1924); channel 3 -> byte 6,
+    # and the channel field wins over the index when both are there.
+    want = (m.led_level(0x10), m.led_level(0x20), m.led_level(0x30))
+    assert m.MatrixUI.led_rgb(stub, 1, buf) == want
+    assert m.MatrixUI.led_rgb(stub, 2, buf) == want
+    # A single-colour lamp (kind 4) is byte 2 of its triplet alone, drawn white.
+    assert m.MatrixUI.led_rgb(stub, 3, buf) == (m.led_level(0x30),) * 3
     assert m.MatrixUI.led_rgb(stub, 0, b"") == (0, 0, 0)      # empty -> black
     # A full-scale byte reaches full, and nothing exceeds it.
     shm.map[o + 0] = m.LED_FULL
     buf = shm.led_buffer()
-    big = types.SimpleNamespace(lamps=[{"index": len(buf)}])   # index*3 % n == 0
+    big = types.SimpleNamespace(lamps=[{"index": 1}])          # channel 1 -> byte 0
     assert m.MatrixUI.led_rgb(big, 0, buf)[0] == 255
 
 

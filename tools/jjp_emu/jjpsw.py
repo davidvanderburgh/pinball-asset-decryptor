@@ -1183,24 +1183,29 @@ class MatrixUI:
         lamp crossing 0x40 appeared to snap to full instead of climbing.
 
         The layout itself now has real evidence behind it.  Each lamp is three
-        bytes at index*3 in the concatenated pages, and the three are R, G, B:
+        bytes at (channel-1)*3 in the concatenated pages, and the three are R, G, B:
         during attract the general-illumination lamps read bright and warm
         (gi_left_1 -> 70 00 10), 154 of 164 placed lamps are non-zero, and each
         triplet's channels SUM to a quantised total (0x80, 0x40, 0x3f, 0x15) -
         i.e. the colour is a split of one intensity across three channels, which
         is what an RGB lamp driver looks like.
 
-        What is still NOT verified is the page ORDER (pages are concatenated by
-        id, which is an assumption) and therefore which lamp owns which triplet
-        beyond the run of them being self-consistent.  Nailing that needs a
-        correlation pass - light one lamp from the game's own test menu and
-        watch which byte moves.  The switch matrix, by contrast, WAS derived and
-        verified.
+        PAD-1924 proved the rest from the game's own render code and live
+        frames: a lamp's slot is its LED channel minus one (channel 1 is the
+        first triplet of page 0x80), pages run in id order, 21 triplets each.
+        A single-colour lamp (kind 1, 2 or 4) uses one byte of its triplet, the
+        same intensity for any colour, so it is drawn white.
         """
         if not buf:
             return 0, 0, 0
         n = len(buf)
-        base = (self.lamps[i]['index'] * 3) % n
+        lamp = self.lamps[i]
+        chan = lamp.get('channel') or lamp['index']
+        base = ((chan - 1) * 3) % n
+        mono = {1: 0, 2: 1, 4: 2}.get((lamp.get('lamp_kind') or 7) & 0x1f)
+        if mono is not None:
+            v = led_level(buf[(base + mono) % n])
+            return v, v, v
         return (led_level(buf[base]),
                 led_level(buf[(base + 1) % n]),
                 led_level(buf[(base + 2) % n]))

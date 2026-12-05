@@ -34,14 +34,26 @@ so the two paths must agree exactly - that is the proof (``compare``).
 
 LED ADDRESSES
 -------------
-The binary models the LED boards as page objects
-(``jjpe_cb_lilypad_0F_led_data_page24`` and so on) listed in per-board page
-tables (``jjpe_cb_lilypad_led_pages``, ``jjpe_cb_magsense_led_pages``,
-``jjpe_cb_top_led_pages``, ``cb_acc_led_pages``).  A lamp that points INTO one
-of those page objects has its address given by that pointer: which table (the
-board family), which board, which page, and the byte offset in the page, from
-which the RGB triplet follows.  ``led_addresses`` reads that off live memory;
-whatever it cannot place it leaves null rather than guessing.
+Proven on Wonka with the key attached (PAD-1924), from the game's own code and
+then against the frames it sent.  Every Lamp object carries its LED CHANNEL at
+offset 0x48 (on Wonka it equals the lamp index for all 216 lamps).
+``LampBuffer::render_all`` writes each lamp's colour to ``buffer + 3*channel``,
+and the LED board ("led", shim board 1) gets that buffer cut into pages of 21
+triplets (63 bytes plus the page id 0x80|page), channel 1 first.  So:
+
+    slot    = channel - 1
+    page    = slot // 21          (page id 0x80 | page)
+    triplet = slot % 21           (bytes 3*triplet .. +2 of the page)
+
+The kind (offset 0x38, low 5 bits) picks what goes in the triplet.  Kind 7 is
+an RGB lamp: bytes R, G, B.  Kinds 1, 2 and 4 are single-colour lamps: the
+mean of R, G and B in byte 0, 1 or 2 alone.  Checked live: 2,518,755 lamp
+readings against the frames on board 1, 21 misses, all at the edge of the
+sampling window.
+
+The lilypad / magsense / top / acc page objects (``jjpe_cb_lilypad_0F_led_
+data_page24`` ...) are a different board family and carry no lamp data on
+Wonka: their frame bytes stay zero and no lamp points into them.
 """
 
 import json
@@ -56,6 +68,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SWITCH_SIZE = 104
 COIL_SIZE = 80
 LAMP_SIZE = 88
+LAMP_CHANNEL_OFF = 0x48        # u32 LED channel (LampBuffer::render_all)
+LED_BOARD = 'led'              # the shim's board 1
+LED_PAGE_TRIPLETS = 21         # 63 data bytes per page
+LED_PAGE_COUNT = 32            # JJP_LED_PAGES in jjpshm.h
+MONO_BYTE = {1: 0, 2: 1, 4: 2}  # single-colour kind -> its byte in the triplet
 
 #: The Switch object's constant at offset 48 - a default, the same on every
 #: switch of every title seen (Wonka, Guns N' Roses).
@@ -181,6 +198,28 @@ def symbol_tables(elf, names):
     return out
 
 
+def with_live_pointers(tables, mem):
+    """Each table's pointers on disk plus any the running game put there.
+
+    The game edits some tables as it starts: on Wonka, hook_lamp_table swaps
+    ten Wonkavator lamps (not on the LED board, channel 0) for placeholder
+    lamps holding channels 193-202.  Both sets are real objects, so keep both.
+    """
+    if mem is None:
+        return tables
+    out = []
+    for addr, ptrs in tables:
+        try:
+            raw = mem.read(addr, 8 * len(ptrs))
+        except (OSError, ValueError, OverflowError):
+            raw = b''
+        live = struct.unpack('<%dQ' % (len(raw) // 8), raw[:len(raw) // 8 * 8])
+        seen = set(ptrs)
+        out.append((addr, list(ptrs) + [p for p in live
+                                         if p and p not in seen and not seen.add(p)]))
+    return out
+
+
 def has_device_symbols(elf):
     return 'switch_table' in elf.syms
 
@@ -189,10 +228,10 @@ def has_device_symbols(elf):
 # Live: object signatures
 # --------------------------------------------------------------------------
 
-_NAME_OK = re.compile(rb'^[\x20-\x7e]{2,63}$')
+_NAME_OK = re.compile(rb'^[\x20-\x7e]{1,63}$')
 
 
-def read_name(mem, ptr):
+def read_name(mem, ptr, min_len=2):
     """The ASCII name at ptr, or None if ptr does not point at one."""
     if not ptr or ptr & 0xffff000000000000:
         return None
@@ -203,7 +242,7 @@ def read_name(mem, ptr):
     if not b:
         return None
     z = b.find(b'\0')
-    if z < 2:
+    if z < min_len:
         return None
     s = b[:z]
     return s.decode('ascii') if _NAME_OK.match(s) else None
@@ -254,7 +293,8 @@ def is_lamp(mem, b):
         return False
     if (x, y) != (x2, y2):
         return False
-    return read_name(mem, struct.unpack_from('<Q', b, 48)[0]) is not None
+    # One character is a real lamp name: Wonka's lp_factory_tour_start is "!".
+    return read_name(mem, struct.unpack_from('<Q', b, 48)[0], min_len=1) is not None
 
 
 SIGNATURES = (
@@ -298,12 +338,13 @@ def find_devices(elf, mem, use_symbols=None):
     if use_symbols is None:
         use_symbols = has_device_symbols(elf)
     if use_symbols:
-        tables = symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES)
+        tables = with_live_pointers(
+            symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES), mem)
         source = 'symbols'
     else:
         tables, source = [], 'scan'
         if not segment_encrypted(elf):
-            tables = pointer_runs(elf)
+            tables = with_live_pointers(pointer_runs(elf), mem)
         found = classify(mem, tables)
         if not found['switch']:
             # Nothing readable on disk (an encrypted data segment): the same
@@ -376,6 +417,7 @@ def decode_lamp(mem, elf, p):
         'x_in': round(x, 4), 'y_in': round(y, 4),
         'lamp_kind': struct.unpack_from('<I', b, 56)[0],
         'seq': struct.unpack_from('<I', b, 68)[0],
+        'channel': struct.unpack_from('<I', b, LAMP_CHANNEL_OFF)[0],
         'placed': not (x == 0.0 and y == 0.0),
         # The whole object and the block it points at, so a later pass can
         # finish decoding it without another live run.
@@ -426,41 +468,45 @@ def led_page_objects(elf):
     return objs
 
 
-def led_addresses(mem, lamps, pages):
-    """For each lamp, the LED page object one of its pointers lands in.
+def lamp_channel(lamp):
+    """The lamp's LED channel: decoded, or read back out of its saved bytes."""
+    ch = lamp.get('channel')
+    if ch is None and len(lamp.get('raw') or '') >= 2 * (LAMP_CHANNEL_OFF + 4):
+        ch = struct.unpack_from('<I', bytes.fromhex(lamp['raw']), LAMP_CHANNEL_OFF)[0]
+    return ch
 
-    Looks at every aligned 8-byte word of the lamp object and of the block it
-    points at (offset 80).  {lamp addr: {family, board, page, offset}}; a lamp
-    with no such pointer is left out - never guessed.
+
+def lamp_led_address(channel, lamp_kind=7):
+    """Where a lamp's colour sits in the LED board's pages (see LED ADDRESSES).
+
+    None for channel 0 or a channel past the board's last page.
     """
-    spans = sorted((o['addr'], o['addr'] + o['size'], o) for o in pages)
-
-    def hit(v):
-        lo, hi = 0, len(spans)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if spans[mid][0] <= v:
-                lo = mid + 1
-            else:
-                hi = mid
-        if lo and spans[lo - 1][0] <= v < spans[lo - 1][1]:
-            s, _e, o = spans[lo - 1]
-            return o, v - s
+    if not channel or channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
         return None
+    page, triplet = divmod(channel - 1, LED_PAGE_TRIPLETS)
+    kind = (lamp_kind or 0) & 0x1f
+    if kind in MONO_BYTE:
+        colour, used = 'mono', [MONO_BYTE[kind]]
+    elif kind == 7:
+        colour, used = 'rgb', [0, 1, 2]
+    else:
+        colour, used = None, None           # a kind not seen live yet
+    return {'board': LED_BOARD, 'channel': channel, 'page': page,
+            'page_id': 0x80 | page, 'triplet': triplet, 'byte': 3 * triplet,
+            'colour': colour, 'colour_bytes': used, 'proof': 'channel'}
 
+
+def led_addresses(mem, lamps, pages=None):
+    """{lamp addr: address} for every lamp with an LED channel.
+
+    ``mem`` and ``pages`` are kept for the callers; the address comes from the
+    lamp's own channel field, which decode_lamp already read.
+    """
     out = {}
     for l in lamps:
-        blobs = [bytes.fromhex(l.get('raw', '')), bytes.fromhex(l.get('heap_raw', ''))]
-        for blob in blobs:
-            for i in range(0, len(blob) - 7, 8):
-                h = hit(struct.unpack_from('<Q', blob, i)[0])
-                if h:
-                    o, off = h
-                    out[l['addr']] = {'family': o['family'], 'board': o['board'],
-                                      'page': o['page'], 'offset': off}
-                    break
-            if l['addr'] in out:
-                break
+        a = lamp_led_address(lamp_channel(l), l.get('lamp_kind'))
+        if a:
+            out[l['addr']] = a
     return out
 
 
@@ -586,18 +632,21 @@ def build_devices(dump, title=None, led_addr=None, source=None):
 
     def led(l):
         x, y = _px(cal, l['x_in'], l['y_in']) if l.get('placed') else (None, None)
-        a = led_addr.get(l.get('addr'))
+        a = led_addr.get(l.get('addr')) or lamp_led_address(
+            lamp_channel(l), l.get('lamp_kind'))
         rec = {
             'name': l.get('symbol') or None, 'label': l.get('name', ''),
             'index': l.get('index'), 'x_in': l.get('x_in'), 'y_in': l.get('y_in'),
             'x': x, 'y': y, 'placed': bool(l.get('placed')),
-            'board': None, 'page': None, 'triplet': None, 'address': None,
+            'board': None, 'channel': None, 'page': None, 'page_id': None,
+            'triplet': None, 'byte': None, 'colour': None,
+            'colour_bytes': None, 'address': None,
         }
         if a:
-            rec.update({'board': f"{a['family']}_{a['board']:02x}",
-                        'page': a['page'], 'byte': a['offset'],
-                        'triplet': a.get('triplet'),
-                        'address': a.get('proof', 'pointer')})
+            rec.update({k: a[k] for k in ('board', 'channel', 'page', 'page_id',
+                                          'triplet', 'byte', 'colour',
+                                          'colour_bytes')})
+            rec['address'] = a['proof']
         return rec
 
     switches = [sw(s) for s in dump.get('switches', [])]
@@ -742,7 +791,7 @@ def main(argv=None):
             json.dump(res, fh, indent=1)
         print(f"{a.out}: {len(res['pages'])} page objects, "
               f"{len(res['shm_pages'])} shm pages, {len(res['lamps'])} lamps, "
-              f"{len(res['led_addresses'])} lamps point into a page")
+              f"{len(res['led_addresses'])} lamps have an LED address")
         return 0
     scan, src, nruns = find_devices(elf, mem, use_symbols=False)
     res = {'pid': pid, 'elf': elf.path, 'source': src, 'runs': nruns,

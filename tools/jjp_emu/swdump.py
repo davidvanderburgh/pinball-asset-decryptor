@@ -228,6 +228,8 @@ def decode_lamp(mem, elf, pv):
          60  u32    unknown a
          64  u32    unknown b
          68  u32    sequence within hook_lamp_table
+         72  u32    LED channel (slot channel-1 in the LED board's pages;
+                    see jjpdevices LED ADDRESSES)
          80  ptr    -> per-lamp heap block (NOT animation state: sampled over
                     3 s of attract, neither the object nor that block changed)
 
@@ -249,6 +251,8 @@ def decode_lamp(mem, elf, pv):
         'y_in': round(y, 4),
         'lamp_kind': struct.unpack_from('<I', b, 56)[0],
         'seq': struct.unpack_from('<I', b, 68)[0],
+        # LED channel: the lamp's slot in the LED board's pages (jjpdevices).
+        'channel': struct.unpack_from('<I', b, 0x48)[0],
         # A lamp at exactly (0,0) is unplaced, the same convention switches use
         # with -1.  Do not draw these.
         'placed': not (x == 0.0 and y == 0.0),

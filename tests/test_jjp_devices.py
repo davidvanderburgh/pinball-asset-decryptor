@@ -133,7 +133,7 @@ COIL_SYMS = ["coil_trough", "coil_flipper_left", "coil_flipper_hold_left",
              "coil_sling_right", "coil_pop", "coil_kickback"]
 
 
-def live(page_ptr_lamps=()):
+def live():
     m = FakeMem()
     names = bytearray()
     off = {}
@@ -167,15 +167,12 @@ def live(page_ptr_lamps=()):
         struct.pack_into("<ff", b, 32, x, y)
         struct.pack_into("<I", b, 40, i)
         struct.pack_into("<Q", b, 48, name(f"Lamp {i}"))
-        struct.pack_into("<I", b, 56, 7)
+        struct.pack_into("<I", b, 56, 4 if i == 3 else 7)
+        struct.pack_into("<I", b, 0x48, i)     # LED channel (0: none)
         heap = 0x900000 + i * 0x100
         struct.pack_into("<Q", b, 80, heap)
         m.put(LAMP_OBJ + i * 88, b)
-        hb = bytearray(128)
-        if i in page_ptr_lamps:
-            # board 3, page 1, byte 9 of that page object
-            struct.pack_into("<Q", hb, 16, PAGE_OBJ + (3 * 2 + 1) * 104 + 9)
-        m.put(heap, hb)
+        m.put(heap, bytearray(128))
     m.put(NAMES, names + b"\0" * 64)
     m.put(DATA + 0x3f00, struct.pack("<Q", 0x1234) + b"\0" * 120)
     return m
@@ -259,8 +256,8 @@ def test_coil_kind(sym, name, pulse, kind):
     assert jd.coil_kind(sym, name, pulse) == kind
 
 
-def test_led_address_comes_from_the_page_pointer(elf_sym):
-    mem = live(page_ptr_lamps={5})
+def test_led_address_comes_from_the_lamp_channel(elf_sym):
+    mem = live()
     found, _, _ = jd.find_devices(elf_sym, mem)
     lamps = jd.decode_all(elf_sym, mem, found)["lamps"]
     pages = jd.led_page_objects(elf_sym)
@@ -268,12 +265,44 @@ def test_led_address_comes_from_the_page_pointer(elf_sym):
     assert {(p["board"], p["page"]) for p in pages} == \
         {(b, p) for b in range(16) for p in range(2)}
     addr = jd.led_addresses(mem, lamps, pages)
-    assert addr == {LAMP_OBJ + 5 * 88:
-                    {"family": "lilypad", "board": 3, "page": 1, "offset": 9}}
+    assert LAMP_OBJ not in addr                 # channel 0: no LED
+    assert len(addr) == N_LAMP - 1
+    a5 = addr[LAMP_OBJ + 5 * 88]
+    assert (a5["board"], a5["channel"], a5["page"], a5["page_id"], a5["triplet"],
+            a5["byte"], a5["colour"], a5["proof"]) == \
+        ("led", 5, 0, 0x80, 4, 12, "rgb", "channel")
+    a3 = addr[LAMP_OBJ + 3 * 88]                # kind 4: one byte, the last
+    assert (a3["colour"], a3["colour_bytes"]) == ("mono", [2])
+
+
+@pytest.mark.parametrize("channel,kind,page,triplet,colour,used", [
+    (1, 7, 0, 0, "rgb", [0, 1, 2]),             # channel 1 = first triplet
+    (21, 7, 0, 20, "rgb", [0, 1, 2]),           # last triplet of page 0x80
+    (22, 0x2007, 1, 0, "rgb", [0, 1, 2]),       # page 0x81; the 0x2000 flag is ignored
+    (216, 7, 10, 5, "rgb", [0, 1, 2]),          # Wonka's last lamp
+    (84, 4, 3, 20, "mono", [2]),
+    (60, 2, 2, 17, "mono", [1]),
+    (61, 1, 2, 18, "mono", [0]),
+    (70, 8, 3, 6, None, None),                  # a kind not seen live
+])
+def test_lamp_led_address(channel, kind, page, triplet, colour, used):
+    a = jd.lamp_led_address(channel, kind)
+    assert (a["page"], a["page_id"], a["triplet"], a["byte"]) == \
+        (page, 0x80 | page, triplet, 3 * triplet)
+    assert (a["colour"], a["colour_bytes"]) == (colour, used)
+
+
+def test_no_led_address_off_the_board():
+    assert jd.lamp_led_address(0) is None
+    assert jd.lamp_led_address(jd.LED_PAGE_COUNT * 21 + 1) is None
+    # Read back out of the saved bytes when the dump predates the field.
+    raw = bytearray(88)
+    struct.pack_into("<I", raw, 0x48, 40)
+    assert jd.lamp_channel({"raw": raw.hex()}) == 40
 
 
 def test_devices_json(elf_sym, tmp_path):
-    mem = live(page_ptr_lamps={5})
+    mem = live()
     found, src, _ = jd.find_devices(elf_sym, mem)
     dec = jd.decode_all(elf_sym, mem, found)
     dump = dict(dec, elf="/jail/jjpe/gen1/Wonka/game",
@@ -285,7 +314,7 @@ def test_devices_json(elf_sym, tmp_path):
     assert dev["title"] == "Wonka" and dev["source"] == "symbols"
     assert set(dev) >= {"switches", "coils", "leds", "steppers", "servos", "motors"}
     assert dev["counts"] == {"switches": N_SW, "coils": N_COIL, "leds": N_LAMP,
-                             "leds_addressed": 1}
+                             "leds_addressed": N_LAMP - 1}
     sw = dev["switches"][4]
     assert (sw["name"], sw["bit"], sw["inverted"], sw["active_low"]) == \
         ("switch_004", 4, True, False)
@@ -294,10 +323,11 @@ def test_devices_json(elf_sym, tmp_path):
     assert [s["number"] for s in dev["steppers"]] == [1]
     assert [m["name"] for m in dev["motors"]] == ["coil_motor_shaker"]
     led5 = dev["leds"][5]
-    assert (led5["board"], led5["page"], led5["byte"], led5["address"]) == \
-        ("lilypad_03", 1, 9, "pointer")
+    assert (led5["board"], led5["channel"], led5["page"], led5["page_id"],
+            led5["triplet"], led5["byte"], led5["colour"], led5["address"]) == \
+        ("led", 5, 0, 0x80, 4, 12, "rgb", "channel")
     assert (led5["x"], led5["y"]) == (76, 102)
-    assert dev["leds"][0]["x"] is None and dev["leds"][1]["board"] is None
+    assert dev["leds"][0]["x"] is None and dev["leds"][0]["board"] is None
     path = jd.write_devices(dev, str(tmp_path))
     assert path.endswith(os.path.join("Wonka", "devices.json"))
     assert json.load(open(path))["counts"]["leds"] == N_LAMP
@@ -348,13 +378,29 @@ def test_an_encrypted_data_segment_is_scanned_live(tmp_path):
     assert (len(found["switch"]), len(found["coil"]), len(found["lamp"])) == (N_SW, N_COIL, N_LAMP)
 
 
-def test_evidence_saves_pages_and_lamp_pointers(elf_sym):
-    mem = live(page_ptr_lamps={2})
+def test_evidence_saves_pages_and_lamp_addresses(elf_sym):
+    mem = live()
     for o in jd.led_page_objects(elf_sym):
         mem.put(o["addr"], bytes([o["page"]]) * o["size"])
     ev = jd.evidence(elf_sym, mem, samples=2, gap=0)
     assert len(ev["pages"]) == 32 and len(ev["samples"]) == 2
     assert ev["samples"][0]["pages"]["lilypad/3/1"] == "01" * 104
-    assert list(ev["led_addresses"].values()) == \
-        [{"family": "lilypad", "board": 3, "page": 1, "offset": 9}]
+    assert ev["led_addresses"][str(LAMP_OBJ + 2 * 88)]["triplet"] == 1
     json.dumps(ev)
+
+
+def test_live_table_adds_lamps_the_game_swapped_in():
+    # Wonka's hook_lamp_table: the game swaps disk entries for placeholder
+    # lamps as it starts. Keep both, in disk order then live order.
+    mem = FakeMem()
+    mem.put(0x5000, struct.pack("<4Q", 0x10, 0x30, 0x20, 0))
+    out = jd.with_live_pointers([(0x5000, [0x10, 0x20, 0x40]), (0x9000, [0x50])], mem)
+    assert out == [(0x5000, [0x10, 0x20, 0x40, 0x30]), (0x9000, [0x50])]
+    assert jd.with_live_pointers([(0x5000, [1])], None) == [(0x5000, [1])]
+
+
+def test_one_character_lamp_name_is_a_name():
+    mem = FakeMem()
+    mem.put(0x7000, b"!\0HI\0")
+    assert jd.read_name(mem, 0x7000, min_len=1) == "!"
+    assert jd.read_name(mem, 0x7000) is None

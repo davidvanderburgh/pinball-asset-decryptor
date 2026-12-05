@@ -224,6 +224,7 @@ MAIN = r"""
 enum { CMM_INTRO = 1, CMM_PICK, CMM_CER, CMM_SELM };
 static unsigned mode_now = 1;
 static unsigned sndm_mode(void) { return mode_now; }
+static unsigned sndm_music(void) { return mode_now; }   /* PAD-1908: co-op's files follow the music mode */
 static void say(const char *f, ...) { (void)f; }
 static unsigned long number(const char **p, int *ok)
 {

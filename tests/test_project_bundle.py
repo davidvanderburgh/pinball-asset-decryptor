@@ -163,9 +163,19 @@ def test_a_crafted_card_never_writes_outside_the_project(tmp_path, files, outsid
 
 def test_display_text_that_only_looks_like_a_path_comes_back_unchanged(tmp_path):
     # PAD-1905 review: Godzilla's strings.tsv escapes line ends, and "response:\n" was read as drive e: and lost
+    # the picked file sits under the home folder: on Linux / macOS only paths under /home, /Users, /mnt, /media and
+    # /Volumes count as a path in text, and the CI runner's tmp_path (/tmp, /private/var) is none of them
+    import tempfile
+    home_dir = tempfile.mkdtemp(prefix="pad_bundle_test_", dir=os.path.expanduser("~"))
+    try:
+        _display_text_round_trip(tmp_path, os.path.join(home_dir, "pic.png"))
+    finally:
+        shutil.rmtree(home_dir, ignore_errors=True)
+
+
+def _display_text_round_trip(tmp_path, picked):
     proj = tmp_path / "proj"
     _extraction(proj)
-    picked = tmp_path / "pic.png"
     Image.new("RGB", (8, 8), (7, 7, 7)).save(picked)
     text = ("idx\ttext\n1\tSoftware version info response:\\n\n2\tReset to current values:\\n\n"
             "3\tsee https://example.org/home/x and file:///C:/y\n4\tplan\t%s\n" % picked)

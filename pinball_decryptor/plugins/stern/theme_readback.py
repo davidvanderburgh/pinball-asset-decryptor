@@ -70,7 +70,13 @@ def _decode(raw, im):
     from . import dds as _dds
     from . import engine as E
     decode = _dds.decode_bc1 if im["fmt"] == E._DXT1_FORMAT else _dds.decode_bc3
-    return Image.fromarray(decode(raw, im["pad_w"], im["pad_h"]), "RGBA")
+    pic = Image.fromarray(decode(raw, im["pad_w"], im["pad_h"]), "RGBA")
+    # found on the round trip: a theme picture kept at its own size (347x248, its blocks 348x248) went back at the
+    # blocks' size and was written again a pixel short - its own size it is
+    w, h = int(im.get("tex_w") or im["pad_w"]), int(im.get("tex_h") or im["pad_h"])
+    if (w, h) != pic.size and w <= pic.size[0] and h <= pic.size[1]:
+        pic = pic.crop((0, 0, w, h))
+    return pic
 
 
 def _safe(name):

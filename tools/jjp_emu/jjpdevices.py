@@ -1,0 +1,694 @@
+#!/usr/bin/env python3
+"""Device tables for every JJP title, with or without symbols (PAD-1924).
+
+swdump.py finds the switch, coil and lamp tables by their dynamic symbols
+(``switch_table``, ``hook_coil_override_table``, ``hook_lamp_table``).  A title
+whose binary does not export those found nothing.  This module finds the same
+tables WITHOUT names, decodes them, and writes one ``devices.json`` per title.
+
+HOW THE TABLES ARE FOUND WITHOUT SYMBOLS
+----------------------------------------
+Two facts, both measured on Wonka 03.03 against its own symbols:
+
+* The device OBJECTS are C++ statics filled in by constructors, so on disk they
+  are all zeroes.  But the TABLES of pointers to them are initialised at link
+  time (the binary is non-PIE, so ``&switch_001`` is a constant) and sit in the
+  file filled in.  A table is therefore a run of 8-byte words in the writable
+  data segment, every one pointing back INTO that segment at bytes that are
+  zero on disk.  The scan below finds every such run.  On Wonka it finds all
+  five device tables at exactly their symbol addresses, among ~40 runs.
+* What a run holds is decided LIVE, by the objects it points at.  Each device
+  type has a signature no other object shares (see ``is_switch`` and friends):
+  a Switch carries the 0x3c3c default at offset 48, a valid frame byte/bit at
+  60/61 and a name pointer at 8; a Coil a name at 8, a pulse length at 16 and
+  a frame byte/bit at 36/37; a Lamp a name at 48 and its inch position stored
+  twice (8/12 and again at 32/36).
+
+Every run is classified, and the devices of a type are the UNION of the
+matching objects across all runs, de-duplicated by address and put in the
+game's own index order.  The union matters: the game keeps several tables per
+type (``coil_table`` and ``hook_coil_override_table``; ``hook_lamp_table`` and
+a dozen lamp-string subsets), and a merged run can carry a stray pointer past
+its table's end.  With symbols, the same union is taken over the named tables,
+so the two paths must agree exactly - that is the proof (``compare``).
+
+LED ADDRESSES
+-------------
+The binary models the LED boards as page objects
+(``jjpe_cb_lilypad_0F_led_data_page24`` and so on) listed in per-board page
+tables (``jjpe_cb_lilypad_led_pages``, ``jjpe_cb_magsense_led_pages``,
+``jjpe_cb_top_led_pages``, ``cb_acc_led_pages``).  A lamp that points INTO one
+of those page objects has its address given by that pointer: which table (the
+board family), which board, which page, and the byte offset in the page, from
+which the RGB triplet follows.  ``led_addresses`` reads that off live memory;
+whatever it cannot place it leaves null rather than guessing.
+"""
+
+import json
+import math
+import os
+import re
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+SWITCH_SIZE = 104
+COIL_SIZE = 80
+LAMP_SIZE = 88
+
+#: The Switch object's constant at offset 48 - a default, the same on every
+#: switch of every title seen (Wonka, Guns N' Roses).
+SWITCH_MAGIC_48 = 0x3c3c
+
+#: The dynamic symbols of the device tables, when the binary has them.
+SWITCH_TABLES = ('switch_table', 'hook_switch_override_table')
+COIL_TABLES = ('coil_table', 'hook_coil_override_table')
+LAMP_TABLES = ('hook_lamp_table',)
+#: LED page tables: symbol -> the board family it covers.
+LED_PAGE_TABLES = {
+    'jjpe_cb_lilypad_led_pages': 'lilypad',
+    'jjpe_cb_magsense_led_pages': 'magsense',
+    'jjpe_cb_top_led_pages': 'top',
+    'cb_acc_led_pages': 'acc',
+}
+
+#: The shortest run of pointers worth treating as a table.  The smallest real
+#: device table seen is 16 entries; 8 keeps a small title's coil table in.
+MIN_RUN = 8
+
+
+# --------------------------------------------------------------------------
+# Static: pointer runs in the file
+# --------------------------------------------------------------------------
+
+def data_segment(elf):
+    """(vaddr, file offset, filesz, memsz) of the writable data PT_LOAD.
+
+    The highest writable segment: on Wonka the fourth PT_LOAD at 0xb76b90,
+    which holds .data and the zeroed device objects alike.
+    """
+    segs = [s for s in getattr(elf, 'segments', []) if s[4] & 2]
+    if not segs:
+        raise ValueError('no writable PT_LOAD')
+    va, off, fs, ms, _fl = max(segs, key=lambda s: s[0])
+    return va, off, fs, ms
+
+
+def segment_encrypted(elf, sample=1 << 20):
+    """Is the data segment ciphertext on disk?
+
+    Some titles (Avatar 01.03) have the Sentinel envelope encrypt the data
+    segment as well as the code: its bytes measure 8.00 bits of entropy and no
+    pointer table can be read from the file.  Those are scanned live instead
+    (``pointer_runs(elf, mem)``), where the key has already decrypted them.
+    Plain data (Wonka, Dialed In) measures 3-4 bits.
+    """
+    import collections
+    _va, off, fs, _ms = data_segment(elf)
+    b = elf.data[off:off + min(fs, sample)]
+    if not b:
+        return False
+    n = len(b)
+    e = -sum(c / n * math.log2(c / n) for c in collections.Counter(b).values())
+    return e > 7.5
+
+
+def pointer_runs(elf, mem=None, min_len=MIN_RUN):
+    """Every run of >= min_len pointers into the data segment.
+
+    From the FILE (mem None) a run also needs its targets to be zero on disk -
+    device objects are constructor-filled - which drops initialised tables of
+    other things.  From LIVE memory (``mem``, for a title whose data segment is
+    encrypted on disk) that test means nothing, so every run is kept and the
+    live signatures alone decide.  Returns [(table address, [pointer, ...])].
+    """
+    va, off, fs, ms = data_segment(elf)
+    lo, hi = va, va + ms
+    pad = (-va) % 8
+    base = va + pad
+    nwords = (fs - pad) // 8
+    data = elf.data
+    if mem is None:
+        words = struct.unpack_from('<%dQ' % nwords, data, off + pad)
+    else:
+        chunks = []
+        step = 1 << 20
+        end = base + nwords * 8
+        for a in range(base, end, step):
+            n = min(step, end - a)
+            try:
+                c = mem.read(a, n)
+            except (OSError, ValueError, OverflowError):
+                c = b''
+            chunks.append(c.ljust(n, bytes(1)))
+        words = struct.unpack('<%dQ' % nwords, b''.join(chunks))
+
+    def zero_target(p):
+        if mem is not None:
+            return True
+        o = elf.v2o(p)
+        return o is None or data[o:o + 16] == bytes(16)
+
+    runs = []
+    i = 0
+    while i < nwords:
+        w = words[i]
+        if lo <= w < hi and not w & 7:
+            j = i + 1
+            while j < nwords and lo <= words[j] < hi and not words[j] & 7:
+                j += 1
+            if j - i >= min_len:
+                ptrs = list(words[i:j])
+                if sum(zero_target(p) for p in ptrs) >= 0.9 * len(ptrs):
+                    runs.append((base + i * 8, ptrs))
+            i = j
+        else:
+            i += 1
+    return runs
+
+
+def symbol_tables(elf, names):
+    """[(address, [pointer, ...])] for each named table the binary exports."""
+    out = []
+    for name in names:
+        if name not in elf.syms:
+            continue
+        addr, size = elf.syms[name]
+        raw = elf.read(addr, size)
+        ptrs = [p for p in struct.unpack('<%dQ' % (len(raw) // 8), raw) if p]
+        out.append((addr, ptrs))
+    return out
+
+
+def has_device_symbols(elf):
+    return 'switch_table' in elf.syms
+
+
+# --------------------------------------------------------------------------
+# Live: object signatures
+# --------------------------------------------------------------------------
+
+_NAME_OK = re.compile(rb'^[\x20-\x7e]{2,63}$')
+
+
+def read_name(mem, ptr):
+    """The ASCII name at ptr, or None if ptr does not point at one."""
+    if not ptr or ptr & 0xffff000000000000:
+        return None
+    try:
+        b = mem.read(ptr, 64)
+    except (OSError, ValueError, OverflowError):
+        return None
+    if not b:
+        return None
+    z = b.find(b'\0')
+    if z < 2:
+        return None
+    s = b[:z]
+    return s.decode('ascii') if _NAME_OK.match(s) else None
+
+
+def _one_bit(v):
+    return v and not v & (v - 1)
+
+
+def _pos(v):
+    return v == -1 or 0 <= v < 8192
+
+
+def is_switch(mem, b):
+    if len(b) < SWITCH_SIZE:
+        return False
+    if struct.unpack_from('<I', b, 48)[0] != SWITCH_MAGIC_48:
+        return False
+    if b[60] >= 64 or not _one_bit(b[61]):
+        return False
+    x, y = struct.unpack_from('<ii', b, 52)
+    return _pos(x) and _pos(y) and \
+        read_name(mem, struct.unpack_from('<Q', b, 8)[0]) is not None
+
+
+def is_coil(mem, b):
+    if len(b) < COIL_SIZE:
+        return False
+    if b[36] >= 64 or not _one_bit(b[37]):
+        return False
+    if struct.unpack_from('<I', b, 16)[0] > 60000:
+        return False
+    x, y = struct.unpack_from('<ii', b, 24)
+    if not (_pos(x) and _pos(y)):
+        return False
+    # A Switch is longer and would pass the checks above by accident only if
+    # its offset 36/37 looked like a frame address; its 0x3c3c marker rules it out.
+    if len(b) >= 52 and struct.unpack_from('<I', b, 48)[0] == SWITCH_MAGIC_48:
+        return False
+    return read_name(mem, struct.unpack_from('<Q', b, 8)[0]) is not None
+
+
+def is_lamp(mem, b):
+    if len(b) < LAMP_SIZE:
+        return False
+    x, y, x2, y2 = struct.unpack_from('<ff', b, 8) + struct.unpack_from('<ff', b, 32)
+    if not all(math.isfinite(v) and -1.0 <= v <= 200.0 for v in (x, y)):
+        return False
+    if (x, y) != (x2, y2):
+        return False
+    return read_name(mem, struct.unpack_from('<Q', b, 48)[0]) is not None
+
+
+SIGNATURES = (
+    ('switch', SWITCH_SIZE, is_switch),
+    ('coil', COIL_SIZE, is_coil),
+    ('lamp', LAMP_SIZE, is_lamp),
+)
+
+
+def classify(mem, tables):
+    """{kind: [object address, ...]} - the union over all tables of the
+    objects that match each kind's signature, de-duplicated."""
+    found = {k: {} for k, _s, _f in SIGNATURES}
+    cache = {}
+    for _addr, ptrs in tables:
+        for p in ptrs:
+            if p in cache:
+                kind = cache[p]
+            else:
+                kind = None
+                for k, size, test in SIGNATURES:
+                    try:
+                        b = mem.read(p, size)
+                    except (OSError, ValueError, OverflowError):
+                        break
+                    if test(mem, b):
+                        kind = k
+                        break
+                cache[p] = kind
+            if kind:
+                found[kind][p] = True
+    return {k: list(v) for k, v in found.items()}
+
+
+def find_devices(elf, mem, use_symbols=None):
+    """Object addresses per kind, and how they were found.
+
+    ``use_symbols`` None = symbols when the binary has them, else the scan;
+    False forces the scan even on a binary with symbols (the proof path).
+    """
+    if use_symbols is None:
+        use_symbols = has_device_symbols(elf)
+    if use_symbols:
+        tables = symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES)
+        source = 'symbols'
+    else:
+        tables, source = [], 'scan'
+        if not segment_encrypted(elf):
+            tables = pointer_runs(elf)
+        found = classify(mem, tables)
+        if not found['switch']:
+            # Nothing readable on disk (an encrypted data segment): the same
+            # scan over the running game's decrypted memory.
+            tables, source = pointer_runs(elf, mem), 'scan-live'
+            found = classify(mem, tables)
+        return found, source, len(tables)
+    return classify(mem, tables), source, len(tables)
+
+
+def compare(a, b):
+    """Do two find_devices() results name the same objects?  {kind: (only_a,
+    only_b)} for every kind that differs; empty means they agree."""
+    out = {}
+    for k in set(a) | set(b):
+        sa, sb = set(a.get(k, ())), set(b.get(k, ()))
+        if sa != sb:
+            out[k] = (sorted(sa - sb), sorted(sb - sa))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Decoding
+# --------------------------------------------------------------------------
+
+def decode_switch(mem, elf, p):
+    b = mem.read(p, SWITCH_SIZE)
+    x, y = struct.unpack_from('<ii', b, 52)
+    return {
+        'index': struct.unpack_from('<I', b, 0)[0],
+        'symbol': elf.by_addr.get(p, ''),
+        'name': read_name(mem, struct.unpack_from('<Q', b, 8)[0]) or '',
+        'addr': p, 'kind': 'switch',
+        'x': x if x >= 0 else None, 'y': y if y >= 0 else None,
+        'frame_byte': b[60], 'frame_bit': b[61],
+        'live_closed': bool(b[62]),
+        'group': struct.unpack_from('<I', b, 32)[0],
+        'inverted': bool(struct.unpack_from('<I', b, 0x24)[0] & 0x2),
+    }
+
+
+def decode_coil(mem, elf, p):
+    b = mem.read(p, COIL_SIZE)
+    x, y = struct.unpack_from('<ii', b, 24)
+    return {
+        'index': struct.unpack_from('<I', b, 0)[0],
+        'symbol': elf.by_addr.get(p, ''),
+        'name': read_name(mem, struct.unpack_from('<Q', b, 8)[0]) or '',
+        'addr': p, 'kind': 'coil',
+        'x': x if x >= 0 else None, 'y': y if y >= 0 else None,
+        'frame_byte': b[36], 'frame_bit': b[37],
+        'pulse_ms': struct.unpack_from('<I', b, 16)[0],
+        'raw': b.hex(),
+    }
+
+
+def decode_lamp(mem, elf, p):
+    b = mem.read(p, LAMP_SIZE)
+    x, y = struct.unpack_from('<ff', b, 8)
+    heap = struct.unpack_from('<Q', b, 80)[0]
+    try:
+        hraw = mem.read(heap, 128).hex() if heap else ''
+    except (OSError, ValueError, OverflowError):
+        hraw = ''
+    return {
+        'symbol': elf.by_addr.get(p, ''),
+        'name': read_name(mem, struct.unpack_from('<Q', b, 48)[0]) or '',
+        'addr': p, 'kind': 'lamp',
+        'index': struct.unpack_from('<I', b, 40)[0],
+        'x_in': round(x, 4), 'y_in': round(y, 4),
+        'lamp_kind': struct.unpack_from('<I', b, 56)[0],
+        'seq': struct.unpack_from('<I', b, 68)[0],
+        'placed': not (x == 0.0 and y == 0.0),
+        # The whole object and the block it points at, so a later pass can
+        # finish decoding it without another live run.
+        'raw': b.hex(), 'heap_raw': hraw,
+    }
+
+
+def decode_all(elf, mem, found):
+    out = {
+        'switches': [decode_switch(mem, elf, p) for p in found.get('switch', [])],
+        'coils': [decode_coil(mem, elf, p) for p in found.get('coil', [])],
+        'lamps': [decode_lamp(mem, elf, p) for p in found.get('lamp', [])],
+    }
+    for k in out:
+        out[k].sort(key=lambda r: (r['index'], r['addr']))
+    return out
+
+
+# --------------------------------------------------------------------------
+# LED page objects and lamp addresses
+# --------------------------------------------------------------------------
+
+def led_page_objects(elf):
+    """[{family, board, page, addr, size}] for every LED page object.
+
+    Board and page come from the object's own symbol where there is one
+    (``..._0F_led_data_page24`` = board 0x0F, page 24) and otherwise from its
+    slot in the page table (pages per board = table length / 16 boards).
+    """
+    objs = []
+    for table, family in LED_PAGE_TABLES.items():
+        if table not in elf.syms:
+            continue
+        addr, size = elf.syms[table]
+        raw = elf.read(addr, size)
+        ptrs = struct.unpack('<%dQ' % (len(raw) // 8), raw)
+        per = max(1, len(ptrs) // 16)
+        for slot, p in enumerate(ptrs):
+            if not p:
+                continue
+            sym = elf.by_addr.get(p, '')
+            m = re.search(r'_([0-9A-Fa-f]{2})_led_data_page(\d+)$', sym)
+            board, page = ((int(m.group(1), 16), int(m.group(2))) if m
+                           else (slot // per, slot % per))
+            osize = elf.syms[sym][1] if sym in elf.syms else 0
+            objs.append({'family': family, 'board': board, 'page': page,
+                         'addr': p, 'size': osize or 96, 'symbol': sym})
+    return objs
+
+
+def led_addresses(mem, lamps, pages):
+    """For each lamp, the LED page object one of its pointers lands in.
+
+    Looks at every aligned 8-byte word of the lamp object and of the block it
+    points at (offset 80).  {lamp addr: {family, board, page, offset}}; a lamp
+    with no such pointer is left out - never guessed.
+    """
+    spans = sorted((o['addr'], o['addr'] + o['size'], o) for o in pages)
+
+    def hit(v):
+        lo, hi = 0, len(spans)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if spans[mid][0] <= v:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo and spans[lo - 1][0] <= v < spans[lo - 1][1]:
+            s, _e, o = spans[lo - 1]
+            return o, v - s
+        return None
+
+    out = {}
+    for l in lamps:
+        blobs = [bytes.fromhex(l.get('raw', '')), bytes.fromhex(l.get('heap_raw', ''))]
+        for blob in blobs:
+            for i in range(0, len(blob) - 7, 8):
+                h = hit(struct.unpack_from('<Q', blob, i)[0])
+                if h:
+                    o, off = h
+                    out[l['addr']] = {'family': o['family'], 'board': o['board'],
+                                      'page': o['page'], 'offset': off}
+                    break
+            if l['addr'] in out:
+                break
+    return out
+
+
+# --------------------------------------------------------------------------
+# devices.json
+# --------------------------------------------------------------------------
+
+def coil_kind(symbol, name, pulse_ms):
+    """What sort of driver output a coil is, from its own name and pulse.
+
+    JJP's Coil object carries no type field (decoded: index, name, pulse ms,
+    X/Y, frame byte/bit), so the kind is read off the names the game gives its
+    outputs - which are consistent across titles (coil_flipper_hold_left,
+    coil_motor_stepper_1, coil_magnet_3) - and the pulse length.
+    """
+    s = f'{symbol} {name}'.lower()
+    if 'stepper' in s:
+        return 'stepper'
+    if 'flipper' in s:
+        return 'flipper_hold' if 'hold' in s else 'flipper'
+    if 'servo' in s:
+        return 'servo'
+    if 'motor' in s or 'shaker' in s:
+        return 'motor'
+    if 'magnet' in s:
+        return 'magnet'
+    if re.search(r'lamp|flash|led|light|topper_drive', s):
+        return 'lamp'
+    if 'hold' in s or 'diverter' in s or pulse_ms >= 150:
+        return 'hold'
+    return 'pulse'
+
+
+def _bitno(mask):
+    return mask.bit_length() - 1 if mask else None
+
+
+def _px(cal, x_in, y_in):
+    if not cal or not cal.get('ok'):
+        return None, None
+    fx, fy = cal['x'], cal['y']
+    return (round(fx['scale'] * x_in + fx['offset']),
+            round(fy['scale'] * y_in + fy['offset']))
+
+
+def build_devices(dump, title=None, led_addr=None, source=None):
+    """swdump's dump -> the per-title device file.
+
+    One record per device, in the game's own index order, with the address a
+    driver needs (frame byte and bit for switches and coils; board, page and
+    RGB triplet for an LED once known) and its spot on the playfield photo.
+    """
+    led_addr = led_addr or {}
+    cal = dump.get('calibration')
+    direct = range(0, 4)
+
+    def sw(s):
+        return {
+            'name': s.get('symbol') or None, 'label': s.get('name', ''),
+            'index': s.get('index'), 'board': 'io',
+            'frame_byte': s['frame_byte'], 'frame_bit': s['frame_bit'],
+            'bit': _bitno(s['frame_bit']),
+            'active_low': s['frame_byte'] in direct,
+            'inverted': bool(s.get('inverted')),
+            'x': s.get('x'), 'y': s.get('y'),
+        }
+
+    def coil(c):
+        return {
+            'name': c.get('symbol') or None, 'label': c.get('name', ''),
+            'index': c.get('index'), 'board': 'io',
+            'frame_byte': c['frame_byte'], 'frame_bit': c['frame_bit'],
+            'bit': _bitno(c['frame_bit']), 'pulse_ms': c.get('pulse_ms'),
+            'kind': coil_kind(c.get('symbol', ''), c.get('name', ''),
+                              c.get('pulse_ms') or 0),
+            'x': c.get('x'), 'y': c.get('y'),
+        }
+
+    def led(l):
+        x, y = _px(cal, l['x_in'], l['y_in']) if l.get('placed') else (None, None)
+        a = led_addr.get(l.get('addr'))
+        rec = {
+            'name': l.get('symbol') or None, 'label': l.get('name', ''),
+            'index': l.get('index'), 'x_in': l.get('x_in'), 'y_in': l.get('y_in'),
+            'x': x, 'y': y, 'placed': bool(l.get('placed')),
+            'board': None, 'page': None, 'triplet': None, 'address': None,
+        }
+        if a:
+            rec.update({'board': f"{a['family']}_{a['board']:02x}",
+                        'page': a['page'], 'byte': a['offset'],
+                        'triplet': a.get('triplet'),
+                        'address': a.get('proof', 'pointer')})
+        return rec
+
+    switches = [sw(s) for s in dump.get('switches', [])]
+    # coil_table and the override table can both name one driver output; a
+    # driver needs it once, so outputs sharing a frame byte/bit are one record
+    # with the other names kept as aliases.
+    coils, by_out = [], {}
+    for c in map(coil, dump.get('coils', [])):
+        key = (c['frame_byte'], c['frame_bit'])
+        if key in by_out:
+            by_out[key].setdefault('aliases', []).append(c['name'] or c['label'])
+            continue
+        by_out[key] = c
+        coils.append(c)
+    leds = [led(l) for l in dump.get('lamps', [])]
+
+    # Steppers: drive outputs coil_motor_stepper_N, and their sense switches
+    # stepswitch_BB_NN (board BB, input NN); "not used" ones are left out.
+    steppers = []
+    for c in coils:
+        if c['kind'] != 'stepper':
+            continue
+        m = re.search(r'(\d+)$', c['name'] or c['label'])
+        steppers.append({'name': c['name'], 'label': c['label'],
+                         'number': int(m.group(1)) if m else None,
+                         'drive': {'frame_byte': c['frame_byte'],
+                                   'frame_bit': c['frame_bit']}})
+    step_switches = [s for s in switches
+                     if (s['name'] or '').startswith('stepswitch_')
+                     and s['label'].strip().lower() != 'not used']
+    motors = [{'name': c['name'], 'label': c['label'],
+               'frame_byte': c['frame_byte'], 'frame_bit': c['frame_bit'],
+               'pulse_ms': c['pulse_ms']}
+              for c in coils if c['kind'] == 'motor']
+    servos = [{'name': c['name'], 'label': c['label'],
+               'frame_byte': c['frame_byte'], 'frame_bit': c['frame_bit']}
+              for c in coils if c['kind'] == 'servo']
+
+    elf = dump.get('elf') or ''
+    if not title:
+        m = re.search(r'/gen1/([^/]+)/game$', elf)
+        title = m.group(1) if m else ''
+    return {
+        'format': 'pad-jjp-devices/1',
+        'title': title,
+        'elf': elf,
+        'source': source or dump.get('source') or 'symbols',
+        'playfield_inches': dump.get('playfield_inches'),
+        'frame': {'in_len': 64, 'out_len': 64,
+                  'direct_bytes': [0, 3], 'matrix_bytes': [4, 19],
+                  'note': 'bytes 0..3 of the IN frame are active low'},
+        'switches': switches,
+        'coils': coils,
+        'leds': leds,
+        'steppers': steppers,
+        'stepper_switches': step_switches,
+        'servos': servos,
+        'motors': motors,
+        'counts': {'switches': len(switches), 'coils': len(coils),
+                   'leds': len(leds),
+                   'leds_addressed': sum(1 for l in leds if l['address'])},
+    }
+
+
+def write_devices(devices, root):
+    """root/<title>/devices.json; returns the path."""
+    d = os.path.join(root, devices['title'] or 'unknown')
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, 'devices.json')
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as fh:
+        json.dump(devices, fh, indent=1)
+    os.replace(tmp, path)
+    return path
+
+
+# --------------------------------------------------------------------------
+# CLI
+# --------------------------------------------------------------------------
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description='Find and check JJP device tables.')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('scan', help='static: pointer runs in a game binary')
+    s.add_argument('elf')
+    c = sub.add_parser('compare',
+                       help='live: symbol tables vs the symbol-free scan')
+    c.add_argument('--elf', default=None)
+    c.add_argument('--pid', type=int, default=None)
+    c.add_argument('--out', default=None)
+    a = ap.parse_args(argv)
+
+    from jjpelf import GameElf
+    if a.cmd == 'scan':
+        elf = GameElf(a.elf)
+        runs = pointer_runs(elf)
+        truth = {elf.syms[n][0]: n for n in SWITCH_TABLES + COIL_TABLES + LAMP_TABLES
+                 if n in elf.syms}
+        enc = segment_encrypted(elf)
+        print(f'{len(runs)} pointer runs, symbols {"yes" if truth else "no"}'
+              + (', data segment encrypted on disk (scan it live)' if enc else ''))
+        for addr, ptrs in runs:
+            print(f'{addr:#x} {len(ptrs):5d}  {truth.get(addr, "")}')
+        return 0
+
+    import swdump
+    elf = GameElf(a.elf or swdump.default_elf())
+    pid = a.pid or swdump.find_pid()
+    if not pid:
+        print('jjpdevices: no running game', file=sys.stderr)
+        return 3
+    mem = swdump.LiveMem(pid)
+    scan, src, nruns = find_devices(elf, mem, use_symbols=False)
+    res = {'pid': pid, 'elf': elf.path, 'source': src, 'runs': nruns,
+           'scan': {k: len(v) for k, v in scan.items()}}
+    if has_device_symbols(elf):
+        sym, _s, _n = find_devices(elf, mem, use_symbols=True)
+        # Both symbol-free paths against the symbols: the file scan, and the
+        # live scan a title with an encrypted data segment has to use.
+        live = classify(mem, pointer_runs(elf, mem))
+        res['symbols'] = {k: len(v) for k, v in sym.items()}
+        res['agree'] = True
+        for label, got in (('scan', scan), ('scan_live', live)):
+            diff = compare(sym, got)
+            res[label + '_counts'] = {k: len(v) for k, v in got.items()}
+            res[label + '_differences'] = {
+                k: {'only_symbols': len(v[0]), 'only_scan': len(v[1])}
+                for k, v in diff.items()}
+            res['agree'] = res['agree'] and not diff
+    print(json.dumps(res, indent=1))
+    if a.out:
+        with open(a.out, 'w') as fh:
+            json.dump(res, fh, indent=1)
+    return 0 if res.get('agree', True) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

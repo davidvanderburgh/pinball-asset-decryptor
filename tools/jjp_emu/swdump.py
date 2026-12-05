@@ -252,6 +252,9 @@ def decode_lamp(mem, elf, pv):
         # A lamp at exactly (0,0) is unplaced, the same convention switches use
         # with -1.  Do not draw these.
         'placed': not (x == 0.0 and y == 0.0),
+        # The whole object, so a later pass can finish decoding it (the LED
+        # address, PAD-1924) without another live run.
+        'raw': b.hex(),
     }
 
 
@@ -405,8 +408,8 @@ def _square_pixels(fx, fy, pairs, playfield=None, image_size=None):
         """Does a playfield at this scale fit inside the photograph?"""
         if not playfield or not image_size:
             return None
-        w = s * playfield.get('width', 0)
-        h = s * playfield.get('height', 0)
+        w = s * (playfield.get('width') or 0)
+        h = s * (playfield.get('height') or 0)
         # 5% of slack: the photo is framed to the playfield but need not
         # include every last millimetre of it (Wonka's crops ~2% off the top).
         return w <= image_size[0] * 1.05 and h <= image_size[1] * 1.05
@@ -549,6 +552,27 @@ def verify_coils(coils):
     return len(seen), bad
 
 
+def write_devices_file(elf, mem, dump, found, root):
+    """<root>/<title>/devices.json from the dump (PAD-1924).
+
+    The device file takes the UNION of every device table (coil_table as well
+    as the override table, which on Guns N' Roses holds only 32 of the coils),
+    so it is built from jjpdevices' own discovery, not the dump's lists.
+    """
+    import jjpdevices
+    if found is None:
+        found, _s, _n = jjpdevices.find_devices(elf, mem, use_symbols=True)
+    dec = jjpdevices.decode_all(elf, mem, found)
+    full = dict(dump, switches=dec['switches'], coils=dec['coils'],
+                lamps=dec['lamps'])
+    pages = jjpdevices.led_page_objects(elf)
+    led_addr = jjpdevices.led_addresses(mem, dec['lamps'], pages)
+    devices = jjpdevices.build_devices(full, led_addr=led_addr,
+                                       source=dump.get('source'))
+    devices['led_page_objects'] = len(pages)
+    return jjpdevices.write_devices(devices, root)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description='Dump live JJP switch/coil/lamp tables.',
@@ -563,6 +587,11 @@ def main(argv=None):
                     help='the playfield photo, read for its size only - it is '
                          'what proves an impossible calibration scale')
     ap.add_argument('--quiet', action='store_true')
+    ap.add_argument('--scan', action='store_true',
+                    help='find the tables without symbols even when the binary '
+                         'has them (the symbol-free path, for proving it)')
+    ap.add_argument('--devices-dir', default=None,
+                    help='also write <dir>/<title>/devices.json (PAD-1924)')
     args = ap.parse_args(argv)
     if not args.elf:
         args.elf = default_elf()
@@ -576,29 +605,49 @@ def main(argv=None):
     elf = GameElf(args.elf)
     mem = LiveMem(pid)
 
-    switches = dump_table(elf, mem, 'switch_table', SWITCH_SIZE, 'switch')
+    import jjpdevices
+    # A title whose binary does not export the device tables used to dump
+    # nothing.  Without symbols the tables are found by their shape instead
+    # (jjpdevices.py): pointer runs in .data, classified by the live objects.
+    use_scan = args.scan or not jjpdevices.has_device_symbols(elf)
+    found = None
+    if use_scan:
+        found, source, _n = jjpdevices.find_devices(elf, mem, use_symbols=False)
+        dec = jjpdevices.decode_all(elf, mem, found)
+        switches = dec['switches']
+    else:
+        source = 'symbols'
+        switches = dump_table(elf, mem, 'switch_table', SWITCH_SIZE, 'switch')
+
+    def _f32(sym):
+        return (struct.unpack('<f', elf.read(elf.addr(sym), 4))[0]
+                if sym in elf.syms else None)
     out = {
         'pid': pid,
         'elf': args.elf,
+        'source': source,
         'playfield_inches': {
-            'width': struct.unpack('<f', elf.read(elf.addr('hook_playfield_width'), 4))[0],
-            'height': struct.unpack('<f', elf.read(elf.addr('hook_playfield_height'), 4))[0],
+            'width': _f32('hook_playfield_width'),
+            'height': _f32('hook_playfield_height'),
         },
         'matrix': {'first_byte': MATRIX_FIRST_BYTE, 'count': MATRIX_SWITCHES},
         'switches': switches,
     }
-    if 'hook_coil_override_table' in elf.syms:
-        try:
-            out['coils'] = dump_table(elf, mem, 'hook_coil_override_table',
-                                      COIL_SIZE, 'coil')
-        except Exception as exc:                                # noqa: BLE001
-            out['coils'], out['coils_error'] = [], str(exc)
+    if use_scan:
+        out['coils'], out['lamps'] = dec['coils'], dec['lamps']
+    else:
+        if 'hook_coil_override_table' in elf.syms:
+            try:
+                out['coils'] = dump_table(elf, mem, 'hook_coil_override_table',
+                                          COIL_SIZE, 'coil')
+            except Exception as exc:                            # noqa: BLE001
+                out['coils'], out['coils_error'] = [], str(exc)
 
-    if 'hook_lamp_table' in elf.syms:
-        try:
-            out['lamps'] = dump_lamps(elf, mem)
-        except Exception as exc:                                # noqa: BLE001
-            out['lamps'], out['lamps_error'] = [], str(exc)
+        if 'hook_lamp_table' in elf.syms:
+            try:
+                out['lamps'] = dump_lamps(elf, mem)
+            except Exception as exc:                            # noqa: BLE001
+                out['lamps'], out['lamps_error'] = [], str(exc)
 
     # The photograph's size is what makes an impossible scale detectable, so
     # pass it when we have been told where the photo is.
@@ -617,6 +666,14 @@ def main(argv=None):
     if args.out:
         with open(args.out, 'w') as fh:
             json.dump(out, fh, indent=1)
+
+    if args.devices_dir:
+        try:
+            path = write_devices_file(elf, mem, out, found, args.devices_dir)
+            if not args.quiet:
+                print(f'devices: {path}')
+        except Exception as exc:                                # noqa: BLE001
+            print(f'swdump: devices.json not written: {exc}', file=sys.stderr)
 
     if not args.quiet:
         positioned = [s for s in switches if s.get('x') is not None]

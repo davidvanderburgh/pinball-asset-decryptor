@@ -34,13 +34,17 @@ class GameElf:
         phentsize, phnum = struct.unpack_from('<HH', d, 0x36)
 
         self.loads = []
+        # (vaddr, file offset, filesz, memsz, flags) per PT_LOAD: the device
+        # scan (jjpdevices.py) needs memsz and the writable flag as well.
+        self.segments = []
         dyn_off = None
         for i in range(phnum):
             o = phoff + i * phentsize
-            ptype, = struct.unpack_from('<I', d, o)
-            off, vaddr, _paddr, filesz = struct.unpack_from('<QQQQ', d, o + 8)
+            ptype, pflags = struct.unpack_from('<II', d, o)
+            off, vaddr, _paddr, filesz, memsz = struct.unpack_from('<QQQQQ', d, o + 8)
             if ptype == 1:                      # PT_LOAD
                 self.loads.append((vaddr, off, filesz))
+                self.segments.append((vaddr, off, filesz, memsz, pflags))
             elif ptype == 2:                    # PT_DYNAMIC
                 dyn_off = off
         if dyn_off is None:

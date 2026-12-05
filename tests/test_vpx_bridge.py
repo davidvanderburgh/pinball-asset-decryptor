@@ -9612,7 +9612,10 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
         src, sverts = signs[v["clone"]]
         assert f["VPOS"] == src["VPOS"] and f["VSIZ"] == src["VSIZ"] and f["RTV8"] == src["RTV8"], name
         assert f["IMAG"] == src["IMAG"], name
-        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("HTEV", 0), ("ISTO", 0)):
+        # STRE 0 (reopened): the signs are static, and v1.720.2's panels copied
+        # that; VPX draws a static primitive once, while it is hidden, so
+        # neither sign ever lit in play
+        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("HTEV", 0), ("ISTO", 0), ("STRE", 0)):
             assert struct.unpack("<i", f[tag])[0] == want, (name, tag)
         assert struct.unpack("<f", f["DILI"])[0] == 1.0, name
         verts, ix = mesh(f)
@@ -9627,6 +9630,18 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
         # the panel's whole half of the sign's main face, top to bottom of it
         vs = [p[7] for p in verts]
         assert min(vs) <= v0 + 0.02 and max(vs) >= v1 - 0.02, (name, min(vs), max(vs))
+
+    # a table VPX 10.8 saved (Mike's) keeps "disable lighting" as the float
+    # DILT, not DILI: the panel takes the sign's record instead of failing
+    class Saved108:
+        items = [d.replace(b"DILI", b"DILT") if t.item_info(d)[1] in ("Primitive001", "Primitive011") else d
+                 for d in t.items]
+        item_info = staticmethod(t.item_info)
+    for data in tm.retrofit_items(Saved108, m, []):
+        name = t.item_info(data)[1]
+        if name.startswith("PadSign"):
+            f = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+            assert "DILI" not in f and struct.unpack("<f", f["DILT"])[0] == 1.0, name
 
 
 def test_jaws_map_has_no_center_post():

@@ -1110,7 +1110,7 @@
     }
   },
   "lit_overlays": {
-    "_": "PAD-1914: the ramp signs (Primitive001 on the left ramp, picture leftramp11; Primitive011 on the right, rramp) are the plastics the machine lights from behind: TRAINING on the red top half, COLLECT GLIDER VALUE on the blue bottom half (the picture meets at v 0.47). PAD-1868 lit bulbs on the ramp floors instead, and the signs stayed dark through every Training mode (Mike). Each overlay is a copy of its sign cut to `uv` (u0, v0, u1, v1 of its picture), `lift` over its face, drawn additively and unlit, hidden until its LED lights",
+    "_": "PAD-1914: the ramp signs (Primitive001 on the left ramp, picture leftramp11; Primitive011 on the right, rramp) are the plastics the machine lights from behind: TRAINING on the red top half, COLLECT GLIDER VALUE on the blue bottom half (the picture meets at v 0.47). PAD-1868 lit bulbs on the ramp floors instead, and the signs stayed dark through every Training mode (Mike). Each overlay is a copy of its sign cut to `uv` (u0, v0, u1, v1 of its picture), `lift` over its face, drawn additively and unlit, hidden until its LED lights. Not static (STRE 0): v1.720.2 copied the sign's static rendering, VPX drew the copy once while it was hidden, and neither sign ever lit in play (Mike)",
     "PadSignTrainingLeft": {"leds": [[9, 49]], "name": "LEFT RAMP TRAINING (the left ramp sign's TRAINING half)", "clone": "Primitive001", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
     "PadSignTrainingRight": {"leds": [[9, 62]], "name": "RIGHT RAMP TRAINING (the right ramp sign's TRAINING half)", "clone": "Primitive011", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
     "PadSignGliderLeft": {"leds": [[9, 50]], "name": "LEFT RAMP GLIDER (the left ramp sign's COLLECT GLIDER VALUE half)", "clone": "Primitive001", "uv": [0.0, 0.47, 1.0, 1.0], "lift": 0.05},
@@ -1171,7 +1171,7 @@
     ]
   },
   "repatch": [
-    {"absent": "' PAD: the ramp signs light their Training and Glider panels", "why": "the ramp signs stay dark through Training modes", "since": "PAD-1914: the ramp signs' Training (and Glider) panels light"},
+    {"absent": "' PAD: the ramp signs light their Training and Glider panels while the game plays", "why": "the ramp signs stay dark through Training modes", "since": "PAD-1914: the ramp signs' Training (and Glider) panels light in play"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},
     {"absent": "' PAD: closing the table stops the game, its backglass and DOF", "why": "closing it leaves the cabinet's DOF lights on as the game left them, even with Visual Pinball closed", "since": "PAD-1489: closing the table stops the game, its backglass and DOF"},
     {"absent": "' PAD: the plunger key is the table's own plunger, the lockbar key the Action button (launch)", "why": "pulling its plunger fires the auto plunger at once instead of launching the ball", "since": "PAD-1281: the plunger key is the table's own plunger, the lockbar key the Action button"},

@@ -486,7 +486,8 @@ TURTLE_LAMPS = {1859, 1860, 1861, 1862}
 #: GLIDER) panels light from their LEDs. PAD-1868 put bulbs on the ramp floors
 #: instead, and the signs, the art those LEDs light on the machine, stayed
 #: dark through every Training mode (PAD-1914)
-RAMP_MARK = "' PAD: the ramp signs light their Training and Glider panels"
+#: v1.720.2's panels were static (drawn once, while hidden), so they never lit
+RAMP_MARK = "' PAD: the ramp signs light their Training and Glider panels while the game plays"
 
 
 def exit_sub(text):
@@ -831,8 +832,7 @@ def lit_overlay(src, name, v):
     (the TMNT ramp signs, Primitive001 / Primitive011: one flat picture, the
     sign's outline cut out by its transparency); the copy keeps only the part
     of the picture in `v["uv"]` (the sign's TRAINING half, say), sits `lift`
-    over its face, draws additively and unlit, and starts hidden: the lamp sub
-    shows it while its LED is lit (PadLitOverlay), so that half of the sign
+    over its face, draws additively and unlit, is not static, and starts hidden: the lamp sub shows it while its LED is lit (PadLitOverlay), so that half of the sign
     glows the way the machine's LED lights it from behind."""
     import zlib
     rec = {}
@@ -855,10 +855,19 @@ def lit_overlay(src, name, v):
     fields = {"M3VN": struct.pack("<i", len(cv)), "M3CY": struct.pack("<i", len(cx)), "M3CX": cx,
               "M3FN": struct.pack("<i", len(ci)), "M3CJ": struct.pack("<i", len(cj)), "M3CI": cj,
               "TVIS": struct.pack("<i", 0),      # hidden until its LED lights
-              "ISTO": struct.pack("<i", 0),      # not static: the script shows and hides it
+              "ISTO": struct.pack("<i", 0),      # not a toy (ISTO is VPX's Toy flag)
               "CLDR": struct.pack("<i", 0), "HTEV": struct.pack("<i", 0),   # never in the ball's way
-              "ADDB": struct.pack("<i", 1),      # adds its light to the sign under it
-              "DILI": struct.pack("<f", 1.0)}    # as bright as its picture, whatever the GI
+              "ADDB": struct.pack("<i", 1)}      # adds its light to the sign under it
+    # as bright as its picture, whatever the GI: a table VPX 10.8 saved keeps
+    # this as the float DILT, an older one as DILI (10.8 still reads DILI,
+    # clamped to 1)
+    fields["DILT" if "DILT" in rec else "DILI"] = struct.pack("<f", 1.0)
+    # not static (STRE): VPX draws a static primitive once, up front, without
+    # its transparency, so one the script shows later never appears. The
+    # original TMNT signs are static; v1.720.2's panels copied that and stayed
+    # dark in play (Mike)
+    if "STRE" in rec:
+        fields["STRE"] = struct.pack("<i", 0)
     if "COLR" in v:
         fields["COLR"] = struct.pack("<i", int(v["COLR"]))
     pos = rec.get("VPOS")

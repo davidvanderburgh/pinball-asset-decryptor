@@ -641,6 +641,7 @@ class WebWindow:
             except Exception:                        # noqa: BLE001
                 log.exception("on_manufacturer %s", svc.ns)
                 session_log.append("tab %s on_manufacturer failed" % svc.ns)
+        self._follow_project()
         self.refresh_rail()
         self._ensure_visible_selection()
         self.ctx.bus.publish("log_reset", mfr=mfr.key)
@@ -1026,6 +1027,35 @@ class WebWindow:
     # cross-tab calls the run logic makes: fanned out to every tab that
     # answers them (a tab defines the same-named method on its service)
     # ------------------------------------------------------------------
+    def _follow_project(self):
+        """Simon (2026-12-05, a project opened while the Service menu tab was shown kept the map of the project before):
+        the tabs' ``on_project`` hook was never called - nothing sent it. The project folder (the Write tab's, else the
+        Extract tab's, as the Modes tab follows it) is followed here and every tab told once per change."""
+        exports = self.__dict__.get("_exports") or {}
+        var = None
+        for name in ("write_assets_var", "extract_output_var"):
+            svc = exports.get(name)
+            if svc is not None:
+                var = getattr(svc, name, None)
+                if var is not None:
+                    break
+        if var is None or var is self.__dict__.get("_project_followed"):
+            return
+        self._project_followed = var
+        self._project_told = ((var.get() or "") if hasattr(var, "get") else "").strip()
+
+        def changed(*_a):
+            self.ctx.loop.post(self._project_changed)
+        var.trace_add("write", changed)
+
+    def _project_changed(self):
+        var = self.__dict__.get("_project_followed")
+        folder = ((var.get() or "") if var is not None else "").strip()
+        if folder == self.__dict__.get("_project_told"):
+            return
+        self._project_told = folder
+        self._fan("on_project", folder)
+
     def _fan(self, name, *args, **kw):
         results = []
         for svc in self.tabs:

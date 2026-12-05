@@ -2243,7 +2243,14 @@ def plan_pages(table, rows):
     for i in range(used):
         first = next(n for n, p in enumerate(placed) if len(p[2]) > i)
         part = [by[k] for p in placed for k in p[2][i:i + 1]]
-        tmpl = min(part, key=lambda e: e[1])
+        # Simon (2026-12-05, a Heisei project's folders all came out as one flat "Special Settings" page): BOOT MENU
+        # VIA FLIPPER was the only setting third in any folder, and its every-second values (121, the runtime turns
+        # the row to them) went on the spare row itself - more than a row may offer, so the whole layout was refused.
+        # The row is only a template the runtime turns, so it takes a setting that fits a row, else a plain 2 values.
+        fits = [e for e in part
+                if (1 if e[3].get("placeholder") else 2) <= int(e[1])
+                <= (MAX_VALUES if e[3].get("help_text") is None else VALUES_CEILING)]
+        tmpl = min(fits, key=lambda e: e[1]) if fits else (part[0][0], 2, (), {"default": 1})
         plan_rows.append((SLOT_KEYS[i], tmpl[1], tmpl[2], dict(tmpl[3], category=placed[first][0])))
     settings, writes, cat2, own_refused = _plan_rows(table, plan_rows)
     slot_st = [next((s for s in settings if s.key == SLOT_KEYS[i]), None) for i in range(used)]

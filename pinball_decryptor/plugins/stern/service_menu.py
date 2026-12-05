@@ -287,24 +287,28 @@ DEFAULT_FOLDERS = (
 #: Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside it is
 #: its order here) and his names for three settings. Example layout shows it whole; Automatic lays the switched-on
 #: settings out the same way (:func:`auto_layout`)
+#: Simon (2026-12-05: "example should use the saved file 'Service menu layout.json' which has some example folders
+#: setup in silly places to make sure users know they can do that"): his saved layout - a folder under Adjustments,
+#: an empty one beside Custom Code under Machine Settings, and Saved Progress and Edition on Machine Settings itself
 EXAMPLE_LAYOUT = {
-    "machine": [],
+    "machine": ["saved_progress", "edition"],
     "pages": [
-        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode", "audio_profile"], "under": "machine", "in": "x_cc"},
-        {"id": "x_players", "name": "Player Settings", "keys": ["handicap", "prolonged_comp"], "under": "machine",
-         "in": "x_cc"},
-        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop", "video_modes"], "under": "machine",
-         "in": "x_cc"},
+        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode", "audio_profile"],
+         "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Players", "keys": ["handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
+        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
         {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
          "in": "x_alt"},
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
+         "in": "x_cc"},
         {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
          "in": "x_cc"},
         {"id": "x_extras", "name": "Extras", "keys": ["game_history"], "under": "machine", "in": "x_cc"},
         {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",
          "in": "x_alt"},
-        {"id": "x_cc", "name": "Custom Code", "keys": ["saved_progress", "edition"], "under": "machine"},
-        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
-         "in": "x_cc"},
+        {"id": "x_adjust", "name": "Just a folder here", "keys": ["video_modes"], "under": "adjust"},
+        {"id": "x_cc", "name": "Custom Code", "keys": [], "under": "machine"},
+        {"id": "x_another", "name": "Another folder here", "keys": [], "under": "machine"},
     ],
     "names": {"coop_awards": "CO-OP/Teams Awards", "alt_avail": "Alt. Modes Available",
               "coop_pick_time": "Character Pick Timer"},
@@ -432,6 +436,31 @@ def _clean_name(text, most):
     """*text* as a menu can show it: printable ASCII, single spaces, at most *most* characters."""
     text = "".join(c if 32 <= ord(c) < 127 else " " for c in str(text or ""))
     return " ".join(text.split())[:most].strip()
+
+
+def layout_shape(data):
+    """Simon (2026-12-05): a layout's folders and settings as a comparable value - each folder's name, where it hangs
+    (its parent folder's name, else Machine Settings / Adjustments) and its settings, in order; ids left out."""
+    pages = data.get("pages") or []
+    by_id = {p.get("id"): p for p in pages}
+    folders = tuple((p.get("name"), p.get("under", "custom"), (by_id.get(p.get("in")) or {}).get("name"),
+                     tuple(p.get("keys") or ())) for p in pages)
+    return folders, tuple(data.get("machine") or ()), tuple(data.get("home") or ())
+
+
+def untouched(project):
+    """Simon (2026-12-05): True when the project's Service menu was never laid out, ticked or cleared (the Service menu
+    tab then starts it on the Example layout)."""
+    if not project:
+        return False
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: leave it alone
+        return False
+    if not isinstance(raw, dict):
+        return raw is None
+    return not (any(k in raw for k in ("pages", "home", "machine", "cleared")) or raw.get("on") or raw.get("coop"))
 
 
 def load(project):

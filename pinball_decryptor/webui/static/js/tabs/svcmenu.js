@@ -824,8 +824,12 @@ function MenuMap({ lay, onOpen }) {
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
           title="Lays out the settings you have switched on the way the example layout does. Your names for them stay.">Automatic layout<//>
-        <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
-          title=${"Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
+        ${/* Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border
+             please. User needs to be aware it isnt really the best idea" */ ""}
+        <${Button} size="sm" kind="ghost" icon="list" cls=${lay.example ? "sm-example-on" : ""}
+          onClick=${() => { remember(); call("svcmenu.example_pages"); }}
+          title=${(lay.example ? "The menu is laid out as the example now. It is only an example: arrange it for your own card before a Write.\n\n" : "")
+            + "Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
         ${/* Simon (2026-12-03): "we had better have a 'Clear' button" */ ""}
         <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("svcmenu.clear_pages"); }}
           title=${"Removes every folder and takes every setting off the map, back to the Settings panel.\nNames, values and what is switched on stay. Undo puts it back."}>Clear<//>

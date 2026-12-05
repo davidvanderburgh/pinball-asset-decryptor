@@ -303,11 +303,25 @@ Private Function PadB2SDisabled
 	PadB2SDisabled = (off <> 0)
 End Function
 
+' PAD-1910: is a name there yet? Eval of a name the table has not declared
+' yet brings it into being, and the table's own Const for it a few lines on
+' then dies of "Name redefined", with everything after it (a table that sets
+' cGameName after LoadVPM stopped on "Can't start Game ... Variable is
+' undefined"). Checked under Option Explicit, which leaves nothing behind.
+Private Function PadDefined(n)
+	Dim t
+	PadDefined = False
+	On Error Resume Next
+	Execute "Option Explicit" & vbNewLine & "t = TypeName(" & n & ")"
+	If Err.Number = 0 Then PadDefined = True
+	Err.Clear
+End Function
+
 ' the name the backglass and DOF know the table by: the ROM's (PadB2SName)
 Private Function PadB2SGameName
 	On Error Resume Next
 	PadB2SGameName = PadB2SName
-	If PadB2SGameName = "" Then PadB2SGameName = Eval("cGameName")
+	If PadB2SGameName = "" And PadDefined("cGameName") Then PadB2SGameName = Eval("cGameName")
 	Err.Clear
 End Function
 

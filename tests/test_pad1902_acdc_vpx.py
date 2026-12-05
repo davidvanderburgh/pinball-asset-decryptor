@@ -76,6 +76,9 @@ def test_the_patcher_rewires_the_tables_script():
     assert 'ExecuteGlobal GetTextFile("PADSPIKE2.vbs")' in text and "controller.vbs\")" not in text
     assert 'Const cGameName = "ac_dc_remastered"' in text and 'PadB2SName = "acd_168h"' in text
     assert "swStartButton = 1013 : swTilt = 1015" in text and "swLRFlip = 1060 : swLLFlip = 1061" in text
+    # PAD-1910: the backglass name is set before LoadVPM (which starts DOF and
+    # the backglass by it): this table's cGameName comes after LoadVPM
+    assert text.index('PadB2SName = "acd_168h"') < text.index('LoadVPM "01000000"')
     assert 'LoadVPM "01000000", "PADSPIKE2.vbs", 3.10' in text and "Sam.VBS" not in text
     assert "Const UseSolenoids = 2" in text and "Const UseVPMModSol = 0" in text
     assert "vpmNudge.TiltSwitch = swTilt" in text and "    PadSync" in text

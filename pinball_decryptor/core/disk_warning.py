@@ -21,7 +21,7 @@ import os
 
 log = logging.getLogger(__name__)
 
-#: a GB as Windows counts it (Explorer's "GB")
+#: a GiB (1024**3 bytes; Windows Explorer shows the same amount as "GB")
 GB = 1024 ** 3
 DEFAULT_STEP_GB = 50
 #: the step box takes 3 digits
@@ -150,8 +150,8 @@ def settle(total_bytes):
 
 
 def gb_text(n_bytes):
-    """Whole GB, as Explorer shows them: "63 GB"."""
-    return "%d GB" % int(round(n_bytes / GB))
+    """Whole GiB: "63 GiB"."""
+    return "%d GiB" % int(round(n_bytes / GB))
 
 
 def used_bytes(temp_bytes=0):

@@ -108,13 +108,13 @@ RECLAIM_SHORT = ("Compacts the disks so the room they no longer use goes "
                  "the PC alone.")
 NO_ADMIN = "None of these need Administrator."
 WARN_NOTE = ("PAD shows a warning each time its disk space passes another "
-             "step. Steps are 1 to 999 GB.")
+             "step. Steps are 1 to 999 GiB.")
 
 
 def disk_warn_detail(lvl, step):
-    return ("That is over %d GB. Manage disk space shows where it went and "
+    return ("That is over %d GiB. Manage disk space shows where it went and "
             "frees what PAD can make again. If you dismiss this, the next "
-            "warning comes at %d GB. You can turn the warning off in "
+            "warning comes at %d GiB. You can turn the warning off in "
             "Manage disk space." % (lvl, lvl + step))
 #: PAD-1753: David, of a Linux disk with 94 GiB in use of which the window
 #: listed 70: "I don't want any hidden files taking up space."

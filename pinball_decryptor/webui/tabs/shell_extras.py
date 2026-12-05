@@ -87,7 +87,7 @@ AGENT_ACCESS_TIP = (
     "running as you on this PC can reach it.")
 
 DISK_WARNING_TIP = (
-    "Shows a warning each time PAD's disk space passes another %d GB. "
+    "Shows a warning each time PAD's disk space passes another %d GiB. "
     "On by default.")
 
 CARD_IMAGES_TIP = (
@@ -484,7 +484,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
                  "checked": disk_warning.enabled(),
                  "title": DISK_WARNING_TIP % disk_warning.step_gb()},
                 {"id": "disk_space",
-                 "label": "Warn every %d GB…" % disk_warning.step_gb(),
+                 "label": "Warn every %d GiB…" % disk_warning.step_gb(),
                  "title": "Change the step in Manage disk space."}]})
         # the cascade's LABEL is the live prerequisite summary, so the state
         # shows without opening it (the page counts shell.prereqs, which

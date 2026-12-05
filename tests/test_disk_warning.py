@@ -128,8 +128,8 @@ def test_the_question_and_its_answers(answer):
     assert _run(svc, 63 * GB)
     title, message, buttons, detail = svc.ctx.dialogs.asked[0]
     assert buttons == ["manage", "dismiss"]
-    assert message == "PAD is using 63 GB of this PC's disk space."
-    assert "100 GB" in detail
+    assert message == "PAD is using 63 GiB of this PC's disk space."
+    assert "100 GiB" in detail
     # any answer (closing the box too) counts as seen: no second question until 100 GB
     assert not _run(svc, 70 * GB)
     assert _run(svc, 101 * GB)

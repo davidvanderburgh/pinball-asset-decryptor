@@ -635,7 +635,7 @@ function MenuMap({ lay, onOpen }) {
     rootY[r.id] = top + (y - top) / 2 - 40;
     // Simon (2026-12-05: "Move machine setup up to where I have put a red blob") - near the top of its part of the map,
     // close under Adjustments, whatever its folders below it hold
-    if (r.id === "machine") rootY[r.id] = Math.min(rootY[r.id], top + 110);
+    if (r.id === "machine") rootY[r.id] = Math.max(top, Math.min(top + 205, y - 84));   // Simon: down half its width
     bands.push({ id: r.id, top: top - M.rootGap / 2 });
     y += M.rootGap;
   }
@@ -885,7 +885,8 @@ function MenuMap({ lay, onOpen }) {
           // out of Adjustments' front (its right edge), round and into Machine Settings' rear (its left edge)
           const x1 = M.rootX + ROOT_X[a] + M.rootW, y1 = rootY[a] + 40;
           const x2 = M.rootX + ROOT_X[b], y2 = rootY[b] + 40;
-          const reach = 70;
+          // Simon (2026-12-05: "make the S clear the borders of the boxes by enough to make it look nice")
+          const reach = 130;
           return html`<path key=${"h" + b} class=${cx("mm-hier", hotLines.has("hier") && "hot")}
             d=${`M${x1},${y1} C${x1 + reach},${y1} ${x2 - reach},${y2} ${x2},${y2}`} />`;
         })}

@@ -1087,10 +1087,6 @@
     "_": "Stern inserts with no table light: a new Light cloned from `clone` (a light's own `clone` wins), placed at [x, y]; its `fields` (VPX tag -> value) give it a look of its own",
     "clone": "l58a",
     "lights": {
-      "PadRampTrainingLeft": {"leds": [[9, 49]], "name": "LEFT RAMP TRAINING (on the left ramp's floor, just inside its mouth)", "clone": "flasher16b", "at": [226, 618], "fields": {"BHHI": 10.0, "RADI": 30.0, "BWTH": 10.0, "COLR": 33023}},
-      "PadRampTrainingRight": {"leds": [[9, 62]], "name": "RIGHT RAMP TRAINING (on the right ramp's floor, just inside its mouth)", "clone": "flasher16b", "at": [660, 942], "fields": {"BHHI": 9.0, "RADI": 30.0, "BWTH": 10.0, "COLR": 33023}},
-      "PadRampGliderLeft": {"leds": [[9, 50]], "name": "LEFT RAMP GLIDER (on the left ramp's floor, above its TRAINING light)", "clone": "flasher16b", "at": [218, 578], "fields": {"BHHI": 21.0, "RADI": 30.0, "BWTH": 10.0, "COLR": 16762960}},
-      "PadRampGliderRight": {"leds": [[9, 63]], "name": "RIGHT RAMP GLIDER (on the right ramp's floor, above its TRAINING light)", "clone": "flasher16b", "at": [678, 905], "fields": {"BHHI": 16.0, "RADI": 30.0, "BWTH": 10.0, "COLR": 16762960}},
       "PL_START_EPISODE": {
         "leds": [
           [
@@ -1112,6 +1108,13 @@
         ]
       }
     }
+  },
+  "lit_overlays": {
+    "_": "PAD-1914: the ramp signs (Primitive001 on the left ramp, picture leftramp11; Primitive011 on the right, rramp) are the plastics the machine lights from behind: TRAINING on the red top half, COLLECT GLIDER VALUE on the blue bottom half (the picture meets at v 0.47). PAD-1868 lit bulbs on the ramp floors instead, and the signs stayed dark through every Training mode (Mike). Each overlay is a copy of its sign cut to `uv` (u0, v0, u1, v1 of its picture), `lift` over its face, drawn additively and unlit, hidden until its LED lights",
+    "PadSignTrainingLeft": {"leds": [[9, 49]], "name": "LEFT RAMP TRAINING (the left ramp sign's TRAINING half)", "clone": "Primitive001", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
+    "PadSignTrainingRight": {"leds": [[9, 62]], "name": "RIGHT RAMP TRAINING (the right ramp sign's TRAINING half)", "clone": "Primitive011", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
+    "PadSignGliderLeft": {"leds": [[9, 50]], "name": "LEFT RAMP GLIDER (the left ramp sign's COLLECT GLIDER VALUE half)", "clone": "Primitive001", "uv": [0.0, 0.47, 1.0, 1.0], "lift": 0.05},
+    "PadSignGliderRight": {"leds": [[9, 63]], "name": "RIGHT RAMP GLIDER (the right ramp sign's COLLECT GLIDER VALUE half)", "clone": "Primitive011", "uv": [0.0, 0.47, 1.0, 1.0], "lift": 0.05}
   },
   "retrofit_triggers": {
     "_": "switches the table has no object for: a Trigger cloned from `clone` (invisible, on the playfield), placed at [x, y]; `switch` is held while a ball sits on it",
@@ -1168,7 +1171,7 @@
     ]
   },
   "repatch": [
-    {"absent": "' PAD: the ramps' Training lights glow on the ramp floors", "why": "the ramps' Training lights never light", "since": "PAD-1868: the ramps' Training and Glider lights"},
+    {"absent": "' PAD: the ramp signs light their Training and Glider panels", "why": "the ramp signs stay dark through Training modes", "since": "PAD-1914: the ramp signs' Training (and Glider) panels light"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},
     {"absent": "' PAD: closing the table stops the game, its backglass and DOF", "why": "closing it leaves the cabinet's DOF lights on as the game left them, even with Visual Pinball closed", "since": "PAD-1489: closing the table stops the game, its backglass and DOF"},
     {"absent": "' PAD: the plunger key is the table's own plunger, the lockbar key the Action button (launch)", "why": "pulling its plunger fires the auto plunger at once instead of launching the ball", "since": "PAD-1281: the plunger key is the table's own plunger, the lockbar key the Action button"},

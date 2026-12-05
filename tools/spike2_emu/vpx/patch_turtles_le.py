@@ -123,6 +123,9 @@ def gen_lamp_lines(m):
             out.append("\tNFadeLm %d, %s    ' %s" % (num, light, name))
         light, name = lights[0]
         out.append("\tNFadeL %d, %s    ' %s" % (num, light, name))
+    for name, v in (m.get("lit_overlays") or {}).items():
+        if not name.startswith("_"):    # PAD-1914: a sign's panel glows while its LED is lit
+            out.append("\tPadLitOverlay %d, %s    ' %s" % (lamp_num(v["leds"]), name, v["name"]))
     out.append("\tPadGiTick")
     if "disc_leds" in m:
         out.append("\tPadDiscTick")
@@ -292,13 +295,31 @@ def pad_subs(m):
                   "\tElse", "\t\tController.Switch(%d) = 0" % n, "\tEnd If"]
     flash = {v for k, v in m["lamp_flasher_numbers"].items() if not k.startswith("_")}
     faces = [FACE_MARK] if TURTLE_LAMPS <= flash else []
-    if any(k.startswith("PadRamp") for k in m["retrofit_lights"]["lights"]):
-        faces.append(RAMP_MARK)    # PAD-1868: a copy without it gets Patch again
+    overlays = [k for k in (m.get("lit_overlays") or {}) if not k.startswith("_")]
+    if overlays:
+        faces.append(RAMP_MARK)    # PAD-1914: a copy without it gets Patch again
     return [
         "",
         "'---- PAD: what the Spike 2 machine drives that Data East's ROM did not ----",
     ] + faces + [    # PAD-1489: a copy without it gets Patch again
 
+    ] + ([
+        "' a lit panel of a sign (PAD-1914): shown while its LED is lit, hidden",
+        "' when it goes out; set only when that changes",
+        "Dim padOverlayLit : Set padOverlayLit = CreateObject(\"Scripting.Dictionary\")",
+        "Sub PadLitOverlay(nr, obj)",
+        "\tDim lit",
+        "\tlit = (LampState(nr) <> 0)",
+        "\tIf padOverlayLit.Exists(obj.Name) Then",
+        "\t\tIf padOverlayLit(obj.Name) = lit Then Exit Sub",
+        "\tElseIf Not lit Then",
+        "\t\tExit Sub",
+        "\tEnd If",
+        "\tpadOverlayLit(obj.Name) = lit",
+        "\tobj.Visible = lit",
+        "End Sub",
+        "",
+    ] if overlays else []) + [
         "' GI: the machine's GI LEDs; SolGi(True) puts the table's GI OUT",
         "Sub PadGiTick",
         "\tDim lit",
@@ -461,10 +482,11 @@ EXIT_MARK = "' PAD: closing the table stops the game, its backglass and DOF"
 FACE_MARK = "' PAD: each turtle's square on the sign lights from its own LED"
 #: the TURTLE MICHEALANGELO..LEONARDO lamps (8/59..62)
 TURTLE_LAMPS = {1859, 1860, 1861, 1862}
-#: the line the lamp sub carries once the ramps' TRAINING (and the LE's GLIDER)
-#: LEDs have lights of their own: before PAD-1868 the game lit them and the table
-#: showed nothing
-RAMP_MARK = "' PAD: the ramps' Training lights glow on the ramp floors"
+#: the line the lamp sub carries once the ramp signs' TRAINING (and the LE's
+#: GLIDER) panels light from their LEDs. PAD-1868 put bulbs on the ramp floors
+#: instead, and the signs, the art those LEDs light on the machine, stayed
+#: dark through every Training mode (PAD-1914)
+RAMP_MARK = "' PAD: the ramp signs light their Training and Glider panels"
 
 
 def exit_sub(text):
@@ -773,14 +795,96 @@ def retrofit_light(src, name, v):
     return vpxfile.set_fields(item, fields) if fields else item
 
 
-def retrofit_items(table, m):
+def clip_mesh(verts, idx, box):
+    """The part of a primitive's mesh whose picture lies inside `box` (u0, v0,
+    u1, v1): each triangle clipped to the box in UV space, every attribute of
+    a cut point (place, normal, UV) taken along its edge. `verts` are VPX's
+    8-float vertices (x, y, z, nx, ny, nz, u, v). Returns (verts, idx)."""
+    u0, v0, u1, v1 = box
+    planes = [(6, u0, 1), (6, u1, -1), (7, v0, 1), (7, v1, -1)]
+    out_v, out_i = [], []
+    for k in range(0, len(idx) - 2, 3):
+        poly = [verts[i] for i in idx[k:k + 3]]
+        for axis, edge, sign in planes:
+            cut = []
+            for a, b in zip(poly, poly[1:] + poly[:1]):
+                da, db = sign * (a[axis] - edge), sign * (b[axis] - edge)
+                if da >= 0:
+                    cut.append(a)
+                if (da >= 0) != (db >= 0):
+                    t = da / (da - db)
+                    cut.append(tuple(p + t * (q - p) for p, q in zip(a, b)))
+            poly = cut
+            if len(poly) < 3:
+                break
+        if len(poly) < 3:
+            continue
+        base = len(out_v)
+        out_v += poly
+        for j in range(1, len(poly) - 1):     # a fan keeps the triangle's winding
+            out_i += [base, base + j, base + j + 1]
+    return out_v, out_i
+
+
+def lit_overlay(src, name, v):
+    """PAD-1914: a lit copy of part of a sign. `src` is the sign primitive
+    (the TMNT ramp signs, Primitive001 / Primitive011: one flat picture, the
+    sign's outline cut out by its transparency); the copy keeps only the part
+    of the picture in `v["uv"]` (the sign's TRAINING half, say), sits `lift`
+    over its face, draws additively and unlit, and starts hidden: the lamp sub
+    shows it while its LED is lit (PadLitOverlay), so that half of the sign
+    glows the way the machine's LED lights it from behind."""
+    import zlib
+    rec = {}
+    for tag, payload, _ in vpxfile.item_records(src, 4):
+        rec.setdefault(tag, payload)
+    nv = struct.unpack("<i", rec["M3VN"])[0]
+    ni = struct.unpack("<i", rec["M3FN"])[0]
+    vb = zlib.decompress(rec["M3CX"])
+    ib = zlib.decompress(rec["M3CI"])
+    verts = [struct.unpack_from("<8f", vb, k * 32) for k in range(nv)]
+    idx = struct.unpack("<%d%s" % (ni, "H" if len(ib) == 2 * ni else "I"), ib)
+    cv, ci = clip_mesh(verts, idx, v["uv"])
+    if not ci:
+        raise ValueError("%s: nothing of the picture lies in %s" % (name, v["uv"]))
+    lift = float(v.get("lift", 0.05))
+    vb = b"".join(struct.pack("<8f", x + lift * nx, y + lift * ny, z + lift * nz, nx, ny, nz, tu, tv)
+                  for x, y, z, nx, ny, nz, tu, tv in cv)
+    ib = struct.pack("<%d%s" % (len(ci), "H" if len(cv) < 65536 else "I"), *ci)
+    cx, cj = zlib.compress(vb), zlib.compress(ib)
+    fields = {"M3VN": struct.pack("<i", len(cv)), "M3CY": struct.pack("<i", len(cx)), "M3CX": cx,
+              "M3FN": struct.pack("<i", len(ci)), "M3CJ": struct.pack("<i", len(cj)), "M3CI": cj,
+              "TVIS": struct.pack("<i", 0),      # hidden until its LED lights
+              "ISTO": struct.pack("<i", 0),      # not static: the script shows and hides it
+              "CLDR": struct.pack("<i", 0), "HTEV": struct.pack("<i", 0),   # never in the ball's way
+              "ADDB": struct.pack("<i", 1),      # adds its light to the sign under it
+              "DILI": struct.pack("<f", 1.0)}    # as bright as its picture, whatever the GI
+    if "COLR" in v:
+        fields["COLR"] = struct.pack("<i", int(v["COLR"]))
+    pos = rec.get("VPOS")
+    x, y = struct.unpack_from("<ff", pos, 0) if pos else (0.0, 0.0)
+    return vpxfile.set_fields(vpxfile.clone_item(src, name, x, y), fields)
+
+
+def retrofit_items(table, m, rep=None):
     """New GameItem streams: lights cloned from the map's `clone` light, the
-    test timer cloned from its `clone` timer."""
+    test timer cloned from its `clone` timer, and the lit overlays cut from
+    the sign primitives they light (`lit_overlays`)."""
     by_name = {}
     for data in table.items:
         kind, name, pos = table.item_info(data)
         by_name[name.lower()] = (kind, data)
     items = []
+    for name, v in (m.get("lit_overlays") or {}).items():
+        if name.startswith("_"):
+            continue
+        if v["clone"].lower() not in by_name:     # another cut of the table, without that sign
+            if rep is not None:
+                rep.append("%s left out: the table has no %s to light" % (name, v["clone"]))
+            continue
+        kind, src = by_name[v["clone"].lower()]
+        assert kind == "Primitive", v["clone"]
+        items.append(lit_overlay(src, name, v))
     rl = m["retrofit_lights"]
     for name, v in rl["lights"].items():
         clone = v.get("clone", rl["clone"])
@@ -835,7 +939,7 @@ def main(argv):
         return 1
     script, rep = patch_script(script, m)
     script, streams = vpxsounds.quiet(script, table.ole, rep)   # PAD-858
-    items = retrofit_items(table, m)
+    items = retrofit_items(table, m, rep)
     table.ole.close()
     out_name = m.get("output") or os.path.splitext(os.path.basename(src))[0] + " (PAD).vpx"
     dst = os.path.join(outdir, out_name)

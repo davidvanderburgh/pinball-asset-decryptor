@@ -9416,7 +9416,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1870", "PAD-1868", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]
@@ -9432,82 +9432,92 @@ TMNT_TABLE = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "virtu
                           "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d.vpx")
 
 
-def test_tmnt_ramp_training_and_glider_leds_light_the_ramps():
-    # PAD-1868: the game lights LEFT/RIGHT RAMP TRAINING (9/49, 9/62) on both
-    # cards, and the LE also LEFT/RIGHT RAMP GLIDER (9/50, 9/63); the table had
-    # no light for any of them, so Mike never saw them. Each is now a bulb on
-    # its ramp's floor, driven by its LED. The Pro card has no glider at all
-    # (no glider LEDs, servo or lock: its led_io/switch_list), so its map adds
-    # no glider lights.
-    want = {"turtles_pro": {"PadRampTrainingLeft": 1949, "PadRampTrainingRight": 1962},
-            "turtles_le": {"PadRampTrainingLeft": 1949, "PadRampTrainingRight": 1962,
-                           "PadRampGliderLeft": 1950, "PadRampGliderRight": 1963}}
-    for title, lights in want.items():
+def test_tmnt_ramp_signs_light_their_training_and_glider_panels():
+    # PAD-1914 (Mike): the game lights LEFT/RIGHT RAMP TRAINING (9/49, 9/62) on
+    # both cards, and the LE also LEFT/RIGHT RAMP GLIDER (9/50, 9/63). On the
+    # machine those LEDs light the ramp signs. PAD-1868 put bulbs on the ramp
+    # floors instead, and the signs stayed dark through every Training mode.
+    # Each LED now shows a lit copy of its half of the sign (Primitive001 the
+    # left, Primitive011 the right): TRAINING the red top of the picture,
+    # GLIDER the blue bottom. The Pro card has no glider at all (no glider
+    # LEDs, servo or lock), so its map has no glider panels.
+    want = {"turtles_pro": {"PadSignTrainingLeft": 1949, "PadSignTrainingRight": 1962},
+            "turtles_le": {"PadSignTrainingLeft": 1949, "PadSignTrainingRight": 1962,
+                           "PadSignGliderLeft": 1950, "PadSignGliderRight": 1963}}
+    for title, panels in want.items():
         out, m = _tmnt_patch(title, "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub" + chr(10))
         tm = pytest.importorskip("patch_turtles_le")
         assert tm.RAMP_MARK in out, title
-        retro = m["retrofit_lights"]["lights"]
-        assert {k for k in retro if k.startswith("PadRamp")} == set(lights), title
-        for name, num in lights.items():
-            assert "	NFadeL %d, %s    ' retrofit" % (num, name) in tm.gen_lamp_lines(m), (title, name)
-            assert retro[name]["clone"] == "flasher16b"
+        assert "Sub PadLitOverlay(nr, obj)" in out, title
+        over = {k: v for k, v in m["lit_overlays"].items() if not k.startswith("_")}
+        assert set(over) == set(panels), title
+        assert not [k for k in m["retrofit_lights"]["lights"] if k.startswith("PadRamp")], title
+        lines = tm.gen_lamp_lines(m)
+        for name, num in panels.items():
+            assert [x for x in lines if x.startswith("\tPadLitOverlay %d, %s    ' " % (num, name))], (title, name)
+            v = over[name]
+            assert v["clone"] == ("Primitive001" if name.endswith("Left") else "Primitive011")
+            u0, v0, u1, v1 = v["uv"]
+            assert (v0, v1) == ((0.0, 0.47) if "Training" in name else (0.47, 1.0)), name
         assert not [x for x in m["unmapped"]["stern_leds_without_light"] if "RAMP" in x], title
     pro = json.load(open(os.path.join(VPX, "turtles_pro.vpxmap.json"), encoding="utf-8"))
     assert not [c for c in pro["unmapped"]["coils_without_object"] if "GLIDER" in c]
 
 
 @pytest.mark.skipif(not os.path.exists(TMNT_TABLE), reason="the TMNT tribute table is not on this machine")
-def test_tmnt_real_table_ramp_lights_sit_on_their_ramps():
-    # PAD-1868 on the real table: each ramp light is a flasher16b bulb at its
-    # map spot, its glow a few units over the ramp floor there (Ramp015 the
-    # left ramp, 0 -> 180 high; Ramp011 the right, 0 -> 160), inside its width
+def test_tmnt_real_table_sign_panels_sit_on_their_signs():
+    # PAD-1914 on the real table: each panel is a copy of its sign, hidden
+    # until its LED lights, drawn additively and unlit, never hit or
+    # collided with. Its mesh is the sign's own cut to the panel's half of
+    # the picture, lifted a hair off the sign's face, so the glow lies on
+    # the art and nowhere else.
     tm = pytest.importorskip("patch_turtles_le")
     vf = pytest.importorskip("vpxfile")
     import struct
+    import zlib
     t = vf.VpxTable(TMNT_TABLE)
     m = json.load(open(os.path.join(VPX, "turtles_le.vpxmap.json"), encoding="utf-8"))
-    got = {}
-    for data in tm.retrofit_items(t, m):
-        kind, name, pos = t.item_info(data)
-        if name.startswith("PadRamp"):
-            f = {tag: p for tag, p, _ in vf.item_records(data, 4)}
-            got[name] = (pos, struct.unpack("<f", f["BHHI"])[0], struct.unpack("<f", f["RADI"])[0])
-    ramps = {}
+
+    def mesh(f):
+        nv = struct.unpack("<I", f["M3VN"])[0]
+        vs = struct.unpack("<%df" % (nv * 8), zlib.decompress(f["M3CX"]))
+        raw = zlib.decompress(f["M3CI"])
+        ix = struct.unpack("<%dH" % (len(raw) // 2), raw) if nv < 65536 else struct.unpack("<%dI" % (len(raw) // 4), raw)
+        return [vs[k * 8:k * 8 + 8] for k in range(nv)], ix
+
+    signs = {}
     for data in t.items:
         kind, name, pos = t.item_info(data)
-        if name in ("Ramp015", "Ramp011"):
-            pts, depth, top = [], 0, {}
-            for tag, p, _ in vf.item_records(data, 4):
-                if tag == "VCEN" and depth:
-                    pts.append(struct.unpack_from("<ff", p, 0))
-                elif not depth and tag in ("HTBT", "HTTP"):
-                    top[tag] = struct.unpack("<f", p)[0]
-                if tag == "DPNT":
-                    depth += 1
-                elif tag == "ENDB" and depth:
-                    depth -= 1
-            ramps[name] = (pts, top)
-
-    def floor(ramp, xy):     # the ramp's height under xy, by length along its points
-        pts, top = ramps[ramp]
-        seg = [((a, b), ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5) for a, b in zip(pts, pts[1:])]
-        total = sum(n for _, n in seg)
-        best, run = None, 0.0
-        for (a, b), n in seg:
-            u = max(0.0, min(1.0, ((xy[0] - a[0]) * (b[0] - a[0]) + (xy[1] - a[1]) * (b[1] - a[1])) / n ** 2))
-            px, py = a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])
-            d = ((xy[0] - px) ** 2 + (xy[1] - py) ** 2) ** 0.5
-            if best is None or d < best[0]:
-                best = (d, run + u * n)
-            run += n
-        return best[0], top["HTBT"] + (top["HTTP"] - top["HTBT"]) * best[1] / total
-
-    for name, ramp in (("PadRampTrainingLeft", "Ramp015"), ("PadRampGliderLeft", "Ramp015"),
-                       ("PadRampTrainingRight", "Ramp011"), ("PadRampGliderRight", "Ramp011")):
-        (x, y), bhhi, radi = got[name]
-        off, h = floor(ramp, (x, y))
-        assert off + radi <= 45, (name, off)          # the ramp is 60..90 wide
-        assert 2 <= bhhi - h <= 6, (name, bhhi, h)     # just over its floor
+        if name in ("Primitive001", "Primitive011"):
+            f = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+            signs[name] = (f, mesh(f)[0])
+    rep = []
+    got = {}
+    for data in tm.retrofit_items(t, m, rep):
+        kind, name, pos = t.item_info(data)
+        if name.startswith("PadSign"):
+            got[name] = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+    assert rep == [] and len(got) == 4, (rep, sorted(got))
+    for name, f in got.items():
+        v = m["lit_overlays"][name]
+        src, sverts = signs[v["clone"]]
+        assert f["VPOS"] == src["VPOS"] and f["VSIZ"] == src["VSIZ"] and f["RTV8"] == src["RTV8"], name
+        assert f["IMAG"] == src["IMAG"], name
+        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("HTEV", 0), ("ISTO", 0)):
+            assert struct.unpack("<i", f[tag])[0] == want, (name, tag)
+        assert struct.unpack("<f", f["DILI"])[0] == 1.0, name
+        verts, ix = mesh(f)
+        assert ix and len(ix) % 3 == 0 and max(ix) < len(verts), name
+        u0, v0, u1, v1 = v["uv"]
+        lo = [min(s[k] for s in sverts) - 1e-4 for k in range(3)]
+        hi = [max(s[k] for s in sverts) + 1e-4 for k in range(3)]
+        for p in verts:
+            assert u0 - 1e-6 <= p[6] <= u1 + 1e-6 and v0 - 1e-6 <= p[7] <= v1 + 1e-6, (name, p)
+            back = [p[k] - p[3 + k] * v["lift"] for k in range(3)]
+            assert all(lo[k] <= back[k] <= hi[k] for k in range(3)), (name, p)
+        # the panel's whole half of the sign's main face, top to bottom of it
+        vs = [p[7] for p in verts]
+        assert min(vs) <= v0 + 0.02 and max(vs) >= v1 - 0.02, (name, min(vs), max(vs))
 
 
 def test_jaws_map_has_no_center_post():

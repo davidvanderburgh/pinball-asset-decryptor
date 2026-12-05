@@ -217,7 +217,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-r-adjust { background: #2f3642; border-color: #7f8a9c; }
 .mm-r-machine { background: #3a4456; border-color: #a7b3c8; }
 .mm-r-custom { background: #4a5a74; border-color: #ffffff; }
-.mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 2; }
+.mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 3; }
 .mm-folders { margin-left: auto; font-size: 13px; color: var(--ink-2, #ccc); }
 .mm-folders.full { color: #ff8a80; font-weight: 700; }
 .mm-usage .mm-new.full { opacity: .5; cursor: not-allowed; }

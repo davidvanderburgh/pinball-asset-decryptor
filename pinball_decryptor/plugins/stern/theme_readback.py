@@ -37,19 +37,32 @@ def read_cfg(text):
 
 
 def changed_pictures(base, variant):
-    """``[(data offset, raw block data)]``: the pictures *variant* (a theme's scene file) holds that differ from
-    *base* (the scene as theme 1 has it) at the same place."""
+    """``[(base data offset, raw block data, picture)]``: the pictures *variant* (a theme's scene file) holds that
+    differ from *base* (the scene as theme 1 has it), each named by where its counterpart sits in *base* (the
+    offset the Extract's table knows). The two hold their pictures in the same order; a picture a theme keeps at its
+    own size moves everything after it (found on the first round trip: 17.2 MB against 17.5 MB), so they are paired
+    by order, by place only when the counts differ."""
     from . import engine as E
-    here = {im["data_off"]: im for im in E.parse_radium_images(base)}
+    b_list = E.parse_radium_images(base)
+    v_list = E.parse_radium_images(variant)
+    if len(b_list) == len(v_list):
+        pairs = list(zip(b_list, v_list))
+    else:
+        here = {im["data_off"]: im for im in b_list}
+        pairs = [(here[im["data_off"]], im) for im in v_list if im["data_off"] in here]
     out = []
-    for im in E.parse_radium_images(variant):
-        b = here.get(im["data_off"])
-        if b is None or b["length"] != im["length"] or b["fmt"] != im["fmt"]:
+    for b, im in pairs:
+        if b["fmt"] != im["fmt"]:
             continue
         a = variant[im["data_off"]:im["data_off"] + im["length"]]
         if a != base[b["data_off"]:b["data_off"] + b["length"]]:
-            out.append((im["data_off"], a, im))
+            out.append((b["data_off"], a, im))
     return out
+
+
+def _parse(data):
+    from . import engine as E
+    return E.parse_radium_images(data)
 
 
 def _decode(raw, im):
@@ -90,6 +103,11 @@ def restore_themes(card_image, project, log=None):
                 for card_path, off, _length, _pw, _ph, _fmt in places:
                     by_scene.setdefault(card_path, {})[off] = rel
             names = SV.set_names(project)
+            # the Keep size ticks the settings carried name pictures by the author's extraction; each picture taken
+            # back out gets its own below (kept where the card holds it at a size of its own)
+            side, raw = SV._raw(project)
+            if raw.pop("keep", None) is not None:
+                SV._put(project, side, raw)
             done = 0
             for tail, n, fname in lines:
                 scene_path = next((c for c in by_scene if c.endswith("/" + tail)), None)
@@ -106,6 +124,7 @@ def restore_themes(card_image, project, log=None):
                     continue
                 name = names[n - 1] if n - 1 < len(names) else "Theme %d" % n
                 folder = os.path.join(project, THEMES_DIR, _safe("%d %s" % (n, name)))
+                b_size = {im0["data_off"]: (im0["tex_w"], im0["tex_h"]) for im0 in _parse(base)}
                 for off, raw, im in changed_pictures(base, variant):
                     rel = by_scene[scene_path].get(off)
                     if rel is None:
@@ -116,6 +135,8 @@ def restore_themes(card_image, project, log=None):
                     if not os.path.isfile(dst):
                         _decode(raw, im).save(dst)
                     SV.set_picture(project, n, "images/" + rel, dst)
+                    if b_size.get(off) != (im["tex_w"], im["tex_h"]):
+                        SV.set_keep_size(project, n, "images/" + rel, True)
                     done += 1
     except Exception as e:                              # noqa: BLE001 - the extract itself is good
         log("Themes: the card's theme pictures could not be taken back out (%s)." % e, "warning")

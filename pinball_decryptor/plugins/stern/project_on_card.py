@@ -58,6 +58,30 @@ def set_level(project, lvl):
     staged_changes.save(project, data)
 
 
+#: Simon (2026-12-05: co-op media - "Provide another check box for this please"): the Standard level carries the co-op
+#: characters' pictures, clips and sounds (the project's ``coop/`` folder) too. Off unless ticked: they are the
+#: author's own files.
+COOP_KEY = "project_on_card_coop"
+
+
+def coop_media(project):
+    from ...core import staged_changes
+    try:
+        return staged_changes.load(project).get(COOP_KEY) is True
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def set_coop_media(project, on):
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    if on:
+        data[COOP_KEY] = True
+    else:
+        data.pop(COOP_KEY, None)
+    staged_changes.save(project, data)
+
+
 def wanted(project):
     """Whether a Write of *project* puts anything of the project on the card (any level but "minimum")."""
     return level(project) != "minimum"
@@ -178,7 +202,8 @@ def _put_settings(output, assets_dir, bundle, rec, log, cancel):
     """The "standard" level: the project's settings only (core/project_bundle.assemble_settings), no undo data."""
     from . import engine
     try:
-        man = PB.assemble_settings(assets_dir, bundle, log=log)
+        man = PB.assemble_settings(assets_dir, bundle, log=log,
+                                   dirs=PB.SETTINGS_DIRS + ((PB.COOP_DIR,) if coop_media(assets_dir) else ()))
     except PB.BundleError as e:
         log(str(e), "warning")
         return ""

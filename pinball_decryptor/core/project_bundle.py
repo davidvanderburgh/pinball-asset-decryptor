@@ -462,6 +462,9 @@ SETTINGS_CARRY = frozenset({
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written"})
 #: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)
 SETTINGS_DIRS = ("cab_rec",)
+#: the co-op characters' pictures, clips and sounds (plugins/stern/coop_play.PICTURE_DIR): only when the author ticks
+#: them in (plugins/stern/project_on_card.coop_media)
+COOP_DIR = "coop"
 #: the parts of a carried record that name the author's files or the card as it was built: left out
 SETTINGS_TRIM = {
     # themes: their names, switch and Keep size ticks go; their pictures come back out of the card
@@ -470,7 +473,7 @@ SETTINGS_TRIM = {
 }
 
 
-def assemble_settings(project, out_dir, log=None):
+def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
     """Make the settings bundle of *project* in *out_dir* (made empty first): the carried settings and definition
     folders, every path in them pointed into the project (``@project/<rel>``) or dropped (``@missing``), never a file
     from outside the project. Returns the manifest. Raises :class:`BundleError` when personal details would go in."""
@@ -487,11 +490,15 @@ def assemble_settings(project, out_dir, log=None):
     if os.path.isfile(side_path):
         with open(side_path, encoding="utf-8") as f:
             data = json.load(f)
-        keep = settings_only(data if isinstance(data, dict) else {}, project)
+        handed = []
+        keep = settings_only(data if isinstance(data, dict) else {}, project, handed)
         carried = sorted(keep)
         files.append(pieces.add_bytes(json.dumps(_rewrite(keep, outside), indent=1, sort_keys=True,
                                                  ensure_ascii=False).encode("utf-8"), ".staged_changes.json"))
-    for top in SETTINGS_DIRS:
+        for rel, path in handed:                        # a feature's own files, in the form the card plays them
+            if os.path.isfile(path):
+                files.append(pieces.add_media(path, rel) if hidden_kind(path) else pieces.add_file(path, rel))
+    for top in dirs:
         for rel, path in _project_files(project):
             if not rel.startswith(top + "/") or not os.path.isfile(path):
                 continue
@@ -524,9 +531,9 @@ SETTINGS_FOR_CARD = {
 }
 
 
-def settings_only(data, project=None):
+def settings_only(data, project=None, files=None):
     """The carried part of the sidecar *data*: :data:`SETTINGS_CARRY` keys, trimmed, connection details dropped, each
-    :data:`SETTINGS_FOR_CARD` feature's own way."""
+    :data:`SETTINGS_FOR_CARD` feature's own way (the files it hands over appended to *files* as ``(rel, path)``)."""
     import importlib
     out = {}
     for k, v in data.items():
@@ -538,7 +545,9 @@ def settings_only(data, project=None):
             v = {kk: vv for kk, vv in v.items() if kk not in SETTINGS_TRIM[k]}
         if k in SETTINGS_FOR_CARD and project:
             mod, fn = SETTINGS_FOR_CARD[k].split(":")
-            v = getattr(importlib.import_module(mod), fn)(project, v)
+            v, more = getattr(importlib.import_module(mod), fn)(project, v)
+            if files is not None:
+                files.extend(more)
         out[k] = v
     return out
 
@@ -607,7 +616,7 @@ def restore_settings(bundle_dir, project, log=None):
     for e in man.get("files") or []:
         dst = os.path.join(project, *e["rel"].split("/"))
         if e["rel"] == ".staged_changes.json":
-            tmp = dst + ".card"
+            tmp = dst[:-len(".json")] + ".card.json"   # a .json name: its paths go back JSON-escaped
             _put_piece(bundle_dir, e, tmp)
             _untoken(tmp, project, {})
             with open(tmp, encoding="utf-8") as f:

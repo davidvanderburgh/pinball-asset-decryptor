@@ -1385,14 +1385,24 @@ def _record_clips(project, rec, plays):
         pass
 
 
+#: where a card's settings carry the attract items' sounds (in the project after a restore)
+SOUNDS_DIR = "Attract sounds"
+
+
 def settings_for_card(project, raw):
-    """Simon (2026-12-05: "Standard - able to extract the card and reform"): the sidecar's attract record *raw* as a
-    card's settings carry it - every item that went on the card as its own clip there (``@clip/PadAttract<k>``, the
-    clip an Extract of the card gives back), a photo's or text card's look and words already drawn into that clip;
-    an item's own sound does not come back from the card, so it is left out. None when no Write made the items yet."""
+    """Simon (2026-12-05: "Standard - able to extract the card and reform"): ``(record, files)`` - the sidecar's
+    attract record *raw* as a card's settings carry it: every item that went on the card as its own clip there
+    (``@clip/PadAttract<k>``, the clip an Extract of the card gives back), a photo's or text card's look and words
+    already drawn into that clip; *files* ``[(project rel, file)]`` each item's sound as the card plays it (Simon:
+    "Carry the sounds"), the WAV the Write made of it."""
     import json
     if not isinstance(raw, dict):
-        return raw
+        return raw, []
+    try:
+        waves = dict(sound_wavs(project))
+    except Exception:                                   # noqa: BLE001 - no sounds then
+        waves = {}
+    files = []
     try:
         with open(os.path.join(project, CACHE_DIR, BUILT_NAME), encoding="utf-8") as f:
             built = json.load(f)
@@ -1410,13 +1420,19 @@ def settings_for_card(project, raw):
         if src.get("kind") in ("photo", "text") and not secs:
             secs = DEFAULT_SECONDS.get(src.get("kind"), 5)
         item = {"kind": "clip", "file": "@clip/" + str(b.get("clip")), "seconds": secs or 0}
+        sid = (SOUND_SET + 1 + at) if b.get("set") else (1 + at)
+        wav = waves.get(sid)
+        if src.get("sound") and wav and os.path.isfile(wav):
+            rel = "%s/%s.wav" % (SOUNDS_DIR, str(b.get("clip")))
+            files.append((rel, wav))
+            item["sound"] = os.path.join(project, *rel.split("/"))
         if not b.get("set"):
             item.update({k: src[k] for k in ("entry", "where") if k in src})
         (code_items if b.get("set") else items).append(item)
     out["items"] = items
     if isinstance(raw.get("code"), dict):
         out["code"] = dict({k: v for k, v in raw["code"].items() if k != "items"}, items=code_items)
-    return out
+    return out, files
 
 
 def cfg_text(entries, champions=True, hidden=(), code=None, only=False):

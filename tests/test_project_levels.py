@@ -101,3 +101,17 @@ def test_the_themes_table_and_the_pictures_a_theme_changes():
     variant = b"xx" + head + b"A" * 16 + b"yy" + head + b"C" * 16
     got = TR.changed_pictures(base, variant)
     assert len(got) == 1 and got[0][1] == b"C" * 16
+
+
+def test_a_restored_path_with_backslashes_keeps_the_settings_readable(tmp_path):
+    """Found on the first round trip: the settings came back as a ".card" file, so a Windows path put back into them
+    was not JSON-escaped and the Extract stopped ("Invalid \escape")."""
+    src = _project(tmp_path, {"attract_items": {"items": []}, "handicap": {"on": True},
+                              "editions": {"names": [str(tmp_path / "proj" / "x" / "y.png")]}})
+    out = tmp_path / "bundle"
+    PB.assemble_settings(str(src), str(out))
+    dst = tmp_path / "extracted"
+    dst.mkdir()
+    PB.restore_settings(str(out), str(dst))
+    side = staged_changes.load(str(dst))
+    assert side["editions"]["names"][0] == os.path.join(str(dst), "x", "y.png")

@@ -108,6 +108,9 @@ def _restore_card_modes(card, project, log):
         except Exception:                               # noqa: BLE001 - a card with no modes
             return 0
         try:
+            # the game the card is, read off the card (the extract's worker thread: the image may be opened here) -
+            # found on the first round trip: "the app has not read which game the card ... is"
+            MP.project_profile(project, probe=True)
             report = MP.import_modes(path, project)
         except Exception as e:                          # noqa: BLE001
             log("Modes: the card's modes could not be put back (%s)." % e, "warning")

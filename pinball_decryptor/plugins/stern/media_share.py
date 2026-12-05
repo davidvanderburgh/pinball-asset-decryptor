@@ -827,7 +827,11 @@ def readback(card, project, log=None, padmode=None):
         if record is None:
             record, left = _built_project_modes(card), []
             where = ", from the project it was built from"
-            if record is None:
+            # Simon's round trip (2026-12-05): a card of spoken scores and attract sounds alone (sword / aclip
+            # lines, no music mode) was said to have music modes it could not bring back
+            kinds = {ln.split("\t", 1)[0] for ln in cfg.decode("utf-8", "replace").splitlines()
+                     if ln.strip() and not ln.startswith("#")}
+            if record is None and kinds - {"sword", "aclip"}:
                 log("Music modes: this card has music modes, but it was written by an earlier "
                     "version of this app, which did not say on the card which files they are, "
                     "so they cannot be brought back from it. A card written now says it.",

@@ -134,10 +134,10 @@ PROJECT_CARD_LABEL = "Put on the card for PAD"
 PROJECT_LEVELS = (
     ("minimum", "Minimum",
      "Only what the game needs.\n"
-     "Extracting the card later gives its pictures, videos and sounds back, but not its settings, themes or modes."),
+     "Extracting the card later gives its pictures, videos and sounds back, but not its settings or themes."),
     ("standard", "Standard",
      "The project's settings too: a few KB, none of your own files.\n"
-     "Extracting the card later puts the settings back, themes and modes included, so the card can be changed and "
+     "Extracting the card later puts the settings back, themes included, so the card can be changed and "
      "written again.\n"
      "On by default."),
     ("full", "Full",
@@ -146,6 +146,10 @@ PROJECT_LEVELS = (
      "Not for a public release: anyone who has the card gets your original files.\n"
      "It needs room on the card. When there is not enough, the card is written without it and the log says so."),
 )
+PROJECT_COOP_LABEL = "With the co-op characters' pictures, clips and sounds"
+PROJECT_COOP_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
+                    "co-op can be written again exactly.\n"
+                    "Off by default: anyone who has the card gets those files.")
 PROJECT_CARD_TIP = ("What PAD puts on the card beside the game, so that extracting the card later gives more back.\n"
                     "Your file locations, your name and this computer's name are never included.")
 #: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
@@ -2020,7 +2024,10 @@ class WriteTab(TabService):
                     note = "This card is built for sharing: Full gives everyone who has it your original files."
             except Exception:                           # noqa: BLE001
                 pass
+        coop = bool(assets) and POC.coop_media(assets)
         self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
+                 project_card_coop=coop, project_card_coop_label=PROJECT_COOP_LABEL,
+                 project_card_coop_tip=PROJECT_COOP_TIP,
                  project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
                  project_card_levels=[{"value": v, "label": label, "title": tip} for v, label, tip in PROJECT_LEVELS])
 
@@ -2042,6 +2049,19 @@ class WriteTab(TabService):
         history_log.record(assets, [hist] if hist else [])
         name = dict((v, label) for v, label, _t in PROJECT_LEVELS)[lvl]
         self.log("Put on the card for PAD: %s." % name, "info")
+        self._publish_project_card()
+        return True
+
+    @rpc
+    def set_project_coop(self, on):
+        """Simon (2026-12-05): the Standard level carries the co-op characters' pictures, clips and sounds too."""
+        from ...plugins.stern import project_on_card as POC
+        assets = self._info_assets_dir()
+        if self.window._running or not assets:
+            return False
+        POC.set_coop_media(assets, bool(on))
+        self.log("Put on the card for PAD: the co-op characters' pictures, clips and sounds %s."
+                 % ("go too" if on else "stay off"), "info")
         self._publish_project_card()
         return True
 

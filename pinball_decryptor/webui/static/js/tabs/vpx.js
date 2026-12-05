@@ -435,7 +435,7 @@ export default function Vpx() {
           <span class="sp"></span>
           <${Check} checked=${s.lcd_on_top !== false} disabled=${busy || !s.ok} label="Always on top"
             title=${{ head: "Whether the game's screen stays over every other window.",
-              lines: ["On: over everything, Visual Pinball's full-screen playfield too.",
+              lines: ["On: over everything, Visual Pinball's table too. Not when Visual Pinball runs in true fullscreen: nothing can show over that.",
                 "Off: it goes behind whatever you click, like any window (handy on a desktop).",
                 "An open game's screen changes at once."] }}
             onChange=${(v) => call("vpx.set_on_top", v)} />
@@ -445,6 +445,12 @@ export default function Vpx() {
             : html`<${Button} size="sm" kind="ghost" disabled=${busy || !s.ok} ...${tip(p.words)}
                 onClick=${() => call("vpx.layout", p.key)}>${p.short || p.key}<//>`)}
         </div>
+        ${s.vpx_fullscreen && s.lcd_on_top !== false ? html`<div class="vpx-strip-row"><${Note} kind="warn">
+          Visual Pinball runs its table in true fullscreen. Nothing can show over that, so the game's screen goes behind the table wherever they overlap.
+          <${Button} size="sm" disabled=${busy || !s.ok} ...${tip({ head: "Opens the table in a borderless window that fills the same screen.",
+            lines: ["It looks the same, and the game's screen can stay on top of it.", "Takes effect the next time a table opens."] })}
+            onClick=${() => call("vpx.set_borderless")}>Use a borderless window<//>
+        <//></div>` : null}
         ${s.cabinet ? html`<${CabinetRow} c=${s.cabinet} disabled=${busy || !s.ok} />` : null}
       </div>`}>
       ${open ? html`

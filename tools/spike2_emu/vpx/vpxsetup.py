@@ -710,10 +710,14 @@ def apply_layout(key, player, lcd):
     if player:
         x, y, w, h = [int(v) for v in player]
         d["player"] = {"x": x, "y": y, "w": w, "h": h}
-        padvpx.vpx_ini_set({"FullScreen": "0", "Width": str(w), "Height": str(h)})
+        # PAD-1912: 10.8.0's keys and 10.8.1's (Playfield...), which reads
+        # only its own: each version leaves the other's alone
+        padvpx.vpx_ini_set({"FullScreen": "0", "Width": str(w), "Height": str(h),
+                            "PlayfieldFullScreen": "0", "PlayfieldWidth": str(w),
+                            "PlayfieldHeight": str(h)})
     else:
         d.pop("player", None)
-        padvpx.vpx_ini_set({"FullScreen": "0"})
+        padvpx.vpx_ini_set({"FullScreen": "0", "PlayfieldFullScreen": "0"})
     # PAD-1231: a layout moves the windows; on top or not stays as chosen
     on_top = lcd_on_top(d)
     d["layout"] = key
@@ -727,6 +731,29 @@ def apply_layout(key, player, lcd):
     # setting, live; CONF named here so a test can point it elsewhere
     padisplay.save(display_for(lcd, padisplay.monitors()), padisplay.CONF)
     return "layout %s saved" % key
+
+
+def vpx_true_fullscreen(have=None):
+    """PAD-1912: whether Visual Pinball opens its table in TRUE (exclusive)
+    fullscreen, where no window can show over it: the game's screen went
+    behind the table wherever the two overlapped (Jim-Beam), however often
+    it was put back on top. 10.8.0 reads [Player] FullScreen, ON when the
+    line is missing (its default on Windows 10 1803 and later); 10.8.1 reads
+    PlayfieldFullScreen, 2 = Fullscreen (0 windowed, 1 borderless)."""
+    p = padvpx.vpx_ini_get("Player")
+    if (have and have >= (10, 8, 1)) or (not have and "playfieldfullscreen" in p):
+        return p.get("playfieldfullscreen", "0") == "2"
+    return p.get("fullscreen", "1") not in ("0", "")
+
+
+def set_borderless():
+    """PAD-1912: Visual Pinball's table in a borderless window that fills
+    its screen instead of true fullscreen, so the game's screen can stay on
+    top of it. 10.8.0: windowed (FullScreen 0) at width 0, which it takes as
+    the whole screen, without a frame; 10.8.1: its Borderless Fullscreen."""
+    padvpx.vpx_ini_set({"FullScreen": "0", "Width": "0", "Height": "0",
+                        "PlayfieldFullScreen": "1"})
+    return {"result": "ok", "vpx_fullscreen": vpx_true_fullscreen(vpx_version(find_vpx()))}
 
 
 def cabinet_state(kit, mons):
@@ -1020,6 +1047,8 @@ def state():
         "layout": layout_key(kit, presets),
         # PAD-1231: the game's screen on top of every other window, or not
         "lcd_on_top": lcd_on_top(kit),
+        # PAD-1912: the table in true fullscreen: nothing shows over it
+        "vpx_fullscreen": bool(vpx) and vpx_true_fullscreen(have),
         # PAD-811: where the game's screen goes, as the layout or the
         # Emulate tab last set it
         "display": {"setting": shown, "text": padisplay.describe(shown)},
@@ -1038,6 +1067,8 @@ def main(argv):
         out = {"result": "ok", "cards": set_library(os.path.abspath(rest[0]))}
     elif cmd == "layout" and len(rest) == 3:
         out = {"result": apply_layout(rest[0], json.loads(rest[1]), json.loads(rest[2]))}
+    elif cmd == "borderless":
+        out = set_borderless()
     elif cmd == "ontop" and len(rest) == 1 and rest[0] in ("on", "off"):
         out = set_on_top(rest[0] == "on")
     elif cmd == "downloads":

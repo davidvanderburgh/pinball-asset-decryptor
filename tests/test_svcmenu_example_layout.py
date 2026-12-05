@@ -94,7 +94,11 @@ def test_example_is_simons_layout_and_clear_empties_the_menu():
     every = [k for p in SM.EXAMPLE_LAYOUT["pages"] for k in p["keys"]] + SM.EXAMPLE_LAYOUT["machine"]
     ex = SM.example_layout(every, 3)
     by = {p["name"]: p for p in ex["pages"]}
-    assert by["Custom Code"]["under"] == "machine" and by["Custom Code"]["keys"] == ["saved_progress", "edition"]
+    assert by["Custom Code"]["under"] == "machine" and by["Custom Code"]["keys"] == []
+    # Simon (2026-12-05): his saved file's "silly places" - on Machine Settings itself, under Adjustments, an empty folder
+    assert ex["machine"] == ["saved_progress", "edition"]
+    assert by["Just a folder here"]["under"] == "adjust" and by["Just a folder here"]["keys"] == ["video_modes"]
+    assert by["Another folder here"]["keys"] == [] and "in" not in by["Another folder here"]
     assert by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
     assert by["Alternative Modes"]["in"] == by["Custom Code"]["id"]
     assert ex["names"]["alt_avail"] == "Alt. Modes Available"
@@ -113,7 +117,7 @@ def test_automatic_is_the_example_with_the_switched_on_settings():
     assert set(by) == {"Custom Code", "Boot Menu", "Alternative Modes", "Alt. Mode Options", "Alt. Mode Extras"}
     assert by["Alt. Mode Options"]["keys"] == ["alt_avail"] and by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
     assert by["Alternative Modes"]["keys"] == []           # kept: folders below it hold settings
-    assert by["Custom Code"]["keys"] == ["edition"]
+    assert by["Custom Code"]["keys"] == [] and got["machine"] == ["edition"]   # Simon's file: on Machine Settings
     assert got["names"] == {"alt_avail": "Alt. Modes Available", "coop_awards": "CO-OP/Teams Awards"}
     # no room (2 a folder) or no place in the example: "Other Settings" inside the top folder
     more = SM.auto_layout(["boot_show", "boot_timer", "boot_flip", "new_thing"], 2)

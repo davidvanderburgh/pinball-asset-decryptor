@@ -471,6 +471,14 @@ function DiskSpaceDialog({ close }) {
     if (el) el.focus();
   };
   const [how, setHow] = useState(false);
+  // DragonRR (2026-12-05): the disk space warning's switch and its step, "a text input box 3 characters max in GB"
+  const [stepText, setStepText] = useState(null);
+  const stepShown = stepText ?? String((d && d.warn_step) || 50);
+  const stepBad = !/^[0-9]{1,3}$/.test(stepShown.trim()) || Number(stepShown) < 1;
+  const saveStep = async (v) => {
+    if (/^[0-9]{1,3}$/.test(String(v).trim()) && Number(v) >= 1) await call("shellx.disk_warn_set", null, String(v).trim());
+    setStepText(null);
+  };
   const [resize, setResize] = useState(null);
   const [move, setMove] = useState(null);
   useEffect(() => { if (!dup) call("shellx.disk_open"); }, []);
@@ -540,6 +548,13 @@ function DiskSpaceDialog({ close }) {
         <${Button} onClick=${() => call("shellx.disk_tidy_now")} disabled=${!(d && d.can_tidy)}>Clean up now<//>
       </div>
       ${how ? html`<ul class="sx-more">${((d && d.auto_points) || []).map((t) => html`<li>${t}</li>`)}</ul>` : null}
+      <div class="row wrap sx-warn" style="gap:8px" ...${tip(d ? d.warn_note : "")}>
+        <${Check} checked=${!d || d.warn_on !== false} disabled=${!d} label="Warn when PAD uses a lot of disk space" onChange=${(v) => call("shellx.disk_warn_set", v, null)} />
+        <span class="small">Warn every</span>
+        <${Field} sm width=${52} value=${stepShown} maxLength=${3} bad=${stepBad} disabled=${!d || d.warn_on === false}
+          onChange=${(v) => setStepText(v.replace(/[^0-9]/g, ""))} onCommit=${saveStep} />
+        <span class="small">GB</span>
+      </div>
     </div>
     ${((d && d.low) || []).map((t) => html`<${Note} kind="warn">${t}<//>`)}
     ${d && d.old ? html`<div class="card sx-old stack" style="gap:6px">

@@ -35,7 +35,8 @@ def test_the_tab_numbers_them_as_the_engine_does():
     call = eng[eng.index("_menu_list = _SvM.arrange(assets_dir, ["):]
     call = call[:call.index("], log)")]
     names = re.findall(r"\*?(\w+_menus?)\b", call.split("[", 1)[1])
-    keys = {"music_menu": ["music_mode"], "profile_menu": ["audio_profile"], "edition_menu": ["edition"],
+    keys = {"music_menu": ["music_mode"], "gain_menus": ["music_gain_%d" % m for m in range(2, 9)],
+            "profile_menu": ["audio_profile"], "edition_menu": ["edition"],
             "picture_menus": ["brightness", "contrast", "saturation"], "coop_menu": ["coop_play"],
             "alt_menus": ["alt_avail", "alt_style", "alt_pick"], "hand_menu": ["handicap"], "image_menu": ["image_set"],
             "saved_menu": ["saved_progress"], "video_menu": ["video_modes"], "cvd_menu": ["colour_blind"],

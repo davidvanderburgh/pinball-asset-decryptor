@@ -48,6 +48,7 @@ def wanted(project, honour_off=True):
         modes = SMo.load(project)
         if modes.count:
             jobs.append(E._MusicModeMenu(modes.count, modes.menu_names(), log))
+            jobs += E._music_gain_jobs(project, modes, log, every=not honour_off)   # PAD-1909: MODE n LOUDNESS
     except Exception:                                   # noqa: BLE001 - no music modes then
         pass
     from . import audio_profiles as APr                 # PAD-1908: AUDIO PROFILE, when the project has profiles
@@ -107,8 +108,8 @@ def wanted(project, honour_off=True):
 
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
-ENGINE_ORDER = ("music_mode", "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style",
-                "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
+ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
@@ -228,7 +229,10 @@ HISTORY_KEY = "game_history"
 ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
 #: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
 EXTRA_KEYS = ("coop_awards", "coop_pick_time", "prolonged_comp")
-TICK_KEYS = OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
+#: PAD-1909: MODE 2 LOUDNESS .. MODE 8 LOUDNESS, each ticked here on its own (:mod:`.music_gain`)
+GAIN_KEYS = MS.MUSIC_GAINS
+TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
+             + GAIN_KEYS)
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
 

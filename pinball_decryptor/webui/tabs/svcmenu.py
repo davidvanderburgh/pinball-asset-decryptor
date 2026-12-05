@@ -30,6 +30,9 @@ REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this projec
 #: "gobbledegook"; plain sentences, a value a line). The line under each tick only says where it is on the card.
 SETTINGS = (
     ("music_mode", "Music Mode", "Set on the Audio tab: give a sound more than one music choice."),
+    # PAD-1909 (DoomWalrus666): a loudness row for each music mode that has files (2..8; shown for the modes the
+    # project has, named after the mode: GAIN_TIP)
+) + tuple(("music_gain_%d" % _m, "Mode %d Loudness" % _m, "") for _m in range(2, 9)) + (
     # PAD-1908: the profiles are made at the top of the Audio tab
     ("audio_profile", "Audio Profile", "Lets the operator pick which audio profile plays: each profile has its own "
                                        "loudness and EQ for the sounds. Make the profiles at the top of the Audio "
@@ -87,6 +90,26 @@ SETTINGS = (
                                        "during play: 0 turns it off, 15 is the default and the recommended "
                                        "minimum, 120 the most. It overrides the Multi-boot tab's own setting."),
 )
+
+#: PAD-1909: a music mode loudness row's tooltip (the mode's name in it)
+GAIN_TIP = ("Lets the operator turn the %s music up or down, from -12 to +12 dB. The value you pick is where it "
+            "starts, on top of each file's own loudness boost on the Audio tab. Turning it down always works. Turning "
+            "it up goes only as far as the files can get louder without distorting. Game music is already loud, so a "
+            "lower value leaves more room to turn up. 0 by default.")
+
+
+def _gain_name(key, project):
+    """A loudness row's name on the tab ("Mode 2 Loudness (Orch)") and the mode's name for its tooltip."""
+    from ...plugins.stern import menu_settings as MS
+    from ...plugins.stern import sound_modes as SMo
+    m = MS.gain_mode(key)
+    try:
+        names = SMo.load(project).menu_names()
+    except Exception:                                   # noqa: BLE001 - by its number then
+        names = []
+    name = " ".join(str(names[m - 1]).split()) if m - 1 < len(names) else ""
+    return ("Mode %d Loudness (%s)" % (m, name), name) if name else ("Mode %d Loudness" % m, "music mode %d" % m)
+
 
 #: a ticked row with nothing behind it yet goes on the card with placeholder values (PR #40 review: shown after the
 #: row's place, "On Custom Code. ...", so the owner sees it is one)
@@ -205,6 +228,11 @@ class ServiceMenuTab(TabService):
             if (key == "coop_play" and not spike3
                     or key in SM.ALT_SUB_KEYS and spike3):
                 continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
+            if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
+                if key not in has:
+                    continue
+                name, mode_name = _gain_name(key, project)
+                where = GAIN_TIP % mode_name
             row = {"key": key, "name": name, "where": where, "can": False, "on": False, "note": "", "sub": False}
             if key in SM.OFF_KEYS:                      # PAD-1393 round 2: ticked/unticked here
                 on = key in ticked                      # round 3: unticked until the owner ticks it
@@ -241,6 +269,9 @@ class ServiceMenuTab(TabService):
                     "Ticked, but online co-op is not set up (Network tab), so it is not on the card." if on else
                     "Not on the card." if set_up else
                     "Set up online co-op on the Network tab first."))
+            elif key in SM.GAIN_KEYS:                   # PAD-1909: ticked here, each on its own
+                on = key in ticked
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in SM.EXTRA_KEYS:                  # Simon (2026-12-03): ticked here, each on its own
                 on = key in ticked
                 set_up = _extra_set_up(project, key)
@@ -873,6 +904,9 @@ def _values_of(key, wanted):
     step = MS.STEPS.get(key, 1)
     if opts.get("onoff"):
         labels = ["Off", "On"]
+    elif opts.get("signed"):                            # PAD-1909: -12 .. +12
+        low = MS.low_of(opts, n)
+        labels = ["%+d" % v if v else "0" for v in range(low, low + n)]
     elif names:
         labels = [str(x) for x in list(names)[:n]] + [str(i + 1) for i in range(len(names), n)]
     elif opts.get("from_zero"):

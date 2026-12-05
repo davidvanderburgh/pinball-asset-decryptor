@@ -299,6 +299,10 @@ static unsigned long game_base;
 /* PAD-1382: a cfg's setting address - the game's own (moved by a PIE's load address), or one of the values the
  * MORE SETTINGS rows share (the "more settings" section, near the end) */
 static pm_addr setting_addr(pm_addr a);
+static void mgain_tick(void);
+static void mgain_line(const char *ms, const char *live, const char *def);
+static void mroom_line(const char *ms, const char *sid, const char *steps);
+static void mreq_line(const char *ms, const char *req, const char *steps);
 #if PM_A64
 extern unsigned long getauxval(unsigned long);
 static unsigned long load_base(void)
@@ -12811,6 +12815,7 @@ static void on_tick(pm_reg *r)
     sb_tick();                                /* PAD-521: the status bar held */
     sound_fades_tick();                       /* item 150 follow-up: fades end in silence */
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
+    mgain_tick();                             /* PAD-1909: the music modes' loudness rows, after both */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
     events_deliver();
     rec_watch();                              /* PAD-1787: tilts, ball starts, the player up, to the recorder */
@@ -29343,6 +29348,7 @@ static void on_hand_tick(pm_reg *r)
     acc_tick();                                 /* PAD-1589: an "only" card's colour-blind inserts, spoken scores */
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
+    mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
     hl_tick_end();
 }
 
@@ -32947,6 +32953,8 @@ static void clipv_arm(void)
  *     tsid <TAB> <k> <TAB> <key> <TAB> <id> <TAB> <bank id> <TAB> <m>   PAD-1005: music mode m's own
  *                                                            file k in turn, in a sound bank
  *     random <TAB> <slot key>              PAD-638: the slot's files play AT RANDOM, not in turn
+ *     mgain <TAB> <m> <TAB> <live> <TAB> <dB>     PAD-1909: mode m's loudness row's value and the dB its files
+ *                                                  were built at ("music mode loudness")
  *
  * The setting is read at every resolve (one word), so a change in the menu is heard from the next
  * sound the game starts; a value outside 1..n is mode 1. Read once at start, like clips.cfg.
@@ -34728,6 +34736,18 @@ static void sndm_line(char *s)
         bsid_line(f[1], 0, f[2], f[3], 0);
         return;
     }
+    if (n >= 4 && str_eq(f[0], "mgain")) {    /* PAD-1909: a music mode's loudness row */
+        mgain_line(f[1], f[2], f[3]);
+        return;
+    }
+    if (n >= 4 && str_eq(f[0], "mroom")) {    /* PAD-1909: the room a mode's file was built with */
+        mroom_line(f[1], f[2], f[3]);
+        return;
+    }
+    if (n >= 4 && str_eq(f[0], "mreq")) {     /* PAD-1909: a Spike 3 request that plays a mode's file, its room */
+        mreq_line(f[1], f[2], f[3]);
+        return;
+    }
     if (n >= 5 && str_eq(f[0], "tsid")) {
         bsid_line(f[1], f[2], f[3], f[4], n >= 6 ? f[5] : 0);
         return;
@@ -34895,6 +34915,242 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
     }
     out[0] = (unsigned)(unsigned long)sndm_zeros;
     return (unsigned)(unsigned long)e->desc;
+}
+
+/* PAD-1909 (DoomWalrus666): MUSIC MODE LOUDNESS. An owner wanted "a music mode loudness boost in the service menu":
+ * MODE 2 LOUDNESS .. MODE 8 LOUDNESS, each -12..+12 dB, the operator's to change. The build gives mode m's files the
+ * row's default on top of each file's own loudness, and writes
+ *     mgain <TAB> <m> <TAB> <live> <TAB> <default dB>
+ * (the row's value address - a row of its own, or a shared word - and the dB its files were built at). Every tick,
+ * while the setting says m, each channel playing a request whose sid list names one of mode m's sound ids (a `sound`
+ * or `bsid` line of mode m) has its voices moved by 3 volume steps (1/3 dB each) for each dB the row is below its
+ * default, from the step the game gave the voice (re-read when the game sets it anew, as a duck does). A row above
+ * its default takes steps off, back to full at most: a voice the game already plays at full cannot be made louder
+ * than its file (said once). A channel a fade or a duck has is left to it.
+ * Room to turn up: the build makes each such file louder still by its clean headroom (as far as its peaks go without
+ * the limiter) and writes
+ *     mroom <TAB> <m> <TAB> <sound id> <TAB> <steps>
+ * for every sound id of mode m that plays it; a request naming such an id has its voices taken down by those steps on
+ * top (the smallest of its ids'), so at the row's default the file plays as loud as without it, and a raise gives the
+ * steps back before it reaches full. Applied with or without an mgain line: a file never plays louder than asked.
+ * A Spike 3 card swaps its records at the lookup (mswap) and has no sound id lists of ours to read, so its build says
+ * outright which requests play a mode's file, with that file's room:
+ *     mreq <TAB> <m> <TAB> <request> <TAB> <steps> */
+#define MGAIN_CH 32
+static struct { pm_addr live; int def, on, said_v, said_cap; } mgain[SNDM_MODES + 1];
+static int mgain_any, mgain_said_off;
+static unsigned short mgain_of[BLIST_REQS];  /* request -> bit m: names a sound of mode m's; bit 0: looked at */
+static struct { unsigned request; int base, set; } mgain_ch[MGAIN_CH];
+#define MROOM_MAX 512
+static struct { unsigned id; unsigned char mode, steps; } mroom[MROOM_MAX];
+static unsigned n_mroom, mroom_said;
+static unsigned char mroom_on[SNDM_MODES + 1];
+static unsigned char mgain_rm[BLIST_REQS];       /* request -> its room under mgain_rm_mode, 255: not looked at */
+static unsigned mgain_rm_mode;
+#define MREQ_MAX 1024
+static struct { unsigned short request; unsigned char mode, steps; } mreq[MREQ_MAX];
+static unsigned n_mreq;
+
+static void mreq_line(const char *ms, const char *req, const char *steps)
+{
+    const char *p = ms;
+    int ok, ok2, ok3;
+    unsigned m = (unsigned)number(&p, &ok), r, n;
+    p = req;
+    r = (unsigned)number(&p, &ok2);
+    p = steps;
+    n = (unsigned)number(&p, &ok3);
+    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !r || r >= BLIST_REQS || n > 72 || n_mreq >= MREQ_MAX) {
+        sndm_bad++;
+        return;
+    }
+    mreq[n_mreq].request = (unsigned short)r;
+    mreq[n_mreq].mode = (unsigned char)m;
+    mreq[n_mreq].steps = (unsigned char)n;
+    n_mreq++;
+    if (n) mroom_on[m] = 1;
+    mgain_any = 1;
+}
+
+static void mroom_line(const char *ms, const char *sid, const char *steps)
+{
+    const char *p = ms;
+    int ok, ok2, ok3;
+    unsigned m = (unsigned)number(&p, &ok), id, n;
+    p = sid;
+    id = (unsigned)number(&p, &ok2);
+    p = steps;
+    n = (unsigned)number(&p, &ok3);
+    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !id || !n || n > 72 || n_mroom >= MROOM_MAX) {
+        sndm_bad++;
+        return;
+    }
+    mroom[n_mroom].id = id;
+    mroom[n_mroom].mode = (unsigned char)m;
+    mroom[n_mroom].steps = (unsigned char)n;
+    n_mroom++;
+    mroom_on[m] = 1;
+    mgain_any = 1;
+}
+
+static void mgain_line(const char *ms, const char *live, const char *def)
+{
+    const char *p = ms;
+    int ok, ok2, ok3, d;
+    unsigned m = (unsigned)number(&p, &ok);
+    pm_addr a;
+    p = live;
+    a = (pm_addr)number(&p, &ok2);
+    p = def;
+    d = (int)number(&p, &ok3);
+    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !a || d < -12 || d > 12) { sndm_bad++; return; }
+    mgain[m].live = setting_addr(a);
+    mgain[m].def = d;
+    mgain[m].on = 1;
+    mgain[m].said_v = 99;
+    mgain_any = 1;
+}
+
+/* the room (steps) of mode m's file request `request` plays: the smallest of its mode-m sound ids' (0 without an
+ * mroom line), looked up once per mode */
+static unsigned mgain_room(unsigned request, unsigned m)
+{
+    pm_addr table = data("sound_requests"), lp;
+    const unsigned *ids;
+    unsigned i, j, k, room = 255, mine;
+    if ((!n_mroom && !n_mreq) || !mroom_on[m] || !request || request >= BLIST_REQS) return 0;
+    if (mgain_rm_mode != m) {
+        for (i = 0; i < BLIST_REQS; i++) mgain_rm[i] = 255;
+        mgain_rm_mode = m;
+    }
+    if (mgain_rm[request] != 255) return mgain_rm[request];
+    for (j = 0; j < n_mreq; j++)
+        if (mreq[j].request == request && mreq[j].mode == m && mreq[j].steps < room) room = mreq[j].steps;
+    if (room != 255) {
+        mgain_rm[request] = (unsigned char)room;
+        return room;
+    }
+    if (!table || !maps_has(table + request * REQ_SIZE, REQ_SIZE, MAP_R)) return 0;
+    lp = blist_of[request] ? blist[blist_of[request] - 1].orig
+                           : REQ_LIST((unsigned char *)(unsigned long)(table + request * REQ_SIZE));
+    ids = (const unsigned *)(unsigned long)lp;
+    for (i = 0; ids && i < BLIST_LEN && maps_has((unsigned long)(ids + i), 4, MAP_R) && ids[i]; i++) {
+        mine = 0;
+        for (j = 0; j < n_sndm && !mine; j++)
+            mine = sndm[j].id == ids[i] && sndm[j].mode == m;
+        for (j = 0; j < n_bsid && !mine; j++)
+            mine = bsid[j].id == ids[i] && bsid[j].mode == m;
+        if (!mine) continue;
+        for (j = 0, k = 0; j < n_mroom; j++)
+            if (mroom[j].mode == m && mroom[j].id == ids[i]) k = mroom[j].steps;
+        if (k < room) room = k;
+    }
+    if (room == 255) room = 0;
+    mgain_rm[request] = (unsigned char)room;
+    return room;
+}
+
+/* the modes (bit m) whose sound ids request `request`'s own sid list names, looked up once */
+static unsigned mgain_modes(unsigned request)
+{
+    pm_addr table = data("sound_requests"), lp;
+    const unsigned *ids;
+    unsigned i, j, bits = 1;
+    if (!request || request >= BLIST_REQS) return 0;
+    if (mgain_of[request]) return mgain_of[request] & ~1u;
+    for (j = 0; j < n_mreq; j++)
+        if (mreq[j].request == request) bits |= 1u << mreq[j].mode;
+    if (!table || !maps_has(table + request * REQ_SIZE, REQ_SIZE, MAP_R)) {
+        mgain_of[request] = (unsigned short)bits;
+        return bits & ~1u;
+    }
+    lp = blist_of[request] ? blist[blist_of[request] - 1].orig
+                           : REQ_LIST((unsigned char *)(unsigned long)(table + request * REQ_SIZE));
+    ids = (const unsigned *)(unsigned long)lp;
+    for (i = 0; ids && i < BLIST_LEN && maps_has((unsigned long)(ids + i), 4, MAP_R) && ids[i]; i++) {
+        for (j = 0; j < n_sndm; j++)
+            if (sndm[j].id == ids[i] && sndm[j].mode >= 2) bits |= 1u << sndm[j].mode;
+        for (j = 0; j < n_bsid; j++)
+            if (bsid[j].id == ids[i] && bsid[j].mode >= 2) bits |= 1u << bsid[j].mode;
+    }
+    mgain_of[request] = (unsigned short)bits;
+    return bits & ~1u;
+}
+
+static int mgain_ducked(unsigned request)
+{
+    int i;
+    for (i = 0; i < DUCKS_MAX; i++)
+        if (ducks[i].request == request) return 1;
+    return 0;
+}
+
+/* every tick, after the fades and the ducks */
+static void mgain_tick(void)
+{
+    long o_req = pm_port_value("sound_channel_request", -1), o_voices = pm_port_value("sound_channel_voices", -1),
+         o_vp = pm_port_value("sound_channel_voice_ptrs", -1), o_vol = pm_port_value("sound_voice_volume", -1),
+         n_ch = pm_port_value("sound_channel_count", 8);
+    unsigned m, on;
+    int i, b, delta = 0, v, d;
+    if (!mgain_any) return;
+    if (!sound_channel(0) || o_req < 0 || o_voices < 0 || o_vp < 0 || o_vol < 0) {
+        if (!mgain_said_off) {
+            mgain_said_off = 1;
+            say("music mode loudness: off - the port has no voice volumes for this build; each mode plays at the "
+                "loudness its files were built at");
+        }
+        return;
+    }
+    m = sndm_mode();
+    on = m >= 2 && m <= SNDM_MODES && (mgain[m].on || mroom_on[m]);
+    if (on && mgain[m].on) {
+        v = *(volatile const int *)(unsigned long)mgain[m].live;
+        if (v < -12 || v > 12) v = mgain[m].def;           /* a value the game never wrote: the build's */
+        delta = 3 * (mgain[m].def - v);
+        if (v != mgain[m].said_v) {
+            mgain[m].said_v = v;
+            say("music mode loudness: mode %u at %+d dB (its row starts at %+d): its voices %d step(s) %s from "
+                "there", m, v, mgain[m].def, delta < 0 ? -delta : delta, delta < 0 ? "up" : "down");
+        }
+    }
+    for (i = 0; i < n_ch && i < MGAIN_CH; i++) {
+        unsigned char *c = sound_channel(i), *vp;
+        unsigned bits, r;
+        unsigned short *vol = 0;
+        int want;
+        if (!c || !(bits = c[o_voices])) { mgain_ch[i].request = 0; continue; }
+        r = *(unsigned short *)(c + o_req);
+        if (mgain_ch[i].request != r) { mgain_ch[i].request = r; mgain_ch[i].base = -1; mgain_ch[i].set = -1; }
+        if (!on && mgain_ch[i].set < 0) continue;         /* nothing of ours on it, nothing to do */
+        if (!on || !(mgain_modes(r) >> m & 1u) || fading(r) || mgain_ducked(r)) continue;
+        d = delta + (int)mgain_room(r, m);                 /* its file's room, taken back off at the default */
+        if (!d && mgain_ch[i].set < 0) continue;
+        for (b = 0; b < 8 && !vol; b++)
+            if (bits >> b & 1u && (vp = (unsigned char *)(unsigned long)*(pm_addr *)(c + o_vp + PM_PTR * b)))
+                vol = (unsigned short *)(vp + o_vol);
+        if (!vol) continue;
+        if (mgain_ch[i].set < 0 || *vol != mgain_ch[i].set) {
+            mgain_ch[i].base = *vol;                       /* the game's, set anew */
+            if (d != delta && mroom_said < 16) {
+                mroom_said++;
+                say("music mode loudness: mode %u's request %u: its file has %d step(s) of room, %d step(s) in all "
+                    "from the game's %d", m, r, d - delta, d, *vol);
+            }
+        }
+        want = mgain_ch[i].base + d;
+        if (want < 0) {
+            if (!mgain[m].said_cap) {
+                mgain[m].said_cap = 1;
+                say("music mode loudness: mode %u's request %u already plays at full: it is %d dB short of the row",
+                    m, r, (-want + 2) / 3);
+            }
+            want = 0;
+        }
+        if (want > 255) want = 255;
+        if (want != *vol) set_voices(r, want);
+        mgain_ch[i].set = want;
+    }
 }
 
 #if PM_A64
@@ -38462,12 +38718,14 @@ static void pad_mode_start(void)
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on) && !hook(fn("tick"), on_hand_tick)) {
+        if ((hand.on || n_cabs || acc.on || mgain_any) && !hook(fn("tick"), on_hand_tick)) {
             hand.on = 0;
+            mgain_any = 0;
             n_cabs = 0;
             acc.on = 0;
             spk_live = 0;
-            say("handicap / expression lights / accessibility: off - the game's tick could not be hooked");
+            say("handicap / expression lights / accessibility / music mode loudness: off - the game's tick could not be "
+                "hooked");
         }
         if (acc.on && spk_live) {                 /* PAD-1589: the ball's end, for its score said */
             ball_end_hold_arm();

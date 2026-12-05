@@ -13487,5 +13487,16 @@
 "This pack was made from {}, and this extract is {}. Each file goes back to the same place it had in the pack, so any file this version moved or dropped is skipped.": "Dieses Paket wurde aus {} erstellt, und diese Extraktion ist {}. Jede Datei kommt an dieselbe Stelle zurück, die sie im Paket hatte, daher wird jede Datei übersprungen, die diese Version verschoben oder entfernt hat.",
 "This extract is {}, and the pack was made on {}. Each file goes back to the same place it had in the pack, so any file this version moved or dropped is skipped.": "Diese Extraktion ist {}, und das Paket wurde mit {} erstellt. Jede Datei kommt an dieselbe Stelle zurück, die sie im Paket hatte, daher wird jede Datei übersprungen, die diese Version verschoben oder entfernt hat.",
 "This pack was made from {}, and this extract is {}. Each file goes back to the same place it had in the pack, so only the files this extract also has are imported.": "Dieses Paket wurde aus {} erstellt, und diese Extraktion ist {}. Jede Datei kommt an dieselbe Stelle zurück, die sie im Paket hatte, daher werden nur die Dateien importiert, die auch diese Extraktion hat.",
-"Files go back to the place they had in the pack, and none of those places are in this extract.": "Dateien kommen an die Stelle zurück, die sie im Paket hatten, und keine dieser Stellen gibt es in dieser Extraktion."
+"Files go back to the place they had in the pack, and none of those places are in this extract.": "Dateien kommen an die Stelle zurück, die sie im Paket hatten, und keine dieser Stellen gibt es in dieser Extraktion.",
+"PAD is using a lot of disk space": "PAD belegt viel Speicherplatz",
+"PAD is using {} GiB of this PC's disk space.": "PAD belegt {} GiB Speicherplatz auf diesem PC.",
+"That is over {} GiB. Manage disk space shows where it went and frees what PAD can make again. If you dismiss this, the next warning comes at {} GiB. You can turn the warning off in Manage disk space.": "Das sind über {} GiB. „Speicherplatz verwalten“ zeigt, wofür er verwendet wird, und gibt frei, was PAD neu erstellen kann. Wenn Sie dies ausblenden, kommt die nächste Warnung bei {} GiB. Sie können die Warnung in „Speicherplatz verwalten“ ausschalten.",
+"PAD shows a warning each time its disk space passes another step. Steps are 1 to 999 GiB.": "PAD zeigt eine Warnung, sobald sein Speicherplatz eine weitere Stufe überschreitet. Stufen sind 1 bis 999 GiB.",
+"Warn when PAD uses a lot of disk space": "Warnen, wenn PAD viel Speicherplatz belegt",
+"Warn every": "Warnen alle",
+"GiB": "GiB",
+"Disk space warning": "Speicherplatz-Warnung",
+"Shows a warning each time PAD's disk space passes another {} GiB. On by default.": "Zeigt eine Warnung, sobald der Speicherplatz von PAD weitere {} GiB überschreitet. Standardmäßig an.",
+"Warn every {} GiB…": "Warnen alle {} GiB…",
+"Change the step in Manage disk space.": "Die Stufe ändern Sie in „Speicherplatz verwalten“."
 }

@@ -285,7 +285,9 @@ const MAP = { rootX: 0, rootW: 190, fX: 300, fW: 230, sX: 300 + 230 + COL_GAP, s
 // on the Adjustments list, so that one takes folders only.
 // Simon (2026-12-02): "We need to indent the siblings appropriately > but only a little, colour them differently and have
 // a line with a small arrow to show they are joined and the hierarchy of them"
-const ROOT_X = { adjust: 0, machine: 24 };
+// Simon (2026-12-05): "I don't like the straight line because it isn't in keeping with the rest ... We could do a
+// sweeping slightly thicker than normal line from adjustments FRONT to Machine REAR. The shove machine right a bit more"
+const ROOT_X = { adjust: 0, machine: 60 };
 const ROOTS = [
   { id: "adjust", name: "Adjustments", sets: false, path: "Service menu › Adjustments",
     tip: "The Adjustments list (beside Pricing and Game Play Settings). It takes folders only: the game does not show a setting put straight on it." },
@@ -631,6 +633,9 @@ function MenuMap({ lay, onOpen }) {
     }
     if (y - top < 84) y = top + 84;                  // a parent's box is 80 high
     rootY[r.id] = top + (y - top) / 2 - 40;
+    // Simon (2026-12-05: "Move machine setup up to where I have put a red blob") - near the top of its part of the map,
+    // close under Adjustments, whatever its folders below it hold
+    if (r.id === "machine") rootY[r.id] = Math.min(rootY[r.id], top + 110);
     bands.push({ id: r.id, top: top - M.rootGap / 2 });
     y += M.rootGap;
   }
@@ -876,11 +881,14 @@ function MenuMap({ lay, onOpen }) {
         }}>
       ${bands.map((b, i) => (i ? html`<div key=${"b" + b.id} class="mm-band" style=${{ top: b.top + "px", width: W + "px" }} />` : null))}
       <svg class="mm-wires" width=${W} height=${H} aria-hidden="true">
-        <defs><marker id="mm-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M0,0 L8,4 L0,8 z" fill="#c8d0dc" /></marker></defs>
-        ${[["adjust", "machine"]].map(([a, b]) => html`<path key=${"h" + b} class=${cx("mm-hier", hotLines.has("hier") && "hot")}
-          d=${`M${ROOT_X[a] + 12},${rootY[a] + 80} L${ROOT_X[a] + 12},${rootY[b] + 40} L${ROOT_X[b] - 1},${rootY[b] + 40}`}
-          marker-end="url(#mm-arrow)" />`)}
+        ${[["adjust", "machine"]].map(([a, b]) => {
+          // out of Adjustments' front (its right edge), round and into Machine Settings' rear (its left edge)
+          const x1 = M.rootX + ROOT_X[a] + M.rootW, y1 = rootY[a] + 40;
+          const x2 = M.rootX + ROOT_X[b], y2 = rootY[b] + 40;
+          const reach = 70;
+          return html`<path key=${"h" + b} class=${cx("mm-hier", hotLines.has("hier") && "hot")}
+            d=${`M${x1},${y1} C${x1 + reach},${y1} ${x2 - reach},${y2} ${x2},${y2}`} />`;
+        })}
         ${lines.map((l) => wire(l.from, l.x, l.y, l.c, l.lit, l.key, hotLines.size && !hotLines.has(l.key) && "dim"))}
       </svg>
       <svg class="mm-wires mm-hot" width=${W} height=${H} aria-hidden="true">

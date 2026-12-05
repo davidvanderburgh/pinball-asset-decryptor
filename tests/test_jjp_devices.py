@@ -382,6 +382,43 @@ def test_two_named_coils_on_one_output_both_stay():
     assert dev["coils"][2]["kind"] == "lamp"
 
 
+def test_a_generic_switch_on_a_named_input_is_an_alias():
+    # Wonka: switch_table's switch_001 ("not used") and the override table's
+    # switch_trough_5 are the same input, whichever table comes first.
+    g = {"symbol": "switch_001", "name": "not used", "frame_byte": 4,
+         "frame_bit": 1, "index": 33, "x": 10, "y": 20}
+    t = dict(g, symbol="switch_trough_5", name="6-Ball Trough #5", x=None, y=None)
+    for order in ([g, t], [t, g]):
+        dev = jd.build_devices({"switches": [dict(x) for x in order]})
+        (s,) = dev["switches"]
+        assert (s["name"], s["label"], s["aliases"]) ==             ("switch_trough_5", "6-Ball Trough #5", ["switch_001"])
+        assert (s["x"], s["y"]) == (10, 20) and dev["counts"]["switches"] == 1
+    d = dict(g, symbol="dswitch_05", frame_byte=0, frame_bit=16)
+    e = dict(d, symbol="dswitch_eos_elevator_diverter", name="Elevator Diverter EOS")
+    (s,) = jd.build_devices({"switches": [d, e]})["switches"]
+    assert (s["name"], s["aliases"]) == ("dswitch_eos_elevator_diverter", ["dswitch_05"])
+
+
+def test_two_named_switches_on_one_input_are_flagged():
+    a = {"symbol": "switch_lock_1", "name": "Lock 1", "frame_byte": 9,
+         "frame_bit": 2, "index": 70}
+    b = dict(a, symbol="switch_lock_kicker", name="Lock Kicker")
+    g = dict(a, symbol="switch_042", name="not used")
+    dev = jd.build_devices({"switches": [g, a, b]})
+    assert [s["name"] for s in dev["switches"]] == ["switch_lock_1", "switch_lock_kicker"]
+    assert dev["switches"][0]["shares_input_with"] == ["switch_lock_kicker"]
+    assert dev["switches"][1]["shares_input_with"] == ["switch_lock_1"]
+    assert dev["switches"][0]["aliases"] == ["switch_042"]
+
+
+def test_unwired_switches_never_group():
+    n = {"symbol": "dswitch_null", "name": "NULL switch", "frame_byte": 255,
+         "frame_bit": 128, "index": 0}
+    dev = jd.build_devices({"switches": [n, dict(n, symbol="switch_null")]})
+    assert len(dev["switches"]) == 2
+    assert not any("aliases" in s or "shares_input_with" in s for s in dev["switches"])
+
+
 def test_the_titles_own_coil_name_wins_over_the_generic_one():
     # coil_table's coil_17 and the override table's coil_magnet_1 drive the
     # same output; the record carries the title's name and kind.

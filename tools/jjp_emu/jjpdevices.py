@@ -635,6 +635,53 @@ def _px(cal, x_in, y_in):
             round(fy['scale'] * y_in + fy['offset']))
 
 
+#: The generic table entries: one per input or output, on every title.
+GENERIC_SWITCH = re.compile(r'd?switch_(\d+|null)$')
+GENERIC_COIL = re.compile(r'coil_(\d+|null)$')
+
+
+def _fill_spot(keep, other):
+    """The kept record takes the other's playfield spot when it has none."""
+    for k in ('x', 'y'):
+        if keep.get(k) is None and other.get(k) is not None:
+            keep[k] = other[k]
+
+
+def merge_shared(records, generic, flag):
+    """One record per frame byte/bit, the title's own name first.
+
+    A generic entry on an input or output the title names is folded into that
+    record's ``aliases``.  Two of the title's OWN names on one (Guns N' Roses:
+    coil_coma_down_post, coil_coma_gate and coil_bass_light) both stay, as the
+    game's table says, and each lists the others under ``flag``.  Frame byte
+    255 is "not wired" and never groups.
+    """
+    def is_generic(r):
+        return bool(generic.match(r['name'] or ''))
+
+    out, by_key = [], {}
+    for r in records:
+        key = (r['frame_byte'], r['frame_bit'])
+        old = None if key[0] == 255 else by_key.get(key)
+        if old is None:
+            by_key.setdefault(key, r)
+            out.append(r)
+        elif is_generic(old) and not is_generic(r):
+            r['aliases'] = old.pop('aliases', []) + [old['name'] or old['label']]
+            _fill_spot(r, old)
+            out[out.index(old)] = by_key[key] = r
+        elif is_generic(r):
+            old.setdefault('aliases', []).append(r['name'] or r['label'])
+            _fill_spot(old, r)
+        else:
+            group = [x for x in out if (x['frame_byte'], x['frame_bit']) == key
+                     and not is_generic(x)] + [r]
+            for x in group:
+                x[flag] = [y['name'] for y in group if y is not x]
+            out.append(r)
+    return out
+
+
 def build_devices(dump, title=None, led_addr=None, source=None):
     """swdump's dump -> the per-title device file.
 
@@ -687,37 +734,15 @@ def build_devices(dump, title=None, led_addr=None, source=None):
             rec['address'] = a['proof']
         return rec
 
-    switches = [sw(s) for s in dump.get('switches', [])]
-    # coil_table holds the generic outputs (coil_1 .. coil_88, the same 89 on
-    # every title) and the override table the title's own named ones
-    # (coil_flipper_hold_left) - separate objects, so one driver output can
-    # appear twice.  A driver needs it once: outputs sharing a frame byte/bit
-    # are one record, the title's own name first, the others as aliases.
-    def generic(c):
-        return bool(re.match(r'coil_(\d+|null)$', c['name'] or ''))
-
-    coils, by_out = [], {}
-    for c in map(coil, dump.get('coils', [])):
-        key = (c['frame_byte'], c['frame_bit'])
-        old = by_out.get(key)
-        if old is None:
-            by_out[key] = c
-            coils.append(c)
-            continue
-        if generic(old) and not generic(c):
-            c['aliases'] = old.pop('aliases', []) + [old['name'] or old['label']]
-            coils[coils.index(old)] = by_out[key] = c
-        elif generic(c):
-            old.setdefault('aliases', []).append(c['name'] or c['label'])
-        else:
-            # Two of the title's OWN coils on one output (Guns N' Roses:
-            # coma down post, coma gate and bass light) - the game's table says
-            # so; keep each, and say they share it.
-            group = [x for x in coils if (x['frame_byte'], x['frame_bit']) == key
-                     and not generic(x)] + [c]
-            for x in group:
-                x['shares_output_with'] = [y['name'] for y in group if y is not x]
-            coils.append(c)
+    # Each kind comes from two tables: the generic one (switch_001 ..,
+    # dswitch_05, coil_1 .. coil_88, the same on every title, most labelled
+    # "not used") and the title's override table with its own names
+    # (switch_trough_5, coil_flipper_hold_left) - separate objects, so one
+    # input or output can appear twice.  A driver needs it once.
+    switches = merge_shared(map(sw, dump.get('switches', [])),
+                            GENERIC_SWITCH, 'shares_input_with')
+    coils = merge_shared(map(coil, dump.get('coils', [])),
+                         GENERIC_COIL, 'shares_output_with')
     leds = [led(l) for l in dump.get('lamps', [])]
 
     # Steppers: drive outputs coil_motor_stepper_N, and their sense switches

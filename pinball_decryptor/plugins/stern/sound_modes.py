@@ -556,6 +556,16 @@ def only_in_music_mode(mode):
     return m if 2 <= m <= MAX_MODES else None
 
 
+def gain_mode_of(mode):
+    """PAD-1909: the music mode (2..:data:`MAX_MODES`) whose MODE n LOUDNESS row a file built under *mode* follows - a
+    mode's own file and its files in turn - or 0 (the co-op sounds play on a carrier of their own, which the runtime
+    cannot tell a mode's: they keep their own level)."""
+    m = int(mode)
+    if is_mode_turn(m):
+        m = mode_turn_of(m)[0]
+    return m if 2 <= m <= MAX_MODES else 0
+
+
 def is_intro(mode):
     """The co-op intro's sound, or (PAD-1123) a co-op character's once picked, or (PAD-1317) the awards ceremony's
     music, or (PAD-1611) the character select's: the sounds on the co-op intro's carrier (PAD-1637: in any music

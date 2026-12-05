@@ -9334,6 +9334,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         mode_own_used = []
         # PAD-494: the music modes' files that went into the bank, and the runtime's table
         sound_mode_used = []
+        # PAD-1909: each ticked MODE n LOUDNESS row's default, on top of mode n's files' own loudness (Spike 2)
+        _gain_db = {}
+        if sound_modes and getattr(sound_modes, "count", 0) and not _is_spike3(disk_f):
+            from . import music_gain as _MG
+            _gain_db = _MG.bake_db(assets_dir, sound_modes.count)
         _acl_bank = []          # PAD-1797: the attract items' sounds for sound banks of their own
         sound_modes_cfg = ""
         _askip = ()                      # the sounds the encode skipped (its codec)
@@ -9851,7 +9856,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             grown_key = grown_cache.key_for(
                                 _family, _grown_cache_sounds(
                                     assets_dir, audio_edits, grows,
-                                    _sm_gains(slot_gains, sound_mode_used),
+                                    _sm_gains(slot_gains, sound_mode_used, _gain_db),
                                     _loop_idx,
                                     list(mode_own_used or ())
                                     + list(sound_mode_used)
@@ -10002,7 +10007,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             (_rescale(progress, 10, 75, 31, 45) if grows
                              else progress),
                             cancel, assets_dir=assets_dir,
-                            gains=_sm_gains(slot_gains, sound_mode_used),
+                            gains=_sm_gains(slot_gains, sound_mode_used, _gain_db),
                             cache_img_ident=stock_ident,
                             level_refs={**_sm_level_refs(sound_mode_used),
                                         **{i: _LEVEL_SELF for i in _carried}})
@@ -10037,7 +10042,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         bank_beds = _build_sound_banks(
                             gr_path, img_path, params, desc_sites, bank_plan,
                             list(mode_own_used or ()) + _acl_bank, _loop_idx,
-                            _sm_gains(slot_gains, sound_mode_used),
+                            _sm_gains(slot_gains, sound_mode_used, _gain_db),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
                             body_cache=chain_cache, carried=_carried)
@@ -10050,7 +10055,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _cp, params = _chain_encode_appended(
                                 gr_path, img_path, params, _chain_edits, np, log,
                                 loops=_loop_idx,
-                                gains=_sm_gains(slot_gains, sound_mode_used),
+                                gains=_sm_gains(slot_gains, sound_mode_used, _gain_db),
                                 level_refs={**_chain_level_refs(_mode_music_level_refs(
                                     gr_path, img_path, params, desc_sites,
                                     _loop_idx, log, used=mode_own_used),
@@ -10430,6 +10435,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         extra_menus = (_extra_row_jobs(assets_dir, log, comp=_comp_on) if not _is_spike3(disk_f) else [])
         if not _coop_on:
             extra_menus = [m for m in extra_menus if m.KEY == "prolonged_comp"]
+        # PAD-1909: MODE n LOUDNESS, each music mode's loudness, the rows ticked for modes that went on the card
+        gain_menus = (_music_gain_jobs(assets_dir, sound_modes, log)
+                      if music_menu is not None and not music_menu.placeholder and not _is_spike3(disk_f) else [])
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
         hand_menu = _HandicapMenu(log) if _hand_on else None
         # PAD-1589: COLOR BLIND (the project's preset to start with) and SPOKEN SCORES (once the words are in sounds.cfg)
@@ -10472,6 +10480,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
+                                                                          *gain_menus,
                                                                           hand_menu, cvd_menu, spk_menu, saved_menu,
                                                                           video_menu, flip_menu, show_menu,
                                                                           timer_menu, hist_menu)
@@ -10488,7 +10497,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     edition_menu = _ph
                 else:
                     image_menu = _ph
-        _menu_list = _SvM.arrange(assets_dir, [music_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
+        _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, *extra_menus,
@@ -10569,6 +10578,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
             if music_menu is not None and music_menu.ok and sound_modes_cfg:
                 _point_sounds_cfg(sound_modes_cfg, music_menu.setting.live)
+                _point_gain_lines(sound_modes_cfg, gain_menus)      # PAD-1909: the loudness rows' live values
             # PAD-537: the rows that went in, and the runtime's table for them
             picture_cfg = _picture_cfg(picture_menus, grown_text,
                                        not (mode_list or code_list),
@@ -13602,6 +13612,67 @@ def _extra_row_jobs(project, log, comp=None):
     return jobs
 
 
+class _MusicGainMenu(_MusicModeMenu):
+    """PAD-1909: MODE n LOUDNESS, music mode n's loudness in dB (-12..+12), ticked on the Service menu tab
+    (:mod:`.music_gain`): a row of its own, or one of the MORE SETTINGS rows' settings or a folder's."""
+
+    def __init__(self, mode, name, log):
+        from . import menu_settings as _MSet
+        from . import music_gain as _MG
+        self.KEY = _MSet.gain_key(mode)
+        self.mode, self.mode_name = int(mode), name
+        super().__init__(_MG.VALUES, (), log)
+
+    def wanted(self):
+        from . import music_gain as _MG
+        return self.KEY, self.count, (), {"signed": True, "default": _MG.ZERO,
+                                          "help_text": _MG.help_line(self.mode, self.mode_name)}
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Music modes: MODE %d LOUDNESS is in the operator menu (%s): it turns %s up or down, -12 to +12 dB, "
+                 "starting at %+d (built into its files; turning it up past that adds little, as the game plays its "
+                 "music near full volume)." % (self.mode, self.setting.where, self.mode_name or "mode %d" % self.mode,
+                                       self.setting.default), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Music modes: MODE %d LOUDNESS could not be added to the operator menu (%s), so %s keeps the "
+                 "loudness this build gave it." % (self.mode, self.why, self.mode_name or "mode %d" % self.mode),
+                 "warning")
+
+
+def _music_gain_jobs(project, modes, log, every=False):
+    """The :class:`_MusicGainMenu` jobs of the loudness rows the Service menu tab ticks for *project*'s music modes
+    *modes* (:class:`.sound_modes.SoundModes`); *every*: each mode's, ticked or not."""
+    from . import music_gain as _MG
+    if not modes or not getattr(modes, "count", 0):
+        return []
+    names = list(modes.menu_names())
+    return [_MusicGainMenu(m, names[m - 1] if m - 1 < len(names) else "", log)
+            for m, _db in _MG.rows(project, modes.count, every=every)]
+
+
+def _point_gain_lines(path, jobs):
+    """PAD-1909: the music modes' ``sounds.cfg`` *path* given an ``mgain`` line for each loudness row of *jobs* that
+    went in (its live value, its default)."""
+    from . import music_gain as _MG
+    lines = [(j.mode, j.setting.live, j.setting.default) for j in jobs if j.ok and not j.placeholder]
+    if not path or not lines:
+        return
+    with open(_lp(path), encoding="utf-8") as f:
+        text = f.read()
+    text = "\n".join(l for l in text.split("\n") if not l.startswith("mgain\t"))
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.rstrip("\n") + "\n" + _MG.cfg_lines(lines))
+
+
 def _placeholder_caption(key):
     """The row's own caption (SETTINGS: "ONLINE CO-OP"), else the key in capitals."""
     from . import menu_settings as _MSet
@@ -13952,21 +14023,26 @@ def _chain_level_refs(mode_refs, used):
     return {**(mode_refs or {}), **_sm_level_refs(used)}
 
 
-def _sm_gains(gains, used):
+def _sm_gains(gains, used, mode_db=None):
     """*gains* (the per-clip loudness map) with each host taking its mode file's own offset
     (``u["db"]``), or - a project saved before mode files had their own (``db`` None) - its
     slot's, as those builds did. Never the host record's own: a level set on the stock sound a
-    host copies is that sound's, not the mode file's."""
+    host copies is that sound's, not the mode file's. PAD-1909: *mode_db* ``{music mode: dB}``,
+    the MODE n LOUDNESS rows' defaults, on top (:func:`.sound_modes.gain_mode_of`)."""
     if not used:
         return gains
+    from . import sound_modes as _SMo
     slots = dict(gains or {})
     out = dict(slots)
     for u in used:
         host, db = int(u["host"]), u.get("db")
+        extra = (mode_db or {}).get(_SMo.gain_mode_of(u.get("mode") or 0), 0)
         if db is None:
             total = slots.get(int(u["slot"]))
+            if extra:
+                total = max(min((total or _slot_gain_db(0)) + extra, _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
         else:
-            total = _slot_gain_db(db) if db else None
+            total = _slot_gain_db(db + extra) if db or extra else None
         if total is None:
             out.pop(host, None)
         else:

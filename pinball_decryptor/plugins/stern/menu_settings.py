@@ -120,6 +120,25 @@ GAME_HISTORY = "game_history"
 COOP_AWARDS = "coop_awards"
 COOP_PICK_TIME = "coop_pick_time"
 PROLONGED_COMP = "prolonged_comp"
+#: PAD-1909 (DoomWalrus666): MODE 2 LOUDNESS .. MODE 8 LOUDNESS, a music mode's loudness in dB, -12..+12 around the
+#: level the build gave its files (the owner's pick on the Service menu tab, 0 by default) - stored signed, each row
+#: 25 values (:data:`CEILINGS`); the mode runtime turns the mode's voices down (or back up) live (sounds.cfg ``mgain``).
+#: Mode 1 is the card's own sound, which has no files of a mode's: no row.
+MUSIC_GAINS = tuple("music_gain_%d" % _m for _m in range(2, 9))
+GAIN_RANGE = 12
+GAIN_VALUES = 2 * GAIN_RANGE + 1
+
+
+def gain_key(mode):
+    """The loudness row of music mode *mode* (2..8)."""
+    return "music_gain_%d" % int(mode)
+
+
+def gain_mode(key):
+    """The music mode of loudness row *key*, or 0."""
+    return int(key.rsplit("_", 1)[1]) if key in MUSIC_GAINS else 0
+
+
 #: each setting of ours: the adjustment it takes over, its descriptor caption, its row caption and
 #: the menu category whose page lists it. EDITION sits on Attract Mode (16), beside the game's own
 #: BOOT SCREEN and 70TH BOOT SCREEN, which is where an operator already picks how the game looks.
@@ -151,6 +170,7 @@ SETTINGS = {
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
 }
+SETTINGS.update({gain_key(_m): (None, "MODE %d LOUDNESS" % _m, "Mode %d Loudness" % _m, 16) for _m in range(2, 9)})
 
 
 def caption_of(key):
@@ -233,6 +253,22 @@ DEPRECATED = "DEPRECATED"
 MAX_VALUES = 8
 #: the most any setting of ours offers
 VALUES_CEILING = 9
+#: PAD-1909: the settings that offer more (a music mode's loudness: -12..+12)
+CEILINGS = {k: GAIN_VALUES for k in MUSIC_GAINS}
+
+
+def ceiling_of(key, opts):
+    """How many values setting *key* may offer with options *opts*."""
+    return CEILINGS.get(key) or (MAX_VALUES if (opts or {}).get("help_text") is None else VALUES_CEILING)
+
+
+def low_of(opts, values):
+    """The stored value of a setting's first value: 0 for Off/On and from-zero rows, 1 for the others, and PAD-1909 for
+    a *signed* row its values centred on 0 (25 values: -12)."""
+    opts = opts or {}
+    if opts.get("signed"):
+        return -((int(values) - 1) // 2)
+    return 0 if opts.get("onoff") or opts.get("from_zero") else 1
 #: Simon (2026-11-26): BOOT MENU FLIPPER is seconds, and "I'd rather the row jump to off from 15": the game's own step
 #: (the high scores step by a million) - 0 Off, 15, 30 ... 120. A setting here offers its values that far apart on a
 #: row of its own; on the shared MORE SETTINGS rows (the runtime's value row has no step) it is every value between,
@@ -1228,6 +1264,15 @@ def number_kind(table):
     return kind
 
 
+def _row_kind(table, opts):
+    """The display kind a shared or paged setting with options *opts* shows its value as (as its own row would)."""
+    if opts.get("onoff"):
+        return onoff_kind(table)
+    if table.elem != _kind_elem(table):
+        return 0
+    return number_kind(table)
+
+
 def _help_text(names, values, help_text, room):
     """A setting's help line in *room* characters: its own line, or its values' names."""
     if help_text is not None:
@@ -1237,7 +1282,7 @@ def _help_text(names, values, help_text, room):
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
          category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None,
-         placeholder=False):
+         placeholder=False, signed=False):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1247,7 +1292,9 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     own in place of the names. PAD-1017: *onoff* shows the two values as Off and On, the way the game's own CUSTOM
     MESSAGE does (stored 0 and 1; *default* still counts from 1: 1 Off, 2 On). PAD-1042: *from_zero* stores and shows
     the values as plain numbers from 0 (the help line says what each is; *default* still counts from 1), so a row that
-    was Off/On (0 and 1) keeps an operator's pick when it grows a value."""
+    was Off/On (0 and 1) keeps an operator's pick when it grows a value. PAD-1909: *signed* stores the values centred
+    on 0 (-12..+12) as plain numbers (the game's own BUILDING STEPPER STALL, -63..64, is one: its MUSIC
+    ATTENUATION kind shows a value with its sign turned over, -6 as +6)."""
     from . import menu_visibility as MV
     owner_name = caption                            # Simon (2026-12-02): the owner's name (the caption below is PAD's)
     if key not in SETTINGS:
@@ -1260,15 +1307,16 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     if ad is None:
         raise MenuSettingError("the game has no spare setting left for %s" % caption)
     values = int(values)
-    ceiling = MAX_VALUES if help_text is None else VALUES_CEILING
+    ceiling = ceiling_of(key, {"help_text": help_text})
     if not (1 if placeholder else 2) <= values <= ceiling:      # Simon (2026-12-03): a stand-in has one value
         raise MenuSettingError("a setting of ours offers 2 to %d values, not %d" % (ceiling, values))
     if not 1 <= int(default) <= values:
         raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
     if onoff and values != 2:
         raise MenuSettingError("an Off/On setting has two values, not %d" % values)
-    kind = onoff_kind(table) if onoff else number_kind(table) if from_zero else 0
-    low = 0 if onoff or from_zero else 1
+    signed = signed and not placeholder
+    kind = onoff_kind(table) if onoff else number_kind(table) if signed or from_zero else 0
+    low = low_of({"onoff": onoff, "from_zero": from_zero, "signed": signed}, values)
     if ad not in table.by_name:
         raise MenuSettingError("the game has no %s to take over" % ad)
     i = table.by_name[ad]
@@ -1746,7 +1794,7 @@ def plan_shared(table, rows):
     share, refused = [], {}
     for key, values, names, opts in [r for r in rows if r[0] not in NOT_SHARED]:
         values, default = int(values), int(opts.get("default", 1))
-        ceiling = MAX_VALUES if opts.get("help_text") is None else VALUES_CEILING
+        ceiling = ceiling_of(key, opts)
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
@@ -1757,8 +1805,7 @@ def plan_shared(table, rows):
             if opts.get("onoff") and values != 2:
                 raise MenuSettingError("an Off/On setting has two values, not %d" % values)
             # the row shows each one as its own row would: Off/On, or a plain number
-            kind = (onoff_kind(table) if opts.get("onoff") else number_kind(table)
-                    if table.elem == _kind_elem(table) else 0)
+            kind = _row_kind(table, opts)
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
@@ -1792,7 +1839,7 @@ def plan_shared(table, rows):
     pick = dataclasses.replace(pick, help=pick_help(1, shown_caption(share[0][0], row_room), pick_help_room))
     out = [st for st in settings if st.key not in (MORE_SELECT, MORE_VALUE)] + [pick, value]
     for k, (key, values, names, opts, kind) in enumerate(share, 1):
-        low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
+        low = low_of(opts, values)
         out.append(MenuSetting(
             key, value.id, shown_caption(key, row_room), _help_text(names, values, opts.get("help_text"), help_room),
             values, SHARED_BASE + 4 * k, value.category, int(opts.get("default", 1)) - 1 + low,
@@ -2072,7 +2119,7 @@ def _share_checks(table, rows):
     share, refused = [], {}
     for key, values, names, opts in rows:
         values, default = int(values), int(opts.get("default", 1))
-        ceiling = MAX_VALUES if opts.get("help_text") is None else VALUES_CEILING
+        ceiling = ceiling_of(key, opts)
         try:
             if key not in SETTINGS:
                 raise MenuSettingError("no such setting: %s" % key)
@@ -2082,8 +2129,7 @@ def _share_checks(table, rows):
                 raise MenuSettingError("a default of %s is not one of the values 1 to %d" % (default, values))
             if opts.get("onoff") and values != 2:
                 raise MenuSettingError("an Off/On setting has two values, not %d" % values)
-            kind = (onoff_kind(table) if opts.get("onoff") else number_kind(table)
-                    if table.elem == _kind_elem(table) else 0)
+            kind = _row_kind(table, opts)
         except MenuSettingError as e:
             refused[key] = str(e)
             continue
@@ -2272,7 +2318,7 @@ def plan_pages(table, rows):
             k += 1
             _k, values, nms, opts, kind = by[key]
             desc, help_va, help_room, row_va, row_room = places[slot]
-            low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
+            low = low_of(opts, values)
             out.append(MenuSetting(
                 key, slot_st[slot].id, _caption_for(key, opts, row_room),
                 _help_text(nms, values, opts.get("help_text"), help_room), values, SHARED_BASE + 4 * k, page,
@@ -2286,7 +2332,7 @@ def plan_pages(table, rows):
             continue
         k += 1
         _k, values, nms, opts, kind = by[key]
-        low = 0 if opts.get("onoff") or opts.get("from_zero") else 1
+        low = low_of(opts, values)
         value = int(opts.get("default", 1)) - 1 + low
         out.append(MenuSetting(
             key, slot_st[0].id, _caption_for(key, opts, places[0][4]), _help_text(nms, values, opts.get("help_text"),

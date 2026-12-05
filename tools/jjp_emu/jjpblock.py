@@ -63,6 +63,8 @@ OUT_BITS = FRAME_LEN * 8
 HIST_WRITES = L['JJP_HIST_WRITES']
 REC_SLOTS = L['JJP_REC_SLOTS']
 IOCTL_REVISION = L['JJP_IOCTL_REVISION']
+LED_PAGES = L['JJP_LED_PAGES']
+LED_PAGE_FLAG = L['JJP_LED_PAGE_FLAG']
 UNIT_LILY, UNIT_STEP = 0, 1
 REC_OUT, REC_IN = 0, 1
 
@@ -98,7 +100,10 @@ OFF_REC_ON = OFF_BOARD_IN + BOARD_COUNT * FRAME_LEN
 OFF_REC_HEAD = OFF_REC_ON + 4
 OFF_REC_RING = OFF_REC_HEAD + 4
 REC = struct.Struct('<IIBBBB%ds' % FRAME_LEN)   # struct jjp_rec
-SHM_SIZE = OFF_REC_RING + REC_SLOTS * REC.size
+# JJP5 (PAD-1924): per LED page a write counter, then its last frame.
+OFF_LED_PAGE_COUNT = OFF_REC_RING + REC_SLOTS * REC.size
+OFF_LED_PAGES = OFF_LED_PAGE_COUNT + BOARD_COUNT * LED_PAGES * 4
+SHM_SIZE = OFF_LED_PAGES + BOARD_COUNT * LED_PAGES * FRAME_LEN
 
 U32 = struct.Struct('<I')
 M32 = 0xffffffff
@@ -323,8 +328,23 @@ class Block:
             i = (kind * UNIT_MAX + unit) * 4
             self.put_u32(OFF_UNIT_WRITES + i, self.u32(OFF_UNIT_WRITES + i) + 1)
             self.put_u32(OFF_UNIT_WRITE_US + i, now)
+        self.led_page_store(board, frame)
         self.put_u32(OFF_WRITE_COUNT, self.u32(OFF_WRITE_COUNT) + 1)
         self.rec_push(REC_OUT, board, unit if kind >= 0 else 0, frame, now)
+
+    def led_page_store(self, board, frame):
+        """jjp_led_page_store(): keep an LED board's frame in its page slot."""
+        if (board in (BOARD_IO, BOARD_CAB) or not (0 <= board < BOARD_COUNT)
+                or len(frame) < FRAME_LEN):
+            return
+        pid = frame[FRAME_LEN - 1]
+        page = pid & ~LED_PAGE_FLAG & 0xff
+        if not pid & LED_PAGE_FLAG or page >= LED_PAGES:
+            return
+        o = OFF_LED_PAGES + (board * LED_PAGES + page) * FRAME_LEN
+        self.buf[o:o + FRAME_LEN] = frame[:FRAME_LEN]
+        c = OFF_LED_PAGE_COUNT + (board * LED_PAGES + page) * 4
+        self.put_u32(c, self.u32(c) + 1)
 
     # --- the recording ring -----------------------------------------------
     def rec_push(self, kind, board, unit, data, now):

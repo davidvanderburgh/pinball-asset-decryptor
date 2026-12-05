@@ -188,7 +188,8 @@ def shm_layout(header=None):
     text = open(path).read()
     want = ('JJP_MATRIX_FIRST_BYTE', 'JJP_MATRIX_BYTES', 'JJP_MATRIX_SWITCHES',
             'JJP_FRAME_LEN', 'JJP_DIRECT_FIRST_BYTE', 'JJP_DIRECT_BYTES',
-            'JJP_DIRECT_IDLE')
+            'JJP_DIRECT_IDLE', 'JJP_LED_PAGES', 'JJP_LED_PAGE_FLAG',
+            'JJP_LED_PAYLOAD', 'JJP_SHM_MAGIC')
     out = {}
     for key in want:
         m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)u?\b', text, re.M)
@@ -220,6 +221,10 @@ BOARD_COUNT = L['JJP_BOARD_COUNT']
 BOARDS = L['boards']
 BOARD_LED = BOARDS['JJP_BOARD_LED']
 BOARD_IO = BOARDS['JJP_BOARD_IO']
+LED_PAGES = L['JJP_LED_PAGES']
+LED_PAGE_FLAG = L['JJP_LED_PAGE_FLAG']
+LED_PAYLOAD = L['JJP_LED_PAYLOAD']
+SHM_MAGIC = L['JJP_SHM_MAGIC']
 
 # LED-bearing boards: everything that is not a switch INPUT (IO, CAB).
 LED_BOARDS = [i for name, i in sorted(BOARDS.items(), key=lambda kv: kv[1])
@@ -240,6 +245,10 @@ OFF_WRITE_COUNT = OFF_READ_COUNT + 4
 import jjpblock                                                  # noqa: E402
 assert jjpblock.OFF_WRITE_COUNT == OFF_WRITE_COUNT
 SHM_SIZE = jjpblock.SHM_SIZE
+# JJP5: per-page LED counters, then the last frame of each page.
+OFF_LED_PAGE_COUNT = jjpblock.OFF_LED_PAGE_COUNT
+OFF_LED_PAGES = jjpblock.OFF_LED_PAGES
+assert jjpblock.LED_PAGES == LED_PAGES
 
 
 def direct_byte(fb):
@@ -354,6 +363,37 @@ class SwitchShm:
 
     def led_write_total(self):
         return sum(self.board_writes(b) for b in LED_BOARDS)
+
+    def magic(self):
+        return int.from_bytes(self.map[OFF_MAGIC:OFF_MAGIC + 4], 'little')
+
+    def led_page_count(self, board, page):
+        """How many times the game has written this LED page (JJP5; wraps)."""
+        o = OFF_LED_PAGE_COUNT + (board * LED_PAGES + page) * 4
+        return int.from_bytes(self.map[o:o + 4], 'little')
+
+    def led_page(self, board, page):
+        """The last 64-byte frame of one LED page, id byte included."""
+        o = OFF_LED_PAGES + (board * LED_PAGES + page) * FRAME_LEN
+        return bytes(self.map[o:o + FRAME_LEN])
+
+    def led_pages(self):
+        """Every LED page the game has written: {(board, page_id): payload}.
+
+        The shim keeps the last frame of each page (JJP5), so this is the whole
+        LED state from one read, keyed exactly as the UI has always keyed its
+        own accumulated pages (page_id = 0x80 | page).  Empty when the block was
+        made by an older shim, which keeps only one frame per board; the caller
+        then falls back to gathering pages itself.
+        """
+        if self.magic() != SHM_MAGIC:
+            return {}
+        out = {}
+        for b in LED_BOARDS:
+            for p in range(LED_PAGES):
+                if self.led_page_count(b, p):
+                    out[(b, LED_PAGE_FLAG | p)] = self.led_page(b, p)[:LED_PAYLOAD]
+        return out
 
 
 # --------------------------------------------------------------------------
@@ -1119,15 +1159,21 @@ class MatrixUI:
 
         Decoded from a live capture (~650 writes/s): the LED board writes 64-byte
         PAGES, byte 63 is the page id (0x80|page, ~11 pages) and bytes 0..62 the
-        payload of 6-bit brightness values (0x3f = full).  The shim keeps only
-        the LAST page, so the UI accumulates them - one page per poll - keyed by
-        (board, page_id).  ~11 pages x 63 bytes is enough room for 216 RGB lamps.
+        payload (RGB, full scale 0x80).  Since JJP5 the shim keeps the last
+        frame of every page and they are all read in one go; against an older
+        shim, which keeps only the LAST frame, the UI still accumulates them -
+        one page per poll - keyed by (board, page_id).  ~11 pages x 63 bytes is enough room for 216 RGB lamps.
         """
-        for b in LED_BOARDS:
-            if not self.shm.board_writes(b):
-                continue
-            frame = bytes(self.shm.out_frame(b))
-            self._led_pages[(b, frame[FRAME_LEN - 1])] = frame[:FRAME_LEN - 1]
+        pages = self.shm.led_pages() if hasattr(self.shm, 'led_pages') else {}
+        if pages:
+            # JJP5: the shim kept every page, so take them all at once.
+            self._led_pages.update(pages)
+        else:
+            for b in LED_BOARDS:
+                if not self.shm.board_writes(b):
+                    continue
+                frame = bytes(self.shm.out_frame(b))
+                self._led_pages[(b, frame[FRAME_LEN - 1])] = frame[:FRAME_LEN - 1]
         self._led_buf = b''.join(self._led_pages[k]
                                  for k in sorted(self._led_pages))
 
@@ -1142,24 +1188,29 @@ class MatrixUI:
         lamp crossing 0x40 appeared to snap to full instead of climbing.
 
         The layout itself now has real evidence behind it.  Each lamp is three
-        bytes at index*3 in the concatenated pages, and the three are R, G, B:
+        bytes at (channel-1)*3 in the concatenated pages, and the three are R, G, B:
         during attract the general-illumination lamps read bright and warm
         (gi_left_1 -> 70 00 10), 154 of 164 placed lamps are non-zero, and each
         triplet's channels SUM to a quantised total (0x80, 0x40, 0x3f, 0x15) -
         i.e. the colour is a split of one intensity across three channels, which
         is what an RGB lamp driver looks like.
 
-        What is still NOT verified is the page ORDER (pages are concatenated by
-        id, which is an assumption) and therefore which lamp owns which triplet
-        beyond the run of them being self-consistent.  Nailing that needs a
-        correlation pass - light one lamp from the game's own test menu and
-        watch which byte moves.  The switch matrix, by contrast, WAS derived and
-        verified.
+        PAD-1924 proved the rest from the game's own render code and live
+        frames: a lamp's slot is its LED channel minus one (channel 1 is the
+        first triplet of page 0x80), pages run in id order, 21 triplets each.
+        A single-colour lamp (kind 1, 2 or 4) uses one byte of its triplet, the
+        same intensity for any colour, so it is drawn white.
         """
         if not buf:
             return 0, 0, 0
         n = len(buf)
-        base = (self.lamps[i]['index'] * 3) % n
+        lamp = self.lamps[i]
+        chan = lamp.get('channel') or lamp['index']
+        base = ((chan - 1) * 3) % n
+        mono = {1: 0, 2: 1, 4: 2}.get((lamp.get('lamp_kind') or 7) & 0x1f)
+        if mono is not None:
+            v = led_level(buf[(base + mono) % n])
+            return v, v, v
         return (led_level(buf[base]),
                 led_level(buf[(base + 1) % n]),
                 led_level(buf[(base + 2) % n]))

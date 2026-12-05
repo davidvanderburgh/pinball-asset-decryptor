@@ -120,7 +120,7 @@ They are opt-in for two reasons.  The game asks each board for its revision
 cannot finish.  And until something fills the board's IN row, the game reads
 an all-zero reply: no home switch, no position.
 
-## In the block (jjpshm.h, JJP4), and how to read it
+## In the block (jjpshm.h, JJP5), and how to read it
 
 `jjpblock.py` is the Python view of the block, without tkinter, and checks
 itself against the C header in the tests.
@@ -134,6 +134,7 @@ itself against the C header in the tests.
 | `unit_out[kind][unit]`, `unit_writes`, `unit_write_us` | each LilyPad's and stepper board's own last frame |
 | `unit_in[kind][unit]`, `board_in[board]` | the IN frame each unit or board serves the game (IO and CAB serve `in_frame`) |
 | `rec_on`, `rec_head`, `rec_ring` | the recording ring, idle unless a recording is running |
+| `led_page_count[board][page]`, `led_pages[board][page]` | each LED page's write count and last 64-byte frame (page id in byte 63), so one read is the whole LED state |
 
 `Block.out_state(board, byte, mask)` decodes one bit into a state:
 

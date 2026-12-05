@@ -39,6 +39,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 jjp_rig_use "switches" || exit 75
 
 DUMP=${JJP_DEVICES_JSON:-/var/tmp/jjp_devices.json}
+# One full device file per title (PAD-1924): every switch, coil, LED, stepper,
+# servo and motor, found with or without the binary's symbols.
+DEVICES_DIR=${JJP_DEVICES_DIR:-/var/tmp/jjp_dump}
 CAB=${JJP_CABINET_JSON:-/var/tmp/jjp_devices_cabinet.json}
 # Which tables the open matrix was started from: full / cached / cabinet.
 MODE_FILE=${JJP_MATRIX_MODE_FILE:-/var/tmp/jjp_matrix_mode}
@@ -124,6 +127,7 @@ read_tables() {
         # playfield would be taller than the picture of it is wrong).  Without
         # it the calibration still works, just without that check.
         if python3 "$HERE/swdump.py" --out "$tmp" --quiet \
+                --devices-dir "$DEVICES_DIR" \
                 ${PF:+--pf "$PF"} 2>/dev/null \
                 && dump_ok "$tmp"; then
             ok=1; break

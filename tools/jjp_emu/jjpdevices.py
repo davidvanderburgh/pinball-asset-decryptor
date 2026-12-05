@@ -464,6 +464,51 @@ def led_addresses(mem, lamps, pages):
     return out
 
 
+def evidence(elf, mem, samples=5, gap=0.2):
+    """Everything the LED decode needs, from one live run (PAD-1924).
+
+    The live bytes of every LED page object and the frames the shim kept per
+    page (JJP4), sampled together a few times, plus every lamp's own bytes.
+    Matching a page object's bytes against the frame of the same page is what
+    proves the page order; the lamp -> page pointers give each lamp its slot.
+    """
+    import time
+    found, source, _n = find_devices(elf, mem)
+    lamps = decode_all(elf, mem, {'lamp': found['lamp']})['lamps']
+    pages = led_page_objects(elf)
+    shm = None
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'jjpsw_ev', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     'jjpsw.py'))
+        jjpsw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(jjpsw)
+        shm = jjpsw.SwitchShm()
+    except Exception as exc:                                    # noqa: BLE001
+        print(f'jjpdevices: no shared block ({exc})', file=sys.stderr)
+    snaps = []
+    for _ in range(samples):
+        snap = {'pages': {}, 'shm': {}}
+        for o in pages:
+            try:
+                snap['pages'][f"{o['family']}/{o['board']}/{o['page']}"] =                     mem.read(o['addr'], o['size']).hex()
+            except (OSError, ValueError):
+                pass
+        if shm is not None:
+            snap['shm'] = {f'{b}/{p & 0x7f}': bytes(v).hex()
+                           for (b, p), v in shm.led_pages().items()}
+        snaps.append(snap)
+        time.sleep(gap)
+    return {
+        'elf': elf.path, 'source': source,
+        'pages': pages, 'shm_pages': snaps[-1]['shm'] if snaps else {},
+        'samples': snaps, 'lamps': lamps,
+        'led_addresses': {str(k): v for k, v in
+                          led_addresses(mem, lamps, pages).items()},
+    }
+
+
 # --------------------------------------------------------------------------
 # devices.json
 # --------------------------------------------------------------------------
@@ -663,6 +708,11 @@ def main(argv=None):
     c.add_argument('--elf', default=None)
     c.add_argument('--pid', type=int, default=None)
     c.add_argument('--out', default=None)
+    e = sub.add_parser('evidence',
+                       help='live: save what the LED decode needs, in one file')
+    e.add_argument('--elf', default=None)
+    e.add_argument('--pid', type=int, default=None)
+    e.add_argument('--out', required=True)
     a = ap.parse_args(argv)
 
     from jjpelf import GameElf
@@ -685,6 +735,15 @@ def main(argv=None):
         print('jjpdevices: no running game', file=sys.stderr)
         return 3
     mem = swdump.LiveMem(pid)
+    if a.cmd == 'evidence':
+        res = evidence(elf, mem)
+        res['pid'] = pid
+        with open(a.out, 'w') as fh:
+            json.dump(res, fh, indent=1)
+        print(f"{a.out}: {len(res['pages'])} page objects, "
+              f"{len(res['shm_pages'])} shm pages, {len(res['lamps'])} lamps, "
+              f"{len(res['led_addresses'])} lamps point into a page")
+        return 0
     scan, src, nruns = find_devices(elf, mem, use_symbols=False)
     res = {'pid': pid, 'elf': elf.path, 'source': src, 'runs': nruns,
            'scan': {k: len(v) for k, v in scan.items()}}

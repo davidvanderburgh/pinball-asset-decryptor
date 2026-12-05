@@ -346,3 +346,15 @@ def test_an_encrypted_data_segment_is_scanned_live(tmp_path):
     found, src, _ = jd.find_devices(enc, mem)
     assert src == "scan-live"
     assert (len(found["switch"]), len(found["coil"]), len(found["lamp"])) == (N_SW, N_COIL, N_LAMP)
+
+
+def test_evidence_saves_pages_and_lamp_pointers(elf_sym):
+    mem = live(page_ptr_lamps={2})
+    for o in jd.led_page_objects(elf_sym):
+        mem.put(o["addr"], bytes([o["page"]]) * o["size"])
+    ev = jd.evidence(elf_sym, mem, samples=2, gap=0)
+    assert len(ev["pages"]) == 32 and len(ev["samples"]) == 2
+    assert ev["samples"][0]["pages"]["lilypad/3/1"] == "01" * 104
+    assert list(ev["led_addresses"].values()) == \
+        [{"family": "lilypad", "board": 3, "page": 1, "offset": 9}]
+    json.dumps(ev)

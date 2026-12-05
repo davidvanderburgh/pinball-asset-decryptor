@@ -17,33 +17,55 @@ import tempfile
 
 from ...core import project_bundle as PB
 
-#: The sidecar's switch: True / False, or absent (on, except for a Write built for sharing)
+#: The sidecar's choice: one of :data:`LEVELS`; a project saved before the levels holds True (the whole project) or
+#: False (nothing); absent is :data:`DEFAULT_LEVEL`
 SWITCH_KEY = "project_on_card"
 #: Free space the games partition keeps after the project goes on (the machine's own updater unpacks into /games)
 HEADROOM = 256 * 1024 * 1024                          # card_size.FIT_SPARE
+#: Simon (2026-12-05: "we need three options - absolute minimum to make the card work on the machine / Standard - able
+#: to extract the card and reform but not project kind of stuff - however this would include the ability to change
+#: themes properly. Ability to add modes, edit them and so on. / Full"):
+#: - "minimum": nothing beside the game;
+#: - "standard": the settings only (core/project_bundle.assemble_settings) - an Extract of the card restores them over
+#:   the card's own files; none of the author's own files go;
+#: - "full": the whole project with the author's picked files and, room allowing, the original card's bytes.
+LEVELS = ("minimum", "standard", "full")
+#: Simon (2026-12-05): "Generally all settings which are in PAD should be included in the write unless the writer
+#: check the all off button" - Standard for every Write, built for sharing too (it carries none of the author's files)
+DEFAULT_LEVEL = "standard"
 
 
-def wanted(project):
-    """Whether a Write of *project* carries the project: the author's tick, else on unless built for sharing."""
+def level(project):
+    """The level a Write of *project* carries: the author's choice, else :data:`DEFAULT_LEVEL`."""
     from ...core import staged_changes
     try:
         v = staged_changes.load(project).get(SWITCH_KEY)
     except Exception:                                   # noqa: BLE001
         v = None
-    if v is not None:
-        return bool(v)
-    try:
-        from ...core import card_extras
-        return not card_extras.load_share(project)      # PAD-1531's "built for sharing"
-    except Exception:                                   # noqa: BLE001 - no sharing switch: on
-        return True
+    if v is True:
+        return "full"                                   # the tick before the levels: the whole project
+    if v is False:
+        return "minimum"
+    return v if v in LEVELS else DEFAULT_LEVEL
+
+
+def set_level(project, lvl):
+    if lvl not in LEVELS:
+        raise ValueError("no such level: %r" % (lvl,))
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    data[SWITCH_KEY] = lvl
+    staged_changes.save(project, data)
+
+
+def wanted(project):
+    """Whether a Write of *project* puts anything of the project on the card (any level but "minimum")."""
+    return level(project) != "minimum"
 
 
 def set_wanted(project, on):
-    from ...core import staged_changes
-    data = staged_changes.load(project)
-    data[SWITCH_KEY] = bool(on)
-    staged_changes.save(project, data)
+    """The old on/off tick: on is the whole project, off is nothing."""
+    set_level(project, "full" if on else "minimum")
 
 
 def replaced_rels(project):
@@ -66,11 +88,15 @@ def _p3_offset():
     return card_size.P3_START * card_size.SECTOR
 
 
-def put_on_card(output, assets_dir, log=None, cancel=None):
-    """Put *assets_dir*'s project (and, room allowing, the undo data) on the built card *output*; restamps the build
-    record. Returns a short note for the Write's summary ("" when nothing went on)."""
+def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None):
+    """Put *assets_dir*'s project at level *lvl* (:data:`LEVELS`; None: the project's own :func:`level`) on the built
+    card *output*: "full" is the whole project and, room allowing, the undo data; "standard" the settings only.
+    Restamps the build record. Returns a short note for the Write's summary ("" when nothing went on)."""
     from . import engine
     log = log or (lambda *a, **k: None)
+    lvl = lvl or level(assets_dir)
+    if lvl == "minimum":
+        return ""
     rec = engine.read_build_manifest(output) or {}
     if not rec.get("complete"):
         return ""
@@ -78,6 +104,8 @@ def put_on_card(output, assets_dir, log=None, cancel=None):
     work = pad_temp.mkdtemp(prefix="pad_project_")
     try:
         bundle = os.path.join(work, "bundle")
+        if lvl == "standard":
+            return _put_settings(output, assets_dir, bundle, rec, log, cancel)
         try:
             man = PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
         except PB.BundleError as e:
@@ -122,6 +150,56 @@ def put_on_card(output, assets_dir, log=None, cancel=None):
         return note
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def clear_from_card(output, log=None):
+    """Empty the project an earlier Write left on *output* (a card built from a card that carried one, at the
+    "minimum" level): its files are emptied in place, so the card carries no project. Returns True when it had one."""
+    names = _on_card_names(output)
+    if not names or card_manifest(output) is None:
+        return False
+    from ...core import ext4_grow, pad_temp
+    work = pad_temp.mkdtemp(prefix="pad_project_clear_")
+    try:
+        empty = os.path.join(work, ".empty")
+        open(empty, "wb").close()
+        off = _p3_offset()
+        jobs = [("%s/%s" % (PB.CARD_DIR, n), empty) for n in sorted(names)]
+        epoch = ext4_grow.partition_epoch(output, off)
+        ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if log:
+        log("The project the starting card carried was taken off: this card carries none.", "info")
+    return True
+
+
+def _put_settings(output, assets_dir, bundle, rec, log, cancel):
+    """The "standard" level: the project's settings only (core/project_bundle.assemble_settings), no undo data."""
+    from . import engine
+    try:
+        man = PB.assemble_settings(assets_dir, bundle, log=log)
+    except PB.BundleError as e:
+        log(str(e), "warning")
+        return ""
+    _check(cancel)
+    size = PB.bundle_size(bundle)
+    free = _free_bytes(output)
+    if size + HEADROOM > free:
+        log("The settings were not put on the card: they need %s and the card has %s free (%s of it kept for the "
+            "game's own updates)." % (PB._size_words(size), PB._size_words(free), PB._size_words(HEADROOM)),
+            "warning")
+        return ""
+    man["original"] = _original_id(rec)
+    PB._write_json(os.path.join(bundle, PB.MANIFEST), man)
+    _write(output, bundle, log)
+    rec = engine.read_build_manifest(output) or rec
+    rec["output"] = engine._file_stamp(output)
+    rec[SWITCH_KEY] = {"bytes": PB.bundle_size(bundle), "undo": False, "level": "standard"}
+    engine._write_build_manifest(output, rec)
+    note = "its settings (%s)" % PB._size_words(PB.bundle_size(bundle))
+    log("The card carries %s: an Extract of it can put them back." % note, "info")
+    return note
 
 
 def _check(cancel):
@@ -241,8 +319,9 @@ def card_manifest(image):
 
 
 def carries_project(image):
-    """True when the card image *image* carries a project (its ``/.pad_project/manifest.json``)."""
-    return PB.MANIFEST in _on_card_names(image)
+    """True when the card image *image* carries a project (a ``/.pad_project/manifest.json`` that reads: one a
+    "minimum" Write emptied does not, :func:`clear_from_card`)."""
+    return card_manifest(image) is not None
 
 
 def read_from_card(image, dst):

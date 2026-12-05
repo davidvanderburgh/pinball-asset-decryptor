@@ -129,15 +129,25 @@ EDITIONS_TIP = (
     "the setting names boots at the next power-up.")
 EDITIONS_NONE = "None. This card is not one of several editions."
 #: Simon (2026-12-04): the card carries the project it was built from (plugins/stern/project_on_card.py), so an Extract
-#: of it gives the project back
-PROJECT_CARD_LABEL = "Carry the project on the card"
-PROJECT_CARD_TIP = (
-    "Puts this project on the card beside the game: its settings, edits and picked files. Extracting the card later "
-    "gives the whole project back, not only its pictures and sounds.\n"
-    "On by default. Off by default for a card built for sharing.\n"
-    "Your file locations, your name and this computer's name are never included, and pictures, videos and sounds go "
-    "without their hidden data.\n"
-    "It needs room on the card. When there is not enough, the card is written without it and the log says so.")
+#: of it gives the project back. Simon (2026-12-05): "we need three options" - Minimum / Standard / Full
+PROJECT_CARD_LABEL = "Put on the card for PAD"
+PROJECT_LEVELS = (
+    ("minimum", "Minimum",
+     "Only what the game needs.\n"
+     "Extracting the card later gives its pictures, videos and sounds back, but not its settings, themes or modes."),
+    ("standard", "Standard",
+     "The project's settings too: a few KB, none of your own files.\n"
+     "Extracting the card later puts the settings back, themes and modes included, so the card can be changed and "
+     "written again.\n"
+     "On by default."),
+    ("full", "Full",
+     "The whole project, for your own backup or your team: its settings, edits and the files you picked, as they "
+     "were before PAD fitted them, and room allowing the original card's bytes.\n"
+     "Not for a public release: anyone who has the card gets your original files.\n"
+     "It needs room on the card. When there is not enough, the card is written without it and the log says so."),
+)
+PROJECT_CARD_TIP = ("What PAD puts on the card beside the game, so that extracting the card later gives more back.\n"
+                    "Your file locations, your name and this computer's name are never included.")
 #: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
 #: picture_settings.py); PAD-575: a change shows from the game's next start, and at 5 the
 #: game draws as it does without them
@@ -1993,7 +2003,7 @@ class WriteTab(TabService):
                  picture_note_kind=kind)
 
     def _publish_project_card(self):
-        """Simon (2026-12-04): the "Carry the project on the card" tick (Stern Spike 2 image builds)."""
+        """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds)."""
         mfr = self.mfr
         if not (mfr is not None and mfr.key == "stern" and getattr(mfr, "current_era", "spike2") == "spike2"
                 and self.cap("write") and not self._is_direct()):
@@ -2001,38 +2011,45 @@ class WriteTab(TabService):
             return
         from ...plugins.stern import project_on_card as POC
         assets = self._info_assets_dir()
-        on = bool(assets) and POC.wanted(assets)
+        lvl = POC.level(assets) if assets else POC.DEFAULT_LEVEL
         note = ""
-        if assets:
+        if assets and lvl == "full":
             try:
                 from ...core import card_extras
-                if card_extras.load_share(assets) and not on:
-                    note = "Off: this card is built for sharing."
+                if card_extras.load_share(assets):
+                    note = "This card is built for sharing: Full gives everyone who has it your original files."
             except Exception:                           # noqa: BLE001
                 pass
-        self.set(project_card_cap=True, project_card_on=on, project_card_note=note,
-                 project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP)
+        self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
+                 project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
+                 project_card_levels=[{"value": v, "label": label, "title": tip} for v, label, tip in PROJECT_LEVELS])
 
     @rpc
-    def set_project_card(self, on):
-        """Tick or untick "Carry the project on the card" for this project."""
+    def set_project_level(self, lvl):
+        """Simon (2026-12-05): Minimum / Standard / Full for this project."""
         from ...core import history_log
         from ...plugins.stern import project_on_card as POC
-        if self.window._running:
+        if self.window._running or lvl not in POC.LEVELS:
             return False
         assets = self._info_assets_dir()
         if not assets:
-            compat.messagebox.showinfo("Carry the project on the card",
-                                       "Set the project folder on the Extract tab first.")
+            compat.messagebox.showinfo(PROJECT_CARD_LABEL, "Set the project folder on the Extract tab first.")
             self._publish_project_card()
             return False
-        was = POC.wanted(assets)
-        POC.set_wanted(assets, bool(on))
-        hist = history_log.diff_scalar("write  project on the card", "on" if was else "off", "on" if on else "off")
+        was = POC.level(assets)
+        POC.set_level(assets, lvl)
+        hist = history_log.diff_scalar("write  put on the card for PAD", was, lvl)
         history_log.record(assets, [hist] if hist else [])
-        self.log("The card %s the project it is built from." % ("carries" if on else "does not carry"), "info")
+        name = dict((v, label) for v, label, _t in PROJECT_LEVELS)[lvl]
+        self.log("Put on the card for PAD: %s." % name, "info")
         self._publish_project_card()
         return True
+
+    @rpc
+    def set_project_card(self, on):
+        """The old on/off tick (kept for saved calls): on is Full, off is Minimum."""
+        return self.set_project_level("full" if on else "minimum")
+
 
     @rpc
     def set_picture(self, on):

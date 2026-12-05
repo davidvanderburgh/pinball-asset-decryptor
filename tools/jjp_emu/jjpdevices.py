@@ -556,17 +556,36 @@ def build_devices(dump, title=None, led_addr=None, source=None):
         return rec
 
     switches = [sw(s) for s in dump.get('switches', [])]
-    # coil_table and the override table can both name one driver output; a
-    # driver needs it once, so outputs sharing a frame byte/bit are one record
-    # with the other names kept as aliases.
+    # coil_table holds the generic outputs (coil_1 .. coil_88, the same 89 on
+    # every title) and the override table the title's own named ones
+    # (coil_flipper_hold_left) - separate objects, so one driver output can
+    # appear twice.  A driver needs it once: outputs sharing a frame byte/bit
+    # are one record, the title's own name first, the others as aliases.
+    def generic(c):
+        return bool(re.match(r'coil_(\d+|null)$', c['name'] or ''))
+
     coils, by_out = [], {}
     for c in map(coil, dump.get('coils', [])):
         key = (c['frame_byte'], c['frame_bit'])
-        if key in by_out:
-            by_out[key].setdefault('aliases', []).append(c['name'] or c['label'])
+        old = by_out.get(key)
+        if old is None:
+            by_out[key] = c
+            coils.append(c)
             continue
-        by_out[key] = c
-        coils.append(c)
+        if generic(old) and not generic(c):
+            c['aliases'] = old.pop('aliases', []) + [old['name'] or old['label']]
+            coils[coils.index(old)] = by_out[key] = c
+        elif generic(c):
+            old.setdefault('aliases', []).append(c['name'] or c['label'])
+        else:
+            # Two of the title's OWN coils on one output (Guns N' Roses:
+            # coma down post, coma gate and bass light) - the game's table says
+            # so; keep each, and say they share it.
+            group = [x for x in coils if (x['frame_byte'], x['frame_bit']) == key
+                     and not generic(x)] + [c]
+            for x in group:
+                x['shares_output_with'] = [y['name'] for y in group if y is not x]
+            coils.append(c)
     leds = [led(l) for l in dump.get('lamps', [])]
 
     # Steppers: drive outputs coil_motor_stepper_N, and their sense switches

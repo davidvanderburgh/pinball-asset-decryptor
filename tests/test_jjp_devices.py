@@ -303,11 +303,34 @@ def test_devices_json(elf_sym, tmp_path):
     assert json.load(open(path))["counts"]["leds"] == N_LAMP
 
 
-def test_coils_sharing_an_output_are_one_record():
+def test_a_generic_coil_on_a_named_output_is_an_alias():
     c = {"symbol": "coil_a", "name": "A", "frame_byte": 3, "frame_bit": 4,
          "pulse_ms": 20, "index": 0}
-    dev = jd.build_devices({"coils": [c, dict(c, symbol="ovr_a", index=1)]})
-    assert len(dev["coils"]) == 1 and dev["coils"][0]["aliases"] == ["ovr_a"]
+    dev = jd.build_devices({"coils": [c, dict(c, symbol="coil_9", index=1)]})
+    assert len(dev["coils"]) == 1 and dev["coils"][0]["aliases"] == ["coil_9"]
+
+
+def test_two_named_coils_on_one_output_both_stay():
+    # Guns N' Roses: coil_coma_down_post, coil_coma_gate, coil_bass_light.
+    c = {"symbol": "coil_coma_down_post", "name": "Post", "frame_byte": 3,
+         "frame_bit": 4, "pulse_ms": 20, "index": 0}
+    dev = jd.build_devices({"coils": [c, dict(c, symbol="coil_coma_gate"),
+                                      dict(c, symbol="coil_bass_light")]})
+    assert [x["name"] for x in dev["coils"]] == \
+        ["coil_coma_down_post", "coil_coma_gate", "coil_bass_light"]
+    assert dev["coils"][0]["shares_output_with"] == ["coil_coma_gate", "coil_bass_light"]
+    assert dev["coils"][2]["kind"] == "lamp"
+
+
+def test_the_titles_own_coil_name_wins_over_the_generic_one():
+    # coil_table's coil_17 and the override table's coil_magnet_1 drive the
+    # same output; the record carries the title's name and kind.
+    g = {"symbol": "coil_17", "name": "Coil 17", "frame_byte": 5, "frame_bit": 2,
+         "pulse_ms": 30, "index": 17}
+    t = dict(g, symbol="coil_magnet_1", name="Gobstopper Magnet", index=2)
+    dev = jd.build_devices({"coils": [g, t]})
+    (c,) = dev["coils"]
+    assert (c["name"], c["kind"], c["aliases"]) == ("coil_magnet_1", "magnet", ["coil_17"])
 
 
 def test_an_encrypted_data_segment_is_scanned_live(tmp_path):

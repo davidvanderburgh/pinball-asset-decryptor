@@ -7677,6 +7677,59 @@ def test_a_click_on_the_games_window_gives_the_keyboard_back_all_game_long(monke
         assert calls == [1] and b._player_front is False
 
 
+def test_the_games_screen_is_kept_above_the_table_all_game(monkeypatch):
+    """PAD-1912: Jim-Beam's game screen, laid half over the AC/DC table, went
+    behind it. It was put on top once as it opened, but Visual Pinball's
+    playfield is an always-on-top window too and lands above it each time
+    it takes the keyboard back. Now the focus watch puts the run's on-top
+    windows back above the player whenever it is over them (or they lost
+    the flag), never during a drag, never when Always on top is off, and
+    never for a run the bridge did not start."""
+    if sys.platform != "win32":
+        pytest.skip("Windows z-order")
+    pc = pytest.importorskip("padcontroller")
+    monkeypatch.setattr(pc, "log", lambda s: None)
+    kit = {}
+    monkeypatch.setattr(pc.padlaunch, "kit_load", lambda: kit)
+    wins = {"emulator": 104, "virtual playfield": 105}
+    monkeypatch.setattr(pc, "find_kit_window", lambda word: wins.get(word, 0))
+    monkeypatch.setattr(pc, "find_player_window", lambda: 0)
+    top = {104: True, 105: True}
+    over = {104: True, 105: True}                   # the player is above it
+    monkeypatch.setattr(pc, "is_topmost", lambda h: top[h])
+    monkeypatch.setattr(pc, "window_above", lambda a, h: a == 7 and over[h])
+    raised = []
+    monkeypatch.setattr(pc, "raise_window", lambda h, on=True: raised.append((h, on)))
+    held = [False]
+    monkeypatch.setattr(pc, "mouse_held", lambda: held[0])
+
+    def run(**kw):
+        b = pc.Bridge()
+        b.launch, b.player_hwnd = object(), 7
+        for k, v in kw.items():
+            setattr(b, k, v)
+        del raised[:]
+        b._keep_on_top()
+        return list(raised)
+
+    assert run() == [(104, True)]                   # the player came up over the screen
+    over[104] = False
+    assert run() == []                              # above it already: left alone
+    top[104] = False
+    assert run() == [(104, True)]                   # lost its on-top flag: put back
+    held[0] = True
+    assert run() == []                              # a drag in progress: hands off
+    held[0] = False
+    assert run(launch=None) == []                   # not a run it started
+    kit["lcd"] = {"topmost": False}
+    assert run() == []                              # Always on top off: never
+    kit["lcd"], kit["playfield"] = {}, {"topmost": True}
+    top[104], over[104] = True, False
+    assert run() == [(105, True)]                   # the virtual playfield set on top too
+    kit["playfield"] = {"monitor": 2}
+    assert run() == []                              # one not set on top: never
+
+
 def _fake_win32com(monkeypatch, objects):
     """win32com.client whose Dispatch knows only `objects` (name -> factory);
     anything else fails the way an unregistered ProgID does."""

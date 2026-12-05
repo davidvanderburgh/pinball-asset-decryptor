@@ -4203,7 +4203,7 @@ def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwa
         if not restore_ok and not allow_empty:
             raise
     if allow_empty:
-        log('No asset replacements: preparing the complete image for remote access (SSH).', 'info')
+        log('No game changes to make: building the complete image with its network settings.', 'info')
         return (_empty_build_bypass(args[0], args[1], log) if len(args) >= 2 else [],
                 _with_stock_modes((0, 0, 0, 0)), None, None, None)
     log("Nothing is staged any more (the game's own modes are all back at "
@@ -11258,6 +11258,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and not clip_files
                 and not stock_mode_edits and not n_score and not n_retired
                 and bank_plan is None and not n_lists):
+            if wifi_menu_only:
+                # PAD-1913: the 5 GHz Wi-Fi menu wording was all that was staged and the game program already
+                # has it (a card built from this project, as Keep my network settings copies): nothing to
+                # write, so the remote-access/Wi-Fi build goes on as an empty one rather than failing.
+                raise NothingToWrite(
+                    "Nothing to write: the game program already has the 5 GHz Wi-Fi menu wording.")
             raise RuntimeError(
                 "Nothing could be written: no sound re-encoded, no replaced "
                 "video or image could be fit to its original slot, and no "

@@ -63,6 +63,15 @@ const T = {
   level: "How loud THIS replacement lands, in dB.\n\nEvery replacement is normally gained to the loudness of the sound it replaces, so it sits with its neighbours instead of jumping out — and that ignores the level you mixed your own file at, so exporting the same track louder changes nothing. This is the way to overrule it for one clip.\n\nIt stacks on the build-wide \"Replacement loudness\" offset in Advanced Audio Options: that one moves every replacement together, this one moves this clip relative to the rest. 0 dB = whatever the rest of the build does.\n\nHandy for music, which Stern mixes as a bed under the callouts. Boosts are soft-limited, never hard-clipped, and the build log lists every clip you leveled by hand.\n\nA music mode's sound has a loudness of its own: play it from the row's Music modes menu and this box becomes \"Mode N's loudness\", for that file only. A sound's own offset never reaches its mode files, and on a sound with no replacement it leaves the stock sound as it is.\n\nThe Replacement preview redraws and plays at this offset, so you can see and hear it. What the preview can't show is the automatic match to the stock sound's own level: that happens inside the encoder, against audio only the machine's own decoder can produce.",
   prev: "Play the row above in the list, as the sort, search and filters show it.",
   next: "Play the row below in the list, as the sort, search and filters show it.\n\nUnder Replacement, a row with a replacement plays the replacement; one without plays its original.",
+  // PAD-1916: Audio balancing
+  balance: "Shows how loud each replacement will play, and evens out their loudness. Audio balance report saves a spreadsheet of every replacement file by music mode, with its levels, its loudness boost and PAD's advice. Auto loudness balancing turns the files you pick up or down so they all play as loud as one file.",
+  balReport: "Saves a CSV of every replacement file in the project, sorted by music mode. For each file: its length, how loud it and the stock sound are, its loudness boost, how loud it will play in the game, and PAD's warnings, such as a clipped file or peaks the limiter has to squash.",
+  balAuto: "Opens a window where you pick music modes and one file, and PAD sets the other files' loudness boosts so they play as loud as that file.",
+  balModes: "Tick the music modes whose files to balance. Mode 1 is each sound's own replacement.",
+  balType: "Narrows the files to one type of sound. It is the list's own Type filter, so the list changes with it.",
+  balIdeal: "The file the others are balanced to. Automatic lets PAD pick it. Manual lets you pick it from the files in the selection.",
+  balGo: "Sets each file's loudness boost so it plays as loud as the ideal balancing point. The ideal file keeps its own boost. Each boost stays between -12 and +12 dB.",
+  balUndo: "Puts back the loudness boosts the last balancing changed.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
   levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
   eq: "Shapes the tone of this replacement before it goes on the card. Cut boom, tame harsh highs, even out the level, or match it to the sound it replaces. The Replacement preview plays it with the EQ.",
@@ -365,7 +374,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
   </div>`;
 }
 
-function Loudness({ s, selRel }) {
+function Loudness({ s, selRel, onBalance }) {
   const [val, setVal] = useState(s.level ?? "0");
   const modes = s.level_modes || [];
   const focused = useRef(false);
@@ -396,7 +405,92 @@ function Loudness({ s, selRel }) {
         modes.length > 1 ? { label: `Every music mode's files (${modes.reduce((a, x) => a + x.files, 0)})`, icon: "music",
           onClick: () => call("audio.level_apply_all", val, "modes") } : null,
       ], { align: "right" }) : call("audio.level_apply_all", val)}>Apply to all shown<//>
+    <${Button} size="sm" kind="ghost" icon="wave" busy=${!!s.bal_busy} disabled=${!s.level_enabled} title=${T.balance}
+      onClick=${(e) => openMenu(e.currentTarget, [
+        { label: "Audio balance report…", icon: "download", title: T.balReport, disabled: !!s.bal_busy,
+          onClick: () => call("audio.balance_report") },
+        { label: "Auto loudness balancing…", icon: "audio", title: T.balAuto, onClick: onBalance },
+      ], { align: "right" })}>Audio balancing…<//>
   </span>`;
+}
+
+// ---------------------------------------------------------------- Audio balancing (PAD-1916)
+export function BalanceModal({ data, s, onClose, onReload }) {
+  const [ticked, setTicked] = useState(() => new Set(data.modes.filter((x) => x.files).map((x) => x.m)));
+  const [ideal, setIdeal] = useState(null);
+  const [files, setFiles] = useState(null);
+  const [done, setDone] = useState(null);
+  const [err, setErr] = useState("");
+  const busy = !!s.bal_busy;
+  const mods = data.modes.filter((x) => ticked.has(x.m));
+  const count = mods.reduce((a, x) => a + x.files, 0);
+  const reset = () => { setIdeal(null); setFiles(null); setDone(null); setErr(""); };
+  useEffect(() => {        // the list's filter changed: the counts did, and a picked file may be gone
+    reset();
+  }, [data]);
+  useEvent("balance_ideal", (e) => { setErr(""); setFiles(null); setIdeal(e); });
+  useEvent("balance_applied", (e) => { setErr(""); setDone(e); });
+  useEvent("balance_error", (e) => setErr(e.error || ""));
+  const tick = (m, on) => { const n = new Set(ticked); if (on) n.add(m); else n.delete(m); setTicked(n); reset(); };
+  const manual = async () => {
+    const got = await call("audio.balance_files", [...ticked]);
+    setIdeal(null); setDone(null); setErr("");
+    setFiles(got || []);
+  };
+  const what = [data.type && data.type !== "All types" ? `Type: ${data.type}` : "",
+    data.search ? `search "${data.search}"` : ""].filter(Boolean).join(", ");
+  return html`<${Modal} title="Auto loudness balancing" icon="audio" wide onClose=${onClose}
+    footer=${html`
+      <${Button} kind="ghost" icon="download" title=${T.balReport} disabled=${busy}
+        onClick=${() => call("audio.balance_report")}>Audio balance report…<//>
+      ${done && done.undo ? html`<${Button} kind="ghost" icon="undo" title=${T.balUndo}
+        onClick=${async () => { if (await call("audio.balance_undo")) setDone(null); }}>Undo balancing<//>` : null}
+      <span class="grow"></span>
+      ${busy ? html`<${Spinner} /><span class="muted small">${s.bal_busy}</span>` : null}
+      <${Button} onClick=${onClose}>Close<//>
+      <${Button} kind="primary" title=${T.balGo} disabled=${busy || !ideal || !count}
+        onClick=${() => { setDone(null); setErr(""); call("audio.balance_apply", [...ticked], ideal.key); }}>Auto balance loudness<//>`}>
+    <div class="stack" style="gap:12px">
+      <p class="aud-expl">Turns the chosen files up or down so they all play as loud as one file, the ideal balancing point. It works on the sounds the list shows${what ? html` (now ${what}, ${data.shown} sounds)` : html` (${data.shown} sounds)`}.</p>
+      <div class="stack" style="gap:6px" ...${tip(T.balModes)}>
+        <span class="eyebrow">Music modes</span>
+        <div class="aud-bal-grid">
+          ${data.modes.map((x) => html`<${Check} checked=${ticked.has(x.m)} disabled=${!x.files}
+            label=${`${x.label} · ${x.files} file${x.files === 1 ? "" : "s"}`} onChange=${(v) => tick(x.m, v)} />`)}
+        </div>
+        <div class="row small" style="gap:8px">
+          <${Button} size="sm" kind="ghost" onClick=${() => { setTicked(new Set(data.modes.filter((x) => x.files).map((x) => x.m))); reset(); }}>All<//>
+          <${Button} size="sm" kind="ghost" onClick=${() => { setTicked(new Set()); reset(); }}>None<//>
+        </div>
+      </div>
+      <div class="row" style="gap:8px;align-items:center" ...${tip(T.balType)}>
+        <span class="lbl nw">Type</span>
+        <${Seg} value=${data.type} options=${TYPES} onChange=${async (v) => { await call("audio.set_type", v); onReload(); }} />
+        <span class="muted small">${count} file${count === 1 ? "" : "s"} selected</span>
+      </div>
+      <div class="stack" style="gap:6px">
+        <div class="row" style="gap:8px;align-items:center">
+          <span class="eyebrow grow">Ideal balancing point</span>
+          <${Button} size="sm" drop title=${T.balIdeal} disabled=${busy || !count}
+            onClick=${(e) => openMenu(e.currentTarget, [
+              { label: "Automatic: PAD picks the file", icon: "search", onClick: () => { reset(); call("audio.balance_ideal", [...ticked]); } },
+              { label: "Manual: I pick the file…", icon: "edit", onClick: manual },
+            ], { align: "right" })}>Set ideal balancing point<//>
+        </div>
+        ${files ? html`<${Select} value=${ideal ? ideal.key : ""} width=${640} title=${T.balIdeal}
+          options=${[{ value: "", label: files.length ? "Pick the file to balance to…" : "No files in the selection" },
+            ...files.map((f) => ({ value: f.key, label: f.label }))]}
+          onChange=${(v) => { const f = files.find((x) => x.key === v); setDone(null); setIdeal(f ? { key: f.key, label: f.label, why: "Picked by you." } : null); }} />` : null}
+        <div class=${cx("field aud-bal-ideal", !ideal && "muted")} aria-label="Ideal balancing point">
+          <span class="mono ellip">${ideal ? ideal.label : "Not set yet"}</span>
+          ${ideal && ideal.est != null ? html`<span class="grow"></span><span class="muted small nw">plays at ${ideal.est} LUFS</span>` : null}
+        </div>
+        ${ideal && ideal.why ? html`<span class="muted small wrap">${ideal.why}</span>` : null}
+      </div>
+      ${err ? html`<${Note} kind="err">${err}<//>` : null}
+      ${done ? html`<${Note} kind="ok">${done.text}<//>` : null}
+    </div>
+  <//>`;
 }
 
 // ---------------------------------------------------------------- EQ (PAD-1774)
@@ -857,6 +951,8 @@ export default function AudioTab() {
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
   const [adv, setAdv] = useState(null);
+  const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
+  const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
   const [juke, setJuke] = useState(null);
   const [shotsWin, setShotsWin] = useState(null);
   const selKey = JSON.stringify(s.sel || []);
@@ -1182,7 +1278,7 @@ export default function AudioTab() {
         <${Pane} side="orig" pane=${panes.orig} onPlay=${playPane} onStep=${stepPane} />
         <span class="aud-vsep"></span>
         <${Pane} side="rep" pane=${panes.rep} onPlay=${playPane} onStep=${stepPane} actions=${repActions}
-          extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} />` : null} />
+          extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} onBalance=${openBal} />` : null} />
       </div>`}>
       <div class="toolbar aud-tools">
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
@@ -1217,6 +1313,7 @@ export default function AudioTab() {
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
+    ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}
     ${shotsWin ? html`<${ShotsModal} data=${shotsWin} onClose=${() => setShotsWin(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="audio" o=${s.originals} />` : null}

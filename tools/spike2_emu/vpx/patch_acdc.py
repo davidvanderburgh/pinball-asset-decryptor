@@ -73,7 +73,6 @@ def patch_script(src, m):
         if re.match(r'^const cgamename\s*=\s*"%s"' % ROM, low):
             out.append('Const cGameName = "%s"\t\' PAD: Spike 3 AC/DC Remastered (was %s)'
                        % (m["title"], ROM))
-            out.append('PadB2SName = "%s"\t\' PAD: the backglass (B2S, DOF) knows the table by its ROM' % ROM)
             seen.add("gamename")
             continue
         if re.match(r"^const usesolenoids\s*=", low):
@@ -88,6 +87,9 @@ def patch_script(src, m):
         if low.startswith("loadvpm ") and "sam.vbs" in low:
             out.append("' PAD: this title's cabinet (PADSPIKE2.vbs defaults to godzilla_le's)")
             out.append(cab_line)
+            # PAD-1910: before LoadVPM, which starts DOF and the backglass by
+            # it (this table sets cGameName after LoadVPM)
+            out.append('PadB2SName = "%s"\t\' PAD: the backglass (B2S, DOF) knows the table by its ROM' % ROM)
             out.append('LoadVPM "01000000", "PADSPIKE2.vbs", 3.10')
             seen.add("loadvpm")
             continue

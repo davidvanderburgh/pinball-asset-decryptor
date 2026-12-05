@@ -373,7 +373,7 @@ def test_the_send_run_carries_the_permission(monkeypatch):
         assert out["ok"] is True
     assert got == [False, True]
     app = open(os.path.join(os.path.dirname(HERE), "pinball_decryptor", "app.py"), encoding="utf-8").read()
-    assert "backup_keep=keep, replace_menu_card=replace_menu_card)" in app
+    assert "backup_keep=keep, replace_menu_card=replace_menu_card,\n" in app   # PAD-1915: grow_first follows
 
 
 def test_the_page_offers_it():

@@ -172,7 +172,7 @@ def test_the_row_alone_is_a_write_of_its_own():
     src = inspect.getsource(E)
     assert 'else "Service menu settings")' in src
     assert "if (flip_cfg or settings_cfg or hist_cfg) and not (mode_list or code_list):" in src
-    assert "scenes_prof, acc_prof, _menu_prof))" in src
+    assert "scenes_prof, acc_prof, _menu_prof,\n                    wqr_prof))" in src   # PAD-1894: the Wi-Fi QR profile comes last
     assert "menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg) else None" in src
     assert "menu_prof=None" in str(inspect.signature(MW.plan))
     plan_src = inspect.getsource(MW.plan)

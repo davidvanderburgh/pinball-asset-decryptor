@@ -4793,6 +4793,8 @@ def test_setup_layout_writes_the_kit_and_the_ini_and_reads_back(tmp_path, monkey
     assert vs.layout_key(kit, presets) == "side"      # the tab ticks the layout in use
     text = ini.read_text(encoding="utf-8")
     assert "FullScreen = 0" in text and "Width = 1440" in text and "Height = 2160" in text and "X = 1" in text
+    # PAD-1912: 10.8.1 reads only its own keys
+    assert "PlayfieldFullScreen = 0" in text and "PlayfieldWidth = 1440" in text and "PlayfieldHeight = 2160" in text
     # the LCD rectangle is a borderless window there
     assert pd.load(conf) == {"mode": "window", "monitor": 1, "border": False,
                              "rx": 1440, "ry": 0, "w": 2400, "h": 1350}
@@ -9754,3 +9756,38 @@ def test_tmnt_closing_the_table_stops_the_game_backglass_and_dof(tmp_path):
     vbs, _ = _run_padspike2(tmp_path, ["Set Controller = New FakePad", 'PadB2SName = "tmnt_104"', "DofUp = True",
                                        "PadStartDOF", "PadStartB2S"] + exit_lines + ["table1_Exit"])
     assert vbs[-2:] == ["stop", "doffinish"], vbs
+
+
+def test_the_tab_spots_true_fullscreen_and_switches_it_to_a_borderless_window(tmp_path, monkeypatch, capsys):
+    """PAD-1912: Jim-Beam's game screen still went behind the table on
+    v1.720.7, AC/DC and Jaws alike. Visual Pinball 10.8.0 runs true
+    (exclusive) fullscreen when its ini has no FullScreen line, and nothing
+    shows over that. The tab says so and switches it to a borderless window
+    filling the screen (10.8.0: windowed at width 0; 10.8.1: mode 1)."""
+    vs = pytest.importorskip("vpxsetup")
+    pv = pytest.importorskip("padvpx")
+    ini = tmp_path / "VPinballX.ini"
+    monkeypatch.setattr(pv, "vpx_ini_path", lambda: str(ini))
+    v80, v81 = (10, 8, 0), (10, 8, 1)
+    assert vs.vpx_true_fullscreen(v80) is True                  # no ini yet: 10.8.0's default
+    ini.write_text("[Player]\nDisplay = 0\n[Editor]\nFullScreen = 0\n", encoding="utf-8")
+    assert vs.vpx_true_fullscreen(v80) is True                  # no line in [Player]
+    assert vs.vpx_true_fullscreen(v81) is False                 # 10.8.1: windowed by default
+    ini.write_text("[Player]\nFullScreen = 0\nWidth = 2000\n", encoding="utf-8")
+    assert vs.vpx_true_fullscreen(v80) is False                 # David's ini
+    ini.write_text("[Player]\nFullScreen = 1\nPlayfieldFullScreen = 2\n", encoding="utf-8")
+    assert vs.vpx_true_fullscreen(v81) is True and vs.vpx_true_fullscreen(None) is True
+    ini.write_text("[Player]\nFullScreen = 1\nPlayfieldFullScreen = 1\n", encoding="utf-8")
+    assert vs.vpx_true_fullscreen(v81) is False                 # borderless: fine
+    assert vs.vpx_true_fullscreen(v80) is True                  # 10.8.0 reads FullScreen
+    ini.write_text("[Player]\nFullScreen = 1\nWidth = 1920\nHeight = 1080\n[Editor]\nX = 1\n", encoding="utf-8")
+    for have in (v80, v81):
+        monkeypatch.setattr(vs, "vpx_version", lambda folder, have=have: have)
+        monkeypatch.setattr(vs, "find_vpx", lambda: "C:/Visual Pinball")
+        assert vs.set_borderless() == {"result": "ok", "vpx_fullscreen": False}
+    p = pv.vpx_ini_get("Player")
+    assert (p["fullscreen"], p["width"], p["height"], p["playfieldfullscreen"]) == ("0", "0", "0", "1")
+    assert pv.vpx_ini_get("Editor") == {"x": "1"}
+    ini.write_text("[Player]\nFullScreen = 1\n", encoding="utf-8")
+    assert vs.main(["borderless"]) == 0                         # the tab's call
+    assert pv.vpx_ini_get("Player")["fullscreen"] == "0"

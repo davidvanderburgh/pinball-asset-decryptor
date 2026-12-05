@@ -196,7 +196,7 @@ class VpxTab(TabService):
                  # PAD-964: what each title's card costs the disk, the cache
                  # itself, and whether a game copies its card into it first
                  space={}, cache_info=None, space_error="", space_busy=False, card_cache=True,
-                 layout="", lcd_on_top=True, monitors=0, display=None, runtime_state="unknown",
+                 layout="", lcd_on_top=True, vpx_fullscreen=False, monitors=0, display=None, runtime_state="unknown",
                  # PAD-1304: the Cabinet row, and the backglass-lights picker
                  cabinet=None, bulbs=None,
                  runtime_text="Checking…", message="", message_level="info",
@@ -981,6 +981,22 @@ class VpxTab(TabService):
             self.set(lcd_on_top=on_top)
             self._say("the game's screen %s." % ("stays on top of every other window" if on_top
                                                  else "goes behind other windows like any window"))
+        return self._start("Saving", work)
+
+    @rpc
+    def set_borderless(self):
+        """PAD-1912: Visual Pinball's table in a borderless window that fills
+        its screen instead of true fullscreen, where nothing (the game's
+        screen included) can show over it."""
+
+        def work():
+            got = self._kit("vpxsetup.py", ["borderless"])
+            if "error" in got:
+                self._say(got["error"], "error")
+                return
+            self.set(vpx_fullscreen=bool(got.get("vpx_fullscreen")))
+            self._say("Visual Pinball opens its table in a borderless window that fills the screen. "
+                      "Tables already open keep true fullscreen until they are closed.")
         return self._start("Saving", work)
 
     # -- a cabinet's backglass and button lights (PAD-1304) -------------------

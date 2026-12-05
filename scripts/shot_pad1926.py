@@ -90,9 +90,9 @@ def main():
             print("warning shown:", has_warning)
             if has_warning:
                 text = warn.inner_text()
-                check("the warning says how much PAD uses", "PAD is using 176 GB of this PC's disk space." in text,
+                check("the warning says how much PAD uses", "PAD is using 176 GiB of this PC's disk space." in text,
                       text.replace("\n", " | ")[:160])
-                check("and that the next one comes at 200 GB", "200 GB" in text)
+                check("and that the next one comes at 200 GB", "200 GiB" in text)
                 warn.locator("button", has_text="Manage disk space").click()
                 time.sleep(1.0)
                 check("Manage disk space… opens the window", page.locator(".modal.sx-disk").count() == 1)
@@ -156,7 +156,7 @@ def main():
                 time.sleep(0.8)
                 menu = page.locator(".menu").last.inner_text()
                 check("the gear submenu has the switch and the step",
-                      "Warn when PAD uses a lot of disk space" in menu and "Warn every 50 GB" in menu, menu)
+                      "Warn when PAD uses a lot of disk space" in menu and "Warn every 50 GiB" in menu, menu)
             shot(page, "settings_menu")
             page.keyboard.press("Escape")
             time.sleep(0.5)

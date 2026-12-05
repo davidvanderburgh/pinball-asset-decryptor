@@ -553,7 +553,7 @@ function DiskSpaceDialog({ close }) {
         <span class="small">Warn every</span>
         <${Field} sm width=${52} value=${stepShown} maxLength=${3} bad=${stepBad} disabled=${!d || d.warn_on === false}
           onChange=${(v) => setStepText(v)} onCommit=${saveStep} />
-        <span class="small">GB</span>
+        <span class="small">GiB</span>
       </div>
     </div>
     ${((d && d.low) || []).map((t) => html`<${Note} kind="warn">${t}<//>`)}

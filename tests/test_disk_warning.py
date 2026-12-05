@@ -128,8 +128,8 @@ def test_the_question_and_its_answers(answer):
     assert _run(svc, 63 * GB)
     title, message, buttons, detail = svc.ctx.dialogs.asked[0]
     assert buttons == ["manage", "dismiss"]
-    assert message == "PAD is using 63 GB of this PC's disk space."
-    assert "100 GB" in detail
+    assert message == "PAD is using 63 GiB of this PC's disk space."
+    assert "100 GiB" in detail
     # any answer (closing the box too) counts as seen: no second question until 100 GB
     assert not _run(svc, 70 * GB)
     assert _run(svc, 101 * GB)
@@ -164,9 +164,9 @@ def test_the_warning_reads_in_every_language(code):
         "PAD is using %s of this PC's disk space." % DW.gb_text(176 * GB),
         SD.disk_warn_detail(150, 50),
         SD.WARN_NOTE,
-        "Warn when PAD uses a lot of disk space", "Warn every", "GB",
+        "Warn when PAD uses a lot of disk space", "Warn every", "GiB",
         "Disk space warning", shell_extras.DISK_WARNING_TIP % 50,
-        "Warn every %d GB…" % 50, "Change the step in Manage disk space.",
+        "Warn every %d GiB…" % 50, "Change the step in Manage disk space.",
         "Manage disk space…", "Dismiss",
     ]
     left = [t for t in texts if cat.lookup(t) is None]

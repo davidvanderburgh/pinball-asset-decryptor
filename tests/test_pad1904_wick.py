@@ -78,11 +78,14 @@ def test_the_car_nose_counts_and_sounds(t):
 def test_the_le_car_is_solid_where_it_stops():
     m = load("john_wick_le")
     out = m["retrofit_items"]["PadCarOut"]
+    timer = sub(m["extra_vbs"], "PadCarTimer_Timer")
     assert out["clone"] == "car" and out["fields"]["RTV5"] == -160.0
+    # turned and moved aside across the Continental's mouth, as the car itself ends up
+    assert out["fields"]["RTV8"] == -60.0 and out["fields"]["RTV3"] == -60.0
+    assert "car.ObjRotZ = -14 + car.TransZ * 46 / 160" in timer and "car.TransX = car.TransZ * 60 / 160" in timer
     assert out["fields"]["CLDR"] == 1 and out["fields"]["TVIS"] == 0 and out["fields"]["ISTO"] == 0
     sw = m["switches"]["PadCarOut"]
     assert sw["id"] == 77 and "Fx_crash3" in sw["also"]
-    timer = sub(m["extra_vbs"], "PadCarTimer_Timer")
     assert "want = -160" in timer and "-220" not in timer
     assert "Sub PadCarOut_Hit" in marks(m)
 

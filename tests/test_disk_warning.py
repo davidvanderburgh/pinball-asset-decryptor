@@ -150,3 +150,26 @@ def test_the_settings_rpc():
     assert svc.disk_warn_set(step="75")["warn_step"] == 75
     assert svc.disk_warn_set(step="abc")["warn_step"] == 75
     assert svc.disk_warn_set(on=True)["warn_on"] is True
+
+
+@pytest.mark.parametrize("code", ("de", "es", "fr"))
+def test_the_warning_reads_in_every_language(code):
+    """Manage disk space reads in German, Spanish and French (PAD-1756);
+    the warning's words, the row and the gear submenu do too."""
+    from pinball_decryptor.webui import i18n
+    from pinball_decryptor.webui.tabs import shell_extras
+    cat = i18n.catalog(code)
+    texts = [
+        "PAD is using a lot of disk space",
+        "PAD is using %s of this PC's disk space." % DW.gb_text(176 * GB),
+        SD.disk_warn_detail(150, 50),
+        SD.WARN_NOTE,
+        "Warn when PAD uses a lot of disk space", "Warn every", "GB",
+        "Disk space warning", shell_extras.DISK_WARNING_TIP % 50,
+        "Warn every %d GB…" % 50, "Change the step in Manage disk space.",
+        "Manage disk space…", "Dismiss",
+    ]
+    left = [t for t in texts if cat.lookup(t) is None]
+    assert not left, left
+    got = cat.lookup(SD.disk_warn_detail(150, 50))
+    assert "150" in got and "200" in got

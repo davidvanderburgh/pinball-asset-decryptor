@@ -552,7 +552,7 @@ function DiskSpaceDialog({ close }) {
         <${Check} checked=${!d || d.warn_on !== false} disabled=${!d} label="Warn when PAD uses a lot of disk space" onChange=${(v) => call("shellx.disk_warn_set", v, null)} />
         <span class="small">Warn every</span>
         <${Field} sm width=${52} value=${stepShown} maxLength=${3} bad=${stepBad} disabled=${!d || d.warn_on === false}
-          onChange=${(v) => setStepText(v.replace(/[^0-9]/g, ""))} onCommit=${saveStep} />
+          onChange=${(v) => setStepText(v)} onCommit=${saveStep} />
         <span class="small">GB</span>
       </div>
     </div>

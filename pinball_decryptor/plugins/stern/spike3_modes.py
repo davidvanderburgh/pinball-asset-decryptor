@@ -851,7 +851,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
                 from . import menu_settings as MS, spike3_menu
                 _g, _placed, _r = spike3_menu.grow(game_raw, [(MS.MUSIC_MODE, music.count, music.menu_names())]
-                                                   + list(spike3_menu.rows_wanted(project)))
+                                                   + list(spike3_menu.rows_wanted(project))
+                                                   + S3MU.gain_rows(project, music))     # PAD-1909
                 live = {st.key: st.live for st in _placed}
                 if coop_prof is not None and coop_setting:
                     coop_setting = live.get(MS.COOP_PLAY, 0)

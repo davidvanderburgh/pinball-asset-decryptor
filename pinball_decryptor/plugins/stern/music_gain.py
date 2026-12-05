@@ -9,6 +9,12 @@ per-file boost), so a card nobody touches sounds exactly as picked. The mode run
 ``mgain <m> <live> <default>``, pad_mode_runtime.c "music mode loudness") and moves the voices playing mode m's files
 by the difference, 3 volume steps a dB: lower than the default turns them down; higher brings them back up as far as
 the voice's own level allows (a voice the game already plays at full cannot go louder than the file).
+
+Room to turn up: the game plays its music near full volume, so a raise could only ever come from the file itself. Each
+mode file with a row is therefore built louder still, by as much as its peaks allow without the limiter touching them
+(its clean headroom, :data:`ROOM_MARGIN_DB` short of the ceiling, never past +12 in all, never more than the row can
+use), and the runtime turns its voices down by that much again at the default (sounds.cfg ``mroom <m> <sid> <steps>``,
+1/3 dB steps). At the default the file sounds exactly as without it; above it, the voices give that cut back.
 """
 from __future__ import annotations
 
@@ -17,6 +23,10 @@ from . import menu_settings as MS
 #: the row's values, -12..+12; the default counted from 1 (13: 0 dB)
 VALUES = MS.GAIN_VALUES
 ZERO = MS.GAIN_RANGE + 1
+#: how far short of the ceiling a file's built-in room stops (the level fit's own rounding, a band's low-pass)
+ROOM_MARGIN_DB = 0.5
+#: the most room a file is given: the row's whole range above a -12 default
+ROOM_MAX_STEPS = 3 * 24
 #: the row's help line on the machine (cut to the row's room, 63 at most): what the row does, with the mode's name
 HELP = "Makes %s louder (+) or quieter (-), in dB"
 HELP_NAMELESS = "Makes music mode %d louder (+) or quieter (-), in dB"
@@ -58,3 +68,16 @@ def bake_db(project, count):
 def cfg_lines(lines):
     """sounds.cfg's ``mgain`` lines for *lines* ``[(mode, live address, default dB)]``."""
     return "".join("mgain\t%d\t0x%08x\t%d\n" % (int(m), int(live), int(db)) for m, live, db in lines)
+
+
+def room_steps(clean_db, total_db, default):
+    """The room (1/3 dB steps) a mode file is built with: its *clean_db* of peak room less the margin, no further than
+    +12 dB in all (*total_db*, what it is built at without it) nor than its row (default *default*) can turn it up."""
+    db = min(float(clean_db) - ROOM_MARGIN_DB, MS.GAIN_RANGE - float(total_db), MS.GAIN_RANGE - int(default))
+    return max(0, min(int(db * 3 + 1e-9), ROOM_MAX_STEPS))
+
+
+def room_lines(rooms):
+    """sounds.cfg's ``mroom`` lines for *rooms* ``{(mode, sound id): steps}`` (0 ones left out)."""
+    return "".join("mroom\t%d\t%d\t%d\n" % (int(m), int(sid), int(n))
+                   for (m, sid), n in sorted(rooms.items()) if n > 0)

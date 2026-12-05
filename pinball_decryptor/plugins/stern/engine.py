@@ -9336,9 +9336,13 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         sound_mode_used = []
         # PAD-1909: each ticked MODE n LOUDNESS row's default, on top of mode n's files' own loudness (Spike 2)
         _gain_db = {}
+        _gain_rows = {}           # every ticked row, {mode: default dB}; _room: each of their files' room to turn up
+        _room = {}
         if sound_modes and getattr(sound_modes, "count", 0) and not _is_spike3(disk_f):
             from . import music_gain as _MG
             _gain_db = _MG.bake_db(assets_dir, sound_modes.count)
+            _gain_rows = dict(_MG.rows(assets_dir, sound_modes.count))
+            sound_modes.gain_rows = set(_gain_rows)      # a mode with a row keeps a record of its own
         _acl_bank = []          # PAD-1797: the attract items' sounds for sound banks of their own
         sound_modes_cfg = ""
         _askip = ()                      # the sounds the encode skipped (its codec)
@@ -9830,6 +9834,14 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # chain encode's loops, and part of the grown bank's key.
                     _loop_idx = {int(u["idx"]) for u in (mode_own_used or ())
                                  if u.get("music") and u.get("idx") is not None}
+                    # PAD-1909: room to turn a mode up: each file with a loudness row is built louder by its
+                    # clean headroom, which the runtime takes back off at the row's default (mroom lines)
+                    if _gain_rows and sound_mode_used:
+                        _room = _mode_room_steps(
+                            gr_path, img_path, params, sound_mode_used,
+                            {**(getattr(bank_plan, "wavs", None) or {}), **audio_edits},
+                            _sm_gains(slot_gains, sound_mode_used, _gain_db), _gain_rows, _loop_idx,
+                            sound_modes_prof, np, log)
                     # A grown bank the last build derived, encoded and
                     # verified from these same sounds is replayed
                     # (_GrownBankCache).  Its key is taken HERE, before the
@@ -9856,7 +9868,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             grown_key = grown_cache.key_for(
                                 _family, _grown_cache_sounds(
                                     assets_dir, audio_edits, grows,
-                                    _sm_gains(slot_gains, sound_mode_used, _gain_db),
+                                    _sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
                                     _loop_idx,
                                     list(mode_own_used or ())
                                     + list(sound_mode_used)
@@ -10007,7 +10019,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             (_rescale(progress, 10, 75, 31, 45) if grows
                              else progress),
                             cancel, assets_dir=assets_dir,
-                            gains=_sm_gains(slot_gains, sound_mode_used, _gain_db),
+                            gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
                             cache_img_ident=stock_ident,
                             level_refs={**_sm_level_refs(sound_mode_used),
                                         **{i: _LEVEL_SELF for i in _carried}})
@@ -10042,7 +10054,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         bank_beds = _build_sound_banks(
                             gr_path, img_path, params, desc_sites, bank_plan,
                             list(mode_own_used or ()) + _acl_bank, _loop_idx,
-                            _sm_gains(slot_gains, sound_mode_used, _gain_db),
+                            _sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
                             body_cache=chain_cache, carried=_carried)
@@ -10055,7 +10067,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _cp, params = _chain_encode_appended(
                                 gr_path, img_path, params, _chain_edits, np, log,
                                 loops=_loop_idx,
-                                gains=_sm_gains(slot_gains, sound_mode_used, _gain_db),
+                                gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
                                 level_refs={**_chain_level_refs(_mode_music_level_refs(
                                     gr_path, img_path, params, desc_sites,
                                     _loop_idx, log, used=mode_own_used),
@@ -10578,7 +10590,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
             if music_menu is not None and music_menu.ok and sound_modes_cfg:
                 _point_sounds_cfg(sound_modes_cfg, music_menu.setting.live)
-                _point_gain_lines(sound_modes_cfg, gain_menus)      # PAD-1909: the loudness rows' live values
+                _point_gain_lines(sound_modes_cfg, gain_menus, _room_by_sid(sound_mode_used, _room))      # PAD-1909: the loudness rows' live values
             # PAD-537: the rows that went in, and the runtime's table for them
             picture_cfg = _picture_cfg(picture_menus, grown_text,
                                        not (mode_list or code_list),
@@ -13633,8 +13645,7 @@ class _MusicGainMenu(_MusicModeMenu):
             return
         self.ok = True
         self.log("Music modes: MODE %d LOUDNESS is in the operator menu (%s): it turns %s up or down, -12 to +12 dB, "
-                 "starting at %+d (built into its files; turning it up past that adds little, as the game plays its "
-                 "music near full volume)." % (self.mode, self.setting.where, self.mode_name or "mode %d" % self.mode,
+                 "starting at %+d." % (self.mode, self.setting.where, self.mode_name or "mode %d" % self.mode,
                                        self.setting.default), "info")
 
     def fail(self, why):
@@ -13659,18 +13670,36 @@ def _music_gain_jobs(project, modes, log, every=False):
             for m, _db in _MG.rows(project, modes.count, every=every)]
 
 
-def _point_gain_lines(path, jobs):
+def _point_gain_lines(path, jobs, rooms=None):
     """PAD-1909: the music modes' ``sounds.cfg`` *path* given an ``mgain`` line for each loudness row of *jobs* that
-    went in (its live value, its default)."""
+    went in (its live value, its default), and an ``mroom`` line for each of *rooms* ``{(mode, sound id): steps}``
+    (:func:`_room_by_sid`): the room its file was built with, which the runtime takes off whether the row went in or
+    not, so a file never plays louder than its row's default asks."""
     from . import music_gain as _MG
     lines = [(j.mode, j.setting.live, j.setting.default) for j in jobs if j.ok and not j.placeholder]
-    if not path or not lines:
+    if not path or not (lines or rooms):
         return
     with open(_lp(path), encoding="utf-8") as f:
         text = f.read()
-    text = "\n".join(l for l in text.split("\n") if not l.startswith("mgain\t"))
+    text = "\n".join(l for l in text.split("\n") if not l.startswith(("mgain\t", "mroom\t")))
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(text.rstrip("\n") + "\n" + _MG.cfg_lines(lines))
+        f.write(text.rstrip("\n") + "\n" + _MG.cfg_lines(lines) + _MG.room_lines(rooms or {}))
+
+
+def _room_by_sid(used, room):
+    """PAD-1909: ``{(mode, sound id): steps}``: the room (:func:`_mode_room_steps`) of the file each music mode's
+    sound id plays (``mode_sids``, what :func:`_mode_descriptor_table` and :func:`_bank_sid_lines` gave it); a sound
+    id two files share takes the smaller room."""
+    from . import sound_modes as _SMo
+    out = {}
+    for u in used or ():
+        m = _SMo.gain_mode_of(u.get("mode") or 0)
+        if not m:
+            continue
+        n = int((room or {}).get(int(u["host"]), 0))
+        for sid in u.get("mode_sids") or ():
+            out[(m, int(sid))] = min(out.get((m, int(sid)), n), n)
+    return out
 
 
 def _placeholder_caption(key):
@@ -14023,12 +14052,122 @@ def _chain_level_refs(mode_refs, used):
     return {**(mode_refs or {}), **_sm_level_refs(used)}
 
 
-def _sm_gains(gains, used, mode_db=None):
+def _port_moves_voices(prof, elf):
+    """PAD-1909: whether the port the card's modes will run on (:func:`.mode_write.find_port`) names the voice volumes
+    the music mode loudness rows move; without them a file built with room would play louder than its row asks."""
+    if prof is None or not elf:
+        return False
+    try:
+        from . import mode_write as _MW
+        if isinstance(elf, str):
+            with open(_lp(elf), "rb") as f:
+                elf = f.read()
+        with open(_lp(_MW.find_port(prof, elf)), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except Exception:
+        return False
+    return all(re.search(r"(?m)^\s*(?:value\s+)?%s\s" % k, text) for k in (
+        "sound_channel_request", "sound_channel_voices", "sound_channel_voice_ptrs", "sound_voice_volume"))
+
+
+def _clean_room_db(a, orig, rng, np, gain_db):
+    """PAD-1909: how many dB louder :func:`_fit_level` could build *a* (mono or stereo, low-passed as the encoder
+    does) at *gain_db* before its peaks reach the ceiling, the limiter untouched: the gain it applies then is exact,
+    so a file built that much louder sounds the same once turned down by as much. 0.0 when the fit limits it already,
+    or peak-normalizes it (no usable reference)."""
+    pk = float(np.abs(a).max()) if a.size else 0.0
+    if pk <= 0 or orig is None or not getattr(orig, "size", 0):
+        return 0.0
+    if float(np.abs(orig).max()) < rng * _MATCH_MIN_ORIG_PEAK:
+        return 0.0
+    ov = _env_float("PAD_STERN_HEADROOM")
+    ceiling = rng * (ov if (ov is not None and 0.05 <= ov <= 1.0) else _MATCH_CEILING)
+    off = 10.0 ** (gain_db / 20.0)
+    lo, la = _loudness(orig, rng, np), _loudness(a, rng, np)
+    if lo is not None and la is not None:
+        g = min(10.0 ** ((lo + gain_db - la) / 20.0) / off, _MATCH_MAX_GAIN) * off
+    else:
+        orms, arms = _active_rms(orig, np), _active_rms(a, np)
+        if orms <= 0 or arms <= 0:
+            return 0.0
+        g = min(orms / arms, _MATCH_MAX_GAIN) * off
+    peak = pk * g
+    return float(20.0 * np.log10(ceiling / peak)) if 0 < peak < ceiling else 0.0
+
+
+def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log):
+    """PAD-1909: ``{host: steps}``: the room to turn up (1/3 dB steps, :func:`.music_gain.room_steps`) each music mode
+    file with a loudness row (*rows* ``{mode: default dB}``) is built with: its clean headroom at the gain it is built
+    at (*gains*, :func:`_sm_gains` without room) as the encoder fits it (:func:`_clean_room_db`), against the same
+    loudness reference. None at all when the card's port cannot move voices (:func:`_port_moves_voices`) or loudness
+    matching is off; a file that cannot be measured gets none."""
+    from . import music_gain as _MG
+    from . import sound_modes as _SMo
+    want = [u for u in used or () if _SMo.gain_mode_of(u.get("mode") or 0) in (rows or {})
+            and wavs.get(int(u["host"]))]
+    if not want or not _match_loudness_enabled():
+        return {}
+    if not _port_moves_voices(prof, gr_path):
+        log("Music mode loudness: this card's game program gives no way to turn a voice up or down, so the rows "
+            "only take the files down from the level picked for them.", "info")
+        return {}
+    from .spike2.emulator import Spike2Emu
+    byidx = {p["idx"]: p for p in params}
+    out = {}
+    try:
+        emu = Spike2Emu(gr_path, img_path)
+    except Exception as e:
+        log("Music mode loudness: no room to turn the modes up (%s)." % e, "info")
+        return {}
+    try:
+        for u in want:
+            host = int(u["host"])
+            p = byidx.get(host)
+            if p is None or host in out:
+                continue
+            try:
+                stereo = p.get("chan") == 2
+                rng = _STEREO_RANGE if stereo else _MONO_RANGE
+                a = _load_wav(wavs[host], stereo, np)
+                lpf = _lowpass_loop if host in (loops or ()) else _lowpass
+                lp = _declick_lowpass_hz()
+                a = (np.stack([lpf(a[:, 0], lp, np), lpf(a[:, 1], lp, np)], axis=1) if stereo
+                     else lpf(a, lp, np))
+                ref = _ref_value(u.get("level_ref", u["slot"]))
+                orig = _level_ref_render(emu, byidx, p, ref, np, wav=wavs[host])
+                if orig is _LEVEL_REF_UNSET:
+                    orig = _stock_render(emu, p, np, stereo=stereo)
+                total = gains.get(host)
+                total = _slot_gain_db(0) if total is None else total
+                clean = _clean_room_db(np.asarray(a, np.int64), orig, rng, np, total)
+                out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
+            except Exception as e:
+                log("Music mode loudness: %s has no room to turn up (%s)." % (
+                    os.path.basename(str(wavs[host])), e), "info")
+                out[host] = 0
+    finally:
+        try:
+            emu.close()
+        except Exception:
+            pass
+    got = {h: n for h, n in out.items() if n}
+    if got:
+        log("Music mode loudness: %d of %d file(s) can be turned up past their row's starting level, by up to %.1f "
+            "dB." % (len(got), len(out), max(got.values()) / 3.0), "info")
+    if len(got) < len(out):
+        log("Music mode loudness: %d file(s) cannot be turned up past their row's starting level: they are already "
+            "as loud as they can go without distorting. Turning them down still works. A lower starting level leaves "
+            "room to turn them up." % (len(out) - len(got)), "info")
+    return got
+
+
+def _sm_gains(gains, used, mode_db=None, room=None):
     """*gains* (the per-clip loudness map) with each host taking its mode file's own offset
     (``u["db"]``), or - a project saved before mode files had their own (``db`` None) - its
     slot's, as those builds did. Never the host record's own: a level set on the stock sound a
     host copies is that sound's, not the mode file's. PAD-1909: *mode_db* ``{music mode: dB}``,
-    the MODE n LOUDNESS rows' defaults, on top (:func:`.sound_modes.gain_mode_of`)."""
+    the MODE n LOUDNESS rows' defaults, on top (:func:`.sound_modes.gain_mode_of`), and *room* ``{host: steps}``,
+    each such file's room to turn up (:func:`_mode_room_steps`, 1/3 dB steps), on top of that."""
     if not used:
         return gains
     from . import sound_modes as _SMo
@@ -14043,6 +14182,9 @@ def _sm_gains(gains, used, mode_db=None):
                 total = max(min((total or _slot_gain_db(0)) + extra, _MATCH_GAIN_DB_MAX), -_MATCH_GAIN_DB_MAX)
         else:
             total = _slot_gain_db(db + extra) if db or extra else None
+        steps = int((room or {}).get(host, 0))
+        if steps > 0:
+            total = min((_slot_gain_db(0) if total is None else total) + steps / 3.0, _MATCH_GAIN_DB_MAX)
         if total is None:
             out.pop(host, None)
         else:
@@ -14465,6 +14607,9 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             # PAD-638: a mode file with files in turn of its own: its record is its own (the
             # runtime turns that record's key), never shared with another mode's
             key = key + (mode,)
+        if _SMo.gain_mode_of(mode) in (getattr(modes, "gain_rows", None) or ()):
+            # PAD-1909: a mode with a loudness row: its files are built at its row's level and room
+            key = key + (("gain", int(mode)),)
         if key in hosted:
             # the same file at the same loudness in another mode of this slot: its record
             host, want = hosted[key]
@@ -14778,17 +14923,21 @@ def _mode_descriptor_table(found, params, mask, used, log, ends=None):
         mode_units = min(int(u["frames"]), emitted_length(hp["length"])) * _DESC_DUR_RATE // 44100
         modes.setdefault(int(u["mode"]), {})[slot_key] = (host_key, mode_units, slot_units, u)
     out = []
+    owners = {}                         # PAD-1909: (mode, sid) -> the entries of the files it plays
     for mode, swaps in sorted(modes.items()):
         plain = {k: sw[:3] for k, sw in swaps.items()}
         sids = {}
         for slot_key in swaps:
             sids.update(by_key[slot_key])
+            for _sid in by_key[slot_key]:
+                owners.setdefault((int(mode), int(_sid)), []).append(swaps[slot_key][3])
         bodies = {}                     # sid -> (slot key, [idx, ...]): a song without its opening
         for slot_key, sw in swaps.items():
             for sid, idxs in (sw[3].get("bodies") or {}).items():
                 if int(sid) in by_sid and int(sid) not in sids:
                     bodies[int(sid)] = (slot_key, idxs)
                     sids[int(sid)] = by_sid[int(sid)]
+                    owners.setdefault((int(mode), int(sid)), []).append(sw[3])
         n, songs, nointro = {}, {}, {}
         for sid, (desc, extent) in sorted(sids.items()):
             d, done = None, set()
@@ -14854,6 +15003,9 @@ def _mode_descriptor_table(found, params, mask, used, log, ends=None):
                 "game%s." % (_SMo.who(mode), "file %d in turn" % _SMo.turn_of(mode)
                              if _SMo.is_turn(mode) else "mode %d" % mode, slot,
                              n.get(slot_key, 0), "".join(how)), "info")
+    for mode, sid, _d in out:           # PAD-1909: the loudness rows' room goes by sound id (mroom lines)
+        for u in owners.get((mode, sid), ()):
+            u.setdefault("mode_sids", []).append(sid)
     return out
 
 
@@ -15084,6 +15236,7 @@ def _bank_sid_lines(params, used, list_ids, log):
                 tsids.append((_SMo.turn_of(u["mode"]), bytes(sp["findkey"]), lid, int(bank)))
             else:
                 bsids.append((int(u["mode"]), lid, int(bank)))
+                u.setdefault("mode_sids", []).append(lid)          # PAD-1909: its room's mroom line
         if not u["lines"]:
             log("%s: %s is left out: no sound id of the game can play it from its sound bank."
                 % (_SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", ""))),

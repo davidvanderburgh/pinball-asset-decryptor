@@ -6,6 +6,7 @@ the operator picks against it (``mgain`` lines in sounds.cfg). Mode 1, the card'
 
 import os
 
+import numpy as np
 import pytest
 
 from pinball_decryptor.plugins.stern import menu_settings as MS
@@ -114,3 +115,140 @@ def test_godzilla_116_shows_the_rows_as_plain_numbers():
     for s in gains.values():
         assert (s.low, s.values, s.kind) == (-12, 25, kind)
     assert gains["music_gain_3"].default == -6 and gains["music_gain_2"].default == 0
+
+
+# ---- room to turn up: each file built louder by its clean headroom, taken back off at the default ----------------
+def test_room_steps_stop_short_of_the_ceiling_and_the_rows_top():
+    assert MG.room_steps(4.23, -12.0, -12) == 11                 # the Godzilla song at -12: 3.73 dB, 11 steps
+    assert MG.room_steps(0.0, -6.0, -6) == 0                     # its peaks already at the ceiling: none
+    assert MG.room_steps(30.0, 9.0, 0) == 9                      # never past +12 dB in all
+    assert MG.room_steps(30.0, -12.0, 10) == 6                   # never more than the row can turn it up
+    assert MG.room_steps(30.0, -12.0, -12) == MG.ROOM_MAX_STEPS
+    assert MG.room_lines({(6, 2494): 11, (6, 2563): 0, (3, 7): 2}) == "mroom\t3\t7\t2\nmroom\t6\t2494\t11\n"
+
+
+def test_the_room_adds_to_what_the_file_is_built_at():
+    from pinball_decryptor.plugins.stern import engine as E
+    used = [{"host": 900, "slot": 10, "mode": 3, "db": 2.0}, {"host": 901, "slot": 11, "mode": 3, "db": 0}]
+    out = E._sm_gains({}, used, {3: -6}, {900: 9, 901: 3})
+    assert out[900] == pytest.approx(E._slot_gain_db(-4.0) + 3.0)
+    assert out[901] == pytest.approx(E._slot_gain_db(-6.0) + 1.0)
+    assert E._sm_gains({}, used, {3: -6}, {}) == E._sm_gains({}, used, {3: -6})
+    assert E._sm_gains({}, [{"host": 1, "slot": 1, "mode": 4, "db": 11.0}], {}, {1: 9})[1] == E._MATCH_GAIN_DB_MAX
+
+
+def test_room_goes_by_sound_id_the_smaller_where_two_files_share_one():
+    from pinball_decryptor.plugins.stern import engine as E
+    used = [{"host": 900, "mode": 6, "mode_sids": [2494, 2563]},
+            {"host": 901, "mode": 6, "mode_sids": [2563]},
+            {"host": 902, "mode": 1, "mode_sids": [5]}]              # mode 1 has no row
+    assert E._room_by_sid(used, {900: 11, 901: 4}) == {(6, 2494): 11, (6, 2563): 4}
+    assert E._room_by_sid(used, {900: 11}) == {(6, 2494): 11, (6, 2563): 0}
+
+
+def test_clean_room_is_the_peak_room_the_level_fit_leaves():
+    import numpy as np
+    from pinball_decryptor.plugins.stern import engine as E
+    rng = E._MONO_RANGE
+    t = np.arange(44100 * 4)
+    orig = (np.sin(t * 0.05) * rng * 0.5).astype(np.int64)        # the stock sound: a sine at half range
+    a = (np.sin(t * 0.05 + 1.0) * rng * 0.25).astype(np.int64)          # the file: same shape, 6 dB down
+    # matched to the stock loudness its peak lands at half range: 20*log10(0.97 / 0.5) of room
+    assert E._clean_room_db(a, orig, rng, np, 0.0) == pytest.approx(20 * np.log10(E._MATCH_CEILING / 0.5), abs=0.15)
+    assert E._clean_room_db(a, orig, rng, np, -6.0) == pytest.approx(20 * np.log10(E._MATCH_CEILING / 0.5) + 6, abs=0.15)
+    assert E._clean_room_db(a, orig, rng, np, 8.0) == 0.0         # driven past the ceiling: the limiter's
+    assert E._clean_room_db(a, None, rng, np, 0.0) == 0.0         # no reference: peak-normalized, no room
+
+
+def test_room_only_where_the_port_moves_voices(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    port = tmp_path / "x.port"
+    port.write_text("value sound_channel_request    272\nvalue sound_channel_voices  276\n"
+                    "value sound_channel_voice_ptrs  92\nvalue sound_voice_volume        48\n")
+    monkeypatch.setattr(MW, "find_port", lambda prof, elf: str(port))
+    assert E._port_moves_voices(object(), b"elf")
+    port.write_text("value sound_channel_request    272\nvalue sound_channel_voices  276\n")
+    assert not E._port_moves_voices(object(), b"elf")
+    assert not E._port_moves_voices(None, b"elf")
+
+
+# ---- Spike 3: the same rows, the default and the room built into the files, the requests named outright ----------
+def _wav(path, peak):
+    import wave
+    import numpy as np
+    a = (np.sin(np.arange(44100) * 0.05) * peak).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(a.tobytes())
+    return str(path)
+
+
+def test_spike3_rows_start_at_the_picked_value(monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU, menu_settings as MS
+    monkeypatch.setattr(MG, "rows", lambda project, count, every=False: [(3, -6)])
+
+    class _M:
+        count = 4
+
+        def menu_names(self):
+            return ["Stock", "Rock", "Metal", "Jazz"]
+    (key, values, names, opts), = S3MU.gain_rows("p", _M())
+    assert key == MS.gain_key(3) and values == MS.GAIN_VALUES and opts["signed"]
+    assert opts["default"] == 7 and opts["help_text"] == "Makes Metal louder (+) or quieter (-), in dB"
+
+
+def test_spike3_room_is_the_files_own_peak_headroom(tmp_path):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU
+    w = _wav(tmp_path / "a.wav", 32768 * 0.25)                     # peaks 12 dB down
+    assert S3MU.room_of(w, 0.0, 0) == MG.room_steps(20 * np.log10(0.97 / 0.25), 0.0, 0)
+    assert S3MU.room_of(w, -6.0, -6) == MG.room_steps(20 * np.log10(0.97 / 0.25) + 6, -6.0, -6)
+    assert S3MU.room_of(w, 12.0, 0) == 0                           # already past the ceiling
+
+
+def test_spike3_cfg_gets_the_rows_and_the_requests(monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU
+    monkeypatch.setattr(SMo, "card_record", lambda modes, used: [])
+
+    class _S:
+        live = 0x1234
+
+    class _M:
+        count = 3
+    text = S3MU.cfg_text(_S(), _M(), [(2, b"\x01" * 8, b"\x02" * 8)], [], False,
+                         [(2, 0x5678, -6)], {(2, 85): 11, (2, 90): 0})
+    assert "mgain\t2\t0x00005678\t-6\n" in text
+    assert "mreq\t2\t85\t11\n" in text and "mreq\t2\t90\t0\n" in text
+    assert "mgain" not in S3MU.cfg_text(_S(), _M(), [(2, b"\x01" * 8, b"\x02" * 8)], [], False)
+
+
+def test_spike3_requests_are_those_whose_ids_start_the_mode_file(monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU, spike3_requests as S3R, mode_write as MW
+    from pinball_decryptor.plugins.stern import info
+    monkeypatch.setattr(MW, "lookup", lambda reader, path: {"size": 0x100, "path": path})
+    monkeypatch.setattr(S3R, "song_plays", lambda img, banks: {700: [12, 13], 701: [13], 702: [40],
+                                                               (1 << 16) | 5: [SMo_bank(1, 5)]})
+    monkeypatch.setattr(S3R, "request_table", lambda prog, frag: [[], [700], [701, 9], [702, 700], [65541]])
+    monkeypatch.setattr(S3R, "Program", lambda raw: raw)
+    monkeypatch.setattr(info, "container_counts", lambda head: (10, 0))
+    import pinball_decryptor.plugins.stern.spike3_modes as S3M
+
+    class _NF:
+        def __init__(self, reader, node):
+            pass
+
+        def read(self, n):
+            return b"\0" * n
+    monkeypatch.setattr(S3M, "_NodeFile", _NF)
+    used = [{"slot": 12, "mode": 2, "room": 9}, {"slot": 40, "mode": 2, "room": 3},
+            {"slot": 13, "mode": 3, "room": 5}, {"slot": 5, "bank": 1, "mode": 2, "room": 6},
+            {"slot": 12, "mode": 2, "room": 1, "game": False}]       # a menu sound: no request plays it
+    got = S3MU.mode_requests(object(), "games/x", b"elf", used, {2: -6})
+    assert got == {(2, 1): 9, (2, 3): 3, (2, 4): 6}                 # request 3 starts both: the smaller room
+
+
+def SMo_bank(nn, r):
+    from pinball_decryptor.plugins.stern import sound_modes
+    return sound_modes.bank_slot_key(nn, r)

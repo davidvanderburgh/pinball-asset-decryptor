@@ -88,10 +88,10 @@ SETTINGS = (
 )
 
 #: PAD-1909: a music mode loudness row's tooltip (the mode's name in it)
-GAIN_TIP = ("Lets the operator turn the %s music up or down, from -12 to +12 dB. The value you pick here is built "
-            "into the files, on top of each file's own loudness boost on the Audio tab. Turning it down always works. "
-            "Turning it up past your value adds little, as the game already plays its music near full volume. 0 by "
-            "default.")
+GAIN_TIP = ("Lets the operator turn the %s music up or down, from -12 to +12 dB. The value you pick is where it "
+            "starts, on top of each file's own loudness boost on the Audio tab. Turning it down always works. Turning "
+            "it up goes only as far as the files can get louder without distorting. Game music is already loud, so a "
+            "lower value leaves more room to turn up. 0 by default.")
 
 
 def _gain_name(key, project):

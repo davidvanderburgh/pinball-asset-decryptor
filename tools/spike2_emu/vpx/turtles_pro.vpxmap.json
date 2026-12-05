@@ -995,7 +995,7 @@
     }
   },
   "lamp_flasher_numbers": {
-    "_": "the old lamp numbers the table's LampFlasher sub reads (flasher domes and insert caps) -> the Stern lamp number now behind them; matched by the dome's place (GUESS) or, for an insert cap, the insert's own LED. 7, 41, 16 and 42 are the turtle sign's lit overlays (Flash7 Leonardo, Flash41 Donatello, Flash16 Raphael, Flash42 Michelangelo, each the sign's mesh with one square lit): each follows its TURTLE LED, 8/62..59 (PAD-1870: before, all four followed one guessed LED and no single turtle lit)",
+    "_": "the old lamp numbers the table's LampFlasher sub reads (flasher domes and insert caps) -> the Stern lamp number now behind them; matched by the dome's place (GUESS) or, for an insert cap, the insert's own LED. 7, 41, 16 and 42 are the turtle sign's lit overlays (Flash7 Leonardo, Flash41 Donatello, Flash16 Raphael, Flash42 Michelangelo, each the sign's mesh with one square lit): each follows its TURTLE LED, 8/62..59 (PAD-1870: before, all four followed one guessed LED and no single turtle lit) The ramp signs' domes (PAD-1914, Mike): the clear dome by TRAINING follows its RAMP TRAINING LED, 32 (Flasherlit6, left sign) 9/49 and 39 (Flasherlit9, right sign) 9/62. Each block reads two old numbers, so the dome still flashes with the flash its other number follows",
     "61": 1809,
     "58": 1937,
     "59": 1937,
@@ -1005,14 +1005,16 @@
     "42": 1859,
     "16": 1860,
     "24": 0,
-    "39": 0,
+    "39": 1962,
     "22": 1839,
     "40": 1839,
     "21": 1930,
     "31": 1930,
     "23": 1807,
-    "32": 1807,
+    "32": 1949,
     "_names": {
+      "1949": "LEFT RAMP TRAINING (Flasherlit6, the left sign's clear dome)",
+      "1962": "RIGHT RAMP TRAINING (Flasherlit9, the right sign's clear dome)",
       "1947": "UPPER FLIPPER FLASH (flasher15 by the upper flipper, flasher16 right)",
       "1937": "VAN FLASH (flasher001, top left above the van)",
       "1863": "RIGHT SPINNER FLASH (flasher004 / flasher20 at the spinner)",
@@ -1077,9 +1079,9 @@
     }
   },
   "lit_overlays": {
-    "_": "PAD-1914: the ramp signs (Primitive001 on the left ramp, picture leftramp11; Primitive011 on the right, rramp) are the plastics the machine lights from behind: TRAINING on the red top half, COLLECT GLIDER VALUE on the blue bottom half (the picture meets at v 0.47). PAD-1868 lit bulbs on the ramp floors instead, and the signs stayed dark through every Training mode (Mike). Each overlay is a copy of its sign cut to `uv` (u0, v0, u1, v1 of its picture), `lift` over its face, drawn additively and unlit, hidden until its LED lights. Not static (STRE 0): v1.720.2 copied the sign's static rendering, VPX drew the copy once while it was hidden, and neither sign ever lit in play (Mike)",
-    "PadSignTrainingLeft": {"leds": [[9, 49]], "name": "LEFT RAMP TRAINING (the left ramp sign's TRAINING half)", "clone": "Primitive001", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
-    "PadSignTrainingRight": {"leds": [[9, 62]], "name": "RIGHT RAMP TRAINING (the right ramp sign's TRAINING half)", "clone": "Primitive011", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05}
+    "_": "copies of a primitive cut to part of its picture (uv: u0, v0, u1, v1), lift over its face, drawn additively and unlit, not static, hidden until its LED lights. PAD-1914 (Mike): each ramp sign's clear dome by TRAINING (Flasherlit6 on the left sign, Flasherlit9 on the right) glows with its RAMP TRAINING LED. The table's own flash for those domes (lamp_flasher_numbers 32, 39) barely shows on a clear dome, and v1.720.14 lit the sign's TRAINING half instead of the dome",
+    "PadDomeTrainingLeft": {"leds": [[9, 49]], "name": "LEFT RAMP TRAINING (the left ramp sign's clear dome)", "clone": "Flasherlit6", "uv": [0.0, 0.0, 1.0, 1.0], "lift": 0.05},
+    "PadDomeTrainingRight": {"leds": [[9, 62]], "name": "RIGHT RAMP TRAINING (the right ramp sign's clear dome)", "clone": "Flasherlit9", "uv": [0.0, 0.0, 1.0, 1.0], "lift": 0.05}
   },
   "retrofit_triggers": {
     "_": "switches the table has no object for: a Trigger cloned from `clone` (invisible, on the playfield), placed at [x, y]; `switch` is held while a ball sits on it",
@@ -1135,7 +1137,7 @@
     ]
   },
   "repatch": [
-    {"absent": "' PAD: the ramp signs light their Training and Glider panels while the game plays", "why": "the ramp signs stay dark through Training modes", "since": "PAD-1914: the ramp signs' Training (and Glider) panels light in play"},
+    {"absent": "' PAD: the ramp signs' clear domes flash for Training", "why": "the ramp signs' domes stay dark through Training modes", "since": "PAD-1914: the ramp signs' domes flash for Training (and the LE's Glider)"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},
     {"absent": "' PAD: closing the table stops the game, its backglass and DOF", "why": "closing it leaves the cabinet's DOF lights on as the game left them, even with Visual Pinball closed", "since": "PAD-1489: closing the table stops the game, its backglass and DOF"},
     {"absent": "' PAD: the plunger key is the table's own plunger, the lockbar key the Action button (launch)", "why": "pulling its plunger fires the auto plunger at once instead of launching the ball", "since": "PAD-1281: the plunger key is the table's own plunger, the lockbar key the Action button"},

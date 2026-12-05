@@ -56,11 +56,16 @@
 
 static struct jjp_shm *g_shm;
 static int g_board;
+static int g_unit;                      /* LilyPad / stepper unit, else 0 */
 static const char *g_devname = "jjpio100";
+/* The last IN frame this daemon recorded (jjp_in_record). */
+static unsigned char g_in_last[JJP_FRAME_LEN];
+static unsigned int g_in_session;
 
 struct jjp_param {
     char *name;
     int board;
+    int unit;
     int show_help;
 };
 
@@ -71,6 +76,7 @@ static const struct fuse_opt jjp_opts[] = {
     JJP_OPT("-n %s", name),
     JJP_OPT("--board=%d", board),
     JJP_OPT("-b %d", board),
+    JJP_OPT("--unit=%d", unit),
     FUSE_OPT_KEY("-h", 0),
     FUSE_OPT_KEY("--help", 0),
     FUSE_OPT_END
@@ -115,6 +121,9 @@ static void jjp_open(fuse_req_t req, struct fuse_file_info *fi)
 {
     /* Direct I/O: no page cache between the game and us, so every read is a
      * fresh frame rather than a stale copy. */
+    /* Who has the board open: the game.  jjprec.py's replay will not write
+     * into a block a live game owns. */
+    g_shm->game_pid = (unsigned)fuse_req_ctx(req)->pid;
     fi->direct_io = 1;
     fi->nonseekable = 1;
     fuse_reply_open(req, fi);
@@ -125,12 +134,12 @@ static void jjp_read(fuse_req_t req, size_t size, off_t off,
 {
     (void)off; (void)fi;
     unsigned char frame[JJP_FRAME_LEN];
-    memset(frame, 0, sizeof(frame));
 
-    /* The whole IN frame (bytes 0..3 direct/cabinet, 4..19 matrix, 20..36
-     * mech), served for both the IO and CAB boards - see jjpshm.h. */
-    if (g_board == JJP_BOARD_IO || g_board == JJP_BOARD_CAB)
-        memcpy(frame, (const void *)g_shm->in_frame, JJP_FRAME_LEN);
+    /* IO and CAB: the whole IN frame (bytes 0..3 direct/cabinet, 4..19
+     * matrix, 20..36 mech), served for both.  Any other board or unit: its
+     * own IN row, all zero until a driver fills it - see jjpshm.h. */
+    jjp_in_serve(g_shm, g_board, g_unit, frame);
+    jjp_in_record(g_shm, g_board, g_unit, frame, g_in_last, &g_in_session);
 
     g_shm->read_count++;
 
@@ -150,26 +159,10 @@ static void jjp_write(fuse_req_t req, const char *buf, size_t size, off_t off,
     (void)off; (void)fi;
     size_t n = size > JJP_FRAME_LEN ? JJP_FRAME_LEN : size;
 
-    if (g_board >= 0 && g_board < JJP_BOARD_COUNT) {
-        volatile unsigned char *dst = g_shm->out[g_board];
-        volatile unsigned char *rise = g_shm->out_rise[g_board];
-        /* Coils are PULSES.  A UI that samples a level misses a 32 ms trough
-         * eject most of the time, so publish counters and let readers take
-         * edges: out_changes per board for an activity meter, out_rise per BIT
-         * so "which coil fired" is answerable at all. */
-        for (size_t i = 0; i < n; i++) {
-            unsigned char was = dst[i], now = (unsigned char)buf[i];
-            if (was != now) {
-                g_shm->out_changes[g_board]++;
-                unsigned char up = (unsigned char)(now & ~was);
-                for (int b = 0; up; b++, up >>= 1)
-                    if (up & 1u)
-                        rise[JJP_RISE_INDEX(i, b)]++;
-            }
-            dst[i] = now;
-        }
-        g_shm->write_count++;
-    }
+    /* Published the one way the LD_PRELOAD shim publishes it too: counters,
+     * per-bit timing, the unit's own row and the recording ring (jjpshm.h). */
+    jjp_out_publish(g_shm, g_board, g_unit, (const unsigned char *)buf, n,
+                    jjp_now_us());
     fuse_reply_write(req, size);            /* the driver clamps, never fails */
 }
 
@@ -177,12 +170,14 @@ static void jjp_ioctl(fuse_req_t req, int cmd, void *arg,
                       struct fuse_file_info *fi, unsigned flags,
                       const void *in_buf, size_t in_bufsz, size_t out_bufsz)
 {
-    (void)cmd; (void)arg; (void)fi; (void)flags;
+    (void)arg; (void)fi; (void)flags;
     (void)in_buf; (void)in_bufsz; (void)out_bufsz;
-    /* The lilypad / stepper / topper2 drivers take ioctls we do not model.
-     * Succeed silently: board init failure is non-fatal to the game anyway,
-     * and an error here would only add noise. */
-    fuse_reply_ioctl(req, 0, NULL, 0);
+    /* The LilyPad and stepper drivers take ONE ioctl, JJP_IOCTL_REVISION: the
+     * board's USB revision, returned as the call's value (jjpshm.h).  Answer
+     * it with JJP_BOARD_REV (default 0); succeed silently on anything else,
+     * as before - board init failure is non-fatal to the game anyway. */
+    fuse_reply_ioctl(req, (unsigned)cmd == JJP_IOCTL_REVISION ? jjp_board_rev() : 0,
+                     NULL, 0);
 }
 
 static const struct cuse_lowlevel_ops jjp_clop = {
@@ -206,7 +201,7 @@ static int jjp_process_arg(void *data, const char *arg, int key,
 int main(int argc, char **argv)
 {
     struct fuse_args args = FUSE_ARGS_INIT(argc, argv);
-    struct jjp_param param = { NULL, 0, 0 };
+    struct jjp_param param = { NULL, 0, 0, 0 };
 
     if (fuse_opt_parse(&args, &param, jjp_opts, jjp_process_arg) < 0)
         return 1;
@@ -220,6 +215,7 @@ int main(int argc, char **argv)
     if (param.name)
         g_devname = param.name;
     g_board = param.board;
+    g_unit = param.unit & (JJP_UNIT_MAX - 1);
     if (g_board < 0 || g_board >= JJP_BOARD_COUNT) {
         fprintf(stderr, "jjpcuse: board %d out of range 0..%d\n",
                 g_board, JJP_BOARD_COUNT - 1);

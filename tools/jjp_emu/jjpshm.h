@@ -9,15 +9,27 @@
 #ifndef JJPSHM_H
 #define JJPSHM_H
 
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
 #define JJP_SHM_DEFAULT_NAME "/jjp_switches"
 /* "JJP3".  Bumped whenever the layout changes, so a stale block from an older
  * build REINITIALISES instead of being read at the wrong offsets:
  *   JJP1 -> JJP2  the IN region grew from the 16-byte matrix to the whole frame
  *   JJP2 -> JJP3  per-OUT-bit rising-edge counters (out_rise), and the direct
  *                 region now idles at 0xff rather than 0 (polarity, below)
+ *   JJP3 -> JJP4  PAD-1925: per-OUT-bit timing (rise/fall/pulse/high time and
+ *                 a 32-write history, so pulse, hold and PWM duty are told
+ *                 apart), a row per LilyPad and stepper UNIT, IN frames for
+ *                 the boards other than IO/CAB, and the recording ring.
+ *                 Everything new sits AFTER write_count, so the old offsets
+ *                 are unchanged.  (PAD-1924 grows the block too; whichever of
+ *                 the two lands second takes the next magic.)
  */
-#define JJP_SHM_MAGIC   0x4a4a5033u          /* "JJP3" */
-#define JJP_SHM_VERSION 3
+#define JJP_SHM_MAGIC   0x4a4a5034u          /* "JJP4" */
+#define JJP_SHM_VERSION 4
 
 /* Board ids.  Order is ours, not JJP's - it only indexes our own out[] rows. */
 enum {
@@ -79,6 +91,50 @@ enum {
  */
 #define JJP_DIRECT_IDLE       0xff
 
+/* Boards that come as up to sixteen numbered UNITS (/dev/jjplp1NN,
+ * /dev/jjpstep1NN).  Their out[] row above holds whichever unit wrote last;
+ * unit_out below keeps every unit apart. */
+enum { JJP_UNIT_LILY = 0, JJP_UNIT_STEP, JJP_UNIT_KINDS };
+#define JJP_UNIT_MAX 16
+#define JJP_OUT_BITS (JJP_FRAME_LEN * 8)
+
+/* HOW THE GAME DRIVES A COIL (read out of the game, PAD-1925; see DEVICES.md).
+ * Every coil is ONE bit of the IO board's OUT frame, and the IO board has no
+ * PWM or rule command of its own: the driver is a plain 64-byte frame pipe.
+ * Hold and PWM are done by the game, writing the frame about every 1 ms and
+ * setting the bit from a 32-step pattern (coil_duty_table: pattern k has k of
+ * its 32 bits set, spread out evenly).  So:
+ *
+ *   pulse      the bit high for the coil's pulse time, then low
+ *   hold/PWM   the bit toggling write by write; duty = bits high / 32
+ *   dual duty  a full-on pulse, then the hold pattern (flippers)
+ *
+ * The per-bit timing below is what tells those apart without polling fast:
+ * out_ring keeps the board's last 32 frames, so the bits of one coil across
+ * them, counted and divided by 32, ARE the game's own duty step while it
+ * writes each tick.  Times are CLOCK_MONOTONIC microseconds, low 32 bits (wraps every 71
+ * minutes: take differences, never compare absolutes).  jjpsw.py's
+ * decode_out_bit() turns them into off / pulse(ms) / hold(duty). */
+#define JJP_HIST_WRITES 32
+
+/* The recording ring (jjprec.py record / replay).  Off unless rec_on is set,
+ * so a run that is not recording pays nothing.  Every writer (the shim, each
+ * CUSE daemon) claims a slot with an atomic add on rec_head and publishes it by
+ * storing seq = slot + 1 last; a reader takes a slot only while seq matches. */
+#define JJP_REC_SLOTS 8192
+enum { JJP_REC_OUT = 0, JJP_REC_IN = 1 };
+struct jjp_rec {
+    unsigned int seq;          /* slot number + 1 once complete, 0 while written */
+    unsigned int t_us;         /* CLOCK_MONOTONIC us, low 32 bits */
+    unsigned char kind;        /* JJP_REC_OUT: a frame the game wrote;
+                                * JJP_REC_IN: a frame the game read that
+                                * differs from the last one it read there */
+    unsigned char board;       /* JJP_BOARD_* */
+    unsigned char unit;        /* LilyPad / stepper unit, else 0 */
+    unsigned char len;         /* bytes of data used (<= JJP_FRAME_LEN) */
+    unsigned char data[JJP_FRAME_LEN];
+};
+
 struct jjp_shm {
     unsigned int magic;
     unsigned int version;
@@ -121,6 +177,39 @@ struct jjp_shm {
 
     volatile unsigned int read_count;
     volatile unsigned int write_count;
+
+    /* ---- JJP4 (PAD-1925) ------------------------------------------------ */
+
+    /* Per OUT bit, per board row (index JJP_RISE_INDEX).  See "HOW THE GAME
+     * DRIVES A COIL" above. */
+    volatile unsigned int out_write_us[JJP_BOARD_COUNT];          /* last write */
+    volatile unsigned int out_rise_us[JJP_BOARD_COUNT][JJP_OUT_BITS];  /* last 0->1 */
+    volatile unsigned int out_fall_us[JJP_BOARD_COUNT][JJP_OUT_BITS];  /* last 1->0 */
+    volatile unsigned int out_pulse_us[JJP_BOARD_COUNT][JJP_OUT_BITS]; /* last high run */
+    volatile unsigned int out_high_us[JJP_BOARD_COUNT][JJP_OUT_BITS];  /* total high,
+                                * closed runs only: add (now - rise) while high */
+    /* The board's last JJP_HIST_WRITES frames: slot (out_ring_n - 1) % 32 is
+     * the newest.  out_ring_n counts writes (out_write_us is the newest's time). */
+    volatile unsigned int out_ring_n[JJP_BOARD_COUNT];
+    volatile unsigned char out_ring[JJP_BOARD_COUNT][JJP_HIST_WRITES][JJP_FRAME_LEN];
+
+    /* Every LilyPad / stepper unit's own last OUT frame and write counter. */
+    volatile unsigned char unit_out[JJP_UNIT_KINDS][JJP_UNIT_MAX][JJP_FRAME_LEN];
+    volatile unsigned int unit_writes[JJP_UNIT_KINDS][JJP_UNIT_MAX];
+    volatile unsigned int unit_write_us[JJP_UNIT_KINDS][JJP_UNIT_MAX];
+
+    /* Driver -> game IN frames for everything that is not IO/CAB (those read
+     * in_frame).  All zero = what every such board read before JJP4, so a
+     * driver that never writes here changes nothing.  This is where a stepper
+     * board's position / home / limit report goes once its layout is known. */
+    volatile unsigned char unit_in[JJP_UNIT_KINDS][JJP_UNIT_MAX][JJP_FRAME_LEN];
+    volatile unsigned char board_in[JJP_BOARD_COUNT][JJP_FRAME_LEN];
+
+    /* Recording (jjprec.py).  rec_on: the recording's session id (non-zero)
+     * while a recorder drains the ring, 0 otherwise. */
+    volatile unsigned int rec_on;
+    volatile unsigned int rec_head;          /* slots claimed so far */
+    struct jjp_rec rec_ring[JJP_REC_SLOTS];
 };
 
 /* (frame byte, bit NUMBER 0..7) -> index into one board's out_rise row. */
@@ -136,6 +225,177 @@ static inline void jjp_in_frame_idle(volatile unsigned char *f)
         f[i] = (i >= JJP_DIRECT_FIRST_BYTE
                 && i < JJP_DIRECT_FIRST_BYTE + JJP_DIRECT_BYTES)
                ? JJP_DIRECT_IDLE : 0;
+}
+
+/* The one ioctl the LilyPad and stepper drivers take (jjp_int_lily.ko /
+ * jjp_int_step.ko): it returns the board's 16-bit USB revision (bcdDevice) as
+ * the call's value.  No other request exists on any JJP board, so no motor,
+ * stepper or servo command travels by ioctl: all of them are in the 64-byte
+ * write() frames.  The game reads this to decide whether the board's firmware
+ * is current; a fake board answers JJP_BOARD_REV (default 0). */
+#define JJP_IOCTL_REVISION 0x6465
+
+static inline int jjp_board_rev(void)
+{
+    const char *v = getenv("JJP_BOARD_REV");
+    int n = 0;
+    if (v && v[0] == '0' && (v[1] == 'x' || v[1] == 'X')) {
+        for (v += 2; *v; v++) {
+            int d = (*v >= '0' && *v <= '9') ? *v - '0'
+                  : (*v >= 'a' && *v <= 'f') ? *v - 'a' + 10
+                  : (*v >= 'A' && *v <= 'F') ? *v - 'A' + 10 : -1;
+            if (d < 0)
+                break;
+            n = n * 16 + d;
+        }
+    } else if (v) {
+        for (; *v >= '0' && *v <= '9'; v++)
+            n = n * 10 + (*v - '0');
+    }
+    return n & 0xffff;
+}
+
+/* Which unit row a board has, or -1 for a board that comes singly. */
+static inline int jjp_unit_kind(int board)
+{
+    return board == JJP_BOARD_LILY ? JJP_UNIT_LILY
+         : board == JJP_BOARD_STEP ? JJP_UNIT_STEP : -1;
+}
+
+/* The unit number in a device name's digits: jjplp100..jjplp115 -> 0..15
+ * (the rig's names), jjplp0..15 -> 0..15.  Decimal, hand-rolled for the same
+ * glibc reason as the shim's hex2(). */
+static inline int jjp_unit_of(const char *digits)
+{
+    int n = 0, any = 0;
+    for (; *digits >= '0' && *digits <= '9'; digits++, any = 1)
+        n = n * 10 + (*digits - '0');
+    if (!any)
+        return 0;
+    if (n >= 100)
+        n -= 100;
+    return n & (JJP_UNIT_MAX - 1);
+}
+
+static inline unsigned int jjp_now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned int)((unsigned long long)ts.tv_sec * 1000000ull
+                          + (unsigned long long)ts.tv_nsec / 1000ull);
+}
+
+/* Put one frame into the recording ring, if a recorder is on. */
+static inline void jjp_rec_push(struct jjp_shm *s, int kind, int board,
+                                int unit, const unsigned char *buf, size_t n,
+                                unsigned int now)
+{
+    if (!s->rec_on)
+        return;
+    unsigned int slot = __atomic_fetch_add(&s->rec_head, 1u, __ATOMIC_ACQ_REL);
+    struct jjp_rec *r = &s->rec_ring[slot % JJP_REC_SLOTS];
+    __atomic_store_n(&r->seq, 0u, __ATOMIC_RELEASE);
+    if (n > JJP_FRAME_LEN)
+        n = JJP_FRAME_LEN;
+    r->t_us = now;
+    r->kind = (unsigned char)kind;
+    r->board = (unsigned char)board;
+    r->unit = (unsigned char)unit;
+    r->len = (unsigned char)n;
+    memcpy(r->data, buf, n);
+    __atomic_store_n(&r->seq, slot + 1u, __ATOMIC_RELEASE);
+}
+
+/* One OUT frame the game wrote to BOARD (UNIT for a LilyPad / stepper),
+ * published the one way both drivers share: the board's out[] row with its
+ * change / rising-edge counters and per-bit timing, the unit's own row, and
+ * the recording ring.  jjpblock.py's out_publish() is its Python twin, which
+ * jjprec.py's replay uses. */
+static inline void jjp_out_publish(struct jjp_shm *s, int board, int unit,
+                                   const unsigned char *buf, size_t n,
+                                   unsigned int now)
+{
+    if (board < 0 || board >= JJP_BOARD_COUNT)
+        return;
+    if (n > JJP_FRAME_LEN)
+        n = JJP_FRAME_LEN;
+    volatile unsigned char *dst = s->out[board];
+    volatile unsigned char *rise = s->out_rise[board];
+    /* Coils are PULSES.  A UI that samples a level will miss a 32 ms trough
+     * eject most of the time, so publish counters and let readers take
+     * edges: out_changes per board for an activity meter, out_rise per BIT
+     * so "which coil fired" is answerable at all, and the timing per bit so
+     * a 30 ms pulse and a 25% hold are told apart. */
+    for (size_t i = 0; i < n; i++) {
+        unsigned char was = dst[i], nb = buf[i];
+        if (was != nb) {
+            s->out_changes[board]++;
+            unsigned char diff = (unsigned char)(was ^ nb);
+            for (int b = 0; diff; b++, diff >>= 1) {
+                if (!(diff & 1u))
+                    continue;
+                int k = JJP_RISE_INDEX((int)i, b);
+                if ((nb >> b) & 1u) {
+                    rise[k]++;
+                    s->out_rise_us[board][k] = now;
+                } else {
+                    unsigned int run = now - s->out_rise_us[board][k];
+                    s->out_fall_us[board][k] = now;
+                    s->out_pulse_us[board][k] = run;
+                    s->out_high_us[board][k] += run;
+                }
+            }
+        }
+        dst[i] = nb;
+    }
+    {
+        unsigned int slot = s->out_ring_n[board] % JJP_HIST_WRITES;
+        memcpy((void *)s->out_ring[board][slot], (const void *)dst, JJP_FRAME_LEN);
+        s->out_ring_n[board]++;
+    }
+    s->out_write_us[board] = now;
+    int kind = jjp_unit_kind(board);
+    if (kind >= 0 && unit >= 0 && unit < JJP_UNIT_MAX) {
+        memcpy((void *)s->unit_out[kind][unit], buf, n);
+        s->unit_writes[kind][unit]++;
+        s->unit_write_us[kind][unit] = now;
+    }
+    s->write_count++;
+    jjp_rec_push(s, JJP_REC_OUT, board, kind >= 0 ? unit : 0, buf, n, now);
+}
+
+/* The IN frame the game reads from BOARD / UNIT, into FRAME. */
+static inline void jjp_in_serve(struct jjp_shm *s, int board, int unit,
+                                unsigned char *frame)
+{
+    int kind = jjp_unit_kind(board);
+    if (board == JJP_BOARD_IO || board == JJP_BOARD_CAB)
+        memcpy(frame, (const void *)s->in_frame, JJP_FRAME_LEN);
+    else if (kind >= 0 && unit >= 0 && unit < JJP_UNIT_MAX)
+        memcpy(frame, (const void *)s->unit_in[kind][unit], JJP_FRAME_LEN);
+    else if (board >= 0 && board < JJP_BOARD_COUNT)
+        memcpy(frame, (const void *)s->board_in[board], JJP_FRAME_LEN);
+    else
+        memset(frame, 0, JJP_FRAME_LEN);
+}
+
+/* Record an IN frame the game just read, when it differs from the last one
+ * this process recorded for that board / unit in this recording.  LAST and
+ * SESSION are the caller's own copy; a new recording (a new rec_on value)
+ * always gets the first frame, changed or not. */
+static inline void jjp_in_record(struct jjp_shm *s, int board, int unit,
+                                 const unsigned char *frame,
+                                 unsigned char *last, unsigned int *session)
+{
+    unsigned int on = s->rec_on;
+    if (!on)
+        return;
+    if (*session == on && !memcmp(last, frame, JJP_FRAME_LEN))
+        return;
+    memcpy(last, frame, JJP_FRAME_LEN);
+    *session = on;
+    jjp_rec_push(s, JJP_REC_IN, board, jjp_unit_kind(board) >= 0 ? unit : 0,
+                 frame, JJP_FRAME_LEN, jjp_now_us());
 }
 
 #endif /* JJPSHM_H */

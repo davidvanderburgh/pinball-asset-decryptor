@@ -3959,17 +3959,21 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["name"].startswith("CAR HIT OPTO")
     assert le["switches"]["PadCarHit"]["name"].startswith("CAR FRONT OPTO")
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
-    # PAD-1904: the whole car counts on both, under each machine's name for switch 77
+    # PAD-1904: the whole car counts on both: the Pro's on CAR HIT OPTO (77), the
+    # LE's parked car on CAR BACK OPTO (79), the switch its game counts it on
     assert pro["switches"]["PadCarHome"]["name"].startswith("CAR HIT OPTO")
-    assert le["switches"]["PadCarHome"]["name"].startswith("CAR FRONT OPTO")
-    assert pro["switches"]["PadCarHome"]["id"] == le["switches"]["PadCarHome"]["id"] == 77
+    assert le["switches"]["PadCarHome"]["name"].startswith("CAR BACK OPTO")
+    assert pro["switches"]["PadCarHome"]["id"] == 77 and le["switches"]["PadCarHome"]["id"] == 79
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
-    assert pro["retrofit_triggers"] == le["retrofit_triggers"]
+    # PAD-1904: the LE's nose trigger sits just in front of its solid parked car
+    same = {k: v for k, v in pro["retrofit_triggers"].items() if k != "PadCarHit"}
+    assert same == {k: v for k, v in le["retrofit_triggers"].items() if k != "PadCarHit"}
     # PAD-1904: only the LE's car swings out, so only it has the solid copy
     assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut"}
     # PAD-1767: the standup in front of the car is a car hit on the Pro too
-    assert pro["switches"]["Target11"]["id"] == le["switches"]["Target11"]["id"] == 77
+    assert pro["switches"]["Target11"]["id"] == 77 and le["switches"]["Target11"]["id"] == 79
     assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")
+    assert le["switches"]["Target11"]["name"].startswith("CAR BACK OPTO")
     # the same three kickers on the machine's coils; the lock is the LE's
     assert sorted(k for k in pro["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
     lock = le["saucers"]["Karche"]

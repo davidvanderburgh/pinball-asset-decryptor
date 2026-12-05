@@ -139,7 +139,7 @@ PROJECT_LEVELS = (
      "The project's settings too: a few KB, none of your own files.\n"
      "Extracting the card later puts the settings back, themes included, so the card can be changed and "
      "written again.\n"
-     "On by default."),
+     "The default."),
     ("full", "Full",
      "The whole project, for your own backup or your team: its settings, edits and the files you picked, as they "
      "were before PAD fitted them, and room allowing the original card's bytes.\n"

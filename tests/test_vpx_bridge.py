@@ -3949,7 +3949,7 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["preferred"] and not le["preferred"] and pro["model"] == "Pro"
     assert pro["output"] == le["output"] and pro["detect"] == le["detect"]
     # the LE numbers its switches higher past the car's five and the drop target
-    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit", "Target11"}
+    shared = set(pro["switches"]) & set(le["switches"]) - {"_", "PadCarHit", "PadCarHome", "Target11"}
     for obj in shared:
         p, e = pro["switches"][obj], le["switches"][obj]
         assert p["name"] == e["name"] and p["event"] == e["event"], obj
@@ -3959,13 +3959,21 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["name"].startswith("CAR HIT OPTO")
     assert le["switches"]["PadCarHit"]["name"].startswith("CAR FRONT OPTO")
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
+    # PAD-1904: the whole car counts on both: the Pro's on CAR HIT OPTO (77), the
+    # LE's parked car on CAR BACK OPTO (79), the switch its game counts it on
+    assert pro["switches"]["PadCarHome"]["name"].startswith("CAR HIT OPTO")
+    assert le["switches"]["PadCarHome"]["name"].startswith("CAR BACK OPTO")
+    assert pro["switches"]["PadCarHome"]["id"] == 77 and le["switches"]["PadCarHome"]["id"] == 79
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
-    assert pro["retrofit_triggers"] == le["retrofit_triggers"]
+    # PAD-1904: the LE's nose trigger sits just in front of its solid parked car
+    same = {k: v for k, v in pro["retrofit_triggers"].items() if k != "PadCarHit"}
+    assert same == {k: v for k, v in le["retrofit_triggers"].items() if k != "PadCarHit"}
     # PAD-1904: only the LE's car swings out, so only it has the solid copy
     assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut"}
     # PAD-1767: the standup in front of the car is a car hit on the Pro too
-    assert pro["switches"]["Target11"]["id"] == le["switches"]["Target11"]["id"] == 77
+    assert pro["switches"]["Target11"]["id"] == 77 and le["switches"]["Target11"]["id"] == 79
     assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")
+    assert le["switches"]["Target11"]["name"].startswith("CAR BACK OPTO")
     # the same three kickers on the machine's coils; the lock is the LE's
     assert sorted(k for k in pro["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
     lock = le["saucers"]["Karche"]
@@ -9608,7 +9616,10 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
         src, sverts = signs[v["clone"]]
         assert f["VPOS"] == src["VPOS"] and f["VSIZ"] == src["VSIZ"] and f["RTV8"] == src["RTV8"], name
         assert f["IMAG"] == src["IMAG"], name
-        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("HTEV", 0), ("ISTO", 0)):
+        # STRE 0 (reopened): the signs are static, and v1.720.2's panels copied
+        # that; VPX draws a static primitive once, while it is hidden, so
+        # neither sign ever lit in play
+        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("HTEV", 0), ("ISTO", 0), ("STRE", 0)):
             assert struct.unpack("<i", f[tag])[0] == want, (name, tag)
         assert struct.unpack("<f", f["DILI"])[0] == 1.0, name
         verts, ix = mesh(f)
@@ -9623,6 +9634,18 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
         # the panel's whole half of the sign's main face, top to bottom of it
         vs = [p[7] for p in verts]
         assert min(vs) <= v0 + 0.02 and max(vs) >= v1 - 0.02, (name, min(vs), max(vs))
+
+    # a table VPX 10.8 saved (Mike's) keeps "disable lighting" as the float
+    # DILT, not DILI: the panel takes the sign's record instead of failing
+    class Saved108:
+        items = [d.replace(b"DILI", b"DILT") if t.item_info(d)[1] in ("Primitive001", "Primitive011") else d
+                 for d in t.items]
+        item_info = staticmethod(t.item_info)
+    for data in tm.retrofit_items(Saved108, m, []):
+        name = t.item_info(data)[1]
+        if name.startswith("PadSign"):
+            f = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+            assert "DILI" not in f and struct.unpack("<f", f["DILT"])[0] == 1.0, name
 
 
 def test_jaws_map_has_no_center_post():

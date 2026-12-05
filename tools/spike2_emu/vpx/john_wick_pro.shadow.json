@@ -88,6 +88,7 @@
     "sw8": {"id": 92, "event": "hit", "name": "POP EXIT OPTO"},
     "Bumper1": {"id": 93, "event": "hit", "name": "POP BUMPER"},
     "lock": {"id": 79, "event": "hit", "name": "CAPTIVE BALL TGT (the Continental: the self-kicking hole at its mouth, PAD-922)"},
+    "PadCarHome": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (PAD-1904: a solid unseen copy of the whole car, so a hit anywhere on it counts)", "also": "PlaySoundAt \"Fx_crash3\", car"},
     "PadCarHit": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (a trigger on the car's nose, where the ball meets the car, PAD-922)", "also": "PlaySoundAt \"Fx_crash3\", car"},
     "Target11": {"id": 77, "event": "hit", "name": "CAR HIT OPTO (the standup in front of the car, PAD-1767)"}
   },
@@ -122,6 +123,7 @@
     "Tenemy5.Enabled = 0"
   ],
   "extra_vbs": "'---- PAD (PAD-905): John Wick's switches the shadow game kept for its missions\nTenemy7.Enabled = 1 : Tkatia.Enabled = 1          ' the skill shot, in the shooter lane\nTenemy5.Enabled = 1                              ' CENTER RAMP EXIT OPTO (PAD-1767)\n' PAD-1767: the car is the machine's: the standup in front of it (Target11) is a car hit, and the table's bonus rules (UpdateBonusXLights) never move it\nTargetsave.Collidable = 1                        ' MID RIGHT TGT BOT\nTpostG.Enabled = 0 : TpostD.Enabled = 0          ' the machine has no return lane posts\n'---- the Pro has no drop target at the pops' entrance\nTargetclub.IsDropped = 1\n' PAD-1742: the red arrows on the left ramp's entrance (Light001, Light002) are the map's dark lights\n' PAD-1742: the arch's red arrow (Flasharche) and the BUILDING SPOTLIGHT and RIGHT VUK FLASH stand-ins stay out\n' PAD-1687: the GI is the machine's (lamps); its DOF event goes with it\nSub PadGiChange(e, v)\n\tOn Error Resume Next   ' a table without controller.vbs has no DOF\n\tIf v <> 0 Then DOF e, DOFOn Else DOF e, DOFOff\nEnd Sub\n\n' PAD-1716 (Mike: \"the lights on the back wall aren't registering\"). The arch\n' on the back wall is the machine's: its three lock lights LOCK 1-3 (Larche1-3,\n' as the table's own locks light them) and the flash over it BACKPANEL FLASH.\nSub PadWickBackOff\n\tOn Error Resume Next\n\tLarche1.State = 0 : Larche2.State = 0 : Larche3.State = 0\n\tFlashArcheTimer.Enabled = False : Flasharche.Visible = False\nEnd Sub\n' PAD-1904: the car's nose counts each ball once (its trigger runs the editor's way round).\n\n' PAD-1904: the crate stays shut, as on the machine (the Pro has no crate coil);\n' the table's own three-hit count is gone (the face is CRATE).\nTargetgun.IsDropped = 1",
+  "retrofit_items": {"PadCarHome": {"kind": "Primitive", "clone": "car", "at": [490.4, 386.6], "fields": {"CLDR": 1, "TVIS": 0, "ISTO": 0, "HTEV": 1}, "name": "the car (PAD-1904, Mike: \"every part of the car should register a hit like a bash toy\"): the table's car, unseen and solid"}},
   "retrofit_triggers": {
     "_": "switches with no table object: a Trigger cloned from `clone`, given `shape` (its drag points), live and drawn as nothing",
     "PadCarHit": {"clone": "Tclub6", "shape": [[478, 474], [557, 449], [571, 492], [492, 517]], "name": "the car's nose (the table's invisible wall Ramp034 in front of the car), 5 to 50 units out"}
@@ -355,6 +357,7 @@
   ],
   "repatch": [
     {"absent": "' PAD-1904: the crate stays shut", "why": "the weapons crate opened on the table's own count of three hits, and the machine's crate never opens", "since": "PAD-1904: the crate stays shut"},
+    {"absent": "Sub PadCarHome_Hit", "why": "only the car's nose counted a hit; the ball rolled through the rest of it", "since": "PAD-1904: every part of the car counts a hit"},
     {"absent": "' PAD-1904: the car's nose counts each ball once", "why": "one shot at the car counts as many car hits", "since": "PAD-1904: the car counts each ball once"},
     {"old": "PadLamps.Add \"1914\", Array(Lclub6)", "why": "the big insert under the pop bumper lit as DANCE FLOOR 4 with a second light at its corner, and the top oval stayed dark", "since": "PAD-1842: the dance floor inserts light as the machine's"},
     {"old": "Case 1 KArche1.CreateBall", "why": "a ball can get stuck behind the post at the top of the center ramp", "since": "PAD-1098: the table's own arch lock stays shut"},

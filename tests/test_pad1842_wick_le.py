@@ -131,11 +131,15 @@ End Class
 Class FakeCar : Public TransZ, TransX, ObjRotZ : End Class
 Class FakeItem : Public Collidable, Enabled : End Class
 Dim Controller, car : Set Controller = New FakeCtl : Set car = New FakeCar : car.TransZ = 0
-Dim PadCarOut, Ramp034, PadCarHit
-Set PadCarOut = New FakeItem : Set Ramp034 = New FakeItem : Set PadCarHit = New FakeItem
-PadCarOut.Collidable = False : Ramp034.Collidable = True : PadCarHit.Enabled = True
+Dim PadCarOut, PadCarHome, Ramp034, PadCarHit, Target11
+Set PadCarOut = New FakeItem : Set PadCarHome = New FakeItem : Set Ramp034 = New FakeItem : Set PadCarHit = New FakeItem
+Set Target11 = New FakeItem
+PadCarOut.Collidable = False : PadCarHome.Collidable = True : Ramp034.Collidable = True : PadCarHit.Enabled = True
+Target11.Collidable = True
 Dim PadCarFrom : PadCarFrom = ""
-Sub Ticks(n) : Dim i : For i = 1 To n : PadCarTimer_Timer : Next : WScript.Echo car.TransZ & "/" & car.ObjRotZ & "/" & car.TransX : End Sub
+Dim Punches : Punches = 0
+Sub PadCarPunch : Punches = Punches + 1 : End Sub
+Sub Ticks(n) : Dim i : For i = 1 To n : PadCarTimer_Timer : Next : WScript.Echo car.TransZ & "/" & car.ObjRotZ & "/" & car.TransX & "/" & PadCarHome.Collidable & PadCarOut.Collidable : End Sub
 """
     tail = """Ticks 5
 Controller.sw(1084) = True : Ticks 5
@@ -145,13 +149,19 @@ Controller.sw(1083) = True : Ticks 3
 Controller.sw(1083) = False : Ticks 10
 Controller.sw(1084) = True : Ticks 30
 """
-    got = _cscript(tmp_path, head + sub(vbs, "PadCarTimer_Timer") + "\n" + tail)
+    got = _cscript(tmp_path, head + sub(vbs, "PadCarTimer_Timer") + "\n" + tail
+                   + "WScript.Echo Punches & Target11.Collidable\n")
+    # PAD-1904: leaving home once, the car punches once; the standup on its
+    # face goes with the car and is back when it is home
+    assert got.pop() == "1True"
     # no switch seen: stays; home: 0; leaving home glides out to where the
     # machine's car stops (-160, PAD-1904); away then leaving it glides back;
     # home again: 0
     # out it also turns (ObjRotZ -14 to -60) and moves aside (TransX to -60),
     # across the Continental's mouth (Mike's photo, PAD-1904)
-    assert got == ["0//", "0/-14/0", "-80/-37/-30", "-160/-60/-60", "-160/-60/-60", "-80/-37/-30", "0/-14/0"]
+    # the whole car is solid where it is: the home copy home, the out copy out
+    assert got == ["0///TrueFalse", "0/-14/0/TrueFalse", "-80/-37/-30/TrueFalse", "-160/-60/-60/FalseTrue",
+                   "-160/-60/-60/FalseTrue", "-80/-37/-30/FalseTrue", "0/-14/0/TrueFalse"]
 
 
 @CSCRIPT
@@ -177,3 +187,25 @@ PadLockPost False : PadLockPostUp : WScript.Echo CInt(lockarche.IsDropped)
     # down with the pulse; still down when it ends, up a second later; a
     # second that ends while the next pulse holds it leaves it down
     assert got == ["1", "1", "1000:PadLockPostUp_'", "1", "0"]
+
+
+@CSCRIPT
+def test_the_le_car_pushes_a_ball_at_its_nose_back(tmp_path):
+    # PAD-1904, Mike: "it's also a kicker and should push the ball back". The
+    # game jabs the car out and straight back when the ball is at its nose
+    # (CAR FRONT OPTO at home, seen on the rig); leaving home, the car knocks
+    # a ball there down the table, and leaves a ball anywhere else alone.
+    vbs = load("john_wick_le")["extra_vbs"]
+    head = """Class FakeBall : Public X, Y, Z, VelX, VelY : End Class
+Function MkBall(x, y, z) : Dim o : Set o = New FakeBall : o.X = x : o.Y = y : o.Z = z : o.VelX = 0 : o.VelY = 0 : Set MkBall = o : End Function
+Dim Balls : Balls = Array(MkBall(524, 513, 25), MkBall(300, 900, 25), MkBall(524, 513, 140), MkBall(524, 470, 25))
+Function GetBalls : GetBalls = Balls : End Function
+"""
+    tail = """PadCarPunch
+Dim b : For Each b In Balls : WScript.Echo b.VelX & "/" & b.VelY : Next
+"""
+    nl = chr(10)
+    got = _cscript(tmp_path, head + sub(vbs, "PadCarPunch") + nl + re.search(r"^Function PadAtCarNose[(].*?^End Function", vbs, re.S | re.M).group(0) + nl + tail)
+    # at the nose: pushed down the table (and a little right, the way the car
+    # comes out); across the table, up on a ramp, or inside the car: untouched
+    assert got == ["6/16", "0/0", "0/0", "0/0"]

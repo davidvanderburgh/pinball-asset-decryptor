@@ -9660,9 +9660,22 @@ static int motor_status(unsigned nid, unsigned k, unsigned char *p)
      * held its self-test waiting, 0x40 counted an error toward FIN MOTOR
      * CONSECUTIVE / CUMULATIVE ERRORS/SHUTDOWN (jaws_le 1.02, 0x4ca48: bytes
      * 2-3 of this reply are FinMotor's flags). */
-    if (!m->cfg || (!m->enc && !m->run55 &&
-                    !(m->stop[0] > 7 && m->stop[1] > 7))) return 0;
-    if (m->enc) {
+    if (!m->cfg) return 0;
+    if (!m->enc && !m->run55 && !(m->stop[0] > 7 && m->stop[1] > 7)) {
+        /* PAD-1904: john_wick_le's car (stops on inputs 4 and 3) was answered
+         * with the node's switch byte, 0xeb at rest: 0x08 by luck, but with
+         * 0x01, 0x40 and 0x80 set beside it. The game never saw its car
+         * settled out, and its CAR FRONT OPTO handler (0x12b550, 1.02) counts
+         * a hit only with the car at the CAR MOTOR AWAY end: every hit was
+         * dropped. The word names the end the car is at - 0x08 the cmd 53 end
+         * (HOME), 0x10 the cmd 54 end (AWAY, the car out) - and nothing while
+         * it travels. Rig: the car goes out at game start, and a hit there
+         * scores and sends it home; a hit at home does nothing, as on the
+         * real game. 0x01 while travelling wedged the game at ball start. */
+        if (m->stop[0] < 0 || m->stop[1] < 0) return 0;
+        p[0] = p[1] = 0;
+        p[2] = m->going >= 0 ? 0x00 : m->at == 0 ? 0x08 : m->at == 1 ? 0x10 : 0x00;
+    } else if (m->enc) {
         pos = motor_pos(m);
         p[0] = (unsigned char)(pos & 0xff);
         p[1] = (unsigned char)((pos >> 8) & 0xff);

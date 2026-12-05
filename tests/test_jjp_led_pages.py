@@ -1,9 +1,9 @@
-"""JJP4: the shared block keeps the last frame of EVERY LED page (PAD-1924).
+"""JJP5: the shared block keeps the last frame of EVERY LED page (PAD-1924).
 
 The game cycles ~11 LED pages some 2,000 times a second.  Up to JJP3 the shim
-kept one frame per board, so a reader saw whichever page came last.  JJP4 adds
-``led_pages[board][page][64]`` and a counter per page, appended after
-``write_count`` so every older offset stays put.
+kept one frame per board, so a reader saw whichever page came last.  JJP5 adds
+``led_pages[board][page][64]`` and a counter per page, appended after the
+JJP4 recording ring so every older offset stays put.
 
 Two layers are covered: the Python reader (offsets, the magic gate, the UI's
 fallback to gathering pages itself against an older shim) and, where gcc is
@@ -65,10 +65,10 @@ def _put_page(m, shm, board, page, payload, count=1):
     shm.map[c:c + 4] = count.to_bytes(4, "little")
 
 
-def test_magic_is_jjp4_and_the_pages_are_appended(m):
-    assert m.SHM_MAGIC == 0x4a4a5034                       # "JJP4"
-    # Appended AFTER write_count: nothing a JJP3 reader knew has moved.
-    assert m.OFF_LED_PAGE_COUNT == m.OFF_WRITE_COUNT + 4
+def test_magic_is_jjp5_and_the_pages_are_appended(m):
+    assert m.SHM_MAGIC == 0x4a4a5035                       # "JJP5"
+    # Appended AFTER the JJP4 recording ring: nothing a JJP4 reader knew moved.
+    assert m.OFF_LED_PAGE_COUNT == m.jjpblock.OFF_REC_RING + m.jjpblock.REC_SLOTS * m.jjpblock.REC.size
     assert m.OFF_LED_PAGES == m.OFF_LED_PAGE_COUNT + m.BOARD_COUNT * m.LED_PAGES * 4
     assert m.SHM_SIZE == m.OFF_LED_PAGES + m.BOARD_COUNT * m.LED_PAGES * m.FRAME_LEN
     assert m.LED_PAYLOAD == m.FRAME_LEN - 1
@@ -130,7 +130,30 @@ def test_status_and_watch_derive_the_layout_from_the_header():
     watch = open(os.path.join(EMU, "watch.sh"), encoding="utf-8").read()
     assert "12 + 16 + 16" not in status
     assert "JJP_FRAME_LEN" in status and "JJP_BOARD_COUNT" in status
-    assert "JJP_LED_PAGES" in watch
+    assert "import jjpblock" in watch and "OFF_LED_PAGE_COUNT" in watch
+
+
+def test_watch_zeroes_the_counters_and_pages_only(tmp_path):
+    # watch.sh's counter reset, run on a block of 0xff: the frame counters and
+    # (JJP5) the LED pages go to zero; in_frame and the JJP4 fields between
+    # them (timing, unit rows, recording ring) are left as they were.
+    import re
+    import subprocess
+    import sys
+    sys.path.insert(0, EMU)
+    import jjpblock as jb
+    watch = open(os.path.join(EMU, "watch.sh"), encoding="utf-8").read()
+    code = re.search(r"python3 - <<'PYEOF'.*?\n(.*?)\nPYEOF", watch, re.S).group(1)
+    blk = tmp_path / "shm"
+    blk.write_bytes(b"\xff" * jb.SHM_SIZE)
+    env = dict(os.environ, JJPHERE=EMU, SHMDEV=str(blk))
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
+    got = blk.read_bytes()
+    assert len(got) == jb.SHM_SIZE
+    assert set(got[jb.OFF_OUT_CHANGES:jb.OFF_WRITE_COUNT + 4]) == {0}
+    assert set(got[jb.OFF_LED_PAGE_COUNT:]) == {0}
+    assert set(got[:jb.OFF_OUT_CHANGES]) == {0xff}                  # in_frame, out
+    assert set(got[jb.OFF_WRITE_COUNT + 4:jb.OFF_LED_PAGE_COUNT]) == {0xff}
 
 
 # --------------------------------------------------------------------------

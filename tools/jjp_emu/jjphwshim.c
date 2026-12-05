@@ -69,6 +69,9 @@ struct fake {
 
 static struct fake g_fake[MAX_FAKE_FD];
 static struct jjp_shm *g_shm;
+/* The last IN frame recorded per board / unit (jjp_in_record). */
+static unsigned char g_in_last[JJP_BOARD_COUNT][JJP_UNIT_MAX][FRAME_LEN];
+static unsigned int g_in_session[JJP_BOARD_COUNT][JJP_UNIT_MAX];
 static int g_debug;
 static int g_open_total;
 static int g_fopen_total;
@@ -147,24 +150,6 @@ static void shm_attach(void)
     dbg("attached shm %s", name);
 }
 
-/* Parse one or two hex digits.  Deliberately NOT strtol: the host's headers
- * redirect strtol to __isoc23_strtol (glibc 2.38), which the game's 2.34 image
- * does not export, and the game then dies with a symbol lookup error before
- * main().  Hand-rolling it keeps the .so loadable on the old runtime. */
-static int hex2(const char *p)
-{
-    int v = 0, n = 0;
-    for (; n < 2 && *p; p++, n++) {
-        int d;
-        if (*p >= '0' && *p <= '9') d = *p - '0';
-        else if (*p >= 'a' && *p <= 'f') d = *p - 'a' + 10;
-        else if (*p >= 'A' && *p <= 'F') d = *p - 'A' + 10;
-        else break;
-        v = v * 16 + d;
-    }
-    return v;
-}
-
 /* Recognise /dev/jjp* and say which board it is.  Returns 0 if not ours. */
 static int classify(const char *path, int *board, int *unit)
 {
@@ -178,14 +163,15 @@ static int classify(const char *path, int *board, int *unit)
     else if (!strncmp(p, "acc",  3)) { *board = JJP_BOARD_ACC;  return 1; }
     else if (!strncmp(p, "cab",  3)) { *board = JJP_BOARD_CAB;  return 1; }
     else if (!strncmp(p, "top2", 4)) { *board = JJP_BOARD_TOP2;
-                                       *unit = hex2(p + 4) & 0xf;
                                        return 1; }
     else if (!strncmp(p, "top",  3)) { *board = JJP_BOARD_TOP;  return 1; }
+    /* Decimal, so jjplp100..jjplp115 are units 0..15 (two hex digits of
+     * "100" made every one of them unit 0 before PAD-1925). */
     else if (!strncmp(p, "lp",   2)) { *board = JJP_BOARD_LILY;
-                                       *unit = hex2(p + 2) & 0xf;
+                                       *unit = jjp_unit_of(p + 2);
                                        return 1; }
     else if (!strncmp(p, "step", 4)) { *board = JJP_BOARD_STEP;
-                                       *unit = hex2(p + 4) & 0xf;
+                                       *unit = jjp_unit_of(p + 4);
                                        return 1; }
     return 0;
 }
@@ -351,14 +337,19 @@ ssize_t read(int fd, void *buf, size_t count)
     unsigned char frame[FRAME_LEN];
     memset(frame, 0, sizeof(frame));
 
-    if (g_shm && (f->board == JJP_BOARD_IO || f->board == JJP_BOARD_CAB)) {
-        /* The whole IN frame: bytes 0..3 direct/cabinet switches, 4..19 the
-         * 128-switch matrix, 20..36 stepper/topper.  Served for BOTH the IO
-         * and CAB boards - which one a title reads a cabinet switch from is not
-         * known, and serving both costs nothing (see jjpshm.h). */
-        memcpy(frame, (const void *)g_shm->in_frame, FRAME_LEN);
+    if (g_shm) {
+        /* IO and CAB: the whole IN frame (bytes 0..3 direct/cabinet switches,
+         * 4..19 the 128-switch matrix, 20..36 stepper/topper), served for BOTH
+         * - which one a title reads a cabinet switch from is not known, and
+         * serving both costs nothing.  Every other board / unit: its own IN
+         * row, all zero until a driver fills it (see jjpshm.h). */
+        jjp_in_serve(g_shm, f->board, f->unit, frame);
         if (f->board == JJP_BOARD_IO)
             g_shm->read_count++;
+        if (f->board >= 0 && f->board < JJP_BOARD_COUNT)
+            jjp_in_record(g_shm, f->board, f->unit, frame,
+                          g_in_last[f->board][f->unit & (JJP_UNIT_MAX - 1)],
+                          &g_in_session[f->board][f->unit & (JJP_UNIT_MAX - 1)]);
     }
 
     memcpy(buf, frame, FRAME_LEN);
@@ -375,29 +366,10 @@ ssize_t write(int fd, const void *buf, size_t count)
         return real_write(fd, buf, count);
 
     size_t n = count > FRAME_LEN ? FRAME_LEN : count;
-    if (g_shm && f->board >= 0 && f->board < JJP_BOARD_COUNT) {
-        volatile unsigned char *dst = g_shm->out[f->board];
-        volatile unsigned char *rise = g_shm->out_rise[f->board];
-        /* Coils are PULSES.  A UI that samples a level will miss a 32 ms trough
-         * eject most of the time, so publish counters and let readers take
-         * edges: out_changes per board for an activity meter, out_rise per BIT
-         * so "which coil fired" is answerable at all. */
-        for (size_t i = 0; i < n; i++) {
-            unsigned char was = dst[i], now = ((const unsigned char *)buf)[i];
-            if (was != now) {
-                g_shm->out_changes[f->board]++;
-                unsigned char up = (unsigned char)(now & ~was);
-                for (int b = 0; up; b++, up >>= 1)
-                    if (up & 1u)
-                        rise[JJP_RISE_INDEX(i, b)]++;
-            }
-            dst[i] = now;
-        }
-        /* And the page slot, so a reader gets every LED page, not just the
-         * one that happened to come last (JJP4). */
-        jjp_led_page_store(g_shm, f->board, (const unsigned char *)buf, n);
-        g_shm->write_count++;
-    }
+    /* Published the one way the CUSE daemon publishes it too (jjpshm.h). */
+    if (g_shm)
+        jjp_out_publish(g_shm, f->board, f->unit,
+                        (const unsigned char *)buf, n, jjp_now_us());
     return (ssize_t)count;                  /* the driver clamps, never fails */
 }
 
@@ -420,11 +392,12 @@ int ioctl(int fd, unsigned long req, ...)
     void *arg = va_arg(ap, void *);
     va_end(ap);
 
-    /* LilyPad / stepper / topper2 drivers take ioctls we do not model.  Succeed
-     * silently: the game treats board init failure as non-fatal anyway, and an
-     * error here would only add noise. */
+    /* The LilyPad and stepper drivers take ONE ioctl, JJP_IOCTL_REVISION,
+     * which returns the board's USB revision as the call's value; every other
+     * board takes none (read out of the drivers, PAD-1925).  Answer it with
+     * JJP_BOARD_REV (default 0, as before), and succeed silently otherwise. */
     if (lookup(fd))
-        return 0;
+        return req == JJP_IOCTL_REVISION ? jjp_board_rev() : 0;
     return real_ioctl(fd, req, arg);
 }
 

@@ -458,6 +458,10 @@ def _isolate_title_cache_session(tmp_path_factory):
     # PAD-1595: a successful install prunes the payload download cache, so no
     # test may ever see the developer's real one.
     os.environ["PAD_PAYLOAD_DIR"] = str(tmp_path_factory.mktemp("payloads"))
+    # PR #72: the disk space warning's switch, step and last dismissal are
+    # the developer's own; a test that wants its own sets the variable.
+    os.environ["PAD_DISK_WARNING_STATE"] = str(
+        tmp_path_factory.mktemp("disk_warning") / "disk_warning.json")
 
 
 

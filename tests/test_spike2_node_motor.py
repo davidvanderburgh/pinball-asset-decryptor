@@ -369,9 +369,10 @@ def test_encoder_motor_never_reads_as_a_restart(cbin):
 
 
 def test_end_stop_motor_keeps_its_own_reply(cbin):
-    """john_wick's car names no encoder inputs: motor_status leaves it alone."""
+    """john_wick's car names no encoder inputs: not the encoder's reply, but
+    the end-stop word (PAD-1904), at rest at its cmd 53 end 0x08."""
     assert _replies(cbin, ["t0:9", "f" + CONFIG, "f" + HOME, "t600:9",
-                           "s9:0"]) == [(600, "none")]
+                           "s9:0"]) == [(600, "00000800")]
 
 
 def test_encoder_motor_off(cbin):
@@ -481,13 +482,13 @@ def test_cmd_55_keeps_the_off_switch(cbin):
 BAT_CRANE_HOME = "890955014d0080c800067d00"   # crane to input 13 = POS. #1 HOME
 
 
-def test_an_end_stop_motor_not_sent_a_55_keeps_the_switch_byte(cbin):
-    """john_wick_le's car (53/54 only, stops 4 and 3 in the switch byte) is
-    answered as PAD-237 measured it. PAD-1339: a motor whose stops are both
-    past input 7 - batman's crane (13 / 8), jaws_le's fin - gets the status
-    word from the start; the switch byte says nothing about it (rig, batman
-    1.14: the same moves on main's shim and this one)."""
-    assert _replies(cbin, ["t0:9", "f" + CONFIG, "f" + HOME, "s9:0"]) == [(0, "none")]
+def test_an_end_stop_motor_not_sent_a_55_gets_the_end_word(cbin):
+    """john_wick_le's car (53/54 only, stops 4 and 3) is told which end it
+    is at (PAD-1904), not handed node 9's switch byte. PAD-1339: a motor whose
+    stops are both past input 7 - batman's crane (13 / 8), jaws_le's fin -
+    gets the status word from the start (rig, batman 1.14: the same moves on
+    main's shim and this one)."""
+    assert _replies(cbin, ["t0:9", "f" + CONFIG, "f" + HOME, "s9:0"]) == [(0, "00000800")]
     assert _replies(cbin, ["t0:9", "f" + BAT_CRANE, "s9:1"]) == [(0, "00002000")]
 
 
@@ -571,10 +572,26 @@ def test_fin_gets_a_status_word_from_boot(cbin):
                           "t700:9", "s9:0"]) == ["00000100", "00002000"]
 
 
-def test_the_car_keeps_its_switch_byte(cbin):
-    """john_wick_le's car (stops 4 and 3) is answered by the switch byte, as
-    measured (PAD-237): no status word of the model's own."""
-    assert _status(cbin, ["t0:9", "f" + CONFIG, "s9:0"]) == ["none"]
+def test_the_car_says_which_end_it_is_at(cbin):
+    """PAD-1904. john_wick_le's car got node 9's switch byte (0xeb at home):
+    0x08 by luck, with 0x01, 0x40 and 0x80 beside it, so the game never saw it
+    settled and its CAR FRONT OPTO handler (1.02) dropped every hit. Now the
+    word names the end: 0x08 at the cmd 53 end (CAR MOTOR HOME), nothing on
+    the way, 0x10 at the cmd 54 end (CAR MOTOR AWAY, the car out), and 0x08
+    again back home. Rig: a tap on the car while out scored and sent it home;
+    a tap at home did nothing, as on the real game."""
+    assert _status(cbin, ["t0:9", "f" + CONFIG, "s9:0"]) == ["00000800"]
+    steps = ["t0:9", "f" + CONFIG, "s9:0", "t1000:9", "f" + AWAY, "t1001:9",
+             "s9:0", "t1599:9", "s9:0", "t1600:9", "s9:0", "t2000:9", "f" + HOME,
+             "t2300:9", "s9:0", "t2600:9", "s9:0"]
+    assert _status600(cbin, steps) == ["00000800", "00000000", "00000000",
+                                       "00001000", "00000000", "00000800"]
+
+
+def test_the_car_without_a_stop_says_nothing(cbin):
+    """A 53/54 motor whose config names no stop input has no end to report."""
+    assert _status(cbin, ["t0:9", "f8915510000430f000000d051520000800000000000008800",
+                          "s9:0"]) == ["none"]
 
 
 def test_fin_passes_positions_2_to_6_on_its_way(cbin):

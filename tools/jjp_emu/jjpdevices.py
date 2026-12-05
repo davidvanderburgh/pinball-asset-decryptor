@@ -514,7 +514,7 @@ def evidence(elf, mem, samples=5, gap=0.2):
     """Everything the LED decode needs, from one live run (PAD-1924).
 
     The live bytes of every LED page object and the frames the shim kept per
-    page (JJP4), sampled together a few times, plus every lamp's own bytes.
+    page (JJP5), sampled together a few times, plus every lamp's own bytes.
     Matching a page object's bytes against the frame of the same page is what
     proves the page order; the lamp -> page pointers give each lamp its slot.
     """

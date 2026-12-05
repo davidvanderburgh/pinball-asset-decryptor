@@ -192,7 +192,7 @@ def shm_layout(header=None):
             'JJP_LED_PAYLOAD', 'JJP_SHM_MAGIC')
     out = {}
     for key in want:
-        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)', text, re.M)
+        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)u?\b', text, re.M)
         if m:
             out[key] = int(m.group(1), 0)
     m = re.search(r'enum\s*\{(.*?)\}', text, re.S)
@@ -240,10 +240,15 @@ OFF_OUT_CHANGES = OFF_OUT + BOARD_COUNT * FRAME_LEN
 OFF_OUT_RISE = OFF_OUT_CHANGES + BOARD_COUNT * 4
 OFF_READ_COUNT = OFF_OUT_RISE + BOARD_COUNT * FRAME_LEN * 8
 OFF_WRITE_COUNT = OFF_READ_COUNT + 4
-# JJP4: per-page LED counters, then the last frame of each page.
-OFF_LED_PAGE_COUNT = OFF_WRITE_COUNT + 4
-OFF_LED_PAGES = OFF_LED_PAGE_COUNT + BOARD_COUNT * LED_PAGES * 4
-SHM_SIZE = OFF_LED_PAGES + BOARD_COUNT * LED_PAGES * FRAME_LEN
+# The JJP4 fields after write_count (per-bit timing, unit rows, the
+# recording ring) are laid out in jjpblock.py, the tkinter-free twin.
+import jjpblock                                                  # noqa: E402
+assert jjpblock.OFF_WRITE_COUNT == OFF_WRITE_COUNT
+SHM_SIZE = jjpblock.SHM_SIZE
+# JJP5: per-page LED counters, then the last frame of each page.
+OFF_LED_PAGE_COUNT = jjpblock.OFF_LED_PAGE_COUNT
+OFF_LED_PAGES = jjpblock.OFF_LED_PAGES
+assert jjpblock.LED_PAGES == LED_PAGES
 
 
 def direct_byte(fb):
@@ -363,7 +368,7 @@ class SwitchShm:
         return int.from_bytes(self.map[OFF_MAGIC:OFF_MAGIC + 4], 'little')
 
     def led_page_count(self, board, page):
-        """How many times the game has written this LED page (JJP4; wraps)."""
+        """How many times the game has written this LED page (JJP5; wraps)."""
         o = OFF_LED_PAGE_COUNT + (board * LED_PAGES + page) * 4
         return int.from_bytes(self.map[o:o + 4], 'little')
 
@@ -375,7 +380,7 @@ class SwitchShm:
     def led_pages(self):
         """Every LED page the game has written: {(board, page_id): payload}.
 
-        The shim keeps the last frame of each page (JJP4), so this is the whole
+        The shim keeps the last frame of each page (JJP5), so this is the whole
         LED state from one read, keyed exactly as the UI has always keyed its
         own accumulated pages (page_id = 0x80 | page).  Empty when the block was
         made by an older shim, which keeps only one frame per board; the caller
@@ -1154,14 +1159,14 @@ class MatrixUI:
 
         Decoded from a live capture (~650 writes/s): the LED board writes 64-byte
         PAGES, byte 63 is the page id (0x80|page, ~11 pages) and bytes 0..62 the
-        payload (RGB, full scale 0x80).  Since JJP4 the shim keeps the last
+        payload (RGB, full scale 0x80).  Since JJP5 the shim keeps the last
         frame of every page and they are all read in one go; against an older
         shim, which keeps only the LAST frame, the UI still accumulates them -
         one page per poll - keyed by (board, page_id).  ~11 pages x 63 bytes is enough room for 216 RGB lamps.
         """
         pages = self.shm.led_pages() if hasattr(self.shm, 'led_pages') else {}
         if pages:
-            # JJP4: the shim kept every page, so take them all at once.
+            # JJP5: the shim kept every page, so take them all at once.
             self._led_pages.update(pages)
         else:
             for b in LED_BOARDS:

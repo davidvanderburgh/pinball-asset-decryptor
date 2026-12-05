@@ -296,8 +296,10 @@ def pad_subs(m):
     flash = {v for k, v in m["lamp_flasher_numbers"].items() if not k.startswith("_")}
     faces = [FACE_MARK] if TURTLE_LAMPS <= flash else []
     overlays = [k for k in (m.get("lit_overlays") or {}) if not k.startswith("_")]
-    if overlays:
+    if [k for k in overlays if k.startswith("PadSign")]:
         faces.append(RAMP_MARK)    # PAD-1914: a copy without it gets Patch again
+    if TRAINING_LAMPS <= flash:
+        faces.append(DOME_MARK)    # PAD-1914: a copy without it gets Patch again
     return [
         "",
         "'---- PAD: what the Spike 2 machine drives that Data East's ROM did not ----",
@@ -488,6 +490,13 @@ TURTLE_LAMPS = {1859, 1860, 1861, 1862}
 #: dark through every Training mode (PAD-1914)
 #: v1.720.2's panels were static (drawn once, while hidden), so they never lit
 RAMP_MARK = "' PAD: the ramp signs light their Training and Glider panels while the game plays"
+#: the line the lamp sub carries once each ramp sign's clear dome (Flasherlit6
+#: on the left sign, Flasherlit9 on the right) flashes with its RAMP TRAINING
+#: LED. v1.720.14 lit the sign's TRAINING half instead, and Mike wanted the
+#: dome beside it lit, as a flasher (PAD-1914)
+DOME_MARK = "' PAD: the ramp signs' clear domes flash for Training"
+#: LEFT / RIGHT RAMP TRAINING (9/49, 9/62)
+TRAINING_LAMPS = {1949, 1962}
 
 
 def exit_sub(text):

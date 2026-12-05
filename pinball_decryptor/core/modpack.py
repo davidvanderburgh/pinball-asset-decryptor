@@ -966,8 +966,13 @@ def zip_modes_folder(folder, zip_path):
     return zip_path
 
 
-def inspect_mod_pack(zip_path, assets_folder):
+def inspect_mod_pack(zip_path, assets_folder, transfer=True):
     """What importing *zip_path* into *assets_folder* would actually do.
+
+    *transfer* says whether this maker has "Transfer Mods to New Version"
+    (Stern Spike 2).  Without it (JJP and the rest, PAD-1917) the warnings
+    say what the import does instead of sending the user to a panel their
+    Mod Pack tab doesn't have.
 
     Returns a dict:
 
@@ -1035,6 +1040,7 @@ def inspect_mod_pack(zip_path, assets_folder):
         "pack_card": pack_card,
         "here_card": here_card,
         "judged": judged,
+        "transfer": bool(transfer),
     }
 
 
@@ -1043,6 +1049,7 @@ def mismatch_lines(plan):
     folder in *plan* — shared by the import log and the confirmation box so
     both say the same thing."""
     out = []
+    transfer = plan.get("transfer", True)
     pack_card, here_card = plan.get("pack_card"), plan.get("here_card")
     hint = (plan.get("manifest") or {}).get("version_hint") or ""
     here_hint = version_hint_from_name(here_card)
@@ -1057,7 +1064,15 @@ def mismatch_lines(plan):
         out.append(("info", "This pack was made from %s%s." % (
             lineage_mod.base_words(pl),
             " (its project's rev %d)" % last["rev"] if last else "")))
-        if not same:
+        if not same and not transfer:
+            out.append(("warning",
+                        "This pack was made from %s, and this extract is %s. "
+                        "Each file goes back to the same place it had in the "
+                        "pack, so any file this version moved or dropped is "
+                        "skipped."
+                        % (lineage_mod.base_words(pl),
+                           lineage_mod.base_words(plan["here_lineage"]))))
+        elif not same:
             out.append(("warning",
                         "This pack was made from %s, and this extract is %s. "
                         "Use \"Transfer Mods to New Version\" on the Mod Pack "
@@ -1066,12 +1081,26 @@ def mismatch_lines(plan):
                            lineage_mod.base_words(plan["here_lineage"]))))
     elif made_from:
         out.append(("info", "This pack was made from %s." % made_from))
-    if same is None and here_hint and hint and here_hint != hint:
+    if (same is None and here_hint and hint and here_hint != hint
+            and not transfer):
+        out.append(("warning",
+                    "This extract is %s, and the pack was made on %s. Each "
+                    "file goes back to the same place it had in the pack, so "
+                    "any file this version moved or dropped is skipped."
+                    % (here_hint, hint)))
+    elif same is None and here_hint and hint and here_hint != hint:
         out.append(("warning",
                     "This extract is %s — the pack was built against %s. "
                     "Importing across versions can produce a card that won't "
                     "boot; use \"Transfer Mods to New Version\" instead."
                     % (here_hint, hint)))
+    elif (same is None and pack_card and here_card and not transfer
+            and pack_card.strip().lower() != here_card.strip().lower()):
+        out.append(("warning",
+                    "This pack was made from %s, and this extract is %s. Each "
+                    "file goes back to the same place it had in the pack, so "
+                    "only the files this extract also has are imported."
+                    % (pack_card, here_card)))
     elif (same is None and pack_card and here_card
             and pack_card.strip().lower() != here_card.strip().lower()):
         # Same firmware version, different card: an LE pack on a Pro extract.

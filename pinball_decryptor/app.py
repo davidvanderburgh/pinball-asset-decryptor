@@ -3822,7 +3822,9 @@ class App:
                 zip_path, {"coop": coop}, "Import Mod Pack"))
             return
         try:
-            plan = modpack.inspect_mod_pack(zip_path, assets_dir)
+            plan = modpack.inspect_mod_pack(
+                zip_path, assets_dir, transfer=bool(getattr(
+                    self._current_mfr.capabilities, "mod_transfer", False)))
         except Exception as e:
             self.msg_queue.put(LogMsg(f"Import failed: {e}", "error"))
             self.root.after(0, lambda e=e: messagebox.showerror(
@@ -3984,15 +3986,20 @@ class App:
         extras = (plan.get("manifest") or {}).get("extras") or {}
         also = modpack.extras_words(extras)
         if not n_apply and not also:
+            # PAD-1917: only a maker with the transfer panel is sent to it
+            tail = ("Use \"Transfer Mods to New Version\" on the Mod Pack tab "
+                    "to carry your mods between two different cards — it "
+                    "matches them by what they are, not by where they sat."
+                    if plan.get("transfer", True) else
+                    "Files go back to the place they had in the pack, and "
+                    "none of those places are in this extract.")
             messagebox.showerror(
                 "Nothing to Import",
                 "None of this pack's %d file(s) belong to this extract.\n\n"
                 "The pack was built from %s and this folder was extracted "
-                "from %s.\n\nUse \"Transfer Mods to New Version\" on the Mod "
-                "Pack tab to carry your mods between two different cards — it "
-                "matches them by what they are, not by where they sat."
+                "from %s.\n\n%s"
                 % (n_all, plan.get("pack_card") or "another card",
-                   plan.get("here_card") or "a different card"))
+                   plan.get("here_card") or "a different card", tail))
             return
         lines = ["Extract mod pack into:\n  %s\n" % assets_dir]
         if not n_apply:

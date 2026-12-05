@@ -2,7 +2,8 @@
 
 Each row runs -12..+12 dB; the author picks the value it starts at on the Service menu tab. The build adds that default
 to the mode's files on top of each file's own loudness offset, and the runtime moves the mode's voices live by what
-the operator picks against it (``mgain`` lines in sounds.cfg). Mode 1, the card's own sound, has no row."""
+the operator picks against it (``mgain`` lines in sounds.cfg). Mode 1's row (the reporter's follow-up) covers the Audio
+tab's own replacements on the slots the other modes change: the runtime knows them by ``mroom 1`` / ``mreq 1`` lines."""
 
 import os
 
@@ -18,9 +19,9 @@ LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 # ---- the settings ---------------------------------------------------------------------------
-def test_one_row_per_music_mode_but_the_first():
-    assert MS.MUSIC_GAINS == tuple("music_gain_%d" % m for m in range(2, SMo.MAX_MODES + 1))
-    assert [MS.gain_mode(k) for k in MS.MUSIC_GAINS] == list(range(2, 9))
+def test_one_row_per_music_mode_mode_1_too():
+    assert MS.MUSIC_GAINS == tuple("music_gain_%d" % m for m in range(1, SMo.MAX_MODES + 1))
+    assert [MS.gain_mode(k) for k in MS.MUSIC_GAINS] == list(range(1, 9))
     assert MS.gain_mode("music_mode") == 0
     for k in MS.MUSIC_GAINS:
         assert MS.ceiling_of(k, {"signed": True}) == 25
@@ -58,7 +59,7 @@ def test_only_ticked_rows_of_modes_the_card_has(project):
     assert MG.rows(project, 6) == [(3, -6), (5, 0)]             # mode 8 is past the card's 6 modes
     assert MG.bake_db(project, 6) == {3: -6}                     # a 0 dB default changes nothing
     assert MG.rows(project, 1) == []
-    assert [m for m, _db in MG.rows(project, 4, every=True)] == [2, 3, 4]
+    assert [m for m, _db in MG.rows(project, 4, every=True)] == [1, 2, 3, 4]
 
 
 def test_cfg_lines_name_the_live_word_and_the_default():
@@ -81,7 +82,7 @@ def test_the_mode_default_adds_to_each_files_own_offset():
 
 
 def test_coop_sounds_follow_no_row():
-    assert SMo.gain_mode_of(1) == 0 and SMo.gain_mode_of(5) == 5 and SMo.gain_mode_of(SMo.MAX_MODES + 1) == 0
+    assert SMo.gain_mode_of(1) == 1 and SMo.gain_mode_of(5) == 5 and SMo.gain_mode_of(SMo.MAX_MODES + 1) == 0
 
 
 # ---- the Service menu tab ---------------------------------------------------------------------
@@ -141,7 +142,7 @@ def test_room_goes_by_sound_id_the_smaller_where_two_files_share_one():
     from pinball_decryptor.plugins.stern import engine as E
     used = [{"host": 900, "mode": 6, "mode_sids": [2494, 2563]},
             {"host": 901, "mode": 6, "mode_sids": [2563]},
-            {"host": 902, "mode": 1, "mode_sids": [5]}]              # mode 1 has no row
+            {"host": 902, "mode": SMo.INTRO_MODE, "mode_sids": [5]}]  # the co-op intro follows no row
     assert E._room_by_sid(used, {900: 11, 901: 4}) == {(6, 2494): 11, (6, 2563): 4}
     assert E._room_by_sid(used, {900: 11}) == {(6, 2494): 11, (6, 2563): 0}
 
@@ -252,3 +253,116 @@ def test_spike3_requests_are_those_whose_ids_start_the_mode_file(monkeypatch):
 def SMo_bank(nn, r):
     from pinball_decryptor.plugins.stern import sound_modes
     return sound_modes.bank_slot_key(nn, r)
+
+
+# ---- MODE 1 LOUDNESS (DoomWalrus666: "Users may choose to populate Mode 1 with replacment audio") --------------
+def test_mode_1_row_is_ticked_like_the_others(project):
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    d = SM.load(project)
+    d["on"].append("music_gain_1")
+    d["values"]["music_gain_1"] = 17
+    SM.save(project, d)
+    assert MG.rows(project, 6) == [(1, 4), (3, -6), (5, 0)]
+    assert MG.bake_db(project, 6) == {1: 4, 3: -6}
+    assert MS.SETTINGS["music_gain_1"][1] == "MODE 1 LOUDNESS" and "music_gain_1" in SM.GAIN_KEYS
+    assert SMo.gain_mode_of(1) == 1 and SMo.gain_mode_of(SMo.turn_mode(2)) == 0
+
+
+def test_mode_1_slots_are_the_replaced_ones_other_modes_change():
+    from pinball_decryptor.plugins.stern import engine as E
+    used = [{"host": 900, "slot": 10, "mode": 2}, {"host": 901, "slot": 10, "mode": 3},
+            {"host": 902, "slot": 11, "mode": 2},                     # its own sound is the game's: not mode 1's
+            {"host": 903, "slot": 10, "mode": SMo.turn_mode(2)},      # slot 10's file 2 in turn
+            {"host": 904, "slot": 12, "mode": SMo.INTRO_MODE}]        # the co-op intro's carrier: no mode's
+    own = E._own_mode_slots(used, {10: "a.wav", 12: "b.wav", 99: "c.wav"})
+    assert own == {10}
+    got = E._own_mode_entries(used, own)
+    assert [(u["host"], u["slot"], u["mode"]) for u in got] == [(10, 10, 1), (903, 10, 1)]
+
+
+def test_mode_1_files_take_the_rows_default_and_room():
+    from pinball_decryptor.plugins.stern import engine as E
+    used = [{"host": 900, "slot": 10, "mode": 2, "db": 0.0},
+            {"host": 903, "slot": 10, "mode": SMo.turn_mode(2), "db": 1.0}]
+    base = E._slot_gain_db(0)
+    out = E._sm_gains({10: base + 2.0, 20: base - 1.0}, used, {1: 4}, {10: 6, 903: 3}, own={10})
+    assert out[10] == pytest.approx(base + 2.0 + 4 + 2.0)            # its own boost, the default, its room
+    assert out[903] == pytest.approx(E._slot_gain_db(1.0 + 4) + 1.0)  # its file in turn: the same row
+    assert out[20] == base - 1.0                                      # not a music slot: as it was
+    assert 900 not in out                                             # mode 2's file: no row of its own
+    plain = E._sm_gains({10: base + 2.0}, used, {1: 4}, {10: 6, 903: 3})
+    assert plain[10] == base + 2.0                                    # without *own*: as before
+    assert E._sm_gains({}, used, {}, {}, own={10}).get(10) is None    # no default, no room: left alone
+
+
+def test_mode_1_lines_name_the_slots_sound_ids_even_at_no_room():
+    from pinball_decryptor.plugins.stern import engine as E
+    used = [{"host": 900, "slot": 10, "mode": 2, "mode_sids": [70, 71], "slot_sids": [70]},
+            {"host": 901, "slot": 10, "mode": 3, "mode_sids": [70], "slot_sids": [70]},
+            {"host": 903, "slot": 10, "mode": SMo.turn_mode(2)},
+            {"host": 902, "slot": 11, "mode": 2, "mode_sids": [80], "slot_sids": [80]}]
+    got = E._room_by_sid(used, {10: 9, 903: 4}, {10})
+    assert got[(1, 70)] == 4                                          # the slot's files' smaller room
+    assert (1, 80) not in got and (1, 71) not in got                  # slot 11 is the game's own; 71 a song body
+    assert E._room_by_sid(used, {}, {10})[(1, 70)] == 0
+    assert MG.room_lines({(1, 70): 0, (2, 70): 0}) == "mroom\t1\t70\t0\n"
+
+
+def test_spike3_mode_1_files_are_the_replaced_slots(tmp_path):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU
+    from pinball_decryptor.core import staged_originals as SO
+    proj = tmp_path / "p"
+    (proj / "audio").mkdir(parents=True)
+    a = _wav(proj / "audio" / "idx0012 - song.wav", 32768 * 0.25)
+    _wav(proj / "audio" / "idx0040 - song.wav", 32768 * 0.25)        # never replaced: no snapshot
+    orig = SO._orig_abs(str(proj), "audio/idx0012 - song.wav")
+    os.makedirs(os.path.dirname(orig))
+    _wav(orig, 32768 * 0.5)
+    used = [{"rel": "audio/idx0012 - song.wav", "slot": 12, "mode": 2, "room": 0},
+            {"rel": "audio/idx0012 - song.wav", "slot": 12, "mode": 3, "room": 0},
+            {"rel": "audio/idx0040 - song.wav", "slot": 40, "mode": 2, "room": 0}]
+    got = S3MU.own_entries(str(proj), None, used, {1: -6, 2: 0}, True)
+    assert [(u["slot"], u["mode"]) for u in got] == [(12, 1)]
+    assert got[0]["room"] == S3MU.room_of(a, -6.0, -6) > 0
+    assert S3MU.own_entries(str(proj), None, used, {2: 0}, True) == []
+    assert S3MU.own_entries(str(proj), None, used, {1: -6}, False)[0]["room"] == 0
+    assert S3MU.own_key(got[0]) == ("audio", None, 12)
+    assert S3MU.own_key({"rel": "audio/music_cat02_0003.wav", "slot": 3, "bank": 2}) == ("audio", "music_cat02", 3)
+
+
+def test_spike3_mode_1_requests_come_from_its_slots(monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_music as S3MU, spike3_requests as S3R, mode_write as MW
+    from pinball_decryptor.plugins.stern import info
+    import pinball_decryptor.plugins.stern.spike3_modes as S3M
+    monkeypatch.setattr(MW, "lookup", lambda reader, path: {"size": 0x100, "path": path})
+    monkeypatch.setattr(S3R, "song_plays", lambda img, banks: {700: [12, 13], 702: [40]})
+    monkeypatch.setattr(S3R, "request_table", lambda prog, frag: [[], [700], [702]])
+    monkeypatch.setattr(S3R, "Program", lambda raw: raw)
+    monkeypatch.setattr(info, "container_counts", lambda head: (10, 0))
+
+    class _NF:
+        def __init__(self, reader, node):
+            pass
+
+        def read(self, n):
+            return b"\0" * n
+    monkeypatch.setattr(S3M, "_NodeFile", _NF)
+    used = [{"slot": 12, "mode": 2, "room": 2}, {"slot": 40, "mode": 2, "room": 0},
+            {"slot": 12, "mode": 1, "room": 0}]                       # mode 1's file on slot 12
+    assert S3MU.mode_requests(object(), "", b"elf", used, {1: 3, 2: 0}) == {(1, 1): 0, (2, 1): 2, (2, 2): 0}
+
+
+def test_spike3_write_builds_mode_1_files_at_their_db():
+    import inspect
+    from pinball_decryptor.plugins.stern import spike3_write as W
+    assert "own_db" in inspect.signature(W.plan_sounds).parameters
+    src = inspect.getsource(W.write_card) if hasattr(W, "write_card") else inspect.getsource(W)
+    assert 'own_db=getattr(mplan, "own_db", None)' in src
+
+
+def test_runtime_reads_mode_1_lines():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk",
+                            "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "(!n && m != 1)" in src                                    # mroom 1 ... 0 is a line, not a bad one
+    assert "m < 1 || m > SNDM_MODES || !a" in src                     # mgain 1 is read
+    assert "mode 1's file in a mode with none of its own" in src

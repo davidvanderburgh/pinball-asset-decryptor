@@ -949,7 +949,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      "appended to the game's sounds, played in their mode in place of the game's own."
                      % (mus.count, ", ".join(music.menu_names()), mus.setting.where.split(" > ")[-1],
                         mus.n_files))
-    return Spike3ModePlan(result, payload, names, lines, sound_adds=adds, program=mus_prog, target=target)
+    out = Spike3ModePlan(result, payload, names, lines, sound_adds=adds, program=mus_prog, target=target)
+    out.own_db = dict(getattr(mus, "own_db", None) or {})          # PAD-1909: MODE 1 LOUDNESS's, for plan_sounds
+    return out
 
 
 def install_body(files, to_exec):

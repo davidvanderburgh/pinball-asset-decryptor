@@ -36,6 +36,7 @@ modes for bank songs".
 """
 import dataclasses
 import os
+import posixpath
 import struct
 
 from . import sound_modes as SMo
@@ -415,6 +416,7 @@ class Spike3Music:
         self.count = count              # modes offered
         self.n_files = n_files          # mode files that went on
         self.gains = []                 # PAD-1909: [(mode, MenuSetting)] of the loudness rows that went in
+        self.own_db = {}                # PAD-1909: {own_key: dB} MODE 1 LOUDNESS adds to mode 1's files
         self.n_reqs = 0                 # requests the runtime turns for them
 
 
@@ -502,11 +504,12 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
     if not mswaps:
         raise Spike3MusicError("none of the modes' files could be made into its sound")
     reqs = {}
+    own, own_db = own_entries(project, modes, used, gains, room), {}
     if gains:
         try:
             game_dir = next((os.path.dirname(cp) for cp, _n, _f, stem in W.project_sound_dirs(reader) if stem is None),
                             "")
-            reqs = mode_requests(reader, game_dir, game_raw, used, gains)
+            reqs = mode_requests(reader, game_dir, game_raw, used + own, gains)
         except Exception as e:                          # noqa: BLE001 - the rows stay, unable to turn anything; said
             log("Music modes: the game's sound tables could not be read (%s): the loudness rows are in the menu but "
                 "change nothing." % e, "warning")
@@ -515,11 +518,20 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
                 u["room"] = 0
             if room:
                 return plan(project, modes, prof, reader, game_raw, log, only, adds, _room=False)
+        if any(k[0] == 1 for k in reqs):                # mode 1's files: built at the row's default and room
+            own_db = {own_key(u): gains[1] + u["room"] / 3.0 for u in own}
+            log("Music modes: MODE 1 LOUDNESS turns %d of mode 1's replacement file(s) up or down." % len(own_db),
+                "info")
+        elif 1 in gains:
+            log("Music modes: MODE 1 LOUDNESS is in the operator menu, but mode 1 has no replacement files on the slots "
+                "the other modes change, so it changes nothing." if not own else
+                "Music modes: MODE 1 LOUDNESS is in the operator menu, but no game request plays mode 1's files, so "
+                "it changes nothing.", "warning")
     gl = [(m, s.live, gains[m]) for m, s in gset if m in gains]
     cfg = cfg_text(setting, modes, mswaps, used, only, gl, reqs, profile=psetting)
     out = Spike3Music(setting, program, cfg, news, modes.count, len(mswaps),
                       profile=psetting if "\nprofile\t" in cfg else None)
-    out.gains, out.n_reqs = gset, len(reqs)
+    out.gains, out.n_reqs, out.own_db = gset, len(reqs), own_db
     for m, s in gset:
         log("Music modes: MODE %d LOUDNESS is in the operator menu: it turns that mode's music up or down, "
             "-12 to +12 dB, starting at %+d." % (m, gains[m]), "info")
@@ -528,6 +540,40 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
         log("Music modes: %d of %d file(s) with a loudness row can be turned up past their row's starting level%s."
             % (n_room, sum(1 for u in used if u["mode"] in gains),
                "" if not n_room else ", by up to %.1f dB" % (max(u["room"] for u in used) / 3.0)), "info")
+    return out
+
+
+def own_key(u):
+    """PAD-1909: ``(project folder, stem, record)`` of mode 1's file *u* (:func:`own_entries`), as
+    :func:`.spike3_write.plan_sounds` finds its container: *stem* None for the game's ``image.bin``, ``music_catNN``
+    for bank NN."""
+    stem = None if u.get("bank") is None else "music_cat%02d" % int(u["bank"])
+    return posixpath.dirname(u["rel"]), stem, int(u["slot"])
+
+
+def own_entries(project, modes, used, gains, room):
+    """PAD-1909: MODE 1 LOUDNESS's files (``[used entry]``, under mode 1 with their room): the Audio tab's own
+    replacement on each slot another mode gives a file to (*used*), when *gains* has the row. A slot whose file is
+    still the game's own (no snapshot of the original, or the same bytes) has none: the row leaves it as it is."""
+    import filecmp
+    from ...core import staged_originals
+    if not gains or 1 not in gains:
+        return []
+    out, seen = [], set()
+    for u in used:
+        rel = u["rel"]
+        if rel in seen or not 2 <= int(u["mode"]) <= SMo.MAX_MODES:
+            continue
+        seen.add(rel)
+        cur = os.path.join(project, *rel.split("/"))
+        orig = staged_originals.snapshot_path(project, rel)
+        try:
+            if not orig or not os.path.isfile(cur) or filecmp.cmp(orig, cur, shallow=False):
+                continue
+        except OSError:
+            continue
+        steps = room_of(cur, gains[1], gains[1]) if room else 0
+        out.append(dict(u, mode=1, room=steps, wav=cur))
     return out
 
 

@@ -30,9 +30,9 @@ REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this projec
 #: "gobbledegook"; plain sentences, a value a line). The line under each tick only says where it is on the card.
 SETTINGS = (
     ("music_mode", "Music Mode", "Set on the Audio tab: give a sound more than one music choice."),
-    # PAD-1909 (DoomWalrus666): a loudness row for each music mode that has files (2..8; shown for the modes the
+    # PAD-1909 (DoomWalrus666): a loudness row for each music mode (1..8; shown for the modes the
     # project has, named after the mode: GAIN_TIP)
-) + tuple(("music_gain_%d" % _m, "Mode %d Loudness" % _m, "") for _m in range(2, 9)) + (
+) + tuple(("music_gain_%d" % _m, "Mode %d Loudness" % _m, "") for _m in range(1, 9)) + (
     # PAD-1908: the profiles are made at the top of the Audio tab
     ("audio_profile", "Audio Profile", "Lets the operator pick which audio profile plays: each profile has its own "
                                        "loudness and EQ for the sounds. Make the profiles at the top of the Audio "

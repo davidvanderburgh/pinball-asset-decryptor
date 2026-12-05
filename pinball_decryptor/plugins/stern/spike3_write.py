@@ -193,7 +193,7 @@ def read_container(reader, node):
 
 
 def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
-                adds=None):
+                adds=None, own_db=None):
     """The :class:`SoundPlan` of every container with an edited sound, or
     with records to append (*adds*: ``{card_path: [NewRecord, ...]}``, the
     modes' own sounds, PAD-1296).
@@ -209,7 +209,10 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
 
     PAD-1741: with the Audio tab's "Cut to the original's length" ticked a longer one is cut
     to its sound's length instead, and goes over that body in place; so is one the project
-    asks to cut on its own (right-click on the Audio tab)."""
+    asks to cut on its own (right-click on the Audio tab).
+
+    PAD-1909: *own_db* ``{(folder, stem, idx): dB}`` (:func:`.spike3_music.own_key`), MODE 1 LOUDNESS's default and room for mode 1's files (the
+    replacements on the slots the music modes change), built into them here."""
     from .engine import _CUT_ONE_WHY, _CUT_WHY, _cut_idxs, _cut_rels, _cut_to_original
     np = _np()
     rs = spike3_sound.RECORD_SIZE
@@ -238,6 +241,9 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
                 continue
             rec = img.records[idx]
             a = _pcm(edits[idx], rec, np)
+            db = (own_db or {}).get((folder.replace(os.sep, "/").strip("/"), stem.lower() if stem else None, idx))
+            if db:                                      # PAD-1909: MODE 1 LOUDNESS's default and room
+                a = np.clip(np.rint(a.astype(np.float64) * 10 ** (db / 20.0)), -32768, 32767).astype(a.dtype)
             n = max(len(a), 1)
             if (cut_on or idx in ones) and n > rec.frames:
                 (cut if cut_on else cut_one).append("%s %d (%.2f s cut to %.2f s)" % (
@@ -666,7 +672,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
                                      cvd_setting=cvd_setting, spk_setting=spk_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
-                             adds=mplan.sound_adds if mplan is not None else None)
+                             adds=mplan.sound_adds if mplan is not None else None,
+                             own_db=getattr(mplan, "own_db", None))
         # PAD-1621: the Godot game's changed pictures and clips, its pack rebuilt
         from . import godot_pck, spike3_godot
         try:

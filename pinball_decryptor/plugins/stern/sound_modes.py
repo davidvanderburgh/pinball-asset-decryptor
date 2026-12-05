@@ -588,13 +588,13 @@ def only_in_music_mode(mode):
 
 
 def gain_mode_of(mode):
-    """PAD-1909: the music mode (2..:data:`MAX_MODES`) whose MODE n LOUDNESS row a file built under *mode* follows - a
+    """PAD-1909: the music mode (1..:data:`MAX_MODES`) whose MODE n LOUDNESS row a file built under *mode* follows - a
     mode's own file and its files in turn - or 0 (the co-op sounds play on a carrier of their own, which the runtime
     cannot tell a mode's: they keep their own level)."""
     m = int(mode)
     if is_mode_turn(m):
         m = mode_turn_of(m)[0]
-    return m if 2 <= m <= MAX_MODES else 0
+    return m if 1 <= m <= MAX_MODES else 0
 
 
 def is_intro(mode):

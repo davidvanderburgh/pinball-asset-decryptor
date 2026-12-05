@@ -9338,6 +9338,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _gain_db = {}
         _gain_rows = {}           # every ticked row, {mode: default dB}; _room: each of their files' room to turn up
         _room = {}
+        _own1 = set()             # PAD-1909: mode 1's slots (MODE 1 LOUDNESS), the Audio tab's own replacements there
         if sound_modes and getattr(sound_modes, "count", 0) and not _is_spike3(disk_f):
             from . import music_gain as _MG
             _gain_db = _MG.bake_db(assets_dir, sound_modes.count)
@@ -9837,10 +9838,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # PAD-1909: room to turn a mode up: each file with a loudness row is built louder by its
                     # clean headroom, which the runtime takes back off at the row's default (mroom lines)
                     if _gain_rows and sound_mode_used:
+                        _own1 = _own_mode_slots(sound_mode_used, audio_edits) if 1 in _gain_rows else set()
                         _room = _mode_room_steps(
-                            gr_path, img_path, params, sound_mode_used,
+                            gr_path, img_path, params, sound_mode_used + _own_mode_entries(sound_mode_used, _own1),
                             {**(getattr(bank_plan, "wavs", None) or {}), **audio_edits},
-                            _sm_gains(slot_gains, sound_mode_used, _gain_db), _gain_rows, _loop_idx,
+                            _sm_gains(slot_gains, sound_mode_used, _gain_db, own=_own1), _gain_rows, _loop_idx,
                             sound_modes_prof, np, log)
                     # A grown bank the last build derived, encoded and
                     # verified from these same sounds is replayed
@@ -9868,7 +9870,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             grown_key = grown_cache.key_for(
                                 _family, _grown_cache_sounds(
                                     assets_dir, audio_edits, grows,
-                                    _sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
+                                    _sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                                     _loop_idx,
                                     list(mode_own_used or ())
                                     + list(sound_mode_used)
@@ -10019,7 +10021,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             (_rescale(progress, 10, 75, 31, 45) if grows
                              else progress),
                             cancel, assets_dir=assets_dir,
-                            gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
+                            gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                             cache_img_ident=stock_ident,
                             level_refs={**_sm_level_refs(sound_mode_used),
                                         **{i: _LEVEL_SELF for i in _carried}})
@@ -10054,7 +10056,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         bank_beds = _build_sound_banks(
                             gr_path, img_path, params, desc_sites, bank_plan,
                             list(mode_own_used or ()) + _acl_bank, _loop_idx,
-                            _sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
+                            _sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
                             body_cache=chain_cache, carried=_carried)
@@ -10067,7 +10069,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _cp, params = _chain_encode_appended(
                                 gr_path, img_path, params, _chain_edits, np, log,
                                 loops=_loop_idx,
-                                gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room),
+                                gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                                 level_refs={**_chain_level_refs(_mode_music_level_refs(
                                     gr_path, img_path, params, desc_sites,
                                     _loop_idx, log, used=mode_own_used),
@@ -10595,7 +10597,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             settings_cfg = _shared_settings_cfg(menu_job, grow_work, log)
             if music_menu is not None and music_menu.ok and sound_modes_cfg:
                 _point_sounds_cfg(sound_modes_cfg, music_menu.setting.live)
-                _point_gain_lines(sound_modes_cfg, gain_menus, _room_by_sid(sound_mode_used, _room))      # PAD-1909: the loudness rows' live values
+                _point_gain_lines(sound_modes_cfg, gain_menus, _room_by_sid(sound_mode_used, _room, _own1))      # PAD-1909: the loudness rows' live values
             if profile_menu is not None and not profile_menu.placeholder and sound_modes_cfg:
                 # PAD-1908: AUDIO PROFILE's address; no row, no profile line (profile 1 plays)
                 _point_profile_cfg(sound_modes_cfg, profile_menu.setting.live if profile_menu.ok else None)
@@ -13741,19 +13743,51 @@ def _point_gain_lines(path, jobs, rooms=None):
         f.write(text.rstrip("\n") + "\n" + _MG.cfg_lines(lines) + _MG.room_lines(rooms or {}))
 
 
-def _room_by_sid(used, room):
+def _room_by_sid(used, room, own=()):
     """PAD-1909: ``{(mode, sound id): steps}``: the room (:func:`_mode_room_steps`) of the file each music mode's
     sound id plays (``mode_sids``, what :func:`_mode_descriptor_table` and :func:`_bank_sid_lines` gave it); a sound
-    id two files share takes the smaller room."""
+    id two files share takes the smaller room. Mode 1's (*own*, :func:`_own_mode_slots`): every game sound id that
+    plays one of those slots (``slot_sids``), with the smallest room of the slot's own file and its files in turn -
+    a line even at 0, since it is what tells the runtime the sound is mode 1's."""
     from . import sound_modes as _SMo
+    room = room or {}
     out = {}
     for u in used or ():
         m = _SMo.gain_mode_of(u.get("mode") or 0)
         if not m:
             continue
-        n = int((room or {}).get(int(u["host"]), 0))
+        n = int(room.get(int(u["host"]), 0))
         for sid in u.get("mode_sids") or ():
             out[(m, int(sid))] = min(out.get((m, int(sid)), n), n)
+    if own:
+        n1 = {s: int(room.get(s, 0)) for s in own}
+        for u in used or ():
+            s = int(u["slot"])
+            if s in n1 and _SMo.is_turn(u.get("mode") or 0):
+                n1[s] = min(n1[s], int(room.get(int(u["host"]), 0)))
+        for u in used or ():
+            s = int(u["slot"])
+            if s in n1 and _SMo.gain_mode_of(u.get("mode") or 0) >= 2:
+                for sid in u.get("slot_sids") or ():
+                    out[(1, int(sid))] = min(out.get((1, int(sid)), n1[s]), n1[s])
+    return out
+
+
+def _own_mode_slots(used, edits):
+    """PAD-1909: the slots MODE 1 LOUDNESS covers: each slot another music mode gives a file to (*used*) whose own
+    sound the Audio tab replaced (*edits*, ``{idx: wav}``). The game's own sound on a slot is left as it is."""
+    from . import sound_modes as _SMo
+    return {int(u["slot"]) for u in used or ()
+            if _SMo.gain_mode_of(u.get("mode") or 0) >= 2 and int(u["slot"]) in (edits or {})}
+
+
+def _own_mode_entries(used, own):
+    """PAD-1909: :func:`_mode_room_steps`'s entries for mode 1's files: each slot of *own* (its record in place) and
+    its files in turn (their hosts), all under mode 1."""
+    from . import sound_modes as _SMo
+    out = [{"host": s, "slot": s, "mode": 1} for s in sorted(own or ())]
+    out += [dict(u, mode=1) for u in used or ()
+            if int(u["slot"]) in (own or ()) and _SMo.is_turn(u.get("mode") or 0)]
     return out
 
 
@@ -14242,13 +14276,15 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
     return got
 
 
-def _sm_gains(gains, used, mode_db=None, room=None):
+def _sm_gains(gains, used, mode_db=None, room=None, own=()):
     """*gains* (the per-clip loudness map) with each host taking its mode file's own offset
     (``u["db"]``), or - a project saved before mode files had their own (``db`` None) - its
     slot's, as those builds did. Never the host record's own: a level set on the stock sound a
     host copies is that sound's, not the mode file's. PAD-1909: *mode_db* ``{music mode: dB}``,
     the MODE n LOUDNESS rows' defaults, on top (:func:`.sound_modes.gain_mode_of`), and *room* ``{host: steps}``,
-    each such file's room to turn up (:func:`_mode_room_steps`, 1/3 dB steps), on top of that."""
+    each such file's room to turn up (:func:`_mode_room_steps`, 1/3 dB steps), on top of that. *own*: mode 1's slots
+    (:func:`_own_mode_slots`): the Audio tab's file on each, and its files in turn, take MODE 1 LOUDNESS's the same
+    way."""
     if not used:
         return gains
     from . import sound_modes as _SMo
@@ -14257,6 +14293,8 @@ def _sm_gains(gains, used, mode_db=None, room=None):
     for u in used:
         host, db = int(u["host"]), u.get("db")
         extra = (mode_db or {}).get(_SMo.gain_mode_of(u.get("mode") or 0), 0)
+        if own and int(u["slot"]) in own and _SMo.is_turn(u.get("mode") or 0):
+            extra = (mode_db or {}).get(1, 0)           # PAD-1909: a mode 1 slot's file in turn
         if db is None:
             total = slots.get(int(u["slot"]))
             if extra:
@@ -14270,6 +14308,17 @@ def _sm_gains(gains, used, mode_db=None, room=None):
             out.pop(host, None)
         else:
             out[host] = total
+    for s in sorted(own or ()):                         # PAD-1909: mode 1's own files, their records in place
+        total = slots.get(s)
+        extra = (mode_db or {}).get(1, 0)
+        if extra:
+            total = max(min((_slot_gain_db(0) if total is None else total) + extra, _MATCH_GAIN_DB_MAX),
+                        -_MATCH_GAIN_DB_MAX)
+        steps = int((room or {}).get(s, 0))
+        if steps > 0:
+            total = min((_slot_gain_db(0) if total is None else total) + steps / 3.0, _MATCH_GAIN_DB_MAX)
+        if total is not None:
+            out[s] = total
     return out
 
 
@@ -15010,6 +15059,7 @@ def _mode_descriptor_table(found, params, mask, used, log, ends=None):
         sids = {}
         for slot_key in swaps:
             sids.update(by_key[slot_key])
+            swaps[slot_key][3]["slot_sids"] = sorted(by_key[slot_key])     # PAD-1909: mode 1's, MODE 1 LOUDNESS
             for _sid in by_key[slot_key]:
                 owners.setdefault((int(mode), int(_sid)), []).append(swaps[slot_key][3])
         bodies = {}                     # sid -> (slot key, [idx, ...]): a song without its opening
@@ -15320,6 +15370,7 @@ def _bank_sid_lines(params, used, list_ids, log):
             else:
                 bsids.append((int(u["mode"]), lid, int(bank)))
                 u.setdefault("mode_sids", []).append(lid)          # PAD-1909: its room's mroom line
+                u.setdefault("slot_sids", []).append(lid)          # ... and mode 1's, the slot's own sound id
         if not u["lines"]:
             log("%s: %s is left out: no sound id of the game can play it from its sound bank."
                 % (_SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", ""))),

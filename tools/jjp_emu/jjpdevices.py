@@ -556,6 +556,223 @@ def evidence(elf, mem, samples=5, gap=0.2):
 
 
 # --------------------------------------------------------------------------
+# Live check of the channel rule on any title (PAD-1927)
+# --------------------------------------------------------------------------
+#
+# The Wonka proof read LampBuffer's colour buffer through a pointer at a
+# Wonka-only address.  Other titles keep it elsewhere, and most have no
+# symbol for it (Wonka has none either).  So the buffer is FOUND: it is the
+# heap block, pointed at from the game's writable data, that holds every lit
+# lamp's colour at 3*channel (render_all's layout).  Then the rule is scored
+# over many frames against CONTROLS - the slot shifted by one either way, and
+# pages of 20 or 22 triplets - which use the same buffer and byte order.  A
+# right rule matches nearly every lit lamp; a wrong one matches few.
+
+#: The rule and its controls: (label, slot shift, triplets per page).
+RULE_VARIANTS = (('rule', 0, LED_PAGE_TRIPLETS),
+                 ('slot-1', -1, LED_PAGE_TRIPLETS),
+                 ('slot+1', 1, LED_PAGE_TRIPLETS),
+                 ('20/page', 0, LED_PAGE_TRIPLETS - 1),
+                 ('22/page', 0, LED_PAGE_TRIPLETS + 1))
+
+#: Byte orders a buffer triplet might be in, as indexes into it.  Wonka's is
+#: (1, 2, 0): the page's R, G, B are buffer bytes 1, 2 and 0.
+BYTE_ORDERS = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
+
+
+def page_triplet(pages, board, channel, shift=0, per=LED_PAGE_TRIPLETS):
+    """The three bytes a lamp's channel picks out of the LED pages, or None."""
+    slot = channel - 1 + shift
+    if channel <= 0 or slot < 0:
+        return None
+    page, trip = divmod(slot, per)
+    if page >= LED_PAGE_COUNT:
+        return None
+    pl = pages.get((board, 0x80 | page))
+    if pl is None or len(pl) < 3 * trip + 3:
+        return None
+    return bytes(pl[3 * trip:3 * trip + 3])
+
+
+def buffer_colour(buf, channel, order):
+    """A lamp's colour in the render buffer, put in page byte order."""
+    t = buf[3 * channel:3 * channel + 3]
+    if len(t) < 3:
+        return None
+    return bytes(t[i] for i in order)
+
+
+def score_rule(history, pages, board, channels, order, shift=0,
+               per=LED_PAGE_TRIPLETS):
+    """Count lamps whose page triplet equals their colour in a recent buffer.
+
+    ``history`` is the last few reads of the buffer: a frame on the wire is a
+    little behind the buffer, so a hit in any of them counts.  Lit = the page
+    triplet is not all zero (an unlit lamp matches nearly any rule).
+    """
+    r = {'hit': 0, 'miss': 0, 'lit_hit': 0, 'lit_miss': 0, 'none': 0}
+    for c in channels:
+        got = page_triplet(pages, board, c, shift, per)
+        if got is None:
+            r['none'] += 1
+            continue
+        hit = any(buffer_colour(h, c, order) == got for h in history)
+        lit = any(got)
+        r['hit' if hit else 'miss'] += 1
+        if lit:
+            r['lit_hit' if hit else 'lit_miss'] += 1
+    return r
+
+
+def rw_ranges(pid):
+    """[(start, end)] of the process's writable mappings (heap, anon, data)."""
+    out = []
+    with open(f'/proc/{pid}/maps') as fh:
+        for line in fh:
+            f = line.split()
+            if len(f) >= 2 and f[1].startswith('rw'):
+                a, b = (int(x, 16) for x in f[0].split('-'))
+                out.append((a, b))
+    return out
+
+
+def buffer_candidates(elf, mem, ranges, need):
+    """Distinct pointers in the live data segment to >= need writable bytes."""
+    import bisect
+    va, _off, _fs, ms = data_segment(elf)
+    seg = mem.read(va, ms)
+    starts = [a for a, _b in ranges]
+    seen, out = set(), []
+    for (w,) in struct.iter_unpack('<Q', seg[:len(seg) // 8 * 8]):
+        if w in seen or w < 0x10000:
+            continue
+        i = bisect.bisect_right(starts, w) - 1
+        if i >= 0 and w + need <= ranges[i][1]:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
+def find_colour_buffer(elf, mem, ranges, pages, channels, min_lit=8):
+    """(buffer addr, board, byte order, score) of the render buffer, or None.
+
+    Scored by the RULE itself: of the lamps lit in the pages, how many the
+    candidate holds at 3*channel.  A wrong rule finds no buffer that fits.
+    """
+    need = 3 * (max(channels) + 1)
+    boards = sorted({b for b, _p in pages})
+    best = None
+    for b in boards:
+        lit = [c for c in channels
+               if (page_triplet(pages, b, c) or b'\0\0\0') != b'\0\0\0']
+        if len(lit) < min_lit:
+            continue
+        want = {c: page_triplet(pages, b, c) for c in lit}
+        probe = lit[:: max(1, len(lit) // 24)]
+        for addr in buffer_candidates(elf, mem, ranges, need):
+            try:
+                buf = mem.read(addr, need)
+            except (OSError, ValueError, OverflowError):
+                continue
+            # Cheap first pass on a few lamps, ignoring byte order.
+            if sum(sorted(buf[3 * c:3 * c + 3]) == sorted(want[c])
+                   for c in probe) * 2 < len(probe):
+                continue
+            for order in BYTE_ORDERS:
+                n = sum(buffer_colour(buf, c, order) == want[c] for c in lit)
+                key = (n / len(lit), n)
+                if best is None or key > best[3]:
+                    best = (addr, b, order, key)
+    return best
+
+
+def ledcheck(elf, mem, shm, ranges, seconds=20.0, depth=40, tries=10):
+    """Prove the channel -> page/triplet rule on the running title.
+
+    Returns a report: the lamps, the buffer found, and per rule variant the
+    hits and misses over every sample.  ``passed`` needs the rule to match at
+    least 99% of lit lamp readings and every control to do far worse.
+    """
+    import time
+    found, source, _n = find_devices(elf, mem)
+    lamps = decode_all(elf, mem, {'lamp': found['lamp']})['lamps']
+    channels = sorted({l['channel'] for l in lamps
+                       if 0 < l['channel'] <= LED_PAGE_COUNT * LED_PAGE_TRIPLETS})
+    rep = {'source': source, 'lamps': len(lamps), 'channels': len(channels),
+           'channel_range': [channels[0], channels[-1]] if channels else None,
+           'channel_is_index': sum(l['channel'] == l['index'] for l in lamps),
+           # Lamps the page table cannot hold (32 pages of 21): a title with
+           # more must be looked at, not silently left out.
+           'beyond_pages': sorted({l['channel'] for l in lamps
+                                   if l['channel'] > LED_PAGE_COUNT * LED_PAGE_TRIPLETS}),
+           'no_channel': sum(not l['channel'] for l in lamps),
+           'kinds': {}, 'passed': False}
+    for l in lamps:
+        k = str(l['lamp_kind'] & 0x1f)
+        rep['kinds'][k] = rep['kinds'].get(k, 0) + 1
+    if not channels:
+        rep['error'] = 'no lamp has an LED channel'
+        return rep
+    hit = None
+    for _ in range(tries):
+        pages = shm.led_pages()
+        hit = find_colour_buffer(elf, mem, ranges, pages, channels) if pages else None
+        if hit and hit[3][0] >= 0.5:
+            break
+        time.sleep(0.5)
+    if not hit or hit[3][0] < 0.5:
+        rep['error'] = 'no buffer holds the lit lamps at their channels'
+        rep['best'] = hit and {'addr': hex(hit[0]), 'fit': hit[3][0]}
+        return rep
+    addr, board, order, _key = hit
+    rep.update(buffer=hex(addr), board=board, byte_order=list(order))
+    need = 3 * (channels[-1] + 1)
+    totals = {v[0]: {} for v in RULE_VARIANTS}
+    hist, samples, pages_seen = [], 0, set()
+    t_end = time.time() + seconds
+    while time.time() < t_end:
+        hist = (hist + [mem.read(addr, need)])[-depth:]
+        if len(hist) < depth:
+            continue
+        pages = shm.led_pages()
+        # The frame can be newer than the last buffer read: read once more.
+        seen = hist + [mem.read(addr, need)]
+        pages_seen.update(p & 0x7f for b, p in pages if b == board)
+        samples += 1
+        for label, shift, per in RULE_VARIANTS:
+            r = score_rule(seen, pages, board, channels, order, shift, per)
+            t = totals[label]
+            for k, v in r.items():
+                t[k] = t.get(k, 0) + v
+    rep['samples'] = samples
+    rep['pages_seen'] = sorted(pages_seen)
+    rep['variants'] = totals
+    rep.update(rule_verdict(totals))
+    if rep['beyond_pages']:
+        rep['passed'] = False
+        rep['error'] = (f"{len(rep['beyond_pages'])} lamp channels lie past "
+                        f"page {LED_PAGE_COUNT - 1}")
+    return rep
+
+
+def rule_verdict(totals, min_rate=0.99, control_factor=10):
+    """Pass when the rule matches >= 99% of lit readings and every control
+    MISSES at least ten times as often.  Hit rates alone do not separate them:
+    in attract, neighbouring lamps often share a colour, so a control slot
+    still lands on the right colour about half the time (Wonka: 53%)."""
+    def rates(t):
+        lit = t.get('lit_hit', 0) + t.get('lit_miss', 0)
+        return (t.get('lit_hit', 0) / lit, t.get('lit_miss', 0) / lit) if lit else (0.0, 1.0)
+    rate, miss = rates(totals.get('rule', {}))
+    ctrl = [rates(t) for label, t in totals.items() if label != 'rule']
+    worst = min((m for _h, m in ctrl), default=1.0)
+    return {'lit_rate': round(rate, 5), 'lit_miss_rate': round(miss, 5),
+            'best_control_rate': round(max((h for h, _m in ctrl), default=0.0), 5),
+            'least_control_miss_rate': round(worst, 5),
+            'passed': rate >= min_rate and worst >= control_factor * max(miss, 1e-6)}
+
+
+# --------------------------------------------------------------------------
 # devices.json
 # --------------------------------------------------------------------------
 
@@ -762,6 +979,12 @@ def main(argv=None):
     e.add_argument('--elf', default=None)
     e.add_argument('--pid', type=int, default=None)
     e.add_argument('--out', required=True)
+    k = sub.add_parser('ledcheck',
+                       help='live: prove the channel -> page/triplet rule')
+    k.add_argument('--elf', default=None)
+    k.add_argument('--pid', type=int, default=None)
+    k.add_argument('--seconds', type=float, default=20.0)
+    k.add_argument('--out', default=None)
     a = ap.parse_args(argv)
 
     from jjpelf import GameElf
@@ -784,6 +1007,21 @@ def main(argv=None):
         print('jjpdevices: no running game', file=sys.stderr)
         return 3
     mem = swdump.LiveMem(pid)
+    if a.cmd == 'ledcheck':
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'jjpsw_lc', os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                     'jjpsw.py'))
+        jjpsw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(jjpsw)
+        res = ledcheck(elf, mem, jjpsw.SwitchShm(), rw_ranges(pid), a.seconds)
+        res['pid'] = pid
+        res['elf'] = elf.path
+        print(json.dumps(res, indent=1))
+        if a.out:
+            with open(a.out, 'w') as fh:
+                json.dump(res, fh, indent=1)
+        return 0 if res['passed'] else 1
     if a.cmd == 'evidence':
         res = evidence(elf, mem)
         res['pid'] = pid

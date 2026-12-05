@@ -393,6 +393,9 @@ ssize_t write(int fd, const void *buf, size_t count)
             }
             dst[i] = now;
         }
+        /* And the page slot, so a reader gets every LED page, not just the
+         * one that happened to come last (JJP4). */
+        jjp_led_page_store(g_shm, f->board, (const unsigned char *)buf, n);
         g_shm->write_count++;
     }
     return (ssize_t)count;                  /* the driver clamps, never fails */

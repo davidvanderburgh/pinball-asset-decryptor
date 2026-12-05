@@ -50,18 +50,29 @@ echo "board_nodes=$NODES"
 # game is actually TALKING to the boards rather than merely having opened them.
 SHM=/dev/shm${JJP_SHM_NAME:-/jjp_switches}
 if [ -r "$SHM" ]; then
-    python3 - "$SHM" <<'PYEOF'
-import struct, sys
-# Layout mirrors jjpshm.h: magic,version,game_pid, switches[16], cabinet[16],
-# out[8][64], out_changes[8], read_count, write_count.
-OFF_OUT_CHANGES = 12 + 16 + 16 + 8*64
+    JJPSHM="$HERE/jjpshm.h" python3 - "$SHM" <<'PYEOF'
+import os, re, struct, sys
+# Offsets DERIVED from jjpshm.h, never restated: magic, version, game_pid (12),
+# in_frame[FRAME_LEN], out[BOARDS][FRAME_LEN], out_changes[BOARDS],
+# out_rise[BOARDS][FRAME_LEN*8], read_count, write_count.  This used to hard-code
+# the JJP1 layout (two 16-byte switch arrays), which the IN frame outgrew in
+# JJP2, so frames_in/out and led_writes were read from the wrong bytes.
 try:
-    d = open(sys.argv[1], 'rb').read(OFF_OUT_CHANGES + 8*4 + 8)
-    rd, wr = struct.unpack_from('<II', d, OFF_OUT_CHANGES + 8*4)
-    led = struct.unpack_from('<I', d, OFF_OUT_CHANGES + 1*4)[0]
+    h = open(os.environ["JJPSHM"]).read()
+    frame = int(re.search(r'JJP_FRAME_LEN\s+(\d+)', h).group(1))
+    names = [n.split('=')[0].strip()
+             for n in re.search(r'enum\s*\{(.*?)\}', h, re.S).group(1).split(',')
+             if n.strip()]
+    boards = names.index('JJP_BOARD_COUNT')
+    led = names.index('JJP_BOARD_LED')
+    off_changes = 12 + frame + boards * frame
+    off_read = off_changes + boards * 4 + boards * frame * 8
+    d = open(sys.argv[1], 'rb').read(off_read + 8)
+    rd, wr = struct.unpack_from('<II', d, off_read)
+    leds = struct.unpack_from('<I', d, off_changes + led * 4)[0]
     print("frames_in=%d" % rd)
     print("frames_out=%d" % wr)
-    print("led_writes=%d" % led)
+    print("led_writes=%d" % leds)
 except Exception:
     print("frames_in=0"); print("frames_out=0"); print("led_writes=0")
 PYEOF

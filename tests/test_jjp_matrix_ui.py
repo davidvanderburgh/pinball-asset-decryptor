@@ -55,7 +55,9 @@ def test_layout_offsets(m):
     # out_rise is one byte per OUT BIT per board, and read_count follows it.
     assert m.OFF_OUT_RISE == m.OFF_OUT_CHANGES + m.BOARD_COUNT * 4
     assert m.OFF_READ_COUNT == m.OFF_OUT_RISE + m.BOARD_COUNT * m.FRAME_LEN * 8
-    assert m.SHM_SIZE == m.OFF_WRITE_COUNT + 4
+    # JJP4 appends the per-page LED region after write_count (PAD-1924).
+    assert m.OFF_LED_PAGE_COUNT == m.OFF_WRITE_COUNT + 4
+    assert m.SHM_SIZE == m.OFF_LED_PAGES + m.BOARD_COUNT * m.LED_PAGES * m.FRAME_LEN
     # The unsigned ints after out_rise must stay 4-byte aligned.
     assert m.OFF_READ_COUNT % 4 == 0
 

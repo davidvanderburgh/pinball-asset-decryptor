@@ -10952,7 +10952,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
                     variant_prof, sound_modes_prof, picture_prof, attract_prof, coop_prof, idle_prof,
-                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof))
+                    hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof,
+                    wqr_prof))                                  # PAD-1894: a Wi-Fi QR card alone names its game too
                 # PAD-1040: each show's song, as the sound ids that start it on this card
                 _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows)
                               if _cabs_on else {})

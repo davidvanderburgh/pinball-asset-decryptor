@@ -135,9 +135,9 @@ def test_no_sound_struct_is_read_at_a_32_bit_offset():
     assert "(rec + 8)" not in src
     assert not re.search(r"rec\[1[679]\]", src)
     assert "*(unsigned *)(c + o_vp + 4 * b)" not in src
-    assert src.count("*(pm_addr *)(c + o_vp + PM_PTR * b)") == 3
+    assert src.count("*(pm_addr *)(c + o_vp + PM_PTR * b)") == 4      # PAD-1909: the music modes' loudness rows read one too
     assert not re.search(r'unsigned table = data\("sound_requests"\)', src)
-    assert src.count('pm_addr table = data("sound_requests")') == 5
+    assert src.count('pm_addr table = data("sound_requests")') == 7      # PAD-1909: two more, for the loudness rows
 
 
 def test_the_worker_takes_the_request_as_a_u16_on_64_bit_arm():

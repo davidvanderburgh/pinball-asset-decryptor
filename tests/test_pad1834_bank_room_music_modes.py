@@ -57,7 +57,7 @@ def test_a_song_of_any_mode_counts_beside_every_one(monkeypatch, tmp_path):
 
 
 def test_the_music_mode_a_sound_plays_in():
-    assert [SMo.only_in_music_mode(m) for m in (1, 2, 8, 9)] == [None, 2, 8, None]
+    assert [SMo.only_in_music_mode(m) for m in (1, 2, 8, 9)] == [None, 2, 8, 9]     # PAD-1908: 9 up is a combined mode
     assert SMo.only_in_music_mode(SMo.mode_turn(3, 2)) == 3
     assert SMo.only_in_music_mode(SMo.coop_mode(SMo.INTRO_MODE, 4)) == 4
     assert SMo.only_in_music_mode(SMo.coop_mode(SMo.INTRO_MODE, 1)) is None

@@ -1461,6 +1461,7 @@ def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
     # PAD-1362, asked for Patch again on every Jaws table)
     import glob
     import re
+    import vpxshadow
     squash = lambda t: re.sub(r"\s+", " ", t).lower().strip()      # noqa: E731
     src = squash("".join(open(f, encoding="utf-8").read()
                          for f in glob.glob(os.path.join(VPX, "*.py"))))
@@ -1472,6 +1473,10 @@ def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
         extra = m.get("extra_vbs") if isinstance(m.get("extra_vbs"), str) else ""
         # a retrofit trigger's own Sub, written for it by the patcher
         extra += "".join(" Sub %s_Hit " % n for n in (m.get("retrofit_triggers") or {}) if n != "_")
+        # a switch's own event Sub(s), written for it by the patcher (PAD-1904's PadCarOut_Hit)
+        extra += "".join(" Sub %s%s " % (n, ev) for n, s in (m.get("switches") or {}).items()
+                         if n != "_" and isinstance(s, dict)
+                         for ev in vpxshadow.EVENT_SUBS.get(s.get("event", "hit"), ()))
         for k in m.get("repatch") or []:
             a = k.get("absent")
             if a and squash(a) not in squash(extra) and squash(a) not in src:

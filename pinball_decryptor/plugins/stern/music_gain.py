@@ -1,8 +1,8 @@
 """PAD-1909 (DoomWalrus666): a loudness row for each music mode in the operator menu.
 
-"MODE 2 LOUDNESS" .. "MODE 8 LOUDNESS" (:data:`.menu_settings.MUSIC_GAINS`), each -12..+12 dB, ticked on the Service
-menu tab for the modes the owner wants (a mode with no files of its own has no row to offer; mode 1 is the card's own
-sound). The value the owner picks there is the row's default, 0 when none is picked.
+"MODE 1 LOUDNESS" .. "MODE 8 LOUDNESS" (:data:`.menu_settings.MUSIC_GAINS`), each -12..+12 dB, ticked on the Service
+menu tab for the modes the owner wants. Mode 1's files are the Audio tab's own replacements on the slots the other
+modes give files to (the game's own sounds there are left as they are). The value the owner picks there is the row's default, 0 when none is picked.
 
 How a row works: the build gives mode m's files the row's default on top of each file's own loudness (the Audio tab's
 per-file boost), so a card nobody touches sounds exactly as picked. The mode runtime reads the row live (sounds.cfg
@@ -52,7 +52,7 @@ def rows(project, count, every=False):
     mine = SM.load(project) if project else {"on": [], "values": {}}
     on = set(mine["on"])
     out = []
-    for m in range(2, int(count) + 1):
+    for m in range(1, int(count) + 1):
         key = MS.gain_key(m)
         if every or key in on:
             v = mine["values"].get(key, ZERO)
@@ -78,6 +78,7 @@ def room_steps(clean_db, total_db, default):
 
 
 def room_lines(rooms):
-    """sounds.cfg's ``mroom`` lines for *rooms* ``{(mode, sound id): steps}`` (0 ones left out)."""
+    """sounds.cfg's ``mroom`` lines for *rooms* ``{(mode, sound id): steps}`` (0 ones left out, but for mode 1's: its
+    line is what names the sound mode 1's, since mode 1's files are the game's own records)."""
     return "".join("mroom\t%d\t%d\t%d\n" % (int(m), int(sid), int(n))
-                   for (m, sid), n in sorted(rooms.items()) if n > 0)
+                   for (m, sid), n in sorted(rooms.items()) if n > 0 or int(m) == 1)

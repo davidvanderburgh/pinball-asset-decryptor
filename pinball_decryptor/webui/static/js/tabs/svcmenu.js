@@ -25,6 +25,7 @@ const GOTO = {
   online_coop: { tab: "playopts", sub: "online", sel: ".goto-online-row" },
   image_set: { tab: "images", sel: ".unlock-box" },
   music_mode: { tab: "audio", sel: ".aud-card" },
+  music_gain_1: { tab: "audio", sel: ".aud-card" },
   music_gain_2: { tab: "audio", sel: ".aud-card" },
   music_gain_3: { tab: "audio", sel: ".aud-card" },
   music_gain_4: { tab: "audio", sel: ".aud-card" },

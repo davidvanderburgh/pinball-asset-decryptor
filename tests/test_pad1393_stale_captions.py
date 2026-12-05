@@ -106,7 +106,7 @@ def test_the_panel_unticks_music_mode_and_image_set(tmp_path):
                    SV.STAGED_KEY: {"names": ["Standard", "Dark"], "scenes": {scene: {"2": {"card": True}}}}}, f)
     assert SM.wanted(p) == []                               # round 3: both start unticked
     assert {w[0] for w in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET,
-                                                          MS.gain_key(2)}     # PAD-1909: mode 2 has files
+                                                          MS.gain_key(1), MS.gain_key(2)}  # PAD-1909: mode 2 has files, mode 1 its own
     SM.save(p, {"order": [], "on": ["music_mode", "image_set"]})
     assert {w[0] for w in SM.wanted(p)} == {MS.MUSIC_MODE, MS.IMAGE_SET}
     with web_app(tmp_path / "app") as w:
@@ -133,7 +133,7 @@ def test_the_panel_unticks_music_mode_and_image_set(tmp_path):
         assert r["image_set"]["note"].startswith("Not on the card")
         assert not r["music_mode"]["on"] and r["music_mode"]["note"].startswith("Not on the card")
         assert SM.wanted(p) == []                           # the Write (and the menu page) leave both out
-        assert {x[0] for x in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET, MS.gain_key(2)}
+        assert {x[0] for x in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET, MS.gain_key(1), MS.gain_key(2)}
         assert SMo.load(p).count == 2 and SV.load(p)        # the settings themselves are kept
         assert w.call("svcmenu.set_row", "music_mode", True)
         w.drain()

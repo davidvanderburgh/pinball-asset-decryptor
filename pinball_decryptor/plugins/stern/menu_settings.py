@@ -122,17 +122,18 @@ GAME_HISTORY = "game_history"
 COOP_AWARDS = "coop_awards"
 COOP_PICK_TIME = "coop_pick_time"
 PROLONGED_COMP = "prolonged_comp"
-#: PAD-1909 (DoomWalrus666): MODE 2 LOUDNESS .. MODE 8 LOUDNESS, a music mode's loudness in dB, -12..+12 around the
+#: PAD-1909 (DoomWalrus666): MODE 1 LOUDNESS .. MODE 8 LOUDNESS, a music mode's loudness in dB, -12..+12 around the
 #: level the build gave its files (the owner's pick on the Service menu tab, 0 by default) - stored signed, each row
 #: 25 values (:data:`CEILINGS`); the mode runtime turns the mode's voices down (or back up) live (sounds.cfg ``mgain``).
-#: Mode 1 is the card's own sound, which has no files of a mode's: no row.
-MUSIC_GAINS = tuple("music_gain_%d" % _m for _m in range(2, 9))
+#: Mode 1's row covers the Audio tab's own replacements on the slots the other modes give files to (the reporter's
+#: second ask: an owner may put replacement music in mode 1 too).
+MUSIC_GAINS = tuple("music_gain_%d" % _m for _m in range(1, 9))
 GAIN_RANGE = 12
 GAIN_VALUES = 2 * GAIN_RANGE + 1
 
 
 def gain_key(mode):
-    """The loudness row of music mode *mode* (2..8)."""
+    """The loudness row of music mode *mode* (1..8)."""
     return "music_gain_%d" % int(mode)
 
 
@@ -173,7 +174,7 @@ SETTINGS = {
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
 }
-SETTINGS.update({gain_key(_m): (None, "MODE %d LOUDNESS" % _m, "Mode %d Loudness" % _m, 13) for _m in range(2, 9)})
+SETTINGS.update({gain_key(_m): (None, "MODE %d LOUDNESS" % _m, "Mode %d Loudness" % _m, 13) for _m in range(1, 9)})
 
 
 def caption_of(key):

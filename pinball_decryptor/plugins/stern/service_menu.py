@@ -229,7 +229,7 @@ HISTORY_KEY = "game_history"
 ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
 #: Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME (coop_play.EXTRA_KEYS) and PROLONGED COMPETITION (prolonged_comp.ROW_KEY), each ticked here on its own
 EXTRA_KEYS = ("coop_awards", "coop_pick_time", "prolonged_comp")
-#: PAD-1909: MODE 2 LOUDNESS .. MODE 8 LOUDNESS, each ticked here on its own (:mod:`.music_gain`)
+#: PAD-1909: MODE 1 LOUDNESS .. MODE 8 LOUDNESS, each ticked here on its own (:mod:`.music_gain`)
 GAIN_KEYS = MS.MUSIC_GAINS
 TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
              + GAIN_KEYS)

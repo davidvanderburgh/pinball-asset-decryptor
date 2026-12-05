@@ -34918,7 +34918,7 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
 }
 
 /* PAD-1909 (DoomWalrus666): MUSIC MODE LOUDNESS. An owner wanted "a music mode loudness boost in the service menu":
- * MODE 2 LOUDNESS .. MODE 8 LOUDNESS, each -12..+12 dB, the operator's to change. The build gives mode m's files the
+ * MODE 2 LOUDNESS .. MODE 8 LOUDNESS (and MODE 1's, below), each -12..+12 dB, the operator's to change. The build gives mode m's files the
  * row's default on top of each file's own loudness, and writes
  *     mgain <TAB> <m> <TAB> <live> <TAB> <default dB>
  * (the row's value address - a row of its own, or a shared word - and the dB its files were built at). Every tick,
@@ -34935,18 +34935,25 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
  * steps back before it reaches full. Applied with or without an mgain line: a file never plays louder than asked.
  * A Spike 3 card swaps its records at the lookup (mswap) and has no sound id lists of ours to read, so its build says
  * outright which requests play a mode's file, with that file's room:
- *     mreq <TAB> <m> <TAB> <request> <TAB> <steps> */
+ *     mreq <TAB> <m> <TAB> <request> <TAB> <steps>
+ * MODE 1 LOUDNESS (the owner again: "users may choose to populate Mode 1 with replacement audio"): mode 1's files are
+ * the Audio tab's own replacements on the slots other modes give files to - the game's own records, so no `sound`
+ * line names them. The build names their sound ids with `mroom 1` lines instead (0 steps too), or their requests
+ * with `mreq 1` (Spike 3). In mode 1 they move as above; in a mode with no file of its own for them (they play
+ * there too) only their room comes off, so they sound as built, the row's default and all. */
 #define MGAIN_CH 32
 static struct { pm_addr live; int def, on, said_v, said_cap; } mgain[SNDM_MODES + 1];
 static int mgain_any, mgain_said_off;
 static unsigned short mgain_of[BLIST_REQS];  /* request -> bit m: names a sound of mode m's; bit 0: looked at */
 static struct { unsigned request; int base, set; } mgain_ch[MGAIN_CH];
-#define MROOM_MAX 512
+#define MROOM_MAX 1024
 static struct { unsigned id; unsigned char mode, steps; } mroom[MROOM_MAX];
 static unsigned n_mroom, mroom_said;
 static unsigned char mroom_on[SNDM_MODES + 1];
 static unsigned char mgain_rm[BLIST_REQS];       /* request -> its room under mgain_rm_mode, 255: not looked at */
 static unsigned mgain_rm_mode;
+static unsigned char mgain_rm1[BLIST_REQS];      /* ... and under mode 1, which a tick asks beside the setting's */
+static int mgain_rm1_set;
 #define MREQ_MAX 1024
 static struct { unsigned short request; unsigned char mode, steps; } mreq[MREQ_MAX];
 static unsigned n_mreq;
@@ -34960,7 +34967,7 @@ static void mreq_line(const char *ms, const char *req, const char *steps)
     r = (unsigned)number(&p, &ok2);
     p = steps;
     n = (unsigned)number(&p, &ok3);
-    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !r || r >= BLIST_REQS || n > 72 || n_mreq >= MREQ_MAX) {
+    if (!ok || !ok2 || !ok3 || m < 1 || m > SNDM_MODES || !r || r >= BLIST_REQS || n > 72 || n_mreq >= MREQ_MAX) {
         sndm_bad++;
         return;
     }
@@ -34981,15 +34988,15 @@ static void mroom_line(const char *ms, const char *sid, const char *steps)
     id = (unsigned)number(&p, &ok2);
     p = steps;
     n = (unsigned)number(&p, &ok3);
-    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !id || !n || n > 72 || n_mroom >= MROOM_MAX) {
-        sndm_bad++;
+    if (!ok || !ok2 || !ok3 || m < 1 || m > SNDM_MODES || !id || (!n && m != 1) || n > 72 || n_mroom >= MROOM_MAX) {
+        sndm_bad++;                           /* mode 1's line may say 0: it names the sound mode 1's */
         return;
     }
     mroom[n_mroom].id = id;
     mroom[n_mroom].mode = (unsigned char)m;
     mroom[n_mroom].steps = (unsigned char)n;
     n_mroom++;
-    mroom_on[m] = 1;
+    if (n) mroom_on[m] = 1;
     mgain_any = 1;
 }
 
@@ -35003,7 +35010,7 @@ static void mgain_line(const char *ms, const char *live, const char *def)
     a = (pm_addr)number(&p, &ok2);
     p = def;
     d = (int)number(&p, &ok3);
-    if (!ok || !ok2 || !ok3 || m < 2 || m > SNDM_MODES || !a || d < -12 || d > 12) { sndm_bad++; return; }
+    if (!ok || !ok2 || !ok3 || m < 1 || m > SNDM_MODES || !a || d < -12 || d > 12) { sndm_bad++; return; }
     mgain[m].live = setting_addr(a);
     mgain[m].def = d;
     mgain[m].on = 1;
@@ -35018,16 +35025,20 @@ static unsigned mgain_room(unsigned request, unsigned m)
     pm_addr table = data("sound_requests"), lp;
     const unsigned *ids;
     unsigned i, j, k, room = 255, mine;
+    unsigned char *rm = m == 1 ? mgain_rm1 : mgain_rm;
     if ((!n_mroom && !n_mreq) || !mroom_on[m] || !request || request >= BLIST_REQS) return 0;
-    if (mgain_rm_mode != m) {
+    if (m == 1 && !mgain_rm1_set) {
+        for (i = 0; i < BLIST_REQS; i++) mgain_rm1[i] = 255;
+        mgain_rm1_set = 1;
+    } else if (m != 1 && mgain_rm_mode != m) {
         for (i = 0; i < BLIST_REQS; i++) mgain_rm[i] = 255;
         mgain_rm_mode = m;
     }
-    if (mgain_rm[request] != 255) return mgain_rm[request];
+    if (rm[request] != 255) return rm[request];
     for (j = 0; j < n_mreq; j++)
         if (mreq[j].request == request && mreq[j].mode == m && mreq[j].steps < room) room = mreq[j].steps;
     if (room != 255) {
-        mgain_rm[request] = (unsigned char)room;
+        rm[request] = (unsigned char)room;
         return room;
     }
     if (!table || !maps_has(table + request * REQ_SIZE, REQ_SIZE, MAP_R)) return 0;
@@ -35040,13 +35051,15 @@ static unsigned mgain_room(unsigned request, unsigned m)
             mine = sndm[j].id == ids[i] && sndm[j].mode == m;
         for (j = 0; j < n_bsid && !mine; j++)
             mine = bsid[j].id == ids[i] && bsid[j].mode == m;
+        for (j = 0; j < n_mroom && !mine; j++)    /* mode 1's: the game's own sound ids, named by mroom lines */
+            mine = m == 1 && mroom[j].id == ids[i] && mroom[j].mode == 1;
         if (!mine) continue;
         for (j = 0, k = 0; j < n_mroom; j++)
             if (mroom[j].mode == m && mroom[j].id == ids[i]) k = mroom[j].steps;
         if (k < room) room = k;
     }
     if (room == 255) room = 0;
-    mgain_rm[request] = (unsigned char)room;
+    rm[request] = (unsigned char)room;
     return room;
 }
 
@@ -35072,6 +35085,8 @@ static unsigned mgain_modes(unsigned request)
             if (sndm[j].id == ids[i] && sndm[j].mode >= 2) bits |= 1u << sndm[j].mode;
         for (j = 0; j < n_bsid; j++)
             if (bsid[j].id == ids[i] && bsid[j].mode >= 2) bits |= 1u << bsid[j].mode;
+        for (j = 0; j < n_mroom; j++)
+            if (mroom[j].id == ids[i] && mroom[j].mode == 1) bits |= 1u << 1;
     }
     mgain_of[request] = (unsigned short)bits;
     return bits & ~1u;
@@ -35091,7 +35106,7 @@ static void mgain_tick(void)
     long o_req = pm_port_value("sound_channel_request", -1), o_voices = pm_port_value("sound_channel_voices", -1),
          o_vp = pm_port_value("sound_channel_voice_ptrs", -1), o_vol = pm_port_value("sound_voice_volume", -1),
          n_ch = pm_port_value("sound_channel_count", 8);
-    unsigned m, on;
+    unsigned m, on, own;
     int i, b, delta = 0, v, d;
     if (!mgain_any) return;
     if (!sound_channel(0) || o_req < 0 || o_voices < 0 || o_vp < 0 || o_vol < 0) {
@@ -35103,7 +35118,8 @@ static void mgain_tick(void)
         return;
     }
     m = sndm_mode();
-    on = m >= 2 && m <= SNDM_MODES && (mgain[m].on || mroom_on[m]);
+    on = m >= 1 && m <= SNDM_MODES && (mgain[m].on || mroom_on[m]);
+    own = m != 1 && mroom_on[1];                          /* mode 1's files, played in a mode with none of its own */
     if (on && mgain[m].on) {
         v = *(volatile const int *)(unsigned long)mgain[m].live;
         if (v < -12 || v > 12) v = mgain[m].def;           /* a value the game never wrote: the build's */
@@ -35116,15 +35132,25 @@ static void mgain_tick(void)
     }
     for (i = 0; i < n_ch && i < MGAIN_CH; i++) {
         unsigned char *c = sound_channel(i), *vp;
-        unsigned bits, r;
+        unsigned bits, r, mb, fm, so;
         unsigned short *vol = 0;
         int want;
         if (!c || !(bits = c[o_voices])) { mgain_ch[i].request = 0; continue; }
         r = *(unsigned short *)(c + o_req);
         if (mgain_ch[i].request != r) { mgain_ch[i].request = r; mgain_ch[i].base = -1; mgain_ch[i].set = -1; }
-        if (!on && mgain_ch[i].set < 0) continue;         /* nothing of ours on it, nothing to do */
-        if (!on || !(mgain_modes(r) >> m & 1u) || fading(r) || mgain_ducked(r)) continue;
-        d = delta + (int)mgain_room(r, m);                 /* its file's room, taken back off at the default */
+        if (!on && !own && mgain_ch[i].set < 0) continue;  /* nothing of ours on it, nothing to do */
+        if (fading(r) || mgain_ducked(r)) continue;
+        mb = mgain_modes(r);
+        so = sndm_own(m);
+        if (on && mb >> m & 1u) {
+            fm = m;
+            d = delta + (int)mgain_room(r, m);             /* its file's room, taken back off at the default */
+        } else if (own && mb >> 1 & 1u && !(m < 16 && mb >> m & 1u) && !(so && so < 16 && mb >> so & 1u)) {
+            fm = 1;                                        /* mode 1's file in a mode with none of its own: */
+            d = (int)mgain_room(r, 1);                     /* its room off, the row not (it is mode 1's) */
+        } else {
+            continue;
+        }
         if (!d && mgain_ch[i].set < 0) continue;
         for (b = 0; b < 8 && !vol; b++)
             if (bits >> b & 1u && (vp = (unsigned char *)(unsigned long)*(pm_addr *)(c + o_vp + PM_PTR * b)))
@@ -35132,10 +35158,10 @@ static void mgain_tick(void)
         if (!vol) continue;
         if (mgain_ch[i].set < 0 || *vol != mgain_ch[i].set) {
             mgain_ch[i].base = *vol;                       /* the game's, set anew */
-            if (d != delta && mroom_said < 16) {
+            if ((fm != m || d != delta) && mroom_said < 16) {
                 mroom_said++;
                 say("music mode loudness: mode %u's request %u: its file has %d step(s) of room, %d step(s) in all "
-                    "from the game's %d", m, r, d - delta, d, *vol);
+                    "from the game's %d", fm, r, fm == m ? d - delta : d, d, *vol);
             }
         }
         want = mgain_ch[i].base + d;

@@ -2083,6 +2083,7 @@ static int cselm_lookup(pm_reg *r);       /* PAD-1611: the co-op character selec
 static int cmm_use(int kind, int n, unsigned char host[8], unsigned *ms);   /* PAD-1637: by music mode */
 static unsigned cpk_have_now(void);
 static unsigned sndm_mode(void);
+static unsigned sndm_music(void);        /* PAD-1908: the MUSIC MODE alone */
 enum { CMM_INTRO = 1, CMM_PICK, CMM_CER, CMM_SELM };
 static volatile int cselm_live;
 #if PM_A64
@@ -32999,6 +33000,8 @@ static void clipv_arm(void)
 #define SNDM_SOUNDS     3072
 #define SNDM_DESC       96                  /* a descriptor's bytes as the resolver's caller reads them */
 #define SNDM_MODES      8
+#define SNDM_PROFILES   8                   /* PAD-1908: AUDIO PROFILE's values */
+#define SNDM_COMBINED   (SNDM_MODES * SNDM_PROFILES)   /* a profile's music mode: (profile - 1) * n + mode */
 #define SNDT_MAX        16                  /* files one sound plays in turn, its own one included */
 #define SNDT_SLOTS      512                 /* sounds that play files in turn */
 #define SNDT_GAP        150                 /* ms: a lookup this soon after the slot's last is the same play */
@@ -33012,6 +33015,12 @@ static char sndm_raw[SNDM_FILE_MAX + 1];
 static struct sndm sndm[SNDM_SOUNDS];
 static const unsigned char sndm_zeros[1024];    /* the keystream our descriptors are read with */
 static unsigned n_sndm, sndm_n, sndm_force;
+/* PAD-1908: AUDIO PROFILE (a `profile <live> <profiles> <music modes>` line): an owner asked for sets of loudness
+ * and EQ ("Standard", "Pinwoofer") the operator picks. The machine has no gain of its own, so a profile's sounds
+ * are records of their own, each under the combined mode (profile - 1) * n + music mode (n: the music modes, 1
+ * with none). Profile 1 is the card's own and its music modes, as before. */
+static unsigned sndp_n, sndp_nm, sndp_force;
+static pm_addr sndp_live;
 static pm_addr sndm_live;                       /* the setting's value (PAD-1324: moved by a PIE's load address) */
 #if PM_A64
 /* PAD-1324: MUSIC MODES ON SPIKE 3. A Spike 3 sound plays as long as its own RECORD says (its frames in image.bin's
@@ -33136,7 +33145,7 @@ static void bsid_line(const char *ms, const char *slot, const char *ids, const c
     if (mode) {
         p = mode;
         mm = (unsigned)number(&p, &ok4);
-        ok4 = ok4 && mm >= 2 && mm <= SNDM_MODES;
+        ok4 = ok4 && mm >= 2 && mm <= SNDM_COMBINED;
     }
     if (!ok || !ok2 || !ok3 || !ok4 || !id || !(bank >> 16)) { sndm_bad++; return; }
     if (slot) {
@@ -33144,7 +33153,7 @@ static void bsid_line(const char *ms, const char *slot, const char *ids, const c
         if ((j = sndt_slot(key)) < 0) { sndm_dropped++; return; }
         sndt[j].by_worker = 1;
         if (m > sndt[j].n) sndt[j].n = (unsigned char)m;
-    } else if (m < 2 || m > SNDM_MODES) { sndm_bad++; return; }
+    } else if (m < 2 || m > SNDM_COMBINED) { sndm_bad++; return; }
     if (n_bsid >= BSID_MAX) { sndm_dropped++; return; }
     e = &bsid[n_bsid++];
     e->id = id;
@@ -33659,7 +33668,7 @@ static void cmm_add(int kind, int n, int m, const unsigned char host[8], unsigne
 /* the file kind/n (n: a character, 1-based; else 0) plays now: the setting's mode's own, else mode 1's, else none */
 static const struct cmm *cmm_now(int kind, int n)
 {
-    unsigned m = sndm_mode();
+    unsigned m = sndm_music();                /* PAD-1908: co-op's files follow the music mode, not the profile */
     const struct cmm *one = 0;
     int i;
     for (i = 0; i < n_cmm; i++)
@@ -33682,7 +33691,7 @@ static int cmm_use(int kind, int n, unsigned char host[8], unsigned *ms)
     const struct cmm *e = cmm_now(kind, n);
     int k;
     if (!e) {
-        if (n_cmm) say("music modes: music mode %u has no %s - none plays", sndm_mode(), cmm_what(kind));
+        if (n_cmm) say("music modes: music mode %u has no %s - none plays", sndm_music(), cmm_what(kind));
         return 0;
     }
     for (k = 0; k < 8; k++) host[k] = e->host[k];
@@ -34682,6 +34691,25 @@ static void sndm_line(char *s)
         sndm_n = ok && m >= 1 && m <= SNDM_MODES ? m : 0;
         return;
     }
+    if (n >= 4 && str_eq(f[0], "profile")) {  /* PAD-1908 */
+        p = f[1];
+        sndp_live = (pm_addr)number(&p, &ok);
+        if (!ok) sndp_live = 0;
+        sndp_live = setting_addr(sndp_live);
+        p = f[2];
+        m = (unsigned)number(&p, &ok);
+        sndp_n = ok && m >= 2 && m <= SNDM_PROFILES ? m : 0;
+        p = f[3];
+        m = (unsigned)number(&p, &ok);
+        sndp_nm = ok && m >= 1 && m <= SNDM_MODES ? m : 1;
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "pforce")) {   /* PAD-1908: a proof's profile, whatever the setting says */
+        p = f[1];
+        m = (unsigned)number(&p, &ok);
+        sndp_force = ok && m >= 1 && m <= SNDM_PROFILES ? m : 0;
+        return;
+    }
     if (n >= 2 && str_eq(f[0], "force")) {
         p = f[1];
         m = (unsigned)number(&p, &ok);
@@ -34771,7 +34799,7 @@ static void sndm_line(char *s)
         m = (unsigned)number(&p, &ok);
         if (n_msw >= MSW_MAX) { sndm_dropped++; return; }
         w = &msw[n_msw];
-        if (!ok || m < 2 || m > SNDM_MODES || !key_hex(f[2], w->stock) || !key_hex(f[3], w->ours)) { sndm_bad++; return; }
+        if (!ok || m < 2 || m > SNDM_COMBINED || !key_hex(f[2], w->stock) || !key_hex(f[3], w->ours)) { sndm_bad++; return; }
         w->mode = (unsigned char)m;
         w->said = 0;
         n_msw++;
@@ -34791,7 +34819,7 @@ static void sndm_line(char *s)
     e = &sndm[n_sndm];
     p = f[1];
     m = (unsigned)number(&p, &ok);
-    if (!ok || m < 2 || m > SNDM_MODES) { sndm_bad++; return; }
+    if (!ok || m < 2 || m > SNDM_COMBINED) { sndm_bad++; return; }
     p = f[2];
     e->id = (unsigned)number(&p, &ok);
     if (!ok) { sndm_bad++; return; }
@@ -34822,7 +34850,7 @@ static int sndm_read(void)
 
 /* the mode the operator's setting says now: 1..n, else 1 (a value the game never wrote, a store
  * from another card) */
-static unsigned sndm_mode(void)
+static unsigned sndm_music(void)
 {
     unsigned v;
     if (sndm_force) return sndm_force;
@@ -34831,10 +34859,36 @@ static unsigned sndm_mode(void)
     return v >= 1 && v <= sndm_n ? v : 1;
 }
 
+/* PAD-1908: the AUDIO PROFILE the operator's setting says now: 1..profiles, else 1 */
+static unsigned sndp_profile(void)
+{
+    unsigned v;
+    if (sndp_n < 2) return 1;
+    if (sndp_force) return sndp_force <= sndp_n ? sndp_force : 1;
+    if (!sndp_live) return 1;
+    v = *(volatile const unsigned *)(unsigned long)sndp_live;
+    return v >= 1 && v <= sndp_n ? v : 1;
+}
+
+/* the sounds' mode now: the music mode, in the audio profile's numbers (PAD-1908; profile 1: the music mode) */
+static unsigned sndm_mode(void)
+{
+    return (sndp_profile() - 1) * sndp_nm + sndm_music();
+}
+
+/* PAD-1908: the mode a sound falls back to when *m* has none of its own: the profile's own sound (its mode 1), or 0 */
+static unsigned sndm_own(unsigned m)
+{
+    unsigned p;
+    if (sndp_n < 2 || sndp_nm < 2 || m <= sndp_nm) return 0;
+    p = (m - 1) / sndp_nm;
+    return m != p * sndp_nm + 1 ? p * sndp_nm + 1 : 0;
+}
+
 /* PAD-1637: the MUSIC MODE for the modes' own sounds (mode_file.c picks a music mode's own carriers at a start) */
 unsigned pm_music_mode(void)
 {
-    return sndm_mode();
+    return sndm_music();
 }
 
 /* get_asset_descriptor(id, out), wrapped: the game's own first, then mode m's bytes for the asset */
@@ -34851,6 +34905,9 @@ static unsigned sndm_resolve(unsigned id, unsigned *out)
     if (m < 2) return d;
     for (i = 0; i < n_sndm; i++)
         if (sndm[i].id == id && sndm[i].mode == m) { e = &sndm[i]; break; }
+    if (!e && sndm_own(m))                    /* PAD-1908: the profile's own sound */
+        for (i = 0; i < n_sndm; i++)
+            if (sndm[i].id == id && sndm[i].mode == sndm_own(m)) { e = &sndm[i]; break; }
     if (!e) return d;
     if (!e->said) {
         e->said = 1;
@@ -35108,6 +35165,9 @@ static int msw_lookup(pm_reg *r)
             m, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
     }
     if (m < 2) return 0;
+    for (i = 0; i < n_msw && !(msw[i].mode == m && key_is(k, msw[i].stock)); i++) ;
+    if (i == n_msw && sndm_own(m))            /* PAD-1908: the profile's own sound */
+        m = sndm_own(m);
     for (i = 0; i < n_msw; i++)
         if (msw[i].mode == m && key_is(k, msw[i].stock)) {
             if (!msw[i].said) {
@@ -35207,6 +35267,9 @@ static unsigned bsid_now(unsigned id, unsigned m)
     if (i == n_bsid)
         for (i = 0; i < n_bsid; i++)
             if (bsid[i].id == id && bsid[i].mode && bsid[i].mode == m && !bsid[i].turn) break;
+    if (i == n_bsid && sndm_own(m))           /* PAD-1908: the profile's own sound */
+        for (i = 0; i < n_bsid; i++)
+            if (bsid[i].id == id && bsid[i].mode == sndm_own(m) && !bsid[i].turn) break;
     if (i == n_bsid)
         for (i = 0; i < n_bsid; i++)
             if (bsid[i].id == id && !bsid[i].mode && bsid[i].turn && sndt[bsid[i].t].pick + 1u == bsid[i].turn)
@@ -35363,6 +35426,14 @@ static void sndm_arm(void)
             sndm_live);
         sndm_live = 0;
     }
+    if (sndp_live && !maps_has(sndp_live, 4, MAP_R)) {   /* PAD-1908 */
+        say("audio profiles: the setting's value at 0x%08" PMA " is not in the game's memory - profile 1 plays", sndp_live);
+        sndp_live = 0;
+    }
+    if (sndp_n >= 2)
+        say("audio profiles: %u profile(s) over %u music mode(s), the setting at 0x%08" PMA " (now %u)%s", sndp_n,
+            sndp_nm, sndp_live, sndp_live ? *(volatile const unsigned *)(unsigned long)sndp_live : 0,
+            sndp_force ? " - FORCED by the file" : "");
     sndt_arm();                               /* PAD-565: the files in turn need no resolver */
     blist_arm();                              /* PAD-608: nor do the files in a sound bank */
     att_arm();                                /* PAD-641: nor the flipper buttons' sounds in attract */

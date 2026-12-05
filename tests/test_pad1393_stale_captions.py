@@ -105,7 +105,8 @@ def test_the_panel_unticks_music_mode_and_image_set(tmp_path):
                                     "slots": {"audio/idx2095 - music - x.wav": {"2": "a.wav"}}},
                    SV.STAGED_KEY: {"names": ["Standard", "Dark"], "scenes": {scene: {"2": {"card": True}}}}}, f)
     assert SM.wanted(p) == []                               # round 3: both start unticked
-    assert {w[0] for w in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET}
+    assert {w[0] for w in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET,
+                                                          MS.gain_key(2)}     # PAD-1909: mode 2 has files
     SM.save(p, {"order": [], "on": ["music_mode", "image_set"]})
     assert {w[0] for w in SM.wanted(p)} == {MS.MUSIC_MODE, MS.IMAGE_SET}
     with web_app(tmp_path / "app") as w:
@@ -132,7 +133,7 @@ def test_the_panel_unticks_music_mode_and_image_set(tmp_path):
         assert r["image_set"]["note"].startswith("Not on the card")
         assert not r["music_mode"]["on"] and r["music_mode"]["note"].startswith("Not on the card")
         assert SM.wanted(p) == []                           # the Write (and the menu page) leave both out
-        assert {x[0] for x in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET}
+        assert {x[0] for x in SM.wanted(p, honour_off=False)} == {MS.MUSIC_MODE, MS.IMAGE_SET, MS.gain_key(2)}
         assert SMo.load(p).count == 2 and SV.load(p)        # the settings themselves are kept
         assert w.call("svcmenu.set_row", "music_mode", True)
         w.drain()
@@ -146,7 +147,7 @@ def test_the_on_list_keeps_the_order_and_only_known_keys(tmp_path):
     assert SM.off_keys(p) == set(SM.OFF_KEYS)               # round 3: everything off until ticked
     SM.save(p, {"order": ["handicap"], "on": ["image_set", "handicap", "bogus"]})
     assert SM.load(p) == {"order": ["handicap"], "on": ["image_set"], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}, "cleared": False}
-    assert SM.off_keys(p) == {"music_mode", "edition"}
+    assert SM.off_keys(p) == {"music_mode", "edition", "audio_profile"}     # PAD-1908: AUDIO PROFILE too
     SM.save(p, {"order": [], "on": []})
     assert SM.load(p) == {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {}, "roots": {}, "cleared": False}
 

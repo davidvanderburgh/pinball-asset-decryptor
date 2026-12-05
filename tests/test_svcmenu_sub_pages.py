@@ -728,3 +728,23 @@ def test_more_settings_still_wins_when_it_holds_them_all(monkeypatch):
     assert not on_pages and len(shared) == 5 and not refused                # EDITION keeps a row of its own
     _k, on_pages, shared, refused = _overflow(t, monkeypatch, 12, free=1, new=0)
     assert len(on_pages) == 4 and not shared and len(refused) == 8
+
+
+def test_a_folder_whose_third_setting_is_the_flipper_seconds(tmp_path):
+    """Simon (2026-12-05, a Heisei project): "the Custom Code folder is not storing the name" - the card got one flat
+    Special Settings page. BOOT MENU VIA FLIPPER was the only setting third in any folder; its every-second values (121)
+    went on the spare row itself, more than a row may offer, and the whole layout was refused."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    p = _project(tmp_path, {"service_menu": {"on": ["boot_show", "boot_timer", "boot_flip"], "pages": [
+        {"id": "cc", "name": "Custom Code", "keys": [], "under": "machine"},
+        {"id": "look", "name": "Look & Sound", "keys": ["music_mode", "image_set"], "in": "cc"},
+        {"id": "boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "in": "cc"}]}})
+    jobs = SM.arrange(p, [E._MusicModeMenu(2, ["A", "B"], _log), E._ImageSetMenu(["N", "D"], _log),
+                          E._BootShowMenu(_log), E._BootTimerMenu(_log), E._BootFlipMenu(_log)])
+    st, _writes, _cat, refused = MS.plan_many(t, [j.wanted() for j in jobs])
+    assert not refused
+    by = {s.key: s for s in st}
+    assert by["boot_flip"].where == "Adjustments > Machine Settings > Custom Code > Boot Menu"
+    assert by["music_mode"].where == "Adjustments > Machine Settings > Custom Code > Look & Sound"
+    assert all(s.values <= MS.VALUES_CEILING for s in st if MS.is_slot(s))

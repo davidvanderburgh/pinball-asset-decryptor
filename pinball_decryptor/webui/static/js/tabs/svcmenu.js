@@ -32,6 +32,7 @@ const GOTO = {
   music_gain_6: { tab: "audio", sel: ".aud-card" },
   music_gain_7: { tab: "audio", sel: ".aud-card" },
   music_gain_8: { tab: "audio", sel: ".aud-card" },
+  audio_profile: { tab: "audio", sel: ".aud-profiles" },
   edition: { tab: "write", sel: ".goto-editions" },
   brightness: { tab: "write", sel: ".goto-picture" },
   saved_progress: { tab: "modes", sel: ".modes-list" },
@@ -251,6 +252,7 @@ const ROOT_COLOUR = "#f0f0f0";
 const SET_UP_WHERE = {
   edition: "name the editions on the Write tab (Name the editions...)",
   music_mode: "give a sound more than one music choice on the Audio tab",
+  audio_profile: "add a second audio profile at the top of the Audio tab",
   image_set: "make themes on the Images tab (Themes, under Advanced)",
   online_coop: "set up online co-op on the Network tab",
   saved_progress: "it follows a project that saves progress between games",
@@ -829,8 +831,12 @@ function MenuMap({ lay, onOpen }) {
           title="Scroll down to the machine screen below: the menu as the operator will see it">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("svcmenu.auto_pages"); }}
           title="Lays out the settings you have switched on the way the example layout does. Your names for them stay.">Automatic layout<//>
-        <${Button} size="sm" kind="ghost" icon="list" onClick=${() => { remember(); call("svcmenu.example_pages"); }}
-          title=${"Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
+        ${/* Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border
+             please. User needs to be aware it isnt really the best idea" */ ""}
+        <${Button} size="sm" kind="ghost" icon="list" cls=${lay.example ? "sm-example-on" : ""}
+          onClick=${() => { remember(); call("svcmenu.example_pages"); }}
+          title=${(lay.example ? "The menu is laid out as the example now. It is only an example: arrange it for your own card before a Write.\n\n" : "")
+            + "Puts every setting into an example layout, so you can see the whole menu.\nNothing is switched on or off: a setting that isn't set up shows as a stand-in and does nothing."}>Example layout<//>
         ${/* Simon (2026-12-03): "we had better have a 'Clear' button" */ ""}
         <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("svcmenu.clear_pages"); }}
           title=${"Removes every folder and takes every setting off the map, back to the Settings panel.\nNames, values and what is switched on stay. Undo puts it back."}>Clear<//>

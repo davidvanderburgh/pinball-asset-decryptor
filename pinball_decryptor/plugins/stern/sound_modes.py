@@ -355,6 +355,12 @@ class Modes:
     aclip_rel: str = ""
     aclip_plan: dict = field(default_factory=dict)
     aclip_banked: dict = field(default_factory=dict)   # PAD-1797: {host idx: its sound bank entry}
+    #: PAD-1908: a build's audio profiles (:mod:`.audio_profiles`, :func:`.audio_profiles.expand`): the card's own
+    #: music modes before the profiles' sounds joined :attr:`slots` as combined modes (-1: not expanded), how many
+    #: profiles it carries (0: none) and their names (never saved)
+    music_n: int = -1
+    profile_n: int = 0
+    profile_names: list = field(default_factory=list)
 
     @property
     def coop(self):
@@ -366,18 +372,43 @@ class Modes:
     def any(self):
         """Whether a build has anything of these to carry: a music mode, a sound in turn or a
         sound for the flipper buttons in attract (PAD-945: or a sound on a shot in a game mode)."""
-        return bool(self.count or self.turns or self.attract or self.jukebox or self.shots or self.coop or self.speak
-                    or self.aclips)
+        return bool(self.count or self.slots or self.turns or self.attract or self.jukebox or self.shots or self.coop
+                    or self.speak or self.aclips)
 
     @property
     def count(self):
-        """How many modes the card offers: the highest mode a file is set for (2 or more), else 0."""
+        """How many modes the card offers: the highest mode a file is set for (2 or more), else 0
+        (PAD-1908: once a build's audio profiles joined the slots, the music modes before them)."""
+        if self.music_n >= 0:
+            return self.music_n
         top = max((m for files in self.slots.values() for m in files), default=0)
         top = max([top, int(self.coop_top or 0), int(self.own_top or 0)]
                   + [int(m) for _r, m, _f in self.coop_modes])   # PAD-1637: co-op's and the game modes' own
         return top if top >= 2 else 0
 
+    @property
+    def swaps(self):
+        """PAD-1908: whether the card swaps sounds by a setting: MUSIC MODE's, or AUDIO PROFILE's."""
+        return bool(self.count or (self.profile_n > 1 and self.slots))
+
+    def profile_of(self, mode):
+        """PAD-1908: ``(profile, music mode)`` of a mode a build's audio profiles added (a combined mode, or a music
+        mode's own file in turn of one), else ``None``."""
+        m = int(mode)
+        if is_mode_turn(m):
+            m = mode_turn_of(m)[0]
+        n = max(self.count, 1)
+        if self.profile_n < 2 or not n < m < TURN_BASE:
+            return None
+        return (m - 1) // n + 1, (m - 1) % n + 1
+
     def name(self, mode):
+        pm = self.profile_of(mode) if not is_mode_turn(mode) else None
+        if pm:
+            p, m = pm
+            names = self.profile_names or []
+            pn = names[p - 1] if 0 < p <= len(names) else "Profile %s" % chr(ord("A") + p - 1)
+            return "%s, audio profile %d %s" % (self.name(m), p, pn) if self.count else "audio profile %d %s" % (p, pn)
         if is_juke(mode):
             return "jukebox"
         if is_shot(mode):
@@ -553,7 +584,7 @@ def only_in_music_mode(mode):
         m = mode_turn_of(m)[0]
     elif _is_coop_mm(m):
         m = coop_music_mode(m)
-    return m if 2 <= m <= MAX_MODES else None
+    return m if 2 <= m < TURN_BASE else None     # PAD-1908: an audio profile's combined mode too
 
 
 def gain_mode_of(mode):
@@ -707,6 +738,27 @@ def turn_of(mode):
     return int(mode) - TURN_BASE
 
 
+#: PAD-1908: the build's audio profiles while it logs, ``(music modes, profiles)``, else None. :func:`load` clears it at
+#: a build's start and :func:`.audio_profiles.expand` sets it, so the log lines below name a profile's record by its
+#: AUDIO PROFILE and MUSIC MODE values, not by the combined mode the runtime swaps by.
+PROFILE_LAYOUT = None
+
+
+def _in_profile(mode):
+    """PAD-1908: ``(profile, music mode)`` of a plain *mode* a build's audio profiles added, else None."""
+    lay = PROFILE_LAYOUT
+    if not lay:
+        return None
+    n, np_ = max(int(lay[0]), 1), int(lay[1])
+    m = int(mode)
+    p = (m - 1) // n + 1
+    return (p, (m - 1) % n + 1) if 2 <= p <= np_ and m < TURN_BASE else None
+
+
+def _profile_when(p, m):
+    return "while AUDIO PROFILE is %d" % p + (" and MUSIC MODE is %d" % m if m > 1 else "")
+
+
 def who(mode):
     """The log lines' heading for a file built under *mode*."""
     if is_intro(mode):
@@ -744,9 +796,16 @@ def what(rel, mode, name=""):
         return "flipper sound %d" % attract_of(mode)
     if is_mode_turn(mode):
         m, k = mode_turn_of(mode)
+        pm = _in_profile(m)
+        if pm:
+            return "%s's file %d in turn for audio profile %d, music mode %d" % (base, k, pm[0], pm[1])
         return "%s's mode %d file %d in turn" % (base, m, k)
     if is_turn(mode):
         return "%s's file %d in turn" % (base, turn_of(mode))
+    pm = _in_profile(mode)
+    if pm:
+        return ("%s's file for music mode %d (%s)" % (base, pm[1], name) if pm[1] > 1
+                else "%s's own sound (%s)" % (base, name or "audio profile %d" % pm[0]))
     return "%s's file for mode %d (%s)" % (base, mode, name or default_name(mode))
 
 
@@ -768,9 +827,15 @@ def tag(rel, mode):
             return "the silence for the game's own sound at a flipper button press in attract"
         return "flipper sound %d in attract" % attract_of(mode)
     if is_mode_turn(mode):
+        pm = _in_profile(mode_turn_of(mode)[0])
+        if pm:
+            return "%s (audio profile %d, mode %d, file %d in turn)" % ((base,) + pm + (mode_turn_of(mode)[1],))
         return "%s (mode %d, file %d in turn)" % ((base,) + mode_turn_of(mode))
     if is_turn(mode):
         return "%s (file %d in turn)" % (base, turn_of(mode))
+    pm = _in_profile(mode)
+    if pm:
+        return "%s (audio profile %d, mode %d)" % ((base,) + pm)
     return "%s (mode %d)" % (base, int(mode))
 
 
@@ -798,9 +863,15 @@ def when(mode):
             return "in place of the game's own sound at a flipper button press in attract"
         return "at a flipper button press in attract (sound %d)" % attract_of(mode)
     if is_mode_turn(mode):
+        pm = _in_profile(mode_turn_of(mode)[0])
+        if pm:
+            return "%s, at its turn (file %d)" % (_profile_when(*pm), mode_turn_of(mode)[1])
         return "while MUSIC MODE is %d, at its turn (file %d)" % mode_turn_of(mode)
     if is_turn(mode):
         return "at its turn (file %d)" % turn_of(mode)
+    pm = _in_profile(mode)
+    if pm:
+        return _profile_when(*pm)
     return "while MUSIC MODE is %d" % int(mode)
 
 
@@ -836,7 +907,7 @@ def eq_key(mode):
         return "m%dt%d" % (m, k)
     if TURN_BASE < mode < ATTRACT_BASE:
         return "t%d" % (mode - TURN_BASE)
-    if 2 <= mode <= MAX_MODES:
+    if 2 <= mode < TURN_BASE:                   # PAD-1908: and an audio profile's (a combined mode)
         return str(mode)
     return ""
 
@@ -1095,6 +1166,8 @@ def clean_shots(raw):
 
 def load(project):
     """The project's music modes (a :class:`Modes`; empty when it has none)."""
+    global PROFILE_LAYOUT
+    PROFILE_LAYOUT = None                               # PAD-1908: a build starts with no profiles of its own
     if not project:
         return Modes()
     from ...core import staged_changes
@@ -1582,7 +1655,7 @@ def cut(wav, frames, out_dir=None):
 
 # ---- the runtime's table ------------------------------------------------------------------------
 def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(), randoms=(),
-             attract=None, jukebox=None, shots=None, intro=None, speak=None, aclips=None):
+             attract=None, jukebox=None, shots=None, intro=None, speak=None, aclips=None, profile=None):
     """``sounds.cfg``: *live* the setting's value address, *count* the modes (0: no MUSIC MODE,
     the card has sounds in turn only), *sounds* ``[(mode, sound id, descriptor bytes)]`` (a
     *only* when the card carries no modes, *turns* ``[(k, slot key, file k's key)]`` the sounds in
@@ -1615,12 +1688,15 @@ def cfg_text(live, count, sounds, only, record=(), turns=(), bsids=(), tsids=(),
     key, ms)``, the co-op awards ceremony's music on the same carrier: a ``ccer`` line. PAD-1611: its ``select``
     ``(record key, ms)``, the character select's music on the same carrier: a ``cselm`` line. PAD-1637: its
     ``by_mode`` ``[(role, music mode, record key, ms)]``, a co-op sound's own file in a music mode 2..: its line with
-    the mode as a last field."""
+    the mode as a last field. PAD-1908: *profile* ``(live, profiles, music modes)``, AUDIO PROFILE's value address:
+    a ``profile`` line (the runtime's sounds play the combined mode of :mod:`.audio_profiles`)."""
     lines = ["# PAD-494 music modes: the operator's MUSIC MODE picks which descriptor each sound id plays"]
     if only:
         lines.append("only")
     if count:
         lines.append("setting\t0x%08x\t%d" % (int(live), int(count)))
+    if profile:
+        lines.append("profile\t0x%08x\t%d\t%d" % tuple(int(v) for v in profile))
     for mode, sid, desc in sounds:
         lines.append("sound\t%d\t%d\t%s" % (int(mode), int(sid), bytes(desc).hex()))
     for k, slot, host in turns:
@@ -1756,6 +1832,8 @@ def card_record(modes, used):
         if not u.get("lines"):
             continue
         m = int(u["mode"])
+        if modes.profile_of(m):                     # PAD-1908: an audio profile's sound: the project's settings
+            continue                                # make it again, and an extract would read it as a music mode
         if is_intro(m) or is_speak(m) or is_aclip(m):   # PAD-1114: it comes from the intro video, kept by co-op's
             continue                                # own (PAD-1589: the spoken words, made by every Write; PAD-1747: the
             #                                         attract items' sounds, kept by the attract record)

@@ -528,7 +528,7 @@ def defaults_of(project):
     (:func:`modpack.project_extras`), the ones the record has already left out."""
     from . import modpack
     skip = {"sound_modes", "video_variants", "attract_items", "replacement_names",
-            "audio_levels", "audio_eq"}
+            "audio_levels", "audio_eq", "audio_profiles"}
     return {k: v for k, v in modpack.project_extras(project).items() if k not in skip}
 
 

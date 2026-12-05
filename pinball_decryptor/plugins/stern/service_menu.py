@@ -51,6 +51,10 @@ def wanted(project, honour_off=True):
             jobs += E._music_gain_jobs(project, modes, log, every=not honour_off)   # PAD-1909: MODE n LOUDNESS
     except Exception:                                   # noqa: BLE001 - no music modes then
         pass
+    from . import audio_profiles as APr                 # PAD-1908: AUDIO PROFILE, when the project has profiles
+    prof = APr.load(project)
+    if prof:
+        jobs.append(E._AudioProfileMenu(APr.menu_names(prof), log))
     try:
         names = Ed.load(project)
         if Ed.count(names) and not Ed.title_refusal(Ed.project_title(project, probe=True)):
@@ -105,7 +109,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
@@ -207,7 +211,7 @@ STAGED_KEY = "service_menu"
 #: Round 3 (DragonRR: "Everything should be unchecked by default - this is important"): these rows start unticked: a
 #: setting of them goes on the card only once the owner ticks its row (the sidecar's "on" list). The round-2 "off"
 #: list is read no more: everything is off until ticked.
-OFF_KEYS = ("music_mode", "edition", "image_set")
+OFF_KEYS = ("music_mode", "edition", "image_set", "audio_profile")     # PAD-1908: AUDIO PROFILE too
 #: Simon (2026-11-25): BOOT MENU FLIPPER (:mod:`.boot_flip`) is ticked here too, and only here: it needs nothing in the
 #: project, so a ticked row is the real setting (never a placeholder) and an unticked one is not on the card
 FLIP_KEY = "boot_flip"
@@ -271,7 +275,7 @@ SPECIAL_ID = "special"
 #: folder takes the game's rows a page (two on Godzilla 1.16); more go on a sub-folder "<name> 2"
 DEFAULT_HOME = ("edition",)
 DEFAULT_FOLDERS = (
-    ("Look & Sound", ("image_set", "music_mode"), (("Picture", ("brightness", "contrast", "saturation")),)),
+    ("Look & Sound", ("image_set", "music_mode", "audio_profile"), (("Picture", ("brightness", "contrast", "saturation")),)),
     ("Players", ("handicap", "saved_progress", "prolonged_comp"), ()),
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
@@ -287,24 +291,28 @@ DEFAULT_FOLDERS = (
 #: Simon made on Godzilla 1.16, as he left it - folders in this order (a folder's place among the folders beside it is
 #: its order here) and his names for three settings. Example layout shows it whole; Automatic lays the switched-on
 #: settings out the same way (:func:`auto_layout`)
+#: Simon (2026-12-05: "example should use the saved file 'Service menu layout.json' which has some example folders
+#: setup in silly places to make sure users know they can do that"): his saved layout - a folder under Adjustments,
+#: an empty one beside Custom Code under Machine Settings, and Saved Progress and Edition on Machine Settings itself
 EXAMPLE_LAYOUT = {
-    "machine": [],
+    "machine": ["saved_progress", "edition"],
     "pages": [
-        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode"], "under": "machine", "in": "x_cc"},
-        {"id": "x_players", "name": "Player Settings", "keys": ["handicap", "prolonged_comp"], "under": "machine",
-         "in": "x_cc"},
-        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop", "video_modes"], "under": "machine",
-         "in": "x_cc"},
+        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode", "audio_profile"],
+         "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Players", "keys": ["handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
+        {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
         {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
          "in": "x_alt"},
+        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
+         "in": "x_cc"},
         {"id": "x_boot", "name": "Boot Menu", "keys": ["boot_show", "boot_timer", "boot_flip"], "under": "machine",
          "in": "x_cc"},
         {"id": "x_extras", "name": "Extras", "keys": ["game_history"], "under": "machine", "in": "x_cc"},
         {"id": "x_alto", "name": "Alt. Mode Options", "keys": ["alt_avail", "alt_pick", "alt_style"], "under": "machine",
          "in": "x_alt"},
-        {"id": "x_cc", "name": "Custom Code", "keys": ["saved_progress", "edition"], "under": "machine"},
-        {"id": "x_access", "name": "Accessibility", "keys": ["colour_blind", "spoken_scores"], "under": "machine",
-         "in": "x_cc"},
+        {"id": "x_adjust", "name": "Just a folder here", "keys": ["video_modes"], "under": "adjust"},
+        {"id": "x_cc", "name": "Custom Code", "keys": [], "under": "machine"},
+        {"id": "x_another", "name": "Another folder here", "keys": [], "under": "machine"},
     ],
     "names": {"coop_awards": "CO-OP/Teams Awards", "alt_avail": "Alt. Modes Available",
               "coop_pick_time": "Character Pick Timer"},
@@ -432,6 +440,31 @@ def _clean_name(text, most):
     """*text* as a menu can show it: printable ASCII, single spaces, at most *most* characters."""
     text = "".join(c if 32 <= ord(c) < 127 else " " for c in str(text or ""))
     return " ".join(text.split())[:most].strip()
+
+
+def layout_shape(data):
+    """Simon (2026-12-05): a layout's folders and settings as a comparable value - each folder's name, where it hangs
+    (its parent folder's name, else Machine Settings / Adjustments) and its settings, in order; ids left out."""
+    pages = data.get("pages") or []
+    by_id = {p.get("id"): p for p in pages}
+    folders = tuple((p.get("name"), p.get("under", "custom"), (by_id.get(p.get("in")) or {}).get("name"),
+                     tuple(p.get("keys") or ())) for p in pages)
+    return folders, tuple(data.get("machine") or ()), tuple(data.get("home") or ())
+
+
+def untouched(project):
+    """Simon (2026-12-05): True when the project's Service menu was never laid out, ticked or cleared (the Service menu
+    tab then starts it on the Example layout)."""
+    if not project:
+        return False
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: leave it alone
+        return False
+    if not isinstance(raw, dict):
+        return raw is None
+    return not (any(k in raw for k in ("pages", "home", "machine", "cleared")) or raw.get("on") or raw.get("coop"))
 
 
 def load(project):

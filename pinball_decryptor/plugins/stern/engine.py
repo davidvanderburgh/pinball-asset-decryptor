@@ -10428,6 +10428,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # music modes' files (sound_modes_cfg); without it they are not played
         music_menu = (_MusicModeMenu(sound_modes.count, sound_modes.menu_names(),
                                      log) if sound_modes_cfg and sound_modes.count else None)
+        # PAD-1908: AUDIO PROFILE beside it, once the card's sounds carry the profiles' (a profile line in sounds.cfg)
+        profile_menu = (_AudioProfileMenu(sound_modes.profile_names, log)
+                        if sound_modes_cfg and _profile_in(sound_modes_cfg) else None)
         # PAD-495: EDITION beside it, one category table for both
         edition_menu = _EditionMenu(len(editions), editions, log) if editions else None
         # PAD-537: the picture settings take the spare settings those two leave
@@ -10490,7 +10493,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
-            for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, edition_menu, image_menu,
+            for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus,
                                                                           hand_menu, cvd_menu, spk_menu, saved_menu,
@@ -10501,15 +10504,17 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     online_menu = _ph
                 elif _ph.KEY in _SvM.EXTRA_KEYS:        # Simon (2026-12-03): before awards / a pick are set up
                     extra_menus.append(_ph)
-                elif _ph.KEY not in ("music_mode", "edition", "image_set"):
+                elif _ph.KEY not in ("music_mode", "audio_profile", "edition", "image_set"):
                     standin_menus.append(_ph)           # Simon (2026-12-03): the map's stand-ins
                 elif _ph.KEY == "music_mode":
                     music_menu = _ph
+                elif _ph.KEY == "audio_profile":
+                    profile_menu = _ph
                 elif _ph.KEY == "edition":
                     edition_menu = _ph
                 else:
                     image_menu = _ph
-        _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, edition_menu, *picture_menus, coop_menu, *alt_menus,
+        _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, *extra_menus,
@@ -10591,6 +10596,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if music_menu is not None and music_menu.ok and sound_modes_cfg:
                 _point_sounds_cfg(sound_modes_cfg, music_menu.setting.live)
                 _point_gain_lines(sound_modes_cfg, gain_menus, _room_by_sid(sound_mode_used, _room))      # PAD-1909: the loudness rows' live values
+            if profile_menu is not None and not profile_menu.placeholder and sound_modes_cfg:
+                # PAD-1908: AUDIO PROFILE's address; no row, no profile line (profile 1 plays)
+                _point_profile_cfg(sound_modes_cfg, profile_menu.setting.live if profile_menu.ok else None)
             # PAD-537: the rows that went in, and the runtime's table for them
             picture_cfg = _picture_cfg(picture_menus, grown_text,
                                        not (mode_list or code_list),
@@ -12354,6 +12362,20 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
             "mode: every sound plays its own. Tick its row there to put it on the card.", "info")
         modes.slots, modes.levels = {}, {}
         modes.mode_turns, modes.mode_random, modes.mode_turn_levels = {}, {}, {}
+    # PAD-1908: the audio profiles' sounds, as combined modes after the music modes (AUDIO PROFILE picks among them)
+    from . import audio_profiles as _APr
+    if "audio_profile" in _SvM.off_keys(assets_dir):
+        modes.music_n = modes.count
+        if _APr.load(assets_dir):
+            log("Audio profiles: AUDIO PROFILE is not ticked on the Service menu tab, so this card carries profile 1 "
+                "only. Tick its row there to put the others on the card.", "info")
+    else:
+        from ...core import staged_changes as _stc
+        try:
+            _staged_ap = _stc.load(assets_dir)
+        except Exception:                               # noqa: BLE001 - an unreadable sidecar: no profiles
+            _staged_ap = {}
+        _APr.expand(modes, _staged_ap if isinstance(_staged_ap, dict) else {}, assets_dir, log)
     box = _JB.load(assets_dir)                 # PAD-685: the jukebox rides the same road
     if box.any:
         modes.jukebox = [s.audio for s in box.songs]
@@ -12455,7 +12477,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
                 modes.aclips = []
                 if not modes.any:
                     return None, None
-        why = _SMo.title_refusal(prof) if modes.count else ""
+        why = _SMo.title_refusal(prof) if modes.swaps else ""     # PAD-1908: or the audio profiles
         if why and (modes.attract or modes.shots or modes.coop or modes.speak or modes.aclips) and not modes.turns:
             log("Music modes: %d file(s) for the other music modes are left out of this build: %s."
                 % (len(modes.files()), why.rstrip(".")), "warning")
@@ -12499,7 +12521,7 @@ def _sound_modes_for_build(assets_dir, dest_is_device, log, ext4_available=None)
         return None, None
     if modes.count:
         log("Found %d file(s) for %d music modes (%s)." % (
-            sum(map(len, modes.slots.values())), modes.count,
+            sum(1 for by in modes.slots.values() for m in by if m <= modes.count), modes.count,
             ", ".join("%d %s" % (m, modes.name(m)) for m in range(1, modes.count + 1))), "info")
         _mt = [(rel, m, len(f)) for rel, by in sorted(modes.mode_turns.items())
                for m, f in sorted(by.items())]
@@ -13355,6 +13377,33 @@ class _ImageSetMenu(_MusicModeMenu):
                  "left out of this card." % self.why, "warning")
 
 
+class _AudioProfileMenu(_MusicModeMenu):
+    """PAD-1908: AUDIO PROFILE in the game's own service menu (:mod:`.audio_profiles`): which of the project's audio
+    profiles (each sound's loudness and EQ) plays, 1 to n by the profiles' names, 1 to start with. Without it the card
+    plays profile 1."""
+
+    KEY = "audio_profile"
+
+    def __init__(self, names, log):
+        super().__init__(len(names), names, log)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Audio profiles: AUDIO PROFILE is in the operator menu (%s), values 1 to %d, its help line \"%s\"."
+                 % (self.setting.where, self.count, self.setting.help), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Audio profiles: AUDIO PROFILE could not be added to the operator menu (%s), so this card plays "
+                 "profile 1 only." % self.why, "warning")
+
+
 class _SavedProgressMenu(_MusicModeMenu):
     """PAD-1402: SAVED PROGRESS in the game's own service menu (:mod:`.saved_progress`): 1 Keep, 2 Clear. Its default is
     Clear, so a factory reset clears the modes' saved progress along with the game's own settings; the mode runtime
@@ -13809,6 +13858,32 @@ def _point_sounds_cfg(path, live):
             lines[k] = "setting\t0x%08x\t%s" % (int(live), parts[2])
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
+
+
+def _profile_in(path):
+    """PAD-1908: whether the music modes' ``sounds.cfg`` *path* carries the audio profiles (a ``profile`` line)."""
+    try:
+        with open(_lp(path), encoding="utf-8") as f:
+            return any(line.startswith("profile\t") for line in f)
+    except OSError:
+        return False
+
+
+def _point_profile_cfg(path, live):
+    """PAD-1908: the ``profile`` line of ``sounds.cfg`` *path* reading AUDIO PROFILE at *live*, the address the menu
+    gave it; *live* None (no row on the card) drops the line, so the card plays profile 1."""
+    with open(_lp(path), encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    out = []
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) == 4 and parts[0] == "profile":
+            if live is None:
+                continue
+            line = "profile\t0x%08x\t%s\t%s" % (int(live), parts[2], parts[3])
+        out.append(line)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(out))
 
 
 def _scenes_for_build(assets_dir, dest_is_device, log, ext4_available=None):
@@ -15117,7 +15192,9 @@ def _sound_modes_cfg(gr_path, staged, params, sites, used, modes, only, out_dir,
         f.write(_SMo.cfg_text(live, modes.count if sounds or bsids or coop_mm else 0, sounds, only,
                               turns=turns, bsids=bsids, tsids=tsids, randoms=randoms, attract=attract,
                               jukebox=jukebox, shots=shots, intro=intro, speak=speak, aclips=aclips,
-                              record=_SMo.card_record(modes, used + banked)))
+                              record=_SMo.card_record(modes, used + banked),
+                              profile=((0, modes.profile_n, max(modes.count, 1))      # PAD-1908: repointed later
+                                       if any(modes.profile_of(u["mode"]) for u in used + banked) else None)))
     return path
 
 

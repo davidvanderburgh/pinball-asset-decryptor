@@ -33,6 +33,10 @@ SETTINGS = (
     # PAD-1909 (DoomWalrus666): a loudness row for each music mode that has files (2..8; shown for the modes the
     # project has, named after the mode: GAIN_TIP)
 ) + tuple(("music_gain_%d" % _m, "Mode %d Loudness" % _m, "") for _m in range(2, 9)) + (
+    # PAD-1908: the profiles are made at the top of the Audio tab
+    ("audio_profile", "Audio Profile", "Lets the operator pick which audio profile plays: each profile has its own "
+                                       "loudness and EQ for the sounds. Make the profiles at the top of the Audio "
+                                       "tab. Profile 1 by default."),
     # Simon (2026-12-03): "Edition allows the operator to choose the image which boots by default when the machine is
     # turned on on a Multiboot SD card" - an editions card shows no boot menu, so the one chosen is the one that starts
     ("edition", "Edition", "Lets the operator choose which image a Multi-boot SD card starts when the machine is next "
@@ -114,6 +118,7 @@ PLACEHOLDER_NOTE = "Nothing set up yet: on the machine it shows 0, \"Not set up 
 #: PAD-1393 round 2: what an unticked row of :data:`.service_menu.OFF_KEYS` means for the card
 OFF_NOTES = {
     "music_mode": "Not on the card: each sound plays its usual music.",
+    "audio_profile": "Not on the card: every sound plays as profile 1 sets it.",
     "edition": "Not on the card.",
     "image_set": "Not on the card: the screens show the project's own pictures.",
 }
@@ -194,8 +199,20 @@ class ServiceMenuTab(TabService):
         out = []
         try:                                            # PAD-1393: the settings the project has, ticked or not
             got = SM.wanted(project, honour_off=False)
-        except Exception:                               # noqa: BLE001 - shown as off then
+        except Exception as e:                          # noqa: BLE001 - shown as off then
             got = []
+            # Simon (2026-12-05: "Yes, add logging"): once, just after a start, every setting showed "Not set up yet"
+            # (Music Mode, Handicap...) and nothing said why; the reason now goes in the log, once per reason
+            why = "%s: %s" % (type(e).__name__, e)
+            if why != getattr(self, "_settings_why", None):
+                self._settings_why = why
+                import traceback
+                where = traceback.extract_tb(e.__traceback__)[-1]
+                self.log("[service menu] could not read this project's settings, so they show as not set up "
+                         "(%s, at %s line %d). Read again may fix it." % (why, os.path.basename(where.filename),
+                                                                         where.lineno), "warning")
+        else:
+            self._settings_why = None
         has = {w[0] for w in got}
         info = {w[0]: w for w in got}
         mine = SM.load(project)
@@ -333,6 +350,15 @@ class ServiceMenuTab(TabService):
         if isinstance(lay, dict):
             lay = dict(lay, rev=rid)
         self.set(reading=False, why=why, menu=menu, layout=lay)
+        # Simon (2026-12-05: what to show when nothing is set: "Answer is Example", and "Rows are fine" - each setting
+        # whose feature is not set up goes on the card as a stand-in row): a project that never laid the menu out and has
+        # nothing switched on starts with the Example layout, once (Clear empties it for good)
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if (isinstance(lay, dict) and lay.get("on") and project and SM.untouched(project)
+                and not any(r.get("on") for r in (self.get("settings") or []))):
+            self.log("[service menu] nothing was set up yet, so the menu starts with the Example layout")
+            self.example_pages()
 
     # -- Simon (2026-12-02): "choose where things go on the service menu and be able to rename them within the
     # character limits you define" - the pages under Custom Code and the names, the owner's -------------------------
@@ -397,6 +423,9 @@ class ServiceMenuTab(TabService):
             labels.setdefault(k, k.capitalize())
         return {"on": bool(menu and (menu.get("sub_pages") or (menu.get("sub_count") or 0) > 0) and not menu.get("wide")),
                 "custom": bool(mine["pages"] or mine["home"] or mine["machine"]),
+                # Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border
+                # please. User needs to be aware it isnt really the best idea"
+                "example": _is_example(mine, rows, menu),
                 "pages": shown, "home": home, "machine": machine, "pool": pool, "unused": unused, "info": info,
                 "names": mine["names"],
                 "labels": labels,
@@ -912,6 +941,18 @@ def _switched_off(key, project):
     except Exception:                                   # noqa: BLE001 - the stand-in values then
         return None
     return None
+
+
+def _is_example(mine, rows, menu):
+    """Simon (2026-12-05): the map is laid out as Example layout lays it (:meth:`ServiceMenuTab.example_pages`) - the
+    same folders, nested the same way, holding the same settings. Names the owner gave the settings do not count."""
+    from ...plugins.stern import service_menu as SM
+    if not (mine["pages"] or mine["machine"]):
+        return False
+    keys = [x["key"] for x in rows if x["key"] in SM.STANDIN_OK]
+    most = _rows_a_folder({"rows_ed": (menu or {}).get("rows_ed"), "rows_no_ed": (menu or {}).get("rows_no_ed"),
+                           "rows_a_page": (menu or {}).get("rows_a_page")}, "edition" in keys)
+    return SM.layout_shape(mine) == SM.layout_shape(SM.example_layout(keys, most))
 
 
 def _rows_a_folder(lay, edition_in):

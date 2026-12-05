@@ -68,6 +68,8 @@ from .adjustments import (OFF_DEFAULT, OFF_MAX, OFF_MENU_HELP, OFF_MENU_LABEL, O
                           menu_label)
 
 MUSIC_MODE = "music_mode"
+#: PAD-1908: which of the project's audio profiles (:mod:`.audio_profiles`, loudness and EQ for each sound) plays: 1..n
+AUDIO_PROFILE = "audio_profile"
 #: PAD-495: which of a multi-boot card's editions of the game boots at the next power-up
 #: (tools/spike2_emu/codeselect reads it off the NVM mirror before the game starts)
 EDITION = "edition"
@@ -146,6 +148,7 @@ def gain_mode(key):
 #: sit on LCD/Lamp (11), beside the game's own LCD BRIGHTNESS.
 SETTINGS = {
     MUSIC_MODE: ("AD_GI_MAX_BRIGHTNESS", "MUSIC MODE", "Music Mode", 13),
+    AUDIO_PROFILE: (None, "AUDIO PROFILE", "Audio Profile", 13),         # PAD-1908
     EDITION: ("AD_LED_MAX_BRIGHTNESS", "EDITION", "Edition", 16),
     BRIGHTNESS: (None, "BRIGHTNESS", "Brightness", 11),
     CONTRAST: (None, "CONTRAST", "Contrast", 11),
@@ -1911,7 +1914,8 @@ PAGE_KINDS = (
     ("Players", "Handicap and the players' own settings", (HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
-    ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, IMAGE_SET, VIDEO_MODES,
+    ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,
+                                                                        VIDEO_MODES,
                                                                         SAVED_PROGRESS)),
 )
 #: the navigation stack (a std::deque of 28-byte entries {page, cursor, ...}) sits after the page nodes' vector:
@@ -2285,7 +2289,14 @@ def plan_pages(table, rows):
     for i in range(used):
         first = next(n for n, p in enumerate(placed) if len(p[2]) > i)
         part = [by[k] for p in placed for k in p[2][i:i + 1]]
-        tmpl = min(part, key=lambda e: e[1])
+        # Simon (2026-12-05, a Heisei project's folders all came out as one flat "Special Settings" page): BOOT MENU
+        # VIA FLIPPER was the only setting third in any folder, and its every-second values (121, the runtime turns
+        # the row to them) went on the spare row itself - more than a row may offer, so the whole layout was refused.
+        # The row is only a template the runtime turns, so it takes a setting that fits a row, else a plain 2 values.
+        fits = [e for e in part
+                if (1 if e[3].get("placeholder") else 2) <= int(e[1])
+                <= (MAX_VALUES if e[3].get("help_text") is None else VALUES_CEILING)]
+        tmpl = min(fits, key=lambda e: e[1]) if fits else (part[0][0], 2, (), {"default": 1})
         plan_rows.append((SLOT_KEYS[i], tmpl[1], tmpl[2], dict(tmpl[3], category=placed[first][0])))
     settings, writes, cat2, own_refused = _plan_rows(table, plan_rows)
     slot_st = [next((s for s in settings if s.key == SLOT_KEYS[i]), None) for i in range(used)]

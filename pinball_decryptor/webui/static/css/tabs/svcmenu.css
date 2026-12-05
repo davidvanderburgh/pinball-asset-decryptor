@@ -227,3 +227,9 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-node.deny, .mm-tile.deny, .mm-pool.deny { animation: mm-deny 1.2s ease-out; }
 @keyframes mm-deny { 0%, 20%, 45% { box-shadow: 0 0 0 4px #e05555; background-color: rgba(224,85,85,.35); } 10%, 35% { box-shadow: 0 0 0 4px transparent; } 100% { box-shadow: 0 0 0 4px transparent; } }
 .mm-left-off { color: #ffb4ab; margin: -2px 0 8px; }
+
+/* Simon (2026-12-05): the Example layout button pulses a red border while the map is laid out as the example -
+   "User needs to be aware it isnt really the best idea" */
+.btn.sm-example-on { border: 2px solid #e5484d; animation: sm-example-pulse 1.4s ease-in-out infinite; }
+@keyframes sm-example-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, .7); border-color: #e5484d; }
+  50% { box-shadow: 0 0 0 5px rgba(229, 72, 77, 0); border-color: rgba(229, 72, 77, .35); } }

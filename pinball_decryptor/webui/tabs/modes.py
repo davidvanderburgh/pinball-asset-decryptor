@@ -686,7 +686,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._kick_ticker()
 
     def on_project(self, folder):
-        self._on_project_changed()
+        # PR #68 review: the window now tells every tab of a project change, and this tab's own trace on the same
+        # folder (_hook_vars) already reads it - only without that trace does the window's word count
+        if self._project_hooked is None:
+            self._on_project_changed()
 
     def on_close(self):
         self._ticker_on = False

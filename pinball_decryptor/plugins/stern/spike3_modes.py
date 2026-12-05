@@ -941,7 +941,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
                      ("spoken scores: ", "Spoken scores: ")):
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
-    if mus is not None:                      # PAD-1324
+    if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
+        lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."
+                     % (", ".join(music.profile_names), mus.profile.where.split(" > ")[-1]))
+    if mus is not None and mus.setting is not None:                       # PAD-1324
         lines.append("Music modes: MUSIC MODE (%d modes: %s) goes on the operator menu's %s; %d file(s) "
                      "appended to the game's sounds, played in their mode in place of the game's own."
                      % (mus.count, ", ".join(music.menu_names()), mus.setting.where.split(" > ")[-1],

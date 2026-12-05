@@ -113,10 +113,21 @@ def wanted(project, real_card=True):
     with no mode file. *modes* keeps the music modes only (the rest of the pane is said left out
     by :func:`left_out_lines`)."""
     modes = SMo.load(project)
-    if not modes.count:
-        return None, None
     from . import service_menu as SvM                   # PAD-1393 round 2: unticked on the Service menu tab
-    if "music_mode" in SvM.off_keys(project):
+    off = SvM.off_keys(project)
+    if "music_mode" in off:
+        modes.slots, modes.levels, modes.mode_turns = {}, {}, {}
+    from . import audio_profiles as APr                 # PAD-1908: and the audio profiles, when ticked
+    if "audio_profile" in off:
+        modes.music_n = modes.count
+    else:
+        from ...core import staged_changes
+        try:
+            staged = staged_changes.load(project)
+        except Exception:                               # noqa: BLE001 - an unreadable sidecar: no profiles
+            staged = {}
+        APr.expand(modes, staged if isinstance(staged, dict) else {}, project)
+    if not modes.swaps:
         return None, None
     if not SMo.enabled():
         return None, None
@@ -209,6 +220,34 @@ def room_of(wav, db, default):
     return MG.room_steps(20 * math.log10(32768 * ROOM_CEILING / pk), db, default)
 
 
+def menu_rows(game_raw, modes, extra=(), placed=None):
+    """PAD-1908: ``(MUSIC MODE's setting or None, AUDIO PROFILE's or None, program bytes)``: :func:`menu_program`
+    for a project with audio profiles - MUSIC MODE when it has music modes, AUDIO PROFILE beside it. Raises
+    :class:`Spike3MusicError` when neither can go on. *placed*: as :func:`menu_program`'s (PAD-1909)."""
+    from . import menu_settings as MS
+    from . import spike3_menu
+    rows = [(MS.MUSIC_MODE, modes.count, modes.menu_names())] if modes.count else []
+    rows.append((MS.AUDIO_PROFILE, modes.profile_n, list(modes.profile_names)))
+    try:
+        grown, settings, refused = spike3_menu.grow(game_raw, rows + list(extra))
+    except MS.MenuSettingError as e:
+        raise Spike3MusicError("MUSIC MODE and AUDIO PROFILE cannot be added to this game's operator menu: %s"
+                               % e) from None
+    except ValueError as e:
+        raise Spike3MusicError("this game's settings could not be read (%s)" % e) from None
+    if placed is not None:
+        placed.extend(settings)
+    got = {s.key: s for s in settings}
+    music, prof = got.get(MS.MUSIC_MODE), got.get(MS.AUDIO_PROFILE)
+    if modes.count and music is None:
+        raise Spike3MusicError("MUSIC MODE cannot be added to this game's operator menu: %s"
+                               % refused.get(MS.MUSIC_MODE, "unknown"))
+    if prof is None and not modes.count:
+        raise Spike3MusicError("AUDIO PROFILE cannot be added to this game's operator menu: %s"
+                               % refused.get(MS.AUDIO_PROFILE, "unknown"))
+    return music, prof, grown
+
+
 def _gain(wav, db):
     """*wav* (16-bit PCM) moved by *db* decibels, as a copy beside it, kept while it is there."""
     import wave
@@ -298,13 +337,17 @@ def records(project, modes, img, log=None, taken=(), first_idx=None, bank=None, 
     return mswaps, news, used
 
 
-def cfg_text(setting, modes, mswaps, used, only, gains=(), reqs=None):
+def cfg_text(setting, modes, mswaps, used, only, gains=(), reqs=None, profile=None):
     """``sounds.cfg`` for a Spike 3 card: the setting, an ``mswap`` line per slot and mode, and the
-    record lines an extract of the card reads the modes back from. PAD-1909: an ``mgain`` line per loudness row of
-    *gains* ``[(mode, live, default dB)]`` and an ``mreq`` line per request of *reqs* ``{(mode, request): room}``
-    (:func:`mode_requests`)."""
+    record lines an extract of the card reads the modes back from. PAD-1908: *profile* AUDIO PROFILE's
+    setting (a ``profile`` line), when the card carries the audio profiles. PAD-1909: an ``mgain`` line per
+    loudness row of *gains* ``[(mode, live, default dB)]`` and an ``mreq`` line per request of *reqs*
+    ``{(mode, request): room}`` (:func:`mode_requests`)."""
     from . import music_gain as MG
-    text = SMo.cfg_text(setting.live, modes.count, [], only, record=SMo.card_record(modes, used))
+    pline = ((profile.live, modes.profile_n, max(modes.count, 1)) if profile is not None
+             and any(modes.profile_of(m) for m, _s, _o in mswaps) else None)
+    text = SMo.cfg_text(setting.live if setting is not None else 0, modes.count, [], only,
+                        record=SMo.card_record(modes, used), profile=pline)
     lines = text.rstrip("\n").split("\n")
     at = next((i + 1 for i, l in enumerate(lines) if l.startswith("setting\t")), len(lines))
     lines[at:at] = ["mswap\t%d\t%s\t%s" % (int(m), bytes(s).hex(), bytes(o).hex()) for m, s, o in mswaps]
@@ -363,8 +406,9 @@ def mode_requests(reader, game_dir, game_raw, used, rows):
 class Spike3Music:
     """What a Spike 3 Write puts on the card for the project's music modes."""
 
-    def __init__(self, setting, program, cfg, news, count, n_files):
-        self.setting = setting          # menu_settings.MenuSetting
+    def __init__(self, setting, program, cfg, news, count, n_files, profile=None):
+        self.setting = setting          # menu_settings.MenuSetting (None: no music modes, PAD-1908's profiles only)
+        self.profile = profile          # PAD-1908: AUDIO PROFILE's, or None
         self.program = program          # the grown game program (game.pad)
         self.cfg = cfg                  # sounds.cfg's text
         self.news = news                # [spike3_write.NewRecord] for the game's image.bin
@@ -396,8 +440,19 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
     rows = gain_rows(project, modes)                    # PAD-1909: after the card's other rows, theirs unmoved
     placed = []
     extra = list(spike3_menu.rows_wanted(project)) + rows
-    setting, program = (menu_program(game_raw, modes, extra, placed) if rows
-                        else menu_program(game_raw, modes, extra))
+    psetting = None
+    if modes.profile_n > 1:                             # PAD-1908: AUDIO PROFILE beside MUSIC MODE
+        setting, psetting, program = (menu_rows(game_raw, modes, extra, placed) if rows
+                                      else menu_rows(game_raw, modes, extra))
+        if psetting is None:
+            log("Audio profiles: AUDIO PROFILE could not be added to the operator menu, so this card carries "
+                "profile 1 only.", "warning")
+            modes = dataclasses.replace(modes, slots={r: {m: f for m, f in by.items() if not modes.profile_of(m)}
+                                                      for r, by in modes.slots.items()})
+            modes.slots = {r: by for r, by in modes.slots.items() if by}
+    else:
+        setting, program = (menu_program(game_raw, modes, extra, placed) if rows
+                            else menu_program(game_raw, modes, extra))
     from . import menu_settings as MS
     from . import music_gain as MG
     keys = {MS.gain_key(m): m for m, _db in MG.rows(project, modes.count)}
@@ -461,8 +516,9 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
             if room:
                 return plan(project, modes, prof, reader, game_raw, log, only, adds, _room=False)
     gl = [(m, s.live, gains[m]) for m, s in gset if m in gains]
-    out = Spike3Music(setting, program, cfg_text(setting, modes, mswaps, used, only, gl, reqs),
-                      news, modes.count, len(mswaps))
+    cfg = cfg_text(setting, modes, mswaps, used, only, gl, reqs, profile=psetting)
+    out = Spike3Music(setting, program, cfg, news, modes.count, len(mswaps),
+                      profile=psetting if "\nprofile\t" in cfg else None)
     out.gains, out.n_reqs = gset, len(reqs)
     for m, s in gset:
         log("Music modes: MODE %d LOUDNESS is in the operator menu: it turns that mode's music up or down, "

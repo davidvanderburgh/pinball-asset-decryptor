@@ -5687,7 +5687,7 @@ End Function
 '''
 
 
-def _run_padspike2(tmp_path, lines):
+def _run_padspike2(tmp_path, lines, game=True):
     """PADSPIKE2.vbs as Visual Pinball loads it (ExecuteGlobal), with a
     stand-in B2S.Server, then `lines`; what it echoed, and padspike2.log."""
     import subprocess
@@ -5697,8 +5697,8 @@ def _run_padspike2(tmp_path, lines):
     (tmp_path / "sys.vbs").write_text(sysvbs, encoding="latin-1")
     vbs = tmp_path / "t.vbs"
     vbs.write_text("\n".join([
-        "Dim NoB2S, ForceOff, VPBuildVersion, cGameName",
-        "VPBuildVersion = 10800 : ForceOff = 0 : cGameName = \"metallica_spike\"",
+        "Dim NoB2S, ForceOff, VPBuildVersion" + (", cGameName" if game else ""),
+        "VPBuildVersion = 10800 : ForceOff = 0" + (" : cGameName = \"metallica_spike\"" if game else ""),
         _B2S_HARNESS,
         'ExecuteGlobal CreateObject("Scripting.FileSystemObject").OpenTextFile("%s").ReadAll'
         % str(tmp_path / "sys.vbs")] + lines), encoding="latin-1")
@@ -5708,6 +5708,19 @@ def _run_padspike2(tmp_path, lines):
     assert not r.stderr.strip(), r.stdout + r.stderr
     log = tmp_path / "padspike2.log"
     return r.stdout.split(), log.read_text(encoding="latin-1") if log.exists() else ""
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs PADSPIKE2.vbs under cscript")
+def test_padspike2_leaves_a_later_cgamename_const_alone(tmp_path):
+    # PAD-1910: a table that sets cGameName after LoadVPM (both AC/DC tables).
+    # Looking the name up with Eval brought it into being, so the table's
+    # `Const cGameName` died of "Name redefined", with all after it: "Can't
+    # start Game ... Variable is undefined". No name yet: nothing is made.
+    out, _ = _run_padspike2(tmp_path, [
+        "PadStartB2S", 'Const cGameName = "ac_dc_remastered_fathawg"',
+        'WScript.Echo "after=" & cGameName'], game=False)
+    assert out[-1] == "after=ac_dc_remastered_fathawg"
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),

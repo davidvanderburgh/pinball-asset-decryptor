@@ -325,6 +325,7 @@ SETTING_LABELS = {
     "audio_keep": "Audio: Keep",
     "audio_levels": "Audio: Level",
     "audio_eq": "Audio: EQ",
+    "audio_profiles": "Audio: profiles",
     "grow_keep_whole": "Audio: kept whole when the bank grows",
     "audio_trim": "Audio: Trim box",
     "audio_cut": "Audio: Cut to the original's length",
@@ -350,7 +351,7 @@ SETTING_LABELS = {
 }
 
 #: Settings compared whole, never slot by slot: a profile is one object.
-_WHOLE = ("asset_color_profile", "scene_variants")
+_WHOLE = ("asset_color_profile", "scene_variants", "audio_profiles")
 
 #: A setting whose values read better in its own unit than bare.
 def _eq_words(v):
@@ -358,8 +359,18 @@ def _eq_words(v):
     return audio_eq.describe(v) or "none"
 
 
+def _profile_words(v):
+    """PAD-1908: the audio profiles by their names."""
+    from ..plugins.stern import audio_profiles
+    prof = audio_profiles.clean(v)
+    if not prof:
+        return "none"
+    return ", ".join(audio_profiles.menu_names(prof))
+
+
 _UNITS = {"audio_levels": lambda v: "0 dB" if not v else "%+g dB" % v,
-          "audio_eq": _eq_words}
+          "audio_eq": _eq_words,
+          "audio_profiles": _profile_words}
 
 
 def setting_keys():
@@ -396,7 +407,8 @@ def _setting_rows(key, a, b):
     """Rows for one settings section that differs between the two sidecars."""
     label = SETTING_LABELS.get(key, key)
     if key in _WHOLE:
-        sa, sb = _show(a), _show(b)
+        show = _UNITS.get(key, _show)
+        sa, sb = show(a), show(b)
         return [(label, "%s, changed" % sb if sa == sb
                  else "%s -> %s" % (sa, sb))]
     if isinstance(a, dict) or isinstance(b, dict):

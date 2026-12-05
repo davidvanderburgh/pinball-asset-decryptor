@@ -94,7 +94,11 @@ def test_example_is_simons_layout_and_clear_empties_the_menu():
     every = [k for p in SM.EXAMPLE_LAYOUT["pages"] for k in p["keys"]] + SM.EXAMPLE_LAYOUT["machine"]
     ex = SM.example_layout(every, 3)
     by = {p["name"]: p for p in ex["pages"]}
-    assert by["Custom Code"]["under"] == "machine" and by["Custom Code"]["keys"] == ["saved_progress", "edition"]
+    assert by["Custom Code"]["under"] == "machine" and by["Custom Code"]["keys"] == []
+    # Simon (2026-12-05): his saved file's "silly places" - on Machine Settings itself, under Adjustments, an empty folder
+    assert ex["machine"] == ["saved_progress", "edition"]
+    assert by["Just a folder here"]["under"] == "adjust" and by["Just a folder here"]["keys"] == ["video_modes"]
+    assert by["Another folder here"]["keys"] == [] and "in" not in by["Another folder here"]
     assert by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
     assert by["Alternative Modes"]["in"] == by["Custom Code"]["id"]
     assert ex["names"]["alt_avail"] == "Alt. Modes Available"
@@ -113,7 +117,7 @@ def test_automatic_is_the_example_with_the_switched_on_settings():
     assert set(by) == {"Custom Code", "Boot Menu", "Alternative Modes", "Alt. Mode Options", "Alt. Mode Extras"}
     assert by["Alt. Mode Options"]["keys"] == ["alt_avail"] and by["Alt. Mode Options"]["in"] == by["Alternative Modes"]["id"]
     assert by["Alternative Modes"]["keys"] == []           # kept: folders below it hold settings
-    assert by["Custom Code"]["keys"] == ["edition"]
+    assert by["Custom Code"]["keys"] == [] and got["machine"] == ["edition"]   # Simon's file: on Machine Settings
     assert got["names"] == {"alt_avail": "Alt. Modes Available", "coop_awards": "CO-OP/Teams Awards"}
     # no room (2 a folder) or no place in the example: "Other Settings" inside the top folder
     more = SM.auto_layout(["boot_show", "boot_timer", "boot_flip", "new_thing"], 2)
@@ -132,3 +136,50 @@ def test_a_folder_let_go_on_empty_space_goes_beside_the_nearest_folder():
     assert js.count("spaceAt(e.clientX - r.left, e.clientY - r.top)") == 2       # dragover shows it, drop does it
     assert '"before" : "after"' in js
     assert "e.preventDefault(); e.stopPropagation();       // the map's own empty-space drop" in js
+
+
+def test_a_project_with_nothing_set_starts_on_the_example(tmp_path):
+    """Simon (2026-12-05): what to show when nothing is set - "Answer is Example", and "Rows are fine"."""
+    import json
+    from pinball_decryptor.core import staged_changes
+
+    def proj(name, data):
+        p = tmp_path / name
+        p.mkdir()
+        if data is not None:
+            (p / ".staged_changes.json").write_text(json.dumps(data), encoding="utf-8")
+        return str(p)
+    assert SM.untouched(proj("none", None))
+    assert SM.untouched(proj("other", {"sound_modes": {}}))
+    assert SM.untouched(proj("empty", {SM.STAGED_KEY: {"names": {"x": "y"}}}))
+    assert not SM.untouched(proj("laid", {SM.STAGED_KEY: {"pages": []}}))
+    assert not SM.untouched(proj("cleared", {SM.STAGED_KEY: {"cleared": True}}))
+    assert not SM.untouched(proj("ticked", {SM.STAGED_KEY: {"on": ["boot_show"]}}))
+    assert not SM.untouched("")
+    # the tab lays it out once, after the menu is read, only with the map shown and nothing switched on
+    from pinball_decryptor.webui.tabs import svcmenu
+    import inspect
+    src = inspect.getsource(svcmenu.ServiceMenuTab._done)
+    assert "SM.untouched(project)" in src and 'not any(r.get("on")' in src and "self.example_pages()" in src
+    assert staged_changes  # imported for the sidecar's name
+
+
+def test_the_example_button_pulses_while_the_map_is_the_example():
+    """Simon (2026-12-05): "When example layout is being displayed make the Example button pulse red border please.
+    User needs to be aware it isnt really the best idea"."""
+    from pinball_decryptor.webui.tabs import svcmenu
+    rows = [{"key": k} for k in SM.STANDIN_OK]
+    menu = {"rows_ed": 3, "rows_no_ed": 3}
+    ex = SM.example_layout([r["key"] for r in rows], 3)
+    mine = {"pages": [dict(p, id="other_" + p["id"], **({"in": "other_" + p["in"]} if p.get("in") else {}))
+                      for p in ex["pages"]], "machine": ex["machine"], "home": []}
+    assert svcmenu._is_example(mine, rows, menu)                 # ids differ: still the example
+    moved = dict(mine, machine=list(reversed(mine["machine"])))
+    assert not svcmenu._is_example(moved, rows, menu)            # a setting moved: not any more
+    assert not svcmenu._is_example({"pages": [], "machine": [], "home": []}, rows, menu)
+    js = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
+                           "svcmenu.js"), encoding="utf-8").read()
+    assert 'cls=${lay.example ? "sm-example-on" : ""}' in js
+    css = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "css", "tabs",
+                            "svcmenu.css"), encoding="utf-8").read()
+    assert ".btn.sm-example-on" in css and "@keyframes sm-example-pulse" in css

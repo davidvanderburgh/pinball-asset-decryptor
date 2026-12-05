@@ -517,6 +517,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._keep = {}             # rel -> bool (JJP)
         self._level = {}            # rel -> int dB (Stern)
         self._eq = {}               # rel -> EQ settings (PAD-1774)
+        # PAD-1908: the audio profiles, or None: {"names", "shown", "sets": {p: snapshot}} - the shown
+        # profile's loudness and EQ are the dicts above, the others wait in "sets"
+        self._profiles = None
         self._eq_job = None
         self._eq_busy = False
         self._uses = None           # rel -> [(request, name)] (PAD-635)
@@ -710,6 +713,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._keep = {}
         self._level = {}
         self._eq = {}
+        self._profiles = None
         self._uses = None
         self._rep_mode = None
         self._scan_dir = ""
@@ -846,6 +850,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._keep = {}
             self._level = {}
             self._eq = {}
+            self._profiles = None
+            self.set(profiles=None)
             self._keep_whole = []
             self._cut_rels = []
             self._modes = {}
@@ -1087,6 +1093,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         saved_loops, saved_keep = {}, {}
         saved_levels = saved_keep_whole = saved_eq = None
         saved_cut_rels = None
+        saved_profiles = None
         persisted_trim = bool(self.audio_trim_var.get())
         persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
@@ -1100,6 +1107,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             saved_eq = staged.get("audio_eq") or {}
             saved_keep_whole = list(staged.get("grow_keep_whole") or [])
             saved_cut_rels = list(staged.get("audio_cut_rels") or [])
+            saved_profiles = staged.get("audio_profiles")      # PAD-1908
             persisted_trim = bool(staged.get("audio_trim", False))
             persisted_cut = bool(staged.get("audio_cut", False))
             self._restore_change_filter(staged)
@@ -1158,6 +1166,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             for rel, md in self._modes.items():
                 if self._level.get(rel):
                     self._mode_levels[rel] = {m: self._level[rel] for m in md}
+        if scan_dir != self._scan_dir:
+            self._profiles_load(saved_profiles)          # PAD-1908: after profile 1's, which they start from
         keep_whole = (self._keep_whole if saved_keep_whole is None
                       else saved_keep_whole)
         self._keep_whole = [r for r in keep_whole if r in self._by_rel]
@@ -1531,10 +1541,22 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         data["audio"] = dict(self._assign)
         data["audio_loop"] = dict(self._loop)
         data["audio_keep"] = dict(self._keep)
-        data["audio_levels"] = {rel: int(db) for rel, db
-                                in self._level.items() if db}
-        data["audio_eq"] = {rel: dict(v) for rel, v in self._eq.items()
-                            if v and rel in self._by_rel}
+        # PAD-1908: the sidecar's loudness and EQ are profile 1's, whichever profile is shown
+        prof_json, shown_snap = self._profiles_json()
+        if prof_json:
+            data["audio_profiles"] = prof_json
+        else:
+            data.pop("audio_profiles", None)
+        try:
+            data["audio_levels"] = {rel: int(db) for rel, db
+                                    in self._level.items() if db}
+            data["audio_eq"] = {rel: dict(v) for rel, v in self._eq.items()
+                                if v and rel in self._by_rel}
+            modes = self._modes_json()
+        finally:
+            if shown_snap is not None:
+                from ...plugins.stern import audio_profiles as _APr
+                _APr.restore(self, shown_snap)
         data["grow_keep_whole"] = [r for r in self._keep_whole
                                    if r in self._by_rel]
         # PAD-1741: the replacements cut to the original's length one at a time
@@ -1543,7 +1565,6 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             data["audio_cut_rels"] = cut_rels
         else:
             data.pop("audio_cut_rels", None)
-        modes = self._modes_json()
         if modes:
             data["sound_modes"] = modes
         else:
@@ -3229,6 +3250,147 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if not self._mode_turn_levels[rel]:
             self._mode_turn_levels.pop(rel, None)
         return 1 + len(files)
+
+    # ------------------------------------------------------------------
+    # PAD-1908: audio profiles - sets of loudness and EQ the operator picks with AUDIO PROFILE
+    # ------------------------------------------------------------------
+    def _profiles_load(self, raw):
+        """The project's profiles from its sidecar value *raw*, showing the one it was left on."""
+        from ...plugins.stern import audio_profiles as APr
+        prof = APr.clean(raw)
+        self._profiles = None
+        if prof:
+            self._profiles = {"names": list(prof["names"]), "shown": 1,
+                              "sets": {p: APr.set_to_snapshot(s) for p, s in prof["sets"].items()}}
+            if prof["shown"] != 1:
+                self._profile_show(prof["shown"])
+        self.set(profiles=self._profiles_state())
+
+    def _profiles_state(self):
+        """The page's profile picker: ``{"names", "shown", "max"}``, or None with one profile."""
+        from ...plugins.stern import audio_profiles as APr
+        pr = self._profiles
+        if not pr:
+            return None
+        return {"names": [n or APr.default_name(p) for p, n in enumerate(pr["names"], 1)],
+                "shown": pr["shown"], "max": APr.MAX}
+
+    def _profiles_json(self):
+        """``(sidecar value or None, the shown profile's snapshot or None)``: with a profile other than 1
+        shown, profile 1's loudness and EQ are put in the tab's dicts (for the sidecar's own keys) and the
+        snapshot is what puts the shown one's back."""
+        from ...plugins.stern import audio_profiles as APr
+        pr = self._profiles
+        if not pr or len(pr["names"]) < 2:
+            return None, None
+        sets = dict(pr["sets"])
+        shown = pr["shown"]
+        snap = APr.snapshot(self)
+        sets[shown] = snap
+        out = {"names": list(pr["names"]), "shown": shown,
+               "sets": {str(p): APr.snapshot_to_set(s) for p, s in sorted(sets.items()) if p != 1}}
+        if shown == 1:
+            return out, None
+        APr.restore(self, sets[1])
+        return out, snap
+
+    def _profile_show(self, p):
+        """Show profile *p*: the shown one's loudness and EQ wait in the sets, *p*'s come out."""
+        from ...plugins.stern import audio_profiles as APr
+        pr = self._profiles
+        pr["sets"][pr["shown"]] = APr.snapshot(self)
+        APr.restore(self, pr["sets"].pop(p))
+        pr["shown"] = p
+
+    def _profiles_after(self):
+        """The page after a profile change: the picker, the list's loudness, the pane, the sidecar."""
+        self.set(profiles=self._profiles_state())
+        self._refresh_list()
+        self._level_sync()
+        if self._current_rel:
+            self._level_preview_soon(self._current_rel)
+        self._save_staged_changes()
+
+    @rpc
+    def profile_select(self, p):
+        """Show audio profile *p* (1-based): its loudness and EQ are the ones the tab edits."""
+        pr = self._profiles
+        try:
+            p = int(p)
+        except (TypeError, ValueError):
+            return False
+        if not pr or not 1 <= p <= len(pr["names"]) or p == pr["shown"]:
+            return False
+        self._profile_show(p)
+        self._profiles_after()
+        return True
+
+    @rpc
+    def profile_add(self):
+        """A new audio profile, a copy of the one shown, and show it."""
+        from ...plugins.stern import audio_profiles as APr
+        if not self._scan_dir:
+            return False
+        pr = self._profiles
+        if pr is None:
+            pr = self._profiles = {"names": [APr.default_name(1)], "shown": 1, "sets": {}}
+        n = len(pr["names"])
+        if n >= APr.MAX:
+            compat.messagebox.showinfo(
+                "Audio profiles", "A project can have up to %d audio profiles." % APr.MAX)
+            return False
+        pr["names"].append(APr.default_name(n + 1))
+        pr["sets"][n + 1] = APr.snapshot(self)
+        self._profile_show(n + 1)
+        self._profiles_after()
+        return True
+
+    @rpc
+    def profile_rename(self, p, name=None):
+        """Name audio profile *p* (*name* None: asked); an empty name gives back its first one ("Profile B")."""
+        from ...plugins.stern import audio_profiles as APr
+        pr = self._profiles
+        try:
+            p = int(p)
+        except (TypeError, ValueError):
+            return False
+        if not pr or not 1 <= p <= len(pr["names"]):
+            return False
+        if name is None:
+            name = compat.simpledialog.askstring(
+                "Audio profiles", "The profile's name, as the operator menu shows it (up to %d characters):"
+                % APr.NAME_MAX, initialvalue=pr["names"][p - 1] or APr.default_name(p))
+            if name is None:
+                return False
+        pr["names"][p - 1] = " ".join(str(name or "").split())[:APr.NAME_MAX] or APr.default_name(p)
+        self._profiles_after()
+        return True
+
+    @rpc
+    def profile_delete(self, p):
+        """Delete audio profile *p* (never profile 1) and its loudness and EQ."""
+        pr = self._profiles
+        try:
+            p = int(p)
+        except (TypeError, ValueError):
+            return False
+        if not pr or not 2 <= p <= len(pr["names"]):
+            return False
+        if not compat.messagebox.askyesno(
+                "Audio profiles",
+                "Delete the audio profile \"%s\"? Its loudness and EQ settings are lost." % pr["names"][p - 1]):
+            return False
+        if pr["shown"] == p:
+            self._profile_show(1)
+        pr["sets"].pop(p, None)
+        pr["sets"] = {(q - 1 if q > p else q): s for q, s in pr["sets"].items()}
+        del pr["names"][p - 1]
+        if pr["shown"] > p:
+            pr["shown"] -= 1
+        if len(pr["names"]) < 2:
+            self._profiles = None
+        self._profiles_after()
+        return True
 
     @rpc
     def set_level(self, rel, value):

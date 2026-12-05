@@ -25,6 +25,7 @@ const GOTO = {
   online_coop: { tab: "playopts", sub: "online", sel: ".goto-online-row" },
   image_set: { tab: "images", sel: ".unlock-box" },
   music_mode: { tab: "audio", sel: ".aud-card" },
+  audio_profile: { tab: "audio", sel: ".aud-profiles" },
   edition: { tab: "write", sel: ".goto-editions" },
   brightness: { tab: "write", sel: ".goto-picture" },
   saved_progress: { tab: "modes", sel: ".modes-list" },
@@ -244,6 +245,7 @@ const ROOT_COLOUR = "#f0f0f0";
 const SET_UP_WHERE = {
   edition: "name the editions on the Write tab (Name the editions...)",
   music_mode: "give a sound more than one music choice on the Audio tab",
+  audio_profile: "add a second audio profile at the top of the Audio tab",
   image_set: "make themes on the Images tab (Themes, under Advanced)",
   online_coop: "set up online co-op on the Network tab",
   saved_progress: "it follows a project that saves progress between games",

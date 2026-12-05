@@ -153,7 +153,7 @@ fi
 # (sndm_read); counting `sound` alone booted such a card here with no runtime at all, every mode playing mode 1's
 SOUNDS=0
 [ -f "$S/sounds.cfg" ] && SOUNDS=$(tr -d '\r' < "$S/sounds.cfg" \
-    | awk '$1 != "" && $1 !~ /^#/ && $1 != "only" && $1 != "setting" && $1 != "force" { n++ } END { print n + 0 }')
+    | awk '$1 != "" && $1 !~ /^#/ && $1 != "only" && $1 != "setting" && $1 != "force" && $1 != "profile" && $1 != "pforce" { n++ } END { print n + 0 }')
 case "$SOUNDS" in ''|*[!0-9]*) SOUNDS=0 ;; esac
 if [ "$SOUNDS" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ]; then WHAT="music modes ($SOUNDS sound id(s))"

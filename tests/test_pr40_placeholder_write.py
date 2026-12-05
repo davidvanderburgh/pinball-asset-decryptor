@@ -35,7 +35,9 @@ def test_only_placeholder_rows_still_write(tmp_path):
     from pinball_decryptor.plugins.stern import engine, pipeline
     from pinball_decryptor.plugins.stern import service_menu as SM
     from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_label
-    project = _project(tmp_path, *SM.OFF_KEYS)
+    # PAD-1908: the three rows this was proven with (a fourth, AUDIO PROFILE, fills Godzilla's page and the layout
+    # moves them to pages of their own, which this table read does not follow)
+    project = _project(tmp_path, "music_mode", "edition", "image_set")
     out = str(tmp_path / "out.raw")
     counts, _am, _vm = engine.write_image(LE116, project, out, log=lambda *_a, **_k: None, update=False)
     assert tuple(counts.menu) == (("MUSIC MODE", True), ("EDITION", True), ("IMAGE SET", True))

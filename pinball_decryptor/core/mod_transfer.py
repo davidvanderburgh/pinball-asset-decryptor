@@ -99,6 +99,10 @@ _SOUND_MODES_KEY = staged_changes.SOUND_MODES_KEY
 # Per-audio-slot flag maps that must follow a remapped audio key (the loudness
 # offset is a number rather than a flag, but it is per-slot state that belongs
 # to the replacement, so it travels with it).
+#: PAD-1908: the Stern Audio tab's named profiles of loudness and EQ (audio_profiles.carry)
+from ..plugins.stern import audio_profiles as _profiles  # noqa: E402
+_PROFILES_KEY = _profiles.STAGED_KEY
+
 _AUDIO_FLAG_KEYS = ("audio_loop", "audio_keep", "audio_levels", "audio_eq")
 # Toggle values copied verbatim (not per-slot).
 _TOGGLE_KEYS = ("audio_trim", "audio_cut", "video_trim", "video_no_conversion",
@@ -1944,8 +1948,12 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     tgt_levels = dict(tgt.get("audio_levels") or {})
     tgt_eq = dict(tgt.get("audio_eq") or {})
     tgt_cut = list(tgt.get("audio_cut_rels") or ())
+    carried = {}                                        # PAD-1908: src_rel -> [tgt_rel], for the audio profiles
 
     def _put_audio(src_rel, tgt_rel, repl):
+        carried.setdefault(src_rel, [])
+        if tgt_rel not in carried[src_rel]:
+            carried[src_rel].append(tgt_rel)
         tgt_audio[tgt_rel] = repl
         record["audio"][tgt_rel] = repl
         if src_rel in src_loop:
@@ -2006,6 +2014,8 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
                 tgt_loop.pop(rel, None)
                 tgt_keep.pop(rel, None)
                 tgt_levels.pop(rel, None)
+                if tgt.get(_PROFILES_KEY):
+                    tgt[_PROFILES_KEY] = _profiles.drop_rel(tgt[_PROFILES_KEY], rel)
             staged_originals.revert(target_dir, rel)
     # random clips change no file in the folder, so nothing is put back for them
     for rel, files in (prior.get(_VARIANT_KEY) or {}).items():
@@ -2016,6 +2026,21 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
 
     n_superseded += _apply_sound_modes(tgt, plan, record, prior,
                                        include_flagged)
+
+    # PAD-1908: each audio profile's loudness and EQ go with the sound they belong to, as profile 1's do
+    sm_plan = plan.get(_SOUND_MODES_KEY) or {}
+    for e in list(sm_plan.get("matched") or ()) + list(sm_plan.get("remapped") or ()):
+        if e["tgt_rel"] not in carried.setdefault(e["src_rel"], []):
+            carried[e["src_rel"]].append(e["tgt_rel"])
+    if include_flagged:
+        for e in sm_plan.get("flagged") or ():
+            carried.setdefault(e["src_rel"], [e["src_rel"]])
+    if src_saved.get(_PROFILES_KEY):
+        prof = _profiles.carry(src_saved[_PROFILES_KEY], tgt.get(_PROFILES_KEY), carried)
+        if prof:
+            tgt[_PROFILES_KEY] = prof
+        else:
+            tgt.pop(_PROFILES_KEY, None)
 
     for kind, current in (("audio", tgt_audio), ("video", tgt_video),
                           ("image", tgt_image), ("audio_loop", tgt_loop),

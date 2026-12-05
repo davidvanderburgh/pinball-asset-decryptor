@@ -141,6 +141,42 @@ def to_json(prof):
             "sets": {str(p): clean_set(s) for p, s in sorted(prof["sets"].items()) if 2 <= p <= n}}
 
 
+def carry(src_raw, tgt_raw, remap):
+    """Transfer Mods: *tgt_raw* (the target sidecar's ``audio_profiles``) with *src_raw*'s per-sound
+    settings brought over, each under the sound it moved to. *remap* maps ``src_rel -> [tgt_rel, ...]``
+    for the sounds the transfer carries. The target's own profile names win; a profile it lacks comes
+    with the source's name. A carried sound's settings replace the target's for it, as its loudness
+    does. Returns the new sidecar value (``None``: no profiles)."""
+    src, tgt = clean(src_raw), clean(tgt_raw)
+    if not src:
+        return to_json(tgt)
+    if not tgt:
+        tgt = {"names": list(src["names"]), "shown": 1, "sets": {}}
+    else:
+        tgt["names"] = tgt["names"] + src["names"][len(tgt["names"]):]
+    n = len(tgt["names"])
+    for p in range(2, n + 1):
+        tgt["sets"].setdefault(p, clean_set({}))
+    for p, s in src["sets"].items():
+        out = tgt["sets"][p]
+        for part in PARTS:
+            for rel, v in s[part].items():
+                for t in remap.get(rel) or ():
+                    out[part][t] = copy.deepcopy(v)
+    return to_json(tgt)
+
+
+def drop_rel(raw, rel):
+    """*raw* (a sidecar ``audio_profiles``) without any setting of *rel*'s, for a replacement taken off."""
+    prof = clean(raw)
+    if not prof:
+        return raw
+    for s in prof["sets"].values():
+        for part in PARTS:
+            s[part].pop(rel, None)
+    return to_json(prof)
+
+
 def load(project):
     """The project's profiles (:func:`clean`), or ``None``."""
     if not project:

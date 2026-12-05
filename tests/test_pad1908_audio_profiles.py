@@ -138,3 +138,50 @@ def test_log_lines_name_a_profile_record_by_its_settings(monkeypatch):
     assert SMo.tag(REL, 12).endswith("(audio profile 2, mode 6)")
     SMo.load(None)
     assert SMo.PROFILE_LAYOUT is None and SMo.when(12) == "while MUSIC MODE is 12"
+
+
+# -- moving mods to another game version, and comparing two folders ---------------------------------
+
+def test_transfer_takes_each_profiles_settings_to_where_the_sound_went(tmp_path):
+    from pinball_decryptor.core import mod_transfer, staged_changes
+    from tests.test_pad494_mod_routes import BOC, TITLE, _extract
+    src, tgt = tmp_path / "old", tmp_path / "new"
+    _extract(src, {"audio/idx0001.wav": TITLE, "audio/idx0002.wav": BOC})
+    _extract(tgt, {"audio/idx0001.wav": BOC, "audio/idx0007.wav": TITLE})   # the title moved
+    eq = {"ls_g": 4.0}
+    staged_changes.save(str(src), {
+        "audio": {"audio/idx0001.wav": r"C:\m\title.wav"},
+        "audio_levels": {"audio/idx0001.wav": 2},
+        "sound_modes": {"names": ["", "Orchestral"],
+                        "slots": {"audio/idx0002.wav": {"2": r"C:\m\boc.wav"}}},
+        APr.STAGED_KEY: {"names": ["Standard", "Pinwoofer"], "shown": 2,
+                         "sets": {"2": {"levels": {"audio/idx0001.wav": -6},
+                                        "eq": {"audio/idx0001.wav": eq},
+                                        "mode_levels": {"audio/idx0002.wav": {"2": -4}}}}}})
+    staged_changes.save(str(tgt), {APr.STAGED_KEY: {"names": ["Cabinet", "Sub"],
+                                                    "sets": {"2": {"levels": {"audio/idx0009.wav": 3}}}}})
+    plan = mod_transfer.plan_transfer(str(src), str(tgt))
+    mod_transfer.apply_transfer(str(src), str(tgt), plan)
+    got = staged_changes.load(str(tgt))
+    prof = got[APr.STAGED_KEY]
+    assert prof["names"] == ["Cabinet", "Sub"]                      # the target's own names win
+    two = prof["sets"]["2"]
+    assert two["levels"] == {"audio/idx0009.wav": 3, "audio/idx0007.wav": -6}
+    assert two["eq"]["audio/idx0007.wav"] == eq
+    assert two["mode_levels"] == {"audio/idx0001.wav": {"2": -4}}  # BOC moved to idx 1
+    assert got["audio_levels"] == {"audio/idx0007.wav": 2}          # profile 1 as before
+
+
+def test_carry_into_a_target_without_profiles_and_drop_rel():
+    raw = {"names": ["A", "B", "C"], "sets": {"3": {"levels": {REL: 4}}}}
+    out = APr.carry(raw, None, {REL: ["audio/idx0005.wav"]})
+    assert out["names"] == ["A", "B", "C"] and out["shown"] == 1
+    assert out["sets"]["3"]["levels"] == {"audio/idx0005.wav": 4}
+    assert APr.carry(None, None, {}) is None
+    assert APr.drop_rel(out, "audio/idx0005.wav")["sets"]["3"]["levels"] == {}
+
+
+def test_folder_compare_names_the_profiles():
+    from pinball_decryptor.core import folder_compare as FC
+    rows = FC._setting_rows("audio_profiles", None, {"names": ["Standard", ""]})
+    assert rows == [("Audio: profiles", "none -> Standard, Profile B")]

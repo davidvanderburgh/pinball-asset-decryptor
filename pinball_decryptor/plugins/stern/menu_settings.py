@@ -1550,11 +1550,98 @@ def own_page(table, starred=False, name=None):
     return writes
 
 
+def ungrown(table):
+    """Simon (2026-12-05, a card written from one PAD gave folders - "Standard - able to extract the card and
+    reform"): ``(table, {file offset: bytes})`` - *table*'s program with an earlier Write's folders undone, and the
+    writes that undo them; None when no earlier Write grew its page table (:func:`page_table_grow`).
+
+    That Write moved the game's page table to a copy in the program's extension segment (the menu's references
+    re-pointed at it, the page count raised) and put hidden pages under Special Settings or under its own folders, so a
+    second Write could not find the table where the game has it (:func:`page_tree` None: "the game's menu pages could
+    not be read for sub-pages"), nor its free pages. Undone here: the references point at the game's own table again,
+    the count is the game's own, each page the earlier Write moved under page 15 or one of its own new pages goes back
+    beside page 15 (as a free page stands, :func:`free_pages`), and every row of ours comes off the menu (:func:`retire`);
+    the plan then lays the folders out afresh."""
+    from .adjustments import AdjustmentTable
+    got = _page_entries(table)
+    if got is None or getattr(table, "wide", False) or page_tree(table) is not None:
+        return None
+    at, n = got
+    raw = bytearray(table.data)
+    va0 = table._va(at)
+    entry0 = bytes(raw[at:at + 20])
+    pairs, copy_va = [], None
+    pos = bytes(raw).find(entry0)
+    while pos >= 0 and not pairs:
+        if pos != at and pos % 4 == 0:
+            v = table._va(pos)
+            if v is not None:
+                for fo, _fva, size in table._loads:
+                    pairs += list(_movw_movt(bytes(raw), fo, fo + size, v))
+                copy_va = v if pairs else None
+        pos = bytes(raw).find(entry0, pos + 1)
+    if not pairs:
+        return None
+    undo = {}
+
+    def put(off, b):
+        raw[off:off + len(b)] = b
+        undo[off] = bytes(b)
+    for o in pairs:
+        for off, b in _movw_movt_set(bytes(raw), o, va0).items():
+            put(off, b)
+    t2 = AdjustmentTable(bytes(raw))
+    tree = page_tree(t2)
+    if tree is None:
+        return None
+    # the page count: the word the tree's builder addresses that holds the grown count
+    for total in range(n + 1, n + MAX_NEW_PAGES + 1):
+        count_va = page_count_word(t2, tree[0], total)
+        if count_va:
+            put(t2._off(count_va), struct.pack("<I", n))
+            break
+    home = struct.unpack_from("<H", raw, at + 20 * OWN_CATEGORY + 12)[0]
+    dads = [struct.unpack_from("<H", raw, at + 20 * p + 12)[0] for p in range(n)]
+    # PR #69 review: a folder inside a folder (Boot Menu > Flipper) is a free page under a free page the earlier
+    # Write moved - back beside page 15 too, or both stay taken and every later Write grows two more pages. A free
+    # page has no page of its own on the game's menu (free_pages), so a page under a moved one is always ours.
+    moved = set()
+    while True:
+        more = [p for p in range(n) if p not in moved and p != OWN_CATEGORY and dads[p] != p
+                and (dads[p] == OWN_CATEGORY or dads[p] >= n or dads[p] in moved)]
+        if not more:
+            break
+        for p in more:
+            put(at + 20 * p + 12, struct.pack("<H", home))
+            moved.add(p)
+    t3 = AdjustmentTable(bytes(raw))
+    ov, _captions = retire(t3)
+    for off, b in ov.items():
+        put(off, b)
+    del copy_va
+    return AdjustmentTable(bytes(raw)), undo
+
+
 def plan_many(table, wanted, share=True):
     """:func:`_plan_many`, and PAD-1394: the rows an earlier Write gave settings of ours that this one no longer wants
     (:func:`stale_rows`: EDITION or HANDICAP turned off, settings moved onto the shared rows or onto another page) are
     taken off the menu - left out of the table to grow when one grows, else by same-size writes in *writes*. The same
-    ``(settings, writes, cat, refused)``."""
+    ``(settings, writes, cat, refused)``. Simon (2026-12-05): on a program an earlier Write gave folders, they are
+    undone first (:func:`ungrown`) and the plan made on the game's own menu."""
+    undo = {}
+    try:
+        got = ungrown(table) if SUB_PAGES else None
+    except Exception:                                   # noqa: BLE001 - planned as it is, as before
+        got = None
+    if got is not None:
+        table, undo = got
+    settings, writes, cat, refused = _plan_many_on(table, wanted, share)
+    if undo:
+        writes = {**undo, **writes}
+    return settings, writes, cat, refused
+
+
+def _plan_many_on(table, wanted, share=True):
     settings, writes, cat, refused = _plan_many(table, wanted, share)
     if not settings:
         return settings, writes, cat, refused

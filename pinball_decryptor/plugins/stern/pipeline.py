@@ -96,6 +96,33 @@ def _category_flags(cats):
     )
 
 
+def _restore_card_modes(card, project, log):
+    """Simon (2026-12-05): "Standard - ... Ability to add modes, edit them and so on" - the modes a card PAD wrote
+    carries (its own ``pad_modes.zip``, PAD-432) back in the project its settings were restored into, as the Modes
+    tab's Load from a card image does. A card with none says nothing. Never stops the extract."""
+    import tempfile
+    from . import mode_from_card as MFC, mode_project as MP
+    with tempfile.TemporaryDirectory(prefix="pad-card-modes-") as tmp:
+        try:
+            path, _about, notes = MFC.card_modes_file(card, tmp)
+        except Exception:                               # noqa: BLE001 - a card with no modes
+            return 0
+        try:
+            # the game the card is, read off the card (the extract's worker thread: the image may be opened here) -
+            # found on the first round trip: "the app has not read which game the card ... is"
+            MP.project_profile(project, probe=True)
+            report = MP.import_modes(path, project)
+        except Exception as e:                          # noqa: BLE001
+            log("Modes: the card's modes could not be put back (%s)." % e, "warning")
+            return 0
+        for line in notes or ():
+            log("Modes: %s" % line, "info")
+        if report is None:
+            return 0
+        log("Modes: the card's modes are back in the project, ready to edit.", "info")
+        return 1
+
+
 def _read_back(card, output_dir, flags, log, parts=None, open_disk=None):
     """PAD-553: the music modes and random clips a card this app wrote carries, back in the
     project an extract of it made (:func:`.media_share.readback`). Never stops the extract."""
@@ -371,9 +398,18 @@ class SternExtractPipeline(BasePipeline):
             summary = self._extract()
             if bundle:
                 from ...core import project_bundle as PB
-                self._log("Putting the card's project back...", "info")
-                PB.restore_files(bundle, self.output_dir, log=self._log)
-                summary += "\nThe project the card was built from is restored."
+                if self.restore_project.get("settings"):
+                    # Simon (2026-12-05): the "standard" level - the card's own files are the project
+                    self._log("Putting the card's settings back...", "info")
+                    PB.restore_settings(bundle, self.output_dir, log=self._log)
+                    from . import theme_readback
+                    theme_readback.restore_themes(self.input_path, self.output_dir, log=self._log)
+                    _restore_card_modes(self.input_path, self.output_dir, self._log)
+                    summary += "\nThe card's settings are restored."
+                else:
+                    self._log("Putting the card's project back...", "info")
+                    PB.restore_files(bundle, self.output_dir, log=self._log)
+                    summary += "\nThe project the card was built from is restored."
             self._done(True, summary)
         finally:
             if bundle:
@@ -392,6 +428,8 @@ class SternExtractPipeline(BasePipeline):
         bundle = pad_temp.mkdtemp(prefix="pad_restore_")
         POC.read_from_card(r["built"], bundle)
         self._check_cancel()
+        if r.get("settings"):
+            return bundle                               # the card itself is extracted: its files are the project
         if r.get("stock"):
             self.input_path = r["stock"]
             self._log("Extracting the card it was built from: %s" % os.path.basename(self.input_path), "info")
@@ -694,6 +732,10 @@ class SternWritePipeline(BasePipeline):
                 elif project_on_card.wanted(self.assets_dir):
                     project_note = project_on_card.put_on_card(self.output_path, self.assets_dir, log=self._log,
                                                                cancel=lambda: self._cancelled)
+                else:
+                    # Simon (2026-12-05): "absolute minimum to make the card work on the machine" - a card built
+                    # from one that carried a project carries none
+                    project_on_card.clear_from_card(self.output_path, log=self._log)
             except Exception as e:                      # noqa: BLE001 - the card itself is written and good
                 self._log("The project could not be put on the card (%s). The card is written without it." % e,
                           "warning")

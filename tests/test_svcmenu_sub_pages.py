@@ -748,3 +748,80 @@ def test_a_folder_whose_third_setting_is_the_flipper_seconds(tmp_path):
     assert by["boot_flip"].where == "Adjustments > Machine Settings > Custom Code > Boot Menu"
     assert by["music_mode"].where == "Adjustments > Machine Settings > Custom Code > Look & Sound"
     assert all(s.values <= MS.VALUES_CEILING for s in st if MS.is_slot(s))
+
+
+def test_a_program_an_earlier_write_gave_folders_gets_them_again():
+    """Simon (2026-12-05, a card written from a card PAD gave folders): the earlier Write moved the page table into
+    the extension segment, so a second Write found no page tree and refused every folder ("no spare setting left").
+    menu_settings.ungrown undoes that Write's folders and the plan starts from the game's own menu."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    elf = _elf()
+    t = AdjustmentTable(elf)
+    rows = _rows() + [E._BootShowMenu(_log).wanted()]
+    st, writes, cat, refused = MS.plan_many(t, rows)
+    grow = MS.page_grow_of(st)
+    assert grow is not None and not refused
+    raw = bytearray(elf)
+    seg_va, at_off, _gap = E._append_extension_segment(raw, 1 << 16, 4)
+    raw = bytearray(raw)
+    if len(raw) < at_off + (1 << 16):
+        raw += bytes(at_off + (1 << 16) - len(raw))
+    g_writes, blob = MS.page_table_grow(t, writes, grow, seg_va)
+    for off, b in list(writes.items()) + list(g_writes.items()):
+        raw[off:off + len(b)] = b
+    raw[at_off:at_off + len(blob)] = blob
+    grown = AdjustmentTable(bytes(raw))
+    assert MS.page_tree(grown) is None                     # what the second Write met
+    back, undo = MS.ungrown(grown)
+    assert undo and MS.page_tree(back) == MS.page_tree(t)
+    assert MS.free_pages(back) == MS.free_pages(t)
+    at, n = MS._page_entries(back)
+    assert struct.unpack_from("<I", back.data, back._off(0x5eef8c))[0] == n == 37
+    st2, _w2, _c2, refused2 = MS.plan_many(grown, rows)
+    assert not refused2 and {s.key for s in st2} >= {s.key for s in st}
+    # ...and the Write places the grown table from the program as undone (engine _MenuJobs.plan): found on the round
+    # trip, "no reference to the page table to move" when it looked at the program as the earlier Write left it
+    grow2 = MS.page_grow_of(st2)
+    if grow2 is not None:
+        undone = bytearray(raw)
+        for off, b in _w2.items():
+            undone[off:off + len(b)] = b
+        g2, _blob2 = MS.page_table_grow(AdjustmentTable(bytes(undone)), _w2, grow2, seg_va + 0x8000)
+        assert g2
+
+
+def test_folders_inside_a_folder_an_earlier_write_made_are_undone_too(tmp_path):
+    """PR #69 review (a round trip: Write, settings back, Write again): Flipper inside Boot Menu is a free page
+    under a free page; undoing only the pages straight under Special Settings left the inner ones taken, so every later
+    Write of the card grew more pages than the first and the game's free pages ran out."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    elf = _elf()
+    t = AdjustmentTable(elf)
+    keys = ["music_mode", "image_set", "boot_show", "boot_timer", "boot_flip"]
+    pages = SM.default_layout(keys, 3)["pages"]           # Special Settings > Boot Menu > Flipper
+    assert any(pg.get("in") not in (None, "special") for pg in pages)
+    p = _project(tmp_path, {"service_menu": {"on": ["boot_show", "boot_timer", "boot_flip"], "pages": pages}})
+    jobs = SM.arrange(p, [E._MusicModeMenu(2, ["A", "B"], _log), E._ImageSetMenu(["N", "D"], _log),
+                          E._BootShowMenu(_log), E._BootTimerMenu(_log), E._BootFlipMenu(_log)])
+    st, writes, _cat, refused = MS.plan_many(t, [j.wanted() for j in jobs])
+    assert not refused
+    raw = bytearray(elf)
+    seg_va, at_off, _gap = E._append_extension_segment(raw, 1 << 16, 4)
+    raw = bytearray(raw)
+    if len(raw) < at_off + (1 << 16):
+        raw += bytes(at_off + (1 << 16) - len(raw))
+    g_writes = {}
+    grow = MS.page_grow_of(st)
+    if grow is not None:
+        g_writes, blob = MS.page_table_grow(t, writes, grow, seg_va)
+        raw[at_off:at_off + len(blob)] = blob
+    for off, b in list(writes.items()) + list(g_writes.items()):
+        raw[off:off + len(b)] = b
+    grown = AdjustmentTable(bytes(raw))
+    assert MS.free_pages(grown) != MS.free_pages(t)              # the Write took nested free pages
+    back, undo = MS.ungrown(grown)
+    assert undo and MS.free_pages(back) == MS.free_pages(t)
+    at, n = MS._page_entries(back)
+    t_at, t_n = MS._page_entries(t)
+    parent = lambda tab, a, i: struct.unpack_from("<H", tab.data, a + 20 * i + 12)[0]   # noqa: E731
+    assert n == t_n and [parent(back, at, i) for i in range(n)] == [parent(t, t_at, i) for i in range(n)]

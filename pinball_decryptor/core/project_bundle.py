@@ -437,6 +437,219 @@ def privacy_problems(bundle_dir, words=None):
     return ""
 
 
+# ---------------------------------------------------------------- the settings only ("standard")
+#
+# Simon (2026-12-05): "Standard - able to extract the card and reform but not project kind of stuff - however this
+# would include the ability to change themes properly. Ability to add modes, edit them and so on." and "I do NOT want
+# to give end users access to unedited files, graphic assets, videos and audio that are stored on the modder's
+# system." The card's own files ARE the project an Extract of it gives (its pictures, videos, sounds, text and scenes
+# as built), so the settings bundle carries only what the card cannot tell back: the settings of the features PAD
+# builds (SETTINGS_CARRY), trimmed (SETTINGS_TRIM), and the project's own definition folders (SETTINGS_DIRS). Settings
+# whose effect is already in the card's files (picks, colour profiles, sizes, trims, scene and text edits) never go:
+# put back, they would be applied a second time.
+
+#: the sidecar keys a settings bundle carries: each feature PAD builds into the card that an Extract cannot read back.
+#: The card's runtime settings (/usr/local/padmode) are rebuilt as a whole at every Write that has one of them, so
+#: they go together or a feature the next Write does not know is wiped. Left out on purpose: music modes, random
+#: clips and the jukebox (an Extract reads them back off the card, media_share.readback), the modes (they come back
+#: from the card's own pad_modes.zip, plugins/stern/mode_from_card), Wi-Fi QR (it holds the Wi-Fi's details), and
+#: everything already in the card's files or game program: picks, colour profiles, sizes, trims, scene and text
+#: edits, the screen profile, coin door, final wizard, topper.
+SETTINGS_CARRY = frozenset({
+    "service_menu", "coop_play", "handicap", "colour_blind", "spoken_scores", "prolonged_comp", "game_history",
+    "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
+    "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
+    "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written"})
+#: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)
+SETTINGS_DIRS = ("cab_rec",)
+#: the co-op characters' pictures, clips and sounds (plugins/stern/coop_play.PICTURE_DIR): only when the author ticks
+#: them in (plugins/stern/project_on_card.coop_media)
+COOP_DIR = "coop"
+#: the parts of a carried record that name the author's files or the card as it was built: left out
+SETTINGS_TRIM = {
+    # themes: their names, switch and Keep size ticks go; their pictures come back out of the card
+    # (plugins/stern/theme_readback.py); a whole-scene variant of the author's own file cannot come back
+    "scene_variants": ("images", "scenes", "force", "colour"),
+}
+
+
+def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
+    """Make the settings bundle of *project* in *out_dir* (made empty first): the carried settings and definition
+    folders, every path in them pointed into the project (``@project/<rel>``) or dropped (``@missing``), never a file
+    from outside the project. Returns the manifest. Raises :class:`BundleError` when personal details would go in."""
+    log = log or (lambda *a, **k: None)
+    project = os.path.abspath(project)
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir)
+    os.makedirs(out_dir)
+    pieces = _Pieces(out_dir)
+    outside = _NoOutside(project)
+    files = []
+    side_path = os.path.join(project, ".staged_changes.json")
+    carried = []
+    if os.path.isfile(side_path):
+        with open(side_path, encoding="utf-8") as f:
+            data = json.load(f)
+        handed = []
+        keep = settings_only(data if isinstance(data, dict) else {}, project, handed)
+        carried = sorted(keep)
+        files.append(pieces.add_bytes(json.dumps(_rewrite(keep, outside), indent=1, sort_keys=True,
+                                                 ensure_ascii=False).encode("utf-8"), ".staged_changes.json"))
+        for rel, path in handed:                        # a feature's own files, in the form the card plays them
+            if os.path.isfile(path):
+                files.append(pieces.add_media(path, rel) if hidden_kind(path) else pieces.add_file(path, rel))
+    for top in dirs:
+        for rel, path in _project_files(project):
+            if not rel.startswith(top + "/") or not os.path.isfile(path):
+                continue
+            ext = os.path.splitext(rel)[1].lower()
+            if ext in TEXT_EXTS:
+                files.append(pieces.add_bytes(_text_bytes(path, project, outside), rel))
+            elif hidden_kind(path):
+                files.append(pieces.add_media(path, rel))
+            else:
+                files.append(pieces.add_file(path, rel))
+    from .. import __version__
+    manifest = {"format": FORMAT, "kind": "settings", "app": __version__, "made": time.strftime("%Y-%m-%d"),
+                "files": files, "outside": [], "undo": None, "settings": carried}
+    _write_json(os.path.join(out_dir, MANIFEST), manifest)
+    why = privacy_problems(out_dir)
+    if why:
+        raise BundleError("The settings were not put on the card: %s" % why)
+    if outside.dropped:
+        log("Settings for the card: %d file(s) the settings name are not on the card and were left out (%s)."
+            % (len(outside.dropped), ", ".join(sorted(outside.dropped)[:5])), "info")
+    log("Settings for the card: %d setting(s) and %d file(s), %s."
+        % (len(carried), len(files) - (1 if carried else 0), _size_words(pieces.total)), "info")
+    return manifest
+
+
+#: settings a feature hands over in a card's form (``module:function(project, value)``): files of the author's pointed
+#: at what the card itself holds of them
+SETTINGS_FOR_CARD = {
+    "attract_items": "pinball_decryptor.plugins.stern.attract_items:settings_for_card",
+}
+
+
+def settings_only(data, project=None, files=None):
+    """The carried part of the sidecar *data*: :data:`SETTINGS_CARRY` keys, trimmed, connection details dropped, each
+    :data:`SETTINGS_FOR_CARD` feature's own way (the files it hands over appended to *files* as ``(rel, path)``)."""
+    import importlib
+    out = {}
+    for k, v in data.items():
+        if k not in SETTINGS_CARRY:
+            continue
+        if k in CONNECTION_RECORDS and isinstance(v, dict):
+            v = {kk: vv for kk, vv in v.items() if kk not in CONNECTION_KEYS}
+        if k in SETTINGS_TRIM and isinstance(v, dict):
+            v = {kk: vv for kk, vv in v.items() if kk not in SETTINGS_TRIM[k]}
+        if k in SETTINGS_FOR_CARD and project:
+            mod, fn = SETTINGS_FOR_CARD[k].split(":")
+            v, more = getattr(importlib.import_module(mod), fn)(project, v)
+            if files is not None:
+                files.extend(more)
+        out[k] = v
+    return out
+
+
+#: a carried setting's name for a clip the card itself holds (``@clip/<bank name>``): an Extract gives it back as a
+#: video file of that name
+CLIP_TOKEN = "@clip/"
+
+
+def _clips_back(obj, project):
+    """*obj* with every :data:`CLIP_TOKEN` name pointed at the project's video file of that name ("" when the
+    Extract gave none back)."""
+    if isinstance(obj, dict):
+        return {k: _clips_back(v, project) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clips_back(v, project) for v in obj]
+    if isinstance(obj, str) and obj.startswith(CLIP_TOKEN):
+        name = obj[len(CLIP_TOKEN):]
+        video = os.path.join(project, "video")
+        try:
+            hit = sorted(n for n in os.listdir(video) if os.path.splitext(n)[0] == name)
+        except OSError:
+            hit = []
+        return os.path.join(video, hit[0]) if hit else ""
+    return obj
+
+
+def hidden_kind(path):
+    from . import hidden_data
+    return hidden_data.kind_of(path)
+
+
+class _NoOutside:
+    """A settings bundle's paths: into the project, ``@project/<rel>``; anything else is not carried (``@missing``,
+    the file name kept for the log)."""
+
+    def __init__(self, project):
+        self.project = os.path.normcase(project)
+        self.root = project
+        self.dropped = set()
+        self.entries = []
+
+    def token(self, path):
+        p = os.path.abspath(path.replace("/", os.sep) if os.sep == "\\" else path)
+        n = os.path.normcase(p)
+        if n == self.project or n.startswith(self.project + os.sep):
+            return "@project/" + os.path.relpath(p, self.root).replace("\\", "/")
+        if os.path.splitext(p)[1].lower() in CARD_EXTS:
+            return "@card"
+        self.dropped.add(os.path.basename(p))
+        return "@missing"
+
+
+def restore_settings(bundle_dir, project, log=None):
+    """Lay the settings bundle in *bundle_dir* over *project*, freshly extracted from the card that carried it: the
+    carried settings go over the extract's own (the extract's own stay for every key the bundle does not carry), the
+    definition folders go back, every ``@project`` path is pointed at this computer's copy (a path to a file the card
+    does not give back is emptied, and said). Returns how many settings went back."""
+    from . import staged_changes
+    log = log or (lambda *a, **k: None)
+    man = read_manifest(bundle_dir)
+    _check_manifest(man)
+    project = os.path.abspath(project)
+    side = None
+    n_files = 0
+    for e in man.get("files") or []:
+        dst = os.path.join(project, *e["rel"].split("/"))
+        if e["rel"] == ".staged_changes.json":
+            tmp = dst[:-len(".json")] + ".card.json"   # a .json name: its paths go back JSON-escaped
+            _put_piece(bundle_dir, e, tmp)
+            _untoken(tmp, project, {})
+            with open(tmp, encoding="utf-8") as f:
+                side = json.load(f)
+            os.remove(tmp)
+            side = _clips_back(side, project)
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        _put_piece(bundle_dir, e, dst)
+        n_files += 1
+    for e in man.get("files") or []:
+        rel = e["rel"]
+        if rel != ".staged_changes.json" and os.path.splitext(rel)[1].lower() in TEXT_EXTS:
+            _untoken(os.path.join(project, *rel.split("/")), project, {})
+    n = 0
+    if isinstance(side, dict):
+        data = staged_changes.load(project)
+        for k, v in side.items():
+            if k not in SETTINGS_CARRY:
+                continue                                # a card can come from anyone: only what a bundle carries
+            data[k] = merge_setting(k, data.get(k), v)
+            n += 1
+        staged_changes.save(project, data)
+    log("Restored the card's settings: %d setting(s) and %d file(s)." % (n, n_files), "info")
+    return n
+
+
+def merge_setting(key, extracted, carried):
+    """One setting back over what the Extract read off the card itself: the carried value (the settings a bundle
+    carries are never ones an Extract reads back)."""
+    return carried
+
+
 # ---------------------------------------------------------------- reading it back
 
 def read_manifest(bundle_dir):

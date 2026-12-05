@@ -739,12 +739,19 @@ def pages(raw, rows):
     out["sub_pages"] = bool(subs)
     # Simon (2026-12-02): how many settings the sub-pages hold, so the tab can say when they no longer fit
     try:
-        cat0 = MS.menu_table(t)
-        tree = MS.page_tree(t) if not wide else None
-        free = MS.free_pages(t, cat0) if tree else []
-        got = MS._page_entries(t) if tree else None
+        # Simon (2026-12-05, a card PAD gave folders): measured on the program as the Write plans it, the earlier
+        # folders undone (menu_settings.ungrown) - read as left, it had no page tree and every folder looked full
+        tr = t
+        if not wide:
+            undone = MS.ungrown(t)
+            if undone is not None:
+                tr = undone[0]
+        cat0 = MS.menu_table(tr)
+        tree = MS.page_tree(tr) if not wide else None
+        free = MS.free_pages(tr, cat0) if tree else []
+        got = MS._page_entries(tr) if tree else None
         # the Write adds pages when the game's page count can be raised (menu_settings.page_table_grow)
-        grow = MS.MAX_NEW_PAGES if got and MS.page_count_word(t, tree[0], got[1]) else 0
+        grow = MS.MAX_NEW_PAGES if got and MS.page_count_word(tr, tree[0], got[1]) else 0
         pages_n = len(free) + grow
         # Simon (2026-12-03): on sub-pages EDITION is a shared setting (menu_settings.PAGES_NOT_SHARED) - it costs no
         # row of its own, so a folder holds as many with it as without; elsewhere it is still a row of the game's own

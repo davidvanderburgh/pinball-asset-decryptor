@@ -257,13 +257,19 @@ function Picture({ s }) {
   </div>`;
 }
 
-// Simon (2026-12-04): "Carry the project on the card" - the card carries the project it was built from, so an
-// Extract of it gives the project back (plugins/stern/project_on_card.py)
+// Simon (2026-12-04): the card carries the project it was built from, so an Extract of it gives the project back
+// (plugins/stern/project_on_card.py). Simon (2026-12-05): "we need three options" - Minimum / Standard / Full
 function ProjectCard({ s }) {
   return html`<div class="stack wr-build goto-project-card">
-    <${Check} checked=${s.project_card_on} wrap label=${s.project_card_label} title=${s.project_card_tip}
-      disabled=${s.running} onChange=${(v) => call("write.set_project_card", v)} />
-    ${s.project_card_note ? html`<span class="small muted">${s.project_card_note}</span>` : null}
+    <div class="row" style="gap:8px;align-items:center">
+      <span ...${tip(s.project_card_tip)}>${s.project_card_label}</span>
+      <${Seg} value=${s.project_card_level} options=${s.project_card_levels || []} disabled=${s.running}
+        onChange=${(v) => call("write.set_project_level", v)} />
+    </div>
+    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_chars} wrap
+      label=${s.project_card_chars_label} title=${s.project_card_chars_tip} disabled=${s.running}
+      onChange=${(v) => call("write.set_project_chars", v)} />` : null}
+    ${s.project_card_note ? html`<span class="small err-ink">${s.project_card_note}</span>` : null}
   </div>`;
 }
 

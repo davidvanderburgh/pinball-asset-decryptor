@@ -16,17 +16,32 @@ def _sidecar(folder, data):
     (folder / ".staged_changes.json").write_text(json.dumps(data), encoding="utf-8")
 
 
-def test_on_by_default_off_when_built_for_sharing_and_the_tick_wins(tmp_path, monkeypatch):
+def test_standard_by_default_built_for_sharing_too_and_the_choice_wins(tmp_path, monkeypatch):
+    """Simon (2026-12-05): "we need three options" and "all settings which are in PAD should be included in the write
+    unless the writer check the all off button" - Standard (the settings, none of the author's files) by default,
+    a card built for sharing included."""
     _sidecar(tmp_path, {})
-    assert POC.wanted(str(tmp_path)) is True
+    assert POC.level(str(tmp_path)) == "standard" and POC.wanted(str(tmp_path)) is True
     from pinball_decryptor.core import card_extras
     monkeypatch.setattr(card_extras, "load_share", lambda project: True)
+    assert POC.level(str(tmp_path)) == "standard"
+    for lvl in POC.LEVELS:
+        POC.set_level(str(tmp_path), lvl)
+        assert POC.level(str(tmp_path)) == lvl
+    assert POC.wanted(str(tmp_path)) is True                 # "full"
+    POC.set_level(str(tmp_path), "minimum")
     assert POC.wanted(str(tmp_path)) is False
+    with pytest.raises(ValueError):
+        POC.set_level(str(tmp_path), "most")
+
+
+def test_a_project_saved_with_the_old_tick_keeps_its_meaning(tmp_path):
+    _sidecar(tmp_path, {POC.SWITCH_KEY: True})
+    assert POC.level(str(tmp_path)) == "full"               # the tick carried the whole project
+    _sidecar(tmp_path, {POC.SWITCH_KEY: False})
+    assert POC.level(str(tmp_path)) == "minimum"
     POC.set_wanted(str(tmp_path), True)
-    assert POC.wanted(str(tmp_path)) is True                 # the author's tick wins
-    POC.set_wanted(str(tmp_path), False)
-    monkeypatch.setattr(card_extras, "load_share", lambda project: False)
-    assert POC.wanted(str(tmp_path)) is False
+    assert POC.level(str(tmp_path)) == "full"
 
 
 def test_the_replace_tabs_picks_are_staged_again_not_carried(tmp_path):

@@ -2220,6 +2220,19 @@ class App:
         if not man:
             return {}
         made = " on %s" % man["made"] if man.get("made") else ""
+        if man.get("kind") == "settings":
+            # Simon (2026-12-05): "Standard - able to extract the card and reform" - the card's own files are the
+            # project, its settings go back over them; nothing is made again
+            choice = messagebox.askyesnocancel(
+                "Restore the card's settings?",
+                "PAD wrote this card with its settings (made with PAD %s%s): co-op, handicap, attract, the service "
+                "menu, music modes, themes, modes and the rest.\n\n"
+                "Yes: extract the card and put its settings back, so it can be changed and written again.\n\n"
+                "No: extract the card without its settings.\n\n"
+                "Cancel: don't extract." % (man.get("app", "?"), made), icon="question")
+            if choice is None:
+                return None
+            return {"settings": True} if choice else {}
         choice = messagebox.askyesnocancel(
             "Restore the card's project?",
             "PAD wrote this card, and the card carries the project it was built from (made with PAD %s%s).\n\n"

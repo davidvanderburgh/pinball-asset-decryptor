@@ -2286,6 +2286,7 @@ def attract_into(project, result, stock_bank, tree, log=None, progress=None, can
         with open(bank_src, "wb") as f:
             f.write(ab.bank)
     result.new.extend(ab.new)
+    result.replaced.extend(getattr(ab, "reused", ()))     # a card an earlier build gave them
     result.attract_file = ab.cfg
     result.lines += ["attract items: %s" % line for line in ab.lines]
     if ab.items or not AI.load(project).round_empty():     # PAD-1746: a flipper code's set alone holds nothing back

@@ -404,3 +404,84 @@ def test_one_character_lamp_name_is_a_name():
     mem.put(0x7000, b"!\0HI\0")
     assert jd.read_name(mem, 0x7000, min_len=1) == "!"
     assert jd.read_name(mem, 0x7000) is None
+
+
+# --------------------------------------------------------------------------
+# What the running game changes (PAD-1928, measured on Wonka 03.03)
+# --------------------------------------------------------------------------
+
+def test_a_switch_whose_debounce_count_moved_is_still_a_switch():
+    # Byte 48 is the game's running debounce count: 0x3c3c just after start,
+    # 0x3c3b (and 0x1e1d, 0xfffe ...) once it has run.  The 0x3c3c test kept
+    # 70 of Wonka's 339 switches.
+    mem = live()
+    sw = bytearray(mem.read(SW_OBJ + 5 * 128, 104))
+    for lo, hi in ((0x3b, 0x3c), (0x1d, 0x1e), (0x09, 0x0a), (0xfe, 0xff)):
+        sw[48], sw[49] = lo, hi
+        assert jd.is_switch(mem, bytes(sw)) and not jd.is_coil(mem, bytes(sw))
+    sw[48], sw[49] = 0x3c, 0                    # no setting: not a switch
+    assert not jd.is_switch(mem, bytes(sw))
+    sw[49], sw[50] = 0x3c, 1                    # 50/51 are always zero
+    assert not jd.is_switch(mem, bytes(sw))
+
+
+NEW_SW = [0x600c00, 0x600c80, 0x600d00]         # free, zero-on-disk data
+NEW_COIL = 0x601c00
+
+
+def _game_swapped(mem, plain):
+    """The running game rewrites table slots as it starts: switch slots 3 and
+    4 and coil slot 1 get a named object on the same frame bit (Wonka's
+    switch_004 -> switch_trough_2), switch slot 5 one on ANOTHER bit."""
+    names = NAMES + 0x800
+    mem.put(names, b"Trough 2\0Trough 1\0Other\0Gobstopper VUK\0" + bytes(64))
+    off = {"Trough 2": 0, "Trough 1": 9, "Other": 18, "Gobstopper VUK": 24}
+    for new, slot, label, bit in ((NEW_SW[0], 3, "Trough 2", None),
+                                  (NEW_SW[1], 4, "Trough 1", None),
+                                  (NEW_SW[2], 5, "Other", (9, 0x80))):
+        b = bytearray(mem.read(SW_OBJ + slot * 128, 104))
+        struct.pack_into("<Q", b, 8, names + off[label])
+        if bit:
+            b[60], b[61] = bit
+        mem.put(new, b)
+    c = bytearray(mem.read(COIL_OBJ + 96, 80))
+    struct.pack_into("<Q", c, 8, names + off["Gobstopper VUK"])
+    mem.put(NEW_COIL, c)
+    _va, off_, fs, _ms = jd.data_segment(plain)
+    img = bytearray(plain.data[off_:off_ + fs])
+    for i, p in zip((3, 4, 5), NEW_SW):
+        struct.pack_into("<Q", img, SW_TAB - DATA + 8 * i, p)
+    struct.pack_into("<Q", img, COIL_TAB - DATA + 8, NEW_COIL)
+    mem.put(DATA, bytes(img))                   # after the objects: they win
+    return mem
+
+
+def test_slots_the_game_swapped_keep_only_the_device_it_uses(tmp_path):
+    sym_elf = GameElf(build_elf(str(tmp_path / "sym")))
+    plain = GameElf(build_elf(str(tmp_path / "plain"), with_symbols=False))
+    enc = GameElf(build_elf(str(tmp_path / "enc"), with_symbols=False,
+                            encrypted=True))
+    mem = _game_swapped(live(), plain)
+    sym, _s, _n = jd.find_devices(sym_elf, mem)
+    scan, src, _n = jd.find_devices(plain, mem)
+    live_scan, src_live, _n = jd.find_devices(enc, mem)
+    assert (src, src_live) == ("scan", "scan-live")
+    # Each slot holds the switch the game put there; the old one, which no
+    # table points at any more, is not read by the game and goes - on the
+    # same bit (Wonka's placeholders) or not.
+    sw = set(sym["switch"])
+    assert not {SW_OBJ + i * 128 for i in (3, 4, 5)} & sw
+    assert set(NEW_SW) <= sw and len(sw) == N_SW
+    assert COIL_OBJ + 96 not in sym["coil"] and NEW_COIL in sym["coil"]
+    assert len(sym["coil"]) == N_COIL
+    # Every path names the same devices - the live scan of an encrypted
+    # title included (Wonka missed 52 switches and 37 coils before).
+    assert jd.compare(sym, scan) == {} and jd.compare(sym, live_scan) == {}
+
+
+def test_table_swaps_reads_the_live_slots():
+    mem = FakeMem()
+    mem.put(0x5000, struct.pack("<3Q", 0x10, 0x99, 0))
+    swaps, now = jd.table_swaps([(0x5000, [0x10, 0x20, 0x30]), (0x9000, [1])], mem)
+    assert swaps == [(0x20, 0x99)] and now == {0x10, 0x99}
+    assert jd.table_swaps([(0x5000, [1])], None) == ([], set())

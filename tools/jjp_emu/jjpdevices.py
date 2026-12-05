@@ -19,8 +19,9 @@ Two facts, both measured on Wonka 03.03 against its own symbols:
   five device tables at exactly their symbol addresses, among ~40 runs.
 * What a run holds is decided LIVE, by the objects it points at.  Each device
   type has a signature no other object shares (see ``is_switch`` and friends):
-  a Switch carries the 0x3c3c default at offset 48, a valid frame byte/bit at
-  60/61 and a name pointer at 8; a Coil a name at 8, a pulse length at 16 and
+  a Switch carries its debounce pair at 48/49 (a setting at 49, never 0, and
+  the game's running count at 48) with zeroes at 50/51, a valid frame
+  byte/bit at 60/61 and a name pointer at 8; a Coil a name at 8, a pulse length at 16 and
   a frame byte/bit at 36/37; a Lamp a name at 48 and its inch position stored
   twice (8/12 and again at 32/36).
 
@@ -31,6 +32,29 @@ type (``coil_table`` and ``hook_coil_override_table``; ``hook_lamp_table`` and
 a dozen lamp-string subsets), and a merged run can carry a stray pointer past
 its table's end.  With symbols, the same union is taken over the named tables,
 so the two paths must agree exactly - that is the proof (``compare``).
+
+WHAT THE RUNNING GAME CHANGES (PAD-1928)
+----------------------------------------
+Measured on Wonka 03.03's game process (the fat one ``swdump.find_pid``
+reads, not the small forked helper beside it, which keeps the state of the
+moment it forked):
+
+* As it starts, the game rewrites slots of ``switch_table`` and
+  ``coil_table``: 52 generic placeholders (``switch_004``, ``coil_1`` ...)
+  give way to the title's named objects (``switch_trough_2``,
+  ``coil_vuk_gobstopper`` ...) on the SAME frame byte and bit, and nothing
+  points at the placeholder any more.  The table on disk still names it, so
+  a path that keeps disk and live pointers alike counted 52 switches and 37
+  coils twice (each on the same frame bit as its replacement), and a scan of live memory alone (the only way into an
+  encrypted title) looked as if it missed them.  ``table_swaps`` finds these
+  slots and ``drop_swapped`` keeps only the device the game now uses.  Lamps
+  keep both (``with_live_pointers``): the lamp the game swaps out there is a
+  real lamp off the LED board.
+* The Switch's offset 48 is not a constant.  It read 0x3c3c on every switch
+  just after start, but byte 48 is a running debounce count: a minute into
+  attract 315 of 403 read 0x3c3b, and others hold 0x1d1e, 0x090a, 0xfeff.
+  Byte 49 (the setting) is never 0 and bytes 50/51 are always 0.  A test for
+  0x3c3c kept 70 of 339 switches from a game that had run a while.
 
 LED ADDRESSES
 -------------
@@ -74,9 +98,8 @@ LED_PAGE_TRIPLETS = 21         # 63 data bytes per page
 LED_PAGE_COUNT = 32            # JJP_LED_PAGES in jjpshm.h
 MONO_BYTE = {1: 0, 2: 1, 4: 2}  # single-colour kind -> its byte in the triplet
 
-#: The Switch object's constant at offset 48 - a default, the same on every
-#: switch of every title seen (Wonka, Guns N' Roses).
-SWITCH_MAGIC_48 = 0x3c3c
+#: The kinds whose table slots the running game swaps (``drop_swapped``).
+SWAPPED_KINDS = ('switch', 'coil')
 
 #: The dynamic symbols of the device tables, when the binary has them.
 SWITCH_TABLES = ('switch_table', 'hook_switch_override_table')
@@ -220,6 +243,54 @@ def with_live_pointers(tables, mem):
     return out
 
 
+def table_swaps(tables, mem):
+    """Slots the running game rewrote, and every pointer its tables hold now.
+
+    ``tables`` as they are on disk ([(address, [pointer, ...])], zero slots
+    dropped).  Returns ([(disk pointer, live pointer), ...], set of live
+    pointers).  A slot counts when its live word is a different, non-zero
+    pointer.  Reads nothing without ``mem``.
+    """
+    swaps, now = [], set()
+    if mem is None:
+        return swaps, now
+    for addr, ptrs in tables:
+        try:
+            raw = mem.read(addr, 8 * len(ptrs))
+        except (OSError, ValueError, OverflowError):
+            continue
+        live = struct.unpack('<%dQ' % (len(raw) // 8), raw[:len(raw) // 8 * 8])
+        now.update(p for p in live if p)
+        swaps += [(d, p) for d, p in zip(ptrs, live) if p and p != d]
+    return swaps, now
+
+
+def drop_swapped(found, swaps, live_now):
+    """Drop the switches and coils the running game swapped out of a table.
+
+    A disk pointer goes when the game put another object of the same kind in
+    its slot and no table points at it any more: the game reads its devices
+    through these tables, so an object none of them holds is not read.  On
+    Wonka all 89 are placeholders on the same frame byte and bit as their
+    replacement (``switch_004`` for ``switch_trough_2``).  The live-memory
+    scan sees only the tables as they are now, so this is also what makes it
+    agree with the symbols.  Lamps are left alone (see
+    ``with_live_pointers``).  Returns how many went.
+    """
+    gone = 0
+    for kind in SWAPPED_KINDS:
+        have = found.get(kind)
+        if not have:
+            continue
+        keep = set(have)
+        for d, p in swaps:
+            if d in keep and p in keep and d not in live_now:
+                keep.discard(d)
+                gone += 1
+        found[kind] = [x for x in have if x in keep]
+    return gone
+
+
 def has_device_symbols(elf):
     return 'switch_table' in elf.syms
 
@@ -256,10 +327,16 @@ def _pos(v):
     return v == -1 or 0 <= v < 8192
 
 
+def _switch_shape(b):
+    """Offsets 48-51 of a Switch: debounce setting at 49 (never 0), the
+    game's running count at 48 (any value), zeroes at 50/51."""
+    return len(b) >= 52 and b[49] != 0 and b[50] == 0 and b[51] == 0
+
+
 def is_switch(mem, b):
     if len(b) < SWITCH_SIZE:
         return False
-    if struct.unpack_from('<I', b, 48)[0] != SWITCH_MAGIC_48:
+    if not _switch_shape(b):
         return False
     if b[60] >= 64 or not _one_bit(b[61]):
         return False
@@ -279,8 +356,9 @@ def is_coil(mem, b):
     if not (_pos(x) and _pos(y)):
         return False
     # A Switch is longer and would pass the checks above by accident only if
-    # its offset 36/37 looked like a frame address; its 0x3c3c marker rules it out.
-    if len(b) >= 52 and struct.unpack_from('<I', b, 48)[0] == SWITCH_MAGIC_48:
+    # its offset 36/37 looked like a frame address.  classify() tries the
+    # switch signature first; given a whole Switch, rule it out here too.
+    if len(b) >= SWITCH_SIZE and is_switch(mem, b):
         return False
     return read_name(mem, struct.unpack_from('<Q', b, 8)[0]) is not None
 
@@ -338,21 +416,23 @@ def find_devices(elf, mem, use_symbols=None):
     if use_symbols is None:
         use_symbols = has_device_symbols(elf)
     if use_symbols:
-        tables = with_live_pointers(
-            symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES), mem)
+        disk = symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES)
         source = 'symbols'
     else:
-        tables, source = [], 'scan'
+        disk, source = [], 'scan'
         if not segment_encrypted(elf):
-            tables = with_live_pointers(pointer_runs(elf), mem)
-        found = classify(mem, tables)
-        if not found['switch']:
-            # Nothing readable on disk (an encrypted data segment): the same
-            # scan over the running game's decrypted memory.
-            tables, source = pointer_runs(elf, mem), 'scan-live'
-            found = classify(mem, tables)
-        return found, source, len(tables)
-    return classify(mem, tables), source, len(tables)
+            disk = pointer_runs(elf)
+    tables = with_live_pointers(disk, mem)
+    found = classify(mem, tables)
+    if not use_symbols and not found['switch']:
+        # Nothing readable on disk (an encrypted data segment): the same
+        # scan over the running game's decrypted memory.  Live memory holds
+        # only the pointers the game uses now, so nothing was swapped out.
+        tables, source = pointer_runs(elf, mem), 'scan-live'
+        return classify(mem, tables), source, len(tables)
+    swaps, live_now = table_swaps(disk, mem)
+    drop_swapped(found, swaps, live_now)
+    return found, source, len(tables)
 
 
 def compare(a, b):

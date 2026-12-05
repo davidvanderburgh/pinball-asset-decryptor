@@ -425,6 +425,33 @@ def test_pyinstaller_build_installs_runtime_deps(script):
 
 
 @pytest.mark.parametrize("script", PYINSTALLER_BUILD_SCRIPTS, ids=lambda p: p.name)
+def test_pyinstaller_build_pip_files_exist(script):
+    """PAD-1919: every ``-r`` file the build's pip commands name exists.
+
+    b6c38237d moved requirements.txt into requirements/ and left both
+    scripts on ``$ROOT_DIR/requirements.txt``; every Mac and Linux release
+    from v1.708 on died at its first pip step with no installer, and the
+    guard above stayed green because a comment carried the new path.  So
+    read the real command lines (comments stripped) and resolve each path.
+    """
+    lines = [ln.split("#", 1)[0] for ln in
+             script.read_text(encoding="utf-8", errors="replace").splitlines()]
+    named = []
+    for ln in lines:
+        if not re.search(r"\bpip3?\s+install\b", ln):
+            continue
+        for path in re.findall(r"-r\s+[\"']?([^\"'\s]+)", ln):
+            named.append(path)
+            rel = re.sub(r"^\$\{?ROOT_DIR\}?/", "", path)
+            assert rel != path, f"{script.name}: -r {path} is not under $ROOT_DIR"
+            assert (REPO / rel).is_file(), (
+                f"{script.name} installs from {path}, which is not in the repo: "
+                "the build stops there and the release ships no installer.")
+    assert any(p.endswith("requirements/requirements.txt") for p in named), (
+        f"{script.name} has no pip install -r .../requirements/requirements.txt")
+
+
+@pytest.mark.parametrize("script", PYINSTALLER_BUILD_SCRIPTS, ids=lambda p: p.name)
 def test_pyinstaller_bundles_whisper_stack(script):
     """faster-whisper (Auto-name call-outs) must be bundled into the frozen
     Mac/Linux apps.

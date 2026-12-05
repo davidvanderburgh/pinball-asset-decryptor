@@ -6962,9 +6962,11 @@ class App:
 
         def _run():
             publishing = []      # version withheld because assets are
-            try:                 # still uploading (see _release_ready)
+            missing = []         # still uploading (see _release_ready);
+            try:                 # missing: its build failed (PAD-1919)
                 result = check_for_update(__version__, repo=mfr_repo,
-                                          not_ready_cb=publishing.append)
+                                          not_ready_cb=publishing.append,
+                                          no_installer_cb=missing.append)
                 failed = None
             except Exception as e:
                 # Keep the real error — v0.41 and earlier reduced every
@@ -6976,7 +6978,8 @@ class App:
                 self.root.after(
                     0, self._handle_update_check_result,
                     result, show_up_to_date_toast, failed,
-                    publishing[0] if publishing else None)
+                    publishing[0] if publishing else None,
+                    missing[0] if missing else None)
             except RuntimeError:
                 # The app closed while the check was in flight.  There is
                 # nothing left to tell, and raising here only surfaces as a
@@ -6985,8 +6988,11 @@ class App:
         threading.Thread(target=_run, daemon=True).start()
 
     def _handle_update_check_result(self, result, show_up_to_date_toast,
-                                    failed=None, publishing=None):
-        """Main-thread continuation of the update check."""
+                                    failed=None, publishing=None,
+                                    missing=None):
+        """Main-thread continuation of the update check.  *missing* is a
+        newer version out for hours with no installer for this computer
+        (its build failed, PAD-1919)."""
         self.window.set_update_check_running(False)
         # Next automatic check is timed from here — see _schedule_update_recheck.
         self._schedule_update_recheck()
@@ -7004,6 +7010,10 @@ class App:
                     f"v{publishing} is out too, but its download for this "
                     "computer is still being built - the app will offer it "
                     "once it's up.", "info")
+            if missing and missing != version:
+                self.window.append_log(
+                    f"v{missing} is out too, but it has no download for this "
+                    "computer.", "info")
         elif failed:
             # Network/API error — don't claim "up to date" when we couldn't
             # actually check.
@@ -7030,6 +7040,21 @@ class App:
                     f"Version {publishing} was just published and its "
                     "installers are still uploading.\n\n"
                     "Check again in a few minutes.")
+        elif missing:
+            # PAD-1919: the newer release went out hours ago and its
+            # installer for this computer never came (its build failed).
+            # "Being published" would promise a download for days.
+            self.window.append_log(
+                f"v{missing} is out, but it has no download for this "
+                f"computer. You're on the newest version that has one "
+                f"(v{__version__}).", "info")
+            if show_up_to_date_toast:
+                messagebox.showinfo(
+                    "No download for this computer",
+                    f"Version {missing} is out, but it has no download for "
+                    "this computer.\n\n"
+                    f"You're on the newest version that has one "
+                    f"(v{__version__}).")
         else:
             self.window.append_log(
                 f"You're on the latest version (v{__version__}).", "info")

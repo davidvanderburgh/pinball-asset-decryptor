@@ -26,7 +26,7 @@ echo "Installing build deps..."
 # AppImage silently ships without it (this is how Stern's unicorn/capstone/
 # numpy went missing on the frozen builds).  Absolute path: this runs before
 # the `cd "$ROOT_DIR"` below.
-pip3 install --user -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.txt" -r "$ROOT_DIR/requirements-ui.txt"
+pip3 install --user -r "$ROOT_DIR/requirements/requirements.txt" -r "$ROOT_DIR/requirements/requirements-build.txt" -r "$ROOT_DIR/requirements/requirements-ui.txt"
 
 echo "Running PyInstaller..."
 cd "$ROOT_DIR"

@@ -34,7 +34,7 @@ cd "$ROOT_DIR"
 # UnityPy/fsb5/pyogg but never unicorn/capstone/numpy, so all 4 Stern prereqs
 # showed missing in a bundle that pip can't fix.  No `|| true` -- a failed dep
 # install must abort the build, not silently ship a broken bundle.
-pip3 install -r "$ROOT_DIR/requirements.txt" -r "$ROOT_DIR/requirements-build.txt" -r "$ROOT_DIR/requirements-ui.txt"
+pip3 install -r "$ROOT_DIR/requirements/requirements.txt" -r "$ROOT_DIR/requirements/requirements-build.txt" -r "$ROOT_DIR/requirements/requirements-ui.txt"
 
 WHISPER_METAL_ARGS=()
 if [ "$(python3 -c 'import platform; print(platform.machine())')" = "arm64" ]; then

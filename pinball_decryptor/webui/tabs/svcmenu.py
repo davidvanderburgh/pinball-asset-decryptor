@@ -169,20 +169,6 @@ class ServiceMenuTab(TabService):
         modes = self._modes()
         return modes.project() if modes is not None else ""
 
-    def _follow_project(self):
-        """Simon (2026-12-05, a project opened while this tab was shown kept the map of the project before until Read
-        again): the window never calls on_project, so this tab follows the project folder itself, as the Modes tab
-        does (its _hook_vars)."""
-        modes = self._modes()
-        var = modes._project_var() if modes is not None and hasattr(modes, "_project_var") else None
-        if var is not None and var is not getattr(self, "_project_hooked", None):
-            self._project_hooked = var
-            var.trace_add("write", lambda *_a: self.ctx.loop.post(self._project_moved))
-
-    def _project_moved(self):
-        if self.shown():
-            self.publish()
-
     def _settings(self, project):
         """The app's settings that can have a row, in the owner's order (:func:`.service_menu.arrange`'s)."""
         from ...plugins.stern import coop_play as CP, handicap as HC, picture_settings as PS
@@ -307,7 +293,6 @@ class ServiceMenuTab(TabService):
         return True
 
     def publish(self):
-        self._follow_project()
         project = self._project()
         self._read_id += 1
         rid = self._read_id

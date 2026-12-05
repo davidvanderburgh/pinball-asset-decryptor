@@ -191,7 +191,7 @@ def shm_layout(header=None):
             'JJP_DIRECT_IDLE')
     out = {}
     for key in want:
-        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)', text, re.M)
+        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)u?\b', text, re.M)
         if m:
             out[key] = int(m.group(1), 0)
     m = re.search(r'enum\s*\{(.*?)\}', text, re.S)
@@ -235,7 +235,11 @@ OFF_OUT_CHANGES = OFF_OUT + BOARD_COUNT * FRAME_LEN
 OFF_OUT_RISE = OFF_OUT_CHANGES + BOARD_COUNT * 4
 OFF_READ_COUNT = OFF_OUT_RISE + BOARD_COUNT * FRAME_LEN * 8
 OFF_WRITE_COUNT = OFF_READ_COUNT + 4
-SHM_SIZE = OFF_WRITE_COUNT + 4
+# The JJP4 fields after write_count (per-bit timing, unit rows, the
+# recording ring) are laid out in jjpblock.py, the tkinter-free twin.
+import jjpblock                                                  # noqa: E402
+assert jjpblock.OFF_WRITE_COUNT == OFF_WRITE_COUNT
+SHM_SIZE = jjpblock.SHM_SIZE
 
 
 def direct_byte(fb):

@@ -3508,6 +3508,328 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         return True
 
     # ------------------------------------------------------------------
+    # PAD-1916: Audio balancing - the report, and files set to play as loud as one picked file
+    # ------------------------------------------------------------------
+    def _bal_files(self, rels, modes=None):
+        """``[(rel, m, mode, file)]``: the replacement files of the sounds *rels* that play in the
+        music modes *modes* (None: every one): mode 1's are a sound's own replacement (m 0) and its
+        files in turn, mode N's its file for that mode and that file's files in turn (m the pane
+        mode, as the loudness box keeps it)."""
+        out = []
+        for rel in rels:
+            if modes is None or 1 in modes:
+                if self._assign.get(rel):
+                    out.append((rel, 0, 1, self._assign[rel]))
+                for k, f in enumerate(self._turns.get(rel) or [], 2):
+                    out.append((rel, _TURN_BASE + k, 1, f))
+            for mm, f in sorted((self._modes.get(rel) or {}).items()):
+                if modes is not None and mm not in modes:
+                    continue
+                out.append((rel, mm, mm, f))
+                for k, g in enumerate((self._mode_turns.get(rel) or {}).get(mm) or [], 2):
+                    out.append((rel, self._mturn(mm, k), mm, g))
+        return out
+
+    def _bal_clip(self, rel, m):
+        return int(self._mode_level(rel, m) if m else self._level.get(rel, 0) or 0)
+
+    def _bal_put(self, rel, m, db):
+        """The clip offset *db* on *rel*'s pane mode *m* file, quietly (the caller saves once)."""
+        if m:
+            self._set_mode_level(rel, m, db, save=False)
+        else:
+            self._set_own_level(rel, db)
+
+    def _bal_how(self):
+        """``(how the build levels replacements, the project-wide offset)``."""
+        from ...core import audio_balance as AB
+        adv = self._advanced or {}
+        how = AB.MATCH if adv.get("loudness", "match") == "match" else (
+            AB.FULL if getattr(self, "_adv_full", True) else AB.OWN)
+        try:
+            project = int(float(adv.get("loudness_db") or 0))
+        except (TypeError, ValueError):
+            project = 0
+        return how, project
+
+    def _bal_name(self, rel):
+        return os.path.splitext(os.path.basename(rel))[0]
+
+    def _bal_role(self, m):
+        if m >= _MODE_TURN_BASE:
+            return "File %d in turn" % ((m - _MODE_TURN_BASE) % 20)
+        if m >= _TURN_BASE:
+            return "File %d in turn" % (m - _TURN_BASE)
+        return "Mode file" if m else "Own replacement"
+
+    def _bal_label(self, rel, m, mode, f):
+        """"idx0003 · Main theme.wav (Mode 2 (Orchestral))"."""
+        role = self._bal_role(m)
+        extra = (", %s" % role.lower()) if "turn" in role else ""
+        return "%s · %s (%s%s)" % (self._bal_name(rel), os.path.basename(f), self._mode_label(mode), extra)
+
+    def _bal_jobs(self, rels, modes=None):
+        """The files to measure, as dicts the worker fills (:meth:`_bal_measure`)."""
+        from ...core import audio_eq
+        _cat_key = self._cat_key_fn()
+        out = []
+        for rel, m, mode, f in self._bal_files(rels, modes):
+            slot = self._by_rel.get(rel)
+            eq = self._eq_get(rel, m)
+            out.append({"key": "%s|%d" % (rel, m), "rel": rel, "m": m, "mode": mode, "file": f,
+                        "label": self._bal_label(rel, m, mode, f),
+                        "type": _CAT_DISP.get(_cat_key(slot), "Other") if slot is not None else "Other",
+                        "clip": self._bal_clip(rel, m), "stock_path": self._stock_path(rel),
+                        "chain": audio_eq.filter_chain(eq) if eq else "",
+                        "missing": not os.path.isfile(f)})
+        return out
+
+    def _bal_measure(self, jobs, what):
+        """Measure *jobs* (a worker: four ffmpeg runs at a time, the page told how far it is)
+        and give each its stock and file measurements and its in-game estimate."""
+        from concurrent.futures import ThreadPoolExecutor
+        from ...core import audio_balance as AB
+        how, project = self._bal_how()
+        work = {}
+        for j in jobs:
+            if j["stock_path"]:
+                work[("", j["stock_path"])] = None
+            if not j["missing"]:
+                work[(j["chain"], j["file"])] = None
+        keys = list(work)
+        done = [0]
+
+        def _one(k):
+            got = AB.measure(k[1], k[0])
+            done[0] += 1
+            if done[0] % 4 == 0 or done[0] == len(keys):
+                msg = "%s: measured %d of %d files..." % (what, done[0], len(keys))
+                self._post(lambda: self.set(bal_busy=msg))
+            return got
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for k, got in zip(keys, ex.map(_one, keys)):
+                work[k] = got
+        for j in jobs:
+            j["stock"] = work.get(("", j["stock_path"])) if j["stock_path"] else None
+            j["rep"] = None if j["missing"] else work.get((j["chain"], j["file"]))
+            j["est"] = AB.estimate(j["stock"], j["rep"], j["clip"], project, how)
+        return jobs, project
+
+    def _bal_start(self, what, jobs, then):
+        """Run :meth:`_bal_measure` on *jobs* in a worker, then *then(jobs, project)* on the page's loop."""
+        if getattr(self, "_bal_running", False):
+            return False
+        from ...core.audio import find_ffmpeg
+        if not find_ffmpeg():
+            compat.messagebox.showinfo("Audio balancing", "Audio balancing needs ffmpeg to measure "
+                                       "the files, and PAD cannot find it.")
+            return False
+        self._bal_running = True
+        self.set(bal_busy="%s: measuring %d file(s)..." % (what, len(jobs)))
+
+        def _work():
+            try:
+                res = self._bal_measure(jobs, what)
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                res = e
+
+            def _done():
+                self._bal_running = False
+                self.set(bal_busy="")
+                if isinstance(res, Exception):
+                    self.log("Audio balancing: %s" % res, "error")
+                    self._publish("balance_error", error=str(res))
+                    return
+                then(*res)
+            self._post(_done)
+        threading.Thread(target=_work, daemon=True, name="pad-audio-balance").start()
+        return True
+
+    def _bal_modes(self, modes):
+        try:
+            got = {int(m) for m in (modes or ())}
+        except (TypeError, ValueError):
+            return set()
+        return {m for m in got if 1 <= m <= _MODES_MAX}
+
+    @rpc
+    def balance_open(self):
+        """The Auto loudness balancing window's data: each music mode the project has, with how
+        many replacement files the listed sounds have for it, and what the list is showing."""
+        if not self._slots:
+            compat.messagebox.showinfo("Audio balancing", "Scan an assets folder first: the audio "
+                                       "table is empty.")
+            return None
+        files = self._bal_files(self._visible_rels)
+        n = {}
+        for _r, _m, mode, _f in files:
+            n[mode] = n.get(mode, 0) + 1
+        return {"modes": [{"m": m, "label": self._mode_label(m), "files": n.get(m, 0)}
+                          for m in range(1, self._modes_max() + 1)],
+                "shown": len(self._visible_rels), "type": self.audio_type_var.get(),
+                "search": (self.audio_search_var.get() or "").strip()}
+
+    @rpc
+    def balance_files(self, modes):
+        """The files the ticked *modes* cover among the listed sounds, for picking one by hand."""
+        modes = self._bal_modes(modes)
+        return [{"key": "%s|%d" % (rel, m), "label": self._bal_label(rel, m, mode, f)}
+                for rel, m, mode, f in self._bal_files(self._visible_rels, modes) if os.path.isfile(f)]
+
+    @rpc
+    def balance_ideal(self, modes):
+        """Automatic: measure the ticked *modes*' listed files and pick the one to balance the
+        rest to (published as ``balance_ideal``)."""
+        from ...core import audio_balance as AB
+        modes = self._bal_modes(modes)
+        jobs = self._bal_jobs(self._visible_rels, modes)
+        if not jobs:
+            compat.messagebox.showinfo("Audio balancing", "No replacement files are in that "
+                                       "selection.")
+            return False
+
+        def _then(jobs, project):
+            best, why = AB.pick_ideal(jobs, project)
+            if best is None:
+                self._publish("balance_error", error="None of these files can be measured cleanly, "
+                              "so PAD cannot pick one. Pick one by hand.")
+                return
+            self.log("Audio balancing: %s. %s" % (best["label"], why), "info")
+            self._publish("balance_ideal", key=best["key"], label=best["label"], why=why,
+                          est=round(best["est"]["est"], 1))
+        return self._bal_start("Finding the ideal balancing point", jobs, _then)
+
+    @rpc
+    def balance_apply(self, modes, key):
+        """Auto balance loudness: every file the ticked *modes* cover among the listed sounds gets
+        the offset that makes it play as loud as the file *key* (published as ``balance_applied``,
+        with what Undo puts back)."""
+        from ...core import audio_balance as AB
+        modes = self._bal_modes(modes)
+        jobs = self._bal_jobs(self._visible_rels, modes)
+        ref = next((j for j in jobs if j["key"] == key), None)
+        if ref is None:
+            compat.messagebox.showinfo("Audio balancing", "The ideal balancing point is not in the "
+                                       "selection any more. Set it again.")
+            return False
+
+        def _then(jobs, project):
+            ref = next(j for j in jobs if j["key"] == key)
+            if (ref.get("est") or {}).get("est") is None:
+                self._publish("balance_error", error="PAD cannot measure %s, so it cannot balance to "
+                              "it." % ref["label"])
+                return
+            changes, short = AB.plan(jobs, ref, project)
+            by = {j["key"]: j for j in jobs}
+            before = {}
+            up = down = 0
+            for k, db in changes.items():
+                j = by[k]
+                before[k] = j["clip"]
+                up += db > j["clip"]
+                down += db < j["clip"]
+                self._bal_put(j["rel"], j["m"], db)
+                self.log("  %s: %s -> %s" % (j["label"], self._db_words(j["clip"]), self._db_words(db)),
+                         "info")
+            skipped = [j for j in jobs if j is not ref and (j.get("est") or {}).get("est") is None]
+            if changes:
+                self._refresh_list()
+                self._level_sync()
+                if self._current_rel:
+                    self._level_preview_soon(self._current_rel)
+                self._save_staged_changes()
+            self._bal_undo = before
+            text = "Balanced %d file(s) to %s: %d turned up, %d turned down, %d already there." % (
+                len(jobs) - 1 - len(skipped), ref["label"], up, down,
+                len(jobs) - 1 - len(skipped) - len(changes))
+            if short:
+                text += " %d could not get all the way (the +/-12 dB limit)." % len(short)
+            if skipped:
+                text += " %d could not be measured and kept their loudness." % len(skipped)
+            self.log("Audio balancing: " + text, "success")
+            self._publish("balance_applied", text=text, changed=len(changes), undo=bool(before))
+        return self._bal_start("Balancing", jobs, _then)
+
+    @rpc
+    def balance_undo(self):
+        """Put back the loudness the last Auto balance loudness changed."""
+        before = getattr(self, "_bal_undo", None)
+        if not before:
+            return False
+        for k, db in before.items():
+            rel, _c, m = k.rpartition("|")
+            if rel in self._by_rel:
+                self._bal_put(rel, int(m), db)
+        self._bal_undo = None
+        self._refresh_list()
+        self._level_sync()
+        if self._current_rel:
+            self._level_preview_soon(self._current_rel)
+        self._save_staged_changes()
+        self.log("Audio balancing: put back the loudness of %d file(s)." % len(before), "info")
+        return True
+
+    @rpc
+    def balance_report(self):
+        """Audio balance report: every replacement file of the project, by music mode, with its
+        levels, its loudness boost and what PAD makes of it, as a CSV."""
+        if not self._slots:
+            compat.messagebox.showinfo("Audio balance report", "Scan an assets folder first: the "
+                                       "audio table is empty.")
+            return False
+        jobs = self._bal_jobs([s.rel_path for s in sorted(self._slots, key=lambda q: q.rel_path)])
+        if not jobs:
+            compat.messagebox.showinfo("Audio balance report", "This project has no replacement "
+                                       "files to report on yet.")
+            return False
+        path = self._ask_path(
+            "save", "audio_csv", "Save the audio balance report as CSV",
+            initialfile="audio_balance_report.csv",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")], defaultextension=".csv")
+        if not path:
+            return False
+
+        def _then(jobs, project):
+            try:
+                n = self._bal_write_report(path, jobs, project)
+            except OSError as e:
+                compat.messagebox.showerror("Audio balance report", "Couldn't write the report:\n%s" % e)
+                return
+            self.log("Audio balance report: %d file(s) -> %s" % (n, os.path.normpath(path)), "success")
+            self._publish("balance_report", path=path, files=n)
+        return self._bal_start("Audio balance report", jobs, _then)
+
+    def _bal_write_report(self, path, jobs, project):
+        from ...core import audio_balance as AB
+
+        def f1(v):
+            return "" if v is None else "%.1f" % v
+        med = AB.medians(jobs)
+        jobs = sorted(jobs, key=lambda j: (j["mode"], j["type"], j["rel"], j["m"]))
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            w = csv.writer(fh)
+            w.writerow(["Music Mode", "Mode Name", "Original Sound", "Type", "File Role", "Replacement File",
+                        "Length", "Channels", "Sample Rate", "Stock Loudness (LUFS)",
+                        "File Loudness (LUFS)", "File Peak (dBFS)", "Loudness Boost (dB)",
+                        "Project-wide Boost (dB)", "In-game Loudness (LUFS)",
+                        "Vs Others In Mode (dB)", "Peak After Levelling (dBFS)", "PAD Notes"])
+            for j in jobs:
+                rep, st, est = j.get("rep") or {}, j.get("stock") or {}, j.get("est") or {}
+                m = med.get((j["mode"], j["type"]))
+                e = est.get("est")
+                dur = rep.get("dur") or 0
+                w.writerow([j["mode"], self._mode_name(j["mode"]), self._bal_name(j["rel"]), j["type"],
+                            self._bal_role(j["m"]), j["file"],
+                            "%d:%04.1f" % divmod(dur, 60) if dur else "",
+                            {1: "mono", 2: "stereo"}.get(rep.get("ch"), rep.get("ch") or ""),
+                            rep.get("rate") or "", f1(st.get("lufs")), f1(rep.get("lufs")),
+                            f1(rep.get("peak")), j["clip"], project, f1(e),
+                            "" if e is None or m is None else "%+.1f" % (e - m),
+                            f1(est.get("peak_after")),
+                            " ".join(AB.notes(j, m, project))])
+        return len(jobs)
+
+    # ------------------------------------------------------------------
     # picking, flags, undo
     # ------------------------------------------------------------------
     @rpc
@@ -4405,10 +4727,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return int((self._turn_levels.get(rel) or {}).get(m - _TURN_BASE, 0) or 0)
         return int((self._mode_levels.get(rel) or {}).get(m, 0) or 0)
 
-    def _set_mode_level(self, rel, m, db, typed=None):
+    def _set_mode_level(self, rel, m, db, typed=None, save=True):
         """Mode *m*'s file's loudness for slot *rel*: its own, never the
         slot's (the slot's offset is its own replacement's). PAD-638: or file k in turn's,
-        *m* = :data:`_TURN_BASE` + k."""
+        *m* = :data:`_TURN_BASE` + k. PAD-1916: *save* False leaves the sidecar to the caller."""
         turn = m > _TURN_BASE
         if m > _MODE_TURN_BASE:
             mm, k = divmod(m - _MODE_TURN_BASE, 20)
@@ -4430,7 +4752,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 self.patch_item("rows", i, tn_tip=self._turns_words(rel))
             if self._pane_mode(rel) == m:
                 self._level_preview_soon(rel)
-            self._save_staged_changes()
+            if save:
+                self._save_staged_changes()
             return True
         elif turn:
             if not 2 <= m - _TURN_BASE <= len(self._turns.get(rel) or []) + 1:
@@ -4457,7 +4780,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 self.patch_item("rows", i, md_tip=self._modes_words(rel))
         if self._pane_mode(rel) == m:
             self._level_preview_soon(rel)
-        self._save_staged_changes()
+        if save:
+            self._save_staged_changes()
         return True
 
     @staticmethod

@@ -175,6 +175,11 @@ HELP_CONTENT = {
             "music quietly, under the callouts). Where the listed sounds have music "
             "mode files, it asks which to set: their own replacements, one music "
             "mode's files, or every music mode's files.\n"
+            "- **Audio balancing…**, beside it, shows how loud each replacement will "
+            "play. **Audio balance report** saves a CSV of every replacement file by "
+            "music mode, with its levels, its boost and PAD's warnings. **Auto "
+            "loudness balancing** sets the boosts of the music modes and types you "
+            "pick so every file plays as loud as one file: PAD picks it, or you do.\n"
             "- Boosts are soft-limited, never clipped. The build log says which "
             "setting built the card.",
         ]),

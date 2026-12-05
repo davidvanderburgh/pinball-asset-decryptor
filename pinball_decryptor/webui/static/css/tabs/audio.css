@@ -124,3 +124,6 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 
 /* Simon (2026-11-21): the Origin column - Custom in the accent colour, as the Images tab's */
 .aud-org-custom { color: var(--accent); }
+/* PAD-1916: the Auto loudness balancing window */
+.aud-bal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.aud-bal-ideal { min-height: 32px; gap: 8px; padding: 0 10px; align-items: center; }

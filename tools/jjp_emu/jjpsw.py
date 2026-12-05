@@ -93,7 +93,7 @@ instead made every level below about half look the same flat near-black blob,
 so a fading lamp did not appear to fade at all.  Tk has no alpha, so the blend
 is done against the photo's own pixels - see ``MatrixUI._lamp_paint``.
 
-The per-lamp byte mapping is still PROVISIONAL - see ``MatrixUI.led_rgb``.
+The per-lamp byte mapping is proven from the game's render code - see ``MatrixUI.led_rgb``.
 
 COILS
 -----
@@ -117,6 +117,7 @@ from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpball                                                   # noqa: E402
+from jjpdevices import lamp_colour                               # noqa: E402
 
 
 def rig_use(what):
@@ -1200,20 +1201,29 @@ class MatrixUI:
         first triplet of page 0x80), pages run in id order, 21 triplets each.
         A single-colour lamp (kind 1, 2 or 4) uses one byte of its triplet, the
         same intensity for any colour, so it is drawn white.
+
+        PAD-1929: which bytes hold R, G and B is the record's colour_bytes
+        (devices.json carries no lamp kind), else the kind's rule.  Kinds 16
+        and 23 are wired G, R, B.  A kind 8 lamp's byte is on a LilyPad board,
+        not in these pages, so it is drawn dark rather than from a neighbour.
         """
         if not buf:
             return 0, 0, 0
         n = len(buf)
         lamp = self.lamps[i]
+        if lamp.get('board') == 'lilypad':
+            return 0, 0, 0
+        used = lamp.get('colour_bytes')
+        if not used:
+            used = lamp_colour(lamp.get('lamp_kind'))[1]
+        if not used:
+            return 0, 0, 0
         chan = lamp.get('channel') or lamp['index']
         base = ((chan - 1) * 3) % n
-        mono = {1: 0, 2: 1, 4: 2}.get((lamp.get('lamp_kind') or 7) & 0x1f)
-        if mono is not None:
-            v = led_level(buf[(base + mono) % n])
+        if len(used) == 1:
+            v = led_level(buf[(base + used[0]) % n])
             return v, v, v
-        return (led_level(buf[base]),
-                led_level(buf[(base + 1) % n]),
-                led_level(buf[(base + 2) % n]))
+        return tuple(led_level(buf[(base + b) % n]) for b in used)
 
     def _lamp_paint(self, i, buf):
         """The colour to actually DRAW for lamp i - brightness as opacity.

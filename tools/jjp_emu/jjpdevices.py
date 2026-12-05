@@ -51,6 +51,24 @@ mean of R, G and B in byte 0, 1 or 2 alone.  Checked live: 2,518,755 lamp
 readings against the frames on board 1, 21 misses, all at the edge of the
 sampling window.
 
+Every other kind comes from render_all's own switch on the kind, a 24-entry
+jump table read out of the running Wonka (PAD-1929; kinds above 23 take the
+default, RGB):
+
+    kind 8        single-colour lamp on a LilyPad board.  The mean of R, G
+                  and B goes to a second buffer, ONE byte per channel, which
+                  led_exec copies out on the LilyPad pages
+                  (jjpe_cb_lilypad_led_pages), never the LED board.  Which
+                  page and byte a channel lands on depends on per-unit page
+                  counts the game sets at run time, so no triplet is given.
+    kinds 16, 23  RGB lamp wired G, R, B: red and green trade places.
+    the rest      RGB, bytes R, G, B (kinds 0, 3, 5, 6, 9-15, 17-22, 24-31).
+
+No live Wonka lamp has kind 8, 16 or 23 (its kinds are 4, 7 and 7 with the
+0x2000 flag), so these come from the code alone.  The ten Wonka lamps with
+no address are the Wonkavator lamps, kind 7, channel 0: the game swaps them
+out of the render table, so they are not on the LED board at all.
+
 The lilypad / magsense / top / acc page objects (``jjpe_cb_lilypad_0F_led_
 data_page24`` ...) are a different board family and carry no lamp data on
 Wonka: their frame bytes stay zero and no lamp points into them.
@@ -73,6 +91,25 @@ LED_BOARD = 'led'              # the shim's board 1
 LED_PAGE_TRIPLETS = 21         # 63 data bytes per page
 LED_PAGE_COUNT = 32            # JJP_LED_PAGES in jjpshm.h
 MONO_BYTE = {1: 0, 2: 1, 4: 2}  # single-colour kind -> its byte in the triplet
+GRB_KINDS = (16, 23)           # RGB lamps wired G, R, B
+LILYPAD_MONO_KIND = 8          # one byte per channel, sent on the LilyPad pages
+
+
+def lamp_colour(lamp_kind):
+    """(colour, colour_bytes) for a lamp kind, from render_all's own switch.
+
+    colour_bytes lists the triplet bytes that hold R, G and B in that order;
+    a single-colour lamp has one byte.  Kind 8 has no triplet: its one byte
+    is on a LilyPad board (see LED ADDRESSES), so its bytes are None.
+    """
+    kind = (7 if lamp_kind is None else lamp_kind) & 0x1f
+    if kind in MONO_BYTE:
+        return 'mono', [MONO_BYTE[kind]]
+    if kind == LILYPAD_MONO_KIND:
+        return 'mono', None
+    if kind in GRB_KINDS:
+        return 'grb', [1, 0, 2]
+    return 'rgb', [0, 1, 2]
 
 #: The Switch object's constant at offset 48 - a default, the same on every
 #: switch of every title seen (Wonka, Guns N' Roses).
@@ -479,18 +516,19 @@ def lamp_channel(lamp):
 def lamp_led_address(channel, lamp_kind=7):
     """Where a lamp's colour sits in the LED board's pages (see LED ADDRESSES).
 
-    None for channel 0 or a channel past the board's last page.
+    None for channel 0 or a channel past the board's last page.  A kind 8
+    lamp is on a LilyPad board: its channel is kept, with no page or triplet.
     """
-    if not channel or channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
+    if not channel:
+        return None
+    colour, used = lamp_colour(lamp_kind)
+    if used is None:
+        return {'board': 'lilypad', 'channel': channel, 'page': None,
+                'page_id': None, 'triplet': None, 'byte': None,
+                'colour': colour, 'colour_bytes': None, 'proof': 'kind'}
+    if channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
         return None
     page, triplet = divmod(channel - 1, LED_PAGE_TRIPLETS)
-    kind = (lamp_kind or 0) & 0x1f
-    if kind in MONO_BYTE:
-        colour, used = 'mono', [MONO_BYTE[kind]]
-    elif kind == 7:
-        colour, used = 'rgb', [0, 1, 2]
-    else:
-        colour, used = None, None           # a kind not seen live yet
     return {'board': LED_BOARD, 'channel': channel, 'page': page,
             'page_id': 0x80 | page, 'triplet': triplet, 'byte': 3 * triplet,
             'colour': colour, 'colour_bytes': used, 'proof': 'channel'}

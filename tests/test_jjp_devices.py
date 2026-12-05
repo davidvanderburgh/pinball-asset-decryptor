@@ -283,13 +283,43 @@ def test_led_address_comes_from_the_lamp_channel(elf_sym):
     (84, 4, 3, 20, "mono", [2]),
     (60, 2, 2, 17, "mono", [1]),
     (61, 1, 2, 18, "mono", [0]),
-    (70, 8, 3, 6, None, None),                  # a kind not seen live
+    (70, 16, 3, 6, "grb", [1, 0, 2]),           # PAD-1929: red and green swapped
+    (70, 23, 3, 6, "grb", [1, 0, 2]),
+    (70, 0x2017, 3, 6, "grb", [1, 0, 2]),       # flag bits above the kind ignored
+    (70, 0, 3, 6, "rgb", [0, 1, 2]),            # render_all's default
+    (70, 3, 3, 6, "rgb", [0, 1, 2]),
+    (70, 9, 3, 6, "rgb", [0, 1, 2]),
+    (70, 24, 3, 6, "rgb", [0, 1, 2]),           # past the jump table: default
 ])
 def test_lamp_led_address(channel, kind, page, triplet, colour, used):
     a = jd.lamp_led_address(channel, kind)
-    assert (a["page"], a["page_id"], a["triplet"], a["byte"]) == \
-        (page, 0x80 | page, triplet, 3 * triplet)
+    assert (a["board"], a["page"], a["page_id"], a["triplet"], a["byte"]) == \
+        ("led", page, 0x80 | page, triplet, 3 * triplet)
     assert (a["colour"], a["colour_bytes"]) == (colour, used)
+
+
+# PAD-1929: render_all's jump table on the kind (low 5 bits), read out of the
+# running Wonka 03.03.  1/2/4 = the mean in one byte; 8 = the mean in the
+# one-byte LilyPad buffer; 16/23 = G, R, B; everything else R, G, B.
+WONKA_KIND_TABLE = {1: ("mono", [0]), 2: ("mono", [1]), 4: ("mono", [2]),
+                    8: ("mono", None), 16: ("grb", [1, 0, 2]),
+                    23: ("grb", [1, 0, 2])}
+
+
+@pytest.mark.parametrize("kind", range(32))
+def test_every_lamp_kind_has_colour_bytes(kind):
+    assert jd.lamp_colour(kind) == WONKA_KIND_TABLE.get(kind, ("rgb", [0, 1, 2]))
+    assert jd.lamp_colour(kind | 0x2000) == jd.lamp_colour(kind)
+
+
+def test_kind_8_is_a_lilypad_byte_not_an_led_triplet():
+    a = jd.lamp_led_address(70, 8)
+    assert (a["board"], a["channel"], a["colour"], a["colour_bytes"]) == \
+        ("lilypad", 70, "mono", None)
+    assert (a["page"], a["page_id"], a["triplet"], a["byte"]) == (None,) * 4
+    # A LilyPad channel runs past the LED board's pages and still counts.
+    assert jd.lamp_led_address(2000, 8)["board"] == "lilypad"
+    assert jd.lamp_led_address(0, 8) is None
 
 
 def test_no_led_address_off_the_board():

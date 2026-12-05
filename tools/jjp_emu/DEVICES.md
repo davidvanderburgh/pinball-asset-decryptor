@@ -102,6 +102,12 @@ Proximity-sensing pads (`LilyPadCommBuffer`,
 `lp_prox_sensor_send_new_offsets_and_thresholds`).  They have their own
 firmware update, keyed off the same revision ioctl.
 
+They carry lamps too (PAD-1929, from `led_exec` on Wonka). Each LilyPad gets
+up to 25 pages of 63 bytes (`jjpe_cb_lilypad_led_pages`). The first pages hold
+RGB triplets from the main lamp buffer. The rest hold single bytes from a second
+buffer, one byte per channel, filled by kind 8 lamps. Wonka has no lamp on a
+LilyPad, so this layout is read from the code, not seen in frames.
+
 ## Servos
 
 Wonka 3.03 has no servo code at all: no servo class, no servo symbols.  The

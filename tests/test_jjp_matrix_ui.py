@@ -218,6 +218,20 @@ def test_led_rgb_reads_scales_and_wraps(m, shm):
     # A single-colour lamp (kind 4) is byte 2 of its triplet alone, drawn white.
     assert m.MatrixUI.led_rgb(stub, 3, buf) == (m.led_level(0x30),) * 3
     assert m.MatrixUI.led_rgb(stub, 0, b"") == (0, 0, 0)      # empty -> black
+    # PAD-1929: a devices.json record has no lamp kind, only colour_bytes.
+    recs = types.SimpleNamespace(lamps=[
+        {"index": 9, "channel": 3, "colour_bytes": [2]},       # mono, byte 2
+        {"index": 9, "channel": 3, "colour_bytes": [1, 0, 2]}, # wired G, R, B
+        {"index": 9, "channel": 3, "lamp_kind": 23},           # same, by kind
+        {"index": 9, "channel": 3, "board": "lilypad"},        # not in these pages
+        {"index": 9, "channel": 3, "lamp_kind": 8},            # same, by kind
+    ])
+    assert m.MatrixUI.led_rgb(recs, 0, buf) == (m.led_level(0x30),) * 3
+    grb = (m.led_level(0x20), m.led_level(0x10), m.led_level(0x30))
+    assert m.MatrixUI.led_rgb(recs, 1, buf) == grb
+    assert m.MatrixUI.led_rgb(recs, 2, buf) == grb
+    assert m.MatrixUI.led_rgb(recs, 3, buf) == (0, 0, 0)
+    assert m.MatrixUI.led_rgb(recs, 4, buf) == (0, 0, 0)
     # A full-scale byte reaches full, and nothing exceeds it.
     shm.map[o + 0] = m.LED_FULL
     buf = shm.led_buffer()

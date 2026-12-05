@@ -448,19 +448,25 @@ def privacy_problems(bundle_dir, words=None):
 # whose effect is already in the card's files (picks, colour profiles, sizes, trims, scene and text edits) never go:
 # put back, they would be applied a second time.
 
-#: the sidecar keys a settings bundle carries (each feature PAD builds into the card)
+#: the sidecar keys a settings bundle carries: each feature PAD builds into the card that an Extract cannot read back.
+#: The card's runtime settings (/usr/local/padmode) are rebuilt as a whole at every Write that has one of them, so
+#: they go together or a feature the next Write does not know is wiped. Left out on purpose: music modes, random
+#: clips and the jukebox (an Extract reads them back off the card, media_share.readback), the modes (they come back
+#: from the card's own pad_modes.zip, plugins/stern/mode_from_card), Wi-Fi QR (it holds the Wi-Fi's details), and
+#: everything already in the card's files or game program: picks, colour profiles, sizes, trims, scene and text
+#: edits, the screen profile, coin door, final wizard, topper.
 SETTINGS_CARRY = frozenset({
     "service_menu", "coop_play", "handicap", "colour_blind", "spoken_scores", "prolonged_comp", "game_history",
-    "boot_show", "boot_timer", "boot_flip", "editions", "sound_modes", "audio_profiles", "picture_settings",
-    "attract_items", "video_variants", "online_coop", "score_feed", "topper", "jukebox", "idle_pause",
-    "mode_records", "scene_variants", "cab_shows", "own_clips", "stock_modes", "settings", "score_colors",
-    "text_colour", "project_on_card"})
-#: the project folders a settings bundle carries (definitions, not media the card holds built)
-SETTINGS_DIRS = ("modes",)
+    "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
+    "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
+    "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written"})
+#: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)
+SETTINGS_DIRS = ("cab_rec",)
 #: the parts of a carried record that name the author's files or the card as it was built: left out
 SETTINGS_TRIM = {
-    # themes: their names go; their pictures come back out of the card (plugins/stern/theme_readback.py)
-    "scene_variants": ("images", "keep", "scenes", "force", "colour"),
+    # themes: their names, switch and Keep size ticks go; their pictures come back out of the card
+    # (plugins/stern/theme_readback.py); a whole-scene variant of the author's own file cannot come back
+    "scene_variants": ("images", "scenes", "force", "colour"),
 }
 
 
@@ -481,7 +487,7 @@ def assemble_settings(project, out_dir, log=None):
     if os.path.isfile(side_path):
         with open(side_path, encoding="utf-8") as f:
             data = json.load(f)
-        keep = settings_only(data if isinstance(data, dict) else {})
+        keep = settings_only(data if isinstance(data, dict) else {}, project)
         carried = sorted(keep)
         files.append(pieces.add_bytes(json.dumps(_rewrite(keep, outside), indent=1, sort_keys=True,
                                                  ensure_ascii=False).encode("utf-8"), ".staged_changes.json"))
@@ -511,8 +517,17 @@ def assemble_settings(project, out_dir, log=None):
     return manifest
 
 
-def settings_only(data):
-    """The carried part of the sidecar *data*: :data:`SETTINGS_CARRY` keys, trimmed, connection details dropped."""
+#: settings a feature hands over in a card's form (``module:function(project, value)``): files of the author's pointed
+#: at what the card itself holds of them
+SETTINGS_FOR_CARD = {
+    "attract_items": "pinball_decryptor.plugins.stern.attract_items:settings_for_card",
+}
+
+
+def settings_only(data, project=None):
+    """The carried part of the sidecar *data*: :data:`SETTINGS_CARRY` keys, trimmed, connection details dropped, each
+    :data:`SETTINGS_FOR_CARD` feature's own way."""
+    import importlib
     out = {}
     for k, v in data.items():
         if k not in SETTINGS_CARRY:
@@ -521,8 +536,34 @@ def settings_only(data):
             v = {kk: vv for kk, vv in v.items() if kk not in CONNECTION_KEYS}
         if k in SETTINGS_TRIM and isinstance(v, dict):
             v = {kk: vv for kk, vv in v.items() if kk not in SETTINGS_TRIM[k]}
+        if k in SETTINGS_FOR_CARD and project:
+            mod, fn = SETTINGS_FOR_CARD[k].split(":")
+            v = getattr(importlib.import_module(mod), fn)(project, v)
         out[k] = v
     return out
+
+
+#: a carried setting's name for a clip the card itself holds (``@clip/<bank name>``): an Extract gives it back as a
+#: video file of that name
+CLIP_TOKEN = "@clip/"
+
+
+def _clips_back(obj, project):
+    """*obj* with every :data:`CLIP_TOKEN` name pointed at the project's video file of that name ("" when the
+    Extract gave none back)."""
+    if isinstance(obj, dict):
+        return {k: _clips_back(v, project) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clips_back(v, project) for v in obj]
+    if isinstance(obj, str) and obj.startswith(CLIP_TOKEN):
+        name = obj[len(CLIP_TOKEN):]
+        video = os.path.join(project, "video")
+        try:
+            hit = sorted(n for n in os.listdir(video) if os.path.splitext(n)[0] == name)
+        except OSError:
+            hit = []
+        return os.path.join(video, hit[0]) if hit else ""
+    return obj
 
 
 def hidden_kind(path):
@@ -572,6 +613,7 @@ def restore_settings(bundle_dir, project, log=None):
             with open(tmp, encoding="utf-8") as f:
                 side = json.load(f)
             os.remove(tmp)
+            side = _clips_back(side, project)
             continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         _put_piece(bundle_dir, e, dst)
@@ -594,12 +636,8 @@ def restore_settings(bundle_dir, project, log=None):
 
 
 def merge_setting(key, extracted, carried):
-    """One setting back over what the Extract read off the card itself: the carried value, except where the Extract
-    already rebuilt part of it from the card's files (music modes, random clips), which it keeps."""
-    if key in ("sound_modes", "video_variants") and isinstance(extracted, dict) and isinstance(carried, dict):
-        out = dict(carried)
-        out.update(extracted)                           # the files the card holds, as the Extract found them
-        return out
+    """One setting back over what the Extract read off the card itself: the carried value (the settings a bundle
+    carries are never ones an Extract reads back)."""
     return carried
 
 

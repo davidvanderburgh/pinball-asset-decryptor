@@ -1358,6 +1358,65 @@ class AttractBuild:
     items: list
     scene: str = ""
     code_items: list = field(default_factory=list)      # PAD-1746: the flipper code's set, as it went on
+    reused: list = field(default_factory=list)          # Simon (2026-12-05): clips a card already had, refilled
+
+
+#: Simon (2026-12-05): which item the last Write made into which clip (the project's own, never on a card)
+BUILT_NAME = "built.json"
+
+
+def _record_clips(project, rec, plays):
+    """Write which of *rec*'s items (round and set, by their place in its lists) became which ``PadAttract<k>``."""
+    import json
+    out = []
+    for k, (it, in_set) in enumerate(plays, 1):
+        pool = rec.code_items if in_set else rec.items
+        at = next((n for n, x in enumerate(pool) if x is it), None)
+        if at is None:
+            at = next((n for n, x in enumerate(pool) if x == it), None)
+        if at is not None:
+            out.append({"set": bool(in_set), "at": at, "clip": CLIP_NAME % k})
+    try:
+        path = os.path.join(project, CACHE_DIR, BUILT_NAME)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(out, f, indent=1)
+    except OSError:
+        pass
+
+
+def settings_for_card(project, raw):
+    """Simon (2026-12-05: "Standard - able to extract the card and reform"): the sidecar's attract record *raw* as a
+    card's settings carry it - every item that went on the card as its own clip there (``@clip/PadAttract<k>``, the
+    clip an Extract of the card gives back), a photo's or text card's look and words already drawn into that clip;
+    an item's own sound does not come back from the card, so it is left out. None when no Write made the items yet."""
+    import json
+    if not isinstance(raw, dict):
+        return raw
+    try:
+        with open(os.path.join(project, CACHE_DIR, BUILT_NAME), encoding="utf-8") as f:
+            built = json.load(f)
+    except (OSError, ValueError):
+        built = []
+    out = {k: v for k, v in raw.items() if k not in ("items", "code")}
+    items, code_items = [], []
+    for b in built:
+        pool = ((raw.get("code") or {}).get("items") if b.get("set") else raw.get("items")) or []
+        at = b.get("at")
+        if not isinstance(at, int) or not 0 <= at < len(pool) or not isinstance(pool[at], dict):
+            continue
+        src = pool[at]
+        secs = src.get("seconds")
+        if src.get("kind") in ("photo", "text") and not secs:
+            secs = DEFAULT_SECONDS.get(src.get("kind"), 5)
+        item = {"kind": "clip", "file": "@clip/" + str(b.get("clip")), "seconds": secs or 0}
+        if not b.get("set"):
+            item.update({k: src[k] for k in ("entry", "where") if k in src})
+        (code_items if b.get("set") else items).append(item)
+    out["items"] = items
+    if isinstance(raw.get("code"), dict):
+        out["code"] = dict({k: v for k, v in raw["code"].items() if k != "items"}, items=code_items)
+    return out
 
 
 def cfg_text(entries, champions=True, hidden=(), code=None, only=False):
@@ -1468,7 +1527,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
         if not data:
             raise AttractError("the scene the game's attract clips play from (the one holding %s) was not found on "
                                "the card" % clip)
-    new, entries, lines, code_clips = [], [], [], []
+    new, entries, lines, code_clips, reused = [], [], [], [], []
     plays = [(it, False) for it in items] + [(it, True) for it in code_items]
     if plays:
         rel, info = reference_slot(project, prof)
@@ -1490,9 +1549,10 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             if progress is not None:
                 progress(k - 1, len(plays), "Making attract item %d of %d..." % (k, len(plays)))
             name = CLIP_NAME % k
-            if name in taken:
-                raise AttractError("the card being written already has attract items from an earlier build (its "
-                                   "video bank has %s); write onto the card that build was made from" % name)
+            # Simon (2026-12-05: "Standard - able to extract the card and reform"): a card an earlier build gave
+            # attract items (one extracted with its settings, written again) - that clip's entry and file take this
+            # one, as random clips do (clip_variants, PAD-862)
+            reuse = name in taken
             src = it.file
             if it.kind in ("text", "photo") and it.look:            # PAD-1843: drawn with its look
                 src, lost = render_card(it, os.path.join(work, "card%d.png" % k), w, h)
@@ -1509,7 +1569,11 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             made = _stage(project, rel, info, src, os.path.join(work, "item%d%s" % (
                 k, os.path.splitext(os.path.join(project, *rel.split("/")))[1].lower())), cancel=cancel)
             try:
-                data, got = VB.add_clip(data, name, os.path.getsize(made))
+                if reuse:
+                    data, path = VB.set_clip_size(data, name, os.path.getsize(made))
+                    got = {"path": path}
+                else:
+                    data, got = VB.add_clip(data, name, os.path.getsize(made))
             except VB.VideoBankError as e:
                 raise AttractError("%s could not be added to the video bank (%s)" % (name, e)) from None
             taken.add(name)
@@ -1517,7 +1581,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             dst = os.path.join(out_dir, *card.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(made, dst)
-            new.append((card, dst))
+            (reused if reuse else new).append((card, dst))
             sid = sound_id(rec, it) if it.sound_source() else 0          # PAD-1747
             heard = ", with %s" % it.sound_label() if sid else ""
             if in_set:
@@ -1530,6 +1594,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
                          % (k, it.label(), ms / 1000.0, heard, it.where, it.entry + 1))
         if progress is not None:
             progress(len(plays), len(plays), "")
+        _record_clips(project, rec, plays)
     if code_clips:
         action = int(keys.get("action") or 0)
         code = (CODE_ENTRY, rec.code, (int(keys["left"]), int(keys["right"]), action), code_clips, rec.code_loop)
@@ -1549,7 +1614,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
     with open(cfg, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(entries, rec.champions, hidden, code=code, only=only))
     return AttractBuild(bank=data, new=new, cfg=cfg, lines=lines, items=items, scene=scene,
-                        code_items=code_items if code else [])
+                        code_items=code_items if code else [], reused=reused)
 
 
 def _code_items(rec, keys, count, log):

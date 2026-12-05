@@ -40,16 +40,16 @@ def test_only_the_features_go_and_nothing_from_outside_the_project(tmp_path):
         "extras": {"enabled": True, "key": "secret"},               # remote access: never
         "online_coop": {"on": True, "url": "https://example.invalid", "key": "k"},
     }
-    p = _project(tmp_path, side, files=[("modes/m1/mode.json", b'{"name": "M1"}'), ("audio/idx0001.wav", b"x")])
+    p = _project(tmp_path, side, files=[("cab_rec/show1.bin", b"rec"), ("modes/m1/mode.json", b'{"name": "M1"}'), ("audio/idx0001.wav", b"x")])
     out = tmp_path / "bundle"
     man = PB.assemble_settings(str(p), str(out))
     assert man["kind"] == "settings" and man["outside"] == [] and man["undo"] is None
     rels = sorted(e["rel"] for e in man["files"])
-    assert rels == [".staged_changes.json", "modes/m1/mode.json"]
+    assert rels == [".staged_changes.json", "cab_rec/show1.bin"]     # modes come back from the card itself
     piece = next(e["piece"] for e in man["files"] if e["rel"] == ".staged_changes.json")
     got = json.loads((out / piece).read_text(encoding="utf-8"))
     assert sorted(got) == ["coop_play", "handicap", "online_coop", "scene_variants"]
-    assert got["scene_variants"] == {"names": ["Std", "Dark"], "on": True}
+    assert got["scene_variants"] == {"names": ["Std", "Dark"], "on": True, "keep": {"2": []}}   # no picks
     assert got["coop_play"]["characters"]["list"][0]["picture"] == "@missing"
     assert got["online_coop"] == {"on": True}
     blob = b"".join(f.read_bytes() for f in out.iterdir())
@@ -59,7 +59,7 @@ def test_only_the_features_go_and_nothing_from_outside_the_project(tmp_path):
 def test_the_settings_go_back_over_the_cards_own_extract(tmp_path):
     src = _project(tmp_path, {"handicap": {"on": True}, "service_menu": {"on": ["boot_show"]},
                               "sound_modes": {"names": ["Std", "Rock"], "levels": {"2": 3}}},
-                   files=[("modes/m1/mode.json", b'{"name": "M1"}')])
+                   files=[("cab_rec/show1.bin", b"rec")])
     out = tmp_path / "bundle"
     PB.assemble_settings(str(src), str(out))
     dst = tmp_path / "extracted"
@@ -68,13 +68,13 @@ def test_the_settings_go_back_over_the_cards_own_extract(tmp_path):
     (dst / ".staged_changes.json").write_text(json.dumps(
         {"sound_modes": {"slots": {"idx0001": {"2": "Music mode files/x.wav"}}}, "video_variants": {"v": 1}}),
         encoding="utf-8")
-    assert PB.restore_settings(str(out), str(dst)) == 3
+    assert PB.restore_settings(str(out), str(dst)) == 2
     side = staged_changes.load(str(dst))
     assert side["handicap"] == {"on": True} and side["service_menu"] == {"on": ["boot_show"]}
-    assert side["sound_modes"]["slots"] == {"idx0001": {"2": "Music mode files/x.wav"}}   # the extract's files
-    assert side["sound_modes"]["names"] == ["Std", "Rock"]                                 # the author's names
+    # music modes and random clips are what the Extract read off the card itself: untouched
+    assert side["sound_modes"] == {"slots": {"idx0001": {"2": "Music mode files/x.wav"}}}
     assert side["video_variants"] == {"v": 1}
-    assert json.loads((dst / "modes" / "m1" / "mode.json").read_text(encoding="utf-8")) == {"name": "M1"}
+    assert (dst / "cab_rec" / "show1.bin").read_bytes() == b"rec"
 
 
 def test_a_card_cannot_slip_in_a_setting_a_bundle_never_carries(tmp_path):

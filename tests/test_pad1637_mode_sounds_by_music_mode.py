@@ -177,7 +177,8 @@ def test_the_runtime_wiring():
     assert "S->n_alt = 0;" in clear and "S->based = 0;" in clear
     assert "unsigned pm_music_mode(void);" in (SDK / "pad_mode.h").read_text(encoding="utf-8")
     rt = (SDK / "pad_mode_runtime.c").read_text(encoding="utf-8")
-    assert "unsigned pm_music_mode(void)\n{\n    return sndm_mode();\n}" in rt.replace("\r\n", "\n")
+    # PAD-1908: the MUSIC MODE itself, not the sounds' mode (which folds AUDIO PROFILE in)
+    assert "unsigned pm_music_mode(void)\n{\n    return sndm_music();\n}" in rt.replace("\r\n", "\n")
 
 
 # ---- the Sounds page ---------------------------------------------------------------------------------------------------

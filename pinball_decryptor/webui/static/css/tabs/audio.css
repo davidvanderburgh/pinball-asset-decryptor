@@ -5,6 +5,7 @@
 .aud-folder { gap: 8px; margin-top: -4px; min-width: 0; }
 .aud-folder a { color: var(--accent); cursor: pointer; text-decoration: none; }
 .aud-folder a:hover { text-decoration: underline; }
+.aud-profiles { gap: 8px; align-items: center; min-width: 0; }
 
 .aud-card { flex: 1 1 auto; min-height: 440px; }
 .aud-card > .bd.aud-body { flex: 1 1 auto; min-height: 0; gap: 0; }

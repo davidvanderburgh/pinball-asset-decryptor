@@ -54,7 +54,9 @@ _EXTRA_MAPS = ("settings", "high_scores", "image_group_tags",
                # at a different balance than the author's own card.
                "audio_levels",
                # PAD-1774: per-clip EQ, the same kind of encode instruction
-               "audio_eq")
+               "audio_eq",
+               # PAD-1908: the audio profiles, each a set of those two
+               "audio_profiles")
 _EXTRA_SCALARS = ("menu_expose_through",
                   # PAD-755: a Home Edition's coin door ("fitted")
                   "coin_door",

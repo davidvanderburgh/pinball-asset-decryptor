@@ -30,6 +30,10 @@ REAL_NOTE = ("Boots the game in the emulator, hidden and muted, with this projec
 #: "gobbledegook"; plain sentences, a value a line). The line under each tick only says where it is on the card.
 SETTINGS = (
     ("music_mode", "Music Mode", "Set on the Audio tab: give a sound more than one music choice."),
+    # PAD-1908: the profiles are made at the top of the Audio tab
+    ("audio_profile", "Audio Profile", "Lets the operator pick which audio profile plays: each profile has its own "
+                                       "loudness and EQ for the sounds. Make the profiles at the top of the Audio "
+                                       "tab. Profile 1 by default."),
     # Simon (2026-12-03): "Edition allows the operator to choose the image which boots by default when the machine is
     # turned on on a Multiboot SD card" - an editions card shows no boot menu, so the one chosen is the one that starts
     ("edition", "Edition", "Lets the operator choose which image a Multi-boot SD card starts when the machine is next "
@@ -91,6 +95,7 @@ PLACEHOLDER_NOTE = "Nothing set up yet: on the machine it shows 0, \"Not set up 
 #: PAD-1393 round 2: what an unticked row of :data:`.service_menu.OFF_KEYS` means for the card
 OFF_NOTES = {
     "music_mode": "Not on the card: each sound plays its usual music.",
+    "audio_profile": "Not on the card: every sound plays as profile 1 sets it.",
     "edition": "Not on the card.",
     "image_set": "Not on the card: the screens show the project's own pictures.",
 }

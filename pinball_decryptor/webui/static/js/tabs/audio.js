@@ -12,9 +12,32 @@ import { testCol } from "../core/testtick.js";
 
 export const css = true;
 
+// PAD-1908: the audio profile picker at the top of the tab: which profile's loudness and EQ the tab shows
+function Profiles({ pr }) {
+  const names = pr ? pr.names : ["Profile A"];
+  const shown = pr ? pr.shown : 1;
+  const opts = names.map((n, i) => ({ value: String(i + 1), label: `${i + 1}  ${n}` }));
+  return html`<div class="row small aud-profiles">
+    <span class="lbl nw">Audio profile:</span>
+    <${Select} sm value=${String(shown)} options=${opts} title=${T.profile} width=${240} disabled=${!pr}
+      onChange=${(v) => call("audio.profile_select", Number(v))} />
+    <${Button} size="sm" kind="ghost" icon="plus" title=${T.profileAdd} disabled=${pr && names.length >= pr.max}
+      onClick=${() => call("audio.profile_add")}>Add profile<//>
+    ${pr ? html`<${Button} size="sm" kind="ghost" icon="edit" title=${T.profileRename}
+      onClick=${() => call("audio.profile_rename", shown)}>Rename…<//>` : null}
+    ${pr && shown > 1 ? html`<${Button} size="sm" kind="ghost" icon="trash" title=${T.profileDelete}
+      onClick=${() => call("audio.profile_delete", shown)}>Delete…<//>` : null}
+  </div>`;
+}
+
 // ------------------------------------------------------------------ words
 // (the Tk tab's tooltips, unchanged)
 const T = {
+  // PAD-1908: the audio profiles
+  profile: "Picks the audio profile this tab shows and changes. Each profile has its own loudness and EQ for every sound and music mode file. On the machine, the operator picks one with the AUDIO PROFILE row (tick Audio Profile on the Service menu tab).",
+  profileAdd: "Adds an audio profile: a copy of the one shown, which you then change. Up to 8.",
+  profileRename: "Names the profile shown. The operator menu shows the name.",
+  profileDelete: "Deletes the profile shown, with its loudness and EQ. Profile 1 stays.",
   intro: "Assign a replacement track to any slot — almost any audio format is accepted and auto-converted — then build the update on the Write tab.",
   folder: "The project folder — shared by every tab. It is set on the Extract tab. Click to open it.",
   originals: "Find the files your replacements were made from in a folder of your own, by how they sound: the names don't matter.\n\nFor picks that are copies off a card, like the ones \"Transfer Mods to New Version\" takes from an extract of a built card: those sounds were already converted once by the Write that built that card. With your own files picked instead, the next Write converts from them. Nothing changes until you press Use.",
@@ -1152,6 +1175,7 @@ export default function AudioTab() {
       ${s.folder ? html`<a class="mono ellip" href="#" onClick=${(e) => { e.preventDefault(); call("audio.open_folder"); }} ...${tip(T.folder)}>${s.folder}</a>`
         : html`<span class="muted ellip">${s.folder_note}</span>`}
     </div>
+    ${s.level_cap && s.folder ? html`<${Profiles} pr=${s.profiles} />` : null}
     ${s.ffmpeg_missing ? html`<${Note} kind="err">${s.ffmpeg_text}<//>` : null}
     ${s.req_note && !s.scanning ? html`<${Note} kind="info">${s.req_note}<//>` : null}
     <${Card} cls="aud-card" bodyCls="flush aud-body" footer=${html`<div class="aud-panes">

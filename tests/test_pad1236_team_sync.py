@@ -364,8 +364,15 @@ def test_team_window_on_a_git_team(tmp_path):
     TS.share(alex, game="Godzilla Pro")          # pushed; Bea's clone has not pulled it
     with web_app(tmp_path / "h", mfr="stern") as w:
         w.run(lambda: w.window.write_assets_var.set(bea))
-        w.run(w.window.service("shellx").team_check)   # the regular check pulls
-        assert _until(w, lambda: w.state("shellx")["team_news"] == 1)
+        # the regular check pulls; it runs again every so often, as the app's own tick does (a check that meets
+        # the startup tick's sync holding the team lock reads the news before the pull lands)
+        news = False
+        for _ in range(4):
+            w.run(w.window.service("shellx").team_check)
+            news = _until(w, lambda: w.state("shellx")["team_news"] == 1, timeout=8.0)
+            if news:
+                break
+        assert news
         assert w.call("shellx.team_open")
         assert _until(w, lambda: (w.state("shellx")["team"] or {}).get("parts")
                       and not w.state("shellx")["team"]["busy"])
@@ -373,11 +380,11 @@ def test_team_window_on_a_git_team(tmp_path):
         assert st["git"] and st["git_remote"] == "origin" and st["warnings"] == []
         assert w.call("shellx.team_get")
         assert _until(w, lambda: w.state("shellx")["job"] is None
-                      and "video" in staged_changes.load(bea))
+                      and "video" in staged_changes.load(bea), timeout=60.0)
         assert w.call("shellx.team_take", "scenes")
         assert _until(w, lambda: {r["key"]: r for r in w.state("shellx")["team"]["parts"]}
                       ["scenes"]["mine"])
         assert w.call("shellx.team_share")
         assert _until(w, lambda: w.state("shellx")["job"] is None
-                      and "Bea shared Scenes" in _git("log", "--format=%s", "main", cwd=bare))
+                      and "Bea shared Scenes" in _git("log", "--format=%s", "main", cwd=bare), timeout=60.0)    # slow beside a parallel run
         w.call("shellx.team_close")

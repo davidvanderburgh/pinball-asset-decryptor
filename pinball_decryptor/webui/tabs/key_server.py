@@ -5,7 +5,9 @@ One place for all of it: start or stop the key server (a program of its
 own, pinball_decryptor/keyserver, which outlives the app), have it start
 with Windows, see each key with its game and who has it, and set a machine
 up: one USB stick (plugins/jjp/keysetup.py) or, for a machine that already
-has remote access, over the network.
+has remote access, over the network.  The stick is picked from the USB
+sticks plugged in (core.usb_sticks), and the card shows the steps to run it
+on the machine (keysetup.STEPS, the same as the stick's own text file).
 
 The rows come from the running key server (``core.ask_local``): it alone
 knows who asked for which key.  JS half: static/js/tabs/key_server.js.
@@ -15,6 +17,7 @@ import subprocess
 import sys
 import threading
 
+from ...core import usb_sticks
 from ...keyserver import core as keyserver
 from .base import TabService, rpc
 
@@ -33,6 +36,16 @@ STICK_TIP = ("Writes a small update to a USB stick. Run on the machine from "
              "with its own key.")
 UNDO_TIP = ("Writes a stick that takes remote access and key borrowing off "
             "the machine again.")
+PICK_TIP = ("The USB stick to write to. Its files stay; the setup goes in a "
+            "folder named hotfix.")
+NO_STICK = "No USB stick found. Plug one into this PC."
+AFTER = ("Plug the machine's key into this PC and pick its game above. The "
+         "machine shows SECURITY KEY MISSING until the key arrives, then the "
+         "game starts by itself. Keep this PC on with the key server running: "
+         "Start with Windows does that. A key plugged into the machine itself "
+         "is always used first.")
+UNDO_AFTER = ("A take-off stick runs the same way. Afterwards the machine "
+              "needs its own security key plugged in again.")
 NET_TIP = ("For a machine that already has remote access. Sets up key "
            "borrowing over the network and starts it at once. No stick, no "
            "restart.")
@@ -59,14 +72,24 @@ class KeyServerTab(TabService):
         self._busy = threading.Lock()
         self._misses = 0
         self._machine_var = self.var("machine", "str", self._last_address())
+        self._stick_var = self.var("stick", "str", "")
         self.set(intro=INTRO, ok=ON_WINDOWS, running=False,
                  view=None, msg="", bad=False, working=False,
                  startup=False, not_windows=NOT_WINDOWS, stopped=STOPPED,
+                 sticks=[], no_stick=NO_STICK,
+                 steps=list(self._steps()), after=AFTER,
+                 undo_after=UNDO_AFTER,
                  tips={"start": START_TIP, "stop": STOP_TIP,
                        "window": WINDOW_TIP, "stick": STICK_TIP,
                        "undo": UNDO_TIP, "net": NET_TIP,
                        "net_undo": NET_UNDO_TIP, "address": ADDRESS_TIP,
+                       "pick": PICK_TIP,
                        "startup": self._startup_tip()})
+
+    @staticmethod
+    def _steps():
+        from ...plugins.jjp import keysetup
+        return keysetup.STEPS
 
     @staticmethod
     def _startup_tip():
@@ -85,9 +108,23 @@ class KeyServerTab(TabService):
     def on_show(self):
         self.refresh()
 
+    def _look_for_sticks(self):
+        """The USB sticks plugged in now; one alone is picked for you."""
+        found = usb_sticks.list_sticks()
+        rows = [{"path": s.path, "label": s.label, "fs": s.fs, "fat": s.fat}
+                for s in found]
+        if rows != self.get("sticks"):
+            self.set(sticks=rows)
+        paths = [r["path"] for r in rows]
+        picked = self._stick_var.get() or ""
+        if picked not in paths:
+            self._stick_var.set(paths[0] if len(paths) == 1 else "")
+        return rows
+
     @rpc(loop=False)
     def refresh(self):
         """What the running key server shows, for the page's two-second look."""
+        self._look_for_sticks()
         if not ON_WINDOWS:
             return False
         reply = keyserver.ask_local("view", timeout=2.0)
@@ -196,20 +233,23 @@ class KeyServerTab(TabService):
     # -- a machine --------------------------------------------------------
     @rpc
     def setup_stick(self, action="install"):
-        """Write the machine setup stick: remote access and key borrowing."""
+        """Write the machine setup stick (remote access and key borrowing)
+        onto the USB stick picked in the card."""
         from ...plugins.jjp import keysetup
         if action not in keysetup.ACTIONS:
             raise ValueError("unknown stick action %r" % action)
-        path = self.window.ask_folder(
-            "jjp_keysetup_stick", "Pick the USB stick (or a folder to copy to one)")
-        if not path:
+        rows = self._look_for_sticks()
+        path = self._stick_var.get() or ""
+        row = next((r for r in rows if r["path"] == path), None)
+        if row is None:
+            self._say("Pick the USB stick first." if rows else NO_STICK, True)
             return False
         ok, lines = keysetup.write_stick(path, action)
         for ln in lines:
             self.log("Key server: setup stick: " + ln)
         if ok:
-            self._say("Stick written in %s. %s on the stick says how to run it "
-                      "on the machine." % (path, keysetup.README_NAME))
+            self._say("Written to %s. Take it to the machine and follow the "
+                      "steps below." % row["label"])
         else:
             self._say(lines[-1].replace("refused: ", "") if lines
                       else "The stick was not written.", True)

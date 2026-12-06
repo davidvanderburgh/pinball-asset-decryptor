@@ -35,6 +35,8 @@ export default function KeyServer() {
     return () => clearInterval(t);
   }, []);
   const vt = Object.assign({}, v ? v.tips : {});
+  const sticks = s.sticks || [];
+  const picked = sticks.find((d) => d.path === s.stick);
   return html`<div class="page">
     <${PageHead} title="Key Server" sub=${s.intro} />
     <div class="stack" style="gap:14px">
@@ -67,10 +69,22 @@ export default function KeyServer() {
           <div class="stack" style="gap:6px">
             <b>With a USB stick</b>
             <span class="small muted">${tips.stick}</span>
-            <div class="row" style="gap:8px">
-              <${Button} title=${tips.stick} onClick=${() => call("key_server.setup_stick", "install")}>Machine setup stick…<//>
-              <${Button} kind="ghost" title=${tips.undo} onClick=${() => call("key_server.setup_stick", "remove")}>Stick that takes it off…<//>
-            </div>
+            ${sticks.length ? html`<div class="row" style="gap:8px">
+              <${Select} ns="key_server" k="stick" value=${s.stick || ""} width=${300} title=${tips.pick}
+                options=${(sticks.length > 1 ? [{ value: "", label: "Pick the USB stick" }] : [])
+                  .concat(sticks.map((d) => ({ value: d.path, label: d.label })))} />
+              <${Button} kind="primary" disabled=${!picked} title=${tips.stick}
+                onClick=${() => call("key_server.setup_stick", "install")}>Write the setup stick<//>
+              <${Button} kind="ghost" disabled=${!picked} title=${tips.undo}
+                onClick=${() => call("key_server.setup_stick", "remove")}>Write a take-off stick<//>
+            </div>` : html`<span class="warn-ink">${s.no_stick}</span>`}
+            ${picked && picked.fs && !picked.fat ? html`<${Note} kind="warn">This stick is ${picked.fs}. The machine
+              reads FAT32 sticks: format it FAT32 first.<//>` : null}
+            <span class="small"><b>On the machine</b></span>
+            <ol class="ks-steps small">${(s.steps || []).map((t) => html`<li>${t}</li>`)}</ol>
+            ${s.after ? html`<span class="small"><b>Afterwards</b></span>
+              <span class="small">${s.after}</span>` : null}
+            <span class="small muted">${s.undo_after}</span>
           </div>
           <div class="stack" style="gap:6px">
             <b>Over the network</b>

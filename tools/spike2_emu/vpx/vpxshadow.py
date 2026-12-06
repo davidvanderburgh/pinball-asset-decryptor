@@ -264,7 +264,8 @@ def empty_walks(lines, quiet, rep):
 
 
 def neuter(lines, patterns, rep):
-    """Comment out every line that creates or launches a ball. A statement
+    """Comment out every line that creates or launches a ball, or that the map
+    names for another reason (a table show the machine runs). A statement
     sharing its line with others (`Sub Drain_Hit : PlungerIM.AutoFire : End
     Sub`) cannot be commented without taking the rest, so it is guarded with
     `If False Then` instead."""
@@ -290,7 +291,7 @@ def neuter(lines, patterns, rep):
                 lines[i] = ":".join(parts) + line[spans[-1][1]:]
             n += 1
             break
-    rep.append("neutered %d line(s) that created or launched balls" % n)
+    rep.append("neutered %d line(s) that created or launched balls, or showed the table's own effects" % n)
 
 
 B2S_RE = re.compile(r"\bController\.B2S", re.I)

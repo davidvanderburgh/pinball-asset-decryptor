@@ -1571,11 +1571,15 @@ def gen(m, had, quiet=None, dof=None):
         # scoop is SIDE SCOOP OPTO, then LOWER SIDE SCOOP where it rests and
         # the coil kicks; held on the opto, the game never kicked)
         enter = "vpmTimer.PulseSw 1%03d" % s["enter"] if s.get("enter") else ""
+        # PAD-1933: a ball that finds the lane full leaves the way the coil
+        # kicks one, at the stack's KickZ too (John Wick's VUK lifts the ball
+        # onto the right wire; kicked flat, it never reached it)
+        kickz = ", %s" % s["kickz"] if s.get("kickz") else ""
         if s.get("stack"):
             # a full lane: the ball has nowhere to stop and rolls back out
             if s.get("kick_from"):
                 full = ["\t\t%sMe.DestroyBall : vpmCreateBall %s" % (off, s["kick_from"]),
-                        "\t\t%s.Kick %d, %d" % (s["kick_from"], s["dir"], s["power"])]
+                        "\t\t%s.Kick %d, %d%s" % (s["kick_from"], s["dir"], s["power"], kickz)]
             else:
                 full = ["\t\tMe.Kick %d, %d" % (s["dir"], s["power"])]
             out += ["Sub %s_Hit" % k] + (["\t" + enter] if enter else []) + [
@@ -1613,8 +1617,8 @@ def gen(m, had, quiet=None, dof=None):
             fenter = "vpmTimer.PulseSw 1%03d : " % fs["enter"] if fs.get("enter") else ""
             cap = 1 + len(s.get("stack", []))
             if s.get("kick_from"):      # a full lane: out where the lane lets balls out
-                full = "%sMe.DestroyBall : vpmCreateBall %s : %s.Kick %d, %d" % (
-                    off, s["kick_from"], s["kick_from"], s["dir"], s["power"])
+                full = "%sMe.DestroyBall : vpmCreateBall %s : %s.Kick %d, %d%s" % (
+                    off, s["kick_from"], s["kick_from"], s["dir"], s["power"], kickz)
             else:
                 full = "Me.Kick %d, %d" % (s["dir"], s["power"])
             out += ["Sub %s_Hit" % f,

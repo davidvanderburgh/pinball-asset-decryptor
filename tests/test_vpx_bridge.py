@@ -2215,7 +2215,8 @@ def test_shadow_saucer_kicks_from_another_kicker():
     assert "bsKicker1.InitSw 0,1078,1079,1080,1081,0,0,0" in out
     assert "bsKicker1.InitKick Kicker2, 190, 15" in out
     assert ("\tIf bsKicker1.Balls >= 4 Then\n\t\tMe.DestroyBall : vpmCreateBall Kicker2\n"
-            "\t\tKicker2.Kick 190, 15\n\t\tExit Sub") in out, "a full lane sends the ball out the exit"
+            "\t\tKicker2.Kick 190, 15, 1.4\n\t\tExit Sub") in out, "a full lane sends the ball out the exit"
+    # PAD-1933: at the stack's KickZ, as the coil kicks one (John Wick's VUK)
     assert out.count("End Sub") == len(re.findall(r"(?im)^\s*(?:public |private )?sub\s", out))
 
 

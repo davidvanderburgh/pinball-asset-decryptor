@@ -518,6 +518,7 @@ class App:
             on_grow_test_card=self._start_grow,
             on_save_project=self._save_project,
             on_load_project=self._load_project,
+            on_close_project=self._close_project,
             on_new_project=self._new_project,
             on_save_project_as=self._save_project_as,
             on_project_properties=self._open_project_properties,
@@ -8482,8 +8483,18 @@ class App:
         self.window.invalidate_asset_scans()
         self._save_settings()
         self.window.append_log(
-            "Project closed — open or extract a project to continue.",
-            "info")
+            "Project closed. Emulate, Key Server and Visual Pinball still "
+            "work; open or make a project to change the game.", "info")
+
+    def _close_project(self):
+        """Project > Close project (PAD-1942): save the open project, then
+        work with none, for jobs that need no project (Emulate, Key Server,
+        Visual Pinball).  The tabs that keep their changes in a project lock
+        until one is opened or made.  Safe no-op mid-run."""
+        if self.window._is_running() or not self._project_folder():
+            return
+        App.save_project_state(self, self._project_path)
+        self._close_active_project()
 
     def _save_project(self):
         """Project ▾ → Save: write the anchor into the active project

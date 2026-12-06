@@ -6,11 +6,15 @@
 // is greyed), null = no project folder.
 
 // "extract" = reads the files an extract pulls off the card; "project" =
-// only saves its changes into a project folder
+// only saves its changes into a project folder.  PAD-1942: every tab that
+// keeps its work in a project is here, so with no project open it greys out;
+// the rest (Select card, Extract, Partitions, Compare, Emulate, Key Server,
+// Visual Pinball, Network, Multi-boot, Test card) work without one.
 export const NEEDS = {
   audio: "extract", video: "extract", images: "extract", text: "extract", scenes: "extract",
   write: "extract", modpack: "extract",
   modes: "project", defaults: "project",
+  vmodes: "project", playopts: "project", svcmenu: "project", attract: "project", lights: "project",
 };
 
 // What rail entry *t* needs: its tab's own answer for this manufacturer
@@ -63,9 +67,9 @@ export function tabLock(t, ps, key) {
   if (!need || ps === undefined) return null;
   if (need === "project") {
     if (ps) return null;
-    return { need, short: "Needs a project folder: there isn't one yet.",
-      long: tab + " saves its changes into a project folder, and there isn't one yet. "
-        + "Choose one on the Extract tab (you don't have to extract to use this tab)." };
+    return { need, short: "Needs a project: none is open.",
+      long: tab + " keeps its changes in a project, and none is open. "
+        + "Make a new project or open one you have." };
   }
   if (!ps) {
     return { need, short: "Needs an extract: there is no project folder yet.",

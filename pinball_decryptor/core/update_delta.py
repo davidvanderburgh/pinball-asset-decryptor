@@ -319,6 +319,20 @@ def _fetch_span(url, span, target, opener, cancel_cb, count):
             pos = off + clen
 
 
+_EMPTY_SHA = hashlib.sha256(b"").hexdigest()
+
+
+def _write_empty(target, path, size, sha):
+    """Make *path* under *target* as the empty file a zero-length blob
+    stands for, with no download.  A zero-length blob that the file list
+    says is not empty is a broken list."""
+    if size or sha != _EMPTY_SHA:
+        raise DeltaUnavailable("the file list has no bytes for %s" % path)
+    dst = os.path.join(target, path.replace("/", os.sep))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, "wb").close()
+
+
 def build_tree(manifest, app_dir, target, *, opener=None, cancel_cb=None,
                progress_cb=None, max_download=None, repo=GITHUB_REPO):
     """Make *target* the manifest's version, from *app_dir*'s files and the
@@ -370,6 +384,14 @@ def build_tree(manifest, app_dir, target, *, opener=None, cancel_cb=None,
             % (need / 1e6))
     by_pack = {}
     for path, size, sha, pi, off, clen, method in first.values():
+        if not clen:
+            # PAD-1941: an empty file has no bytes in the pack, and a range
+            # request for none ("bytes=N-(N-1)") is one GitHub refuses with
+            # 501.  v1.721.0's one empty new file (pystray's REQUESTED, for
+            # the key server's tray icon) sent the whole update to the
+            # installer: 35 s behind the update window instead of 6.
+            _write_empty(target, path, size, sha)
+            continue
         by_pack.setdefault(pi, []).append((off, clen, method, size, sha,
                                            path))
     jobs = [(pack_url(manifest["packs"][pi], repo), span)

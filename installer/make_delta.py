@@ -293,6 +293,8 @@ def reusable_blobs(previous, repo, reachable=_reachable):
             packs))
     out = {}
     for _path, _size, sha, pi, off, clen, method in previous["files"]:
+        if not clen:
+            continue        # PAD-1941: packed again, as 8 bytes (_compress)
         if 0 <= pi < len(packs) and alive[pi]:
             out.setdefault(sha, (packs[pi], off, clen, method))
     return out, [p for p, ok in zip(packs, alive) if not ok]
@@ -302,7 +304,13 @@ def _compress(path):
     with open(path, "rb") as f:
         raw = f.read()
     packed = zlib.compress(raw, 9)
-    return (DEFLATED, packed) if len(packed) < len(raw) else (STORED, raw)
+    # PAD-1941: an empty file is packed compressed (8 bytes), never as
+    # nothing.  A zero-length blob makes an app without the PAD-1941 fix ask GitHub
+    # for an empty byte range, which it refuses (501), and that app then
+    # runs the whole installer instead of the quick update
+    if raw and len(packed) >= len(raw):
+        return STORED, raw
+    return DEFLATED, packed
 
 
 def build(files, version, out_dir, base_name, previous=None, repo=None,

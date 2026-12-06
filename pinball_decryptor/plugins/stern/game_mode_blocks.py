@@ -373,6 +373,7 @@ class GateRule:
     rule: int           # the countdown's shot handler
     gate: int           # the check it asks first (what the runtime refuses)
     words: tuple        # the check's first two words (`push {.., lr}; bl`: hook_veto_bl)
+    note: str = ""      # the port line's comment, when not a countdown's
 
 
 def _bl_target(va, w):
@@ -381,7 +382,8 @@ def _bl_target(va, w):
 
 def read_gate_rules(elf):
     """[:class:`GateRule`] of a James Bond program (bytes), by gadget: each countdown of :data:`GADGET_COUNTDOWNS`
-    whose head is :data:`_COUNTDOWN_HEAD`, all calling ONE countdown, each check movable. [] on any other title."""
+    whose head is :data:`_COUNTDOWN_HEAD`, all calling ONE countdown, each check movable; then (PAD-1944) the
+    Spectre weapons' check, :func:`read_spectre_gate`. [] on any other title."""
     from . import stock_scan as S
     prog = S.Program(elf)
     tw = prog.tw
@@ -403,7 +405,54 @@ def read_gate_rules(elf):
         words = (_word(prog, gate), _word(prog, gate + 4))
         if movable(words):
             out.append(GateRule(g, GADGET_COUNTDOWNS[g], rule, gate, words))
-    return out
+    spectre = read_spectre_gate(prog)
+    return out + ([spectre] if spectre else [])
+
+
+# ---- PAD-1944: the Spectre weapons (the six gadgets the S-P-E-C-T-R-E targets light), held off the same way ----
+#: The Bond LE owner: "I could qualify a spectre weapon during this mode. Starting a weapon is locked out, but when
+#: you qualify you get the roving inserts cycling all around the 6 weapons which should be prevented too." The
+#: targets' last letter sets FG_SPECTRE_GADGETS_MODE_READY; from then on the game's own process steps the selection
+#: round the six gadget inserts (the rove), the inserts' lamp code flashes it, the selected one's shot starts that
+#: gadget and clears the flag, and the Mystery award offers "Spectre weapons lit" - each only while ONE check says
+#: yes: the game's "nothing of mine in the way" for them (its multiballs 0x9f460, its mini-wizards 0x110b58, its
+#: film modes, Victory Laps ...; LE 1.06 0x19ec5c, Pro 1.06 0x19d46c). It is how the game's own mini-wizards hold
+#: the weapons back: the targets still count and the flag stays set, so the rove starts once the wizard ends.
+#: Found by its little "ready and nothing in the way" function: `push {r3, lr}; mov r0, #<flag>; bl <test>;
+#: cmp r0, #0; popeq {r3, pc}; pop {r3, lr}; b <check>`.
+SPECTRE_FLAG = "FG_SPECTRE_GADGETS_MODE_READY"
+SPECTRE_NAME = "Spectre Weapons"
+
+
+def read_spectre_gate(prog):
+    """The :class:`GateRule` of a James Bond program's Spectre weapons check (*prog* a stock_scan Program), or
+    None: no such flag (the 60th Anniversary), not exactly one such function, or a check the veto cannot move."""
+    from . import stock_scan_c as C
+    names = C.name_array(prog, SPECTRE_FLAG[:3].encode())
+    if SPECTRE_FLAG not in names:
+        return None
+    flag = names.index(SPECTRE_FLAG)
+    if flag > 0xFF:
+        return None
+    tw = prog.tw
+    found = []
+    head = (0xE92D4008, 0xE3A00000 | flag)
+    for i in range(len(tw) - 7):
+        if int(tw[i]) != head[0] or int(tw[i + 1]) != head[1]:
+            continue
+        ws = [int(w) for w in tw[i:i + 7]]
+        if ws[2] >> 24 == 0xEB and ws[3:6] == [0xE3500000, 0x08BD8008, 0xE8BD4008] and ws[6] >> 24 == 0xEA:
+            va = prog.tlo + 4 * i
+            found.append((va, _bl_target(va + 24, ws[6])))
+    if len(found) != 1:
+        return None
+    ready, gate = found[0]
+    words = (_word(prog, gate), _word(prog, gate + 4))
+    if not movable(words):
+        return None
+    return GateRule(None, SPECTRE_NAME, ready, gate, words,
+                    "the check the Spectre weapons' rove, lamps and start ask (0x%08x: ready and nothing in the way)"
+                    % ready)
 
 
 def gate_rule_lines(gates, first=0):
@@ -415,8 +464,8 @@ def gate_rule_lines(gates, first=0):
            "# mini-wizards and multiballs make say no. While a mode of ours blocks, the runtime refuses it with 0",
            "# (`value block_rule_gate_<n> 1`) unless the mode keeps that countdown counting."]
     for n, g in enumerate(gates, first):
-        out.append("site block_rule_%-10d 0x%08x 0x%08x 0x%08x  # the check of the countdown at 0x%08x (gadget %d)"
-                   % (n, g.gate, g.words[0], g.words[1], g.rule, g.gadget))
+        note = g.note or "the check of the countdown at 0x%08x (gadget %d)" % (g.rule, g.gadget)
+        out.append("site block_rule_%-10d 0x%08x 0x%08x 0x%08x  # %s" % (n, g.gate, g.words[0], g.words[1], note))
         out.append("value block_rule_gate_%-4d 1" % n)
         out.append("text block_rule_name_%-5d %s" % (n, g.name))
     return out

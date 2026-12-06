@@ -741,6 +741,13 @@ text block_rule_name_1     DB5 Countdown
 site block_rule_2          0x00156424 0xe92d4008 0xebfd240c  # the check of the countdown at 0x00156568 (gadget 3)
 value block_rule_gate_2    1
 text block_rule_name_2     Powerpack Countdown
+# PAD-1944: the Spectre weapons (game_mode_blocks.read_spectre_gate): the game's own process roves the selection
+# round the six gadget inserts, their lamps flash it and its shot starts it only while this check says yes - the
+# check the game's own mini-wizards make say no. Refused with 0 while a mode of ours blocks: the targets still
+# count and the weapon stays earned, roving once the mode ends.
+site block_rule_3          0x0019ec5c 0xe92d4038 0xebfc01fe  # the check the Spectre weapons' rove, lamps and start ask (0x0019ed88: ready and nothing in the way)
+value block_rule_gate_3    1
+text block_rule_name_3     Spectre Weapons
 # EMU 2026-11-06 (PAD-1026, C:/tmp/PAD-1026/rig job.sh + mem1026.py, stock card, hidden, muted): a game, a mode file
 # (game_modes block) started, then the Right vuk opto (101) and the Left eject (53) held 2.5 s three times each, the
 # countdowns read from memory (player 1: DB5 0x8197c0, Powerpack 0x81de78). Main: both 4-5-6-3 (counted, the third

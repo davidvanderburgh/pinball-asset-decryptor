@@ -44,8 +44,9 @@ def _port_rules(key):
 @pytest.mark.parametrize("key", sorted(CHECKS))
 def test_each_bond_port_names_its_three_countdown_checks_as_gate_rules(key):
     text, sites, gates, names = _port_rules(key)
+    sites = sites[:3]                                  # PAD-1944's Spectre Weapons check follows as rule 3
     assert [(int(n), int(a, 16)) for n, a, *_ in sites] == [(i, c[2]) for i, c in enumerate(CHECKS[key])]
-    assert gates == {"0", "1", "2"}
+    assert {"0", "1", "2"} <= gates
     assert [names[str(i)] for i in range(3)] == NAMES
     for _n, _a, w0, w1 in sites:
         assert int(w0, 16) == 0xE92D4008 and int(w1, 16) >> 24 == 0xEB        # push {r3, lr}; bl: hook_veto_bl's
@@ -62,8 +63,8 @@ def test_the_60th_anniversary_names_none():
 def test_the_ports_gate_lines_are_the_programs(key):
     """What read_gate_rules reads from each program is what its port says, line for line."""
     gates = G.read_gate_rules(_elf(key))
-    assert [(g.gadget, g.rule, g.gate) for g in gates] == CHECKS[key]
-    assert [g.name for g in gates] == NAMES
+    assert [(g.gadget, g.rule, g.gate) for g in gates[:3]] == CHECKS[key]
+    assert [g.name for g in gates[:3]] == NAMES
     text = (SDK / "ports" / (key + ".port")).read_text(encoding="utf-8")
     assert [ln for ln in G.gate_rule_lines(gates) if not ln.startswith("#")] == \
         re.findall(r"^(?:site block_rule_|value block_rule_gate_|text block_rule_name_).*$", text, re.M)
@@ -85,7 +86,7 @@ def test_the_app_lists_them_as_the_game_rules_a_mode_may_keep_counting():
     from pinball_decryptor.plugins.stern import mode_project as MP
     profiles = MP.profiles()
     for key in ("james_bond_le_1_06", "james_bond_pro_1_06"):
-        assert [n for _i, n in profiles[key].game_rules] == NAMES
+        assert [n for _i, n in profiles[key].game_rules][:3] == NAMES
 
 
 GATE_MAIN = r"""

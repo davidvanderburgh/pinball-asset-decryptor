@@ -469,6 +469,11 @@ def _start_command():
     exe = sys.executable
     w = os.path.join(os.path.dirname(exe), "pythonw.exe")
     exe = w if os.path.isfile(w) else exe
+    # PAD-1949: pythonw.exe under the key server's own name and icon, which
+    # is what Windows shows for its tray icon and in Task Manager (the
+    # Windows build makes it; a checkout or a quarantined copy has none)
+    from . import winexe
+    exe = winexe.beside(exe) or exe
     # the app's own start script, beside the package in an installed app and
     # in a checkout alike: it puts the package on the path from any folder
     pyw = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -487,6 +492,27 @@ def starts_with_windows():
             return bool(winreg.QueryValueEx(k, RUN_NAME)[0])
     except OSError:
         return False
+
+
+def refresh_start_with_windows():
+    """Bring a sign-in start written by an older version up to date: one
+    from before PAD-1949 starts the key server as pythonw.exe, which Windows
+    lists as "Python".  True when it changed anything."""
+    if sys.platform != "win32":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            current = winreg.QueryValueEx(k, RUN_NAME)[0]
+    except OSError:
+        return False
+    if not current or current == start_command():
+        return False
+    try:
+        set_start_with_windows(True)
+    except OSError:
+        return False
+    return True
 
 
 def set_start_with_windows(on):

@@ -247,9 +247,34 @@ def _tray(on_open, on_quit):
         return None
 
 
+def _as_pad_key_server(hidden):
+    """Started on plain pythonw.exe (a sign-in start or shortcut from before
+    PAD-1949) while ``PAD Key Server.exe`` is there: bring the sign-in start
+    up to date and start again as PAD Key Server, the name Windows shows for
+    the tray icon.  True when the new one is on its way."""
+    if sys.platform != "win32" or getattr(sys, "frozen", False):
+        return False
+    from . import winexe
+    exe = winexe.beside()
+    if not exe or os.path.normcase(os.path.abspath(sys.executable)) ==             os.path.normcase(exe):
+        return False
+    try:
+        core.refresh_start_with_windows()
+    except Exception:                                      # noqa: BLE001
+        pass
+    import subprocess
+    try:
+        subprocess.Popen(core.start_command(hidden=hidden), close_fds=True)
+    except OSError:
+        return False                    # run as we are
+    return True
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     hidden = "--hidden" in argv
+    if "--no-window" not in argv and _as_pad_key_server(hidden):
+        return 0
     directory = core.Directory()
     if not directory.open():
         # one key server a PC: the one running shows its window instead
@@ -270,12 +295,19 @@ def main(argv=None):
             pass
         directory.close()
         return 0
-    import webview
     try:
-        from ..webui import winbrand
-        winbrand.name_process()
+        core.refresh_start_with_windows()
     except Exception:                                      # noqa: BLE001
         pass
+    import webview
+    # PAD-1949: a taskbar group of the key server's own (it shared PAD's,
+    # so its window sat on PAD's button and could not be pinned by itself)
+    try:
+        from ..webui import winbrand
+        group = winbrand.app_id(base=winbrand.KEY_SERVER)
+        winbrand.name_process(group)
+    except Exception:                                      # noqa: BLE001
+        winbrand = None
     api = Api(directory)
     directory.on_view = api.state
     win = webview.create_window(
@@ -283,8 +315,16 @@ def main(argv=None):
         min_size=(560, 320), background_color="#15171A", hidden=hidden)
     state = {"quit": False}
 
+    def pin_props():
+        # what pinning this window pins: PAD Key Server with the key icon,
+        # started with its window
+        if winbrand is not None:
+            winbrand.brand_pin(win, group, core.start_command(hidden=False),
+                               TITLE, KEY_ICON)
+
     def show():
         win.show()
+        pin_props()
         try:
             win.restore()
         except Exception:                                  # noqa: BLE001
@@ -302,10 +342,13 @@ def main(argv=None):
 
     def closing():
         if icon is None or state["quit"]:
-            return True
+            if winbrand is not None:
+                winbrand.unbrand_main(win)    # as Windows asks of a closing
+            return True                       # window
         win.hide()                      # the icon brings it back
         return False
     win.events.closing += closing
+    win.events.shown += pin_props
     try:
         webview.start(private_mode=True,
                       icon=KEY_ICON if os.path.isfile(KEY_ICON) else None)

@@ -130,6 +130,9 @@ def set_app_id(hwnd, app_id):
 #: the windows that do not name a group of their own stay on its button)
 APP = "PinballAssetDecryptor.App"
 APP_NAME = "Pinball Asset Decryptor"
+#: the JJP key server's own group (PAD-1949): its window gets a button and a
+#: pin of its own, not a place on PAD's
+KEY_SERVER = "PinballAssetDecryptor.KeyServer"
 #: an env var naming the group to the checkout chooser's process
 ENV_APP_ID = "PAD_TASKBAR_ID"
 
@@ -154,7 +157,7 @@ def _installed(app_dir):
     return (app_dir / "launcher.vbs").is_file()
 
 
-def app_id(app_dir=None):
+def app_id(app_dir=None, base=APP):
     """This copy's taskbar group.
 
     Windows keeps the first pin of a group as a shortcut of its own and
@@ -163,9 +166,9 @@ def app_id(app_dir=None):
     of their own, and a pin always starts the copy it was pinned from."""
     app_dir = pathlib.Path(app_dir) if app_dir else _APP_DIR
     if _installed(app_dir):
-        return APP
+        return base
     key = os.path.normcase(os.path.abspath(str(app_dir))).encode("utf-8")
-    return "%s.Source.%08x" % (APP, zlib.crc32(key))
+    return "%s.Source.%08x" % (base, zlib.crc32(key))
 
 
 def relaunch(app_dir=None):
@@ -185,41 +188,53 @@ def relaunch(app_dir=None):
     return '"%s" "%s"' % (_pythonw(), pyw), icon
 
 
-def name_process():
-    """Name this process's taskbar group :func:`app_id` (before its first
-    window), so its windows stop being filed under pythonw.exe."""
+def name_process(group=None):
+    """Name this process's taskbar group ``group`` (:func:`app_id` by
+    default) before its first window, so its windows stop being filed under
+    pythonw.exe."""
     if sys.platform != "win32":
         return False
     try:
         return ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            app_id()) == 0
+            group or app_id()) == 0
     except Exception:                                   # noqa: BLE001
         return False
 
 
-def brand_main(win):
-    """Tell Windows what pinning the app's main window pins: PAD's name, its
-    icon and the command that starts it, not the pythonw.exe that owns the
-    window (PAD-1878).  True when it took."""
+def brand_pin(win, group, command, name, icon=None):
+    """Tell Windows what pinning window ``win`` to the taskbar pins: the
+    name ``name``, the icon ``icon`` and the command that starts it, not the
+    pythonw.exe that owns the window (PAD-1878).  True when it took."""
     if sys.platform != "win32":
         return False
     try:
-        command, icon = relaunch()
         props = [(_PKEY_RelaunchCommand, command),
-                 (_PKEY_RelaunchDisplayNameResource, APP_NAME)]
-        if os.path.isfile(icon):
+                 (_PKEY_RelaunchDisplayNameResource, name)]
+        if icon and os.path.isfile(icon):
             props.append((_PKEY_RelaunchIconResource, icon))
         # the relaunch properties count only on a window with an ID
-        props.append((_PKEY_AppUserModel_ID, app_id()))
+        props.append((_PKEY_AppUserModel_ID, group))
         return _set_window_props(_hwnd(win), props)
     except Exception:                                   # noqa: BLE001
-        log.warning("could not tell Windows how to pin the app",
+        log.warning("could not tell Windows how to pin %s", name,
                     exc_info=True)
         return False
 
 
+def brand_main(win):
+    """:func:`brand_pin` for the app's main window: PAD's name, icon and
+    start command."""
+    if sys.platform != "win32":
+        return False
+    try:
+        command, icon = relaunch()
+    except Exception:                                   # noqa: BLE001
+        return False
+    return brand_pin(win, app_id(), command, APP_NAME, icon)
+
+
 def unbrand_main(win):
-    """Take :func:`brand_main`'s properties off again, as Windows asks of a
+    """Take :func:`brand_pin`'s properties off again, as Windows asks of a
     window that is closing.  Never raises."""
     if sys.platform != "win32":
         return False

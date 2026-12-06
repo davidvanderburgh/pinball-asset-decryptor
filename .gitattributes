@@ -78,3 +78,7 @@ tools/padvm/*.c text eol=lf
 tools/padvm/*.h text eol=lf
 tools/padvm/*.py text eol=lf
 tools/padvm/s1/*.c text eol=lf
+
+# A mode pack's own picture (PAD-1948): the jjp_emu/modes rule above makes everything there text,
+# which would strip CR bytes out of a PNG. A later line wins.
+tools/jjp_emu/modes/packs/**/*.png binary

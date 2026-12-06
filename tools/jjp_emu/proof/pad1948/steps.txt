@@ -1,0 +1,96 @@
+note wait for the game to come up
+wait installed: 240
+wait game state \d+ -> 4 240
+sleep 30
+note the challenge on the attract screen: both flipper buttons held a second
+hold dswitch_l_flipper_lo,dswitch_r_flipper_lo,dswitch_r_flipper_hi 1.6
+wait game type menu OPEN 5
+sleep 1
+shot /var/tmp/pad1948/menu_normal.png
+hold dswitch_r_flipper_lo,dswitch_r_flipper_hi 0.3
+wait game type menu: KISS THE RING 5
+sleep 1
+shot /var/tmp/pad1948/menu_ktr.png
+note coins and Start with KISS THE RING picked
+press dswitch_coin_1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait game type: KISS THE RING 30
+wait game state \d+ -> 5 90
+sleep 3
+plunge
+wait "Kiss the Ring" STARTED 30
+wait family 1 of 4: TATTAGLIA 5
+wait music: "Kiss the Ring"'s own music is the game's music now 20
+sleep 3
+shot /var/tmp/pad1948/family1.png
+note Tattaglia: three of the five shots, then the Don twice
+press switch_ramp_left_made
+wait respect 1 of 3 from the TATTAGLIA 5
+sleep 1
+press switch_loop_inner_made
+wait respect 2 of 3 from the TATTAGLIA 5
+sleep 1
+press switch_orbit_left_hi
+wait Don TATTAGLIA is lit 5
+sleep 1.5
+shot /var/tmp/pad1948/don1.png
+press switch_target_jam
+wait Don TATTAGLIA hit 1 of 2 5
+sleep 1
+press switch_target_jam
+wait the TATTAGLIA family is down 5
+wait video now ktr_family_2.webm 5
+sleep 2
+shot /var/tmp/pad1948/family2.png
+note Cuneo
+press switch_orbit_right_hi
+sleep 1
+press switch_ramp_left_made
+sleep 1
+press switch_loop_inner_made
+wait Don CUNEO is lit 5
+sleep 1
+press switch_target_jam
+sleep 1
+press switch_target_jam
+wait the CUNEO family is down 5
+sleep 2
+note Stracci (a Tour mode of the game starts off the orbits; the preview plays on through it)
+press switch_orbit_left_hi
+sleep 1
+press switch_orbit_right_hi
+sleep 1
+press switch_ramp_left_made
+wait Don STRACCI is lit 5
+sleep 1
+press switch_target_jam
+sleep 1
+press switch_target_jam
+wait the STRACCI family is down 5
+wait video now ktr_family_4.webm 5
+sleep 2
+shot /var/tmp/pad1948/family4.png
+note Barzini
+press switch_loop_inner_made
+sleep 1
+press switch_orbit_left_hi
+sleep 1
+press switch_orbit_right_hi
+wait Don BARZINI is lit 5
+sleep 1
+press switch_target_jam
+sleep 1
+press switch_target_jam
+wait the BARZINI family is down 5
+wait all four families are down: the ring is lit 5
+wait video now ktr_ring.webm 5
+sleep 2
+shot /var/tmp/pad1948/ring.png
+note the ring
+press switch_vuk_center_scoop
+wait KISSED THE RING 5
+wait "Kiss the Ring" over 10
+sleep 2
+shot /var/tmp/pad1948/after.png

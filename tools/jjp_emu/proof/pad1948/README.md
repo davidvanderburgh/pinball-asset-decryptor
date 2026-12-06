@@ -1,0 +1,51 @@
+# PAD-1948 proof: Godfather's Kiss the Ring, played inside Guns N' Roses 03.03
+
+Godfather's own Sentinel key was away, and a JJP game runs only with its own key. The Guns N' Roses
+key was at hand, so the mode was played inside that game: the same rules, clips, panes, music and
+narrator lines, with Guns N' Roses' shots standing in for Godfather's (the pack's
+`preview_GunsNRoses-v03.03.map`).
+
+## Making the preview folder
+
+    # 1. the pack, added to a mode folder from a Godfather extract (what the Modes tab's button does)
+    PAD_JJP_MODES_DIR=<scratch> python -c "from pinball_decryptor.plugins.jjp import mode_packs as MP; \
+        print(MP.add_pack('Godfather-v02.03', 'kiss_the_ring', r'<the Godfather extract>'))"
+    # 2. that folder for Guns N' Roses
+    python tools/jjp_emu/jjppreview.py --modes <scratch>/Godfather-v02.03 --only kiss_the_ring \
+        --map tools/jjp_emu/modes/packs/Godfather-v02.03/kiss_the_ring/preview_GunsNRoses-v03.03.map \
+        --port tools/jjp_emu/modes/ports/GunsNRoses-v03.03.json --extract <the Godfather extract> --out <preview>
+    # 3. its code, and the runtime against the image's glibc (in Linux)
+    python3 tools/jjp_emu/mkjjpmodes.py code --modes <preview>
+    JJP_MODS_SO=/var/tmp/pad1948/jjpmodes.so bash tools/jjp_emu/buildmods.sh      # GnR mounted and jailed
+    cp -r <preview> /var/tmp/pad1948/preview
+
+## The runs (as root in Ubuntu, hidden and muted)
+
+    bash run.sh                    # steps.txt: the attract challenge and the whole mode
+    PAD_TEST_GAMEMODE=welcome_to_the_jungle_mode,its_so_easy_mode,nightrain_mode \
+    PAD_TEST_SWITCH=switch_keyboard_insert_1,switch_keyboard_insert_2,switch_keyboard_insert_3 \
+    PAD_TEST_END_SWITCH=switch_target_upf bash run.sh steps_board.txt      # the stained-glass window
+    JJP_MODS_DIR=/var/tmp/pad1948/preview_music bash run.sh steps_music.txt # music = se_*
+
+`steps.txt` (2026-12-06, every wait met): both flipper buttons held in attract open the menu over
+JJP's ring clip; the right button picks KISS THE RING; coins and Start start the game with it and
+the mode starts on the first ball with its own music. Each family takes three shots (each paying
+more), lights its Don, and falls to two hits; the clip changes colour for the next family and the
+balls are asked back up to four. The fourth family down lights the ring, and the scoop pays the
+mode's whole total again and ends the mode. In this game a Tour mode starts off the orbits past the
+hold, so the preview's map sets `game_modes = ignore`; the Godfather mode keeps the default.
+
+`steps_board.txt` (every wait met): in a normal game three of the game's own modes are started by the
+test hook; each lights its pane of the window, drawn over the game's screen at the place JJP's layout
+notes give it. Started out of their place, this game's song modes end at once, so each board shows
+straight away.
+
+`steps_music.txt` (every wait met), with the preview's `music` line set to one of this game's own
+sounds (`JJP_MODS_DIR=<that folder> bash run.sh steps_music.txt`): `music = se_*` plays the game's own
+sound as the mode's music with no file of ours, which is how the Godfather mode plays
+`se_BG_WizardMode_KissTheRing`.
+
+To play it by hand, with its window and sound: `bash play.sh`.
+
+Shots land in `/var/tmp/pad1948` (the menu, a family, a Don, the ring, the window). They show JJP's
+art, so none is kept here.

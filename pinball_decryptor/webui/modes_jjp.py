@@ -40,6 +40,7 @@ import threading
 import time
 
 from ..plugins.jjp import custom_modes as CM
+from ..plugins.jjp import mode_packs as MP
 from ..plugins.jjp import screen_layout as SL
 from .tabs.base import rpc
 
@@ -63,6 +64,7 @@ class JjpModesMixin:
     _jjp_code_again = False
     #: Try it (PAD-1605): {"lines", "done", "ok", "msg"} and the runtime build's lines
     _jjp_try = None
+    _jjp_pack = None        # PAD-1948: how the last pack added went
     _jjp_try_lines = None
 
     # ------------------------------------------------------------------ gate
@@ -117,6 +119,7 @@ class JjpModesMixin:
             # PAD-1412: the game is the selected card's - a new card is a new title
             self._jjp_label, self._jjp_file = label, ""
             self._jjp_build = self._jjp_stick = self._jjp_try = None
+            self._jjp_pack = None
         st = {"on": True, "titles": titles, "label": self._jjp_label, "max": CM.MAX_MODES,
               "card": card, "card_name": os.path.basename(card),
               "groups": [{"title": g, "keys": list(ks)} for g, ks in CM.FORM_GROUPS],
@@ -152,6 +155,9 @@ class JjpModesMixin:
                 st["build"] = self._jjp_build_state()
                 st["stick"] = self._jjp_stick_state()
                 st["try"] = self._jjp_try_state()
+                # PAD-1948: ready-made modes for this game, and how the last one added went
+                st["packs"] = MP.list_packs(self._jjp_label)
+                st["pack"] = getattr(self, "_jjp_pack", None)
         self.set(jjp=st)
 
     def _jjp_fields(self):
@@ -346,6 +352,28 @@ class JjpModesMixin:
         self.jjp_refresh()
         if self._jjp_file and CM.code_of(self._jjp_label, self._jjp_file):
             self.jjp_build_code()
+
+    # ------------------------------------------------------------------ packs (PAD-1948)
+    @rpc
+    def jjp_add_pack(self, pack):
+        """Add a ready-made mode (tools/jjp_emu/modes/packs) to the person's modes for this game.
+        The game's own pictures and videos it uses come from their extract of the game."""
+        label = self._jjp_need()
+        extract = self._jjp_recall("sounds") or self._jjp_guess_sounds()
+        if not extract or not os.path.isdir(extract):
+            extract = self.window.ask_folder("jjp_modes_sounds", "Pick this game's extract folder")
+            if not extract:
+                return None
+            self._jjp_remember("sounds", extract)
+        res = MP.add_pack(label, pack, extract)
+        self._jjp_pack = {"id": os.path.basename(pack or ""), "name": res["name"], "ok": res["ok"],
+                          "kept": res["kept"], "missing": res["missing"], "extract": extract}
+        if res["ok"] and res["modes"]:
+            self._jjp_file = res["modes"][0]
+        self.jjp_refresh()
+        if res["ok"] and self._jjp_file and CM.code_of(label, self._jjp_file):
+            self.jjp_build_code()
+        return res["ok"]
 
     # ------------------------------------------------------------------ C++ and blocks (PAD-1384)
     @rpc

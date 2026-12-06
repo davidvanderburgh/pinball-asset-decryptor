@@ -70,10 +70,10 @@ FORM_GROUPS = (
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),     # PAD-1353
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max",
-                            "cooldown", "start_needs", "sound_at", "sound_shot_every", "lamp_pattern",
+                            "cooldown", "start_needs", "sound_at", "sound_files", "sound_shot_every", "lamp_pattern",
                             "in_place_of")),
     # PAD-1512: a wizard mode (every one of the game's modes played) and a game type picked in attract
-    ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_at", "progress_seconds",
+    ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds",
                                    "game_type")),
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
@@ -117,7 +117,7 @@ LABELS = {
     "screen_move": "The game's own screen: parts moved (one a line: name dx dy [scale])",
     "screen_hide": "The game's own screen: parts hidden (one a line: name)",
     "sound_channel": "Channel for our sound files", "sound_like": "Our sounds set like",
-    "music": "Music (a file of ours)", "music_like": "Our music set like",
+    "music": "Music (a file of ours, or one of the game's sounds)", "music_like": "Our music set like",
     "picture": "Picture (a file of ours)", "picture_at": "Picture box (x y w h, % of screen)",
     "video": "Video (a file of ours)", "video_at": "Video box (x y w h, % of screen)", "video_loop": "Video loops",
     "game": "Game", "ingame_state": "Ball-in-play state", "background_modes": "Always-on game modes",
@@ -136,12 +136,13 @@ LABELS = {
     "end_shots": "Shots that end it", "penalty": "Shots that take points (one a line: switches points)",
     "start_also": "Also needed to start (one a line: switches [hits])", "start_max": "Starts at most, a game",
     "cooldown": "Seconds before it can start again", "start_needs": "Only after my mode (name [ball|game])",
-    "sound_at": "Sounds at seconds left (one a line: seconds sound)", "sound_shot_every": "Shot sound every Nth shot",
+    "sound_at": "Sounds at seconds left (one a line: seconds sound)", "sound_files": "Sound files its code plays (files of ours)", "sound_shot_every": "Shot sound every Nth shot",
     "lamp_pattern": "Lamp pattern",
     "in_place_of": "Starts in place of the game's mode", "inside": "Runs inside my mode (name)",
     # PAD-1512
     "start_all": "Starts once the player has played all of these game modes",
     "start_all_count": "...or this many of them",
+    "progress_picture": "Progress board picture (a file of ours, under the panes)",
     "progress": "Progress pictures (one a line: game mode picture [unlit picture] [x y w h])",
     "progress_at": "Progress box (x y w h, % of screen)", "progress_seconds": "Progress shows for (seconds)",
     "game_type": "Game type on the attract menu (its line)",

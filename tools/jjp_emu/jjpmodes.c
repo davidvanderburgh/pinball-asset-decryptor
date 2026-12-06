@@ -187,6 +187,7 @@ static const struct { const char *word, *hook; } EVENTS[] = {
 #define MAX_SP 8                /* shot_points lines (PAD-1508) */
 #define MAX_ALSO 3              /* start_also lines */
 #define MAX_AT 8                /* sound_at lines */
+#define MAX_OWN 24              /* sound_files: sound files of the mode folder its code plays (PAD-1948) */
 #define LP_AUTO 0               /* lamp_pattern: blink at lamp_blink, solid when it is 0 (before PAD-1508) */
 #define LP_SOLID 1
 #define LP_BLINK 2
@@ -228,6 +229,8 @@ typedef struct {
     void *music;               /* our music: a game SoundEffect on the music channel, our sample */
     char pic_file[160]; float pic_at[4]; void *pic_bmp; int pic_w, pic_h; int pic_failed;
     char vid_file[160]; float vid_at[4]; int vid_loop;
+    int nown; struct { char name[96]; void *se; } own[MAX_OWN];   /* sound_files */
+    volatile int vid_swap, pic_swap;      /* jm_video / jm_picture (API 4, PAD-1948): the frame pass changes it */
     struct video *vid;
     /* balls (PAD-1353), all through the engine's one ball saver (see "balls") */
     int mb_balls, mb_save;     /* multiball = <balls in play> [ball save s]; 0 = no multiball */
@@ -286,6 +289,7 @@ typedef struct {
     int nprog; struct { int a; char mode[64], lit[160], unlit[160]; void *bl, *bu; int wl, hl, wu, hu;
                         float at[4]; int has_at; } prog[MAX_ALL];   /* at: its own box (PAD-1515) */
     float prog_at[4]; int prog_secs;      /* progress_at, progress_seconds */
+    char prog_pic[160]; void *prog_bmp; int prog_bw, prog_bh;   /* progress_picture: under every line (PAD-1948) */
     long prog_until;                      /* ms clock the board shows to */
     const void *prog_lit_by;              /* the running game mode that lit a pane: the board shows at its end */
     char gtype[48];                       /* game_type: its line on the attract menu */
@@ -718,6 +722,12 @@ static void apply_kv(pm_t *m, const char *k, char *v)
             m->nat++;
         }
     }
+    else if (!strcmp(k, "sound_files")) {            /* files of the mode folder for its code's jm_sound */
+        for (char *sv = NULL, *w = strtok_r(buf, " 	,", &sv); w; w = strtok_r(NULL, " 	,", &sv)) {
+            if (m->nown >= MAX_OWN || !is_media_file(w, SOUND_EXTS)) { lg("%s: sound_files %s: not a sound file, or more than %d; skipped", m->file, w, MAX_OWN); continue; }
+            snprintf(m->own[m->nown++].name, sizeof m->own[0].name, "%s", w);
+        }
+    }
     else if (!strcmp(k, "sound_shot_every")) m->shot_every = (int)num(v);
     else if (!strcmp(k, "lamp_pattern"))
         m->lamp_pattern = !strcmp(v, "solid") ? LP_SOLID : !strcmp(v, "blink") ? LP_BLINK : !strcmp(v, "pulse") ? LP_PULSE
@@ -765,6 +775,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         }
     }
     else if (!strcmp(k, "progress_at")) parse_box(v, m->prog_at);
+    else if (!strcmp(k, "progress_picture")) snprintf(m->prog_pic, sizeof m->prog_pic, "%s", v);
     else if (!strcmp(k, "progress_seconds")) m->prog_secs = (int)num(v);
     else if (!strcmp(k, "game_type")) snprintf(m->gtype, sizeof m->gtype, "%s", v);
     else if (!strcmp(k, "game_type_normal")) snprintf(gt_normal, sizeof gt_normal, "%s", v);
@@ -2010,7 +2021,7 @@ static void *media_loader(void *arg)
     (void)arg;
     int want = 0;
     for (int i = 0; i < npm; i++) {
-        want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0);
+        want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0) | (pms[i].nown != 0);
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
     want |= vm_wants_music();
@@ -2031,6 +2042,12 @@ static void *media_loader(void *arg)
     }
     lg("own sounds: %d of the game's %d sounds loaded", last, nses);
     learn_se_layout();
+    for (int i = 0; i < npm; i++) {              /* music = se_*: one of the game's own (PAD-1948) */
+        pm_t *m = &pms[i];
+        if (strncmp(m->music_file, "se_", 3) || !update_music_fn) continue;
+        m->music = sym(m->music_file);
+        lg("%s: music %s, %s", m->file, m->music_file, m->music ? "the game's own" : "NOT in this game");
+    }
     if (!media_sound_ok) return NULL;
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
@@ -2039,9 +2056,10 @@ static void *media_loader(void *arg)
             void *o = make_own_sound(m, m->snd_names[s], m->sound_kind, m->sound_like);
             if (s == 0) m->snd_start = o; else if (s == 1) m->snd_shot = o; else if (s == 2) m->snd_end = o; else m->snd_complete = o;
         }
-        if (*m->music_file && update_music_fn) m->music = make_own_sound(m, m->music_file, 1, m->music_like);
+        if (*m->music_file && update_music_fn && !m->music) m->music = make_own_sound(m, m->music_file, 1, m->music_like);
         for (int k = 0; k < m->nat; k++)
             if (m->at[k].own) m->at[k].se = make_own_sound(m, m->at[k].name, m->sound_kind, m->sound_like);
+        for (int k = 0; k < m->nown; k++) m->own[k].se = make_own_sound(m, m->own[k].name, m->sound_kind, m->sound_like);
     }
     vm_make_sounds();                     /* PAD-1674 */
     return NULL;
@@ -2081,7 +2099,7 @@ static void load_pictures(void)
     if (done) return;
     done = 1;
     int any = 0;
-    for (int i = 0; i < npm; i++) any |= *pms[i].pic_file || *pms[i].vid_file || pms[i].nprog;
+    for (int i = 0; i < npm; i++) any |= *pms[i].pic_file || *pms[i].vid_file || pms[i].nprog || *pms[i].code;   /* code: jm_video / jm_picture */
     if (!any && !*gtl.pic_file) return;
     al_media_resolve();
     if (!al.ok) { lg("screen: Allegro bitmap calls missing; pictures and video off"); return; }
@@ -2095,6 +2113,15 @@ static void load_pictures(void)
         m->pic_bmp = al.load(path);
         if (m->pic_bmp) { m->pic_w = al.bw(m->pic_bmp); m->pic_h = al.bh(m->pic_bmp); lg("%s: picture %s %dx%d", m->file, m->pic_file, m->pic_w, m->pic_h); }
         else { m->pic_failed = 1; lg("%s: Allegro could not read picture %s (png or jpg)", m->file, path); }
+    }
+    for (int i = 0; i < npm; i++) {               /* a board's own picture, under its lines (PAD-1948) */
+        pm_t *m = &pms[i];
+        if (!*m->prog_pic || !m->nprog) continue;
+        char path[700];
+        snprintf(path, sizeof path, "%s%s%s", *m->prog_pic == '/' ? "" : moddir, *m->prog_pic == '/' ? "" : "/", m->prog_pic);
+        m->prog_bmp = al.load(path);
+        if (m->prog_bmp) { m->prog_bw = al.bw(m->prog_bmp); m->prog_bh = al.bh(m->prog_bmp); }
+        else lg("%s: progress_picture: Allegro could not read picture %s", m->file, path);
     }
     for (int i = 0; i < npm; i++)                 /* progress boards (PAD-1512) */
         for (int k = 0; k < pms[i].nprog; k++) {
@@ -3731,10 +3758,28 @@ JMAPI void jm_title(const char *text)
     pm_t *m = jm("jm_title");
     if (m) snprintf(m->ctitle, sizeof m->ctitle, "%s", text ? text : "");
 }
+/* API 4 (PAD-1948): another video or picture of the mode folder from now on ("" = none).  The
+ * frame pass makes the change: a video's bitmap is a GL texture of the render thread. */
+JMAPI void jm_video(const char *file)
+{
+    pm_t *m = jm("jm_video");
+    if (!m || !strcmp(m->vid_file, file ? file : "")) return;
+    snprintf(m->vid_file, sizeof m->vid_file, "%s", file ? file : "");
+    m->vid_swap = 1;
+}
+JMAPI void jm_picture(const char *file)
+{
+    pm_t *m = jm("jm_picture");
+    if (!m || !strcmp(m->pic_file, file ? file : "")) return;
+    snprintf(m->pic_file, sizeof m->pic_file, "%s", file ? file : "");
+    m->pic_swap = 1;
+}
 JMAPI int jm_sound(const char *name)
 {
     pm_t *m = jm("jm_sound");
     if (!m) return 0;
+    for (int k = 0; name && k < m->nown; k++)           /* one of its sound_files (PAD-1948) */
+        if (!strcmp(m->own[k].name, name)) { if (m->own[k].se) play(m->own[k].se); return m->own[k].se != NULL; }
     void *se = sym(name);
     if (!se) { lg("\"%s\" code: no sound called %s in this game", m->name, name ? name : "(null)"); return 0; }
     play(se);
@@ -4289,6 +4334,27 @@ static void per_frame(void)
                 }
             }
         }
+        if (m->vid_swap) {                       /* jm_video (PAD-1948) */
+            m->vid_swap = 0;
+            if (m->vid) { video_stop(m->vid); m->vid = NULL; }
+            if (r && *m->vid_file) m->vid = video_start(m);
+            lg("\"%s\": video now %s", m->name, *m->vid_file ? m->vid_file : "none");
+        }
+        if (m->pic_swap) {                       /* jm_picture */
+            m->pic_swap = 0;
+            if (m->pic_bmp && al_destroy_bitmap_) al_destroy_bitmap_(m->pic_bmp);
+            m->pic_bmp = NULL; m->pic_failed = 0;
+            if (*m->pic_file && al.ok) {
+                char path[700];
+                snprintf(path, sizeof path, "%s%s%s", *m->pic_file == '/' ? "" : moddir, *m->pic_file == '/' ? "" : "/", m->pic_file);
+                int fl = al.get_flags(); al.set_flags(AL_VIDEO_BITMAP);
+                m->pic_bmp = al.load(path);
+                al.set_flags(fl);
+                if (m->pic_bmp) { m->pic_w = al.bw(m->pic_bmp); m->pic_h = al.bh(m->pic_bmp); }
+                else m->pic_failed = 1;
+            }
+            lg("\"%s\": picture now %s%s", m->name, *m->pic_file ? m->pic_file : "none", m->pic_failed ? " (Allegro could not read it)" : "");
+        }
         if (m->vid) m->vid->pause = r && m->paused;
         if (r && m->mb_balls && m->mb_served && !m->want_end && balls_in_play) {
             /* item 167's rule: one ball (or none) for 2 s, once the ball save and 3 s more have passed */
@@ -4522,6 +4588,7 @@ static void draw_progress(pm_t *m)
 {
     int p = player_now();
     if (!p || !al.ok || !gx_begin()) return;
+    if (m->prog_bmp) draw_fit(m->prog_bmp, m->prog_bw, m->prog_bh, m->prog_at, gx.W, gx.H);
     for (int i = 0; i < m->nprog; i++) {
         int lit = (m->all_got[p] >> m->prog[i].a) & 1;
         void *b = lit ? m->prog[i].bl : m->prog[i].bu;
@@ -5453,6 +5520,15 @@ static void selftest(void)
         const char *files[7] = { m->own_snd[0] ? m->snd_names[0] : "", m->own_snd[1] ? m->snd_names[1] : "",
                                  m->own_snd[2] ? m->snd_names[2] : "", m->own_snd[3] ? m->snd_names[3] : "",
                                  m->music_file, m->pic_file, m->vid_file };
+        if (!strncmp(m->music_file, "se_", 3)) {      /* the game's own music (PAD-1948): a sound, not a file */
+            files[4] = "";
+            if (!sym(m->music_file)) { lg("SELFTEST %s: music %s is not a sound of this game", m->file, m->music_file); bad++; }
+        }
+        for (int k = 0; k < m->nown; k++) {
+            char path[700];
+            snprintf(path, sizeof path, "%s/%s", moddir, m->own[k].name);
+            if (access(path, R_OK)) { lg("SELFTEST %s: no file %s", m->file, path); bad++; }
+        }
         for (int f = 0; f < 7; f++) {
             if (!*files[f]) continue;
             char path[700];

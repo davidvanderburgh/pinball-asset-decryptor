@@ -1,4 +1,6 @@
 # Kiss the Ring for Godfather 02.03 (PAD-1512): the wizard mode JJP never finished.
+# This is the short example. The whole mode (its own rules, JJP's ring clips, the stained-glass
+# window) is the Kiss the Ring pack: modes/packs/Godfather-v02.03/kiss_the_ring (PAD-1948).
 # Its sounds shipped in the game and are still loaded there (the se_*KissTheRing* below); its
 # rules were never written, so these are ours.  Every key: tools/jjp_emu/MODES.md
 #

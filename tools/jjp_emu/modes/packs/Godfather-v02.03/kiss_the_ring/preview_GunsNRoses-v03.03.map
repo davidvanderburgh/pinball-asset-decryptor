@@ -1,0 +1,46 @@
+# Kiss the Ring inside Guns N' Roses 03.03 (jjppreview.py, PAD-1948): the stand-in for each
+# Godfather name the mode uses.  Godfather's sounds need no line: they come from its extract.
+switch_l_ramp_made = switch_ramp_left_made
+switch_u_loop_ramp_made = switch_loop_inner_made
+switch_l_orbit_hi = switch_orbit_left_hi
+switch_r_orbit_hi = switch_orbit_right_hi
+switch_scoop = switch_vuk_center_scoop
+switch_drop_target = switch_target_jam          # the Don
+dswitch_bad_guy = switch_target_coma
+ls_l_ramp_arrows = lp_left_ramp_arrow_left
+lp_upper_loop_arrow_1_1 = lp_inner_loop_arrow
+ls_l_orbit_arrows = lp_left_loop_arrow
+ls_r_orbit_arrows = lp_right_loop_arrow
+lp_scoop_arrow_1_1 = lp_center_scoop_arrow
+ls_bad_guy_shoot_me = lp_target_jam
+ls_scoop_shoot_me = lp_center_loop_arrow
+ls_window = lp_top_center_lane_arrow
+ls_tattaglia_shield_bad_guys = lp_lock_left_1
+ls_cuneo_shield_bad_guys = lp_lock_left_2
+ls_stracci_shield_bad_guys = lp_lock_left_3
+ls_barzini_shield_bad_guys = lp_lock_right_1
+coil_knocker_1 = coil_knocker
+font_jobs_mode_total_1 = font_slash_solo_mode_value
+font_cash_out_mode = font_slash_solo_bp_mode
+font_timer = font_slash_solo_mode_timer
+# the window's 16 panes, Honor and Baptism: 18 of this game's own modes
+TributeMode = SongMode_WelcomeToTheJungle
+DinnerSpecialsMode = SongMode_ItsSoEasy
+CompoundMB = SongMode_Nightrain
+TakeTheCannoliMode = SongMode_OutTaGetMe
+TurnpikeMode = SongMode_MrBrownstone
+PursuitMode = SongMode_ParadiseCity
+SicilyMB = SongMode_MyMichelle
+DeliveryMode = SongMode_SweetChildOMine
+RaidMode = SongMode_YouCouldBeMine
+ShakedownMode = SongMode_RocketQueen
+TurfWarMB = SongMode_Patience
+MarketDayMode = SongMode_CivilWar
+BoxingMode = SongMode_DontCry
+HungJuryMode = SongMode_NovemberRain
+FiveFamiliesMB = SongMode_LiveAndLetDie
+WeddingFavorMode = SongMode_Estranged
+HonorMode = SongMode_Coma
+Baptism = SongMode_Better
+# Guns N' Roses starts its tour modes off the orbits, past the hold: the preview plays on through them
+mode: game_modes = ignore

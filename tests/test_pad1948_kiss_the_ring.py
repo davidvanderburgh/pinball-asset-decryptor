@@ -1,0 +1,333 @@
+"""PAD-1948: Godfather's Kiss the Ring as a pack - a ready-made mode the Modes tab adds from the
+person's own extract - with what the runtime gained for it (the game's own music, sound files and
+another video or picture from a mode's code, a picture under the progress board) and the tool that
+plays one title's mode inside another title's game."""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import zlib
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RIG = os.path.join(ROOT, "tools", "jjp_emu")
+PACK = os.path.join(RIG, "modes", "packs", "Godfather-v02.03", "kiss_the_ring")
+LABEL = "Godfather-v02.03"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(RIG, name + ".py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _png(path, alpha=True):
+    """A 1x1 PNG, RGBA or RGB."""
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    raw = b"\x00" + (b"\x10\x20\x30\x40" if alpha else b"\x10\x20\x30")
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6 if alpha else 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@pytest.fixture()
+def packs(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_JJP_MODES_DIR", str(tmp_path / "modes"))
+    from pinball_decryptor.plugins.jjp import custom_modes as CM, mode_packs as MP
+    return CM, MP
+
+
+def _fake_extract(MP, root, leave_out=""):
+    for _dst, rel, _how in MP.read_pack(LABEL, "kiss_the_ring")["from_game"]:
+        if rel == leave_out:
+            continue
+        p = os.path.join(str(root), *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if not os.path.isfile(p):
+            (_png(p) if p.endswith(".png") else open(p, "wb").write(b"\x1aE\xdf\xa3 not a real clip"))
+    return str(root)
+
+
+def _fake_ffmpeg(MP, monkeypatch, calls):
+    """FFmpeg stood in for: the last argument is the PNG it writes."""
+    def run(argv):
+        calls.append(argv)
+        _png(argv[-1], alpha=True)
+        return 0, ""
+    monkeypatch.setattr(MP, "_run", run)
+
+
+def test_the_pack_names_only_files_and_keys_that_exist():
+    from pinball_decryptor.plugins.jjp import mode_packs as MP
+    mm = _load("mkjjpmodes")
+    p = MP.read_pack(LABEL, "kiss_the_ring")
+    assert p["name"] == "Kiss the Ring" and p["about"]
+    assert {"kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png"} <= set(p["files"])
+    assert "pack.cfg" not in p["files"] and "make_frame.py" not in p["files"]
+    dsts = [d for d, _s, _h in p["from_game"]]
+    assert len(dsts) == len(set(dsts)) == 23             # 5 clips, the menu frame, the window, 16 panes
+    assert all(s.startswith("graphics/Attract Mode/Kiss the Ring Progress/") for _d, s, _h in p["from_game"])
+    assert sum(1 for _d, _s, h in p["from_game"] if h == "last_frame") == 16
+    assert set(p["title"]) <= set(mm.TITLE_KEYS)
+    port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
+    for k, v in p["title"].items():
+        if k.startswith("game_type_font"):
+            assert v in port["fonts"], v
+    # nothing of JJP's is in the pack: its pictures are our frame alone
+    assert [f for f in p["files"] if f.endswith((".png", ".webm", ".wav", ".ogg"))] == ["ktr_frame.png"]
+
+
+def test_adding_the_pack_takes_the_games_files_from_the_extract(packs, tmp_path, monkeypatch):
+    CM, MP = packs
+    calls = []
+    _fake_ffmpeg(MP, monkeypatch, calls)
+    extract = _fake_extract(MP, tmp_path / "extract")
+    assert [p["added"] for p in MP.list_packs(LABEL)] == [False]
+    res = MP.add_pack(LABEL, "kiss_the_ring", extract, ffmpeg="ffmpeg")
+    assert res["ok"] and res["missing"] == [] and res["modes"] == ["kiss_the_ring.mode"]
+    folder = CM.title_dir(LABEL)
+    have = set(os.listdir(folder))
+    assert {"kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png", "ktr_window.png", "ktr_menu.png",
+            "ktr_ring.webm", "ktr_family_1.webm", "ktr_family_4.webm", "ktr_pane_01.png", "ktr_pane_16.png"} <= have
+    assert len(calls) == 17                               # 16 panes and the menu's frame; the rest are copies
+    menu = next(c for c in calls if "overlay" in " ".join(c))
+    assert os.path.join(PACK, "ktr_frame.png") in menu and menu[menu.index("-ss") + 1] == "1.5"
+    assert all("libvpx-vp9" in c for c in calls if c is not menu)      # the decoder that keeps transparency
+    title = CM.read_title(LABEL)
+    assert title["game_type_picture"] == "ktr_menu.png" and title["game"] == "Godfather"
+    assert [p["added"] for p in MP.list_packs(LABEL)] == [True]
+    # the folder checks against the game once its code is built (a stand-in .so here)
+    open(os.path.join(folder, "kiss_the_ring.so"), "wb").close()
+    os.utime(os.path.join(folder, "kiss_the_ring.so"), None)
+    port = CM.load_port(LABEL)
+    modes, problems = CM.mk().check_modes(folder, port)
+    assert problems == []
+    ktr = next(m for m in modes if m.get("name") == "Kiss the Ring")
+    names = ktr["start_all"].split()
+    assert len(names) == 18 and names[-2:] == ["HonorMode", "Baptism"] and set(names) <= set(port["played"]["names"])
+    assert ktr["game_type"] == "KISS THE RING" and ktr["music"] == "se_BG_WizardMode_KissTheRing"
+    assert ktr["progress"].count("\n") == 15 and ktr["progress_picture"] == "ktr_window.png"
+
+
+def test_a_missing_game_file_adds_nothing_and_a_changed_mode_is_kept(packs, tmp_path, monkeypatch):
+    CM, MP = packs
+    _fake_ffmpeg(MP, monkeypatch, [])
+    gone = "graphics/Attract Mode/Kiss the Ring Progress/Stained_Glass/Rose_Glass.png"
+    extract = _fake_extract(MP, tmp_path / "extract", leave_out=gone)
+    res = MP.add_pack(LABEL, "kiss_the_ring", extract, ffmpeg="ffmpeg")
+    assert not res["ok"] and res["missing"] == ["ktr_window.png: the extract folder has no " + gone]
+    assert "kiss_the_ring.mode" not in os.listdir(CM.title_dir(LABEL))
+    _fake_extract(MP, tmp_path / "extract")
+    title = dict(CM.read_title(LABEL))
+    title["game_type_title"] = "MY HEADING"
+    CM.write_title(LABEL, title)
+    assert MP.add_pack(LABEL, "kiss_the_ring", extract, ffmpeg="ffmpeg")["ok"]
+    assert CM.read_title(LABEL)["game_type_title"] == "MY HEADING"       # a key the person set is theirs
+    mode = os.path.join(CM.title_dir(LABEL), "kiss_the_ring.mode")
+    open(mode, "a", encoding="utf-8").write("# mine\n")
+    os.remove(os.path.join(CM.title_dir(LABEL), "ktr_ring.webm"))
+    res = MP.add_pack(LABEL, "kiss_the_ring", extract, ffmpeg="ffmpeg")
+    assert res["ok"] and set(res["kept"]) == {"kiss_the_ring.mode", "kiss_the_ring.cpp"}
+    assert open(mode, encoding="utf-8").read().endswith("# mine\n")
+    assert os.path.isfile(os.path.join(CM.title_dir(LABEL), "ktr_ring.webm"))
+
+
+def test_a_pane_without_its_transparency_is_refused(packs, tmp_path, monkeypatch):
+    _CM, MP = packs
+    monkeypatch.setattr(MP, "_run", lambda argv: (_png(argv[-1], alpha=False), (0, ""))[1])
+    src = tmp_path / "swipe.webm"
+    src.write_bytes(b"x")
+    why = MP.make_from_game(str(src), str(tmp_path / "pane.png"), "last_frame", PACK, ffmpeg="ffmpeg")
+    assert "transparency was lost" in why and not (tmp_path / "pane.png").exists()
+    assert "not last_frame or frame" in MP.make_from_game(str(src), str(tmp_path / "x.png"), "resize 2", PACK, "ffmpeg")
+
+
+def test_the_runtime_and_the_checker_know_the_new_keys_and_calls():
+    src = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
+    h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
+    mm = _load("mkjjpmodes")
+    for fn in ("jm_video", "jm_picture"):
+        assert re.search(r"JMAPI void %s\(const char \*file\)" % fn, src) and "void %s(const char *file);" % fn in h
+    assert '!strncmp(m->music_file, "se_", 3)' in src          # music = se_*: the game's own, no file
+    assert '!strcmp(k, "sound_files")' in src and '!strcmp(k, "progress_picture")' in src
+    assert mm.KEYS["music"] == "sound_or_file" and mm.KEYS["sound_files"] == "sound_files"
+    assert mm.KEYS["progress_picture"] == "picture_file"
+    port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
+    assert mm.check_value("sound_or_file", "se_BG_WizardMode_KissTheRing", port) is None
+    assert mm.check_value("sound_or_file", "se_no_such_music", port)
+    assert mm.check_value("sound_files", "a.wav b.ogg", port) is None
+    assert "sound files in the mode folder" in mm.check_value("sound_files", "a.wav se_x", port)
+
+
+def test_code_that_shows_a_file_the_folder_lacks_is_named(tmp_path):
+    mm = _load("mkjjpmodes")
+    (tmp_path / "m.cpp").write_text('#include "jjp_mode.h"\nstatic void s() { jm_video("a.webm"); jm_picture("b.txt"); }\n'
+                                    'JM_REGISTER({ .api = JM_API, .start = s });\n')
+    (tmp_path / "m.so").write_bytes(b"")
+    os.utime(str(tmp_path / "m.so"), None)
+    out = mm.code_problems(str(tmp_path), "m.mode", "m", None, set())
+    assert out == ["m.mode: m.cpp shows a.webm, but there is no a.webm in the mode folder",
+                   "m.mode: m.cpp shows b.txt: must be a picture or video file in the mode folder"]
+
+
+def test_the_preview_swaps_names_and_takes_sounds_from_the_extract(tmp_path):
+    pv = _load("jjppreview")
+    modes = tmp_path / "modes"
+    modes.mkdir()
+    for fn in ("kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png"):
+        shutil.copyfile(os.path.join(PACK, fn), str(modes / fn))
+    (modes / "title.cfg").write_text("game = Godfather\nfont_title = font_cash_out_mode\n"
+                                     "game_type_font_title = font_player_menu_title\n")
+    cpp = open(os.path.join(PACK, "kiss_the_ring.cpp"), encoding="utf-8").read()
+    text = open(os.path.join(PACK, "kiss_the_ring.mode"), encoding="utf-8").read()
+    snd = tmp_path / "extract" / "sound" / "x"
+    snd.mkdir(parents=True)
+    for n in set(re.findall(r"\bse_([A-Za-z0-9_]+)", cpp + text)):
+        (snd / (n + (".ogg" if n.startswith("BG_") else ".wav"))).write_bytes(b"RIFF")
+    out = tmp_path / "out"
+    rc = pv.main(["--modes", str(modes), "--only", "kiss_the_ring", "--extract", str(tmp_path / "extract"),
+                  "--map", os.path.join(PACK, "preview_GunsNRoses-v03.03.map"), "--out", str(out),
+                  "--port", os.path.join(RIG, "modes", "ports", "GunsNRoses-v03.03.json")])
+    assert rc == 0
+    mode = dict(l.split(" = ", 1) for l in (out / "kiss_the_ring.mode").read_text().splitlines()
+                if " = " in l and not l.startswith(("#", "progress =")))
+    assert mode["music"] == "BG_WizardMode_KissTheRing.ogg" and mode["sound_start"] == "VO_GF_Narrator_KissTheRing1.wav"
+    assert mode["font_title"] == "font_player_menu_title"            # a key is never taken for a name
+    assert "switch_vuk_center_scoop" in mode["shots"] and "Fanfare_WizardMode_KissTheRing_BadGuyHit_2.wav" in mode["sound_files"]
+    code = (out / "kiss_the_ring.cpp").read_text()
+    assert '"se_' not in code and '"switch_target_jam"' in code and "Godfather" in code
+    assert (out / "title.cfg").read_text().splitlines()[0] == "game = GunsNRoses"
+    # and the folder it wrote checks against Guns N' Roses
+    mm = _load("mkjjpmodes")
+    (out / "kiss_the_ring.so").write_bytes(b"")
+    os.utime(str(out / "kiss_the_ring.so"), None)
+    for d, _s, _h in [l.split(" | ")[0].split(" = ")[1:] + [0, 0] for l in open(os.path.join(PACK, "pack.cfg"), encoding="utf-8")
+                      if l.startswith("from_game")]:
+        _png(str(out / d)) if d.endswith(".png") else (out / d).write_bytes(b"x")
+    port = json.load(open(os.path.join(RIG, "modes", "ports", "GunsNRoses-v03.03.json"), encoding="utf-8"))
+    assert mm.check_modes(str(out), port)[1] == []
+
+
+HOST = r'''
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "jjp_mode.h"
+extern "C" {
+extern const struct jm_mode *jm_mode_def;
+static long long total; static long ms; static int ended;
+void jm_score(long long p) { total += p; printf("score %lld\n", p); }
+long long jm_total(void) { return total; }
+long jm_ms(void) { return ms; }
+void jm_end(void) { ended = 1; printf("end\n"); }
+void jm_title(const char *t) { printf("title %s\n", t); }
+int jm_sound(const char *n) { printf("sound %s\n", n); return 1; }
+int jm_lamp(const char *n, unsigned rgb, int f) { (void)n; (void)rgb; (void)f; return 1; }
+void jm_lamp_off(const char *n) { (void)n; }
+int jm_multiball(int b, int s) { printf("multiball %d %d\n", b, s); return 1; }
+void jm_video(const char *f) { printf("video %s\n", f); }
+void jm_log(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); printf("\n"); }
+}
+int main(int argc, char **argv)
+{
+    jm_mode_def->start();
+    for (int i = 1; i < argc && !ended; i++) {
+        if (argv[i][0] == '+') { ms += atol(argv[i] + 1); continue; }
+        printf("> %s\n", argv[i]);
+        if (jm_mode_def->shot(argv[i]) != JM_TAKEN) printf("NOT TAKEN\n");
+    }
+    jm_mode_def->end(ended ? "its code" : "one ball left");
+    printf("total %lld\n", total);
+    return 0;
+}
+'''
+
+
+@pytest.mark.skipif(not (sys.platform.startswith("linux") and shutil.which("g++")), reason="needs g++ (Linux)")
+def test_the_rules_play_through_four_families_to_the_ring(tmp_path):
+    """Kiss the Ring's own C++, run by a stand-in for the runtime: three lit shots light a Don, two
+    hits bring a family down, four families light the ring, and the ring pays the total again."""
+    (tmp_path / "host.cpp").write_text("#include <stdlib.h>\n" + HOST)
+    exe = str(tmp_path / "ktr")
+    subprocess.run(["g++", "-std=gnu++20", "-O1", "-I", os.path.join(RIG, "modes", "sdk"), "-o", exe,
+                    str(tmp_path / "host.cpp"), os.path.join(PACK, "kiss_the_ring.cpp")], check=True)
+    ramp, loop, lo, ro, scoop = ("switch_l_ramp_made", "switch_u_loop_ramp_made", "switch_l_orbit_hi",
+                                 "switch_r_orbit_hi", "switch_scoop")
+    don = "switch_drop_target"
+
+    def play(*sw):
+        return subprocess.run([exe] + list(sw), check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
+
+    out = play(ramp, ramp, "switch_l_sling_hi", don, loop, lo)
+    assert "title TATTAGLIA   3 SHOTS TO THE DON" in out and "video ktr_family_1.webm" in out
+    assert out.count("score 250000") == 1                 # the ramp again: made already, a small award
+    assert [int(x) for x in re.findall(r"^score (\d+)$", out, re.M)] == [2000000, 250000, 4000000, 6000000]
+    assert "Don TATTAGLIA is lit" in out and "sound se_VO_GF_Narrator_TheTattaglias_1" in out
+    assert "title HIT DON TATTAGLIA   2 TO GO" in out and "NOT TAKEN" not in out
+
+    one = [ramp, loop, lo, don, "+100", "dswitch_bad_guy", "+900", don]   # the Don's two switches: one hit
+    out = play(*one)
+    assert out.count("Don TATTAGLIA hit 1 of 2") == 1 and "the TATTAGLIA family is down" in out
+    assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_1" in out
+    assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_2" in out and "multiball 4 10" in out
+    assert "video ktr_family_2.webm" in out and "title CUNEO   3 SHOTS TO THE DON" in out
+
+    fam = [ramp, loop, ro, don, "+1000", don, "+1000"]
+    out = play(*(fam * 4 + [ramp, scoop, scoop]))
+    assert out.count("family is down") == 4 and "all four families are down: the ring is lit" in out
+    assert "sound se_VO_GF_Narrator_KissTheRing2" in out and "sound se_VO_GF_Narrator_KissTheRing3" in out
+    assert "video ktr_ring.webm" in out and "title KISS THE RING" in out
+    before = sum((2 + 4 + 6) * 1000000 * f + 10000000 * f + 25000000 * f for f in (1, 2, 3, 4))
+    assert "KISSED THE RING: %d, mode total %d" % (before, 2 * before) in out
+    assert "sound se_VO_GF_Narrator_KissTheRingChampion1" in out and out.count("> " + scoop) == 1
+    assert "over (its code): WON, 4 of 4 families down" in out and out.strip().endswith("total %d" % (2 * before))
+    port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
+    names = set(re.findall(r'"((?:d?switch|lp|ls|se)_[A-Za-z0-9_]+)"', open(os.path.join(PACK, "kiss_the_ring.cpp")).read()))
+    assert names <= set(port["switches"]) | set(port["lamps"]) | set(port["lamp_groups"]) | set(port["sounds"])
+
+
+def test_the_modes_tab_offers_the_pack_on_godfather_and_adds_it(tmp_path, monkeypatch):
+    """The tab lists a game's packs, and Add puts the pack into the person's modes from the
+    extract folder the tab already knows (Hear sounds from)."""
+    from tests.webui_harness import web_app
+    from tests.test_webui_modes_jjp import select_card, _jjp, _svc
+    from pinball_decryptor.core import preview
+    from pinball_decryptor.plugins.jjp import custom_modes as CM, mode_packs as MP
+    monkeypatch.setattr(preview, "enabled", lambda feature: feature == "modes")
+    _fake_ffmpeg(MP, monkeypatch, [])
+    with web_app(tmp_path, mfr="jjp") as w:
+        w.call("ui.select_tab", "modes")
+        assert not select_card(w, "Wonka-v03.03").get("packs")        # a game without packs: no button
+        j = select_card(w, "Godfather-v02.03")
+        assert [(p["id"], p["name"], p["added"]) for p in j["packs"]] == [("kiss_the_ring", "Kiss the Ring", False)]
+        extract = _fake_extract(MP, tmp_path / "extract")
+        svc = _svc(w)
+        monkeypatch.setattr(svc, "jjp_build_code", lambda: None)        # no g++ in a test
+        w.run(lambda: svc.jjp_set_sounds(extract))
+        assert w.run(lambda: svc.jjp_add_pack("kiss_the_ring")) is True
+        j = _jjp(w)
+        assert j["packs"][0]["added"] and j["pack"]["ok"] and j["open"] == "kiss_the_ring.mode"
+        assert j["form"]["game_type"] == "KISS THE RING"
+        assert "ktr_window.png" in os.listdir(CM.title_dir("Godfather-v02.03"))
+        # with a file of the game missing it says which, and adds nothing more
+        os.remove(os.path.join(extract, "graphics", "Attract Mode", "Kiss the Ring Progress", "Kiss_the_Ring_Red.webm"))
+        assert w.run(lambda: svc.jjp_add_pack("kiss_the_ring")) is False
+        assert "Kiss_the_Ring_Red.webm" in _jjp(w)["pack"]["missing"][0]
+
+
+def test_the_windows_installer_ships_a_packs_own_pictures():
+    """tools/jjp_emu's [Files] line leaves every .png out (proof shots); a pack's own picture is part
+    of the pack, so the packs' pictures have a line of their own."""
+    iss = open(os.path.join(ROOT, "installer", "pinball_decryptor.iss"), encoding="utf-8").read()
+    line = next(l for l in iss.splitlines() if l.startswith("Source:") and "modes/packs/*.png".replace("/", chr(92)) in l)
+    assert "DestDir: \"{app}/tools/jjp_emu/modes/packs\"".replace("/", chr(92)) in line
+    after = iss[iss.index(line):].splitlines()[1]
+    assert "recursesubdirs" in after and "Excludes" not in after
+    assert os.path.isfile(os.path.join(PACK, "ktr_frame.png"))

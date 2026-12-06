@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 3        /* 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for 1 or 2 still loads */
+#define JM_API 4        /* 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for 1, 2 or 3 still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -92,6 +92,11 @@ int jm_video_outcome(void);             /* 1 won, 0 lost, -1 not played to its e
 long long jm_video_score(void);         /* the video mode's own score of that play */
 long long jm_video_paid(void);          /* the pinball points it paid: its score x score_scale, at least its floor */
 int jm_video_playing(void);             /* 1 while its play is on the screen */
+/* -- its screen (API 4, PAD-1948): another video or picture of the mode folder from now on, in the form's
+ *    video_at / picture_at box ("" = none).  The form's own video and picture are what a run starts with only
+ *    until the code first changes them: set them in start(). */
+void jm_video(const char *file);        /* "phase2.webm" */
+void jm_picture(const char *file);      /* "boss.png" */
 void jm_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* sw is the game's name for a switch: jm_is(sw, "switch_target_tv") */
 static inline int jm_is(const char *a, const char *b)

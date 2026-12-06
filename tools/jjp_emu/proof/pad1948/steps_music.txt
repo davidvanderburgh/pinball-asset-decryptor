@@ -1,0 +1,19 @@
+note music = se_*: one of the game's own sounds as the mode's music, no file of ours
+wait installed: 240
+wait music se_BG_GnR_SlashSolo_01, the game's own 60
+wait game state \d+ -> 4 240
+sleep 30
+hold dswitch_l_flipper_lo,dswitch_r_flipper_lo,dswitch_r_flipper_hi 1.6
+wait game type menu OPEN 5
+hold dswitch_r_flipper_lo,dswitch_r_flipper_hi 0.3
+wait game type menu: KISS THE RING 5
+press dswitch_coin_1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait game state \d+ -> 5 90
+sleep 3
+plunge
+wait "Kiss the Ring" STARTED 30
+wait music: "Kiss the Ring"'s own music is the game's music now 20
+wait "Kiss the Ring": music se_BG_GnR_SlashSolo_01 20

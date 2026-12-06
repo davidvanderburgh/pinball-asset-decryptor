@@ -124,7 +124,8 @@ lamp_blink = 4
 | `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
 | `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
 | `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
-| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...): the game's music while the mode runs, the game's own music back after |
+| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after |
+| `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 24: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
 | `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
 | `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
 | `video` | none | a video of the mode's own (`.webm` VP8/VP9, the game's own clip format; `.mkv`, `.mp4` H.264 also play), silent, drawn under the picture |
@@ -210,6 +211,78 @@ Proven on Wonka 03.03 (2026-11-23, `proof/pad1515/screen`, `verify_screen.py`): 
 TARGETS line (`violet_ui_info_font`) moved and 1.5x at 0,-1 px, and the gumdrops hidden. A census of
 Wonka's in-game screen names 12 to 19 of its 30 or so parts: the HUD bar, the score box, the masking
 tape notes, the candy jar, every font with its text.
+
+## Packs: a ready-made mode, and Kiss the Ring (PAD-1948)
+
+A pack is a mode somebody else finished, added to a person's own mode folder with one button on the
+Modes tab (**Add Kiss the Ring**, under the mode list of a game that has packs). It is a folder,
+`modes/packs/<title>/<pack>/`: the mode's files (its `.mode`, its C++, pictures of ours) and
+`pack.cfg`:
+
+```
+name = Kiss the Ring
+about = One or two sentences for the button's tip.
+from_game = ktr_window.png | graphics/Attract Mode/Kiss the Ring Progress/Stained_Glass/Rose_Glass.png
+from_game = ktr_pane_01.png | graphics/.../colored_glass_swipes/Glass_1_Tribute_swipe.webm | last_frame
+from_game = ktr_menu.png | graphics/.../Kiss_the_Ring_Yellow.webm | frame 1.5 over ktr_frame.png
+title.game_type_picture = ktr_menu.png
+```
+
+* **`from_game`** names a file of the GAME'S OWN the mode uses. A pack never carries those: adding it
+  takes each one from the person's own extract of their game (the Modes tab's **Hear sounds from**
+  folder; asked for when none is set), so a pack only puts together what is on their machine already.
+  `last_frame` keeps a clip's last frame as a PNG with its transparency (libvpx reads it; FFmpeg's own
+  VP9 decoder drops it, and a pane that lost it is refused); `frame <seconds> [over <picture of the
+  pack>]` keeps one frame, a pack picture laid over it. Both use the FFmpeg the app already has. With
+  one file missing nothing of the pack is added, and the line says which.
+* **`title.<key>`** sets a title.cfg key where the folder's title.cfg has none (the attract menu's
+  look). A key the person set is theirs.
+* Adding a pack again brings back files of it that were deleted. A `.mode` or `.cpp` already in the
+  folder is the person's and is kept.
+* The code: `pinball_decryptor/plugins/jjp/mode_packs.py`; the tab: `jjp_add_pack`.
+
+**Kiss the Ring** (`modes/packs/Godfather-v02.03/kiss_the_ring`) is Godfather's final wizard mode,
+which the game never got. What JJP shipped for it and never used: three narrator lines and two
+champion lines, its music (`se_BG_WizardMode_KissTheRing`, loaded by the game), two "bad guy hit"
+fanfares, five 3 s clips of the ring (one colour a family, with what the mode was to ask for down
+both sides: Honor, Baptism, every territory, the Presidential influence level), the stained-glass
+window and its 16 panes, and layout notes placing the window at 67, 84. No rules: the game program
+has no Kiss the Ring mode. The published rule sheet gives only how it was to be earned.
+
+* **Earned** in a normal game by playing every pane (the 8 jobs, the 4 job award modes, the 4
+  multiballs) and starting Honor and Baptism, as each player (`start_all`, 18 names). The window
+  shows as panes light. JJP's screen also asks for every territory and the Presidential level:
+  nothing outside the game reads those yet, so they are not asked for.
+* **Or picked** on the attract screen: hold both flipper buttons a second, choose KISS THE RING,
+  press Start. It starts on each player's first ball. The menu is drawn over JJP's ring clip in the
+  game's own menu fonts.
+* **Its rules** are ours (`kiss_the_ring.cpp`): a 4-ball multiball with no clock. The four other
+  families come one at a time (Tattaglia, Cuneo, Stracci, Barzini). Make 3 of the 5 lit shots to
+  earn a family's respect, then hit its Don (the bad guy) twice; each family down brings the balls
+  back up to four. With all four down the scoop lights, and kissing the ring pays the mode's whole
+  total again. One ball left ends it.
+* **What it adds to the game's files: nothing.** Its sounds and music are played from the game's own
+  loaded sounds; its clips and panes are the owner's own files; the one picture of ours is
+  `ktr_frame.png`, two dark bands that cover the clip's sides (`make_frame.py`).
+
+**Trying one title's mode in another title's game** (`jjppreview.py`). A JJP game runs only with its
+own Sentinel key. With Godfather's key away, Kiss the Ring was played inside Guns N' Roses 03.03:
+`jjppreview.py` writes a copy of the mode folder for the other game from a names file
+(`preview_GunsNRoses-v03.03.map`: each switch, lamp, coil, font and game mode's stand-in), and takes
+the first title's sounds from its extract as files of the mode's own (`sound_files`). Rules,
+pictures, clips and screen places are the same files.
+
+**Proven on Guns N' Roses 03.03 with its own key** (hidden, muted, 2026-12-06; `proof/pad1948`,
+`run.sh` and `steps.txt`, every wait met): the attract menu opened over the ring with KISS THE RING
+on it; coins and Start started the game with it picked and the mode started on the first ball with
+its own music; three shots lit each Don and two hits brought each family down, the clip changing
+colour each time (`video now ktr_family_2.webm`); the fourth lit the ring and the scoop paid the
+total again and ended the mode. In a normal game (`steps_board.txt`) three of the game's own modes each lit
+their pane of the window, drawn over the game's screen, and `steps_music.txt` played one of the game's own
+sounds as the mode's music (`music = se_*`). `play.sh` opens the same preview with its window
+and sound, to play by hand. The same rules are played through by a stand-in host in
+`tests/test_pad1948_kiss_the_ring.py`. On Godfather itself the mode is checked against the game's
+own names (`mkjjpmodes.py check`, 0 problems) and not yet run: that needs Godfather's key.
 
 ## Balls and coils (PAD-1353)
 
@@ -317,6 +390,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `start_all` | none | the game's modes and multiballs (their globals, e.g. `cl_mode`, or their classes, e.g. `CandyLaneMode`, `GobstopperMultiballRule`; on The Wizard of Oz its mode procs), up to 32: the mode starts once the player up has played every one of them this game. It is a start rule of its own |
 | `start_all_count` | every one | how many of them start it (`12`: any 12 of 16) |
 | `progress` | none | `<one of its start_all modes> <picture> [<unlit picture>] [x y w h]`, a line each (up to 32): the progress board. Each line's picture is drawn when the player up has played that mode toward the next start, else its unlit picture (if it has one), in the lines' order, in the line's own box (four numbers after its pictures, percent of the screen; PAD-1515) or else the shared `progress_at` box |
+| `progress_picture` | none | a picture of the mode's own drawn under every line, in the `progress_at` box (PAD-1948): the whole board unlit, each line's picture then one lit piece of it. Godfather's stained-glass window is one picture and 16 panes of the same size |
 | `progress_at` | 0 0 100 100 | the shared box of every line without its own, `x y w h` in percent of the screen, as `picture_at` |
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
@@ -371,6 +445,11 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   next start. A library built for API 1 still loads. The Blocks editor has the same as **When the
   game starts / ends <mode>** and the value **the player's start_all modes played**.
 
+* **In C++** (API 4, PAD-1948): `jm_video(file)` and `jm_picture(file)` show another video or picture of the mode
+  folder from then on (`""`: none), in the form's `video_at` / `picture_at` box: a clip a phase. The frame pass makes
+  the change. Set them in `start()`: the form's own are what a run starts with only until the code first changes them.
+  `jm_sound` also plays a file named on the form's `sound_files` line.
+
 **Every title that runs modes** has all of it, read off its own game program 2026-11-22 (`played` in
 its port report): Guns N' Roses and CHAKA's LE, Elton John, Godfather, Pirates, Wonka, Dialed In, The
 Hobbit and Toy Story count their Mode classes and their multiballs (10 to 40 names each); The Wizard of
@@ -384,6 +463,7 @@ is `3_kiss_the_ring.mode`, below). They are not in the starter folders (`modes/e
 copied into a person's own mode folder the first time and every mode in them runs: copy one into your
 mode folder (**Open the mode folder**) to use it.
 
+The Godfather example is the short form; the whole mode is the Kiss the Ring pack ("Packs", below).
 The Godfather example uses the game's own Kiss the Ring sounds, which the game still loads
 (`se_VO_GF_Narrator_KissTheRing1`-`3`, `...Champion1`-`2`, the two `BadGuyHit` fanfares); its art
 and music are files of the extract (`graphics/Attract Mode/Kiss the Ring Progress/`,

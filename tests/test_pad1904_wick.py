@@ -143,9 +143,11 @@ def test_the_crate_opens_and_shuts_with_its_coil(tmp_path):
     body = """Class Prim : Public RotY, ObjRotY : End Class
 Class Wall : Public Collidable : End Class
 Class Tgt : Public IsDropped : End Class
-Dim coffre, coffre1, Rampcoffre, Topencoffre
+Class Kick : Public Enabled : End Class
+Dim coffre, coffre1, Rampcoffre, Topencoffre, Kexitcoffre
 Set coffre = New Prim : Set coffre1 = New Prim : Set Rampcoffre = New Wall : Set Topencoffre = New Tgt
-Sub Show : WScript.Echo coffre.RotY & "/" & coffre1.ObjRotY & "/" & Rampcoffre.Collidable & "/" & Topencoffre.IsDropped : End Sub
+Set Kexitcoffre = New Kick
+Sub Show : WScript.Echo coffre.RotY & "/" & coffre1.ObjRotY & "/" & Rampcoffre.Collidable & "/" & Topencoffre.IsDropped & "/" & CInt(Kexitcoffre.Enabled) : End Sub
 """ + sub(load("john_wick_le")["extra_vbs"], "PadCrate") + """
 PadCrate True : Show
 PadCrate False : Show
@@ -154,5 +156,6 @@ PadCrate False : Show
     vbs.write_text(body, encoding="latin-1")
     r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
-    # open: the lid up, the crate's wall gone, its face down; shut: all back
-    assert r.stdout.split() == ["90/180/0/1", "0/0/1/0"]
+    # open: the lid up, the crate's wall gone, its face down, its kicker off
+    # (PAD-1937: the ball rolls over it into the VUK); shut: all back
+    assert r.stdout.split() == ["90/180/0/1/0", "0/0/1/0/1"]

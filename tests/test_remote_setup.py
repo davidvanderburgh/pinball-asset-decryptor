@@ -315,6 +315,16 @@ def _settle(w, key):
         time.sleep(0.02)
 
 
+def _settle_cards(w):
+    import time
+    for _ in range(300):
+        w.drain()
+        if w.state('network')['cards_state'] not in ('', 'detecting'):
+            return
+        time.sleep(0.02)
+    raise AssertionError('the card scan never finished')
+
+
 def test_network_tab_scan_remembers_every_machine_and_picks_one(tmp_path, monkeypatch):
     from tests.webui_harness import web_app
     deadpool = dict(address='192.168.1.57', banner='dropbear', lets_in=True, game='deadpool_le',
@@ -630,8 +640,12 @@ def test_network_tab_sets_up_the_picked_card_and_keeps_it_on_for_the_project(tmp
     from pinball_decryptor.webui import compat
     from tests.test_webui_network import ready
     from tests.webui_harness import web_app
+    from pinball_decryptor.core import drives
+    # opening the tab scans for cards on a thread; one landing late would clear the card picked below
+    monkeypatch.setattr(drives, 'list_physical_drives', lambda *a, **k: [])
     with web_app(tmp_path, mfr='stern') as w:
         project, _svc = ready(w, tmp_path, monkeypatch)
+        _settle_cards(w)
         assert w.state('shell') is not None
         w.window.service('network').set(cards=[{'display': 'SD card (7.9 GB, External)',
                                                  'device': r'\\.\PhysicalDrive3'}], cards_state='ok')

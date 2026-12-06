@@ -100,7 +100,7 @@
   "saucers": {
     "_": "kicker -> the switch it holds and how the coil kicks it out (dir, power[, kickz]); kick_from: the kicker the ball leaves by (the table's own teleport exit); stack: the switches behind it (a lock lane); held_ms: a post the game holds down",
     "PyramidKicker": {"switch": 46, "dir": 150, "power": 10, "name": "LEFT EJECT"},
-    "Krampcoude": {"switch": 88, "kick_from": "Krampcoude1", "dir": 90, "power": 3, "kickz": 5, "name": "RIGHT VUK OPTO (up onto the right return wire, as the table's own)"},
+    "Krampcoude": {"switch": 88, "kick_from": "Krampcoude1", "dir": 90, "power": 3, "kickz": 5, "name": "RIGHT VUK OPTO (up onto the right return wire, as the table's own)", "feeders": {"Kexitcoffre": {"_": "PAD-1933 (Mike: the ball goes above the crate where it would normally drop into a VUK, and gets flung around the orbit going left): the open crate's floor drops its ball into the right VUK, as on the machine (RIGHT VUK OPTO, kicked onto the wire by the game's RIGHT VUK coil). The table's own Kexitcoffre_hit made a new ball in the VUK hole and kicked it at power 45, straight up the lane and round the whole top orbit, with no switch made"}}},
     "Karche": {"switch": 100, "stack": [101, 102], "held_ms": 600, "kick_from": "KArche3", "dir": 165, "power": 5, "name": "LOCK 1 (the arch's lock lane; LOCK 2-3 behind it, the stack's)"}
   },
   "solenoids": {
@@ -366,7 +366,7 @@
     "Kramploop",
     "lock"
   ],
-  "repatch": [
+  "repatch": [{"absent": "PlaySoundAt \"fx_kicker_enter\", Kexitcoffre", "why": "a ball that went into the open crate was flung round the top orbit instead of dropping into the right VUK", "since": "PAD-1933: a ball in the open crate drops into the right VUK"}, 
     {"absent": "car.ObjRotZ = -14 + car.TransZ * 46 / 160", "why": "the car slides straight out instead of turning across the front of the Continental", "since": "PAD-1904: out, the car turns across the Continental's mouth as on the machine"},
     {"absent": "Sub PadCrate(e)", "why": "the weapons crate opened on the table's own count of three hits, not when the game opens it", "since": "PAD-1904: the crate opens and shuts with the machine's CRATE coil"},
     {"absent": "Sub PadCarHome_Hit", "why": "home, only the car's nose counted a hit; its sides were plain walls", "since": "PAD-1904: every part of the car counts a hit"},

@@ -126,7 +126,11 @@ def test_arrows_saved_blinking_go_dark_and_stay_dark_as_vbscript(tmp_path, f):
     names = sorted(names, key=str.lower)
     names = [n for i, n in enumerate(names) if n.lower() not in {x.lower() for x in names[:i]}]
     ev = load(f)["extra_vbs"]
-    lines = ["Class T : Public Enabled, Visible, State, Color, ColorFull, Intensity, Name : End Class",
+    # the lamp subs only, to the end of PadWickBackOff: the car and crate code
+    # after it (PAD-1904) runs table objects at load that this stand-in lacks,
+    # and the script died there before it echoed a line
+    ev = ev[:ev.index("End Sub", ev.index("Sub PadWickBackOff")) + len("End Sub")]
+    lines =["Class T : Public Enabled, Visible, State, Color, ColorFull, Intensity, Name : End Class",
              "Dim " + ", ".join(names)]
     lines += ["Set %s = New T : %s.State = 1" % (n, n) for n in names]
     lines += ["Light001.State = 2 : Light002.State = 2",

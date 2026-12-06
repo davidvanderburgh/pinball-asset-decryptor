@@ -97,7 +97,7 @@
   "saucers": {
     "_": "kicker -> the switch it holds and how the coil kicks it out (dir, power[, kickz]); kick_from: the kicker the ball leaves by (the table's own teleport exit); stack: the switches behind it (a lock lane); held_ms: a post the game holds down",
     "PyramidKicker": {"switch": 46, "dir": 150, "power": 10, "name": "LEFT EJECT"},
-    "Krampcoude": {"switch": 83, "kick_from": "Krampcoude1", "dir": 90, "power": 3, "kickz": 5, "name": "RIGHT VUK OPTO (up onto the right return wire, as the table's own)"}
+    "Krampcoude": {"switch": 83, "kick_from": "Krampcoude1", "dir": 90, "power": 3, "kickz": 5, "name": "RIGHT VUK OPTO (up onto the right return wire, as the table's own)", "feeders": {"Kexitcoffre": {"_": "PAD-1933 (Mike: the ball goes above the crate where it would normally drop into a VUK, and gets flung around the orbit going left): the open crate's floor drops its ball into the right VUK, as on the machine (RIGHT VUK OPTO, kicked onto the wire by the game's RIGHT VUK coil). The table's own Kexitcoffre_hit made a new ball in the VUK hole and kicked it at power 45, straight up the lane and round the whole top orbit, with no switch made"}}}
   },
   "solenoids": {
     "1": {"coil": [8, 1], "name": "TROUGH", "callback": "bsTrough.SolOut"},
@@ -355,7 +355,7 @@
     "Kramploop",
     "lock"
   ],
-  "repatch": [
+  "repatch": [{"absent": "PlaySoundAt \"fx_kicker_enter\", Kexitcoffre", "why": "a ball that went into the open crate was flung round the top orbit instead of dropping into the right VUK", "since": "PAD-1933: a ball in the open crate drops into the right VUK"}, 
     {"absent": "' PAD-1904: the crate stays shut", "why": "the weapons crate opened on the table's own count of three hits, and the machine's crate never opens", "since": "PAD-1904: the crate stays shut"},
     {"absent": "Sub PadCarHome_Hit", "why": "only the car's nose counted a hit; the ball rolled through the rest of it", "since": "PAD-1904: every part of the car counts a hit"},
     {"absent": "' PAD-1904: the car's nose counts each ball once", "why": "one shot at the car counts as many car hits", "since": "PAD-1904: the car counts each ball once"},

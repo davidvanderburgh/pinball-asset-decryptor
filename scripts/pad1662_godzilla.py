@@ -45,7 +45,8 @@ def glyph_sheet(size):
     return img
 
 
-def build(kind, out):
+def build(kind, out, runner=None):
+    """runner: the native engine as a command list (default: built here); None from native_runner = no compiler."""
     doc = D.load(os.path.join(KDATA, kind + ".json"))
     _, art = K.new_doc(kind, kind, kind)
     od = os.path.join(out, kind)
@@ -62,7 +63,9 @@ def build(kind, out):
     for f in comp.names.get("fonts") or []:
         pics.append(("a%d" % f["atlas"], glyph_sheet(f["size"])))
     gfx_set.write(os.path.join(od, "vm_test.padgfx"), pics)
-    exe = Hs.native_runner(os.path.join(tempfile.gettempdir(), "pad1662_vmrun"))
+    exe = runner or Hs.native_runner(os.path.join(tempfile.gettempdir(), "pad1662_vmrun"))
+    if not exe:   # PAD-1940: was a bare TypeError (None + list) on a Python with no compiler
+        raise RuntimeError("no C compiler (cc, gcc, clang or zig) to build the native engine for expected.json")
     exp = {}
     zero = os.path.join(md, "zero.inputs")
     with open(zero, "wb") as f:

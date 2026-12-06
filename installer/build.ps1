@@ -275,6 +275,22 @@ $pthContent = @(
 )
 $pthContent -join "`r`n" | Set-Content -Path $pthFile -Encoding ASCII -NoNewline
 
+# --- PAD Key Server.exe ---------------------------------------------------
+# pythonw.exe under the JJP key server's own name and key icon (PAD-1949):
+# Windows names a tray icon after the program that owns it, and pythonw.exe
+# says "Python", so the key server showed as "Python" in Settings > Taskbar.
+# Run by path: the script needs only the standard library, and the bundled
+# Python's ._pth keeps the project folder off its path.
+Write-Host "`nMaking PAD Key Server.exe..." -ForegroundColor Cyan
+$keyScript = Join-Path $ProjectDir "pinball_decryptor\keyserver\winexe.py"
+$keyExe = & $pythonExe $keyScript $PythonDir 2>&1
+$keyExit = $LASTEXITCODE
+if ($keyExit -ne 0 -or -not (Test-Path (Join-Path $PythonDir "PAD Key Server.exe"))) {
+    Write-Error "Could not make PAD Key Server.exe: $keyExe"
+    exit 1
+}
+Write-Host "  $keyExe" -ForegroundColor Green
+
 # --- Smoke tests ----------------------------------------------------------
 Write-Host "`nSmoke testing the bundled Python..." -ForegroundColor Cyan
 $testDeps = & $pythonExe -c "import Crypto, UnityPy, PIL, numpy, unicorn, capstone; print('deps OK')" 2>&1

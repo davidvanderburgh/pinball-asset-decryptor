@@ -33,7 +33,8 @@ def test_a_press_of_a_grabbed_key_is_a_line_with_its_modifiers():
     assert jjpkeys.press_line(_event(jjpkeys.KEY_PRESS, 10, state=1), names) == "press 1 1"
 
 
-def test_releases_and_other_keys_say_nothing():
+def test_releases_are_reported_and_other_keys_say_nothing():
     names = {113: "Left"}
-    assert jjpkeys.press_line(_event(3, 113), names) is None          # KeyRelease
+    # A release is reported so a key can be held (PAD-1948).
+    assert jjpkeys.press_line(_event(jjpkeys.KEY_RELEASE, 113), names) == "release Left"
     assert jjpkeys.press_line(_event(jjpkeys.KEY_PRESS, 38), names) is None

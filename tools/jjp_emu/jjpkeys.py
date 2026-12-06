@@ -17,6 +17,7 @@ game's or the menu's - and prints one line per press:
     ready :1 17
     press Left 0
     press Right 1          <- the number is the X modifier state (1 = Shift)
+    release Left           <- so a key can be HELD, and two held at once
 
 The matrix reads those lines and applies each with the handler its own Tk
 binding uses, so both windows mean the same thing and there is one keymap.
@@ -36,6 +37,7 @@ import ctypes.util
 import sys
 
 KEY_PRESS = 2
+KEY_RELEASE = 3
 ANY_MODIFIER = 1 << 15
 GRAB_MODE_ASYNC = 1
 #: XKeyEvent on x86-64: type @0 (int), serial @8, send_event @16, display @24,
@@ -89,13 +91,16 @@ def keycode_names(pairs):
 
 def press_line(event_bytes, names):
     """The line to print for one raw XEvent, or None when it is not a press
-    of a grabbed key."""
-    if int.from_bytes(event_bytes[0:4], "little") != KEY_PRESS:
+    or a release of a grabbed key."""
+    kind = int.from_bytes(event_bytes[0:4], "little")
+    if kind not in (KEY_PRESS, KEY_RELEASE):
         return None
     code = int.from_bytes(event_bytes[KEYCODE_OFF:KEYCODE_OFF + 4], "little")
     name = names.get(code)
     if name is None:
         return None
+    if kind == KEY_RELEASE:
+        return "release %s" % name
     state = int.from_bytes(event_bytes[STATE_OFF:STATE_OFF + 4], "little")
     return "press %s %d" % (name, state)
 

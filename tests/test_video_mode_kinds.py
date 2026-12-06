@@ -437,7 +437,7 @@ def test_a_kinds_picture_set_names_every_atlas_the_engine_asks_for(tmp_path):
     sys.path.insert(0, os.path.join(eng.ROOT, "scripts"))
     import pad1662_godzilla as G
     from pinball_decryptor.plugins.stern import gfx_set
-    G.build("lander", str(tmp_path))
+    G.build("lander", str(tmp_path), runner=eng.native())   # skips with no compiler, as every native test does (PAD-1940)
     d = tmp_path / "lander"
     data = open(d / "vm_test.padgfx", "rb").read()
     names = {p["name"] for p in gfx_set.read(data)["pictures"]}

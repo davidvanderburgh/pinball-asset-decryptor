@@ -59,6 +59,7 @@ TABS = (
     ("emulate", "emulate", "Emulate", "Emulate", "Play", "emulate"),
     ("emulate_jjp", "emulate_jjp", "Emulate JJP", "Emulate", "Play",
      "emulate"),
+    ("key_server", "key_server", "Key Server", "Key Server", "Play", "key"),
     ("emulate_spike1", "emulate_spike1", "Emulate Spike1", "Emulate",
      "Play", "emulate"),
     ("emulate_ap", "emulate_ap", "Emulate AP", "Emulate", "Play",

@@ -55,7 +55,7 @@ fi
 """ % {"log": SERVER_LOG}
 
 RUNME_SH = r"""#!/bin/dash
-# @MARK@ (PAD-1416), written @WRITTEN@.
+# @MARK@ (@TICKET@), written @WRITTEN@.
 # Run by the game's own scripts/hotfix.sh from the service menu's Update USB
 # screen (Plus, Minus, Plus, Minus, then ENTER twice); the game reboots after.
 # Scores and settings in /jjpe/perm are never touched.
@@ -71,7 +71,7 @@ say() {
     echo "$(date '+%F %T') $*" >> "$STICK/@LOG@" 2>/dev/null
 }
 fail() { say "FAILED: $*"; exit 1; }
-say "PAD key sharing stick: $ACTION on $J"
+say "@MARK@: $ACTION on $J"
 unhook() {
     awk -v m="$MARK" '
         index($0, m) == 1 { h = 0; s = 1; next }
@@ -84,30 +84,37 @@ unhook() {
 }
 case "$ACTION" in
 remove)
-    systemctl stop padkeyshare 2>/dev/null
+    systemctl stop @NAME@ 2>/dev/null
+    # one started without systemd, and a key it still holds: stop and hand back now
+    pkill -f "@NAME@/@NAME@[.]py" 2>/dev/null
+    V=${PAD_STICK_VHCI:-/sys/devices/platform/vhci_hcd.0}
+    if [ -w "$V/detach" ]; then
+        awk 'NR>1 && $3=="006" {print $2+0}' "$V/status" 2>/dev/null \
+            | while read n; do echo "$n" > "$V/detach"; done
+    fi
     if grep -q "^$MARK" "$J/scripts/rungame.sh"; then unhook || fail "could not edit rungame.sh"; fi
-    rm -rf "$J/padkeyshare" "$J/scripts/padkeyshare.sh"
-    sync; say "key sharing REMOVED: rungame.sh without its line, the key stays in the machine"
+    rm -rf "$J/@NAME@" "$J/scripts/@NAME@.sh"
+    sync; say "@GONE@"
     ;;
 install)
-    [ -r "$SRC/padkeyshare/padkeyshare.py" ] || fail "no padkeyshare/padkeyshare.py on the stick"
-    ( cd "$SRC" && sha256sum -c --quiet padkeyshare.sha256 ) >> "$LOG" 2>&1 \
+    [ -r "$SRC/@NAME@/@NAME@.py" ] || fail "no @NAME@/@NAME@.py on the stick"
+    ( cd "$SRC" && sha256sum -c --quiet @NAME@.sha256 ) >> "$LOG" 2>&1 \
         || fail "a file on the stick does not match what was written (copy it again)"
     PY=${PAD_STICK_PYTHON:-/usr/bin/python3}             # the two overrides are for tests only
     KMODS=${PAD_STICK_KMODS:-/lib/modules/$(uname -r)}
     [ -x "$PY" ] || fail "this machine has no $PY - nothing changed"
-    if ! find "$KMODS" -name 'usbip-host.ko*' 2>/dev/null | grep -q . \
-            && ! grep -q 'usbip-host' "$KMODS/modules.builtin" 2>/dev/null; then
-        fail "this machine's system ($KMODS) has no usbip-host driver - nothing changed"
+    if ! find "$KMODS" -name '@DRIVER@.ko*' 2>/dev/null | grep -q . \
+            && ! grep -q '@DRIVER@' "$KMODS/modules.builtin" 2>/dev/null; then
+        fail "this machine's system ($KMODS) has no @DRIVER@ driver - nothing changed"
     fi
     if ! grep -q "^$MARK" "$J/scripts/rungame.sh"; then
         n=$(awk -v a="$ANCHOR" '{ t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) } t == a { n++ } END { print n + 0 }' "$J/scripts/rungame.sh")
         [ "$n" = 1 ] || fail "rungame.sh has $n '$ANCHOR' lines, not 1 - not edited, nothing changed"
     fi
-    mkdir -p "$J/padkeyshare" && cp "$SRC/padkeyshare/padkeyshare.py" "$J/padkeyshare/padkeyshare.py" \
-        && chmod 0644 "$J/padkeyshare/padkeyshare.py" || fail "could not copy the key server"
-    cp "$SRC/padkeyshare.sh" "$J/scripts/padkeyshare.sh" && chmod 0755 "$J/scripts/padkeyshare.sh" \
-        || fail "could not write scripts/padkeyshare.sh"
+    mkdir -p "$J/@NAME@" && cp "$SRC/@NAME@/@NAME@.py" "$J/@NAME@/@NAME@.py" \
+        && chmod 0644 "$J/@NAME@/@NAME@.py" || fail "could not copy @PART@"
+    cp "$SRC/@NAME@.sh" "$J/scripts/@NAME@.sh" && chmod 0755 "$J/scripts/@NAME@.sh" \
+        || fail "could not write scripts/@NAME@.sh"
     if ! grep -q "^$MARK" "$J/scripts/rungame.sh"; then
         awk -v a="$ANCHOR" -v m='@HOOK1@' -v g='@HOOK2@' '
             { print; t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
@@ -116,7 +123,7 @@ install)
             || fail "could not hook rungame.sh"
     fi
     sync
-    say "INSTALLED: after the reboot the machine offers its security key to PAD on port 3240"
+    say "INSTALLED: @DONE@"
     ;;
 *)
     fail "unknown action $ACTION"
@@ -153,9 +160,23 @@ AFTER = {
 }
 
 
-def server_source():
+#: What makes this stick a key SHARING stick.  A key server stick (keyclient.py,
+#: PAD-1936) is the same hot fix with its own values.
+SHARE = {
+    "name": "padkeyshare", "mark": MARK, "ticket": "PAD-1416", "log": LOG,
+    "hook_mark": HOOK_MARK, "hook_lines": HOOK_LINES, "driver": "usbip-host",
+    "part": "the key server", "script": PADKEYSHARE_SH,
+    "readme_name": "PADKEYSHARE_README.txt", "readme": README, "after": AFTER,
+    "done": "after the reboot the machine offers its security key to PAD on port 3240",
+    "gone": "key sharing REMOVED: rungame.sh without its line, the key stays in the machine",
+    "what": {"install": "the machine lends its security key to PAD",
+             "remove": "take key sharing out again"},
+}
+
+
+def server_source(name="padkeyshare"):
     """padkeyshare.py's text, from the tools the app ships."""
-    with open(os.path.join(CM.tools_dir(), "padkeyshare.py"), "rb") as f:
+    with open(os.path.join(CM.tools_dir(), name + ".py"), "rb") as f:
         return f.read()
 
 
@@ -165,8 +186,9 @@ def hotfix_owner(stick):
     return CM.hotfix_on(stick)
 
 
-def write_stick(out, action="install"):
+def write_stick(out, action="install", kind=None):
     """Write the stick folder at *out*.  -> (ok, lines)."""
+    kind = kind or SHARE
     if action not in ACTIONS:
         return False, ["refused: unknown action %r" % action]
     out = os.path.abspath(out)
@@ -180,6 +202,7 @@ def write_stick(out, action="install"):
     if os.path.exists(hot):
         shutil.rmtree(hot)
     os.makedirs(hot)
+    name = kind["name"]
 
     def write(rel, data):
         p = os.path.join(hot, rel)
@@ -188,19 +211,22 @@ def write_stick(out, action="install"):
             f.write(data if isinstance(data, bytes) else data.encode("utf-8"))
 
     if action == "install":
-        src = server_source()
-        write("padkeyshare/padkeyshare.py", src)
-        write("padkeyshare.sh", PADKEYSHARE_SH)
-        write("padkeyshare.sha256", "%s  padkeyshare/padkeyshare.py\n" % hashlib.sha256(src).hexdigest())
+        src = server_source(name)
+        write("%s/%s.py" % (name, name), src)
+        write(name + ".sh", kind["script"])
+        write(name + ".sha256", "%s  %s/%s.py\n" % (hashlib.sha256(src).hexdigest(), name, name))
     runme = RUNME_SH
-    for k, v in (("@MARK@", MARK), ("@WRITTEN@", written), ("@ACTION@", action), ("@LOG@", LOG),
-                 ("@HOOKMARK@", HOOK_MARK), ("@ANCHOR@", RUNONCE_LINE),
-                 ("@HOOK1@", HOOK_LINES[1]), ("@HOOK2@", HOOK_LINES[2])):
+    for k, v in (("@MARK@", kind["mark"]), ("@WRITTEN@", written), ("@ACTION@", action),
+                 ("@LOG@", kind["log"]), ("@HOOKMARK@", kind["hook_mark"]),
+                 ("@ANCHOR@", RUNONCE_LINE), ("@HOOK1@", kind["hook_lines"][1]),
+                 ("@HOOK2@", kind["hook_lines"][2]), ("@NAME@", name),
+                 ("@TICKET@", kind["ticket"]), ("@DRIVER@", kind["driver"]),
+                 ("@PART@", kind["part"]), ("@DONE@", kind["done"]), ("@GONE@", kind["gone"])):
         runme = runme.replace(k, v)
     write("runme.sh", runme)
-    what = {"install": "the machine lends its security key to PAD",
-            "remove": "take key sharing out again"}[action]
-    with open(os.path.join(out, "PADKEYSHARE_README.txt"), "wb") as f:
-        f.write((README % {"what": what, "written": written, "log": LOG, "after": AFTER[action]})
+    what = kind["what"][action]
+    with open(os.path.join(out, kind["readme_name"]), "wb") as f:
+        f.write((kind["readme"] % {"what": what, "written": written, "log": kind["log"],
+                                   "after": kind["after"][action]})
                 .replace("\n", "\r\n").encode())
     return True, ["wrote %s: %s" % (hot, what)]

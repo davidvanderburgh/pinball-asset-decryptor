@@ -1,0 +1,324 @@
+"""The key server's notification-area icon and its window (PAD-1936).
+
+One row per security key plugged into this PC: its picture, the game it is
+for, and who is using it.  Closing the window leaves the key server running
+in the notification area; Quit in the icon's menu stops it.  usbipd-win
+keeps lending shared keys either way: without this, machines that find
+their key by game name stop finding it, and nobody sees who has which.
+
+The window is the app's own kind (a page in pywebview); the Windows build
+ships no Tk.
+"""
+
+import base64
+import os
+import sys
+import threading
+
+from . import core
+
+TITLE = "PAD Key Server"
+HERE = os.path.dirname(os.path.abspath(__file__))
+KEY_PICTURE = os.path.join(HERE, "key.png")
+KEY_ICON = os.path.join(HERE, "key.ico")
+
+INTRO = ("JJP machines and other PCs on this network can borrow these keys. "
+         "One key serves one user at a time.")
+GAME_TIP = ("The game this key is for. Windows cannot tell the keys apart, so "
+            "the name is kept for the USB port. Name it again after moving "
+            "the key to another port.")
+TAKE_BACK_TIP = ("Takes the key away from whoever is using it. Their game "
+                 "stops as if the key were pulled out.")
+SHARE_TIP = ("Lets the network borrow the keys plugged in now. Windows asks "
+             "for permission once for each USB port.")
+STARTUP_TIP = ("Starts the key server when you sign in to Windows, in the "
+               "notification area. PAD does not need to be open.")
+NO_KEYS = "No security key is plugged into this PC."
+NO_USBIPD = ("usbipd-win is not installed. PAD installs it the first time a "
+             "JJP game is emulated or extracted.")
+
+
+def status_text(directory, key):
+    """What the row says about *key*."""
+    if not key.shared:
+        return "Not shared with the network yet"
+    who = directory.user(key)
+    return "In use by: " + who if who else "Free"
+
+
+def waiting_text(directory):
+    return [
+        "A %s machine (%s) is asking for its key. Pick %s for the right key."
+        % (core.display(a["game"]), a["name"] or a["ip"],
+           core.display(a["game"]))
+        for a in directory.waiting()]
+
+
+def machines_text(directory, now=None):
+    """The machines and PCs that asked for a key in the last day."""
+    import time
+    now = time.time() if now is None else now
+    with directory.lock:
+        seen = sorted(directory.hellos.items())
+    return ["%s (%s) at %s" % (core.display(h["game"]), h["name"] or "no name", ip)
+            for ip, h in seen if h.get("game") and now - h["t"] < 24 * 3600]
+
+
+def view(directory, firewall=True, message="", startup=False):
+    """Everything the page shows, as plain data."""
+    keys = list(directory.keys)
+    choices = directory.game_choices()
+    return {
+        "intro": INTRO,
+        "keys": [{"id": k.instance, "busid": k.busid, "game": k.game,
+                  "port": "USB port %s" % k.busid,
+                  "status": status_text(directory, k),
+                  "free": k.shared and not k.client,
+                  "used": bool(k.client)} for k in keys],
+        "games": sorted(([g, n] for g, n in choices.items()),
+                        key=lambda p: p[1].lower()),
+        "empty": "" if keys else (NO_KEYS if directory.usbipd else NO_USBIPD),
+        "share": bool([k for k in keys if not k.shared]
+                      or (keys and not firewall)),
+        "waiting": waiting_text(directory),
+        "machines": machines_text(directory),
+        "message": message,
+        "startup": startup,
+        "tips": {"game": GAME_TIP, "back": TAKE_BACK_TIP, "share": SHARE_TIP,
+                 "startup": STARTUP_TIP},
+    }
+
+
+class Api:
+    """What the page can ask for.  pywebview offers every PUBLIC attribute
+    to the page, so everything else here starts with an underscore."""
+
+    def __init__(self, directory):
+        self._dir = directory
+        self._message = ""
+        self._busy = threading.Lock()
+        self._firewall = None
+
+    def state(self):
+        if self._firewall is None:
+            self._firewall = core.firewall_open()
+        return view(self._dir, self._firewall, self._message,
+                    core.starts_with_windows())
+
+    def name_key(self, instance, game):
+        self._dir.set_game(str(instance), str(game or ""))
+        return self.state()
+
+    def _background(self, work, said):
+        if not self._busy.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                ok, out = work()
+                self._message = said(ok, " ".join(str(out).split())[:200])
+                self._dir.refresh()
+            finally:
+                self._busy.release()
+        threading.Thread(target=run, daemon=True, name="pad-keyserver").start()
+
+    def take_back(self, busid):
+        busid = str(busid)
+        self._message = "Taking the key in USB port %s back…" % busid
+        self._background(
+            lambda: core.take_back(busid),
+            lambda ok, out: "The key in USB port %s is free again." % busid
+            if ok else "Could not take it back. %s" % out)
+        return self.state()
+
+    def share(self):
+        need = [k.busid for k in self._dir.keys if not k.shared]
+        self._message = "Asking Windows for permission…"
+
+        def said(ok, out):
+            self._firewall = None
+            return "The keys are shared with the network." if ok else \
+                "Windows did not share the keys. %s" % out
+        self._background(lambda: core.share(need), said)
+        return self.state()
+
+    def start_with_windows(self, on):
+        try:
+            core.set_start_with_windows(bool(on))
+        except OSError as e:
+            self._message = "Could not change it. %s" % e
+        return self.state()
+
+
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:18px 20px;background:#15171A;color:#E6E8EB;
+ font:14px "Segoe UI",system-ui,sans-serif;user-select:none}
+h1{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;color:#A8AEB6}
+.key{display:flex;align-items:center;gap:14px;padding:10px 12px;
+ margin-bottom:8px;background:#1E2126;border:1px solid #2B3037;border-radius:8px}
+.key img{width:64px;height:64px;flex:none}
+.what{flex:1;min-width:0}
+.port{color:#8A919A;font-size:12px;margin-left:10px}
+.status{margin-top:6px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;
+ margin-right:7px;background:#8A919A}
+.free .dot{background:#3FB950}.used .dot{background:#E3B341}
+select,button{font:inherit;color:#E6E8EB;background:#2B3037;
+ border:1px solid #3A414A;border-radius:6px;padding:5px 10px}
+button:hover:enabled{background:#353B44}
+button:disabled{opacity:.4}
+.wait{color:#E3B341;margin:6px 0}
+.foot{display:flex;align-items:center;gap:14px;margin-top:12px}
+.foot label{margin-left:auto;color:#A8AEB6}
+#msg{color:#A8AEB6;margin-top:10px;min-height:20px}
+</style></head><body>
+<h1>Security keys in this PC</h1><p id="intro"></p>
+<div id="keys"></div><div id="waiting"></div>
+<div class="foot"><button id="share" hidden>Share keys with the network</button>
+<label id="startl"><input type="checkbox" id="startup"> Start with Windows</label></div>
+<div id="msg"></div>
+<script>
+const PICTURE = "__PICTURE__";
+const $ = id => document.getElementById(id);
+let open = false;
+function esc(s){const d=document.createElement("span");d.textContent=s;return d.innerHTML}
+function draw(s){
+  $("intro").textContent = s.intro;
+  if(!open){
+    $("keys").innerHTML = s.keys.map(k =>
+      `<div class="key ${k.used?"used":k.free?"free":""}">
+        <img src="${PICTURE}" alt="">
+        <div class="what"><select data-id="${esc(k.id)}" title="${esc(s.tips.game)}">
+          <option value="">Which game is this key for?</option>
+          ${s.games.map(g=>`<option value="${esc(g[0])}" ${g[0]===k.game?"selected":""}>${esc(g[1])}</option>`).join("")}
+        </select><span class="port">${esc(k.port)}</span>
+        <div class="status"><span class="dot"></span>${esc(k.status)}</div></div>
+        <button data-back="${esc(k.busid)}" title="${esc(s.tips.back)}" ${k.used?"":"disabled"}>Take back</button>
+      </div>`).join("") || `<p>${esc(s.empty)}</p>`;
+  }
+  $("waiting").innerHTML = s.waiting.map(w=>`<div class="wait">${esc(w)}</div>`).join("");
+  $("share").hidden = !s.share; $("share").title = s.tips.share;
+  $("startup").checked = s.startup; $("startl").title = s.tips.startup;
+  $("msg").textContent = s.message;
+}
+const api = () => window.pywebview.api;
+document.addEventListener("focusin", e => { if(e.target.tagName==="SELECT") open = true });
+document.addEventListener("focusout", e => { if(e.target.tagName==="SELECT") open = false });
+document.addEventListener("change", e => {
+  if(e.target.dataset.id !== undefined){ open = false; e.target.blur();
+    api().name_key(e.target.dataset.id, e.target.value).then(draw) }
+  if(e.target.id==="startup") api().start_with_windows(e.target.checked).then(draw);
+});
+document.addEventListener("click", e => {
+  if(e.target.dataset.back) api().take_back(e.target.dataset.back).then(draw);
+  if(e.target.id==="share") api().share().then(draw);
+});
+window.addEventListener("pywebviewready", () => {
+  const tick = () => api().state().then(draw);
+  tick(); setInterval(tick, 1500);
+});
+</script></body></html>"""
+
+
+def page():
+    try:
+        with open(KEY_PICTURE, "rb") as f:
+            pic = "data:image/png;base64," + base64.b64encode(f.read()).decode()
+    except OSError:
+        pic = ""
+    return PAGE.replace("__PICTURE__", pic)
+
+
+def _tray(on_open, on_quit):
+    """The notification-area icon, or None without pystray."""
+    try:
+        import pystray
+        from PIL import Image
+        image = Image.open(KEY_PICTURE)
+        icon = pystray.Icon(
+            "pad-key-server", image, TITLE,
+            pystray.Menu(
+                pystray.MenuItem("Open", lambda *_: on_open(), default=True),
+                pystray.MenuItem("Quit", lambda *_: on_quit())))
+        icon.run_detached()
+        return icon
+    except Exception:                                      # noqa: BLE001
+        return None
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    hidden = "--hidden" in argv
+    directory = core.Directory()
+    if not directory.open():
+        # one key server a PC: the one running shows its window instead
+        if not hidden:
+            core.ask_show()
+        return 0
+    stop = threading.Event()
+    directory.refresh()
+    threading.Thread(target=directory.serve, args=(stop,), daemon=True,
+                     name="pad-keyserver-directory").start()
+    if "--no-window" in argv:           # the directory alone (tests, proofs)
+        directory.on_view = Api(directory).state
+        directory.on_quit = stop.set
+        try:
+            while not stop.wait(1.0):
+                pass
+        except KeyboardInterrupt:
+            pass
+        directory.close()
+        return 0
+    import webview
+    try:
+        from ..webui import winbrand
+        winbrand.name_process()
+    except Exception:                                      # noqa: BLE001
+        pass
+    api = Api(directory)
+    directory.on_view = api.state
+    win = webview.create_window(
+        TITLE, html=page(), js_api=api, width=700, height=470,
+        min_size=(560, 320), background_color="#15171A", hidden=hidden)
+    state = {"quit": False}
+
+    def show():
+        win.show()
+        try:
+            win.restore()
+        except Exception:                                  # noqa: BLE001
+            pass
+
+    def quit_():
+        state["quit"] = True
+        win.destroy()
+
+    icon = _tray(show, quit_)
+    if icon is None and hidden:
+        show()                          # nothing else would bring it back
+    directory.on_show = show
+    directory.on_quit = quit_
+
+    def closing():
+        if icon is None or state["quit"]:
+            return True
+        win.hide()                      # the icon brings it back
+        return False
+    win.events.closing += closing
+    try:
+        webview.start(private_mode=True,
+                      icon=KEY_ICON if os.path.isfile(KEY_ICON) else None)
+    finally:
+        stop.set()
+        if icon is not None:
+            try:
+                icon.stop()
+            except Exception:                              # noqa: BLE001
+                pass
+        directory.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

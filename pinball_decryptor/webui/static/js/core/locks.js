@@ -26,6 +26,7 @@ export const WHAT = {
   compare: "Compare it with another card and see what changed.",
   emulate: "Run the game on this computer.",
   emulate_jjp: "Run the game on this computer.",
+  key_server: "Keep the security keys in this PC and lend them over the network.",
   emulate_ap: "Run the game on this computer.",
   emulate_bof: "Run the game on this computer.",
   emulate_dp: "Run the game on this computer.",

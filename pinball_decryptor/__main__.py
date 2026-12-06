@@ -29,6 +29,11 @@ if __name__ == "__main__":
         from .webui.compact_window import main_copy
         sys.exit(main_copy(sys.argv[2:]))
 
+    # PAD-1936: the JJP key server by itself, in the notification area.
+    if len(sys.argv) > 1 and sys.argv[1] == "--key-server":
+        from .keyserver.tray import main as _keys
+        sys.exit(_keys(sys.argv[2:]))
+
     # Dev-only: when /next item worktrees exist, offer to run one of them
     # instead of this checkout (no-op everywhere else — see worktree_picker).
     from .worktree_picker import dev_pick_checkout

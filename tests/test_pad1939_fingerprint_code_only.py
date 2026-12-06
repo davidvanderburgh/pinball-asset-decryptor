@@ -149,3 +149,69 @@ def test_the_staging_and_picture_keys_follow_code_only(monkeypatch, tmp_path):
     assert changed[0] != base[0] and changed[3] != base[3]
     AS._staging_print[:] = []
     IS._CONVERTER_KEYS.clear()
+
+
+# ---- the chain caches follow the chain encode's own code ----------------------------------
+def _swap(monkeypatch, module, name, src):
+    """*module*.*name* replaced by the function *src* compiled in that module's globals."""
+    ns = {}
+    exec(compile(src, module.__file__, "exec"), vars(module), ns)
+    fn = types.FunctionType(ns[name].__code__, vars(module), name)
+    monkeypatch.setattr(module, name, fn)
+
+
+def _fresh():
+    E._chain_print[:] = []
+    E._encoder_print[:] = []
+    return E._audio_chain_fingerprint(), E._audio_encoder_fingerprint()
+
+
+def test_bank_layout_code_leaves_the_chain_fingerprint_alone(monkeypatch):
+    chain, whole = _fresh()
+    assert chain.startswith("chain-") and whole.startswith("enc-")
+    # the music-mode descriptor work of v1.718.0 / v1.720.4 was in code like this
+    _swap(monkeypatch, E, "_build_sound_banks",
+          "def _build_sound_banks(*a, **k):\n    return 'laid out another way'\n")
+    chain2, whole2 = _fresh()
+    assert whole2 != whole
+    assert chain2 == chain
+    E._chain_print[:] = []
+    E._encoder_print[:] = []
+
+
+def test_chain_encode_code_moves_the_chain_fingerprint(monkeypatch):
+    from pinball_decryptor.plugins.stern import bank_build
+    chain, _ = _fresh()
+    _swap(monkeypatch, bank_build, "verify_bank",
+          "def verify_bank(*a, **k):\n    return 'checked another way'\n")
+    assert _fresh()[0] != chain
+    monkeypatch.undo()
+    assert _fresh()[0] == chain
+    _swap(monkeypatch, E, "_chain_encoded",
+          "def _chain_encoded(*a, **k):\n    return 'encoded another way'\n")
+    assert _fresh()[0] != chain
+    E._chain_print[:] = []
+    E._encoder_print[:] = []
+
+
+def test_the_chain_fingerprint_never_reaches_the_bank_layout():
+    from pinball_decryptor.plugins.stern import bank_build
+    reached = set()
+    E._code_closure_digest(bank_build, E._BANK_ENCODE_ROOTS, reached)
+    g = vars(E)
+    roots = set(E._AUDIO_CHAIN_ROOTS) | {n for n in reached if isinstance(
+        g.get(n), (types.FunctionType, type)) and g[n].__module__ == E.__name__}
+    E._code_closure_digest(E, sorted(roots), reached)
+    for name in ("_build_sound_banks", "_mode_descriptor_table", "_bank_mode_descs",
+                 "_repoint_descriptors", "compose_descriptor", "write_bank_tables",
+                 "plan_spill", "stage_bank"):
+        assert name not in reached, name
+
+
+def test_the_chain_body_cache_is_keyed_on_the_chain_fingerprint(tmp_path):
+    gr = tmp_path / "game_real"
+    gr.write_bytes(b"\x7fELF" + b"\0" * 64)
+    c = E._ChainBodyCache(str(tmp_path), str(gr), b"ident")
+    assert c.base_key == E._audio_cache_base_key(str(gr), b"ident",
+                                                 E._audio_chain_fingerprint())
+    assert c.base_key != E._audio_cache_base_key(str(gr), b"ident")

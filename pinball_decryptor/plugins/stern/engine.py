@@ -20465,13 +20465,14 @@ def _source_code_digest(data):
     return source_code_digest(data)
 
 
-def _code_closure_digest(module, roots):
+def _code_closure_digest(module, roots, reached=None):
     """An md5 over the code of the functions *roots* of *module* and of every
     function, class (its methods) and plain constant of *module* they name,
     followed name by name.  The bytecode, names and constants are digested,
     never line numbers, comments or docstrings (PAD-1939), so an edit
     elsewhere in the module, or to the words about the code, leaves it alone
-    and an edit to anything the roots reach changes it."""
+    and an edit to anything the roots reach changes it.  *reached*, a set,
+    gets every name the digested code names (its globals and attributes)."""
     import types
     h = hashlib.md5()
     g = vars(module)
@@ -20479,6 +20480,8 @@ def _code_closure_digest(module, roots):
     todo = list(roots)
 
     def code(co, doc=None):
+        if reached is not None:
+            reached.update(co.co_names)
         h.update(co.co_code)
         h.update(repr((co.co_names, co.co_varnames, co.co_freevars,
                        co.co_cellvars, co.co_argcount,
@@ -20565,7 +20568,77 @@ def _audio_encoder_fingerprint():
     return out
 
 
-def _audio_cache_base_key(gr_path, img_ident):
+#: Bump when what the chain caches keep changes in a way
+#: :func:`_audio_chain_fingerprint` cannot see.
+_AUDIO_CHAIN_REV = 1
+
+#: The functions of THIS module that encode a record along a chain and check
+#: it (PAD-1939); with every function, class and constant they reach, and those
+#: of this module that :data:`_BANK_ENCODE_ROOTS` name.
+_AUDIO_CHAIN_ROOTS = (
+    "_chain_encode_appended", "_chain_encoded", "_extended_row",
+    "_encode_mono", "_encode_stereo", "_stock_render", "_level_ref_render",
+    "_self_level_render", "_recovery_valid")
+
+#: The functions of ``bank_build`` that walk a staged bank's chain, encode its
+#: records and verify it (never those that plan, stage or lay out a bank).
+_BANK_ENCODE_ROOTS = ("encode_banks", "chain_encode", "encode_and_verify",
+                      "verify_bank")
+
+_chain_print = []
+
+
+def _audio_chain_fingerprint():
+    """What the chain caches' kept results are a function of in this app's own
+    code (PAD-1939): the codec (the ``spike2`` modules of
+    :data:`_AUDIO_ENCODER_MODULES`), the chain walk, encode and check
+    (:data:`_BANK_ENCODE_ROOTS` of ``bank_build``, :data:`_AUDIO_CHAIN_ROOTS`
+    of this module, and all they reach), and the Python, numpy and unicorn
+    they run on.
+
+    Narrower than :func:`_audio_encoder_fingerprint` on purpose.  A chain
+    cache's key holds every input of what it keeps (the staged bank's or
+    ``image.bin``'s bytes, the record's derived row, the sound file, its gain,
+    loop and level reference), so the code that plans a build, lays out its
+    banks or writes their tables can only change those inputs, never what
+    the same inputs encode to.  Under the whole fingerprint, every music-mode
+    change to that code had a Godzilla project with 46 banks of modes' music
+    encode them all again after the update: 47 minutes, where the same build
+    took 27 s.  The whole fingerprint stands in when any of it cannot be
+    read.  Worked out once a run."""
+    if _chain_print:
+        return _chain_print[0]
+    try:
+        import numpy
+        import unicorn
+        from . import bank_build
+        h = hashlib.md5(b"audio-chain %d " % _AUDIO_CHAIN_REV)
+        h.update(repr((sys.version_info[:2], numpy.__version__,
+                       getattr(unicorn, "__version__", ""))).encode())
+        here = os.path.dirname(os.path.abspath(__file__))
+        from ...core.code_digest import file_code_digest
+        for rel in _AUDIO_ENCODER_MODULES:
+            if rel.startswith("spike2/"):
+                h.update(rel.encode() + b"\0" + hashlib.sha1(
+                    file_code_digest(os.path.join(here, *rel.split("/")))).digest())
+        reached = set()
+        h.update(_code_closure_digest(bank_build, _BANK_ENCODE_ROOTS, reached).encode())
+        import types
+        me = sys.modules[__name__]
+        g = vars(me)
+        named = {n for n in reached if not n.startswith("__")
+                 and isinstance(g.get(n), (types.FunctionType, type))
+                 and getattr(g[n], "__module__", None) == __name__}
+        h.update(_code_closure_digest(
+            me, sorted(set(_AUDIO_CHAIN_ROOTS) | named)).encode())
+        out = "chain-" + h.hexdigest()
+    except Exception:                                   # noqa: BLE001
+        out = _audio_encoder_fingerprint()
+    _chain_print.append(out)
+    return out
+
+
+def _audio_cache_base_key(gr_path, img_ident, fingerprint=None):
     """What every cached audio result depends on besides the sound itself:
     the card's identity (md5 of ``game_real`` plus the sound bank's
     :func:`_image_identity`), every ``PAD_STERN_*`` env var that shapes an
@@ -20573,7 +20646,9 @@ def _audio_cache_base_key(gr_path, img_ident):
     see :attr:`_AudioBodyCache._PATH_ONLY`), and the encoder's own code
     (:func:`_audio_encoder_fingerprint`; the app version until PAD-677).
     Shared by the per-sound body cache and the verified-set cache so the two
-    can never disagree about what "the same build" means."""
+    can never disagree about what "the same build" means.  *fingerprint*
+    stands in for the encoder's: the chain caches give
+    :func:`_audio_chain_fingerprint` (PAD-1939)."""
     h = hashlib.md5()
     with open(_lp(gr_path), "rb") as f:
         h.update(f.read())
@@ -20583,7 +20658,7 @@ def _audio_cache_base_key(gr_path, img_ident):
                  and k not in _AudioBodyCache._PATH_ONLY
                  and k not in _AudioBodyCache._NOT_SOUND)
     h.update(repr(env).encode())
-    h.update(_audio_encoder_fingerprint().encode())
+    h.update((fingerprint or _audio_encoder_fingerprint()).encode())
     return h.hexdigest()
 
 
@@ -20939,7 +21014,10 @@ class _ChainBodyCache:
     def __init__(self, assets_dir, gr_path, stock_ident):
         self.dir = os.path.join(assets_dir, ".write_cache", "chain")
         os.makedirs(self.dir, exist_ok=True)
-        self.base_key = _audio_cache_base_key(gr_path, stock_ident)
+        # PAD-1939: keyed on the chain encode's own code, never the build's
+        # planning and layout (its key holds every input that code shapes)
+        self.base_key = _audio_cache_base_key(gr_path, stock_ident,
+                                              _audio_chain_fingerprint())
         self.used = set()
         self.hits = 0
 

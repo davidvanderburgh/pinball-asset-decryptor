@@ -8666,9 +8666,12 @@ class App:
                 })
         except Exception:
             recents = []
+        # PAD-1947: with no project the chip says "No project" and nothing
+        # else; the game detected on the Extract input belongs to a project,
+        # so naming it beside "No project" read as a contradiction.
         self.ctx.store.set("shell", project={
             "folder": folder, "name": name,
-            "caption": self._detected_caption or "",
+            "caption": (self._detected_caption or "") if folder else "",
             "is_project": bool(self._project_path),
         }, recent_projects=recents)
 

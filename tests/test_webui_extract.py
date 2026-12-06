@@ -320,6 +320,35 @@ def test_detected_game_names_the_title(tmp_path, monkeypatch):
         assert w.window.write_upd_var.get() == str(f)
 
 
+def test_project_chip_names_no_game_without_a_project(tmp_path, monkeypatch):
+    """PAD-1947: the top bar's chip said "No project  Pirates of the
+    Caribbean"; with no project folder it names no game."""
+    f = tmp_path / "card.raw"
+    f.write_bytes(b"\0" * 64)
+    with web_app(tmp_path, mfr="stern") as w:
+        stern = w.window.current_mfr
+        game = types.SimpleNamespace(display="Godzilla (Spike 2)",
+                                     era="spike2")
+        monkeypatch.setattr(stern, "detect",
+                            lambda p: game if p == str(f) else None)
+        monkeypatch.setattr(stern, "title_caption",
+                            lambda p, g: "Godzilla v1.16 Premium")
+        w.call("ui.set", "extract", "output", "")
+        w.call("ui.set", "extract", "input", str(f))
+        _settle(w)
+        assert w.app._detected_caption == "Godzilla v1.16 Premium"
+        proj = w.state("shell")["project"]
+        assert proj["name"] == "" and proj["caption"] == ""
+        out = tmp_path / "gz"
+        out.mkdir()
+        w.call("ui.set", "extract", "output", str(out))
+        _settle(w)
+        w.app._publish_project()
+        proj = w.state("shell")["project"]
+        assert proj["name"] == "gz"
+        assert proj["caption"] == "Godzilla v1.16 Premium"
+
+
 def test_not_recognised_and_looks_like_switch(tmp_path, monkeypatch):
     f = tmp_path / "some.iso"
     f.write_bytes(b"\0" * 16)

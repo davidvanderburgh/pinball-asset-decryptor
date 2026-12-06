@@ -150,6 +150,14 @@ except ImportError:
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SHM = '/jjp_switches'
 DEFAULT_GEOM = os.path.join(os.path.expanduser('~'), '.jjp_matrix.json')
+
+
+def usable_size(size):
+    """True for a remembered "WxH" big enough to be a real window."""
+    m = re.match(r'^(\d+)x(\d+)$', size or '')
+    return bool(m) and int(m.group(1)) >= 200 and int(m.group(2)) >= 200
+
+
 #: First-run window size (clamped to the screen).  Sized so the scaled
 #: playfield and the full switch table sit side by side without scrolling.
 DEFAULT_W = 1450
@@ -1676,7 +1684,7 @@ class MatrixUI:
             # (it always opened at the default, which IS the size it was).
             # Position is winpos.sh's job now; it can actually place a window.
             m = re.match(r'^(\d+x\d+)', g or '')
-            if m:
+            if m and usable_size(m.group(1)):
                 saved = m.group(1)
         except (OSError, ValueError):
             pass
@@ -1719,6 +1727,10 @@ class MatrixUI:
         try:
             geom = self.root.geometry()
             size = re.match(r'^(\d+x\d+)', geom or '')
+            # A window the desktop never showed reads as 1x1.  Saving that made
+            # every later launch ask for a 1x1 window (PAD-1948).
+            if not usable_size(size.group(1) if size else ''):
+                return
             with open(self.geom_file, 'w') as f:
                 json.dump({'geometry': size.group(1) if size else geom}, f)
         except OSError:

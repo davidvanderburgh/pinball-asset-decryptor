@@ -33,14 +33,19 @@ python3 - "$OUT/$NAME.ledcheck.json" <<'PY'
 import json, sys
 try: r = json.load(open(sys.argv[1]))
 except Exception as e: print('no report', e); sys.exit()
-v = r.get('variants', {})
 print('VERDICT', 'PASS' if r['passed'] else 'FAIL', r.get('error', ''),
       'lamps', r['lamps'], 'channels', r['channels'], r.get('channel_range'),
-      'chan=index', r.get('channel_is_index'), 'beyond', len(r.get('beyond_pages') or []), 'no_chan', r.get('no_channel'), 'kinds', r.get('kinds'),
-      'board', r.get('board'), 'order', r.get('byte_order'), 'buf', r.get('buffer'),
-      'samples', r.get('samples'), 'lit_rate', r.get('lit_rate'),
-      'best_control', r.get('best_control_rate'), 'miss', r.get('lit_miss_rate'), 'ctrl_miss', r.get('least_control_miss_rate'))
-for k, t in v.items(): print('  ', k, t)
+      'chan=index', r.get('channel_is_index'), 'lilypad', len(r.get('lilypad_channels') or []),
+      'no_chan', r.get('no_channel'), 'kinds', r.get('kinds'),
+      'buf', r.get('buffer'), 'samples', r.get('samples'))
+for name, b in (r.get('boards') or {}).items():
+    print('  BOARD', name, 'PASS' if b['passed'] else 'FAIL', b.get('error', ''),
+          'shim', b['shim_board'], 'from', b['first_channel'], 'per', b['per_page'],
+          'lamps', b['channels'], b['channel_range'], 'order', b['byte_order'], b.get('order_from'),
+          'expected', b['expected_order'], 'pages', len(b['pages_seen']),
+          'lit_rate', b.get('lit_rate'), 'miss', b.get('lit_miss_rate'),
+          'best_control', b.get('best_control_rate'), 'ctrl_miss', b.get('least_control_miss_rate'))
+    for k, t in b['variants'].items(): print('    ', k, t)
 PY
 echo "ledcheck rc=$RC"
 [ -n "$KEEP" ] && { echo "KEEP: game $PID left running"; exit $RC; }

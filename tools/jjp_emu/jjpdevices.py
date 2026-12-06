@@ -75,6 +75,28 @@ mean of R, G and B in byte 0, 1 or 2 alone.  Checked live: 2,518,755 lamp
 readings against the frames on board 1, 21 misses, all at the edge of the
 sampling window.
 
+A title with more lamps spreads that one buffer over more boards (PAD-1927,
+read out of Guns N' Roses' own senders: led_realtime, led_exec and
+led_cab_realtime).  Each board takes its own run of channels, counted from its
+own first channel:
+
+    board  shim  channels     per page   sender
+    led    1     1 - 500      21         led_realtime
+    acc    2     501 - 800    21         led_exec
+    cab    3     801 - 1400   21         led_cab_realtime
+    top    4     1401 - 1700  20         led_exec
+    (1701 on are LilyPad channels: no triplet.)
+
+    page    = (channel - first) // per
+    triplet = (channel - first) % per
+
+Only the LED board reorders a triplet on the way out (page = buffer bytes 1,
+2, 0, for boards below revision 500); the others copy the buffer as it is, so
+their colour_bytes are the LED board's run through that reordering.  Checked
+live on Guns N' Roses with its key: LED and ACC with no misses against
+controls that miss 29% to 45% of the time.  TOP is from the code alone: Guns
+N' Roses has no lamp there.
+
 Every other kind comes from render_all's own switch on the kind, a 24-entry
 jump table read out of the running Wonka (PAD-1929; kinds above 23 take the
 default, RGB):
@@ -117,6 +139,34 @@ LED_PAGE_COUNT = 32            # JJP_LED_PAGES in jjpshm.h
 MONO_BYTE = {1: 0, 2: 1, 4: 2}  # single-colour kind -> its byte in the triplet
 GRB_KINDS = (16, 23)           # RGB lamps wired G, R, B
 LILYPAD_MONO_KIND = 8          # one byte per channel, sent on the LilyPad pages
+
+#: Every board fed pages cut from LampBuffer's colour buffer, as the game's
+#: own senders cut it (PAD-1927, read out of a running Guns N' Roses):
+#: led_realtime (LED), led_exec (ACC, TOP) and led_cab_realtime (cabinet).
+#: (name, shim board in jjpshm.h, first channel, triplets per page, last
+#: channel).  A channel's range picks its board; each sender cuts its pages
+#: from its first channel on.
+LED_BOARD_LAYOUT = (
+    ('led', 1, 1, 21, 500),
+    ('acc', 2, 501, 21, 800),
+    ('cab', 3, 801, 21, 1400),
+    ('top', 4, 1401, 20, 1700),
+)
+#: Channels from here on are cut into LilyPad pages, per unit, with page
+#: counts the game sets at run time: no fixed triplet.
+LILYPAD_FIRST_CHANNEL = 1701
+#: led_realtime reorders each triplet for an LED board below revision 500
+#: (the emulated one is): page bytes 0, 1, 2 are buffer bytes 1, 2, 0.  The
+#: ACC, cabinet and TOP senders copy the buffer bytes as they are.
+LED_SHUFFLE = (1, 2, 0)
+
+
+def led_board(channel):
+    """The LED_BOARD_LAYOUT row a channel's colour is sent on, or None."""
+    for row in LED_BOARD_LAYOUT:
+        if row[2] <= channel <= row[4]:
+            return row
+    return None
 
 
 def lamp_colour(lamp_kind):
@@ -594,10 +644,11 @@ def lamp_channel(lamp):
 
 
 def lamp_led_address(channel, lamp_kind=7):
-    """Where a lamp's colour sits in the LED board's pages (see LED ADDRESSES).
+    """Where a lamp's colour sits in its board's pages (see LED ADDRESSES).
 
-    None for channel 0 or a channel past the board's last page.  A kind 8
-    lamp is on a LilyPad board: its channel is kept, with no page or triplet.
+    None for channel 0.  The channel picks the board (LED_BOARD_LAYOUT).  A
+    kind 8 lamp, or a channel past the TOP board, is on a LilyPad board: its
+    channel is kept, with no page or triplet.
     """
     if not channel:
         return None
@@ -606,10 +657,19 @@ def lamp_led_address(channel, lamp_kind=7):
         return {'board': 'lilypad', 'channel': channel, 'page': None,
                 'page_id': None, 'triplet': None, 'byte': None,
                 'colour': colour, 'colour_bytes': None, 'proof': 'kind'}
-    if channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
-        return None
-    page, triplet = divmod(channel - 1, LED_PAGE_TRIPLETS)
-    return {'board': LED_BOARD, 'channel': channel, 'page': page,
+    row = led_board(channel)
+    if row is None:
+        # Past the TOP board: a LilyPad unit's pages, laid out at run time.
+        return {'board': 'lilypad', 'channel': channel, 'page': None,
+                'page_id': None, 'triplet': None, 'byte': None,
+                'colour': colour, 'colour_bytes': None, 'proof': 'channel'}
+    board, _shim, first, per, _last = row
+    page, triplet = divmod(channel - first, per)
+    if board != LED_BOARD:
+        # Lamp kinds are written for the LED board's reordered triplet; the
+        # other boards get the buffer bytes as they are.
+        used = [LED_SHUFFLE[b] for b in used]
+    return {'board': board, 'channel': channel, 'page': page,
             'page_id': 0x80 | page, 'triplet': triplet, 'byte': 3 * triplet,
             'colour': colour, 'colour_bytes': used, 'proof': 'channel'}
 
@@ -693,15 +753,24 @@ RULE_VARIANTS = (('rule', 0, LED_PAGE_TRIPLETS),
                  ('20/page', 0, LED_PAGE_TRIPLETS - 1),
                  ('22/page', 0, LED_PAGE_TRIPLETS + 1))
 
+
+def rule_variants(per=LED_PAGE_TRIPLETS):
+    """RULE_VARIANTS for a board of ``per`` triplets a page (TOP has 20)."""
+    return (('rule', 0, per), ('slot-1', -1, per), ('slot+1', 1, per),
+            (f'{per - 1}/page', 0, per - 1), (f'{per + 1}/page', 0, per + 1))
+
 #: Byte orders a buffer triplet might be in, as indexes into it.  Wonka's is
 #: (1, 2, 0): the page's R, G, B are buffer bytes 1, 2 and 0.
 BYTE_ORDERS = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
 
 
-def page_triplet(pages, board, channel, shift=0, per=LED_PAGE_TRIPLETS):
-    """The three bytes a lamp's channel picks out of the LED pages, or None."""
-    slot = channel - 1 + shift
-    if channel <= 0 or slot < 0:
+def page_triplet(pages, board, channel, shift=0, per=LED_PAGE_TRIPLETS, first=1):
+    """The three bytes a lamp's channel picks out of a board's pages, or None.
+
+    ``first`` is the channel the board's page 0 starts at (LED_BOARD_LAYOUT).
+    """
+    slot = channel - first + shift
+    if channel < first or slot < 0:
         return None
     page, trip = divmod(slot, per)
     if page >= LED_PAGE_COUNT:
@@ -721,16 +790,17 @@ def buffer_colour(buf, channel, order):
 
 
 def score_rule(history, pages, board, channels, order, shift=0,
-               per=LED_PAGE_TRIPLETS):
+               per=LED_PAGE_TRIPLETS, first=1):
     """Count lamps whose page triplet equals their colour in a recent buffer.
 
-    ``history`` is the last few reads of the buffer: a frame on the wire is a
-    little behind the buffer, so a hit in any of them counts.  Lit = the page
-    triplet is not all zero (an unlit lamp matches nearly any rule).
+    ``history`` is the reads of the buffer around the page read: a frame on
+    the wire is a little behind the buffer, so a hit in any of them counts.
+    Lit = the page triplet is not all zero (an unlit lamp matches nearly any
+    rule).
     """
     r = {'hit': 0, 'miss': 0, 'lit_hit': 0, 'lit_miss': 0, 'none': 0}
     for c in channels:
-        got = page_triplet(pages, board, c, shift, per)
+        got = page_triplet(pages, board, c, shift, per, first)
         if got is None:
             r['none'] += 1
             continue
@@ -771,60 +841,120 @@ def buffer_candidates(elf, mem, ranges, need):
     return out
 
 
-def find_colour_buffer(elf, mem, ranges, pages, channels, min_lit=8):
+def board_channels(channels, row):
+    """The channels LED_BOARD_LAYOUT row ``row`` carries."""
+    return [c for c in channels if row[2] <= c <= row[4]]
+
+
+def find_colour_buffer(elf, mem, ranges, pages, channels, min_lit=8, fresh=None):
     """(buffer addr, board, byte order, score) of the render buffer, or None.
 
-    Scored by the RULE itself: of the lamps lit in the pages, how many the
-    candidate holds at 3*channel.  A wrong rule finds no buffer that fits.
+    Scored by the RULE itself: of the lamps lit in a board's pages, how many
+    the candidate holds at 3*channel.  A wrong rule finds no buffer that fits.
+    A title can have tens of thousands of candidates, too many to read before
+    the lamps move on, so with ``fresh`` (a function returning the pages
+    now) the pages are read again every 1024 candidates, and the few that
+    pass the cheap first look are scored against the newest pages.
     """
     need = 3 * (max(channels) + 1)
-    boards = sorted({b for b, _p in pages})
-    best = None
-    for b in boards:
-        lit = [c for c in channels
-               if (page_triplet(pages, b, c) or b'\0\0\0') != b'\0\0\0']
-        if len(lit) < min_lit:
+
+    def lit_on(pg):
+        present = {b for b, _p in pg}
+        out = []
+        for row in LED_BOARD_LAYOUT:
+            _name, b, first, per, _last = row
+            if b not in present:
+                continue
+            want = {}
+            for c in board_channels(channels, row):
+                t = page_triplet(pg, b, c, 0, per, first)
+                if t and any(t):
+                    want[c] = t
+            if len(want) >= min_lit:
+                out.append((b, want))
+        return out
+
+    boards = lit_on(pages)
+    passed = []
+    for i, addr in enumerate(buffer_candidates(elf, mem, ranges, need)):
+        if fresh and i and not i % 1024:
+            boards = lit_on(fresh())
+        if not boards:
+            if not fresh:
+                return None
             continue
-        want = {c: page_triplet(pages, b, c) for c in lit}
-        probe = lit[:: max(1, len(lit) // 24)]
-        for addr in buffer_candidates(elf, mem, ranges, need):
-            try:
-                buf = mem.read(addr, need)
-            except (OSError, ValueError, OverflowError):
-                continue
-            # Cheap first pass on a few lamps, ignoring byte order.
+        try:
+            buf = mem.read(addr, need)
+        except (OSError, ValueError, OverflowError):
+            continue
+        # Cheap first look on a few lamps, ignoring byte order.
+        for _b, want in boards:
+            lit = list(want)
+            probe = lit[:: max(1, len(lit) // 24)]
             if sum(sorted(buf[3 * c:3 * c + 3]) == sorted(want[c])
-                   for c in probe) * 2 < len(probe):
-                continue
+                   for c in probe) * 2 >= len(probe):
+                passed.append(addr)
+                break
+    if fresh:
+        boards = lit_on(fresh())
+    best = None
+    for addr in passed:
+        buf = mem.read(addr, need)
+        for b, want in boards:
             for order in BYTE_ORDERS:
-                n = sum(buffer_colour(buf, c, order) == want[c] for c in lit)
-                key = (n / len(lit), n)
+                n = sum(buffer_colour(buf, c, order) == want[c] for c in want)
+                key = (n / len(want), n)
                 if best is None or key > best[3]:
                     best = (addr, b, order, key)
     return best
 
 
-def ledcheck(elf, mem, shm, ranges, seconds=20.0, depth=40, tries=10):
-    """Prove the channel -> page/triplet rule on the running title.
+def read_burst(mem, addr, need, seconds):
+    """The DISTINCT buffer contents seen while reading it for ``seconds``."""
+    import time
+    out, t_end = {}, time.time() + seconds
+    while True:
+        out[mem.read(addr, need)] = None
+        if time.time() >= t_end:
+            return list(out)
 
-    Returns a report: the lamps, the buffer found, and per rule variant the
-    hits and misses over every sample.  ``passed`` needs the rule to match at
-    least 99% of lit lamp readings and every control to do far worse.
+
+def best_order(history, pages, row, channels):
+    """The byte order that matches most lit lamps on one board, and its hits."""
+    _name, b, first, per, _last = row
+    best = (0, None)
+    for order in BYTE_ORDERS:
+        r = score_rule(history, pages, b, channels, order, 0, per, first)
+        if r['lit_hit'] > best[0]:
+            best = (r['lit_hit'], order)
+    return best[1], best[0]
+
+
+def ledcheck(elf, mem, shm, ranges, seconds=20.0, before=0.05, after=0.01,
+             tries=10):
+    """Prove the channel -> board/page/triplet rule on the running title.
+
+    Every board in LED_BOARD_LAYOUT with lamps is scored on its own: the
+    lamps it carries, its byte order (found, then checked against what the
+    sender is known to do) and, per rule variant, the hits and misses over
+    every sample.  Each sample reads the buffer as fast as it can for
+    ``before`` seconds, then the pages, then the buffer again for ``after``.
+    ``passed`` needs every board that has lamps to show lit pages, and on
+    each the rule to match at least 99% of lit lamp readings while every
+    control does far worse.
     """
     import time
     found, source, _n = find_devices(elf, mem)
     lamps = decode_all(elf, mem, {'lamp': found['lamp']})['lamps']
-    channels = sorted({l['channel'] for l in lamps
-                       if 0 < l['channel'] <= LED_PAGE_COUNT * LED_PAGE_TRIPLETS})
+    all_ch = sorted({l['channel'] for l in lamps if l['channel'] > 0})
+    channels = [c for c in all_ch if led_board(c)]
     rep = {'source': source, 'lamps': len(lamps), 'channels': len(channels),
            'channel_range': [channels[0], channels[-1]] if channels else None,
            'channel_is_index': sum(l['channel'] == l['index'] for l in lamps),
-           # Lamps the page table cannot hold (32 pages of 21): a title with
-           # more must be looked at, not silently left out.
-           'beyond_pages': sorted({l['channel'] for l in lamps
-                                   if l['channel'] > LED_PAGE_COUNT * LED_PAGE_TRIPLETS}),
+           # Past the TOP board: LilyPad pages, laid out at run time.
+           'lilypad_channels': [c for c in all_ch if not led_board(c)],
            'no_channel': sum(not l['channel'] for l in lamps),
-           'kinds': {}, 'passed': False}
+           'kinds': {}, 'boards': {}, 'passed': False}
     for l in lamps:
         k = str(l['lamp_kind'] & 0x1f)
         rep['kinds'][k] = rep['kinds'].get(k, 0) + 1
@@ -834,7 +964,8 @@ def ledcheck(elf, mem, shm, ranges, seconds=20.0, depth=40, tries=10):
     hit = None
     for _ in range(tries):
         pages = shm.led_pages()
-        hit = find_colour_buffer(elf, mem, ranges, pages, channels) if pages else None
+        hit = find_colour_buffer(elf, mem, ranges, pages, channels,
+                                 fresh=shm.led_pages) if pages else None
         if hit and hit[3][0] >= 0.5:
             break
         time.sleep(0.5)
@@ -845,31 +976,75 @@ def ledcheck(elf, mem, shm, ranges, seconds=20.0, depth=40, tries=10):
     addr, board, order, _key = hit
     rep.update(buffer=hex(addr), board=board, byte_order=list(order))
     need = 3 * (channels[-1] + 1)
-    totals = {v[0]: {} for v in RULE_VARIANTS}
-    hist, samples, pages_seen = [], 0, set()
+    rows = [(row, board_channels(channels, row)) for row in LED_BOARD_LAYOUT]
+    rows = [(row, chans) for row, chans in rows if chans]
+    # Each board's byte order, voted on by lit lamps until every board has
+    # had enough (attract blacks a board out now and then), else the order
+    # its sender is known to use.
+    votes = {row[0]: {} for row, _c in rows}
+    t_vote = time.time() + 3.0
+    while time.time() < t_vote and any(sum(v.values()) < 100 for v in votes.values()):
+        hist = read_burst(mem, addr, need, before)
+        pages = shm.led_pages()
+        hist += read_burst(mem, addr, need, after)
+        for row, chans in rows:
+            o, n = best_order(hist, pages, row, chans)
+            if o:
+                votes[row[0]][o] = votes[row[0]].get(o, 0) + n
+    orders = {row[0]: max(votes[row[0]], key=votes[row[0]].get) if votes[row[0]]
+              else (LED_SHUFFLE if row[0] == LED_BOARD else (0, 1, 2))
+              for row, _c in rows}
+    totals = {row[0]: {v[0]: {} for v in rule_variants(row[3])} for row, _c in rows}
+    pages_seen = {row[0]: set() for row, _c in rows}
+    samples = 0
     t_end = time.time() + seconds
     while time.time() < t_end:
-        hist = (hist + [mem.read(addr, need)])[-depth:]
-        if len(hist) < depth:
-            continue
+        hist = read_burst(mem, addr, need, before)
         pages = shm.led_pages()
-        # The frame can be newer than the last buffer read: read once more.
-        seen = hist + [mem.read(addr, need)]
-        pages_seen.update(p & 0x7f for b, p in pages if b == board)
+        # The frame can be newer than the last buffer read: read on a little.
+        hist += read_burst(mem, addr, need, after)
         samples += 1
-        for label, shift, per in RULE_VARIANTS:
-            r = score_rule(seen, pages, board, channels, order, shift, per)
-            t = totals[label]
-            for k, v in r.items():
-                t[k] = t.get(k, 0) + v
+        for row, chans in rows:
+            name, b, first, _per, _last = row
+            pages_seen[name].update(p & 0x7f for bb, p in pages if bb == b)
+            for label, shift, per in rule_variants(row[3]):
+                r = score_rule(hist, pages, b, chans, orders[name], shift, per, first)
+                t = totals[name][label]
+                for k, v in r.items():
+                    t[k] = t.get(k, 0) + v
     rep['samples'] = samples
-    rep['pages_seen'] = sorted(pages_seen)
-    rep['variants'] = totals
-    rep.update(rule_verdict(totals))
-    if rep['beyond_pages']:
-        rep['passed'] = False
-        rep['error'] = (f"{len(rep['beyond_pages'])} lamp channels lie past "
-                        f"page {LED_PAGE_COUNT - 1}")
+    for row, chans in rows:
+        name, b, first, per, last = row
+        o = orders[name]
+        br = {'shim_board': b, 'first_channel': first, 'per_page': per,
+              'channels': len(chans), 'channel_range': [chans[0], chans[-1]],
+              'byte_order': list(o), 'order_from': 'lamps',
+              # What the sender is known to do (LED_SHUFFLE on the LED board).
+              'expected_order': list(LED_SHUFFLE if name == LED_BOARD else (0, 1, 2)),
+              'pages_seen': sorted(pages_seen[name]),
+              'variants': totals[name]}
+        br.update(rule_verdict(totals[name]))
+        if not br['pages_seen']:
+            br['passed'] = False
+            br['error'] = 'the board sent no pages'
+        elif not totals[name]['rule'].get('lit_hit', 0) + totals[name]['rule'].get('lit_miss', 0):
+            br['passed'] = False
+            br['error'] = 'none of its lamps was lit'
+        if not votes[name]:
+            br['order_from'] = 'sender'     # no lit lamp to vote with
+        rep['boards'][name] = br
+    # The LED board's numbers stay at the top, as before PAD-1927 went
+    # multi-board, for the callers that print them.
+    top = rep['boards'].get(LED_BOARD) or next(iter(rep['boards'].values()))
+    rep['variants'] = top['variants']
+    rep['pages_seen'] = top['pages_seen']
+    for k in ('lit_rate', 'lit_miss_rate', 'best_control_rate',
+              'least_control_miss_rate'):
+        rep[k] = top.get(k)
+    rep['passed'] = all(br['passed'] for br in rep['boards'].values())
+    failed = [n for n, br in rep['boards'].items() if not br['passed']]
+    if failed:
+        rep['error'] = 'not proven on board ' + ', '.join(failed)
     return rep
 
 

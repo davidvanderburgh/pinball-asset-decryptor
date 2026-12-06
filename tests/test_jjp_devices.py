@@ -324,7 +324,8 @@ def test_kind_8_is_a_lilypad_byte_not_an_led_triplet():
 
 def test_no_led_address_off_the_board():
     assert jd.lamp_led_address(0) is None
-    assert jd.lamp_led_address(jd.LED_PAGE_COUNT * 21 + 1) is None
+    # PAD-1927: past channel 500 is no longer off the board: it is ACC.
+    assert jd.lamp_led_address(jd.LED_PAGE_COUNT * 21 + 1)["board"] == "acc"
     # Read back out of the saved bytes when the dump predates the field.
     raw = bytearray(88)
     struct.pack_into("<I", raw, 0x48, 40)

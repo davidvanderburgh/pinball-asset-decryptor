@@ -148,3 +148,106 @@ def test_a_frame_newer_than_the_history_still_counts():
     pages = pages_by_rule(chans)
     assert jd.score_rule([old], pages, 1, chans, WONKA_ORDER)["lit_hit"] == 0
     assert jd.score_rule([old, new], pages, 1, chans, WONKA_ORDER)["lit_hit"] == 29
+
+
+# --------------------------------------------------------------------------
+# PAD-1927: the boards past the LED board, as Guns N' Roses' senders cut them
+# (led_exec for ACC and TOP, led_cab_realtime for the cabinet).
+# --------------------------------------------------------------------------
+
+def test_layout_is_the_game_senders():
+    assert [r[:4] for r in jd.LED_BOARD_LAYOUT] == [
+        ("led", 1, 1, 21), ("acc", 2, 501, 21), ("cab", 3, 801, 21), ("top", 4, 1401, 20)]
+    # The ranges meet with no gap and no overlap, up to the LilyPad channels.
+    edges = [(r[2], r[4]) for r in jd.LED_BOARD_LAYOUT]
+    assert all(a[1] + 1 == b[0] for a, b in zip(edges, edges[1:]))
+    assert edges[-1][1] + 1 == jd.LILYPAD_FIRST_CHANNEL
+
+
+def test_every_board_fits_in_the_shared_block_pages():
+    for name, _b, first, per, last in jd.LED_BOARD_LAYOUT:
+        assert (last - first) // per < jd.LED_PAGE_COUNT, name
+
+
+def test_the_channel_picks_the_board():
+    cases = {  # channel: (board, page, triplet), Guns N' Roses lamps
+        315: ("led", 14, 20),        # its last playfield lamp
+        501: ("acc", 0, 0),          # lp_acc_*: first
+        796: ("acc", 14, 1),          # its last accessory lamp
+        801: ("cab", 0, 0),          # lp_cab_*: first
+        1317: ("cab", 24, 12),
+        1389: ("cab", 28, 0),        # the backbox pair: the cabinet's page 28
+        1401: ("top", 0, 0),
+        1420: ("top", 0, 19),        # TOP has 20 a page
+        1421: ("top", 1, 0),
+    }
+    for c, (board, page, trip) in cases.items():
+        a = jd.lamp_led_address(c, 7)
+        assert (a["board"], a["page"], a["page_id"], a["triplet"]) == \
+            (board, page, 0x80 | page, trip), c
+    assert jd.lamp_led_address(1701, 7)["board"] == "lilypad"
+    assert jd.lamp_led_address(1701, 7)["page"] is None
+
+
+def test_off_the_led_board_the_bytes_are_not_reordered():
+    # The LED board's sender reorders each triplet (page = buffer 1, 2, 0);
+    # the others copy the buffer, so a lamp's bytes move with it.
+    assert jd.lamp_led_address(100, 7)["colour_bytes"] == [0, 1, 2]
+    assert jd.lamp_led_address(900, 7)["colour_bytes"] == [1, 2, 0]
+    assert jd.lamp_led_address(900, 16)["colour_bytes"] == [2, 1, 0]
+    assert jd.lamp_led_address(900, 4)["colour_bytes"] == [0]
+    assert jd.lamp_led_address(600, 1)["colour_bytes"] == [1]
+
+
+def multi_board_game(per_board):
+    """Pages for several boards cut from ONE buffer, each sender's way."""
+    chans = [c for cs in per_board.values() for c in cs]
+    buf = bytearray(3 * (max(chans) + 1))
+    pages = {}
+    for row in jd.LED_BOARD_LAYOUT:
+        name, b, first, per, _last = row
+        for c in per_board.get(name, ()):
+            stored = colour(c)                       # the buffer's bytes
+            buf[3 * c:3 * c + 3] = stored
+            page_bytes = bytes(stored[i] for i in jd.LED_SHUFFLE) if name == "led" else stored
+            page, trip = divmod(c - first, per)
+            pl = pages.setdefault((b, 0x80 | page), bytearray(63))
+            pl[3 * trip:3 * trip + 3] = page_bytes
+    return chans, bytes(buf), pages
+
+
+def test_each_board_scores_from_its_own_first_channel():
+    per_board = {"led": range(1, 60), "acc": range(501, 560), "cab": range(801, 900),
+                 "top": range(1401, 1450)}
+    _chans, buf, pages = multi_board_game(per_board)
+    for row in jd.LED_BOARD_LAYOUT:
+        name, b, first, per, _last = row
+        chans = list(per_board[name])
+        order = jd.LED_SHUFFLE if name == "led" else (0, 1, 2)
+        assert jd.best_order([buf], pages, row, chans) == (order, len(chans)), name
+        totals = {label: jd.score_rule([buf], pages, b, chans, order, shift, p, first)
+                  for label, shift, p in jd.rule_variants(per)}
+        assert jd.rule_verdict(totals)["passed"], name
+        if first > 1:
+            # Counted from channel 1, as the LED board is, the board fails.
+            wrong = jd.score_rule([buf], pages, b, chans, order, 0, per, 1)
+            assert wrong["lit_hit"] == 0, name
+
+
+def test_top_controls_are_19_and_21_a_page():
+    assert [v[0] for v in jd.rule_variants(20)] == ["rule", "slot-1", "slot+1", "19/page", "21/page"]
+    assert jd.rule_variants(21) == jd.RULE_VARIANTS
+
+
+def test_the_buffer_is_found_from_a_board_past_the_led_board():
+    # Only the cabinet is lit: the finder still finds the buffer, by the
+    # cabinet's own first channel and its unshuffled bytes.
+    _chans, buf, pages = multi_board_game({"cab": range(801, 900)})
+    seg = bytearray(DATA_SIZE)
+    struct.pack_into("<QQ", seg, 0x40, DECOY, HEAP)
+    mem = FakeMem({DATA: seg, HEAP: bytearray(buf), DECOY: bytearray(b"\x55" * 4096)})
+    ranges = [(DATA, DATA + DATA_SIZE), (HEAP, HEAP + len(buf)), (DECOY, DECOY + 4096)]
+    chans = list(range(801, 900))
+    addr, board, order, (fit, n) = jd.find_colour_buffer(FakeElf(), mem, ranges, pages, chans,
+                                                        fresh=lambda: pages)
+    assert (addr, board, order, fit, n) == (HEAP, 3, (0, 1, 2), 1.0, 99)

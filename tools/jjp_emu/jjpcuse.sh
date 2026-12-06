@@ -54,6 +54,32 @@ stop)
 esac
 
 modprobe cuse 2>/dev/null
+
+# A daemon still running a binary that build.sh has since replaced keeps its
+# node, so the "already present" skip below would leave the OLD code serving
+# the board: a jjpshm.h change (what the block records) then never reaches the
+# run (PAD-1927: the cabinet's LED pages stayed unrecorded for exactly this).
+# Stop such daemons so the loop starts fresh ones - but never under a live
+# game, which holds the nodes open.
+stale=
+for p in $(pgrep -f "^$BIN --name=" 2>/dev/null); do
+    case "$(readlink "/proc/$p/exe" 2>/dev/null)" in *" (deleted)") stale="$stale $p" ;; esac
+done
+if [ -n "$stale" ]; then
+    if pgrep -x game >/dev/null 2>&1; then
+        echo "jjpcuse.sh: boards run an old build, but a game is up - left as they are" >&2
+    else
+        echo "jjpcuse.sh: boards run an old build - restarting them"
+        pkill -f "^$BIN --name=" 2>/dev/null
+        for i in $(seq 1 10); do
+            left=0
+            for spec in $BOARDS; do [ -e "/dev/${spec%%:*}" ] && left=1; done
+            [ "$left" = "0" ] && break
+            sleep 0.5
+        done
+    fi
+fi
+
 for spec in $BOARDS; do
     name=${spec%%:*}; rest=${spec#*:}; board=${rest%%:*}
     # --unit only for a LilyPad / stepper node.  A daemon built before

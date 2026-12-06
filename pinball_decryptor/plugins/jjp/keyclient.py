@@ -35,18 +35,21 @@ README_NAME = "PADKEYCLIENT_README.txt"
 PADKEYCLIENT_SH = """#!/bin/sh
 # PAD key server (PAD-1936).  Sourced by rungame.sh once per boot: starts the
 # key client as its own systemd unit, so the game restarting never stops it.
-if [ -r $JJPEDIR/padkeyclient/padkeyclient.py ]; then
-    if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --unit=padkeyclient --quiet /usr/bin/python3 \\
-            $JJPEDIR/padkeyclient/padkeyclient.py --log %(log)s \\
-            --state $JJPEDIR/padkeyclient/server%(server)s >/dev/null 2>&1 \\
-            && echo "PAD key server: borrowing the security key from the network"
-    elif ! pgrep -f padkeyclient/padkeyclient.py >/dev/null 2>&1; then
+# One client only: a start while it runs does nothing.  Where systemd-run
+# cannot start it, it is started directly instead.
+if [ -r $JJPEDIR/padkeyclient/padkeyclient.py ] \\
+        && ! pgrep -f padkeyclient/padkeyclient.py >/dev/null 2>&1; then
+    if command -v systemd-run >/dev/null 2>&1 \\
+            && systemd-run --unit=padkeyclient --quiet /usr/bin/python3 \\
+                $JJPEDIR/padkeyclient/padkeyclient.py --log %(log)s \\
+                --state $JJPEDIR/padkeyclient/server%(server)s >/dev/null 2>&1; then
+        :
+    else
         setsid /usr/bin/python3 $JJPEDIR/padkeyclient/padkeyclient.py \\
             --log %(log)s --state $JJPEDIR/padkeyclient/server%(server)s \\
             </dev/null >/dev/null 2>&1 &
-        echo "PAD key server: borrowing the security key from the network"
     fi
+    echo "PAD key server: borrowing the security key from the network"
 fi
 """
 

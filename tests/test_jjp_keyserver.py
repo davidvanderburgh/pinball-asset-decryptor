@@ -391,6 +391,42 @@ def test_runme_refuses_without_the_driver_installs_and_removes(tmp_path):
     assert not (j / "padkeyclient").exists()
 
 
+def test_the_hook_starts_one_client_and_falls_back(tmp_path):
+    """rungame.sh sources the hook on every game start: one client, and a
+    systemd-run that fails does not leave the machine without one."""
+    from tests.test_jjp_keyshare import _dash, _posix
+    run = _dash()
+    j = tmp_path / "J"
+    (j / "padkeyclient").mkdir(parents=True)
+    (j / "padkeyclient" / "padkeyclient.py").write_bytes(b"")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    out = tmp_path / "out"
+    for name, body in (("pgrep", "exit $PG"),
+                       ("systemd-run", 'echo "unit $*" >> "$OUT"; exit $SD'),
+                       ("setsid", 'echo "direct $*" >> "$OUT"')):
+        (fake / name).write_bytes(("#!/bin/sh\n%s\n" % body).encode())
+        os.chmod(str(fake / name), 0o755)
+    (tmp_path / "hook.sh").write_bytes(keyclient.kind()["script"].encode())
+    (tmp_path / "go.sh").write_bytes((
+        'PATH="%s:$PATH"; export PG SD OUT\n. "%s"\nwait\n'
+        % (_posix(fake), _posix(tmp_path / "hook.sh"))).encode())
+    env = {"JJPEDIR": _posix(j), "OUT": _posix(out)}
+
+    def started(pg, sd):
+        if out.exists():
+            out.unlink()
+        assert run(dict(env, PG=str(pg), SD=str(sd)), _posix(tmp_path / "go.sh")) == 0
+        return out.read_text().splitlines() if out.exists() else []
+
+    assert started(0, 0) == []                             # already running
+    one = started(1, 0)                                    # its own unit
+    assert len(one) == 1 and one[0].startswith("unit --unit=padkeyclient ")
+    two = started(1, 1)                                    # no unit: directly
+    assert [l.split()[0] for l in two] == ["unit", "direct"]
+    assert two[1].endswith("--state %s/padkeyclient/server" % _posix(j))
+
+
 @pytest.mark.parametrize("text", [tray.INTRO, tray.GAME_TIP, tray.TAKE_BACK_TIP,
                                   tray.SHARE_TIP, tray.STARTUP_TIP])
 def test_window_text_is_plain(text):

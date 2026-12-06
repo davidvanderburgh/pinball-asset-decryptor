@@ -9,3 +9,6 @@
   margin-right: 8px; background: var(--muted); }
 .ks-key.free .ks-dot { background: var(--ok); }
 .ks-key.used .ks-dot { background: var(--warn); }
+/* PAD-1943: the steps to run the setup stick on the machine */
+.ks-steps { margin: 0; padding-left: 22px; }
+.ks-steps li { margin: 2px 0; }

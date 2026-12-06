@@ -72,7 +72,7 @@ def test_setup_stick_carries_remote_access_and_the_key_client(tmp_path):
     assert keyclient.MARK in (hot / "keyclient" / "runme.sh").read_text()
     assert (hot / "keyclient" / "padkeyclient" / "padkeyclient.py").exists()
     assert not (tmp_path / keyclient.README_NAME).exists()
-    readme = (tmp_path / keysetup.README_NAME).read_text()
+    readme = " ".join((tmp_path / keysetup.README_NAME).read_text().split())
     assert "Hold the LEFT FLIPPER" in readme and "Plus, Minus, Plus, Minus" in readme
     assert "No password works" in readme
     assert CM.hotfix_on(str(tmp_path)) == "pad"
@@ -236,18 +236,21 @@ def test_the_tab_shows_the_running_key_servers_keys(tmp_path, monkeypatch):
 
 
 def test_the_tab_writes_the_setup_stick_where_picked(tmp_path, monkeypatch):
+    # PAD-1943: the stick is picked from the sticks plugged in, not a folder
+    from pinball_decryptor.core import usb_sticks
     stick = tmp_path / "usb"
     stick.mkdir()
     monkeypatch.setattr(keysetup, "_public_keys", lambda: PC_KEY)
+    monkeypatch.setattr(usb_sticks, "list_sticks",
+                        lambda: [usb_sticks.Stick(str(stick), "KEYS", 8 * 10 ** 9, "FAT32")])
     with web_app(tmp_path, mfr="jjp") as w:
         svc = w.window.service(NS)
-        monkeypatch.setattr(w.window, "ask_folder", lambda key, title, initialdir=None: str(stick))
+        w.run(svc.refresh)
+        assert w.state(NS)["stick"] == str(stick)                # the only one: picked
         assert w.run(svc.setup_stick, "install")
         s = w.state(NS)
-        assert not s["bad"] and "Stick written" in s["msg"] and keysetup.README_NAME in s["msg"]
+        assert not s["bad"] and "Written to" in s["msg"]
         assert (stick / "hotfix" / "remote" / "dropbear").exists()
-        monkeypatch.setattr(w.window, "ask_folder", lambda *a, **k: "")
-        assert w.run(svc.setup_stick, "remove") is False        # canceled: nothing said
         assert w.run(svc.setup_network, "install") is False or w.state(NS)["machine"]
 
 

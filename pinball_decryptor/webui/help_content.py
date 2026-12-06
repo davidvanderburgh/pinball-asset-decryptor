@@ -2577,11 +2577,14 @@ HELP_CONTENT = {
          "- The row says who has the key. **Take back** frees it.\n"
          "- **Share keys with the network** asks Windows for permission once."),
         ("Setting up a machine", [
-            "**Machine setup stick** writes a small update to a USB stick. On the "
-            "machine, open the service menu's USB Update screen with the stick in. "
-            "Hold the left flipper button and press Plus, Minus, Plus, Minus, then "
-            "ENTER twice. The game restarts. The machine then has remote access and "
-            "borrows its key from this PC. The stick's own text file has the steps.",
+            "Pick the USB stick from the list of sticks plugged into this PC and "
+            "press **Write the setup stick**. On the machine, open the service "
+            "menu's USB Update screen with the stick in. Hold the left flipper "
+            "button and press Plus, Minus, Plus, Minus, then ENTER twice. The game "
+            "restarts. The machine then has remote access and borrows its key from "
+            "this PC. The tab shows these steps too.",
+            "**Write a take-off stick** takes remote access and key borrowing off "
+            "the machine again. It runs the same way.",
             {"note": "Nothing is reinstalled. Scores, audits and settings stay. "
                      "Remote access lets in only the PC that wrote the stick."},
             "A machine that already has remote access needs no stick: type its "

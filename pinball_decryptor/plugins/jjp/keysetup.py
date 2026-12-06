@@ -21,6 +21,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+import textwrap
 import time
 
 from ...core import pad_temp, ssh_jjp
@@ -96,6 +97,20 @@ esac
 exit 0
 """
 
+# How to run the stick on the machine.  One list for the stick's own text
+# file and the Key Server tab's "Set up a JJP machine" card (PAD-1943: most
+# people never open the file).
+STEPS = (
+    "Machine on, coin door open: open the service menu and go to Software "
+    "Update > USB Update.",
+    "Put the stick in. The machine says \"No update data was found\". That "
+    "is expected.",
+    "Hold the LEFT FLIPPER button and, still holding it, press Plus, Minus, "
+    "Plus, Minus. The machine asks \"Press ENTER to apply HOTFIX\".",
+    "Press ENTER, then ENTER again.",
+    "The game restarts. Take the stick out.",
+)
+
 README = """PAD machine setup stick (PAD-1936)
 ===================================
 
@@ -105,14 +120,10 @@ What it does
 
 How to run it on the machine
 ----------------------------
-1. Copy the folder "hotfix" (and this file) to the top of a USB stick (FAT32).
-2. Machine on, coin door open: open the service menu and go to its USB update
-   screen (Software Update > USB Update), stick in. It says "No update data
-   was found". That is expected.
-3. Hold the LEFT FLIPPER button and, still holding it, press
-   Plus, Minus, Plus, Minus. It asks "Press ENTER to apply HOTFIX".
-   Press ENTER, then ENTER again.
-4. The game restarts. Take the stick out.
+The folder "hotfix" and this file go at the top of a USB stick (FAT32).
+PAD's Key Server tab writes them there.
+
+%(steps)s
 
 %(after)s
 What was done is written to %(log)s on this stick.
@@ -120,25 +131,38 @@ What was done is written to %(log)s on this stick.
 
 WHAT = {
     "install": (
-        "Turns on PAD's remote access on this machine and makes the machine\n"
-        "borrow its security key from the PC that runs PAD's key server.\n"
+        "Turns on PAD's remote access on this machine and makes the machine "
+        "borrow its security key from the PC that runs PAD's key server. "
         "Nothing is reinstalled: scores, audits and settings stay.\n\n"
-        "Remote access lets in only the PC that wrote this stick, with its\n"
+        "Remote access lets in only the PC that wrote this stick, with its "
         "own key. No password works."),
     "remove": (
-        "Takes out what the setup stick put on this machine: remote access\n"
+        "Takes out what the setup stick put on this machine: remote access "
         "and key borrowing. The machine needs its own key plugged in again."),
 }
+# what to do once the machine has restarted (also on the tab)
 AFTER = {
     "install": (
-        "Afterwards\n----------\n"
-        "Plug the key into the PC and pick this game for it on PAD's Key\n"
-        "Server tab. The machine shows SECURITY KEY MISSING until the key\n"
-        "arrives, then the game starts by itself. A key plugged into the\n"
-        "machine itself is always used first. PAD's Network tab finds the\n"
-        "machine on your network.\n"),
+        "Plug the key into the PC and pick this game for it on PAD's Key "
+        "Server tab. The machine shows SECURITY KEY MISSING until the key "
+        "arrives, then the game starts by itself. A key plugged into the "
+        "machine itself is always used first. PAD's Network tab finds the "
+        "machine on your network."),
     "remove": "",
 }
+
+
+def readme(action):
+    """The stick's text file for *action*, wrapped for Notepad."""
+    def wrap(text, indent=""):
+        return "\n\n".join(textwrap.fill(p, 74, initial_indent=indent,
+                                         subsequent_indent=" " * len(indent))
+                           for p in text.split("\n\n"))
+    steps = "\n".join(wrap(t, "%d. " % i) for i, t in enumerate(STEPS, 1))
+    after = AFTER[action]
+    return README % {
+        "what": wrap(WHAT[action]), "steps": steps, "log": LOG,
+        "after": ("Afterwards\n----------\n%s\n" % wrap(after)) if after else ""}
 
 
 def _remote_files(public_keys):
@@ -204,7 +228,7 @@ def write_stick(out, action="install", server="", public_keys=None):
         f.write("".join(sums).encode())
     with open(os.path.join(hot, "runme.sh"), "wb") as f:
         f.write(runme(action).encode())
-    text = README % {"what": WHAT[action], "after": AFTER[action], "log": LOG}
+    text = readme(action)
     with open(os.path.join(out, README_NAME), "wb") as f:
         f.write(text.replace("\n", "\r\n").encode())
     return True, ["wrote %s: %s" % (hot, {

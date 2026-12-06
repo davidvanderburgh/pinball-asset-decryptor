@@ -6,6 +6,8 @@ start with Windows, see each key, and set a machine up with one USB stick
 """
 import io
 import os
+import platform
+import sys
 import tarfile
 
 import pytest
@@ -108,6 +110,14 @@ def test_setup_stick_installs_both_keeps_other_keys_and_removes(tmp_path):
     env = {"JJPEDIR": _posix(j), "PAD_STICK_LOG": _posix(tmp_path / "log"),
            "PAD_STICK_PYTHON": "/bin/sh", "PAD_STICK_KMODS": _posix(kmods),
            "PAD_STICK_ROOT": _posix(root)}
+    if sys.platform != "win32" and platform.machine() not in ("x86_64", "AMD64"):
+        # the script refuses anything but a JJP machine's x86_64 (an arm64
+        # Mac runner says arm64), so this host answers like one
+        fake = tmp_path / "bin"
+        fake.mkdir()
+        (fake / "uname").write_text("#!/bin/sh\necho x86_64\n")
+        (fake / "uname").chmod(0o755)
+        env["PATH"] = str(fake) + os.pathsep + os.environ.get("PATH", "")
     stick = tmp_path / "usb"
     stick.mkdir()
     assert keysetup.write_stick(str(stick), "install", public_keys=PC_KEY)[0]

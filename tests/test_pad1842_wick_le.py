@@ -173,10 +173,9 @@ Class FakeTimers
 	Public last
 	Public Sub AddTimer(ms, what) : last = ms & ":" & what : End Sub
 End Class
-Dim lockarche, vpmTimer, PadHeldKarche
+Dim lockarche, vpmTimer, PadLockDown
 Set lockarche = New FakeWall : lockarche.IsDropped = 0
 Set vpmTimer = New FakeTimers : vpmTimer.last = ""
-Sub PadHeldKarche_Sol(e) : PadHeldKarche = CBool(e) : End Sub
 """
     tail = """PadLockPost True : WScript.Echo CInt(lockarche.IsDropped)
 PadLockPost False : WScript.Echo CInt(lockarche.IsDropped) : WScript.Echo Replace(vpmTimer.last, " ", "_")
@@ -187,6 +186,29 @@ PadLockPost False : PadLockPostUp : WScript.Echo CInt(lockarche.IsDropped)
     # down with the pulse; still down when it ends, up a second later; a
     # second that ends while the next pulse holds it leaves it down
     assert got == ["1", "1", "1000:PadLockPostUp_'", "1", "0"]
+
+
+@CSCRIPT
+def test_the_arch_hole_hands_the_locked_ball_on_down_the_lane(tmp_path):
+    # PAD-1945: the same ball goes on, past the hole, rolling down the arch
+    vbs = load("john_wick_le")["extra_vbs"]
+    head = """Class FakeBall : Public X, Y, Z, VelX, VelY, VelZ : End Class
+Class FakeKicker
+	Public kicked
+	Public Sub Kick(a, p) : kicked = a & "," & p : End Sub
+End Class
+Dim Karche, ActiveBall, played
+Set Karche = New FakeKicker : Set ActiveBall = New FakeBall
+ActiveBall.X = 436 : ActiveBall.Y = 20 : ActiveBall.Z = 91
+Sub PlaySoundAt(s, o) : played = s : End Sub
+"""
+    tail = """Karche_Hit
+WScript.Echo Karche.kicked
+WScript.Echo ActiveBall.X & "," & ActiveBall.Y & "," & ActiveBall.Z & "," & ActiveBall.VelX & "," & ActiveBall.VelY
+WScript.Echo played
+"""
+    got = _cscript(tmp_path, head + sub(vbs, "Karche_Hit") + "\n" + tail)
+    assert got == ["0,0", "419,-6,94,-12,-10", "fx_metalrollingcourt"]
 
 
 @CSCRIPT

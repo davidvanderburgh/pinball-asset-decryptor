@@ -50,6 +50,9 @@ switches map names them like any other object. On a ramp (`surface`), with a
 machine, a cvpmMagnet in `extra_vbs` that its coil turns on and off).
 `retrofit_items` copy any other kind of object (a kicker, a wall) the same
 way, moved to `at` or laid along a `shape`, with `fields` of their own.
+`replaced_subs` are table subs a sub of `extra_vbs` takes the place of (a
+hole that hands the ball on instead of destroying it): the table's own is
+renamed <name>_orig, out of the way, as a switch's is.
 
 The map (<title>.shadow.json) says which object is which switch; see
 rush_le.shadow.json for the fields. The patched table is re-signed and gets
@@ -2014,6 +2017,8 @@ def patch(script, m):
             continue
         for ev in EVENT_SUBS[s.get("event", "hit")]:
             had[name + ev] = rename_sub(lines, name + ev, rep)
+    for name in m.get("replaced_subs", []):
+        rename_sub(lines, name, rep)
     for k, sc in saucers(m).items():
         rename_sub(lines, k + "_Hit", rep)
         for f in sc.get("feeders", {}):

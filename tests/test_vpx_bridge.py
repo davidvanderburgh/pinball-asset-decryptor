@@ -3975,22 +3975,25 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     # PAD-1904: the LE's nose trigger sits just in front of its solid parked car
     same = {k: v for k, v in pro["retrofit_triggers"].items() if k != "PadCarHit"}
     assert same == {k: v for k, v in le["retrofit_triggers"].items() if k != "PadCarHit"}
-    # PAD-1904: only the LE's car swings out, so only it has the solid copy
-    assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut"}
+    # PAD-1904: only the LE's car swings out, so only it has the solid copy;
+    # PAD-1945: LOCK 1-3 are the LE's lock lane triggers
+    assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut", "Tarche1", "Tarche2", "Tarche3"}
     # PAD-1767: the standup in front of the car is a car hit on the Pro too
     assert pro["switches"]["Target11"]["id"] == 77 and le["switches"]["Target11"]["id"] == 79
     assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")
     assert le["switches"]["Target11"]["name"].startswith("CAR BACK OPTO")
-    # the same three kickers on the machine's coils; the lock is the LE's
+    # the same kickers on the machine's coils; PAD-1945: the LE's lock is the
+    # balls themselves, waiting at the post on the lane's triggers
     assert sorted(k for k in pro["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
-    lock = le["saucers"]["Karche"]
-    assert lock["kick_from"] == "KArche3" and len(lock["stack"]) == 2 and lock["held_ms"]
+    assert sorted(k for k in le["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
+    assert [(le["switches"]["Tarche%d" % n]["id"], le["switches"]["Tarche%d" % n]["event"])
+            for n in (1, 2, 3)] == [(100, "hold"), (101, "hold"), (102, "hold")]
     assert pro["saucers"]["Krampcoude"]["kick_from"] == "Krampcoude1"
     names = {s["name"] for s in le["solenoids"].values()} - {s["name"] for s in pro["solenoids"].values()}
     assert names == {"DIVERTER", "LOCK POST", "DROP TRIP", "DROP RESET", "CRATE", "MARKER"}
     for k, v in pro["solenoids"].items():
         assert v["name"] == "CAR" or le["solenoids"][k] == v, k
-    assert "PadHeldKarche_Sol e" in le["extra_vbs"] and "Targetclub.IsDropped = 1" in pro["extra_vbs"]
+    assert "PadHeldKarche" not in le["extra_vbs"] and "Targetclub.IsDropped = 1" in pro["extra_vbs"]
     assert "Tenemy7.Enabled = 1 : Tkatia.Enabled = 1" in pro["extra_vbs"], "the skill shot's triggers are live"
     assert {k: v["leds"] for k, v in pro["lamps"].items() if k != "_"}.keys() == \
         {k: v["leds"] for k, v in le["lamps"].items() if k != "_"}.keys()
@@ -4104,6 +4107,30 @@ WScript.Echo guideramp.RotZ & " " & guideramp.Collidable
 """, encoding="ascii")
         r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
         assert r.stdout.split() == ["0", "1"], (m["title"], r.stdout, r.stderr)
+
+
+def test_the_john_wick_le_lock_balls_roll_round_the_arch():
+    """PAD-1945, Mike: a ball locked on the LE vanished at the top of the arch
+    and new ones appeared at the post when the multiball started. The arch's
+    hole (Karche) now hands the same ball on down the table's own lock lane,
+    where it waits at the post on LOCK 1-3 (Tarche1-3), in sight; the table's
+    own Karche sub, which destroyed it, is renamed out of the way
+    (replaced_subs) and its lane kickers stay off."""
+    vs = pytest.importorskip("vpxshadow")
+    m = _john_wick_maps()[0]
+    out, rep = vs.patch(JW_ARCH, m)   # its Karche_hit destroys the ball
+    assert any(r.startswith("renamed Sub Karche_Hit -> Karche_Hit_orig") for r in rep)
+    assert re.search(r"(?m)^Sub Karche_Hit_orig\(\)", out)
+    hand = _last_sub(out, "Karche_Hit")
+    assert "Karche.Kick 0, 0" in hand and "kb.X = 419 : kb.Y = -6" in hand and "DestroyBall" not in hand
+    for n in (1, 2, 3):
+        assert "Sub Tarche%d_Hit : Controller.Switch(%d) = True : End Sub" % (n, 1099 + n) in out
+        assert "Sub Tarche%d_UnHit : Controller.Switch(%d) = False : End Sub" % (n, 1099 + n) in out
+    assert "Tarche1.Enabled = 1 : Tarche2.Enabled = 1 : Tarche3.Enabled = 1" in out
+    assert "KArche1.Enabled = 0 : KArche2.Enabled = 0 : KArche3.Enabled = 0" in out
+    assert "bsKarche" not in out and "PadHeldKarche" not in out
+    mark = next(r["absent"] for r in m["repatch"] if "PAD-1945" in r.get("since", ""))
+    assert mark in out, "a copy patched before is told to patch again"
 
 
 def test_the_bond_pro_map_is_the_le_map_on_the_pros_numbers():

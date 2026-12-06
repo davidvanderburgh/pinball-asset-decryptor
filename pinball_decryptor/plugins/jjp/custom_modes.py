@@ -777,6 +777,7 @@ STICK_STEPS = (
 _STICK_MARK = "PAD custom modes stick"
 #: keyshare.MARK: a key sharing stick (PAD-1416) is PAD's too, so either stick replaces the other
 _KEYSHARE_MARK = "PAD key sharing stick"
+_KEYSERVER_MARK = "PAD key server stick"          # keyclient.py (PAD-1936)
 
 
 def runtime_path(iso):
@@ -862,7 +863,8 @@ def hotfix_on(stick):
     try:
         with open(os.path.join(hot, "runme.sh"), encoding="utf-8", errors="replace") as f:
             head = f.read(4096)
-        return "pad" if _STICK_MARK in head or _KEYSHARE_MARK in head else "other"
+        return "pad" if (_STICK_MARK in head or _KEYSHARE_MARK in head
+                         or _KEYSERVER_MARK in head) else "other"
     except OSError:
         return "other"
 

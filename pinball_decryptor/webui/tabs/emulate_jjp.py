@@ -70,6 +70,18 @@ STICK_TIP = ("Writes a USB stick that makes a JJP machine lend its security key 
              "stops, the game starts again by itself. Only one of them can use "
              "the key at a time.")
 
+KEYSERVER_TIP = ("Opens the key server. It lends the security keys plugged "
+                 "into this PC to JJP machines and other PCs on your network, "
+                 "and shows who is using each key. It keeps running in the "
+                 "notification area after PAD closes.")
+
+CLIENT_STICK_TIP = ("Writes a USB stick that makes a JJP machine borrow its "
+                    "security key from this PC's key server, so the key can "
+                    "stay in this PC. Run it with the game's hot fix. The "
+                    "stick's PADKEYCLIENT_README.txt says how. Scores and "
+                    "settings are kept. The machine needs this PC on to "
+                    "start its game.")
+
 VOLUME_TIP = ("This PC's volume for the emulated game and its boot menu - not "
               "the machine's own volume setting. It changes a running game at "
               "once, and it is the same level as the other Emulate tabs.")
@@ -199,7 +211,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._key_busid_var = self.var("key_busid", "str",
                                        str(entry.get("busid") or ""))
         self.set(key_tip=KEY_TIP, server_tip=SERVER_TIP, busid_tip=BUSID_TIP,
-                 stick_tip=STICK_TIP)
+                 stick_tip=STICK_TIP, keyserver_tip=KEYSERVER_TIP,
+                 client_stick_tip=CLIENT_STICK_TIP,
+                 key_server_ok=sys.platform == "win32")
         self._key_check(entry)
         for v in (self._key_where_var, self._key_server_var,
                   self._key_busid_var):
@@ -284,6 +298,49 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         else:
             msg = lines[-1].replace("refused: ", "") if lines else \
                 "The stick was not written."
+        self.set(key_msg=msg, key_bad=not ok)
+        return ok
+
+    @rpc
+    def key_server(self):
+        """Open the key server's window (PAD-1936), starting the key server
+        when it is not running.  It is a program of its own and outlives the
+        app."""
+        from ...keyserver import core as keyserver
+        try:
+            subprocess.Popen(keyserver.start_command(hidden=False),
+                             creationflags=_rig.CREATE_FLAGS, close_fds=True)
+        except OSError as exc:
+            self.set(key_msg="The key server did not start. %s" % exc,
+                     key_bad=True)
+            return False
+        self.set(key_msg="The key server is open. Its icon is in the "
+                         "notification area.", key_bad=False)
+        return True
+
+    @rpc
+    def keyclient_stick(self, action="install"):
+        """Write a key server stick (PAD-1936): *action* "install" makes a
+        JJP machine borrow its key from this PC, "remove" takes that out."""
+        from ...plugins.jjp import keyclient
+        if action not in keyclient.ACTIONS:
+            raise ValueError("unknown stick action %r" % action)
+        path = self.window.ask_folder(
+            "jjp_keyclient_stick",
+            "Pick the USB stick (or a folder to copy to one)")
+        if not path:
+            return False
+        ok, lines = keyclient.write_stick(path, action)
+        for ln in lines:
+            self._log("JJP: key server stick: " + ln)
+        if ok:
+            msg = ("Stick written in %s: run it on the machine with the game's "
+                   "hot fix (%s on the stick says how)%s."
+                   % (path, keyclient.README_NAME,
+                      ", then name the machine's key in the key server"
+                      if action == "install" else ""))
+        else:
+            msg = lines[-1].replace("refused: ", "") if lines else                 "The stick was not written."
         self.set(key_msg=msg, key_bad=not ok)
         return ok
 

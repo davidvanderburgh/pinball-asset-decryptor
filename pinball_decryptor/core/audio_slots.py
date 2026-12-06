@@ -297,9 +297,11 @@ def _staging_code():
             from . import audio
             h = hashlib.sha1()
             from . import audio_eq
+            from .code_digest import file_code_digest
+            # PAD-1939: their code, never a comment or docstring: this module is
+            # the Replace Audio tab's too, reworded in most releases
             for path in (__file__, audio.__file__, audio_eq.__file__):
-                with open(path, "rb") as f:
-                    h.update(f.read())
+                h.update(file_code_digest(path))
             _staging_print.append("code-" + h.hexdigest()[:16])
         except (OSError, TypeError, AttributeError):
             from .. import __version__

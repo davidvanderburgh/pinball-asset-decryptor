@@ -215,11 +215,12 @@ def _converter_key(coloured):
     if key is None:
         import hashlib
         from . import colour_profile, image
+        from .code_digest import file_code_digest
         h = hashlib.sha1(str(CONVERSION_REV).encode())
         try:
+            # PAD-1939: their code, never a comment or docstring
             for mod in (image, colour_profile) if coloured else (image,):
-                with open(mod.__file__, "rb") as f:
-                    h.update(f.read())
+                h.update(file_code_digest(mod.__file__))
             key = h.hexdigest()[:16]
         except (OSError, TypeError):
             from .. import __version__

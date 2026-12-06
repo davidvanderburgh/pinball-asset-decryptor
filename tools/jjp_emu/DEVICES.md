@@ -21,7 +21,7 @@ inside the frames.
 | jjpio100      | IO   0           | coils, switches |
 | jjpled100     | LED  1           | lamps           |
 | jjpacc100     | ACC  2           |                 |
-| jjpcab100     | CAB  3           | cabinet buttons |
+| jjpcab100     | CAB  3           | cabinet buttons in, cabinet LED pages out (channels 801 on) |
 | jjptop100     | TOP  4           |                 |
 | jjptop2100    | TOP2 5           |                 |
 | jjplp100..115 | LILY 6           | 16 LilyPads     |

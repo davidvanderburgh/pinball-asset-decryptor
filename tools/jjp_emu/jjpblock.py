@@ -334,7 +334,7 @@ class Block:
 
     def led_page_store(self, board, frame):
         """jjp_led_page_store(): keep an LED board's frame in its page slot."""
-        if (board in (BOARD_IO, BOARD_CAB) or not (0 <= board < BOARD_COUNT)
+        if (board == BOARD_IO or not (0 <= board < BOARD_COUNT)
                 or len(frame) < FRAME_LEN):
             return
         pid = frame[FRAME_LEN - 1]

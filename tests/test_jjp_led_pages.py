@@ -169,7 +169,8 @@ int main(void)
     unsigned char f[64];
     int led = open("/dev/jjpled100", O_RDWR);
     int io = open("/dev/jjpio100", O_RDWR);
-    if (led < 0 || io < 0) return 2;
+    int cab = open("/dev/jjpcab100", O_RDWR);
+    if (led < 0 || io < 0 || cab < 0) return 2;
     for (int p = 0; p < 11; p++) {
         memset(f, 0, sizeof f);
         f[0] = (unsigned char)(p + 1); f[62] = 0x40; f[63] = (unsigned char)(0x80 | p);
@@ -179,6 +180,8 @@ int main(void)
     if (write(led, f, 64) != 64) return 3;
     memset(f, 0, sizeof f); f[1] = 0x10; f[63] = 0x85;      /* IO: NOT a page */
     if (write(io, f, 64) != 64) return 3;
+    memset(f, 0, sizeof f); f[0] = 0x2a; f[63] = 0x80 | 28;  /* CAB: a page */
+    if (write(cab, f, 64) != 64) return 3;
     memset(f, 0, sizeof f); f[63] = 0x80 | 40;               /* past the slots */
     if (write(led, f, 64) != 64) return 3;
     return 0;
@@ -205,7 +208,10 @@ def test_the_real_shim_keeps_every_page(m, tmp_path):
         s = _scratch(m, "/dev/shm" + name)
         assert s.magic() == m.SHM_MAGIC
         pages = s.led_pages()
-        assert sorted(pages) == [(m.BOARD_LED, 0x80 | p) for p in range(11)]
+        cab = m.BOARDS["JJP_BOARD_CAB"]
+        # PAD-1927: the cabinet board's pages are kept too (led_cab_realtime).
+        assert sorted(pages) == [(m.BOARD_LED, 0x80 | p) for p in range(11)] + [(cab, 0x80 | 28)]
+        assert pages[(cab, 0x80 | 28)][0] == 0x2a
         assert pages[(m.BOARD_LED, 0x83)][0] == 0x77        # the LAST write wins
         assert pages[(m.BOARD_LED, 0x84)][:1] == bytes([5])
         assert s.led_page_count(m.BOARD_LED, 3) == 2

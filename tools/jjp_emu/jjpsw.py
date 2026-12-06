@@ -117,7 +117,7 @@ from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpball                                                   # noqa: E402
-from jjpdevices import lamp_colour                               # noqa: E402
+from jjpdevices import LED_BOARD_LAYOUT, lamp_colour             # noqa: E402
 
 
 def rig_use(what):
@@ -227,9 +227,10 @@ LED_PAGE_FLAG = L['JJP_LED_PAGE_FLAG']
 LED_PAYLOAD = L['JJP_LED_PAYLOAD']
 SHM_MAGIC = L['JJP_SHM_MAGIC']
 
-# LED-bearing boards: everything that is not a switch INPUT (IO, CAB).
+# LED-bearing boards: everything but IO.  CAB's switches come in, but what
+# the game writes out to it is the cabinet LED pages (PAD-1927).
 LED_BOARDS = [i for name, i in sorted(BOARDS.items(), key=lambda kv: kv[1])
-              if name not in ('JJP_BOARD_IO', 'JJP_BOARD_CAB')]
+              if name != 'JJP_BOARD_IO']
 
 # struct jjp_shm, in order.  Must match jjpshm.h.
 OFF_MAGIC = 0
@@ -1207,9 +1208,6 @@ class MatrixUI:
         and 23 are wired G, R, B.  A kind 8 lamp's byte is on a LilyPad board,
         not in these pages, so it is drawn dark rather than from a neighbour.
         """
-        if not buf:
-            return 0, 0, 0
-        n = len(buf)
         lamp = self.lamps[i]
         if lamp.get('board') == 'lilypad':
             return 0, 0, 0
@@ -1218,6 +1216,22 @@ class MatrixUI:
             used = lamp_colour(lamp.get('lamp_kind'))[1]
         if not used:
             return 0, 0, 0
+        # PAD-1927: a record with an address is read from its own board's
+        # page (ACC, cabinet and TOP lamps are not on the LED board).
+        shim = {row[0]: row[1] for row in LED_BOARD_LAYOUT}.get(lamp.get('board'))
+        if shim is not None and lamp.get('page_id') is not None:
+            pl = getattr(self, '_led_pages', {}).get((shim, lamp['page_id']))
+            t = lamp.get('triplet') or 0
+            if pl and len(pl) >= 3 * t + 3:
+                if len(used) == 1:
+                    v = led_level(pl[3 * t + used[0]])
+                    return v, v, v
+                return tuple(led_level(pl[3 * t + b]) for b in used)
+            if shim != BOARD_LED:
+                return 0, 0, 0      # the byte stream below is the LED board's only
+        if not buf:
+            return 0, 0, 0
+        n = len(buf)
         chan = lamp.get('channel') or lamp['index']
         base = ((chan - 1) * 3) % n
         if len(used) == 1:

@@ -228,8 +228,8 @@ struct jjp_shm {
 
     /* Per LED page: how many times the game has written it (wrapping), then
      * its last 64-byte frame, id byte included.  A page whose counter is
-     * still 0 has never been written.  Only the LED-type boards (not IO, not
-     * CAB) are recorded; see jjp_led_page_store(). */
+     * still 0 has never been written.  Every board but IO is recorded,
+     * CAB included; see jjp_led_page_store(). */
     volatile unsigned int led_page_count[JJP_BOARD_COUNT][JJP_LED_PAGES];
     volatile unsigned char led_pages[JJP_BOARD_COUNT][JJP_LED_PAGES][JJP_FRAME_LEN];
 };
@@ -251,9 +251,12 @@ static inline void jjp_in_frame_idle(volatile unsigned char *f)
 
 /* Keep one OUT frame in its LED page slot, if it is an LED page.  Both
  * writers (the LD_PRELOAD shim and the CUSE daemon) call this, so the rule for
- * what counts as a page lives in one place.  IO and CAB frames are coil and
- * switch traffic, never pages, and are skipped; so is anything whose last byte
- * lacks the 0x80 page flag or names a page past JJP_LED_PAGES. */
+ * what counts as a page lives in one place.  IO frames are coil traffic,
+ * never pages, and are skipped; so is anything whose last byte lacks the 0x80
+ * page flag or names a page past JJP_LED_PAGES.  CAB is kept: its switches
+ * come IN, and what the game writes OUT to it is the cabinet LED pages
+ * (led_cab_realtime, channels 801 on - Guns N' Roses sends 29; PAD-1927).
+ * A title with no cabinet LEDs (Wonka) writes nothing to CAB at all. */
 static inline void jjp_led_page_store(struct jjp_shm *s, int board,
                                       const unsigned char *frame, size_t n)
 {
@@ -261,8 +264,7 @@ static inline void jjp_led_page_store(struct jjp_shm *s, int board,
     unsigned int page;
     int i;
     if (!s || board < 0 || board >= JJP_BOARD_COUNT
-        || board == JJP_BOARD_IO || board == JJP_BOARD_CAB
-        || n < JJP_FRAME_LEN)
+        || board == JJP_BOARD_IO || n < JJP_FRAME_LEN)
         return;
     id = frame[JJP_FRAME_LEN - 1];
     if (!(id & JJP_LED_PAGE_FLAG))

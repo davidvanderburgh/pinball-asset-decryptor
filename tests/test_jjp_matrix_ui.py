@@ -77,7 +77,8 @@ def test_polarity_regions(m):
 def test_board_map_and_led_boards(m):
     assert m.BOARD_LED == m.BOARDS["JJP_BOARD_LED"]
     assert m.BOARDS["JJP_BOARD_IO"] not in m.LED_BOARDS
-    assert m.BOARDS["JJP_BOARD_CAB"] not in m.LED_BOARDS
+    # The cabinet board takes the cabinet LED pages (PAD-1927).
+    assert m.BOARDS["JJP_BOARD_CAB"] in m.LED_BOARDS
     assert m.BOARD_LED in m.LED_BOARDS
 
 
@@ -199,6 +200,27 @@ def test_led_level_uses_the_measured_full_scale(m):
     assert all(0 <= v <= 255 for v in got)
     # Never over-range, whatever the byte.
     assert m.led_level(0xff) == 255
+
+
+def test_led_rgb_reads_each_lamp_from_its_own_board(m):
+    # PAD-1927: an ACC or cabinet lamp is on its own board's page, counted
+    # from that board's first channel; the LED board's byte stream would put
+    # it somewhere else entirely.
+    acc, cab = m.BOARDS["JJP_BOARD_ACC"], m.BOARDS["JJP_BOARD_CAB"]
+    pl = bytearray(63)
+    pl[3:6] = bytes((0x10, 0x20, 0x30))                       # triplet 1
+    stub = types.SimpleNamespace(
+        _led_pages={(acc, 0x82): bytes(pl), (cab, 0x80): bytes(pl)},
+        lamps=[{"board": "acc", "page_id": 0x82, "triplet": 1, "colour_bytes": [0, 1, 2]},
+               {"board": "cab", "page_id": 0x80, "triplet": 1, "colour_bytes": [1]},
+               {"board": "cab", "page_id": 0x85, "triplet": 0, "colour_bytes": [0, 1, 2]},
+               {"board": "led", "page_id": 0x80, "triplet": 0, "channel": 1,
+                "colour_bytes": [0, 1, 2]}])
+    assert m.MatrixUI.led_rgb(stub, 0, b"") == tuple(m.led_level(v) for v in (0x10, 0x20, 0x30))
+    assert m.MatrixUI.led_rgb(stub, 1, b"") == (m.led_level(0x20),) * 3
+    assert m.MatrixUI.led_rgb(stub, 2, bytes(range(60))) == (0, 0, 0)   # page not seen yet
+    # An LED-board lamp whose page is not held reads the byte stream as before.
+    assert m.MatrixUI.led_rgb(stub, 3, bytes((0x10, 0x20, 0x30))) ==         tuple(m.led_level(v) for v in (0x10, 0x20, 0x30))
 
 
 def test_led_rgb_reads_scales_and_wraps(m, shm):

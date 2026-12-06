@@ -38,7 +38,7 @@ PADKEYCLIENT_SH = """#!/bin/sh
 # One client only: a start while it runs does nothing.  Where systemd-run
 # cannot start it, it is started directly instead.
 if [ -r $JJPEDIR/padkeyclient/padkeyclient.py ] \\
-        && ! pgrep -f padkeyclient/padkeyclient.py >/dev/null 2>&1; then
+        && ! pgrep -f "padkeyclient/[p]adkeyclient.py" >/dev/null 2>&1; then
     if command -v systemd-run >/dev/null 2>&1 \\
             && systemd-run --unit=padkeyclient --quiet /usr/bin/python3 \\
                 $JJPEDIR/padkeyclient/padkeyclient.py --log %(log)s \\

@@ -200,6 +200,8 @@ class Directory:
         self.lock = threading.Lock()
         self.sock = None
         self.on_show = None         # a second start asks the first to show
+        self.on_view = None         # PAD's Key Server tab asks what the window shows
+        self.on_quit = None         # ...and can stop the key server
 
     # -- state
     def refresh(self):
@@ -267,6 +269,22 @@ class Directory:
             if is_this_pc(ip, self._local) and self.on_show:
                 self.on_show()
             return {"pad_keys": 1, "shown": 1}
+        if msg.get("local"):
+            # PAD's own tab on this PC: never answered to the network
+            if not is_this_pc(ip, self._local):
+                return None
+            what = msg["local"]
+            if what == "view":
+                return {"pad_keys": 1,
+                        "view": self.on_view() if self.on_view else None}
+            if what == "name":
+                self.set_game(str(msg.get("key") or ""),
+                              str(msg.get("game") or ""))
+                return {"pad_keys": 1, "ok": 1}
+            if what == "quit" and self.on_quit:
+                self.on_quit()
+                return {"pad_keys": 1, "ok": 1}
+            return None
         game = str(msg.get("game") or "")[:64]
         name = str(msg.get("name") or "")[:64]
         now = time.time()
@@ -336,6 +354,22 @@ class Directory:
         if self.sock:
             self.sock.close()
             self.sock = None
+
+
+def ask_local(what, port=None, timeout=1.5, **more):
+    """Ask the key server running on this PC: *what* "view", "name" (key=,
+    game=) or "quit".  -> its reply, or None when none is running."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(timeout)
+        s.sendto(json.dumps(dict(more, pad_keys=1, local=what)).encode(),
+                 ("127.0.0.1", port or DIR_PORT))
+        reply = json.loads(s.recvfrom(65535)[0].decode("utf-8", "replace"))
+        return reply if isinstance(reply, dict) else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        s.close()
 
 
 def ask_show(port=DIR_PORT):

@@ -385,10 +385,18 @@ def test_runme_refuses_without_the_driver_installs_and_removes(tmp_path):
     assert lines[at + 1:at + 4] == keyclient.HOOK_LINES
     assert (j / "padkeyclient" / "padkeyclient.py").exists()
 
+    # taking it out hands a key the machine still holds straight back
+    vhci = tmp_path / "vhci"
+    vhci.mkdir()
+    (vhci / "status").write_bytes(b"hub port sta spd dev      sockfd local_busid" + bytes([10])
+                                  + b"hs  0000 004 000 00000000 000000 0-0" + bytes([10])
+                                  + b"hs  0001 006 002 00010002 000003 1-1" + bytes([10]))
+    (vhci / "detach").write_bytes(b"")
     keyclient.write_stick(str(stick), "remove")
-    assert run(env, script) == 0
+    assert run(dict(env, PAD_STICK_VHCI=_posix(vhci)), script) == 0
     assert (j / "scripts" / "rungame.sh").read_bytes() == RUNGAME.encode()
     assert not (j / "padkeyclient").exists()
+    assert (vhci / "detach").read_text().split() == ["1"]
 
 
 def test_the_hook_starts_one_client_and_falls_back(tmp_path):

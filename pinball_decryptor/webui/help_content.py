@@ -2563,6 +2563,31 @@ HELP_CONTENT = {
          "will not stop). It closes **all** WSL sessions and takes about 15 seconds; "
          "your card and settings are untouched."),
     ],
+    "Key Server": [
+        ("What it is for",
+         "The JJP security keys stay plugged into this PC. A machine, or PAD on "
+         "another PC, borrows its key over your network. One key serves one user "
+         "at a time, and this PC has to be on for a machine to start its game."),
+        ("The key server",
+         "- **Start the key server** runs it in the notification area. PAD can be "
+         "closed.\n"
+         "- **Start with Windows** starts it each time you sign in.\n"
+         "- Each key has a row. Pick the game the key is for: a machine asks for "
+         "its key by game name.\n"
+         "- The row says who has the key. **Take back** frees it.\n"
+         "- **Share keys with the network** asks Windows for permission once."),
+        ("Setting up a machine", [
+            "**Machine setup stick** writes a small update to a USB stick. On the "
+            "machine, open the service menu's USB Update screen with the stick in. "
+            "Hold the left flipper button and press Plus, Minus, Plus, Minus, then "
+            "ENTER twice. The game restarts. The machine then has remote access and "
+            "borrows its key from this PC. The stick's own text file has the steps.",
+            {"note": "Nothing is reinstalled. Scores, audits and settings stay. "
+                     "Remote access lets in only the PC that wrote the stick."},
+            "A machine that already has remote access needs no stick: type its "
+            "address and press **Set up over the network**.",
+            "A key plugged into the machine itself is always used first."]),
+    ],
     "Emulate JJP": [
         ("What it runs",
          "Runs the real Jersey Jack game on this PC, in its own resizable window, with "

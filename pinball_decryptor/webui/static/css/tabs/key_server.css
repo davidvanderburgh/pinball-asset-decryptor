@@ -1,0 +1,11 @@
+/* Key Server (PAD-1936).  Tokens and classes from app.css only. */
+
+.ks-key { display: flex; align-items: center; gap: 14px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 8px; }
+.ks-key img { width: 56px; height: 56px; flex: none; }
+.ks-key .grow { min-width: 0; }
+.ks-status { margin-top: 6px; }
+.ks-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  margin-right: 8px; background: var(--muted); }
+.ks-key.free .ks-dot { background: var(--ok); }
+.ks-key.used .ks-dot { background: var(--warn); }

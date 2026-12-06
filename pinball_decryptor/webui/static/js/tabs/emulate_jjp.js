@@ -109,10 +109,6 @@ export default function EmulateJJP() {
             </div>` : null}
             ${s.key_where === "local" && s.key_server_ok ? html`<div class="row" style="gap:8px">
               <${Button} kind="ghost" title=${s.keyserver_tip} onClick=${() => call("emulate_jjp.key_server")}>Key server…<//>
-              <span class="row" style="gap:8px" ...${tip(s.client_stick_tip)}>
-                <${Button} kind="ghost" onClick=${() => call("emulate_jjp.keyclient_stick", "install")}>Key server stick for a JJP machine…<//>
-                <${Button} kind="ghost" onClick=${() => call("emulate_jjp.keyclient_stick", "remove")}>Stick that takes it out…<//>
-              </span>
             </div>` : null}
             ${s.key_msg
               ? html`<span class=${"small " + (s.key_bad ? "warn-ink" : "muted")}>${s.key_msg}</span>` : null}

@@ -54,6 +54,16 @@ def waiting_text(directory):
         for a in directory.waiting()]
 
 
+def machines_text(directory, now=None):
+    """The machines and PCs that asked for a key in the last day."""
+    import time
+    now = time.time() if now is None else now
+    with directory.lock:
+        seen = sorted(directory.hellos.items())
+    return ["%s (%s) at %s" % (core.display(h["game"]), h["name"] or "no name", ip)
+            for ip, h in seen if h.get("game") and now - h["t"] < 24 * 3600]
+
+
 def view(directory, firewall=True, message="", startup=False):
     """Everything the page shows, as plain data."""
     keys = list(directory.keys)
@@ -71,6 +81,7 @@ def view(directory, firewall=True, message="", startup=False):
         "share": bool([k for k in keys if not k.shared]
                       or (keys and not firewall)),
         "waiting": waiting_text(directory),
+        "machines": machines_text(directory),
         "message": message,
         "startup": startup,
         "tips": {"game": GAME_TIP, "back": TAKE_BACK_TIP, "share": SHARE_TIP,
@@ -250,6 +261,8 @@ def main(argv=None):
     threading.Thread(target=directory.serve, args=(stop,), daemon=True,
                      name="pad-keyserver-directory").start()
     if "--no-window" in argv:           # the directory alone (tests, proofs)
+        directory.on_view = Api(directory).state
+        directory.on_quit = stop.set
         try:
             while not stop.wait(1.0):
                 pass
@@ -263,8 +276,10 @@ def main(argv=None):
         winbrand.name_process()
     except Exception:                                      # noqa: BLE001
         pass
+    api = Api(directory)
+    directory.on_view = api.state
     win = webview.create_window(
-        TITLE, html=page(), js_api=Api(directory), width=700, height=470,
+        TITLE, html=page(), js_api=api, width=700, height=470,
         min_size=(560, 320), background_color="#15171A", hidden=hidden)
     state = {"quit": False}
 
@@ -283,6 +298,7 @@ def main(argv=None):
     if icon is None and hidden:
         show()                          # nothing else would bring it back
     directory.on_show = show
+    directory.on_quit = quit_
 
     def closing():
         if icon is None or state["quit"]:

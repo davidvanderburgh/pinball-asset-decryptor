@@ -85,6 +85,13 @@ unhook() {
 case "$ACTION" in
 remove)
     systemctl stop @NAME@ 2>/dev/null
+    # one started without systemd, and a key it still holds: stop and hand back now
+    pkill -f "@NAME@/@NAME@[.]py" 2>/dev/null
+    V=${PAD_STICK_VHCI:-/sys/devices/platform/vhci_hcd.0}
+    if [ -w "$V/detach" ]; then
+        awk 'NR>1 && $3=="006" {print $2+0}' "$V/status" 2>/dev/null \
+            | while read n; do echo "$n" > "$V/detach"; done
+    fi
     if grep -q "^$MARK" "$J/scripts/rungame.sh"; then unhook || fail "could not edit rungame.sh"; fi
     rm -rf "$J/@NAME@" "$J/scripts/@NAME@.sh"
     sync; say "@GONE@"

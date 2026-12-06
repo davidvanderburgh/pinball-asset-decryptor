@@ -55,7 +55,7 @@ PHASE_ROW_BY_KEY = {
     "Emulate PB": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
-    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None,
+    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None, "Key Server": None,
     "Partition Explorer": None, "Default Settings": None, "Test Card": None,
 }
 
@@ -548,6 +548,7 @@ class WebWindow:
             "Compare": g("compare") or g("extract"),
             "Emulate": g("emulate"),
             "Emulate JJP": g("emulate_jjp"),
+            "Key Server": g("emulate_jjp"),       # PAD-1936: where a JJP key matters
             "Emulate Spike1": g("emulate_spike1"),
             "Emulate AP": g("emulate_ap"),
             "Emulate BoF": g("emulate_bof"),

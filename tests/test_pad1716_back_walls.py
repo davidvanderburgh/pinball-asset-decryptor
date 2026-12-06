@@ -150,7 +150,7 @@ def _run(tmp_path, lines):
     return r.stdout.splitlines()
 
 
-T = "Class T : Public Enabled, Visible, State, Opacity, Image : End Class"
+T = "Class T : Public Enabled, Visible, State, Opacity, Image, IsDropped : End Class"
 
 
 @CSCRIPT
@@ -215,7 +215,11 @@ def test_back_wall_lights_out_at_load_then_the_machines(tmp_path, f, objs, off, 
     ev = m["extra_vbs"]
     ours = ev[ev.index("Sub " + off):]
     extra = [shown, "FlashArcheTimer"] if shown else []
-    out = _run(tmp_path, [T, "Dim " + ", ".join(objs + extra)] +
+    # what the map's own top-level lines after it touch (John Wick: the gun
+    # target and the crate's exit, PAD-1904/1933), so the script runs through
+    after = [o for o in ("Targetgun", "Kexitcoffre") if o + "." in ours]
+    out = _run(tmp_path, [T, "Dim " + ", ".join(objs + extra + after)] +
+               ["Set %s = New T" % o for o in after] +
                ["Set %s = New T : %s.State = 2" % (o, o) for o in objs] +
                ["Set %s = New T : %s.Visible = True : %s.Enabled = True" % (o, o, o) for o in extra] + [
         ours,

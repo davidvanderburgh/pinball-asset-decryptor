@@ -1477,6 +1477,12 @@ def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
         extra += "".join(" Sub %s%s " % (n, ev) for n, s in (m.get("switches") or {}).items()
                          if n != "_" and isinstance(s, dict)
                          for ev in vpxshadow.EVENT_SUBS.get(s.get("event", "hit"), ()))
+        # a saucer's (or its feeder's) own Hit, which the patcher ends with its
+        # kicker sound (PAD-1933's crate floor, a feeder of John Wick's VUK)
+        for n, sc in (m.get("saucers") or {}).items():
+            if n != "_" and isinstance(sc, dict):
+                extra += "".join(' PlaySoundAt "fx_kicker_enter", %s ' % k
+                                 for k in [n] + list(sc.get("feeders") or {}))
         for k in m.get("repatch") or []:
             a = k.get("absent")
             if a and squash(a) not in squash(extra) and squash(a) not in src:

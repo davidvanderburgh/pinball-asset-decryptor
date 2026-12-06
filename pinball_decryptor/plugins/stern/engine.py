@@ -6386,11 +6386,12 @@ _PICTURE_PACK_SLACK = 0.5
 
 def _picture_cache_recipe():
     """What every entry of the cache was made with: :data:`_PICTURE_CACHE_REV`
-    and the encoder's own file (this app's version where that can't be read)."""
+    and the encoder's own code, never its comments or docstrings (PAD-1939;
+    this app's version where that can't be read)."""
     from . import dds as _dds
+    from ...core.code_digest import file_code_digest
     try:
-        with open(_dds.__file__, "rb") as f:
-            enc = hashlib.sha1(f.read()).hexdigest()[:16]
+        enc = hashlib.sha1(file_code_digest(_dds.__file__)).hexdigest()[:16]
     except (OSError, TypeError, AttributeError):
         from ... import __version__
         enc = __version__
@@ -20441,24 +20442,51 @@ def _const_repr(c):
     return "<%s>" % type(c).__qualname__
 
 
+def _code_docstring_index(co, doc=None):
+    """Where the docstring sits among *co*'s constants (0), or -1 when it has
+    none: Python 3.14 flags it on the code object; before it, a function's
+    docstring is its first constant, told by the function's own ``__doc__``."""
+    import inspect
+    flag = getattr(inspect, "CO_HAS_DOCSTRING", 0)
+    if flag:
+        return 0 if co.co_flags & flag else -1
+    if (doc is not None and co.co_consts and isinstance(co.co_consts[0], str)
+            and co.co_consts[0] == doc):
+        return 0
+    return -1
+
+
+def _source_code_digest(data):
+    """The code of a Python source file as bytes that only its code shapes
+    (PAD-1939): its syntax tree with every docstring left out and no line
+    numbers, so a comment or a reworded docstring leaves it alone.  The raw
+    bytes stand in for a file that does not parse."""
+    from ...core.code_digest import source_code_digest
+    return source_code_digest(data)
+
+
 def _code_closure_digest(module, roots):
     """An md5 over the code of the functions *roots* of *module* and of every
     function, class (its methods) and plain constant of *module* they name,
     followed name by name.  The bytecode, names and constants are digested,
-    never line numbers or comments, so an edit elsewhere in the module leaves
-    it alone and an edit to anything the roots reach changes it."""
+    never line numbers, comments or docstrings (PAD-1939), so an edit
+    elsewhere in the module, or to the words about the code, leaves it alone
+    and an edit to anything the roots reach changes it."""
     import types
     h = hashlib.md5()
     g = vars(module)
     done = set()
     todo = list(roots)
 
-    def code(co):
+    def code(co, doc=None):
         h.update(co.co_code)
         h.update(repr((co.co_names, co.co_varnames, co.co_freevars,
                        co.co_cellvars, co.co_argcount,
                        co.co_kwonlyargcount)).encode())
-        for c in co.co_consts:
+        skip = _code_docstring_index(co, doc)
+        for i, c in enumerate(co.co_consts):
+            if i == skip:
+                continue
             if isinstance(c, types.CodeType):
                 code(c)
             else:
@@ -20480,7 +20508,7 @@ def _code_closure_digest(module, roots):
         if isinstance(obj, types.FunctionType):
             if obj.__module__ != module.__name__:
                 continue
-            code(obj.__code__)
+            code(obj.__code__, obj.__doc__)
             h.update(_const_repr(obj.__defaults__).encode())
         elif isinstance(obj, type) and obj.__module__ == module.__name__:
             for k, v in sorted(vars(obj).items()):
@@ -20491,7 +20519,7 @@ def _code_closure_digest(module, roots):
                 if fs is not None:
                     h.update(k.encode())
                     for x in fs:
-                        code(x.__code__)
+                        code(x.__code__, x.__doc__)
                 elif not k.startswith("__"):
                     h.update(("%s=%s" % (k, _const_repr(v))).encode())
         elif isinstance(obj, (int, float, str, bytes, tuple, frozenset)):
@@ -20508,8 +20536,9 @@ def _audio_encoder_fingerprint():
     update encoded every sound of every project again (20-30 minutes on a
     James Bond project with its modes' music) for a release that changed
     nothing in the encoder (this fingerprint changed 3 times in the 38
-    releases v1.223.1 to v1.238.1, each a change to ``spike2``).  The
-    version stands in when any of it cannot be read.  Worked out once a run."""
+    releases v1.223.1 to v1.238.1, each a change to ``spike2``).  Only code
+    counts, never a comment or docstring (PAD-1939).  The version stands in
+    when any of it cannot be read.  Worked out once a run."""
     if _encoder_print:
         return _encoder_print[0]
     try:
@@ -20521,7 +20550,11 @@ def _audio_encoder_fingerprint():
         here = os.path.dirname(os.path.abspath(__file__))
         for rel in _AUDIO_ENCODER_MODULES:
             with open(os.path.join(here, *rel.split("/")), "rb") as f:
-                h.update(rel.encode() + b"\0" + hashlib.sha1(f.read()).digest())
+                # PAD-1939: their code, not their bytes: a reworded docstring in
+                # spike2/category.py (v1.711) had every project encode every sound
+                # again, 50 minutes for a Godzilla with music modes
+                h.update(rel.encode() + b"\0"
+                         + hashlib.sha1(_source_code_digest(f.read())).digest())
         h.update(_code_closure_digest(sys.modules[__name__],
                                       _AUDIO_ENCODER_ROOTS).encode())
         out = "enc-" + h.hexdigest()

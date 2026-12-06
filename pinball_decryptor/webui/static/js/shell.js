@@ -240,6 +240,9 @@ export function projectMenuItems(shell) {
   return [
     { label: "New project…", disabled: running, onClick: () => call("ui.call_back", "on_new_project") },
     { label: "Open project…", disabled: running, onClick: () => call("ui.call_back", "on_load_project") },
+    // PAD-1942: back to no project, for work that needs none (Emulate, Key Server, Visual Pinball)
+    { label: "Close project", disabled: running || !proj.folder, onClick: () => call("ui.call_back", "on_close_project"),
+      title: { head: "Close project", lines: [["Click", "save this project and close it. Emulate, Key Server and Visual Pinball still work; tabs that change the game stay locked until you open or make a project"]] } },
     { sep: true },
     { label: "Save project", disabled: running || !have, onClick: () => call("ui.call_back", "on_save_project") },
     { label: "Save project as…" + GAP2 + "(fork)", disabled: running || !have, onClick: () => call("ui.call_back", "on_save_project_as") },
@@ -534,6 +537,12 @@ function LockBanner({ shell }) {
   if (lock.need === "spike3key") return html`<${Spike3KeyGate} shell=${shell} lock=${lock} />`;
   const haveCard = !!(x.ssd ? x.drive : x.input);
   const pickFirst = lock.need === "extract" && !haveCard;
+  // PAD-1942: a tab that only needs a project offers to make or open one
+  if (lock.need === "project") return html`<div class="banner warn sx-lock" role="status">
+    <${Icon} name="lock" /><div class="body-text">${lock.long}</div>
+    <${Button} size="sm" kind="primary" icon="folder" onClick=${() => call("ui.call_back", "on_new_project")}>New project<//>
+    <${Button} size="sm" icon="folder" onClick=${() => call("ui.call_back", "on_load_project")}>Open project<//>
+  </div>`;
   return html`<div class="banner warn sx-lock" role="status">
     <${Icon} name="lock" /><div class="body-text">${lock.long}</div>
     ${pickFirst ? html`<${Button} size="sm" kind="primary" icon="sd" onClick=${() => call("ui.select_tab", "card")}>Select card<//>` : null}

@@ -28,12 +28,17 @@ narrator lines, with Guns N' Roses' shots standing in for Godfather's (the pack'
     JJP_MODS_DIR=/var/tmp/pad1948/preview_music bash run.sh steps_music.txt # music = se_*
 
 `steps.txt` (2026-12-06, every wait met): both flipper buttons held in attract open the menu over
-JJP's ring clip; the right button picks KISS THE RING; coins and Start start the game with it and
-the mode starts on the first ball with its own music. Each family takes three shots (each paying
-more), lights its Don, and falls to two hits; the clip changes colour for the next family and the
-balls are asked back up to four. The fourth family down lights the ring, and the scoop pays the
-mode's whole total again and ends the mode. In this game a Tour mode starts off the orbits past the
-hold, so the preview's map sets `game_modes = ignore`; the Godfather mode keeps the default.
+JJP's ring clip; the right button picks KISS THE RING; coins and Start start the game with it. The
+mode starts with its opening: the Don's office, the kiss on his hand, the ring, the four families'
+crests one by one. Each family takes three shots (each paying more, MAKE 3 / 2 / 1 SHOTS counting
+down), lights its Don (TAKE DOWN!), and falls to two hits behind its clip from the film; the screen
+changes colour for the next family and the balls are asked back up to four. The fourth family down
+lights the ring (SHOOT THE SCOOP). The scoop pays the mode's whole total again and plays the finale:
+the kiss, the window, THE RING IS YOURS, TOTAL counting up to 941,000,000. The mode ends 12 s after
+the kiss and its total screen stays 2.5 s more. The game's see-through clips (the crests, the shot
+counts) are decoded by libvpx and keep their transparency. In this game a Tour mode starts off the
+orbits past the hold, so the preview's map sets `game_modes = ignore`; the Godfather mode keeps the
+default. The text is in this game's fonts; on Godfather it is in Godfather's.
 
 `steps_board.txt` (every wait met): in a normal game three of the game's own modes are started by the
 test hook; each lights its pane of the window, drawn over the game's screen at the place JJP's layout
@@ -47,5 +52,5 @@ sound as the mode's music with no file of ours, which is how the Godfather mode 
 
 To play it by hand, with its window and sound: `bash play.sh`.
 
-Shots land in `/var/tmp/pad1948` (the menu, a family, a Don, the ring, the window). They show JJP's
+Shots land in `/var/tmp/pad1948` (the menu, then `s0` to `s14`: the opening to the screen after). They show JJP's
 art, so none is kept here.

@@ -124,7 +124,8 @@ def test_the_runtime_draws_every_place_key():
                      ("game_type_lines_at", "gtl.has_l"), ("game_type_hint_at", "gtl.has_h")):
         assert re.search(r'!strcmp\(k, "%s"\)\) %s = parse_box' % (k, re.escape(field)), kv), k
     assert "m->prog[i].has_at ? m->prog[i].at : m->prog_at" in src
-    assert "if (m->panel == 3) { gx_end(); return; }" in src     # none hides the panel, a box or not
+    # none hides the panel, a box or not (and so does its code's jm_panel(0), PAD-1948)
+    assert re.search(r"if \(m->panel == 3 \|\| \(m->stage && m->stage->panel_off\)\) \{[^}]*gx_end\(\); return; \}", src)
 
 
 # ------------------------------------------------------------------ the Modes tab

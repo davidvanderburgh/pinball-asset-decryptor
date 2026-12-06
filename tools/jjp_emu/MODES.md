@@ -125,7 +125,7 @@ lamp_blink = 4
 | `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
 | `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
 | `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after |
-| `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 24: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
+| `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 48: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
 | `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
 | `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
 | `video` | none | a video of the mode's own (`.webm` VP8/VP9, the game's own clip format; `.mkv`, `.mp4` H.264 also play), silent, drawn under the picture |
@@ -233,8 +233,10 @@ title.game_type_picture = ktr_menu.png
   folder; asked for when none is set), so a pack only puts together what is on their machine already.
   `last_frame` keeps a clip's last frame as a PNG with its transparency (libvpx reads it; FFmpeg's own
   VP9 decoder drops it, and a pane that lost it is refused); `frame <seconds> [over <picture of the
-  pack>]` keeps one frame, a pack picture laid over it. Both use the FFmpeg the app already has. With
-  one file missing nothing of the pack is added, and the line says which.
+  pack>]` keeps one frame, a pack picture laid over it; `cut <from s> <seconds> [slow <times>] [top
+  <percent>]` keeps a piece of a clip as a clip of its own, slowed, or only its top part (a word
+  burnt in under the picture is left out). All use the FFmpeg the app already has. With one file
+  missing nothing of the pack is added, and the line says which.
 * **`title.<key>`** sets a title.cfg key where the folder's title.cfg has none (the attract menu's
   look). A key the person set is theirs.
 * Adding a pack again brings back files of it that were deleted. A `.mode` or `.cpp` already in the
@@ -261,9 +263,28 @@ has no Kiss the Ring mode. The published rule sheet gives only how it was to be 
   earn a family's respect, then hit its Don (the bad guy) twice; each family down brings the balls
   back up to four. With all four down the scoop lights, and kissing the ring pays the mode's whole
   total again. One ball left ends it.
+* **It is staged** the way the game stages Honor and Baptism, from the game's own clips (the stage,
+  below):
+  * *The opening* (9 s; a shot made skips it): the Don's office and the kiss on his hand (two pieces
+    of the Honor opening), then the ring, the four families' crests named one by one with a bell
+    each, and two lines of what to do. The crests glide to where they wait.
+  * *Each family* has its colour (Tattaglia green, Cuneo blue, Stracci yellow, Barzini purple; JJP's
+    five ring clips are those four and Corleone red): the ring clip, the banner, the general
+    lighting, the rails and the shot arrows all turn to it. Its crest stands on the left over
+    Honor's own MAKE 3 / 2 / 1 SHOTS; the families still standing are on the right over the mode
+    total, which rolls up at every award.
+  * *The Don*: TAKE DOWN! (the bad guy fight's own), the bad guy strobing. The second hit plays that
+    family's end from the film (the Baptism jackpot clips: Tattaglia, Cuneo, Stracci and Barzini
+    each have one), with a gunshot, a church bell, the shaker and the knocker; its crest is crossed
+    out and fades.
+  * *The ring*: the Corleone crest, SHOOT THE SCOOP, everything gold.
+  * *The finale* (12 s): the kiss, the Honor window glowing, THE RING IS YOURS, the champion's line,
+    TOTAL and the total counted up to the tally fanfare; shots pay a small tribute meanwhile. The
+    total screen stays up a moment after the mode ends. A mode lost shows its total the same way.
 * **What it adds to the game's files: nothing.** Its sounds and music are played from the game's own
-  loaded sounds; its clips and panes are the owner's own files; the one picture of ours is
-  `ktr_frame.png`, two dark bands that cover the clip's sides (`make_frame.py`).
+  loaded sounds; its clips, crests and panes are the owner's own files (52 `from_game` lines); the
+  pictures of ours are `ktr_frame.png`, two dark bands that cover the ring clip's sides
+  (`make_frame.py`), and a black backdrop.
 
 **Trying one title's mode in another title's game** (`jjppreview.py`). A JJP game runs only with its
 own Sentinel key. With Godfather's key away, Kiss the Ring was played inside Guns N' Roses 03.03:
@@ -274,10 +295,12 @@ pictures, clips and screen places are the same files.
 
 **Proven on Guns N' Roses 03.03 with its own key** (hidden, muted, 2026-12-06; `proof/pad1948`,
 `run.sh` and `steps.txt`, every wait met): the attract menu opened over the ring with KISS THE RING
-on it; coins and Start started the game with it picked and the mode started on the first ball with
-its own music; three shots lit each Don and two hits brought each family down, the clip changing
-colour each time (`video now ktr_family_2.webm`); the fourth lit the ring and the scoop paid the
-total again and ended the mode. In a normal game (`steps_board.txt`) three of the game's own modes each lit
+on it; coins and Start started the game with it picked and the mode started with its opening (the
+office, the kiss, the ring and the four crests) and its own music; three shots lit each Don and two
+hits brought each family down behind its film clip, the screen changing colour each time; the
+fourth lit the ring; the scoop paid the total again and played the finale, the total counting up to
+941,000,000, the mode ending 12 s later and its total screen staying 2.5 s more. The game's
+see-through clips kept their transparency (libvpx). In a normal game (`steps_board.txt`) three of the game's own modes each lit
 their pane of the window, drawn over the game's screen, and `steps_music.txt` played one of the game's own
 sounds as the mode's music (`music = se_*`). `play.sh` opens the same preview with its window
 and sound, to play by hand. The same rules are played through by a stand-in host in
@@ -449,6 +472,18 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   folder from then on (`""`: none), in the form's `video_at` / `picture_at` box: a clip a phase. The frame pass makes
   the change. Set them in `start()`: the form's own are what a run starts with only until the code first changes them.
   `jm_sound` also plays a file named on the form's `sound_files` line.
+* **The stage** (API 5, PAD-1948), for a mode staged like one of the game's own. 12 **layers** (0 is drawn first)
+  each show one video or picture of the mode folder, over the mode's own video and picture: `jm_layer(layer, file,
+  JM_ONCE | JM_HOLD | JM_LOOP)` (a clip played once leaves its layer empty; `JM_HOLD` keeps its last frame),
+  `jm_layer_at(layer, x, y, w, h)` (percent of the screen; the picture keeps its shape, centred),
+  `jm_layer_move(..., ms)` glides it there, `jm_layer_fade(layer, percent, ms)`, `jm_layer_off`, `jm_layer_busy`.
+  A WebM with transparency shows what is under it: the runtime decodes VP8/VP9 with the game's libvpx decoders,
+  which keep it (FFmpeg's own drop it). 8 **text lines** in the game's fonts: `jm_text(line, text)`,
+  `jm_text_at`, `jm_text_look(line, "font_...", rgb)`, `jm_text_fade`, `jm_text_count(line, from, to, ms)` (a
+  number counting up, with commas), `jm_text_under(line, layer)` (a clip on that layer covers the text).
+  `jm_panel(0)` hides the form's panel. `jm_linger(ms)` from `end()` keeps the stage up after the mode: a total
+  screen. Cues by the clock go in `tick()` (ten a second) against `jm_ms()`. The checker reads every picture and
+  video file name in the code against the mode folder.
 
 **Every title that runs modes** has all of it, read off its own game program 2026-11-22 (`played` in
 its port report): Guns N' Roses and CHAKA's LE, Elton John, Godfather, Pirates, Wonka, Dialed In, The

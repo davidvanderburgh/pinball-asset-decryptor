@@ -16,22 +16,10 @@ multiball = 4 30
 seconds = 0
 shots = switch_l_ramp_made switch_u_loop_ramp_made switch_l_orbit_hi switch_r_orbit_hi switch_scoop
 points = 0
-sound_start = se_VO_GF_Narrator_KissTheRing1
-sound_end = se_Fanfare_WizardMode_Honor_PointsTally
 music = se_BG_WizardMode_KissTheRing
-coil_start = coil_knocker_1
-# The screen: JJP's own Kiss the Ring clip (one colour a family), our frame over its sides, and
-# the family, what to shoot and the mode total along the bottom.
-video = ktr_family_1.webm
-picture = ktr_frame.png
-panel_at = 24 76 52 22
-panel_color = 000000c0
-title_at = 2 6 96 40
-value_at = 20 52 60 42
-title_color = ffd478
-value_color = faf4d2
-font_title = font_player_menu_title
-font_value = font_jobs_mode_total_1
+# Its screen, sounds, lamps and shaker are staged by its code (kiss_the_ring.cpp), so the form's own
+# panel is off.
+panel = none
 # The stained-glass window, at the place JJP's own layout notes give it (67, 84): a pane takes its
 # colour once that mode is played.
 progress_picture = ktr_window.png

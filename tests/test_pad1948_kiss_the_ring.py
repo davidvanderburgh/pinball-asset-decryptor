@@ -72,16 +72,17 @@ def test_the_pack_names_only_files_and_keys_that_exist():
     assert {"kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png"} <= set(p["files"])
     assert "pack.cfg" not in p["files"] and "make_frame.py" not in p["files"]
     dsts = [d for d, _s, _h in p["from_game"]]
-    assert len(dsts) == len(set(dsts)) == 23             # 5 clips, the menu frame, the window, 16 panes
-    assert all(s.startswith("graphics/Attract Mode/Kiss the Ring Progress/") for _d, s, _h in p["from_game"])
+    assert len(dsts) == len(set(dsts)) == 52             # the ring's 5 colours, the opening, the families, the window's panes
+    assert all(s.startswith("graphics/") for _d, s, _h in p["from_game"])
+    assert sum(1 for _d, _s, h in p["from_game"] if h.startswith("cut ")) == 2       # the opening's two pieces
     assert sum(1 for _d, _s, h in p["from_game"] if h == "last_frame") == 16
     assert set(p["title"]) <= set(mm.TITLE_KEYS)
     port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
     for k, v in p["title"].items():
         if k.startswith("game_type_font"):
             assert v in port["fonts"], v
-    # nothing of JJP's is in the pack: its pictures are our frame alone
-    assert [f for f in p["files"] if f.endswith((".png", ".webm", ".wav", ".ogg"))] == ["ktr_frame.png"]
+    # nothing of JJP's is in the pack: its pictures are our frame and a black backdrop
+    assert sorted(f for f in p["files"] if f.endswith((".png", ".webm", ".wav", ".ogg"))) == ["ktr_black.png", "ktr_frame.png"]
 
 
 def test_adding_the_pack_takes_the_games_files_from_the_extract(packs, tmp_path, monkeypatch):
@@ -96,7 +97,7 @@ def test_adding_the_pack_takes_the_games_files_from_the_extract(packs, tmp_path,
     have = set(os.listdir(folder))
     assert {"kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png", "ktr_window.png", "ktr_menu.png",
             "ktr_ring.webm", "ktr_family_1.webm", "ktr_family_4.webm", "ktr_pane_01.png", "ktr_pane_16.png"} <= have
-    assert len(calls) == 17                               # 16 panes and the menu's frame; the rest are copies
+    assert len(calls) == 19                               # 16 panes, the menu's frame, the opening's two cuts; the rest are copies
     menu = next(c for c in calls if "overlay" in " ".join(c))
     assert os.path.join(PACK, "ktr_frame.png") in menu and menu[menu.index("-ss") + 1] == "1.5"
     assert all("libvpx-vp9" in c for c in calls if c is not menu)      # the decoder that keeps transparency
@@ -146,7 +147,7 @@ def test_a_pane_without_its_transparency_is_refused(packs, tmp_path, monkeypatch
     src.write_bytes(b"x")
     why = MP.make_from_game(str(src), str(tmp_path / "pane.png"), "last_frame", PACK, ffmpeg="ffmpeg")
     assert "transparency was lost" in why and not (tmp_path / "pane.png").exists()
-    assert "not last_frame or frame" in MP.make_from_game(str(src), str(tmp_path / "x.png"), "resize 2", PACK, "ffmpeg")
+    assert "is not last_frame, frame" in MP.make_from_game(str(src), str(tmp_path / "x.png"), "resize 2", PACK, "ffmpeg")
 
 
 def test_the_runtime_and_the_checker_know_the_new_keys_and_calls():
@@ -155,6 +156,10 @@ def test_the_runtime_and_the_checker_know_the_new_keys_and_calls():
     mm = _load("mkjjpmodes")
     for fn in ("jm_video", "jm_picture"):
         assert re.search(r"JMAPI void %s\(const char \*file\)" % fn, src) and "void %s(const char *file);" % fn in h
+    for fn in ("jm_layer", "jm_layer_off", "jm_layer_at", "jm_layer_move", "jm_layer_fade", "jm_layer_busy", "jm_text",
+               "jm_text_at", "jm_text_look", "jm_text_under", "jm_text_fade", "jm_text_count", "jm_panel", "jm_linger"):
+        assert re.search(r"JMAPI (?:void|int) %s\(" % fn, src) and re.search(r"(?:void|int) %s\(" % fn, h), fn
+    assert 'by_name("libvpx-vp9")' in src                      # a see-through clip keeps its transparency
     assert '!strncmp(m->music_file, "se_", 3)' in src          # music = se_*: the game's own, no file
     assert '!strcmp(k, "sound_files")' in src and '!strcmp(k, "progress_picture")' in src
     assert mm.KEYS["music"] == "sound_or_file" and mm.KEYS["sound_files"] == "sound_files"
@@ -181,7 +186,7 @@ def test_the_preview_swaps_names_and_takes_sounds_from_the_extract(tmp_path):
     pv = _load("jjppreview")
     modes = tmp_path / "modes"
     modes.mkdir()
-    for fn in ("kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png"):
+    for fn in ("kiss_the_ring.mode", "kiss_the_ring.cpp", "ktr_frame.png", "ktr_black.png"):
         shutil.copyfile(os.path.join(PACK, fn), str(modes / fn))
     (modes / "title.cfg").write_text("game = Godfather\nfont_title = font_cash_out_mode\n"
                                      "game_type_font_title = font_player_menu_title\n")
@@ -198,8 +203,9 @@ def test_the_preview_swaps_names_and_takes_sounds_from_the_extract(tmp_path):
     assert rc == 0
     mode = dict(l.split(" = ", 1) for l in (out / "kiss_the_ring.mode").read_text().splitlines()
                 if " = " in l and not l.startswith(("#", "progress =")))
-    assert mode["music"] == "BG_WizardMode_KissTheRing.ogg" and mode["sound_start"] == "VO_GF_Narrator_KissTheRing1.wav"
-    assert mode["font_title"] == "font_player_menu_title"            # a key is never taken for a name
+    assert mode["music"] == "BG_WizardMode_KissTheRing.ogg" and mode["panel"] == "none"
+    assert "VO_GF_Narrator_KissTheRing.wav" in mode["sound_files"].split()
+    assert '"font_player_menu_title"' in (out / "kiss_the_ring.cpp").read_text()    # its code's fonts are this game's
     assert "switch_vuk_center_scoop" in mode["shots"] and "Fanfare_WizardMode_KissTheRing_BadGuyHit_2.wav" in mode["sound_files"]
     code = (out / "kiss_the_ring.cpp").read_text()
     assert '"se_' not in code and '"switch_target_jam"' in code and "Godfather" in code
@@ -227,19 +233,34 @@ void jm_score(long long p) { total += p; printf("score %lld\n", p); }
 long long jm_total(void) { return total; }
 long jm_ms(void) { return ms; }
 void jm_end(void) { ended = 1; printf("end\n"); }
-void jm_title(const char *t) { printf("title %s\n", t); }
 int jm_sound(const char *n) { printf("sound %s\n", n); return 1; }
 int jm_lamp(const char *n, unsigned rgb, int f) { (void)n; (void)rgb; (void)f; return 1; }
 void jm_lamp_off(const char *n) { (void)n; }
+int jm_coil(const char *n, int t) { printf("coil %s %d\n", n, t); return 1; }
 int jm_multiball(int b, int s) { printf("multiball %d %d\n", b, s); return 1; }
-void jm_video(const char *f) { printf("video %s\n", f); }
+void jm_layer(int l, const char *f, int how) { printf("layer %d %s %d\n", l, f, how); }
+void jm_layer_off(int l) { printf("layer %d off\n", l); }
+void jm_layer_at(int l, float x, float y, float w, float h) { (void)l; (void)x; (void)y; (void)w; (void)h; }
+void jm_layer_move(int l, float x, float y, float w, float h, int t) { (void)x; (void)y; (void)w; (void)h; printf("move %d %d\n", l, t); }
+void jm_layer_fade(int l, int p, int t) { (void)l; (void)p; (void)t; }
+void jm_text(int l, const char *t) { if (*t) printf("text %d %s\n", l, t); }
+void jm_text_at(int l, float x, float y, float w, float h) { (void)l; (void)x; (void)y; (void)w; (void)h; }
+void jm_text_look(int l, const char *f, unsigned rgb) { (void)l; (void)f; (void)rgb; }
+void jm_text_under(int l, int layer) { (void)l; (void)layer; }
+void jm_text_fade(int l, int p, int t) { (void)l; (void)p; (void)t; }
+void jm_text_count(int l, long long a, long long b, int t) { if (t >= 4000) printf("count %d %lld %lld\n", l, a, b); }
+void jm_panel(int on) { printf("panel %d\n", on); }
+void jm_linger(int t) { printf("linger %d\n", t); }
 void jm_log(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); printf("\n"); }
 }
 int main(int argc, char **argv)
 {
     jm_mode_def->start();
     for (int i = 1; i < argc && !ended; i++) {
-        if (argv[i][0] == '+') { ms += atol(argv[i] + 1); continue; }
+        if (argv[i][0] == '+') {               /* time passes, a tick every 100 ms */
+            for (long n = atol(argv[i] + 1) / 100; n > 0 && !ended; n--) { ms += 100; jm_mode_def->tick(); }
+            continue;
+        }
         printf("> %s\n", argv[i]);
         if (jm_mode_def->shot(argv[i]) != JM_TAKEN) printf("NOT TAKEN\n");
     }
@@ -252,8 +273,10 @@ int main(int argc, char **argv)
 
 @pytest.mark.skipif(not (sys.platform.startswith("linux") and shutil.which("g++")), reason="needs g++ (Linux)")
 def test_the_rules_play_through_four_families_to_the_ring(tmp_path):
-    """Kiss the Ring's own C++, run by a stand-in for the runtime: three lit shots light a Don, two
-    hits bring a family down, four families light the ring, and the ring pays the total again."""
+    """Kiss the Ring's own C++, run by a stand-in for the runtime: the opening plays out by the
+    clock (or a shot skips it), three lit shots light a Don, two hits bring a family down with its
+    film clip, four families light the ring, the ring pays the total again, and the finale counts
+    the total up and ends the mode with its total screen left up."""
     (tmp_path / "host.cpp").write_text("#include <stdlib.h>\n" + HOST)
     exe = str(tmp_path / "ktr")
     subprocess.run(["g++", "-std=gnu++20", "-O1", "-I", os.path.join(RIG, "modes", "sdk"), "-o", exe,
@@ -265,32 +288,83 @@ def test_the_rules_play_through_four_families_to_the_ring(tmp_path):
     def play(*sw):
         return subprocess.run([exe] + list(sw), check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
 
-    out = play(ramp, ramp, "switch_l_sling_hi", don, loop, lo)
-    assert "title TATTAGLIA   3 SHOTS TO THE DON" in out and "video ktr_family_1.webm" in out
-    assert out.count("score 250000") == 1                 # the ramp again: made already, a small award
+    # the opening, left to play: the office, the kiss, the ring, the four families named, the first family
+    out = play("+9500")
+    order = ["panel 0", "layer 11 ktr_office.webm 1", "layer 11 ktr_kiss.webm 0", "layer 0 ktr_ring.webm 2",
+             "sound se_VO_GF_Narrator_KissTheRing", "layer 5 ktr_trophy_1.png", "layer 8 ktr_trophy_4.png",
+             "text 4 EARN THEIR RESPECT   TAKE DOWN EVERY DON", "move 5 700", "family 1 of 4: TATTAGLIA"]
+    at = [out.index(x) for x in order]
+    assert at == sorted(at), out
+    assert "one ball left" in out and "text 5 KISS THE RING" in out and "text 3 0 OF 4 FAMILIES DOWN" in out
+    assert "linger 7000" in out and "count 2 0 0" in out            # a loss shows its total too
+
+    # a shot made in the opening skips it, and counts
+    out = play("switch_l_sling_hi", ramp, ramp, don, loop, lo)
+    assert "family 1 of 4: TATTAGLIA" in out and "text 0 EARN THE RESPECT OF THE TATTAGLIA FAMILY" in out
+    assert "layer 0 ktr_family_1.webm 2" in out and "layer 3 ktr_make_3.webm 1" in out
+    assert out.index("layer 3 ktr_make_2.webm") < out.index("layer 3 ktr_make_1.webm") < out.index("ktr_takedown.webm")
     assert [int(x) for x in re.findall(r"^score (\d+)$", out, re.M)] == [2000000, 250000, 4000000, 6000000]
-    assert "Don TATTAGLIA is lit" in out and "sound se_VO_GF_Narrator_TheTattaglias_1" in out
-    assert "title HIT DON TATTAGLIA   2 TO GO" in out and "NOT TAKEN" not in out
+    assert "Don TATTAGLIA is lit" in out and "sound se_VO_GF_Narrator_TheTattagliaFamily_1" in out
+    assert "text 0 TAKE DOWN DON TATTAGLIA" in out and "NOT TAKEN" not in out
 
     one = [ramp, loop, lo, don, "+100", "dswitch_bad_guy", "+900", don]   # the Don's two switches: one hit
     out = play(*one)
     assert out.count("Don TATTAGLIA hit 1 of 2") == 1 and "the TATTAGLIA family is down" in out
     assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_1" in out
     assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_2" in out and "multiball 4 10" in out
-    assert "video ktr_family_2.webm" in out and "title CUNEO   3 SHOTS TO THE DON" in out
+    assert "layer 11 ktr_down_1.webm 0" in out and "coil coil_motor_shaker 500" in out
+    assert "layer 0 ktr_family_2.webm 2" in out and "text 0 EARN THE RESPECT OF THE CUNEO FAMILY" in out
 
     fam = [ramp, loop, ro, don, "+1000", don, "+1000"]
-    out = play(*(fam * 4 + [ramp, scoop, scoop]))
+    out = play(*(fam * 4 + [ramp, scoop, "+3000", ramp, "+11000", scoop]))
     assert out.count("family is down") == 4 and "all four families are down: the ring is lit" in out
     assert "sound se_VO_GF_Narrator_KissTheRing2" in out and "sound se_VO_GF_Narrator_KissTheRing3" in out
-    assert "video ktr_ring.webm" in out and "title KISS THE RING" in out
+    assert "layer 0 ktr_ring.webm 2" in out and "layer 3 ktr_scoop.webm 2" in out
     before = sum((2 + 4 + 6) * 1000000 * f + 10000000 * f + 25000000 * f for f in (1, 2, 3, 4))
     assert "KISSED THE RING: %d, mode total %d" % (before, 2 * before) in out
-    assert "sound se_VO_GF_Narrator_KissTheRingChampion1" in out and out.count("> " + scoop) == 1
-    assert "over (its code): WON, 4 of 4 families down" in out and out.strip().endswith("total %d" % (2 * before))
+    # the finale: the kiss, the window and the title, the total counted up, the champion's lines, the end
+    order = ["KISSED THE RING", "layer 0 ktr_window.webm 2", "text 5 THE RING IS YOURS",
+             "sound se_VO_GF_Narrator_KissTheRingChampion1", "> " + ramp, "score 500000",    # a tribute shot
+             "count 2 %d %d" % (before, 2 * before + 500000), "sound se_Fanfare_WizardMode_Honor_PointsTally",
+             "sound se_VO_GF_Narrator_TheGrandChampionWellDone", "end", "over (its code): WON, 4 of 4 families down",
+             "linger 2500"]
+    at = [out.index(x, out.index("KISSED THE RING")) for x in order]
+    assert at == sorted(at), out
+    assert out.count("> " + scoop) == 1 and out.strip().endswith("total %d" % (2 * before + 500000))
     port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
-    names = set(re.findall(r'"((?:d?switch|lp|ls|se)_[A-Za-z0-9_]+)"', open(os.path.join(PACK, "kiss_the_ring.cpp")).read()))
-    assert names <= set(port["switches"]) | set(port["lamps"]) | set(port["lamp_groups"]) | set(port["sounds"])
+    src = open(os.path.join(PACK, "kiss_the_ring.cpp")).read()
+    names = set(re.findall(r'"((?:d?switch|lp|ls|se|coil|font)_[A-Za-z0-9_]+)"', src))
+    coils = {c["symbol"] for c in port["coils"] if c.get("pulse")}
+    assert names <= (set(port["switches"]) | set(port["lamps"]) | set(port["lamp_groups"]) | set(port["sounds"])
+                     | coils | set(port["fonts"]))
+    # every file its code shows is one the pack makes or carries
+    made = {l.split(" = ")[1].split(" | ")[0] for l in open(os.path.join(PACK, "pack.cfg"), encoding="utf-8")
+            if l.startswith("from_game")} | set(os.listdir(PACK))
+    assert set(re.findall(r'"(ktr_[a-z0-9_]+\.(?:webm|png))"', src)) <= made
+
+
+def test_a_piece_of_a_clip_is_cut_with_ffmpeg(tmp_path, monkeypatch):
+    """`cut <from> <seconds> [slow <times>] [top <percent>]`: a pack takes a piece of one of the
+    game's clips as a clip of its own."""
+    from pinball_decryptor.plugins.jjp import mode_packs as MP
+    assert MP._cut_words("cut 0.3 0.85 slow 2.6".split()) == {"slow": 2.6, "top": 100.0}
+    assert MP._cut_words("cut 3.05 0.65 slow 1.8 top 62".split()) == {"slow": 1.8, "top": 62.0}
+    for bad in ("cut 1", "cut 1 0", "cut 1 2 slow", "cut 1 2 fast 2", "cut 1 2 top 5", "cut x 2"):
+        assert MP._cut_words(bad.split()) is None, bad
+    seen = []
+
+    def run(argv):
+        seen.append(argv)
+        open(argv[-1], "wb").write(b"webm")
+        return 0, ""
+    monkeypatch.setattr(MP, "_run", run)
+    dst = str(tmp_path / "piece.webm")
+    assert MP.make_from_game("in.webm", dst, "cut 3.05 0.65 slow 1.8 top 62", str(tmp_path), ffmpeg="ffmpeg") == ""
+    argv = seen[0]
+    assert argv[argv.index("-ss") + 1] == "3.05" and argv[argv.index("-t") + 1] == "0.65"
+    assert "setpts=1.8*PTS" in argv[argv.index("-vf") + 1] and "crop=iw:ih*0.62:0:0" in argv[argv.index("-vf") + 1]
+    assert open(dst, "rb").read() == b"webm" and "libvpx-vp9" in argv
+    assert "cut <from>" in MP.make_from_game("in.webm", dst, "cut 1", str(tmp_path), ffmpeg="ffmpeg")
 
 
 def test_the_modes_tab_offers_the_pack_on_godfather_and_adds_it(tmp_path, monkeypatch):

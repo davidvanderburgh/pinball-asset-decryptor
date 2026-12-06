@@ -562,8 +562,8 @@ def check_value(kind, v, port=None):
     if kind == "int":
         return None if _INT.match(v) else "must be a whole number"
     if kind == "sound_files":     # PAD-1948: sound files of the mode folder its code plays (jm_sound)
-        if len(words) > 24:
-            return "takes up to 24 files"
+        if len(words) > 48:
+            return "takes up to 48 files"
         bad = [w for w in words if not is_sound_file(w) or "/" in w or "\\" in w]
         return ("must be sound files in the mode folder (.%s): %s" % (", .".join(MEDIA_EXTS["sound_file"]), " ".join(bad))) if bad else None
     if kind == "sound_or_file":
@@ -906,8 +906,9 @@ def check_modes(mode_dir, port=None):
 CODE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 #: string literals in a mode's C++ that name the game's things, by prefix -> (what, port check)
 _CODE_LITERAL = re.compile(r'"((?:switch|dswitch|coil|lp|ls|se)_[A-Za-z0-9_]+)"')
-#: a picture or video its code shows (jm_picture / jm_video, PAD-1948): a file of the mode folder
-_CODE_MEDIA = re.compile(r'jm_(?:picture|video)\(\s*"([^"]+)"')
+#: a picture or video its code shows (jm_picture / jm_video / jm_layer, PAD-1948): a file of the mode folder
+_CODE_MEDIA_NAME = re.compile(r'"([^"\/\s]+\.(?:webm|mp4|png|jpg|jpeg))"', re.I)
+_CODE_MEDIA = re.compile(r'(?:jm_(?:picture|video)\(\s*|jm_layer\(\s*\w+\s*,\s*)"([^"]+)"')
 
 
 def code_source(mode_dir, code):
@@ -953,7 +954,8 @@ def code_problems(mode_dir, fn, code, port, shot_switches):
             p = check_value("sound", name, port)
         if p:
             out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
-    for name in sorted(set(_CODE_MEDIA.findall(src or ""))):
+    # ...and any file it names by a picture's or a video's ending, wherever its code keeps the name
+    for name in sorted(set(_CODE_MEDIA.findall(src or "")) | set(_CODE_MEDIA_NAME.findall(src or ""))):
         if media_kind(name) not in ("picture_file", "video_file") or "/" in name or "\\" in name:
             out.append("%s: %s.cpp shows %s: must be a picture or video file in the mode folder" % (fn, code, name))
         elif not os.path.isfile(os.path.join(mode_dir, name)):

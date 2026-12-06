@@ -120,6 +120,23 @@ def _has_alpha(png):
         return False
 
 
+def _cut_words(words):
+    """The numbers of a ``cut <from> <seconds> [slow <times>] [top <percent>]`` recipe, or None."""
+    try:
+        if len(words) < 3 or len(words) % 2 == 0 or float(words[1]) < 0 or float(words[2]) <= 0:
+            return None
+        opts = {"slow": 1.0, "top": 100.0}
+        for k, v in zip(words[3::2], words[4::2]):
+            if k not in opts:
+                return None
+            opts[k] = float(v)
+        if not (0.25 <= opts["slow"] <= 8 and 10 <= opts["top"] <= 100):
+            return None
+        return opts
+    except ValueError:
+        return None
+
+
 def make_from_game(src, dst, how, pack_folder, ffmpeg=None):
     """One from_game line: *src* (the game's file) -> *dst* in the mode folder.  Returns a problem
     line, or "" when it is there."""
@@ -146,8 +163,23 @@ def make_from_game(src, dst, how, pack_folder, ffmpeg=None):
                 return "the pack has no %s to lay over it" % words[3]
             argv += ["-i", over, "-filter_complex", "[0:v][1:v]overlay"]
         rc, out = _run(argv + ["-frames:v", "1", tmp])
+    elif words[0] == "cut" and _cut_words(words):
+        # a piece of a clip, as a clip of its own: cut <from s> <seconds> [slow <times>] [top <percent>]
+        opts = _cut_words(words)
+        tmp = dst + ".tmp.webm"
+        vf = []
+        if opts["slow"] != 1:
+            vf.append("setpts=%g*PTS" % opts["slow"])
+        if opts["top"] < 100:                   # its top part only, back at the clip's own size
+            vf.append("crop=iw:ih*%g:0:0,scale=iw:ih/%g" % (opts["top"] / 100.0, opts["top"] / 100.0))
+        argv = [ff, "-y", "-v", "error", "-ss", words[1], "-t", words[2], "-i", src, "-an"]
+        if vf:
+            argv += ["-vf", ",".join(vf)]
+        rc, out = _run(argv + ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "good",
+                               "-cpu-used", "4", "-row-mt", "1", "-pix_fmt", "yuv420p", tmp])
     else:
-        return "pack.cfg: how \"%s\" is not last_frame or frame <seconds> [over <picture>]" % how
+        return ("pack.cfg: how \"%s\" is not last_frame, frame <seconds> [over <picture>] or "
+                "cut <from> <seconds> [slow <times>] [top <percent>]" % how)
     if rc != 0 or not os.path.isfile(tmp):
         if os.path.isfile(tmp):
             os.remove(tmp)

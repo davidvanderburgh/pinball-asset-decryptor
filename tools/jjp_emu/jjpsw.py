@@ -93,7 +93,7 @@ instead made every level below about half look the same flat near-black blob,
 so a fading lamp did not appear to fade at all.  Tk has no alpha, so the blend
 is done against the photo's own pixels - see ``MatrixUI._lamp_paint``.
 
-The per-lamp byte mapping is still PROVISIONAL - see ``MatrixUI.led_rgb``.
+The per-lamp byte mapping is proven from the game's render code - see ``MatrixUI.led_rgb``.
 
 COILS
 -----
@@ -117,6 +117,7 @@ from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpball                                                   # noqa: E402
+from jjpdevices import lamp_colour                               # noqa: E402
 
 
 def rig_use(what):
@@ -192,7 +193,7 @@ def shm_layout(header=None):
             'JJP_LED_PAYLOAD', 'JJP_SHM_MAGIC')
     out = {}
     for key in want:
-        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)', text, re.M)
+        m = re.search(rf'^#define\s+{key}\s+(0x[0-9a-fA-F]+|\d+)u?\b', text, re.M)
         if m:
             out[key] = int(m.group(1), 0)
     m = re.search(r'enum\s*\{(.*?)\}', text, re.S)
@@ -240,10 +241,15 @@ OFF_OUT_CHANGES = OFF_OUT + BOARD_COUNT * FRAME_LEN
 OFF_OUT_RISE = OFF_OUT_CHANGES + BOARD_COUNT * 4
 OFF_READ_COUNT = OFF_OUT_RISE + BOARD_COUNT * FRAME_LEN * 8
 OFF_WRITE_COUNT = OFF_READ_COUNT + 4
-# JJP4: per-page LED counters, then the last frame of each page.
-OFF_LED_PAGE_COUNT = OFF_WRITE_COUNT + 4
-OFF_LED_PAGES = OFF_LED_PAGE_COUNT + BOARD_COUNT * LED_PAGES * 4
-SHM_SIZE = OFF_LED_PAGES + BOARD_COUNT * LED_PAGES * FRAME_LEN
+# The JJP4 fields after write_count (per-bit timing, unit rows, the
+# recording ring) are laid out in jjpblock.py, the tkinter-free twin.
+import jjpblock                                                  # noqa: E402
+assert jjpblock.OFF_WRITE_COUNT == OFF_WRITE_COUNT
+SHM_SIZE = jjpblock.SHM_SIZE
+# JJP5: per-page LED counters, then the last frame of each page.
+OFF_LED_PAGE_COUNT = jjpblock.OFF_LED_PAGE_COUNT
+OFF_LED_PAGES = jjpblock.OFF_LED_PAGES
+assert jjpblock.LED_PAGES == LED_PAGES
 
 
 def direct_byte(fb):
@@ -363,7 +369,7 @@ class SwitchShm:
         return int.from_bytes(self.map[OFF_MAGIC:OFF_MAGIC + 4], 'little')
 
     def led_page_count(self, board, page):
-        """How many times the game has written this LED page (JJP4; wraps)."""
+        """How many times the game has written this LED page (JJP5; wraps)."""
         o = OFF_LED_PAGE_COUNT + (board * LED_PAGES + page) * 4
         return int.from_bytes(self.map[o:o + 4], 'little')
 
@@ -375,7 +381,7 @@ class SwitchShm:
     def led_pages(self):
         """Every LED page the game has written: {(board, page_id): payload}.
 
-        The shim keeps the last frame of each page (JJP4), so this is the whole
+        The shim keeps the last frame of each page (JJP5), so this is the whole
         LED state from one read, keyed exactly as the UI has always keyed its
         own accumulated pages (page_id = 0x80 | page).  Empty when the block was
         made by an older shim, which keeps only one frame per board; the caller
@@ -1154,14 +1160,14 @@ class MatrixUI:
 
         Decoded from a live capture (~650 writes/s): the LED board writes 64-byte
         PAGES, byte 63 is the page id (0x80|page, ~11 pages) and bytes 0..62 the
-        payload (RGB, full scale 0x80).  Since JJP4 the shim keeps the last
+        payload (RGB, full scale 0x80).  Since JJP5 the shim keeps the last
         frame of every page and they are all read in one go; against an older
         shim, which keeps only the LAST frame, the UI still accumulates them -
         one page per poll - keyed by (board, page_id).  ~11 pages x 63 bytes is enough room for 216 RGB lamps.
         """
         pages = self.shm.led_pages() if hasattr(self.shm, 'led_pages') else {}
         if pages:
-            # JJP4: the shim kept every page, so take them all at once.
+            # JJP5: the shim kept every page, so take them all at once.
             self._led_pages.update(pages)
         else:
             for b in LED_BOARDS:
@@ -1195,20 +1201,29 @@ class MatrixUI:
         first triplet of page 0x80), pages run in id order, 21 triplets each.
         A single-colour lamp (kind 1, 2 or 4) uses one byte of its triplet, the
         same intensity for any colour, so it is drawn white.
+
+        PAD-1929: which bytes hold R, G and B is the record's colour_bytes
+        (devices.json carries no lamp kind), else the kind's rule.  Kinds 16
+        and 23 are wired G, R, B.  A kind 8 lamp's byte is on a LilyPad board,
+        not in these pages, so it is drawn dark rather than from a neighbour.
         """
         if not buf:
             return 0, 0, 0
         n = len(buf)
         lamp = self.lamps[i]
+        if lamp.get('board') == 'lilypad':
+            return 0, 0, 0
+        used = lamp.get('colour_bytes')
+        if not used:
+            used = lamp_colour(lamp.get('lamp_kind'))[1]
+        if not used:
+            return 0, 0, 0
         chan = lamp.get('channel') or lamp['index']
         base = ((chan - 1) * 3) % n
-        mono = {1: 0, 2: 1, 4: 2}.get((lamp.get('lamp_kind') or 7) & 0x1f)
-        if mono is not None:
-            v = led_level(buf[(base + mono) % n])
+        if len(used) == 1:
+            v = led_level(buf[(base + used[0]) % n])
             return v, v, v
-        return (led_level(buf[base]),
-                led_level(buf[(base + 1) % n]),
-                led_level(buf[(base + 2) % n]))
+        return tuple(led_level(buf[(base + b) % n]) for b in used)
 
     def _lamp_paint(self, i, buf):
         """The colour to actually DRAW for lamp i - brightness as opacity.

@@ -98,10 +98,21 @@ def test_every_part_of_the_car_counts(t):
     assert home["clone"] == "car" and home["at"] == [490.4, 386.6]
     assert home["fields"] == {"CLDR": 1, "TVIS": 0, "ISTO": 0, "HTEV": 1}   # where the car sits
     sw = m["switches"]["PadCarHome"]
-    assert sw["id"] == 77 and "Fx_crash3" in sw["also"]
+    # Mike: "without the ability to register shots in the home position, you
+    # can't advance these red car lights". The LE's game counts a hit on the
+    # parked car on CAR BACK OPTO (79): on the rig a 79 hit scored 175,000 and
+    # sent the car out, while 77 or 78 at home only made the game jab the car.
+    assert sw["id"] == (79 if t == "john_wick_le" else 77) and "Fx_crash3" in sw["also"]
+    assert sw["name"].startswith("CAR BACK OPTO" if t == "john_wick_le" else "CAR HIT OPTO")
+    face = m["switches"]["Target11"]
+    assert face["id"] == (79 if t == "john_wick_le" else 77)
+    # out, the LE's car counts on CAR FRONT OPTO (77: 425,000 and Helipad Showdown lit)
+    if t == "john_wick_le":
+        assert m["switches"]["PadCarOut"]["id"] == m["switches"]["PadCarHit"]["id"] == 77
     assert "Sub PadCarHome_Hit" in marks(m)
     if t == "john_wick_le":   # it gives way to the out copy while the car is out
         assert "PadCarHome.Collidable = Not outside" in sub(m["extra_vbs"], "PadCarTimer_Timer")
+        assert "Target11.Collidable = Not outside" in sub(m["extra_vbs"], "PadCarTimer_Timer")
 
 
 @pytest.mark.parametrize("t", ["john_wick_le", "john_wick_pro"])

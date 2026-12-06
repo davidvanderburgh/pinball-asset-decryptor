@@ -118,6 +118,10 @@ wsl -u root -- bash tools/jjp_emu/unjail.sh     # tear the jail down
 
 `padpath.sh` owns every path. Nothing else may hard-code one.
 
+What the game sends each board (coils, flippers, motors, steppers, LilyPads),
+how to read a coil's pulse or hold out of the block, and how to record a
+session and replay it: [DEVICES.md](DEVICES.md).
+
 ## The key on another PC (USB/IP, PAD-529)
 
 The key can stay plugged into one always-on PC (the *key server*) that shares

@@ -3959,17 +3959,21 @@ def test_the_john_wick_maps_split_at_the_les_mechs():
     assert pro["switches"]["PadCarHit"]["name"].startswith("CAR HIT OPTO")
     assert le["switches"]["PadCarHit"]["name"].startswith("CAR FRONT OPTO")
     assert pro["switches"]["PadCarHit"]["id"] == le["switches"]["PadCarHit"]["id"] == 77
-    # PAD-1904: the whole car counts on both, under each machine's name for switch 77
+    # PAD-1904: the whole car counts on both: the Pro's on CAR HIT OPTO (77), the
+    # LE's parked car on CAR BACK OPTO (79), the switch its game counts it on
     assert pro["switches"]["PadCarHome"]["name"].startswith("CAR HIT OPTO")
-    assert le["switches"]["PadCarHome"]["name"].startswith("CAR FRONT OPTO")
-    assert pro["switches"]["PadCarHome"]["id"] == le["switches"]["PadCarHome"]["id"] == 77
+    assert le["switches"]["PadCarHome"]["name"].startswith("CAR BACK OPTO")
+    assert pro["switches"]["PadCarHome"]["id"] == 77 and le["switches"]["PadCarHome"]["id"] == 79
     assert "CapTrigger1" not in pro["switches"] and "CapTrigger1" not in le["switches"],         "the captive ball top right is the table's own, not the Continental"
-    assert pro["retrofit_triggers"] == le["retrofit_triggers"]
+    # PAD-1904: the LE's nose trigger sits just in front of its solid parked car
+    same = {k: v for k, v in pro["retrofit_triggers"].items() if k != "PadCarHit"}
+    assert same == {k: v for k, v in le["retrofit_triggers"].items() if k != "PadCarHit"}
     # PAD-1904: only the LE's car swings out, so only it has the solid copy
     assert set(le["switches"]) == set(pro["switches"]) | {"PadCarOut"}
     # PAD-1767: the standup in front of the car is a car hit on the Pro too
-    assert pro["switches"]["Target11"]["id"] == le["switches"]["Target11"]["id"] == 77
+    assert pro["switches"]["Target11"]["id"] == 77 and le["switches"]["Target11"]["id"] == 79
     assert pro["switches"]["Target11"]["name"].startswith("CAR HIT OPTO")
+    assert le["switches"]["Target11"]["name"].startswith("CAR BACK OPTO")
     # the same three kickers on the machine's coils; the lock is the LE's
     assert sorted(k for k in pro["saucers"] if k != "_") == ["Krampcoude", "PyramidKicker"]
     lock = le["saucers"]["Karche"]
@@ -9541,33 +9545,45 @@ TMNT_TABLE = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "virtu
                           "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d.vpx")
 
 
-def test_tmnt_ramp_signs_light_their_training_and_glider_panels():
+def test_tmnt_ramp_sign_domes_flash_for_training_and_glider():
     # PAD-1914 (Mike): the game lights LEFT/RIGHT RAMP TRAINING (9/49, 9/62) on
-    # both cards, and the LE also LEFT/RIGHT RAMP GLIDER (9/50, 9/63). On the
-    # machine those LEDs light the ramp signs. PAD-1868 put bulbs on the ramp
-    # floors instead, and the signs stayed dark through every Training mode.
-    # Each LED now shows a lit copy of its half of the sign (Primitive001 the
-    # left, Primitive011 the right): TRAINING the red top of the picture,
-    # GLIDER the blue bottom. The Pro card has no glider at all (no glider
-    # LEDs, servo or lock), so its map has no glider panels.
-    want = {"turtles_pro": {"PadSignTrainingLeft": 1949, "PadSignTrainingRight": 1962},
-            "turtles_le": {"PadSignTrainingLeft": 1949, "PadSignTrainingRight": 1962,
-                           "PadSignGliderLeft": 1950, "PadSignGliderRight": 1963}}
-    for title, panels in want.items():
-        out, m = _tmnt_patch(title, "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub" + chr(10))
-        tm = pytest.importorskip("patch_turtles_le")
-        assert tm.RAMP_MARK in out, title
-        assert "Sub PadLitOverlay(nr, obj)" in out, title
+    # both cards, and the LE also LEFT/RIGHT RAMP GLIDER (9/50, 9/63). Each ramp
+    # sign carries two domes: a clear one by TRAINING (Flasherlit6 on the left
+    # sign, Flasherlit9 on the right) and a purple one by COLLECT GLIDER VALUE
+    # (Flasherlit7, Flasherlit8). v1.720.14 lit the sign's TRAINING half, and
+    # Mike wanted the dome beside it lit instead. The clear domes now flash with
+    # TRAINING, and on the LE the purple ones with GLIDER. The Pro card has no
+    # glider at all, so its purple domes keep their ramp flashes. Each dome's
+    # block reads two old numbers; the other one keeps the flash it had. The
+    # table's own flash barely shows on a clear dome, so each clear dome also
+    # gets a glowing copy (lit_overlays) shown while its TRAINING LED is lit.
+    src = chr(10).join([
+        "Sub LampFlasher()",
+        "If LampState (22) = 1 Or LampState (40) = 1 Then", "flasher19.state = 1", "End If",
+        "If LampState (39) = 1 Or LampState (24) = 1 Then", "flasher20.state = 1", "End If",
+        "If LampState (32) = 1 Or LampState (23) = 1 Then", "flasher17.state = 1", "End If",
+        "If LampState (21) = 1 Or LampState (31) = 1 Then", "flasher18.state = 1", "End If",
+        "End Sub", "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub", ""])
+    want = {"turtles_pro": {"flasher20": (1962, 0), "flasher17": (1949, 1807),
+                            "flasher19": (1839, 1839), "flasher18": (1930, 1930)},
+            "turtles_le": {"flasher20": (1962, 1863), "flasher17": (1949, 1807),
+                           "flasher19": (1963, 1839), "flasher18": (1950, 1930)}}
+    tm = pytest.importorskip("patch_turtles_le")
+    for title, domes in want.items():
+        out, m = _tmnt_patch(title, src)
+        assert tm.DOME_MARK in out and tm.RAMP_MARK not in out, title
         over = {k: v for k, v in m["lit_overlays"].items() if not k.startswith("_")}
-        assert set(over) == set(panels), title
+        assert {k: (v["clone"], v["uv"]) for k, v in over.items()} == {
+            "PadDomeTrainingLeft": ("Flasherlit6", [0.0, 0.0, 1.0, 1.0]),
+            "PadDomeTrainingRight": ("Flasherlit9", [0.0, 0.0, 1.0, 1.0])}, title
+        lamp = tm.gen_lamp_lines(m)
+        for name, num in (("PadDomeTrainingLeft", 1949), ("PadDomeTrainingRight", 1962)):
+            assert [x for x in lamp if x.startswith("	PadLitOverlay %d, %s    ' " % (num, name))], (title, name)
+        lines = [x.strip() for x in out.splitlines()]
+        for light, (a, b) in domes.items():
+            k = lines.index("%s.state = 1" % light)
+            assert lines[k - 1].replace(" ", "") == "IfLampState(%d)=1OrLampState(%d)=1Then" % (a, b), (title, light, lines[k - 1])
         assert not [k for k in m["retrofit_lights"]["lights"] if k.startswith("PadRamp")], title
-        lines = tm.gen_lamp_lines(m)
-        for name, num in panels.items():
-            assert [x for x in lines if x.startswith("\tPadLitOverlay %d, %s    ' " % (num, name))], (title, name)
-            v = over[name]
-            assert v["clone"] == ("Primitive001" if name.endswith("Left") else "Primitive011")
-            u0, v0, u1, v1 = v["uv"]
-            assert (v0, v1) == ((0.0, 0.47) if "Training" in name else (0.47, 1.0)), name
         assert not [x for x in m["unmapped"]["stern_leds_without_light"] if "RAMP" in x], title
     pro = json.load(open(os.path.join(VPX, "turtles_pro.vpxmap.json"), encoding="utf-8"))
     assert not [c for c in pro["unmapped"]["coils_without_object"] if "GLIDER" in c]
@@ -9586,6 +9602,13 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
     import zlib
     t = vf.VpxTable(TMNT_TABLE)
     m = json.load(open(os.path.join(VPX, "turtles_le.vpxmap.json"), encoding="utf-8"))
+    # the TMNT maps light the signs' domes now; the overlay tool stays, proven
+    # here on the panels v1.720.14 shipped
+    m["lit_overlays"].update({
+        "PadSignTrainingLeft": {"leds": [[9, 49]], "name": "T", "clone": "Primitive001", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
+        "PadSignTrainingRight": {"leds": [[9, 62]], "name": "T", "clone": "Primitive011", "uv": [0.0, 0.0, 1.0, 0.47], "lift": 0.05},
+        "PadSignGliderLeft": {"leds": [[9, 50]], "name": "G", "clone": "Primitive001", "uv": [0.0, 0.47, 1.0, 1.0], "lift": 0.05},
+        "PadSignGliderRight": {"leds": [[9, 63]], "name": "G", "clone": "Primitive011", "uv": [0.0, 0.47, 1.0, 1.0], "lift": 0.05}})
 
     def mesh(f):
         nv = struct.unpack("<I", f["M3VN"])[0]
@@ -9607,6 +9630,23 @@ def test_tmnt_real_table_sign_panels_sit_on_their_signs():
         if name.startswith("PadSign"):
             got[name] = {tag: p for tag, p, _ in vf.item_records(data, 4)}
     assert rep == [] and len(got) == 4, (rep, sorted(got))
+    # the clear domes' glows (the maps' own entries): the whole dome, not static
+    domes = {}
+    for data in t.items:
+        if t.item_info(data)[1] in ("Flasherlit6", "Flasherlit9"):
+            f = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+            domes[t.item_info(data)[1]] = (f, len(mesh(f)[0]))
+    glow = {}
+    for data in tm.retrofit_items(t, m, []):
+        if t.item_info(data)[1].startswith("PadDome"):
+            glow[t.item_info(data)[1]] = {tag: p for tag, p, _ in vf.item_records(data, 4)}
+    assert sorted(glow) == ["PadDomeTrainingLeft", "PadDomeTrainingRight"], sorted(glow)
+    for name, f in glow.items():
+        src, nverts = domes[m["lit_overlays"][name]["clone"]]
+        assert f["VPOS"] == src["VPOS"] and f["IMAG"] == src["IMAG"], name
+        for tag, want in (("TVIS", 0), ("ADDB", 1), ("CLDR", 0), ("STRE", 0)):
+            assert struct.unpack("<i", f[tag])[0] == want, (name, tag)
+        assert len(mesh(f)[0]) >= nverts, name
     for name, f in got.items():
         v = m["lit_overlays"][name]
         src, sverts = signs[v["clone"]]

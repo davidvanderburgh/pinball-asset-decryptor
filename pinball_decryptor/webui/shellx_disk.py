@@ -17,7 +17,7 @@ import os
 import sys
 import threading
 
-from ..core import space_keeper
+from ..core import disk_warning, space_keeper
 from . import compat
 from .rpc import rpc
 from .shellx_common import fmt_binary as _fmt
@@ -107,6 +107,15 @@ RECLAIM_SHORT = ("Compacts the disks so the room they no longer use goes "
                  "app also does this by itself, when you close it or leave "
                  "the PC alone.")
 NO_ADMIN = "None of these need Administrator."
+WARN_NOTE = ("PAD shows a warning each time its disk space passes another "
+             "step. Steps are 1 to 999 GiB.")
+
+
+def disk_warn_detail(lvl, step):
+    return ("That is over %d GiB. Manage disk space shows where it went and "
+            "frees what PAD can make again. If you dismiss this, the next "
+            "warning comes at %d GiB. You can turn the warning off in "
+            "Manage disk space." % (lvl, lvl + step))
 #: PAD-1753: David, of a Linux disk with 94 GiB in use of which the window
 #: listed 70: "I don't want any hidden files taking up space."
 INSIDE_HEAD = "What is inside the app's Linux"
@@ -301,12 +310,13 @@ class DiskMixin:
 
         def _worker():
             self._keeper_run()
-            count, total = 0, 0
+            count, total, temp = 0, 0, 0
             try:
                 from ..core import host_temp
                 for e in host_temp.scan():
                     count += 1
                     total += e["size"]
+                    temp += e["size"]
             except Exception:                           # noqa: BLE001
                 pass
             try:
@@ -317,13 +327,14 @@ class DiskMixin:
                         total += e["size"]
             except Exception:                           # noqa: BLE001
                 pass
+            used = disk_warning.used_bytes(temp)
             self.ctx.loop.post(self.apply_disk_badge, count, total,
-                               _low_drives())
+                               _low_drives(), used)
 
         threading.Thread(target=_worker, name="pad-shellx-diskbadge",
                          daemon=True).start()
 
-    def apply_disk_badge(self, count, total, low=None):
+    def apply_disk_badge(self, count, total, low=None, used=None):
         self.disk_badge_suffix = ("⚠ %s" % _fmt(total)) if count > 0 else ""
         if low:
             # PAD-1708: a drive running out under the app's disks comes
@@ -342,6 +353,69 @@ class DiskMixin:
                         pass
         self.set(disk_badge=self.disk_badge_suffix)
         self.publish_settings_items()
+        if used is not None:
+            self.disk_warn_check(used)
+
+    # ------------------------------------------------------------------
+    # DragonRR (2026-12-05): "when PAD is using 50Gb or more then it should
+    # pop up a warning which the user can dismiss or take them to manage
+    # disk space ... If the user dismisses the warning, warn them again in
+    # 50gb steps."  core/disk_warning keeps the choice and the levels.
+    # ------------------------------------------------------------------
+    def disk_warn_check(self, used):
+        """After a badge check: ask when a new step is passed.  The question
+        waits on a worker thread so the app runs on underneath it."""
+        self._disk_used = used
+        disk_warning.settle(used)
+        lvl = disk_warning.due(used)
+        if not lvl or getattr(self, "_warn_open", False):
+            return False
+        self._warn_open = True
+        threading.Thread(target=self._disk_warn_ask, args=(used, lvl),
+                         name="pad-shellx-diskwarn", daemon=True).start()
+        return True
+
+    def _disk_warn_ask(self, used, lvl):
+        try:
+            answer = self.ctx.dialogs.message(
+                "warning", "PAD is using a lot of disk space",
+                "PAD is using %s of this PC's disk space." % disk_warning.gb_text(used),
+                [{"id": "manage", "label": "Manage disk space…",
+                  "style": "primary"},
+                 {"id": "dismiss", "label": "Dismiss"}],
+                default="manage",
+                detail=disk_warn_detail(lvl, disk_warning.step_gb()))
+        except Exception:                               # noqa: BLE001
+            # the app closing under the question: ask again next time
+            log.exception("disk space warning")
+            answer = "unanswered"
+        finally:
+            self._warn_open = False
+        # any answer (closing the box too) counts as seen: the next warning
+        # waits for the next step
+        if answer != "unanswered":
+            disk_warning.dismiss(lvl)
+        if answer == "manage":
+            self.ctx.loop.post(lambda: self._open_dialog("disk_space"))
+        return answer
+
+    @rpc
+    def disk_warn_set(self, on=None, step=None):
+        """The warning's switch and step box (Manage disk space, and the
+        switch in Settings).  Returns the view's warn fields; a step that is
+        not 1-999 is refused (the box shows the saved step again)."""
+        if on is not None:
+            disk_warning.set_enabled(bool(on))
+        if step is not None:
+            disk_warning.set_step(step)
+        self._disk_view(**self._warn_fields())
+        self.publish_settings_items()
+        return self._warn_fields()
+
+    def _warn_fields(self):
+        return {"warn_on": disk_warning.enabled(),
+                "warn_step": disk_warning.step_gb(),
+                "warn_note": WARN_NOTE}
 
     # ------------------------------------------------------------------
     # the window
@@ -379,6 +453,7 @@ class DiskMixin:
                      "auto_summary": space_keeper.summary(),
                      "can_tidy": False,
                      "auto_on": space_keeper.auto_enabled(),
+                     **self._warn_fields(),
                      "resize_note": RESIZE_NOTE, "reclaim_note": RECLAIM_NOTE,
                      "move_note": MOVE_NOTE, "move_where": "",
                      "bars": [

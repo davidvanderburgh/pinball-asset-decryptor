@@ -19,8 +19,9 @@ Two facts, both measured on Wonka 03.03 against its own symbols:
   five device tables at exactly their symbol addresses, among ~40 runs.
 * What a run holds is decided LIVE, by the objects it points at.  Each device
   type has a signature no other object shares (see ``is_switch`` and friends):
-  a Switch carries the 0x3c3c default at offset 48, a valid frame byte/bit at
-  60/61 and a name pointer at 8; a Coil a name at 8, a pulse length at 16 and
+  a Switch carries its debounce pair at 48/49 (a setting at 49, never 0, and
+  the game's running count at 48) with zeroes at 50/51, a valid frame
+  byte/bit at 60/61 and a name pointer at 8; a Coil a name at 8, a pulse length at 16 and
   a frame byte/bit at 36/37; a Lamp a name at 48 and its inch position stored
   twice (8/12 and again at 32/36).
 
@@ -31,6 +32,29 @@ type (``coil_table`` and ``hook_coil_override_table``; ``hook_lamp_table`` and
 a dozen lamp-string subsets), and a merged run can carry a stray pointer past
 its table's end.  With symbols, the same union is taken over the named tables,
 so the two paths must agree exactly - that is the proof (``compare``).
+
+WHAT THE RUNNING GAME CHANGES (PAD-1928)
+----------------------------------------
+Measured on Wonka 03.03's game process (the fat one ``swdump.find_pid``
+reads, not the small forked helper beside it, which keeps the state of the
+moment it forked):
+
+* As it starts, the game rewrites slots of ``switch_table`` and
+  ``coil_table``: 52 generic placeholders (``switch_004``, ``coil_1`` ...)
+  give way to the title's named objects (``switch_trough_2``,
+  ``coil_vuk_gobstopper`` ...) on the SAME frame byte and bit, and nothing
+  points at the placeholder any more.  The table on disk still names it, so
+  a path that keeps disk and live pointers alike counted 52 switches and 37
+  coils twice (each on the same frame bit as its replacement), and a scan of live memory alone (the only way into an
+  encrypted title) looked as if it missed them.  ``table_swaps`` finds these
+  slots and ``drop_swapped`` keeps only the device the game now uses.  Lamps
+  keep both (``with_live_pointers``): the lamp the game swaps out there is a
+  real lamp off the LED board.
+* The Switch's offset 48 is not a constant.  It read 0x3c3c on every switch
+  just after start, but byte 48 is a running debounce count: a minute into
+  attract 315 of 403 read 0x3c3b, and others hold 0x1d1e, 0x090a, 0xfeff.
+  Byte 49 (the setting) is never 0 and bytes 50/51 are always 0.  A test for
+  0x3c3c kept 70 of 339 switches from a game that had run a while.
 
 LED ADDRESSES
 -------------
@@ -50,6 +74,24 @@ an RGB lamp: bytes R, G, B.  Kinds 1, 2 and 4 are single-colour lamps: the
 mean of R, G and B in byte 0, 1 or 2 alone.  Checked live: 2,518,755 lamp
 readings against the frames on board 1, 21 misses, all at the edge of the
 sampling window.
+
+Every other kind comes from render_all's own switch on the kind, a 24-entry
+jump table read out of the running Wonka (PAD-1929; kinds above 23 take the
+default, RGB):
+
+    kind 8        single-colour lamp on a LilyPad board.  The mean of R, G
+                  and B goes to a second buffer, ONE byte per channel, which
+                  led_exec copies out on the LilyPad pages
+                  (jjpe_cb_lilypad_led_pages), never the LED board.  Which
+                  page and byte a channel lands on depends on per-unit page
+                  counts the game sets at run time, so no triplet is given.
+    kinds 16, 23  RGB lamp wired G, R, B: red and green trade places.
+    the rest      RGB, bytes R, G, B (kinds 0, 3, 5, 6, 9-15, 17-22, 24-31).
+
+No live Wonka lamp has kind 8, 16 or 23 (its kinds are 4, 7 and 7 with the
+0x2000 flag), so these come from the code alone.  The ten Wonka lamps with
+no address are the Wonkavator lamps, kind 7, channel 0: the game swaps them
+out of the render table, so they are not on the LED board at all.
 
 The lilypad / magsense / top / acc page objects (``jjpe_cb_lilypad_0F_led_
 data_page24`` ...) are a different board family and carry no lamp data on
@@ -73,10 +115,28 @@ LED_BOARD = 'led'              # the shim's board 1
 LED_PAGE_TRIPLETS = 21         # 63 data bytes per page
 LED_PAGE_COUNT = 32            # JJP_LED_PAGES in jjpshm.h
 MONO_BYTE = {1: 0, 2: 1, 4: 2}  # single-colour kind -> its byte in the triplet
+GRB_KINDS = (16, 23)           # RGB lamps wired G, R, B
+LILYPAD_MONO_KIND = 8          # one byte per channel, sent on the LilyPad pages
 
-#: The Switch object's constant at offset 48 - a default, the same on every
-#: switch of every title seen (Wonka, Guns N' Roses).
-SWITCH_MAGIC_48 = 0x3c3c
+
+def lamp_colour(lamp_kind):
+    """(colour, colour_bytes) for a lamp kind, from render_all's own switch.
+
+    colour_bytes lists the triplet bytes that hold R, G and B in that order;
+    a single-colour lamp has one byte.  Kind 8 has no triplet: its one byte
+    is on a LilyPad board (see LED ADDRESSES), so its bytes are None.
+    """
+    kind = (7 if lamp_kind is None else lamp_kind) & 0x1f
+    if kind in MONO_BYTE:
+        return 'mono', [MONO_BYTE[kind]]
+    if kind == LILYPAD_MONO_KIND:
+        return 'mono', None
+    if kind in GRB_KINDS:
+        return 'grb', [1, 0, 2]
+    return 'rgb', [0, 1, 2]
+
+#: The kinds whose table slots the running game swaps (``drop_swapped``).
+SWAPPED_KINDS = ('switch', 'coil')
 
 #: The dynamic symbols of the device tables, when the binary has them.
 SWITCH_TABLES = ('switch_table', 'hook_switch_override_table')
@@ -220,6 +280,54 @@ def with_live_pointers(tables, mem):
     return out
 
 
+def table_swaps(tables, mem):
+    """Slots the running game rewrote, and every pointer its tables hold now.
+
+    ``tables`` as they are on disk ([(address, [pointer, ...])], zero slots
+    dropped).  Returns ([(disk pointer, live pointer), ...], set of live
+    pointers).  A slot counts when its live word is a different, non-zero
+    pointer.  Reads nothing without ``mem``.
+    """
+    swaps, now = [], set()
+    if mem is None:
+        return swaps, now
+    for addr, ptrs in tables:
+        try:
+            raw = mem.read(addr, 8 * len(ptrs))
+        except (OSError, ValueError, OverflowError):
+            continue
+        live = struct.unpack('<%dQ' % (len(raw) // 8), raw[:len(raw) // 8 * 8])
+        now.update(p for p in live if p)
+        swaps += [(d, p) for d, p in zip(ptrs, live) if p and p != d]
+    return swaps, now
+
+
+def drop_swapped(found, swaps, live_now):
+    """Drop the switches and coils the running game swapped out of a table.
+
+    A disk pointer goes when the game put another object of the same kind in
+    its slot and no table points at it any more: the game reads its devices
+    through these tables, so an object none of them holds is not read.  On
+    Wonka all 89 are placeholders on the same frame byte and bit as their
+    replacement (``switch_004`` for ``switch_trough_2``).  The live-memory
+    scan sees only the tables as they are now, so this is also what makes it
+    agree with the symbols.  Lamps are left alone (see
+    ``with_live_pointers``).  Returns how many went.
+    """
+    gone = 0
+    for kind in SWAPPED_KINDS:
+        have = found.get(kind)
+        if not have:
+            continue
+        keep = set(have)
+        for d, p in swaps:
+            if d in keep and p in keep and d not in live_now:
+                keep.discard(d)
+                gone += 1
+        found[kind] = [x for x in have if x in keep]
+    return gone
+
+
 def has_device_symbols(elf):
     return 'switch_table' in elf.syms
 
@@ -256,10 +364,16 @@ def _pos(v):
     return v == -1 or 0 <= v < 8192
 
 
+def _switch_shape(b):
+    """Offsets 48-51 of a Switch: debounce setting at 49 (never 0), the
+    game's running count at 48 (any value), zeroes at 50/51."""
+    return len(b) >= 52 and b[49] != 0 and b[50] == 0 and b[51] == 0
+
+
 def is_switch(mem, b):
     if len(b) < SWITCH_SIZE:
         return False
-    if struct.unpack_from('<I', b, 48)[0] != SWITCH_MAGIC_48:
+    if not _switch_shape(b):
         return False
     if b[60] >= 64 or not _one_bit(b[61]):
         return False
@@ -279,8 +393,9 @@ def is_coil(mem, b):
     if not (_pos(x) and _pos(y)):
         return False
     # A Switch is longer and would pass the checks above by accident only if
-    # its offset 36/37 looked like a frame address; its 0x3c3c marker rules it out.
-    if len(b) >= 52 and struct.unpack_from('<I', b, 48)[0] == SWITCH_MAGIC_48:
+    # its offset 36/37 looked like a frame address.  classify() tries the
+    # switch signature first; given a whole Switch, rule it out here too.
+    if len(b) >= SWITCH_SIZE and is_switch(mem, b):
         return False
     return read_name(mem, struct.unpack_from('<Q', b, 8)[0]) is not None
 
@@ -338,21 +453,23 @@ def find_devices(elf, mem, use_symbols=None):
     if use_symbols is None:
         use_symbols = has_device_symbols(elf)
     if use_symbols:
-        tables = with_live_pointers(
-            symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES), mem)
+        disk = symbol_tables(elf, SWITCH_TABLES + COIL_TABLES + LAMP_TABLES)
         source = 'symbols'
     else:
-        tables, source = [], 'scan'
+        disk, source = [], 'scan'
         if not segment_encrypted(elf):
-            tables = with_live_pointers(pointer_runs(elf), mem)
-        found = classify(mem, tables)
-        if not found['switch']:
-            # Nothing readable on disk (an encrypted data segment): the same
-            # scan over the running game's decrypted memory.
-            tables, source = pointer_runs(elf, mem), 'scan-live'
-            found = classify(mem, tables)
-        return found, source, len(tables)
-    return classify(mem, tables), source, len(tables)
+            disk = pointer_runs(elf)
+    tables = with_live_pointers(disk, mem)
+    found = classify(mem, tables)
+    if not use_symbols and not found['switch']:
+        # Nothing readable on disk (an encrypted data segment): the same
+        # scan over the running game's decrypted memory.  Live memory holds
+        # only the pointers the game uses now, so nothing was swapped out.
+        tables, source = pointer_runs(elf, mem), 'scan-live'
+        return classify(mem, tables), source, len(tables)
+    swaps, live_now = table_swaps(disk, mem)
+    drop_swapped(found, swaps, live_now)
+    return found, source, len(tables)
 
 
 def compare(a, b):
@@ -479,18 +596,19 @@ def lamp_channel(lamp):
 def lamp_led_address(channel, lamp_kind=7):
     """Where a lamp's colour sits in the LED board's pages (see LED ADDRESSES).
 
-    None for channel 0 or a channel past the board's last page.
+    None for channel 0 or a channel past the board's last page.  A kind 8
+    lamp is on a LilyPad board: its channel is kept, with no page or triplet.
     """
-    if not channel or channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
+    if not channel:
+        return None
+    colour, used = lamp_colour(lamp_kind)
+    if used is None:
+        return {'board': 'lilypad', 'channel': channel, 'page': None,
+                'page_id': None, 'triplet': None, 'byte': None,
+                'colour': colour, 'colour_bytes': None, 'proof': 'kind'}
+    if channel > LED_PAGE_COUNT * LED_PAGE_TRIPLETS:
         return None
     page, triplet = divmod(channel - 1, LED_PAGE_TRIPLETS)
-    kind = (lamp_kind or 0) & 0x1f
-    if kind in MONO_BYTE:
-        colour, used = 'mono', [MONO_BYTE[kind]]
-    elif kind == 7:
-        colour, used = 'rgb', [0, 1, 2]
-    else:
-        colour, used = None, None           # a kind not seen live yet
     return {'board': LED_BOARD, 'channel': channel, 'page': page,
             'page_id': 0x80 | page, 'triplet': triplet, 'byte': 3 * triplet,
             'colour': colour, 'colour_bytes': used, 'proof': 'channel'}
@@ -514,7 +632,7 @@ def evidence(elf, mem, samples=5, gap=0.2):
     """Everything the LED decode needs, from one live run (PAD-1924).
 
     The live bytes of every LED page object and the frames the shim kept per
-    page (JJP4), sampled together a few times, plus every lamp's own bytes.
+    page (JJP5), sampled together a few times, plus every lamp's own bytes.
     Matching a page object's bytes against the frame of the same page is what
     proves the page order; the lamp -> page pointers give each lamp its slot.
     """
@@ -814,6 +932,53 @@ def _px(cal, x_in, y_in):
             round(fy['scale'] * y_in + fy['offset']))
 
 
+#: The generic table entries: one per input or output, on every title.
+GENERIC_SWITCH = re.compile(r'd?switch_(\d+|null)$')
+GENERIC_COIL = re.compile(r'coil_(\d+|null)$')
+
+
+def _fill_spot(keep, other):
+    """The kept record takes the other's playfield spot when it has none."""
+    for k in ('x', 'y'):
+        if keep.get(k) is None and other.get(k) is not None:
+            keep[k] = other[k]
+
+
+def merge_shared(records, generic, flag):
+    """One record per frame byte/bit, the title's own name first.
+
+    A generic entry on an input or output the title names is folded into that
+    record's ``aliases``.  Two of the title's OWN names on one (Guns N' Roses:
+    coil_coma_down_post, coil_coma_gate and coil_bass_light) both stay, as the
+    game's table says, and each lists the others under ``flag``.  Frame byte
+    255 is "not wired" and never groups.
+    """
+    def is_generic(r):
+        return bool(generic.match(r['name'] or ''))
+
+    out, by_key = [], {}
+    for r in records:
+        key = (r['frame_byte'], r['frame_bit'])
+        old = None if key[0] == 255 else by_key.get(key)
+        if old is None:
+            by_key.setdefault(key, r)
+            out.append(r)
+        elif is_generic(old) and not is_generic(r):
+            r['aliases'] = old.pop('aliases', []) + [old['name'] or old['label']]
+            _fill_spot(r, old)
+            out[out.index(old)] = by_key[key] = r
+        elif is_generic(r):
+            old.setdefault('aliases', []).append(r['name'] or r['label'])
+            _fill_spot(old, r)
+        else:
+            group = [x for x in out if (x['frame_byte'], x['frame_bit']) == key
+                     and not is_generic(x)] + [r]
+            for x in group:
+                x[flag] = [y['name'] for y in group if y is not x]
+            out.append(r)
+    return out
+
+
 def build_devices(dump, title=None, led_addr=None, source=None):
     """swdump's dump -> the per-title device file.
 
@@ -866,37 +1031,15 @@ def build_devices(dump, title=None, led_addr=None, source=None):
             rec['address'] = a['proof']
         return rec
 
-    switches = [sw(s) for s in dump.get('switches', [])]
-    # coil_table holds the generic outputs (coil_1 .. coil_88, the same 89 on
-    # every title) and the override table the title's own named ones
-    # (coil_flipper_hold_left) - separate objects, so one driver output can
-    # appear twice.  A driver needs it once: outputs sharing a frame byte/bit
-    # are one record, the title's own name first, the others as aliases.
-    def generic(c):
-        return bool(re.match(r'coil_(\d+|null)$', c['name'] or ''))
-
-    coils, by_out = [], {}
-    for c in map(coil, dump.get('coils', [])):
-        key = (c['frame_byte'], c['frame_bit'])
-        old = by_out.get(key)
-        if old is None:
-            by_out[key] = c
-            coils.append(c)
-            continue
-        if generic(old) and not generic(c):
-            c['aliases'] = old.pop('aliases', []) + [old['name'] or old['label']]
-            coils[coils.index(old)] = by_out[key] = c
-        elif generic(c):
-            old.setdefault('aliases', []).append(c['name'] or c['label'])
-        else:
-            # Two of the title's OWN coils on one output (Guns N' Roses:
-            # coma down post, coma gate and bass light) - the game's table says
-            # so; keep each, and say they share it.
-            group = [x for x in coils if (x['frame_byte'], x['frame_bit']) == key
-                     and not generic(x)] + [c]
-            for x in group:
-                x['shares_output_with'] = [y['name'] for y in group if y is not x]
-            coils.append(c)
+    # Each kind comes from two tables: the generic one (switch_001 ..,
+    # dswitch_05, coil_1 .. coil_88, the same on every title, most labelled
+    # "not used") and the title's override table with its own names
+    # (switch_trough_5, coil_flipper_hold_left) - separate objects, so one
+    # input or output can appear twice.  A driver needs it once.
+    switches = merge_shared(map(sw, dump.get('switches', [])),
+                            GENERIC_SWITCH, 'shares_input_with')
+    coils = merge_shared(map(coil, dump.get('coils', [])),
+                         GENERIC_COIL, 'shares_output_with')
     leds = [led(l) for l in dump.get('lamps', [])]
 
     # Steppers: drive outputs coil_motor_stepper_N, and their sense switches

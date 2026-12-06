@@ -100,29 +100,22 @@ fi
 # Zero the frame counters so the panel shows THIS run's traffic.  They live in
 # shared memory and outlive the game, so without this a stopped rig still reads
 # "382,506 frames in" from the last run and looks alive.
-JJPSHM="$HERE/jjpshm.h" SHMDEV="/dev/shm${JJP_SHM_NAME:-/jjp_switches}" \
-python3 - <<'PYEOF' 2>/dev/null || true
-import os, re
-# Derive the out_changes offset from jjpshm.h so this mirror can never drift
-# from the struct - the rig's one-definition rule.  Layout: magic+version+pid
-# (12) + in_frame(FRAME_LEN) + out(BOARD_COUNT*FRAME_LEN), then everything this
-# zeroes: out_changes, the per-bit out_rise counters, read_count, write_count,
-# and (JJP4) the per-page LED counters and page frames.
+JJPHERE="$HERE" SHMDEV="/dev/shm${JJP_SHM_NAME:-/jjp_switches}" python3 - <<'PYEOF' 2>/dev/null || true
+import os, sys
+# Offsets come from jjpblock.py, which derives them from jjpshm.h, so this can
+# never drift from the struct - the rig's one-definition rule.  Two runs are
+# zeroed: out_changes, the per-bit out_rise counters, read_count and
+# write_count; and (JJP5) the per-page LED counters and page frames.
 # in_frame is deliberately NOT touched - it is the machine's resting state and
 # zeroing it jams every cabinet switch (see jjpshm.h).
-h = open(os.environ["JJPSHM"]).read()
-frame = int(re.search(r'JJP_FRAME_LEN\s+(\d+)', h).group(1))
-names = [n.split('=')[0].strip()
-         for n in re.search(r'enum\s*\{(.*?)\}', h, re.S).group(1).split(',')
-         if n.strip()]
-boards = names.index('JJP_BOARD_COUNT')
-off = 12 + frame + boards * frame
-pages = int(re.search(r'JJP_LED_PAGES\s+(\d+)', h).group(1))
-tail = (boards * 4 + boards * frame * 8 + 8
-        + boards * pages * 4 + boards * pages * frame)
+sys.path.insert(0, os.environ["JJPHERE"])
+import jjpblock as jb
+runs = ((jb.OFF_OUT_CHANGES, jb.OFF_WRITE_COUNT + 4),
+        (jb.OFF_LED_PAGE_COUNT, jb.SHM_SIZE))
 try:
     f = open(os.environ["SHMDEV"], 'r+b')
-    f.seek(off); f.write(bytes(tail))
+    for a, b in runs:
+        f.seek(a); f.write(bytes(b - a))
     f.close()
 except OSError:
     pass

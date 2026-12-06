@@ -28,7 +28,9 @@ and against switch_068 / switch_128, whose matrix positions are known by name:
      32  u32    group/kind - 0x13 on troughs, 0 on plain matrix switches
      36  u32    6 on troughs, 0 otherwise
      40  u32    3 on troughs, 0 otherwise
-     48  u32    0x3c3c everywhere - a default, not a position
+     48  u8     debounce count - the game changes it (0x3c just after start)
+     49  u8     debounce setting, never 0 (0x3c, 0x1e, 0x0a, 0xff seen)
+     50  u16    0
      52  i32    X in playfield-image pixels, or -1 if unpositioned
      56  i32    Y in playfield-image pixels, or -1 if unpositioned
      60  u8     frame byte index within the 64-byte I/O frame

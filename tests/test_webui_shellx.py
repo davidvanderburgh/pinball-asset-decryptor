@@ -151,7 +151,7 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
             want.append("Card images ▸")        # PAD-1514
         want.append("sep")
         if sys.platform == "win32":
-            want.append("disk_space")
+            want += ["disk_space", "Disk space warning ▸"]   # DragonRR 2026-12-05: its switch
         want += ["Prerequisites ▸", "clear_voice_models", "sep"]
         if preview.FEATURES:                    # PAD-802: Visual Pinball is a preview
             want.append("preview_features")

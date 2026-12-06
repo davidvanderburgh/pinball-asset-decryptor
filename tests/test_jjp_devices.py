@@ -283,13 +283,43 @@ def test_led_address_comes_from_the_lamp_channel(elf_sym):
     (84, 4, 3, 20, "mono", [2]),
     (60, 2, 2, 17, "mono", [1]),
     (61, 1, 2, 18, "mono", [0]),
-    (70, 8, 3, 6, None, None),                  # a kind not seen live
+    (70, 16, 3, 6, "grb", [1, 0, 2]),           # PAD-1929: red and green swapped
+    (70, 23, 3, 6, "grb", [1, 0, 2]),
+    (70, 0x2017, 3, 6, "grb", [1, 0, 2]),       # flag bits above the kind ignored
+    (70, 0, 3, 6, "rgb", [0, 1, 2]),            # render_all's default
+    (70, 3, 3, 6, "rgb", [0, 1, 2]),
+    (70, 9, 3, 6, "rgb", [0, 1, 2]),
+    (70, 24, 3, 6, "rgb", [0, 1, 2]),           # past the jump table: default
 ])
 def test_lamp_led_address(channel, kind, page, triplet, colour, used):
     a = jd.lamp_led_address(channel, kind)
-    assert (a["page"], a["page_id"], a["triplet"], a["byte"]) == \
-        (page, 0x80 | page, triplet, 3 * triplet)
+    assert (a["board"], a["page"], a["page_id"], a["triplet"], a["byte"]) == \
+        ("led", page, 0x80 | page, triplet, 3 * triplet)
     assert (a["colour"], a["colour_bytes"]) == (colour, used)
+
+
+# PAD-1929: render_all's jump table on the kind (low 5 bits), read out of the
+# running Wonka 03.03.  1/2/4 = the mean in one byte; 8 = the mean in the
+# one-byte LilyPad buffer; 16/23 = G, R, B; everything else R, G, B.
+WONKA_KIND_TABLE = {1: ("mono", [0]), 2: ("mono", [1]), 4: ("mono", [2]),
+                    8: ("mono", None), 16: ("grb", [1, 0, 2]),
+                    23: ("grb", [1, 0, 2])}
+
+
+@pytest.mark.parametrize("kind", range(32))
+def test_every_lamp_kind_has_colour_bytes(kind):
+    assert jd.lamp_colour(kind) == WONKA_KIND_TABLE.get(kind, ("rgb", [0, 1, 2]))
+    assert jd.lamp_colour(kind | 0x2000) == jd.lamp_colour(kind)
+
+
+def test_kind_8_is_a_lilypad_byte_not_an_led_triplet():
+    a = jd.lamp_led_address(70, 8)
+    assert (a["board"], a["channel"], a["colour"], a["colour_bytes"]) == \
+        ("lilypad", 70, "mono", None)
+    assert (a["page"], a["page_id"], a["triplet"], a["byte"]) == (None,) * 4
+    # A LilyPad channel runs past the LED board's pages and still counts.
+    assert jd.lamp_led_address(2000, 8)["board"] == "lilypad"
+    assert jd.lamp_led_address(0, 8) is None
 
 
 def test_no_led_address_off_the_board():
@@ -352,6 +382,43 @@ def test_two_named_coils_on_one_output_both_stay():
     assert dev["coils"][2]["kind"] == "lamp"
 
 
+def test_a_generic_switch_on_a_named_input_is_an_alias():
+    # Wonka: switch_table's switch_001 ("not used") and the override table's
+    # switch_trough_5 are the same input, whichever table comes first.
+    g = {"symbol": "switch_001", "name": "not used", "frame_byte": 4,
+         "frame_bit": 1, "index": 33, "x": 10, "y": 20}
+    t = dict(g, symbol="switch_trough_5", name="6-Ball Trough #5", x=None, y=None)
+    for order in ([g, t], [t, g]):
+        dev = jd.build_devices({"switches": [dict(x) for x in order]})
+        (s,) = dev["switches"]
+        assert (s["name"], s["label"], s["aliases"]) ==             ("switch_trough_5", "6-Ball Trough #5", ["switch_001"])
+        assert (s["x"], s["y"]) == (10, 20) and dev["counts"]["switches"] == 1
+    d = dict(g, symbol="dswitch_05", frame_byte=0, frame_bit=16)
+    e = dict(d, symbol="dswitch_eos_elevator_diverter", name="Elevator Diverter EOS")
+    (s,) = jd.build_devices({"switches": [d, e]})["switches"]
+    assert (s["name"], s["aliases"]) == ("dswitch_eos_elevator_diverter", ["dswitch_05"])
+
+
+def test_two_named_switches_on_one_input_are_flagged():
+    a = {"symbol": "switch_lock_1", "name": "Lock 1", "frame_byte": 9,
+         "frame_bit": 2, "index": 70}
+    b = dict(a, symbol="switch_lock_kicker", name="Lock Kicker")
+    g = dict(a, symbol="switch_042", name="not used")
+    dev = jd.build_devices({"switches": [g, a, b]})
+    assert [s["name"] for s in dev["switches"]] == ["switch_lock_1", "switch_lock_kicker"]
+    assert dev["switches"][0]["shares_input_with"] == ["switch_lock_kicker"]
+    assert dev["switches"][1]["shares_input_with"] == ["switch_lock_1"]
+    assert dev["switches"][0]["aliases"] == ["switch_042"]
+
+
+def test_unwired_switches_never_group():
+    n = {"symbol": "dswitch_null", "name": "NULL switch", "frame_byte": 255,
+         "frame_bit": 128, "index": 0}
+    dev = jd.build_devices({"switches": [n, dict(n, symbol="switch_null")]})
+    assert len(dev["switches"]) == 2
+    assert not any("aliases" in s or "shares_input_with" in s for s in dev["switches"])
+
+
 def test_the_titles_own_coil_name_wins_over_the_generic_one():
     # coil_table's coil_17 and the override table's coil_magnet_1 drive the
     # same output; the record carries the title's name and kind.
@@ -404,3 +471,84 @@ def test_one_character_lamp_name_is_a_name():
     mem.put(0x7000, b"!\0HI\0")
     assert jd.read_name(mem, 0x7000, min_len=1) == "!"
     assert jd.read_name(mem, 0x7000) is None
+
+
+# --------------------------------------------------------------------------
+# What the running game changes (PAD-1928, measured on Wonka 03.03)
+# --------------------------------------------------------------------------
+
+def test_a_switch_whose_debounce_count_moved_is_still_a_switch():
+    # Byte 48 is the game's running debounce count: 0x3c3c just after start,
+    # 0x3c3b (and 0x1e1d, 0xfffe ...) once it has run.  The 0x3c3c test kept
+    # 70 of Wonka's 339 switches.
+    mem = live()
+    sw = bytearray(mem.read(SW_OBJ + 5 * 128, 104))
+    for lo, hi in ((0x3b, 0x3c), (0x1d, 0x1e), (0x09, 0x0a), (0xfe, 0xff)):
+        sw[48], sw[49] = lo, hi
+        assert jd.is_switch(mem, bytes(sw)) and not jd.is_coil(mem, bytes(sw))
+    sw[48], sw[49] = 0x3c, 0                    # no setting: not a switch
+    assert not jd.is_switch(mem, bytes(sw))
+    sw[49], sw[50] = 0x3c, 1                    # 50/51 are always zero
+    assert not jd.is_switch(mem, bytes(sw))
+
+
+NEW_SW = [0x600c00, 0x600c80, 0x600d00]         # free, zero-on-disk data
+NEW_COIL = 0x601c00
+
+
+def _game_swapped(mem, plain):
+    """The running game rewrites table slots as it starts: switch slots 3 and
+    4 and coil slot 1 get a named object on the same frame bit (Wonka's
+    switch_004 -> switch_trough_2), switch slot 5 one on ANOTHER bit."""
+    names = NAMES + 0x800
+    mem.put(names, b"Trough 2\0Trough 1\0Other\0Gobstopper VUK\0" + bytes(64))
+    off = {"Trough 2": 0, "Trough 1": 9, "Other": 18, "Gobstopper VUK": 24}
+    for new, slot, label, bit in ((NEW_SW[0], 3, "Trough 2", None),
+                                  (NEW_SW[1], 4, "Trough 1", None),
+                                  (NEW_SW[2], 5, "Other", (9, 0x80))):
+        b = bytearray(mem.read(SW_OBJ + slot * 128, 104))
+        struct.pack_into("<Q", b, 8, names + off[label])
+        if bit:
+            b[60], b[61] = bit
+        mem.put(new, b)
+    c = bytearray(mem.read(COIL_OBJ + 96, 80))
+    struct.pack_into("<Q", c, 8, names + off["Gobstopper VUK"])
+    mem.put(NEW_COIL, c)
+    _va, off_, fs, _ms = jd.data_segment(plain)
+    img = bytearray(plain.data[off_:off_ + fs])
+    for i, p in zip((3, 4, 5), NEW_SW):
+        struct.pack_into("<Q", img, SW_TAB - DATA + 8 * i, p)
+    struct.pack_into("<Q", img, COIL_TAB - DATA + 8, NEW_COIL)
+    mem.put(DATA, bytes(img))                   # after the objects: they win
+    return mem
+
+
+def test_slots_the_game_swapped_keep_only_the_device_it_uses(tmp_path):
+    sym_elf = GameElf(build_elf(str(tmp_path / "sym")))
+    plain = GameElf(build_elf(str(tmp_path / "plain"), with_symbols=False))
+    enc = GameElf(build_elf(str(tmp_path / "enc"), with_symbols=False,
+                            encrypted=True))
+    mem = _game_swapped(live(), plain)
+    sym, _s, _n = jd.find_devices(sym_elf, mem)
+    scan, src, _n = jd.find_devices(plain, mem)
+    live_scan, src_live, _n = jd.find_devices(enc, mem)
+    assert (src, src_live) == ("scan", "scan-live")
+    # Each slot holds the switch the game put there; the old one, which no
+    # table points at any more, is not read by the game and goes - on the
+    # same bit (Wonka's placeholders) or not.
+    sw = set(sym["switch"])
+    assert not {SW_OBJ + i * 128 for i in (3, 4, 5)} & sw
+    assert set(NEW_SW) <= sw and len(sw) == N_SW
+    assert COIL_OBJ + 96 not in sym["coil"] and NEW_COIL in sym["coil"]
+    assert len(sym["coil"]) == N_COIL
+    # Every path names the same devices - the live scan of an encrypted
+    # title included (Wonka missed 52 switches and 37 coils before).
+    assert jd.compare(sym, scan) == {} and jd.compare(sym, live_scan) == {}
+
+
+def test_table_swaps_reads_the_live_slots():
+    mem = FakeMem()
+    mem.put(0x5000, struct.pack("<3Q", 0x10, 0x99, 0))
+    swaps, now = jd.table_swaps([(0x5000, [0x10, 0x20, 0x30]), (0x9000, [1])], mem)
+    assert swaps == [(0x20, 0x99)] and now == {0x10, 0x99}
+    assert jd.table_swaps([(0x5000, [1])], None) == ([], set())

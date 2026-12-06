@@ -16,7 +16,7 @@ RULED = {"avengers_infinity_le-1.09": 23, "avengers_infinity_le-1.10": 23, "aven
          "deadpool_le-1.14": 12, "deadpool_le-1.16": 12, "deadpool_pro-1.16": 12,
          "dungeons_and_dragons_le-1.00": 18, "dungeons_and_dragons_le-1.10": 18,
          "dungeons_and_dragons_pro-1.10": 18, "foo_fighters_le-1.04": 17, "foo_fighters_pro-1.04": 17,
-         "james_bond_le-1.06": 3, "james_bond_pro-1.06": 3,   # PAD-1026: the gadget countdowns' checks
+         "james_bond_le-1.06": 4, "james_bond_pro-1.06": 4,   # PAD-1026: the gadget countdowns' checks; PAD-1944: Spectre Weapons
          "godzilla_le-1.16": 24, "godzilla_pro-1.15": 24, "godzilla_pro-1.16": 24, "jaws_le-1.02": 22,
          "jaws_pro-1.02": 23,
          "john_wick_le-1.01": 20, "john_wick_le-1.02": 20, "john_wick_pro-1.02": 21, "king_kong_le-0.97": 21,

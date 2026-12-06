@@ -3,7 +3,8 @@
 #   wsl -u root -e bash ledrule.sh /mnt/d/Pinball/images/JJP/<Title>.iso [out_dir]
 # Boots the title hidden and muted, waits for attract, runs
 # `jjpdevices.py ledcheck` for 30 s, stops the game.  Takes the JJP rig lock
-# FIRST and gives up if another ticket holds it.
+# FIRST and gives up if another ticket holds it.  KEEP=1 leaves the game
+# running afterwards (stop it with killgame.sh).
 T=$(cd "$(dirname "$0")/../.." && pwd)
 ISO=$1; OUT=${2:-/var/tmp/pad1927}; mkdir -p "$OUT"
 NAME=$(basename "$ISO" .iso)
@@ -42,6 +43,7 @@ print('VERDICT', 'PASS' if r['passed'] else 'FAIL', r.get('error', ''),
 for k, t in v.items(): print('  ', k, t)
 PY
 echo "ledcheck rc=$RC"
+[ -n "$KEEP" ] && { echo "KEEP: game $PID left running"; exit $RC; }
 bash "$T/killgame.sh" 2>&1 | tail -n 2
 hostname Eagle
 echo RUN-DONE

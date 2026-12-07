@@ -113,7 +113,26 @@ def from_settings(entry):
         return None
 
 
-_current = {"set": False, "remote": None}
+def problem_of(entry):
+    """Why an entry that picks the key on another PC cannot be used, as a
+    sentence for the user; "" when it can, or when it picks this PC.
+
+    from_settings() reads a half-typed entry as "the key in this PC", which
+    is right for the extract's choice of path but wrong for what to DO: the
+    user said the key is elsewhere, so attaching this PC's key (another
+    title's, often) only ends in "key not accepted" (PAD-1960)."""
+    if not isinstance(entry, dict) or entry.get("where") != "usbip":
+        return ""
+    try:
+        parse_server(entry.get("server"))
+        parse_busid(entry.get("busid"), True)
+    except ValueError as exc:
+        return ("The key is set to be on another PC, but the key server "
+                "is not filled in right. %s" % exc)
+    return ""
+
+
+_current = {"set": False, "remote": None, "problem": ""}
 
 
 def configure(entry):
@@ -122,7 +141,35 @@ def configure(entry):
     without reading the settings file behind the app's back."""
     _current["set"] = True
     _current["remote"] = from_settings(entry)
+    _current["problem"] = problem_of(entry)
     return _current["remote"]
+
+
+def _env_entry():
+    env = os.environ.get(ENV, "").strip()
+    if not env:
+        return None
+    server, sep, busid = env.rpartition("/")
+    if not sep:
+        server, busid = env, ""
+    return {"where": "usbip", "server": server, "busid": busid}
+
+
+def problem():
+    """Why the key on another PC that was asked for cannot be used ("" when
+    nothing is wrong), read from the same place :func:`current` reads.  A
+    caller that sees one must stop, never fall back to this PC's key."""
+    entry = _env_entry()
+    if entry is not None:
+        return problem_of(entry)
+    if _current["set"]:
+        return _current["problem"]
+    try:
+        from ...core.config import SETTINGS_FILE
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            return problem_of(json.load(f).get(SETTINGS_KEY))
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 def current():
@@ -130,13 +177,9 @@ def current():
 
     ``JJP_DONGLE_REMOTE=host[:port]/busid`` wins; then what :func:`configure`
     was given; then the saved settings, for a process with no window."""
-    env = os.environ.get(ENV, "").strip()
-    if env:
-        server, sep, busid = env.rpartition("/")
-        if not sep:
-            server, busid = env, ""
-        return from_settings({"where": "usbip", "server": server,
-                              "busid": busid})
+    entry = _env_entry()
+    if entry is not None:
+        return from_settings(entry)
     if _current["set"]:
         return _current["remote"]
     try:

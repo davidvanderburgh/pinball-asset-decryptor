@@ -654,3 +654,38 @@ def test_a_key_in_use_elsewhere_is_named_and_cleared_at_the_next_start(
         w.call(NS + ".toggle")
         assert _wait(lambda: seen and not svc._busy)
         assert seen == [(False, "Wrong key for this game")]
+
+
+def test_a_network_key_with_no_server_never_takes_this_pcs_key(
+        rig, tmp_path, monkeypatch):
+    # PAD-1960: "key on another PC" with the server left empty used to fall
+    # back to the key in this PC (another title's: KEY NOT ACCEPTED)
+    import subprocess
+    import pinball_decryptor.webui.tabs.emulate_jjp as mod
+    from pinball_decryptor.plugins.jjp import remote_key as rk
+    from pinball_decryptor.webui import emulate_jjp_core as jjp
+    monkeypatch.setattr(subprocess, "Popen", _boom)
+    monkeypatch.setattr(subprocess, "run", _boom)
+    monkeypatch.setattr(jjp, "attach_dongle_cmd", _boom)
+    monkeypatch.setattr(rk, "attach", _boom)
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc = _svc(w)
+        w.call("ui.set", NS, "key_where", "usbip")
+        w.drain()
+        assert w.state(NS)["key_bad"]
+        assert rk.current() is None and rk.problem()
+        # Start: refused, with the reason in the headline and the log
+        assert not svc._attach_dongle()
+        w.drain()
+        s = w.state(NS)
+        assert s["state_label"] == "Key server not filled in"
+        assert "another PC" in s["state_hint"]
+        assert _wait(lambda: "key server is not filled in" in _log_text(w))
+        # the automatic hand-over leaves this PC's key alone too
+        monkeypatch.setattr(mod, "rig_off", lambda: False)
+        w.run(svc._apply, {"wsl": "1", "game_procs": "0",
+                           "dongle_present": "0", "key_on_pc": "1"})
+        assert not svc._auto_attached
+        w.run(svc._cancel_poll)
+    rk.configure({"where": "local"})
+    assert rk.problem() == ""

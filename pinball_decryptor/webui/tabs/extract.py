@@ -1101,6 +1101,13 @@ class ExtractTab(TabService):
             return
         from ...plugins.jjp import remote_key
         remote = remote_key.current()
+        problem = remote_key.problem()
+        if problem:
+            self.set(dongle_where=(
+                "Key: set to be on another PC, but its key server is not "
+                "filled in. Fill it in under Security key on the Emulate "
+                "tab, or pick this PC there."))
+            return
         self.set(dongle_where=(
             "Key: plugged into this PC. A key in another PC can be used "
             "over the network instead: set it under Security key on the "

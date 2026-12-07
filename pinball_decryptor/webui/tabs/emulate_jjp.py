@@ -632,6 +632,10 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         re-arms in _apply the moment the key is visible again)."""
         if self._auto_attached or self._busy or rig_off():
             return
+        if remote_key.problem():
+            # PAD-1960: the key was said to be on another PC; this PC's key
+            # is someone else's (often another title's).  Start says why.
+            return
         self._auto_attached = True
         self._log("JJP: the security key is in this PC but not passed through "
                   "to WSL — attaching it.")
@@ -657,6 +661,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         the key ends up visible in WSL.  *elevate* False (the attach nobody
         asked for) never raises a Windows permission prompt: it says to press
         Start instead."""
+        problem = remote_key.problem()
+        if problem:
+            # PAD-1960: never fall back to the key plugged into this PC
+            self._log("JJP: " + problem + " Or set the key to this PC.")
+            self._mark_key_failure("Key server not filled in", problem)
+            return False
         remote = self._remote()
         if remote is not None:
             return self._attach_remote(remote)

@@ -2957,6 +2957,11 @@ class DecryptionPipeline:
 
     def _phase_dongle(self):
         self.log("Checking for HASP dongle...", "info")
+        problem = remote_key.problem()
+        if problem:
+            # PAD-1960: never fall back to the key in this PC
+            raise PipelineError("Dongle", problem + " Set it under "
+                                "Security key on the Emulate tab.")
         remote = remote_key.current()
         if remote is not None:
             self._attach_remote_dongle(remote)
@@ -3005,7 +3010,7 @@ class DecryptionPipeline:
         if self._remote_key is not None:
             self._release_remote_dongle()
             return
-        if remote_key.current() is not None:
+        if remote_key.current() is not None or remote_key.problem():
             return      # never attached it: nothing of ours to detach
         usbipd = find_usbipd()
         self.executor.run_win(

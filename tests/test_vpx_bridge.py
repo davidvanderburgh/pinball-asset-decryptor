@@ -6308,7 +6308,7 @@ def test_tmnt_lock_step_lost_from_the_timer_queue_is_taken_by_the_next_coil(tmp_
     # VBScript makes each a local of the sub that sets it and the heal fires
     # on every coil
     head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
-    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag\s*$", head, re.M), head[:600]
+    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag, padULGame\s*$", head, re.M), head[:600]
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -6458,6 +6458,90 @@ def test_tmnt_pizza_disc_magnet_holds_balls_on_its_coil(tmp_path):
     assert [x.strip() for x in r.stdout.strip().splitlines()] == [
         "disc+ b1", "disc- b1", "on True", "disc+ b1", "disc+ b2", "off False",
         "disc- b1", "held 1"], r.stdout + r.stderr
+
+
+_TMNT_FLIPPER_SRC = (
+    "Sub SolLFlipper(Enabled)\n"
+    "    If Enabled Then\n"
+    "\t\tPlaySoundAt SoundFX(\"fx_Flipperup\",DOFFlippers),LeftFlipper:LeftFlipper.RotateToEnd:LeftFlipper1.RotateToEnd\n"
+    "    Else\n"
+    "        PlaySoundAt SoundFX(\"fx_Flipperdown\",DOFFlippers),LeftFlipper:LeftFlipper.RotateToStart:LeftFlipper1.RotateToStart\n"
+    "    End If\n"
+    "End Sub\n"
+    "Sub Table1_KeyDown(ByVal keycode)\n"
+    "End Sub\n"
+    "Sub Table1_KeyUp(ByVal keycode)\n"
+    "End Sub\n")
+
+
+def test_tmnt_upper_left_flipper_follows_its_own_coil(tmp_path):
+    # PAD-1952: the table's left flipper coil moved the upper left flipper
+    # too, and the machine's own UPPER LEFT FLIPPER coil (8/6) drove
+    # nothing, so the Pro's game could never hold it up. It now follows its
+    # coil; the left button still raises it at once, and lets it back down
+    # only when the game isn't holding it (headless VPX: coil 36 alone takes
+    # LeftFlipper1 from 160 to 110)
+    tm = pytest.importorskip("patch_turtles_le")
+    for title in ("turtles_pro", "turtles_le"):
+        out, m = _tmnt_patch(title, _TMNT_FLIPPER_SRC)
+        assert 'SolCallback(sULFlipper) = "SolULFlipper"' in "\n".join(tm.gen_sol_callbacks(m)), title
+        sol = out[out.index("Sub SolLFlipper"):]
+        sol = sol[:sol.index("End Sub")]
+        assert "LeftFlipper.RotateToEnd" in sol and "LeftFlipper1" not in sol, title
+        assert tm.UP_FLIP_MARK in tm.pad_subs(m), title
+        assert any(r["absent"] == tm.UP_FLIP_MARK for r in m["repatch"]), title
+        assert "\t\tpadULGame = vpmFlips.SolState(2)   ' the game holds it up already" in out, title
+        assert "\t\tvpmFlips.FlipUL True" in out and "\t\tvpmFlips.FlipUL False" in out, title
+    if not (sys.platform == "win32" and shutil.which("cscript")):
+        return
+    # the button over a flipper the game holds: up with the button, still up after it
+    lines = out.split("\n")
+    keys = lines[lines.index("Sub Table1_KeyDown(ByVal keycode)"):]
+    vbs = tmp_path / "t.vbs"
+    vbs.write_text("\n".join([
+        "Class FakeFlip", "Public Up", "Public Sub RotateToEnd : Up = True : End Sub",
+        "Public Sub RotateToStart : Up = False : End Sub", "End Class",
+        "Class FakeFlips", "Public Game",
+        "Public Function SolState(n) : SolState = Game : End Function",
+        "Public Sub FlipUL(v) : SolULFlipper v : End Sub",     # core.vbs: the button's own flip
+        "End Class",
+        "Class FakeCtl", "Public Property Let Switch(n, v) : End Property", "End Class",
+        "Dim LeftFlipper1, vpmFlips, Controller, padULGame, LockBarKey, LeftFlipperKey, "
+        "swLaunch, swULFlip, PLUNGER",
+        "Set LeftFlipper1 = New FakeFlip : Set vpmFlips = New FakeFlips : Set Controller = New FakeCtl",
+        "LockBarKey = 1 : LeftFlipperKey = 2 : vpmFlips.Game = False : padULGame = 0",
+        "Sub PlaySoundAt(a, b) : End Sub",
+        "\n".join(tm.up_flipper_subs(m)),
+        "\n".join(keys),
+        "Table1_KeyDown 2 : WScript.Echo \"key: \" & LeftFlipper1.Up",
+        "Table1_KeyUp 2 : WScript.Echo \"let go: \" & LeftFlipper1.Up",
+        "vpmFlips.Game = True : SolULFlipper True : WScript.Echo \"game holds: \" & LeftFlipper1.Up",
+        "Table1_KeyDown 2 : Table1_KeyUp 2 : WScript.Echo \"key tapped: \" & LeftFlipper1.Up",
+        "vpmFlips.Game = False : SolULFlipper False : WScript.Echo \"game lets go: \" & LeftFlipper1.Up"]),
+        encoding="latin-1")
+    import subprocess
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert [x.strip() for x in r.stdout.strip().splitlines()] == [
+        "key: True", "let go: False", "game holds: True", "key tapped: True",
+        "game lets go: False"], r.stdout + r.stderr
+
+
+def test_tmnt_pro_lock_lets_its_balls_out_into_the_left_orbit():
+    # PAD-1952: the Pro's lock lets its balls out at the top of the left
+    # orbit (a hidden kicker), not down the middle out of the van. Headless
+    # VPX: with the upper left flipper held they spill onto the pizza disc
+    # and its magnet holds one; with it down they run on to the left flipper
+    tm = pytest.importorskip("patch_turtles_le")
+    src = "Sub Table1_Init()\n\tCreatBalls\nEnd Sub\n"
+    out, m = _tmnt_patch("turtles_pro", src)
+    ex = m["van_exit"]
+    assert "\tbsVan.InitKick %s, %d, %d" % (ex["name"], ex["kick"][0], ex["kick"][1]) in out
+    assert "sw41, 190, 7" not in out
+    x, y = ex["at"]
+    assert x < 107 and y < 906            # above and left of the upper left flipper (LeftFlipper1)
+    assert "down the middle" in next(r["why"] for r in m["repatch"] if r["absent"] == tm.UP_FLIP_MARK)
+    out, m = _tmnt_patch("turtles_le", src)   # the LE's lock is its own: out of the van as before
+    assert "van_exit" not in m and "\tbsVan.InitKick sw41, 190, 7" in out
 
 
 def test_play_brings_the_tables_padspike2_up_to_date(tmp_path):
@@ -9605,7 +9689,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]

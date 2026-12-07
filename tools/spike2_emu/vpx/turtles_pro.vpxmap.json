@@ -176,6 +176,13 @@
       53
     ]
   },
+  "van_exit": {
+    "_": "where the Pro's lock lets its balls out: the top of the left orbit lane, not down the middle out of the van (the table's sw41). They roll down the orbit to the upper left flipper, which the game holds up in Ninja Pizza Multiball so they spill onto the pizza disc and its magnet (PAD-1952). A hidden kicker cloned from `clone`, never catching a ball",
+    "name": "PadVanExit",
+    "clone": "Kicker7",
+    "at": [75, 320],
+    "kick": [180, 1]
+  },
   "lair_lane": {
     "_": "the Pro's LAIR shot goes in UNDER the upper flipper and rolls DOWN this lane onto LOWER LOCK 1, where the LOWER LOCK post holds it: the game holds it ~1.7 s (~7-10 s when it starts Training), drops the post, and the ball rolls on to the left flipper (PAD-1268, emulator). A ball crossing `trigger` going down arms `post`, a hidden kicker cloned below it that catches the ball, makes LOWER LOCK 1 (it shares bsVan's count) and kicks it on down on the LOWER LOCK coil; a ball coming up the lane from the inlane rolls on. The left orbit's rail hooks above the lane and hands its balls to the upper flipper, not into the lane",
     "trigger": "t25",
@@ -329,8 +336,10 @@
         6
       ],
       "name": "UPPER LEFT FLIPPER",
-      "callback": null,
-      "dof": null
+      "callback": "SolULFlipper",
+      "flipper": "LeftFlipper1",
+      "dof": null,
+      "_": "the game fires it with the left flipper button, and on the Pro holds it up by itself so the balls it lets down the left orbit spill onto the pizza disc and its magnet; the table's left flipper coil moved LeftFlipper1 too and this coil drove nothing, so it never stayed up (PAD-1952)"
     },
     "16": {
       "coil": [
@@ -1137,6 +1146,7 @@
     ]
   },
   "repatch": [
+    {"absent": "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself", "why": "the lock lets its balls out down the middle and the upper left flipper never stays up by itself, so they miss the pizza disc", "since": "PAD-1952: the upper left flipper follows its own coil"},
     {"absent": "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET", "why": "balls roll straight off the pizza disc when the game turns its magnet on", "since": "PAD-1950: the pizza disc's magnet holds balls on the spinning disc"},
     {"absent": "' PAD: the ramp signs' clear domes flash for Training", "why": "the ramp signs' domes stay dark through Training modes", "since": "PAD-1914: the ramp signs' domes flash for Training (and the LE's Glider)"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},

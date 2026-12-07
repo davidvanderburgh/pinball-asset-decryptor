@@ -102,7 +102,8 @@ def gen_sol_callbacks(m):
         if num == "_" or not s.get("callback"):
             continue
         name = s["callback"]
-        const = {"SolRFlipper": "sLRFlipper", "SolLFlipper": "sLLFlipper"}.get(name, num)
+        const = {"SolRFlipper": "sLRFlipper", "SolLFlipper": "sLLFlipper",
+                 "SolULFlipper": "sULFlipper"}.get(name, num)
         out.append("SolCallback(%s) = \"%s\"          ' %s" % (const, name, s["name"]))
     return out
 
@@ -228,6 +229,15 @@ HEAL_MS = 1000
 LAIR_ARM_MS = 2000
 
 
+def van_exit_kick(m):
+    """bsVan's InitKick arguments: the map's van_exit kicker (the Pro lets its lock
+    balls out at the top of the left orbit, PAD-1952), else the van's own sw41."""
+    v = m.get("van_exit")
+    if not v:
+        return "sw41, 190, 7"
+    return "%s, %d, %d   ' PAD: out at the top of the left orbit" % (v["name"], v["kick"][0], v["kick"][1])
+
+
 def lair_post_name(m):
     """The kicker the patcher adds in the LAIR lane (the map's lair_lane.post), or None."""
     lane = m.get("lair_lane") or {}
@@ -335,7 +345,7 @@ def pad_subs(m):
         "\tEnd If",
         "End Sub",
         "",
-    ] + pizza_magnet_subs(m) + disc_subs(m) + [
+    ] + up_flipper_subs(m) + pizza_magnet_subs(m) + disc_subs(m) + [
         "' the lock's upper section (UPPER LOCK 1..%d): a ball shot in rests on the" % len(up),
         "' UPPER LOCK post. The game counts a lock there; a ball put straight into",
         "' the lower section was let out again at once (PAD-896). On its way down",
@@ -511,6 +521,40 @@ PIZZA_MAG_MARK = "' PAD: the pizza disc's magnet holds balls while the game hold
 PIZZA_MAG_STRENGTH = 25
 
 
+#: the line the patched script carries once the upper left flipper has its own
+#: coil. The table's left flipper coil moved both left flippers and the game's
+#: UPPER LEFT FLIPPER coil (node 8 coil 6) drove nothing, so the upper one went
+#: up only with the lower one. On the machine the game can hold it up by
+#: itself: on the Pro the balls let down the left orbit spill off it onto the
+#: pizza disc and its magnet (PAD-1952)
+UP_FLIP_MARK = "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself"
+
+
+def up_flipper(m):
+    """The table's upper left flipper object, when its coil has a callback."""
+    s = m["solenoids"].get("36")
+    return s.get("flipper") if isinstance(s, dict) and s.get("callback") == "SolULFlipper" else None
+
+
+def up_flipper_subs(m):
+    """SolULFlipper: the upper left flipper on its own coil. It is SolCallback(36)
+    (sULFlipper), which core.vbs's vpmFlips wraps as it does the other two."""
+    f = up_flipper(m)
+    if not f:
+        return []
+    return [
+        UP_FLIP_MARK,
+        "Sub SolULFlipper(Enabled)",
+        "\tIf Enabled Then",
+        "\t\tPlaySoundAt \"fx_Flipperup\", %s : %s.RotateToEnd" % (f, f),
+        "\tElse",
+        "\t\tPlaySoundAt \"fx_Flipperdown\", %s : %s.RotateToStart" % (f, f),
+        "\tEnd If",
+        "End Sub",
+        "",
+    ]
+
+
 def pizza_magnet_sol(m):
     """The solenoid number whose callback is the pizza disc's magnet, or None."""
     for num, s in m["solenoids"].items():
@@ -637,10 +681,10 @@ def patch_script(src, m):
             if rom:   # the backglass (B2S, DOF) knows the table by its ROM
                 out.append('PadB2SName = "%s"' % rom.group(1))
             out.append("Dim bsTrough, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, padGiState, padDiscOn, "
-                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag")
+                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag, padULGame")
             out.append("padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False : "
                        "padGiState = -1 : padDiscOn = 0 : padLairHeld = False : "
-                       "padVanComeT = 0 : padVanFallT = 0")
+                       "padVanComeT = 0 : padVanFallT = 0 : padULGame = 0")
             continue
         if low.startswith("loadvpm "):
             out.append('LoadVPM "01000000","PADSPIKE2.vbs",3.10')
@@ -656,6 +700,17 @@ def patch_script(src, m):
             ]
             rep.append("pizza disc: a magnet on PizzaTrigger follows solenoid %d (PIZZA MAGNET)" % sol)
             continue
+        # ---- the left flipper coil moves the lower left flipper only: the upper
+        # one has its own coil (up_flipper_subs, PAD-1952)
+        if sub_low == "sollflipper" and up_flipper(m):
+            f = up_flipper(m)
+            new = re.sub(r"\s*:\s*%s\.RotateTo(?:End|Start)\b" % re.escape(f), "", line, flags=re.I)
+            if new != line:
+                out.append(new)
+                if once("ulflip"):
+                    rep.append("upper left flipper: %s follows solenoid 36 (UPPER LEFT FLIPPER), "
+                               "not the left flipper's" % f)
+                continue
         if low.startswith("vpmnudge.tiltswitch"):
             out.append("\tvpmNudge.TiltSwitch\t\t= %d   ' TILT PENDULUM" % m["cabinet"]["tilt"])
             continue
@@ -733,7 +788,7 @@ def patch_script(src, m):
                 "\t' LOWER LOCK coil; the upper section is padVanUp (PadVanIn, PadVanDrop)",
                 "\tSet bsVan = New cvpmBallStack",
                 "\tbsVan.InitSw 0, %s" % ", ".join(str(x) for x in (van + [0] * 7)[:7]),
-                "\tbsVan.InitKick sw41, 190, 7",
+                "\tbsVan.InitKick " + van_exit_kick(m),
                 "\tbsVan.InitExitSnd SoundFX(\"solenoid\",DOFContactors), \"\"",
             ]
             continue
@@ -756,6 +811,10 @@ def patch_script(src, m):
                 "\tEnd If",
                 "\tIf keycode = LeftFlipperKey Then",
                 "\t\tController.Switch(swULFlip) = 1",
+            ] + ([
+                "\t\tpadULGame = vpmFlips.SolState(2)   ' the game holds it up already",
+                "\t\tvpmFlips.FlipUL True",
+            ] if up_flipper(m) else []) + [
                 "\tEnd If",
             ]
             continue
@@ -767,6 +826,10 @@ def patch_script(src, m):
                 "\tEnd If",
                 "\tIf keycode = LeftFlipperKey Then",
                 "\t\tController.Switch(swULFlip) = 0",
+            ] + ([
+                "\t\tvpmFlips.FlipUL False",
+                "\t\tIf padULGame And vpmFlips.SolState(2) Then SolULFlipper True   ' still held by the game",
+            ] if up_flipper(m) else []) + [
                 "\tEnd If",
             ]
             continue
@@ -985,6 +1048,12 @@ def retrofit_items(table, m, rep=None):
         kind, src = by_name[post["clone"].lower()]
         assert kind == "Kicker", post["clone"]
         items.append(vpxfile.set_fields(vpxfile.clone_item(src, post["name"], *post["at"]),
+                                        {"EBLD": struct.pack("<i", 0), "TMON": struct.pack("<i", 0)}))
+    exit_ = m.get("van_exit")
+    if exit_:   # where the lock lets its balls out: a hidden kicker that never catches one
+        kind, src = by_name[exit_["clone"].lower()]
+        assert kind == "Kicker", exit_["clone"]
+        items.append(vpxfile.set_fields(vpxfile.clone_item(src, exit_["name"], *exit_["at"]),
                                         {"EBLD": struct.pack("<i", 0), "TMON": struct.pack("<i", 0)}))
     for name, v in m.get("retrofit_timers", {}).items():
         if name.startswith("_"):

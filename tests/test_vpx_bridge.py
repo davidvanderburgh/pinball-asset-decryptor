@@ -6418,6 +6418,8 @@ def test_tmnt_pro_disc_spins_on_its_pizza_motor_coil(tmp_path):
     assert "Sub PadDiscTick" in tm.pad_subs(le)
 
 
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the generated VBScript under cscript")
 def test_tmnt_pizza_disc_magnet_holds_balls_on_its_coil(tmp_path):
     # PAD-1950: the game holds PIZZA MAGNET (9/6) to keep balls on the
     # spinning disc; the table had no magnet there. A cvpmMagnet on

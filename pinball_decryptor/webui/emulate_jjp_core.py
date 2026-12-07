@@ -338,6 +338,30 @@ REMOTE_STATES = {
 }
 
 
+def key_badge(info, verdict=None):
+    """(tone, text) for the picture on the Security key card (PAD-1956).
+
+    tone is "ok" (green check), "wait" (amber), "bad" (red cross) or "" while
+    the first poll has not answered.  ``verdict`` is the (label, hint) of a
+    run that just failed on its key, which outranks a key that is present.
+    """
+    if verdict:
+        return "bad", "%s." % verdict[0]
+    if info.get("dongle_present") == "1":
+        return "ok", "Key found. The game can read it."
+    remote = info.get("key_remote")
+    if remote:
+        where = info.get("key_remote_where") or "the key server"
+        if remote in ("offered", "attached"):
+            return "ok", "Key found on %s. Start borrows it." % where
+        return "bad", "%s." % remote_state(remote, where)[0]
+    if info.get("key_on_pc") == "1":
+        return "wait", "Key found in this PC. Handing it to the game…"
+    if info.get("dongle_present") == "0":
+        return "bad", "No key found. Plug in the purple JJP key."
+    return "", "Looking for the key…"
+
+
 def remote_state(kind, where):
     label, hint = REMOTE_STATES.get(kind, ("Key server: no answer",
                                            "Could not ask about %s."))

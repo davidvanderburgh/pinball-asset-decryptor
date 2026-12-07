@@ -3008,11 +3008,9 @@ class DecryptionPipeline:
             return
         state, detail = remote_key.release(self._remote_run, remote,
                                            "extract")
-        if state == "kept":
-            self.log("Network dongle left attached: still in use (%s)."
-                     % detail, "info")
-        elif state == "detached":
-            self.log("Network dongle handed back to the key server.", "info")
+        self.log(remote_key.release_text(state, detail, remote),
+                 "info" if state in ("detached", "kept", "gone")
+                 else "warning")
 
     def _detach_dongle(self):
         """Cleanup: the local key goes back to Windows; a network key only

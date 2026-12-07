@@ -167,6 +167,66 @@ def test_a_down_lane_rollover_offset_does_not_tilt_the_fit():
     assert after < before / 5
 
 
+#: PAD-1956: Godfather's own pairs, as swdump read them off the game:
+#: (suffix, switch pixel, lamp inches).  Its inserts sit a little up the lanes
+#: and in front of the 3-bank targets, so both fits come out too steep.
+_GODFATHER = [
+    ("l_3bank_1", (27, 359), (2.862, 21.704)), ("l_3bank_2", (28, 389), (2.884, 22.825)),
+    ("l_3bank_3", (30, 412), (2.859, 23.96)), ("l_inlane_sensor", (42, 573), (2.641, 34.426)),
+    ("l_outlane", (16, 548), (1.188, 31.517)), ("r_3bank_1", (229, 240), (12.756, 14.247)),
+    ("r_3bank_2", (223, 258), (12.499, 15.351)), ("r_3bank_3", (220, 273), (12.242, 16.454)),
+    ("r_inlane", (251, 550), (15.215, 31.483)), ("r_outlane", (292, 558), (17.695, 31.517))]
+GODFATHER_PF = {"width": 20.125, "height": 46.0}
+GODFATHER_IMAGE = (334, 768)
+
+
+def _godfather():
+    switches = [{"symbol": "switch_" + k, "x": px[0], "y": px[1]} for k, px, _i in _GODFATHER]
+    lamps = [{"symbol": "lp_" + k, "placed": True, "x_in": i[0], "y_in": i[1]}
+             for k, _px, i in _GODFATHER]
+    return switches, lamps
+
+
+def test_when_neither_fit_can_be_true_the_picture_gives_the_scale():
+    """PAD-1956: Godfather fitted 20.3 px/in across and 18.3 down - a
+    playfield of 409 x 934 px on a 334 x 768 photo.  The old rule kept X
+    anyway and stretched every lamp down the picture (SHOOT AGAIN under the
+    flippers).  Neither fits, so the photo's own scale is used on both axes."""
+    c = swdump.calibrate(*_godfather(), playfield=GODFATHER_PF, image_size=GODFATHER_IMAGE)
+    assert c["ok"]
+    assert c["x"]["raw_scale"] > 20 and c["y"]["raw_scale"] > 18     # the old, impossible fit
+    s = 768 / 46.0
+    assert c["x"]["scale"] == pytest.approx(s) and c["y"]["scale"] == pytest.approx(s)
+    assert c["square_pixels"]["took_scale_from"] == "picture"
+    # the whole playfield now fits the photograph
+    assert s * GODFATHER_PF["width"] <= GODFATHER_IMAGE[0] * 1.05
+    # the lane pairs land on their switch (3-bank inserts sit inward of their
+    # targets), and none is further off than an
+    # insert sits up its lane (the old fit had SHOOT AGAIN 60 px out)
+    for i in (0, 1):
+        off = [abs(s * inch[i] + c["xy"[i]]["offset"] - px[i]) for _k, px, inch in _GODFATHER]
+        assert sum(d <= 12 for d in off) >= 4, off
+        assert max(off) <= 32, off
+
+
+def test_shoot_again_lands_between_the_flippers_not_under_them():
+    """Where the lamps were seen to go wrong: Godfather's SHOOT AGAIN insert
+    (10.0, 41.2 in) is at about y 690 on the photo, just above the apron."""
+    c = swdump.calibrate(*_godfather(), playfield=GODFATHER_PF, image_size=GODFATHER_IMAGE)
+    y = c["y"]["scale"] * 41.2 + c["y"]["offset"]
+    assert 670 <= y <= 705
+    old_y = c["y"]["raw_scale"] * 41.2 + c["y"]["raw_offset"]
+    assert old_y != pytest.approx(y, abs=20)
+
+
+def test_a_fit_that_fits_the_photo_is_not_rescaled_to_the_photo():
+    """Wonka's X fit fits its photo, so it keeps its own scale (PAD-1956
+    changes only the case where neither axis can be true)."""
+    c = swdump.calibrate(*_devices(), playfield=PLAYFIELD, image_size=IMAGE)
+    assert c["square_pixels"]["took_scale_from"] != "picture"
+    assert c["x"]["scale"] == pytest.approx(TRUE_SX, rel=0.01)
+
+
 def test_the_game_binary_is_found_not_assumed(tmp_path, monkeypatch):
     """THE hard-coded "Wonka" that made the matrix lie.
 

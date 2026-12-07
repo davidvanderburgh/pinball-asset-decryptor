@@ -113,3 +113,5 @@ if [ -n "$TITLE" ] && [ -r "$JJP_PID_FILE" ]; then
 fi
 echo "bound=$BOUND"
 echo "bound_lower=$LOWER"
+# PAD-1956: the playfield window's Stop emulator button asks for a stop
+echo "stop_req=$([ -f /var/tmp/jjp_stop.req ] && echo 1 || echo 0)"

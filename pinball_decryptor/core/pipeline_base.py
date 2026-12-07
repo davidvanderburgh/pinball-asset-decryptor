@@ -112,8 +112,13 @@ class BasePipeline:
         :class:`core.progress_plan.ProgressPlan` of *steps* ``[(key, label, share), ...]`` in run order.  The step
         chips stay as they are (:meth:`_set_phase`); ``self._progress`` becomes the plan's ``progress`` (a count on the
         step running, or a creep), and the end of the run finishes the plan (its times kept when it went well).
-        Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``."""
-        from .progress_plan import ProgressPlan
+        Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``.  With
+        :attr:`plan_progress` off (a run that is part of another run's bar) the plan does nothing and the progress
+        and end are left as they are, as :meth:`plan_phases` does."""
+        from .progress_plan import ProgressPlan, QuietPlan
+        if not self.plan_progress:
+            self.plan = QuietPlan()
+            return self.plan
         step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
         # a run started again gets a new plan over the same callbacks (the first ones, not the last plan's)
         raw_progress = getattr(self, "_plan_raw", None) or (self._progress, self._done)

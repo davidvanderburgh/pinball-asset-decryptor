@@ -454,6 +454,21 @@ JOB_ROOM = 0.85
 FIRST_ROOM_CAP = 0.95
 
 
+class QuietPlan:
+    """The plan of a run that is part of another run's bar (:attr:`BasePipeline.plan_progress` off - the flash's own
+    Write, PR #74 review): every call is taken and does nothing, so the run's ``plan.step(...)`` lines need no ifs."""
+
+    over = False
+
+    def step(self, key, words=""):
+        return False
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *a, **k: None
+
+
 class PhaseAdapter:
     """A plan fed by a pipeline that only knows its step chips and plain ``progress(done, total, words)``.
 

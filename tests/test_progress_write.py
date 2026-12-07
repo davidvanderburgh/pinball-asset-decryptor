@@ -94,3 +94,22 @@ def test_the_write_plan_is_started_once_and_again_for_a_new_run(tmp_path, monkey
     first.close()
     assert pipe.begin_plan() is not first
     pipe.plan.close()
+
+
+def test_the_flashs_own_write_keeps_plain_progress():
+    """PR #74 review: the Write inside a flash (plan_progress off) is part of the flash's bar - its plan does nothing
+    and its progress calls go straight through."""
+    from pinball_decryptor.core.progress_plan import QuietPlan
+    from pinball_decryptor.plugins.stern.pipeline import SternWritePipeline
+    bars = []
+    pipe = SternWritePipeline("in.raw", "proj", "out.raw", lambda *a, **k: None, lambda *a, **k: None,
+                              lambda d, t, w="": bars.append((d, t)), lambda *a, **k: None)
+    pipe.plan_progress = False
+    raw = pipe._progress
+    plan = pipe.begin_plan()
+    assert isinstance(plan, QuietPlan) and pipe._progress is raw
+    assert plan.step("detect") is False
+    plan.skip("music")
+    plan.count(1, 2)
+    pipe._progress(5, 10)
+    assert bars == [(5, 10)]

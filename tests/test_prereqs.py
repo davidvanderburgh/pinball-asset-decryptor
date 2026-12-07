@@ -1117,7 +1117,8 @@ def test_a_missing_tool_in_our_own_linux_is_not_blamed_on_the_user(monkeypatch):
     assert res.ok is False
     assert "apt-get" not in res.install_hint
     assert "PAD-Runtime" in res.install_hint
-    assert "Fix setup" in res.install_hint
+    assert "Fix setup" not in res.install_hint   # PAD-1966: JJP has none
+    assert "report it" in res.install_hint
 
 
 def test_a_missing_tool_in_the_users_own_linux_still_names_the_package(monkeypatch):

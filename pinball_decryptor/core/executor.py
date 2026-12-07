@@ -216,7 +216,7 @@ class WslExecutor(CommandExecutor):
         try:
             self.run("echo ok", timeout=15)
             return True, "WSL2 available" + (" (%s)" % ours if ours else "")
-        except Exception:
+        except Exception as e:
             # A REGISTERED DISTRO THAT NO LONGER STARTS fails this exactly
             # like a machine with no WSL on it, and "install WSL" is the one
             # instruction that cannot help there (PAD-113).  Say what failed
@@ -227,28 +227,38 @@ class WslExecutor(CommandExecutor):
             # brought its own there are two candidates and "the default
             # distro" is the wrong one to go and inspect on most machines
             # that have ours.
-            return False, wsl_unavailable_text()
+            return False, wsl_unavailable_text(e)
 
 
-def wsl_unavailable_text() -> str:
+def wsl_unavailable_text(err="") -> str:
     """What to say when not even ``echo ok`` ran in WSL.
 
     WINDOWS FIRST: with virtualization off in the firmware, or the Virtual
     Machine Platform feature off, no distro starts and no install of one can
     help - PAD-1564's Extract said "Install from Microsoft Store" to a PC
     that had WSL from the Store and was missing the feature under it.  Both
-    are checked without wsl.exe, so they are facts, not guesses."""
+    are checked without wsl.exe, so they are facts, not guesses.
+
+    *err* is what the failed command said (an exception or its text).  A WSL
+    that is STUCK - Windows' HCS_E_CONNECTION_TIMEOUT, or no answer at all -
+    is told apart from a Linux that is broken (PAD-1966): the first needs a
+    WSL restart, never a reinstall.  Both name Install Missing, the button
+    above the tabs on every manufacturer, which does the restart (and the
+    reinstall when a restart does not help); this used to name a Fix setup
+    button that only the Stern Emulate tab has."""
+    from . import wsl_rescue
+    err = getattr(err, "output", None) or str(err or "")
     from . import prereqs
     why = prereqs.vm_platform_reason()
     if why:
         return "WSL2 not available: " + why
     ours = runtime.wsl_distro()
+    if wsl_rescue.is_stuck(err) or ours:
+        wsl_rescue.remember_failure()
+    if wsl_rescue.is_stuck(err):
+        return "WSL2 not available: " + wsl_rescue.stuck_text(ours, err)
     if ours:
-        return (
-            "WSL2 not available: a command in %s - the Linux this app "
-            "installed - failed. Check that it still starts with "
-            "'wsl -d %s -- echo ok'. The Emulate tab's Fix setup "
-            "button reinstalls it." % (ours, ours))
+        return "WSL2 not available: " + wsl_rescue.broken_text(ours, err)
     return ("WSL2 not available: a command in the default "
             "distro failed. If WSL is installed, check that "
             "the distro still starts — 'wsl -l -v', then "

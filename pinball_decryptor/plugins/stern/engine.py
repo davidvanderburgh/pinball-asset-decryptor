@@ -2829,7 +2829,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 cancel=None, phase=None, open_disk=None, log_line=None,
                 music_banks=True, do_audio=True, do_video=True,
                 do_images=True, do_text=True, label=None,
-                duration_names=False, step=None):
+                duration_names=False, step=None, skip=None):
     """Decode every cat-0 sound in the card image to ``output_dir`` as WAV
     (under ``audio/``) and extract videos (under ``video/``).
 
@@ -2867,6 +2867,11 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         if planned:
             step(key)
 
+    def _skip(*keys):
+        if planned and skip is not None:
+            skip(*keys)
+    audio_steps = ("codec", "derive", "names", "sounds", "music_modes", "songs")
+
     def _slice(lo, span):
         """The progress callback a stage counts with: its own counts in a
         planned run, its slice of the old 0-100 bar otherwise."""
@@ -2893,6 +2898,20 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         _step("image_bin")
         gr_path, img_path, reader, _fw, _img = _extract_inputs(
             disk_f, partitions, work, log, _read_prog)
+        # PR #75 review: the music steps are a big share of the bar and most
+        # cards have none - known now (a fraction of a second), so the bar
+        # gives their share to the steps that run instead of jumping at the end
+        pad_banks = None
+        if planned and do_audio:
+            if not music_banks:
+                _skip("music_modes", "songs")
+            else:
+                pad_banks = _card_bank_records(image_path, partitions, open_disk)
+                if not pad_banks:
+                    _skip("music_modes")
+                if not any(p.rsplit("/", 1)[-1].startswith("image-sc")
+                           for p, _i, _n in reader.iter_regular_files(min_size=1)):
+                    _skip("music_modes", "songs")     # the modes' banks are image-sc files too
         if cancel():
             return 0
 
@@ -2983,6 +3002,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             phase(5)  # Checksums
             return 0
         if not audio_decode_supported(gr_path):
+            _skip(*audio_steps)
             # PAD-657: every Stern build the library holds locates, so a card
             # that doesn't is a program nobody here has seen: keep it for the
             # developer, as the boot-failure path below does
@@ -3027,6 +3047,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 # PAD-674: a board-keyed program without a board program the
                 # app can run; the message says which, and nothing is saved
                 log(str(e), "warning")
+                _skip(*audio_steps)
                 phase(5)  # Checksums
                 return 0
             saved = _save_firmware_for_support(gr_path, output_dir, log)
@@ -3037,6 +3058,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 % (e, (" The firmware was saved to %s -- send that file to the "
                        "developer to get this build's audio supported in a "
                        "future update." % saved) if saved else ""), "warning")
+            _skip(*audio_steps)
             phase(5)  # Checksums
             return 0
         # Map the game's Sound Test menu names onto the sounds while the codec
@@ -3139,7 +3161,8 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 emu.close(); emu = None    # free the cat-0 emu before booting CatEmu
             ok += _extract_category_banks(
                 reader, gr_path, img_path, work, audio_dir, log, progress, cancel,
-                pad_banks=_card_bank_records(image_path, partitions, open_disk),
+                pad_banks=(pad_banks if pad_banks is not None else
+                           _card_bank_records(image_path, partitions, open_disk)),
                 pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES),
                 step=step if planned else None)
         return ok

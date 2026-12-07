@@ -164,6 +164,7 @@ class ProgressPlan:
         self._ticker = None
         self._stop = threading.Event()
         self._watch = bool(watch)
+        self._skipped = set()                # steps that will not run (:meth:`skip`)
         #: counts as they come (PhaseAdapter sets it: it maps its own counts onto the step)
         self.raw_counts = False
         self._reset_counting()
@@ -215,6 +216,30 @@ class ProgressPlan:
             self._reset_counting()
             self._send(self._start[i])
             self._start_ticker()
+
+    def skip(self, *keys):
+        """Steps that will not run this time (a card with no music modes' banks, a category not ticked): their share
+        of the bar goes to the steps still to come, so the bar does not sit short of them and then jump over them, and
+        "step N of M" counts only the steps that run.  A step already started, or unknown, is left as it is."""
+        with self._lock:
+            known = {k for k, _l, _s in self.steps}
+            drop = {self._find(k) for k in keys if k in known}
+            drop = {i for i in drop if i > self._index} - self._skipped
+            if not drop:
+                return
+            self._skipped |= drop
+            first = self._index + 1
+            end = (self._start[self._index] + self.share[self._index]) if self._index >= 0 else 0.0
+            later = [i for i in range(first, len(self.steps)) if i not in self._skipped]
+            total = sum(self.share[i] for i in later)
+            for i in range(first, len(self.steps)):
+                self.share[i] = (self.share[i] * (1.0 - end) / total) if i in later and total > 0 else 0.0
+            if not later and self._index >= 0:
+                self.share[self._index] = 1.0 - self._start[self._index]     # the step running is the last one
+            for i in range(max(first, 1), len(self.steps)):
+                self._start[i] = self._start[i - 1] + self.share[i - 1]
+            if self._index >= 0:
+                self._send(self._run)
 
     def count(self, done, total, words=None):
         """*done* of *total* through the step running.  A count that does not move the bar (the same count with new
@@ -378,8 +403,10 @@ class ProgressPlan:
             self._progress(int(round(self._run * SCALE)), SCALE, self._words)
         if self._step_cb is not None and self._index >= 0:
             label = self.steps[self._index][1]
+            gone = self._skipped - {self._index}
+            no = self._index + 1 - sum(1 for i in gone if i < self._index)
             try:
-                self._step_cb(self._index + 1, len(self.steps), label, int(round(self._step_frac * 100)))
+                self._step_cb(no, len(self.steps) - len(gone), label, int(round(self._step_frac * 100)))
             except Exception:                               # noqa: BLE001 - the footer is never worth a failed run
                 log.exception("step callback")
 

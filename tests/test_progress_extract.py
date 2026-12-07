@@ -134,3 +134,23 @@ def test_the_card_checks_after_an_extract_are_shown(monkeypatch, tmp_path):
     assert said[0] == "Checking the card: its version..."
     assert "Checking the card: reading it all for its hash 25%" in said
     assert said[-1] == "Checking the card: reading it all for its hash 100%"
+
+
+def test_a_category_not_ticked_has_no_steps():
+    """PR #75 review: an unticked category's steps never run, so they are not on the bar to be jumped over."""
+    p = _pipe()
+    p.extract_categories = {"audio": False, "video": True, "images": False, "text": True}
+    keys = [k for k, _l, _s in p._plan_steps()]
+    assert "video" in keys and "text" in keys
+    for gone in ("sounds", "music_modes", "songs", "codec", "pictures", "spine"):
+        assert gone not in keys
+
+
+def test_the_engine_says_early_which_music_steps_this_card_has_not():
+    """PR #75 review: Heisei V1.5 Standard (no music modes' banks, no song banks) sat at 38% through Sounds and
+    jumped to 96% at Checksums - the engine now passes those steps over as soon as image.bin is read."""
+    import inspect
+    src = inspect.getsource(engine.extract_all)
+    assert src.index('_skip("music_modes")') < src.index('_step("codec")')
+    assert '_skip("music_modes", "songs")' in src
+    assert src.count("_skip(*audio_steps)") == 3          # sounds this card cannot read: no audio steps

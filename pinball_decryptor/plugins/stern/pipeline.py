@@ -416,16 +416,31 @@ class SternExtractPipeline(BasePipeline):
         ("readback", "Music modes and random clips", 9),
         ("restore", "Putting the project back", 20),
     )
+    #: the steps of the sound decode, which a card whose sounds cannot be read passes over
+    AUDIO_STEPS = ("codec", "derive", "names", "sounds", "music_modes", "songs")
 
     def _plan_steps(self):
         """This run's steps: the restore's only when the card's project is put back, and the original card made again
         only for the whole project."""
         r = self.restore_project
+        flags = _category_flags(getattr(self, "extract_categories", None))
+        # PR #75 review: a category not ticked has no steps, so its share of the bar is not jumped over at the end
+        off = set()
+        if not flags["do_video"]:
+            off |= {"video"}
+        if not flags["do_images"]:
+            off |= {"pictures", "textures", "radium", "spine"}
+        if not flags["do_text"]:
+            off |= {"text"}
+        if not flags["do_audio"]:
+            off |= set(self.AUDIO_STEPS)
         keep = []
         for st in self.PLAN_STEPS:
             if st[0] in ("restore_read", "restore") and not r:
                 continue
             if st[0] == "rebuild" and (not r or r.get("settings") or r.get("stock")):
+                continue
+            if st[0] in off:
                 continue
             keep.append(st)
         return keep
@@ -521,7 +536,8 @@ class SternExtractPipeline(BasePipeline):
             log=self._log, progress=self._progress, cancel=lambda: self._cancelled,
             phase=self._set_phase, log_line=self._log_line,
             label=display_for_key(key, self.input_path),
-            duration_names=self.duration_names, step=self.plan.step, **flags)
+            duration_names=self.duration_names, step=self.plan.step,
+            skip=self.plan.skip, **flags)
         # extract_all returns promptly on cancel (it checks between every phase
         # and per decoded sound).  Stop here instead of grinding through the
         # checksum pass and reporting success on a run the user aborted.

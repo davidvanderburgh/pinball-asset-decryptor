@@ -382,3 +382,42 @@ def test_the_page_draws_the_step_line():
               encoding="utf-8").read()
     for bit in ("step_no", "step_of", "step_label", "step_pct", "Step ${f.step_no} of ${f.step_of}", "step ETA"):
         assert bit in js
+
+
+MUSIC = [("read", "Reading the card", 10), ("sounds", "Decoding sounds", 40), ("music", "Music mode files", 40),
+         ("check", "Checksums", 10)]
+
+
+def test_a_step_that_will_not_run_gives_its_share_to_the_steps_that_do():
+    """PR #75 review: a stock card has no music modes' banks; told so early, the bar does not sit short of that
+    step and then jump over it at the end, and "step N of M" counts only the steps that run."""
+    p, bars, lines = _plan(steps=MUSIC)
+    p.step("read")
+    p.count(10, 10)
+    p.skip("music")
+    assert lines[-1][:2] == (1, 3)
+    p.step("sounds")
+    for i in range(0, 101, 10):
+        p.count(i, 100)
+    end_of_sounds = bars[-1][0]
+    p.step("check")
+    assert lines[-1][:3] == (3, 3, "Checksums")
+    assert bars[-1][0] - end_of_sounds < 50            # under 5% of the bar: no jump over the passed step
+    p.count(1, 1)
+    p.finish()
+    done = [d for d, _t, _w in bars]
+    assert done == sorted(done) and done[-1] == 1000
+
+
+def test_skipping_a_step_already_running_or_unknown_changes_nothing():
+    p, bars, lines = _plan(steps=MUSIC)
+    p.step("sounds")
+    p.count(50, 100)
+    before = list(p.share)
+    p.skip("sounds")
+    p.skip("read")
+    p.skip("no-such-step")
+    assert list(p.share) == before
+    p.skip("music", "check")                           # nothing left after it: the step running takes the rest
+    p.count(100, 100)
+    assert bars[-1][0] == 1000

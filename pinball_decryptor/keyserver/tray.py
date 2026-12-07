@@ -299,6 +299,13 @@ def _tray(on_open, on_quit):
         return None
 
 
+def _keep_icon_shown(stop):
+    try:
+        core.keep_icon_shown(TITLE, stop=stop)
+    except Exception:                                      # noqa: BLE001
+        pass
+
+
 def _as_pad_key_server(hidden):
     """Started on plain pythonw.exe (a sign-in start or shortcut from before
     PAD-1949) while ``PAD Key Server.exe`` is there: bring the sign-in start
@@ -365,7 +372,9 @@ def main(argv=None):
     win = webview.create_window(
         TITLE, html=page(), js_api=api, width=700, height=620,
         min_size=(560, 320), background_color="#15171A", hidden=hidden)
-    state = {"quit": False}
+    state = {"quit": False, "shown": not hidden}
+    # PAD-1961: an updated app asks, to start the new key server the same way
+    directory.on_shown = lambda: state["shown"]
 
     def pin_props():
         # what pinning this window pins: PAD Key Server with the key icon,
@@ -375,6 +384,7 @@ def main(argv=None):
                                TITLE, KEY_ICON)
 
     def show():
+        state["shown"] = True
         win.show()
         pin_props()
         try:
@@ -387,6 +397,9 @@ def main(argv=None):
         win.destroy()
 
     icon = _tray(show, quit_)
+    if icon is not None:
+        threading.Thread(target=_keep_icon_shown, args=(stop,), daemon=True,
+                         name="pad-keyserver-icon").start()
     if icon is None and hidden:
         show()                          # nothing else would bring it back
     directory.on_show = show
@@ -398,6 +411,7 @@ def main(argv=None):
                 winbrand.unbrand_main(win)    # as Windows asks of a closing
             return True                       # window
         win.hide()                      # the icon brings it back
+        state["shown"] = False
         return False
     win.events.closing += closing
     win.events.shown += pin_props

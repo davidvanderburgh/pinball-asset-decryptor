@@ -166,6 +166,12 @@ static unsigned long long (*score_up)(unsigned long long, int);
 /* ---- definitions ----------------------------------------------------------- */
 #define MAX_MODES 24
 #define MAX_LIST  24
+/* PAD-1973 (API 7): a mode's code lights hundreds of lamps (Godfather's hot
+ * rails are 62 + 62, its back panel 60), fades them and runs strips. */
+#define MAX_CODE_LAMPS 512
+#define MAX_STRIPS 16
+#define MAX_STRIP_LAMPS 160
+#define TICK_MS_DEFAULT 100   /* tick(): ten times a second until jm_tick_rate */
 #define HOLD_MAX_S 60     /* PAD-1971: a held ball goes on after this, whatever the code says */
 #define MAX_SW    96
 #define POLICY_PAUSE 0
@@ -200,6 +206,22 @@ static const struct { const char *word, *hook; } EVENTS[] = {
 #define MAX_PLAYERS 8
 #define MAX_GAME_TYPES 9       /* lines on the attract menu besides the normal game */
 
+/* A lamp its code lit: fading from `from` to `rgb` over fade_ms from t0
+ * (API 7), then held, blinking at `blink` flashes a second. */
+struct code_lamp { void *o; unsigned rgb, from; int blink, fade_ms; long t0; };
+/* A strip (API 7, PAD-1973): lamps in order and the effect the runtime runs
+ * along them every proc tick.  shown[] is what each lamp showed last; a new
+ * effect fades in from snap[] (what they showed when it was asked for). */
+struct strip {
+    int n, fx, ms, size;
+    unsigned c1, c2;
+    long t0, xf_ms;
+    void *o[MAX_STRIP_LAMPS];
+    unsigned shown[MAX_STRIP_LAMPS], snap[MAX_STRIP_LAMPS];
+    unsigned spark[MAX_STRIP_LAMPS]; long spark_at[MAX_STRIP_LAMPS];
+    unsigned updates; long counted_at;     /* trace: frames that changed a lamp, per second */
+    char what[48];
+};
 typedef struct {
     char file[64], name[48], title[64];
     int nstart, start_sw[MAX_LIST], start_count;
@@ -274,7 +296,9 @@ typedef struct {
     /* its own C++ (PAD-1384): code = <name> -> <name>.so in the mode folder */
     char code[64];
     const struct jm_mode *cm;
-    int ncl; struct { void *o; unsigned rgb; int blink; } cl[MAX_LIST];   /* lamps its code lit */
+    int ncl; struct code_lamp *cl;        /* lamps its code lit (MAX_CODE_LAMPS, made at first use) */
+    struct strip *st;                     /* its lamp strips (API 7; MAX_STRIPS, made at first use) */
+    int tick_ms;                          /* tick() every this many ms (jm_tick_rate) */
     char ctitle[64];                      /* jm_title: the panel's title this run */
     long started_at, code_tick_at;
     const char *end_why;                  /* why it is ending (for the code's end()) */
@@ -2662,6 +2686,133 @@ static void build_lamp_buffer(void)
                 lg("%s: lamp #%d is a lamp group", pms[i].file, l);
 }
 
+/* ---- smooth lamps and strips (API 7, PAD-1973) ------------------------------
+ * The runtime puts every lamp of a mode on every proc tick (~125 a second), so
+ * a fade or an effect run here is as smooth as the game's own light shows,
+ * whatever rate the mode's tick() runs at. */
+static unsigned rgb_mix(unsigned a, unsigned b, int k)          /* k 0..1024: a -> b */
+{
+    if (k <= 0) return a;
+    if (k >= 1024) return b;
+    unsigned o = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        int x = (a >> sh) & 0xff, y = (b >> sh) & 0xff;
+        o |= (unsigned)(x + (y - x) * k / 1024) << sh;
+    }
+    return o;
+}
+static unsigned code_lamp_now(const struct code_lamp *c, long t)
+{
+    if (c->fade_ms <= 0 || t - c->t0 >= c->fade_ms) return c->rgb;
+    return rgb_mix(c->from, c->rgb, (int)((t - c->t0) * 1024 / c->fade_ms));
+}
+
+/* A Lamp's LED channel (LampBuffer::render_all reads it at +0x48).  The game
+ * sets it when the lamp is fitted on this machine; a lamp of another model
+ * (Godfather's Collector's Edition topper on a Limited Edition) keeps 0. */
+#define LAMP_CHANNEL_OFF 0x48
+static int lamp_fitted(void *o)
+{
+    void *v = sym("_ZTV4Lamp");
+    if (!o) return 0;
+    if (v && *(uintptr_t *)o == (uintptr_t)v + 16)
+        return *(volatile unsigned *)((char *)o + LAMP_CHANNEL_OFF) != 0;
+    return 1;                                   /* a group, an insert: the game decides */
+}
+
+static unsigned fx_rand(void)
+{
+    static unsigned x = 2463534242u;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return x;
+}
+
+/* One lamp of a strip at time t, before any cross-fade. */
+static unsigned strip_lamp(struct strip *s, int i, long t)
+{
+    long el = t - s->t0, per = s->ms > 0 ? s->ms : 1000;
+    int n = s->n, size = s->size > 0 ? s->size : 1;
+    switch (s->fx) {
+    case 0: return 0;                                                /* JM_FX_DARK */
+    case 1: return s->c1;                                            /* JM_FX_FILL */
+    case 2: {                                                        /* JM_FX_CHASE */
+        long head = (el % per) * (n + size) / per;                   /* runs off the end before it comes round */
+        long d = head - i;
+        if (d < 0 || d >= size) return s->c2;
+        return rgb_mix(s->c1, s->c2, (int)(d * 1024 / size));       /* bright head, tail fading out */
+    }
+    case 3: {                                                        /* JM_FX_WAVE */
+        long ph = ((el % per) * 1024 / per + (long)i * 1024 / size) % 1024;   /* 0..1023 along one wave */
+        long k = ph < 512 ? ph * 2 : (1023 - ph) * 2;                /* triangle: smooth enough at 8 bits */
+        k = k * k / 1024;                                            /* eased */
+        return rgb_mix(s->c2, s->c1, (int)k);
+    }
+    case 4: case 5: {                                                /* JM_FX_RISE, JM_FX_DRAIN */
+        long lit = el >= per ? (long)n * 1024 : el * n * 1024 / per; /* lamps lit so far, x1024 */
+        long me = (long)(s->fx == 4 ? i : n - 1 - i) * 1024;
+        int k = lit >= me + 1024 ? 1024 : lit <= me ? 0 : (int)(lit - me);
+        return s->fx == 4 ? rgb_mix(s->c2, s->c1, k) : rgb_mix(s->c1, s->c2, k);
+    }
+    case 6: {                                                        /* JM_FX_BREATHE */
+        long ph = el % per;
+        long k = ph < per / 2 ? ph * 2048 / per : (per - ph) * 2048 / per;
+        k = k * k / 1024;
+        return rgb_mix(s->c2, s->c1, (int)k);
+    }
+    case 7: {                                                        /* JM_FX_SPARKLE */
+        if (t - s->spark_at[i] >= per && (int)(fx_rand() % 1000) < size * 1000 / (n ? n : 1) / 4) {
+            s->spark_at[i] = t;
+        }
+        long a = t - s->spark_at[i];
+        if (a >= per) return s->c1;
+        return rgb_mix(s->c2, s->c1, (int)(a * 1024 / per));        /* flash, fading back */
+    }
+    case 8: {                                                        /* JM_FX_BANDS */
+        long pos = ((long)i * 1024 + (el % per) * 2 * size * 1024 / per) % (2048L * size);
+        long edge = pos % (1024L * size);
+        int on = pos < 1024L * size;
+        long k = edge < 1024 ? 1024 - edge : 0;                      /* soft leading edge, one lamp wide */
+        return on ? rgb_mix(s->c1, s->c2, (int)k) : rgb_mix(s->c2, s->c1, (int)k);
+    }
+    }
+    return s->c1;
+}
+
+static int strip_trace = -1;
+static void strips_show(pm_t *m, long t)
+{
+    if (!m->st) return;
+    if (strip_trace < 0) strip_trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    for (int k = 0; k < MAX_STRIPS; k++) {
+        struct strip *s = &m->st[k];
+        if (!s->n) continue;
+        int changed = 0;
+        for (int i = 0; i < s->n; i++) {
+            unsigned c = m->paused ? 0 : strip_lamp(s, i, t);
+            if (!m->paused && s->xf_ms > 0 && t - s->t0 < s->xf_ms)
+                c = rgb_mix(s->snap[i], c, (int)((t - s->t0) * 1024 / s->xf_ms));
+            if (c != s->shown[i]) changed = 1;
+            s->shown[i] = c;
+            lamp_put(s->o[i], (c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+        }
+        s->updates += changed;
+        if (t - s->counted_at >= 1000) {
+            if (strip_trace && s->updates)
+                lg("\"%s\" strip %d (%s): %u updates in the last second", m->name, k, s->what, s->updates);
+            s->updates = 0; s->counted_at = t;
+        }
+    }
+}
+
+static void strips_release(pm_t *m)
+{
+    if (!m->st) return;
+    for (int k = 0; k < MAX_STRIPS; k++) {
+        for (int i = 0; i < m->st[k].n; i++) lamp_give_back(m->st[k].o[i]);
+        m->st[k].n = 0;
+    }
+}
+
 static void (*upd_soon)(void);
 static void lamps_show(pm_t *m, int on)
 {
@@ -2672,12 +2823,14 @@ static void lamps_show(pm_t *m, int on)
         if (on) lamp_put(m->lamp[l], r, g, b);
         else lamp_put(m->lamp[l], 0, 0, 0);
     }
+    long t = now_ms();
     for (int l = 0; l < m->ncl; l++) {     /* the lamps its code lit (PAD-1384), each at its own rate */
-        unsigned c = m->cl[l].rgb;
+        unsigned c = code_lamp_now(&m->cl[l], t);
         long half = m->cl[l].blink > 0 ? 500L / m->cl[l].blink : 0;
-        int lit = !m->paused && (half == 0 || ((now_ms() / (half ? half : 1)) & 1) == 0);
+        int lit = !m->paused && (half == 0 || ((t / (half ? half : 1)) & 1) == 0);
         lamp_put(m->cl[l].o, lit ? (c >> 16) & 0xff : 0, lit ? (c >> 8) & 0xff : 0, lit ? c & 0xff : 0);
     }
+    strips_show(m, t);
 }
 
 /* The mode's lamps in its lamp_pattern (PAD-1508), by the clock: lamp_blink is the rate
@@ -2720,6 +2873,7 @@ static void lamps_release(pm_t *m)
     for (int l = 0; l < m->nlamp; l++) lamp_give_back(m->lamp[l]);
     for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);
     m->ncl = 0;
+    strips_release(m);
     lb_activate(0);
 }
 
@@ -4090,6 +4244,7 @@ static int load_code(pm_t *m)
 static void code_started(pm_t *m)
 {
     m->ncl = 0; m->ctitle[0] = 0; m->started_at = m->code_tick_at = now_ms(); m->end_why = NULL;
+    m->tick_ms = TICK_MS_DEFAULT;
     memset(m->sw_hits, 0, sizeof m->sw_hits);
     if (m->nall && player_up) {   /* PAD-1512: a start the player up qualified for uses up their start_all modes */
         int p = player_up();
@@ -4104,7 +4259,7 @@ static void code_tick(pm_t *m)
 {
     if (!m->cm || !m->cm->tick || m->paused || m->want_end) return;
     long t = now_ms();
-    if (t - m->code_tick_at < 100) return;
+    if (t - m->code_tick_at < (m->tick_ms > 0 ? m->tick_ms : TICK_MS_DEFAULT)) return;
     m->code_tick_at = t;
     CODE_CALL(m, tick);
 }
@@ -4346,20 +4501,44 @@ JMAPI int jm_sound(const char *name)
     play(se);
     return 1;
 }
-JMAPI int jm_lamp(const char *name, unsigned rgb, int blink)
+/* A lamp of its code: found, or a new slot (NULL: no such lamp, or full). */
+static struct code_lamp *code_lamp_slot(pm_t *m, const char *fn, const char *name, void **op)
 {
-    pm_t *m = jm("jm_lamp");
-    if (!m) return 0;
     void *o = sym(name);
-    if (!o || !lamp_like(o)) { lg("\"%s\" code: no lamp called %s in this game", m->name, name ? name : "(null)"); return 0; }
+    if (!o || !lamp_like(o)) { lg("\"%s\" code: no lamp called %s in this game", m->name, name ? name : "(null)"); return NULL; }
+    if (!m->cl && !(m->cl = calloc(MAX_CODE_LAMPS, sizeof *m->cl))) return NULL;
     int i = 0;
     while (i < m->ncl && m->cl[i].o != o) i++;
-    if (i == m->ncl) { if (m->ncl >= MAX_LIST) { lg("\"%s\" code: more than %d lamps lit", m->name, MAX_LIST); return 0; } m->ncl++; m->cl[i].o = NULL; }
+    if (i == m->ncl) {
+        if (m->ncl >= MAX_CODE_LAMPS) { lg("\"%s\" code: %s: more than %d lamps lit", m->name, fn, MAX_CODE_LAMPS); return NULL; }
+        m->ncl++; memset(&m->cl[i], 0, sizeof m->cl[i]);
+    }
+    *op = o;
+    return &m->cl[i];
+}
+static int code_lamp_set(const char *fn, const char *name, unsigned rgb, int blink, int fade_ms)
+{
+    pm_t *m = jm(fn);
+    if (!m) return 0;
+    void *o = NULL;
+    struct code_lamp *c = code_lamp_slot(m, fn, name, &o);
+    if (!c) return 0;
+    long t = now_ms();
     if (lamp_trace < 0) lamp_trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
-    if (lamp_trace && (m->cl[i].o != o || m->cl[i].rgb != (rgb & 0xffffff)))     /* a recording's lamp strip (PAD-1948) */
-        lg("\"%s\" code: lamp %s %06x", m->name, name, rgb & 0xffffff);
-    m->cl[i].o = o; m->cl[i].rgb = rgb & 0xffffff; m->cl[i].blink = blink < 0 ? 0 : blink;
+    if (lamp_trace && (c->o != o || c->rgb != (rgb & 0xffffff)))     /* a recording's lamp strip (PAD-1948) */
+        lg("\"%s\" code: lamp %s %06x%s", m->name, name, rgb & 0xffffff, fade_ms > 0 ? " (fading)" : "");
+    c->from = c->o ? code_lamp_now(c, t) : 0;
+    c->o = o; c->rgb = rgb & 0xffffff; c->blink = blink < 0 ? 0 : blink;
+    c->fade_ms = fade_ms > 0 ? fade_ms : 0; c->t0 = t;
     return 1;
+}
+JMAPI int jm_lamp(const char *name, unsigned rgb, int blink)
+{
+    return code_lamp_set("jm_lamp", name, rgb, blink, 0);
+}
+JMAPI int jm_lamp_fade(const char *name, unsigned rgb, int ms)
+{
+    return code_lamp_set("jm_lamp_fade", name, rgb, 0, ms);
 }
 JMAPI void jm_lamp_off(const char *name)
 {
@@ -4372,6 +4551,86 @@ JMAPI void jm_lamp_off(const char *name)
             m->cl[i] = m->cl[--m->ncl];
             return;
         }
+}
+JMAPI int jm_lamp_fitted(const char *name)
+{
+    pm_t *m = jm("jm_lamp_fitted");
+    void *o = m && name ? sym(name) : NULL;
+    return o && lamp_like(o) && lamp_fitted(o);
+}
+JMAPI int jm_tick_rate(int per_second)
+{
+    pm_t *m = jm("jm_tick_rate");
+    if (!m) return 0;
+    if (per_second < 1) per_second = 1;
+    if (per_second > 60) per_second = 60;
+    m->tick_ms = 1000 / per_second;
+    return 1000 / m->tick_ms;
+}
+static struct strip *strip_of(pm_t *m, int k, const char *fn)
+{
+    if (k < 0 || k >= MAX_STRIPS) { lg("\"%s\" code: %s: strip %d (0-%d)", m->name, fn, k, MAX_STRIPS - 1); return NULL; }
+    if (!m->st && !(m->st = calloc(MAX_STRIPS, sizeof *m->st))) return NULL;
+    return &m->st[k];
+}
+/* One lamp onto the end of a strip; 1 if it is fitted and was added. */
+static int strip_push(struct strip *s, const char *name)
+{
+    void *o = sym(name);
+    if (!o || !lamp_like(o)) return 0;
+    if (!lamp_fitted(o) || s->n >= MAX_STRIP_LAMPS) return 0;
+    for (int i = 0; i < s->n; i++) if (s->o[i] == o) return 0;
+    s->o[s->n] = o; s->shown[s->n] = s->snap[s->n] = 0; s->spark_at[s->n] = -100000;
+    s->n++;
+    return 1;
+}
+JMAPI int jm_strip(int k, const char *pattern, int first, int last)
+{
+    pm_t *m = jm("jm_strip");
+    struct strip *s = m ? strip_of(m, k, "jm_strip") : NULL;
+    if (!s || !pattern) return 0;
+    for (int i = 0; i < s->n; i++) lamp_give_back(s->o[i]);
+    s->n = 0; s->fx = 0; s->c1 = s->c2 = 0; s->ms = 1000; s->size = 1; s->t0 = now_ms(); s->xf_ms = 0;
+    snprintf(s->what, sizeof s->what, "%s", pattern);
+    int named = 0, step = last >= first ? 1 : -1;
+    char nm[96];
+    if (!strchr(pattern, '%')) { named = 1; strip_push(s, pattern); }
+    else
+        for (int i = first; ; i += step) {
+            snprintf(nm, sizeof nm, pattern, i);
+            if (sym(nm)) named++;
+            strip_push(s, nm);
+            if (i == last || s->n >= MAX_STRIP_LAMPS) break;
+        }
+    lg("\"%s\" code: strip %d = %s: %d lamps, %d of them on this machine", m->name, k, pattern, named, s->n);
+    return s->n;
+}
+JMAPI int jm_strip_add(int k, const char *name)
+{
+    pm_t *m = jm("jm_strip_add");
+    struct strip *s = m ? strip_of(m, k, "jm_strip_add") : NULL;
+    return s && name ? strip_push(s, name) : 0;
+}
+JMAPI void jm_strip_fx(int k, int fx, unsigned rgb, unsigned rgb2, int ms, int size)
+{
+    pm_t *m = jm("jm_strip_fx");
+    struct strip *s = m ? strip_of(m, k, "jm_strip_fx") : NULL;
+    if (!s) return;
+    if (fx < 0 || fx > 8) { lg("\"%s\" code: jm_strip_fx: no effect %d", m->name, fx); return; }
+    for (int i = 0; i < s->n; i++) s->snap[i] = s->shown[i];
+    s->fx = fx; s->c1 = rgb & 0xffffff; s->c2 = rgb2 & 0xffffff;
+    s->ms = ms > 0 ? ms : 1000; s->size = size > 0 ? size : 1;
+    s->t0 = now_ms();
+    s->xf_ms = fx == 1 ? (ms > 0 ? ms : 0) : 200;   /* a fill fades over its ms; the rest fade in quickly */
+    if (lamp_trace > 0) lg("\"%s\" code: strip %d effect %d %06x %06x %d ms size %d", m->name, k, fx, s->c1, s->c2, s->ms, s->size);
+}
+JMAPI void jm_strip_off(int k)
+{
+    pm_t *m = jm("jm_strip_off");
+    struct strip *s = m ? strip_of(m, k, "jm_strip_off") : NULL;
+    if (!s) return;
+    for (int i = 0; i < s->n; i++) lamp_give_back(s->o[i]);
+    s->n = 0;
 }
 JMAPI int jm_coil(const char *name, int ms)
 {

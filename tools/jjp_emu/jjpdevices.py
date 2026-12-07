@@ -152,9 +152,13 @@ LED_BOARD_LAYOUT = (
     ('cab', 3, 801, 21, 1400),
     ('top', 4, 1401, 20, 1700),
 )
-#: Channels from here on are cut into LilyPad pages, per unit, with page
-#: counts the game sets at run time: no fixed triplet.
+#: Channels from here on are cut into LilyPad pages, per unit.
 LILYPAD_FIRST_CHANNEL = 1701
+#: Channels per LilyPad unit: 19 pages of 21 RGB triplets.  Unit u (device
+#: jjplp100+u) carries channels 1701 + 399u on, page 0x80 first.  Measured
+#: on Godfather 02.03 (PAD-1973): every lit slot of all ten units, 410 of
+#: 410, lands on a lamp's channel by this rule and by no other unit size.
+LILYPAD_UNIT_CHANNELS = 399
 #: led_realtime reorders each triplet for an LED board below revision 500
 #: (the emulated one is): page bytes 0, 1, 2 are buffer bytes 1, 2, 0.  The
 #: ACC, cabinet and TOP senders copy the buffer bytes as they are.
@@ -647,8 +651,9 @@ def lamp_led_address(channel, lamp_kind=7):
     """Where a lamp's colour sits in its board's pages (see LED ADDRESSES).
 
     None for channel 0.  The channel picks the board (LED_BOARD_LAYOUT).  A
-    kind 8 lamp, or a channel past the TOP board, is on a LilyPad board: its
-    channel is kept, with no page or triplet.
+    kind 8 lamp is on a LilyPad board with no triplet.  A channel past the
+    TOP board is on a LilyPad unit: its unit, page and triplet follow from
+    LILYPAD_UNIT_CHANNELS.
     """
     if not channel:
         return None
@@ -659,10 +664,16 @@ def lamp_led_address(channel, lamp_kind=7):
                 'colour': colour, 'colour_bytes': None, 'proof': 'kind'}
     row = led_board(channel)
     if row is None:
-        # Past the TOP board: a LilyPad unit's pages, laid out at run time.
-        return {'board': 'lilypad', 'channel': channel, 'page': None,
-                'page_id': None, 'triplet': None, 'byte': None,
-                'colour': colour, 'colour_bytes': None, 'proof': 'channel'}
+        # Past the TOP board: a LilyPad unit's pages (PAD-1973).
+        unit, slot = divmod(channel - LILYPAD_FIRST_CHANNEL, LILYPAD_UNIT_CHANNELS)
+        page, triplet = divmod(slot, LED_PAGE_TRIPLETS)
+        # A LilyPad copies the buffer as it is, as the boards below do: seen
+        # live on Godfather, a mode's blue 2070ff came out ff2070 unshuffled.
+        used = [LED_SHUFFLE[b] for b in used]
+        return {'board': 'lilypad', 'channel': channel, 'unit': unit,
+                'page': page, 'page_id': 0x80 | page, 'triplet': triplet,
+                'byte': 3 * triplet, 'colour': colour, 'colour_bytes': used,
+                'proof': 'channel'}
     board, _shim, first, per, _last = row
     page, triplet = divmod(channel - first, per)
     if board != LED_BOARD:
@@ -1203,6 +1214,7 @@ def build_devices(dump, title=None, led_addr=None, source=None):
             rec.update({k: a[k] for k in ('board', 'channel', 'page', 'page_id',
                                           'triplet', 'byte', 'colour',
                                           'colour_bytes')})
+            rec['unit'] = a.get('unit')
             rec['address'] = a['proof']
         return rec
 

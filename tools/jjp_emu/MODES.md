@@ -503,7 +503,7 @@ JM_REGISTER({ .api = JM_API, .start = start, .shot = shot, .scored = scored });
 | `start()` | it has just started (after the form's start sound, multiball, coil) |
 | `shot(sw)` | any switch while it runs: `JM_TAKEN` = the form scores nothing for this hit |
 | `scored(sw)` | after the form scored one of its scoring shots |
-| `tick()` | ten times a second while it runs (not while paused) |
+| `tick()` | ten times a second while it runs (not while paused); `jm_tick_rate(n)` makes it up to 60 |
 | `end(why)` | it is over: `time`, `completion`, `its code`, `ball end`... |
 | `idle(sw)` | any switch in a game while it is NOT running: `jm_start()` starts it (no start rule needed) |
 | `game_mode(name, cls, started)` | API 2 (PAD-1512): one of the game's modes or multiballs started (1) or ended (0) in a game, whether it runs or not; `jm_start()` starts it |
@@ -517,6 +517,40 @@ form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`). Each acts on the mode
 whose callback is running, on the game's proc thread.
+
+**Light shows (API 7, PAD-1973).** The runtime puts a mode's lamps about 125
+times a second, so fades and effects run smoothly without the code doing
+anything each frame. The code says what comes next:
+
+- `jm_lamp_fade(name, rgb, ms)` fades a lamp from what it shows now to `rgb`.
+  `0x000000` fades it out.
+- `jm_tick_rate(n)` calls `tick()` n times a second, 1 to 60. It is 10 at
+  every start.
+- `jm_lamp_fitted(name)` is 1 when the lamp is on this machine. Godfather's
+  Collector's Edition topper is not on a Limited Edition, for one.
+- `jm_strip(k, "lp_l_rail_%02d", 1, 62)` makes strip k (0-15) of those lamps,
+  in that order. `last` below `first` runs it backwards. Lamps not on this
+  machine are left out, and the call returns how many it kept.
+  `jm_strip_add(k, name)` adds one more lamp at its end.
+- `jm_strip_fx(k, fx, rgb, rgb2, ms, size)` runs an effect along it. The new
+  effect fades in over the old one. `jm_strip_off(k)` gives its lamps back to
+  the game.
+
+| Effect | What it shows |
+|---|---|
+| `JM_FX_DARK` | every lamp off |
+| `JM_FX_FILL` | every lamp `rgb`, faded in over `ms` |
+| `JM_FX_CHASE` | `size` lamps of `rgb` with a fading tail run along it once every `ms`, over `rgb2` |
+| `JM_FX_WAVE` | a smooth wave between `rgb` and `rgb2`, `size` lamps long, rolls one length every `ms` |
+| `JM_FX_RISE` | `rgb` fills it from the first lamp to the last over `ms`, then stays |
+| `JM_FX_DRAIN` | lit `rgb`, it goes out to `rgb2` from the last lamp to the first over `ms` |
+| `JM_FX_BREATHE` | the whole strip glows from `rgb2` up to `rgb` and back once every `ms` |
+| `JM_FX_SPARKLE` | lamps of `rgb` flash `rgb2` at random, about `size` at a time |
+| `JM_FX_BANDS` | blocks of `size` lamps, `rgb` and `rgb2` by turns, slide along |
+
+A mode may light up to 512 lamps of its own and 16 strips of up to 160 lamps.
+With `JJP_MODS_TRACE_LAMPS=1` the log says how many times a second each strip
+changed.
 
 **Built to load on every image.** `modes/sdk/build_code.sh` (or `mkjjpmodes.py
 code --modes DIR`, which builds the changed ones and installs g++ as root the

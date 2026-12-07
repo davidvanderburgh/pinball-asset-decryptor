@@ -59,7 +59,7 @@ def test_layout_offsets(m):
     # JJP5 appends the per-page LED region after it (PAD-1924).
     assert m.SHM_SIZE == m.jjpblock.SHM_SIZE > m.OFF_WRITE_COUNT + 4
     assert m.OFF_LED_PAGE_COUNT == m.jjpblock.OFF_REC_RING + m.jjpblock.REC_SLOTS * m.jjpblock.REC.size
-    assert m.SHM_SIZE == m.OFF_LED_PAGES + m.BOARD_COUNT * m.LED_PAGES * m.FRAME_LEN
+    assert m.SHM_SIZE == m.OFF_LILY_PAGES + m.UNIT_MAX * m.LILY_PAGES * m.FRAME_LEN
     # The unsigned ints after out_rise must stay 4-byte aligned.
     assert m.OFF_READ_COUNT % 4 == 0
 

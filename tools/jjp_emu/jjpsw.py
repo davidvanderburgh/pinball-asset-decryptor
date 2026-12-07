@@ -118,7 +118,8 @@ from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpball                                                   # noqa: E402
-from jjpdevices import LED_BOARD_LAYOUT, lamp_colour             # noqa: E402
+from jjpdevices import (LED_BOARD_LAYOUT, LILYPAD_FIRST_CHANNEL,    # noqa: E402
+                        lamp_colour, lamp_led_address)
 
 
 def rig_use(what):
@@ -265,6 +266,11 @@ SHM_SIZE = jjpblock.SHM_SIZE
 OFF_LED_PAGE_COUNT = jjpblock.OFF_LED_PAGE_COUNT
 OFF_LED_PAGES = jjpblock.OFF_LED_PAGES
 assert jjpblock.LED_PAGES == LED_PAGES
+# JJP6: the same per page of every LilyPad unit (PAD-1973).
+OFF_LILY_PAGE_COUNT = jjpblock.OFF_LILY_PAGE_COUNT
+OFF_LILY_PAGES = jjpblock.OFF_LILY_PAGES
+LILY_PAGES = jjpblock.LILY_PAGES
+UNIT_MAX = jjpblock.UNIT_MAX
 
 
 def direct_byte(fb):
@@ -409,6 +415,23 @@ class SwitchShm:
             for p in range(LED_PAGES):
                 if self.led_page_count(b, p):
                     out[(b, LED_PAGE_FLAG | p)] = self.led_page(b, p)[:LED_PAYLOAD]
+        return out
+
+    def lily_pages(self):
+        """Every LilyPad page written: {(unit, page_id): payload} (JJP6).
+
+        Each LilyPad unit numbers its pages from 0x80, so they are kept per
+        unit.  Empty against an older shim.
+        """
+        if self.magic() != SHM_MAGIC:
+            return {}
+        out = {}
+        for u in range(UNIT_MAX):
+            for p in range(LILY_PAGES):
+                c = OFF_LILY_PAGE_COUNT + (u * LILY_PAGES + p) * 4
+                if int.from_bytes(self.map[c:c + 4], 'little'):
+                    o = OFF_LILY_PAGES + (u * LILY_PAGES + p) * FRAME_LEN
+                    out[(u, LED_PAGE_FLAG | p)] = bytes(self.map[o:o + LED_PAYLOAD])
         return out
 
 
@@ -1211,6 +1234,12 @@ class MatrixUI:
                 self._led_pages[(b, frame[FRAME_LEN - 1])] = frame[:FRAME_LEN - 1]
         self._led_buf = b''.join(self._led_pages[k]
                                  for k in sorted(self._led_pages))
+        # JJP6 (PAD-1973): every LilyPad unit's pages, kept apart.
+        lily = self.shm.lily_pages() if hasattr(self.shm, 'lily_pages') else {}
+        if lily:
+            if not hasattr(self, '_lily_pages'):
+                self._lily_pages = {}
+            self._lily_pages.update(lily)
 
     def led_rgb(self, i, buf):
         """(r, g, b) for lamp i from the accumulated LED byte space.
@@ -1240,15 +1269,36 @@ class MatrixUI:
         (devices.json carries no lamp kind), else the kind's rule.  Kinds 16
         and 23 are wired G, R, B.  A kind 8 lamp's byte is on a LilyPad board,
         not in these pages, so it is drawn dark rather than from a neighbour.
+
+        PAD-1973: a lamp on a LilyPad unit (Godfather's hot rails and back
+        panel) is read from that unit's own page, kept per unit since JJP6.
         """
         lamp = self.lamps[i]
-        if lamp.get('board') == 'lilypad':
-            return 0, 0, 0
+        if (lamp.get('board') is None
+                and (lamp.get('channel') or 0) >= LILYPAD_FIRST_CHANNEL):
+            # A swdump record carries the channel only: work out its LilyPad
+            # unit, page and triplet once (PAD-1973).
+            a = lamp_led_address(lamp['channel'], lamp.get('lamp_kind'))
+            lamp.update({k: a[k] for k in ('board', 'unit', 'page_id',
+                                           'triplet', 'colour_bytes')})
         used = lamp.get('colour_bytes')
         if not used:
             used = lamp_colour(lamp.get('lamp_kind'))[1]
         if not used:
             return 0, 0, 0
+        if lamp.get('board') == 'lilypad':
+            # PAD-1973: a LilyPad lamp is read from its own unit's page
+            # (JJP6); with no unit or page known it is drawn dark.
+            if lamp.get('unit') is None or lamp.get('page_id') is None:
+                return 0, 0, 0
+            pl = getattr(self, '_lily_pages', {}).get((lamp['unit'], lamp['page_id']))
+            t = lamp.get('triplet') or 0
+            if not pl or len(pl) < 3 * t + 3:
+                return 0, 0, 0
+            if len(used) == 1:
+                v = led_level(pl[3 * t + used[0]])
+                return v, v, v
+            return tuple(led_level(pl[3 * t + b]) for b in used)
         # PAD-1927: a record with an address is read from its own board's
         # page (ACC, cabinet and TOP lamps are not on the LED board).
         shim = {row[0]: row[1] for row in LED_BOARD_LAYOUT}.get(lamp.get('board'))

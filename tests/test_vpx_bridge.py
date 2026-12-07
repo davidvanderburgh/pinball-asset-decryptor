@@ -7904,6 +7904,53 @@ def test_the_games_screen_is_kept_above_the_table_all_game(monkeypatch):
     assert run() == []                              # one not set on top: never
 
 
+def test_the_games_screen_is_not_raised_over_and_over_when_the_table_keeps_covering_it(monkeypatch):
+    """PAD-1963: Mike's controller log said "lcd window back on top of the
+    table" 4 times a second for minutes: each raise was undone at once. A
+    window on another monitor than the table is never raised (nothing is
+    hidden), and a raise undone again and again is tried TOP_TRIES times
+    in a row, then left for TOP_PAUSE_S, said once in the log."""
+    if sys.platform != "win32":
+        pytest.skip("Windows z-order")
+    pc = pytest.importorskip("padcontroller")
+    logs = []
+    monkeypatch.setattr(pc, "log", logs.append)
+    monkeypatch.setattr(pc.padlaunch, "kit_load", lambda: {})
+    monkeypatch.setattr(pc, "find_kit_window", lambda word: 104 if word == "emulator" else 0)
+    monkeypatch.setattr(pc, "find_player_window", lambda: 0)
+    monkeypatch.setattr(pc, "is_topmost", lambda h: True)
+    monkeypatch.setattr(pc, "window_above", lambda a, h: True)    # the table is always back over it
+    overlap = [False]
+    monkeypatch.setattr(pc, "windows_overlap", lambda a, b: overlap[0])
+    raised = []
+    monkeypatch.setattr(pc, "raise_window", lambda h, on=True: raised.append(h))
+    monkeypatch.setattr(pc, "mouse_held", lambda: False)
+    clock = [100.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: clock[0])
+    b = pc.Bridge()
+    b.launch, b.player_hwnd = object(), 7
+
+    def ticks(n):
+        for _ in range(n):
+            b._keep_on_top()
+            clock[0] += 0.25                         # the focus watch's pace in Mike's log
+
+    ticks(8)
+    assert raised == [] and logs == []               # on another monitor: hides nothing, left alone
+    overlap[0] = True
+    ticks(40)                                        # 10 s of the table covering it
+    assert len(raised) == pc.Bridge.TOP_TRIES
+    assert [x for x in logs if "back on top" in x] == ["lcd window back on top of the table"]
+    assert [x for x in logs if "keeps covering" in x] == [
+        "lcd window: Visual Pinball keeps covering it, so it is raised again only every %d s" % pc.Bridge.TOP_PAUSE_S]
+    clock[0] += pc.Bridge.TOP_PAUSE_S
+    ticks(1)
+    assert len(raised) == pc.Bridge.TOP_TRIES + 1    # tried again after the pause
+    monkeypatch.setattr(pc, "window_above", lambda a, h: False)    # it stayed up this time
+    ticks(4)
+    assert len(raised) == pc.Bridge.TOP_TRIES + 1 and "lcd" not in b._top_fight
+
+
 def _fake_win32com(monkeypatch, objects):
     """win32com.client whose Dispatch knows only `objects` (name -> factory);
     anything else fails the way an unregistered ProgID does."""

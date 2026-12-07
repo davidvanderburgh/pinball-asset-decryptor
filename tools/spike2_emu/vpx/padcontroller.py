@@ -342,6 +342,19 @@ def kit_window_in_front():
         return False
 
 
+def windows_overlap(a, b):
+    """Whether two windows' rectangles share any of the screen (one on
+    another monitor hides nothing of the other, whatever the z-order)."""
+    import ctypes
+    import ctypes.wintypes as wt
+    ra, rb = wt.RECT(), wt.RECT()
+    u = ctypes.windll.user32
+    if not (u.GetWindowRect(ctypes.c_void_p(a), ctypes.byref(ra))
+            and u.GetWindowRect(ctypes.c_void_p(b), ctypes.byref(rb))):
+        return True                       # unknown: as before, treat as covering
+    return ra.left < rb.right and rb.left < ra.right and ra.top < rb.bottom and rb.top < ra.bottom
+
+
 def is_topmost(hwnd):
     """Whether a window is an always-on-top one (WS_EX_TOPMOST)."""
     import ctypes
@@ -3357,6 +3370,7 @@ class Bridge:
                                 for k, _ in self.WINDOWS
                                 if k == "lcd" or kit.get(k)}
                 self._top_hwnd = {}
+                self._top_fight = {}          # key -> (raises in a row, last raise, paused until)
             player = getattr(self, "player_hwnd", 0) or find_player_window()
             if not player:
                 return
@@ -3368,12 +3382,36 @@ class Bridge:
                     hwnd = self._top_hwnd[key] = find_kit_window(word)
                 if not hwnd:
                     continue
-                if is_topmost(hwnd) and not window_above(player, hwnd):
+                if is_topmost(hwnd) and not (window_above(player, hwnd) and windows_overlap(player, hwnd)):
+                    self._top_fight.pop(key, None)    # it stayed up: the next cover is a new one
                     continue
+                # PAD-1963: Mike's log had this 4 times a second for minutes;
+                # something (a true full screen player, its own re-raise) put
+                # the table back over it each time. Raised again at once a few
+                # times, it is then left for a while, said once in the log
+                now = time.monotonic()
+                n, last, paused = self._top_fight.get(key, (0, 0.0, 0.0))
+                if now < paused:
+                    continue
+                n = n + 1 if now - last < self.TOP_UNDONE_S else 1
+                if n > self.TOP_TRIES:
+                    self._top_fight[key] = (0, now, now + self.TOP_PAUSE_S)
+                    log("%s window: Visual Pinball keeps covering it, so it is raised again only "
+                        "every %d s" % (key, self.TOP_PAUSE_S))
+                    continue
+                self._top_fight[key] = (n, now, 0.0)
                 raise_window(hwnd, True)
-                log("%s window back on top of the table" % key)
+                if n == 1:
+                    log("%s window back on top of the table" % key)
         except Exception as exc:                            # noqa: BLE001
             log("keeping the windows on top failed: %s" % exc)
+
+    #: _keep_on_top: a raise needed again within TOP_UNDONE_S of the last
+    #: one was undone; after TOP_TRIES of those in a row the window is left
+    #: for TOP_PAUSE_S (PAD-1963)
+    TOP_UNDONE_S = 1.0
+    TOP_TRIES = 4
+    TOP_PAUSE_S = 30
 
     #: the kit's windows a started run opens, by the word in their title,
     #: and the kit setting that places each

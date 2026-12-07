@@ -7,8 +7,8 @@ emulate and no licence check: the rig supplies what the machine's OS did -
 Python 2.7 (3.14 for Galactic Tank Force's 2026 build) and its libraries,
 built once by ``setup.sh`` inside the app's Linux, a machine at rest (a full
 trough, the coin door shut), a window, sound, and a way to press every
-switch.  Hot Wheels and Galactic Tank Force draw through AP's own ``apiav``,
-which the rig starts too.  See tools/ap_emu/README.md.
+switch.  Hot Wheels, Galactic Tank Force and Barry-O's BBQ Challenge draw
+through AP's own ``apiav``, which the rig starts too.  See tools/ap_emu/README.md.
 
 The tab takes the game-code ``.pkg`` - the file the machine installs, or one
 the Write tab built - so a mod can be played before it goes on a USB stick.
@@ -24,7 +24,7 @@ import os
 import pathlib
 import sys
 
-from pinball_decryptor.core import runtime
+from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import rig as _rig
 from ..core import wsl_up as _wsl_up
 
@@ -53,14 +53,13 @@ EXIT_TEXT = {
     3: "Not enough free space in the app's Linux to unpack this game.",
     4: "This file is not an American Pinball game-code package the emulator "
        "knows (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, "
-       "Galactic Tank Force), or it is damaged.",
+       "Galactic Tank Force, Barry-O's BBQ Challenge), or it is damaged.",
     6: "The game did not start.",
     7: "Setting up the emulator failed - it downloads its Python the first "
        "time, so check the internet connection and Start again.",
     8: "The game started, then exited during start-up.",
-    9: "Hot Wheels and Galactic Tank Force run one at a time - another one "
-       "is already running.",
-    10: "Barry-O's BBQ Challenge does not run in this tab yet.",
+    9: "Hot Wheels, Galactic Tank Force and Barry-O's BBQ Challenge run one "
+       "at a time, and another one is already running.",
 }
 
 
@@ -88,24 +87,26 @@ def rig_distro():
     return runtime.distro_for("ap")
 
 
-def rig_cmd(*args, **kw):
+def _rig_kw(kw):
+    """*kw* for webui/rig.py: the distro, and the rig slot this app drives
+    first in the env (``rigslot.rig_env``: empty on an ordinary install -
+    rig 0 - and PAD_SLOT / PAD_LABEL for an app a ticket started, so its
+    runs stay off rig 0 as the Stern and PB tabs' do)."""
     kw.setdefault("distro", rig_distro())
-    return _rig.rig_cmd(rig_dir(), *args, **kw)
+    kw["env"] = rigslot.rig_env() + list(kw.get("env") or ())
+    return kw
+
+
+def rig_cmd(*args, **kw):
+    return _rig.rig_cmd(rig_dir(), *args, **_rig_kw(kw))
 
 
 def rig_cmd_root(*args, **kw):
-    kw.setdefault("distro", rig_distro())
-    return _rig.rig_cmd_root(rig_dir(), *args, **kw)
+    return _rig.rig_cmd_root(rig_dir(), *args, **_rig_kw(kw))
 
 
 def is_pkg(path):
     return (path or "").lower().endswith(".pkg")
-
-
-#: Titles the AP plugin knows that this rig does not run: Barry-O's BBQ
-#: Challenge needs the apiav-era rig (tools/ap_emu/apiav, PAD-265), which
-#: this tab does not drive yet.
-NOT_HERE = ("bbq",)
 
 
 def game_info(path):

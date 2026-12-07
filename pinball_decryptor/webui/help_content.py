@@ -2743,7 +2743,7 @@ HELP_CONTENT = {
          "| Hot Wheels | Yes | No: lights as a grid, switches as a list |\n"
          "| Legends of Valhalla | Yes | Yes |\n"
          "| Galactic Tank Force | Yes | Yes |\n"
-         "| Barry-O's BBQ Challenge | not yet | |"),
+         "| Barry-O's BBQ Challenge | Yes | Lights only: switches as a list |"),
         ("Getting started", [
             {"flow": [
                 {"icon": "gear", "title": "Set up",
@@ -2790,8 +2790,8 @@ HELP_CONTENT = {
             "| Pause or F9 | freeze the game (playfield window) |",
         ]),
         ("Good to know",
-         "- Hot Wheels and Galactic Tank Force play through American Pinball's own "
-         "player, which only one game at a time can use.\n"
+         "- Hot Wheels, Galactic Tank Force and Barry-O's BBQ Challenge play through "
+         "American Pinball's own player, which only one game at a time can use.\n"
          "- **Volume** and **Mute** change the sound while it plays; the game's own "
          "volume is in its service menu.\n"
          "- **Stop** ends the game and closes the switch window. So does closing any "

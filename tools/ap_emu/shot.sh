@@ -10,8 +10,9 @@ ap_game_alive || { echo "shot.sh: rig $AP_SLOT not running" >&2; exit 1; }
 DISP=$(cat "$AP_RIG/display")
 if [ -f "$AP_RIG/av" ]; then
     # Tank: a 1920x1080 screen and AP's playfield panel beside it; Hot Wheels
-    # 1366x768.  Crop the whole display to what is drawn, from 0,0.
-    CROP=$(ffmpeg -hide_banner -f x11grab -video_size 2560x1440 -i "$DISP+0,0" -frames:v 3 \
+    # 1366x768; Barry-O's BBQ an 800x480 HUD at 1920,1080 too.  Crop the
+    # whole display to what is drawn, from 0,0.
+    CROP=$(ffmpeg -hide_banner -f x11grab -video_size 2720x1560 -i "$DISP+0,0" -frames:v 3 \
         -vf cropdetect=limit=0:round=2:reset=0 -f null - 2>&1 | grep -o 'crop=[0-9:]*' | tail -1)
     IFS=: read -r W H X Y <<< "${CROP#crop=}"
     SIZE=$(( ${W:-1366} + ${X:-0} ))x$(( ${H:-768} + ${Y:-0} ))

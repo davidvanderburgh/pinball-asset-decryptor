@@ -589,9 +589,6 @@ class EmulateAPTab(RigTabMixin, TabService):
                                        "There is no file at\n%s" % pkg)
             return
         key, title = ap.game_info(pkg)
-        if key in ap.NOT_HERE:
-            compat.messagebox.showinfo("Emulate", ap.EXIT_TEXT[10])
-            return
         if self._refuse_off():
             return
         self._busy = True

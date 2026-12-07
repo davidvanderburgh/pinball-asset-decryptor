@@ -339,7 +339,7 @@
       "callback": "SolULFlipper",
       "flipper": "LeftFlipper1",
       "dof": null,
-      "_": "the game fires it with the left flipper button, and on the Pro holds it up by itself so the balls it lets down the left orbit spill onto the pizza disc and its magnet; the table's left flipper coil moved LeftFlipper1 too and this coil drove nothing, so it never stayed up (PAD-1952)"
+      "_": "the game fires it with the left flipper button, and on the Pro holds it up by itself so the balls it lets down the left orbit spill onto the pizza disc and its magnet; the table's left flipper coil moved LeftFlipper1 too and this coil drove nothing, so it never stayed up (PAD-1952). MEASURED on the emulator (PAD-1952, turtles_pro 1.59, coil probe): a ball shot into the lock started the Pizza Parlor, and the game dropped it with UPPER LOCK, held this coil at 48/255 for 6 s, turned PIZZA MAGNET on and let the ball out with LOWER LOCK 0.6 s after the flipper went up"
     },
     "16": {
       "coil": [

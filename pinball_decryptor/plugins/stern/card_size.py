@@ -1710,11 +1710,17 @@ def fit_image(path, target=None, log=None, cancel=None, epoch=None, extra=0):
     if new is None:
         have = usable_blocks(space) * space.block_size
         if spare > FIT_SPARE and have < spare:
+            # PR #73 review: *extra* is the project's room, not the user's ask
+            asked = spare - max(0, int(extra or 0))
+            keep = ("the %s asked to be kept free" % spare_words(spare)
+                    if asked == spare else
+                    "the %s it should keep free: %s asked for, plus %s for "
+                    "the project the card carries"
+                    % (size_words(spare), spare_words(asked),
+                       size_words(spare - asked)))
             log("The image keeps its size: its games partition has %s free, "
-                "less than the %s asked to be kept free. For more room, "
-                "build it for a bigger SD card." % (size_words(have),
-                                                     spare_words(spare)),
-                "info")
+                "less than %s. For more room, build it for a bigger SD card."
+                % (size_words(have), keep), "info")
         else:
             log("The image is about as small as it can be already: its "
                 "games partition has %s free and keeps %s of it, so there is "

@@ -116,3 +116,25 @@ def test_the_write_passes_the_room_and_the_bundle():
     assert "'project_room': prepared.room" in src
     assert "prepared=prepared" in src
     assert "project_room" in inspect.signature(engine.write_image).parameters
+
+
+def test_a_fit_that_cannot_keep_the_room_tells_the_projects_part_apart(monkeypatch, tmp_path):
+    """PR #73 review: the room kept for the project is not what the user asked to keep free."""
+    import types
+    img = tmp_path / "card.raw"
+    img.write_bytes(b"\0" * 4096)
+    monkeypatch.setattr(CS, "_E2fs", lambda: None)
+    monkeypatch.setattr(CS, "read_layout", lambda f, any_size=True: types.SimpleNamespace(size=1, laid_out=1))
+    from pinball_decryptor.plugins.stern import ext4
+    monkeypatch.setattr(ext4, "Ext4Reader", lambda *a, **k: object())
+    monkeypatch.setattr(CS, "p3_space", lambda reader: types.SimpleNamespace(block_size=4096))
+    monkeypatch.setattr(CS, "inodes_used", lambda reader: 0)
+    monkeypatch.setattr(CS, "fit_layout", lambda *a, **k: None)
+    monkeypatch.setattr(CS, "usable_blocks", lambda space: 1000)
+    monkeypatch.setenv(CS.FIT_SPARE_ENV, "1")
+    said = []
+    assert CS.fit_image(str(img), log=lambda m, *a: said.append(m), extra=5 * 10 ** 8) is False
+    assert "1 GB asked for, plus 500 MB for the project the card carries" in said[0], said
+    said.clear()
+    CS.fit_image(str(img), log=lambda m, *a: said.append(m))
+    assert "the 1 GB asked to be kept free" in said[0], said

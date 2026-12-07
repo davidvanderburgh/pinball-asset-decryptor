@@ -140,11 +140,15 @@ class ProgressPlan:
     def __init__(self, kind, steps, progress_cb, step_cb=None, times="default", clock=time.monotonic, watch=False):
         if not steps:
             raise ValueError("a plan needs at least one step")
-        keys = [k for k, _l, _s in steps]
+        keys = [st[0] for st in steps]
         if len(set(keys)) != len(keys):
             raise ValueError("step keys must differ: %r" % keys)
         self.kind = kind
-        self.steps = list(steps)
+        #: PLAN-progress-bar.md PR 3: a step may carry a 4th item, the slice ``(lo, hi)`` of an old 0-100 bar its code
+        #: still counts in (the Stern Write engine: the sounds 30-75); :meth:`progress` reads that slice as the step's
+        #: own 0-100.  *lo* None: from the step's first count (a stage that starts at different places)
+        self.slices = {st[0]: st[3] for st in steps if len(st) > 3 and st[3]}
+        self.steps = [tuple(st[:3]) for st in steps]
         self._progress = progress_cb
         self._step_cb = step_cb
         self._times = StepTimes() if times == "default" else times
@@ -165,11 +169,14 @@ class ProgressPlan:
         self._stop = threading.Event()
         self._watch = bool(watch)
         self._skipped = set()                # steps that will not run (:meth:`skip`)
+        #: finished or closed: a run that starts again needs a new plan
+        self.over = False
         #: counts as they come (PhaseAdapter sets it: it maps its own counts onto the step)
         self.raw_counts = False
         self._reset_counting()
 
     def _reset_counting(self):
+        self._slice_lo = None
         self._moved_at = self._clock()       # when the bar last moved for a count or a step
         self._count_base = None              # the step's progress when its counting began (a creep may go before)
         self._count_f = 0.0                  # the last count's own fraction
@@ -202,20 +209,30 @@ class ProgressPlan:
 
     # ---------------------------------------------------------------- steps
     def step(self, key, words=""):
-        """Start step *key*.  Steps passed over (not run this time) count as done: the bar moves past them."""
+        """Start step *key*.  Steps passed over (not run this time) count as done: the bar moves past them.
+
+        The bar is never worth a failed run: a step this plan does not have, or one before the step running (a run
+        that goes back over its ground), is left out - the bar stays where it is.  Returns whether the step started."""
         with self._lock:
-            i = self._find(key)
+            try:
+                i = self._find(key)
+            except KeyError:
+                log.debug("progress plan %s: no step %r", self.kind, key)
+                return False
             if i < self._index:
-                raise ValueError("step %r comes before the step running (%r)" % (key, self.steps[self._index][0]))
+                log.debug("progress plan %s: step %r after %r", self.kind, key, self.steps[self._index][0])
+                return False
             if i == self._index:
-                self.say(words)
-                return
+                if words:
+                    self.say(words)
+                return True
             self._end_step()
             self._index, self._step_t0, self._step_frac, self._words = i, self._clock(), 0.0, str(words or "")
             self._pulse = None
             self._reset_counting()
             self._send(self._start[i])
             self._start_ticker()
+            return True
 
     def skip(self, *keys):
         """Steps that will not run this time (a card with no music modes' banks, a category not ticked): their share
@@ -281,8 +298,18 @@ class ProgressPlan:
                 self.step(self.steps[0][0])
             if not total or total <= 0:
                 self.pulse(words or self._words)
-            else:
-                self.count(done, total, words if words else None)
+                return
+            sl = self.slices.get(self.steps[self._index][0])
+            if sl:
+                f = min(max(float(done), 0.0), float(total)) / float(total) * 100.0
+                lo, hi = sl
+                if lo is None:
+                    lo = self._slice_lo = f if getattr(self, "_slice_lo", None) is None else self._slice_lo
+                done, total = (max(0.0, min(f, hi) - lo), hi - lo) if hi > lo else (0.0, 0.0)
+                if total <= 0:
+                    self.say(words or self._words)
+                    return
+            self.count(done, total, words if words else None)
 
     def say(self, words):
         """New words for the step running; the bar stays."""
@@ -340,6 +367,7 @@ class ProgressPlan:
         """The run is done: the bar goes to the end and, when *record*, each step's time is kept for next time.  A run
         that failed or was canceled should pass ``record=False`` (its times would mislead the next estimate)."""
         with self._lock:
+            self.over = True
             self._end_step()
             self._pulse = None
             self._stop.set()
@@ -354,6 +382,7 @@ class ProgressPlan:
     def close(self):
         """Stop pulsing without finishing (a failed or canceled run)."""
         with self._lock:
+            self.over = True
             self._pulse = None
             self._stop.set()
 

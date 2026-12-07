@@ -5686,7 +5686,30 @@ class App:
         answer was in.  It also gets the project folder, the build's output
         and the prerequisite strip's finished answers (Stern: assigned videos
         that can't fit the card even before they are converted are refused
-        here, not after an hour of converting them)."""
+        here, not after an hour of converting them).
+
+        DragonRR (2026-12-07, PLAN-progress-bar.md PR 3): a pipeline with a
+        progress plan (``begin_plan``) has it started here, so the checks and
+        the conversions - "the hour the staging's re-encodes can take" - are
+        steps under the bar with their own counts, not "Starting..."."""
+        plan = (self.pipeline.begin_plan()
+                if hasattr(self.pipeline, "begin_plan") else None)
+
+        def _plan_step(key):
+            if plan is not None:
+                try:
+                    plan.step(key)
+                except Exception:                       # noqa: BLE001
+                    pass
+
+        def _plan_count(c, t, d=""):
+            if plan is not None:
+                plan.progress(c, t, d)
+
+        def _plan_off():
+            if plan is not None:
+                plan.close()
+        _plan_step("preflight")
         if original:
             why = None
             try:
@@ -5715,12 +5738,17 @@ class App:
                 self._space_refusal = getattr(why, "refusal", None)
                 self.msg_queue.put(LogMsg(
                     "Not building: %s" % why, "error"))
+                _plan_off()
                 self.msg_queue.put(DoneMsg(False, why))
                 return
-        pend_a = self._stage_pending_audio(assets_dir)
+        counted = {"progress_cb": _plan_count} if plan is not None else {}
+        _plan_step("stage_audio")
+        pend_a = self._stage_pending_audio(assets_dir, **counted)
+        _plan_step("stage_video")
         pend_v = self._stage_pending_video(
-            assets_dir, cancel_cb=lambda: self._cancel_requested)
-        pend_i = self._stage_pending_image(assets_dir)
+            assets_dir, cancel_cb=lambda: self._cancel_requested, **counted)
+        _plan_step("stage_images")
+        pend_i = self._stage_pending_image(assets_dir, **counted)
         pending = pend_a[0] + pend_v[0] + pend_i[0]
         staged = pend_a[1] + pend_v[1] + pend_i[1]
         failures = pend_a[2] + pend_v[2] + pend_i[2]
@@ -5730,6 +5758,7 @@ class App:
             # The user cancelled during staging — don't dress the partial
             # staging up as a failure, and don't start the pipeline just to
             # have it notice the cancel.  _on_done shows the Cancelled state.
+            _plan_off()
             self.msg_queue.put(DoneMsg(False, "Canceled."))
             return
 
@@ -5744,6 +5773,7 @@ class App:
             self.msg_queue.put(LogMsg(
                 "Aborting build: none of the assigned replacements could be "
                 "applied, so the output would be unmodified.", "error"))
+            _plan_off()
             self.msg_queue.put(DoneMsg(False, msg))
             return
 
@@ -5884,7 +5914,7 @@ class App:
                 frozenset(r for r in (saved.get("image_keep_size") or ())
                           if r in assignments))
 
-    def _stage_pending_audio(self, assets_dir):
+    def _stage_pending_audio(self, assets_dir, progress_cb=None):
         """Convert + write the user's assigned replacement tracks over the
         matching files in *assets_dir* (so the Write pipeline that follows
         repacks them).  Runs on the write worker thread; logs via the queue.
@@ -5918,7 +5948,7 @@ class App:
             staged, failures = stage_replacements(
                 slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
                 assets_dir=assets_dir, keep_full_rels=keep_full,
-                eq_by_rel=eqs)
+                eq_by_rel=eqs, progress_cb=progress_cb)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."

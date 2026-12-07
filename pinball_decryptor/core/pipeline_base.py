@@ -115,10 +115,13 @@ class BasePipeline:
         Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``."""
         from .progress_plan import ProgressPlan
         step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
-        plan = ProgressPlan(kind, steps, self._progress, step_cb=step_cb, times=times, watch=True)
+        # a run started again gets a new plan over the same callbacks (the first ones, not the last plan's)
+        raw_progress = getattr(self, "_plan_raw", None) or (self._progress, self._done)
+        self._plan_raw = raw_progress
+        plan = ProgressPlan(kind, steps, raw_progress[0], step_cb=step_cb, times=times, watch=True)
         self.plan = plan
         self._progress = plan.progress
-        done = self._done
+        done = raw_progress[1]
 
         def _done(success, summary):
             if success and not self._cancelled:

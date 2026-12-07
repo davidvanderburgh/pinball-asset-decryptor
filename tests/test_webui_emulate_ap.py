@@ -610,3 +610,36 @@ def test_the_switch_window_is_told_to_watch_its_pipe(rig, monkeypatch, tmp_path)
     with web_app(tmp_path, mfr="ap") as w:
         cmd = _svc(w)._switch_window_cmd(dict(RUNNING))
         assert "--parent-pipe" in cmd
+
+
+def test_stop_emulator_on_the_playfield_window_stops_the_game(rig, monkeypatch,
+                                                              tmp_path):
+    """PAD-1958: the window's Stop emulator button writes the file the tab
+    hands it; the tab's next status stops the run, once."""
+    from pinball_decryptor.webui.tabs import emulate_ap as tab
+    req = tmp_path / "stop.req"
+    monkeypatch.setattr(tab, "_stop_req_path", lambda: str(req))
+    monkeypatch.setattr(tab, "windows_python", lambda: "pythonw.exe")
+    with web_app(tmp_path, mfr="ap") as w:
+        svc = _svc(w)
+        cmd = svc._switch_window_cmd(dict(RUNNING))
+        assert cmd[cmd.index("--stop-req") + 1] == str(req)
+        stops = []
+        monkeypatch.setattr(svc, "_stop_async", lambda: stops.append(1))
+        svc._apply(dict(RUNNING))
+        assert stops == []
+        req.write_text("123\n")
+        svc._apply(dict(RUNNING))
+        assert stops == [1] and not req.exists()
+        # a request left over with no game up is dropped, not acted on
+        req.write_text("123\n")
+        svc._apply({"wsl": "1", "running": "0", "ready": "1"})
+        assert stops == [1] and not req.exists()
+
+
+def test_the_stop_request_file_is_per_rig_slot(monkeypatch):
+    from pinball_decryptor.webui.tabs import emulate_ap as tab
+    monkeypatch.setattr(tab.rigslot, "slot", lambda: "3")
+    assert tab._stop_req_path().endswith("pad_ap_stop_3.req")
+    monkeypatch.setattr(tab.rigslot, "slot", lambda: "")
+    assert tab._stop_req_path().endswith("pad_ap_stop_0.req")

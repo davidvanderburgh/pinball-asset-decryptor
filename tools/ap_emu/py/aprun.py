@@ -27,7 +27,8 @@ machine has that FakePinPROC lacks are added here, before the launcher runs:
   `lights.json` ({name: [r, g, b]}: an LED's current_color, a lamp driver's
   on/off from the fake P-ROC); and once, `pfpos.json` - the positions the
   machine yaml gives switches and LEDs (x, y: Galactic Tank Force 2026 has
-  them, for AP's own playfield simulator).  `!reset` refills the trough.
+  them, for AP's own playfield simulator) and the coil names; `coils.json`,
+  the coils firing now and how often each has fired.  `!reset` refills the trough.
   `!rip <n> 1|0` RIPS a switch (a spinner): while on, the game loop flips it
   every RIP_S, as the Stern rigs' right-hold does.
 * The keyboard in the game's own windows (PAD-292): the same keys as the
@@ -668,6 +669,10 @@ def _publish_lights():
     if not _LIGHTS or g is None or now - _lights_seen[0] < 0.1:
         return
     _lights_seen[0] = now
+    try:
+        _publish_coils(g)
+    except Exception:
+        pass
     out = {}
     try:
         for led in getattr(g, "leds", None) or []:
@@ -688,6 +693,10 @@ def _publish_lights():
         pos = {"switches": {}, "leds": {}}
         try:
             pos["balls"] = int(g.config["PRGame"]["numBalls"])
+        except Exception:
+            pass
+        try:
+            pos["coils"] = sorted(c.name for c in g.coils)
         except Exception:
             pass
         for kind, items in (("switches", g.switches), ("leds", getattr(g, "leds", None) or [])):
@@ -772,6 +781,104 @@ def _wire_events(f0):
         return ev
     return get
 
+
+#: PAD-1958: coils.json for the playfield window's coil squares - {"on": [names firing now], "fires": {name: times
+#: fired}}.  A pulse shows for COIL_SHOW_S (the games' pulses are 10-50 ms, the window looks ten times a second);
+#: a hold shows until the driver is let go.
+_COILS = os.path.join(os.path.dirname(LOG), "coils.json") if LOG else None
+COIL_SHOW_S = 0.3
+_coil_at = {}                           # driver number -> (time it fired, held)
+_coil_fires = {}                        # driver number -> times fired
+_coils_sent = [None]
+
+
+def _driver_value(names, a, k):
+    return list(a[1:]) + [k.get(n) for n in names[len(a) - 1 if a else 0:]]
+
+
+def _note_driver(name, names, kind):
+    f0 = getattr(fakepinproc.FakePinPROC, name, None)
+
+    def call(self, *a, **k):
+        try:
+            number = a[0] if a else k.get("number")
+            hold = kind(_driver_value(names, a, k))
+            if hold is None:
+                _coil_at.pop(number, None)
+            else:
+                _coil_at[number] = (time.time(), hold)
+                _coil_fires[number] = _coil_fires.get(number, 0) + 1
+        except Exception:
+            pass
+        return f0(self, *a, **k) if f0 else None
+    setattr(fakepinproc.FakePinPROC, name, call)
+
+
+def _note_disable():
+    f0 = getattr(fakepinproc.FakePinPROC, "driver_disable", None)
+
+    def call(self, *a, **k):
+        _coil_at.pop(a[0] if a else k.get("number"), None)
+        return f0(self, *a, **k) if f0 else None
+    setattr(fakepinproc.FakePinPROC, "driver_disable", call)
+
+
+def _note_rules():
+    """Pops, slings and flippers fire from switch rules: the fake P-ROC
+    updates their drivers itself in add_switch_event, no driver_* call.  The
+    games set those rules on the NON-debounced events, and a switch here
+    arrives debounced, so the fake board never reads them; a real P-ROC
+    fires both on one close, so the window shows both."""
+    f0 = getattr(fakepinproc.FakePinPROC, "add_switch_event", None)
+    if f0 is None:
+        return
+    also = {1: (1, 3), 2: (2, 4)}
+
+    def call(self, number, event_type, *a, **k):
+        try:
+            drivers = []
+            for et in also.get(event_type, (event_type,)):
+                drivers += self.switch_rules[((et - 1) * 256) + number].get("drivers") or []
+            for d in drivers:
+                n = d.get("driverNum")
+                if not d.get("state"):
+                    _coil_at.pop(n, None)
+                    continue
+                hold = not d.get("outputDriveTime") and not d.get("patterOnTime")
+                _coil_at[n] = (time.time(), hold)
+                _coil_fires[n] = _coil_fires.get(n, 0) + 1
+        except Exception:
+            pass
+        return f0(self, number, event_type, *a, **k)
+    setattr(fakepinproc.FakePinPROC, "add_switch_event", call)
+
+
+def _publish_coils(g):
+    import json
+    if not _COILS:
+        return
+    now = time.time()
+    names = {}
+    try:
+        for c in g.coils:
+            names[c.number] = c.name
+    except Exception:
+        return
+    on = sorted(names[n] for n, (t, hold) in list(_coil_at.items())
+                if n in names and (hold or now - t < COIL_SHOW_S))
+    fires = {names[n]: v for n, v in list(_coil_fires.items()) if n in names}
+    text = json.dumps({"on": on, "fires": fires}, sort_keys=True)
+    if text != _coils_sent[0]:
+        _coils_sent[0] = text
+        with open(_COILS + ".tmp", "w") as f:
+            f.write(text)
+        os.rename(_COILS + ".tmp", _COILS)
+
+
+for _n, (_names, _kind) in _WIRE_DRIVERS.items():
+    _note_driver(_n, _names, _kind)
+_note_disable()
+_note_rules()
 
 if _WIRE:
     for _n, (_names, _kind) in _WIRE_DRIVERS.items():

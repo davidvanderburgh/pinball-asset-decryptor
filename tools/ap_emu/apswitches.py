@@ -276,6 +276,31 @@ def placements(rig, build, names, root=AP_ROOT):
     return lay["pic"], lay["size"], move(lay["switches"]), move(lay["lamps"]), where
 
 
+def _light_base(name):
+    """A light's name as a switch or coil says it: no gi prefix, no number
+    on the end (giLeftSling2 -> leftsling, leftPop7 -> leftpop)."""
+    if name.startswith("gi") and name[2:3].isupper():
+        name = name[2].lower() + name[3:]
+    return re.sub(r"[0-9]+$", "", name).lower()
+
+
+def spot_by_lights(name, lamps):
+    """(x, y) for a switch or coil the positions do not place, from the
+    lights named after it (PAD-1958): its own light, else the middle of the
+    lights that share its name (a pop bumper's ring, a sling's two GI
+    bulbs; dropReset: the drop targets'), else None."""
+    if name in lamps:
+        return tuple(lamps[name])
+    want = name.lower()
+    if want.endswith("reset") and len(want) > 5:
+        want = want[:-5]
+    hits = [xy for k, xy in lamps.items() if _light_base(k) == want]
+    if not hits:
+        return None
+    return (int(round(sum(x for x, _y in hits) / float(len(hits)))),
+            int(round(sum(y for _x, y in hits) / float(len(hits)))))
+
+
 def key_rows(sws):
     """The key panel's rows: [{label, keys, codes, cabinet, ns, hold,
     unplaced}] - the Stern window's cabinet keys, letters for playfield
@@ -346,10 +371,21 @@ def table(rig, build, title="", root=AP_ROOT):
         # park the coins, the service buttons and the trough in a corner of
         # it, and the key panel has those (its rows, SERVICE, BALLS)
         xy = spots.get(s["name"])
+        if s["group"] == "Playfield" and not on_art(xy) and size:
+            xy = spot_by_lights(s["name"], lamps)
+            if on_art(xy):
+                s["by_light"] = True
         if s["group"] == "Playfield" and on_art(xy):
             s["x"], s["y"] = xy
     by = {s["name"]: s["n"] for s in sws}
-    balls = read_pos(rig).get("balls")
+    pos = read_pos(rig)
+    balls = pos.get("balls")
+    coil_names = [str(c) for c in pos.get("coils") or []]
+    coils = []
+    for c in coil_names:
+        xy = spot_by_lights(c, lamps) if size else None
+        if on_art(xy):
+            coils.append([c, xy[0], xy[1]])
     rows = key_rows(sws)
     return {
         "title": title or os.path.basename(build.rstrip("/")),
@@ -358,6 +394,9 @@ def table(rig, build, title="", root=AP_ROOT):
         "art_from": where,
         # the lights the picture places (the rest are in lights.json only)
         "lights": sorted([[k, xy[0], xy[1]] for k, xy in lamps.items() if on_art(xy)]),
+        # every coil the game drives, and the ones its lights place
+        "coil_names": coil_names,
+        "coils": coils,
         "shooter": by.get("shooter"),
         "coin_door": by.get("coinDoor"),
         "balls": balls if isinstance(balls, int) else None,

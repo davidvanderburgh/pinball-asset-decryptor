@@ -463,6 +463,8 @@ class EmulateAPTab(RigTabMixin, TabService):
             cmd += ["--title", ap.title_name(info)]
         # the status bar's VOL / Mute: the same control file as this tab's
         cmd += ["--audio-ctl", audio_ctl_file()]
+        # PAD-1958: the window's Stop emulator button writes this file
+        cmd += ["--stop-req", _stop_req_path()]
         # the default distro's name when the app's runtime is not in use
         distro = share_distro(ap.rig_distro())
         if distro:
@@ -701,6 +703,16 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._info = info
         was_up = self._last_up
         self._last_up = info.get("running") == "1"
+        # PAD-1958: Stop emulator on the playfield window asks for this
+        if os.path.exists(_stop_req_path()):
+            try:
+                os.remove(_stop_req_path())
+            except OSError:
+                pass
+            if self._last_up and not self._busy:
+                self._log("AP: Stop emulator was pressed on the playfield "
+                          "window - stopping the game.")
+                self._stop_async()
         if was_up and not self._last_up:
             self._started_here = False
             self._close_switches()
@@ -774,6 +786,14 @@ def _window_title(info):
     """The switch window's title for *info*'s game ("" = any AP one)."""
     name = ap.title_name(info)
     return (name + PF_SUFFIX) if name else ""
+
+
+def _stop_req_path():
+    """The file the playfield window's Stop emulator button writes: one per
+    rig slot, so two apps on two slots never stop each other's game."""
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "pad_ap_stop_%s.req" % (
+        rigslot.slot() or "0"))
 
 
 def _sw_log_path():

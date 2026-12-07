@@ -52,6 +52,22 @@ POLL_S = 0.2
 GONE_AFTER = 15          # polls without a live game (~3 s) = it is gone
 GEOM_FILE = os.path.join(os.path.expanduser("~"), ".pad_ap_switches.json")
 LED_R = 5.5
+
+#: PAD-1958: the cabinet's own lights go in the cabinet column, as on the JJP
+#: and Spike 2 windows: (section, label, name pattern) in the column's order.
+CAB_GROUPS = (
+    ("topper", "Topper", re.compile(r"(?i)^topper")),
+    ("backpanel", "Back panel", re.compile(r"(?i)^(back_?panel|backbox|backglass)")),
+    ("buttons", "Cabinet buttons", re.compile(r"(?i)(button|^start)")),
+    ("cab", "Cabinet", re.compile(r"(?i)^(cabinet|speaker)")),
+)
+
+
+def cab_group(name):
+    for key, _label, pat in CAB_GROUPS:
+        if pat.search(name or ""):
+            return key
+    return None
 #: PAD-1468: a picture the user put under a game's numbered spots, one per
 #: game: <key>.<ext> and <key>.json ({"rect": [x, y, w, h]} in the table's
 #: base, where the picture is drawn).  Theirs, never shipped.
@@ -183,7 +199,8 @@ class App:
     """What the Stern page asks of its host (pfweb's four calls), for an AP
     game."""
 
-    def __init__(self, table, rig, art, title, slot="0", label="", audio_ctl=""):
+    def __init__(self, table, rig, art, title, slot="0", label="", audio_ctl="",
+                 stop_req=""):
         self.t = table
         self.rig = rig
         self.art = art if art and os.path.isfile(art) else None
@@ -205,7 +222,18 @@ class App:
         self.trough = trough_order(table)
         self.shooter = self.by_name.get("shooter")
         self.placed = [s for s in sws if "x" in s]
-        self.lights_placed = table.get("lights") or []
+        # the cabinet's own lights leave the picture for the cabinet column
+        self.lights_placed = [l for l in table.get("lights") or [] if not cab_group(l[0])]
+        self.cab_names = [l[0] for l in table.get("lights") or [] if cab_group(l[0])]
+        self.coils_placed = table.get("coils") or []
+        self.coil_names = table.get("coil_names") or []
+        # the Stop emulator button: a file the Emulate AP tab watches
+        self.stop_req, self._stopping = stop_req, False
+        if stop_req:
+            try:
+                os.remove(stop_req)     # a last run's, never this one's
+            except OSError:
+                pass
         # PAD-1468: a table whose switches are the Spooky manual's numbered
         # spots gets the playfield view, its spots numbered, over the user's
         # picture, the game's own drawing or a plain field; it keeps the
@@ -224,6 +252,7 @@ class App:
         # live state
         self.active = set()
         self.lights = {}
+        self.coils = {}
         self.paused = False
         self.held_ids = set()          # switches this window holds (mouse)
         self.ripping = set()           # switches right-held (ripping)
@@ -245,20 +274,60 @@ class App:
             return {"gain": 1.0, "muted": False}
 
     def _run(self):
-        return {"paused": self.paused, "audio": self._audio()}
+        r = {"paused": self.paused, "audio": self._audio()}
+        if self.stop_req:
+            r.update(stop=True, stopping=self._stopping)
+        return r
+
+    def ask_stop(self):
+        """The Stop emulator button: ask the app to stop the run."""
+        if not self.stop_req:
+            return False
+        try:
+            with open(self.stop_req, "w") as f:
+                f.write("%d\n" % os.getpid())
+        except OSError as e:
+            self._say("Stop: cannot ask the app (%s)" % e)
+            return False
+        self._stopping = True
+        if self.host:
+            self.host.publish("run", self._run())
+        return True
+
+    def _cab_all(self):
+        """The cabinet column's lights: the table's, and any the game lights
+        that the picture never placed (a start button's lamp)."""
+        placed = {l[0] for l in self.t.get("lights") or []}
+        extra = sorted(k for k in self.lights if k not in placed and cab_group(k))
+        return self.cab_names + [k for k in extra if k not in self.cab_names]
+
+    def _lit(self):
+        return sum(1 for v in self.lights.values() if v and any(v))
 
     def _info(self):
+        by_light = sum(1 for s in self.placed if s.get("by_light"))
         return [["Switches", str(len(self.by_n)),
                  "%d on the manual's spots" % len(self.placed) if self.spots
-                 else "%d on the picture" % len(self.placed) if self.field else "no picture"],
+                 else ("%d on the picture%s" % (
+                     len(self.placed), ", %d where their lights are" % by_light if by_light else ""))
+                 if self.field else "no picture"],
                 ["Lights", str(len(self.lights) or len(self.lights_placed)),
-                 "%d on the picture" % len(self.lights_placed)
+                 "%d on the picture, %d in the cabinet" % (len(self.lights_placed), len(self._cab_all()))
                  if self.field and not self.spots else ""],
+                ["Coils", str(len(self.coil_names)),
+                 "%d on the picture, they flash when the game fires them" % len(self.coils_placed)
+                 if self.field and not self.spots and self.coil_names else ""],
                 ["Positions", self.t.get("art_from") or "none in this game", ""]]
 
+    def _fired(self):
+        return sum(int(v) for v in (self.coils.get("fires") or {}).values()
+                   if isinstance(v, (int, float)))
+
     def _live(self):
-        return [["Switches made", str(len(self.active)), ""],
-                ["Lights lit", str(sum(1 for v in self.lights.values() if v and any(v))), ""]]
+        return [["Game", "paused" if self.paused else "running", ""],
+                ["Switches made", str(len(self.active)), ""],
+                ["Lights lit", str(self._lit()), ""],
+                ["Coil fires", str(self._fired()), "since the game started"]]
 
     def _balls(self):
         tr = sum(1 for s in self.trough if s["n"] in self.active)
@@ -307,6 +376,40 @@ class App:
     def _fx(self):
         return {k: light_value(self.lights.get(k)) for k, _x, _y in self.lights_placed}
 
+    def _cab_dyn(self):
+        out = {}
+        for k in self._cab_all():
+            v = light_value(self.lights.get(k))
+            out[k] = v[:4] if v else None
+        return out
+
+    def _coil_dyn(self):
+        on = set(self.coils.get("on") or ())
+        return {k: 1 for k, _x, _y in self.coils_placed if k in on}
+
+    def _cab_spec(self):
+        names = self._cab_all()
+        if not names:
+            return None
+        sections = []
+        for key, label, _pat in CAB_GROUPS:
+            ids = [k for k in names if cab_group(k) == key]
+            if ids:
+                sections.append({"key": key, "label": label,
+                                 "where": "%d light%s" % (len(ids), "" if len(ids) == 1 else "s"),
+                                 "row": ids})
+        return {"w": 130, "sections": sections}
+
+    def _light_tip(self, k):
+        rgb = (self.lights.get(k) or [0, 0, 0])[:3]
+        pct = round(max(rgb) * 100 / 255) if rgb else 0
+        return "%s\n%s" % (k, "off" if not pct else "rgb(%d, %d, %d)  %d%%" % (
+            rgb[0], rgb[1], rgb[2], pct))
+
+    def _coil_tip(self, k):
+        n = (self.coils.get("fires") or {}).get(k, 0)
+        return "%s\nfired %d time%s since the game started" % (k, n, "" if n == 1 else "s")
+
     def _grid(self):
         out = {}
         for k, rgb in self.lights.items():
@@ -316,8 +419,7 @@ class App:
 
     def _status(self):
         _tr, _sh, play, _t = self._balls()
-        lit = sum(1 for v in self.lights.values() if v and any(v))
-        bits = [self.title, "%d in play" % play, "%d lights lit" % lit]
+        bits = [self.title, "%d in play" % play, "%d lights lit" % self._lit()]
         if self.paused:
             bits.append("PAUSED")
         return "  ·  ".join(bits)
@@ -446,15 +548,20 @@ class App:
     def _view(self):
         if self.field:
             w, h = self.t["size"]
-            v = {"base": [w, h], "art": bool(self.art), "coils": [], "trough": None,
+            v = {"base": [w, h], "art": bool(self.art), "trough": None,
+                 "coils": [[k, x, y, k] for k, x, y in self.coils_placed],
                  "fixtures": [[k, x, y] for k, x, y in self.lights_placed],
                  "switches": [[str(s["n"]), s["x"], s["y"], s["n"]]
                               + ([s["spot"]] if s.get("spot") else []) for s in self.placed],
                  "info": self._info()}
             if self.spots:
-                v.update(fixtures=[], sketch=self.t.get("sketch") or [],
+                v.update(fixtures=[], coils=[], sketch=self.t.get("sketch") or [],
                          grid={"blocks": self._grid_blocks()}, art=False,
                          picture=self._picture())
+            else:
+                cab = self._cab_spec()
+                if cab:
+                    v["cab"] = cab
             return v
         return {"bar": "%s - this game ships no playfield picture: its lights, "
                        "and every switch" % self.title,
@@ -471,7 +578,8 @@ class App:
         return {"title": "%s - virtual playfield" % self.title, "rig": rig,
                 "status": self._status(), "run": self._run(), "savestates": False,
                 "kind": "field" if self.field else "schematic", "view": self._view(),
-                "dyn": ({"fx": self._fx(), "coil": {}, "sw": self._sw_dyn()}
+                "dyn": ({"fx": self._fx(), "coil": self._coil_dyn(), "sw": self._sw_dyn(),
+                         "cab": self._cab_dyn()}
                         if self.field and not self.spots
                         else {"grid": self._grid(), "sw": self._sw_dyn()}),
                 "panel": {"spec": self._panel_spec(), "dyn": self._panel_dyn()},
@@ -549,19 +657,27 @@ class App:
             self._write_audio(muted=bool(args[0]))
             return True
         if m == "tip":
-            kind, k = args[0], args[1]
-            if kind == "switch":
-                s = self.by_n.get(int(k))
-                return self._switch_tip(s) if s else ""
-            if kind == "led":
-                rgb = self.lights.get(k)
-                return "%s  %s" % (k, "off" if not rgb or not any(rgb)
-                                   else "rgb(%d, %d, %d)" % tuple(rgb[:3]))
-            return ""
+            return self.tip(args[0], args[1])
         if m == "geom":
             save_geom(args[1], args[2])
             return True
+        if m == "stop":
+            return self.ask_stop()
         return None                    # coil / save / load / clear_alerts: not here
+
+    def tip(self, kind, k):
+        """The page's hover text for a switch, light, coil or cabinet light."""
+        try:
+            if kind in ("switch", "panelsw"):
+                s = self.by_n.get(int(k))
+                return self._switch_tip(s) if s else ""
+            if kind in ("led", "cab"):
+                return self._light_tip(str(k))
+            if kind == "coil":
+                return self._coil_tip(str(k))
+        except (TypeError, ValueError):
+            pass
+        return ""
 
     def key(self, code, down):
         for k in self.keymap:
@@ -643,6 +759,15 @@ class App:
         if d:
             f[key] = d
         self._sent[key] = cur
+        if self.field and not self.spots:
+            for name, cur in (("cab", self._cab_dyn()), ("coil", self._coil_dyn())):
+                prev = self._sent.get(name, {})
+                d = {k: v for k, v in cur.items() if prev.get(k) != v}
+                if name == "coil":
+                    d.update({k: 0 for k in prev if k not in cur})
+                if d:
+                    f[name] = d
+                self._sent[name] = cur
         for name, val in (("panel", self._panel_dyn()), ("status", self._status()),
                           ("live", self._live())):
             if self._sent.get(name) != val:
@@ -654,6 +779,14 @@ class App:
             if self.host:
                 self.host.publish("run", run)
         return f
+
+    def update(self, st):
+        """Take one apctl.py state reply."""
+        self.active = {int(k) for k in (st.get("switches") or {})}
+        self.lights = st.get("lights") or {}
+        coils = st.get("coils")
+        self.coils = coils if isinstance(coils, dict) else {}
+        self.paused = bool(st.get("paused", self.paused))
 
     def poll(self):
         while not self.stopping:
@@ -667,9 +800,7 @@ class App:
                     return
             else:
                 self.misses = 0
-                self.active = {int(k) for k in (st.get("switches") or {})}
-                self.lights = st.get("lights") or {}
-                self.paused = bool(st.get("paused", self.paused))
+                self.update(st)
                 f = self.frame()
                 if f and self.host:
                     self.host.publish("frame", f)
@@ -727,6 +858,8 @@ def main(argv=None):
     ap.add_argument("--title", default="")
     ap.add_argument("--label", default="")
     ap.add_argument("--audio-ctl", default="", help="the app's audio_ctl.json (Volume / Mute)")
+    ap.add_argument("--stop-req", default="",
+                    help="the file the Stop emulator button writes (the app stops the run)")
     ap.add_argument("--parent-pipe", action="store_true",
                     help="close the window when stdin closes (the app's Stop)")
     args = ap.parse_args(argv)
@@ -735,7 +868,13 @@ def main(argv=None):
     title = args.title or table.get("title") or "American Pinball"
     rig = Rig(args.distro, args.slot)
     app = App(table, rig, win_path(table.get("art") or "", args.distro), title,
-              slot=args.slot, label=args.label, audio_ctl=args.audio_ctl)
+              slot=args.slot, label=args.label, audio_ctl=args.audio_ctl,
+              stop_req=args.stop_req)
+    # the first state before the page asks: the cabinet column needs the
+    # lights the game has lit, not only the ones the picture places
+    st = rig.ask("state")
+    if st and st.get("up"):
+        app.update(st)
     host = pfweb.WebHost(PAGE_DIR, app, title="%s - virtual playfield" % title)
     app.host = host
     host.start()

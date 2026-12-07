@@ -2743,7 +2743,7 @@ HELP_CONTENT = {
          "| Hot Wheels | Yes | No: lights as a grid, switches as a list |\n"
          "| Legends of Valhalla | Yes | Yes |\n"
          "| Galactic Tank Force | Yes | Yes |\n"
-         "| Barry-O's BBQ Challenge | Yes | Lights only: switches as a list |"),
+         "| Barry-O's BBQ Challenge | Yes | Yes |"),
         ("Getting started", [
             {"flow": [
                 {"icon": "gear", "title": "Set up",
@@ -2760,9 +2760,11 @@ HELP_CONTENT = {
             "- While a game is starting, **Start** is **Cancel**.",
         ]),
         ("Playing", [
-            "The virtual playfield opens beside the game, as on the Stern Emulate tab: "
-            "switches and lights on the playfield picture where there is one, lit in "
-            "the game's colors. A green dot is a switch the game sees made.",
+            "The virtual playfield opens beside the game and looks like the Stern and "
+            "JJP ones. Switches, lights and coils sit on the playfield picture where "
+            "there is one, lit in the game's colors. A green dot is a switch the game "
+            "sees made. A coil's square lights when the game fires it. The cabinet's "
+            "own lights, such as the Start button, sit in a column at the left.",
             {"flow": [
                 {"icon": "play", "title": "Start", "text": "serves a ball to the shooter lane"},
                 {"icon": "up", "title": "Plunge", "text": "puts it into play"},
@@ -2774,7 +2776,8 @@ HELP_CONTENT = {
             "- Hold a switch with the mouse; hold the right button on one to rip it "
             "(a spinner spinning).\n"
             "- Closed the playfield, or lost it behind the game? **Playfield window** "
-            "beside Stop brings it to the front.\n\n"
+            "beside Stop brings it to the front.\n"
+            "- **Stop emulator** at the bottom of the playfield window ends the game.\n\n"
             "### Keys (playfield or game window focused)\n"
             "| Key | Does |\n"
             "|---|---|\n"

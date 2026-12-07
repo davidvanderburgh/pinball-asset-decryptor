@@ -129,6 +129,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     LOG_PREFIX = "JJP: "
     PHASES = PHASES
     POLL_MS = jjp.POLL_MS
+    #: seconds between status polls' questions to the key server
+    REMOTE_EVERY = 10.0
     POLL_IDLE_MS = jjp.POLL_IDLE_MS
     POLL_FIRST_MS = jjp.POLL_FIRST_MS
     _FOOTER_STEPS = jjp.FOOTER_STEPS
@@ -148,6 +150,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._key_verdict = WRONG_KEY
         #: the key server this tab holds a lease on (PAD-529), else None
         self._remote_lease = None
+        #: when the network key was last asked about (see _read_status)
+        self._probe_at = 0.0
+        self._info_key = {}
         self._init_key_setting()
         self._mr_init()                 # PAD-1805: Replay a machine game
         ok = jjp.rig_available()
@@ -235,6 +240,18 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     def _on_key_setting(self, *_args):
         entry = self._key_entry()
         self._key_check(entry)
+        # PAD-1960: the headline and the key picture follow the setting at
+        # once, not at the next Start
+        self._info_key = {}
+        self._probe_at = 0.0
+        if self._wrong_key and not self._busy:
+            self._wrong_key = False
+            self._key_verdict = WRONG_KEY
+        problem = remote_key.problem_of(entry)
+        if problem:
+            self._wrong_key = True
+            self._key_verdict = ("Key server not filled in", problem)
+        self._repaint_key()
         app = getattr(self.window, "app", None)
         if app is not None and hasattr(app, "_settings"):
             app._settings[remote_key.SETTINGS_KEY] = entry
@@ -255,17 +272,63 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             return False
 
         def work():
-            kind = remote_key.probe(jjp.remote_run, remote)
+            kind, game = self._ask_remote(remote)
             label, hint = jjp.remote_state(kind, remote_key.describe(remote))
+            if game:
+                hint += " It is the key for %s." % game
+            ok = kind in ("offered", "attached")
             self._log("JJP: key server check: %s. %s" % (label, hint))
-            self._post(lambda: self.set(key_msg="%s. %s" % (label, hint),
-                                        key_bad=kind not in ("offered",
-                                                             "attached")))
+
+            def show():
+                # PAD-1960: the test is the newest word on the key, so the
+                # headline and the key picture show it too
+                if not self._busy:
+                    self._wrong_key = not ok
+                    self._key_verdict = WRONG_KEY if ok else (label, hint)
+                self.set(key_msg="%s. %s" % (label, hint), key_bad=not ok)
+                self._repaint_key()
+            self._post(show)
 
         self.set(key_msg="Asking %s…" % remote.host, key_bad=False)
         threading.Thread(target=work, daemon=True,
                          name="pad-jjp-keytest").start()
         return True
+
+    def _ask_remote(self, remote):
+        """Ask about the network key now: (probe kind, its game or "").
+        The answer is kept for the status poll."""
+        from ...keyserver import core as keyserver
+        kind = remote_key.probe(jjp.remote_run, remote)
+        game = ""
+        if kind != "unreachable":
+            key = keyserver.key_on(keyserver.ask_list(remote.host),
+                                   remote.busid)
+            if key and key.get("game"):
+                game = keyserver.display(key["game"])
+        self._info_key = {"key_remote": kind,
+                          "key_remote_where": remote_key.describe(remote),
+                          "key_remote_game": game}
+        self._probe_at = time.time()
+        return kind, game
+
+    def _repaint_key(self):
+        """The headline and the key picture from what is known now, without
+        waiting for the next poll."""
+        info = dict(getattr(self, "_info", None) or {})
+        if self._remote() is not None:
+            info.update(self._info_key)
+        else:
+            for k in ("key_remote", "key_remote_where", "key_remote_game"):
+                info.pop(k, None)
+        verdict = self._key_verdict \
+            if self._wrong_key and not self._last_up else None
+        key_tone, key_text = jjp.key_badge(info, verdict)
+        kw = dict(key_tone=key_tone, key_text=key_text)
+        if not self._last_up and not self._busy and info:
+            label, hint = verdict or jjp.state_text(info)
+            kw.update(state_label=label, state_hint=hint,
+                      tone="warn" if verdict or label in _WARN_STATES else "")
+        self.set(**kw)
 
     @rpc
     def keyshare_stick(self, action="install"):
@@ -320,6 +383,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         except Exception:                                  # noqa: BLE001
             pass
         where = remote_key.describe(remote)
+        self._hand_back_local_key(remote)
         self._log("JJP: attaching the security key from the key server "
                   "(%s)…" % where)
         try:
@@ -344,6 +408,28 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                   "appear in WSL.")
         self._release_remote()
         return False
+
+    def _hand_back_local_key(self, remote):
+        """PAD-1960: a key plugged into this PC and left in WSL could be the
+        one the game opens instead of the network key: it goes back to
+        Windows first.  Not when the key server is this PC: its keys ARE
+        the network keys."""
+        from ...keyserver import core as keyserver
+        cmd = jjp.detach_dongle_cmd()
+        if not cmd or keyserver.host_is_this_pc(remote.host):
+            return
+        try:
+            out = subprocess.run(cmd, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=20,
+                                 creationflags=_rig.CREATE_FLAGS)
+            said = out.stdout.decode("utf-8", "replace").lower()
+        except Exception:                                  # noqa: BLE001
+            return
+        if out.returncode == 0 and "not attached" not in said \
+                and "no device" not in said:
+            self._log("JJP: the key plugged into this PC went back to "
+                      "Windows, so the game opens the key from the key "
+                      "server.")
 
     def _release_remote(self):
         """Give back this tab's lease on the network key (blocking): it is
@@ -632,6 +718,10 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         re-arms in _apply the moment the key is visible again)."""
         if self._auto_attached or self._busy or rig_off():
             return
+        if remote_key.problem():
+            # PAD-1960: the key was said to be on another PC; this PC's key
+            # is someone else's (often another title's).  Start says why.
+            return
         self._auto_attached = True
         self._log("JJP: the security key is in this PC but not passed through "
                   "to WSL — attaching it.")
@@ -657,6 +747,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         the key ends up visible in WSL.  *elevate* False (the attach nobody
         asked for) never raises a Windows permission prompt: it says to press
         Start instead."""
+        problem = remote_key.problem()
+        if problem:
+            # PAD-1960: never fall back to the key plugged into this PC
+            self._log("JJP: " + problem + " Or set the key to this PC.")
+            self._mark_key_failure("Key server not filled in", problem)
+            return False
         remote = self._remote()
         if remote is not None:
             return self._attach_remote(remote)
@@ -858,9 +954,13 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         # ONLY when it matters, so the ordinary poll stays one WSL call.
         remote = self._remote()
         if info and remote is not None:
-            if info.get("dongle_present") != "1":
-                info["key_remote"] = remote_key.probe(jjp.remote_run, remote)
-                info["key_remote_where"] = remote_key.describe(remote)
+            # PAD-1960: asked even when WSL sees a key, which may be one
+            # plugged into this PC rather than the network one.  At most every
+            # REMOTE_EVERY seconds; Test asks at once.
+            if (not self._info_key
+                    or time.time() - self._probe_at >= self.REMOTE_EVERY):
+                self._ask_remote(remote)
+            info.update(self._info_key)
             return info
         if info and info.get("dongle_present") != "1":
             on_pc = jjp.key_on_pc()

@@ -232,6 +232,16 @@ def attach_dongle_cmd():
     return [exe, "attach", "--wsl", "--hardware-id", HASP_VID_PID]
 
 
+def detach_dongle_cmd():
+    """Give the key plugged into this PC back to Windows (PAD-1960): with a
+    network key set, a local key left in WSL could be the one the game
+    opens.  A key attached over the network is not usbipd-win's and stays."""
+    exe = usbipd_path()
+    if not exe:
+        return None
+    return [exe, "detach", "--hardware-id", HASP_VID_PID]
+
+
 def attach_verdict(text):
     """What ``usbipd attach`` said, as one word.
 
@@ -347,13 +357,18 @@ def key_badge(info, verdict=None):
     """
     if verdict:
         return "bad", "%s." % verdict[0]
-    if info.get("dongle_present") == "1":
-        return "ok", "Key found. The game can read it."
     remote = info.get("key_remote")
+    where = info.get("key_remote_where") or "the key server"
+    game = info.get("key_remote_game")
+    for_game = " It is the key for %s." % game if game else ""
+    if remote == "attached":
+        return "ok", "Key attached: %s.%s" % (where, for_game)
+    if info.get("dongle_present") == "1" and not remote:
+        return "ok", "Key found. The game can read it."
+    if remote == "offered":
+        return "ok", "Key ready: %s is free.%s Start borrows it." % (
+            where, for_game)
     if remote:
-        where = info.get("key_remote_where") or "the key server"
-        if remote in ("offered", "attached"):
-            return "ok", "Key found on %s. Start borrows it." % where
         return "bad", "%s." % remote_state(remote, where)[0]
     if info.get("key_on_pc") == "1":
         return "wait", "Key found in this PC. Handing it to the game…"

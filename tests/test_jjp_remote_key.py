@@ -369,3 +369,38 @@ def test_pipeline_local_mode_is_unchanged(monkeypatch):
         seen.append(argv[1:]) or (0, "", ""))
     pl._detach_dongle()
     assert seen == [["detach", "--hardware-id", "0529:0001"]]
+
+
+def test_a_half_typed_network_key_is_a_problem_not_this_pc(monkeypatch):
+    # PAD-1960: current() reads it as "no key server"; problem() says why,
+    # so nothing falls back to the key in this PC
+    monkeypatch.delenv(rk.ENV, raising=False)
+    assert rk.problem_of({"where": "local"}) == ""
+    assert rk.problem_of(None) == ""
+    assert rk.problem_of({"where": "usbip", "server": "h", "busid": ""}) == ""
+    assert "key server" in rk.problem_of({"where": "usbip", "server": "",
+                                          "busid": ""})
+    assert "bus ID" in rk.problem_of({"where": "usbip", "server": "h",
+                                      "busid": "1-"})
+    rk.configure({"where": "usbip", "server": "", "busid": "1-1"})
+    assert rk.current() is None and rk.problem()
+    monkeypatch.setenv(rk.ENV, "keybox/1-1")      # the env still wins
+    assert rk.problem() == ""
+    monkeypatch.delenv(rk.ENV)
+    rk.configure({"where": "local"})
+    assert rk.problem() == ""
+
+
+def test_pipeline_refuses_a_half_typed_network_key(monkeypatch):
+    P, pl, _ = _pipeline(monkeypatch)
+    monkeypatch.delenv(rk.ENV, raising=False)
+    rk.configure({"where": "usbip", "server": "", "busid": ""})
+    try:
+        monkeypatch.setattr(pl, "_attach_local_dongle", lambda: (_ for _ in ()).throw(
+            AssertionError("took this PC's key")))
+        with pytest.raises(P.PipelineError) as e:
+            pl._phase_dongle()
+        assert "another PC" in str(e.value)
+        pl._detach_dongle()     # and cleanup never detaches this PC's key
+    finally:
+        rk.configure({"where": "local"})

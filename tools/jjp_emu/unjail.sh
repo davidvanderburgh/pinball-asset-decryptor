@@ -11,6 +11,7 @@ jjp_rig_use "unjail" || exit 75
 
 bash "$HERE/killgame.sh" || echo "warning: game processes survived; unmounting anyway"
 
+bash "$HERE/jjpgpu.sh" --unbind      # /usr/lib/wsl, bound in for the graphics card (PAD-1955)
 for m in /tmp/.X11-unix /mnt/wslg /dev/bus/usb /dev/shm /dev/pts /dev /sys /proc; do
     umount -l "$JJP_JAIL$m" 2>/dev/null
 done

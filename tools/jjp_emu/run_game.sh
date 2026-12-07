@@ -118,6 +118,13 @@ fi
 # waits for that log's `menu:` line before it pokes a button, because a poke
 # that lands while the menu is still starting is simply lost - the first run
 # of 2026-09-13 recorded no choice for exactly that reason.
+# The graphics card (PAD-1955, jjpgpu.sh): the image's own Mesa draws on it when a check
+# inside the jail, on this run's display, says it can.  Otherwise nothing is set and the
+# game draws in software, as it always did.  PAD_JJP_GPU=0 turns it off.
+GPU_NOTE=$(JJP_DISPLAY="$JJP_DISPLAY" bash "$HERE/jjpgpu.sh" 2>&1 >/var/tmp/jjp_gpu.env)
+GPU_ENV=$(cat /var/tmp/jjp_gpu.env 2>/dev/null); rm -f /var/tmp/jjp_gpu.env
+GPU_NOTE=$(printf '%s' "$GPU_NOTE" | tail -1 | tr -cd 'A-Za-z0-9 :,.()/_=-')      # it is echoed inside the run's own shell
+echo "${GPU_NOTE:-drawing: software}"
 SELECT_ENV="export JJP_SELECT='${JJP_SELECT:-}'"
 if [ -n "${JJP_SELECT_LOG:-}" ]; then
     SELECT_ENV="$SELECT_ENV; export PADSELECT_SELECT_LOG=/jjpe/temp/jjpselect.log"
@@ -205,6 +212,8 @@ RUN='
   '"$SHIM_ENV"'
   '"$MODS_ENV"'
   '"$SELECT_ENV"'
+  '"$GPU_ENV"'
+  echo "[rig] '"${GPU_NOTE:-drawing: software}"'"
   # PAD custom modes (PAD-1337): the hook a mode install ISO adds to rungame.sh,
   # sourced at the same point (after runonce.sh, before the game loop).  It
   # exports LD_PRELOAD for ./game.  A rig run with JJP_MODS_SO set skips it.

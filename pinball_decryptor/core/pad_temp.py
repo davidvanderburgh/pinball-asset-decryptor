@@ -121,6 +121,7 @@ NAMES = (
     _n("pad_sam_", "Williams / Stern SAM", "ROM capture staging"),
     _n("pad_ap_playfield.log", "American Pinball", "playfield log",
        exact=True),
+    _n("pad_ap_stop_", "American Pinball", "playfield window's Stop emulator request"),
     # -- the app's own ----------------------------------------------------
     _n("pad-ffmpeg-", SHARED, "ffmpeg helper"),
     _n("pad_iso_", SHARED, "ISO mount"),

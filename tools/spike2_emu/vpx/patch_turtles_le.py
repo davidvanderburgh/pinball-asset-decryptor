@@ -35,7 +35,8 @@ turtles_le.vpxmap.json:
            and rolls on on that coil; KRANG shakes Krang;
            UpdateLamps' inserts -> their Stern LEDs (1000 + node * 100 +
            index), the flasher domes LampFlasher drives -> the Stern flash
-           LEDs; GI follows the GI LEDs, the pizza turntable the SPIN DISC
+           LEDs (an object in lamp_flasher_objects leaves its block for
+           its own LED); GI follows the GI LEDs, the pizza turntable the SPIN DISC
            outputs; the lamp arrays grow to 3000;
            slingshots, the left ramp entry, the van entry and the right
            ramp exit send the edges the Data East script never did;
@@ -128,6 +129,7 @@ def gen_lamp_lines(m):
         if not name.startswith("_"):    # PAD-1914: a sign's panel glows while its LED is lit
             out.append("\tPadLitOverlay %d, %s    ' %s" % (lamp_num(v["leds"]), name, v["name"]))
     out.append("\tPadGiTick")
+    out.append("\tPadVanHeal        " + HEAL_TICK_MARK)
     if "disc_leds" in m:
         out.append("\tPadDiscTick")
     return out
@@ -263,6 +265,7 @@ def lair_subs(m, van):
         "Sub PadLairIn(aTrigger)",
         "\tIf ActiveBall.VelY > 0 And Not padLairHeld And bsVan.Balls + padVanFalling < %d Then" % n,
         "\t\t%s.Enabled = True" % post,
+        "\t\tpadLairArmT = GameTime",
         "\t\tvpmTimer.AddTimer %d, \"PadLairDisarm '\"" % LAIR_ARM_MS,
         "\tEnd If",
         "End Sub",
@@ -390,7 +393,9 @@ def pad_subs(m):
         "' core.vbs keeps 50 timers at most and drops the rest without a word. The game",
         "' then fires the lock again and again, calls it a malfunction, and holds the",
         "' next game back until Visual Pinball restarts (PAD-1334, emulator). Every lock",
-        "' coil takes any step overdue by %d ms, and says so in the controller log" % HEAL_MS,
+        "' coil, and the lamp tick, take any step overdue by %d ms and say so in the" % HEAL_MS,
+        "' controller log. Before PAD-1963 only the coils did: at game over the game",
+        "' fires none, so a ball stayed hidden and came out in the next game's multiball",
         "Sub PadVanHeal",
         "\tIf padVanComing > 0 And GameTime - padVanComeT > %d Then" % HEAL_MS,
         "\t\tpadVanComeT = GameTime",
@@ -402,6 +407,11 @@ def pad_subs(m):
         "\t\tController.PadNote = \"lock: a ball rolling down never reached LOWER LOCK; put there now\"",
         "\t\tPadVanLand",
         "\tEnd If",
+    ] + ([
+        "\tIf %s.Enabled And Not padLairHeld And GameTime - padLairArmT > %d Then" % (lair_post_name(m), LAIR_ARM_MS + HEAL_MS),
+        "\t\t%s.Enabled = False        ' its disarm was lost: a ball coming up the lane would stop on it" % lair_post_name(m),
+        "\tEnd If",
+    ] if lair_post_name(m) else []) + [
         "End Sub",
         "",
         "Sub PadVanFlow",
@@ -529,6 +539,33 @@ PIZZA_MAG_STRENGTH = 25
 #: pizza disc and its magnet (PAD-1952)
 UP_FLIP_MARK = "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself"
 
+#: Data East's lamp 61 lit the flashers on both orbits together; the map's
+#: lamp_flasher_objects takes some out of their LampFlasher block and lights
+#: them from their own LED: the ones by the right orbit's inserts follow the
+#: right orbit's flash LED (PAD-1963). A copy without it gets Patch again
+#: PAD-1963: the lamp tick takes a lock step the timer queue lost, so a ball
+#: never stays hidden in the lock until the next lock coil (the next game)
+HEAL_TICK_MARK = "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil"
+ORBIT_MARK = "' PAD: the flashers on each orbit follow that orbit's own flash LED"
+
+
+def flasher_objects(m):
+    """{object name, lower case: (its name, the lamp that lights it)} from lamp_flasher_objects."""
+    return {k.lower(): (k, int(v)) for k, v in (m.get("lamp_flasher_objects") or {}).items()
+            if not k.startswith("_")}
+
+
+def moved_flasher_lines(moved):
+    """LampFlasher's closing blocks: each moved object's on and off lines under its own LED."""
+    out = [ORBIT_MARK] if moved else []
+    for lamp in sorted(moved):
+        on, off = moved[lamp]["on"], moved[lamp]["off"]
+        out += ["If LampState(%d) = 1 Then" % lamp] + ["\t" + s for s in on]
+        if off:
+            out += ["Else"] + ["\t" + s for s in off]
+        out.append("End If")
+    return out
+
 
 def up_flipper(m):
     """The table's upper left flipper object, when its coil has a callback."""
@@ -622,6 +659,9 @@ def patch_script(src, m):
     by_obj = {k.lower(): int(v) for k, v in m["switch_by_object"].items() if not k.startswith("_")}
     extra = {k.lower(): int(v) for k, v in m["switch_extra"].items() if not k.startswith("_")}
     flash = {int(k): int(v) for k, v in m["lamp_flasher_numbers"].items() if not k.startswith("_")}
+    fobj = flasher_objects(m)
+    moved = {}            # lamp -> {"on": [...], "off": [...]}: LampFlasher lines that follow their own LED
+    fbranch = None        # inside LampFlasher: "on" / "off" half of the If LampState block
     trough = sw_holds(m, "trough")
     van = sw_holds(m, "van")
     sw_re = re.compile(r"(PulseSw\s*\(?\s*|Controller\.Switch\s*\(\s*)(\d+)(\s*\)?)", re.I)
@@ -681,10 +721,10 @@ def patch_script(src, m):
             if rom:   # the backglass (B2S, DOF) knows the table by its ROM
                 out.append('PadB2SName = "%s"' % rom.group(1))
             out.append("Dim bsTrough, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, padGiState, padDiscOn, "
-                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag, padULGame")
+                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag, padULGame, padLairArmT")
             out.append("padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False : "
                        "padGiState = -1 : padDiscOn = 0 : padLairHeld = False : "
-                       "padVanComeT = 0 : padVanFallT = 0 : padULGame = 0")
+                       "padVanComeT = 0 : padVanFallT = 0 : padULGame = 0 : padLairArmT = 0")
             continue
         if low.startswith("loadvpm "):
             out.append('LoadVPM "01000000","PADSPIKE2.vbs",3.10')
@@ -752,11 +792,26 @@ def patch_script(src, m):
             out.append(line)                 # Flashc on the backbox lamps, LampFlasher()
             continue
         if sub_low == "lampflasher":
+            if re.match(r"^if\s+lampstate", low):
+                fbranch = "on"
+            elif low == "else":
+                fbranch = "off" if fbranch else None
+            elif re.match(r"^end\s+if", low):
+                fbranch = None
+            mo = re.match(r"^([A-Za-z0-9_]+)\s*\.", s)
+            if fbranch and mo and mo.group(1).lower() in fobj:
+                name, lamp = fobj[mo.group(1).lower()]
+                moved.setdefault(lamp, {"on": [], "off": []})[fbranch].append(s)
+                continue
+            if low == "end sub":
+                out.extend(moved_flasher_lines(moved))
+                for lamp in sorted(moved):
+                    rep.append("LampFlasher: %s follow lamp %d" % (", ".join(sorted(
+                        {re.match(r"[A-Za-z0-9_]+", x).group(0) for x in moved[lamp]["on"] + moved[lamp]["off"]})), lamp))
+                cur_sub = None
             line = re.sub(r"LampState\s*\(\s*(\d+)\s*\)",
                           lambda mm: "LampState(%d)" % flash[int(mm.group(1))], line)
             out.append(line)
-            if low == "end sub":
-                cur_sub = None
             continue
 
         # ---- balls: the machine's six in a stack; the table's own trough goes

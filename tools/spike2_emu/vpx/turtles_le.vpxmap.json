@@ -1042,13 +1042,20 @@
       "1962": "RIGHT RAMP TRAINING (Flasherlit9, the right sign's clear dome)",
       "1950": "LEFT RAMP GLIDER (Flasherlit7, the left sign's purple dome)",
       "1963": "RIGHT RAMP GLIDER (Flasherlit8, the right sign's purple dome)",
-      "1947": "UPPER FLIPPER FLASH (flasher15 by the upper flipper, flasher16 right)",
+      "1947": "UPPER FLIPPER FLASH (flasher15 / flasher15a / Flasherlit2, left by the upper flipper)",
       "1937": "VAN FLASH (flasher001, top left above the van)",
-      "1863": "RIGHT SPINNER FLASH (flasher004 / flasher20 at the spinner)",
+      "1863": "RIGHT SPINNER FLASH (flasher004 / flasher20 at the spinner; flasher16 / 16a / 16b / Flasherlit001 beside the right orbit's inserts)",
       "1839": "RIGHT RAMP FLASH (flasher003 / flasher19)",
       "1930": "LEFT RAMP FLASH (flasher005 / flasher18 at the left ramp)",
       "1807": "LAIR FLASH (flasher002 / flasher17, upper left)"
     }
+  },
+  "lamp_flasher_objects": {
+    "_": "flasher objects taken out of the LampFlasher block they shared and lit by their own LED (PAD-1963, Mike): Data East's lamp 61 lit the domes on both orbits together. The ones beside the right orbit's inserts follow RIGHT SPINNER FLASH 8/63, as the flasher at the top of that orbit does; the left orbit's keep lamp 61's LED, 9/47",
+    "flasher16": 1863,
+    "flasher16a": 1863,
+    "flasher16b": 1863,
+    "Flasherlit001": 1863
   },
   "gi_leds": {
     "_": "the GI strings: the table's SolGi (GI off when Enabled) follows these, lit when any is",
@@ -1170,11 +1177,12 @@
       "VAN DOOR 9/7",
       "VAN DIVERTER 9/8",
       "UP POST 9/1",
-      "GLIDER DIVERTER SERVO 9/0",
-      "UPPER LEFT FLIPPER 8/6 (LeftFlipper1 follows the LEFT FLIPPER coil, as the table had it)"
+      "GLIDER DIVERTER SERVO 9/0"
     ]
   },
   "repatch": [
+    {"absent": "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil", "why": "a ball can stay hidden in its lock after a game and come out as an extra ball in the next game's multiball", "since": "PAD-1963: a ball never stays hidden in the lock after a game"},
+    {"absent": "' PAD: the flashers on each orbit follow that orbit's own flash LED", "why": "the flashers beside the right orbit's inserts flash with the wrong light", "since": "PAD-1963: each orbit's flashers follow that orbit's flash LED"},
     {"absent": "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself", "why": "the upper left flipper never stays up by itself, so balls let down the left orbit miss the pizza disc", "since": "PAD-1952: the upper left flipper follows its own coil"},
     {"absent": "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET", "why": "balls roll straight off the pizza disc when the game turns its magnet on", "since": "PAD-1950: the pizza disc's magnet holds balls on the spinning disc"},
     {"absent": "' PAD: the ramp signs' clear domes flash for Training", "why": "the ramp signs' domes stay dark through Training modes", "since": "PAD-1914: the ramp signs' domes flash for Training (and the LE's Glider)"},

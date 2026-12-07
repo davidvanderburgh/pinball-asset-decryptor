@@ -6188,6 +6188,11 @@ _TMNT_VBS_FAKES = [
     "Class FakeKicker", "Public Sub DestroyBall : End Sub",
     "Public Sub Kick(a, p) : WScript.Echo \"kicked back\" : End Sub", "End Class",
     "Class FakeVan", "Public blenddisablelighting", "End Class",
+    # the Pro's LAIR post (a hidden kicker): PadVanHeal disarms it (PAD-1963)
+    "Class FakePost", "Public Enabled",
+    "Public Sub Kick(a, p) : WScript.Echo \"post kick \" & a : End Sub", "End Class",
+    "Dim PadLairPost, padLairHeld, padLairArmT",
+    "Set PadLairPost = New FakePost : PadLairPost.Enabled = False : padLairHeld = False : padLairArmT = 0",
     "Dim Controller, vpmTimer, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, sw41, pizzavan, "
     "padVanComeT, padVanFallT",
     "Set Controller = New FakeCtl : Set vpmTimer = New FakeTimer : Set bsVan = New FakeStack",
@@ -6312,7 +6317,53 @@ def test_tmnt_lock_step_lost_from_the_timer_queue_is_taken_by_the_next_coil(tmp_
     # VBScript makes each a local of the sub that sets it and the heal fires
     # on every coil
     head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
-    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag, padULGame\s*$", head, re.M), head[:600]
+    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag, padULGame\b", head, re.M), head[:600]
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the TMNT table script under cscript")
+def test_tmnt_lock_step_lost_at_game_over_is_taken_by_the_lamp_tick(tmp_path):
+    # PAD-1963 (Mike): a game ended with a ball locked, and in the next game's
+    # Ninja Pizza Multiball one ball came out before the three and the game
+    # counted four. At game over the game drops the locked ball with one UPPER
+    # LOCK pulse. A PadVanLand lost from core.vbs's full timer queue left it
+    # rolling down for good, on no switch, and only a lock coil took the lost
+    # step (PAD-1334): the next one was the next game's multiball. The lamp
+    # tick (every frame) now takes it within a second, so the ball lands on
+    # LOWER LOCK 1 while the game still empties the lock. Headless VPX, the
+    # whole patched table: the old copy still had it rolling down 4 s on, the
+    # new one had it on LOWER LOCK 1 1.5 s on. A lost LAIR disarm left the
+    # post armed for good, stopping a ball coming up the lane.
+    out, m = _tmnt_patch("turtles_pro", "")
+    tm = pytest.importorskip("patch_turtles_le")
+    assert "\tPadVanHeal        " + tm.HEAL_TICK_MARK in tm.gen_lamp_lines(m)
+    got, why = _tmnt_run_vbs(tmp_path, out, [
+        "PadVanIn sw41 : vpmTimer.Flush : Show \"locked\"",
+        "vpmTimer.Lose = \"PadVanLand\"",
+        "PadVanDrop True : PadVanDrop False : vpmTimer.Flush : Show \"game over\"",
+        "Wait 500 : PadVanHeal : Show \"tick, half a second on\"",
+        "Wait 1000 : PadVanHeal : Show \"tick, a second on\"",
+        "PadVanHeal : Show \"next tick\"",
+        "PadLairPost.Enabled = True : padLairArmT = GameTime",
+        "Wait 2500 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
+        "Wait 600 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
+        "PadLairPost.Enabled = True : padLairHeld = True",
+        "Wait 5000 : PadVanHeal : WScript.Echo \"holding a ball: post armed \" & PadLairPost.Enabled"])
+    assert got == [
+        "locked: upper 1 lower 0 sw 100 made 111",
+        "game over: upper 0 lower 0 sw 000 made 111",      # rolling down, on no switch
+        "tick, half a second on: upper 0 lower 0 sw 000 made 111",
+        "note: lock: a ball rolling down never reached LOWER LOCK; put there now",
+        "tick, a second on: upper 0 lower 1 sw 000 made 111",
+        "next tick: upper 0 lower 1 sw 000 made 111",       # taken once
+        "post armed True",                                  # still waiting for its ball
+        "post armed False",                                 # its disarm was lost
+        "holding a ball: post armed True"], why
+    head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
+    assert re.search(r"^Dim bsTrough, .*padULGame, padLairArmT\s*$", head, re.M), head[:600]
+    # the LE has the same LAIR lane and post: its heal disarms it too
+    le, _ = _tmnt_patch("turtles_le", "")
+    assert "\tIf PadLairPost.Enabled And Not padLairHeld And GameTime - padLairArmT > 3000 Then" in le
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -6332,11 +6383,8 @@ def test_tmnt_pro_lair_shot_rolls_down_onto_the_lower_lock_post(tmp_path):
     assert "PulseSw(25)" not in out and "PulseSw(1066)" not in out
     assert m["lair_lane"]["post"]["name"] == "PadLairPost"
     got, why = _tmnt_run_vbs(tmp_path, out, [
-        "Class FakePost", "Public Enabled",
-        "Public Sub Kick(a, p) : WScript.Echo \"post kick \" & a : End Sub", "End Class",
         "Class FakeBall", "Public VelY", "End Class",
-        "Dim PadLairPost, padLairHeld, ActiveBall, t25",
-        "Set PadLairPost = New FakePost : PadLairPost.Enabled = False : padLairHeld = False",
+        "Dim ActiveBall, t25",
         "Set ActiveBall = New FakeBall : Set t25 = Nothing",
         "Sub Lair(tag) : WScript.Echo tag & \": armed \" & PadLairPost.Enabled & \" held \" & padLairHeld & "
         "\" lower \" & bsVan.Balls : End Sub",
@@ -7902,6 +7950,53 @@ def test_the_games_screen_is_kept_above_the_table_all_game(monkeypatch):
     assert run() == [(105, True)]                   # the virtual playfield set on top too
     kit["playfield"] = {"monitor": 2}
     assert run() == []                              # one not set on top: never
+
+
+def test_the_games_screen_is_not_raised_over_and_over_when_the_table_keeps_covering_it(monkeypatch):
+    """PAD-1963: Mike's controller log said "lcd window back on top of the
+    table" 4 times a second for minutes: each raise was undone at once. A
+    window on another monitor than the table is never raised (nothing is
+    hidden), and a raise undone again and again is tried TOP_TRIES times
+    in a row, then left for TOP_PAUSE_S, said once in the log."""
+    if sys.platform != "win32":
+        pytest.skip("Windows z-order")
+    pc = pytest.importorskip("padcontroller")
+    logs = []
+    monkeypatch.setattr(pc, "log", logs.append)
+    monkeypatch.setattr(pc.padlaunch, "kit_load", lambda: {})
+    monkeypatch.setattr(pc, "find_kit_window", lambda word: 104 if word == "emulator" else 0)
+    monkeypatch.setattr(pc, "find_player_window", lambda: 0)
+    monkeypatch.setattr(pc, "is_topmost", lambda h: True)
+    monkeypatch.setattr(pc, "window_above", lambda a, h: True)    # the table is always back over it
+    overlap = [False]
+    monkeypatch.setattr(pc, "windows_overlap", lambda a, b: overlap[0])
+    raised = []
+    monkeypatch.setattr(pc, "raise_window", lambda h, on=True: raised.append(h))
+    monkeypatch.setattr(pc, "mouse_held", lambda: False)
+    clock = [100.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: clock[0])
+    b = pc.Bridge()
+    b.launch, b.player_hwnd = object(), 7
+
+    def ticks(n):
+        for _ in range(n):
+            b._keep_on_top()
+            clock[0] += 0.25                         # the focus watch's pace in Mike's log
+
+    ticks(8)
+    assert raised == [] and logs == []               # on another monitor: hides nothing, left alone
+    overlap[0] = True
+    ticks(40)                                        # 10 s of the table covering it
+    assert len(raised) == pc.Bridge.TOP_TRIES
+    assert [x for x in logs if "back on top" in x] == ["lcd window back on top of the table"]
+    assert [x for x in logs if "keeps covering" in x] == [
+        "lcd window: Visual Pinball keeps covering it, so it is raised again only every %d s" % pc.Bridge.TOP_PAUSE_S]
+    clock[0] += pc.Bridge.TOP_PAUSE_S
+    ticks(1)
+    assert len(raised) == pc.Bridge.TOP_TRIES + 1    # tried again after the pause
+    monkeypatch.setattr(pc, "window_above", lambda a, h: False)    # it stayed up this time
+    ticks(4)
+    assert len(raised) == pc.Bridge.TOP_TRIES + 1 and "lcd" not in b._top_fight
 
 
 def _fake_win32com(monkeypatch, objects):
@@ -9689,11 +9784,13 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     # rolling past. Each TMNT fix is marked by a line only its patcher writes:
     # a script lacking one is asked to patch again, today's script is not.
     vsu = pytest.importorskip("vpxsetup")
-    src = "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\nSub Table1_KeyDown(ByVal keycode)\nEnd Sub\n"
+    src = ("Sub LampFlasher()\nIf LampState (61) = 1 Then\nflasher16.state = 1\nEnd If\nEnd Sub\n"
+           "Sub UpdateLamps\nEnd Sub\n"
+           "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\nSub Table1_KeyDown(ByVal keycode)\nEnd Sub\n")
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]
@@ -9703,6 +9800,47 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
             lines = [ln for ln in out.split("\n") if k["absent"] not in ln]
             (tmp_path / "T (PAD).script.vbs").write_text("\n".join(lines), encoding="utf-8")
             assert vsu.missed_fixes(str(tmp_path), name, marks) == [k["why"]], (title, k["since"])
+
+
+def test_tmnt_orbit_flashers_follow_their_own_orbit_flash():
+    # PAD-1963 (Mike): Data East's lamp 61 lit the domes on both orbits
+    # together, and the Pro map put it on UPPER FLIPPER FLASH 8/9, so the
+    # game's LEFT ORBIT FLASH (9/47) and RIGHT ORBIT FLASH (8/63) lit nothing
+    # and the right orbit flashed with the upper flipper. 9/47 and 8/63 are the
+    # same wires as the LE's UPPER FLIPPER FLASH and RIGHT SPINNER FLASH, which
+    # the LE map already used. Now the left orbit's dome follows 9/47 and the
+    # right orbit's (beside its inserts, and at its top) 8/63, on both cards
+    # (headless VPX: RIGHT ORBIT FLASH alone lit nothing on the PAD-1952 Pro
+    # copy, and lights the right orbit's domes now)
+    src = chr(10).join([
+        "Sub LampFlasher()",
+        "If LampState (61) = 1 Then", "    flasher16a.opacity = 1000", "    flasher16.state = 1",
+        "   Flasherlit001. blenddisablelighting= 10", "   flasher15.state = 1",
+        "  Else", "    flasher16a.opacity = 0", "    flasher16.state = 0",
+        "    Flasherlit001. blenddisablelighting= 0", "    flasher15.state = 0", " End If ",
+        "If LampState (24) = 1 Then", "    flasher004.state = 1", "  Else", "    flasher004.state = 0", " End If",
+        "End Sub", ""])
+    tm = pytest.importorskip("patch_turtles_le")
+    for title in ("turtles_pro", "turtles_le"):
+        out, m = _tmnt_patch(title, src)
+        lines = [x.strip() for x in out.splitlines()]
+        assert tm.ORBIT_MARK in lines, title
+        body = lines[lines.index("Sub LampFlasher()"):lines.index("End Sub")]
+        assert body == [
+            "Sub LampFlasher()",
+            "If LampState(1947) = 1 Then", "flasher15.state = 1", "Else", "flasher15.state = 0", "End If",
+            "If LampState(1863) = 1 Then", "flasher004.state = 1", "Else", "flasher004.state = 0", "End If",
+            tm.ORBIT_MARK,
+            "If LampState(1863) = 1 Then", "flasher16a.opacity = 1000", "flasher16.state = 1",
+            "Flasherlit001. blenddisablelighting= 10",
+            "Else", "flasher16a.opacity = 0", "flasher16.state = 0",
+            "Flasherlit001. blenddisablelighting= 0", "End If"], (title, body)
+        assert any(r["absent"] == tm.ORBIT_MARK for r in m["repatch"]), title
+        assert not [c for c in m["unmapped"]["coils_without_object"] if "UPPER LEFT FLIPPER" in c], title
+    pro = json.load(open(os.path.join(VPX, "turtles_pro.vpxmap.json"), encoding="utf-8"))
+    assert "LEFT ORBIT FLASH" in pro["lamp_flasher_numbers"]["_names"]["1947"]
+    assert "RIGHT ORBIT FLASH" in pro["lamp_flasher_numbers"]["_names"]["1863"]
+    assert not [x for x in pro["unmapped"]["stern_leds_without_light"] if "KRANG" in x or "LEFT SLING" in x]
 
 
 TMNT_TABLE = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "virtual pinball tables", "originals",
@@ -9728,7 +9866,7 @@ def test_tmnt_ramp_sign_domes_flash_for_training_and_glider():
         "If LampState (32) = 1 Or LampState (23) = 1 Then", "flasher17.state = 1", "End If",
         "If LampState (21) = 1 Or LampState (31) = 1 Then", "flasher18.state = 1", "End If",
         "End Sub", "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub", ""])
-    want = {"turtles_pro": {"flasher20": (1962, 0), "flasher17": (1949, 1807),
+    want = {"turtles_pro": {"flasher20": (1962, 1863), "flasher17": (1949, 1807),
                             "flasher19": (1839, 1839), "flasher18": (1930, 1930)},
             "turtles_le": {"flasher20": (1962, 1863), "flasher17": (1949, 1807),
                            "flasher19": (1963, 1839), "flasher18": (1950, 1930)}}

@@ -22,6 +22,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # The rig lock (PAD-1814, jjplock.sh): refused while another ticket holds the rig.
 jjp_rig_use "stop" || exit 75
 [ "$(id -u)" = "0" ] || { echo "stop.sh: must run as root" >&2; exit 2; }
+# the playfield window's Stop request (PAD-1956) is answered by this stop
+rm -f /var/tmp/jjp_stop.req
 
 NEST=${JJP_NESTED:-:1}
 

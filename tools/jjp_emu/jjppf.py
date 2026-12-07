@@ -54,6 +54,9 @@ PAGE_DIR = os.path.join(SPIKE, "pfpage")
 TITLE = "JJP switch matrix"
 GEOM_FILE = "/var/tmp/jjp_matrix_web.json"
 GAME_PID_FILE = "/var/tmp/jjp_game.pid"
+#: PAD-1956: the page's Stop emulator button leaves this; status.sh reports
+#: it and the app's Emulate tab runs its own Stop (stop.sh clears it).
+STOP_REQ_FILE = "/var/tmp/jjp_stop.req"
 TICK_S = 0.1
 LED_POLL_S = jjpsw.LED_POLL_MS / 1000.0
 RIP_MS = 40
@@ -192,8 +195,15 @@ class App:
     game, over the rig's shared switch block."""
 
     def __init__(self, devices, shm, pf_png=None, pulse_ms=120, ball_opts=None,
-                 audio_ctl="", clock=None, lock=None, game_pid_file=GAME_PID_FILE):
+                 audio_ctl="", clock=None, lock=None, game_pid_file=GAME_PID_FILE,
+                 stop_req=None):
         self.shm = shm
+        self.stop_req, self._stopping = stop_req, False
+        if stop_req:
+            try:
+                os.remove(stop_req)     # a last run's, never this one's
+            except OSError:
+                pass
         self.ball_opts = dict(ball_opts or {})
         self.lock = lock or threading.RLock()
         self.clock = clock or Clock(self.lock)
@@ -419,7 +429,23 @@ class App:
             return {"gain": 1.0, "muted": False}
 
     def _run(self):
-        return {"paused": self.paused, "audio": self._audio()}
+        r = {"paused": self.paused, "audio": self._audio()}
+        if self.stop_req:
+            r.update(stop=True, stopping=self._stopping)
+        return r
+
+    def ask_stop(self):
+        """The Stop emulator button: ask the app to stop the run."""
+        if not self.stop_req:
+            return False
+        try:
+            with open(self.stop_req, "w") as f:
+                f.write("%d\n" % os.getpid())
+        except OSError as e:
+            self._say("Stop: cannot ask the app (%s)" % e)
+            return False
+        self._stopping = True
+        return True
 
     def _closed(self, key):
         return bool(self.shm.get_switch(*key))
@@ -773,6 +799,8 @@ class App:
             for k in list(self.ripping):
                 self._rip(k, False)
             return True
+        if m == "stop":
+            return self.ask_stop()
         if m == "pause":
             self.set_pause(not self.paused)
             return True
@@ -983,7 +1011,7 @@ def main(argv=None):
     app = App(devices, shm, pf_png=args.pf, pulse_ms=args.pulse_ms,
               ball_opts={"flight_ms": args.flight_ms, "min_gap_ms": args.min_gap_ms,
                          "auto_drain_s": args.auto_drain_s},
-              audio_ctl=args.audio_ctl, lock=lock)
+              audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE)
     host = pfweb.WebHost(PAGE_DIR, app, title=TITLE)
     app.host = host
     host.start()

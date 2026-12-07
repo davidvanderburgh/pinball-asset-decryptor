@@ -373,3 +373,25 @@ def test_the_shaker_panel_follows_the_motor(tmp_path):
 def test_no_shaker_no_panel(app):
     assert "shaker" not in app.state("main")["view"]
 
+
+
+def test_stop_emulator_asks_the_app_to_stop_the_run(tmp_path):
+    # PAD-1956: the Spike 2 page's Stop emulator button, on JJP.  The page
+    # leaves a request; status.sh reports it and the Emulate tab stops the run.
+    req = tmp_path / "jjp_stop.req"
+    req.write_text("old\n")                     # a last run's: cleared at start
+    a = jjppf.App(json.loads(json.dumps(DEVICES)), FakeShm(), pf_png=png(tmp_path),
+                  clock=Clock(), game_pid_file=str(tmp_path / "no.pid"), stop_req=str(req))
+    assert not req.exists()
+    assert a.state("main")["run"]["stop"] is True
+    assert a.api("stop", []) and req.exists()
+    assert a.state("main")["run"]["stopping"] is True
+    rig = os.path.join(ROOT, "tools", "jjp_emu")
+    assert "stop_req=" in open(os.path.join(rig, "status.sh"), encoding="utf-8").read()
+    assert "rm -f /var/tmp/jjp_stop.req" in open(os.path.join(rig, "stop.sh"), encoding="utf-8").read()
+    assert jjppf.STOP_REQ_FILE == "/var/tmp/jjp_stop.req"
+
+
+def test_without_a_request_file_there_is_no_stop_button(app):
+    assert "stop" not in app.state("main")["run"]
+    assert app.api("stop", []) is False

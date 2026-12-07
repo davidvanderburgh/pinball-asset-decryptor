@@ -81,3 +81,10 @@ def test_a_game_whose_root_link_is_unreadable_counts_by_its_process_group(tmp_pa
                           'echo "n=$(jjp_game_count)"', "x", PADPATH],
                          env=env, capture_output=True, text=True, timeout=30).stdout
     assert out.split() == ["11", "n=1"]
+
+
+def test_the_tab_stops_the_run_when_the_playfield_window_asks():
+    src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs",
+                            "emulate_jjp.py"), encoding="utf-8").read()
+    i = src.index('info.get("stop_req") == "1"')
+    assert "self._stop_async()" in src[i:i + 400] and "self._last_up" in src[i:i + 200]

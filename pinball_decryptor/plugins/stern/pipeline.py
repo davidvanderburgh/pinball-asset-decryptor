@@ -576,6 +576,16 @@ class SternWritePipeline(BasePipeline):
         self.card_size_refusal = None
 
     def _run(self):
+        # the project bundled before the build (project_on_card.prepare) goes, however the Write ends
+        self._prepared = None
+        try:
+            return self._run_write()
+        finally:
+            if self._prepared is not None:
+                self._prepared.close()
+                self._prepared = None
+
+    def _run_write(self):
         self._set_phase(0)  # Detect
         from ...core import bluetooth_card, remote_buttons, ssh_card, wifi_card
         from ...core.card_extras import ExtrasError
@@ -624,6 +634,13 @@ class SternWritePipeline(BasePipeline):
         self._set_phase(1)  # Stage
         _require_engine()
         _without_hidden_data(self.assets_dir, self._log)
+        # Simon (2026-12-07): "Nathan sets 1GB - connected?" - the project the card carries is bundled now, before the
+        # build, so a build made as small as it can be keeps room for it (project_on_card.prepare)
+        prepared = None
+        from . import project_on_card
+        if not _is_multi_image(self.original_path) and project_on_card.wanted(self.assets_dir):
+            prepared = project_on_card.prepare(self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
+            self._prepared = prepared
         self._set_phase(2)  # Re-encode audio (+ patch, inside the engine)
         # Item 149: the modes the build already at the output carried, if any.
         try:
@@ -638,7 +655,9 @@ class SternWritePipeline(BasePipeline):
                 log=self._log, progress=self._progress,
                 cancel=lambda: self._cancelled,
                 label=display_for_key(key, self.original_path),
-                update=self.update, **({'allow_empty': True} if extras_on or recovering_ssh else {}))
+                update=self.update,
+                **({'project_room': prepared.room} if prepared is not None else {}),
+                **({'allow_empty': True} if extras_on or recovering_ssh else {}))
         except CardSizeError as e:
             # the SD card size option's refusal is an answer, not a crash:
             # its sentence, without the traceback an unexpected error gets.
@@ -731,7 +750,7 @@ class SternWritePipeline(BasePipeline):
                     pass                                # a multi-boot card carries each game's project in its image
                 elif project_on_card.wanted(self.assets_dir):
                     project_note = project_on_card.put_on_card(self.output_path, self.assets_dir, log=self._log,
-                                                               cancel=lambda: self._cancelled)
+                                                               cancel=lambda: self._cancelled, prepared=prepared)
                 else:
                     # Simon (2026-12-05): "absolute minimum to make the card work on the machine" - a card built
                     # from one that carried a project carries none

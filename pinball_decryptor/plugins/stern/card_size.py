@@ -1672,7 +1672,7 @@ def shrink_image(path, target, log=None, cancel=None, epoch=None):
     return True
 
 
-def fit_image(path, target=None, log=None, cancel=None, epoch=None):
+def fit_image(path, target=None, log=None, cancel=None, epoch=None, extra=0):
     """PAD-467: make the card image at *path* as small as it can be, IN
     PLACE: its games partition cut to :func:`fit_layout`'s length, the
     extended partition moved up behind it, the file cut at its end.  Returns
@@ -1684,7 +1684,11 @@ def fit_image(path, target=None, log=None, cancel=None, epoch=None):
     shrink made (:func:`shrink_image`).  Raises :class:`CardSizeError` (and
     :class:`Cancelled`) as :func:`shrink_image` does.
 
-    Run on a build's FINISHED output only, as :func:`shrink_image` is."""
+    Run on a build's FINISHED output only, as :func:`shrink_image` is.
+
+    *extra*: bytes kept free on top of the free room asked for (:func:`fit_spare`).  Simon (2026-12-07): a Write that
+    carries its project (project_on_card.py) puts it on after the fit, so the fit keeps its room: with "1 GB" kept
+    free, a 14 GB whole project found 1 GB and the card carried nothing."""
     from .ext4 import Ext4Reader
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
@@ -1696,7 +1700,7 @@ def fit_image(path, target=None, log=None, cancel=None, epoch=None):
         reader = Ext4Reader(f, P3_START * SECTOR, f.tell() - P3_START * SECTOR)
         space = p3_space(reader)
         inodes = inodes_used(reader)
-    spare = fit_spare()
+    spare = fit_spare() + max(0, int(extra or 0))
     new = fit_layout(old, space, inodes, spare=spare)
     if target and shrinks(old, target):
         small = plan(old, target)[1]

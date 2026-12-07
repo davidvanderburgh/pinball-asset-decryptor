@@ -112,13 +112,88 @@ def _p3_offset():
     return card_size.P3_START * card_size.SECTOR
 
 
-def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None):
-    """Put *assets_dir*'s project at level *lvl* (:data:`LEVELS`; None: the project's own :func:`level`) on the built
-    card *output*: "full" is the whole project and, room allowing, the undo data; "standard" the settings only.
-    Restamps the build record. Returns a short note for the Write's summary ("" when nothing went on)."""
-    from . import engine
+#: the room a bundle takes on the card past its own bytes: each file rounded up to a 4 KiB block, and this much more
+#: for folders and the file system's own records
+CARD_SLACK = 16 * 1024 * 1024
+
+
+def card_room(bundle):
+    """The bytes the bundle folder *bundle* takes on the card's ext4 games partition (each file in whole blocks)."""
+    total = CARD_SLACK
+    for root, _dirs, names in os.walk(bundle):
+        for n in names:
+            try:
+                size = os.path.getsize(os.path.join(root, n))
+            except OSError:
+                continue
+            total += -(-size // 4096) * 4096
+    return total
+
+
+class Prepared:
+    """A project bundled BEFORE the build (:func:`prepare`): its folder and the room it takes on the card, so a build
+    made as small as it can be keeps that room free for it (engine.write_image ``project_room``)."""
+
+    def __init__(self, lvl, work, bundle, room):
+        self.lvl, self.work, self.bundle, self.room = lvl, work, bundle, room
+
+    def close(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+
+def prepare(assets_dir, log=None, cancel=None, lvl=None):
+    """Simon (2026-12-07): "Nathan sets 1GB - connected?" - yes.  A Write made "as small as it can be" with 1 GB kept
+    free cut the games partition before the project went on, so Nathan's whole project (14 GB) found 1 GB and the card
+    carried nothing.  So the project is bundled here, after the Write's Stage step (the project's files are final) and
+    before the build, and the build's fit keeps :attr:`Prepared.room` free for it.
+
+    "full": the whole bundle, made now and put on as it is.  "standard": its settings, measured now (they are made
+    again after the build, which writes some of what they carry) with room to spare.  Returns None for "minimum" or
+    when nothing can be bundled (said in the log; the build goes on)."""
     log = log or (lambda *a, **k: None)
     lvl = lvl or level(assets_dir)
+    if lvl == "minimum" or not os.path.isdir(assets_dir):
+        return None
+    from ...core import pad_temp
+    work = pad_temp.mkdtemp(prefix="pad_project_")
+    bundle = os.path.join(work, "bundle")
+    try:
+        if lvl == "full":
+            PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
+            room = card_room(bundle)
+        else:
+            PB.assemble_settings(assets_dir, bundle, log=lambda *a, **k: None, dirs=_settings_dirs(assets_dir))
+            room = 2 * card_room(bundle)                # made again after the build: room for it to grow
+        _check(cancel)
+        return Prepared(lvl, work, bundle, room)
+    except PB.BundleError as e:
+        log(str(e), "warning")
+    except Exception as e:                              # noqa: BLE001 - measured after the build instead
+        if type(e).__name__ == "Cancelled":
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        log("The project could not be measured before the build (%s); it is put on after it, if it fits." % e,
+            "info")
+    shutil.rmtree(work, ignore_errors=True)
+    return None
+
+
+def _settings_dirs(assets_dir):
+    return PB.SETTINGS_DIRS + ((PB.COOP_DIR,) if coop_media(assets_dir) else ())
+
+
+def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=None):
+    """Put *assets_dir*'s project at level *lvl* (:data:`LEVELS`; None: the project's own :func:`level`) on the built
+    card *output*: "full" is the whole project and, room allowing, the undo data; "standard" the settings only.
+    *prepared* (:func:`prepare`): the bundle made before the build, used as it is for "full".
+    Restamps the build record. Returns a short note for the Write's summary ("" when nothing went on).
+
+    Simon (2026-12-07): "Even standard ... should be able to recreate the install - just doesn't have the original
+    files": a whole project that does not fit puts the settings on instead (said in the log and the summary), never
+    nothing."""
+    from . import engine
+    log = log or (lambda *a, **k: None)
+    lvl = lvl or (prepared.lvl if prepared is not None else level(assets_dir))
     if lvl == "minimum":
         return ""
     rec = engine.read_build_manifest(output) or {}
@@ -130,13 +205,28 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None):
         bundle = os.path.join(work, "bundle")
         if lvl == "standard":
             return _put_settings(output, assets_dir, bundle, rec, log, cancel)
-        try:
-            man = PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
-        except PB.BundleError as e:
-            log(str(e), "warning")
-            return ""
+        if prepared is not None and prepared.lvl == "full" and os.path.isdir(prepared.bundle):
+            bundle = prepared.bundle
+            man = PB.read_manifest(bundle)
+        else:
+            try:
+                man = PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
+            except PB.BundleError as e:
+                log(str(e), "warning")
+                return ""
         _check(cancel)
         project_bytes = PB.bundle_size(bundle)
+        free = _free_bytes(output)
+        if project_bytes + HEADROOM > free:
+            log("The whole project did not fit on the card: it needs %s and the card has %s free (%s of it kept for "
+                "the game's own updates). The card carries the project's settings instead: an Extract of it puts "
+                "them back on the card's own files, without your original files. For the whole project, build for "
+                "a bigger SD card or keep more free room."
+                % (PB._size_words(project_bytes), PB._size_words(free), PB._size_words(HEADROOM)), "warning")
+            note = _put_settings(output, assets_dir, os.path.join(work, "settings"), rec, log, cancel)
+            if note:
+                note += " (the whole project, %s, did not fit)" % PB._size_words(project_bytes)
+            return note
         undo_dir = os.path.join(work, "undo")
         try:
             undo, undo_bytes = undo_entries(output, rec, undo_dir, log)
@@ -145,12 +235,6 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None):
                 "for the official card image." % e, "info")
             undo, undo_bytes = None, 0
         _check(cancel)
-        free = _free_bytes(output)
-        if project_bytes + HEADROOM > free:
-            log("The project was not put on the card: it needs %s and the card has %s free (%s of it kept for the "
-                "game's own updates). Build for a bigger SD card to carry it."
-                % (PB._size_words(project_bytes), PB._size_words(free), PB._size_words(HEADROOM)), "warning")
-            return ""
         if undo is not None and project_bytes + undo_bytes + HEADROOM > free:
             log("The original card's bytes (%s) did not fit beside the project, so they were left off: a restore "
                 "of this card asks for the official card image." % PB._size_words(undo_bytes), "info")
@@ -202,8 +286,7 @@ def _put_settings(output, assets_dir, bundle, rec, log, cancel):
     """The "standard" level: the project's settings only (core/project_bundle.assemble_settings), no undo data."""
     from . import engine
     try:
-        man = PB.assemble_settings(assets_dir, bundle, log=log,
-                                   dirs=PB.SETTINGS_DIRS + ((PB.COOP_DIR,) if coop_media(assets_dir) else ()))
+        man = PB.assemble_settings(assets_dir, bundle, log=log, dirs=_settings_dirs(assets_dir))
     except PB.BundleError as e:
         log(str(e), "warning")
         return ""

@@ -311,6 +311,9 @@ def _clock_words(secs):
 QUIET_S = 2.0
 #: each job inside a step (a fresh 0-100) gets this much of the step that is left
 JOB_ROOM = 0.85
+#: the most of a step a learned first job may fill, so a run that does more after it than the last one did (a card
+#: with music banks after one without) still has room to creep
+FIRST_ROOM_CAP = 0.95
 
 
 class PhaseAdapter:
@@ -337,6 +340,10 @@ class PhaseAdapter:
         self._words = ""
         self._quiet_since = None
         self._pulsing = False
+        self._step_t0 = None        # when the step running started
+        self._first_live = False    # the step's first job is still the one counting
+        self._first_end = None      # when the step's first job last counted, once a second job started
+        self._count_t = None        # when the current job last counted
         self._stop = threading.Event()
         self._watch = None
         if watch:
@@ -351,6 +358,7 @@ class PhaseAdapter:
             fresh = index != self.plan.index
             if not fresh:
                 return                                  # the same chip again: the step and its words go on
+            self._close_step()
             try:
                 # PR #74 review: a new step starts with its own name for words, so a quiet start never shows the last
                 # step's line with a clock running ("Reading image.bin · 0:02" under "Extract video")
@@ -389,6 +397,8 @@ class PhaseAdapter:
             if not self._counted:
                 self._new_job(0.0, first=True)          # the step's first count (a pulse may have gone before it)
             elif f < self._last_f - 0.05:
+                if self._first_live:
+                    self._first_live, self._first_end = False, self._count_t
                 self._new_job(f)                        # a count that drops back: the step's next job
             elif self._pulsing:
                 # the same job counting again after a pause the watchdog filled: it goes on from where the creep got
@@ -401,6 +411,7 @@ class PhaseAdapter:
             self._counted = self._counted or f > 0.0
             self._pulsing = False
             self._last_f = f
+            self._count_t = self.plan._clock()
             # a job that starts at its own end (a last "2534/2534" just after a pulse began) has nothing left to fill
             span = (f - self._f0) / (1.0 - self._f0) if self._f0 < 1.0 else 0.0
             step = self._base + self._room * max(0.0, span)
@@ -408,18 +419,38 @@ class PhaseAdapter:
 
     def stop(self):
         self._stop.set()
+        with self._lock:
+            self._close_step()
         self.plan.close()
+
+    def _first_key(self):
+        return "%s.first" % self.plan.steps[self.plan.index][0]
+
+    def _close_step(self):
+        """PR #74 review: keep how much of a step with a planned first job (the Stern sounds before the music banks)
+        that job took, so the next run fills the step by it: a stock card has no music banks, and the sounds held to
+        the planned 30% made the bar leap at the step's end and the step's time-left several times too long."""
+        if self.plan.index < 0 or self._step_t0 is None or len(self._ranges.get(self.plan.index, ())) <= 2:
+            return
+        spent = self.plan._clock() - self._step_t0
+        if spent >= 1.0:
+            end = self._first_end if self._first_end is not None else self.plan._clock()
+            self.plan._took[self._first_key()] = round(min(1.0, max(0.0, (end - self._step_t0) / spent)), 3)
+        self._step_t0 = None
 
     def _new_job(self, f0, step_start=False, first=False):
         if step_start:
             self._counted = False
+            self._step_t0, self._first_live, self._first_end, self._count_t = self.plan._clock(), True, None, None
         cur = 0.0 if step_start else self.plan._step_frac
         self._base, self._f0, self._last_f = cur, f0, f0
         # a step that is one slice of the old bar ending before its end (the Stern videos, 5-13) is that one job: it
         # fills the step.  Elsewhere more jobs may follow, so each leaves them room.
         r = self._ranges.get(self.plan.index, (0.0, 1.0))
         if (step_start or first) and len(r) > 2:
-            self._room = max(0.0, float(r[2]) - cur)
+            learned = self.plan.expected(self._first_key())
+            planned = float(r[2]) if learned is None else min(FIRST_ROOM_CAP, max(float(r[2]) / 3, learned))
+            self._room = max(0.0, planned - cur)
         elif (step_start or first) and r[1] < 1.0:
             self._room = 1.0 - cur
         else:

@@ -358,6 +358,57 @@ def test_a_new_step_does_not_keep_the_last_steps_words():
     ad.stop()
 
 
+def _audio_run(times, clock, banks):
+    """One run of a two-step plan whose second step is the Stern "Decode audio": sounds counted as 15-100 of an
+    old bar, planned to fill 30% of the step, then (when *banks*) music banks counting 0-100 again."""
+    plan = PP.ProgressPlan("k", [("0", "Images", 1), ("1", "Decode audio", 1)], lambda *a: None, times=times,
+                           clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={1: (0.15, 1.0, 0.3)})
+    ad.phase(0)
+    clock.t += 10
+    ad.phase(1)
+    seen = []
+    for i in range(0, 101, 10):                         # the sounds: 10 s
+        clock.t += 1
+        ad.progress(15 + int(i * 0.85), 100, "Decoding sound")
+        seen.append(plan._step_frac)
+    if banks:
+        for i in range(10, 101, 10):                    # the banks: 30 s
+            clock.t += 3
+            ad.progress(i, 100, "Decoding music bank")
+    ad.stop()
+    plan.finish(record=True)
+    return seen
+
+
+def test_the_first_jobs_share_of_a_step_is_learned(tmp_path):
+    """PR #74 review: a stock Godzilla LE has no music banks, so its sounds are all of "Decode audio"; held to the
+    planned 30% the bar leapt at the step's end and the step's time-left read five times too long."""
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    first = _audio_run(times, clock, banks=False)
+    assert abs(first[-1] - 0.3) < 0.01                  # no times yet: the planned 30%
+    assert times.seconds("k")["1.first"] == 1.0
+    second = _audio_run(times, clock, banks=False)
+    assert abs(second[-1] - PP.FIRST_ROOM_CAP) < 0.01   # learned: the sounds fill the step, short of its very end
+    times = PP.StepTimes(str(tmp_path / "banks.json"))
+    _audio_run(times, clock, banks=True)
+    assert 0.2 < times.seconds("k")["1.first"] < 0.35   # 10 s of sounds in a 40 s step
+
+
+def test_a_failed_run_keeps_no_first_job_share(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    plan = PP.ProgressPlan("k", [("0", "Decode audio", 1)], lambda *a: None, times=times, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={0: (0.15, 1.0, 0.3)})
+    ad.phase(0)
+    clock.t += 5
+    ad.progress(50, 100)
+    ad.stop()
+    plan.close()
+    assert times.load() == {}
+
+
 class _Store:
     def __init__(self):
         self.ns = {}

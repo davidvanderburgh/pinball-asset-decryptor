@@ -113,3 +113,33 @@ def test_the_flashs_own_write_keeps_plain_progress():
     plan.count(1, 2)
     pipe._progress(5, 10)
     assert bars == [(5, 10)]
+
+
+def test_a_conversion_that_raises_stops_the_plan():
+    """PR #76 review: the app starts the plan before the conversions; one that raises must stop it, or the plan's
+    watchdog creeps the bar on in the footer with nothing running."""
+    stopped, steps = [], []
+
+    class Plan:
+        def step(self, key):
+            steps.append(key)
+
+        def progress(self, *a):
+            pass
+
+        def close(self):
+            stopped.append(True)
+
+    class Pipe:
+        def begin_plan(self):
+            return Plan()
+
+    app = A.App.__new__(A.App)
+    app.pipeline = Pipe()
+
+    def boom(*a, **k):
+        raise OSError("the encoder went away")
+    app._stage_pending_audio = boom
+    with pytest.raises(OSError):
+        app._run_pipeline_with_audio("proj")
+    assert steps == ["preflight", "stage_audio"] and stopped == [True]

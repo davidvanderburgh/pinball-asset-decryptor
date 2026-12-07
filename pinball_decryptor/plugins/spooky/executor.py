@@ -291,9 +291,9 @@ class WslExecutor(CommandExecutor):
         try:
             self.run("echo ok", timeout=15)
             return True, "WSL2 available"
-        except Exception:
+        except Exception as e:
             from ...core.executor import wsl_unavailable_text
-            return False, wsl_unavailable_text()
+            return False, wsl_unavailable_text(e)
 
 
 class NativeExecutor(CommandExecutor):

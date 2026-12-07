@@ -20,7 +20,8 @@ from pathlib import Path
 import pytest
 
 from pinball_decryptor import app as app_module
-from pinball_decryptor.core import prereq_launch, prereqs, runtime
+from pinball_decryptor.core import (prereq_launch, prereqs, runtime,
+                                    wsl_rescue)
 from pinball_decryptor.core.messages import LogMsg, UiCallMsg
 
 REPO = Path(__file__).resolve().parent.parent
@@ -92,7 +93,8 @@ def _fake_app(missing=("debugfs",), host_missing=()):
         ran=[], runtime_installs=0, rechecks=0)
     fake._run_install_prereqs_win = (
         lambda script, wsl_only=False: fake.ran.append((script, wsl_only)))
-    for name in ("_install_route_win", "_offer_install_route_win"):
+    for name in ("_install_route_win", "_offer_install_route_win",
+                 "_wsl_restart_needed", "_restart_wsl_from_prereqs"):
         setattr(fake, name, types.MethodType(getattr(app_module.App, name),
                                              fake))
     fake._recheck_prereqs = lambda: setattr(fake, "rechecks",
@@ -107,12 +109,22 @@ def _drain(fake):
     return out
 
 
+@pytest.fixture(autouse=True)
+def _no_remembered_wsl_failure(monkeypatch, tmp_path):
+    """PAD-1966's marker file goes to the test's own folder."""
+    monkeypatch.setattr(wsl_rescue, "_MARK", str(tmp_path / "wsl-failed"))
+
+
 def _machine(monkeypatch, wsl_ok, state, pending=False, vm_off=False):
     monkeypatch.setattr(prereqs, "_wsl_status_ok", lambda: wsl_ok)
     monkeypatch.setattr(prereqs, "_vm_platform_off", lambda: vm_off)
     monkeypatch.setattr(prereqs, "_wsl_restart_pending", lambda: pending)
     monkeypatch.setattr(runtime, "status",
                         lambda refresh=False: (state, "said"))
+    # the WSL start check (PAD-1966): the Linux answers unless a test says
+    monkeypatch.setattr(wsl_rescue, "probe",
+                        lambda distro=None, timeout=None: ("ok", ""))
+    monkeypatch.setattr(runtime, "wsl_distro", lambda runner=None: None)
 
 
 def test_route_counts_only_the_missing_wsl_rows(monkeypatch):
@@ -224,7 +236,7 @@ def test_runtime_install_shows_progress_then_rechecks(monkeypatch):
     fake.window = types.SimpleNamespace(
         set_banner=lambda bid, b: banners.append((bid, b)))
 
-    def ensure(say, progress=None, ask=None, on_blocked=None):
+    def ensure(say, progress=None, ask=None, on_blocked=None, force=False):
         say("installing")
         for done in (0, 50, 50, 100):
             progress(done, 100)
@@ -491,3 +503,151 @@ def test_setup_wsl_failure_leaves_no_restart_marker(tmp_path):
     code, calls, marker, _ = _run_setup(tmp_path, marker_text="OLD",
                                         install="1", web="1", dism="5")
     assert code == 1 and not marker
+
+
+# --- PAD-1966: a stuck WSL is restarted, not reinstalled ---------------------
+
+def _stuck_machine(monkeypatch, kinds, ours=True):
+    """WSL set up; each wsl_rescue.probe answers the next of *kinds*."""
+    _machine(monkeypatch, True, "ready")
+    answers = list(kinds)
+    probed = []
+
+    def probe(distro=None, timeout=None):
+        probed.append((distro, timeout))
+        return answers.pop(0), "HCS_E_CONNECTION_TIMEOUT"
+
+    monkeypatch.setattr(wsl_rescue, "probe", probe)
+    monkeypatch.setattr(runtime, "wsl_distro",
+                        lambda runner=None: "PAD-Runtime" if ours else None)
+    return probed
+
+
+def test_a_stuck_wsl_routes_to_a_restart(monkeypatch):
+    probed = _stuck_machine(monkeypatch, ["stuck"])
+    fake = _fake_app(missing=("Docker", "7z"))
+    route, rows, _ = fake._install_route_win()
+    assert route == R.ROUTE_RESTART and rows == ["Docker", "7z"]
+    assert fake._install_restart == ("stuck", "PAD-Runtime",
+                                     "HCS_E_CONNECTION_TIMEOUT")
+    assert probed[0][0] == "PAD-Runtime"
+
+
+def test_an_extract_failure_checks_wsl_with_a_green_list(monkeypatch):
+    """The list's passes are remembered, so it can be all green while the
+    Extract just failed on a stuck WSL: Install Missing still checks."""
+    _stuck_machine(monkeypatch, ["stuck"])
+    fake = _fake_app(missing=())
+    assert fake._install_route_win()[0] == R.ROUTE_SCRIPT     # not asked
+    wsl_rescue.remember_failure()
+    assert fake._install_route_win()[0] == R.ROUTE_RESTART
+    # ...and once WSL answers again, the remembered failure is dropped
+    _stuck_machine(monkeypatch, ["ok"])
+    wsl_rescue.remember_failure()
+    assert fake._install_route_win()[0] == R.ROUTE_SCRIPT
+    assert wsl_rescue.failed_recently() is False
+
+
+def test_wsl_status_with_no_answer_still_checks_the_start(monkeypatch):
+    """wsl --status timing out is not "no WSL": it is likely the stuck
+    WSL itself."""
+    _stuck_machine(monkeypatch, ["stuck"])
+    monkeypatch.setattr(prereqs, "_wsl_status_ok", lambda: None)
+    fake = _fake_app(missing=("Docker",))
+    assert fake._install_route_win()[0] == R.ROUTE_RESTART
+
+
+def test_the_users_own_linux_failing_is_not_a_restart(monkeypatch):
+    """Only a stuck WSL, or the app's own Linux failing, is restarted: the
+    user's own distro erroring goes the old way."""
+    _stuck_machine(monkeypatch, ["broken"], ours=False)
+    fake = _fake_app(missing=("Docker",))
+    assert fake._install_route_win()[0] == R.ROUTE_SCRIPT
+
+
+def test_restart_question_never_says_reinstall_when_stuck():
+    text = R.restart_text(["Docker"], True, "PAD-Runtime", "no answer in 30 s")
+    assert "Restart WSL now?" in text and "does not need reinstalling" in text
+    assert "offers to reinstall" not in text
+    assert "Docker shows as missing only because it did not start." in text
+    broken = R.restart_text(["Docker", "7z"], False, "PAD-Runtime", "bad")
+    assert "offers to reinstall" in broken and "show as missing" in broken
+    # only an Extract failed: no rows to name
+    bare = R.restart_text([], True, None, "HCS_E_CONNECTION_TIMEOUT")
+    assert bare.startswith("WSL is stuck: WSL's Linux did not start "
+                           "(HCS_E_CONNECTION_TIMEOUT). WSL's Linux does not")
+    assert "missing" not in bare
+
+
+def _restart_run(monkeypatch, kinds, restarted=True, answer=True):
+    probed = _stuck_machine(monkeypatch, kinds)
+    fake = _fake_app(missing=("Docker",))
+    fake._install_route_win()
+    monkeypatch.setattr(app_module.threading, "Thread", _Threads)
+    asked = []
+    monkeypatch.setattr(app_module.messagebox, "askyesno",
+                        lambda t, m: asked.append(m) or answer)
+    restarts = []
+    monkeypatch.setattr(wsl_rescue, "restart_wsl",
+                        lambda say: restarts.append(1) or restarted)
+    monkeypatch.setattr(runtime, "invalidate", lambda: None)
+    repairs = []
+    fake._install_runtime_from_prereqs = lambda repair=False: repairs.append(
+        repair)
+    monkeypatch.setattr(prereqs, "_wsl_silent", ("x", "y"))
+    monkeypatch.setattr(prereqs, "_wsl_boot_wait_failed", True)
+    app_module.App._offer_install_route_win(
+        fake, R.ROUTE_RESTART, ["Docker"], "", "s.ps1")
+    out = _drain(fake)
+    for m in out:                       # run the queued UI calls
+        if isinstance(m, UiCallMsg):
+            m.fn()
+    logs = [m.text for m in out if isinstance(m, LogMsg)]
+    return fake, asked, restarts, repairs, logs, probed
+
+
+def test_restart_then_ok_rechecks(monkeypatch):
+    fake, asked, restarts, repairs, logs, probed = _restart_run(
+        monkeypatch, ["stuck", "ok"])
+    assert restarts == [1] and repairs == [] and fake.rechecks == 1
+    assert probed[-1][1] == wsl_rescue.AFTER_RESTART_TIMEOUT
+    assert prereqs._wsl_silent is None
+    assert any("starts again" in t for t in logs)
+
+
+def test_restart_declined_does_nothing(monkeypatch):
+    fake, asked, restarts, repairs, logs, _ = _restart_run(
+        monkeypatch, ["stuck"], answer=False)
+    assert asked and restarts == [] and fake.rechecks == 0
+
+
+def test_still_stuck_after_restart_says_restart_windows(monkeypatch):
+    fake, _, _, repairs, logs, _ = _restart_run(monkeypatch,
+                                                ["stuck", "stuck"])
+    assert repairs == [] and fake.rechecks == 1
+    assert any("Restart Windows" in t for t in logs)
+
+
+def test_still_broken_after_restart_offers_the_reinstall(monkeypatch):
+    fake, _, _, repairs, logs, _ = _restart_run(monkeypatch,
+                                                ["broken", "broken"])
+    assert repairs == [True]
+
+
+def test_forced_ensure_asks_then_replaces(monkeypatch):
+    from pinball_decryptor.webui import runtime_prompt
+    monkeypatch.setattr(runtime, "status",
+                        lambda refresh=False: ("ready", "fine"))
+    installs = []
+    monkeypatch.setattr(runtime, "install",
+                        lambda **kw: installs.append(kw.get("replace")))
+    said = []
+    assert runtime_prompt.ensure(said.append, ask=lambda: False,
+                                 force=True) == "ready"
+    assert installs == []
+    assert runtime_prompt.ensure(said.append, ask=lambda: True,
+                                 force=True) == "ready"
+    assert installs == [True]
+    # without force a ready runtime is left alone, as before
+    assert runtime_prompt.ensure(said.append, ask=lambda: True) == "ready"
+    assert installs == [True]

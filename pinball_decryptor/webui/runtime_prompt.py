@@ -60,23 +60,26 @@ FIXABLE = ("absent", "stale")
 UNPROMPTED = ("stale",)
 
 
-def ask_before_replacing(parent=None) -> bool:
+def ask_before_replacing(parent=None, broken=False) -> bool:
     """Name what is about to be destroyed, then let a human decide.
 
     ONE WORDING, because two would drift and this is the sentence that stands
-    between a user and a save state they cannot get back.
+    between a user and a save state they cannot get back.  *broken*: asked
+    after a WSL restart did not get it starting again (PAD-1966), not
+    because it is from an older version.
     """
+    why = ("is installed here but does not start, even after restarting WSL"
+           if broken else "is already installed here from an older version")
     return messagebox.askyesno(
         "Replace the emulator's Linux?",
-        "This app installs its own Linux (%s), and one is already "
-        "installed here from an older version.\n\n"
+        "This app installs its own Linux (%s), and one %s.\n\n"
         "Replacing it DELETES everything inside it:\n"
         "  - games extracted from your cards (about a minute each to redo)\n"
         "  - cached cards\n"
         "  - any SAVE STATES you made while running in it\n\n"
         "Nothing outside it is touched: your cards, your extractions on "
         "this PC and your own WSL distro all stay as they are.\n\n"
-        "Replace it now?" % runtime.DISTRO, parent=parent)
+        "Replace it now?" % (runtime.DISTRO, why), parent=parent)
 
 
 def notice(state, detail) -> str:
@@ -136,7 +139,7 @@ def root_notice() -> str:
             % (INSTALL_LABEL, round(runtime.IMAGE.size / 1e6)))
 
 
-def ensure(say, progress=None, ask=None, on_blocked=None):
+def ensure(say, progress=None, ask=None, on_blocked=None, force=False):
     """status -> install -> (consent) -> replace.  Returns the state after.
 
     *say* takes one already-prefixed line.  *ask* is the consent gate and
@@ -147,11 +150,28 @@ def ensure(say, progress=None, ask=None, on_blocked=None):
 
     ``None`` means "this machine is not one that has a runtime" - not a
     failure, and a caller should say nothing at all about it.
+
+    *force*: an installed runtime that does not start even after a WSL
+    restart (PAD-1966) is replaced too, after the same consent.
     """
     ask = ask or ask_before_replacing
     state, detail = runtime.status(refresh=True)
     if state in QUIET:
         return None
+    if force and state in ("ready", "unknown"):
+        if not ask():
+            say("left the installed runtime alone.")
+            return state
+        say("reinstalling the Linux the emulator runs on (%s)…"
+            % runtime.IMAGE.version)
+        try:
+            runtime.install(log=say, progress=progress, replace=True)
+        except RuntimeError as exc:
+            say(str(exc))
+            if on_blocked is not None:
+                on_blocked(exc)
+            return state
+        return "ready"
     # "unknown" here is WSL not answering (core.runtime._status): an install
     # would wait on the same WSL and could only fail or time out
     if state in ("ready", "foreign", "unknown"):

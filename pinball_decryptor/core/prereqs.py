@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
-from . import runtime
+from . import runtime, wsl_rescue
 from .pkgnames import localize_hint
 
 # Prevent console flashes when launched via pythonw.exe on Windows.
@@ -148,13 +148,18 @@ def check_prerequisite(prereq: Prerequisite) -> PrerequisiteResult:
     # missing a package, it is OUR image missing one, and "apt-get install
     # partclone" would have the user modifying a distro he did not build to
     # work around a bug he cannot see.  Say what it actually is.
-    if (not ok and probes_wsl(prereq) and runtime.wsl_distro()):
+    #
+    # ONLY WHEN THAT LINUX ANSWERED.  A Linux that did not start at all has
+    # its own hint already (a stuck WSL, a dead distro), and this one used to
+    # replace it on every row, sending a stuck WSL to a reinstall through a
+    # Fix setup button that only the Stern Emulate tab has (PAD-1966).
+    if (not ok and not hint_override and probes_wsl(prereq)
+            and runtime.wsl_distro()):
         hint = (
             "This is one of the tools the app's own Linux (%s) is built with, "
-            "so this is a fault in the app rather than something missing from "
-            "your machine. 'Fix setup' on the Emulate tab reinstalls that "
-            "Linux; if it stays red after that, please report it with this "
-            "log." % runtime.DISTRO)
+            "so a missing one is a fault in the app, not something missing "
+            "from your machine. Please report it with this log."
+            % runtime.DISTRO)
 
     # SPELLED FOR THIS LINUX.  Every plugin's hint says "apt-get install X
     # (in WSL)", written when Windows was the only desktop: on a Linux desktop
@@ -433,6 +438,12 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
             result = _run_in_wsl(cmd, WSL_BOOT_TIMEOUT)
         except subprocess.TimeoutExpired:
             _wsl_boot_wait_failed = True
+            if runtime.wsl_distro():
+                # the app's own Linux, installed and set up long ago, not
+                # starting in 90 s is a stuck WSL, not a fresh install
+                # (PAD-1966)
+                return (False,) + _diagnose_wsl_stuck(
+                    f"Timed out after {WSL_BOOT_TIMEOUT}s")
             return False, (
                 f"WSL is installed but didn't answer within "
                 f"{WSL_BOOT_TIMEOUT}s. If it was just installed, reboot "
@@ -457,8 +468,14 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
     if not registered:
         msg, hint = _diagnose_wsl_unusable()
         return False, msg, hint
+    full_err = (result.stderr or "") + (result.stdout or "")
     lines = (result.stderr or result.stdout or "").strip().splitlines()
     err = lines[0] if lines else f"exit {result.returncode}"
+    if wsl_rescue.is_stuck(full_err):
+        # Windows said the VM never answered the start: nothing about the
+        # distro or the tool can be read from that (PAD-1966)
+        msg, hint = _diagnose_wsl_stuck(full_err)
+        return False, msg, hint
     # ...but "the distro answered" is an ASSUMPTION, and it is wrong for a
     # whole class of machine: a distro that is registered and does not start.
     # wsl.exe fails the same way for every command in that state, so every
@@ -474,6 +491,10 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
             msg, hint = _diagnose_virtualization_off()
         elif vm_platform_error(err) or _vm_platform_off():
             msg, hint = _diagnose_vm_platform_off()
+        elif wsl_rescue.is_stuck(full_err):
+            # WSL itself did not start the distro in time: a restart, not a
+            # repair (PAD-1966)
+            msg, hint = _diagnose_wsl_stuck(full_err)
         else:
             msg, hint = _diagnose_wsl_dead_distro(err)
         return False, msg, hint
@@ -804,6 +825,17 @@ def _wsl_distro_runs_commands() -> Optional[bool]:
         return _run_in_wsl(WSL_CANARY, PROBE_TIMEOUT).returncode == 0
     except (subprocess.TimeoutExpired, OSError):
         return None
+
+
+def _diagnose_wsl_stuck(err: str) -> Tuple[str, str]:
+    """(message, hint) for a Linux that WSL did not start in time: Windows'
+    HCS_E_CONNECTION_TIMEOUT, or no answer at all (PAD-1966).  The distro is
+    fine; WSL needs a restart, which Install Missing does."""
+    name = runtime.wsl_distro() or _wsl_default_distro()[0] or "WSL's Linux"
+    return (f"WSL is stuck: {name} did not start "
+            f"({wsl_rescue.stuck_reason(err)}).",
+            f"{wsl_rescue.INSTALL_MISSING} to restart WSL. {name} does not "
+            f"need reinstalling.")
 
 
 def _diagnose_wsl_dead_distro(err: str) -> Tuple[str, str]:

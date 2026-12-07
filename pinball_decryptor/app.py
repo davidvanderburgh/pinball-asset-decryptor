@@ -1539,20 +1539,92 @@ class App:
                                       or ())
                 if p.name in results and not results[p.name].ok
                 and prereqs.probes_wsl(p)]
+        from .core import wsl_rescue
+        if not rows and not wsl_rescue.failed_recently():
+            return prereq_launch.ROUTE_SCRIPT, rows, ""
+        self._install_vm_off = prereqs._vm_platform_off()
+        restart = self._wsl_restart_needed(prereqs)
+        if restart is not None:
+            self._install_restart = restart
+            return prereq_launch.ROUTE_RESTART, rows, ""
         if not rows:
             return prereq_launch.ROUTE_SCRIPT, rows, ""
         state = runtime.status(refresh=True)[0]
-        self._install_vm_off = prereqs._vm_platform_off()
         route = prereq_launch.pick_route(
             True, prereqs._wsl_status_ok(), state,
             restart_pending=prereqs._wsl_restart_pending(),
             vm_off=self._install_vm_off)
         return route, rows, state
 
+    def _wsl_restart_needed(self, prereqs):
+        """(kind, distro, detail) when WSL is installed but the Linux the
+        app uses does not start (PAD-1966): kind "stuck" is WSL itself not
+        answering, "broken" is the app's own Linux failing to start.  None
+        when a restart is not the step.  Asks wsl.exe: worker thread only."""
+        from .core import runtime, wsl_rescue
+        # None from wsl --status is no answer in time: not "no WSL", and
+        # quite likely the very stuck WSL this is looking for
+        if self._install_vm_off or prereqs._wsl_status_ok() is False:
+            return None
+        # the Linux the app's commands run in: its own, else the default
+        distro = runtime.wsl_distro()
+        kind, detail = wsl_rescue.probe(distro)
+        if kind == "ok":
+            # an Extract's failure is gone (WSL came back by itself)
+            wsl_rescue.remember_failure(False)
+        if kind == "stuck":
+            return kind, distro, wsl_rescue.stuck_reason(detail) or detail
+        if kind == "broken" and distro:
+            return kind, distro, wsl_rescue.first_line(detail)
+        return None
+
+    def _restart_wsl_from_prereqs(self, kind, distro):
+        """Restart WSL, then check the Linux starts again; worker thread.
+        Only an app Linux that still will not start is offered a reinstall,
+        since that deletes what is inside it."""
+        from .core import prereqs, runtime, wsl_rescue
+
+        def say(line, tag="info"):
+            self.msg_queue.put(LogMsg("[prerequisites] %s" % line, tag))
+
+        say("restarting WSL...")
+        restarted = wsl_rescue.restart_wsl(say=say)
+        runtime.invalidate()
+        prereqs._wsl_silent = None
+        prereqs._wsl_boot_wait_failed = False
+        name = distro or "WSL's Linux"
+        after, detail = wsl_rescue.probe(
+            distro, timeout=wsl_rescue.AFTER_RESTART_TIMEOUT)
+        if after == "ok":
+            wsl_rescue.remember_failure(False)
+            say("WSL restarted and %s starts again; checking again." % name,
+                "success")
+        elif after == "broken" and distro:
+            say("WSL restarted, but %s still does not start (%s)."
+                % (name, detail), "error")
+            self.msg_queue.put(UiCallMsg(
+                lambda: self._install_runtime_from_prereqs(repair=True)))
+            return
+        elif restarted:
+            say("WSL restarted, but %s still does not start. Restart "
+                "Windows (Restart, not Shut down), then click Re-check."
+                % name, "error")
+        else:
+            say("WSL could not be restarted. Restart Windows (Restart, not "
+                "Shut down), then click Re-check.", "error")
+        self.msg_queue.put(UiCallMsg(self._recheck_prereqs))
+
     def _offer_install_route_win(self, route, rows, state, script):
         """Ask before the route's step; UI thread."""
         from .core import prereq_launch, runtime
         title = "Install Prerequisites"
+        if route == prereq_launch.ROUTE_RESTART:
+            kind, distro, detail = self._install_restart
+            if messagebox.askyesno("Restart WSL", prereq_launch.restart_text(
+                    rows, kind == "stuck", distro, detail)):
+                threading.Thread(target=self._restart_wsl_from_prereqs,
+                                 args=(kind, distro), daemon=True).start()
+            return
         if route == prereq_launch.ROUTE_WSL:
             # the worker's answer: sc.exe is never asked on the UI thread
             if messagebox.askyesno(title, prereq_launch.wsl_setup_text(
@@ -1570,10 +1642,11 @@ class App:
             return
         self._install_runtime_from_prereqs()
 
-    def _install_runtime_from_prereqs(self):
+    def _install_runtime_from_prereqs(self, repair=False):
         """The app's own Linux, installed from Install Missing: a banner with
         the download's progress, the log for the words, then a re-check so
-        the strip turns green on its own."""
+        the strip turns green on its own.  *repair*: it is installed but does
+        not start even after a WSL restart, so it is replaced (with consent)."""
         from .core import runtime
         from .webui import runtime_prompt
         banner = getattr(self.window, "set_banner", None)
@@ -1609,7 +1682,8 @@ class App:
 
             def _q():
                 try:
-                    box["yes"] = runtime_prompt.ask_before_replacing()
+                    box["yes"] = runtime_prompt.ask_before_replacing(
+                        broken=repair)
                 finally:
                     done.set()
             self.msg_queue.put(UiCallMsg(_q))
@@ -1650,7 +1724,8 @@ class App:
             state = None
             try:
                 state = runtime_prompt.ensure(say=say, progress=progress,
-                                              ask=ask, on_blocked=blocked)
+                                              ask=ask, on_blocked=blocked,
+                                              force=repair)
             except Exception as exc:                    # noqa: BLE001
                 say(str(exc))
             finally:
@@ -6331,7 +6406,45 @@ class App:
         if self.pipeline:
             self.pipeline.cancel()
 
+    def _show_failed_prereqs(self, summary):
+        """Turn red, in the Prerequisites strip, every row a run's own check
+        found missing (its "Missing prerequisites:" list).  The strip's
+        Install Missing button only shows while a row is red, and the start-up
+        check can be all green (its passes are remembered) while an Extract
+        just failed: the message sent the user to a button that was not there
+        (PAD-1966).  Returns the names it turned red."""
+        text = str(summary or "")
+        if "Missing prerequisites:" not in text:
+            return []
+        from dataclasses import replace
+        from .core.prereqs import PrerequisiteResult
+        shown = {r["name"] for r in (self.window.ctx.store.get(
+            "shell", "prereqs") or [])} if hasattr(self.window, "ctx") else None
+        results = getattr(self, "_prereq_results", None)
+        if results is None:
+            results = self._prereq_results = {}
+        red = []
+        for line in text.split("Missing prerequisites:", 1)[1].splitlines():
+            m = re.match(r"^  (\S[^:]{0,40}): (.+)$", line)
+            if not m:
+                continue
+            name, message = m.group(1).strip(), m.group(2).strip()
+            if shown is not None and name not in shown:
+                continue
+            old = results.get(name)
+            results[name] = (replace(old, ok=False, message=message) if old
+                             else PrerequisiteResult(name, False, message))
+            self.window.set_prereq_result(
+                name, False, message, results[name].install_hint)
+            red.append(name)
+        return red
+
     def _on_done(self, success, summary):
+        if not success:
+            try:
+                self._show_failed_prereqs(summary)
+            except Exception:       # noqa: BLE001 - the strip is a courtesy
+                log.exception("could not show the failed prerequisites")
         # Consume any armed build→flash chain up front: it only fires from
         # the successful-Build branch below, and clearing it here means a
         # failed / cancelled build (or any other run finishing) can never

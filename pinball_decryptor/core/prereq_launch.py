@@ -57,10 +57,17 @@ def installer_args(script, marker, wsl_only=False):
 #   ROUTE_SCRIPT   Everything else, exactly as before: only Windows-side tools
 #                  missing, the app's Linux already installed, WSL not
 #                  answering, a restart still due, or a build with no image.
+#   ROUTE_RESTART  WSL is set up but the Linux the app uses did not start:
+#                  WSL itself is stuck (HCS_E_CONNECTION_TIMEOUT, no answer),
+#                  or the app's own Linux will not start.  Restart WSL, and
+#                  only if the app's Linux still will not start, offer to
+#                  reinstall it (PAD-1966).  Chosen before pick_route, from a
+#                  start check (core.wsl_rescue.probe).
 
 ROUTE_WSL = "wsl"
 ROUTE_RUNTIME = "runtime"
 ROUTE_SCRIPT = "script"
+ROUTE_RESTART = "restart"
 
 
 def pick_route(wsl_rows_missing, wsl_ok, runtime_state, restart_pending=False,
@@ -131,6 +138,32 @@ def runtime_text(rows, size_mb, stale=False):
             "with the full prerequisite installer instead."
             % (what, _names(rows), "is" if len(rows) == 1 else "are",
                size_mb))
+
+
+def restart_text(rows, stuck, distro=None, why=""):
+    """The question before ROUTE_RESTART.  *stuck*: WSL itself did not
+    start the Linux in time; else that Linux answered with an error.
+    *distro*: the Linux the app uses (None = this PC's default)."""
+    name = distro or "WSL's Linux"
+    # rows: the red rows in the list; none when only an Extract failed
+    waits = ("%s %s missing only because it did not start." % (
+        _names(rows), "shows as" if len(rows) == 1 else "show as")
+        if rows else "")
+    if stuck:
+        what = ("WSL is stuck: %s did not start (%s). %s" % (
+            name, why or "no answer", waits + " " if waits else "")
+            + "%s does not need reinstalling." % name)
+        after = ""
+    else:
+        what = ("%s, the Linux this app installed, did not start%s.%s"
+                % (name, " (%s)" % why if why else "",
+                   " " + waits if waits else ""))
+        after = (" If %s still does not start after that, the app offers to "
+                 "reinstall it." % name)
+    return ("%s\n\nRestart WSL now? Everything running in WSL stops, "
+            "including the emulators and any Linux windows of your own. "
+            "Nothing is deleted. Windows may ask for administrator "
+            "permission.%s" % (what, after))
 
 
 def _names(rows):

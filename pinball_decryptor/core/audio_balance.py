@@ -40,6 +40,8 @@ MATCH, FULL, OWN = "match", "full", "own"
 QUIET_LUFS = -35.0
 SQUASH_DB = 2.0
 APART_DB = 3.0
+#: files this close (dB) to the game's level count as equally close when picking the ideal one
+TIE_DB = 0.5
 
 _cache = {}
 _cache_lock = threading.Lock()
@@ -276,7 +278,11 @@ def pick_ideal(items, project=0):
     matched to their stock sound), the one balancing to which leaves the fewest files out of
     reach or pushed too hot, then the one closest to how loud the game's own sounds for these
     slots play (the median of their stock loudness: the game's mix, which the new files have to
-    blend with), then the one whose own offset is smallest. Returns ``(item, reason)``."""
+    blend with). Files within :data:`TIE_DB` of the closest count as equally close (offsets are
+    whole dB, so they balance the rest the same way): of those, the one whose own offset is
+    smallest, then the first by file name. The name, not the slot, settles it so the same
+    replacement files get the same pick on every model of a game (PAD-1957: the Pro and Premium
+    number their sounds differently). Returns ``(item, reason)``."""
     cands = [it for it in items if (it.get("est") or {}).get("est") is not None
              and (it.get("est") or {}).get("matched") is not False
              and not (it.get("rep") or {}).get("clips")]
@@ -286,12 +292,19 @@ def pick_ideal(items, project=0):
              if it.get("stock") and it["stock"].get("lufs") is not None]
     game = statistics.median(stock) if stock else statistics.median(
         it["est"]["est"] for it in cands)
-    best = min(cands, key=lambda it: (_cost(items, it, project), abs(it["est"]["est"] - game),
-                                      abs(it.get("clip") or 0), it["key"]))
-    left = _cost(items, best, project)
-    why = ("Picked because it plays closest to the level of the game's own sounds for these "
-           "slots (%.0f LUFS against their %.0f), so the rest blend with the game around it"
+    cost = {id(it): _cost(items, it, project) for it in cands}
+    least = min(cost.values())
+    cands = [it for it in cands if cost[id(it)] == least]
+    near = min(abs(it["est"]["est"] - game) for it in cands)
+    ties = [it for it in cands if abs(it["est"]["est"] - game) <= near + TIE_DB + 1e-9]
+    best = min(ties, key=lambda it: (abs(it.get("clip") or 0),
+                                     os.path.basename(it.get("file") or "").lower(), it["key"]))
+    why = ("Picked because it plays at the level of the game's own sounds for these slots "
+           "(%.0f LUFS against their %.0f), so the rest blend with the game around it"
            % (best["est"]["est"], game))
-    why += (", and every file can reach it." if not left else
-            ". %d file(s) cannot reach it, whichever file is picked." % left)
+    why += (", and every file can reach it." if not least else
+            ". %d file(s) cannot reach it, whichever file is picked." % least)
+    if len(ties) > 1:
+        why += (" %d other file(s) play within half a dB of it and would balance the rest the "
+                "same way, so PAD takes the first by name." % (len(ties) - 1))
     return best, why

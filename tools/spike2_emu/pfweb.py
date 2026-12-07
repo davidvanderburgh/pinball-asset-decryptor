@@ -1051,3 +1051,106 @@ def _own_taskbar_button():
             "PinballAssetDecryptor.Playfield")
     except Exception:                                   # noqa: BLE001
         pass
+
+
+# ------------------------------------------------- a window onto another's page
+class UrlHost(WebHost):
+    """A window for a page some OTHER process serves (PAD-1956: the JJP rig's
+    playfield is served inside WSL, next to the switch block, and shown by
+    PAD's Windows Python so it is the same native window Spike 2 gets). No
+    server of its own: the ladder only needs ``url()`` and ``title``."""
+
+    def __init__(self, url, title="PAD"):
+        super().__init__(None, None, title=title)
+        self._url = url
+
+    def start(self):
+        return None
+
+    def url(self, page="main"):
+        return self._url
+
+
+def server_alive(url, timeout=3.0):
+    """Does the page's server still answer?"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return 200 <= r.status < 500
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def on_a_monitor(x, y, width=1000, monitor_at=None):
+    """Is a saved window spot one the user can reach?  The title bar's middle
+    and a point near its left end must each be on a connected monitor; a
+    position saved on a monitor since unplugged (or off-screen) would open the
+    window where no one can see it or drag it back (PAD-1956).  No position,
+    or no way to ask (not Windows), counts as fine."""
+    if x is None or y is None:
+        return True
+    if monitor_at is None:
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import ctypes.wintypes as wt
+        user32 = ctypes.windll.user32
+        user32.MonitorFromPoint.restype = wt.HMONITOR
+        user32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+
+        def monitor_at(px, py):
+            return bool(user32.MonitorFromPoint(wt.POINT(int(px), int(py)), 0))
+    try:
+        return all(monitor_at(px, y + 10) for px in (x + 40, x + width // 2))
+    except Exception:                                   # noqa: BLE001
+        return True
+
+
+def watch_server(host, url, every=2.0, misses=3, alive=server_alive, sleep=time.sleep):
+    """Close the window once its server has stopped answering: the process
+    that served it is gone (the rig's Stop), and a window onto nothing would
+    stay on the desktop until someone closed it by hand."""
+    # Quit BEFORE saying so: the server that went away was the process reading
+    # this one's stdout, so the print can raise (broken pipe) - and on the rig
+    # that once killed this thread and left the window open (PAD-1956).
+    n = 0
+    while not host._quitting:
+        sleep(every)
+        try:
+            up = alive(url)
+        except Exception:                               # noqa: BLE001
+            up = False
+        n = 0 if up else n + 1
+        if n >= misses:
+            host.quit()
+            try:
+                print("pfweb: the page's server stopped answering - closed", flush=True)
+            except Exception:                           # noqa: BLE001
+                pass
+            return True
+    return False
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="show a page another process serves")
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--title", default="PAD")
+    ap.add_argument("--width", type=int, default=1000)
+    ap.add_argument("--height", type=int, default=980)
+    ap.add_argument("--x", type=int, default=None)
+    ap.add_argument("--y", type=int, default=None)
+    args = ap.parse_args(argv)
+    if not on_a_monitor(args.x, args.y, args.width):
+        args.x = args.y = None                          # let the system place it
+    host = UrlHost(args.url, args.title)
+    threading.Thread(target=watch_server, args=(host, args.url), daemon=True,
+                     name="pfweb-watch").start()
+    spec = {"page": "main", "title": args.title, "width": args.width,
+            "height": args.height, "x": args.x, "y": args.y, "min_size": (720, 560)}
+    host.run(spec, lambda: None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

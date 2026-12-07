@@ -881,6 +881,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._info = info
         was_up = self._last_up
         self._last_up = int(info.get("game_procs") or 0) > 0
+        # PAD-1956: Stop emulator on the playfield window asks for this
+        if (info.get("stop_req") == "1" and self._last_up
+                and not self._busy):
+            self._log("JJP: Stop emulator was pressed on the playfield "
+                      "window - stopping the game.")
+            self._stop_async()
         if was_up and not self._last_up:
             self._started_here = False      # our run ended; the next is not
             if not self._busy:
@@ -941,7 +947,11 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                     "encrypted with the purple JJP USB key — plug it in "
                     "before starting.")
 
+        key_tone, key_text = jjp.key_badge(
+            info, self._key_verdict
+            if self._wrong_key and not self._last_up else None)
         kw = dict(state_label=label, state_hint=hint, tone=tone,
+                  key_tone=key_tone, key_text=key_text,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
                          for lbl, k in CELLS],
                   note=note, up=self._last_up,

@@ -149,11 +149,23 @@ key_visible() {
 # rooted under ~/padslots/N/root), and a bare `pkill -x game` here SIGKILLed
 # them - status.sh counted a Turtles run as a JJP game (PAD-1335).
 jjp_rig_pids() {
-    local p st
+    local p st pg root lead
+    lead=$(cat "${JJP_PID_FILE:-/var/tmp/jjp_game.pid}" 2>/dev/null)
     for p in $(pgrep -x "$1" 2>/dev/null); do
-        st=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+        read -r st pg <<EOF
+$(awk '{print $3, $5}' "${JJP_PROC:-/proc}/$p/stat" 2>/dev/null)
+EOF
         [ -n "$st" ] && [ "$st" != "Z" ] || continue
-        [ "$(readlink "/proc/$p/root" 2>/dev/null)" = "$JJP_JAIL" ] && echo "$p"
+        root=$(readlink "${JJP_PROC:-/proc}/$p/root" 2>/dev/null)
+        if [ -n "$root" ]; then
+            [ "$root" = "$JJP_JAIL" ] && echo "$p"
+        # PAD-1956: the game runs as root, and only root may read its root
+        # link.  The app's status poll runs as the desktop user, so it counted
+        # 0 and showed "Stopped" over a running game.  Anyone may read the
+        # process group: a game in the recorded run's group is ours.
+        elif [ -n "$lead" ] && [ "$pg" = "$lead" ]; then
+            echo "$p"
+        fi
     done
 }
 

@@ -91,6 +91,12 @@ export default function EmulateJJP() {
         <//>
         <${Card} title="Security key" cls="emu-key">
           <div class="stack" style="gap:10px">
+            <div class=${"emu-keybadge " + (s.key_tone || "")}>
+              <span class="emu-keypic"><img src="/static/img/security_key.png" alt="" />
+                ${s.key_tone ? html`<span class="emu-keymark">${
+                  s.key_tone === "ok" ? "✓" : s.key_tone === "wait" ? "…" : "✕"}</span>` : null}</span>
+              <span class="emu-keytext">${s.key_text || "Looking for the key…"}</span>
+            </div>
             <div class="row" ...${tip(s.key_tip)}>
               <${Seg} ns="emulate_jjp" k="key_where" value=${s.key_where || "local"}
                 options=${[{ value: "local", label: "In this PC" },

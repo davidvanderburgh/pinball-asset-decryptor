@@ -600,15 +600,32 @@ KEYMAP = [
     (('Up', 'equal'),        'Menu +',     ('dswitch_plus',)),
     (('Down', 'minus'),      'Menu -',     ('dswitch_minus',)),
     (('BackSpace', 'Escape'), 'Menu Back', ('dswitch_cancel',)),
+    # PAD-1956: the lockdown bar's Action button, on Space as on the Spike 2
+    # page.  On a title with one, Space presses it and the game fires its own
+    # autolaunch; Plunge moves to F.  A title without one keeps Space = Plunge.
+    (('space',),             'Action',     ('dswitch_action_button',)),
 ]
 
 #: Ball-path actions.  These are NOT switch pulses - a shooter lane you pulse
 #: is a ball that appears and vanishes.  They go through the feeder, which knows
 #: whether there is a ball there to launch and where a drained one comes home.
 BALL_KEYS = [
-    (('space',), 'Plunge', 'plunge'),
+    (('space', 'f'), 'Plunge', 'plunge'),
     (('d', 'D'), 'Drain',  'drain'),
 ]
+
+def ball_key_label(keybindings, action, ball_keys=BALL_KEYS):
+    """The key that does a ball action, as written on its button: Plunge is
+    Space unless the Action button has Space (PAD-1956), then F."""
+    taken = {ks for keysyms, _l, k in keybindings if k is not None for ks in keysyms}
+    for keysyms, _label, what in ball_keys:
+        if what == action:
+            free = [ks for ks in keysyms if ks not in taken]
+            if free:
+                return _KEY_PRETTY.get(free[0], free[0].upper() if len(free[0]) == 1 else free[0])
+            return ''
+    return ''
+
 
 def game_key_actions(keybindings, ball_keys=BALL_KEYS):
     """``{keysym: ('switch', (fb, mask)) | ('ball', action)}`` - the matrix's
@@ -1079,7 +1096,8 @@ class MatrixUI:
         # The shortcut stays written ON the button.  That is where the legend
         # panel that used to list these went: a key is worth knowing at the
         # moment you are looking for the thing it does.
-        keys = {action: self._key_label(ks) for ks, _lbl, action in BALL_KEYS}
+        keys = {action: ball_key_label(self.keybindings, action)
+                for _ks, _lbl, action in BALL_KEYS}
         row = tk.Frame(right, bg=BG)
         row.pack(anchor='w', fill='x', pady=(4, 6))
         for text, command in (
@@ -1324,8 +1342,12 @@ class MatrixUI:
         # A key let go while another window has the focus never reports its
         # release, and the switch would stay closed.
         self.root.bind('<FocusOut>', self._release_held_keys)
+        taken = {ks for keysyms, _l, k in self.keybindings if k is not None
+                 for ks in keysyms}
         for keysyms, _label, action in BALL_KEYS:
             for ks in keysyms:
+                if ks in taken:         # Space is the Action button's (PAD-1956)
+                    continue
                 self.root.bind(f'<KeyPress-{ks}>',
                                lambda e, a=action: self._key_ball(a))
 

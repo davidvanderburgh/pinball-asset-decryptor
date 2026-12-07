@@ -267,6 +267,11 @@ PY
 # The matrix for a boot menu: this title's saved tables when there are some,
 # the three cabinet switches when there are none.
 open_for_menu() {
+    # a menu comes before its game: a matrix onto a game's tables is a last run's
+    if [ "$(cat "$MODE_FILE" 2>/dev/null)" = "full" ] && [ "$(matrix_count)" != "0" ]; then
+        echo "switch matrix: the open one is a last game's - closing it for this run's"
+        close_matrix
+    fi
     if [ "$(matrix_count)" != "0" ]; then
         echo "switch matrix: already open"
         return 0
@@ -292,6 +297,19 @@ after_game() {
     fi
     echo "switch matrix: open; this title's tables refreshed"
     return 0
+}
+
+# PAD-1956: a matrix opened onto a game's own tables ("full") belongs to that
+# game.  One still open when a later game starts - a run that ended without
+# Stop, or a stop by an older copy of the rig - was kept as "already open",
+# and if its window had gone there was no playfield at all.  It is closed so
+# the new game gets its own.
+close_stale_matrix() {
+    [ "$(matrix_count)" != "0" ] || return 0
+    [ "$(cat "$MODE_FILE" 2>/dev/null)" = "full" ] || return 0
+    [ -f "$JJP_PID_FILE" ] && [ "$JJP_PID_FILE" -nt "$MODE_FILE" ] || return 0
+    echo "switch matrix: the open one is a last game's - closing it for this game's"
+    close_matrix
 }
 
 spawn_waiter() {
@@ -333,6 +351,7 @@ if [ "$(id -u)" = "0" ]; then
         exit $?
         ;;
     "")
+        close_stale_matrix
         if [ "$(matrix_count)" != "0" ]; then
             if [ "$(jjp_game_count)" = "0" ]; then
                 spawn_waiter

@@ -318,6 +318,20 @@ def test_the_rig_scripts_find_and_stop_the_web_window_too():
     assert stop.count("'jjpsw\\.py|jjppf\\.py'") == 4 and "'jjpsw\\.py'" not in stop
 
 
+def test_a_last_games_playfield_is_closed_for_the_new_game():
+    # PAD-1956: a matrix left open on a last game's tables was kept as
+    # "already open", so a new game got no window when the old one had gone.
+    with open(os.path.join(JJP, "jjpsw_launch.sh"), encoding="utf-8") as f:
+        launch = f.read()
+    body = launch.split("close_stale_matrix() {", 1)[1].split("\n}\n", 1)[0]
+    assert '= "full" ]' in body and '"$JJP_PID_FILE" -nt "$MODE_FILE"' in body
+    assert "close_matrix" in body
+    run = launch.split('    "")\n', 1)[1]
+    assert run.lstrip().startswith("close_stale_matrix")
+    menu = launch.split("open_for_menu() {", 1)[1].split("\n}\n", 1)[0]
+    assert menu.index('= "full" ]') < menu.index("already open")
+
+
 def test_the_page_shows_a_photo_as_it_is_and_forwards_the_quote_key():
     with open(os.path.join(SPIKE, "pfpage", "pf.js"), encoding="utf-8") as f:
         js = f.read()

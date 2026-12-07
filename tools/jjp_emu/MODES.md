@@ -212,27 +212,28 @@ TARGETS line (`violet_ui_info_font`) moved and 1.5x at 0,-1 px, and the gumdrops
 Wonka's in-game screen names 12 to 19 of its 30 or so parts: the HUD bar, the score box, the masking
 tape notes, the candy jar, every font with its text.
 
-## Packs: a ready-made mode, and Kiss the Ring (PAD-1948)
+## Packs: a ready-made mode (PAD-1948)
 
 A pack is a mode somebody else finished, added to a person's own mode folder with one button on the
-Modes tab (**Add Kiss the Ring**, under the mode list of a game that has packs). It is a folder,
-`modes/packs/<title>/<pack>/`: the mode's files (its `.mode`, its C++, pictures of ours) and
-`pack.cfg`:
+Modes tab (**Add <its name>**, under the mode list of a game that has packs). It is a folder,
+`<packs>/<title>/<pack>/`: the mode's files (its `.mode`, its C++, pictures of ours) and `pack.cfg`:
 
 ```
-name = Kiss the Ring
+name = My Wizard Mode
 about = One or two sentences for the button's tip.
-from_game = ktr_window.png | graphics/Attract Mode/Kiss the Ring Progress/Stained_Glass/Rose_Glass.png
-from_game = ktr_pane_01.png | graphics/.../colored_glass_swipes/Glass_1_Tribute_swipe.webm | last_frame
-from_game = ktr_menu.png | graphics/.../Kiss_the_Ring_Yellow.webm | frame 1.5 over ktr_frame.png
-title.game_type_picture = ktr_menu.png
+from_game = my_window.png | graphics/Attract Mode/Some Folder/Window.png
+from_game = my_pane_01.png | graphics/.../Pane_1_swipe.webm | last_frame
+from_game = my_menu.png | graphics/.../Some_Clip.webm | frame 1.5 over my_frame.png
+title.game_type_picture = my_menu.png
 ```
 
+* **`<packs>`** is `tools/jjp_emu/modes/packs` and every folder named in the `PAD_JJP_PACKS`
+  environment variable, so a pack can live in a project of its own. The app ships none.
 * **`from_game`** names a file of the GAME'S OWN the mode uses. A pack never carries those: adding it
   takes each one from the person's own extract of their game (the Modes tab's **Hear sounds from**
   folder; asked for when none is set), so a pack only puts together what is on their machine already.
   `last_frame` keeps a clip's last frame as a PNG with its transparency (libvpx reads it; FFmpeg's own
-  VP9 decoder drops it, and a pane that lost it is refused); `frame <seconds> [over <picture of the
+  VP9 decoder drops it, and a picture that lost it is refused); `frame <seconds> [over <picture of the
   pack>]` keeps one frame, a pack picture laid over it; `cut <from s> <seconds> [slow <times>] [top
   <percent>]` keeps a piece of a clip as a clip of its own, slowed, or only its top part (a word
   burnt in under the picture is left out). All use the FFmpeg the app already has. With one file
@@ -243,73 +244,20 @@ title.game_type_picture = ktr_menu.png
   folder is the person's and is kept.
 * The code: `pinball_decryptor/plugins/jjp/mode_packs.py`; the tab: `jjp_add_pack`.
 
-**Kiss the Ring** (`modes/packs/Godfather-v02.03/kiss_the_ring`) is Godfather's final wizard mode,
-which the game never got. What JJP shipped for it and never used: three narrator lines and two
-champion lines, its music (`se_BG_WizardMode_KissTheRing`, loaded by the game), two "bad guy hit"
-fanfares, five 3 s clips of the ring (one colour a family, with what the mode was to ask for down
-both sides: Honor, Baptism, every territory, the Presidential influence level), the stained-glass
-window and its 16 panes, and layout notes placing the window at 67, 84. No rules: the game program
-has no Kiss the Ring mode. The published rule sheet gives only how it was to be earned.
-
-* **Earned** in a normal game by playing every pane (the 8 jobs, the 4 job award modes, the 4
-  multiballs) and starting Honor and Baptism, as each player (`start_all`, 18 names). The window
-  shows as panes light. JJP's screen also asks for every territory and the Presidential level:
-  nothing outside the game reads those yet, so they are not asked for.
-* **Or picked** on the attract screen: hold both flipper buttons a second, choose KISS THE RING,
-  press Start. It starts on each player's first ball. The menu is drawn over JJP's ring clip in the
-  game's own menu fonts.
-* **Its rules** are ours (`kiss_the_ring.cpp`): a 4-ball multiball with no clock. The four other
-  families come one at a time (Tattaglia, Cuneo, Stracci, Barzini). Make 3 of the 5 lit shots to
-  earn a family's respect, then hit its Don (the bad guy) twice; each family down brings the balls
-  back up to four. With all four down the scoop lights, and kissing the ring pays the mode's whole
-  total again. One ball left ends it.
-* **It is staged** the way the game stages Honor and Baptism, from the game's own clips (the stage,
-  below):
-  * *The opening* (9 s; a shot made skips it): the Don's office and the kiss on his hand (two pieces
-    of the Honor opening), then the ring, the four families' crests named one by one with a bell
-    each, and two lines of what to do. The crests glide to where they wait.
-  * *Each family* has its colour (Tattaglia green, Cuneo blue, Stracci yellow, Barzini purple; JJP's
-    five ring clips are those four and Corleone red): the ring clip, the banner, the general
-    lighting, the rails and the shot arrows all turn to it. Its crest stands on the left over
-    Honor's own MAKE 3 / 2 / 1 SHOTS; the families still standing are on the right over the mode
-    total, which rolls up at every award.
-  * *The Don*: TAKE DOWN! (the bad guy fight's own), the bad guy strobing. The second hit plays that
-    family's end from the film (the Baptism jackpot clips: Tattaglia, Cuneo, Stracci and Barzini
-    each have one), with a gunshot, a church bell, the shaker and the knocker; its crest is crossed
-    out and fades.
-  * *The ring*: the Corleone crest, SHOOT THE SCOOP, everything gold.
-  * *The finale* (12 s): the kiss, the Honor window glowing, THE RING IS YOURS, the champion's line,
-    TOTAL and the total counted up to the tally fanfare; shots pay a small tribute meanwhile. The
-    total screen stays up a moment after the mode ends. A mode lost shows its total the same way.
-* **What it adds to the game's files: nothing.** Its sounds and music are played from the game's own
-  loaded sounds; its clips, crests and panes are the owner's own files (52 `from_game` lines); the
-  pictures of ours are `ktr_frame.png`, two dark bands that cover the ring clip's sides
-  (`make_frame.py`), and a black backdrop.
-
 **Trying one title's mode in another title's game** (`jjppreview.py`). A JJP game runs only with its
-own Sentinel key. With Godfather's key away, Kiss the Ring was played inside Guns N' Roses 03.03:
-`jjppreview.py` writes a copy of the mode folder for the other game from a names file
-(`preview_GunsNRoses-v03.03.map`: each switch, lamp, coil, font and game mode's stand-in), and takes
-the first title's sounds from its extract as files of the mode's own (`sound_files`). Rules,
-pictures, clips and screen places are the same files.
+own Sentinel key. A mode written for a title whose key is away can still be played inside a title
+whose key is at hand: `jjppreview.py` writes a copy of the mode folder for the other game from a
+names file (each switch, lamp, coil, font and game mode's stand-in), and takes the first title's
+sounds from its extract as files of the mode's own (`sound_files`). Rules, pictures, clips and screen
+places are the same files.
 
-**Proven on Guns N' Roses 03.03 with its own key** (hidden, muted, 2026-12-06; `proof/pad1948`,
-`run.sh` and `steps.txt`, every wait met): the attract menu opened over the ring with KISS THE RING
-on it; coins and Start started the game with it picked and the mode started with its opening (the
-office, the kiss, the ring and the four crests) and its own music; three shots lit each Don and two
-hits brought each family down behind its film clip, the screen changing colour each time; the
-fourth lit the ring; the scoop paid the total again and played the finale, the total counting up to
-941,000,000, the mode ending 12 s later and its total screen staying 2.5 s more. The game's
-see-through clips kept their transparency (libvpx). In a normal game (`steps_board.txt`) three of the game's own modes each lit
-their pane of the window, drawn over the game's screen, and `steps_music.txt` played one of the game's own
-sounds as the mode's music (`music = se_*`). `play.sh` opens the same preview with its window
-and sound, to play by hand. The same rules are played through by a stand-in host in
-`tests/test_pad1948_kiss_the_ring.py`. On Godfather itself the mode is checked against the game's
-own names (`mkjjpmodes.py check`, 0 problems) and not yet run: that needs Godfather's key. `record.sh` makes a video of the play-through from a hidden, muted
-run: the screen, the sound (captured to a file, never played) and a strip of the lamps and coils the
-code drives. A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200, which
-dropped six of the preview's narrator lines; the check now refuses a longer line). The shaker takes
-one short pulse at a time, so the mode's rumbles are runs of pulses 300 ms apart.
+**Recording a run nobody sees or hears.** `JJP_AUDIO_CAPTURE=<a FIFO in the jail>` with `PAD_AUDIO=0`
+sends the game's sound to `jjpaudiocap.py`, and `--wav <prefix>` keeps it as a WAV file (never
+played). `JJP_MODS_TRACE_LAMPS=1` logs each lamp a mode's code sets, with its colour, as it changes.
+
+A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200, which dropped
+sounds off the end of a long `sound_files` line; the check now refuses a longer line). A shaker
+takes one short pulse of the game's own length at a time, so a rumble is a run of pulses.
 
 ## Balls and coils (PAD-1353)
 
@@ -502,7 +450,6 @@ is `3_kiss_the_ring.mode`, below). They are not in the starter folders (`modes/e
 copied into a person's own mode folder the first time and every mode in them runs: copy one into your
 mode folder (**Open the mode folder**) to use it.
 
-The Godfather example is the short form; the whole mode is the Kiss the Ring pack ("Packs", below).
 The Godfather example uses the game's own Kiss the Ring sounds, which the game still loads
 (`se_VO_GF_Narrator_KissTheRing1`-`3`, `...Champion1`-`2`, the two `BadGuyHit` fanfares); its art
 and music are files of the extract (`graphics/Attract Mode/Kiss the Ring Progress/`,

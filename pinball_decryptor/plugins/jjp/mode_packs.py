@@ -1,8 +1,9 @@
 """Packs: ready-made JJP modes the Modes tab adds to a person's own mode folder (PAD-1948).
 
-A pack is a folder, ``tools/jjp_emu/modes/packs/<title>/<pack>/``: a mode's files (its .mode, its
-C++, pictures of ours) and ``pack.cfg``, which names the pack and lists the GAME'S OWN files it
-uses.  Those are never shipped: adding a pack takes them from the person's own extract of their
+A pack is a folder, ``<packs>/<title>/<pack>/``: a mode's files (its .mode, its C++, pictures of
+ours) and ``pack.cfg``, which names the pack and lists the GAME'S OWN files it uses.  ``<packs>``
+is ``tools/jjp_emu/modes/packs`` and every folder named in ``PAD_JJP_PACKS`` (a pack kept in a
+project of its own; several folders are joined as PATH is).  Those are never shipped: adding a pack takes them from the person's own extract of their
 game, so a pack only puts together what is already on their machine.
 
     name = Kiss the Ring
@@ -31,8 +32,20 @@ def packs_dir():
     return os.path.join(CM.tools_dir(), "modes", "packs")
 
 
+def packs_dirs():
+    """Every folder packs are read from: the app's own, then PAD_JJP_PACKS's."""
+    more = [d for d in os.environ.get("PAD_JJP_PACKS", "").split(os.pathsep) if d.strip()]
+    return [packs_dir()] + more
+
+
 def pack_dir(label, pack):
-    return os.path.join(packs_dir(), label, os.path.basename(pack or ""))
+    """The pack's folder: the first packs folder that has it (the app's own when none does)."""
+    name = os.path.basename(pack or "")
+    for root in packs_dirs():
+        d = os.path.join(root, label or "", name)
+        if name and os.path.isfile(os.path.join(d, "pack.cfg")):
+            return d
+    return os.path.join(packs_dir(), label or "", name)
 
 
 def read_pack(label, pack):
@@ -65,12 +78,17 @@ def read_pack(label, pack):
 
 def list_packs(label):
     """The packs of a title, each with whether its mode files are in the person's folder already."""
-    root = os.path.join(packs_dir(), label or "")
-    if not label or not os.path.isdir(root):
+    if not label:
+        return []
+    ids = set()
+    for root in packs_dirs():
+        if os.path.isdir(os.path.join(root, label)):
+            ids.update(os.listdir(os.path.join(root, label)))
+    if not ids:
         return []
     folder = CM.title_dir(label, seed=False)
     out = []
-    for pid in sorted(os.listdir(root)):
+    for pid in sorted(ids):
         p = read_pack(label, pid)
         if not p:
             continue

@@ -160,10 +160,6 @@ Source: "{#ProjectDir}\tools\spike1_emu\*"; DestDir: "{app}\tools\spike1_emu"; \
 Source: "{#ProjectDir}\tools\jjp_emu\*"; DestDir: "{app}\tools\jjp_emu"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.raw,*.iso,*.img"
-; A mode pack's own pictures (PAD-1948: Kiss the Ring's frame) are part of the pack: the line
-; above leaves every .png out (proof shots), so the packs' are named here.
-Source: "{#ProjectDir}\tools\jjp_emu\modes\packs\*.png"; DestDir: "{app}\tools\jjp_emu\modes\packs"; \
-    Flags: recursesubdirs ignoreversion
 ; The Barrels of Fun rig (tools/bof_emu, PAD-257): the Emulate BoF tab.
 ; Unlike the two above it carries one BUILT file, bofhwshim.so - users never
 ; compile anything - so .so must never join the excludes.  The decrypted game

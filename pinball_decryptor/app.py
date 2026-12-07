@@ -815,6 +815,7 @@ class App:
         except Exception:
             pass
         if getattr(self, "_restart_wsl_on_close", False):
+            self._quit_key_server_for_update()
             self._restart_wsl_for_update()
         else:
             # PAD-1458: the space freed inside the app's WSL disks goes back
@@ -6852,6 +6853,15 @@ class App:
 
         def _run():
             deleted, failed = [], []
+            keys_line = None
+            if installers and sys.platform == "win32" and                     update_slots.installed_app_dir():
+                # PAD-1961: the Key Server back on this version, before the
+                # old version's folder (an old one may run from it) goes
+                try:
+                    from .keyserver import core as keyserver
+                    keys_line = keyserver.restart_after_update(__version__)
+                except Exception:                       # noqa: BLE001
+                    pass
             jobs = [lambda: old_versions.prune_old_appimages(
                 current, __version__, keep)]
             if installers:
@@ -6871,6 +6881,8 @@ class App:
                 failed += f
 
             def _report():
+                if keys_line:
+                    self.window.append_log(keys_line, "info")
                 for path in deleted:
                     self.window.append_log(
                         "Deleted an old version of PAD: %s" % path, "info")
@@ -6878,7 +6890,7 @@ class App:
                     self.window.append_log(
                         "Couldn't delete an old version of PAD%s: %s" % (
                             " (%s)" % path if path else "", err), "warning")
-            if deleted or failed:
+            if deleted or failed or keys_line:
                 try:
                     self.root.after(0, _report)
                 except RuntimeError:
@@ -7990,6 +8002,21 @@ class App:
         self._restart_wsl_on_close = True
         self._show_update_splash(version)
         self._close_for_update()
+
+    def _quit_key_server_for_update(self):
+        """Quit-time half of PAD-1961: the Key Server outlives the app, so
+        an update would leave it running the old version from the renamed
+        old folder.  Quit it and note how it ran; the updated app starts it
+        again (keyserver.core.restart_after_update).  Best effort."""
+        if sys.platform != "win32":
+            return
+        try:
+            from .keyserver import core as keyserver
+            line = keyserver.quit_for_update()
+        except Exception:                                   # noqa: BLE001
+            return
+        if line:
+            self.window.append_log(line, "info")
 
     def _restart_wsl_for_update(self):
         """Quit-time half of an in-app update: shut WSL down so the updated

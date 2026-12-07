@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 
+from .. import __version__
 from ..core import config
 from ..plugins.jjp.config import KNOWN_GAMES
 
@@ -39,6 +40,10 @@ KEY_HWID = "VID_0529&PID_0001"
 FIREWALL_RULE = "PAD key server"
 LABELS_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
                            "jjp_key_server.json")
+#: how the key server ran when an update closed it, so the updated app starts
+#: it again the same way (PAD-1961)
+RESTART_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
+                            "key_server_restart.json")
 #: the key servers on other PCs the owner added by hand (PAD-1960)
 OTHERS_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
                            "jjp_key_servers.json")
@@ -221,6 +226,7 @@ class Directory:
         self.on_show = None         # a second start asks the first to show
         self.on_view = None         # PAD's Key Server tab asks what the window shows
         self.on_quit = None         # ...and can stop the key server
+        self.on_shown = None        # is the window on screen? (PAD-1961)
 
     # -- state
     def refresh(self):
@@ -318,8 +324,13 @@ class Directory:
                 return None
             what = msg["local"]
             if what == "view":
+                # PAD-1961: the version and whether the window is showing, so
+                # an updated app can tell an older key server is running and
+                # start the new one the same way
                 return {"pad_keys": 1,
-                        "view": self.on_view() if self.on_view else None}
+                        "view": self.on_view() if self.on_view else None,
+                        "version": __version__,
+                        "shown": bool(self.on_shown and self.on_shown())}
             if what == "name":
                 self.set_game(str(msg.get("key") or ""),
                               str(msg.get("game") or ""))
@@ -530,12 +541,13 @@ class Others:
     EVERY = 10.0
 
     def __init__(self, path=None, ask=None, find=None, configured=None,
-                 local=None):
+                 local=None, probe=None):
         self.path = path
         # looked up when used, so a test or a proof can stand in for them
         self._ask = ask or (lambda h: ask_list(h))
         self._find = find or (lambda: discover())
         self._configured = configured or (lambda: configured_server())
+        self._probe = probe or (lambda h: usbip_answers(h))
         self._local = local
         self.answers = {}           # host -> {"reply": dict|None, "t", "found"}
         self.lock = threading.Lock()
@@ -580,9 +592,12 @@ class Others:
             if h in found:
                 continue
             reply = self._ask(h)
+            # PAD-1961: silent, but is the PC itself there?  usbipd answers
+            # on its own port whether PAD runs or not
+            up = None if reply else bool(self._probe(h))
             with self.lock:
                 old = self.answers.get(h) or {}
-                self.answers[h] = {"reply": reply, "t": now,
+                self.answers[h] = {"reply": reply, "t": now, "up": up,
                                    "found": old.get("found") and bool(reply)}
         self._last = time.time()
 
@@ -619,7 +634,7 @@ class Others:
             if a is None:
                 row["note"] = "Asking…"
             elif reply is None:
-                row["note"] = OTHER_SILENT
+                row["note"] = OTHER_SILENT_UP if a.get("up") else OTHER_SILENT
             elif not isinstance(reply.get("keys"), list):
                 row["note"] = OTHER_OLD
             elif not reply["keys"]:
@@ -640,12 +655,25 @@ class Others:
         return out
 
 
-OTHER_SILENT = ("No answer. PAD's key server is not running there, or that "
-                "PC's firewall keeps the question out.")
+OTHER_SILENT = ("No answer. That PC may be off, or its Key Server is not "
+                "running or is blocked by its firewall.")
+OTHER_SILENT_UP = ("That PC is on, but its Key Server does not answer. Start "
+                   "the Key Server there. If it is running, open it there "
+                   "and press Share keys with the network, so other PCs can "
+                   "reach it.")
 OTHER_OLD = ("Its key server is from an older PAD and cannot list its keys. "
              "Update PAD on that PC.")
 OTHER_NO_KEYS = "No security key is plugged into that PC."
 OTHER_NO_GAME = "No game picked for this key yet"
+
+
+def usbip_answers(host, timeout=1.0):
+    """Does *host* take a connection on usbipd's port?  Then the PC is on."""
+    try:
+        with socket.create_connection((host, USBIP_PORT), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def other_status(state, user=""):
@@ -747,6 +775,248 @@ def take_back(busid, run=_run):
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
     return rc == 0, out
+
+
+# ------------------------------------------------------------ across updates
+# PAD-1961.  The key server is a program of its own and outlives the app, so
+# an update left it running the old version's code (David's ran v1.730's for
+# a day after v1.731 added "Keys on other PCs").  Worse, the in-place update
+# renames the app's folder to <app>.old under it, and Windows keeps a tray
+# icon's shown/hidden choice per executable path: an icon from the .old path
+# was a new icon, hidden.  So an update's close quits it and notes how it
+# ran, and the updated app starts it again from the installed path; an app
+# that finds an older one running (an update from a version without this)
+# swaps it for its own.
+
+CREATE_FLAGS = 0x08000000 if sys.platform == "win32" else 0     # no console
+
+
+def _version_tuple(text):
+    try:
+        return tuple(int(p) for p in str(text).split("."))
+    except ValueError:
+        return ()
+
+
+def _start(hidden, popen=None):
+    (popen or subprocess.Popen)(start_command(hidden=hidden),
+                                creationflags=CREATE_FLAGS, close_fds=True)
+
+
+def _gone(ask, wait=10.0):
+    """Wait for the key server that was asked to quit to stop answering."""
+    end = time.time() + wait
+    while time.time() < end:
+        if ask("view", timeout=0.5) is None:
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def quit_for_update(ask=None, path=None):
+    """An update's close: quit the key server running on this PC and note
+    whether its window was showing.  -> a line for the log, or None when
+    none is running."""
+    ask = ask or ask_local
+    reply = ask("view")
+    if reply is None:
+        return None
+    path = path or RESTART_FILE
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"hidden": not reply.get("shown")}, f)
+    except OSError:
+        return None             # nothing would start it again: leave it be
+    ask("quit")
+    return ("Closed the Key Server for the update. The updated app starts "
+            "it again.")
+
+
+def restart_after_update(version=None, ask=None, popen=None, path=None):
+    """The updated app's start: bring the key server back on this version.
+    A note from the update's close starts it again as it was; a key server
+    of an older version still running (no note: the version that updated
+    did not know to close it) is quit and started again the same way, its
+    window shown only if it was.  -> a line for the log, or None."""
+    ask = ask or ask_local
+    version = version or __version__
+    path = path or RESTART_FILE
+    note = None
+    try:
+        with open(path, encoding="utf-8") as f:
+            note = json.load(f)
+    except (OSError, ValueError):
+        pass
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    reply = ask("view")
+    if reply is None:
+        if not isinstance(note, dict):
+            return None
+        try:
+            _start(bool(note.get("hidden", True)), popen)
+        except OSError as e:
+            return "Couldn't start the Key Server again after the update: %s" % e
+        return "Started the Key Server again after the update."
+    theirs = reply.get("version") or ""
+    if theirs and _version_tuple(theirs) >= _version_tuple(version):
+        return None
+    ask("quit")
+    if not _gone(ask):
+        return ("The Key Server is still running v%s. Quit it from its icon "
+                "and start it again to update it." % (theirs or "older"))
+    try:
+        _start(not reply.get("shown"), popen)
+    except OSError as e:
+        return "Couldn't start the Key Server again after the update: %s" % e
+    return ("Restarted the Key Server on v%s (it was running %s)."
+            % (version, "v" + theirs if theirs else "an older version"))
+
+
+# ------------------------------------------------------------ the tray icon
+NOTIFY_KEY = r"Control Panel\NotifyIconSettings"
+
+
+def _icon_records(winreg):
+    """Windows 11's record of each tray icon it has seen: (subkey name,
+    ExecutablePath, InitialTooltip, IsPromoted or None)."""
+    out = []
+    try:
+        root = winreg.OpenKey(winreg.HKEY_CURRENT_USER, NOTIFY_KEY)
+    except OSError:
+        return out
+    with root:
+        i = 0
+        while True:
+            try:
+                name = winreg.EnumKey(root, i)
+            except OSError:
+                break
+            i += 1
+            try:
+                with winreg.OpenKey(root, name) as k:
+                    vals = {}
+                    for v in ("ExecutablePath", "InitialTooltip",
+                              "IsPromoted"):
+                        try:
+                            vals[v] = winreg.QueryValueEx(k, v)[0]
+                        except OSError:
+                            vals[v] = None
+            except OSError:
+                continue
+            out.append((name, str(vals["ExecutablePath"] or ""),
+                        str(vals["InitialTooltip"] or ""), vals["IsPromoted"]))
+    return out
+
+
+def _same_exe(record_path, exe):
+    """Windows writes the path with a known folder's id in front of it
+    ({6D809377-...}\\Pinball Asset Decryptor\\...): compare what follows."""
+    tail = re.sub(r"^\{[0-9A-Fa-f-]+\}", "", record_path)
+    return bool(tail) and os.path.normcase(exe).endswith(os.path.normcase(tail))
+
+
+#: the key server's tray icon as the user last left it: shown or not, and the
+#: executable it was for (PAD-1961)
+ICON_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
+                         "key_server_icon.json")
+
+
+def load_icon_choice(path=None):
+    try:
+        with open(path or ICON_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) and data.get("exe") else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_icon_choice(exe, shown, path=None):
+    path = path or ICON_FILE
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"exe": exe, "shown": bool(shown)}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def icon_to_promote(records, exe, tooltip, choice=None):
+    """The record of *exe*'s icon to mark shown, or None.
+
+    Windows keeps "shown" per executable path, so a new path is a new icon,
+    hidden.  *choice* is the user's last one (:func:`load_icon_choice`): it
+    was "shown" for another path, so show it at this one too.  Without one
+    (a key server from before PAD-1961 kept none) the key server's icons at
+    other paths say: shown at some (an older exe name, a .old folder) and
+    hidden at none.  The same path is Windows' own business either way: it
+    kept the user's choice for it."""
+    ours = [r for r in records if r[2] == tooltip]
+    mine = [r for r in ours if _same_exe(r[1], exe)]
+    if len(mine) != 1 or mine[0][3] == 1:
+        return None
+    if choice is not None:
+        if os.path.normcase(str(choice.get("exe"))) == os.path.normcase(exe):
+            return None
+        return mine[0][0] if choice.get("shown") else None
+    others = [r[3] for r in ours if not _same_exe(r[1], exe)]
+    if 1 in others and 0 not in others:
+        return mine[0][0]
+    return None
+
+
+def keep_icon_shown(tooltip, exe=None, wait=60.0, winreg=None, path=None,
+                    stop=None, every=30.0):
+    """PAD-1961: David showed the key server's icon on the taskbar, and it
+    went back into the hidden icons whenever its executable path changed
+    (the .old folder an update renames, PAD-1949's new exe name), because
+    Windows keeps that choice per path.  Carry "shown" over to this path,
+    then keep noting what the user picks for it (every *every* seconds
+    until *stop* is set; once without *stop*).  Explorer makes the record
+    when the icon first appears, so wait for it.  True when it marked it.
+
+    It cannot be read off the record alone: Explorer writes IsPromoted=0 for
+    a live icon by itself, so a 0 is not always the user's choice."""
+    if sys.platform != "win32" and winreg is None:
+        return False
+    if winreg is None:
+        import winreg
+    exe = os.path.abspath(exe or sys.executable)
+    end = time.time() + wait
+
+    def mine(records):
+        got = [r for r in records if r[2] == tooltip and _same_exe(r[1], exe)]
+        return got[0] if len(got) == 1 else None
+
+    while True:
+        records = _icon_records(winreg)
+        if mine(records):
+            break
+        if time.time() >= end:
+            return False
+        time.sleep(2.0)
+    marked = False
+    name = icon_to_promote(records, exe, tooltip, load_icon_choice(path))
+    if name:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                NOTIFY_KEY + "\\" + name, 0,
+                                winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
+            marked = True
+        except OSError:
+            pass
+    while True:
+        rec = mine(_icon_records(winreg))
+        if rec:
+            save_icon_choice(exe, rec[3] == 1, path)
+        if stop is None or stop.wait(every):
+            return marked
 
 
 # ----------------------------------------------------------- start with Windows

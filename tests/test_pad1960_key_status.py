@@ -54,7 +54,8 @@ def _others(tmp_path, answers, found=None, configured=""):
                        ask=lambda h: answers.get(h),
                        find=lambda: dict(found or {}),
                        configured=lambda: configured,
-                       local={"192.168.4.162"})
+                       local={"192.168.4.162"},
+                       probe=lambda h: False)     # PAD-1961: no network
 
 
 def test_other_pcs_keys_are_shown_with_game_and_state(tmp_path):

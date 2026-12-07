@@ -240,6 +240,19 @@ def _isolate_rig_dirs(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_key_server(monkeypatch):
+    """PAD-1961: an update's close quits the Key Server running on this PC
+    and the updated app's start restarts it, both through its real UDP port.
+    A test of the update's close must not quit the developer's own Key
+    Server, so both are stand-ins here; tests/test_pad1961_* drive the real
+    ones with fakes of their own."""
+    from pinball_decryptor.keyserver import core as keyserver
+    monkeypatch.setattr(keyserver, "quit_for_update", lambda *a, **k: None)
+    monkeypatch.setattr(keyserver, "restart_after_update",
+                        lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_rig_slot(monkeypatch):
     """Every test starts on rig 0 with no ticket label and no board of its own
     (docs/plans/rig_slots.md), whatever the developer's shell or an earlier test

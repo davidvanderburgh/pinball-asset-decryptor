@@ -347,10 +347,17 @@ class PhaseAdapter:
         with self._lock:
             if not 0 <= index < len(self.plan.steps):
                 return
+            key, label = self.plan.steps[index][0], self.plan.steps[index][1]
+            fresh = index != self.plan.index
+            if not fresh:
+                return                                  # the same chip again: the step and its words go on
             try:
-                self.plan.step(self.plan.steps[index][0])
+                # PR #74 review: a new step starts with its own name for words, so a quiet start never shows the last
+                # step's line with a clock running ("Reading image.bin · 0:02" under "Extract video")
+                self.plan.step(key, label)
             except ValueError:
                 return                                  # a chip lit again out of order: the bar stays
+            self._words = label
             self._new_job(0.0, step_start=True)
             self._quiet_since = self.plan._clock()
 

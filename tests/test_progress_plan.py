@@ -337,6 +337,27 @@ def test_the_step_line_has_one_tooltip():
     assert '<div class="lstep">' in js and 'class="lstep" title' not in js
 
 
+def test_a_new_step_does_not_keep_the_last_steps_words():
+    """PR #74 review: on a real Extract the line under "Extract video" read "Reading image.bin · 0:02" for 5 s."""
+    clock = Clock()
+    said = []
+    plan = PP.ProgressPlan("k", [("0", "Locate", 1), ("1", "Extract video", 1)],
+                           lambda d, t, w="": said.append(w), times=None, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False)
+    ad.phase(0)
+    ad.progress(5, 10, "Reading image.bin")
+    ad.phase(1)
+    assert said[-1] == "Extract video"
+    clock.t += PP.QUIET_S + 1
+    ad.check_quiet()
+    assert said[-1].startswith("Extract video · ") and "image.bin" not in said[-1]
+    ad.phase(1)                                         # the same chip again keeps the words it has
+    ad.progress(1, 10, "Extracting video 1/658")
+    ad.phase(1)
+    assert "Extracting video 1/658" in said[-1]
+    ad.stop()
+
+
 class _Store:
     def __init__(self):
         self.ns = {}

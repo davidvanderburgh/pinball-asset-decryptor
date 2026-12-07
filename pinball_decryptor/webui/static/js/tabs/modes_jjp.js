@@ -194,7 +194,39 @@ function BallCoil({ k, kind, value, j }) {
     </div>`;
   }
   if (kind === "hold_on") return html`<${HoldOn} k=${k} value=${value} names=${names} />`;
+  if (kind === "multiball_on") return html`<${MultiballOn} k=${k} value=${value} names=${names} />`;
+  if (kind === "game_sounds") return html`<${GameSounds} k=${k} value=${value} />`;
   return null;
+}
+// multiball_on (PAD-1971): switches of its own, or code (its code serves the balls with jm_multiball)
+function MultiballOn({ k, value, names }) {
+  const [pickSw, setPickSw] = useState(false);
+  const how = !value ? (pickSw ? "switches" : "") : (value === "code" ? "code" : "switches");
+  const choose = (v) => {
+    setPickSw(v === "switches");
+    if (v !== "switches") set(k, v);
+    else if (how !== "switches") set(k, "");
+  };
+  return html`<div class="row wrap jjpm-parts">
+    <${Select} sm value=${how} onChange=${choose}
+      options=${[{ value: "", label: "(default: at the start)" }, { value: "switches", label: "when the ball hits a switch" },
+                 { value: "code", label: "when its code says" }]} />
+    ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
+  </div>`;
+}
+// game_sounds (PAD-1971): all | none | the channels heard; the mode's own sounds always play
+const GAME_SOUNDS = [["fx", "Effects"], ["speech", "Speech"], ["fanfare", "Fanfares"]];
+function GameSounds({ k, value }) {
+  const v = (value || "all").trim();
+  const on = new Set(v === "all" ? GAME_SOUNDS.map((g) => g[0]) : v === "none" ? [] : words(v).map((w) => w.replace(/^effects$/, "fx").replace(/^fanfares$/, "fanfare")));
+  const flip = (w) => {
+    const next = GAME_SOUNDS.map((g) => g[0]).filter((x) => (x === w ? !on.has(x) : on.has(x)));
+    set(k, next.length === GAME_SOUNDS.length ? "" : next.length ? next.join(" ") : "none");
+  };
+  return html`<div class="row nw jjpm-parts" ...${tip("Untick the game's own sounds that should stay quiet while this mode runs. Its own music and sounds always play.")}>
+    ${GAME_SOUNDS.map(([w, label]) => html`<label class="row nw small" style="gap:4px" key=${w}>
+      <input type="checkbox" checked=${on.has(w)} onChange=${() => flip(w)} />${label}</label>`)}
+  </div>`;
 }
 // coil_hold_on: shots | start | switches; "switches of its own" stays picked while none is chosen yet
 function HoldOn({ k, value, names }) {
@@ -212,7 +244,7 @@ function HoldOn({ k, value, names }) {
     ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
   </div>`;
 }
-const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on"]);
+const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on", "multiball_on", "game_sounds"]);
 // PAD-1508: keys given on several lines (one rule a line), and what a line looks like
 const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
   screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",

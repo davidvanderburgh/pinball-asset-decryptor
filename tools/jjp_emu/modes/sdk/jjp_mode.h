@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 5        /* 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 6        /* 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -82,6 +82,13 @@ void jm_lamp_off(const char *name);     /* back to the game */
 int jm_coil(const char *name, int ms);  /* pulse a coil the form may fire (0 ms = its own pulse) */
 int jm_multiball(int balls, int ball_save_seconds);
 int jm_ball_save(int seconds);
+/* -- a clean choreography (API 6, PAD-1971) ------------------------------------ */
+void jm_game_sounds(const char *which); /* the game's own sounds heard from now on: "all", "none", or the channels heard
+                                           ("fx", "speech", "fanfare": "fx" = effects only); "" = the form's game_sounds.
+                                           Its own sounds and music always play.  Its end puts the game's back. */
+int jm_hold_ball(int on);               /* 1: no ball moves (every kick the game asks for waits, the launch button does
+                                           nothing, the ball search waits); 0: the ball goes on.  hold_ball = yes holds it
+                                           from the start; its end lets go.  Serve a code multiball after letting go. */
 /* -- the game's own modes, this game (PAD-1512) -------------------------------- */
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */

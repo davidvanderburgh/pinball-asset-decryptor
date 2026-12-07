@@ -659,8 +659,11 @@ def restart_wsl_for_update(platform=None):
     default = wsl_disk.default_distro_name()
     if default:
         ours.add(default.casefold())
-    by_hand = ("If the emulator's game window has no picture after the "
-               "update, press Restart WSL… on the Emulate tab.")
+    # Only the Stern Emulate tabs (and VPX) have Restart WSL…; this note
+    # covers every emulator, so it names the button by where it is (PAD-1966).
+    by_hand = ("If an emulator's game window has no picture after the "
+               "update, restart WSL: the Stern Emulate tab's Restart WSL… "
+               "button does it, and so does restarting Windows.")
     others = [n for n in running if n.casefold() not in ours]
     if others:
         return ("Left WSL running for the update, because %s %s running in "

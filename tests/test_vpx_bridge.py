@@ -5064,11 +5064,13 @@ def test_visual_pinball_10_9_builds_are_found_and_started(tmp_path, monkeypatch)
     assert vs.open_table("Foo (PAD).vpx") == "ok"
     assert opened == [[str(vp / "VPinballX_BGFX64.exe"), "-play", str(vp / "tables" / "Foo (PAD).vpx")]]
     # 10.9 reads controllers through SDL: no DirectX runtime needed
+    real_platform = vs.sys.platform
     monkeypatch.setattr(vs.sys, "platform", "win32")
     (tmp_path / "win" / "System32").mkdir(parents=True)          # no xinput1_3.dll there
     monkeypatch.setenv("SystemRoot", str(tmp_path / "win"))
     assert vs.missing_directx(str(vp)) == ""
     assert vs.missing_directx(str(gl)) == vs.NO_DIRECTX          # version unknown: checked as before
+    monkeypatch.setattr(vs.sys, "platform", real_platform)  # state() reads the Windows API only on Windows
     # the tab names the build
     monkeypatch.setattr(vs, "controller_registered", lambda: False)
     got = vs.state()

@@ -2254,9 +2254,12 @@ class DecryptionPipeline:
         # Skip tool checks if Docker container isn't running yet —
         # tools are inside the container and can't be queried from the host.
         from .executor import DockerExecutor
+        started = True
         if isinstance(self.executor, DockerExecutor) and \
                 not self.executor._container_running:
             self.log("  (tools available inside Docker container)", "info")
+        elif not self._diag_linux_started():
+            started = False
         else:
             tools = [
                 ("xorriso", "xorriso --version 2>&1 | head -1"),
@@ -2281,7 +2284,7 @@ class DecryptionPipeline:
         try:
             out = self.executor.run(
                 "df -h /tmp 2>/dev/null | tail -1",
-                timeout=5).strip()
+                timeout=5).strip() if started else ""
             if out:
                 parts = out.split()
                 free = parts[3] if len(parts) >= 4 else out
@@ -2290,6 +2293,27 @@ class DecryptionPipeline:
             pass
 
         self.log("--------------------------", "info")
+
+    def _diag_linux_started(self):
+        """True when the executor's Linux runs a command.  When it does not,
+        say so in ONE line and skip the tool list: every tool used to read
+        "NOT FOUND" after a 5 s timeout each, on a Linux that never started
+        (PAD-1966: a stuck WSL, with every tool in place)."""
+        from .executor import WslExecutor
+        if not isinstance(self.executor, WslExecutor):
+            return True
+        try:
+            self.executor.run("echo ok", timeout=15)
+            return True
+        except Exception as e:
+            from ...core import runtime, wsl_rescue
+            err = getattr(e, "output", None) or str(e)
+            name = runtime.wsl_distro() or "WSL's Linux"
+            why = (("WSL is stuck: %s" % wsl_rescue.stuck_reason(err))
+                   if wsl_rescue.is_stuck(err) else wsl_rescue.first_line(err))
+            self.log(f"  Tools: not checked, {name} did not start"
+                     f"{' (%s)' % why if why else ''}.", "info")
+            return False
 
     def _is_iso(self):
         """Check if the input file is an ISO image."""
@@ -3008,11 +3032,9 @@ class DecryptionPipeline:
             return
         state, detail = remote_key.release(self._remote_run, remote,
                                            "extract")
-        if state == "kept":
-            self.log("Network dongle left attached: still in use (%s)."
-                     % detail, "info")
-        elif state == "detached":
-            self.log("Network dongle handed back to the key server.", "info")
+        self.log(remote_key.release_text(state, detail, remote),
+                 "info" if state in ("detached", "kept", "gone")
+                 else "warning")
 
     def _detach_dongle(self):
         """Cleanup: the local key goes back to Windows; a network key only
@@ -5737,9 +5759,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
                 details = "\n".join(f"  {n}: {m}" for n, m in missing if m)
                 raise PipelineError("Extract",
                     f"Missing prerequisites: {names}\n"
-                    f"{details}\n\n"
-                    "Click 'Install Missing' on the main screen to install "
-                    "them, or install manually and restart the app.")
+                    f"{details}" + _install_missing_tail(missing))
 
             # Verify both paths are accessible from the executor
             for label, path in [("Game image", self.image_path),
@@ -6239,9 +6259,7 @@ class StandaloneModPipeline(ModPipeline):
                 details = "\n".join(f"  {n}: {m}" for n, m in missing if m)
                 raise PipelineError("Scan",
                     f"Missing prerequisites: {names}\n"
-                    f"{details}\n\n"
-                    "Click 'Install Missing' on the main screen to install "
-                    "them, or install manually and restart the app.")
+                    f"{details}" + _install_missing_tail(missing))
 
             # Verify both paths are accessible from the executor
             for label, path in [("Game image", self.image_path),
@@ -11129,6 +11147,16 @@ def _mod_blocking_prereqs(executor, prereq_results):
             if not passed and name not in optional]
 
 
+def _install_missing_tail(missing):
+    """The line under a "Missing prerequisites" list.  Left out when every
+    row already says what to do (PAD-1966: "install them" under a WSL that
+    only needed restarting read as "reinstall it")."""
+    if all("Install Missing" in (msg or "") for _name, msg in missing):
+        return ""
+    return ("\n\nClick 'Install Missing' above the tabs to install them, or "
+            "install them yourself and restart the app.")
+
+
 def check_prerequisites(executor, standalone=False):
     """Check all prerequisites. Returns list of (name, passed, message) tuples."""
     import sys as _sys
@@ -11151,16 +11179,16 @@ def check_prerequisites(executor, standalone=False):
         # actually needs, the same string the Stern write path uses (PAD-13).
         try:
             executor.run("echo ok", timeout=15)
-            reachable = True
-        except Exception:
-            reachable = False
+            reachable, why = True, ""
+        except Exception as e:
+            reachable, why = False, e
         if not reachable:
             # Nothing ran, so nothing below can be asked: every tool row
             # would come back "Not installed. Run: apt install ..." for a
             # Linux that never started (PAD-1564 got three of them over a
             # Virtual Machine Platform that was switched off).
             from ...core.executor import wsl_unavailable_text
-            results.append(("WSL2", False, wsl_unavailable_text()))
+            results.append(("WSL2", False, wsl_unavailable_text(why)))
             return results
         else:
             reason = loop_unavailable_reason(executor, "game image")

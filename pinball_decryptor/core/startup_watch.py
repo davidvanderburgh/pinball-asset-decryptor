@@ -81,10 +81,11 @@ def wsl_stuck(run=_run, timeout=WSL_ANSWER_S):
     return False
 
 
-def restart_wsl(run=_run, say=lambda text: None):
+def restart_wsl(run=_run, say=lambda text: None, who="Start-up"):
     """Shut WSL down however it will go: a plain shutdown, then a forced one,
     then ending its service (the app runs as Administrator, which that
-    needs).  True once one of them worked."""
+    needs).  True once one of them worked.  *who* starts each log line
+    (Install Missing uses this too, PAD-1966)."""
     steps = (
         ("shutting WSL down", ["wsl.exe", "--shutdown"], 30),
         ("WSL did not shut down; forcing it",
@@ -93,19 +94,20 @@ def restart_wsl(run=_run, say=lambda text: None):
          ["taskkill", "/f", "/im", "wslservice.exe"], 15),
     )
     for what, argv, timeout in steps:
-        say("Start-up: %s." % what)
+        say("%s: %s." % (who, what))
         try:
             out = run(argv, timeout)
         except subprocess.TimeoutExpired:
             continue
         except (OSError, subprocess.SubprocessError) as e:
-            say("Start-up: that did not run (%s)." % e)
+            say("%s: that did not run (%s)." % (who, e))
             continue
         if out.returncode == 0:
-            say("Start-up: WSL is down; it starts again by itself when the "
-                "app needs it.")
+            say("%s: WSL is down; it starts again by itself when the "
+                "app needs it." % who)
             return True
-    say("Start-up: WSL could not be restarted. Restarting Windows clears it.")
+    if who == "Start-up":
+        say("Start-up: WSL could not be restarted. Restarting Windows clears it.")
     return False
 
 

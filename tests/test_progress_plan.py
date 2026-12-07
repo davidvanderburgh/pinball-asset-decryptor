@@ -354,6 +354,129 @@ def test_a_step_with_no_time_yet_creeps_on_its_guess(tmp_path):
     p.close()
 
 
+def test_a_pipeline_run_inside_another_keeps_plain_progress(tmp_path, monkeypatch):
+    """PR #74 review: the flash's "keep my network settings" Write runs inside the flash (its ``_run`` called
+    directly), so a plan's watchdog would outlive a failure there and its times would pass for a whole Write's."""
+    monkeypatch.setenv("PAD_PROGRESS_TIMES", str(tmp_path / "t.json"))
+    bars = []
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda d, t, w="": bars.append((d, t)), lambda *a: None)
+    pipe.plan_progress = False
+    assert pipe.plan_phases("k", [("A", 1), ("B", 1)]) is None
+    assert pipe._phase_plan is None
+    pipe._set_phase(0)
+    pipe._progress(5, 10)
+    pipe._done(True, "fine")
+    assert bars == [(5, 10)]
+    assert PP.StepTimes().load() == {}
+
+
+def test_the_flash_runs_its_inner_write_without_a_plan():
+    import inspect
+    from pinball_decryptor.plugins.stern import pipeline as SP
+    src = inspect.getsource(SP.SternFlashImagePipeline)
+    assert "inner = SternWritePipeline(" in src and "inner.plan_progress = False" in src
+
+
+def test_the_step_line_has_one_tooltip():
+    """The step ETA has its own tooltip, so the line around it carries none (PAD-293: never two at once)."""
+    import os
+    js = open(os.path.join(os.path.dirname(PP.__file__), "..", "webui", "static", "js", "shell.js"),
+              encoding="utf-8").read()
+    assert '<div class="lstep">' in js and 'class="lstep" title' not in js
+
+
+def test_a_new_step_does_not_keep_the_last_steps_words():
+    """PR #74 review: on a real Extract the line under "Extract video" read "Reading image.bin · 0:02" for 5 s."""
+    clock = Clock()
+    said = []
+    plan = PP.ProgressPlan("k", [("0", "Locate", 1), ("1", "Extract video", 1)],
+                           lambda d, t, w="": said.append(w), times=None, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False)
+    ad.phase(0)
+    ad.progress(5, 10, "Reading image.bin")
+    ad.phase(1)
+    assert said[-1] == "Extract video"
+    clock.t += PP.QUIET_S + 1
+    ad.check_quiet()
+    assert said[-1].startswith("Extract video · ") and "image.bin" not in said[-1]
+    ad.phase(1)                                         # the same chip again keeps the words it has
+    ad.progress(1, 10, "Extracting video 1/658")
+    ad.phase(1)
+    assert "Extracting video 1/658" in said[-1]
+    ad.stop()
+
+
+def _audio_run(times, clock, banks):
+    """One run of a two-step plan whose second step is the Stern "Decode audio": sounds counted as 15-100 of an
+    old bar, planned to fill 30% of the step, then (when *banks*) music banks counting 0-100 again."""
+    plan = PP.ProgressPlan("k", [("0", "Images", 1), ("1", "Decode audio", 1)], lambda *a: None, times=times,
+                           clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={1: (0.15, 1.0, 0.3)})
+    ad.phase(0)
+    clock.t += 10
+    ad.phase(1)
+    seen = []
+    for i in range(0, 101, 10):                         # the sounds: 10 s
+        clock.t += 1
+        ad.progress(15 + int(i * 0.85), 100, "Decoding sound")
+        seen.append(plan._step_frac)
+    if banks:
+        for i in range(10, 101, 10):                    # the banks: 30 s
+            clock.t += 3
+            ad.progress(i, 100, "Decoding music bank")
+    ad.stop()
+    plan.finish(record=True)
+    return seen
+
+
+def test_the_first_jobs_share_of_a_step_is_learned(tmp_path):
+    """PR #74 review: a stock Godzilla LE has no music banks, so its sounds are all of "Decode audio"; held to the
+    planned 30% the bar leapt at the step's end and the step's time-left read five times too long."""
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    first = _audio_run(times, clock, banks=False)
+    assert abs(first[-1] - 0.3) < 0.01                  # no times yet: the planned 30%
+    assert times.seconds("k")["1.first"] == 1.0
+    second = _audio_run(times, clock, banks=False)
+    assert abs(second[-1] - PP.FIRST_ROOM_CAP) < 0.01   # learned: the sounds fill the step, short of its very end
+    times = PP.StepTimes(str(tmp_path / "banks.json"))
+    _audio_run(times, clock, banks=True)
+    assert 0.2 < times.seconds("k")["1.first"] < 0.35   # 10 s of sounds in a 40 s step
+
+
+def test_a_second_job_that_only_talks_still_leaves_the_first_its_share(tmp_path):
+    """On a real Extract "Extract images" counts its pictures (13-15 of the old bar) in 2 s, then names 897 textures
+    and 194 Radium pictures for 40 s with the count standing at 15: the first job is the 2 s, not the step."""
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    plan = PP.ProgressPlan("k", [("0", "Extract images", 1)], lambda *a: None, times=times, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={0: (0.13, 0.15, 0.3)})
+    ad.phase(0)
+    for i in (13, 14, 15):
+        clock.t += 1
+        ad.progress(i, 100, "Extracting image")
+    for n in range(40):
+        clock.t += 1
+        ad.progress(15, 100, "Texture %d/897" % n)
+        ad.check_quiet()
+    ad.stop()
+    plan.finish(record=True)
+    assert times.seconds("k")["0.first"] < 0.1
+
+
+def test_a_failed_run_keeps_no_first_job_share(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    plan = PP.ProgressPlan("k", [("0", "Decode audio", 1)], lambda *a: None, times=times, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={0: (0.15, 1.0, 0.3)})
+    ad.phase(0)
+    clock.t += 5
+    ad.progress(50, 100)
+    ad.stop()
+    plan.close()
+    assert times.load() == {}
+
+
 class _Store:
     def __init__(self):
         self.ns = {}

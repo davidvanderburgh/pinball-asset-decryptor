@@ -276,6 +276,12 @@ static int vm_load_files(pm_t *m)
 static struct { uintptr_t *vt; int slot; uintptr_t orig; } vm_kvts[VMJ_HOLDERS];
 static int vm_nkvts;
 static long vm_kick_gate(void *self, int n);
+/* PAD-1971: a mode's held ball (hold_ball, jm_hold_ball), on the same kick gates: see "a held ball" below */
+static struct {
+    int on; pm_t *m; long since, last_search; int act_si; unsigned presses;
+    int nkept; struct { void *o; int n; } kept[VMJ_HOLDERS];
+} hb = { .act_si = -1 };
+static void hb_keep(void *self, int n);
 static int vm_sym_is(const void *p, const char *pre, char *out, size_t n)
 {
     Dl_info di;
@@ -350,6 +356,7 @@ static long vm_kick_gate(void *self, int n)
     uintptr_t *vt = *(uintptr_t **)self;
     uintptr_t orig = 0;
     for (int k = 0; k < vm_nkvts; k++) if (vm_kvts[k].vt == vt) { orig = vm_kvts[k].orig; break; }
+    if (hb.on) { hb_keep(self, n); return 1; }          /* PAD-1971: no ball moves */
     if (vmp.on && vmp.holder == self) {
         vmp.kicks_kept++;
         if (n > vmp.kick_n) vmp.kick_n = n;
@@ -366,21 +373,36 @@ static void vm_kick_now(void *self, int n)
 }
 
 static void vm_tilt_hook(int arg);
+/* the ball places and their kick gates: for a video mode's play, and a mode's held ball (PAD-1971) */
+static int hb_installed;
+static void hb_install(void)
+{
+    if (hb_installed) return;
+    hb_installed = 1;
+    vm_search_pause = (void (*)(void))sym("_Z29ball_search_pause_ball_searchv");
+    vm_bh_hold = (void (*)(void *))sym("_ZN10BallHolder4holdEv");
+    vm_bh_release = (void (*)(void *))sym("_ZN10BallHolder7releaseEv");
+    void *vt = sym("_ZTV10BallHolder");
+    vm_bh_vt = vt ? (uintptr_t)vt + 16 : 0;
+    walk_dynsym(cb_holders);
+    char hl[700] = ""; size_t o = 0;
+    for (int i = 0; i < vm_nholders && o < sizeof hl - 80; i++)
+        if (vm_holders[i].kicker)
+            o += (size_t)snprintf(hl + o, sizeof hl - o, "%s%s (%s, %s)", o ? ", " : "", vm_holders[i].name,
+                                  *vm_holders[i].sw ? vm_holders[i].sw : "no switch found", *vm_holders[i].coil ? vm_holders[i].coil : "no coil found");
+    lg("ball places: %d, %d kick gate(s), ball search pause %s; the kickers: %s", vm_nholders, vm_nkvts,
+       vm_search_pause ? "yes" : "MISSING", *hl ? hl : "none");
+}
 static void vm_install(void)
 {
     if (!nvmodes) return;
     vm_flip_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
     vm_flip_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
     vm_flippers_active = (void (*)(int))sym("_Z20jjpe_flippers_activeb");
-    vm_search_pause = (void (*)(void))sym("_Z29ball_search_pause_ball_searchv");
-    vm_bh_hold = (void (*)(void *))sym("_ZN10BallHolder4holdEv");
-    vm_bh_release = (void (*)(void *))sym("_ZN10BallHolder7releaseEv");
     vm_clone = sym("al_clone_bitmap");
     vm_hold_drawing = (void (*)(int))sym("al_hold_bitmap_drawing");
     vm_draw_region = gs_real("al_draw_tinted_scaled_rotated_bitmap_region");
-    void *vt = sym("_ZTV10BallHolder");
-    vm_bh_vt = vt ? (uintptr_t)vt + 16 : 0;
-    walk_dynsym(cb_holders);
+    hb_install();
     for (int i = 0; i < npm; i++) {
         vmode_t *v = vm_of(&pms[i]);
         if (!v) continue;
@@ -769,6 +791,10 @@ static void vm_watch(void)
 /* the third button's switch dispatch (its wrapper): while a play is on, the play's and not the game's */
 static int vm_swallow(int si, unsigned a)
 {
+    if (hb.on && si == hb.act_si) {           /* PAD-1971: a held ball: its launch button is the mode's */
+        if (++hb.presses <= 8) lg("\"%s\": %s pressed while the ball is held: not the game's (dispatch %u)", hb.m->name, wsw[si].name, a);
+        return 1;
+    }
     if (si != vmp.act_si || !vmp.on || vmp.waiting) return 0;
     vmp.act_calls++;
     if (vmp.edges) vmp.act_down = !vmp.act_down;     /* a press, then its release, then the next press... */
@@ -1217,4 +1243,65 @@ JMAPI int jm_video_playing(void)           /* 1 while its play is on the screen 
 {
     pm_t *m = jm("jm_video_playing");
     return m && vm_playing(m);
+}
+
+/* ---- a held ball (PAD-1971) -----------------------------------------------------
+ * hold_ball / jm_hold_ball: no ball moves while a mode's opening plays.  Every kick
+ * the game asks of a ball device (the kick gates: its scoop, its trough, its auto
+ * launcher, whatever kicks on the title) is kept; its launch button is the mode's,
+ * not dispatched to the game; the ball search waits.  Letting go makes the kicks
+ * kept, once each, in the order the game asked for them.  The mode's end, a pause
+ * (a game mode has the floor), the ball's end and HOLD_MAX_S let go too. */
+static const char *hb_name(void *o)
+{
+    for (int i = 0; i < vm_nholders; i++) if (vm_holders[i].o == o) return vm_holders[i].name;
+    return "a ball device";
+}
+static void hb_keep(void *self, int n)
+{
+    int k;
+    for (k = 0; k < hb.nkept && hb.kept[k].o != self; k++) {}
+    if (k == hb.nkept) {
+        if (k >= VMJ_HOLDERS) return;
+        hb.kept[k].o = self; hb.kept[k].n = n; hb.nkept++;
+        lg("\"%s\": the game asked %s to kick (%d): kept while the ball is held", hb.m->name, hb_name(self), n);
+    } else if (n > hb.kept[k].n) hb.kept[k].n = n;
+}
+static void hold_ball(pm_t *m, int on, const char *why)
+{
+    if (on) {
+        if (!hb_installed || !vm_nkvts) {
+            lg("\"%s\": the ball is NOT held (%s): no ball device's kick can be kept on this title", m->name, why);
+            return;
+        }
+        if (hb.on) { hb.m = m; return; }
+        hb.m = m; hb.since = hb.last_search = now_ms(); hb.presses = 0; hb.nkept = 0;
+        __atomic_store_n(&hb.on, 1, __ATOMIC_SEQ_CST);
+        if (vm_search_pause) vm_search_pause();
+        lg("\"%s\": BALL HELD (%s): every kick the game asks for is kept, %s is the mode's, the ball search waits; %d ball(s) in play",
+           m->name, why, hb.act_si >= 0 ? wsw[hb.act_si].name : "no launch button", balls_in_play ? balls_in_play() : -1);
+        return;
+    }
+    if (!hb.on || hb.m != m) return;
+    __atomic_store_n(&hb.on, 0, __ATOMIC_SEQ_CST);
+    char made[400] = ""; size_t o = 0;
+    for (int k = 0; k < hb.nkept; k++) {
+        vm_kick_now(hb.kept[k].o, hb.kept[k].n > 0 ? hb.kept[k].n : 1);
+        if (o < sizeof made - 70) o += (size_t)snprintf(made + o, sizeof made - o, "%s%s", k ? ", " : "", hb_name(hb.kept[k].o));
+    }
+    lg("\"%s\": BALL GOES ON (%s) after %ld ms: %d kick(s) kept made now%s%s; the launch button pressed %u time(s) while held; %d ball(s) in play",
+       m->name, why, now_ms() - hb.since, hb.nkept, o ? ": " : "", made, hb.presses, balls_in_play ? balls_in_play() : -1);
+    hb.nkept = 0;
+}
+/* starts_tick (the game's proc thread, mu held) */
+static void hb_tick(void)
+{
+    if (!hb.on) return;
+    pm_t *m = hb.m;
+    long t = now_ms();
+    if (!in_game()) { hold_ball(m, 0, "the ball is over"); return; }
+    if (!running(m) || m->want_end) { hold_ball(m, 0, "its end"); return; }
+    if (m->paused) { hold_ball(m, 0, "a game mode has the floor"); return; }
+    if (t - hb.since > HOLD_MAX_S * 1000L) { hold_ball(m, 0, "held its longest"); return; }
+    if (t - hb.last_search >= 2000) { hb.last_search = t; if (vm_search_pause) vm_search_pause(); }
 }

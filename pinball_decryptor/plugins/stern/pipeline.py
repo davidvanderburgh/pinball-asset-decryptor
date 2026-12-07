@@ -1089,6 +1089,7 @@ class SternFlashImagePipeline(BasePipeline):
                       % network_keep.said(self.network_from), "info")
             inner = SternWritePipeline(self.image_path, folder, out, self._log, lambda *a, **k: None,
                                        self._progress, lambda *a, **k: None)
+            inner.plan_progress = False                 # it is part of this flash's bar, not a Write of its own
             self._inner = inner
             # PAD-1626: the flash writes the image it was given as it is: the Write tab's SD card size (and
             # "as small as it can be") is for the project's own build, and a multi-boot card refuses one

@@ -306,6 +306,37 @@ def test_a_failed_pipeline_keeps_no_times(tmp_path, monkeypatch):
     assert PP.StepTimes().load() == {}
 
 
+def test_a_pipeline_run_inside_another_keeps_plain_progress(tmp_path, monkeypatch):
+    """PR #74 review: the flash's "keep my network settings" Write runs inside the flash (its ``_run`` called
+    directly), so a plan's watchdog would outlive a failure there and its times would pass for a whole Write's."""
+    monkeypatch.setenv("PAD_PROGRESS_TIMES", str(tmp_path / "t.json"))
+    bars = []
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda d, t, w="": bars.append((d, t)), lambda *a: None)
+    pipe.plan_progress = False
+    assert pipe.plan_phases("k", [("A", 1), ("B", 1)]) is None
+    assert pipe._phase_plan is None
+    pipe._set_phase(0)
+    pipe._progress(5, 10)
+    pipe._done(True, "fine")
+    assert bars == [(5, 10)]
+    assert PP.StepTimes().load() == {}
+
+
+def test_the_flash_runs_its_inner_write_without_a_plan():
+    import inspect
+    from pinball_decryptor.plugins.stern import pipeline as SP
+    src = inspect.getsource(SP.SternFlashImagePipeline)
+    assert "inner = SternWritePipeline(" in src and "inner.plan_progress = False" in src
+
+
+def test_the_step_line_has_one_tooltip():
+    """The step ETA has its own tooltip, so the line around it carries none (PAD-293: never two at once)."""
+    import os
+    js = open(os.path.join(os.path.dirname(PP.__file__), "..", "webui", "static", "js", "shell.js"),
+              encoding="utf-8").read()
+    assert '<div class="lstep">' in js and 'class="lstep" title' not in js
+
+
 class _Store:
     def __init__(self):
         self.ns = {}

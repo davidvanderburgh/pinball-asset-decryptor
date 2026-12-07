@@ -641,12 +641,12 @@ function ProgressStrip({ shell }) {
         : !planned && stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(stepEta)}</span>` : null}
       ${f.started ? html`<span class="elapsed" title="Time since this run started"><${Elapsed} started=${f.started} /> elapsed</span>` : null}
     </div>
-    ${planned && running ? html`<div class="lstep" title=${f.status || ""}>
+    ${planned && running ? html`<div class="lstep">
       <span class="lstep-no mono">Step ${f.step_no} of ${f.step_of}</span>
       <span class="lstep-name">${f.step_label}</span>
       ${f.step_pct != null ? html`<span class="lstep-pct mono">${f.step_pct}%</span>` : null}
       ${stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">step ETA ${fmtClock(stepEta)}</span>` : null}
-      <span class="lstep-words">${f.status || ""}</span>
+      <span class="lstep-words" title=${f.status || undefined}>${f.status || ""}</span>
     </div>` : null}
   </div>`;
 }

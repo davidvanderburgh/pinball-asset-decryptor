@@ -30,6 +30,10 @@ class BasePipeline:
         # bar (core/progress_plan.py).  None until the App wires it via ``set_step_cb``.
         self._step_cb = None
         self._phase_plan = None
+        # PR #74 review: False for a pipeline another one runs inside itself (the flash's "keep my network settings"
+        # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
+        # times would be kept as a whole Write's): it then reports plain progress, as before plans
+        self.plan_progress = True
         # Active progress "band" — a [lo, hi] sub-range of 0..100 that
         # phase-local progress is mapped into, so a multi-phase pipeline
         # drives ONE monotonic 0→100 bar instead of resetting each phase.
@@ -83,7 +87,10 @@ class BasePipeline:
         the bar covers the whole run and never goes back, "step N of M" shows under it, a step that goes quiet keeps
         moving, and each step's time is kept for the next run.  *steps* is ``[(chip label, share), ...]`` in chip
         order, or ``(chip label, share, (lo, hi))`` for a chip whose code counts a slice of one old 0-100 bar.  Call it
-        first thing in ``_run``: it takes over ``self._progress``, :meth:`_set_phase` and the end."""
+        first thing in ``_run``: it takes over ``self._progress``, :meth:`_set_phase` and the end.  None, and nothing
+        taken over, when :attr:`plan_progress` is off."""
+        if not self.plan_progress:
+            return None
         from .progress_plan import PhaseAdapter
         plan = self.progress_plan(kind, [(str(i), s[0], s[1]) for i, s in enumerate(steps)], times=times)
         ranges = {i: s[2] for i, s in enumerate(steps) if len(s) > 2 and s[2]}

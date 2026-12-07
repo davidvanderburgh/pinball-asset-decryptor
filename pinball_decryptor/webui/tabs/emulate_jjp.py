@@ -407,7 +407,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         """Attach the network key under this tab's lease and wait until WSL
         sees it.  True when it is there."""
         try:
-            subprocess.run(["wsl.exe", "-e", "true"], timeout=60,
+            subprocess.run(jjp.remote_head() + ["--", "true"], timeout=60,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=_rig.CREATE_FLAGS)
         except Exception:                                  # noqa: BLE001
@@ -469,11 +469,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         if remote is None:
             return
         state, detail = remote_key.release(jjp.remote_run, remote, "emulate")
-        if state == "detached":
-            self._log("JJP: security key handed back to the key server.")
-        elif state == "kept":
-            self._log("JJP: security key left attached: still in use (%s)."
-                      % detail)
+        self._log("JJP: " + remote_key.release_text(state, detail, remote))
 
     def _release_remote_async(self):
         if self._remote_lease is None:
@@ -841,7 +837,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                       "https://github.com/dorssel/usbipd-win")
             return False
         try:
-            subprocess.run(["wsl.exe", "-e", "true"], timeout=60,
+            subprocess.run(jjp.remote_head() + ["--", "true"], timeout=60,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            creationflags=_rig.CREATE_FLAGS)
         except Exception:                                  # noqa: BLE001

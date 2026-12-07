@@ -307,16 +307,58 @@ def key_on_pc():
     return HASP_VID_PID in out.stdout.decode("utf-8", "replace").lower()
 
 
+#: The WSL head the network key's commands last ran under (PAD-1970).
+_REMOTE_HEAD = {"head": None}
+
+
+def _fresh_remote_head():
+    """The app's distro (core/runtime.py), asked honestly: a cold status
+    cache answers "the machine's default" on an interface thread, and a
+    release sent there is a release in another Linux than the attach."""
+    from ..core import runtime
+    if runtime.known_state() is None:
+        runtime.status(refresh=True)
+    return runtime.wsl_head(root=True)
+
+
+def remote_head():
+    """``wsl.exe -d X -u root`` for the network key's commands: the one the
+    attach ran under, kept for its probes and its release, so all of them go
+    to the same Linux (PAD-1970).  Before the first, the app's distro."""
+    return list(_REMOTE_HEAD["head"] or _fresh_remote_head())
+
+
 def remote_run(cmd, timeout=90):
     """Run a bash command as root in the app's WSL, as the extract does
-    (core/runtime.py's distro), and return what it printed.  The network
-    key's attachments are recorded per distro, so both use the same one."""
-    from ..core import runtime
-    out = subprocess.run(runtime.wsl_head(root=True) + ["--", "bash", "-c",
-                                                         cmd],
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         timeout=timeout, creationflags=_rig.CREATE_FLAGS)
-    return out.stdout.decode("utf-8", "replace")
+    (core/runtime.py's distro), and return what it printed.
+
+    Every call goes to the distro the last one that answered used, so the
+    attach, the probes and the release run in the same Linux.  Only when
+    that distro does not answer (it would not start: PAD-1970 saw
+    PAD-Runtime time out while Ubuntu ran) is the app's distro asked again;
+    the script finds the attachment from either, through the kernel's own
+    state."""
+    def run(head):
+        try:
+            out = subprocess.run(head + ["--", "bash", "-c", cmd],
+                                 stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=timeout,
+                                 creationflags=_rig.CREATE_FLAGS)
+        except subprocess.TimeoutExpired as exc:
+            return (exc.output or b"").decode("utf-8", "replace")
+        return out.stdout.decode("utf-8", "replace")
+
+    head = remote_head()
+    out = run(head)
+    if "RESULT " not in out and _REMOTE_HEAD["head"] is not None:
+        from ..core import runtime
+        runtime.invalidate()
+        fresh = _fresh_remote_head()
+        if fresh != head:
+            head, out = fresh, run(fresh)
+    if "RESULT " in out:
+        _REMOTE_HEAD["head"] = head
+    return out
 
 
 #: (headline, hint) for what the key server said about a key this rig cannot
@@ -439,8 +481,10 @@ def remote_run_would_boot():
     key is asked about from Windows instead (PAD-1965)."""
     from ..core import runtime
     try:
-        return _wsl_up.cmd_would_boot(runtime.wsl_head(root=True)
-                                      + ["--", "true"])
+        # the pinned head when there is one; asking the runtime honestly
+        # here could itself wake WSL, which is what this question avoids
+        head = _REMOTE_HEAD["head"] or runtime.wsl_head(root=True)
+        return _wsl_up.cmd_would_boot(list(head) + ["--", "true"])
     except Exception:                                      # noqa: BLE001
         return False
 

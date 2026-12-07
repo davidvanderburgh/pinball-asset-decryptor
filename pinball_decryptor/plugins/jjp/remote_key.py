@@ -217,6 +217,89 @@ set -u
 VERB=$1; U=$2; HOST=$3; PORT=$4; BUSID=$5; TAG=${6:-}
 if [ -z "$U" ] || [ ! -x "$U" ]; then U=$(command -v usbip 2>/dev/null); fi
 [ -n "$U" ] || { echo "RESULT noclient"; exit 0; }
+LEASES=/mnt/wsl/pad-remotekey
+[ -d /mnt/wsl ] || LEASES=/run/pad-remotekey
+LEASES=${PAD_REMOTEKEY_LEASES:-$LEASES}
+VHCI=${PAD_VHCI_DIR:-/sys/devices/platform/vhci_hcd.0}
+USBDEV=${PAD_USB_DEVICES:-/sys/bus/usb/devices}
+NET=${PAD_PROC_NET:-/proc/net}
+port_of() {
+    "$U" port 2>/dev/null | awk -v want="$WANT" '
+        /^Port [0-9]+:/ { p = $2; sub(":", "", p); p += 0 }
+        index($0, "-> " want) && $NF == want { print p; exit }'
+}
+vhci_line() {   # the kernel's status line of vhci port $1: hub port sta spd dev sockfd busid
+    cat "$VHCI"/status* 2>/dev/null | awk -v p="$1" '
+        ($1 == "hs" || $1 == "ss") && $2 + 0 == p + 0 { print; exit }'
+}
+in_use() {      # vhci port $1 holds a device (VDEV_ST_USED)
+    local l; l=$(vhci_line "$1"); set -- $l
+    [ "${3:-}" = 006 ]
+}
+used_ports() {
+    cat "$VHCI"/status* 2>/dev/null | awk '($1 == "hs" || $1 == "ss") && $3 == "006" { print $2 + 0 }'
+}
+key_ports() {   # vhci ports that hold a security key (0529:0001)
+    local p l
+    for p in $(used_ports); do
+        l=$(vhci_line "$p"); set -- $l
+        [ "$(cat "$USBDEV/${7:-none}/idVendor" 2>/dev/null):$(cat "$USBDEV/${7:-none}/idProduct" 2>/dev/null)" = 0529:0001 ] && echo "$p"
+    done
+}
+linked() {      # an open USB/IP connection to HOST:PORT (the kernel's socket)
+    local ip hex
+    case $HOST in
+        *[!0-9.]*) ip=$(getent ahostsv4 "$HOST" 2>/dev/null | awk '{ print $1; exit }') ;;
+        *) ip=$HOST ;;
+    esac
+    [ -n "$ip" ] || return 1
+    hex=$(echo "$ip" | awk -F. '{ printf "%02X%02X%02X%02X", $4, $3, $2, $1 }'):$(printf %04X "$PORT")
+    cat "$NET/tcp" "$NET/tcp6" 2>/dev/null | awk -v w="$hex" '
+        $4 == "01" && length($3) >= length(w) && substr($3, length($3) - length(w) + 1) == w { f = 1 }
+        END { exit !f }'
+}
+ours() {        # the vhci port holding this server's key, from any distro
+    local rp rd l n k
+    if [ -s "$REC" ]; then
+        read -r rp rd < "$REC"
+        l=$(vhci_line "$rp"); set -- $l
+        if [ "${3:-}" = 006 ] && [ "${5:-}" = "$rd" ]; then echo "$rp"; return; fi
+    fi
+    n=$(port_of); [ -n "$n" ] && { echo "$n"; return; }
+    # no record of it at all (attached by an older PAD, or by hand in another
+    # distro): the one key attached while a connection to the server is open
+    k=$(key_ports)
+    if [ -n "$k" ] && [ "$(printf '%s\n' "$k" | grep -c .)" = 1 ] && linked; then
+        echo "$k"
+    fi
+}
+recorded_busid() {     # the bus of our attachment from HOST:PORT, any distro
+    local r rp rd l b n=0 one=""
+    for r in "$LEASES/$HOST,$PORT,"*.vhci; do
+        [ -s "$r" ] || continue
+        read -r rp rd < "$r"; l=$(vhci_line "$rp"); set -- $l
+        if [ "${3:-}" = 006 ] && [ "${5:-}" = "$rd" ]; then
+            b=${r##*,}; echo "${b%.vhci}"; return
+        fi
+    done
+    for r in "$LEASES/$HOST,$PORT,"*; do
+        [ -d "$r" ] || continue; n=$((n + 1)); one=${r##*,}
+    done
+    [ "$n" = 1 ] && echo "$one"
+}
+detach() {      # free vhci port $1; usbip's way first, then the kernel's own
+    "$U" detach -p "$1" 2>&1 | grep -v 'usb.ids' | sed 's/^/usbip: /'
+    for _ in 1 2 3 4 5 6; do in_use "$1" || break; sleep 0.5; done
+    if in_use "$1"; then
+        # usbip cannot map a port another distro attached (no record here)
+        if [ -n "${PAD_VHCI_DETACH:-}" ]; then "$PAD_VHCI_DETACH" "$1"
+        else echo "$1" > "$VHCI/detach" 2>/dev/null; fi
+        for _ in 1 2 3 4 5 6 7 8 9 10; do in_use "$1" || break; sleep 0.5; done
+    fi
+    rm -f "/run/vhci_hcd/port$1" 2>/dev/null
+    ! in_use "$1"
+}
+
 attached_busid() {
     # the bus id of what is attached here from HOST:PORT already
     "$U" port 2>/dev/null | awk -v pre="usbip://$HOST:$PORT/" '
@@ -227,6 +310,7 @@ if [ -z "$BUSID" ]; then
     # no bus id: the server's one key (PAD-1416) - what is attached from it
     # already, else the only 0529:0001 it lists
     BUSID=$(attached_busid)
+    [ -n "$BUSID" ] || BUSID=$(recorded_busid)
     if [ -z "$BUSID" ] && [ "$VERB" != release ]; then
         OUT=$("$U" --tcp-port "$PORT" list -r "$HOST" 2>&1); RC=$?
         KEYS=$(printf '%s\n' "$OUT" | awk '/\(0529:0001\)/ { b = $1; sub(/:$/, "", b); print b }')
@@ -237,33 +321,37 @@ if [ -z "$BUSID" ]; then
             *) echo "RESULT several" $KEYS; exit 0 ;;
         esac
     fi
-    [ -n "$BUSID" ] || { echo "RESULT gone"; exit 0; }
+    if [ -z "$BUSID" ]; then
+        if [ -n "$(key_ports)" ] && linked; then
+            echo "RESULT unsure $(key_ports | tr '\n' ' ')"; exit 0
+        fi
+        echo "RESULT gone"; exit 0
+    fi
 fi
-LEASES=/mnt/wsl/pad-remotekey
-[ -d /mnt/wsl ] || LEASES=/run/pad-remotekey
-LEASES=${PAD_REMOTEKEY_LEASES:-$LEASES}
 L="$LEASES/$HOST,$PORT,$BUSID"
+# PAD-1970: which vhci port our attach took, and the remote device on it.
+# usbip's own record of an attachment (/run/vhci_hcd) is kept PER DISTRO,
+# but the attachment itself is kernel state every distro shares, as is
+# /mnt/wsl: so a release that runs in another distro than the attach finds
+# it through this, never answers "gone" and leaves the key in use.
+REC="$L.vhci"
 WANT="usbip://$HOST:$PORT/$BUSID"
-
-port_of() {
-    "$U" port 2>/dev/null | awk -v want="$WANT" '
-        /^Port [0-9]+:/ { p = $2; sub(":", "", p); p += 0 }
-        index($0, "-> " want) && $NF == want { print p; exit }'
-}
 
 case "$VERB" in
 attach)
     modprobe vhci_hcd 2>/dev/null
-    N=$(port_of)
+    N=$(ours)
     mkdir -p "$L"
     if [ -n "$N" ]; then
-        # already here: ours (a lease says so) or someone else's, which is
-        # then kept for good - we did not attach it, we never detach it
-        [ -n "$(ls -A "$L" 2>/dev/null)" ] || : > "$L/external"
+        # already here: ours (a lease or our record says so) or someone
+        # else's, which is then kept for good - we did not attach it, we
+        # never detach it
+        [ -n "$(ls -A "$L" 2>/dev/null)" ] || [ -s "$REC" ] || : > "$L/external"
         : > "$L/$TAG"
         echo "RESULT borrowed $N"; exit 0
     fi
-    rm -f "$L"/* 2>/dev/null        # leases of an attachment that is gone
+    rm -f "$L"/* "$REC" 2>/dev/null     # leases of an attachment that is gone
+    BEFORE=" $(used_ports | tr '\n' ' ')"
     OUT=$("$U" --tcp-port "$PORT" attach -r "$HOST" -b "$BUSID" 2>&1); RC=$?
     printf '%s\n' "$OUT" | grep -v 'usb.ids' | sed 's/^/usbip: /'
     if [ $RC -ne 0 ]; then
@@ -278,21 +366,40 @@ attach)
         exit 0
     fi
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        N=$(port_of); [ -n "$N" ] && break; sleep 0.5
+        N=$(port_of); [ -n "$N" ] && break
+        for p in $(used_ports); do
+            case "$BEFORE " in *" $p "*) ;; *) N=$p ;; esac
+        done
+        [ -n "$N" ] && break; sleep 0.5
     done
+    if [ -n "$N" ]; then
+        l=$(vhci_line "$N"); set -- $l
+        echo "$N ${5:-}" > "$REC"
+    fi
     : > "$L/$TAG"
     echo "RESULT attached ${N:-?}" ;;
 release)
     rm -f "$L/$TAG" 2>/dev/null
     LEFT=$(ls -A "$L" 2>/dev/null | tr '\n' ' ')
-    N=$(port_of)
-    if [ -z "$N" ]; then rm -rf "$L"; echo "RESULT gone"; exit 0; fi
+    N=$(ours)
+    if [ -z "$N" ]; then
+        if [ -n "$(key_ports)" ] && linked; then
+            # a key from this server is still attached, but which port is
+            # it cannot be told (several keys): never "gone", never detach
+            # a key that may be another's
+            echo "RESULT unsure $(key_ports | tr '\n' ' ')"; exit 0
+        fi
+        rm -rf "$L" "$REC"; echo "RESULT gone"; exit 0
+    fi
     if [ -n "$LEFT" ]; then echo "RESULT kept $LEFT"; exit 0; fi
-    "$U" detach -p "$N" 2>&1 | grep -v 'usb.ids' | sed 's/^/usbip: /'
-    rmdir "$L" 2>/dev/null
-    echo "RESULT detached $N" ;;
+    if detach "$N"; then
+        rm -rf "$L" "$REC"; echo "RESULT detached $N"
+    else
+        # still attached: the record stays so the next try finds it
+        rmdir "$L" 2>/dev/null; echo "RESULT stuck $N"
+    fi ;;
 probe)
-    N=$(port_of)
+    N=$(ours)
     [ -n "$N" ] && { echo "RESULT attached $N"; exit 0; }
     OUT=$("$U" --tcp-port "$PORT" list -r "$HOST" 2>&1); RC=$?
     if printf '%s\n' "$OUT" | grep -q "^ *$BUSID:"; then echo "RESULT offered"
@@ -380,12 +487,51 @@ def attach(run, remote, tag):
 
 def release(run, remote, tag):
     """Give back *tag*'s lease; the key is detached only if no one else holds
-    one.  Returns ("detached"|"kept"|"gone", detail).  Never raises."""
+    one.  Never raises.  Returns (state, detail), state one of
+
+    ``detached`` (detail: the vhci port), ``kept`` (the other leases),
+    ``gone`` (nothing from that server is attached), ``stuck`` (it would not
+    detach), ``unsure`` (a key from that server is attached but which one
+    cannot be told) or ``failed`` (WSL did not answer).  :func:`release_text`
+    says each in words."""
     try:
         res = _result(run(command("release", remote, tag)))
     except Exception as exc:                               # noqa: BLE001
         return "failed", str(exc)
     return res[0], " ".join(res[1:])
+
+
+#: who else holds the key, by lease name
+_HOLDERS = {"extract": "an extract", "emulate": "the emulator",
+            "external": "it was attached before PAD attached it"}
+
+
+def release_text(state, detail, remote):
+    """The log line for what :func:`release` answered (PAD-1970: every
+    outcome is said, so a key left in use never goes unmentioned)."""
+    what = describe(remote)
+    if state == "detached":
+        return ("Security key handed back to the key server (%s). It is "
+                "free for other PCs again." % what)
+    if state == "kept":
+        who = ", ".join(_HOLDERS.get(t, t) for t in detail.split())             or "something else"
+        return ("Security key left attached (%s): still in use (%s)."
+                % (what, who))
+    if state == "gone":
+        return ("Security key was already detached (%s), so there was "
+                "nothing to hand back." % what)
+    if state == "stuck":
+        return ("Security key would not detach (%s). The key server still "
+                "shows it in use by this PC. Restarting WSL (wsl --shutdown) "
+                "frees it." % what)
+    if state == "unsure":
+        return ("Security key left attached (%s): several keys are attached "
+                "and PAD could not tell which one is this server's. "
+                "Restarting WSL (wsl --shutdown) frees them." % what)
+    return ("Could not hand the security key back (%s): WSL did not answer%s. "
+            "If the key server still shows it in use by this PC, restarting "
+            "WSL (wsl --shutdown) frees it."
+            % (what, " (%s)" % detail if detail else ""))
 
 
 def probe(run, remote):

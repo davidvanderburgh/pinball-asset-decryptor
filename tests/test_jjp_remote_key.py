@@ -101,6 +101,12 @@ def test_the_command_rechecks_what_reaches_the_shell():
 # 1-4 and 1-5; 1-5 is "in use by another PC"; host "deadhost" never answers.
 FAKE = r'''
 S=$FAKE_STATE
+# the kernel's side (PAD-1970): vhci status, the USB device on each port
+setport() {    # port sta dev busid
+    awk -v n="$1" -v line="$(printf 'hs  %04d %03d 000 %s 000003 %s' "$1" "$2" "$3" "$4")" '
+        $1 == "hs" && $2 + 0 == n + 0 { print line; next } { print }' \
+        "$PAD_VHCI_DIR/status" > "$PAD_VHCI_DIR/st.new" && mv "$PAD_VHCI_DIR/st.new" "$PAD_VHCI_DIR/status"
+}
 case "$1" in --tcp-port) PORT=$2; shift 2;; *) PORT=3240;; esac
 case "$1" in
 port)
@@ -118,10 +124,20 @@ attach)
     [ "$BUS" = 1-5 ] && { echo "usbip: error: Attach Request for 1-5 failed - Device busy (exported)"; exit 1; }
     [ "$BUS" = 1-7 ] && { echo "usbip: error: Attach Request for 1-7 failed - Device Busy - exported"; exit 1; }
     [ "$BUS" = 1-4 ] || { echo "usbip: error: Attach Request for $BUS failed - Device not found"; exit 1; }
-    n=0; while [ -e "$S/port$n" ]; do n=$((n+1)); done
-    echo "usbip://$HOST:$PORT/$BUS" > "$S/port$n" ;;
+    n=$(awk '$1 == "hs" && $3 == "004" { print $2 + 0; exit }' "$PAD_VHCI_DIR/status")
+    echo "usbip://$HOST:$PORT/$BUS" > "$S/port$n"
+    setport "$n" 6 "0001000$((n + 4))" "3-$((n + 1))"
+    mkdir -p "$PAD_USB_DEVICES/3-$((n + 1))"
+    echo 0529 > "$PAD_USB_DEVICES/3-$((n + 1))/idVendor"
+    echo 0001 > "$PAD_USB_DEVICES/3-$((n + 1))/idProduct" ;;
 detach)
-    rm -f "$S/port$3"; echo "usbip: info: Port $3 is now detached!" ;;
+    # like usbipd-win's static client: a port with no record here is left be
+    [ -e "$S/port$3" ] || exit 0
+    rm -f "$S/port$3"; setport "$3" 4 00000000 0-0
+    echo "usbip: info: Port $3 is now detached!" ;;
+kernel-detach)
+    echo "$2" >> "$S/../sysfs-detach"
+    [ -e "$S/../stuck" ] || setport "$2" 4 00000000 0-0 ;;
 list)
     [ "$3" = deadhost ] && { echo "usbip: error: could not connect"; exit 1; }
     echo "Exportable USB devices"; echo " - $3"
@@ -155,17 +171,34 @@ def _posix(path):
 
 @pytest.fixture
 def sh(tmp_path):
-    """run(cmd) -> output, with the fake client and a private lease dir."""
+    """run(cmd) -> output, with the fake client, a fake kernel (vhci status,
+    USB ids, TCP table, sysfs detach) and a private lease dir."""
     head, wsl = _bash_head()
     client = tmp_path / "usbip"
     client.write_bytes(("#!/bin/bash\n" + FAKE).encode())
     client.chmod(0o755)
     state = tmp_path / "state"
     state.mkdir()
-    pre = "export PATH=/usr/bin:/bin FAKE_STATE=%s PAD_REMOTEKEY_LEASES=%s; " \
-        % (_posix(state), _posix(tmp_path / "leases"))
+    vhci = tmp_path / "vhci"
+    vhci.mkdir()
+    (vhci / "status").write_bytes(("hub port sta spd dev      sockfd local_busid\n" + "".join(
+        "hs  %04d 004 000 00000000 000000 0-0\n" % n for n in range(8))).encode())
+    (tmp_path / "usb").mkdir()
+    (tmp_path / "net").mkdir()
+    (tmp_path / "net" / "tcp").write_bytes(
+        b"  sl  local_address rem_address   st\n")
+    kd = tmp_path / "kdetach"
+    kd.write_bytes(("#!/bin/bash\nexec %s kernel-detach \"$1\"\n"
+                    % _posix(client)).encode())
+    kd.chmod(0o755)
+    pre = ("export PATH=/usr/bin:/bin FAKE_STATE=%s PAD_REMOTEKEY_LEASES=%s "
+           "PAD_VHCI_DIR=%s PAD_USB_DEVICES=%s PAD_PROC_NET=%s "
+           "PAD_VHCI_DETACH=%s; "
+           % (_posix(state), _posix(tmp_path / "leases"), _posix(vhci),
+              _posix(tmp_path / "usb"), _posix(tmp_path / "net"),
+              _posix(kd)))
     if wsl:
-        pre += "chmod +x %s 2>/dev/null; " % _posix(client)
+        pre += "chmod +x %s %s 2>/dev/null; " % (_posix(client), _posix(kd))
 
     def run(cmd):
         # the fake client stands in for usbipd-win's
@@ -176,7 +209,24 @@ def sh(tmp_path):
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return out.stdout.decode()
 
-    run.state = state
+    def by_hand(host, bus="1-4"):
+        """``usbip attach`` typed by someone, not by PAD."""
+        return run("%s --tcp-port 3240 attach -r %s -b %s"
+                   % (_posix(client), host, bus))
+
+    def other_distro():
+        """What a release in the other distro sees: usbip's records (kept
+        per distro, under /run) are not there; the kernel's state is."""
+        for f in state.iterdir():
+            f.unlink()
+
+    def used():
+        return [int(ln.split()[1]) for ln in
+                (vhci / "status").read_text().splitlines()[1:]
+                if ln.split()[2] == "006"]
+
+    run.state, run.root, run.by_hand = state, tmp_path, by_hand
+    run.other_distro, run.used = other_distro, used
     return run
 
 
@@ -215,18 +265,115 @@ def test_a_retry_release_and_attach_keeps_the_other_users_key(sh):
 
 
 def test_a_key_attached_before_us_is_never_detached(sh):
-    (sh.state / "port0").write_bytes(b"usbip://keybox:3240/1-4\n")
+    sh.by_hand("keybox")
     assert rk.attach(sh, K4, "extract") == ("borrowed", "0")
     assert rk.release(sh, K4, "extract") == ("kept", "external")
     assert (sh.state / "port0").exists()
+    assert sh.used() == [0]
 
 
 def test_only_the_named_bus_on_the_named_server_is_ours(sh):
-    (sh.state / "port0").write_bytes(b"usbip://otherbox:3240/1-4\n")
+    sh.by_hand("otherbox")
     assert rk.attach(sh, K4, "extract") == ("attached", "1")
     rk.release(sh, K4, "extract")
     assert (sh.state / "port0").exists() and not \
         (sh.state / "port1").exists()
+    assert sh.used() == [0]
+
+
+# PAD-1970: the attach and the release in different WSL distros.  usbip's
+# record of an attachment is per distro; the attachment is the kernel's.
+def test_a_release_in_the_other_distro_still_detaches(sh):
+    assert rk.attach(sh, K4, "emulate") == ("attached", "0")
+    sh.other_distro()
+    assert rk.probe(sh, K4) == "attached"
+    assert rk.release(sh, K4, "emulate") == ("detached", "0")
+    assert sh.used() == []
+    # usbip could not map it there, so the kernel's own detach did
+    assert (sh.root / "sysfs-detach").read_text().split() == ["0"]
+    assert not list((sh.root / "leases").iterdir())
+    assert rk.release(sh, K4, "emulate")[0] == "gone"
+
+
+def test_an_attach_in_the_other_distro_shares_ours(sh):
+    rk.attach(sh, K4, "emulate")
+    sh.other_distro()
+    # not attached again (the server would say busy), and not "external"
+    assert rk.attach(sh, K4, "extract") == ("borrowed", "0")
+    assert rk.release(sh, K4, "extract") == ("kept", "emulate")
+    assert rk.release(sh, K4, "emulate") == ("detached", "0")
+    assert sh.used() == []
+
+
+def test_a_blank_bus_id_releases_from_the_other_distro(sh):
+    assert rk.attach(sh, KB, "emulate") == ("attached", "0")
+    sh.other_distro()
+    assert rk.release(sh, KB, "emulate") == ("detached", "0")
+    assert sh.used() == []
+
+
+def test_a_key_that_will_not_detach_is_never_called_gone(sh):
+    rk.attach(sh, K4, "emulate")
+    sh.other_distro()
+    (sh.root / "stuck").write_bytes(b"")
+    assert rk.release(sh, K4, "emulate") == ("stuck", "0")
+    assert sh.used() == [0]
+    # the record stays, so the next try still finds it
+    assert rk.probe(sh, K4) == "attached"
+    (sh.root / "stuck").unlink()
+    assert rk.release(sh, K4, "emulate") == ("detached", "0")
+
+
+def _link(sh, ip_hex):
+    with open(sh.root / "net" / "tcp", "ab") as f:
+        f.write(b"   0: 0100007F:9C40 %s:0CA8 01 00000000:00000000\n"
+                % ip_hex.encode())
+
+
+KN = rk.Remote("10.1.2.3", 3240, "1-4")
+
+
+def test_an_older_pads_attachment_is_found_by_its_connection(sh):
+    """No record anywhere (an older PAD attached it in the other distro):
+    the one key attached while a connection to the server is open."""
+    sh.by_hand("10.1.2.3")
+    _link(sh, "0302010A")
+    (sh.root / "leases" / "10.1.2.3,3240,1-4").mkdir(parents=True)
+    (sh.root / "leases" / "10.1.2.3,3240,1-4" / "emulate").write_bytes(b"")
+    sh.other_distro()
+    assert rk.release(sh, KN, "emulate") == ("detached", "0")
+    assert sh.used() == []
+
+
+def test_two_keys_and_no_record_are_never_called_gone(sh):
+    sh.by_hand("10.1.2.3")
+    sh.by_hand("10.1.2.3")
+    _link(sh, "0302010A")
+    sh.other_distro()
+    state, ports = rk.release(sh, KN, "emulate")
+    assert (state, ports.split()) == ("unsure", ["0", "1"])
+    assert sh.used() == [0, 1]
+
+
+def test_a_key_from_another_server_is_not_ours(sh):
+    sh.by_hand("10.9.9.9")
+    _link(sh, "0909090A")
+    sh.other_distro()
+    assert rk.release(sh, KN, "emulate")[0] == "gone"
+    assert sh.used() == [0]
+
+
+@pytest.mark.parametrize("state,detail,said", [
+    ("detached", "0", "handed back"),
+    ("kept", "extract external", "an extract, it was attached before PAD"),
+    ("gone", "", "already detached"),
+    ("stuck", "0", "would not detach"),
+    ("unsure", "0 1", "could not tell"),
+    ("failed", "timed out", "WSL did not answer (timed out)"),
+])
+def test_every_release_is_said(state, detail, said):
+    text = rk.release_text(state, detail, K4)
+    assert said in text and "bus 1-4 on keybox" in text
 
 
 @pytest.mark.parametrize("remote,kind", [
@@ -336,7 +483,7 @@ def test_pipeline_attaches_from_the_server_and_releases_only_its_lease(
     pl._detach_dongle()
     pl._detach_dongle()             # a second cleanup has nothing to give
     assert calls[3:] == [("release", K4, "extract")]
-    assert any("still in use (emulate)" in t for t in logs)
+    assert any("still in use (the emulator)" in t for t in logs)
 
 
 def test_pipeline_names_the_fault_as_a_dongle_error(monkeypatch):
@@ -404,3 +551,61 @@ def test_pipeline_refuses_a_half_typed_network_key(monkeypatch):
         pl._detach_dongle()     # and cleanup never detaches this PC's key
     finally:
         rk.configure({"where": "local"})
+
+
+# ------------------------------------- one distro for every key command
+@pytest.fixture
+def heads(monkeypatch):
+    """remote_run with wsl.exe faked: which head each call used, and what
+    each distro answers."""
+    from pinball_decryptor.webui import emulate_jjp_core as jjp
+    from pinball_decryptor.core import runtime
+    monkeypatch.setitem(jjp._REMOTE_HEAD, "head", None)
+    st = {"distro": "PAD-Runtime", "known": "ready", "down": set(),
+          "used": [], "refreshed": 0}
+    monkeypatch.setattr(runtime, "known_state", lambda: st["known"])
+
+    def status(refresh=False, runner=None):
+        st["refreshed"] += refresh
+        st["known"] = "ready"
+        return ("ready", "")
+    monkeypatch.setattr(runtime, "status", status)
+    monkeypatch.setattr(runtime, "invalidate", lambda: None)
+    monkeypatch.setattr(runtime, "wsl_head", lambda root=False, runner=None: (
+        ["wsl.exe"] + (["-d", st["distro"]] if st["known"] == "ready"
+                       and st["distro"] else []) + ["-u", "root"]))
+
+    class Done:
+        def __init__(self, out):
+            self.stdout = out
+
+    def run(argv, **kw):
+        d = argv[argv.index("-d") + 1] if "-d" in argv else "default"
+        st["used"].append(d)
+        return Done(b"" if d in st["down"] else b"RESULT detached 0\n")
+    monkeypatch.setattr(jjp.subprocess, "run", run)
+    st["run"] = jjp.remote_run
+    return st
+
+
+def test_a_cold_cache_asks_the_runtime_never_the_default_distro(heads):
+    heads["known"] = None
+    heads["run"]("x")
+    assert heads["refreshed"] == 1 and heads["used"] == ["PAD-Runtime"]
+
+
+def test_the_release_goes_where_the_attach_went(heads):
+    heads["run"]("attach")
+    heads["distro"] = "Ubuntu"          # the runtime's answer changed since
+    heads["run"]("release")
+    assert heads["used"] == ["PAD-Runtime", "PAD-Runtime"]
+
+
+def test_a_distro_that_stops_answering_hands_over_to_the_apps(heads):
+    heads["run"]("attach")
+    heads["down"].add("PAD-Runtime")
+    heads["distro"] = "Ubuntu"
+    assert "RESULT" in heads["run"]("release")
+    assert heads["used"] == ["PAD-Runtime", "PAD-Runtime", "Ubuntu"]
+    heads["run"]("probe")               # and stays there
+    assert heads["used"][-1] == "Ubuntu"

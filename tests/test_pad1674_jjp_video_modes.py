@@ -177,7 +177,7 @@ def test_deleting_the_mode_takes_its_video_mode_with_it(modes_dir):
 def test_the_api_header_and_the_runtime_agree_on_the_video_calls():
     h = open(os.path.join(EMU, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
     rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
-    assert re.search(r"#define JM_API [345]\b", h)
+    assert re.search(r"#define JM_API [3-9]\b", h)
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
         assert re.search(r"JMAPI [a-z ]+%s\(void\)" % fn, rt), fn
@@ -351,7 +351,9 @@ def test_a_waiting_play_sees_its_ball_land_in_any_playfield_holder():
     wrap = inst[inst.index("for (int i = 0; i < vm_nholders; i++)"):]
     wrap = wrap[:wrap.index("sw_index(vm_holders[i].sw);")]
     assert 'strncmp(vm_holders[i].name, "system_", 7)' in wrap and '!strstr(vm_holders[i].name, "trough")' in wrap
-    assert inst.index("walk_dynsym(cb_holders);") < inst.index("sw_index(vm_holders[i].sw);")
+    assert inst.index("hb_install();") < inst.index("sw_index(vm_holders[i].sw);")   # the places found first
+    hb = rt[rt.index("static void hb_install(void)"):]
+    assert "walk_dynsym(cb_holders);" in hb[:hb.index("\n}\n")]
     start = mods[mods.index("vm_install();"):]
     assert start.index("vm_install();") < start.index("for (int i = 0; i < nwsw; i++)")   # wrapped with the shots
 

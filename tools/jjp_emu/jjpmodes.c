@@ -55,6 +55,7 @@
 #include <link.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,6 +166,7 @@ static unsigned long long (*score_up)(unsigned long long, int);
 /* ---- definitions ----------------------------------------------------------- */
 #define MAX_MODES 24
 #define MAX_LIST  24
+#define HOLD_MAX_S 60     /* PAD-1971: a held ball goes on after this, whatever the code says */
 #define MAX_SW    96
 #define POLICY_PAUSE 0
 #define POLICY_END 1
@@ -240,6 +242,12 @@ typedef struct {
     int nadd, add_sw[MAX_LIST], add_max;   /* add_ball = <switches> [times] */
     int ball_save;             /* ball_save = <s>, a mode without a multiball */
     int no_clock;              /* seconds = 0 on a multiball: one ball left ends it, no timer */
+    int mb_code;               /* multiball_on = code (PAD-1971): its code serves the balls (jm_multiball) */
+    /* PAD-1971: a clean choreography */
+    unsigned gs_key, gs_now;   /* game_sounds: the game's channels (bit = se_type) muted by the form, and now (jm_game_sounds) */
+    int hold_key;              /* hold_ball = yes: no ball moves from its start until its code lets go (jm_hold_ball) */
+    int nstart_at, start_at_sw[MAX_LIST];   /* start_at: an earned start waits for a ball on one of these */
+    int at_hit, pending_player;
     /* coils (PAD-1353): an index into wcs[], -1 = none */
     int coil_start, coil_shot, coil_complete, coil_start_ms, coil_shot_ms, coil_complete_ms;
     int coil_hold, coil_hold_ms, coil_hold_power;
@@ -425,6 +433,12 @@ static int sound_kind_of(const char *v)
          : !strcmp(v, "fx") || !strcmp(v, "effects") ? 5 : 2;
 }
 
+/* PAD-1971: game_sounds = all | none | <channels heard>: the game's own channels a mode mutes, a bit per se_type.
+ * Music is never one of them (the music key is the mode's say over it). */
+#define SG_FANFARE (1u << 2)
+#define SG_SPEECH  ((1u << 3) | (1u << 4))
+#define SG_FX      ((1u << 5) | (1u << 6))           /* effects and the loops */
+#define SG_ALL     (SG_FANFARE | SG_SPEECH | SG_FX)
 static int sw_index(const char *name)
 {
     for (int i = 0; i < nwsw; i++) if (!strcmp(wsw[i].name, name)) return i;
@@ -435,6 +449,29 @@ static int sw_index(const char *name)
     wsw[nwsw].obj = o;
     return nwsw++;
 }
+static unsigned sg_parse(const char *file, const char *v)
+{
+    if (!v || !*v || !strcmp(v, "all")) return 0;
+    if (!strcmp(v, "none")) return SG_ALL;
+    unsigned heard = 0;
+    char b[160]; snprintf(b, sizeof b, "%s", v);
+    for (char *s, *t = strtok_r(b, " ,\t", &s); t; t = strtok_r(NULL, " ,\t", &s)) {
+        if (!strcmp(t, "fx") || !strcmp(t, "effects")) heard |= SG_FX;
+        else if (!strcmp(t, "speech")) heard |= SG_SPEECH;
+        else if (!strcmp(t, "fanfare") || !strcmp(t, "fanfares")) heard |= SG_FANFARE;
+        else lg("%s: game_sounds: %s is not fx, speech or fanfare; left out", file, t);
+    }
+    return SG_ALL & ~heard;
+}
+static const char *sg_words(unsigned mute)
+{
+    static char w[64];
+    if (!mute) return "all";
+    if ((mute & SG_ALL) == SG_ALL) return "none";
+    snprintf(w, sizeof w, "%s%s%s", mute & SG_FX ? "" : " fx", mute & SG_SPEECH ? "" : " speech", mute & SG_FANFARE ? "" : " fanfare");
+    return *w ? w + 1 : "none";
+}
+
 
 static int parse_switches(char *v, int *out)
 {
@@ -624,7 +661,14 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (m->mb_save < 0) m->mb_save = 0;
         if (m->mb_save > 120) m->mb_save = 120;
     }
-    else if (!strcmp(k, "multiball_on")) m->nmb_on = parse_switches(buf, m->mb_on_sw);
+    else if (!strcmp(k, "multiball_on")) {         /* <switches>, or code (PAD-1971): jm_multiball serves them */
+        if (!strcmp(v, "code")) { m->mb_code = 1; m->nmb_on = 0; }
+        else m->nmb_on = parse_switches(buf, m->mb_on_sw);
+    }
+    else if (!strcmp(k, "game_sounds")) m->gs_key = sg_parse(m->file, v);
+    else if (!strcmp(k, "hold_ball"))
+        m->hold_key = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false"));
+    else if (!strcmp(k, "start_at")) m->nstart_at = parse_switches(buf, m->start_at_sw);
     else if (!strcmp(k, "add_ball")) {             /* <switches> [times] */
         char *last = strrchr(buf, ' ');
         m->add_max = 1;
@@ -1011,10 +1055,17 @@ static void load_modes(void)
         if (m->seconds < 1) m->seconds = 1;
         if (m->nmb_on && !m->mb_balls) { lg("%s: multiball_on without a multiball line: ignored", m->file); m->nmb_on = 0; }
         if (m->nmb_on && m->no_clock) { lg("%s: multiball_on needs seconds (the time to hit it); 30 used", m->file); m->no_clock = 0; m->seconds = 30; }
+        if (m->mb_code && !m->mb_balls) { lg("%s: multiball_on = code without a multiball line: ignored", m->file); m->mb_code = 0; }
+        if (m->mb_code && !*m->code) lg("%s: multiball_on = code, but it has no code: its multiball never comes", m->file);
+        if (m->hold_key && !*m->code) lg("%s: hold_ball, but it has no code to let go: the ball is held %d s at most", m->file, HOLD_MAX_S);
         if (m->mb_balls || m->ball_save || m->nadd)
             lg("%s: balls: multiball %d%s (ball save %d s), add a ball on %d switch(es) up to %d, ball save %d s",
-               m->file, m->mb_balls, m->nmb_on ? " on its switch" : m->mb_balls ? " at the start" : "", m->mb_save,
-               m->nadd, m->add_max, m->ball_save);
+               m->file, m->mb_balls, m->nmb_on ? " on its switch" : m->mb_code ? " when its code asks" : m->mb_balls ? " at the start" : "",
+               m->mb_save, m->nadd, m->add_max, m->ball_save);
+        if (m->gs_key || m->hold_key || m->nstart_at)
+            lg("%s: the game's sounds while it runs: %s; ball %s; %s", m->file, sg_words(m->gs_key),
+               m->hold_key ? "held from its start until its code lets go" : "not held",
+               m->nstart_at ? "an earned start waits for a ball on its start_at switch" : "an earned start starts at once");
         if (m->coil_start >= 0 || m->coil_shot >= 0 || m->coil_complete >= 0 || m->coil_hold >= 0)
             lg("%s: coils: start %s, shot %s, complete %s, hold %s %d ms at %d/32 on %s", m->file,
                m->coil_start >= 0 ? wcs[m->coil_start].name : "-", m->coil_shot >= 0 ? wcs[m->coil_shot].name : "-",
@@ -1341,6 +1392,9 @@ static volatile int installed;
 static volatile int watching;           /* PAD-1816: no modes, the game's events logged all the same */
 static int running(pm_t *m);
 static void stage_clear(pm_t *m); static void stage_frame(pm_t *m, int on, int paused);
+/* PAD-1971 */
+static int player_now(void);
+static void hb_tick(void), hold_ball(pm_t *m, int on, const char *why), sg_apply(const char *why);
 
 static int derives(uintptr_t ti, uintptr_t base, int depth)
 {
@@ -1583,20 +1637,23 @@ static void install_hold(void)
 }
 
 /* ---- sound ----------------------------------------------------------------- */
+static __thread int sg_ours;            /* PAD-1971: >0 while a play of ours runs on this thread (game_sounds lets it by) */
+static void sg_note_ours(void *se);
 static void play(void *se)
 {
     if (!se) return;
     void **vt = *(void ***)se;
     if (!vt) return;
+    sg_note_ours(se);
     for (int i = 0; i < 24; i++) {
         Dl_info di;
         if (vt[i] && dladdr(vt[i], &di) && di.dli_sname) {
             size_t L = strlen(di.dli_sname);
-            if (L > 18 && !strcmp(di.dli_sname + L - 18, "SoundEffect4playEv")) { ((vfn0_t)vt[i])(se); return; }
+            if (L > 18 && !strcmp(di.dli_sname + L - 18, "SoundEffect4playEv")) { sg_ours++; ((vfn0_t)vt[i])(se); sg_ours--; return; }
         }
     }
     void *base = sym("_ZN11SoundEffect4playEv");
-    if (base) ((vfn0_t)base)(se);
+    if (base) { sg_ours++; ((vfn0_t)base)(se); sg_ours--; }
 }
 
 /* ---- own media: a mode's own sounds, music, picture and video (PAD-1352) ---
@@ -1628,6 +1685,7 @@ static void play(void *se)
  * instructions that use each field - never a fixed offset.  The offsets on
  * Wonka 03.03: sample +0x58, channel +0x18, loaded +0xd8, stream +0xf0, flags +0x54. */
 static int se_sample_off = -1, se_type_off = -1, se_loaded_off = -1, se_stream_off = -1, se_flags_off = -1;
+static void **sg_table;                 /* PAD-1971: the game's channel -> mixer table (se_type -> ALLEGRO_MIXER *) */
 static int media_sound_ok;              /* layout learned: own sound files can be made */
 static void *(*al_load_sample_)(const char *);
 static void (*se_csi)(void *, const char *);
@@ -1686,7 +1744,12 @@ static void learn_se_layout(void)
         for (int i = 16; i < 0x400 && se_type_off < 0; i++)
             if (csi[i] == 0x48 && csi[i + 1] == 0x8b && csi[i + 2] == 0x04 && csi[i + 3] == 0xc5)
                 for (int j = i - 4; j >= i - 16; j--)
-                    if (csi[j] == 0x48 && csi[j + 1] == 0x63 && csi[j + 2] == 0x43) { se_type_off = csi[j + 3]; break; }
+                    if (csi[j] == 0x48 && csi[j + 1] == 0x63 && csi[j + 2] == 0x43) {
+                        se_type_off = csi[j + 3];
+                        int32_t d; memcpy(&d, csi + i + 4, 4);          /* PAD-1971: table = the channels' mixers */
+                        sg_table = (void **)(intptr_t)d;
+                        break;
+                    }
     if (dp) {
         for (int i = 0; i < 0x40 && se_flags_off < 0; i++)       /* testb $0x2,disp8(%rdi): "loaded on demand" */
             if (dp[i] == 0xf6 && dp[i + 1] == 0x47 && dp[i + 3] == 0x02) se_flags_off = dp[i + 2];
@@ -1701,6 +1764,8 @@ static void learn_se_layout(void)
             }
     }
     media_sound_ok = se_sample_off > 0 && se_type_off > 0 && se_loaded_off > 0 && al_load_sample_ && se_csi;
+    if (sg_table && ((uintptr_t)sg_table < 0x10000 || ((uintptr_t)sg_table & 7))) sg_table = NULL;
+    lg("game sounds: the channels' mixers %s", sg_table ? "found (the table create_sample_instances reads)" : "NOT found: game_sounds mutes nothing on this title");
     lg("own sounds: SoundEffect sample +%#x, channel +%#x, loaded +%#x, stream +%#x, flags +%#x (read off the game's "
        "create_sample_instances / do_play)%s", se_sample_off, se_type_off, se_loaded_off, se_stream_off, se_flags_off,
        media_sound_ok ? "" : " - INCOMPLETE: a mode's own sound files are off on this title");
@@ -1745,9 +1810,15 @@ static void *make_own_sound(pm_t *m, const char *file, int kind, const char *lik
 /* ---- our music: a node at the head of the game's music list ---------------- */
 typedef struct { void *fn; const char *name; } upd_desc_t;
 typedef struct upd_node { int prio; int pad_; upd_desc_t *desc; void *unused; struct upd_node *next; } upd_node_t;
+/* PAD-1971: from its start to its very end - its finale, and the total screen its code keeps up (jm_linger).
+ * The balls of its own multiball are its own (game_busy_except), not the game's: before, the mode's own
+ * multiball handed its music back to the game half a second after the balls came. */
+static int music_lingers(const pm_t *m) { return m->linger_until && now_ms() < m->linger_until; }
 static int music_wanted(pm_t *m)
 {
-    return m->music && running(m) && !m->paused && !m->want_end && (m->game_modes == POLICY_IGNORE || !game_busy());
+    if (!m->music) return 0;
+    if (!running(m)) return m->running_seen || music_lingers(m);   /* until its end() has run (mode_over), then its total screen */
+    return !m->paused && (m->game_modes == POLICY_IGNORE || !game_busy_except(m));
 }
 static void music_play(int i) { if (i < npm && pms[i].music) { play(pms[i].music); lg("\"%s\": music %s", pms[i].name, pms[i].music_file); } }
 #define MU(i) static void music_fn_##i(void) { music_play(i); }
@@ -1803,6 +1874,266 @@ static void music_reconsider(const char *why)
     music_asked_at = now_ms();
     lg("music: update_music (%s)", why);
     update_music_fn();
+}
+
+/* ---- the game's own sounds while a mode runs (PAD-1971) ---------------------
+ * game_sounds / jm_game_sounds mute channels of the game's.  A sound the game
+ * starts on a muted channel is not started: its voice is refused at Allegro,
+ * which the game reaches through its imports, so this preload sees every start
+ * (al_play_sample_instance, al_set_sample_instance_playing, a stream attached or
+ * set playing).  What already plays there fades out over SG_FADE_MS when the
+ * mute begins.  A voice's channel is the mixer it is attached to, by the game's
+ * own channel -> mixer table (learn_se_layout).  Our own plays (play(): a mode's
+ * jm_sound, sound_* and music) always pass: a flag on the thread that plays, and
+ * the samples we played lately, for a voice the game starts later from a queue. */
+static void *gs_real(const char *n);
+#define SG_SLOTS 8192                       /* a power of two */
+#define SG_FADE_MS 300
+#define SG_FADES 64
+typedef struct { void *v, *mixer; unsigned char stream, ours, dead; } sg_voice_t;
+static sg_voice_t sg_map[SG_SLOTS];
+static int sg_nmap, sg_full_said;
+static pthread_mutex_t sg_mu = PTHREAD_MUTEX_INITIALIZER, sg_apply_mu = PTHREAD_MUTEX_INITIALIZER;
+static volatile unsigned sg_mute;           /* the channels muted now (bit = se_type) */
+static void *volatile sg_recent[16]; static volatile long sg_recent_at[16]; static unsigned sg_nrecent;
+static unsigned long sg_refused, sg_faded, sg_refused_logged;
+static struct { void *v; int stream; float gain; long t0; } sg_fades[SG_FADES];
+static int sg_nfades;
+static struct {
+    int ok;
+    void *(*get_sample)(void *);
+    bool (*inst_playing)(void *), (*set_inst_playing)(void *, bool), (*set_inst_gain)(void *, float);
+    float (*inst_gain)(void *);
+    bool (*stream_playing)(void *), (*set_stream_playing)(void *, bool), (*set_stream_gain)(void *, float);
+    float (*stream_gain)(void *);
+    unsigned (*inst_length)(void *), (*inst_freq)(void *);
+} sga;
+static int sg_len_logged;
+static void sg_real(void)
+{
+    if (sga.ok) return;
+    sga.get_sample = gs_real("al_get_sample");
+    sga.inst_playing = gs_real("al_get_sample_instance_playing");
+    sga.set_inst_playing = gs_real("al_set_sample_instance_playing");
+    sga.inst_gain = gs_real("al_get_sample_instance_gain");
+    sga.set_inst_gain = gs_real("al_set_sample_instance_gain");
+    sga.stream_playing = gs_real("al_get_audio_stream_playing");
+    sga.set_stream_playing = gs_real("al_set_audio_stream_playing");
+    sga.stream_gain = gs_real("al_get_audio_stream_gain");
+    sga.set_stream_gain = gs_real("al_set_audio_stream_gain");
+    sga.inst_length = gs_real("al_get_sample_instance_length");
+    sga.inst_freq = gs_real("al_get_sample_instance_frequency");
+    sga.ok = 1;
+}
+
+/* sg_mu held */
+static sg_voice_t *sg_slot(void *v, int add)
+{
+    size_t h = (size_t)(((uint64_t)(uintptr_t)v >> 4) * 0x9E3779B97F4A7C15ull >> 51);   /* 13 bits */
+    sg_voice_t *tomb = NULL;
+    for (int i = 0; i < SG_SLOTS; i++) {
+        sg_voice_t *e = &sg_map[(h + (size_t)i) & (SG_SLOTS - 1)];
+        if (e->v == v && !e->dead) return e;
+        if (e->dead && !tomb) tomb = e;
+        if (!e->v) {
+            if (!add) return NULL;
+            if (tomb) e = tomb;
+            else if (sg_nmap >= SG_SLOTS * 3 / 4) {
+                if (!sg_full_said) { sg_full_said = 1; lg("game sounds: more than %d voices at once: the newest are not watched", SG_SLOTS * 3 / 4); }
+                return NULL;
+            } else sg_nmap++;
+            memset(e, 0, sizeof *e); e->v = v;
+            return e;
+        }
+    }
+    return NULL;
+}
+static int sg_channel(void *mixer)
+{
+    if (!sg_table || !mixer) return -1;
+    for (int t = 1; t < 7; t++) if (sg_table[t] == mixer) return t;
+    return -1;
+}
+static void sg_note_ours(void *se)
+{
+    if (se_sample_off <= 0 || !se) return;
+    void *smp = *(void **)((char *)se + se_sample_off);
+    if (!smp) return;
+    unsigned k = __atomic_fetch_add(&sg_nrecent, 1, __ATOMIC_RELAXED) & 15;
+    sg_recent[k] = smp; sg_recent_at[k] = now_ms();
+}
+static int sg_recent_sample(void *smp)
+{
+    if (!smp) return 0;
+    long t = now_ms();
+    for (int k = 0; k < 16; k++) if (sg_recent[k] == smp && t - sg_recent_at[k] < 3000) return 1;
+    return 0;
+}
+/* the game's name for a voice: the se_ whose sample it plays (a stream has none) */
+static const char *sg_name(void *v, int stream)
+{
+    if (stream || !sga.get_sample || se_sample_off <= 0) return "a stream";
+    void *smp = sga.get_sample(v);
+    for (int i = 0; smp && i < nses; i++) if (*(void **)(ses[i].addr + se_sample_off) == smp) return ses[i].name;
+    return "a sound of no se_";
+}
+/* a voice starting: may it?  (attach records its mixer; every start asks) */
+static int sg_start(void *v, int stream)
+{
+    sg_real();
+    pthread_mutex_lock(&sg_mu);
+    sg_voice_t *e = sg_slot(v, 0);
+    int ch = e ? sg_channel(e->mixer) : -1;
+    unsigned mute = sg_mute;
+    int ours = sg_ours > 0 || (mute && !stream && sga.get_sample && sg_recent_sample(sga.get_sample(v)));
+    if (e) e->ours = (unsigned char)ours;
+    pthread_mutex_unlock(&sg_mu);
+    if (ours && !stream && sg_ours > 0 && sga.inst_length && sga.inst_freq && sg_len_logged < 40) {
+        unsigned n = sga.inst_length(v), hz = sga.inst_freq(v);   /* how long each of the mode's own sounds runs, to space its cues */
+        if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
+    }
+    if (ours || ch < 0 || !(mute & (1u << ch))) return 1;
+    sg_refused++;
+    if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
+    return 0;
+}
+static void sg_attach(void *v, void *mixer, int stream)
+{
+    pthread_mutex_lock(&sg_mu);
+    sg_voice_t *e = sg_slot(v, 1);
+    if (e) { e->mixer = mixer; e->stream = (unsigned char)stream; }
+    pthread_mutex_unlock(&sg_mu);
+}
+static void sg_forget(void *v)
+{
+    pthread_mutex_lock(&sg_mu);
+    sg_voice_t *e = sg_slot(v, 0);
+    if (e) { e->dead = 1; e->mixer = NULL; }
+    for (int i = 0; i < sg_nfades; i++) if (sg_fades[i].v == v) sg_fades[i--] = sg_fades[--sg_nfades];
+    pthread_mutex_unlock(&sg_mu);
+}
+
+/* the mute begins on channels: what the game has playing there fades out (sg_mu held) */
+static void sg_fade_out(unsigned chans)
+{
+    long t = now_ms();
+    int n = 0;
+    for (int i = 0; i < SG_SLOTS; i++) {
+        sg_voice_t *e = &sg_map[i];
+        if (!e->v || e->dead || e->ours) continue;
+        int ch = sg_channel(e->mixer);
+        if (ch < 0 || !(chans & (1u << ch))) continue;
+        int on = e->stream ? sga.stream_playing && sga.stream_playing(e->v) : sga.inst_playing && sga.inst_playing(e->v);
+        if (!on || sg_nfades >= SG_FADES) continue;
+        int k;
+        for (k = 0; k < sg_nfades && sg_fades[k].v != e->v; k++) {}
+        if (k < sg_nfades) continue;
+        sg_fades[k].v = e->v; sg_fades[k].stream = e->stream; sg_fades[k].t0 = t;
+        sg_fades[k].gain = e->stream ? (sga.stream_gain ? sga.stream_gain(e->v) : 1) : (sga.inst_gain ? sga.inst_gain(e->v) : 1);
+        sg_nfades++; n++;
+        lg("game sounds: the game's %s (channel %d) was playing: it fades out", sg_name(e->v, e->stream), ch);
+    }
+    if (!n) lg("game sounds: nothing of the game's was playing on the channels muted now");
+}
+/* every frame (per_frame): the fades step down, and stop */
+static void sg_fade_tick(void)
+{
+    if (!sg_nfades) return;
+    long t = now_ms();
+    pthread_mutex_lock(&sg_mu);
+    for (int i = 0; i < sg_nfades; i++) {
+        float f = (float)(t - sg_fades[i].t0) / SG_FADE_MS;
+        void *v = sg_fades[i].v;
+        if (f < 1) {
+            float g = sg_fades[i].gain * (1 - f);
+            if (sg_fades[i].stream) { if (sga.set_stream_gain) sga.set_stream_gain(v, g); }
+            else if (sga.set_inst_gain) sga.set_inst_gain(v, g);
+            continue;
+        }
+        if (sg_fades[i].stream) {          /* stopped, its gain back for its next play */
+            if (sga.set_stream_playing) sga.set_stream_playing(v, false);
+            if (sga.set_stream_gain) sga.set_stream_gain(v, sg_fades[i].gain);
+        } else {
+            if (sga.set_inst_playing) sga.set_inst_playing(v, false);
+            if (sga.set_inst_gain) sga.set_inst_gain(v, sg_fades[i].gain);
+        }
+        sg_faded++;
+        sg_fades[i--] = sg_fades[--sg_nfades];
+    }
+    pthread_mutex_unlock(&sg_mu);
+}
+
+/* the channels muted now: what the modes on the floor say (one running and not paused, or its end and total
+ * screen still up).  From start_mode and jm_game_sounds (proc thread) and every frame (render thread). */
+static void sg_apply(const char *why)
+{
+    unsigned mute = 0;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if ((running(m) && !m->paused) || (!running(m) && (m->running_seen || music_lingers(m)))) mute |= m->gs_now;
+    }
+    if (mute == sg_mute) return;
+    pthread_mutex_lock(&sg_apply_mu);
+    unsigned was = sg_mute;
+    if (mute == was) { pthread_mutex_unlock(&sg_apply_mu); return; }
+    sg_real();
+    if (!sg_table) {
+        static int said;
+        if (!said) { said = 1; lg("game sounds: the game's channels are not known on this title: nothing muted"); }
+        pthread_mutex_unlock(&sg_apply_mu);
+        return;
+    }
+    sg_mute = mute;
+    lg("game sounds: %s heard now (%s)", sg_words(mute), why);
+    if (!mute) { lg("game sounds: %lu of the game's not played, %lu faded out while muted", sg_refused, sg_faded); sg_refused = sg_faded = 0; sg_refused_logged = 0; }
+    if (mute & ~was) { pthread_mutex_lock(&sg_mu); sg_fade_out(mute & ~was); pthread_mutex_unlock(&sg_mu); }
+    pthread_mutex_unlock(&sg_apply_mu);
+}
+
+/* Allegro's audio calls the game makes, each passed on to Allegro's own. */
+bool al_attach_sample_instance_to_mixer(void *i, void *mx)
+{
+    static bool (*r)(void *, void *); if (!r) r = gs_real("al_attach_sample_instance_to_mixer");
+    sg_attach(i, mx, 0);
+    return r(i, mx);
+}
+bool al_attach_audio_stream_to_mixer(void *st, void *mx)
+{
+    static bool (*r)(void *, void *); if (!r) r = gs_real("al_attach_audio_stream_to_mixer");
+    sg_attach(st, mx, 1);
+    int ok = sg_start(st, 1);              /* a stream plays once attached (Allegro makes them playing) */
+    bool b = r(st, mx);
+    if (b && !ok && sga.set_stream_playing) sga.set_stream_playing(st, false);
+    return b;
+}
+bool al_play_sample_instance(void *i)
+{
+    static bool (*r)(void *); if (!r) r = gs_real("al_play_sample_instance");
+    return sg_start(i, 0) ? r(i) : false;
+}
+bool al_set_sample_instance_playing(void *i, bool on)
+{
+    static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_sample_instance_playing");
+    if (on && !sg_start(i, 0)) return false;
+    return r(i, on);
+}
+bool al_set_audio_stream_playing(void *st, bool on)
+{
+    static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_audio_stream_playing");
+    if (on && !sg_start(st, 1)) return false;
+    return r(st, on);
+}
+void al_destroy_sample_instance(void *i)
+{
+    static void (*r)(void *); if (!r) r = gs_real("al_destroy_sample_instance");
+    sg_forget(i);
+    r(i);
+}
+void al_destroy_audio_stream(void *st)
+{
+    static void (*r)(void *); if (!r) r = gs_real("al_destroy_audio_stream");
+    sg_forget(st);
+    r(st);
 }
 
 /* ---- video ------------------------------------------------------------------ */
@@ -2668,7 +2999,7 @@ static void pad_end(void *self)
 {
     ((vfn0_t)mode_end_fn)(self);
     pm_t *m = pm_of(self);
-    if (m && m->music && music_claimed == (int)(m - pms) + 1) music_reconsider("mode ended");
+    if (m && m->music && music_claimed == (int)(m - pms) + 1 && !music_wanted(m)) music_reconsider("mode ended");
 }
 /* a multiball with no clock, or one whose balls came on its switch, runs to one ball left */
 static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served) || vm_playing(m); }
@@ -2703,7 +3034,7 @@ static void proc_run(int idx)
     m->want_end = NULL;
     m->p_on = 0;
     lg("\"%s\" ENDED by %s (mode total %lld)", m->name, why, m->total);
-    if (m->music && music_claimed == idx + 1) music_reconsider("mode ended");
+    if (m->music && music_claimed == idx + 1 && !music_wanted(m)) music_reconsider("mode ended");
 }
 #define PR(i) static void proc_run_##i(unsigned h) { (void)h; proc_run(i); }
 PR(0) PR(1) PR(2) PR(3) PR(4) PR(5) PR(6) PR(7) PR(8) PR(9) PR(10) PR(11)
@@ -2839,7 +3170,10 @@ static void start_mode(pm_t *m, int idx)
     m->secs = m->seconds;
     if (m->no_clock) lg("\"%s\" STARTED (no clock: one ball left ends it)", m->name);
     else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
-    if (m->mb_balls && !m->nmb_on) serve_multiball(m, "the start");
+    m->gs_now = m->gs_key; m->at_hit = 0;        /* PAD-1971: the form's say over the game's sounds, this run */
+    if (m->hold_key) hold_ball(m, 1, "its start");
+    if (m->mb_balls && !m->nmb_on && !m->mb_code) serve_multiball(m, "the start");
+    else if (m->mb_code) lg("\"%s\": the multiball waits for its code (jm_multiball)", m->name);
     else if (m->mb_balls) lg("\"%s\": the multiball waits for its switch (%d s to hit it)", m->name, m->seconds);
     else if (m->ball_save) ball_save_start(m);
     coil_fire(m, m->coil_start, m->coil_start_ms, "start");
@@ -2849,6 +3183,7 @@ static void start_mode(pm_t *m, int idx)
     if (m->music) music_reconsider("mode started");
     m->linger_until = 0; stage_clear(m);  /* a clean stage for its start() */
     code_started(m);
+    sg_apply("its start");                /* PAD-1971: after its start(), which may say otherwise (jm_game_sounds) */
 }
 
 /* Mode::end runs on the game's proc thread like all the game's own mode
@@ -3445,7 +3780,7 @@ static void raise_start(pm_t *m, const char *why)
     if (running(m) || m->pending) return;
     if (++m->count < m->start_count) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, m->start_count); return; }
     m->count = 0;
-    m->pending = why; m->pending_log = 0;
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
     lg("\"%s\" start raised: %s", m->name, why);
 }
 
@@ -3509,11 +3844,24 @@ static void starts_tick(const char *via, int force)
         m->count = 0;
         start_mode(m, k);
     }
+    /* PAD-1971: a mode's music stays through its end and its total screen (music_wanted): the game's own back
+     * once those are over, asked for here on the game's proc thread, where the game picks its music */
+    for (int k = 0; k < npm && update_music_fn; k++)
+        if (pms[k].music && music_claimed == k + 1 && !running(&pms[k]) && !music_wanted(&pms[k]) && t - music_asked_at >= 300)
+            music_reconsider(pms[k].linger_until ? "its total screen is over" : "mode over");
+    hb_tick();                    /* PAD-1971: a held ball: the ball search waits, and the hold's own limits */
     /* do one raised start, if the moment is free */
     if (ig && !any_ours_running())
         for (int k = 0; k < npm; k++) {
             pm_t *m = &pms[k];
             if (!m->pending) continue;
+            if (m->nstart_at && !m->at_hit) {      /* PAD-1971: earned; it starts when a ball comes to its start_at switch */
+                if (!m->pending_log) {
+                    lg("\"%s\" start (%s) waits for a ball on %s", m->name, m->pending, wsw[m->start_at_sw[0]].name);
+                    m->pending_log = t;
+                }
+                continue;
+            }
             if (game_busy_for(m)) {
                 if (t - m->pending_log > 5000) {
                     lg("\"%s\" start (%s) waiting for %s", m->name, m->pending, game_busy());
@@ -4020,6 +4368,25 @@ JMAPI int jm_multiball(int balls, int save)
     serve_multiball(m, "its code");
     return 1;
 }
+/* PAD-1971: which of the game's own sounds are heard from now on, this run: "all", "none" or the channels heard
+ * ("fx", "fx speech"...); "" = the form's game_sounds again.  Its own sounds and music always play. */
+JMAPI void jm_game_sounds(const char *which)
+{
+    pm_t *m = jm("jm_game_sounds");
+    if (!m) return;
+    m->gs_now = which && *which ? sg_parse(m->file, which) : m->gs_key;
+    lg("\"%s\" code: the game's sounds heard: %s", m->name, sg_words(m->gs_now));
+    sg_apply("its code");
+}
+/* PAD-1971: 1 = no ball moves (every kick the game asks for is kept, its launch button is its own, the ball search
+ * waits); 0 = the ball goes on, the kicks kept are made now.  Its end lets go too. */
+JMAPI int jm_hold_ball(int on)
+{
+    pm_t *m = jm("jm_hold_ball");
+    if (!m || (on && !running(m))) return 0;
+    hold_ball(m, on, "its code");
+    return 1;
+}
 JMAPI int jm_ball_save(int s)
 {
     pm_t *m = jm("jm_ball_save");
@@ -4129,7 +4496,7 @@ static int raise_now(pm_t *m, const char *why)
     const char *no = start_blocked(m);
     if (no) { lg("\"%s\" %s: not started - %s", m->name, why, no); return 0; }
     if (running(m) || m->pending) return 0;
-    m->pending = why; m->pending_log = 0;
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
     lg("\"%s\" start raised: %s", m->name, why);
     return 1;
 }
@@ -4260,6 +4627,7 @@ static void played_ball_start(void)
         gt_first |= 1u << p;
         static char why[64]; snprintf(why, sizeof why, "game type, player %d's first ball", p);
         raise_now(&pms[gt_pick], why);
+        pms[gt_pick].at_hit = 1;     /* PAD-1971: at a ball's start no ball is loose yet: no start_at wait */
     }
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
@@ -4290,6 +4658,19 @@ static void on_switch(int si)
     vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
+    pthread_mutex_lock(&mu);
+    for (int k = 0; k < npm; k++) {          /* PAD-1971: an earned start's switch: it starts now, the ball there */
+        pm_t *m = &pms[k];
+        if (!m->pending || !m->nstart_at || m->at_hit || !in_list(m->start_at_sw, m->nstart_at, si)) continue;
+        if (m->pending_player && player_now() != m->pending_player) {
+            lg("\"%s\" start (%s) dropped: player %d earned it, player %d is up", m->name, m->pending, m->pending_player, player_now());
+            m->pending = NULL;
+            continue;
+        }
+        m->at_hit = 1;
+        lg("\"%s\": a ball on %s - it starts here", m->name, wsw[si].name);
+    }
+    pthread_mutex_unlock(&mu);
     test_hook(si);
     stock_on_switch(si);
     pthread_mutex_lock(&mu);
@@ -4477,7 +4858,9 @@ static void per_frame(void)
     if (!ig && was_ingame) {
         for (int i = 0; i < npm; i++) {
             end_mode(&pms[i], "ball end");
-            if (pms[i].pending) { lg("\"%s\" start (%s) dropped: the ball ended first", pms[i].name, pms[i].pending); pms[i].pending = NULL; }
+            if (pms[i].pending && pms[i].nstart_at && !pms[i].at_hit)      /* PAD-1971: earned, it waits for its switch */
+                lg("\"%s\" start (%s) kept: it still waits for a ball on %s", pms[i].name, pms[i].pending, wsw[pms[i].start_at_sw[0]].name);
+            else if (pms[i].pending) { lg("\"%s\" start (%s) dropped: the ball ended first", pms[i].name, pms[i].pending); pms[i].pending = NULL; }
         }
         multiball_seen = 0;
         lg("ball over");
@@ -4569,6 +4952,8 @@ static void per_frame(void)
             stage_frame(m, r || linger, r && m->paused);
         }
     }
+    sg_apply("a mode ended or paused, or its total screen is over");   /* PAD-1971 */
+    sg_fade_tick();
 }
 
 static void (*real_flip)(void);
@@ -5788,6 +6173,12 @@ static void *installer(void *arg)
     track_init();
     install_rules();
     test_init();
+    for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */
+        if (pms[i].hold_key || *pms[i].code) {
+            hb_install();
+            if (hb.act_si < 0 && sym("dswitch_action_button")) hb.act_si = sw_index("dswitch_action_button");   /* wrapped below */
+            break;
+        }
     vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
     int hooked = 0;
     for (int i = 0; i < nwsw; i++) {

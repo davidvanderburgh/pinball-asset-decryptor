@@ -170,7 +170,7 @@ EOF
 }
 
 jjp_game_count() {
-    jjp_rig_pids game | wc -l
+    jjp_rig_pids game | awk 'END { print NR }'    # BSD wc -l pads the number
 }
 
 # Logs, on the WSL side (outside the jail) so a wedged run is still readable.

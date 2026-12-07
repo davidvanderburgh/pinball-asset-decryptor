@@ -671,3 +671,41 @@ def test_all_open_returns_the_machine_to_rest(m, shm):
     assert shm.get_switch(9, 0x01) is False     # the stray latch is gone
     assert shm.get_switch(3, 0x02) is True      # door shut
     assert stub.latched == {(3, 0x02), (4, 0x01), (4, 0x40)}
+
+
+def test_a_window_that_never_showed_is_not_remembered(m, tmp_path):
+    """A window the desktop never showed reads as 1x1; saving that made every
+    later launch ask for a 1x1 window (PAD-1948)."""
+    import json
+
+    class FakeRoot:
+        def __init__(self, g):
+            self.g = g
+            self.asked = []
+
+        def geometry(self, new=None):
+            if new is None:
+                return self.g
+            self.asked.append(new)
+
+        def update_idletasks(self):
+            pass
+
+        def winfo_screenwidth(self):
+            return 1920
+
+        def winfo_screenheight(self):
+            return 1080
+
+    f = tmp_path / "geom.json"
+    ui = types.SimpleNamespace(root=FakeRoot("1x1+0+0"), geom_file=str(f), _geom_job=None)
+    m.MatrixUI.save_geometry(ui)
+    assert not f.exists()
+    ui.root.g = "1450x1754+-32768+-32768"
+    m.MatrixUI.save_geometry(ui)
+    assert json.loads(f.read_text())["geometry"] == "1450x1754"
+
+    f.write_text('{"geometry": "1x1"}')
+    ui._default_geometry = lambda: m.MatrixUI._default_geometry(ui)
+    m.MatrixUI._restore_geometry(ui)
+    assert ui.root.asked and ui.root.asked[-1] != "1x1"

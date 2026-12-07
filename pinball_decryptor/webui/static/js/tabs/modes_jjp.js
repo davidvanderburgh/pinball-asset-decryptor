@@ -365,6 +365,26 @@ function SpkNewVideo({ j, full }) {
   </div>`;
 }
 
+// PAD-1948: ready-made modes for this game (Godfather's Kiss the Ring). Adding one copies its files into the
+// person's modes and takes the game's own pictures and videos it uses from their extract of the game.
+function Packs({ j, full }) {
+  const packs = j.packs || [];
+  if (!packs.length) return null;
+  const last = j.pack;
+  return html`<div class="jjpm-packs" style="margin-top:12px">
+    <div class="small muted" style="margin-bottom:4px">Ready-made modes for this game</div>
+    ${packs.map((p) => html`<div key=${p.id} style="margin-bottom:6px">
+      <${Button} size="sm" icon=${p.added ? "check" : "plus"} disabled=${full && !p.added}
+        ...${tip({ head: p.name, lines: [p.about, "Its pictures and videos come from your own extract of the game.",
+          p.added ? "It is in your modes. Adding it again brings back any of its files you deleted and keeps your changes." : ""].filter(Boolean) })}
+        onClick=${() => call(R("add_pack"), p.id)}>${p.added ? "Add " + p.name + " again" : "Add " + p.name}<//>
+      ${last && last.id === p.id ? (last.ok
+        ? html`<div class="small" style="margin-top:4px">${p.name} is in your modes.${(last.kept || []).length ? " Your own " + last.kept.join(" and ") + " were kept." : ""}</div>`
+        : html`<div class="small warn" style="margin-top:4px">${p.name} was not added. ${(last.missing || [])[0] || ""}${(last.missing || []).length > 1 ? " (and " + (last.missing.length - 1) + " more)" : ""}</div>`) : null}
+    </div>`)}
+  </div>`;
+}
+
 function ModeList({ j, onNew }) {
   const modes = j.modes || [];
   const full = modes.length >= (j.max || 24);
@@ -383,6 +403,7 @@ function ModeList({ j, onNew }) {
       </div>
       ${j.ns === "spk" ? html`<div class="row wrap" style="gap:6px;margin-top:6px"><${SpkNewVideo} j=${j} full=${full} /></div>` : null}
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
+      <${Packs} j=${j} full=${full} />
     </div>
   </section>`;
 }

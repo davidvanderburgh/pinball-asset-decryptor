@@ -124,7 +124,8 @@ lamp_blink = 4
 | `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
 | `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
 | `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
-| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...): the game's music while the mode runs, the game's own music back after |
+| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after |
+| `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 48: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
 | `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
 | `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
 | `video` | none | a video of the mode's own (`.webm` VP8/VP9, the game's own clip format; `.mkv`, `.mp4` H.264 also play), silent, drawn under the picture |
@@ -210,6 +211,53 @@ Proven on Wonka 03.03 (2026-11-23, `proof/pad1515/screen`, `verify_screen.py`): 
 TARGETS line (`violet_ui_info_font`) moved and 1.5x at 0,-1 px, and the gumdrops hidden. A census of
 Wonka's in-game screen names 12 to 19 of its 30 or so parts: the HUD bar, the score box, the masking
 tape notes, the candy jar, every font with its text.
+
+## Packs: a ready-made mode (PAD-1948)
+
+A pack is a mode somebody else finished, added to a person's own mode folder with one button on the
+Modes tab (**Add <its name>**, under the mode list of a game that has packs). It is a folder,
+`<packs>/<title>/<pack>/`: the mode's files (its `.mode`, its C++, pictures of ours) and `pack.cfg`:
+
+```
+name = My Wizard Mode
+about = One or two sentences for the button's tip.
+from_game = my_window.png | graphics/Attract Mode/Some Folder/Window.png
+from_game = my_pane_01.png | graphics/.../Pane_1_swipe.webm | last_frame
+from_game = my_menu.png | graphics/.../Some_Clip.webm | frame 1.5 over my_frame.png
+title.game_type_picture = my_menu.png
+```
+
+* **`<packs>`** is `tools/jjp_emu/modes/packs` and every folder named in the `PAD_JJP_PACKS`
+  environment variable, so a pack can live in a project of its own. The app ships none.
+* **`from_game`** names a file of the GAME'S OWN the mode uses. A pack never carries those: adding it
+  takes each one from the person's own extract of their game (the Modes tab's **Hear sounds from**
+  folder; asked for when none is set), so a pack only puts together what is on their machine already.
+  `last_frame` keeps a clip's last frame as a PNG with its transparency (libvpx reads it; FFmpeg's own
+  VP9 decoder drops it, and a picture that lost it is refused); `frame <seconds> [over <picture of the
+  pack>]` keeps one frame, a pack picture laid over it; `cut <from s> <seconds> [slow <times>] [top
+  <percent>]` keeps a piece of a clip as a clip of its own, slowed, or only its top part (a word
+  burnt in under the picture is left out). All use the FFmpeg the app already has. With one file
+  missing nothing of the pack is added, and the line says which.
+* **`title.<key>`** sets a title.cfg key where the folder's title.cfg has none (the attract menu's
+  look). A key the person set is theirs.
+* Adding a pack again brings back files of it that were deleted. A `.mode` or `.cpp` already in the
+  folder is the person's and is kept.
+* The code: `pinball_decryptor/plugins/jjp/mode_packs.py`; the tab: `jjp_add_pack`.
+
+**Trying one title's mode in another title's game** (`jjppreview.py`). A JJP game runs only with its
+own Sentinel key. A mode written for a title whose key is away can still be played inside a title
+whose key is at hand: `jjppreview.py` writes a copy of the mode folder for the other game from a
+names file (each switch, lamp, coil, font and game mode's stand-in), and takes the first title's
+sounds from its extract as files of the mode's own (`sound_files`). Rules, pictures, clips and screen
+places are the same files.
+
+**Recording a run nobody sees or hears.** `JJP_AUDIO_CAPTURE=<a FIFO in the jail>` with `PAD_AUDIO=0`
+sends the game's sound to `jjpaudiocap.py`, and `--wav <prefix>` keeps it as a WAV file (never
+played). `JJP_MODS_TRACE_LAMPS=1` logs each lamp a mode's code sets, with its colour, as it changes.
+
+A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200, which dropped
+sounds off the end of a long `sound_files` line; the check now refuses a longer line). A shaker
+takes one short pulse of the game's own length at a time, so a rumble is a run of pulses.
 
 ## Balls and coils (PAD-1353)
 
@@ -317,6 +365,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `start_all` | none | the game's modes and multiballs (their globals, e.g. `cl_mode`, or their classes, e.g. `CandyLaneMode`, `GobstopperMultiballRule`; on The Wizard of Oz its mode procs), up to 32: the mode starts once the player up has played every one of them this game. It is a start rule of its own |
 | `start_all_count` | every one | how many of them start it (`12`: any 12 of 16) |
 | `progress` | none | `<one of its start_all modes> <picture> [<unlit picture>] [x y w h]`, a line each (up to 32): the progress board. Each line's picture is drawn when the player up has played that mode toward the next start, else its unlit picture (if it has one), in the lines' order, in the line's own box (four numbers after its pictures, percent of the screen; PAD-1515) or else the shared `progress_at` box |
+| `progress_picture` | none | a picture of the mode's own drawn under every line, in the `progress_at` box (PAD-1948): the whole board unlit, each line's picture then one lit piece of it. Godfather's stained-glass window is one picture and 16 panes of the same size |
 | `progress_at` | 0 0 100 100 | the shared box of every line without its own, `x y w h` in percent of the screen, as `picture_at` |
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
@@ -370,6 +419,23 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   played a game mode this game and how many of the mode's `start_all` modes they have toward its
   next start. A library built for API 1 still loads. The Blocks editor has the same as **When the
   game starts / ends <mode>** and the value **the player's start_all modes played**.
+
+* **In C++** (API 4, PAD-1948): `jm_video(file)` and `jm_picture(file)` show another video or picture of the mode
+  folder from then on (`""`: none), in the form's `video_at` / `picture_at` box: a clip a phase. The frame pass makes
+  the change. Set them in `start()`: the form's own are what a run starts with only until the code first changes them.
+  `jm_sound` also plays a file named on the form's `sound_files` line.
+* **The stage** (API 5, PAD-1948), for a mode staged like one of the game's own. 12 **layers** (0 is drawn first)
+  each show one video or picture of the mode folder, over the mode's own video and picture: `jm_layer(layer, file,
+  JM_ONCE | JM_HOLD | JM_LOOP)` (a clip played once leaves its layer empty; `JM_HOLD` keeps its last frame),
+  `jm_layer_at(layer, x, y, w, h)` (percent of the screen; the picture keeps its shape, centred),
+  `jm_layer_move(..., ms)` glides it there, `jm_layer_fade(layer, percent, ms)`, `jm_layer_off`, `jm_layer_busy`.
+  A WebM with transparency shows what is under it: the runtime decodes VP8/VP9 with the game's libvpx decoders,
+  which keep it (FFmpeg's own drop it). 8 **text lines** in the game's fonts: `jm_text(line, text)`,
+  `jm_text_at`, `jm_text_look(line, "font_...", rgb)`, `jm_text_fade`, `jm_text_count(line, from, to, ms)` (a
+  number counting up, with commas), `jm_text_under(line, layer)` (a clip on that layer covers the text).
+  `jm_panel(0)` hides the form's panel. `jm_linger(ms)` from `end()` keeps the stage up after the mode: a total
+  screen. Cues by the clock go in `tick()` (ten a second) against `jm_ms()`. The checker reads every picture and
+  video file name in the code against the mode folder.
 
 **Every title that runs modes** has all of it, read off its own game program 2026-11-22 (`played` in
 its port report): Guns N' Roses and CHAKA's LE, Elton John, Godfather, Pirates, Wonka, Dialed In, The

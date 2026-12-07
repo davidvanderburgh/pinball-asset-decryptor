@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 3        /* 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for 1 or 2 still loads */
+#define JM_API 5        /* 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -92,6 +92,38 @@ int jm_video_outcome(void);             /* 1 won, 0 lost, -1 not played to its e
 long long jm_video_score(void);         /* the video mode's own score of that play */
 long long jm_video_paid(void);          /* the pinball points it paid: its score x score_scale, at least its floor */
 int jm_video_playing(void);             /* 1 while its play is on the screen */
+/* -- its screen (API 4, PAD-1948): another video or picture of the mode folder from now on, in the form's
+ *    video_at / picture_at box ("" = none).  The form's own video and picture are what a run starts with only
+ *    until the code first changes them: set them in start(). */
+void jm_video(const char *file);        /* "phase2.webm" */
+void jm_picture(const char *file);      /* "boss.png" */
+
+/* -- the stage (API 5) ---------------------------------------------------------
+ * For a mode staged like one of the game's own: clips over clips, titles that
+ * fade in, a total that counts up.  12 layers (0-11; 0 is drawn first) each show
+ * one video or picture of the mode folder, over the mode's own video and picture.
+ * 8 text lines (0-7) are drawn over the layers, in one of the game's fonts.
+ * Places are x y w h in percent of the screen; a video or picture keeps its
+ * shape and is centred in its place.  A video with transparency (a .webm with
+ * alpha) shows what is under it.  All of it leaves the screen when the mode
+ * ends, unless end() asks it to stay (jm_linger). */
+#define JM_ONCE 0       /* a video plays once, then its layer is empty again */
+#define JM_HOLD 1       /* a video plays once and its last frame stays */
+#define JM_LOOP 2       /* a video plays round and round */
+void jm_layer(int layer, const char *file, int how);          /* "intro.webm" or "crest.png"; "" takes it off; full opacity */
+void jm_layer_off(int layer);
+void jm_layer_at(int layer, float x, float y, float w, float h);            /* its place, at once (default 0 0 100 100) */
+void jm_layer_move(int layer, float x, float y, float w, float h, int ms);  /* glides there over ms */
+void jm_layer_fade(int layer, int percent, int ms);            /* its opacity to percent over ms (0 ms: at once) */
+int jm_layer_busy(int layer);                                  /* 1 while a JM_ONCE or JM_HOLD video has not reached its end */
+void jm_text(int line, const char *text);                      /* "" takes it off */
+void jm_text_at(int line, float x, float y, float w, float h); /* the text is as tall as its place, narrower when too wide, centred */
+void jm_text_look(int line, const char *font, unsigned rgb);   /* one of the game's fonts ("font_..."), and a colour */
+void jm_text_under(int line, int layer);                       /* drawn under that layer and the ones above it (a clip on it covers the text) */
+void jm_text_fade(int line, int percent, int ms);
+void jm_text_count(int line, long long from, long long to, int ms);   /* a number counting up: 12,345,678 */
+void jm_panel(int show);                                       /* the form's panel (title, total, clock): 0 hides it */
+void jm_linger(int ms);                                        /* from end(): the stage stays up this long after the mode (a total screen) */
 void jm_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* sw is the game's name for a switch: jm_is(sw, "switch_target_tv") */
 static inline int jm_is(const char *a, const char *b)

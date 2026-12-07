@@ -290,7 +290,7 @@ KEYS = collections.OrderedDict([
     ("complete_points", "int"), ("sound_start", "sound_or_file"), ("sound_shot", "sound_or_file"),
     ("sound_end", "sound_or_file"), ("sound_complete", "sound_or_file"),
     ("sound_channel", ("fanfare", "fx", "speech", "music")), ("sound_like", "sound"), ("music_like", "sound"),
-    ("music", "sound_file"), ("picture", "picture_file"), ("picture_at", "box"),
+    ("music", "sound_or_file"), ("picture", "picture_file"), ("picture_at", "box"),
     ("video", "video_file"), ("video_at", "box"), ("video_loop", ("yes", "no")),
     ("lamps", "lamps"), ("lamp_color", "rgb"),
     ("lamp_blink", "int"), ("font_title", "font"), ("font_value", "font"), ("font_timer", "font"),
@@ -317,12 +317,12 @@ KEYS = collections.OrderedDict([
     # PAD-1508: Spike 2's rules, carried over (MODES.md "Spike 2's rules")
     ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
     ("penalty", "penalty"), ("start_max", "int"), ("cooldown", "int"), ("start_also", "start_also"),
-    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_shot_every", "int"),
+    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_files", "sound_files"), ("sound_shot_every", "int"),
     ("lamp_pattern", ("solid", "blink", "pulse", "chase")),
     # PAD-1508 run 2: a mode in a game mode's place; a mode inside another (Spooky only)
     ("in_place_of", "in_place"), ("inside", "no_inside"),
     # PAD-1512: the game's modes played (a wizard mode's rule), its progress board, a game type
-    ("start_all", "played"), ("start_all_count", "int"), ("progress", "progress"), ("progress_at", "box"),
+    ("start_all", "played"), ("start_all_count", "int"), ("progress", "progress"), ("progress_picture", "picture_file"), ("progress_at", "box"),
     ("progress_seconds", "int"), ("game_type", "game_type"),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
@@ -400,6 +400,9 @@ def is_sound_file(v):
     return media_kind(v) == "sound_file"
 _HEX = re.compile(r"^#?[0-9A-Fa-f]+$")
 _DEC = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+
+
+MAX_CFG_LINE = 4096     # jjpmodes.c's MAX_CFG_LINE
 
 
 def parse_cfg(text):
@@ -561,6 +564,11 @@ def check_value(kind, v, port=None):
         return None if v in kind else "must be one of %s" % ", ".join(kind)
     if kind == "int":
         return None if _INT.match(v) else "must be a whole number"
+    if kind == "sound_files":     # PAD-1948: sound files of the mode folder its code plays (jm_sound)
+        if len(words) > 48:
+            return "takes up to 48 files"
+        bad = [w for w in words if not is_sound_file(w) or "/" in w or "\\" in w]
+        return ("must be sound files in the mode folder (.%s): %s" % (", .".join(MEDIA_EXTS["sound_file"]), " ".join(bad))) if bad else None
     if kind == "sound_or_file":
         if is_sound_file(v):
             return None
@@ -702,7 +710,7 @@ def played_problems(fn, m, mode_dir=None):
         for pic in w[1:3]:
             if mode_dir and media_kind(pic) == "picture_file" and not os.path.isfile(os.path.join(mode_dir, pic)):
                 out.append("%s: progress %s: there is no %s in the mode folder" % (fn, w[0], pic))
-    if (m.get("progress_at") or m.get("progress_seconds")) and not m.get("progress"):
+    if (m.get("progress_at") or m.get("progress_seconds") or m.get("progress_picture")) and not m.get("progress"):
         out.append("%s: progress_at / progress_seconds without a progress line (nothing to show)" % fn)
     return out
 
@@ -794,7 +802,12 @@ def check_modes(mode_dir, port=None):
     shot_switches = set()
     for fn in files:
         with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
-            rows = parse_cfg(f.read())
+            text = f.read()
+        rows = parse_cfg(text)
+        for n, line in enumerate(text.splitlines(), 1):
+            if len(line.encode("utf-8")) > MAX_CFG_LINE - 2:
+                problems.append("%s:%d: the line is longer than %d characters; the runtime cuts it off there"
+                                % (fn, n, MAX_CFG_LINE - 2))
         m = dict(title)
         for n, k, v in rows:
             if k in TITLE_KEYS:
@@ -804,7 +817,8 @@ def check_modes(mode_dir, port=None):
             if kind is None:
                 problems.append("%s:%d: unknown key %s" % (fn, n, k))
                 continue
-            p = check_value(kind, v, port)
+            # music is a file of ours, or one of the game's sounds by its se_ name (PAD-1948)
+            p = check_value("sound_file" if k == "music" and not v.startswith("se_") else kind, v, port)
             if p:
                 problems.append("%s:%d: %s %s" % (fn, n, k, p))
             if kind in ("switches", "lamps") and len(_names(v)) > MAX_LIST:
@@ -815,11 +829,14 @@ def check_modes(mode_dir, port=None):
                 m[k] = m[k] + "\n" + v   # every line, newline-joined (PAD-1508)
                 continue
             m[k] = v
-        for k in ("sound_start", "sound_shot", "sound_end", "sound_complete", "music", "picture", "video"):
+        for k in ("sound_start", "sound_shot", "sound_end", "sound_complete", "music", "picture", "video", "progress_picture"):
             v = m.get(k, "")
-            if v and (k in ("music", "picture", "video") or is_sound_file(v)) and media_kind(v) \
+            if v and (k in ("music", "picture", "video", "progress_picture") or is_sound_file(v)) and media_kind(v) \
                     and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
                 problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
+        for v in (m.get("sound_files") or "").replace(",", " ").split():
+            if is_sound_file(v) and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
+                problems.append("%s: sound_files names %s, but there is no %s in the mode folder" % (fn, v, v))
         code = m.get("code", "")
         if code and CODE_NAME.match(code):
             problems.extend(code_problems(mode_dir, fn, code, port, shot_switches))
@@ -897,6 +914,9 @@ def check_modes(mode_dir, port=None):
 CODE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 #: string literals in a mode's C++ that name the game's things, by prefix -> (what, port check)
 _CODE_LITERAL = re.compile(r'"((?:switch|dswitch|coil|lp|ls|se)_[A-Za-z0-9_]+)"')
+#: a picture or video its code shows (jm_picture / jm_video / jm_layer, PAD-1948): a file of the mode folder
+_CODE_MEDIA_NAME = re.compile(r'"([^"\/\s]+\.(?:webm|mp4|png|jpg|jpeg))"', re.I)
+_CODE_MEDIA = re.compile(r'(?:jm_(?:picture|video)\(\s*|jm_layer\(\s*\w+\s*,\s*)"([^"]+)"')
 
 
 def code_source(mode_dir, code):
@@ -942,6 +962,12 @@ def code_problems(mode_dir, fn, code, port, shot_switches):
             p = check_value("sound", name, port)
         if p:
             out.append("%s: %s.cpp names %s: %s" % (fn, code, name, p))
+    # ...and any file it names by a picture's or a video's ending, wherever its code keeps the name
+    for name in sorted(set(_CODE_MEDIA.findall(src or "")) | set(_CODE_MEDIA_NAME.findall(src or ""))):
+        if media_kind(name) not in ("picture_file", "video_file") or "/" in name or "\\" in name:
+            out.append("%s: %s.cpp shows %s: must be a picture or video file in the mode folder" % (fn, code, name))
+        elif not os.path.isfile(os.path.join(mode_dir, name)):
+            out.append("%s: %s.cpp shows %s, but there is no %s in the mode folder" % (fn, code, name, name))
     return out
 
 

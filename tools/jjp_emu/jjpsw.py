@@ -48,10 +48,11 @@ is no playfield physics - so it is a button and the D key.
 
 MOMENTARY vs LATCHED
 --------------------
-Real playfield switches are momentary.  Left-click / a bound key PULSES a switch
-(close, then open after --pulse-ms).  Right-click / Shift+key LATCHES it, which
-is what you want for things that are really held - a ball in the trough, the
-coin door.
+Real playfield switches are momentary.  A left-click PULSES a switch (close,
+then open after --pulse-ms).  A bound key closes it for as long as the key is
+down, so a button can be held and two keys held together close two switches at
+once.  Right-click / Shift+key LATCHES it, which is what you want for things
+that are really held - a ball in the trough, the coin door.
 
 KEYBOARD
 --------
@@ -150,6 +151,19 @@ except ImportError:
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_SHM = '/jjp_switches'
 DEFAULT_GEOM = os.path.join(os.path.expanduser('~'), '.jjp_matrix.json')
+
+
+#: How long a key's release waits before the switch opens: longer than the gap
+#: between the release and the press of a key the keyboard is repeating.
+KEY_UP_SETTLE_MS = 40
+
+
+def usable_size(size):
+    """True for a remembered "WxH" big enough to be a real window."""
+    m = re.match(r'^(\d+)x(\d+)$', size or '')
+    return bool(m) and int(m.group(1)) >= 200 and int(m.group(2)) >= 200
+
+
 #: First-run window size (clamped to the screen).  Sized so the scaled
 #: playfield and the full switch table sit side by side without scrolling.
 DEFAULT_W = 1450
@@ -716,6 +730,7 @@ class MatrixUI:
         self._bind_keys()
         # ...and the same keys in the GAME's window (jjpkeys.py on its nested
         # display), so either window takes them.
+        self._held = {}
         self._gk_proc = None
         self._gk_buf = b''
         self._gk_ready = False
@@ -1301,9 +1316,14 @@ class MatrixUI:
                 continue
             for ks in keysyms:
                 self.root.bind(f'<KeyPress-{ks}>',
-                               lambda e, k=key: self._key_pulse(k))
+                               lambda e, k=key: self._key_down(k))
+                self.root.bind(f'<KeyRelease-{ks}>',
+                               lambda e, k=key: self.key_up(k))
                 self.root.bind(f'<Shift-KeyPress-{ks}>',
                                lambda e, k=key: self._key_latch(k))
+        # A key let go while another window has the focus never reports its
+        # release, and the switch would stay closed.
+        self.root.bind('<FocusOut>', self._release_held_keys)
         for keysyms, _label, action in BALL_KEYS:
             for ks in keysyms:
                 self.root.bind(f'<KeyPress-{ks}>',
@@ -1316,9 +1336,15 @@ class MatrixUI:
     def _typing(self):
         return isinstance(self.root.focus_get(), (tk.Entry, ttk.Entry))
 
-    def _key_pulse(self, key):
+    def _key_down(self, key):
         if not self._typing():
-            self.pulse(key)
+            self.key_down(key)
+
+    def _release_held_keys(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        for key in list(self._held):
+            self.key_up(key)
 
     def _key_latch(self, key):
         if not self._typing():
@@ -1377,7 +1403,8 @@ class MatrixUI:
 
     def _game_key_line(self, line):
         """One line from jjpkeys.py, applied as this window's own key would be:
-        a press pulses, Shift+press latches, the ball keys go to the feeder."""
+        a press closes the switch until its release, Shift+press latches, the
+        ball keys go to the feeder."""
         parts = line.split()
         if not parts:
             return
@@ -1386,10 +1413,14 @@ class MatrixUI:
             self._keys_log("the game window takes the matrix keys too (%s)"
                            % ' '.join(parts[1:]))
             return
-        if parts[0] != 'press' or len(parts) < 2:
+        if parts[0] not in ('press', 'release') or len(parts) < 2:
             return
         act = self._gk_actions.get(parts[1])
         if act is None:
+            return
+        if parts[0] == 'release':
+            if act[0] == 'switch':
+                self.key_up(act[1])
             return
         shift = len(parts) > 2 and parts[2].isdigit() and (int(parts[2]) & 1)
         kind, what = act
@@ -1399,7 +1430,7 @@ class MatrixUI:
         elif shift:
             self.toggle(what)
         else:
-            self.pulse(what)
+            self.key_down(what)
 
     def _stop_game_keys_proc(self):
         proc, self._gk_proc = self._gk_proc, None
@@ -1541,6 +1572,41 @@ class MatrixUI:
         self.latched.discard(key)
         self.root.after(self.pulse_ms, lambda: self.shm.set_switch(fb, mask, False))
 
+    def key_down(self, key):
+        """A key went down: the switch closes and STAYS closed until key_up.
+
+        A key used to pulse the switch, so a button could not be held, and two
+        held keys read as one at a time (the keyboard repeats only the last key
+        pressed).  Holding both flipper buttons needs both closed at once
+        (PAD-1948).
+        """
+        held = self._held.get(key)
+        if held is not None:
+            if held[1] is not None:          # the keyboard repeating a held key
+                self.root.after_cancel(held[1])
+                held[1] = None
+            return
+        fb, mask = key
+        self.shm.set_switch(fb, mask, True)
+        self.latched.discard(key)
+        self._held[key] = [time.monotonic(), None]
+
+    def key_up(self, key):
+        """The key came up: open the switch, but not at once.  A held key
+        repeats as release-then-press, so the release waits long enough for the
+        press that cancels it; and a quick tap still closes the switch for
+        pulse_ms, as a click does."""
+        held = self._held.get(key)
+        if held is None or held[1] is not None:
+            return
+        left = self.pulse_ms - int((time.monotonic() - held[0]) * 1000)
+        held[1] = self.root.after(max(KEY_UP_SETTLE_MS, left),
+                                  lambda: self._key_open(key))
+
+    def _key_open(self, key):
+        if self._held.pop(key, None) is not None and key not in self.latched:
+            self.shm.set_switch(key[0], key[1], False)
+
     def toggle(self, key):
         fb, mask = key
         now = not self.shm.get_switch(fb, mask)
@@ -1676,7 +1742,7 @@ class MatrixUI:
             # (it always opened at the default, which IS the size it was).
             # Position is winpos.sh's job now; it can actually place a window.
             m = re.match(r'^(\d+x\d+)', g or '')
-            if m:
+            if m and usable_size(m.group(1)):
                 saved = m.group(1)
         except (OSError, ValueError):
             pass
@@ -1719,6 +1785,10 @@ class MatrixUI:
         try:
             geom = self.root.geometry()
             size = re.match(r'^(\d+x\d+)', geom or '')
+            # A window the desktop never showed reads as 1x1.  Saving that made
+            # every later launch ask for a 1x1 window (PAD-1948).
+            if not usable_size(size.group(1) if size else ''):
+                return
             with open(self.geom_file, 'w') as f:
                 json.dump({'geometry': size.group(1) if size else geom}, f)
         except OSError:

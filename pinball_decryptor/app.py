@@ -5340,7 +5340,27 @@ class App:
                          args=(os.path.normpath(project), jobs),
                          daemon=True).start()
 
-    def _record_extract_facts(self, in_path, out_path, mfr, say):
+    def _record_extract_facts_shown(self, in_path, out_path, mfr, say):
+        """DragonRR (2026-12-07, PLAN-progress-bar.md PR 2): :meth:`_record_extract_facts` after an Extract, shown in
+        the footer as it goes ("Checking the card: its fingerprint 45%") - it reads the whole multi-GB card, and it
+        used to run unseen after "Completed"."""
+        post = lambda fn: self.msg_queue.put(UiCallMsg(fn))  # noqa: E731
+        # the line the finished run left ("Completed at 5:15 PM") comes back after: read on the loop, once the
+        # run's own end has written it (this thread starts while that end is still running)
+        done_status = []
+
+        def _start():
+            done_status.append((self.window._footer() or {}).get("status") or "Ready")
+            self.window.set_task(True, "Checking the card...")
+        post(_start)
+        try:
+            self._record_extract_facts(
+                in_path, out_path, mfr, say,
+                status=lambda text: post(lambda: self.window.set_status(text)))
+        finally:
+            post(lambda: self.window.set_task(False, done_status[0] if done_status else "Ready"))
+
+    def _record_extract_facts(self, in_path, out_path, mfr, say, status=None):
         """What a finished extract records about its card beside the project
         (worker thread: the probes open the multi-GB image): the card's own
         version in the sidecar (read from its update index, so version chips
@@ -5348,7 +5368,10 @@ class App:
         the card Stern released (PAD-426) and the project's revision history
         from its fingerprint (PAD-427).  PAD-1585: the one-click port's and
         an update's extracts record the same, so the new project knows its
-        card (its modes are checked and carried against it)."""
+        card (its modes are checked and carried against it).  *status* (text)
+        says which check is running (the footer, PLAN-progress-bar.md PR 2)."""
+        status = status or (lambda text: None)
+        status("Checking the card: its version...")
         try:
             ver, exact = mfr.card_version(in_path)
             if ver and exact:
@@ -5362,6 +5385,7 @@ class App:
         # known to be someone's build (PAD-426).  Every file's
         # bytes are hashed: a card built elsewhere can keep
         # Stern's records for files it replaced.
+        status("Checking the card: is it the card the maker released...")
         try:
             check = getattr(mfr, "stock_check", None)
             stock = check(in_path, deep=True) if check else None
@@ -5380,6 +5404,7 @@ class App:
             stock = None
         # The project's revision history starts (or carries on)
         # from this card's fingerprint (PAD-427).
+        status("Checking the card: its fingerprint...")
         try:
             from .core import lineage
             info = lineage.card_print(in_path, measure=True)
@@ -5395,7 +5420,14 @@ class App:
         try:
             from .core import card_hash
             from .core.extract_source import amend_extract_source
-            digest = card_hash.card_sha256(in_path)
+            shown = [-1]
+
+            def _hash_prog(done, total):
+                pct = int(100 * done / total) if total else 0
+                if pct != shown[0]:
+                    shown[0] = pct
+                    status("Checking the card: reading it all for its hash %d%%" % pct)
+            digest = card_hash.card_sha256(in_path, progress=_hash_prog)
             if digest:
                 amend_extract_source(out_path, card_sha256=digest)
         except Exception:
@@ -6703,7 +6735,7 @@ class App:
                 # Off-thread: the probes open the multi-GB image, and this
                 # is the UI thread.
                 threading.Thread(
-                    target=self._record_extract_facts,
+                    target=self._record_extract_facts_shown,
                     args=(in_path, out_path, mfr,
                           lambda t, l: self.window.append_log(t, l)),
                     daemon=True).start()

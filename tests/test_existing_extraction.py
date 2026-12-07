@@ -286,7 +286,7 @@ def test_the_box_is_told_while_the_card_is_read(tmp_path, monkeypatch):
 def test_extract_records_the_card_hash():
     src = open(os.path.join(ROOT, "pinball_decryptor", "app.py"), encoding="utf-8").read()
     body = src[src.index("def _record_extract_facts"):src.index("def _port_sub_runner")]
-    assert "card_hash.card_sha256(in_path)" in body
+    assert "card_hash.card_sha256(in_path" in body          # PLAN-progress-bar.md PR 2: with its progress
     assert "amend_extract_source(out_path, card_sha256=digest)" in body
 
 

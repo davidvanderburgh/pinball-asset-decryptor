@@ -91,8 +91,8 @@ def test_a_count_after_a_pulse_keeps_the_bar_where_it_was():
     clock.t = 10
     p._tick()
     high = bars[-1][0]
-    p.count(1, 100)                          # an early count does not pull the bar back
-    assert bars[-1][0] == high
+    p.count(1, 100)                          # an early count does not pull the bar back: counting goes on from there
+    assert high <= bars[-1][0] <= high + 10
     p.close()
 
 
@@ -306,6 +306,54 @@ def test_a_failed_pipeline_keeps_no_times(tmp_path, monkeypatch):
     assert PP.StepTimes().load() == {}
 
 
+def test_a_watched_step_creeps_only_to_the_next_count():
+    clock = Clock()
+    bars, lines = [], []
+    p = PP.ProgressPlan("k", STEPS, lambda d, t, w="": bars.append(d), step_cb=lambda *a: lines.append(a),
+                        times=None, clock=clock, watch=True)
+    p.step("decode")
+    for i in range(1, 5):                    # banks finish every 10 s: 4 of 44
+        clock.t = 10.0 * i
+        p.count(i, 44, "Music mode files: bank %d of 44" % i)
+    at4 = lines[-1][3]
+    clock.t = 45
+    p.check_quiet()                          # quiet for 5 s: it creeps
+    clock.t = 400                            # a long wait for bank 5
+    p._tick()
+    assert at4 < lines[-1][3] <= round(5 / 44 * 100)   # never past where bank 5 will put it
+    p.count(5, 44)
+    assert lines[-1][3] == round(5 / 44 * 100)
+    p.close()
+
+
+def test_the_old_progress_call_counts_or_creeps():
+    clock = Clock()
+    p, bars, _ = _plan(clock=clock)
+    p.progress(0, 0, "Reading the sound directory")   # no step yet: the first one, creeping
+    clock.t = 30
+    p._tick()
+    assert 0 < bars[-1][0] < 100
+    p.step("decode")
+    p.progress(50, 100, "half")
+    assert bars[-1][0] == 400 and bars[-1][2] == "half"
+    p.close()
+
+
+def test_a_step_with_no_time_yet_creeps_on_its_guess(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    times.record("test-run", {"read": 20})            # read: guessed 10, took 20 - steps run twice their guesses
+    clock = Clock()
+    p, bars, lines = _plan(times=times, clock=clock)
+    assert p.guess_seconds("read") == 20
+    assert p.guess_seconds("decode") == 120           # 60 guessed, at twice
+    p.step("decode")
+    p.pulse("Music")
+    clock.t = 30
+    p._tick()
+    assert lines[-1][3] < 25                           # 30 s of an expected 120: about a fifth, not most of it
+    p.close()
+
+
 def test_a_pipeline_run_inside_another_keeps_plain_progress(tmp_path, monkeypatch):
     """PR #74 review: the flash's "keep my network settings" Write runs inside the flash (its ``_run`` called
     directly), so a plan's watchdog would outlive a failure there and its times would pass for a whole Write's."""
@@ -457,3 +505,42 @@ def test_the_page_draws_the_step_line():
               encoding="utf-8").read()
     for bit in ("step_no", "step_of", "step_label", "step_pct", "Step ${f.step_no} of ${f.step_of}", "step ETA"):
         assert bit in js
+
+
+MUSIC = [("read", "Reading the card", 10), ("sounds", "Decoding sounds", 40), ("music", "Music mode files", 40),
+         ("check", "Checksums", 10)]
+
+
+def test_a_step_that_will_not_run_gives_its_share_to_the_steps_that_do():
+    """PR #75 review: a stock card has no music modes' banks; told so early, the bar does not sit short of that
+    step and then jump over it at the end, and "step N of M" counts only the steps that run."""
+    p, bars, lines = _plan(steps=MUSIC)
+    p.step("read")
+    p.count(10, 10)
+    p.skip("music")
+    assert lines[-1][:2] == (1, 3)
+    p.step("sounds")
+    for i in range(0, 101, 10):
+        p.count(i, 100)
+    end_of_sounds = bars[-1][0]
+    p.step("check")
+    assert lines[-1][:3] == (3, 3, "Checksums")
+    assert bars[-1][0] - end_of_sounds < 50            # under 5% of the bar: no jump over the passed step
+    p.count(1, 1)
+    p.finish()
+    done = [d for d, _t, _w in bars]
+    assert done == sorted(done) and done[-1] == 1000
+
+
+def test_skipping_a_step_already_running_or_unknown_changes_nothing():
+    p, bars, lines = _plan(steps=MUSIC)
+    p.step("sounds")
+    p.count(50, 100)
+    before = list(p.share)
+    p.skip("sounds")
+    p.skip("read")
+    p.skip("no-such-step")
+    assert list(p.share) == before
+    p.skip("music", "check")                           # nothing left after it: the step running takes the rest
+    p.count(100, 100)
+    assert bars[-1][0] == 1000

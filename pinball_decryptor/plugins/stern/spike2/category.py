@@ -878,7 +878,8 @@ def _bank_pool_indexed(arg):
 
 def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_dir,
                                     nworkers=None, log=None, progress=None,
-                                    cancel=None, only=None, names=False):
+                                    cancel=None, only=None, names=False,
+                                    progress_bytes=None):
     """Parallel twin of :func:`extract_category_audio` — one task PER BANK, each
     deriving + decoding on a fresh emulator in its own spawned process (so the
     per-bank derive can't accumulate the state that grinds a long-lived emu, and
@@ -887,7 +888,9 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
     if the pool can't start.  Returns the count decoded.  *only* ``{category:
     {record, ...}}`` decodes just those records of those banks (PAD-608).
     *names* titles the songs the game's Sound Test names
-    (``music_catNN_MMMM - <name>.wav``, :func:`bank_sound_test_names`, PAD-820)."""
+    (``music_catNN_MMMM - <name>.wav``, :func:`bank_sound_test_names`, PAD-820).
+    *progress_bytes* (``cb(done_bytes, total_bytes, done, total)``, PLAN-progress-bar.md PR 2): as each bank finishes,
+    how much of the banks' bytes is done - the biggest go first, so a count of banks alone runs slow then fast."""
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     files = sorted((c, p) for p in sc_files
@@ -943,6 +946,8 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
         # unicorn mappings a long song's decode allocates, and guarantees the
         # per-bank emu never inherits another bank's accumulated state.
         again = []
+        sizes = [_sz(t[4]) for t in tasks]
+        all_bytes, done_bytes = sum(sizes), 0
         with ctx.Pool(nworkers, maxtasksperchild=1) as pool:
             for i, (n, t) in pool.imap_unordered(_bank_pool_indexed,
                                                  list(enumerate(tasks))):
@@ -953,8 +958,11 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
                     ok += n
                     titled += t
                     done += 1
+                    done_bytes += sizes[i]
                 if progress:
                     progress(done, len(tasks))
+                if progress_bytes:
+                    progress_bytes(done_bytes, all_bytes, done, len(tasks))
                 if cancel():
                     pool.terminate()
                     break
@@ -977,8 +985,11 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
             ok += n
             titled += t
             done += 1
+            done_bytes += sizes[tasks.index(task)]
             if progress:
                 progress(done, len(tasks))
+            if progress_bytes:
+                progress_bytes(done_bytes, all_bytes, done, len(tasks))
         if missing:
             log("Music bank(s) %s could not be decoded%s."
                 % (", ".join(map(str, sorted(missing))),

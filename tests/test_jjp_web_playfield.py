@@ -264,6 +264,26 @@ def test_a_url_window_closes_when_its_server_stops_answering():
     assert quit_called == [1]
 
 
+def test_the_window_closes_even_when_its_log_pipe_is_gone(monkeypatch):
+    # On the rig the server's process also read the window's stdout: once it
+    # was gone the print raised, the watcher died and the window stayed up.
+    class Broken:
+        def write(self, s):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            raise BrokenPipeError(32, "Broken pipe")
+    host = pfweb.UrlHost("http://127.0.0.1:1/", "JJP switch matrix")
+    quit_called = []
+    host.quit = lambda: quit_called.append(1)
+    monkeypatch.setattr(sys, "stdout", Broken())
+
+    def alive(u):
+        raise OSError("refused")
+    assert pfweb.watch_server(host, "u", alive=alive, sleep=lambda s: None)
+    assert quit_called == [1]
+
+
 def test_the_window_command_runs_pfweb_with_the_url(monkeypatch):
     monkeypatch.setattr(jjppf, "wsl_path_to_win", lambda p: "\\\\wsl.localhost\\Ubuntu" + p)
     cmd = jjppf.win_window_cmd("/mnt/c/PAD/python/pythonw.exe", "http://127.0.0.1:5/?t=a", {"x": 10, "y": 20})

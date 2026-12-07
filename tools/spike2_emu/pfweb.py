@@ -1085,13 +1085,23 @@ def watch_server(host, url, every=2.0, misses=3, alive=server_alive, sleep=time.
     """Close the window once its server has stopped answering: the process
     that served it is gone (the rig's Stop), and a window onto nothing would
     stay on the desktop until someone closed it by hand."""
+    # Quit BEFORE saying so: the server that went away was the process reading
+    # this one's stdout, so the print can raise (broken pipe) - and on the rig
+    # that once killed this thread and left the window open (PAD-1956).
     n = 0
     while not host._quitting:
         sleep(every)
-        n = 0 if alive(url) else n + 1
+        try:
+            up = alive(url)
+        except Exception:                               # noqa: BLE001
+            up = False
+        n = 0 if up else n + 1
         if n >= misses:
-            print("pfweb: the page's server stopped answering - closing", flush=True)
             host.quit()
+            try:
+                print("pfweb: the page's server stopped answering - closed", flush=True)
+            except Exception:                           # noqa: BLE001
+                pass
             return True
     return False
 

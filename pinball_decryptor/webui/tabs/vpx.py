@@ -772,7 +772,8 @@ class VpxTab(TabService):
     @rpc
     def choose_vpx(self):
         folder = self.window.ask_folder("vpx_folder", "The folder Visual Pinball is in "
-                                        "(the one with VPinballX64.exe)")
+                                        "(the one with VPinballX64.exe, or with "
+                                        "VPinballX_BGFX64.exe or VPinballX_GL64.exe for 10.9)")
         if not folder:
             return False
 

@@ -150,20 +150,57 @@ def registration_ok(com_path, server_cmd):
             and bool(exe) and os.path.isfile(exe))
 
 
+#: PAD-1964: the player in a Visual Pinball folder, by build. 10.8.0 has one,
+#: VPinballX64.exe (DirectX 9); 10.8.1 adds BGFX and OpenGL builds beside it;
+#: 10.9 ships each build in a zip of its own and makes BGFX the default, so
+#: a 10.9 folder often has no VPinballX64.exe at all, and was "not found"
+VPX_EXES = (("VPinballX64.exe", "DirectX"), ("VPinballX_BGFX64.exe", "BGFX"),
+            ("VPinballX_GL64.exe", "OpenGL"))
+#: from here DirectX is deprecated: the folder's BGFX (else OpenGL) player
+#: is started when it has one
+VPX_DX_DEPRECATED = (10, 9, 0)
+
+
+def vpx_exe(folder):
+    """The player to start in *folder* (its full path), or "" when there is
+    none. VPinballX64.exe first, so a 10.8 folder starts what it always did
+    (every table was proven on it); from 10.9 on, the BGFX or OpenGL build
+    instead when the folder has one of them too."""
+    have = [os.path.join(folder, n) for n, _ in VPX_EXES
+            if folder and os.path.isfile(os.path.join(folder, n))]
+    if len(have) > 1 and os.path.basename(have[0]) == VPX_EXES[0][0]:
+        v = exe_version(have[0])
+        if v and v >= VPX_DX_DEPRECATED:
+            have = have[1:]
+    return have[0] if have else ""
+
+
+def vpx_build(folder):
+    """The build of the player vpx_exe starts: "DirectX", "BGFX", "OpenGL"
+    or "" (none)."""
+    name = os.path.basename(vpx_exe(folder))
+    return next((b for n, b in VPX_EXES if n == name), "")
+
+
 def find_vpx():
     kit = padlaunch.kit_load().get("vpx")
     for d in [kit, VPX_DEFAULT_DIR, os.path.join(os.environ.get("ProgramFiles", ""), "Visual Pinball"),
               os.path.join(os.path.expanduser("~"), "Visual Pinball")]:
-        if d and os.path.isfile(os.path.join(d, "VPinballX64.exe")):
+        if d and vpx_exe(d):
             return d
     return ""
 
 
 def vpx_version(folder):
-    """VPinballX64.exe's own file version in *folder*, as (major, minor,
-    patch), or None when it cannot be read (no exe, not Windows)."""
-    exe = os.path.join(folder or "", "VPinballX64.exe")
-    if not folder or not os.path.isfile(exe) or sys.platform != "win32":
+    """The version of the player vpx_exe starts in *folder*, as (major,
+    minor, patch), or None when it cannot be read (no exe, not Windows)."""
+    return exe_version(vpx_exe(folder))
+
+
+def exe_version(exe):
+    """An exe's own file version as (major, minor, patch), or None when it
+    cannot be read (no file, not Windows)."""
+    if not exe or not os.path.isfile(exe) or sys.platform != "win32":
         return None
     try:
         import ctypes
@@ -213,8 +250,9 @@ def set_tables(folder):
 
 
 def set_vpx(folder):
-    if not os.path.isfile(os.path.join(folder, "VPinballX64.exe")):
-        return "There is no VPinballX64.exe in %s." % folder
+    if not vpx_exe(folder):
+        return ("There is no Visual Pinball in %s: it has none of %s."
+                % (folder, ", ".join(n for n, _ in VPX_EXES)))
     d = padlaunch.kit_load()
     d["vpx"] = folder
     padlaunch.kit_save(d)
@@ -714,10 +752,10 @@ def apply_layout(key, player, lcd):
         # only its own: each version leaves the other's alone
         padvpx.vpx_ini_set({"FullScreen": "0", "Width": str(w), "Height": str(h),
                             "PlayfieldFullScreen": "0", "PlayfieldWidth": str(w),
-                            "PlayfieldHeight": str(h)})
+                            "PlayfieldHeight": str(h)}, path=vpx_ini())
     else:
         d.pop("player", None)
-        padvpx.vpx_ini_set({"FullScreen": "0", "PlayfieldFullScreen": "0"})
+        padvpx.vpx_ini_set({"FullScreen": "0", "PlayfieldFullScreen": "0"}, path=vpx_ini())
     # PAD-1231: a layout moves the windows; on top or not stays as chosen
     on_top = lcd_on_top(d)
     d["layout"] = key
@@ -733,6 +771,12 @@ def apply_layout(key, player, lcd):
     return "layout %s saved" % key
 
 
+def vpx_ini():
+    """The ini the chosen Visual Pinball reads (PAD-1964: 10.9 has its own)."""
+    vpx = find_vpx()
+    return padvpx.vpx_ini_path(vpx_version(vpx), vpx)
+
+
 def vpx_true_fullscreen(have=None):
     """PAD-1912: whether Visual Pinball opens its table in TRUE (exclusive)
     fullscreen, where no window can show over it: the game's screen went
@@ -740,7 +784,7 @@ def vpx_true_fullscreen(have=None):
     it was put back on top. 10.8.0 reads [Player] FullScreen, ON when the
     line is missing (its default on Windows 10 1803 and later); 10.8.1 reads
     PlayfieldFullScreen, 2 = Fullscreen (0 windowed, 1 borderless)."""
-    p = padvpx.vpx_ini_get("Player")
+    p = padvpx.vpx_ini_get("Player", path=vpx_ini())
     if (have and have >= (10, 8, 1)) or (not have and "playfieldfullscreen" in p):
         return p.get("playfieldfullscreen", "0") == "2"
     return p.get("fullscreen", "1") not in ("0", "")
@@ -752,7 +796,7 @@ def set_borderless():
     top of it. 10.8.0: windowed (FullScreen 0) at width 0, which it takes as
     the whole screen, without a frame; 10.8.1: its Borderless Fullscreen."""
     padvpx.vpx_ini_set({"FullScreen": "0", "Width": "0", "Height": "0",
-                        "PlayfieldFullScreen": "1"})
+                        "PlayfieldFullScreen": "1"}, path=vpx_ini())
     return {"result": "ok", "vpx_fullscreen": vpx_true_fullscreen(vpx_version(find_vpx()))}
 
 
@@ -883,6 +927,10 @@ def missing_directx(vpx):
     without the DLL, with no Visual Pinball started)."""
     if sys.platform != "win32":
         return ""
+    # PAD-1964: 10.9 reads its controllers through SDL and needs no XInput
+    have = vpx_version(vpx)
+    if have and have >= VPX_DX_DEPRECATED:
+        return ""
     root = os.environ.get("SystemRoot") or os.environ.get("WINDIR") or ""
     # a 32-bit Python sees System32 as SysWOW64; Sysnative is the real one
     sysdirs = ([os.environ["PAD_VPX_SYSDIR"]] if os.environ.get("PAD_VPX_SYSDIR")
@@ -928,7 +976,7 @@ def open_table(name):
         vpxshadow.service_keys_in_place(path)
     except Exception:                                       # noqa: BLE001  never in Play's way
         pass
-    subprocess.Popen([os.path.join(vpx, "VPinballX64.exe"), "-play", path], cwd=vpx)
+    subprocess.Popen([vpx_exe(vpx), "-play", path], cwd=vpx)
     return "ok"
 
 
@@ -947,7 +995,7 @@ def open_download(path):
     why = missing_directx(vpx)
     if why:
         return why
-    subprocess.Popen([os.path.join(vpx, "VPinballX64.exe"), "-play", path], cwd=vpx)
+    subprocess.Popen([vpx_exe(vpx), "-play", path], cwd=vpx)
     return "ok"
 
 
@@ -1026,6 +1074,8 @@ def state():
         # older copy is "Needed", not "Ready" (unread: taken as fine)
         "vpx_min": dotted(VPX_MIN),
         "vpx_version": dotted(have),
+        # PAD-1964: which of its builds Play starts (BGFX is 10.9's default)
+        "vpx_build": vpx_build(vpx),
         "vpx_old": bool(have) and have < VPX_MIN,
         "tables_dir": tables,
         "tables_own": bool(kit.get("tables")) and tables == kit.get("tables"),

@@ -463,7 +463,8 @@ export default function Vpx() {
         value=${!s.vpx ? "Not found on this PC."
           : s.vpx_old ? "Version " + s.vpx_version + " in " + s.vpx + ". The tables need " + s.vpx_min
             + " or later: choose a newer copy, or download " + s.vpx_min + " into another folder."
-          : s.vpx + (s.vpx_version ? " (version " + s.vpx_version + ")" : "")}>
+          : s.vpx + (s.vpx_version ? " (version " + s.vpx_version
+            + (s.vpx_build && s.vpx_build !== "DirectX" ? ", " + s.vpx_build : "") + ")" : "")}>
         <${Button} drop size="sm" kind="ghost" icon="folder" disabled=${busy || !s.ok} onClick=${() => call("vpx.choose_vpx")}>Choose folder…<//>
         ${vpxOk ? null : html`<${Button} size="sm" disabled=${busy || !s.ok} icon="download"
           onClick=${() => call("vpx.download_vpx")}>Download 10.8.0<//>`}

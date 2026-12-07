@@ -386,6 +386,7 @@ def test_a_download_opens_as_it_is_only_from_the_folder(tmp_path, monkeypatch):
     tna.write_bytes(b"x")
     vpx = tmp_path / "vp"
     vpx.mkdir()
+    (vpx / "VPinballX64.exe").write_bytes(b"x")
     monkeypatch.setattr(setup, "find_vpx", lambda: str(vpx))
     monkeypatch.setattr(setup, "vpx_tables_dir", lambda: str(tmp_path))
     monkeypatch.setattr(setup, "missing_directx", lambda v: "")

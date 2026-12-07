@@ -126,3 +126,22 @@ def test_the_launcher_reads_the_tables_again_until_lamps_have_channels():
     assert "! lamps_unwired \"$tmp\"" in body and 'mv -f "$tmp" "$DUMP"' in body
     # Its own session: the WSL call that booted the game ends at once.
     assert 'setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps' in sh
+
+
+def test_the_preview_maps_a_strip_s_pattern_by_its_start(tmp_path):
+    """jjppreview swaps a strip's pattern ("lp_l_rail_%02d") for another game's lamps by the start of their
+    names, and still calls a pattern with no such lamps a name it has no stand-in for."""
+    import jjppreview
+    modes, ext, out = tmp_path / "modes", tmp_path / "ext", tmp_path / "out"
+    modes.mkdir()
+    ext.mkdir()
+    (modes / "m.mode").write_text("name = M\ncode = m\n")
+    (modes / "m.cpp").write_text('jm_strip(0, "lp_l_rail_%02d", 1, 62); jm_strip(1, "lp_r_rail_%02d", 1, 62);\n')
+    (tmp_path / "x.map").write_text("lp_l_rail_ = lp_cab_\nlp_r_rail_ = lp_nothing_\n")
+    port = {"game": "Other", "switches": [], "lamps": ["lp_cab_01", "lp_cab_02"], "lamp_groups": [], "fonts": [],
+            "sounds": [], "coils": []}
+    (tmp_path / "port.json").write_text(json.dumps(port))
+    rc = jjppreview.main(["--modes", str(modes), "--only", "m", "--map", str(tmp_path / "x.map"), "--port",
+                          str(tmp_path / "port.json"), "--extract", str(ext), "--out", str(out)])
+    assert rc == 1                                     # lp_nothing_: no lamp starts so
+    assert '"lp_cab_%02d", 1, 62' in (out / "m.cpp").read_text()

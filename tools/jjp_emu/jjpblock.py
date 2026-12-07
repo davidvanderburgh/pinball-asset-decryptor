@@ -65,6 +65,7 @@ REC_SLOTS = L['JJP_REC_SLOTS']
 IOCTL_REVISION = L['JJP_IOCTL_REVISION']
 LED_PAGES = L['JJP_LED_PAGES']
 LED_PAGE_FLAG = L['JJP_LED_PAGE_FLAG']
+LILY_PAGES = L['JJP_LILY_PAGES']
 UNIT_LILY, UNIT_STEP = 0, 1
 REC_OUT, REC_IN = 0, 1
 
@@ -103,7 +104,10 @@ REC = struct.Struct('<IIBBBB%ds' % FRAME_LEN)   # struct jjp_rec
 # JJP5 (PAD-1924): per LED page a write counter, then its last frame.
 OFF_LED_PAGE_COUNT = OFF_REC_RING + REC_SLOTS * REC.size
 OFF_LED_PAGES = OFF_LED_PAGE_COUNT + BOARD_COUNT * LED_PAGES * 4
-SHM_SIZE = OFF_LED_PAGES + BOARD_COUNT * LED_PAGES * FRAME_LEN
+# JJP6 (PAD-1973): the same per page of every LilyPad unit.
+OFF_LILY_PAGE_COUNT = OFF_LED_PAGES + BOARD_COUNT * LED_PAGES * FRAME_LEN
+OFF_LILY_PAGES = OFF_LILY_PAGE_COUNT + UNIT_MAX * LILY_PAGES * 4
+SHM_SIZE = OFF_LILY_PAGES + UNIT_MAX * LILY_PAGES * FRAME_LEN
 
 U32 = struct.Struct('<I')
 M32 = 0xffffffff
@@ -329,6 +333,8 @@ class Block:
             self.put_u32(OFF_UNIT_WRITES + i, self.u32(OFF_UNIT_WRITES + i) + 1)
             self.put_u32(OFF_UNIT_WRITE_US + i, now)
         self.led_page_store(board, frame)
+        if board == BOARD_LILY:
+            self.lily_page_store(unit, frame)
         self.put_u32(OFF_WRITE_COUNT, self.u32(OFF_WRITE_COUNT) + 1)
         self.rec_push(REC_OUT, board, unit if kind >= 0 else 0, frame, now)
 
@@ -345,6 +351,30 @@ class Block:
         self.buf[o:o + FRAME_LEN] = frame[:FRAME_LEN]
         c = OFF_LED_PAGE_COUNT + (board * LED_PAGES + page) * 4
         self.put_u32(c, self.u32(c) + 1)
+
+    def lily_page_store(self, unit, frame):
+        """jjp_lily_page_store(): keep a LilyPad unit's frame in its page slot."""
+        if not (0 <= unit < UNIT_MAX) or len(frame) < FRAME_LEN:
+            return
+        pid = frame[FRAME_LEN - 1]
+        page = pid & ~LED_PAGE_FLAG & 0xff
+        if not pid & LED_PAGE_FLAG or page >= LILY_PAGES:
+            return
+        o = OFF_LILY_PAGES + (unit * LILY_PAGES + page) * FRAME_LEN
+        self.buf[o:o + FRAME_LEN] = frame[:FRAME_LEN]
+        c = OFF_LILY_PAGE_COUNT + (unit * LILY_PAGES + page) * 4
+        self.put_u32(c, self.u32(c) + 1)
+
+    def lily_pages(self):
+        """{(unit, page_id): 63-byte payload} for every LilyPad page written."""
+        out = {}
+        for u in range(UNIT_MAX):
+            for p in range(LILY_PAGES):
+                c = OFF_LILY_PAGE_COUNT + (u * LILY_PAGES + p) * 4
+                if self.u32(c):
+                    o = OFF_LILY_PAGES + (u * LILY_PAGES + p) * FRAME_LEN
+                    out[(u, LED_PAGE_FLAG | p)] = bytes(self.buf[o:o + FRAME_LEN - 1])
+        return out
 
     # --- the recording ring -----------------------------------------------
     def rec_push(self, kind, board, unit, data, now):

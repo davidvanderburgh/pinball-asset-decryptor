@@ -64,7 +64,12 @@ RESTART_REQ_FILE = "/var/tmp/jjp_restart.req"
 RESTARTING_FILE = "/var/tmp/jjp_restarting"
 #: a request or a restart older than this is a dead one: the button comes back
 RESTART_CAP_S = 90
-TICK_S = 0.1
+# How often the page sends what changed.  30 a second or more, so lamp fades
+# and chases on the inserts and cabinet lights look as smooth as on the
+# machine (PAD-1973; it was 10).  Only what changed is sent.
+TICK_S = 1.0 / 40
+# How often the page looks for a newer read of the game's tables.
+DEVICES_LOOK_S = 2.0
 LED_POLL_S = jjpsw.LED_POLL_MS / 1000.0
 RIP_MS = 40
 #: no page connected for this long, and no window process left: the window is
@@ -917,10 +922,62 @@ class App:
                 self.latched = {k for k in self.latched if self._closed(k)}
             return self.frame()
 
+    #: Fields a lamp record takes from its LED channel.
+    ADDRESS_KEYS = ("channel", "board", "unit", "page", "page_id", "triplet",
+                    "byte", "colour", "colour_bytes", "address")
+
+    def refresh_channels(self, devices):
+        """Take the lamps' LED channels from a newer read of the tables.
+
+        Godfather gives its lamps their channels a while after the tables are
+        first read, so the first read has none and the launcher reads them
+        again (PAD-1973).  The lamps keep their places on the page; only where
+        their colour is read from changes.
+        """
+        new = {(l.get("symbol") or l.get("name")): l
+               for l in devices.get("lamps") or []}
+        n = 0
+        for lamp in self.lamps:
+            l = new.get(lamp.get("symbol") or lamp.get("name"))
+            if not l or l.get("channel") == lamp.get("channel"):
+                continue
+            for k in self.ADDRESS_KEYS:
+                lamp.pop(k, None)
+                if k in l:
+                    lamp[k] = l[k]
+            n += 1
+        return n
+
+    def watch_devices(self, now=None):
+        """Re-read the tables file when it changes; True if lamps moved."""
+        path = getattr(self, "devices_path", None)
+        if not path:
+            return False
+        try:
+            m = os.stat(path).st_mtime
+        except OSError:
+            return False
+        if getattr(self, "_devices_mtime", None) in (None, m):
+            self._devices_mtime = m
+            return False
+        self._devices_mtime = m
+        try:
+            with open(path) as f:
+                devices = json.load(f)
+        except (OSError, ValueError):
+            return False
+        with self.lock:
+            return bool(self.refresh_channels(devices))
+
     def led_loop(self):
+        last_look = 0.0
         while not self.stopping:
             with self.lock:
                 self.accumulate_leds()
+            now = time.monotonic()
+            if now - last_look >= DEVICES_LOOK_S:
+                last_look = now
+                self.watch_devices()
             time.sleep(LED_POLL_S)
 
     def poll(self):
@@ -1051,6 +1108,7 @@ def main(argv=None):
                          "auto_drain_s": args.auto_drain_s},
               audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE,
               restart_req=RESTART_REQ_FILE)
+    app.devices_path = args.devices
     host = pfweb.WebHost(PAGE_DIR, app, title=TITLE)
     app.host = host
     host.start()

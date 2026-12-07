@@ -186,7 +186,16 @@ def test_the_channel_picks_the_board():
         assert (a["board"], a["page"], a["page_id"], a["triplet"]) == \
             (board, page, 0x80 | page, trip), c
     assert jd.lamp_led_address(1701, 7)["board"] == "lilypad"
-    assert jd.lamp_led_address(1701, 7)["page"] is None
+    # PAD-1973: a LilyPad unit carries 399 channels, 19 pages of 21 triplets
+    # (Godfather 02.03: hot rails on unit 0, back panel on unit 9).
+    lp = jd.lamp_led_address(1701, 7)
+    assert (lp["unit"], lp["page"], lp["page_id"], lp["triplet"]) == (0, 0, 0x80, 0)
+    assert lp["colour_bytes"] == [0, 1, 2]
+    rail_r = jd.lamp_led_address(1848, 71)          # lp_r_rail_01
+    assert (rail_r["unit"], rail_r["page_id"], rail_r["triplet"]) == (0, 0x87, 0)
+    panel = jd.lamp_led_address(5292, 71)           # lp_backpanel_01
+    assert (panel["unit"], panel["page_id"], panel["triplet"]) == (9, 0x80, 0)
+    assert jd.lamp_led_address(1701 + 399 - 1, 7)["page_id"] == 0x80 | 18
 
 
 def test_off_the_led_board_the_bytes_are_not_reordered():

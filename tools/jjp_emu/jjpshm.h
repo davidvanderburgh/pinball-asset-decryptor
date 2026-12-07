@@ -15,7 +15,7 @@
 #include <time.h>
 
 #define JJP_SHM_DEFAULT_NAME "/jjp_switches"
-/* "JJP5".  Bumped whenever the layout changes, so a stale block from an older
+/* "JJP6".  Bumped whenever the layout changes, so a stale block from an older
  * build REINITIALISES instead of being read at the wrong offsets:
  *   JJP1 -> JJP2  the IN region grew from the 16-byte matrix to the whole frame
  *   JJP2 -> JJP3  per-OUT-bit rising-edge counters (out_rise), and the direct
@@ -29,9 +29,13 @@
  *   JJP4 -> JJP5  PAD-1924: the last frame of every LED PAGE (led_pages) and
  *                 a write counter per page (led_page_count), appended after
  *                 the recording ring so every JJP4 offset stays where it was.
+ *   JJP5 -> JJP6  PAD-1973: the last frame of every page of every LilyPad
+ *                 UNIT (lily_pages) and a counter per page, appended after
+ *                 led_pages.  Every LilyPad unit sends the same page ids, so
+ *                 led_pages, keyed by board only, mixes them up.
  */
-#define JJP_SHM_MAGIC   0x4a4a5035u          /* "JJP5" */
-#define JJP_SHM_VERSION 5
+#define JJP_SHM_MAGIC   0x4a4a5036u          /* "JJP6" */
+#define JJP_SHM_VERSION 6
 
 /* Board ids.  Order is ours, not JJP's - it only indexes our own out[] rows. */
 enum {
@@ -109,6 +113,8 @@ enum {
  * unit_out below keeps every unit apart. */
 enum { JJP_UNIT_LILY = 0, JJP_UNIT_STEP, JJP_UNIT_KINDS };
 #define JJP_UNIT_MAX 16
+/* Pages kept per LilyPad unit (JJP6).  Godfather sends 19 per unit. */
+#define JJP_LILY_PAGES 32
 #define JJP_OUT_BITS (JJP_FRAME_LEN * 8)
 
 /* HOW THE GAME DRIVES A COIL (read out of the game, PAD-1925; see DEVICES.md).
@@ -232,6 +238,13 @@ struct jjp_shm {
      * CAB included; see jjp_led_page_store(). */
     volatile unsigned int led_page_count[JJP_BOARD_COUNT][JJP_LED_PAGES];
     volatile unsigned char led_pages[JJP_BOARD_COUNT][JJP_LED_PAGES][JJP_FRAME_LEN];
+
+    /* ---- JJP6 (PAD-1973) ------------------------------------------------ */
+
+    /* The same per page, for every LilyPad UNIT apart: Godfather's hot
+     * rails, back panel and cabinet strips.  See jjp_lily_page_store(). */
+    volatile unsigned int lily_page_count[JJP_UNIT_MAX][JJP_LILY_PAGES];
+    volatile unsigned char lily_pages[JJP_UNIT_MAX][JJP_LILY_PAGES][JJP_FRAME_LEN];
 };
 
 /* (frame byte, bit NUMBER 0..7) -> index into one board's out_rise row. */
@@ -275,6 +288,28 @@ static inline void jjp_led_page_store(struct jjp_shm *s, int board,
     for (i = 0; i < JJP_FRAME_LEN; i++)
         s->led_pages[board][page][i] = frame[i];
     s->led_page_count[board][page]++;
+}
+
+/* Keep one LilyPad unit's OUT frame in its page slot (JJP6).  The same rule
+ * as jjp_led_page_store(), keyed by unit as well, since every unit numbers
+ * its pages from 0x80. */
+static inline void jjp_lily_page_store(struct jjp_shm *s, int unit,
+                                       const unsigned char *frame, size_t n)
+{
+    unsigned char id;
+    unsigned int page;
+    int i;
+    if (!s || unit < 0 || unit >= JJP_UNIT_MAX || n < JJP_FRAME_LEN)
+        return;
+    id = frame[JJP_FRAME_LEN - 1];
+    if (!(id & JJP_LED_PAGE_FLAG))
+        return;
+    page = id & (unsigned char)~JJP_LED_PAGE_FLAG;
+    if (page >= JJP_LILY_PAGES)
+        return;
+    for (i = 0; i < JJP_FRAME_LEN; i++)
+        s->lily_pages[unit][page][i] = frame[i];
+    s->lily_page_count[unit][page]++;
 }
 
 /* The one ioctl the LilyPad and stepper drivers take (jjp_int_lily.ko /
@@ -413,6 +448,8 @@ static inline void jjp_out_publish(struct jjp_shm *s, int board, int unit,
     /* And the page slot, so a reader gets every LED page, not just
      * the one that happened to come last (JJP5). */
     jjp_led_page_store(s, board, buf, n);
+    if (board == JJP_BOARD_LILY)
+        jjp_lily_page_store(s, unit, buf, n);
     s->write_count++;
     jjp_rec_push(s, JJP_REC_OUT, board, kind >= 0 ? unit : 0, buf, n, now);
 }

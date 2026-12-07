@@ -111,6 +111,42 @@ matrix_count() {
     echo "${n:-0}"
 }
 
+# Does this dump have lamps but not one LED channel among them?  Godfather
+# sets its lamps' channels a while after its tables are first readable, so the
+# first good read has every lamp on channel 0 and the playfield page draws
+# them all dark (PAD-1973).
+lamps_unwired() {
+    python3 - "$1" <<'PY'
+import json, sys
+try:
+    lamps = json.load(open(sys.argv[1])).get('lamps') or []
+except Exception:
+    sys.exit(1)
+sys.exit(0 if lamps and not any(l.get('channel') for l in lamps) else 1)
+PY
+}
+
+# Read the tables again until the lamps have channels, then put that read in
+# place of $DUMP; the page picks the new file up by itself.  Gives up after
+# three minutes, or as soon as the game is gone.  Runs as its own session
+# (--rewire-lamps), so it outlives the WSL call that booted the game.
+rewire_lamps() {
+    local tmp="$DUMP.rewire"
+    for _ in $(seq 1 90); do
+        sleep 2
+        [ "$(jjp_game_count)" = "0" ] && break
+        if python3 "$HERE/swdump.py" --out "$tmp" --quiet                 --devices-dir "$DEVICES_DIR"                 ${PF:+--pf "$PF"} 2>/dev/null                 && dump_ok "$tmp" && ! lamps_unwired "$tmp"; then
+            mv -f "$tmp" "$DUMP"
+            echo "jjpsw_launch.sh: lamp channels read"
+            break
+        fi
+    done
+    rm -f "$tmp"
+}
+rewire_lamps_later() {
+    setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+}
+
 # Read the RUNNING game's tables into $DUMP.  0 = they are there (full, or
 # sparse but this title's); otherwise the reason is printed and returned.
 read_tables() {
@@ -137,6 +173,7 @@ read_tables() {
     title=$(jjp_title)
     if [ "$ok" = "1" ]; then
         mv -f "$tmp" "$DUMP"
+        lamps_unwired "$DUMP" && rewire_lamps_later
         return 0
     fi
     if [ -s "$DUMP" ] && dump_is_this_title "$DUMP" "$title" && dump_ok "$DUMP"; then
@@ -323,6 +360,10 @@ if [ "$(id -u)" = "0" ]; then
         open_for_menu
         exit $?
         ;;
+    --rewire-lamps)
+        rewire_lamps
+        exit 0
+        ;;
     --dump-only)
         # A HIDDEN run (PAD_HIDDEN=1) opens no matrix, but the next boot's rest
         # seed (seed_rest.py) and jjppoke.py read this title's tables from
@@ -375,7 +416,7 @@ if [ "$(id -u)" = "0" ]; then
         exit $?
         ;;
     *)
-        echo "usage: jjpsw_launch.sh [--menu | --await-game | --dump-only]" >&2
+        echo "usage: jjpsw_launch.sh [--menu | --await-game | --dump-only | --rewire-lamps]" >&2
         exit 64
         ;;
     esac

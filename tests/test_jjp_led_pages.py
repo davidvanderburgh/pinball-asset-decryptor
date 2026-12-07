@@ -66,11 +66,12 @@ def _put_page(m, shm, board, page, payload, count=1):
 
 
 def test_magic_is_jjp5_and_the_pages_are_appended(m):
-    assert m.SHM_MAGIC == 0x4a4a5035                       # "JJP5"
+    assert m.SHM_MAGIC == 0x4a4a5036                       # "JJP6" (PAD-1973 appended the LilyPad pages)
     # Appended AFTER the JJP4 recording ring: nothing a JJP4 reader knew moved.
     assert m.OFF_LED_PAGE_COUNT == m.jjpblock.OFF_REC_RING + m.jjpblock.REC_SLOTS * m.jjpblock.REC.size
     assert m.OFF_LED_PAGES == m.OFF_LED_PAGE_COUNT + m.BOARD_COUNT * m.LED_PAGES * 4
-    assert m.SHM_SIZE == m.OFF_LED_PAGES + m.BOARD_COUNT * m.LED_PAGES * m.FRAME_LEN
+    assert m.OFF_LILY_PAGE_COUNT == m.OFF_LED_PAGES + m.BOARD_COUNT * m.LED_PAGES * m.FRAME_LEN
+    assert m.SHM_SIZE == m.OFF_LILY_PAGES + m.UNIT_MAX * m.LILY_PAGES * m.FRAME_LEN
     assert m.LED_PAYLOAD == m.FRAME_LEN - 1
     assert m.LED_PAGE_FLAG == 0x80
     assert m.LED_PAGES >= 11                               # most a title uses

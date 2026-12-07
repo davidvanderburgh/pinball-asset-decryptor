@@ -25,6 +25,16 @@ class ProgressMsg:
         self.desc = desc
 
 
+class StepMsg:
+    """DragonRR (2026-12-07, PLAN-progress-bar.md): the step a run is in - "step *no* of *of*", its *label* and its
+    own progress *pct* - for the line under the bar (core/progress_plan.py)."""
+    def __init__(self, no, of, label, pct):
+        self.no = no
+        self.of = of
+        self.label = label
+        self.pct = pct
+
+
 class DoneMsg:
     def __init__(self, success, summary):
         self.success = success

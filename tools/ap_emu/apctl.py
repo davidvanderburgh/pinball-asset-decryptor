@@ -19,11 +19,12 @@ FIFO, as sw.py's are.  The switch window keeps one --stream pipe open, so a
 click is a line down an open pipe, not a wsl.exe start.
 
 state: {"up": bool, "held": [n...], "switches": {n: 1}, "lights": {name:
-[r, g, b]}, "paused": bool} - `switches` is every switch the GAME has active
-(aprun.py rewrites `active` in the rig when they change: balls in the
-trough, the one in the shooter lane) plus what this pipe holds; `lights` is
-aprun.py's lights.json.  "up" is false once the game has stopped reading its
-input, and the window closes itself on that.
+[r, g, b]}, "coils": {"on": [name...], "fires": {name: n}}, "paused": bool}
+- `switches` is every switch the GAME has active (aprun.py rewrites
+`active` in the rig when they change: balls in the trough, the one in the
+shooter lane) plus what this pipe holds; `lights` is aprun.py's
+lights.json, `coils` its coils.json.  "up" is false once the game has
+stopped reading its input, and the window closes itself on that.
 """
 import json
 import os
@@ -93,6 +94,15 @@ class Ctl:
         except (OSError, ValueError):
             return {}
 
+    def coils(self):
+        """aprun.py's coils.json: {"on": [names firing now], "fires": {name: n}}."""
+        try:
+            with open(os.path.join(self.rig, "coils.json")) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
     def slot_pids(self):
         """The game's and apiav's pids: the processes whose environment names
         this rig's log (as appath.sh's ap_slot_pids)."""
@@ -144,7 +154,8 @@ class Ctl:
             # a frozen game reads nothing: it is up while it is paused
             return {"up": self.paused or self.up(), "held": sorted(self.held),
                     "switches": {str(n): 1 for n in sorted(on)},
-                    "lights": self.lights(), "paused": self.paused}
+                    "lights": self.lights(), "coils": self.coils(),
+                    "paused": self.paused}
         if cmd == "drain":
             return {"ok": self.send("!drain")}
         if cmd == "reset":

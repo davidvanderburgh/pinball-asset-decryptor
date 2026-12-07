@@ -13,8 +13,9 @@ Barry's Best, the multiball champions, the progressive jackpot, Cookoff
 Champ) on the 1920x1080 main screen, with the 800x480 HUD beside it. Coins
 count credits, Start begins a game ("CHALLENGER 1 / BALL 1", the skill-shot
 choice on the HUD), and playfield switches score (a sling fires its coil
-through the game's own hardware rule). Wiring it into the app's Emulate tab
-is a follow-up ticket.
+through the game's own hardware rule). The app's Emulate tab does not use
+this rig: since PAD-1958 it runs BBQ on the main rig (`tools/ap_emu`), as
+the other titles.
 
 ## How it fits together
 

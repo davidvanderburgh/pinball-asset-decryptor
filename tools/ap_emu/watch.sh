@@ -18,8 +18,8 @@
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 not an American
 # Pinball game-code .pkg, 6 the game did not start, 7 the first-time setup
 # failed (it downloads the Python envs), 8 the game exited during start-up,
-# 9 another slot runs an A/V title (Hot Wheels, Galactic Tank Force: one at
-# a time), 10 Barry-O's BBQ Challenge (its own rig, apiav/ - not this one).
+# 9 another slot runs an A/V title (Hot Wheels, Galactic Tank Force, Barry-O's
+# BBQ Challenge: one at a time).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/appath.sh"
@@ -55,10 +55,6 @@ rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$AP_CACHE/$NAME
 echo "build=$BUILD"
-if [ "$(cat "$BUILD/machine_dir" 2>/dev/null)" = bbq ]; then
-    echo "watch.sh: Barry-O's BBQ Challenge runs on tools/ap_emu/apiav, not this rig" >&2
-    exit 10
-fi
 
 echo "== Game =="
 ARGS=()

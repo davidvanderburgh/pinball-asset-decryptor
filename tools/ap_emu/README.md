@@ -13,7 +13,12 @@ also played: coins, Start, Ball 1, the ball served to the shooter lane,
 plunged, and playfield switches scoring (Houdini 89, Hot Wheels 36,150, Tank
 50,550). The app's **Emulate tab** for American Pinball (PAD-292) runs it:
 see "The Emulate AP tab" below.
-Barry-O's BBQ Challenge is PAD-265.
+Barry-O's BBQ Challenge (24.07.04) runs on this rig too since **2026-12-07**
+(PAD-1958), unchanged, on Python 3 with AP's `apiav` player: the hidden
+display is 2720x1560 to hold its 1920x1080 screen and the 800x480 HUD below
+and right of it. All six newest builds (BBQ, Hot Wheels, Houdini, Legends of
+Valhalla 26.08.22, Oktoberfest, Tank 26.07.27B) boot, start, score and end a
+ball on a drain from the tab's `watch.sh`, on a rig slot.
 
 ## Why this is small
 
@@ -113,8 +118,8 @@ and Dutch Pinball tabs drive theirs, always on slot 0:
   rebuilt one of the same name is unpacked again; `progress N` lines),
   `run_game.sh --visible [--audio]`, then `apswitches.py` and `status.sh`.
   `== Setup/Prepare/Game/Ready ==` headers drive the app's footer; exit codes
-  are listed in the script.  Barry-O's BBQ is refused (exit 10): it is
-  `apiav/`'s.
+  are listed in the script.  Hot Wheels, Galactic Tank Force and Barry-O's
+  BBQ share `apiav`'s fixed port, so only one of them runs at a time (exit 9).
 * `status.sh` - key=value lines (the app parses them).
 * `stop.sh`, `cancel.sh` - Stop, and Cancel while a start is in flight.
 * Closing any game window ends the run (PAD-292): `py/aprun.py` exits on
@@ -142,9 +147,20 @@ page's schematic view: a light grid and every switch), the key panel
 playfield switches), SERVICE (Bksp/Esc, -, =, Enter), the coin door (C),
 BALLS (trough dots, Plunge F, Drain D, Reset balls), Pause / F9 (SIGSTOP of
 the game and apiav) and VOL / Mute (the app's audio_ctl.json).
+Since PAD-1958 it looks like the JJP and Spike 2 windows: a cabinet column
+(the back panel and button lights), coils as squares on the picture that
+light when the game fires them, hover text for switches, lights and coils,
+GAME HARDWARE / LIVE DATA rows with the coil counts, and a Stop emulator
+button (it writes the file `--stop-req` names; the tab stops the run on its
+next status).  A switch or coil the positions do not place goes where the
+lights named after it are (`apswitches.spot_by_lights`: its own light, a pop
+bumper's ring, a sling's GI pair, dropReset at the drop targets).
 `py/aprun.py` publishes what it needs: `active` (switches the game has
-active), `lights.json` (every LED's current_color, lamp drivers on/off) and
-`pfpos.json` (machine-yaml x/y, the ball count).  The keys are ONE map,
+active), `lights.json` (every LED's current_color, lamp drivers on/off),
+`coils.json` (coils firing now, fires per coil: driver calls, and the
+switch rules a real P-ROC fires on a close - the fake one only reads the
+debounced rules) and `pfpos.json` (machine-yaml x/y, the ball count, the
+coil names).  The keys are ONE map,
 `keymap` in switches.json (apswitches.py): the window uses it, and so do the
 game's own windows - aprun.py takes mapped keys out of SDL's events before
 procgame's desktop sees them (its Esc quit the game; here Esc is service
@@ -156,10 +172,13 @@ has 7 switches for 6 balls).
 machine yaml gives LEDs and `sim` switches x/y on AP's own simulator picture
 (`assets/screen/service/playfield.png`).  The others have only the
 developers' OSC layouts (`<title>.layout`, `bg_image` shipped as .png or
-.jpg), and only Legends of Valhalla's and Houdini's `houdini.layout` were
-really laid out - Hot Wheels', Oktoberfest's and Tank's are defaults piled
-at the picture's edge, refused by a quality check (most points on the
-picture, spread over it).  Legends of Valhalla's sits ~14 px right and 4 px
+.jpg).  A layout is used when its switch points, or its lamp points, pass a
+quality check (most on the picture, spread over it).  Legends of Valhalla's
+and Houdini's `houdini.layout` lay out the switches.  Hot Wheels' and
+Oktoberfest's lay out every lamp but park most switches off the picture;
+since 2026-12-07 those are used, and a switch with no point goes at the light
+named after it (`spot_by_lights`).  Tank's older layout is defaults piled at
+the picture's edge, and is refused.  Legends of Valhalla's sits ~14 px right and 4 px
 high of its picture (measured on its rollover slots); `CALIBRATION` moves it
 back.  Only playfield switches are placed: the layouts park coins and the
 trough in a corner, and the panel has those.  The first usable layout seen

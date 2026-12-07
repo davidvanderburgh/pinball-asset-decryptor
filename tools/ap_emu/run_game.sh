@@ -90,7 +90,9 @@ else
     DISP=$AP_DISPLAY
     # -noreset: Xvfb otherwise resets when its last client goes, and a
     # connection arriving meanwhile fails (tools/dp_emu learned it).
-    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 2560x1440x24 -noreset \
+    # 2720x1560: Barry-O's BBQ Challenge's 800x480 HUD sits at 1920,1080
+    # (its screens.json), beside and below the 1920x1080 main screen.
+    setsid -f Xvfb -nolisten tcp "$DISP" -screen 0 2720x1560x24 -noreset \
         < /dev/null > "$AP_RIG/xvfb.log" 2>&1
     for _ in $(seq 1 50); do [ -e "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.1; done
     pgrep -xf "Xvfb -nolisten tcp $DISP .*" | head -1 > "$AP_RIG/xvfb.pid"

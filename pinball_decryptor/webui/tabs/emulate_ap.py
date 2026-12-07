@@ -1,5 +1,6 @@
 """Emulate AP tab: run an American Pinball game (Houdini, Oktoberfest, Hot
-Wheels, Legends of Valhalla, Galactic Tank Force) on this PC from its
+Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ Challenge)
+on this PC from its
 game-code .pkg.
 
 THIN, like the BoF tab: every step of the launch (set the rig's Python up
@@ -35,7 +36,8 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
 from .base import TabService, rpc
 
 INTRO = ("Run an American Pinball game on this PC - Houdini, Oktoberfest, "
-         "Hot Wheels, Legends of Valhalla or Galactic Tank Force. The "
+         "Hot Wheels, Legends of Valhalla, Galactic Tank Force or Barry-O's "
+         "BBQ Challenge. The "
          "emulator stands in for the machine's controller board and gives the "
          "game a window, sound and every switch.\n"
          "Pick the game's code file (.pkg) - the one the machine installs, or "
@@ -463,6 +465,8 @@ class EmulateAPTab(RigTabMixin, TabService):
             cmd += ["--title", ap.title_name(info)]
         # the status bar's VOL / Mute: the same control file as this tab's
         cmd += ["--audio-ctl", audio_ctl_file()]
+        # PAD-1958: the window's Stop emulator button writes this file
+        cmd += ["--stop-req", _stop_req_path()]
         # the default distro's name when the app's runtime is not in use
         distro = share_distro(ap.rig_distro())
         if distro:
@@ -589,9 +593,6 @@ class EmulateAPTab(RigTabMixin, TabService):
                                        "There is no file at\n%s" % pkg)
             return
         key, title = ap.game_info(pkg)
-        if key in ap.NOT_HERE:
-            compat.messagebox.showinfo("Emulate", ap.EXIT_TEXT[10])
-            return
         if self._refuse_off():
             return
         self._busy = True
@@ -704,6 +705,16 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._info = info
         was_up = self._last_up
         self._last_up = info.get("running") == "1"
+        # PAD-1958: Stop emulator on the playfield window asks for this
+        if os.path.exists(_stop_req_path()):
+            try:
+                os.remove(_stop_req_path())
+            except OSError:
+                pass
+            if self._last_up and not self._busy:
+                self._log("AP: Stop emulator was pressed on the playfield "
+                          "window - stopping the game.")
+                self._stop_async()
         if was_up and not self._last_up:
             self._started_here = False
             self._close_switches()
@@ -777,6 +788,14 @@ def _window_title(info):
     """The switch window's title for *info*'s game ("" = any AP one)."""
     name = ap.title_name(info)
     return (name + PF_SUFFIX) if name else ""
+
+
+def _stop_req_path():
+    """The file the playfield window's Stop emulator button writes: one per
+    rig slot, so two apps on two slots never stop each other's game."""
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), "pad_ap_stop_%s.req" % (
+        rigslot.slot() or "0"))
 
 
 def _sw_log_path():

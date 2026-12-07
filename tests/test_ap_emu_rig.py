@@ -289,6 +289,30 @@ def test_apswitches_refuses_a_layout_nobody_laid_out(tmp_path):
     assert not any("x" in s for s in t["switches"])
 
 
+def test_apswitches_takes_a_layout_whose_lamps_are_laid_out(tmp_path):
+    """Hot Wheels and Oktoberfest: every lamp on the picture, most switches
+    parked off it. The picture is used; a switch goes at its light."""
+    pytest.importorskip("yaml")
+    aps = _load("apswitches", RIG / "apswitches.py")
+    rig, build = _build(tmp_path, mdir="hw")
+    (build / "lov.layout").write_text(
+        "bg_image: playfield.jpg\nbutton_locations:\n"
+        + "".join("- %s: {x: -%d, y: -40}\n" % (n, 10 + i) for i, n in
+                  enumerate(("leftOrbit", "rightOrbit", "spinner", "coin1")))
+        + "- scoop: {x: 107, y: 652}\n"
+        + "lamp_locations:\n"
+        + "".join("- %s: {x: %d, y: %d}\n" % (n, x, y) for n, x, y in (
+            ("leftOrbit", 60, 300), ("spinner", 180, 229), ("shootAgain", 220, 900),
+            ("gi01", 58, 791), ("bumper", 200, 150), ("ramp", 300, 400))))
+    t = aps.table(str(rig), str(build), "Hot Wheels", root=str(tmp_path / "root"))
+    by = {s["name"]: s for s in t["switches"]}
+    assert t["size"] == [450, 999] and t["art"] == str(build / "playfield.png")
+    assert (by["scoop"]["x"], by["scoop"]["y"]) == (107, 652)
+    assert (by["leftOrbit"]["x"], by["leftOrbit"]["y"]) == (60, 300) and by["leftOrbit"]["by_light"]
+    assert "x" not in by["rightOrbit"] and "x" not in by["coin1"]
+    assert len(t["lights"]) == 6
+
+
 def test_apswitches_takes_the_simulator_positions_when_the_game_has_them(tmp_path):
     """Galactic Tank Force 2026: the machine yaml's x/y on AP's own simulator
     picture beat any layout."""
@@ -697,3 +721,104 @@ def test_the_listener_finds_the_games_windows_by_the_rigs_mark(tmp_path):
     assert gamekeys.alive(str(tmp_path / "none.pid")) is False
     (tmp_path / "me.pid").write_text(str(os.getpid()))
     assert gamekeys.alive(str(tmp_path / "me.pid")) == os.path.exists("/proc")
+
+
+# -- PAD-1958: the window as the JJP and Spike 2 ones: cabinet column, coils,
+# hover text, Stop emulator --------------------------------------------------
+def test_apswitches_places_switches_and_coils_where_their_lights_are(tmp_path):
+    """Barry-O's BBQ: the simulator places lights only, so a switch or coil
+    goes where the lights named after it are."""
+    pytest.importorskip("yaml")
+    import json
+    aps = _load("apswitches", RIG / "apswitches.py")
+    rig, build = _build(tmp_path, mdir="bbq")
+    svc = build / "bbq" / "assets" / "screen" / "service"
+    svc.mkdir(parents=True)
+    _png(svc / "playfield.png", 346, 768)
+    (rig / "pfpos.json").write_text(json.dumps({
+        "switches": {}, "balls": 6,
+        "coils": ["scoop", "spinnerReset", "knocker"],
+        "leds": {"scoop": [100, 200], "giSpinner1": [40, 300], "giSpinner2": [60, 320],
+                 "spinnerArrow1": [300, 300]}}))
+    t = aps.table(str(rig), str(build), root=str(tmp_path / "root"))
+    by = {s["name"]: s for s in t["switches"]}
+    assert (by["scoop"]["x"], by["scoop"]["y"]) == (100, 200) and by["scoop"]["by_light"]
+    assert (by["spinner"]["x"], by["spinner"]["y"]) == (50, 310)
+    assert "x" not in by["leftOrbit"]
+    assert t["coil_names"] == ["scoop", "spinnerReset", "knocker"]
+    assert t["coils"] == [["scoop", 100, 200], ["spinnerReset", 50, 310]]
+
+
+def test_apctl_state_carries_the_coils(tmp_path, monkeypatch):
+    ctl, rig = _ctl(tmp_path, monkeypatch)
+    assert ctl.run(["state"])["coils"] == {}
+    (rig / "coils.json").write_text('{"on": ["scoop"], "fires": {"scoop": 3}}')
+    assert ctl.run(["state"])["coils"] == {"on": ["scoop"], "fires": {"scoop": 3}}
+
+
+def _bbq_app(tmp_path, stop_req=""):
+    appf = _load("appf", RIG / "appf.py")
+    t = {"title": "BBQ", "art": "", "size": [346, 768], "art_from": "AP's playfield simulator",
+         "lights": [["backPanel", 161, 10], ["drop1", 240, 170]],
+         "coil_names": ["dropReset", "knocker"], "coils": [["dropReset", 250, 160]],
+         "switches": [{"n": 24, "name": "drop1", "label": "Drop Target 1", "group": "Playfield",
+                       "x": 240, "y": 170, "by_light": True, "nc": False}],
+         "rows": [], "keymap": [], "balls": 6}
+    art = tmp_path / "pf.png"
+    _png(art, 346, 768)
+    app = appf.App(t, FakeRig(), str(art), "Barry-O's BBQ", stop_req=stop_req)
+    app.host = FakeHost()
+    return appf, app
+
+
+def test_appf_cabinet_column_and_coils_as_the_jjp_window(tmp_path):
+    appf, app = _bbq_app(tmp_path)
+    app.update({"switches": {"24": 1}, "paused": False,
+                "lights": {"backPanel": [51, 0, 51], "start_button": [255, 214, 140],
+                           "drop1": [0, 255, 0], "temp": [0, 0, 0]},
+                "coils": {"on": ["dropReset"], "fires": {"dropReset": 2, "knocker": 1}}})
+    st = app.state(None)
+    v = st["view"]
+    # the back panel leaves the picture for the cabinet column; the start
+    # button's lamp, which no picture places, joins it
+    assert [f[0] for f in v["fixtures"]] == ["drop1"]
+    assert [(s["label"], s["row"]) for s in v["cab"]["sections"]] == [
+        ("Back panel", ["backPanel"]), ("Cabinet buttons", ["start_button"])]
+    assert st["dyn"]["cab"]["backPanel"][:3] == [255, 0, 255]
+    assert v["coils"] == [["dropReset", 250, 160, "dropReset"]]
+    assert st["dyn"]["coil"] == {"dropReset": 1}
+    info = {r[0]: r for r in v["info"]}
+    assert info["Coils"][1:] == ["2", "1 on the picture, they flash when the game fires them"]
+    assert info["Lights"][2] == "1 on the picture, 2 in the cabinet"
+    assert "1 where their lights are" in info["Switches"][2]
+    live = {r[0]: r[1] for r in st["live"]}
+    assert live["Coil fires"] == "3" and live["Game"] == "running"
+    # the coil stops firing: the next frame says so
+    app.frame()
+    app.update({"switches": {}, "lights": {}, "coils": {"on": [], "fires": {}}})
+    assert app.frame()["coil"] == {"dropReset": 0}
+
+
+def test_appf_hover_text(tmp_path):
+    appf, app = _bbq_app(tmp_path)
+    app.update({"lights": {"backPanel": [51, 0, 51]},
+                "coils": {"on": [], "fires": {"dropReset": 2}}})
+    assert app.api("tip", ["switch", "24"]).startswith("Drop Target 1  (drop1, 24")
+    assert app.api("tip", ["cab", "backPanel"]) == "backPanel\nrgb(51, 0, 51)  20%"
+    assert app.api("tip", ["led", "drop1"]) == "drop1\noff"
+    assert app.api("tip", ["coil", "dropReset"]) == "dropReset\nfired 2 times since the game started"
+    assert app.api("tip", ["switch", "nope"]) == ""
+
+
+def test_appf_stop_emulator_asks_the_app(tmp_path):
+    req = tmp_path / "stop.req"
+    req.write_text("old")                       # a last run's: never this one's
+    appf, app = _bbq_app(tmp_path, stop_req=str(req))
+    assert not req.exists()
+    assert app.state(None)["run"]["stop"] is True and app.state(None)["run"]["stopping"] is False
+    assert app.api("stop", []) is True
+    assert req.exists() and app._run()["stopping"] is True
+    assert ("run", app._run()) in app.host.events
+    # without the file to write, no button
+    _appf, plain = _bbq_app(tmp_path)
+    assert "stop" not in plain._run() and plain.api("stop", []) is False

@@ -139,18 +139,49 @@ def test_start_is_refused_while_the_rig_is_switched_off(rig, tmp_path):
         assert not _svc(w)._busy
 
 
-def test_barry_os_bbq_is_refused_with_a_reason(rig, monkeypatch, tmp_path):
+def test_barry_os_bbq_starts_like_any_other_title(rig, monkeypatch, tmp_path):
+    """PAD-1958: Barry-O's BBQ Challenge runs on the same rig as the other
+    titles - Start runs watch.sh with it, no refusal."""
     from pinball_decryptor.webui import compat
-    said = []
+    from pinball_decryptor.webui import emulate_ap_core as core
+    from pinball_decryptor.webui.tabs import emulate_ap as tab
+    said, got = [], []
     monkeypatch.setattr(compat.messagebox, "showinfo",
                         lambda title, msg, **k: said.append(msg))
+    monkeypatch.setattr(core, "rig_cmd_root",
+                        lambda *a, **k: got.append((a, k)) or ["true"])
+    monkeypatch.setattr(tab, "rig_off", lambda: False)
     with web_app(tmp_path, mfr="ap") as w:
+        svc = _svc(w)
+        monkeypatch.setattr(svc, "_refuse_off", lambda: False)
+        monkeypatch.setattr(svc, "_run_streaming", lambda *a, **k: 1)
         f = tmp_path / "bbq-gamecode_24.07.04.pkg"
         f.write_bytes(b"x")
         w.window.ap_emulate_pkg_var.set(str(f))
         w.call(NS + ".toggle")
-        assert not _svc(w)._busy
-        assert said and "BBQ" in said[-1]
+        end = time.time() + 5
+        while not got and time.time() < end:
+            time.sleep(0.02)
+        assert not said
+        args, kw = got[0]
+        assert args[0] == "watch.sh" and args[1].endswith("bbq-gamecode_24.07.04.pkg")
+        assert "PAD_TITLE=Barry-O's BBQ" in kw["env"]
+
+
+def test_rig_commands_carry_the_apps_rig_slot(monkeypatch):
+    """An app a ticket started drives its own rig, not rig 0 (PAD-1958, as
+    the Stern and PB tabs): rigslot.rig_env goes first in every command."""
+    from pinball_decryptor.webui import emulate_ap_core as core
+    from pinball_decryptor.webui import rig as _rig
+    monkeypatch.setattr(core.rigslot, "rig_env",
+                        lambda: ["PAD_SLOT=3", "PAD_LABEL=PAD-1"])
+    seen = []
+    monkeypatch.setattr(_rig, "rig_cmd", lambda d, *a, **k: seen.append(k) or [])
+    monkeypatch.setattr(_rig, "rig_cmd_root", lambda d, *a, **k: seen.append(k) or [])
+    core.rig_cmd("status.sh")
+    core.rig_cmd_root("watch.sh", "x.pkg", env=["PAD_TITLE=T"])
+    assert seen[0]["env"] == ["PAD_SLOT=3", "PAD_LABEL=PAD-1"]
+    assert seen[1]["env"] == ["PAD_SLOT=3", "PAD_LABEL=PAD-1", "PAD_TITLE=T"]
 
 
 def test_start_runs_watch_with_the_pkg_and_the_games_name(rig, monkeypatch, tmp_path):
@@ -412,7 +443,7 @@ def test_while_starting_the_button_is_cancel(rig, monkeypatch, tmp_path):
 def test_game_info_names_the_game_from_the_plugin():
     from pinball_decryptor.webui import emulate_ap_core as core
     assert core.game_info(r"D:\x\lov-gamecode_25.08.27.pkg") == ("legends_of_valhalla", "Legends of Valhalla")
-    assert core.game_info(r"D:\x\bbq-gamecode_24.07.04.pkg")[0] in core.NOT_HERE
+    assert core.game_info(r"D:\x\bbq-gamecode_24.07.04.pkg") == ("bbq", "Barry-O's BBQ")
     assert core.game_info(r"D:\x\notes.txt") == ("", "")
 
 
@@ -579,3 +610,36 @@ def test_the_switch_window_is_told_to_watch_its_pipe(rig, monkeypatch, tmp_path)
     with web_app(tmp_path, mfr="ap") as w:
         cmd = _svc(w)._switch_window_cmd(dict(RUNNING))
         assert "--parent-pipe" in cmd
+
+
+def test_stop_emulator_on_the_playfield_window_stops_the_game(rig, monkeypatch,
+                                                              tmp_path):
+    """PAD-1958: the window's Stop emulator button writes the file the tab
+    hands it; the tab's next status stops the run, once."""
+    from pinball_decryptor.webui.tabs import emulate_ap as tab
+    req = tmp_path / "stop.req"
+    monkeypatch.setattr(tab, "_stop_req_path", lambda: str(req))
+    monkeypatch.setattr(tab, "windows_python", lambda: "pythonw.exe")
+    with web_app(tmp_path, mfr="ap") as w:
+        svc = _svc(w)
+        cmd = svc._switch_window_cmd(dict(RUNNING))
+        assert cmd[cmd.index("--stop-req") + 1] == str(req)
+        stops = []
+        monkeypatch.setattr(svc, "_stop_async", lambda: stops.append(1))
+        svc._apply(dict(RUNNING))
+        assert stops == []
+        req.write_text("123\n")
+        svc._apply(dict(RUNNING))
+        assert stops == [1] and not req.exists()
+        # a request left over with no game up is dropped, not acted on
+        req.write_text("123\n")
+        svc._apply({"wsl": "1", "running": "0", "ready": "1"})
+        assert stops == [1] and not req.exists()
+
+
+def test_the_stop_request_file_is_per_rig_slot(monkeypatch):
+    from pinball_decryptor.webui.tabs import emulate_ap as tab
+    monkeypatch.setattr(tab.rigslot, "slot", lambda: "3")
+    assert tab._stop_req_path().endswith("pad_ap_stop_3.req")
+    monkeypatch.setattr(tab.rigslot, "slot", lambda: "")
+    assert tab._stop_req_path().endswith("pad_ap_stop_0.req")

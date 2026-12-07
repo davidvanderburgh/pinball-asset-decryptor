@@ -490,3 +490,74 @@ def test_describe_names_what_resolved(b):
     assert "trough 1,2,3,4,5,6" in text
     assert "coil_vuk_trough" in text and "OUT 1.4" in text
     assert "coil_autolaunch" in text
+
+
+# ------------------------------------------------------------ Godfather (PAD-1954)
+
+# Godfather 02.03's real addresses, from its live device tables.  Its trough is
+# Wonka's six, but it also has a three-ball lockup trough of its own, no
+# shooter switch (the lane switch is "Autolaunch"), its eject coil spelled the
+# other way round, and a lockup trough coil that also says "trough".
+GODFATHER_SWITCHES = {
+    (4, 0x01): {"symbol": "switch_trough_5", "name": "6-Ball Trough #5"},
+    (4, 0x02): {"symbol": "switch_trough_4", "name": "6-Ball Trough #4"},
+    (4, 0x04): {"symbol": "switch_trough_3", "name": "6-Ball Trough #3"},
+    (4, 0x08): {"symbol": "switch_trough_2", "name": "6-Ball Trough #2"},
+    (4, 0x10): {"symbol": "switch_trough_1", "name": "6-Ball Trough #1 (right)"},
+    (4, 0x20): {"symbol": "switch_trough_jam", "name": "6-Ball Trough jam"},
+    (4, 0x40): {"symbol": "switch_trough_6", "name": "6-Ball Trough #6 (left)"},
+    (11, 0x40): {"symbol": "switch_autolaunch", "name": "Autolaunch"},
+    (12, 0x10): {"symbol": "switch_lockup_trough_1", "name": "Lockup Trough 1 (Bottom)"},
+    (12, 0x20): {"symbol": "switch_lockup_trough_2", "name": "Lockup Trough 2"},
+    (12, 0x40): {"symbol": "switch_lockup_trough_3", "name": "Lockup Trough 3 (Top)"},
+}
+
+GODFATHER_COILS = [
+    # Listed first on purpose: a bare 'trough' substring match would take it.
+    {"symbol": "coil_lockup_trough", "name": "Lockup Trough",
+     "frame_byte": 4, "frame_bit": 0x40, "pulse_ms": 24},
+    {"symbol": "coil_trough_vuk", "name": "Trough VUK",
+     "frame_byte": 1, "frame_bit": 0x10, "pulse_ms": 32},
+    {"symbol": "coil_auto_launch", "name": "Auto Launch",
+     "frame_byte": 1, "frame_bit": 0x20, "pulse_ms": 32},
+]
+
+
+def test_godfather_trough_leaves_out_the_lockup_trough(b):
+    positions, how = b.find_trough(GODFATHER_SWITCHES)
+    assert how == "named switch_trough_N"
+    assert [k for _n, k in positions] == TROUGH_KEYS
+    assert b.find_jam(GODFATHER_SWITCHES) == JAM
+
+
+def test_godfather_lane_is_its_autolaunch_switch(b):
+    assert b.find_lane(GODFATHER_SWITCHES) == (11, 0x40)
+
+
+def test_a_shooter_switch_still_wins_over_autolaunch(b):
+    both = dict(WONKA_SWITCHES)
+    both[(11, 0x40)] = GODFATHER_SWITCHES[(11, 0x40)]
+    assert b.find_lane(both) == LANE
+
+
+def test_godfather_eject_coil_is_the_vuk_not_the_lockup(b):
+    assert b.find_coil(GODFATHER_COILS, b.EJECT_COIL_PATTERNS)[3] == "coil_trough_vuk"
+    assert b.find_coil(GODFATHER_COILS, b.LAUNCH_COIL_PATTERNS)[3] == "coil_auto_launch"
+
+
+def test_godfather_feeder_serves_and_launches_a_ball(b):
+    shm = FakeShm()
+    clock = {"t": 0.0}
+    f = b.Feeder(shm, GODFATHER_SWITCHES, GODFATHER_COILS,
+                 after=lambda ms, fn: fn(), now=lambda: clock["t"])
+    f.seat_trough()
+    assert {k for k in shm.closed if k[0] == 4} == set(TROUGH_KEYS)
+    assert not any(k[0] == 12 for k in shm.closed)      # lockup left empty
+    f.poll()                                             # first sight seeds
+    shm.fire(1, 0x10)                                    # the game ejects
+    f.poll()
+    assert (11, 0x40) in shm.closed                      # ball in the lane
+    shm.fire(1, 0x20)                                    # the game launches
+    f.poll()
+    assert (11, 0x40) not in shm.closed
+    assert f.in_trough() == 5 and f.in_play() == 1 and f.launched == 1

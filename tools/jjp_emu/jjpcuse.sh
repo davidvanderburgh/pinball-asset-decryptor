@@ -27,9 +27,12 @@ BOARDS="jjpio100:0 jjpled100:1 jjpacc100:2 jjpcab100:3 jjptop100:4"
 # LilyPad.  With them it does, but the game then also reads each board's
 # firmware revision (JJP_IOCTL_REVISION, answered from JJP_BOARD_REV, default
 # 0) and may start its own update, and it waits for each board's IN reply,
-# which stays all zero until a driver writes unit_in.  So a run asks by name:
+# which stays all zero until a driver writes unit_in.  So they come up only for
+# a title that expects them (jjp_mech_nodes in padpath.sh, PAD-1954: Godfather's
+# ten LilyPad lamp boards), or when a run asks by name, which wins even empty:
 #   JJP_MECH_NODES="jjplp100 jjplp101 jjpstep100 jjptop2100"
-for name in ${JJP_MECH_NODES:-}; do
+MECH_NODES=${JJP_MECH_NODES-$(jjp_mech_nodes)}
+for name in $MECH_NODES; do
     case "$name" in
         jjplp*)   n=${name#jjplp};   board=6 ;;
         jjpstep*) n=${name#jjpstep}; board=7 ;;
@@ -74,6 +77,29 @@ if [ -n "$stale" ]; then
         for i in $(seq 1 10); do
             left=0
             for spec in $BOARDS; do [ -e "/dev/${spec%%:*}" ] && left=1; done
+            [ "$left" = "0" ] && break
+            sleep 0.5
+        done
+    fi
+fi
+
+# Mechanism boards still up from an earlier run but not wanted now - another
+# title's, or a run that named them: stop them, or a title that never had a
+# LilyPad would see one (PAD-1954).  Never under a live game, which holds them.
+unwanted=
+for node in /dev/jjplp* /dev/jjpstep* /dev/jjptop2*; do
+    [ -e "$node" ] || continue
+    case " $BOARDS " in *" ${node#/dev/}:"*) ;; *) unwanted="$unwanted ${node#/dev/}" ;; esac
+done
+if [ -n "$unwanted" ]; then
+    if pgrep -x game >/dev/null 2>&1; then
+        echo "jjpcuse.sh: boards this title does not use are up (${unwanted# }), but a game is up - left as they are" >&2
+    else
+        echo "jjpcuse.sh: stopping boards this title does not use:$unwanted"
+        for name in $unwanted; do pkill -f "^$BIN --name=$name " 2>/dev/null; done
+        for i in $(seq 1 10); do
+            left=0
+            for name in $unwanted; do [ -e "/dev/$name" ] && left=1; done
             [ "$left" = "0" ] && break
             sleep 0.5
         done

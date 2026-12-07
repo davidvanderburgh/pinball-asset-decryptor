@@ -335,7 +335,7 @@ def pad_subs(m):
         "\tEnd If",
         "End Sub",
         "",
-    ] + disc_subs(m) + [
+    ] + pizza_magnet_subs(m) + disc_subs(m) + [
         "' the lock's upper section (UPPER LOCK 1..%d): a ball shot in rests on the" % len(up),
         "' UPPER LOCK post. The game counts a lock there; a ball put straight into",
         "' the lower section was let out again at once (PAD-896). On its way down",
@@ -497,6 +497,58 @@ RAMP_MARK = "' PAD: the ramp signs light their Training and Glider panels while 
 DOME_MARK = "' PAD: the ramp signs' clear domes flash for Training"
 #: LEFT / RIGHT RAMP TRAINING (9/49, 9/62)
 TRAINING_LAMPS = {1949, 1962}
+#: the line the patched script carries once the pizza disc has its magnet. The
+#: game holds its PIZZA MAGNET coil (node 9 coil 6: 255 for 1200 ms, then 128
+#: until it lets go; PAD-420) to keep balls on the spinning disc in its pizza
+#: features, and the table had no magnet there, so they rolled straight off
+#: (PAD-1950)
+PIZZA_MAG_MARK = "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET"
+#: cvpmMagnet's strength, with GrabCenter off. 25 catches a ball rolling
+#: onto the disc slow or fast and holds two or three there side by side; 12-14
+#: let a fast ball through, 40 knocks the second and third away, and a centre
+#: grab keeps one ball and bounces the rest off it (PAD-1950, headless VPX
+#: physics on this table)
+PIZZA_MAG_STRENGTH = 25
+
+
+def pizza_magnet_sol(m):
+    """The solenoid number whose callback is the pizza disc's magnet, or None."""
+    for num, s in m["solenoids"].items():
+        if num != "_" and isinstance(s, dict) and s.get("callback") == "PadPizzaMagnet":
+            return int(num)
+    return None
+
+
+def pizza_magnet_subs(m):
+    """PizzaTrigger feeds the turntable and the magnet both (core.vbs's
+    CreateEvents would each write PizzaTrigger_Hit, the second replacing the
+    first). While the magnet is on, the balls on the disc are the magnet's
+    alone: core.vbs's turntable pushes a ball sideways harder every tick it
+    spins, and at this table's speed it threw every ball off any magnet that
+    did not snap it to the centre."""
+    if pizza_magnet_sol(m) is None:
+        return []
+    return [
+        PIZZA_MAG_MARK,
+        "Sub PizzaTrigger_Hit",
+        "\tpadPizzaMag.AddBall ActiveBall",
+        "\tIf Not padPizzaMag.MagnetOn Then ttPizza.AddBall ActiveBall",
+        "End Sub",
+        "Sub PizzaTrigger_UnHit",
+        "\tttPizza.RemoveBall ActiveBall",
+        "\tpadPizzaMag.RemoveBall ActiveBall",
+        "End Sub",
+        "' the PIZZA MAGNET coil: the balls on the disc stay put while it holds, and",
+        "' the spinning disc throws them off again once it lets go",
+        "Sub PadPizzaMagnet(Enabled)",
+        "\tDim b",
+        "\tpadPizzaMag.MagnetOn = Enabled",
+        "\tFor Each b In padPizzaMag.Balls",
+        "\t\tIf Enabled Then ttPizza.RemoveBall b Else ttPizza.AddBall b",
+        "\tNext",
+        "End Sub",
+        "",
+    ]
 
 
 def exit_sub(text):
@@ -585,13 +637,24 @@ def patch_script(src, m):
             if rom:   # the backglass (B2S, DOF) knows the table by its ROM
                 out.append('PadB2SName = "%s"' % rom.group(1))
             out.append("Dim bsTrough, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, padGiState, padDiscOn, "
-                       "padLairHeld, padVanComeT, padVanFallT")
+                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag")
             out.append("padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False : "
                        "padGiState = -1 : padDiscOn = 0 : padLairHeld = False : "
                        "padVanComeT = 0 : padVanFallT = 0")
             continue
         if low.startswith("loadvpm "):
             out.append('LoadVPM "01000000","PADSPIKE2.vbs",3.10')
+            continue
+        if low == '.createevents "ttpizza"' and pizza_magnet_sol(m) is not None:
+            ind = line[:len(line) - len(line.lstrip())]
+            sol = pizza_magnet_sol(m)
+            out += [
+                ind + "' PAD: PizzaTrigger_Hit / _UnHit feed the disc and its magnet (PAD-1950)",
+                ind + "Set padPizzaMag = New cvpmMagnet",
+                ind + "padPizzaMag.InitMagnet PizzaTrigger, %d" % PIZZA_MAG_STRENGTH,
+                ind + "padPizzaMag.GrabCenter = False   ' PadPizzaMagnet (%s) switches it" % m["solenoids"][str(sol)]["name"],
+            ]
+            rep.append("pizza disc: a magnet on PizzaTrigger follows solenoid %d (PIZZA MAGNET)" % sol)
             continue
         if low.startswith("vpmnudge.tiltswitch"):
             out.append("\tvpmNudge.TiltSwitch\t\t= %d   ' TILT PENDULUM" % m["cabinet"]["tilt"])

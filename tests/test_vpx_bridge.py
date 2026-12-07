@@ -6308,7 +6308,7 @@ def test_tmnt_lock_step_lost_from_the_timer_queue_is_taken_by_the_next_coil(tmp_
     # VBScript makes each a local of the sub that sets it and the heal fires
     # on every coil
     head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
-    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT\s*$", head, re.M), head[:600]
+    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag\s*$", head, re.M), head[:600]
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -6416,6 +6416,46 @@ def test_tmnt_pro_disc_spins_on_its_pizza_motor_coil(tmp_path):
     _, le = _tmnt_patch("turtles_le", "")
     assert "\tPadDiscTick" in tm.gen_lamp_lines(le)
     assert "Sub PadDiscTick" in tm.pad_subs(le)
+
+
+def test_tmnt_pizza_disc_magnet_holds_balls_on_its_coil(tmp_path):
+    # PAD-1950: the game holds PIZZA MAGNET (9/6) to keep balls on the
+    # spinning disc; the table had no magnet there. A cvpmMagnet on
+    # PizzaTrigger now follows the coil, and the balls it holds are kept off
+    # the turntable until it lets go (the turntable flung them off any magnet)
+    tm = pytest.importorskip("patch_turtles_le")
+    src = "Sub TableInit\n\tWith ttPizza\n\t\t.CreateEvents \"ttPizza\"\n\tEnd With\nEnd Sub\n"
+    for title in ("turtles_pro", "turtles_le"):
+        out, m = _tmnt_patch(title, src)
+        assert any(x.startswith('SolCallback(8) = "PadPizzaMagnet"') for x in tm.gen_sol_callbacks(m)), title
+        assert '.CreateEvents "ttPizza"' not in out, title
+        assert "\t\tpadPizzaMag.InitMagnet PizzaTrigger, %d" % tm.PIZZA_MAG_STRENGTH in out, title
+        assert tm.PIZZA_MAG_MARK in tm.pad_subs(m), title
+        assert any(r["absent"] == tm.PIZZA_MAG_MARK for r in m["repatch"]), title
+        assert not any("PIZZA MAGNET" in c for c in m.get("coils_without_object", [])), title
+    vbs = tmp_path / "t.vbs"
+    vbs.write_text("\n".join([
+        "Class FakeTT", "Public Sub AddBall(b) : WScript.Echo \"disc+ \" & b : End Sub",
+        "Public Sub RemoveBall(b) : WScript.Echo \"disc- \" & b : End Sub", "End Class",
+        "Class FakeMag", "Public MagnetOn, Held",
+        "Private Sub Class_Initialize : Set Held = CreateObject(\"Scripting.Dictionary\") : End Sub",
+        "Public Sub AddBall(b) : Held.Item(b) = 1 : End Sub",
+        "Public Sub RemoveBall(b) : Held.Remove b : End Sub",
+        "Public Property Get Balls : Balls = Held.Keys : End Property", "End Class",
+        "Dim ttPizza, padPizzaMag, ActiveBall",
+        "Set ttPizza = New FakeTT : Set padPizzaMag = New FakeMag : padPizzaMag.MagnetOn = False",
+        "\n".join(tm.pizza_magnet_subs(m)),
+        "ActiveBall = \"b1\" : PizzaTrigger_Hit",
+        "PadPizzaMagnet True : WScript.Echo \"on \" & padPizzaMag.MagnetOn",
+        "ActiveBall = \"b2\" : PizzaTrigger_Hit",
+        "PadPizzaMagnet False : WScript.Echo \"off \" & padPizzaMag.MagnetOn",
+        "ActiveBall = \"b1\" : PizzaTrigger_UnHit : WScript.Echo \"held \" & padPizzaMag.Held.Count"]),
+        encoding="latin-1")
+    import subprocess
+    r = subprocess.run(["cscript", "//nologo", str(vbs)], capture_output=True, text=True, timeout=60)
+    assert [x.strip() for x in r.stdout.strip().splitlines()] == [
+        "disc+ b1", "disc- b1", "on True", "disc+ b1", "disc+ b2", "off False",
+        "disc- b1", "held 1"], r.stdout + r.stderr
 
 
 def test_play_brings_the_tables_padspike2_up_to_date(tmp_path):
@@ -9563,7 +9603,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]

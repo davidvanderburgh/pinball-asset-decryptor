@@ -116,6 +116,7 @@ lamp_blink = 4
 | `start_combo` | none | two or more switches hit in this order, each within `combo_seconds` of the one before |
 | `combo_seconds` | 5 | whole seconds |
 | `start_once` | no | `ball` or `game`: start at most once a ball or once a game |
+| `start_at` | none | switch(es) (PAD-1971): an earned start waits until the ball next hits one, so the mode starts with the ball there (Kiss the Ring: the scoop, whose eject the held ball keeps). Only the player who earned it: another player up drops it; the end of a ball keeps it waiting |
 | `shots` | `start` | switches that score while it runs |
 | `points` | 1000000 | per scoring shot, through the game's own Mode::score_and_total |
 | `seconds` | 20 | the game's own mode timer |
@@ -124,7 +125,8 @@ lamp_blink = 4
 | `sound_start`, `sound_shot`, `sound_complete`, `sound_end` | none | the game's `se_*` sounds, or a sound file of the mode's own in the folder (`.wav`, `.ogg`, `.flac`, `.opus`) |
 | `sound_channel` | fanfare | the game channel the mode's own sound files play on: `fanfare`, `fx`, `speech` or `music` (its volume and ducking) |
 | `sound_like`, `music_like` | none | a game `se_*` whose settings (channel, gain, play mode) the mode's own sounds or music take, instead of the channel's first |
-| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after |
+| `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after. It plays from the start to the very end: through the mode's own multiball (only another of the game's modes or multiballs, as `game_modes` says, takes it away), the end the code asks for, and a total screen `jm_linger` keeps up (PAD-1971) |
+| `game_sounds` | all | which of the game's own sounds are heard while the mode runs (PAD-1971): `all`, `none`, or the channels heard of `fx`, `speech`, `fanfare`. The others are refused when the game plays them, and those already playing fade out (0.3 s) as the mode starts. The mode's own sounds and music always play, and the game's music is `music`'s. Its code changes it with `jm_game_sounds` |
 | `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 48: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
 | `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
 | `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
@@ -144,7 +146,8 @@ lamp_blink = 4
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`). With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
-| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it |
+| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball` |
+| `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
 | `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
 | `ball_save` | none | `<s>` (1-120): when the mode starts, a ball that drains in that time is served back. Ends with the mode, unless the game raised the save past ours (then the game's runs on) |
 | `coil_start`, `coil_shot`, `coil_complete` | none | `<coil> [ms]`: pulse that coil when the mode starts, on each scoring shot, on completion. `ms` can only shorten the coil's own pulse (the time the game built it with) |
@@ -434,7 +437,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   `jm_text_at`, `jm_text_look(line, "font_...", rgb)`, `jm_text_fade`, `jm_text_count(line, from, to, ms)` (a
   number counting up, with commas), `jm_text_under(line, layer)` (a clip on that layer covers the text).
   `jm_panel(0)` hides the form's panel. `jm_linger(ms)` from `end()` keeps the stage up after the mode: a total
-  screen. Cues by the clock go in `tick()` (ten a second) against `jm_ms()`. The checker reads every picture and
+  screen; the mode's music plays on under it. Cues by the clock go in `tick()` (ten a second) against `jm_ms()`. The checker reads every picture and
   video file name in the code against the mode folder.
 
 **Every title that runs modes** has all of it, read off its own game program 2026-11-22 (`played` in
@@ -510,7 +513,9 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_title` (the panel's title this run), `jm_player`, `jm_played`, `jm_all_played` (PAD-1512),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
-form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`. Each acts on the mode
+form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+`jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
+`game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`). Each acts on the mode
 whose callback is running, on the game's proc thread.
 
 **Built to load on every image.** `modes/sdk/build_code.sh` (or `mkjjpmodes.py

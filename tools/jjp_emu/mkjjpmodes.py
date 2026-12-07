@@ -302,7 +302,10 @@ KEYS = collections.OrderedDict([
     # place) and its three lines' boxes (% of the panel), each line fitted into its box
     ("panel_at", "box"), ("title_at", "box"), ("value_at", "box"), ("timer_at", "box"),
     # PAD-1353: balls and coils
-    ("multiball", "multiball"), ("multiball_on", "switches"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
+    ("multiball", "multiball"), ("multiball_on", "multiball_on"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
+    # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
+    # where an earned start begins (the next ball on one of these switches)
+    ("game_sounds", "game_sounds"), ("hold_ball", ("yes", "no")), ("start_at", "switches"),
     ("coil_start", "coil_pulse"), ("coil_shot", "coil_pulse"), ("coil_complete", "coil_pulse"),
     ("coil_hold", "coil_hold"), ("coil_hold_on", "hold_on"),
     # PAD-1354 start rules (jjpmodes.c "start rules")
@@ -460,6 +463,9 @@ _NUMW = re.compile(r"^-?[0-9.]+%?$")
 _PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+HOLD_MAX_S = 60      # jjpmodes.c HOLD_MAX_S: a held ball goes on after this
+
+
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
@@ -471,6 +477,13 @@ def check_value(kind, v, port=None):
         return _int_in(words[0], 2, 6, "balls") or (len(words) > 1 and _int_in(words[1], 0, 120, "ball save")) or None
     if kind == "ball_save":
         return _int_in(v, 1, 120, "seconds")
+    if kind == "multiball_on":    # <switches>, or code: its code serves the balls (jm_multiball) (PAD-1971)
+        return None if v.strip() == "code" else check_value("switches", v, port)
+    if kind == "game_sounds":     # all | none | the channels heard (PAD-1971)
+        if v.strip() in ("all", "none"):
+            return None
+        bad = [w for w in words if w not in ("fx", "effects", "speech", "fanfare", "fanfares")]
+        return ("must be all, none, or the channels heard: fx, speech, fanfare (not %s)" % " ".join(bad)) if bad or not words else None
     if kind == "add_ball":        # <switches> [times 1-6]
         if words and _INT.match(words[-1]):
             p = _int_in(words[-1], 1, 6, "times")
@@ -854,7 +867,7 @@ def check_modes(mode_dir, port=None):
             problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
         m["file"] = fn
         m.setdefault("name", fn[:-5])
-        for k in ("start", "shots", "start_combo", "multiball_on", "add_ball", "coil_hold_on"):
+        for k in ("start", "shots", "start_combo", "multiball_on", "add_ball", "coil_hold_on", "start_at"):
             shot_switches.update(t for t in _names(m.get(k, "")) if t.startswith(("switch_", "dswitch_")))
         if m.get("in_place_of") and port is not None and port.get("engine") == "proc":
             problems.append("%s: in_place_of: %s has no Mode class whose start could be held off, so a mode "
@@ -866,6 +879,11 @@ def check_modes(mode_dir, port=None):
         problems.extend(played_problems(fn, m, mode_dir))
         if m.get("multiball_on") and not m.get("multiball"):
             problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
+        if (m.get("multiball_on") or "").strip() == "code" and not code:
+            problems.append("%s: multiball_on = code, but it has no code to call jm_multiball: its balls never come" % fn)
+        if (m.get("hold_ball") or "").strip() == "yes" and not code:
+            problems.append("%s: hold_ball = yes, but it has no code to let go (jm_hold_ball(0)): the ball waits %d s"
+                            % (fn, HOLD_MAX_S))
         if m.get("coil_hold") and title.get("coil_holds") != "on":
             problems.append("%s: coil_hold is off on this title until title.cfg says coil_holds = on "
                             "(after a check on the machine)" % fn)

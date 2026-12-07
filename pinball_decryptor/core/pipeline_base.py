@@ -26,6 +26,14 @@ class BasePipeline:
         # progress).  None until the App wires it via ``set_log_line_cb``; the
         # ``_log_line`` helper falls back to a plain append when unset.
         self._log_line_cb = None
+        # DragonRR (2026-12-07, PLAN-progress-bar.md): "step N of M" and the step's own name for the line under the
+        # bar (core/progress_plan.py).  None until the App wires it via ``set_step_cb``.
+        self._step_cb = None
+        self._phase_plan = None
+        # PR #74 review: False for a pipeline another one runs inside itself (the flash's "keep my network settings"
+        # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
+        # times would be kept as a whole Write's): it then reports plain progress, as before plans
+        self.plan_progress = True
         # Active progress "band" — a [lo, hi] sub-range of 0..100 that
         # phase-local progress is mapped into, so a multi-phase pipeline
         # drives ONE monotonic 0→100 bar instead of resetting each phase.
@@ -55,10 +63,49 @@ class BasePipeline:
 
     def _set_phase(self, index):
         self._phase_cb(index)
+        if self._phase_plan is not None:
+            self._phase_plan.phase(index)
 
     def set_log_line_cb(self, cb):
         """Wire the in-place keyed-log-line callback (``cb(key, text, level)``)."""
         self._log_line_cb = cb
+
+    def set_step_cb(self, cb):
+        """Wire the step callback (``cb(step_no, step_of, label, step_pct)``) a :meth:`progress_plan` reports to."""
+        self._step_cb = cb
+
+    def progress_plan(self, kind, steps, times="default"):
+        """A :class:`core.progress_plan.ProgressPlan` for this run: one bar for the whole run that never goes
+        backwards, "step N of M" under it, and each step's time kept for the next run's estimate.  *steps* is
+        ``[(key, label, share), ...]``."""
+        from .progress_plan import ProgressPlan
+        step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
+        return ProgressPlan(kind, steps, self._progress, step_cb=step_cb, times=times)
+
+    def plan_phases(self, kind, steps, times="default", watch=True):
+        """Put this run's step chips and plain progress calls on one plan (:class:`core.progress_plan.PhaseAdapter`):
+        the bar covers the whole run and never goes back, "step N of M" shows under it, a step that goes quiet keeps
+        moving, and each step's time is kept for the next run.  *steps* is ``[(chip label, share), ...]`` in chip
+        order, or ``(chip label, share, (lo, hi))`` for a chip whose code counts a slice of one old 0-100 bar.  Call it
+        first thing in ``_run``: it takes over ``self._progress``, :meth:`_set_phase` and the end.  None, and nothing
+        taken over, when :attr:`plan_progress` is off."""
+        if not self.plan_progress:
+            return None
+        from .progress_plan import PhaseAdapter
+        plan = self.progress_plan(kind, [(str(i), s[0], s[1]) for i, s in enumerate(steps)], times=times)
+        ranges = {i: s[2] for i, s in enumerate(steps) if len(s) > 2 and s[2]}
+        adapter = PhaseAdapter(plan, watch=watch, ranges=ranges)
+        self._phase_plan = adapter
+        self._progress = adapter.progress
+        done = self._done
+
+        def _done(success, summary):
+            adapter.stop()
+            if success and not self._cancelled:
+                plan.finish(record=True)
+            done(success, summary)
+        self._done = _done
+        return adapter
 
     def _log_line(self, key, text, level="info"):
         """Create/update a keyed log line in place when a callback is wired,

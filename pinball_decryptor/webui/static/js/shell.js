@@ -593,17 +593,12 @@ function StatusBar({ shell }) {
 // it stays on screen with the log hidden, and adds the percent and an
 // estimate of the time left in the CURRENT step (each step runs its bar
 // from 0 again), taken from that step's pace so far.
-function useStepEta(f, running) {
+// DragonRR (2026-12-07, PLAN-progress-bar.md): a run with a progress plan (core/progress_plan.py) sends the whole run
+// as the bar (it never goes back) and its step - "step N of M", the step's name and its own percent - for a line under
+// the bar.  Two estimates then: this step (from the step's pace) and the whole run (from the bar's pace).
+function useEta(pct, key, running) {
   const ref = useRef({ key: null, t0: 0, p0: 0, last: -1 });
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!running) return undefined;
-    const id = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [running]);
-  const pct = f.pct;
-  if (!running || f.busy || pct == null) { ref.current = { key: null, t0: 0, p0: 0, last: -1 }; return null; }
-  const key = (f.mode || "") + ":" + (f.index ?? -1);
+  if (!running || pct == null) { ref.current = { key: null, t0: 0, p0: 0, last: -1 }; return null; }
   const r = ref.current;
   const now = Date.now() / 1000;
   if (r.key !== key || pct < r.last) { ref.current = { key, t0: now, p0: pct, last: pct }; return null; }
@@ -614,20 +609,45 @@ function useStepEta(f, running) {
   return left > 0 && left < 36000 ? left : null;
 }
 
+function useTick(running) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!running) return undefined;
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+}
+
 function ProgressStrip({ shell }) {
   const f = shell.footer || {};
   const running = !!shell.running;
-  const eta = useStepEta(f, running);
-  const pct = f.pct == null ? null : Math.max(0, Math.min(100, f.pct));
+  useTick(running);
   const busy = !!f.busy;
-  return html`<div class="lprog" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-      aria-valuenow=${busy || pct == null ? undefined : pct} aria-label="Progress">
-    <div class=${cx("pbar", busy && "busy", running && !busy && "live")}>
-      <i style=${busy ? "" : `width:${pct || 0}%`}></i>
+  const planned = f.step_no != null && f.step_of != null;
+  // without a plan: the old per-step bar and its estimate (each step runs its bar from 0 again)
+  const stepEta = useEta(busy ? null : planned ? f.step_pct : f.pct,
+    planned ? "step:" + f.step_no : (f.mode || "") + ":" + (f.index ?? -1), running);
+  const runEta = useEta(busy || !planned ? null : f.pct, "run:" + (f.started || 0), running);
+  const pct = f.pct == null ? null : Math.max(0, Math.min(100, f.pct));
+  return html`<div class=${cx("lprog", planned && running && "planned")}>
+    <div class="lprog-row" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+        aria-valuenow=${busy || pct == null ? undefined : pct} aria-label="Progress">
+      <div class=${cx("pbar", busy && "busy", running && !busy && "live")}>
+        <i style=${busy ? "" : `width:${pct || 0}%`}></i>
+      </div>
+      <span class="pct mono">${busy ? (running || f.task ? "working…" : "") : pct != null && (running || pct > 0) ? pct + "%" : ""}</span>
+      ${planned && running && runEta != null
+        ? html`<span class="eta mono" title="About this long left in the whole run, from its pace so far">ETA ${fmtClock(runEta)}</span>`
+        : !planned && stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(stepEta)}</span>` : null}
+      ${f.started ? html`<span class="elapsed" title="Time since this run started"><${Elapsed} started=${f.started} /> elapsed</span>` : null}
     </div>
-    <span class="pct mono">${busy ? (running || f.task ? "working…" : "") : pct != null && (running || pct > 0) ? pct + "%" : ""}</span>
-    ${eta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(eta)}</span>` : null}
-    ${f.started ? html`<span class="elapsed" title="Time since this run started"><${Elapsed} started=${f.started} /> elapsed</span>` : null}
+    ${planned && running ? html`<div class="lstep">
+      <span class="lstep-no mono">Step ${f.step_no} of ${f.step_of}</span>
+      <span class="lstep-name">${f.step_label}</span>
+      ${f.step_pct != null ? html`<span class="lstep-pct mono">${f.step_pct}%</span>` : null}
+      ${stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">step ETA ${fmtClock(stepEta)}</span>` : null}
+      <span class="lstep-words" title=${f.status || undefined}>${f.status || ""}</span>
+    </div>` : null}
   </div>`;
 }
 

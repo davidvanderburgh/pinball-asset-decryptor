@@ -475,6 +475,9 @@ def _isolate_title_cache_session(tmp_path_factory):
     # the developer's own; a test that wants its own sets the variable.
     os.environ["PAD_DISK_WARNING_STATE"] = str(
         tmp_path_factory.mktemp("disk_warning") / "disk_warning.json")
+    # PLAN-progress-bar.md: how long each step of a run took is the developer's own (core/progress_plan.StepTimes)
+    os.environ["PAD_PROGRESS_TIMES"] = str(
+        tmp_path_factory.mktemp("progress_times") / "progress_times.json")
 
 
 

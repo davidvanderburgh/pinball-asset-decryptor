@@ -689,3 +689,51 @@ def test_a_network_key_with_no_server_never_takes_this_pcs_key(
         w.run(svc._cancel_poll)
     rk.configure({"where": "local"})
     assert rk.problem() == ""
+
+
+def test_test_repaints_the_key_status_with_the_keys_game(
+        rig, tmp_path, monkeypatch):
+    # PAD-1960: a Test is the newest word on the key: the headline and the
+    # key picture follow it, not only the line under the setting
+    from pinball_decryptor.keyserver import core as keyserver
+    from pinball_decryptor.plugins.jjp import remote_key as rk
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc = _remote_on(w, monkeypatch, [])
+        svc._mark_key_failure("Key not accepted", "old run")
+        w.drain()
+        kind = {"v": "offered"}
+        monkeypatch.setattr(rk, "probe", lambda run, r: kind["v"])
+        monkeypatch.setattr(keyserver, "ask_list", lambda host, **k: {
+            "pad_keys": 1, "keys": [{"busid": "1-4", "game": "Godfather",
+                                     "state": "free"}]})
+        assert svc.test_key()
+        assert _wait(lambda: (w.drain() or True)
+                     and w.state(NS)["key_tone"] == "ok")
+        s = w.state(NS)
+        assert not svc._wrong_key
+        assert s["state_label"] != "Key not accepted"
+        assert "The Godfather" in s["key_text"]
+        assert "The Godfather" in s["key_msg"]
+        kind["v"] = "unreachable"
+        assert svc.test_key()
+        assert _wait(lambda: (w.drain() or True)
+                     and w.state(NS)["key_tone"] == "bad")
+        assert w.state(NS)["state_label"] == "Key server not answering"
+        w.run(svc._cancel_poll)
+
+
+def test_filling_in_the_server_clears_its_headline(rig, tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.jjp import remote_key as rk
+    monkeypatch.setattr(rk, "probe", lambda run, r: "offered")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc = _svc(w)
+        w.call("ui.set", NS, "key_where", "usbip")
+        w.drain()
+        assert svc._wrong_key
+        assert w.state(NS)["key_tone"] == "bad"
+        w.call("ui.set", NS, "key_server", "100.72.6.77")
+        w.drain()
+        assert not svc._wrong_key
+        assert w.state(NS)["state_label"] != "Key server not filled in"
+        w.run(svc._cancel_poll)
+    rk.configure({"where": "local"})

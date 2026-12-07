@@ -25,6 +25,25 @@ function KeyRow({ k, games, tips }) {
   </div>`;
 }
 
+function OtherPc({ o, tips }) {
+  return html`<div class="stack" style="gap:6px">
+    <div class="row" style="gap:10px">
+      <b class="grow">${o.title}</b>
+      ${o.saved ? html`<${Button} kind="ghost" title=${tips.forget}
+        onClick=${() => call("key_server.forget_other", o.host)}>Forget<//>` : null}
+    </div>
+    ${o.note ? html`<span class="small muted">${o.note}</span>` : null}
+    ${o.keys.map((k) => html`<div class=${"ks-key " + (k.used ? "used" : k.free ? "free" : "")}>
+      <img src="/static/img/security_key.png" alt="" style="width:36px;height:36px" />
+      <div class="grow">
+        <div class="row" style="gap:10px"><span class=${k.named ? "" : "muted"}>${k.game}</span>
+          <span class="small muted">${k.port}</span></div>
+        <div class="ks-status"><span class="ks-dot"></span>${k.status}</div>
+      </div>
+    </div>`)}
+  </div>`;
+}
+
 export default function KeyServer() {
   const s = useNs("key_server");
   const tips = s.tips || {};
@@ -63,6 +82,19 @@ export default function KeyServer() {
             ${v.machines.map((m) => html`<span class="small">${m}</span>`)}
           </div>` : null}
         </div>`}
+      <//>
+      <${Card} title="Keys on other PCs">
+        <div class="stack" style="gap:10px">
+          <span class="small muted">${s.others_intro}</span>
+          ${(s.others || []).length
+            ? s.others.map((o) => html`<${OtherPc} key=${o.host} o=${o} tips=${tips} />`)
+            : html`<span class="muted">${s.no_others}</span>`}
+          <div class="row" style="gap:8px">
+            <${Field} ns="key_server" k="other" value=${s.other} mono width=${220}
+              title=${tips.add} placeholder="PC name or address" />
+            <${Button} title=${tips.add} onClick=${() => call("key_server.add_other")}>Add<//>
+          </div>
+        </div>
       <//>
       <${Card} title="Set up a JJP machine">
         <div class="stack" style="gap:12px">

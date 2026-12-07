@@ -33,6 +33,13 @@ SHARE_TIP = ("Lets the network borrow the keys plugged in now. Windows asks "
              "for permission once for each USB port.")
 STARTUP_TIP = ("Starts the key server when you sign in to Windows, in the "
                "notification area. PAD does not need to be open.")
+OTHERS_INTRO = ("Keys shared by PAD's key server on other PCs, with their "
+                "game and whether they are free. PCs on this network show up "
+                "by themselves.")
+ADD_TIP = ("Adds a PC by its name or address, for one this network does not "
+           "reach by itself, like a PC on Tailscale.")
+FORGET_TIP = "Stops showing this PC here."
+NO_OTHERS = "No key server found on another PC."
 NO_KEYS = "No security key is plugged into this PC."
 NO_USBIPD = ("usbipd-win is not installed. PAD installs it the first time a "
              "JJP game is emulated or extracted.")
@@ -64,7 +71,7 @@ def machines_text(directory, now=None):
             for ip, h in seen if h.get("game") and now - h["t"] < 24 * 3600]
 
 
-def view(directory, firewall=True, message="", startup=False):
+def view(directory, firewall=True, message="", startup=False, others=None):
     """Everything the page shows, as plain data."""
     keys = list(directory.keys)
     choices = directory.game_choices()
@@ -84,8 +91,11 @@ def view(directory, firewall=True, message="", startup=False):
         "machines": machines_text(directory),
         "message": message,
         "startup": startup,
+        "others": others.rows() if others is not None else [],
+        "others_intro": OTHERS_INTRO, "no_others": NO_OTHERS,
         "tips": {"game": GAME_TIP, "back": TAKE_BACK_TIP, "share": SHARE_TIP,
-                 "startup": STARTUP_TIP},
+                 "startup": STARTUP_TIP, "add": ADD_TIP,
+                 "forget": FORGET_TIP},
     }
 
 
@@ -93,8 +103,9 @@ class Api:
     """What the page can ask for.  pywebview offers every PUBLIC attribute
     to the page, so everything else here starts with an underscore."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, others=None):
         self._dir = directory
+        self._others = others if others is not None else core.Others()
         self._message = ""
         self._busy = threading.Lock()
         self._firewall = None
@@ -102,8 +113,23 @@ class Api:
     def state(self):
         if self._firewall is None:
             self._firewall = core.firewall_open()
+        self._others.check_soon()
         return view(self._dir, self._firewall, self._message,
-                    core.starts_with_windows())
+                    core.starts_with_windows(), self._others)
+
+    def add_other(self, text):
+        try:
+            host = self._others.add(str(text or ""))
+        except ValueError as e:
+            self._message = str(e)
+        else:
+            self._message = "Asking %s for its keys…" % host
+            self._others.check_soon(every=0)
+        return self.state()
+
+    def forget_other(self, host):
+        self._others.forget(str(host))
+        return self.state()
 
     def name_key(self, instance, game):
         self._dir.set_game(str(instance), str(game or ""))
@@ -172,12 +198,25 @@ button:disabled{opacity:.4}
 .foot{display:flex;align-items:center;gap:14px;margin-top:12px}
 .foot label{margin-left:auto;color:#A8AEB6}
 #msg{color:#A8AEB6;margin-top:10px;min-height:20px}
+h2{font-size:15px;margin:22px 0 4px}
+.pc{margin:10px 0 4px;display:flex;align-items:center;gap:10px}
+.pc b{flex:1}.note{color:#8A919A;margin:2px 0 8px}
+.okey{display:flex;align-items:center;gap:10px;padding:7px 12px;margin-bottom:6px;
+ background:#1E2126;border:1px solid #2B3037;border-radius:8px}
+.okey .game{flex:1}.unnamed{color:#8A919A}
+.add{display:flex;gap:8px;margin-top:10px}
+input[type=text]{font:inherit;color:#E6E8EB;background:#1E2126;
+ border:1px solid #3A414A;border-radius:6px;padding:5px 8px;width:220px}
 </style></head><body>
 <h1>Security keys in this PC</h1><p id="intro"></p>
 <div id="keys"></div><div id="waiting"></div>
 <div class="foot"><button id="share" hidden>Share keys with the network</button>
 <label id="startl"><input type="checkbox" id="startup"> Start with Windows</label></div>
 <div id="msg"></div>
+<h2>Keys on other PCs</h2><p id="ointro"></p>
+<div id="others"></div>
+<div class="add"><input type="text" id="addr" placeholder="PC name or address">
+<button id="add">Add</button></div>
 <script>
 const PICTURE = "__PICTURE__";
 const $ = id => document.getElementById(id);
@@ -201,6 +240,16 @@ function draw(s){
   $("share").hidden = !s.share; $("share").title = s.tips.share;
   $("startup").checked = s.startup; $("startl").title = s.tips.startup;
   $("msg").textContent = s.message;
+  $("ointro").textContent = s.others_intro;
+  $("add").title = s.tips.add; $("addr").title = s.tips.add;
+  $("others").innerHTML = s.others.map(o =>
+    `<div class="pc"><b>${esc(o.title)}</b>${o.saved?`<button data-forget="${esc(o.host)}" title="${esc(s.tips.forget)}">Forget</button>`:""}</div>
+     ${o.note?`<div class="note">${esc(o.note)}</div>`:""}
+     ${o.keys.map(k=>`<div class="okey ${k.used?"used":k.free?"free":""}">
+       <span class="game ${k.named?"":"unnamed"}">${esc(k.game)}</span>
+       <span class="port">${esc(k.port)}</span>
+       <span class="status"><span class="dot"></span>${esc(k.status)}</span></div>`).join("")}`
+  ).join("") || `<div class="note">${esc(s.no_others)}</div>`;
 }
 const api = () => window.pywebview.api;
 document.addEventListener("focusin", e => { if(e.target.tagName==="SELECT") open = true });
@@ -213,6 +262,9 @@ document.addEventListener("change", e => {
 document.addEventListener("click", e => {
   if(e.target.dataset.back) api().take_back(e.target.dataset.back).then(draw);
   if(e.target.id==="share") api().share().then(draw);
+  if(e.target.dataset.forget) api().forget_other(e.target.dataset.forget).then(draw);
+  if(e.target.id==="add"){ const v=$("addr").value; $("addr").value="";
+    api().add_other(v).then(draw) }
 });
 window.addEventListener("pywebviewready", () => {
   const tick = () => api().state().then(draw);
@@ -311,7 +363,7 @@ def main(argv=None):
     api = Api(directory)
     directory.on_view = api.state
     win = webview.create_window(
-        TITLE, html=page(), js_api=api, width=700, height=470,
+        TITLE, html=page(), js_api=api, width=700, height=620,
         min_size=(560, 320), background_color="#15171A", hidden=hidden)
     state = {"quit": False}
 

@@ -2979,6 +2979,16 @@ class DecryptionPipeline:
         under an emulator run that is using it."""
         self.log("Attaching the HASP dongle from the key server (%s)..."
                  % remote_key.describe(remote), "info")
+        # PAD-1960: a key in this PC left in WSL could be the one opened
+        # (unless the key server is this PC: then they are the same keys)
+        try:
+            from ...keyserver import core as keyserver
+            if not keyserver.host_is_this_pc(remote.host):
+                self.executor.run_win(
+                    [find_usbipd(), "detach", "--hardware-id",
+                     config.HASP_VID_PID], timeout=10)
+        except Exception:                                  # noqa: BLE001
+            pass
         try:
             how, port = remote_key.attach(self._remote_run, remote, "extract")
         except remote_key.RemoteKeyError as e:

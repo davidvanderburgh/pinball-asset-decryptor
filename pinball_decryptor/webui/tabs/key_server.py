@@ -73,23 +73,34 @@ class KeyServerTab(TabService):
         self._misses = 0
         self._machine_var = self.var("machine", "str", self._last_address())
         self._stick_var = self.var("stick", "str", "")
+        #: other PCs' key servers and their keys (PAD-1960)
+        self._others = keyserver.Others()
+        self._other_var = self.var("other", "str", "")
         self.set(intro=INTRO, ok=ON_WINDOWS, running=False,
                  view=None, msg="", bad=False, working=False,
                  startup=False, not_windows=NOT_WINDOWS, stopped=STOPPED,
                  sticks=[], no_stick=NO_STICK,
                  steps=list(self._steps()), after=AFTER,
-                 undo_after=UNDO_AFTER,
+                 undo_after=UNDO_AFTER, others=[],
+                 others_intro=self._tray().OTHERS_INTRO,
+                 no_others=self._tray().NO_OTHERS,
                  tips={"start": START_TIP, "stop": STOP_TIP,
                        "window": WINDOW_TIP, "stick": STICK_TIP,
                        "undo": UNDO_TIP, "net": NET_TIP,
                        "net_undo": NET_UNDO_TIP, "address": ADDRESS_TIP,
-                       "pick": PICK_TIP,
+                       "pick": PICK_TIP, "add": self._tray().ADD_TIP,
+                       "forget": self._tray().FORGET_TIP,
                        "startup": self._startup_tip()})
 
     @staticmethod
     def _steps():
         from ...plugins.jjp import keysetup
         return keysetup.STEPS
+
+    @staticmethod
+    def _tray():
+        from ...keyserver import tray
+        return tray
 
     @staticmethod
     def _startup_tip():
@@ -125,6 +136,10 @@ class KeyServerTab(TabService):
     def refresh(self):
         """What the running key server shows, for the page's two-second look."""
         self._look_for_sticks()
+        self._others.check_soon()
+        rows = self._others.rows()
+        if rows != self.get("others"):
+            self.set(others=rows)
         if not ON_WINDOWS:
             return False
         reply = keyserver.ask_local("view", timeout=2.0)
@@ -143,6 +158,26 @@ class KeyServerTab(TabService):
             startup = False
         self.set(running=reply is not None, view=view, startup=startup)
         return reply is not None
+
+    @rpc(loop=False)
+    def add_other(self):
+        """Show the keys of the key server on another PC, by its address."""
+        try:
+            host = self._others.add(self._other_var.get())
+        except ValueError as exc:
+            self._say(str(exc), True)
+            return False
+        self._other_var.set("")
+        self._say("Asking %s for its keys…" % host)
+        self._others.check_soon(every=0)
+        self.set(others=self._others.rows())
+        return True
+
+    @rpc(loop=False)
+    def forget_other(self, host):
+        self._others.forget(str(host))
+        self.set(others=self._others.rows())
+        return True
 
     def _say(self, text, bad=False):
         self.set(msg=text, bad=bad)

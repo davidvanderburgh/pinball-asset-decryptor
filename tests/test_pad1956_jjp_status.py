@@ -41,7 +41,8 @@ def test_a_run_that_failed_on_its_key_outranks_a_present_key():
 
 def test_a_network_key_is_green_when_offered_and_red_when_unreachable():
     on = {"dongle_present": "0", "key_remote": "offered", "key_remote_where": "shop-pc"}
-    assert jjp.key_badge(on) == ("ok", "Key found on shop-pc. Start borrows it.")
+    assert jjp.key_badge(on) == (
+        "ok", "Key ready: shop-pc is free. Start borrows it.")
     off = dict(on, key_remote="unreachable")
     assert jjp.key_badge(off)[0] == "bad"
 

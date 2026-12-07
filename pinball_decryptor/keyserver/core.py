@@ -39,6 +39,12 @@ KEY_HWID = "VID_0529&PID_0001"
 FIREWALL_RULE = "PAD key server"
 LABELS_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
                            "jjp_key_server.json")
+#: the key servers on other PCs the owner added by hand (PAD-1960)
+OTHERS_FILE = os.path.join(os.path.dirname(config.SETTINGS_FILE),
+                           "jjp_key_servers.json")
+#: Tailscale's addresses (carrier-grade NAT space): Python does not call them
+#: private, but a PC there is as much "ours" as one on the LAN.
+TAILNET = ipaddress.ip_network("100.64.0.0/10")
 #: GAMENAME as each title's own setenv.sh spells it -> the name people know.
 GAMES = dict(KNOWN_GAMES)
 GAMES.update({
@@ -175,13 +181,26 @@ def is_this_pc(ip, local=None):
     return False
 
 
+def host_is_this_pc(host):
+    """Is *host* (a name or an address) this PC?"""
+    h = str(host or "").strip().lower()
+    if h in ("localhost", socket.gethostname().lower()):
+        return True
+    try:
+        ip = socket.gethostbyname(h) if h else ""
+    except OSError:
+        return False
+    return bool(ip) and is_this_pc(ip)
+
+
 def local_peer(addr):
     """Only the local network gets an answer."""
     try:
         ip = ipaddress.ip_address(addr.split("%")[0])
     except ValueError:
         return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+    return (ip.is_private or ip.is_loopback or ip.is_link_local
+            or (ip.version == 4 and ip in TAILNET))
 
 
 class Directory:
@@ -243,6 +262,30 @@ class Directory:
             return "The %s machine (%s, %s)" % (what, h.get("name") or "?", ip)
         return "A PC or machine at %s" % ip
 
+    def listing(self, asker):
+        """Every key here with its game and who has it, for PAD on another
+        PC (PAD-1960).  Asking is not a machine saying hello: nothing is
+        remembered about the asker."""
+        with self.lock:
+            keys = list(self.keys)
+        out = []
+        for k in keys:
+            user = ""
+            if not k.shared:
+                state = "unshared"
+            elif not k.client:
+                state = "free"
+            elif k.client == asker:
+                state = "yours"
+            else:
+                state = "used"
+                user = ("%s itself (PAD's emulator)" % socket.gethostname()
+                        if is_this_pc(k.client, self._local) else self.user(k))
+            out.append({"busid": k.busid, "game": k.game, "state": state,
+                        "user": user})
+        return {"pad_keys": 1, "name": socket.gethostname(),
+                "port": USBIP_PORT, "keys": out}
+
     def waiting(self):
         """Machines that asked in the last minute for a game no key here is
         named for: the window says so, so the owner can name the key."""
@@ -285,6 +328,8 @@ class Directory:
                 self.on_quit()
                 return {"pad_keys": 1, "ok": 1}
             return None
+        if msg.get("list"):
+            return self.listing(ip)
         game = str(msg.get("game") or "")[:64]
         name = str(msg.get("name") or "")[:64]
         now = time.time()
@@ -372,6 +417,258 @@ def ask_local(what, port=None, timeout=1.5, **more):
         s.close()
 
 
+def ask_list(host, port=DIR_PORT, timeout=1.5):
+    """Ask the key server on another PC for its keys.  -> its reply, or None
+    when nothing answers."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(timeout)
+        s.sendto(json.dumps({"pad_keys": 1, "list": 1}).encode(),
+                 (host, port))
+        reply = json.loads(s.recvfrom(65535)[0].decode("utf-8", "replace"))
+        return reply if isinstance(reply, dict) \
+            and reply.get("pad_keys") == 1 else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        s.close()
+
+
+def broadcasts(local=None):
+    """The broadcast address of each private network this PC is on, taken
+    as a /24 (the home and shop networks PAD meets)."""
+    out = []
+    for mine in sorted(local_addresses() if local is None else local):
+        try:
+            a = ipaddress.ip_address(mine)
+        except ValueError:
+            continue
+        if a.version == 4 and a.is_private and not a.is_loopback:
+            b = str(ipaddress.ip_network(mine + "/24",
+                                         strict=False).broadcast_address)
+            if b not in out:
+                out.append(b)
+    return out
+
+
+def discover(port=DIR_PORT, timeout=1.0):
+    """Ask the whole local network at once: {ip: reply} from every key
+    server that answers.  Tailscale does not carry this; a PC there is found
+    by its address (Others.add, or the Emulate tab's key server)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    found = {}
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.settimeout(0.2)
+        ask = json.dumps({"pad_keys": 1, "list": 1}).encode()
+        # Windows sends 255.255.255.255 out of one adapter only: each
+        # network of ours is asked by its own broadcast address too
+        for to in ["255.255.255.255"] + broadcasts():
+            try:
+                s.sendto(ask, (to, port))
+            except OSError:
+                pass
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, (ip, _p) = s.recvfrom(65535)
+            except socket.timeout:
+                continue
+            try:
+                reply = json.loads(data.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if isinstance(reply, dict) and reply.get("pad_keys") == 1:
+                found[ip] = reply
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return found
+
+
+def load_others(path=None):
+    try:
+        with open(path or OTHERS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return [str(h) for h in data.get("servers") or [] if h]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def save_others(hosts, path=None):
+    path = path or OTHERS_FILE
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"servers": hosts}, f, indent=1)
+    os.replace(tmp, path)
+
+
+def host_of(text):
+    """What the owner typed for another PC -> its address, without a port.
+    ValueError with a sentence when it is not one."""
+    from ..plugins.jjp import remote_key
+    return remote_key.parse_server(text)[0]
+
+
+def configured_server():
+    """The key server the Emulate tab is set to borrow from, or ""."""
+    try:
+        from ..plugins.jjp import remote_key
+        remote = remote_key.current()
+    except Exception:                                      # noqa: BLE001
+        return ""
+    return remote.host if remote is not None else ""
+
+
+class Others:
+    """The key servers on other PCs and the keys they share (PAD-1960):
+    the ones the owner added, the one the Emulate tab borrows from, and any
+    that answer on the local network."""
+
+    EVERY = 10.0
+
+    def __init__(self, path=None, ask=None, find=None, configured=None,
+                 local=None):
+        self.path = path
+        # looked up when used, so a test or a proof can stand in for them
+        self._ask = ask or (lambda h: ask_list(h))
+        self._find = find or (lambda: discover())
+        self._configured = configured or (lambda: configured_server())
+        self._local = local
+        self.answers = {}           # host -> {"reply": dict|None, "t", "found"}
+        self.lock = threading.Lock()
+        self._checking = threading.Lock()
+        self._last = 0.0
+
+    def saved(self):
+        return load_others(self.path)
+
+    def add(self, text):
+        host = host_of(text)
+        hosts = self.saved()
+        if host not in hosts:
+            hosts.append(host)
+            save_others(hosts, self.path)
+        return host
+
+    def forget(self, host):
+        save_others([h for h in self.saved() if h != host], self.path)
+        with self.lock:
+            self.answers.pop(host, None)
+
+    def hosts(self):
+        """Who to ask, in order: added, configured, found on the network."""
+        out = []
+        with self.lock:
+            found = [h for h, a in self.answers.items() if a.get("found")]
+        for h in self.saved() + [self._configured()] + found:
+            if h and h not in out and not is_this_pc(h, self._local):
+                out.append(h)
+        return out
+
+    def check(self):
+        """Ask every key server once (blocking, a second or two)."""
+        found = {ip: r for ip, r in (self._find() or {}).items()
+                 if not is_this_pc(ip, self._local)}
+        now = time.time()
+        with self.lock:
+            for ip, reply in found.items():
+                self.answers[ip] = {"reply": reply, "t": now, "found": True}
+        for h in self.hosts():
+            if h in found:
+                continue
+            reply = self._ask(h)
+            with self.lock:
+                old = self.answers.get(h) or {}
+                self.answers[h] = {"reply": reply, "t": now,
+                                   "found": old.get("found") and bool(reply)}
+        self._last = time.time()
+
+    def check_soon(self, every=None):
+        """Ask again in the background when the last look is *every* seconds
+        old.  Never blocks."""
+        if time.time() - self._last < (self.EVERY if every is None else every):
+            return
+        if not self._checking.acquire(blocking=False):
+            return
+
+        def run():
+            try:
+                self.check()
+            finally:
+                self._checking.release()
+        threading.Thread(target=run, daemon=True,
+                         name="pad-keyserver-others").start()
+
+    def rows(self):
+        """Each other PC, as the windows show it."""
+        saved = self.saved()
+        configured = self._configured()
+        with self.lock:
+            answers = dict(self.answers)
+        out = []
+        for h in self.hosts():
+            a = answers.get(h)
+            reply = (a or {}).get("reply")
+            name = (reply or {}).get("name") or ""
+            row = {"host": h, "title": "%s (%s)" % (name, h) if name else h,
+                   "saved": h in saved, "emulate": h == configured,
+                   "keys": [], "note": ""}
+            if a is None:
+                row["note"] = "Asking…"
+            elif reply is None:
+                row["note"] = OTHER_SILENT
+            elif not isinstance(reply.get("keys"), list):
+                row["note"] = OTHER_OLD
+            elif not reply["keys"]:
+                row["note"] = OTHER_NO_KEYS
+            for k in (reply or {}).get("keys") or []:
+                if not isinstance(k, dict):
+                    continue
+                state = k.get("state")
+                row["keys"].append({
+                    "game": display(k.get("game")) or OTHER_NO_GAME,
+                    "named": bool(k.get("game")),
+                    "busid": str(k.get("busid") or ""),
+                    "port": "USB port %s" % (k.get("busid") or "?"),
+                    "status": other_status(state, k.get("user")),
+                    "free": state == "free",
+                    "used": state in ("used", "yours")})
+            out.append(row)
+        return out
+
+
+OTHER_SILENT = ("No answer. PAD's key server is not running there, or that "
+                "PC's firewall keeps the question out.")
+OTHER_OLD = ("Its key server is from an older PAD and cannot list its keys. "
+             "Update PAD on that PC.")
+OTHER_NO_KEYS = "No security key is plugged into that PC."
+OTHER_NO_GAME = "No game picked for this key yet"
+
+
+def other_status(state, user=""):
+    if state == "free":
+        return "Free"
+    if state == "yours":
+        return "In use by this PC"
+    if state == "used":
+        return "In use by: " + (user or "another PC")
+    if state == "unshared":
+        return "Not shared with the network yet"
+    return "Unknown"
+
+
+def key_on(reply, busid=""):
+    """The key a key server's list says is at *busid* (or its one key when
+    *busid* is empty), else None."""
+    keys = [k for k in (reply or {}).get("keys") or [] if isinstance(k, dict)]
+    if busid:
+        keys = [k for k in keys if k.get("busid") == busid]
+    return keys[0] if len(keys) == 1 else None
+
+
 def ask_show(port=DIR_PORT):
     """Tell the key server already running to show its window."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -395,7 +692,7 @@ def firewall_open(run=_run):
                         "name=" + FIREWALL_RULE])
     except (OSError, subprocess.SubprocessError):
         return False
-    return rc == 0
+    return rc == 0 and "100.64.0.0" in str(_out)
 
 
 def share_cmd(busids, firewall=True):
@@ -422,8 +719,9 @@ def share_script(exe, busids, firewall=True):
         steps.append(
             "netsh advfirewall firewall delete rule name='%s' | Out-Null; "
             "netsh advfirewall firewall add rule name='%s' dir=in action=allow "
-            "protocol=UDP localport=%d remoteip=localsubnet | Out-Null; "
-            "exit $LASTEXITCODE" % (FIREWALL_RULE, FIREWALL_RULE, DIR_PORT))
+            "protocol=UDP localport=%d remoteip=localsubnet,%s | Out-Null; "
+            "exit $LASTEXITCODE" % (FIREWALL_RULE, FIREWALL_RULE, DIR_PORT,
+                                    TAILNET))
     return "\n".join(steps) + "\n"
 
 

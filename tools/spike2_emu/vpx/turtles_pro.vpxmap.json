@@ -1005,8 +1005,8 @@
     }
   },
   "lamp_flasher_numbers": {
-    "_": "the old lamp numbers the table's LampFlasher sub reads (flasher domes and insert caps) -> the Stern lamp number now behind them; matched by the dome's place (GUESS) or, for an insert cap, the insert's own LED. 7, 41, 16 and 42 are the turtle sign's lit overlays (Flash7 Leonardo, Flash41 Donatello, Flash16 Raphael, Flash42 Michelangelo, each the sign's mesh with one square lit): each follows its TURTLE LED, 8/62..59 (PAD-1870: before, all four followed one guessed LED and no single turtle lit) The ramp signs' domes (PAD-1914, Mike): the clear dome by TRAINING follows its RAMP TRAINING LED, 32 (Flasherlit6, left sign) 9/49 and 39 (Flasherlit9, right sign) 9/62. Each block reads two old numbers, so the dome still flashes with the flash its other number follows",
-    "61": 1809,
+    "_": "the old lamp numbers the table's LampFlasher sub reads (flasher domes and insert caps) -> the Stern lamp number now behind them; matched by the dome's place (GUESS) or, for an insert cap, the insert's own LED. 7, 41, 16 and 42 are the turtle sign's lit overlays (Flash7 Leonardo, Flash41 Donatello, Flash16 Raphael, Flash42 Michelangelo, each the sign's mesh with one square lit): each follows its TURTLE LED, 8/62..59 (PAD-1870: before, all four followed one guessed LED and no single turtle lit) The ramp signs' domes (PAD-1914, Mike): the clear dome by TRAINING follows its RAMP TRAINING LED, 32 (Flasherlit6, left sign) 9/49 and 39 (Flasherlit9, right sign) 9/62. Each block reads two old numbers, so the dome still flashes with the flash its other number follows. The orbit domes (PAD-1963, Mike): 61 (the left orbit's flasher15 / Flasherlit2) is LEFT ORBIT FLASH 9/47 and 24 (flasher004 / flasher20 at the top of the right orbit) RIGHT ORBIT FLASH 8/63, the same wires as the LE's UPPER FLIPPER FLASH and RIGHT SPINNER FLASH. Before, 61 followed UPPER FLIPPER FLASH 8/9, so neither orbit flash lit anything",
+    "61": 1947,
     "58": 1937,
     "59": 1937,
     "60": 1937,
@@ -1014,7 +1014,7 @@
     "41": 1861,
     "42": 1859,
     "16": 1860,
-    "24": 0,
+    "24": 1863,
     "39": 1962,
     "22": 1839,
     "40": 1839,
@@ -1025,13 +1025,20 @@
     "_names": {
       "1949": "LEFT RAMP TRAINING (Flasherlit6, the left sign's clear dome)",
       "1962": "RIGHT RAMP TRAINING (Flasherlit9, the right sign's clear dome)",
-      "1947": "UPPER FLIPPER FLASH (flasher15 by the upper flipper, flasher16 right)",
+      "1947": "LEFT ORBIT FLASH (flasher15 / flasher15a / Flasherlit2, the left orbit's dome)",
       "1937": "VAN FLASH (flasher001, top left above the van)",
-      "1863": "RIGHT SPINNER FLASH (flasher004 / flasher20 at the spinner)",
+      "1863": "RIGHT ORBIT FLASH (flasher004 / flasher20 at the top of the right orbit; flasher16 / 16a / 16b / Flasherlit001 beside its inserts)",
       "1839": "RIGHT RAMP FLASH (flasher003 / flasher19)",
       "1930": "LEFT RAMP FLASH (flasher005 / flasher18 at the left ramp)",
       "1807": "LAIR FLASH (flasher002 / flasher17, upper left)"
     }
+  },
+  "lamp_flasher_objects": {
+    "_": "flasher objects taken out of the LampFlasher block they shared and lit by their own LED (PAD-1963, Mike): Data East's lamp 61 lit the domes on both orbits together. The ones beside the right orbit's inserts follow RIGHT ORBIT FLASH 8/63, as the flasher at the top of that orbit does; the left orbit's keep lamp 61's LED, 9/47",
+    "flasher16": 1863,
+    "flasher16a": 1863,
+    "flasher16b": 1863,
+    "Flasherlit001": 1863
   },
   "gi_leds": {
     "_": "the GI strings: the table's SolGi (GI off when Enabled) follows these, lit when any is",
@@ -1126,9 +1133,9 @@
       "PIZZA SLICE 8/26",
       "PIZZA TOPPING 9/6",
       "POP FLASH 9/7",
-      "KRANG BODY FLASH 9/48",
       "PIZZA FLASH LEFT/RIGHT 8/37,38",
-      "LEFT/RIGHT SLING FLASH 8/9,15",
+      "UPPER FLIPPER FLASH 8/9",
+      "RIGHT SLING FLASH 8/15",
       "WEAPON RGB 8/34..36",
       "FINAL BATTLE 9/54",
       "EPISODE lights order is a GUESS"
@@ -1141,11 +1148,11 @@
     "coils_without_object": [
       "VAN DOOR 9/7",
       "VAN DIVERTER 9/8",
-      "UP POST 9/1",
-      "UPPER LEFT FLIPPER 8/6 (LeftFlipper1 follows the LEFT FLIPPER coil, as the table had it)"
+      "UP POST 9/1"
     ]
   },
   "repatch": [
+    {"absent": "' PAD: the flashers on each orbit follow that orbit's own flash LED", "why": "the flashers beside the right orbit's inserts flash with the wrong light", "since": "PAD-1963: each orbit's flashers follow that orbit's flash LED"},
     {"absent": "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself", "why": "the lock lets its balls out down the middle and the upper left flipper never stays up by itself, so they miss the pizza disc", "since": "PAD-1952: the upper left flipper follows its own coil"},
     {"absent": "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET", "why": "balls roll straight off the pizza disc when the game turns its magnet on", "since": "PAD-1950: the pizza disc's magnet holds balls on the spinning disc"},
     {"absent": "' PAD: the ramp signs' clear domes flash for Training", "why": "the ramp signs' domes stay dark through Training modes", "since": "PAD-1914: the ramp signs' domes flash for Training (and the LE's Glider)"},

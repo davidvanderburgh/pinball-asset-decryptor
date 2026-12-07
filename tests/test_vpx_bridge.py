@@ -9689,11 +9689,12 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     # rolling past. Each TMNT fix is marked by a line only its patcher writes:
     # a script lacking one is asked to patch again, today's script is not.
     vsu = pytest.importorskip("vpxsetup")
-    src = "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\nSub Table1_KeyDown(ByVal keycode)\nEnd Sub\n"
+    src = ("Sub LampFlasher()\nIf LampState (61) = 1 Then\nflasher16.state = 1\nEnd If\nEnd Sub\n"
+           "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\nSub Table1_KeyDown(ByVal keycode)\nEnd Sub\n")
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"}
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]
@@ -9703,6 +9704,47 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
             lines = [ln for ln in out.split("\n") if k["absent"] not in ln]
             (tmp_path / "T (PAD).script.vbs").write_text("\n".join(lines), encoding="utf-8")
             assert vsu.missed_fixes(str(tmp_path), name, marks) == [k["why"]], (title, k["since"])
+
+
+def test_tmnt_orbit_flashers_follow_their_own_orbit_flash():
+    # PAD-1963 (Mike): Data East's lamp 61 lit the domes on both orbits
+    # together, and the Pro map put it on UPPER FLIPPER FLASH 8/9, so the
+    # game's LEFT ORBIT FLASH (9/47) and RIGHT ORBIT FLASH (8/63) lit nothing
+    # and the right orbit flashed with the upper flipper. 9/47 and 8/63 are the
+    # same wires as the LE's UPPER FLIPPER FLASH and RIGHT SPINNER FLASH, which
+    # the LE map already used. Now the left orbit's dome follows 9/47 and the
+    # right orbit's (beside its inserts, and at its top) 8/63, on both cards
+    # (headless VPX: RIGHT ORBIT FLASH alone lit nothing on the PAD-1952 Pro
+    # copy, and lights the right orbit's domes now)
+    src = chr(10).join([
+        "Sub LampFlasher()",
+        "If LampState (61) = 1 Then", "    flasher16a.opacity = 1000", "    flasher16.state = 1",
+        "   Flasherlit001. blenddisablelighting= 10", "   flasher15.state = 1",
+        "  Else", "    flasher16a.opacity = 0", "    flasher16.state = 0",
+        "    Flasherlit001. blenddisablelighting= 0", "    flasher15.state = 0", " End If ",
+        "If LampState (24) = 1 Then", "    flasher004.state = 1", "  Else", "    flasher004.state = 0", " End If",
+        "End Sub", ""])
+    tm = pytest.importorskip("patch_turtles_le")
+    for title in ("turtles_pro", "turtles_le"):
+        out, m = _tmnt_patch(title, src)
+        lines = [x.strip() for x in out.splitlines()]
+        assert tm.ORBIT_MARK in lines, title
+        body = lines[lines.index("Sub LampFlasher()"):lines.index("End Sub")]
+        assert body == [
+            "Sub LampFlasher()",
+            "If LampState(1947) = 1 Then", "flasher15.state = 1", "Else", "flasher15.state = 0", "End If",
+            "If LampState(1863) = 1 Then", "flasher004.state = 1", "Else", "flasher004.state = 0", "End If",
+            tm.ORBIT_MARK,
+            "If LampState(1863) = 1 Then", "flasher16a.opacity = 1000", "flasher16.state = 1",
+            "Flasherlit001. blenddisablelighting= 10",
+            "Else", "flasher16a.opacity = 0", "flasher16.state = 0",
+            "Flasherlit001. blenddisablelighting= 0", "End If"], (title, body)
+        assert any(r["absent"] == tm.ORBIT_MARK for r in m["repatch"]), title
+        assert not [c for c in m["unmapped"]["coils_without_object"] if "UPPER LEFT FLIPPER" in c], title
+    pro = json.load(open(os.path.join(VPX, "turtles_pro.vpxmap.json"), encoding="utf-8"))
+    assert "LEFT ORBIT FLASH" in pro["lamp_flasher_numbers"]["_names"]["1947"]
+    assert "RIGHT ORBIT FLASH" in pro["lamp_flasher_numbers"]["_names"]["1863"]
+    assert not [x for x in pro["unmapped"]["stern_leds_without_light"] if "KRANG" in x or "LEFT SLING" in x]
 
 
 TMNT_TABLE = os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop", "virtual pinball tables", "originals",
@@ -9728,7 +9770,7 @@ def test_tmnt_ramp_sign_domes_flash_for_training_and_glider():
         "If LampState (32) = 1 Or LampState (23) = 1 Then", "flasher17.state = 1", "End If",
         "If LampState (21) = 1 Or LampState (31) = 1 Then", "flasher18.state = 1", "End If",
         "End Sub", "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub", ""])
-    want = {"turtles_pro": {"flasher20": (1962, 0), "flasher17": (1949, 1807),
+    want = {"turtles_pro": {"flasher20": (1962, 1863), "flasher17": (1949, 1807),
                             "flasher19": (1839, 1839), "flasher18": (1930, 1930)},
             "turtles_le": {"flasher20": (1962, 1863), "flasher17": (1949, 1807),
                            "flasher19": (1963, 1839), "flasher18": (1950, 1930)}}

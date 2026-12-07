@@ -83,6 +83,7 @@ def _fake_ffmpeg(MP, monkeypatch, calls):
         _png(argv[-1], alpha=True)
         return 0, ""
     monkeypatch.setattr(MP, "_run", run)
+    monkeypatch.setattr(MP, "_ffmpeg", lambda: "ffmpeg")    # the CI runners have no FFmpeg
 
 
 def test_the_app_ships_no_pack_and_reads_one_from_a_folder_of_its_own(packs, monkeypatch):

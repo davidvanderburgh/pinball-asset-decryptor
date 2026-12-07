@@ -347,11 +347,17 @@ What 10.9 changed is around the player, and the tab follows it:
 
 Proof (2026-12-07): the 16 "(PAD)" tables from the card library, patched
 once, each run headless in WSL on the 10.8.1 and 10.9.0 (build 7263) Linux
-players against a stand-in controller that counts the game's ticks. The 13
-that carry PADSPIKE2.vbs inline reached a running game on both; the 3 that
-load it from beside the table stop on both alike, because the Linux player's
-script engine wants core.vbs's names (`SolCallback`, `vpmShowDips`) before
-core.vbs is loaded. Windows' own VBScript does not.
+players against a stand-in controller that counts the game's ticks. All 16
+reached a running game on both, with no script error and no hash error.
+Three of them (Beatles, Metallica, TMNT Pro) only got there in the harness
+after two changes on both versions alike. The Linux players run Wine's
+VBScript, which checks `Option Explicit` names before core.vbs loads, so the
+harness copy of PADSPIKE2.vbs had that line taken out. The stand-in also had
+to answer the indexed and `Games(...).Settings` calls these scripts make.
+The Windows 10.8 and 10.9 players use Microsoft's VBScript (the exes create
+it by its CLSID), which needs neither. The 10.9 harness ini also needs
+`SetupDone = 1` under `[Frontend]`, or 10.9's first-run Startup Wizard
+opens over the table and holds the game.
 
 ## What the machine does that a ROM would not
 

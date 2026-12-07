@@ -79,7 +79,7 @@ def test_a_rail_lamp_reads_its_own_unit_page(sw):
     # unit's page, not from another unit's page of the same id.
     lamp = {"symbol": "lp_r_rail_02", "channel": 1849, "lamp_kind": 71, "board": None}
     pl = bytearray(63)
-    pl[3:6] = bytes([0x80, 0x00, 0x40])          # triplet 1: red, half blue
+    pl[3:6] = bytes([0x40, 0x80, 0x00])          # triplet 1: red, half blue (the board's order: B, R, G)
     other = bytes([0x80] * 63)
     ui = types.SimpleNamespace(lamps=[lamp], _led_pages={},
                                _lily_pages={(0, 0x87): bytes(pl), (9, 0x87): other})

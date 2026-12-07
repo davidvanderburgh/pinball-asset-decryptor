@@ -667,6 +667,9 @@ def lamp_led_address(channel, lamp_kind=7):
         # Past the TOP board: a LilyPad unit's pages (PAD-1973).
         unit, slot = divmod(channel - LILYPAD_FIRST_CHANNEL, LILYPAD_UNIT_CHANNELS)
         page, triplet = divmod(slot, LED_PAGE_TRIPLETS)
+        # A LilyPad copies the buffer as it is, as the boards below do: seen
+        # live on Godfather, a mode's blue 2070ff came out ff2070 unshuffled.
+        used = [LED_SHUFFLE[b] for b in used]
         return {'board': 'lilypad', 'channel': channel, 'unit': unit,
                 'page': page, 'page_id': 0x80 | page, 'triplet': triplet,
                 'byte': 3 * triplet, 'colour': colour, 'colour_bytes': used,

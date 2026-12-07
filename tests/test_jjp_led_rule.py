@@ -190,7 +190,7 @@ def test_the_channel_picks_the_board():
     # (Godfather 02.03: hot rails on unit 0, back panel on unit 9).
     lp = jd.lamp_led_address(1701, 7)
     assert (lp["unit"], lp["page"], lp["page_id"], lp["triplet"]) == (0, 0, 0x80, 0)
-    assert lp["colour_bytes"] == [0, 1, 2]
+    assert lp["colour_bytes"] == [1, 2, 0]            # a LilyPad copies the buffer unshuffled
     rail_r = jd.lamp_led_address(1848, 71)          # lp_r_rail_01
     assert (rail_r["unit"], rail_r["page_id"], rail_r["triplet"]) == (0, 0x87, 0)
     panel = jd.lamp_led_address(5292, 71)           # lp_backpanel_01

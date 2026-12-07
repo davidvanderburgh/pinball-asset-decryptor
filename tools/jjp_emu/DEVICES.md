@@ -116,6 +116,8 @@ both hot rails (62 lamps each) and the back panel (60). Seen in live frames:
   lands on a lamp's channel by this rule and by no other unit size.
 - Left rail = 1701-1762, right rail = 1848-1909 (unit 0), back panel =
   5292-5351 (unit 9). Each unit writes about 560 frames a second.
+- A unit copies the buffer as it is, as ACC and TOP do: a triplet holds B, R,
+  G. A mode's blue 2070ff, read in plain order, came out pink ff2070.
 - Every unit numbers its pages from 0x80, so the shared block keeps each
   unit's pages apart (`lily_pages`, JJP6).
 - The game sets its lamps' channels a while after its tables can first be

@@ -169,3 +169,57 @@ def test_jjp_diagnostics_say_once_the_linux_did_not_start(monkeypatch):
     assert jjp_pipeline.DecryptionPipeline._diag_linux_started(fake) is False
     assert logged == ["  Tools: not checked, PAD-Runtime did not start "
                       "(WSL is stuck: HCS_E_CONNECTION_TIMEOUT)."]
+
+
+# ---------------------------------------------------------------------------
+# PAD-1966: the message names Install Missing, which sits in the Prerequisites
+# strip; the strip only shows while a row is red.  A failed Extract turns its
+# missing rows red, so the button is there when the message points at it.
+# ---------------------------------------------------------------------------
+def _strip_app(rows, results=None):
+    import types
+    from pinball_decryptor.app import App
+    store = {"prereqs": [{"name": n, "state": "ok", "message": "", "hint": ""}
+                         for n in rows]}
+    calls = []
+
+    def set_prereq_result(name, ok, message, hint=None):
+        calls.append((name, ok, message, hint))
+        for r in store["prereqs"]:
+            if r["name"] == name:
+                r["state"] = "ok" if ok else "missing"
+
+    window = types.SimpleNamespace(
+        ctx=types.SimpleNamespace(store=types.SimpleNamespace(
+            get=lambda ns, key: store[key])),
+        set_prereq_result=set_prereq_result)
+    fake = types.SimpleNamespace(window=window)
+    if results is not None:
+        fake._prereq_results = results
+    return App._show_failed_prereqs.__get__(fake), fake, store, calls
+
+
+def test_failed_extract_turns_its_missing_rows_red():
+    from pinball_decryptor.core.prereqs import PrerequisiteResult
+    old = PrerequisiteResult("WSL2", True, "WSL2 available", "why",
+                             "Install WSL")
+    show, fake, store, calls = _strip_app(
+        ["WSL2", "Docker"], {"WSL2": old})
+    summary = ("[Extract] Missing prerequisites: WSL2\n"
+               "  WSL2: WSL2 not available: WSL itself is stuck (x). "
+               "Click 'Install Missing' above the tabs to restart WSL.")
+    assert show(summary) == ["WSL2"]
+    assert [r["state"] for r in store["prereqs"]] == ["missing", "ok"]
+    name, ok, message, hint = calls[0]
+    assert not ok and message.startswith("WSL2 not available: WSL itself")
+    assert hint == "Install WSL"
+    # Install Missing reads the same results: the row now reads failed
+    assert fake._prereq_results["WSL2"].ok is False
+    assert fake._prereq_results["WSL2"].reason == "why"
+
+
+def test_other_failures_and_unknown_rows_leave_the_strip_alone():
+    show, _fake, store, calls = _strip_app(["WSL2"])
+    assert show("Extract failed: the image is not a JJP card") == []
+    assert show("Missing prerequisites: foo\n  foo: not here") == []
+    assert calls == [] and store["prereqs"][0]["state"] == "ok"

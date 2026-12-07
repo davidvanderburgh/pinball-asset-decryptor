@@ -6406,7 +6406,45 @@ class App:
         if self.pipeline:
             self.pipeline.cancel()
 
+    def _show_failed_prereqs(self, summary):
+        """Turn red, in the Prerequisites strip, every row a run's own check
+        found missing (its "Missing prerequisites:" list).  The strip's
+        Install Missing button only shows while a row is red, and the start-up
+        check can be all green (its passes are remembered) while an Extract
+        just failed: the message sent the user to a button that was not there
+        (PAD-1966).  Returns the names it turned red."""
+        text = str(summary or "")
+        if "Missing prerequisites:" not in text:
+            return []
+        from dataclasses import replace
+        from .core.prereqs import PrerequisiteResult
+        shown = {r["name"] for r in (self.window.ctx.store.get(
+            "shell", "prereqs") or [])} if hasattr(self.window, "ctx") else None
+        results = getattr(self, "_prereq_results", None)
+        if results is None:
+            results = self._prereq_results = {}
+        red = []
+        for line in text.split("Missing prerequisites:", 1)[1].splitlines():
+            m = re.match(r"^  (\S[^:]{0,40}): (.+)$", line)
+            if not m:
+                continue
+            name, message = m.group(1).strip(), m.group(2).strip()
+            if shown is not None and name not in shown:
+                continue
+            old = results.get(name)
+            results[name] = (replace(old, ok=False, message=message) if old
+                             else PrerequisiteResult(name, False, message))
+            self.window.set_prereq_result(
+                name, False, message, results[name].install_hint)
+            red.append(name)
+        return red
+
     def _on_done(self, success, summary):
+        if not success:
+            try:
+                self._show_failed_prereqs(summary)
+            except Exception:       # noqa: BLE001 - the strip is a courtesy
+                log.exception("could not show the failed prerequisites")
         # Consume any armed build→flash chain up front: it only fires from
         # the successful-Build branch below, and clearing it here means a
         # failed / cancelled build (or any other run finishing) can never

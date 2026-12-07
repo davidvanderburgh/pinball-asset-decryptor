@@ -1483,6 +1483,10 @@ def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
             if n != "_" and isinstance(sc, dict):
                 extra += "".join(' PlaySoundAt "fx_kicker_enter", %s ' % k
                                  for k in [n] + list(sc.get("feeders") or {}))
+        # a mapped light's own PadLamps line (PAD-1953's Cygnus inserts)
+        if isinstance(m.get("lamps"), dict):
+            extra += "".join(' PadLamps.Add "%d", Array(%s) ' % (num, ", ".join(names))
+                             for num, names in vpxshadow.lamp_groups(m).items())
         for k in m.get("repatch") or []:
             a = k.get("absent")
             if a and squash(a) not in squash(extra) and squash(a) not in src:

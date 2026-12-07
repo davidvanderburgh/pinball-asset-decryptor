@@ -161,18 +161,26 @@ def read_layout(path):
             "switches": spots("button_locations"), "lamps": spots("lamp_locations")}
 
 
-def usable(lay):
-    """A layout somebody actually laid out: a picture, most of its switch
-    points on it, spread over most of its height."""
-    if not lay or not lay["pic"] or not lay["size"] or not lay["switches"]:
-        return False
-    w, h = lay["size"]
-    pts = list(lay["switches"].values())
+def laid_out(pts, w, h):
+    """Most of pts on a w x h picture, distinct, spread over most of its height."""
+    pts = list(pts)
     inside = [p for p in pts if 0 < p[0] < w and 0 < p[1] < h]
-    if len(inside) < 0.6 * len(pts) or len(set(inside)) < 0.6 * len(inside):
+    if not inside or len(inside) < 0.6 * len(pts) or len(set(inside)) < 0.6 * len(inside):
         return False
     ys = sorted(p[1] for p in inside)
     return (ys[int(len(ys) * 0.9)] - ys[int(len(ys) * 0.1)]) >= 0.5 * h
+
+
+def usable(lay):
+    """A layout somebody actually laid out: a picture with its switch points,
+    or its lamp points, on it. Hot Wheels and Oktoberfest lay out every lamp
+    but park most switches off the picture; those switches are placed at
+    their lights."""
+    if not lay or not lay["pic"] or not lay["size"]:
+        return False
+    w, h = lay["size"]
+    return any(lay[k] and laid_out(lay[k].values(), w, h)
+               for k in ("switches", "lamps"))
 
 
 def layouts_in(folder):

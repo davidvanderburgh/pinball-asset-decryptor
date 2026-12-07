@@ -172,10 +172,13 @@ has 7 switches for 6 balls).
 machine yaml gives LEDs and `sim` switches x/y on AP's own simulator picture
 (`assets/screen/service/playfield.png`).  The others have only the
 developers' OSC layouts (`<title>.layout`, `bg_image` shipped as .png or
-.jpg), and only Legends of Valhalla's and Houdini's `houdini.layout` were
-really laid out - Hot Wheels', Oktoberfest's and Tank's are defaults piled
-at the picture's edge, refused by a quality check (most points on the
-picture, spread over it).  Legends of Valhalla's sits ~14 px right and 4 px
+.jpg).  A layout is used when its switch points, or its lamp points, pass a
+quality check (most on the picture, spread over it).  Legends of Valhalla's
+and Houdini's `houdini.layout` lay out the switches.  Hot Wheels' and
+Oktoberfest's lay out every lamp but park most switches off the picture;
+since 2026-12-07 those are used, and a switch with no point goes at the light
+named after it (`spot_by_lights`).  Tank's older layout is defaults piled at
+the picture's edge, and is refused.  Legends of Valhalla's sits ~14 px right and 4 px
 high of its picture (measured on its rollover slots); `CALIBRATION` moves it
 back.  Only playfield switches are placed: the layouts park coins and the
 trough in a corner, and the panel has those.  The first usable layout seen

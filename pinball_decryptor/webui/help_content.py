@@ -2739,8 +2739,8 @@ HELP_CONTENT = {
          "| Game | Runs here | Playfield picture |\n"
          "|---|---|---|\n"
          "| Houdini | Yes | Yes |\n"
-         "| Oktoberfest | Yes | No: lights as a grid, switches as a list |\n"
-         "| Hot Wheels | Yes | No: lights as a grid, switches as a list |\n"
+         "| Oktoberfest | Yes | Yes |\n"
+         "| Hot Wheels | Yes | Yes |\n"
          "| Legends of Valhalla | Yes | Yes |\n"
          "| Galactic Tank Force | Yes | Yes |\n"
          "| Barry-O's BBQ Challenge | Yes | Yes |"),

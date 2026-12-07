@@ -1,5 +1,6 @@
 """Emulate AP tab: run an American Pinball game (Houdini, Oktoberfest, Hot
-Wheels, Legends of Valhalla, Galactic Tank Force) on this PC from its
+Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ Challenge)
+on this PC from its
 game-code .pkg.
 
 THIN, like the BoF tab: every step of the launch (set the rig's Python up
@@ -35,7 +36,8 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
 from .base import TabService, rpc
 
 INTRO = ("Run an American Pinball game on this PC - Houdini, Oktoberfest, "
-         "Hot Wheels, Legends of Valhalla or Galactic Tank Force. The "
+         "Hot Wheels, Legends of Valhalla, Galactic Tank Force or Barry-O's "
+         "BBQ Challenge. The "
          "emulator stands in for the machine's controller board and gives the "
          "game a window, sound and every switch.\n"
          "Pick the game's code file (.pkg) - the one the machine installs, or "

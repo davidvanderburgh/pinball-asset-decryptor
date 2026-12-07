@@ -289,6 +289,30 @@ def test_apswitches_refuses_a_layout_nobody_laid_out(tmp_path):
     assert not any("x" in s for s in t["switches"])
 
 
+def test_apswitches_takes_a_layout_whose_lamps_are_laid_out(tmp_path):
+    """Hot Wheels and Oktoberfest: every lamp on the picture, most switches
+    parked off it. The picture is used; a switch goes at its light."""
+    pytest.importorskip("yaml")
+    aps = _load("apswitches", RIG / "apswitches.py")
+    rig, build = _build(tmp_path, mdir="hw")
+    (build / "lov.layout").write_text(
+        "bg_image: playfield.jpg\nbutton_locations:\n"
+        + "".join("- %s: {x: -%d, y: -40}\n" % (n, 10 + i) for i, n in
+                  enumerate(("leftOrbit", "rightOrbit", "spinner", "coin1")))
+        + "- scoop: {x: 107, y: 652}\n"
+        + "lamp_locations:\n"
+        + "".join("- %s: {x: %d, y: %d}\n" % (n, x, y) for n, x, y in (
+            ("leftOrbit", 60, 300), ("spinner", 180, 229), ("shootAgain", 220, 900),
+            ("gi01", 58, 791), ("bumper", 200, 150), ("ramp", 300, 400))))
+    t = aps.table(str(rig), str(build), "Hot Wheels", root=str(tmp_path / "root"))
+    by = {s["name"]: s for s in t["switches"]}
+    assert t["size"] == [450, 999] and t["art"] == str(build / "playfield.png")
+    assert (by["scoop"]["x"], by["scoop"]["y"]) == (107, 652)
+    assert (by["leftOrbit"]["x"], by["leftOrbit"]["y"]) == (60, 300) and by["leftOrbit"]["by_light"]
+    assert "x" not in by["rightOrbit"] and "x" not in by["coin1"]
+    assert len(t["lights"]) == 6
+
+
 def test_apswitches_takes_the_simulator_positions_when_the_game_has_them(tmp_path):
     """Galactic Tank Force 2026: the machine yaml's x/y on AP's own simulator
     picture beat any layout."""

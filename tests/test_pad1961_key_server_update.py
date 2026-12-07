@@ -366,3 +366,43 @@ def test_keep_icon_shown_gives_up_when_windows_never_lists_it(
                                     winreg=reg,
                                     path=str(tmp_path / "icon.json"))
     assert not (tmp_path / "icon.json").exists()
+
+
+# ------------------------------------------------- a PC whose server is silent
+def test_a_silent_pc_that_is_on_is_told_apart(tmp_path):
+    """chuwiwuwi on 2026-12-07: its Key Server did not answer, while its
+    usbipd did.  The window says the PC is on and what to do there."""
+    probed = []
+    o = core.Others(path=str(tmp_path / "others.json"),
+                    ask=lambda h: None, find=lambda: {},
+                    configured=lambda: "100.72.6.77", local={"192.168.4.162"},
+                    probe=lambda h: probed.append(h) or h == "100.72.6.77")
+    o.add("10.0.0.9")
+    o.check()
+    rows = {r["host"]: r for r in o.rows()}
+    assert rows["100.72.6.77"]["note"] == core.OTHER_SILENT_UP
+    assert rows["10.0.0.9"]["note"] == core.OTHER_SILENT
+    assert sorted(probed) == ["10.0.0.9", "100.72.6.77"]
+
+
+def test_a_pc_that_answers_is_not_probed(tmp_path):
+    probed = []
+    o = core.Others(path=str(tmp_path / "others.json"),
+                    ask=lambda h: {"pad_keys": 1, "keys": []},
+                    find=lambda: {}, configured=lambda: "100.72.6.77",
+                    local={"192.168.4.162"}, probe=probed.append)
+    o.check()
+    assert probed == []
+
+
+def test_usbip_answers_on_a_real_port(monkeypatch):
+    import socket
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    monkeypatch.setattr(core, "USBIP_PORT", srv.getsockname()[1])
+    try:
+        assert core.usbip_answers("127.0.0.1")
+    finally:
+        srv.close()
+    assert not core.usbip_answers("127.0.0.1", timeout=0.5)

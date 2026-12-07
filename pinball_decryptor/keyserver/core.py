@@ -541,12 +541,13 @@ class Others:
     EVERY = 10.0
 
     def __init__(self, path=None, ask=None, find=None, configured=None,
-                 local=None):
+                 local=None, probe=None):
         self.path = path
         # looked up when used, so a test or a proof can stand in for them
         self._ask = ask or (lambda h: ask_list(h))
         self._find = find or (lambda: discover())
         self._configured = configured or (lambda: configured_server())
+        self._probe = probe or (lambda h: usbip_answers(h))
         self._local = local
         self.answers = {}           # host -> {"reply": dict|None, "t", "found"}
         self.lock = threading.Lock()
@@ -591,9 +592,12 @@ class Others:
             if h in found:
                 continue
             reply = self._ask(h)
+            # PAD-1961: silent, but is the PC itself there?  usbipd answers
+            # on its own port whether PAD runs or not
+            up = None if reply else bool(self._probe(h))
             with self.lock:
                 old = self.answers.get(h) or {}
-                self.answers[h] = {"reply": reply, "t": now,
+                self.answers[h] = {"reply": reply, "t": now, "up": up,
                                    "found": old.get("found") and bool(reply)}
         self._last = time.time()
 
@@ -630,7 +634,7 @@ class Others:
             if a is None:
                 row["note"] = "Asking…"
             elif reply is None:
-                row["note"] = OTHER_SILENT
+                row["note"] = OTHER_SILENT_UP if a.get("up") else OTHER_SILENT
             elif not isinstance(reply.get("keys"), list):
                 row["note"] = OTHER_OLD
             elif not reply["keys"]:
@@ -651,12 +655,25 @@ class Others:
         return out
 
 
-OTHER_SILENT = ("No answer. PAD's key server is not running there, or that "
-                "PC's firewall keeps the question out.")
+OTHER_SILENT = ("No answer. That PC may be off, or its Key Server is not "
+                "running or is blocked by its firewall.")
+OTHER_SILENT_UP = ("That PC is on, but its Key Server does not answer. Start "
+                   "the Key Server there. If it is running, open it there "
+                   "and press Share keys with the network, so other PCs can "
+                   "reach it.")
 OTHER_OLD = ("Its key server is from an older PAD and cannot list its keys. "
              "Update PAD on that PC.")
 OTHER_NO_KEYS = "No security key is plugged into that PC."
 OTHER_NO_GAME = "No game picked for this key yet"
+
+
+def usbip_answers(host, timeout=1.0):
+    """Does *host* take a connection on usbipd's port?  Then the PC is on."""
+    try:
+        with socket.create_connection((host, USBIP_PORT), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def other_status(state, user=""):

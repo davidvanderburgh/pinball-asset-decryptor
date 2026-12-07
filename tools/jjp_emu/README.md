@@ -375,11 +375,43 @@ Do not reach for an affine or homography fit here. Both were measured: an
 affine fit's largest corrections land on the already-accurate *top* and it
 barely moves the bottom, and eight clustered pairs cannot support a homography.
 
+## The graphics card (PAD-1955)
+
+The game draws on the PC's graphics card when it can. Before, Mesa in the image
+fell back to `llvmpipe`, because the nested X server's own GLX is software.
+
+Every JJP image ships Mesa's `d3d12` driver. Under WSL it reaches the card
+through `/dev/dxg` and the libraries Windows puts in `/usr/lib/wsl`. It draws on
+the card and hands each finished frame to the X server as a picture, so the
+nested window (Xephyr) and a hidden run (Xvfb) both work. `jjpgpu.sh` binds
+`/usr/lib/wsl` into the jail read-only and gives the game two settings:
+`GALLIUM_DRIVER=d3d12` and `/usr/lib/wsl/lib` added to `LD_LIBRARY_PATH`.
+
+It is never turned on on trust. `run_game.sh` asks `jjpgpu.sh`, which first makes
+a GL context inside the jail with those settings, on the run's own display
+(`jjpglprobe.py`). Only a context that names a D3D12 renderer and presents a
+frame turns it on. Anything else leaves the game on software drawing. The launch
+log says which: `drawing: graphics card, D3D12 (...)` or `drawing: software
+(why)`. `PAD_JJP_GPU=0` turns it off.
+
+Measured 2026-12-07 on an RTX 5090, hidden runs, the same scripted game each
+way (frames a second from the game's own `al_flip_display` calls; the games
+draw 24 a second at best):
+
+| | software | graphics card |
+|---|---|---|
+| Godfather 02.03, attract | 23.9 fps, 488% CPU | 24.0 fps, 192% CPU |
+| Godfather, a custom mode with video layers | 11.2 fps, 522% | 20.8 fps, 221% |
+| Godfather, the same mode, later | 16.3 fps, 575% | 24.0 fps, 216% |
+| Guns N' Roses 03.03, attract | 24.0 fps, 387% | 23.2 fps, 172% |
+| Guns N' Roses, the same mode | 8.2 fps, 418% | 9.6 fps, 207% |
+
+Guns N' Roses stays slow inside that mode on the card too, so drawing is not
+what holds it back there. The shown Godfather window drew 23.5 fps at 115% CPU.
+
 ## What is open
 
-1. **Still software rendering.** `display.sh` fixed the resolution (1360x768,
-   CPU 420% -> 170%) but Mesa is still on `llvmpipe` inside the nested server.
-   Hardware GL through WSLg's D3D12 path would be the next win.
+1. ~~Still software rendering.~~ Done, PAD-1955: see "The graphics card" below.
 2. **Second display not wired up.** Wonka is a two-display title; `display.sh
    --dual` offers the 800x480 "Wonkavision" apron as a second Xinerama screen
    but the game has not been verified to open a window on it.

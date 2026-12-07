@@ -6188,6 +6188,11 @@ _TMNT_VBS_FAKES = [
     "Class FakeKicker", "Public Sub DestroyBall : End Sub",
     "Public Sub Kick(a, p) : WScript.Echo \"kicked back\" : End Sub", "End Class",
     "Class FakeVan", "Public blenddisablelighting", "End Class",
+    # the Pro's LAIR post (a hidden kicker): PadVanHeal disarms it (PAD-1963)
+    "Class FakePost", "Public Enabled",
+    "Public Sub Kick(a, p) : WScript.Echo \"post kick \" & a : End Sub", "End Class",
+    "Dim PadLairPost, padLairHeld, padLairArmT",
+    "Set PadLairPost = New FakePost : PadLairPost.Enabled = False : padLairHeld = False : padLairArmT = 0",
     "Dim Controller, vpmTimer, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, sw41, pizzavan, "
     "padVanComeT, padVanFallT",
     "Set Controller = New FakeCtl : Set vpmTimer = New FakeTimer : Set bsVan = New FakeStack",
@@ -6312,7 +6317,53 @@ def test_tmnt_lock_step_lost_from_the_timer_queue_is_taken_by_the_next_coil(tmp_
     # VBScript makes each a local of the sub that sets it and the heal fires
     # on every coil
     head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
-    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag, padULGame\s*$", head, re.M), head[:600]
+    assert re.search(r"^Dim bsTrough, .*padVanComeT, padVanFallT, padPizzaMag, padULGame\b", head, re.M), head[:600]
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the TMNT table script under cscript")
+def test_tmnt_lock_step_lost_at_game_over_is_taken_by_the_lamp_tick(tmp_path):
+    # PAD-1963 (Mike): a game ended with a ball locked, and in the next game's
+    # Ninja Pizza Multiball one ball came out before the three and the game
+    # counted four. At game over the game drops the locked ball with one UPPER
+    # LOCK pulse. A PadVanLand lost from core.vbs's full timer queue left it
+    # rolling down for good, on no switch, and only a lock coil took the lost
+    # step (PAD-1334): the next one was the next game's multiball. The lamp
+    # tick (every frame) now takes it within a second, so the ball lands on
+    # LOWER LOCK 1 while the game still empties the lock. Headless VPX, the
+    # whole patched table: the old copy still had it rolling down 4 s on, the
+    # new one had it on LOWER LOCK 1 1.5 s on. A lost LAIR disarm left the
+    # post armed for good, stopping a ball coming up the lane.
+    out, m = _tmnt_patch("turtles_pro", "")
+    tm = pytest.importorskip("patch_turtles_le")
+    assert "\tPadVanHeal        " + tm.HEAL_TICK_MARK in tm.gen_lamp_lines(m)
+    got, why = _tmnt_run_vbs(tmp_path, out, [
+        "PadVanIn sw41 : vpmTimer.Flush : Show \"locked\"",
+        "vpmTimer.Lose = \"PadVanLand\"",
+        "PadVanDrop True : PadVanDrop False : vpmTimer.Flush : Show \"game over\"",
+        "Wait 500 : PadVanHeal : Show \"tick, half a second on\"",
+        "Wait 1000 : PadVanHeal : Show \"tick, a second on\"",
+        "PadVanHeal : Show \"next tick\"",
+        "PadLairPost.Enabled = True : padLairArmT = GameTime",
+        "Wait 2500 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
+        "Wait 600 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
+        "PadLairPost.Enabled = True : padLairHeld = True",
+        "Wait 5000 : PadVanHeal : WScript.Echo \"holding a ball: post armed \" & PadLairPost.Enabled"])
+    assert got == [
+        "locked: upper 1 lower 0 sw 100 made 111",
+        "game over: upper 0 lower 0 sw 000 made 111",      # rolling down, on no switch
+        "tick, half a second on: upper 0 lower 0 sw 000 made 111",
+        "note: lock: a ball rolling down never reached LOWER LOCK; put there now",
+        "tick, a second on: upper 0 lower 1 sw 000 made 111",
+        "next tick: upper 0 lower 1 sw 000 made 111",       # taken once
+        "post armed True",                                  # still waiting for its ball
+        "post armed False",                                 # its disarm was lost
+        "holding a ball: post armed True"], why
+    head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
+    assert re.search(r"^Dim bsTrough, .*padULGame, padLairArmT\s*$", head, re.M), head[:600]
+    # the LE has the same LAIR lane and post: its heal disarms it too
+    le, _ = _tmnt_patch("turtles_le", "")
+    assert "\tIf PadLairPost.Enabled And Not padLairHeld And GameTime - padLairArmT > 3000 Then" in le
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -6332,11 +6383,8 @@ def test_tmnt_pro_lair_shot_rolls_down_onto_the_lower_lock_post(tmp_path):
     assert "PulseSw(25)" not in out and "PulseSw(1066)" not in out
     assert m["lair_lane"]["post"]["name"] == "PadLairPost"
     got, why = _tmnt_run_vbs(tmp_path, out, [
-        "Class FakePost", "Public Enabled",
-        "Public Sub Kick(a, p) : WScript.Echo \"post kick \" & a : End Sub", "End Class",
         "Class FakeBall", "Public VelY", "End Class",
-        "Dim PadLairPost, padLairHeld, ActiveBall, t25",
-        "Set PadLairPost = New FakePost : PadLairPost.Enabled = False : padLairHeld = False",
+        "Dim ActiveBall, t25",
         "Set ActiveBall = New FakeBall : Set t25 = Nothing",
         "Sub Lair(tag) : WScript.Echo tag & \": armed \" & PadLairPost.Enabled & \" held \" & padLairHeld & "
         "\" lower \" & bsVan.Balls : End Sub",
@@ -9737,6 +9785,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     # a script lacking one is asked to patch again, today's script is not.
     vsu = pytest.importorskip("vpxsetup")
     src = ("Sub LampFlasher()\nIf LampState (61) = 1 Then\nflasher16.state = 1\nEnd If\nEnd Sub\n"
+           "Sub UpdateLamps\nEnd Sub\n"
            "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\nSub Table1_KeyDown(ByVal keycode)\nEnd Sub\n")
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)

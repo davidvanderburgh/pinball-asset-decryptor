@@ -129,6 +129,7 @@ def gen_lamp_lines(m):
         if not name.startswith("_"):    # PAD-1914: a sign's panel glows while its LED is lit
             out.append("\tPadLitOverlay %d, %s    ' %s" % (lamp_num(v["leds"]), name, v["name"]))
     out.append("\tPadGiTick")
+    out.append("\tPadVanHeal        " + HEAL_TICK_MARK)
     if "disc_leds" in m:
         out.append("\tPadDiscTick")
     return out
@@ -264,6 +265,7 @@ def lair_subs(m, van):
         "Sub PadLairIn(aTrigger)",
         "\tIf ActiveBall.VelY > 0 And Not padLairHeld And bsVan.Balls + padVanFalling < %d Then" % n,
         "\t\t%s.Enabled = True" % post,
+        "\t\tpadLairArmT = GameTime",
         "\t\tvpmTimer.AddTimer %d, \"PadLairDisarm '\"" % LAIR_ARM_MS,
         "\tEnd If",
         "End Sub",
@@ -391,7 +393,9 @@ def pad_subs(m):
         "' core.vbs keeps 50 timers at most and drops the rest without a word. The game",
         "' then fires the lock again and again, calls it a malfunction, and holds the",
         "' next game back until Visual Pinball restarts (PAD-1334, emulator). Every lock",
-        "' coil takes any step overdue by %d ms, and says so in the controller log" % HEAL_MS,
+        "' coil, and the lamp tick, take any step overdue by %d ms and say so in the" % HEAL_MS,
+        "' controller log. Before PAD-1963 only the coils did: at game over the game",
+        "' fires none, so a ball stayed hidden and came out in the next game's multiball",
         "Sub PadVanHeal",
         "\tIf padVanComing > 0 And GameTime - padVanComeT > %d Then" % HEAL_MS,
         "\t\tpadVanComeT = GameTime",
@@ -403,6 +407,11 @@ def pad_subs(m):
         "\t\tController.PadNote = \"lock: a ball rolling down never reached LOWER LOCK; put there now\"",
         "\t\tPadVanLand",
         "\tEnd If",
+    ] + ([
+        "\tIf %s.Enabled And Not padLairHeld And GameTime - padLairArmT > %d Then" % (lair_post_name(m), LAIR_ARM_MS + HEAL_MS),
+        "\t\t%s.Enabled = False        ' its disarm was lost: a ball coming up the lane would stop on it" % lair_post_name(m),
+        "\tEnd If",
+    ] if lair_post_name(m) else []) + [
         "End Sub",
         "",
         "Sub PadVanFlow",
@@ -534,6 +543,9 @@ UP_FLIP_MARK = "' PAD: the upper left flipper follows its own coil, which the ga
 #: lamp_flasher_objects takes some out of their LampFlasher block and lights
 #: them from their own LED: the ones by the right orbit's inserts follow the
 #: right orbit's flash LED (PAD-1963). A copy without it gets Patch again
+#: PAD-1963: the lamp tick takes a lock step the timer queue lost, so a ball
+#: never stays hidden in the lock until the next lock coil (the next game)
+HEAL_TICK_MARK = "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil"
 ORBIT_MARK = "' PAD: the flashers on each orbit follow that orbit's own flash LED"
 
 
@@ -709,10 +721,10 @@ def patch_script(src, m):
             if rom:   # the backglass (B2S, DOF) knows the table by its ROM
                 out.append('PadB2SName = "%s"' % rom.group(1))
             out.append("Dim bsTrough, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, padGiState, padDiscOn, "
-                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag, padULGame")
+                       "padLairHeld, padVanComeT, padVanFallT, padPizzaMag, padULGame, padLairArmT")
             out.append("padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False : "
                        "padGiState = -1 : padDiscOn = 0 : padLairHeld = False : "
-                       "padVanComeT = 0 : padVanFallT = 0 : padULGame = 0")
+                       "padVanComeT = 0 : padVanFallT = 0 : padULGame = 0 : padLairArmT = 0")
             continue
         if low.startswith("loadvpm "):
             out.append('LoadVPM "01000000","PADSPIKE2.vbs",3.10')

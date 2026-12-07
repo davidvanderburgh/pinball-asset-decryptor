@@ -1181,6 +1181,7 @@
     ]
   },
   "repatch": [
+    {"absent": "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil", "why": "a ball can stay hidden in its lock after a game and come out as an extra ball in the next game's multiball", "since": "PAD-1963: a ball never stays hidden in the lock after a game"},
     {"absent": "' PAD: the flashers on each orbit follow that orbit's own flash LED", "why": "the flashers beside the right orbit's inserts flash with the wrong light", "since": "PAD-1963: each orbit's flashers follow that orbit's flash LED"},
     {"absent": "' PAD: the upper left flipper follows its own coil, which the game can hold up by itself", "why": "the upper left flipper never stays up by itself, so balls let down the left orbit miss the pizza disc", "since": "PAD-1952: the upper left flipper follows its own coil"},
     {"absent": "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET", "why": "balls roll straight off the pizza disc when the game turns its magnet on", "since": "PAD-1950: the pizza disc's magnet holds balls on the spinning disc"},

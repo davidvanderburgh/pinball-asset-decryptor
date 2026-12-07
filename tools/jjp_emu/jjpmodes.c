@@ -1887,7 +1887,8 @@ static void music_reconsider(const char *why)
  * jm_sound, sound_* and music) always pass: a flag on the thread that plays, and
  * the samples we played lately, for a voice the game starts later from a queue. */
 static void *gs_real(const char *n);
-#define SG_SLOTS 8192                       /* a power of two */
+#define SG_BITS 16
+#define SG_SLOTS (1 << SG_BITS)             /* PAD-1971: Godfather alone makes more than 6,000 voices at boot */
 #define SG_FADE_MS 300
 #define SG_FADES 64
 typedef struct { void *v, *mixer; unsigned char stream, ours, dead; } sg_voice_t;
@@ -1897,6 +1898,7 @@ static pthread_mutex_t sg_mu = PTHREAD_MUTEX_INITIALIZER, sg_apply_mu = PTHREAD_
 static volatile unsigned sg_mute;           /* the channels muted now (bit = se_type) */
 static void *volatile sg_recent[16]; static volatile long sg_recent_at[16]; static unsigned sg_nrecent;
 static unsigned long sg_refused, sg_faded, sg_refused_logged;
+static unsigned long sg_starts[8];          /* the game's starts while a mode mutes some: [0] no channel known, [1+ch] */
 static struct { void *v; int stream; float gain; long t0; } sg_fades[SG_FADES];
 static int sg_nfades;
 static struct {
@@ -1929,7 +1931,7 @@ static void sg_real(void)
 /* sg_mu held */
 static sg_voice_t *sg_slot(void *v, int add)
 {
-    size_t h = (size_t)(((uint64_t)(uintptr_t)v >> 4) * 0x9E3779B97F4A7C15ull >> 51);   /* 13 bits */
+    size_t h = (size_t)(((uint64_t)(uintptr_t)v >> 4) * 0x9E3779B97F4A7C15ull >> (64 - SG_BITS));
     sg_voice_t *tomb = NULL;
     for (int i = 0; i < SG_SLOTS; i++) {
         sg_voice_t *e = &sg_map[(h + (size_t)i) & (SG_SLOTS - 1)];
@@ -1948,10 +1950,25 @@ static sg_voice_t *sg_slot(void *v, int add)
     }
     return NULL;
 }
+/* The table holds the channels' mixers, or (Godfather 02.03, PAD-1971) a pointer to each channel's
+ * object in the game's data, the mixer one field inside it: that field's offset is learned from the
+ * first voice whose mixer is found there, then used alone. */
+static int sg_moff = -1;
 static int sg_channel(void *mixer)
 {
     if (!sg_table || !mixer) return -1;
     for (int t = 1; t < 7; t++) if (sg_table[t] == mixer) return t;
+    for (int t = 1; t < 7; t++) {
+        uintptr_t o = (uintptr_t)sg_table[t];
+        if (o < 0x10000 || (o & 7)) continue;
+        if (sg_moff >= 0) { if (*(void **)(o + (uintptr_t)sg_moff) == mixer) return t; continue; }
+        for (int off = 0; off < 0x60; off += 8)
+            if (*(void **)(o + (uintptr_t)off) == mixer) {
+                sg_moff = off;
+                lg("game sounds: each channel's mixer is at +%#x in its object", off);
+                return t;
+            }
+    }
     return -1;
 }
 static void sg_note_ours(void *se)
@@ -1992,6 +2009,7 @@ static int sg_start(void *v, int stream)
         unsigned n = sga.inst_length(v), hz = sga.inst_freq(v);   /* how long each of the mode's own sounds runs, to space its cues */
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
+    if (mute && !ours) sg_starts[ch >= 0 && ch < 7 ? ch + 1 : 0]++;
     if (ours || ch < 0 || !(mute & (1u << ch))) return 1;
     sg_refused++;
     if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
@@ -2084,8 +2102,12 @@ static void sg_apply(const char *why)
         return;
     }
     sg_mute = mute;
-    lg("game sounds: %s heard now (%s)", sg_words(mute), why);
-    if (!mute) { lg("game sounds: %lu of the game's not played, %lu faded out while muted", sg_refused, sg_faded); sg_refused = sg_faded = 0; sg_refused_logged = 0; }
+    lg("game sounds: %s heard now (%s); %d of the game's voices watched", sg_words(mute), why, sg_nmap);
+    if (!mute) {
+        lg("game sounds: %lu of the game's not played, %lu faded out while muted; its starts by channel: fanfare %lu, speech %lu+%lu, fx %lu+%lu, other %lu, unknown %lu",
+           sg_refused, sg_faded, sg_starts[3], sg_starts[4], sg_starts[5], sg_starts[6], sg_starts[7], sg_starts[1] + sg_starts[2], sg_starts[0]);
+        sg_refused = sg_faded = 0; sg_refused_logged = 0; memset(sg_starts, 0, sizeof sg_starts);
+    }
     if (mute & ~was) { pthread_mutex_lock(&sg_mu); sg_fade_out(mute & ~was); pthread_mutex_unlock(&sg_mu); }
     pthread_mutex_unlock(&sg_apply_mu);
 }
@@ -4030,7 +4052,7 @@ static void code_names(pm_t *m, const char *path)
     int nsw = 0, nco = 0;
     for (size_t i = 0; i + 6 < n; i++) {
         if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
-        int is_sw = !strncmp(buf + i, "switch_", 7), is_co = !strncmp(buf + i, "coil_", 5);
+        int is_sw = !strncmp(buf + i, "switch_", 7) || !strncmp(buf + i, "dswitch_", 8), is_co = !strncmp(buf + i, "coil_", 5);
         if (!is_sw && !is_co) continue;
         size_t L = 0;
         while (i + L < n && ((buf[i + L] >= 'a' && buf[i + L] <= 'z') || (buf[i + L] >= 'A' && buf[i + L] <= 'Z')

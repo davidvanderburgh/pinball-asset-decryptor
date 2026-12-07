@@ -170,3 +170,23 @@ def test_music_wanted_and_game_sounds_parse_run(tmp_path):
     subprocess.run(["gcc", "-O1", "-std=gnu11", "-o", str(exe), str(c)], check=True)
     out = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
     assert out == "100101 0 7c 1c 60", out
+
+
+def test_code_gets_the_cabinet_buttons_it_names_and_every_voice_is_watched():
+    """On Godfather a flipper button never reached Kiss the Ring's code (only switch_ names were
+    wrapped), and the game makes more voices at boot than the sound gate's table held."""
+    rt = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
+    names = _func(rt, "static void code_names(")
+    assert '!strncmp(buf + i, "dswitch_", 8)' in names
+    assert re.search(r"#define SG_BITS (\d+)", rt) and int(re.search(r"#define SG_BITS (\d+)", rt).group(1)) >= 16
+    assert ">> (64 - SG_BITS)" in _func(rt, "static sg_voice_t *sg_slot(")
+
+
+def test_a_channel_is_found_through_its_object_too():
+    """Godfather's channel table points at each channel's object, the mixer a field inside it
+    (+0x48 on the rig): a voice on such a mixer is still on its channel, so it can be muted."""
+    rt = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
+    ch = _func(rt, "static int sg_channel(")
+    assert "if (sg_table[t] == mixer) return t;" in ch
+    assert "for (int off = 0; off < 0x60; off += 8)" in ch and "sg_moff = off;" in ch
+    assert "if (mute && !ours) sg_starts[" in _func(rt, "static int sg_start(")

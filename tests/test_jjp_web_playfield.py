@@ -284,6 +284,17 @@ def test_the_window_closes_even_when_its_log_pipe_is_gone(monkeypatch):
     assert quit_called == [1]
 
 
+def test_a_saved_spot_off_every_monitor_is_dropped():
+    # David's window opened at x -3200 (a proof run's spot) and he could not
+    # see it or drag it back.  One 1920x1080 monitor at 0,0:
+    def mon(px, py):
+        return 0 <= px < 1920 and 0 <= py < 1080
+    assert pfweb.on_a_monitor(100, 60, 1000, monitor_at=mon)
+    assert not pfweb.on_a_monitor(-3200, 40, 1000, monitor_at=mon)
+    assert not pfweb.on_a_monitor(1800, 60, 1000, monitor_at=mon)   # mostly off the right
+    assert pfweb.on_a_monitor(None, None, monitor_at=mon)
+
+
 def test_the_window_command_runs_pfweb_with_the_url(monkeypatch):
     monkeypatch.setattr(jjppf, "wsl_path_to_win", lambda p: "\\\\wsl.localhost\\Ubuntu" + p)
     cmd = jjppf.win_window_cmd("/mnt/c/PAD/python/pythonw.exe", "http://127.0.0.1:5/?t=a", {"x": 10, "y": 20})

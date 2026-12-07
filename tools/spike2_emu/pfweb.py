@@ -1081,6 +1081,31 @@ def server_alive(url, timeout=3.0):
         return False
 
 
+def on_a_monitor(x, y, width=1000, monitor_at=None):
+    """Is a saved window spot one the user can reach?  The title bar's middle
+    and a point near its left end must each be on a connected monitor; a
+    position saved on a monitor since unplugged (or off-screen) would open the
+    window where no one can see it or drag it back (PAD-1956).  No position,
+    or no way to ask (not Windows), counts as fine."""
+    if x is None or y is None:
+        return True
+    if monitor_at is None:
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import ctypes.wintypes as wt
+        user32 = ctypes.windll.user32
+        user32.MonitorFromPoint.restype = wt.HMONITOR
+        user32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+
+        def monitor_at(px, py):
+            return bool(user32.MonitorFromPoint(wt.POINT(int(px), int(py)), 0))
+    try:
+        return all(monitor_at(px, y + 10) for px in (x + 40, x + width // 2))
+    except Exception:                                   # noqa: BLE001
+        return True
+
+
 def watch_server(host, url, every=2.0, misses=3, alive=server_alive, sleep=time.sleep):
     """Close the window once its server has stopped answering: the process
     that served it is gone (the rig's Stop), and a window onto nothing would
@@ -1116,6 +1141,8 @@ def main(argv=None):
     ap.add_argument("--x", type=int, default=None)
     ap.add_argument("--y", type=int, default=None)
     args = ap.parse_args(argv)
+    if not on_a_monitor(args.x, args.y, args.width):
+        args.x = args.y = None                          # let the system place it
     host = UrlHost(args.url, args.title)
     threading.Thread(target=watch_server, args=(host, args.url), daemon=True,
                      name="pfweb-watch").start()

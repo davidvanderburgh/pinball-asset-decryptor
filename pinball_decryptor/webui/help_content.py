@@ -2631,6 +2631,9 @@ HELP_CONTENT = {
          "- Right-click to hold it closed: balls in the trough, the coin door.\n"
          "- The game reacts exactly as on the machine."),
         ("Good to know",
+         "- **Restart game**, beside Stop, starts the game again, as switching the "
+         "machine off and on does. The game window and the switch matrix stay open, "
+         "and the game keeps the settings and scores it saved this run.\n"
          "- **Volume** is this PC's level for the game and its boot menu, not the "
          "machine's own setting. It changes a running game at once.\n"
          "- WSL has no sound card, so sound goes through Windows. If music sounds "

@@ -115,3 +115,5 @@ echo "bound=$BOUND"
 echo "bound_lower=$LOWER"
 # PAD-1956: the playfield window's Stop emulator button asks for a stop
 echo "stop_req=$([ -f /var/tmp/jjp_stop.req ] && echo 1 || echo 0)"
+# PAD-1959: and its Restart game button for a restart (restartgame.sh clears it)
+echo "restart_req=$([ -f /var/tmp/jjp_restart.req ] && echo 1 || echo 0)"

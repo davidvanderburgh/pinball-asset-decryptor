@@ -75,6 +75,8 @@ export default function EmulateJJP() {
   const footer = html`
     <${Button} kind=${goKind} size="big" icon=${up ? "stop" : "play"} busy=${s.go_busy}
       disabled=${!s.go_enabled} onClick=${() => call("emulate_jjp.toggle")}>${s.go_label || "Start"}<//>
+    ${up && !s.busy ? html`<${Button} size="big" cls="emu-restart" icon="refresh" title=${s.restart_tip}
+      onClick=${() => call("emulate_jjp.restart")}>Restart game<//>` : null}
     <${Button} kind="ghost" title=${s.fix_tip} disabled=${!s.fix_enabled} busy=${s.fix_busy}
       onClick=${() => call("emulate_jjp.fix_state")}>${s.fix_label || "Fix stuck state"}<//>
     <span class="emu-sp"></span>

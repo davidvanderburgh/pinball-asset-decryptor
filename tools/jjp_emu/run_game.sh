@@ -252,11 +252,21 @@ RUN='
       # closing the window makes the game lose its X server and exit 1 (an X I/O
       # error), which falls through to the "*" case and stops - and even a true
       # loop is capped by JJP_MAX_RESTARTS.
-      43|44|68) n=$((n+1)); echo "[rig] game exit $rc - restarting ($n)" ;;
-      # SAY THE CODE.  This used to exit silently, so a game that died the
+      #
+      # SAY THE CODE in "*".  It used to exit silently, so a game that died the
       # moment it started left a log ending at "[rig] game tree:" and a tab
       # saying Stopped, with nothing anywhere to say why (David, 2026-09-13).
-      *) echo "[rig] game exit $rc - not a restart code, stopping"; exit $rc ;;
+      43|44|68) n=$((n+1)); echo "[rig] game exit $rc - restarting ($n)" ;;
+      # PAD-1959: Restart game (restartgame.sh) leaves this flag and then ends
+      # the game, so the window, boards, sound and key stay up and only the
+      # game boots again, as switching the machine off and on does.  Asked for,
+      # so it does not count towards JJP_MAX_RESTARTS.
+      *) if [ -e /tmp/pad_restart.req ]; then
+           rm -f /tmp/pad_restart.req
+           echo "[rig] game exit $rc - Restart game asked for, starting it again"
+           continue
+         fi
+         echo "[rig] game exit $rc - not a restart code, stopping"; exit $rc ;;
     esac
   done
   echo "[rig] too many restarts; giving up"

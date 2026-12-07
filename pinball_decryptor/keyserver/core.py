@@ -667,10 +667,12 @@ OTHER_NO_KEYS = "No security key is plugged into that PC."
 OTHER_NO_GAME = "No game picked for this key yet"
 
 
-def usbip_answers(host, timeout=1.0):
-    """Does *host* take a connection on usbipd's port?  Then the PC is on."""
+def usbip_answers(host, timeout=1.0, port=None):
+    """Does *host* take a connection on usbipd's port (or *port*)?  Then the
+    PC is on."""
     try:
-        with socket.create_connection((host, USBIP_PORT), timeout=timeout):
+        with socket.create_connection((host, port or USBIP_PORT),
+                                      timeout=timeout):
             return True
     except OSError:
         return False

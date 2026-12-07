@@ -23,6 +23,7 @@ import time
 
 from pinball_decryptor.webui import rig as _rig
 from ...core import rigslot, timesync
+from ...core import wsl_up as _wsl_up
 from ...plugins.jjp import remote_key
 from .. import emulate_jjp_core as jjp
 from .. import compat
@@ -156,6 +157,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._remote_lease = None
         #: when the network key was last asked about (see _read_status)
         self._probe_at = 0.0
+        #: was that answer asked from Windows, WSL asleep (PAD-1965)?
+        self._probe_asleep = None
         self._info_key = {}
         self._init_key_setting()
         self._mr_init()                 # PAD-1805: Replay a machine game
@@ -280,6 +283,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             label, hint = jjp.remote_state(kind, remote_key.describe(remote))
             if game:
                 hint += " It is the key for %s." % game
+            user = self._info_key.get("key_remote_user")
+            if kind == "inuse" and user:
+                hint += " %s has it." % user
             ok = kind in ("offered", "attached")
             self._log("JJP: key server check: %s. %s" % (label, hint))
 
@@ -298,21 +304,40 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                          name="pad-jjp-keytest").start()
         return True
 
-    def _ask_remote(self, remote):
+    def _ask_remote(self, remote, asleep=None):
         """Ask about the network key now: (probe kind, its game or "").
-        The answer is kept for the status poll."""
+        The answer is kept for the status poll.
+
+        With WSL asleep (``asleep``, else asked of WSL itself) the usbip
+        probe would wake it, so only the key server's own list is asked,
+        from Windows (PAD-1965): the question its Key Server window asks."""
         from ...keyserver import core as keyserver
-        kind = remote_key.probe(jjp.remote_run, remote)
-        game = ""
-        if kind != "unreachable":
-            key = keyserver.key_on(keyserver.ask_list(remote.host),
-                                   remote.busid)
-            if key and key.get("game"):
-                game = keyserver.display(key["game"])
+        if asleep is None:
+            asleep = jjp.remote_run_would_boot()
+        user = ""
+        if asleep:
+            reply = keyserver.ask_list(remote.host)
+            kind, game, user = jjp.directory_kind(
+                reply, remote.busid,
+                reply is None and keyserver.usbip_answers(remote.host,
+                                                          port=remote.port))
+        else:
+            kind = remote_key.probe(jjp.remote_run, remote)
+            game = ""
+            if kind != "unreachable":
+                key = keyserver.key_on(keyserver.ask_list(remote.host),
+                                       remote.busid)
+                if key and key.get("game"):
+                    game = keyserver.display(key["game"])
+                if key and kind == "notexported" and key.get("state") == "used":
+                    # not offered because another PC has it: say who
+                    kind, user = "inuse", key.get("user") or ""
         self._info_key = {"key_remote": kind,
                           "key_remote_where": remote_key.describe(remote),
-                          "key_remote_game": game}
+                          "key_remote_game": game,
+                          "key_remote_user": user}
         self._probe_at = time.time()
+        self._probe_asleep = bool(asleep)
         return kind, game
 
     def _repaint_key(self):
@@ -322,7 +347,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         if self._remote() is not None:
             info.update(self._info_key)
         else:
-            for k in ("key_remote", "key_remote_where", "key_remote_game"):
+            for k in ("key_remote", "key_remote_where", "key_remote_game",
+                      "key_remote_user"):
                 info.pop(k, None)
         verdict = self._key_verdict \
             if self._wrong_key and not self._last_up else None
@@ -1001,17 +1027,25 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     # polling
     # ------------------------------------------------------------------
     def _read_status(self):
-        info = self._run_status(jjp.rig_cmd("status.sh"))
+        remote = self._remote()
+        asleep = False
+        try:
+            info = self._run_status(jjp.rig_cmd("status.sh"))
+        except _wsl_up.Asleep:
+            # PAD-1965: WSL is asleep and stays so.  The key is still asked
+            # about, from Windows: the key server's list for a network key,
+            # usbipd for one in this PC.
+            info, asleep = _wsl_up.asleep_info(), True
         # A key the rig cannot see may still be sitting in the PC.  Asked
         # ONLY when it matters, so the ordinary poll stays one WSL call.
-        remote = self._remote()
         if info and remote is not None:
             # PAD-1960: asked even when WSL sees a key, which may be one
             # plugged into this PC rather than the network one.  At most every
-            # REMOTE_EVERY seconds; Test asks at once.
-            if (not self._info_key
+            # REMOTE_EVERY seconds, and at once when WSL fell asleep or woke
+            # (the question asked changes); Test asks at once.
+            if (not self._info_key or self._probe_asleep != asleep
                     or time.time() - self._probe_at >= self.REMOTE_EVERY):
-                self._ask_remote(remote)
+                self._ask_remote(remote, asleep=asleep)
             info.update(self._info_key)
             return info
         if info and info.get("dongle_present") != "1":
@@ -1058,6 +1092,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         values = {}
 
         def yn(k):
+            # "—" for what was not asked (WSL asleep), not a "no"
+            if k not in info:
+                return "—"
             return "yes" if info.get(k) == "1" else "no"
 
         if info.get("dongle_present") == "1":
@@ -1095,7 +1132,10 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                     "present, so it can see no switches and drive no "
                     "LEDs. Stop and start again to bring them up.")
         elif (not self._last_up and info.get("key_on_pc") == "1"
-              and info.get("dongle_present") != "1"):
+              and info.get("dongle_present") != "1"
+              and not info.get(_wsl_up.ASLEEP_KEY)):
+            # (not while WSL is asleep: handing the key over would wake it,
+            # and Start does it anyway)
             note = ("The security key is in this PC but WSL cannot see it "
                     "yet. Handing it over — no need to do anything.")
             attach = True

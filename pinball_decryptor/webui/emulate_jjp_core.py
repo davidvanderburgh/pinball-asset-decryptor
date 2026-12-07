@@ -342,6 +342,13 @@ REMOTE_STATES = {
     "several": ("Several keys on the key server",
                 "%s offers more than one security key. Type the bus ID of "
                 "this game's key."),
+    "inuse": ("Key in use by another PC",
+              "The key server has %s, but another PC is using it. Start "
+              "can borrow it once that PC hands it back."),
+    "nodirectory": ("Key server is on",
+                    "%s answers, but cannot say whether the key is free. It "
+                    "runs an older PAD, or only usbipd. Start checks the key "
+                    "when it wakes WSL."),
     "noclient": ("No USB/IP client",
                  "A key on another PC (%s) needs the usbip client that "
                  "usbipd-win installs. Install usbipd-win on this PC."),
@@ -368,13 +375,74 @@ def key_badge(info, verdict=None):
     if remote == "offered":
         return "ok", "Key ready: %s is free.%s Start borrows it." % (
             where, for_game)
+    if remote == "inuse":
+        return "bad", "Key in use: %s has it.%s" % (
+            info.get("key_remote_user") or "another PC", for_game)
+    if remote == "nodirectory":
+        return "wait", ("The key server is on, but cannot say if the key is "
+                        "free. Start checks the key.")
     if remote:
         return "bad", "%s." % remote_state(remote, where)[0]
+    if info.get(_wsl_up.ASLEEP_KEY):
+        # PAD-1965: WSL is asleep, so nothing in it was asked.  What Windows
+        # itself can see of a key in this PC, never "Looking..." for good.
+        if info.get("key_on_pc") == "1":
+            return "ok", "Key found in this PC. Start hands it to the game."
+        if info.get("key_on_pc") == "0":
+            return "bad", "No key found in this PC. Plug in the purple JJP key."
+        return "", "WSL is asleep. Start checks the key."
     if info.get("key_on_pc") == "1":
         return "wait", "Key found in this PC. Handing it to the game…"
     if info.get("dongle_present") == "0":
         return "bad", "No key found. Plug in the purple JJP key."
     return "", "Looking for the key…"
+
+
+def directory_kind(reply, busid="", port_open=False):
+    """(kind, game, user) for the network key from the key server's own
+    list of keys (``keyserver.core.ask_list``), which Windows asks over UDP
+    with no WSL (PAD-1965).  ``kind`` is one of REMOTE_STATES' keys, ``game``
+    the key's game in words or "", ``user`` who has it or "".
+
+    ``reply`` None: the server did not answer the question.  ``port_open``
+    then says whether its USB/IP port answers, i.e. the PC is on but runs an
+    older PAD or only usbipd ("nodirectory"), or nothing is there
+    ("unreachable")."""
+    from ..keyserver import core as keyserver
+    if not isinstance(reply, dict):
+        return ("nodirectory" if port_open else "unreachable"), "", ""
+    keys = [k for k in reply.get("keys") or [] if isinstance(k, dict)]
+    if not keys:
+        return "nokey", "", ""
+    if busid:
+        keys = [k for k in keys if k.get("busid") == busid]
+        if not keys:
+            return "notexported", "", ""
+    if len(keys) > 1:
+        return "several", "", ""
+    key = keys[0]
+    game = keyserver.display(key.get("game")) if key.get("game") else ""
+    state = key.get("state")
+    if state in ("free", "yours"):
+        # "yours": the server still lists this PC, whose WSL is down, so
+        # nothing holds it; Start attaches it again
+        return "offered", game, ""
+    if state == "used":
+        return "inuse", game, key.get("user") or ""
+    if state == "unshared":
+        return "notexported", game, ""
+    return "nodirectory", game, ""
+
+
+def remote_run_would_boot():
+    """Would :func:`remote_run` start WSL or its distro?  Then the network
+    key is asked about from Windows instead (PAD-1965)."""
+    from ..core import runtime
+    try:
+        return _wsl_up.cmd_would_boot(runtime.wsl_head(root=True)
+                                      + ["--", "true"])
+    except Exception:                                      # noqa: BLE001
+        return False
 
 
 def remote_state(kind, where):

@@ -451,10 +451,11 @@ def read_from_card(image, dst):
     return PB.read_manifest(dst)
 
 
-def rebuild_original(built, bundle_dir, out_image, log=None):
+def rebuild_original(built, bundle_dir, out_image, log=None, progress=None):
     """Make the card the author started from: a copy of *built* at *out_image* with the undo data of the bundle in
     *bundle_dir* put back (every file and patched range the Write changed). Raises :class:`PB.BundleError` when the
-    bundle has no undo data (the official card image is needed instead)."""
+    bundle has no undo data (the official card image is needed instead).  *progress(done, total, words)* counts the
+    copy of the card (PLAN-progress-bar.md PR 2: a whole card, minutes, used to show nothing)."""
     from ...core import ext4_grow
     from ...core import remote_send as RS
     log = log or (lambda *a, **k: None)
@@ -462,7 +463,11 @@ def rebuild_original(built, bundle_dir, out_image, log=None):
     undo = man.get("undo")
     if not undo:
         raise PB.BundleError("This card's project was written without the original card's bytes.")
-    shutil.copyfile(built, out_image)
+    from ...core import sparse_card
+    sparse_card.sparse_copy(
+        built, out_image,
+        progress=(lambda d, t: progress(d, t, "Copying the card: %d of %d MB" % (d >> 20, t >> 20)))
+        if progress else None)
     jobs = {RS.ROOT: [], RS.GAMES: []}
     ranges = []
     for e in undo:

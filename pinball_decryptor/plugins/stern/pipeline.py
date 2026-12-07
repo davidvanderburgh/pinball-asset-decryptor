@@ -391,23 +391,54 @@ class SternExtractPipeline(BasePipeline):
         #: {"built": the card, "stock": the original picked | "original_out": where it is made again}
         self.restore_project = None
 
-    #: DragonRR (2026-12-07, PLAN-progress-bar.md): the chips (manufacturer.py extract_phases) and their share of the
-    #: bar, from an Extract of a 17 GB Heisei card (7 min 44 s: the sounds and music banks are most of it); each run's
-    #: own times replace these (core/progress_plan.StepTimes).  The third item is the slice of the old 0-100 bar the
-    #: engine counts that chip in (engine.extract_all: image.bin 0-5, videos 5-13, images 13-15, sounds 15-100); the
-    #: sounds fill 30% of "Decode audio", the music banks after them the rest (the Heisei card: 100 s and 280 s); the
-    #: pictures 30% of "Extract images", the scene textures and Radium pictures after them the rest
-    PLAN_STEPS = (("Detect", 1), ("Locate partitions", 1, (0.0, 0.05)), ("Extract video", 4, (0.05, 0.13)),
-                  ("Extract images", 7, (0.13, 0.15, 0.3)), ("Decode audio", 84, (0.15, 1.0, 0.3)), ("Checksums", 3))
+    #: DragonRR (2026-12-07, PLAN-progress-bar.md PR 2): the Extract's steps, in the order they run, each with its
+    #: first guess at a share of the bar - seconds on a 17 GB Heisei card (the music modes' files 280 s, the sounds
+    #: 100 s); each run's own times replace these (core/progress_plan.StepTimes).  The step chips (manufacturer.py
+    #: extract_phases) stay as they are; the line under the bar names these.
+    PLAN_STEPS = (
+        ("restore_read", "Reading the card's project", 3),
+        ("rebuild", "Making the original card again", 60),
+        ("detect", "Detecting the card", 2),
+        ("image_bin", "Reading image.bin", 5),
+        ("video", "Videos", 18),
+        ("pictures", "Pictures", 5),
+        ("textures", "Scene textures", 15),
+        ("radium", "Radium pictures", 20),
+        ("spine", "Animation rigs", 1),
+        ("text", "Display text", 5),
+        ("codec", "Starting the sound engine", 3),
+        ("derive", "Codec parameters", 2),
+        ("names", "Sound names and requests", 10),
+        ("sounds", "Sounds", 100),
+        ("music_modes", "Music mode files", 280),
+        ("songs", "Music banks", 5),
+        ("checksums", "Checksums", 8),
+        ("readback", "Music modes and random clips", 9),
+        ("restore", "Putting the project back", 20),
+    )
+
+    def _plan_steps(self):
+        """This run's steps: the restore's only when the card's project is put back, and the original card made again
+        only for the whole project."""
+        r = self.restore_project
+        keep = []
+        for st in self.PLAN_STEPS:
+            if st[0] in ("restore_read", "restore") and not r:
+                continue
+            if st[0] == "rebuild" and (not r or r.get("settings") or r.get("stock")):
+                continue
+            keep.append(st)
+        return keep
 
     def _run(self):
-        self.plan_phases("stern-spike2-extract", self.PLAN_STEPS)
+        plan = self.use_plan("stern-spike2-extract", self._plan_steps())
         bundle = None
         try:
             bundle = self._restore_start()
             summary = self._extract()
             if bundle:
                 from ...core import project_bundle as PB
+                plan.step("restore")
                 if self.restore_project.get("settings"):
                     # Simon (2026-12-05): the "standard" level - the card's own files are the project
                     self._log("Putting the card's settings back...", "info")
@@ -433,6 +464,7 @@ class SternExtractPipeline(BasePipeline):
             return None
         from . import project_on_card as POC
         self._set_phase(0)
+        self.plan.step("restore_read")
         self._log("This card carries the project it was built from: reading it...", "info")
         from ...core import pad_temp
         bundle = pad_temp.mkdtemp(prefix="pad_restore_")
@@ -446,13 +478,15 @@ class SternExtractPipeline(BasePipeline):
         else:
             self._log("Making the card it was built from again, as %s..." % os.path.basename(r["original_out"]),
                       "info")
-            POC.rebuild_original(r["built"], bundle, r["original_out"], log=self._log)
+            self.plan.step("rebuild")
+            POC.rebuild_original(r["built"], bundle, r["original_out"], log=self._log, progress=self._progress)
             self.input_path = r["original_out"]
         self._check_cancel()
         return bundle
 
     def _extract(self):
         self._set_phase(0)  # Detect
+        self.plan.step("detect")
         self._log("Detecting Stern Spike card...", "info")
         key = detect_game(self.input_path)
         if key is None:
@@ -487,7 +521,7 @@ class SternExtractPipeline(BasePipeline):
             log=self._log, progress=self._progress, cancel=lambda: self._cancelled,
             phase=self._set_phase, log_line=self._log_line,
             label=display_for_key(key, self.input_path),
-            duration_names=self.duration_names, **flags)
+            duration_names=self.duration_names, step=self.plan.step, **flags)
         # extract_all returns promptly on cancel (it checks between every phase
         # and per decoded sound).  Stop here instead of grinding through the
         # checksum pass and reporting success on a run the user aborted.
@@ -500,11 +534,13 @@ class SternExtractPipeline(BasePipeline):
         # Baseline so Write/Mod Pack can tell which assets the user edited (and
         # so the Write tab accepts this folder as an Extract output).
         self._log("Generating checksums...", "info")
+        self.plan.step("checksums")
         self._progress(0, 0, "Generating checksums...")
         generate_checksums(self.output_dir, log_cb=self._log,
                            progress_cb=self._progress,
                            cancel=lambda: self._cancelled)
         self._check_cancel()
+        self.plan.step("readback")
         _read_back(self.input_path, self.output_dir, flags, self._log)
         return _extract_summary(n, self.output_dir, flags)
 

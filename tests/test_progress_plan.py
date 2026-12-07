@@ -91,8 +91,8 @@ def test_a_count_after_a_pulse_keeps_the_bar_where_it_was():
     clock.t = 10
     p._tick()
     high = bars[-1][0]
-    p.count(1, 100)                          # an early count does not pull the bar back
-    assert bars[-1][0] == high
+    p.count(1, 100)                          # an early count does not pull the bar back: counting goes on from there
+    assert high <= bars[-1][0] <= high + 10
     p.close()
 
 
@@ -304,6 +304,54 @@ def test_a_failed_pipeline_keeps_no_times(tmp_path, monkeypatch):
     pipe._set_phase(0)
     pipe._done(False, "broke")
     assert PP.StepTimes().load() == {}
+
+
+def test_a_watched_step_creeps_only_to_the_next_count():
+    clock = Clock()
+    bars, lines = [], []
+    p = PP.ProgressPlan("k", STEPS, lambda d, t, w="": bars.append(d), step_cb=lambda *a: lines.append(a),
+                        times=None, clock=clock, watch=True)
+    p.step("decode")
+    for i in range(1, 5):                    # banks finish every 10 s: 4 of 44
+        clock.t = 10.0 * i
+        p.count(i, 44, "Music mode files: bank %d of 44" % i)
+    at4 = lines[-1][3]
+    clock.t = 45
+    p.check_quiet()                          # quiet for 5 s: it creeps
+    clock.t = 400                            # a long wait for bank 5
+    p._tick()
+    assert at4 < lines[-1][3] <= round(5 / 44 * 100)   # never past where bank 5 will put it
+    p.count(5, 44)
+    assert lines[-1][3] == round(5 / 44 * 100)
+    p.close()
+
+
+def test_the_old_progress_call_counts_or_creeps():
+    clock = Clock()
+    p, bars, _ = _plan(clock=clock)
+    p.progress(0, 0, "Reading the sound directory")   # no step yet: the first one, creeping
+    clock.t = 30
+    p._tick()
+    assert 0 < bars[-1][0] < 100
+    p.step("decode")
+    p.progress(50, 100, "half")
+    assert bars[-1][0] == 400 and bars[-1][2] == "half"
+    p.close()
+
+
+def test_a_step_with_no_time_yet_creeps_on_its_guess(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    times.record("test-run", {"read": 20})            # read: guessed 10, took 20 - steps run twice their guesses
+    clock = Clock()
+    p, bars, lines = _plan(times=times, clock=clock)
+    assert p.guess_seconds("read") == 20
+    assert p.guess_seconds("decode") == 120           # 60 guessed, at twice
+    p.step("decode")
+    p.pulse("Music")
+    clock.t = 30
+    p._tick()
+    assert lines[-1][3] < 25                           # 30 s of an expected 120: about a fifth, not most of it
+    p.close()
 
 
 class _Store:

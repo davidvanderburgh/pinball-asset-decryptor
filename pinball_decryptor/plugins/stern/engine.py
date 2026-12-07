@@ -2829,7 +2829,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 cancel=None, phase=None, open_disk=None, log_line=None,
                 music_banks=True, do_audio=True, do_video=True,
                 do_images=True, do_text=True, label=None,
-                duration_names=False):
+                duration_names=False, step=None):
     """Decode every cat-0 sound in the card image to ``output_dir`` as WAV
     (under ``audio/``) and extract videos (under ``video/``).
 
@@ -2850,16 +2850,39 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
 
     ``log_line`` (``cb(key, text, level)``) drives the live per-sound decode
     progress — one in-place-updated line per sound; omitted → no live lines.
+
+    ``step`` (``cb(key)``, DragonRR 2026-12-07, PLAN-progress-bar.md PR 2):
+    the run's progress plan (core/progress_plan.py).  Each stage is named
+    before it starts (:data:`EXTRACT_STEPS`) and *progress* gets that
+    stage's own counts, not its slice of one 0-100 bar.
     """
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     phase = phase or (lambda i: None)
     from .spike2.emulator import (Spike2Emu, audio_decode_missing,
                                   audio_decode_supported)
+    planned = step is not None and progress is not None
+
+    def _step(key):
+        if planned:
+            step(key)
+
+    def _slice(lo, span):
+        """The progress callback a stage counts with: its own counts in a
+        planned run, its slice of the old 0-100 bar otherwise."""
+        if not progress:
+            return None
+        if planned:
+            return progress
+        return lambda c, t, d="": progress(lo + int(c * span / max(t, 1)),
+                                           100, d)
 
     def _read_prog(c, t):
         if progress:
-            progress(int(c * 5 / max(t, 1)), 100, "Reading image.bin")
+            if planned:
+                progress(c, t, "Reading image.bin")
+            else:
+                progress(int(c * 5 / max(t, 1)), 100, "Reading image.bin")
 
     work = _work_dir(label)
     emu = None
@@ -2867,6 +2890,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
               else open(_lp(image_path), "rb"))
     try:
         os.makedirs(output_dir, exist_ok=True)
+        _step("image_bin")
         gr_path, img_path, reader, _fw, _img = _extract_inputs(
             disk_f, partitions, work, log, _read_prog)
         if cancel():
@@ -2875,24 +2899,22 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         # videos + images first (quick file copies) so they appear before the
         # long audio decode
         phase(2)  # Extract video
+        _step("video")
         if do_video:
             try:
                 extract_videos(reader, output_dir, log=log,
-                               progress=(lambda c, t, d="": progress(
-                                   5 + int(c * 8 / max(t, 1)), 100, d)) if progress else None,
-                               cancel=cancel)
+                               progress=_slice(5, 8), cancel=cancel)
             except Exception as e:
                 log("Video extraction failed (%s); continuing." % e, "warning")
         if cancel():
             return 0
 
         phase(3)  # Extract images
+        _step("pictures")
         if do_images:
             try:
                 extract_images(reader, output_dir, log=log,
-                               progress=(lambda c, t, d="": progress(
-                                   13 + int(c * 2 / max(t, 1)), 100, d)) if progress else None,
-                               cancel=cancel)
+                               progress=_slice(13, 2), cancel=cancel)
             except Exception as e:
                 log("Image extraction failed (%s); continuing." % e, "warning")
             if cancel():
@@ -2907,10 +2929,10 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             # Scene textures (BC3/DXT5 glyph/sprite atlases inside scene.assets)
             # — decoded to editable PNGs; an own try/except so a texture hiccup
             # never blocks the loose-PNG or audio extraction.
+            _step("textures")
             try:
                 extract_scene_textures(reader, output_dir, log=log,
-                                       progress=(lambda c, t, d="": progress(
-                                           15, 100, d)) if progress else None,
+                                       progress=_slice(15, 0),
                                        cancel=cancel)
             except Exception as e:
                 log("Scene-texture extraction failed (%s); continuing." % e,
@@ -2919,10 +2941,10 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 return 0
             # DXT5 images embedded inline in the radium scenes (the song-title
             # text glyphs like "ROCK AND ROLL") — same codec, patched in place.
+            _step("radium")
             try:
                 extract_radium_images(reader, output_dir, log=log,
-                                      progress=(lambda c, t, d="": progress(
-                                          15, 100, d)) if progress else None,
+                                      progress=_slice(15, 0),
                                       cancel=cancel)
             except Exception as e:
                 log("Radium-image extraction failed (%s); continuing." % e,
@@ -2932,12 +2954,12 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             # Spine skeletons embedded verbatim in scene.radium (the 2D
             # skeletal-animation rigs) -> spine/*.json — own try/except so a
             # skeleton hiccup never blocks the other media or audio.
+            _step("spine")
             try:
                 from . import spine as _spine
                 _spine.extract_spine(
                     reader, output_dir, log=log,
-                    progress=(lambda c, t, d="": progress(
-                        15, 100, d)) if progress else None,
+                    progress=_slice(15, 0),
                     cancel=cancel)
             except Exception as e:
                 log("Spine extraction failed (%s); continuing." % e, "warning")
@@ -2946,6 +2968,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
 
         # editable LCD display text (.radium scenes) -> text/strings.tsv
         if do_text:
+            _step("text")
             try:
                 extract_radium_text(reader, output_dir, log=log, cancel=cancel)
             except Exception as e:
@@ -2981,9 +3004,11 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             phase(5)  # Checksums
             return 0
         log("Booting firmware codec engine...", "info")
+        _step("codec")
         try:
             emu = Spike2Emu(gr_path, img_path)
             emu.boot()
+            _step("derive")
             params = _load_or_derive_params(emu, gr_path, img_path, log, progress)
         except Exception as e:
             # A newer / unrecognised firmware build the codec locator can't map:
@@ -3017,6 +3042,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         # Map the game's Sound Test menu names onto the sounds while the codec
         # emu is still booted (mines the firmware menu + drives its resolver).
         # Best-effort + cached; {} for titles without the menu.
+        _step("names")
         name_emu = _resolver_emu(emu, gr_path, img_path)
         sfx_name_map = _load_or_build_sfx_names(
             name_emu, gr_path, img_path, params, log)
@@ -3062,12 +3088,17 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         total = len(params)
         ok = None
         again = []
+        _step("sounds")
+        # the decoders count 15-100 of the old bar; a planned run takes it as
+        # the sounds' own 0-85
+        dec_progress = ((lambda c, t, d="": progress(max(0, c - 15), 85, d))
+                        if planned else progress)
         nworkers = _decode_workers(img_path, log)
         if nworkers > 1 and not cancel():
             try:
                 log("Decoding %d sounds across %d processes..." % (total, nworkers), "info")
                 ok, again = _parallel_decode(gr_path, img_path, params, audio_dir,
-                                             log, progress, cancel, nworkers,
+                                             log, dec_progress, cancel, nworkers,
                                              log_line=log_line,
                                              duration_names=duration_names)
             except Exception as e:
@@ -3077,7 +3108,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         if ok is None:
             emu = Spike2Emu(gr_path, img_path)
             emu.boot()
-            ok = _serial_decode(emu, params, audio_dir, log, progress, cancel,
+            ok = _serial_decode(emu, params, audio_dir, log, dec_progress, cancel,
                                 log_line=log_line,
                                 duration_names=duration_names)
         elif again and not cancel():
@@ -3109,7 +3140,8 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             ok += _extract_category_banks(
                 reader, gr_path, img_path, work, audio_dir, log, progress, cancel,
                 pad_banks=_card_bank_records(image_path, partitions, open_disk),
-                pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES))
+                pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES),
+                step=step if planned else None)
         return ok
     finally:
         if emu is not None:
@@ -3142,7 +3174,8 @@ def _card_bank_records(image_path, partitions, open_disk):
 
 
 def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
-                            progress, cancel, pad_banks=None, pad_dir=None):
+                            progress, cancel, pad_banks=None, pad_dir=None,
+                            step=None):
     """Extract the card's ``image-scNN.bin`` banks to ``work`` and decode each to
     WAV under ``audio/`` (named ``music_catNN_idx.wav`` so the existing
     AcoustID auto-naming can title the songs; a song the game's Sound Test
@@ -3152,8 +3185,21 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
 
     PAD-608: of a bank this app built, the records *pad_banks* ``{category:
     {record, ...}}`` names (the music modes' files there) are decoded into
-    *pad_dir*, for the music modes to come back from; the rest is left alone."""
+    *pad_dir*, for the music modes to come back from; the rest is left alone.
+
+    *step* (PLAN-progress-bar.md PR 2): the run's progress plan.  The music
+    modes' files and the songs are steps of their own, each counted bank by
+    bank as they finish, weighted by bank size (the biggest go first)."""
     from .spike2.category import extract_category_audio_parallel
+
+    def _banks_prog(what):
+        if not progress:
+            return None
+
+        def cb(done_bytes, total_bytes, done, total):
+            progress(done_bytes, max(total_bytes, 1),
+                     "%s: bank %d of %d" % (what, done, total))
+        return cb
     sc_paths, pad_paths = [], []
     for path, _ino, node in reader.iter_regular_files(min_size=1):
         if cancel():
@@ -3177,8 +3223,12 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
     if pad_paths and not cancel():
         # PAD-608: the music modes' files the card keeps in banks of this app's
         os.makedirs(pad_dir, exist_ok=True)
-        n = extract_category_audio_parallel(gr_path, img_path, pad_paths, pad_dir,
-                                            log=log, cancel=cancel, only=pad_banks)
+        if step is not None:
+            step("music_modes")
+        n = extract_category_audio_parallel(
+            gr_path, img_path, pad_paths, pad_dir, log=log, cancel=cancel,
+            only=pad_banks,
+            progress_bytes=_banks_prog("Music mode files") if step else None)
         log("Decoded %d music mode file(s) out of %d sound bank(s) this app added, for "
             "the music modes to come back." % (n, len(pad_paths)), "info")
     if not sc_paths:
@@ -3190,11 +3240,15 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
         if progress:
             progress(min(100, int(c * 100 / max(t, 1))), 100,
                      "Decoding music bank %d/%d" % (c, t))
+    if step is not None:
+        step("songs")
     # PAD-820: the songs the game's Sound Test names are titled by it
     # (PINBALL_SFX_NAMES=0 turns it off with the sound effects' names)
-    n = extract_category_audio_parallel(gr_path, img_path, sc_paths, audio_dir,
-                                        log=log, progress=_prog, cancel=cancel,
-                                        names=os.environ.get("PINBALL_SFX_NAMES") != "0")
+    n = extract_category_audio_parallel(
+        gr_path, img_path, sc_paths, audio_dir, log=log,
+        progress=None if step else _prog, cancel=cancel,
+        names=os.environ.get("PINBALL_SFX_NAMES") != "0",
+        progress_bytes=_banks_prog("Songs") if step else None)
     log("Decoded %d per-category music sound(s)." % n, "success")
     return n
 

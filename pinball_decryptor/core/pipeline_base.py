@@ -100,6 +100,28 @@ class BasePipeline:
         self._done = _done
         return adapter
 
+    def use_plan(self, kind, steps, times="default"):
+        """A run that names its own steps (PLAN-progress-bar.md PR 2): a watched
+        :class:`core.progress_plan.ProgressPlan` of *steps* ``[(key, label, share), ...]`` in run order.  The step
+        chips stay as they are (:meth:`_set_phase`); ``self._progress`` becomes the plan's ``progress`` (a count on the
+        step running, or a creep), and the end of the run finishes the plan (its times kept when it went well).
+        Steps not run this time are passed over.  Returns the plan; the run calls ``plan.step(key)``."""
+        from .progress_plan import ProgressPlan
+        step_cb = lambda *a: self._step_cb(*a) if self._step_cb is not None else None  # noqa: E731
+        plan = ProgressPlan(kind, steps, self._progress, step_cb=step_cb, times=times, watch=True)
+        self.plan = plan
+        self._progress = plan.progress
+        done = self._done
+
+        def _done(success, summary):
+            if success and not self._cancelled:
+                plan.finish(record=True)
+            else:
+                plan.close()
+            done(success, summary)
+        self._done = _done
+        return plan
+
     def _log_line(self, key, text, level="info"):
         """Create/update a keyed log line in place when a callback is wired,
         else fall back to a plain appended log line."""

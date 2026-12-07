@@ -37,6 +37,8 @@ SCALE = 1000
 PULSE_CAP = 0.95
 #: how often a pulsing step moves the bar
 PULSE_EVERY_S = 0.5
+#: a watched step whose bar has not moved for this long starts to creep
+QUIET_S = 2.0
 #: how many past runs of a step are kept; the estimate is their median
 KEEP_RUNS = 5
 #: the least share of the bar a step has
@@ -129,9 +131,13 @@ class ProgressPlan:
 
     *kind* names the kind of run for :class:`StepTimes` (``"stern-spike2-extract"``).  *steps* is
     ``[(key, label, share), ...]``.  Pass ``times=None`` to keep nothing (tests); the default keeps them in
-    :func:`times_path`.  *clock* is for tests."""
+    :func:`times_path`.  *clock* is for tests.
 
-    def __init__(self, kind, steps, progress_cb, step_cb=None, times="default", clock=time.monotonic):
+    *watch* (PLAN-progress-bar.md PR 2): a step whose bar has not moved for :data:`QUIET_S` creeps on its own
+    (:meth:`check_quiet`) - inside a counted job only as far as the next count is expected to take it, so a pause never
+    hands one job the room of the next."""
+
+    def __init__(self, kind, steps, progress_cb, step_cb=None, times="default", clock=time.monotonic, watch=False):
         if not steps:
             raise ValueError("a plan needs at least one step")
         keys = [k for k, _l, _s in steps]
@@ -157,6 +163,17 @@ class ProgressPlan:
         self._pulse = None                   # (expect_s, words, t0) while a step pulses
         self._ticker = None
         self._stop = threading.Event()
+        self._watch = bool(watch)
+        #: counts as they come (PhaseAdapter sets it: it maps its own counts onto the step)
+        self.raw_counts = False
+        self._reset_counting()
+
+    def _reset_counting(self):
+        self._moved_at = self._clock()       # when the bar last moved for a count or a step
+        self._count_base = None              # the step's progress when its counting began (a creep may go before)
+        self._count_f = 0.0                  # the last count's own fraction
+        self._count_n = None                 # the last count's total
+        self._interval = None                # the usual time between counts that moved the bar
 
     # ---------------------------------------------------------------- reading
     @property
@@ -172,6 +189,16 @@ class ProgressPlan:
         """Seconds step *key* took last time (the median kept), or None."""
         return self._learned.get(key)
 
+    def guess_seconds(self, key):
+        """How long step *key* should take: its time kept from earlier runs; else its first guess, scaled by how the
+        steps with times compare with their guesses (with none, the guess is taken as seconds)."""
+        if key in self._learned:
+            return self._learned[key]
+        guess = {k: float(g) for k, _l, g in self.steps}
+        rates = sorted(self._learned[k] / guess[k] for k in self._learned if guess.get(k))
+        rate = rates[len(rates) // 2] if rates else 1.0
+        return max(1.0, guess.get(key, 60.0) * rate)
+
     # ---------------------------------------------------------------- steps
     def step(self, key, words=""):
         """Start step *key*.  Steps passed over (not run this time) count as done: the bar moves past them."""
@@ -185,18 +212,52 @@ class ProgressPlan:
             self._end_step()
             self._index, self._step_t0, self._step_frac, self._words = i, self._clock(), 0.0, str(words or "")
             self._pulse = None
+            self._reset_counting()
             self._send(self._start[i])
+            self._start_ticker()
 
     def count(self, done, total, words=None):
-        """*done* of *total* through the step running."""
+        """*done* of *total* through the step running.  A count that does not move the bar (the same count with new
+        words, or one a creep has already passed) changes the words and lets a creep go on."""
         with self._lock:
             self._need_step()
-            self._pulse = None
             frac = (min(max(float(done), 0.0), float(total)) / float(total)) if total and total > 0 else 0.0
+            if self.raw_counts:
+                self._pulse = None
+                if words is not None:
+                    self._words = str(words)
+                self._step_frac = max(self._step_frac, frac)
+                self._send(self._start[self._index] + self.share[self._index] * self._step_frac)
+                return
+            if self._count_base is None:
+                self._count_base = self._step_frac      # a creep before the first count: counting goes on from there
+            mapped = self._count_base + (1.0 - self._count_base) * frac
+            self._count_f, self._count_n = frac, (total if total and total > 0 else None)
+            if mapped <= self._step_frac + 1e-9:
+                if self._pulse is not None:
+                    self.pulse_words(words if words is not None else self._pulse[1])
+                else:
+                    self.say(words if words is not None else self._words)
+                return
+            now = self._clock()
+            gap = now - self._moved_at
+            self._interval = gap if self._interval is None else 0.7 * self._interval + 0.3 * gap
+            self._moved_at = now
+            self._pulse = None
             if words is not None:
                 self._words = str(words)
-            self._step_frac = max(self._step_frac, frac)
+            self._step_frac = mapped
             self._send(self._start[self._index] + self.share[self._index] * self._step_frac)
+
+    def progress(self, done, total, words=""):
+        """The old ``progress(done, total, words)`` call on the step running: a count, or (no total) a creep."""
+        with self._lock:
+            if self._index < 0:
+                self.step(self.steps[0][0])
+            if not total or total <= 0:
+                self.pulse(words or self._words)
+            else:
+                self.count(done, total, words if words else None)
 
     def say(self, words):
         """New words for the step running; the bar stays."""
@@ -205,20 +266,40 @@ class ProgressPlan:
             if self._index >= 0:
                 self._send(self._run)
 
-    def pulse(self, words="", expect_s=None):
+    def pulse(self, words="", expect_s=None, ceil=None):
         """The step running cannot count: creep the bar on the time it is expected to take (*expect_s*, else the time
         it took last time, else a minute), held under :data:`PULSE_CAP` of the step, until the next :meth:`count`,
-        :meth:`step` or :meth:`finish`.  The words get the time spent added ("Resizing the card · 0:41")."""
+        :meth:`step` or :meth:`finish`.  The words get the time spent added ("Resizing the card · 0:41").  *ceil*: how
+        far through the step it may creep (default its end)."""
         with self._lock:
             self._need_step()
             key = self.steps[self._index][0]
-            expect = expect_s or self._learned.get(key) or 60.0
-            self._pulse = (float(expect), str(words or ""), self._clock(), self._step_frac)
+            expect = expect_s or self.guess_seconds(key)
+            top = 1.0 if ceil is None else min(1.0, max(self._step_frac, float(ceil)))
+            self._pulse = (float(expect), str(words or ""), self._clock(), self._step_frac, top)
             self._tick()
-            if self._ticker is None or not self._ticker.is_alive():
-                self._stop.clear()
-                self._ticker = threading.Thread(target=self._tick_loop, name="progress-pulse", daemon=True)
-                self._ticker.start()
+            self._start_ticker()
+
+    def check_quiet(self):
+        """The watchdog's check: a step whose bar has not moved for :data:`QUIET_S` creeps.  Inside a counted job, only
+        as far as the next count is expected to take it, at the pace the counts have come."""
+        with self._lock:
+            if self._index < 0 or self._pulse is not None:
+                return
+            if self._clock() - self._moved_at < QUIET_S:
+                return
+            if self._count_n:
+                base = self._count_base or 0.0
+                top = base + (1.0 - base) * min(1.0, self._count_f + 1.0 / self._count_n)
+                self.pulse(self._words, expect_s=max(2.0, (self._interval or 10.0) * 1.5), ceil=top)
+            else:
+                self.pulse(self._words)
+
+    def _start_ticker(self):
+        if (self._pulse is not None or self._watch) and (self._ticker is None or not self._ticker.is_alive()):
+            self._stop.clear()
+            self._ticker = threading.Thread(target=self._tick_loop, name="progress-pulse", daemon=True)
+            self._ticker.start()
 
     def pulse_words(self, words):
         """New words for a step that is pulsing; the creep goes on (its clock is not restarted)."""
@@ -226,8 +307,8 @@ class ProgressPlan:
             if self._pulse is None:
                 self.say(words)
                 return
-            expect, _w, t0, base = self._pulse
-            self._pulse = (expect, str(words or ""), t0, base)
+            expect, _w, t0, base, top = self._pulse
+            self._pulse = (expect, str(words or ""), t0, base, top)
             self._tick()
 
     def finish(self, record=True):
@@ -272,11 +353,11 @@ class ProgressPlan:
         p = self._pulse
         if p is None or self._index < 0:
             return
-        expect, words, t0, base = p
+        expect, words, t0, base, top = p
         spent = max(0.0, self._clock() - t0)
         # an easing that is quick at first and slows as it goes: about 63% of the room left at the expected time, never
         # all of it, so however far the step already is the bar still creeps
-        frac = base + (1.0 - base) * PULSE_CAP * (1.0 - math.exp(-spent / max(expect, 0.5)))
+        frac = base + (top - base) * PULSE_CAP * (1.0 - math.exp(-spent / max(expect, 0.5)))
         self._step_frac = max(self._step_frac, frac)
         self._words = ("%s · %s" % (words, _clock_words(spent))) if words else _clock_words(spent)
         self._send(self._start[self._index] + self.share[self._index] * self._step_frac)
@@ -284,9 +365,12 @@ class ProgressPlan:
     def _tick_loop(self):
         while not self._stop.wait(PULSE_EVERY_S):
             with self._lock:
-                if self._pulse is None:
+                if self._pulse is not None:
+                    self._tick()
+                elif self._watch:
+                    self.check_quiet()
+                else:
                     return
-                self._tick()
 
     def _send(self, run):
         self._run = min(1.0, max(self._run, run))
@@ -307,8 +391,6 @@ def _clock_words(secs):
     return "%d:%02d" % (secs // 60, secs % 60)
 
 
-#: a watched step that has said nothing for this long starts to pulse
-QUIET_S = 2.0
 #: each job inside a step (a fresh 0-100) gets this much of the step that is left
 JOB_ROOM = 0.85
 
@@ -324,6 +406,7 @@ class PhaseAdapter:
 
     def __init__(self, plan, watch=True, ranges=None):
         self.plan = plan
+        plan.raw_counts = True
         #: {step index: (lo, hi[, room])}: a step whose caller counts a slice of one old 0-100 bar (the Stern engine
         #: counts the videos as 5-13 of 100, say) has the slice read as the step's own 0-100; *room* is how much of the
         #: step that first job fills, when the step is known to do more after it (the Stern sounds, then the music)

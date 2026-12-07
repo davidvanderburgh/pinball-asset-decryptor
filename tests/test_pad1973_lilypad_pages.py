@@ -145,3 +145,12 @@ def test_the_preview_maps_a_strip_s_pattern_by_its_start(tmp_path):
                           str(tmp_path / "port.json"), "--extract", str(ext), "--out", str(out)])
     assert rc == 1                                     # lp_nothing_: no lamp starts so
     assert '"lp_cab_%02d", 1, 62' in (out / "m.cpp").read_text()
+
+
+def test_godfather_s_unused_cabinet_lamps_stay_off_the_page():
+    pytest.importorskip("tkinter")
+    import jjppf
+    for name in ("lp_cab_unused_1", "lp_cab_unused_226", "lp_unused_7"):
+        assert jjppf.UNUSED_LAMP.search(name), name
+    for name in ("lp_cab_01", "lp_l_rail_01", "lp_backpanel_12"):
+        assert not jjppf.UNUSED_LAMP.search(name), name

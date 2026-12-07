@@ -154,6 +154,10 @@ def norm_path(p):
     return p
 
 
+# Lamp names the game keeps as placeholders, with no light fitted behind them.
+UNUSED_LAMP = re.compile(r"(^lp_unused|_unused_?\d*$)")
+
+
 class Clock:
     """Tk's ``after`` for a process with no Tk: one timer thread, and every
     callback run under the app's lock, so the feeder, a click and the tick
@@ -260,6 +264,8 @@ class App:
             sym = l.get("symbol") or l.get("name") or ""
             group = cab_group(sym)
             i = len(self.lamps)
+            if group and UNUSED_LAMP.search(sym):
+                continue                # a placeholder (Godfather's lp_cab_unused_N): no light on the machine
             if group:
                 self.lamps.append(l)
                 self.cab.setdefault(group, []).append(i)

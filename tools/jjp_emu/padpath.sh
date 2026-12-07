@@ -88,6 +88,20 @@ jjp_title() {
     printf '%s\n' "$JJP_GAME"
 }
 
+# The mechanism boards (LilyPad, stepper, second topper) the mounted title's
+# game expects, as jjpcuse.sh node names (PAD-1954).  A real machine finds its
+# LilyPads on USB and the number it wants is compiled into the encrypted game,
+# so nothing in the image says it: this list is learned per title, one run at a
+# time.  A title missing a board it expects puts HARDWARE ERROR on the screen
+# (Godfather: "Lamp Board #1, Communication Failure"); a title not listed gets
+# none, as before.  JJP_MECH_NODES, when set (even empty), overrides this.
+jjp_mech_nodes() {
+    case "$(jjp_title)" in
+        # Ten LilyPad lamp boards, "Lamp Board #1".."#A" (2026-12-07, 02.03).
+        Godfather) echo "jjplp100 jjplp101 jjplp102 jjplp103 jjplp104 jjplp105 jjplp106 jjplp107 jjplp108 jjplp109" ;;
+    esac
+}
+
 # The mounted image's game version (PAD-1817): the ISO's version_info.txt
 # "Version:" line, as mkjjpmodes.py writes it into a mode card's build.json
 # (e.g. 03.03).  Empty when the ISO is not mounted.

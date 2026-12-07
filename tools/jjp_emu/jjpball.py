@@ -91,9 +91,20 @@ PLUNGE_DELAY_S = 2.5
 
 _TROUGH_NUM = re.compile(r'trough[^0-9]*([0-9]+)', re.I)
 
-EJECT_COIL_PATTERNS = ('coil_vuk_trough', 'vuk_trough', 'trough')
+#: Godfather spells its eject coil coil_trough_vuk and also has a
+#: coil_lockup_trough (PAD-1954), so the bare 'trough' must come last: it is a
+#: substring match and would take whichever of the two the table lists first.
+EJECT_COIL_PATTERNS = ('coil_vuk_trough', 'vuk_trough', 'coil_trough_vuk',
+                       'trough_vuk', 'trough')
 LAUNCH_COIL_PATTERNS = ('coil_autolaunch', 'autolaunch', 'auto_launch', 'launch')
-LANE_PATTERNS = ('switch_shooter', 'shooter', 'plunger')
+#: A title with no shooter switch: Godfather's lane switch is switch_autolaunch
+#: ("Autolaunch", PAD-1954).  After the shooter names, so a title that has both
+#: keeps its shooter.
+LANE_PATTERNS = ('switch_shooter', 'shooter', 'plunger', 'switch_autolaunch')
+#: Words that put a "trough" switch in ANOTHER trough than the one the feeder
+#: serves: the jam switch (a ball stuck on the kicker) and Godfather's three
+#: switch_lockup_trough_N, a ball lock of its own (PAD-1954).
+_NOT_TROUGH = ('jam', 'lockup')
 #: A switch the game treats as "the ball is on the playfield now" - firing one
 #: sets valid_playfield and lets the ball-start/skill-shot logic proceed.  The
 #: loops force-validate (a ball round an orbit is unambiguously in play); a
@@ -132,13 +143,14 @@ def find_trough(switches):
 
     `switches` is {(frame_byte, bit_mask): record}, the matrix UI's own table.
     The jam switch is excluded: it is not a ball position, it is "a ball is
-    stuck on the kicker", and closing it reports a jam.
+    stuck on the kicker", and closing it reports a jam.  So are lockup trough
+    switches (Godfather): a separate ball lock, not this trough's positions.
     """
     named = []
     unnamed = []
     for key, rec in switches.items():
         hay = _text(rec)
-        if 'trough' not in hay or 'jam' in hay:
+        if 'trough' not in hay or any(w in hay for w in _NOT_TROUGH):
             continue
         m = _TROUGH_NUM.search(rec.get('symbol') or '') or _TROUGH_NUM.search(hay)
         if m:

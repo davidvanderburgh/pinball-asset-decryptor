@@ -1,0 +1,336 @@
+"""DragonRR (2026-12-07): "the progress bar ... work out a plan for making it properly reflect progress! - no long delays
+where there is no movement whilst work is being done."  PR 1 of PLAN-progress-bar.md: core/progress_plan.py and the
+footer's step line."""
+import pytest
+
+from pinball_decryptor.core import progress_plan as PP
+from pinball_decryptor.core.pipeline_base import BasePipeline
+
+STEPS = [("read", "Reading the card", 10), ("decode", "Decoding sounds", 60), ("check", "Checksums", 30)]
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _plan(times=None, steps=STEPS, clock=None):
+    bars, lines = [], []
+    p = PP.ProgressPlan("test-run", steps, lambda d, t, w="": bars.append((d, t, w)),
+                        step_cb=lambda *a: lines.append(a), times=times, clock=clock or Clock())
+    return p, bars, lines
+
+
+def test_the_shares_add_up_and_follow_the_guesses():
+    s = PP.shares(STEPS)
+    assert sum(s) == pytest.approx(1.0)
+    assert s == pytest.approx([0.1, 0.6, 0.3])
+
+
+def test_the_bar_never_goes_back_over_steps():
+    p, bars, lines = _plan()
+    p.step("read")
+    p.count(5, 10)
+    p.count(10, 10)
+    p.step("decode")                         # each step's own count starts at 0, the bar does not
+    p.count(0, 100)
+    p.count(50, 100, "Decoding sound 50/100")
+    p.count(20, 100)                         # a step that counts back does not move the bar back
+    p.step("check")
+    p.count(1, 2)
+    done = [d for d, _t, _w in bars]
+    assert done == sorted(done)
+    assert bars[-1][0] == pytest.approx(850, abs=1)
+    assert lines[-1] == (3, 3, "Checksums", 50)
+    assert ("Decoding sound 50/100") in [w for _d, _t, w in bars]
+
+
+def test_a_step_passed_over_counts_as_done():
+    p, bars, _ = _plan()
+    p.step("read")
+    p.step("check")                          # no sounds this time
+    assert bars[-1][0] == pytest.approx(700, abs=1)
+    with pytest.raises(ValueError):
+        p.step("decode")                     # no going back
+
+
+def test_pulse_creeps_but_never_reaches_the_steps_end():
+    clock = Clock()
+    p, bars, lines = _plan(clock=clock)
+    p.step("read")
+    p.step("decode")
+    p.pulse("Decoding music banks", expect_s=60)
+    for t in (10, 60, 600, 6000):
+        clock.t = t
+        p._tick()
+    end_of_decode = 700
+    assert bars[-1][0] < end_of_decode
+    assert bars[-1][0] >= 100 + 600 * PP.PULSE_CAP - 1
+    # a step already near its end still creeps
+    q, qbars, _ = _plan(clock=clock)
+    q.step("decode")
+    q.count(99, 100)
+    held = qbars[-1][0]
+    q.pulse("Decoding music banks", expect_s=60)
+    clock.t += 60
+    q._tick()
+    assert held < qbars[-1][0] < 700
+    q.close()
+    assert bars[-1][2] == "Decoding music banks · 1:40:00"
+    p.close()
+
+
+def test_a_count_after_a_pulse_keeps_the_bar_where_it_was():
+    clock = Clock()
+    p, bars, _ = _plan(clock=clock)
+    p.step("decode")
+    p.pulse("Working", expect_s=10)
+    clock.t = 10
+    p._tick()
+    high = bars[-1][0]
+    p.count(1, 100)                          # an early count does not pull the bar back
+    assert bars[-1][0] == high
+    p.close()
+
+
+def test_the_times_are_kept_and_size_the_next_run(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "times.json"))
+    clock = Clock()
+    p, _, _ = _plan(times=times, clock=clock)
+    p.step("read")
+    clock.t = 10
+    p.step("decode")
+    clock.t = 30                             # sounds took 20 s, not 6x reading
+    p.step("check")
+    clock.t = 100                            # checksums took 70 s
+    took = p.finish()
+    assert took == {"read": 10, "decode": 20, "check": 70}
+    assert times.seconds("test-run") == {"read": 10, "decode": 20, "check": 70}
+    p2, _, _ = _plan(times=times)
+    assert p2.share == pytest.approx([0.1, 0.2, 0.7])
+
+
+def test_a_new_step_is_sized_against_the_learned_ones(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "times.json"))
+    times.record("test-run", {"read": 20, "decode": 120})         # 2 s a share point, both
+    steps = STEPS + [("project", "Project", 10)]
+    p, _, _ = _plan(times=times, steps=steps)
+    # check and project have no times: 30 and 10 points at 2 s a point = 60 s and 20 s
+    assert p.share == pytest.approx([20 / 220, 120 / 220, 60 / 220, 20 / 220])
+
+
+def test_only_the_last_runs_are_kept(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "times.json"))
+    for s in (100, 1, 2, 3, 4, 5):
+        times.record("k", {"a": s})
+    assert times.load()["k"]["a"] == [1, 2, 3, 4, 5]
+    assert times.seconds("k") == {"a": 3}
+
+
+def test_a_failed_run_keeps_no_times(tmp_path):
+    times = PP.StepTimes(str(tmp_path / "times.json"))
+    p, _, _ = _plan(times=times)
+    p.step("read")
+    p.finish(record=False)
+    assert times.load() == {}
+
+
+def test_bad_plans_are_refused():
+    with pytest.raises(ValueError):
+        PP.ProgressPlan("k", [], lambda *a: None, times=None)
+    with pytest.raises(ValueError):
+        PP.ProgressPlan("k", [("a", "A", 1), ("a", "B", 1)], lambda *a: None, times=None)
+    p, _, _ = _plan()
+    with pytest.raises(RuntimeError):
+        p.count(1, 2)
+
+
+def test_a_pipeline_hands_its_plan_the_footer_hooks():
+    bars, lines = [], []
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda d, t, w="": bars.append(d), lambda *a: None)
+    plan = pipe.progress_plan("k", STEPS, times=None)
+    plan.step("read")                        # no step hook yet: the bar still moves
+    pipe.set_step_cb(lambda *a: lines.append(a))
+    plan.step("decode", "Decoding")
+    assert bars == [0, 100] and lines == [(2, 3, "Decoding sounds", 0)]
+
+
+def _adapter(clock):
+    p, bars, lines = _plan(clock=clock)
+    return PP.PhaseAdapter(p, watch=False), p, bars, lines
+
+
+def test_chips_and_plain_counts_make_one_forward_bar():
+    clock = Clock()
+    a, p, bars, lines = _adapter(clock)
+    a.phase(0)
+    a.progress(1, 1, "Read")
+    a.phase(1)
+    a.progress(100, 100, "Derive")          # first job of the step
+    after_first = bars[-1][0]
+    a.progress(15, 100, "Decoding sound 1")  # the next job counts again: a new job, not a step back
+    a.progress(100, 100, "Decoding sound 2534")
+    a.phase(2)
+    done = [d for d, _t, _w in bars]
+    assert done == sorted(done)
+    assert after_first < bars[-2][0] < 700   # the second job moved the bar on, inside the step
+    assert lines[-1][:3] == (3, 3, "Checksums")
+    a.stop()
+
+
+def test_a_slice_of_the_old_bar_reads_as_the_steps_own():
+    clock = Clock()
+    p, bars, lines = _plan(clock=clock)
+    a = PP.PhaseAdapter(p, watch=False, ranges={1: (0.05, 0.13)})
+    a.phase(1)
+    a.progress(9, 100, "Extracting video 329/658")   # half way through 5-13
+    assert lines[-1][3] == 50                          # one slice, ending before the old bar's end: the whole step
+    a.stop()
+
+
+def test_a_first_job_can_leave_room_for_what_follows():
+    clock = Clock()
+    p, bars, lines = _plan(clock=clock)
+    a = PP.PhaseAdapter(p, watch=False, ranges={1: (0.15, 1.0, 0.3)})
+    a.phase(1)
+    a.progress(15, 100, "")                            # the engine's "15 of 100" as the step opens: not a job yet
+    clock.t = 5
+    a.check_quiet()                                    # quiet before its first count: it pulses a little
+    clock.t = 6
+    p._tick()
+    a.progress(100, 100, "Decoding sound 2534/2534")
+    assert lines[-1][3] == 30                          # the music banks after it still have the other 70%
+    a.stop()
+
+
+def test_a_quiet_step_starts_to_move_on_its_own():
+    clock = Clock()
+    a, p, bars, _ = _adapter(clock)
+    a.phase(1)
+    a.progress(100, 100, "Decoding sound 2534/2534")
+    held = bars[-1][0]
+    clock.t = 1.0
+    a.check_quiet()
+    assert bars[-1][0] == held               # under 2 s: still
+    clock.t = 3.0
+    a.check_quiet()
+    clock.t = 30.0
+    p._tick()
+    assert bars[-1][0] > held and bars[-1][0] < 700
+    assert bars[-1][2].startswith("Decoding sound 2534/2534 · ")
+    a.progress(1, 44, "Music bank 1 of 44")  # counting again picks up from where the pulse got to
+    assert bars[-1][0] >= bars[-2][0]
+    a.stop()
+
+
+def test_a_pause_inside_a_job_keeps_the_jobs_room():
+    clock = Clock()
+    p, bars, lines = _plan(clock=clock)
+    a = PP.PhaseAdapter(p, watch=False, ranges={1: (0.15, 1.0, 0.3)})
+    a.phase(1)
+    a.progress(40, 100, "Decoding sound 700/2534")
+    clock.t = 3
+    a.check_quiet()                                    # a pause in the middle: the watchdog creeps
+    clock.t = 6
+    p._tick()
+    for n in range(41, 101):                           # then it counts on to its end
+        a.progress(n, 100, "Decoding sound")
+    assert lines[-1][3] <= 31                          # the job ends at its 30%, the music banks keep the rest
+    a.stop()
+
+
+def test_a_last_count_just_after_a_pulse_does_not_leap():
+    clock = Clock()
+    p, bars, lines = _plan(clock=clock)
+    a = PP.PhaseAdapter(p, watch=False, ranges={1: (0.15, 1.0, 0.3)})
+    a.phase(1)
+    a.progress(99, 100, "Decoding sound 2524/2534")
+    clock.t = 3
+    a.check_quiet()                                    # 2 s quiet: it pulses
+    a.progress(100, 100, "Decoding sound 2534/2534")   # then the last count
+    assert lines[-1][3] <= 31                          # not the room the music banks need
+    a.stop()
+
+
+def test_new_words_on_a_still_bar_do_not_hide_it():
+    clock = Clock()
+    a, p, bars, _ = _adapter(clock)
+    a.phase(1)
+    a.progress(50, 100, "Texture 1/897")
+    held = bars[-1][0]
+    for i, t in enumerate((1.0, 2.5, 4.0)):            # the words change every second, the count does not
+        clock.t = t
+        a.progress(50, 100, "Texture %d/897" % (i + 2))
+        a.check_quiet()
+    clock.t = 20
+    p._tick()
+    assert bars[-1][0] > held                          # it crept
+    assert bars[-1][2].startswith("Texture 4/897 · ")  # with the newest words
+    a.stop()
+
+
+def test_no_count_known_pulses():
+    clock = Clock()
+    a, p, bars, _ = _adapter(clock)
+    a.phase(0)
+    a.progress(0, 0, "Generating checksums...")
+    clock.t = 20
+    p._tick()
+    assert 0 < bars[-1][0] < 100
+    a.stop()
+
+
+def test_a_pipeline_plans_its_chips_and_keeps_the_times(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_PROGRESS_TIMES", str(tmp_path / "t.json"))
+    bars, said = [], []
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda d, t, w="": bars.append(d),
+                        lambda ok, msg: said.append((ok, msg)))
+    pipe.plan_phases("k", [("A", 1), ("B", 1)], watch=False)
+    pipe._set_phase(0)
+    pipe._progress(5, 10)
+    pipe._set_phase(1)
+    pipe._done(True, "fine")
+    assert said == [(True, "fine")] and bars[-1] == PP.SCALE
+    assert set(PP.StepTimes().seconds("k")) == {"0", "1"}
+
+
+def test_a_failed_pipeline_keeps_no_times(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_PROGRESS_TIMES", str(tmp_path / "t.json"))
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda *a: None, lambda *a: None)
+    pipe.plan_phases("k", [("A", 1)], watch=False)
+    pipe._set_phase(0)
+    pipe._done(False, "broke")
+    assert PP.StepTimes().load() == {}
+
+
+class _Store:
+    def __init__(self):
+        self.ns = {}
+
+    def get(self, ns, key):
+        return self.ns.get(ns, {}).get(key)
+
+    def set(self, ns, **kw):
+        self.ns.setdefault(ns, {}).update(kw)
+
+
+def test_the_footer_takes_the_step():
+    from pinball_decryptor.webui import window as W
+
+    cls = next(v for v in vars(W).values() if isinstance(v, type) and hasattr(v, "set_step"))
+    win = cls.__new__(cls)
+    win.ctx = type("C", (), {"store": _Store()})()
+    win.set_step(2, 7, "Decoding sounds", 140)
+    f = win.ctx.store.get("shell", "footer")
+    assert (f["step_no"], f["step_of"], f["step_label"], f["step_pct"]) == (2, 7, "Decoding sounds", 100)
+
+
+def test_the_page_draws_the_step_line():
+    import os
+    js = open(os.path.join(os.path.dirname(PP.__file__), "..", "webui", "static", "js", "shell.js"),
+              encoding="utf-8").read()
+    for bit in ("step_no", "step_of", "step_label", "step_pct", "Step ${f.step_no} of ${f.step_of}", "step ETA"):
+        assert bit in js

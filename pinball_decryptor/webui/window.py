@@ -840,6 +840,13 @@ class WebWindow:
     def set_status(self, text):
         self._set_footer(status=str(text))
 
+    def set_step(self, no, of, label, pct, mode="extract"):
+        """DragonRR (2026-12-07, PLAN-progress-bar.md): the step a run is in (core/progress_plan.py) - "step *no* of
+        *of*", its *label* and its own progress *pct* - for the line under the bar.  The bar itself (``pct``) is then
+        the whole run."""
+        self._set_footer(step_no=int(no), step_of=int(of), step_label=str(label or ""),
+                         step_pct=None if pct is None else max(0, min(100, int(pct))))
+
     def set_task(self, busy, status=None):
         """A background step that is not a run (Transfer mods' comparisons
         and copy): the footer shows it working, with its own elapsed clock,
@@ -868,14 +875,16 @@ class WebWindow:
             self.ctx.store.set("shell", running=True, run_mode=mode,
                                cancelling=False, back_enabled=False)
             self._set_footer(status="Starting…", busy=True, pct=None,
-                             started=self._start_time, task=False)
+                             started=self._start_time, task=False,
+                             step_no=None, step_of=None, step_label="", step_pct=None)
         else:
             self._start_time = None
             self._borrowed_row = None
             self.ctx.store.set("shell", running=False, run_mode=None,
                                cancelling=False, back_enabled=True)
             # run_label: what the run chip says for a run that isn't the mode's own (PAD-1433: a Send is "Sending")
-            self._set_footer(busy=False, started=None, task=False, run_label=None)
+            self._set_footer(busy=False, started=None, task=False, run_label=None,
+                             step_no=None, step_of=None, step_label="", step_pct=None)
             self._show_row_for_tab()
         for svc in self.tabs:
             try:

@@ -391,7 +391,17 @@ class SternExtractPipeline(BasePipeline):
         #: {"built": the card, "stock": the original picked | "original_out": where it is made again}
         self.restore_project = None
 
+    #: DragonRR (2026-12-07, PLAN-progress-bar.md): the chips (manufacturer.py extract_phases) and their share of the
+    #: bar, from an Extract of a 17 GB Heisei card (7 min 44 s: the sounds and music banks are most of it); each run's
+    #: own times replace these (core/progress_plan.StepTimes).  The third item is the slice of the old 0-100 bar the
+    #: engine counts that chip in (engine.extract_all: image.bin 0-5, videos 5-13, images 13-15, sounds 15-100); the
+    #: sounds fill 30% of "Decode audio", the music banks after them the rest (the Heisei card: 100 s and 280 s); the
+    #: pictures 30% of "Extract images", the scene textures and Radium pictures after them the rest
+    PLAN_STEPS = (("Detect", 1), ("Locate partitions", 1, (0.0, 0.05)), ("Extract video", 4, (0.05, 0.13)),
+                  ("Extract images", 7, (0.13, 0.15, 0.3)), ("Decode audio", 84, (0.15, 1.0, 0.3)), ("Checksums", 3))
+
     def _run(self):
+        self.plan_phases("stern-spike2-extract", self.PLAN_STEPS)
         bundle = None
         try:
             bundle = self._restore_start()
@@ -575,7 +585,12 @@ class SternWritePipeline(BasePipeline):
         # offers the SD card size that fits (card_size.bigger_card_offer).
         self.card_size_refusal = None
 
+    #: DragonRR (2026-12-07, PLAN-progress-bar.md): the chips (manufacturer.py write_phases) and a first guess at their
+    #: share of the bar; each run's own times replace these (core/progress_plan.StepTimes)
+    PLAN_STEPS = (("Detect", 2), ("Stage", 5), ("Re-encode", 85), ("Patch image", 8))
+
     def _run(self):
+        self.plan_phases("stern-spike2-write", self.PLAN_STEPS)
         # the project bundled before the build (project_on_card.prepare) goes, however the Write ends
         self._prepared = None
         try:

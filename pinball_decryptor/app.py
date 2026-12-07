@@ -15,7 +15,7 @@ from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
 from .core.extract_source import write_extract_source
 from .core.messages import (DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
-                            PrereqMsg, ProgressMsg, UiCallMsg)
+                            PrereqMsg, ProgressMsg, StepMsg, UiCallMsg)
 from .core.prereqs import check_prerequisite, probes_wsl
 from .core.registry import all_manufacturers, get_manufacturer, load_plugins
 from .core.updater import (AUTO_DOWNLOAD_DEFAULT, AUTO_DOWNLOAD_KEY,
@@ -898,6 +898,8 @@ class App:
                             msg.current, msg.total, msg.desc, mode=self._active_mode)
                     elif isinstance(msg, LogLineMsg):
                         self.window.update_log_line(msg.key, msg.text, msg.level)
+                    elif isinstance(msg, StepMsg):
+                        self.window.set_step(msg.no, msg.of, msg.label, msg.pct, mode=self._active_mode)
                     elif isinstance(msg, DoneMsg):
                         self._on_done(msg.success, msg.summary)
                     elif isinstance(msg, UiCallMsg):
@@ -1962,6 +1964,18 @@ class App:
         decode progress).  Set on extract pipelines via ``set_log_line_cb``."""
         self.msg_queue.put(LogLineMsg(key, text, level))
 
+    def _post_step(self, no, of, label, pct):
+        """Thread-safe poster for the step a run is in (core/progress_plan.py; set on pipelines via
+        ``set_step_cb`` by :meth:`_wire_pipeline`)."""
+        self.msg_queue.put(StepMsg(no, of, label, pct))
+
+    def _wire_pipeline(self, pipeline):
+        """The optional hooks a BasePipeline takes (non-BasePipeline plugins, e.g. JJP, lack them)."""
+        if hasattr(pipeline, "set_log_line_cb"):
+            pipeline.set_log_line_cb(self._post_log_line)
+        if hasattr(pipeline, "set_step_cb"):
+            pipeline.set_step_cb(self._post_step)
+
     # ------------------------------------------------------------------
     # Extract
     # ------------------------------------------------------------------
@@ -2201,8 +2215,7 @@ class App:
         # BasePipeline, so they lack this hook — calling it unconditionally
         # raised AttributeError here on the main thread *before* the worker
         # thread started, leaving a phantom "running" UI (no worker, no log).
-        if hasattr(self.pipeline, "set_log_line_cb"):
-            self.pipeline.set_log_line_cb(self._post_log_line)
+        self._wire_pipeline(self.pipeline)
         if restore and hasattr(self.pipeline, "restore_project"):
             self.pipeline.restore_project = dict(restore, built=in_path)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
@@ -2605,8 +2618,7 @@ class App:
         )
         # Guard: non-BasePipeline plugins (e.g. JJP) lack this hook — see the
         # matching call in the basic-extract path above.
-        if hasattr(self.pipeline, "set_log_line_cb"):
-            self.pipeline.set_log_line_cb(self._post_log_line)
+        self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
     def _collect_asset_filter_kwargs(self):
@@ -3013,6 +3025,8 @@ class App:
             log_cb, phase_cb, progress_cb, done_cb,
             **write_kwargs,
         )
+        # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
+        self._wire_pipeline(self.pipeline)
         threading.Thread(
             target=self._run_pipeline_with_audio, args=(assets_dir,),
             kwargs={"original": original}, daemon=True).start()
@@ -3154,6 +3168,8 @@ class App:
             partition_override=partition_override,
             **ssd_write_kwargs,
         )
+        # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
+        self._wire_pipeline(self.pipeline)
         threading.Thread(
             target=self._run_pipeline_with_audio, args=(assets_dir,),
             daemon=True).start()

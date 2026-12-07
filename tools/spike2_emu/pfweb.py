@@ -1051,3 +1051,69 @@ def _own_taskbar_button():
             "PinballAssetDecryptor.Playfield")
     except Exception:                                   # noqa: BLE001
         pass
+
+
+# ------------------------------------------------- a window onto another's page
+class UrlHost(WebHost):
+    """A window for a page some OTHER process serves (PAD-1956: the JJP rig's
+    playfield is served inside WSL, next to the switch block, and shown by
+    PAD's Windows Python so it is the same native window Spike 2 gets). No
+    server of its own: the ladder only needs ``url()`` and ``title``."""
+
+    def __init__(self, url, title="PAD"):
+        super().__init__(None, None, title=title)
+        self._url = url
+
+    def start(self):
+        return None
+
+    def url(self, page="main"):
+        return self._url
+
+
+def server_alive(url, timeout=3.0):
+    """Does the page's server still answer?"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return 200 <= r.status < 500
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def watch_server(host, url, every=2.0, misses=3, alive=server_alive, sleep=time.sleep):
+    """Close the window once its server has stopped answering: the process
+    that served it is gone (the rig's Stop), and a window onto nothing would
+    stay on the desktop until someone closed it by hand."""
+    n = 0
+    while not host._quitting:
+        sleep(every)
+        n = 0 if alive(url) else n + 1
+        if n >= misses:
+            print("pfweb: the page's server stopped answering - closing", flush=True)
+            host.quit()
+            return True
+    return False
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="show a page another process serves")
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--title", default="PAD")
+    ap.add_argument("--width", type=int, default=1000)
+    ap.add_argument("--height", type=int, default=980)
+    ap.add_argument("--x", type=int, default=None)
+    ap.add_argument("--y", type=int, default=None)
+    args = ap.parse_args(argv)
+    host = UrlHost(args.url, args.title)
+    threading.Thread(target=watch_server, args=(host, args.url), daemon=True,
+                     name="pfweb-watch").start()
+    spec = {"page": "main", "title": args.title, "width": args.width,
+            "height": args.height, "x": args.x, "y": args.y, "min_size": (720, 560)}
+    host.run(spec, lambda: None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

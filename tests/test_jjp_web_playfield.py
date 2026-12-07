@@ -1,0 +1,292 @@
+"""PAD-1956: the JJP rig's virtual playfield is the Spike 2 page.
+
+David, playing Godfather on the JJP rig: "let's make the jjp emulator virtual
+playfield window look more like styled like we did for the spike 2 emulator
+(and add any necessary features that are missing)."  jjppf.py serves the page
+the Stern, AP and Spooky rigs share, over the JJP switch block; these drive it
+with a fake block and a hand-run clock.
+"""
+import json
+import os
+import struct
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JJP = os.path.join(ROOT, "tools", "jjp_emu")
+SPIKE = os.path.join(ROOT, "tools", "spike2_emu")
+for p in (JJP, SPIKE):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+jjppf = pytest.importorskip("jjppf")
+import pfweb  # noqa: E402
+
+
+class FakeShm:
+    """Just enough of jjpsw.SwitchShm."""
+
+    def __init__(self):
+        self.closed = set()
+        self.rise = {}
+        self.inverted = set()
+
+    def set_switch(self, fb, mask, closed):
+        (self.closed.add if closed else self.closed.discard)((fb, mask))
+
+    def get_switch(self, fb, mask):
+        return (fb, mask) in self.closed
+
+    def idle(self):
+        self.closed.clear()
+
+    def out_rise(self, board, fb, bitno):
+        return self.rise.get((board, fb, bitno), 0)
+
+    def counters(self):
+        return 5, 7, 1234
+
+    def led_write_total(self):
+        return 0
+
+    def led_pages(self):
+        return {}
+
+
+class Clock:
+    """Tk's after, run by hand."""
+
+    def __init__(self):
+        self.q = {}
+        self.n = 0
+
+    def after(self, ms, fn):
+        self.n += 1
+        self.q[self.n] = fn
+        return self.n
+
+    def after_cancel(self, n):
+        self.q.pop(n, None)
+
+    def run(self):
+        while self.q:
+            n = min(self.q)
+            self.q.pop(n)()
+
+
+def sw(sym, name, fb, mask, **kw):
+    return dict(symbol=sym, name=name, frame_byte=fb, frame_bit=mask, **kw)
+
+
+DEVICES = {
+    "title": "Godfather",
+    "calibration": {"ok": True, "x": {"scale": 10.0, "offset": 0.0, "squared_from": "picture"},
+                    "y": {"scale": 10.0, "offset": 0.0}},
+    "switches": [
+        sw("dswitch_coin_door_open", "Coin Door", 0, 0x10),
+        sw("dswitch_l_flipper_lo", "Left Flipper", 1, 0x01),
+        sw("dswitch_r_flipper_lo", "Right Flipper", 1, 0x04),
+        sw("dswitch_enter", "Enter", 2, 0x01),
+        sw("dswitch_plus", "Plus", 2, 0x02),
+        sw("dswitch_minus", "Minus", 2, 0x04),
+        sw("dswitch_cancel", "Cancel", 2, 0x08),
+        sw("dswitch_start", "Start", 3, 0x01),
+        sw("dswitch_coin_1", "Coin 1", 3, 0x02),
+        sw("dswitch_tilt", "Plumb Bob Tilt", 3, 0x04),
+        sw("switch_trough_1", "Trough 1", 4, 0x01),
+        sw("switch_trough_2", "Trough 2", 4, 0x02),
+        sw("switch_trough_3", "Trough 3", 4, 0x04),
+        sw("switch_left_ramp", "Left Ramp", 9, 0x01, x=40, y=120),
+        sw("switch_9", "not used", 9, 0x02),
+    ],
+    "coils": [{"symbol": "coil_trough_vuk", "name": "Trough VUK", "frame_byte": 5,
+               "frame_bit": 0x01, "pulse_ms": 32, "x": 200, "y": 700},
+              {"symbol": "coil_left_sling", "name": "Left Sling", "frame_byte": 5,
+               "frame_bit": 0x02, "pulse_ms": 32, "x": 60, "y": 600}],
+    "lamps": [
+        {"symbol": "lp_shoot_again", "name": "Shoot Again", "placed": True, "x_in": 16.7, "y_in": 69.0, "index": 0},
+        {"symbol": "lp_l_rail_1", "name": "Left rail 1", "placed": True, "x_in": 0.2, "y_in": 41.0, "index": 1},
+        {"symbol": "lp_l_rail_2", "name": "Left rail 2", "placed": True, "x_in": 0.2, "y_in": 1.0, "index": 2},
+        {"symbol": "lp_cab_7", "name": "Cabinet 7", "placed": True, "x_in": 20.0, "y_in": 50.0, "index": 3},
+        {"symbol": "lp_topper_front_strip_1", "name": "Topper 1", "placed": True, "x_in": 1, "y_in": -36.7, "index": 4},
+        {"symbol": "lp_off_the_photo", "name": "Way off", "placed": True, "x_in": 99, "y_in": 99, "index": 5},
+    ],
+}
+
+
+def png(tmp_path, w=334, h=768):
+    p = tmp_path / "pf.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", w, h)
+                  + b"\x08\x06\x00\x00\x00" + b"\x00" * 4)
+    return str(p)
+
+
+@pytest.fixture
+def app(tmp_path):
+    clock = Clock()
+    a = jjppf.App(json.loads(json.dumps(DEVICES)), FakeShm(), pf_png=png(tmp_path),
+                  clock=clock, game_pid_file=str(tmp_path / "no.pid"))
+    a.clock_ = clock
+    return a
+
+
+def test_the_state_is_the_spike2_pages_field_over_the_photo(app):
+    st = app.state("main")
+    json.dumps(st)                                   # the page gets it as JSON
+    v = st["view"]
+    assert st["kind"] == "field" and st["title"] == "JJP switch matrix"
+    assert v["base"] == [334, 768] and v["photo"] and v["look"] == "drawing"
+    assert [s[0] for s in v["switches"]] == ["9_1"]
+    assert [c[1:3] for c in v["coils"]] == [[200, 700], [60, 600]]
+
+
+def test_cabinet_lights_go_in_the_cabinet_column_not_on_the_photo(app):
+    v = app.state("main")["view"]
+    on_photo = {app.lamps[int(f[0])]["symbol"] for f in v["fixtures"]}
+    assert on_photo == {"lp_shoot_again"}            # the rails and cab are not on it
+    secs = {s["key"]: s for s in v["cab"]["sections"]}
+    assert set(secs) == {"topper", "sides"}
+    # rails and cabinet sides: bars, bottom first (pixel 1 at the bottom)
+    bars = secs["sides"]["bars"]
+    names = [[app.lamps[int(c)]["symbol"] for c in b] for b in bars]
+    assert names == [["lp_l_rail_1", "lp_l_rail_2"], ["lp_cab_7"]]
+    assert "lp_off_the_photo" not in {l["symbol"] for l in app.lamps}
+
+
+def test_an_insert_sits_where_the_calibration_puts_it(app):
+    v = app.state("main")["view"]
+    (fid, x, y), = v["fixtures"]
+    assert (x, y) == (167, 690)
+
+
+def test_the_four_menu_buttons_and_the_coin_door(app):
+    spec = app.state("main")["panel"]["spec"]
+    assert [s["label"] for s in spec["svc"]] == ["Service Back", "Service Minus",
+                                                 "Service Plus", "Service Select"]
+    assert spec["door"] == "C"
+    shm = app.shm
+    assert shm.get_switch(0, 0x10)                   # the door starts shut
+    app.api("door", [])
+    assert not shm.get_switch(0, 0x10)
+    app.api("svc", ["2_1", True])
+    assert shm.get_switch(2, 0x01)
+    app.api("svc", ["2_1", False])
+    app.clock_.run()
+    assert not shm.get_switch(2, 0x01)
+
+
+def test_keys_hold_their_switch_and_both_flippers_hold_together(app):
+    shm = app.shm
+    assert app.api("key", ["ArrowLeft", "ArrowLeft", True])
+    assert app.api("key", ["ArrowRight", "ArrowRight", True])
+    assert shm.get_switch(1, 0x01) and shm.get_switch(1, 0x04)
+    app.api("key", ["ArrowLeft", "ArrowLeft", False])
+    app.clock_.run()
+    assert not shm.get_switch(1, 0x01) and shm.get_switch(1, 0x04)
+    assert app.api("key", ["Digit1", "1", True])
+    assert shm.get_switch(3, 0x01)
+    assert app.api("key", ["Quote", "'", True]) is True          # R flipper's second key
+    assert app.api("key", ["KeyQ", "q", True]) is False
+
+
+def test_blur_lets_every_held_key_go(app):
+    app.api("key", ["KeyA", "a", True])
+    app.api("blur", [])
+    app.clock_.run()
+    assert not app.shm.get_switch(1, 0x01)
+
+
+def test_switches_the_photo_has_no_place_for_are_rows(app):
+    rows = app.state("main")["panel"]["spec"]["rows"]
+    labels = [r["label"] for r in rows]
+    assert labels[:4] == ["Start", "Coin", "L Flipper", "R Flipper"]
+    assert "Plumb Bob Tilt" in labels and "Left Ramp" not in labels
+    assert "not used" not in labels and "Coin Door" not in labels
+    assert "Enter" not in labels                     # a menu button, not a row
+    i = labels.index("Plumb Bob Tilt")
+    app.api("row", [i, True])
+    assert app.shm.get_switch(3, 0x04)
+
+
+def test_the_balls_panel_counts_the_trough_and_reset_refills_it(app):
+    st = app.state("main")["panel"]
+    assert st["spec"]["balls"] == {"pos": ["1", "2", "3"]}
+    assert st["dyn"]["dots"]["flags"] == [True, True, True]
+    app.shm.set_switch(4, 0x01, False)
+    assert app.state("main")["panel"]["dyn"]["dots"]["flags"].count(True) == 2
+    app.api("ball", ["reset"])
+    assert app.state("main")["panel"]["dyn"]["dots"]["flags"] == [True, True, True]
+    assert app.shm.get_switch(0, 0x10)               # and the door is shut again
+
+
+def test_a_fired_coil_flashes_then_fades(app):
+    app.tick()
+    app.shm.rise[(0, 5, 1)] = 3                      # left sling fired 3 times
+    f = app.tick()
+    assert f["coil"] == {"1": 1}
+    for _ in range(6):
+        app.tick()
+    assert app._coil_dyn() == {}
+    assert "fired 3 times" in app.api("tip", ["coil", "1"])
+
+
+def test_frames_carry_only_what_changed(app):
+    app.tick()
+    assert app.tick() == {}
+    app.api("hold", ["9_1"])
+    f = app.tick()
+    assert f["sw"] == {"9_1": 1}
+
+
+def test_pause_with_no_game_says_so_and_stays_running(app):
+    app.api("pause", [])
+    assert app.paused is False
+    assert any("no game" in n for n in app.note)
+
+
+def test_no_picture_is_the_switch_list(tmp_path):
+    a = jjppf.App(json.loads(json.dumps(DEVICES)), FakeShm(), pf_png=None, clock=Clock())
+    st = a.state("main")
+    json.dumps(st)
+    assert st["kind"] == "schematic"
+    assert "Plumb Bob Tilt" in [e["name"] for e in st["view"]["entries"]]
+
+
+# ------------------------------------------------------------ the window side
+def test_a_url_window_closes_when_its_server_stops_answering():
+    host = pfweb.UrlHost("http://127.0.0.1:1/?t=x&page=main", "JJP switch matrix")
+    assert host.url("main") == "http://127.0.0.1:1/?t=x&page=main"
+    quit_called = []
+    host.quit = lambda: quit_called.append(1)
+    answers = iter([True, False, True, False, False, False])
+    assert pfweb.watch_server(host, "u", alive=lambda u: next(answers), sleep=lambda s: None)
+    assert quit_called == [1]
+
+
+def test_the_window_command_runs_pfweb_with_the_url(monkeypatch):
+    monkeypatch.setattr(jjppf, "wsl_path_to_win", lambda p: "\\\\wsl.localhost\\Ubuntu" + p)
+    cmd = jjppf.win_window_cmd("/mnt/c/PAD/python/pythonw.exe", "http://127.0.0.1:5/?t=a", {"x": 10, "y": 20})
+    assert cmd[1].endswith("pfweb.py") and cmd[cmd.index("--url") + 1] == "http://127.0.0.1:5/?t=a"
+    assert cmd[cmd.index("--title") + 1] == "JJP switch matrix"
+    assert cmd[cmd.index("--x") + 1] == "10"
+    assert jjppf.win_window_cmd("", "u", {}) is None
+
+
+def test_the_rig_scripts_find_and_stop_the_web_window_too():
+    def read(n):
+        with open(os.path.join(JJP, n), encoding="utf-8") as f:
+            return f.read()
+    launch, stop = read("jjpsw_launch.sh"), read("stop.sh")
+    assert "pgrep -fc 'jjpsw\\.py|jjppf\\.py'" in launch
+    assert "pkill -TERM -f 'jjpsw\\.py|jjppf\\.py'" in launch
+    assert "jjppf.py" in launch and "JJP_PF_WINDOW" in launch
+    assert stop.count("'jjpsw\\.py|jjppf\\.py'") == 4 and "'jjpsw\\.py'" not in stop
+
+
+def test_the_page_shows_a_photo_as_it_is_and_forwards_the_quote_key():
+    with open(os.path.join(SPIKE, "pfpage", "pf.js"), encoding="utf-8") as f:
+        js = f.read()
+    assert 'V.look === "drawing" || V.photo' in js
+    assert "if (lookBox && !V.photo)" in js
+    assert "|Quote|" in js

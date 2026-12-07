@@ -682,7 +682,9 @@ function startMain() {
     const wrap = el("div", "pf-stagewrap");
     const stage = el("div", "pf-stage" + (V.art ? "" : " noart"));
     // PAD-628: the picture X-ray (the Modes tab's look) or as the drawing ships
-    let look = V.look === "drawing" ? "drawing" : "xray";
+    // PAD-1956: a photograph (the JJP rig's) is shown as it is: inverting a
+    // photo is no X-ray, so it gets neither look picker
+    let look = V.look === "drawing" || V.photo ? "drawing" : "xray";
     let lookBox = null;
     if (V.art) {
       const img = el("img", "art");
@@ -857,8 +859,8 @@ function startMain() {
     }
     const cv = el("canvas");
     stage.append(cv);
-    if (lookBox) stage.append(lookBox);
-    if (V.art || V.fixtures.length) stage.append(insBox);
+    if (lookBox && !V.photo) stage.append(lookBox);
+    if (!V.photo && (V.art || V.fixtures.length)) stage.append(insBox);
     if (picTools) { stage.append(picTools); stage.append(picHint); }
     // the ball controls before the key panel comes: in the side panel, never
     // over the picture (PAD-668)
@@ -1766,7 +1768,7 @@ function startMain() {
   // ---- the keyboard, with THIS window focused (item 39) -----------------------
   const typing = (e) => { const t = e.target; return t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA"); };
   // Pause and F9 freeze and resume the game (PAD-204), as in the game window
-  const PLAY_CODES = /^(Key[A-Z]|Digit\d|Space|Enter|NumpadEnter|Backspace|Escape|Equal|Minus|Arrow(Left|Right|Up|Down)|Pause|F9)$/;
+  const PLAY_CODES = /^(Key[A-Z]|Digit\d|Space|Enter|NumpadEnter|Backspace|Escape|Equal|Minus|Quote|Arrow(Left|Right|Up|Down)|Pause|F9)$/;
   // PAD-1693: the key the user's LAYOUT typed, not where it sits on a US
   // board. e.code names the physical position, so on AZERTY the key printed A
   // arrived as KeyQ and pressed the Q switch. A typed letter or digit wins;

@@ -107,7 +107,7 @@ PY
 
 matrix_count() {
     local n
-    n=$(pgrep -fc 'jjpsw\.py' 2>/dev/null)
+    n=$(pgrep -fc 'jjpsw\.py|jjppf\.py' 2>/dev/null)
     echo "${n:-0}"
 }
 
@@ -166,18 +166,43 @@ read_tables() {
     return 0
 }
 
+# The Windows Python the web window is shown with (PAD's own: pywebview), or
+# "" - Spike 2's finder, asked in a subshell so nothing it sets leaks here.
+win_pf_python() {
+    [ -n "${JJP_PF_WIN_PYTHON:-}" ] && { printf '%s\n' "$JJP_PF_WIN_PYTHON"; return; }
+    bash -c '. "$1/../spike2_emu/padpath.sh" >/dev/null 2>&1 || exit 0
+             p=$(pad_win_pf_python 2>/dev/null)
+             [ -n "$p" ] || p=$(pad_win_pf_python_any 2>/dev/null)
+             printf "%s\n" "$p"' _ "$HERE" 2>/dev/null
+}
+
 # open_matrix TABLES MODE [what the log line adds]
 open_matrix() {
     chmod 666 "$1" 2>/dev/null
     chmod 666 /dev/shm${JJP_SHM_NAME:-/jjp_switches} 2>/dev/null
-    # Backgrounded, not exec'd: this is one of watch.sh's steps and must RETURN.
-    # setsid so the window outlives the WSL session that started it.
-    # --game-display: the game's own window takes the matrix keys too
-    # (jjpkeys.py grabs them on the nested display), so either window works.
-    setsid sudo -u "$USER_NAME" env DISPLAY="${JJP_UI_DISPLAY:-:0}" \
-        python3 "$HERE/jjpsw.py" --devices "$1" ${PF:+--pf "$PF"} \
-        --game-display "${JJP_NESTED:-:1}" \
-        >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+    # PAD-1956: the virtual playfield is the Spike 2 page (jjppf.py), served
+    # here next to the switch block and shown by PAD's Windows Python, so it
+    # is the same window Spike 2 has.  The Tk window (jjpsw.py) is kept for a
+    # PC with no Windows Python to show it, and for JJP_PF_WINDOW=tk.
+    local winpy=""
+    [ "${JJP_PF_WINDOW:-}" = tk ] || winpy=$(win_pf_python)
+    if [ -n "$winpy" ]; then
+        # As root, not the desktop user: Pause freezes the game, which runs
+        # as root.  The game window's key helper still runs as the user.
+        setsid python3 "$HERE/jjppf.py" --devices "$1" ${PF:+--pf "$PF"} \
+            --game-display "${JJP_NESTED:-:1}" --keys-user "$USER_NAME" \
+            --win-python "$winpy" \
+            >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+    else
+        # Backgrounded, not exec'd: this is one of watch.sh's steps and must
+        # RETURN.  setsid so the window outlives the WSL session that started
+        # it.  --game-display: the game's own window takes the matrix keys
+        # too (jjpkeys.py grabs them on the nested display).
+        setsid sudo -u "$USER_NAME" env DISPLAY="${JJP_UI_DISPLAY:-:0}" \
+            python3 "$HERE/jjpsw.py" --devices "$1" ${PF:+--pf "$PF"} \
+            --game-display "${JJP_NESTED:-:1}" \
+            >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+    fi
     sleep 2
     local ui
     ui=$(matrix_count)
@@ -190,6 +215,11 @@ open_matrix() {
     # Put it back on the monitor it was closed on.  Tk cannot do this itself:
     # under WSLg it reads its own position as -32768, so jjpsw.py keeps the SIZE
     # and the position is settled here, the same way the game window's is.
+    # (The web window is a Windows one and keeps its own place.)
+    if [ -n "$winpy" ]; then
+        echo "switch matrix: the playfield window, shown with $winpy${3:+ - $3}"
+        return 0
+    fi
     bash "$HERE/winpos.sh" restore matrix || true
     echo "switch matrix: ${ui} process(es) on ${JJP_UI_DISPLAY:-:0}${3:+ - $3}"
     return 0
@@ -199,12 +229,12 @@ open_matrix() {
 # instead of leaving a ghost - after saving where it is.
 close_matrix() {
     bash "$HERE/winpos.sh" save matrix || true
-    pkill -TERM -f 'jjpsw\.py' 2>/dev/null
+    pkill -TERM -f 'jjpsw\.py|jjppf\.py' 2>/dev/null
     for _ in 1 2 3 4 5 6; do
         [ "$(matrix_count)" = "0" ] && break
         sleep 0.5
     done
-    pkill -9 -f 'jjpsw\.py' 2>/dev/null
+    pkill -9 -f 'jjpsw\.py|jjppf\.py' 2>/dev/null
     rm -f "$MODE_FILE"
 }
 

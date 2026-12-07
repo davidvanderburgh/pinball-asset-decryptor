@@ -57,6 +57,13 @@ GAME_PID_FILE = "/var/tmp/jjp_game.pid"
 #: PAD-1956: the page's Stop emulator button leaves this; status.sh reports
 #: it and the app's Emulate tab runs its own Stop (stop.sh clears it).
 STOP_REQ_FILE = "/var/tmp/jjp_stop.req"
+#: PAD-1959: its Restart game button leaves this one; the tab runs
+#: restartgame.sh, which clears it and keeps RESTARTING_FILE while the game
+#: boots again.  The window stays open through a restart.
+RESTART_REQ_FILE = "/var/tmp/jjp_restart.req"
+RESTARTING_FILE = "/var/tmp/jjp_restarting"
+#: a request or a restart older than this is a dead one: the button comes back
+RESTART_CAP_S = 90
 TICK_S = 0.1
 LED_POLL_S = jjpsw.LED_POLL_MS / 1000.0
 RIP_MS = 40
@@ -196,14 +203,16 @@ class App:
 
     def __init__(self, devices, shm, pf_png=None, pulse_ms=120, ball_opts=None,
                  audio_ctl="", clock=None, lock=None, game_pid_file=GAME_PID_FILE,
-                 stop_req=None):
+                 stop_req=None, restart_req=None, restarting_file=RESTARTING_FILE):
         self.shm = shm
         self.stop_req, self._stopping = stop_req, False
-        if stop_req:
-            try:
-                os.remove(stop_req)     # a last run's, never this one's
-            except OSError:
-                pass
+        self.restart_req, self.restarting_file = restart_req, restarting_file
+        for req in (stop_req, restart_req):
+            if req:
+                try:
+                    os.remove(req)      # a last run's, never this one's
+                except OSError:
+                    pass
         self.ball_opts = dict(ball_opts or {})
         self.lock = lock or threading.RLock()
         self.clock = clock or Clock(self.lock)
@@ -432,7 +441,34 @@ class App:
         r = {"paused": self.paused, "audio": self._audio()}
         if self.stop_req:
             r.update(stop=True, stopping=self._stopping)
+        if self.restart_req:
+            r.update(restart=True, restarting=self._restarting())
         return r
+
+    def _restarting(self):
+        """Restart game in flight: asked and not yet taken by the app, or the
+        game booting again (restartgame.sh's mark), and not older than
+        RESTART_CAP_S."""
+        now = time.time()
+        for path in (self.restart_req, self.restarting_file):
+            try:
+                if path and now - os.stat(path).st_mtime < RESTART_CAP_S:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def ask_restart(self):
+        """The Restart game button: ask the app to boot the game again."""
+        if not self.restart_req:
+            return False
+        try:
+            with open(self.restart_req, "w") as f:
+                f.write("%d\n" % os.getpid())
+        except OSError as e:
+            self._say("Restart game: cannot ask the app (%s)" % e)
+            return False
+        return True
 
     def ask_stop(self):
         """The Stop emulator button: ask the app to stop the run."""
@@ -801,6 +837,8 @@ class App:
             return True
         if m == "stop":
             return self.ask_stop()
+        if m == "restart":
+            return self.ask_restart()
         if m == "pause":
             self.set_pause(not self.paused)
             return True
@@ -1011,7 +1049,8 @@ def main(argv=None):
     app = App(devices, shm, pf_png=args.pf, pulse_ms=args.pulse_ms,
               ball_opts={"flight_ms": args.flight_ms, "min_gap_ms": args.min_gap_ms,
                          "auto_drain_s": args.auto_drain_s},
-              audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE)
+              audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE,
+              restart_req=RESTART_REQ_FILE)
     host = pfweb.WebHost(PAGE_DIR, app, title=TITLE)
     app.host = host
     host.start()

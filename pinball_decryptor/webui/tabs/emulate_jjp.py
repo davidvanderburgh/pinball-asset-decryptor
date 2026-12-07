@@ -75,6 +75,10 @@ KEYSERVER_TIP = ("Opens the key server. It lends the security keys plugged "
                  "and shows who is using each key. It keeps running in the "
                  "notification area after PAD closes.")
 
+RESTART_TIP = ("Starts the game again, as switching the machine off and on "
+               "does. The game window and the switch matrix stay open, and "
+               "the game keeps the settings and scores it has saved this run.")
+
 VOLUME_TIP = ("This PC's volume for the emulated game and its boot menu - not "
               "the machine's own volume setting. It changes a running game at "
               "once, and it is the same level as the other Emulate tabs.")
@@ -157,7 +161,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._mr_init()                 # PAD-1805: Replay a machine game
         ok = jjp.rig_available()
         self.set(intro=INTRO, iso_tip=ISO_TIP, fix_tip=FIX_TIP,
-                 volume_tip=VOLUME_TIP, platform=sys.platform, rig_ok=ok,
+                 restart_tip=RESTART_TIP, volume_tip=VOLUME_TIP, platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,
                  fix_label="Fix stuck state", fix_enabled=True,
                  fix_busy=False,
@@ -495,6 +499,54 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     @rpc
     def fix_state(self):
         return self._fix_state()
+
+    @rpc
+    def restart(self):
+        """PAD-1959, the Restart game button (here, and the playfield
+        window's): only the game boots again, as switching the machine off
+        and on does (restartgame.sh asks the run's own loop), so the display,
+        boards, sound and key stay up.  A run that cannot take it (the boot
+        menu showing, a run started by an older rig) is stopped and started
+        again instead."""
+        if self._busy or not self._last_up or self._refuse_off():
+            return False
+        self._busy = True
+        self._go_busy = True
+        self._set_go("Restarting…", False)
+        self._log("JJP: restarting the game: it boots again; the game window "
+                  "and the switch matrix stay open.")
+
+        def work():
+            again = False
+            try:
+                out = subprocess.run(
+                    jjp.rig_cmd_root("restartgame.sh"),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    timeout=120, creationflags=_rig.CREATE_FLAGS)
+                for line in out.stdout.decode("utf-8", "replace").splitlines():
+                    if line.strip():
+                        self._log("JJP: " + line.strip())
+                if out.returncode == 3:
+                    self._log("JJP: the run did not take the restart; stopping "
+                              "it and starting it again.")
+                    out = subprocess.run(
+                        jjp.rig_cmd_root("stop.sh"),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        timeout=180, creationflags=_rig.CREATE_FLAGS)
+                    self._log("JJP: " + out.stdout.decode("utf-8", "replace").strip())
+                    again = True
+                elif out.returncode != 0:
+                    self._log("JJP: restart failed (exit %d)." % out.returncode)
+            except Exception as exc:                       # noqa: BLE001
+                self._log("JJP: restart failed: %s" % exc)
+            finally:
+                self._release()
+                if again:
+                    # after _release's own post, so the start finds the tab free
+                    self._post(self._start_async)
+
+        threading.Thread(target=work, daemon=True, name="pad-jjp-restart").start()
+        return True
 
     #: PAD-1605: (runtime .so, mode folder) for the start being handed over
     #: by the Modes tab's Try it; read by _start_async, then cleared
@@ -987,11 +1039,17 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             self._log("JJP: Stop emulator was pressed on the playfield "
                       "window - stopping the game.")
             self._stop_async()
-        if was_up and not self._last_up:
+        # PAD-1959: and its Restart game for a restart
+        elif (info.get("restart_req") == "1" and self._last_up
+                and not self._busy):
+            self._log("JJP: Restart game was pressed on the playfield window.")
+            self.restart()
+        # not while Stop / Restart game is running: a Restart's game is down
+        # for a moment and is still ours (PAD-1959), and Stop does both itself
+        if was_up and not self._last_up and not self._busy:
             self._started_here = False      # our run ended; the next is not
-            if not self._busy:
-                # the game ended by itself: the network key goes back too
-                self._release_remote_async()
+            # the game ended by itself: the network key goes back too
+            self._release_remote_async()
         label, hint = jjp.state_text(info)
         if self._wrong_key and not self._last_up:
             label, hint = self._key_verdict

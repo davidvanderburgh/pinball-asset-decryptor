@@ -421,6 +421,8 @@ def _square_pixels(fx, fy, pairs, playfield=None, image_size=None):
         return w <= image_size[0] * 1.05 and h <= image_size[1] * 1.05
 
     fit_x, fit_y = fits(sx), fits(sy)
+    if fit_x is False and fit_y is False:
+        return _picture_scale(fx, fy, pairs, playfield, image_size, fits)
     if fit_y and not fit_x:
         keep, drop, axis = fy, fx, 'x'          # Y is the credible one
     else:
@@ -446,6 +448,49 @@ def _square_pixels(fx, fy, pairs, playfield=None, image_size=None):
         'raw_scale': raw_scale, 'pinned_at_in': top,
         'disagreement_pct': round(100.0 * abs(raw_scale - s) / s, 1),
         'playfield_fits': {'x': fit_x, 'y': fit_y},
+    }
+
+
+def _picture_scale(fx, fy, pairs, playfield, image_size, fits):
+    """PAD-1956: NEITHER fitted scale fits the photograph - take the
+    photograph's own scale, and refit both offsets to it.
+
+    Godfather is the case.  Its pairs are the lane rollovers and the 3-bank
+    targets, whose inserts sit a little up the lane and in front of the
+    targets, so both fits come out too steep: X 20.3 px/in, Y 18.3 - a
+    20.125 x 46 in playfield of 409 x 934 px, on a photograph of 334 x 768.
+    Squaring Y onto X (the old default) stretched every lamp DOWN the picture:
+    the inserts round the Don landed on his portrait, SHOOT AGAIN under the
+    flippers.
+
+    The photograph IS the playfield, framed to it, so its height over the
+    playfield's height is the scale (its width when the height's would not
+    fit across).  With the scale known the only unknown per axis is the
+    offset, and one pair is enough to say it: the median over all pairs, then
+    the mean of those within 12 px of it, so a lane pair a little off its
+    insert moves nothing.  Checked against Godfather's photo: the rose-window
+    inserts, the VITO letters, the pops and SHOOT AGAIN all on their lamps.
+    """
+    s = image_size[1] / float(playfield['height'])
+    if not fits(s):
+        s = image_size[0] / float(playfield['width'])
+    raw = {}
+    for axis, fit in (('x', fx), ('y', fy)):
+        i = 0 if axis == 'x' else 1
+        offs = sorted(p[1][i] - s * p[2][i] for p in pairs)
+        mid = offs[len(offs) // 2] if len(offs) % 2 else \
+            (offs[len(offs) // 2 - 1] + offs[len(offs) // 2]) / 2.0
+        near = [o for o in offs if abs(o - mid) <= 12] or [mid]
+        raw[axis] = (fit['scale'], fit['offset'])
+        fit['raw_scale'], fit['raw_offset'] = fit['scale'], fit['offset']
+        fit['scale'] = s
+        fit['offset'] = sum(near) / len(near)
+        fit['squared_from'] = 'picture'
+    return {
+        'corrected': 'both', 'took_scale_from': 'picture', 'scale': s,
+        'raw_scale': {k: v[0] for k, v in raw.items()},
+        'disagreement_pct': round(100.0 * abs(raw['x'][0] - s) / s, 1),
+        'playfield_fits': {'x': False, 'y': False},
     }
 
 

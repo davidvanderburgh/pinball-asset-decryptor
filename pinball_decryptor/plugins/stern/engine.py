@@ -16364,7 +16364,8 @@ def _build_scope(fn):
 
 @_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
-                cancel=None, label=None, update=None, allow_empty=False):
+                cancel=None, label=None, update=None, allow_empty=False,
+                project_room=0):
     """Patch a copy of the card image at ``output_path`` with the user's edits
     (size-neutral, in place): re-encoded cat-0 audio bodies inside ``image.bin``,
     re-encoded per-song music bodies inside their ``image-scNN.bin`` banks,
@@ -16584,7 +16585,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                         return (0, 0, 0, 0), None, None
                     if (shrink or fit) and not _shrink_card(
                             original_path, output_path, grow_to, log, cancel,
-                            fit=fit):
+                            fit=fit, extra=project_room):
                         return (0, 0, 0, 0), None, None
                     try:
                         os.utime(_lp(output_path), None)
@@ -16770,7 +16771,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
             # PAD-467: one made as small as it can be
             if (shrink or fit) and not _shrink_card(
                     original_path, output_path, grow_to, log, cancel,
-                    fit=fit):
+                    fit=fit, extra=project_room):
                 return (0, 0, 0, 0), None, None     # cancelled
             # The record of what this build put on the card, for the next one
             # to update: every in-place write traced back to its file, every
@@ -18164,7 +18165,8 @@ def _fitted(output_path, fit):
         return False
 
 
-def _shrink_card(original_path, output_path, target, log, cancel, fit=False):
+def _shrink_card(original_path, output_path, target, log, cancel, fit=False,
+                 extra=0):
     """PAD-465: make the FINISHED build at *output_path* fit a smaller
     16 GB SD card (card_size.shrink_image), after every in-place patch and
     whole-file copy is on it, since resize2fs moves the files at the end of
@@ -18188,8 +18190,13 @@ def _shrink_card(original_path, output_path, target, log, cancel, fit=False):
         epoch = None
     try:
         if fit:
+            # Simon (2026-12-07): *extra* is the room the project this card
+            # carries needs (project_on_card.prepare): it goes on after this
+            if extra:
+                log("The image keeps %s more free for the project it carries."
+                    % _cs.size_words(extra), "info")
             _cs.fit_image(output_path, target, log=log, cancel=cancel,
-                          epoch=epoch)
+                          epoch=epoch, extra=extra)
         elif not _cs.shrink_image(output_path, target, log=log,
                                   cancel=cancel, epoch=epoch):
             raise _cs.CardSizeError("it is not a card that is made smaller "

@@ -89,8 +89,46 @@ def test_pick_ideal_takes_the_file_nearest_the_games_own_level():
     best, why = AB.pick_ideal(items)
     # the stock median is -15: "near" plays at -14 and "mid" at -16, the tie goes to the smaller boost
     assert best["key"] in ("near", "mid")
-    assert why.startswith("Picked because it plays closest to the level of the game's own sounds")
+    assert why.startswith("Picked because it plays at the level of the game's own sounds")
     assert "every file can reach it" in why
+
+
+def _named(key, name, stock, rep, clip=0):
+    it = _item(key, stock, rep, clip, mode=4)
+    it["file"] = "C:/mods/" + name
+    return it
+
+
+def test_pick_ideal_is_the_same_on_pro_and_premium_pad1957():
+    """PAD-1957: the same replacement files on a Pro and a Premium project. The two models number
+    their sounds differently and their slot sets differ a little, so the game's level moves by a
+    fraction of a dB and two files 0.1 dB apart used to swap places. Files within half a dB count
+    as equally close and the first by file name is picked, on both."""
+    def project(prefix, extra_stock):
+        items = [_named(prefix + "|tank", "tank_intensefighting.wav", -9.5, (-12, -2)),
+                 _named(prefix + "|wars", "finalwars_gameover.wav", -9.4, (-8, -1)),
+                 _named(prefix + "|calm", "calm.wav", -14, (-20, -6)),
+                 _named(prefix + "|loud", "loud.wav", -6, (-7, -1))]
+        items += [_named(prefix + "|x%d" % k, "z%d.wav" % k, s, (-10, -2)) for k, s in enumerate(extra_stock)]
+        return items
+    pro = project("idx0101", [-9.55])               # game level -9.55: "tank" was the nearest
+    prem = project("idx2302", [-9.3, -9.35])        # game level -9.4: "wars" was the nearest
+    a, why = AB.pick_ideal(pro)
+    b, _ = AB.pick_ideal(prem)
+    assert os.path.basename(a["file"]) == os.path.basename(b["file"]) == "finalwars_gameover.wav"
+    assert "within half a dB of it" in why and "first by name" in why
+
+
+def test_pick_ideal_still_prefers_a_clearly_closer_file():
+    items = [_named("a", "a.wav", -12, (-12, -3)), _named("b", "b.wav", -9, (-9, -2)),
+             _named("c", "c.wav", -9, (-9, -2)), _named("d", "d.wav", -8.9, (-9, -2))]
+    best, why = AB.pick_ideal(items)          # game level -9: a is 3 dB off, so b wins by name
+    assert best["key"] == "b" and "2 other file(s)" in why
+    lone, why = AB.pick_ideal(items[:2])      # game level -10.5: b is 1.5 dB off, a 1.5: tie by name
+    assert lone["key"] == "a"
+    one = [_named("a", "a.wav", -12, (-12, -3)), _named("b", "b.wav", -9, (-9, -2)), _named("c", "c.wav", -9.6, (-9, -2))]
+    best, why = AB.pick_ideal(one)            # game level -9.6: c sits on it, b is 0.6 off
+    assert best["key"] == "c" and "within half a dB" not in why
 
 
 def test_pick_ideal_skips_clipped_files_and_ones_out_of_reach():

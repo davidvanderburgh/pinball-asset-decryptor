@@ -402,6 +402,9 @@ _HEX = re.compile(r"^#?[0-9A-Fa-f]+$")
 _DEC = re.compile(r"^[0-9]+(\.[0-9]+)?$")
 
 
+MAX_CFG_LINE = 4096     # jjpmodes.c's MAX_CFG_LINE
+
+
 def parse_cfg(text):
     """`key = value` lines -> [(lineno, key, value)] as jjpmodes.c reads them (# and ; comment
     lines, a trailing ' #' comment)."""
@@ -799,7 +802,12 @@ def check_modes(mode_dir, port=None):
     shot_switches = set()
     for fn in files:
         with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
-            rows = parse_cfg(f.read())
+            text = f.read()
+        rows = parse_cfg(text)
+        for n, line in enumerate(text.splitlines(), 1):
+            if len(line.encode("utf-8")) > MAX_CFG_LINE - 2:
+                problems.append("%s:%d: the line is longer than %d characters; the runtime cuts it off there"
+                                % (fn, n, MAX_CFG_LINE - 2))
         m = dict(title)
         for n, k, v in rows:
             if k in TITLE_KEYS:

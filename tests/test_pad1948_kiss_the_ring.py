@@ -162,6 +162,7 @@ def test_the_runtime_and_the_checker_know_the_new_keys_and_calls():
     assert 'by_name("libvpx-vp9")' in src                      # a see-through clip keeps its transparency
     assert '!strncmp(m->music_file, "se_", 3)' in src          # music = se_*: the game's own, no file
     assert '!strcmp(k, "sound_files")' in src and '!strcmp(k, "progress_picture")' in src
+    assert "#define MAX_CFG_LINE %d " % mm.MAX_CFG_LINE in src and "char line[MAX_CFG_LINE]" in src
     assert mm.KEYS["music"] == "sound_or_file" and mm.KEYS["sound_files"] == "sound_files"
     assert mm.KEYS["progress_picture"] == "picture_file"
     port = json.load(open(os.path.join(RIG, "modes", "ports", LABEL + ".json"), encoding="utf-8"))
@@ -205,6 +206,9 @@ def test_the_preview_swaps_names_and_takes_sounds_from_the_extract(tmp_path):
                 if " = " in l and not l.startswith(("#", "progress =")))
     assert mode["music"] == "BG_WizardMode_KissTheRing.ogg" and mode["panel"] == "none"
     assert "VO_GF_Narrator_KissTheRing.wav" in mode["sound_files"].split()
+    # every line the code plays is there, and the runtime reads the whole line (it cut it at 1200)
+    assert "VO_GF_Narrator_YouHaveOurRespect.wav" in mode["sound_files"].split()
+    assert 1200 < len("sound_files = " + mode["sound_files"]) < 4096 - 2
     assert '"font_player_menu_title"' in (out / "kiss_the_ring.cpp").read_text()    # its code's fonts are this game's
     assert "switch_vuk_center_scoop" in mode["shots"] and "Fanfare_WizardMode_KissTheRing_BadGuyHit_2.wav" in mode["sound_files"]
     code = (out / "kiss_the_ring.cpp").read_text()
@@ -312,12 +316,14 @@ def test_the_rules_play_through_four_families_to_the_ring(tmp_path):
     assert out.count("Don TATTAGLIA hit 1 of 2") == 1 and "the TATTAGLIA family is down" in out
     assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_1" in out
     assert "sound se_Fanfare_WizardMode_KissTheRing_BadGuyHit_2" in out and "multiball 4 10" in out
-    assert "layer 11 ktr_down_1.webm 0" in out and "coil coil_motor_shaker 500" in out
+    assert "layer 11 ktr_down_1.webm 0" in out and "coil coil_knocker_1 0" in out
     assert "layer 0 ktr_family_2.webm 2" in out and "text 0 EARN THE RESPECT OF THE CUNEO FAMILY" in out
 
     fam = [ramp, loop, ro, don, "+1000", don, "+1000"]
     out = play(*(fam * 4 + [ramp, scoop, "+3000", ramp, "+11000", scoop]))
     assert out.count("family is down") == 4 and "all four families are down: the ring is lit" in out
+    # the shaker: a run of the game's own short pulses at a hit, a family down, the kiss, the total
+    assert out.count("coil coil_motor_shaker 0") >= 4 * 4 + 4 + 3
     assert "sound se_VO_GF_Narrator_KissTheRing2" in out and "sound se_VO_GF_Narrator_KissTheRing3" in out
     assert "layer 0 ktr_ring.webm 2" in out and "layer 3 ktr_scoop.webm 2" in out
     before = sum((2 + 4 + 6) * 1000000 * f + 10000000 * f + 25000000 * f for f in (1, 2, 3, 4))
@@ -405,3 +411,70 @@ def test_the_windows_installer_ships_a_packs_own_pictures():
     after = iss[iss.index(line):].splitlines()[1]
     assert "recursesubdirs" in after and "Excludes" not in after
     assert os.path.isfile(os.path.join(PACK, "ktr_frame.png"))
+
+
+# ---------------------------------------------------------------- the recording (record.sh)
+def test_the_runtime_reads_a_long_line_and_the_check_refuses_a_longer_one(tmp_path):
+    """The preview's sound_files line is over 1200 characters: the runtime cut it there and six
+    narrator lines never played."""
+    mm = _load("mkjjpmodes")
+    src = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
+    assert "#define MAX_CFG_LINE %d " % mm.MAX_CFG_LINE in src
+    assert "char line[MAX_CFG_LINE]" in src and src.count("char buf[MAX_CFG_LINE]") == 2
+    assert "char buf[1024]; snprintf(buf, sizeof buf, \"%s\", v);" not in src
+    assert 'code: lamp %s %06x' in src and 'code: lamp %s off' in src        # the recording's lamp strip
+    port = json.load(open(os.path.join(RIG, "modes", "ports", "Godfather-v02.03.json"), encoding="utf-8"))
+    (tmp_path / "long.mode").write_text("name = Long\nshots = switch_scoop\nsound_files = %s\n" % " ".join(["a.wav"] * 900))
+    problems = mm.check_modes(str(tmp_path), port)[1]
+    assert any("long.mode:3: the line is longer than" in p for p in problems)
+
+
+def test_a_muted_run_s_sound_is_kept_as_a_wav(tmp_path):
+    cap = _load("jjpaudiocap")
+    quiet = struct.pack("<8f", 0.0, 0.25, -0.5, 0.001, 1.0, -1.0, 0.0, 0.125)
+    assert cap.floats(quiet)                                          # ALSA heads floats as plain PCM
+    assert not cap.floats(struct.pack("<4i", 1 << 30, -(1 << 29), 123456789, -5))
+    assert not cap.floats(struct.pack("<4i", 12, -40, 7, 300))        # quiet integers are not floats
+    assert not cap.floats(bytes(32))
+    assert cap.to_s16(quiet, 3, 32) == struct.pack("<8h", 0, 8191, -16383, 32, 32767, -32767, 0, 4095)
+    assert cap.to_s16(struct.pack("<2i", 1 << 30, -(1 << 30)), 1, 32) == struct.pack("<2h", 16384, -16384)
+    fh = cap.wav_open(str(tmp_path / "a.wav"), 2, 44100)
+    fh.write(bytes(400))
+    cap.wav_close(fh)
+    raw = (tmp_path / "a.wav").read_bytes()
+    assert struct.unpack("<I", raw[4:8])[0] == len(raw) - 8 and struct.unpack("<I", raw[40:44])[0] == 400
+    assert cap.parse_header(open(str(tmp_path / "a.wav"), "rb")) == (1, 2, 44100, 16)
+
+
+def test_the_recording_s_strip_reads_lamps_coils_and_the_sound_s_place(tmp_path):
+    pytest.importorskip("PIL")
+    spec = importlib.util.spec_from_file_location("ktrvideo", os.path.join(RIG, "proof", "pad1948", "ktrvideo.py"))
+    kv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kv)
+    swap = kv.read_map(os.path.join(PACK, "preview_GunsNRoses-v03.03.map"))
+    assert swap["ls_hotrail_l"] == "ls_left_hot_rail" and swap["switch_drop_target"] == "switch_target_jam"
+    cpp = open(os.path.join(PACK, "kiss_the_ring.cpp"), encoding="utf-8").read()
+    names = [n for _h, items in kv.GROUPS for _l, n in items]
+    assert len(names) == len(set(names)) == 24 and all('"%s"' % n in cpp for n in names)   # all the code drives
+    (tmp_path / "jjpmodes.log").write_text(
+        "[jjpmodes 100.000] game type menu OPEN (both flipper buttons held a second): 1 game type(s)\n"
+        '[jjpmodes 108.000] "Kiss the Ring" STARTED (no clock: one ball left ends it)\n'
+        '[jjpmodes 108.100] "Kiss the Ring" code: lamp ls_gi 991212\n'
+        '[jjpmodes 108.200] "Kiss the Ring" code: lamp ls_left_hot_rail ff2020\n'
+        '[jjpmodes 109.000] "Kiss the Ring" code: lamp ls_left_hot_rail off\n'
+        '[jjpmodes 109.500] "Kiss the Ring" its code: PULSE coil_motor_shaker 100 ms (the game\'s own pulse is the most)\n'
+        '[jjpmodes 109.600] "Kiss the Ring" its code: coil_flash_bulb_topper NOT fired (the game is driving it)\n'
+        '[jjpmodes 200.000] "Kiss the Ring": its stage is off the screen\n')
+    log = kv.read_log(str(tmp_path / "jjpmodes.log"))
+    ran_as = {swap.get(n, n): n for n in names}
+    lamps, coils = kv.events(log, ran_as)
+    assert [(ran_as[n], rgb) for _t, n, rgb in lamps] == [("ls_gi", 0x991212), ("ls_hotrail_l", 0xff2020), ("ls_hotrail_l", None)]
+    assert [n for _t, n in coils] == ["coil_motor_shaker"]             # a coil the game refused is not shown
+    assert kv.window(log) == (97.5, 201.5)
+    (tmp_path / "sound.txt").write_text(
+        "# stream 20:00:00: format 1, 2 ch, 44100 Hz, 32 bit\n# wav /x/sound.1.wav\n# its 32-bit samples are floats\n"
+        + "".join("%.2f 0.0100 \n" % (1000 + k / 10.0) for k in range(100)))
+    assert kv.sound_at(str(tmp_path), 1004.0) == ("/x/sound.1.wav", 4.0)
+    assert kv.sound_at(str(tmp_path), 5000.0) == (None, 0.0)
+    base, boxes = kv.draw_strip(kv.GROUPS, (kv.ImageFont.load_default(), kv.ImageFont.load_default()))
+    assert base.size == (kv.W, kv.H) and set(boxes) == set(names) and max(b[2] for b in boxes.values()) <= kv.W

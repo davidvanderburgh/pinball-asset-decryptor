@@ -16,6 +16,10 @@ can say "880 Hz rose when the mode started, 330 Hz while it ran, gone after".
 
     jjpaudiocap.py --fifo /var/tmp/jjp_run/jjpe/temp/pad_audio.fifo --out cap.txt --tone 330 --tone 880
 
+--wav <prefix> also keeps what was played, still unheard: <prefix>.<n>.wav for the
+n-th stream, one 100 ms piece per line of --out (line k of a stream is k/10 s into
+its file).  A recording of a muted run gets its sound that way (PAD-1948).
+
 Root, on the WSL host.  Make the FIFO (mkfifo) before the game starts; every
 client that opens the default PCM (the game, a boot script's aplay) is a new
 WAV stream on it, so this reopens it at each end.  Stops on SIGTERM.
@@ -23,6 +27,7 @@ WAV stream on it, so this reopens it at each end.  Stops on SIGTERM.
 import argparse
 import math
 import os
+import signal
 import struct
 import sys
 import time
@@ -76,7 +81,45 @@ def decode(buf, tag, ch, bits):
     return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)]
 
 
-def run(fifo, out, tones, step=0.1):
+def floats(buf):
+    """Do these 32-bit samples read as floats?  Sound as floats sits within a few units of 0;
+    integer samples read as floats are huge, not numbers, or vanishingly small."""
+    vals = [v for v in struct.unpack("<%df" % (len(buf) // 4), buf[:len(buf) // 4 * 4]) if v != 0.0]
+    good = sum(1 for v in vals if 1e-10 < abs(v) <= 16.0)        # a NaN compares false
+    return bool(vals) and good >= 0.99 * len(vals)
+
+
+def wav_open(path, ch, rate):
+    """A 16-bit WAV being written; wav_close fills in its sizes."""
+    fh = open(path, "wb")
+    fh.write(b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, ch, rate, rate * ch * 2, ch * 2, 16)
+             + b"data" + bytes(4))
+    return fh
+
+
+def wav_close(fh):
+    size = fh.tell()
+    fh.seek(4)
+    fh.write(struct.pack("<I", size - 8))
+    fh.seek(40)
+    fh.write(struct.pack("<I", size - 44))
+    fh.close()
+
+
+def to_s16(buf, tag, bits):
+    """Interleaved frames as they came -> 16-bit little-endian."""
+    if bits == 16:
+        return buf[:len(buf) // 2 * 2]
+    n = len(buf) // 4
+    if tag == 3:
+        vals = [max(-32768, min(32767, int(v * 32767))) for v in struct.unpack("<%df" % n, buf[:n * 4])]
+    else:
+        vals = [v >> 16 for v in struct.unpack("<%di" % n, buf[:n * 4])]
+    return struct.pack("<%dh" % n, *vals)
+
+
+def run(fifo, out, tones, step=0.1, wav=None):
+    nstream = 0
     with open(out, "a", buffering=1) as log:
         while True:
             with open(fifo, "rb") as fh:
@@ -85,22 +128,47 @@ def run(fifo, out, tones, step=0.1):
                     continue
                 tag, ch, rate, bits = fmt
                 log.write("# stream %s: format %d, %d ch, %d Hz, %d bit\n" % (time.strftime("%H:%M:%S"), tag, ch, rate, bits))
-                chunk = int(rate * step) * ch * bits // 8
-                t_next = time.time()
-                while True:
-                    buf = fh.read(chunk)
-                    if not buf:
-                        break
-                    mono = decode(buf, tag, ch, bits)
-                    rms = math.sqrt(sum(x * x for x in mono) / len(mono)) if mono else 0.0
-                    lv = " ".join("%.4f" % goertzel(mono, rate, f) for f in tones)
-                    log.write("%.2f %.4f %s\n" % (time.time(), rms, lv))
-                    t_next += step
-                    delay = t_next - time.time()
-                    if delay > 0:
-                        time.sleep(delay)
-                    elif delay < -1:
-                        t_next = time.time()      # fell behind (a busy host): keep real time from here
+                keep = None
+                if wav and bits in (16, 32):
+                    nstream += 1
+                    keep = wav_open("%s.%d.wav" % (wav, nstream), ch, rate)
+                    log.write("# wav %s.%d.wav\n" % (wav, nstream))
+                try:
+                    stream(fh, log, tones, step, fmt, keep)
+                finally:
+                    if keep:
+                        wav_close(keep)
+
+
+def stream(fh, log, tones, step, fmt, keep):
+    """One stream, at its own byte rate: a line of `log` (and a piece of `keep`) per step."""
+    tag, ch, rate, bits = fmt
+    chunk = int(rate * step) * ch * bits // 8
+    t_next = time.time()
+    sure = not (tag == 1 and bits == 32)
+    while True:
+        buf = fh.read(chunk)
+        if not buf:
+            break
+        if not sure and any(buf):
+            # ALSA's file plugin heads float samples as plain PCM (PAD-1948: the game's mixer is
+            # float, and read as integers it measured and sounded like noise)
+            sure = True
+            if floats(buf):
+                tag = 3
+                log.write("# its 32-bit samples are floats\n")
+        if keep:
+            keep.write(to_s16(buf, tag, bits))
+        mono = decode(buf, tag, ch, bits)
+        rms = math.sqrt(sum(x * x for x in mono) / len(mono)) if mono else 0.0
+        lv = " ".join("%.4f" % goertzel(mono, rate, f) for f in tones)
+        log.write("%.2f %.4f %s\n" % (time.time(), rms, lv))
+        t_next += step
+        delay = t_next - time.time()
+        if delay > 0:
+            time.sleep(delay)
+        elif delay < -1:
+            t_next = time.time()      # fell behind (a busy host): keep real time from here
 
 
 def main(argv=None):
@@ -108,11 +176,17 @@ def main(argv=None):
     ap.add_argument("--fifo", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--tone", type=float, action="append", default=[])
+    ap.add_argument("--wav", help="keep each stream as <prefix>.<n>.wav (16-bit)")
     a = ap.parse_args(argv)
     if not os.path.exists(a.fifo):
         os.mkfifo(a.fifo)
+
+    def stop(*_):
+        raise KeyboardInterrupt        # so a kept WAV is closed whole
+
+    signal.signal(signal.SIGTERM, stop)
     try:
-        run(a.fifo, a.out, a.tone)
+        run(a.fifo, a.out, a.tone, wav=a.wav)
     except KeyboardInterrupt:
         pass
     return 0

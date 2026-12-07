@@ -52,5 +52,14 @@ sound as the mode's music with no file of ours, which is how the Godfather mode 
 
 To play it by hand, with its window and sound: `bash play.sh`.
 
+To record it: `bash record.sh` plays `steps.txt` hidden and muted and leaves
+`/var/tmp/pad1948/rec/kiss_the_ring.mp4` (103 s): the game's screen (ffmpeg on the hidden run's own X
+screen), its sound (audio.sh's capture and `jjpaudiocap.py --wav`: written to a file, never played) and,
+under the screen, a strip of the lamps and coils the mode's code drives (`JJP_MODS_TRACE_LAMPS=1` logs
+each lamp's colour as it changes; the strip is drawn by `ktrvideo.py`). On the run of 2026-12-06 the
+log had 3,096 lamp changes, 23 shaker pulses and 6 knocker pulses, every sound the code asked for was
+found, and the flash-bulb topper was refused each time because this game drives its own. The video
+shows JJP's art and plays its sound, so it is not kept here.
+
 Shots land in `/var/tmp/pad1948` (the menu, then `s0` to `s14`: the opening to the screen after). They show JJP's
 art, so none is kept here.

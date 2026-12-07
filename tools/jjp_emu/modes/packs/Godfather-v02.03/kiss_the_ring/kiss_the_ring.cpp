@@ -182,6 +182,18 @@ static void lamps()
     }
 }
 
+// The shaker: the game allows it one short pulse at a time, so a rumble is a run of them.
+static int rumble_left;
+static long rumble_at;
+static void rumble(int pulses) { rumble_left = pulses; rumble_at = 0; }
+static void rumbling()
+{
+    if (!rumble_left || jm_ms() < rumble_at) return;
+    jm_coil(COIL_SHAKER, 0);
+    rumble_left--;
+    rumble_at = jm_ms() + 300;
+}
+
 // ---- the screen ---------------------------------------------------------------
 static void say(const char *text)                  // the banner along the bottom
 {
@@ -304,6 +316,7 @@ static void start()
     fam = 0;
     don_hit_at = -10000;
     burst_until = ripple_at = shown_total_at = 0;
+    rumble_left = 0;
     for (unsigned i = 0; i < sizeof dead / sizeof *dead; i++) dead[i] = false;
     jm_panel(0);
     jm_layer(L_BG, "ktr_black.png", JM_HOLD);
@@ -317,6 +330,7 @@ static void start()
 static void tick()
 {
     long t = jm_ms() - phase_at;
+    rumbling();
     if (phase == OPENING) {
         if (cue == 0 && t >= 2300) {                       // the kiss on the Don's hand
             cue++;
@@ -386,7 +400,7 @@ static void tick()
         if (cue == 2 && t >= 8200) {                       // the count lands
             cue++;
             jm_coil(COIL_KNOCKER, 0);
-            jm_coil(COIL_SHAKER, 400);
+            rumble(3);
             burst(1500);
         }
         if (cue == 3 && t >= 9800) { cue++; jm_sound(SND_WELL_DONE); }
@@ -418,7 +432,7 @@ static int shot(const char *sw)
         cue = 0;
         jm_layer(L_FULL, "ktr_kiss.webm", JM_ONCE);        // the kiss
         jm_sound(SND_RING);
-        jm_coil(COIL_SHAKER, 600);
+        rumble(4);
         jm_coil(COIL_TOPPER, 0);
         burst(2500);
         jm_log("KISSED THE RING: %lld, mode total %lld", pay, jm_total());
@@ -435,7 +449,7 @@ static int shot(const char *sw)
             jm_score(DON_HIT_VALUE * (fam + 1));
             jm_sound(SND_DON_HIT);
             jm_layer(L_ACCENT, "ktr_pulse.webm", JM_ONCE);
-            jm_coil(COIL_SHAKER, 200);
+            rumble(1);
             burst(700);
             say("ONE MORE");
             jm_log("Don %s hit %d of %d", FAMILY[fam].name, don_hits, DON_HITS);
@@ -448,7 +462,7 @@ static int shot(const char *sw)
             jm_sound(SND_GUN);
             jm_sound(FAMILY[fam].bell);
             jm_sound(FAMILY[fam].down);
-            jm_coil(COIL_SHAKER, 500);
+            rumble(3);
             jm_coil(COIL_KNOCKER, 0);
             jm_coil(COIL_TOPPER, 0);
             burst(2200);

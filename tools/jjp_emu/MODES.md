@@ -305,7 +305,11 @@ their pane of the window, drawn over the game's screen, and `steps_music.txt` pl
 sounds as the mode's music (`music = se_*`). `play.sh` opens the same preview with its window
 and sound, to play by hand. The same rules are played through by a stand-in host in
 `tests/test_pad1948_kiss_the_ring.py`. On Godfather itself the mode is checked against the game's
-own names (`mkjjpmodes.py check`, 0 problems) and not yet run: that needs Godfather's key.
+own names (`mkjjpmodes.py check`, 0 problems) and not yet run: that needs Godfather's key. `record.sh` makes a video of the play-through from a hidden, muted
+run: the screen, the sound (captured to a file, never played) and a strip of the lamps and coils the
+code drives. A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200, which
+dropped six of the preview's narrator lines; the check now refuses a longer line). The shaker takes
+one short pulse at a time, so the mode's rumbles are runs of pulses 300 ms apart.
 
 ## Balls and coils (PAD-1353)
 

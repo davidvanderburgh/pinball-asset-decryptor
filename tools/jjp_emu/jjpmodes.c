@@ -187,6 +187,7 @@ static const struct { const char *word, *hook; } EVENTS[] = {
 #define MAX_SP 8                /* shot_points lines (PAD-1508) */
 #define MAX_ALSO 3              /* start_also lines */
 #define MAX_AT 8                /* sound_at lines */
+#define MAX_CFG_LINE 4096       /* a .mode / title.cfg line, with its newline */
 #define MAX_OWN 48              /* sound_files: sound files of the mode folder its code plays (PAD-1948) */
 #define LP_AUTO 0               /* lamp_pattern: blink at lamp_blink, solid when it is 0 (before PAD-1508) */
 #define LP_SOLID 1
@@ -529,7 +530,7 @@ static int read_kv(const char *path, void (*fn)(void *ctx, const char *k, char *
 {
     FILE *f = fopen(path, "r");
     if (!f) return 0;
-    char line[1200];
+    char line[MAX_CFG_LINE];                        /* mkjjpmodes.py refuses a longer line (PAD-1948: a cut-off sound_files) */
     while (fgets(line, sizeof line, f)) {
         char *s = trim(line);
         if (!*s || *s == '#' || *s == ';') continue;
@@ -565,7 +566,7 @@ static int is_digits(const char *p)
 
 static void apply_kv(pm_t *m, const char *k, char *v)
 {
-    char buf[1024]; snprintf(buf, sizeof buf, "%s", v);
+    char buf[MAX_CFG_LINE]; snprintf(buf, sizeof buf, "%s", v);
     if (!strcmp(k, "name")) snprintf(m->name, sizeof m->name, "%s", v);
     else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
     else if (!strcmp(k, "start")) m->nstart = parse_switches(buf, m->start_sw);
@@ -900,7 +901,7 @@ static void apply_stock_kv(st_t *s, const char *k, char *v)
     else if (!strcmp(k, "shots_add")) {
         /* switch:shot pairs.  The switch is wrapped at install with the rest,
          * so it is registered now; the shot is named once the table is read. */
-        char buf[1024]; snprintf(buf, sizeof buf, "%s", v);
+        char buf[MAX_CFG_LINE]; snprintf(buf, sizeof buf, "%s", v);
         for (char *t = strtok(buf, " ,\t"); t && s->nadd < MAX_LIST; t = strtok(NULL, " ,\t")) {
             char *colon = strchr(t, ':');
             if (!colon || colon == t || !colon[1]) { lg("%s: shots_add wants switch:shot, not %s", s->file, t); continue; }
@@ -3983,7 +3984,10 @@ JMAPI int jm_lamp(const char *name, unsigned rgb, int blink)
     if (!o || !lamp_like(o)) { lg("\"%s\" code: no lamp called %s in this game", m->name, name ? name : "(null)"); return 0; }
     int i = 0;
     while (i < m->ncl && m->cl[i].o != o) i++;
-    if (i == m->ncl) { if (m->ncl >= MAX_LIST) { lg("\"%s\" code: more than %d lamps lit", m->name, MAX_LIST); return 0; } m->ncl++; }
+    if (i == m->ncl) { if (m->ncl >= MAX_LIST) { lg("\"%s\" code: more than %d lamps lit", m->name, MAX_LIST); return 0; } m->ncl++; m->cl[i].o = NULL; }
+    if (lamp_trace < 0) lamp_trace = getenv("JJP_MODS_TRACE_LAMPS") != NULL;
+    if (lamp_trace && (m->cl[i].o != o || m->cl[i].rgb != (rgb & 0xffffff)))     /* a recording's lamp strip (PAD-1948) */
+        lg("\"%s\" code: lamp %s %06x", m->name, name, rgb & 0xffffff);
     m->cl[i].o = o; m->cl[i].rgb = rgb & 0xffffff; m->cl[i].blink = blink < 0 ? 0 : blink;
     return 1;
 }
@@ -3993,6 +3997,7 @@ JMAPI void jm_lamp_off(const char *name)
     void *o = m ? sym(name) : NULL;
     for (int i = 0; o && i < m->ncl; i++)
         if (m->cl[i].o == o) {
+            if (lamp_trace > 0) lg("\"%s\" code: lamp %s off", m->name, name);
             if (our_lb) lamp_give_back(o);
             m->cl[i] = m->cl[--m->ncl];
             return;

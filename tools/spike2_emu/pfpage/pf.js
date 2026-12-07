@@ -1547,7 +1547,9 @@ function startMain() {
       const on = d[0] > 0;
       pill.textContent = on ? "SHAKING" : "IDLE";
       box.classList.toggle("on", on);
-      now.textContent = on
+      // a board that only switches it (JJP, PAD-1956) sends -1: no time left to tell
+      now.textContent = on && d[1] < 0 ? `running  ${(d[2] / 1000).toFixed(1)} s`
+        : on
         ? `${d[0]}/255 (${Math.round(d[0] * 100 / 255)}%)  ${(d[1] / 1000).toFixed(1)} s left of ${(d[2] / 1000).toFixed(1)} s`
         : "motor off";
       note.textContent = d[3]

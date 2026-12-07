@@ -41,6 +41,9 @@ class FakeShm:
     def idle(self):
         self.closed.clear()
 
+    def out_frame(self, board):
+        return bytes(getattr(self, "frame", b"")).ljust(jjppf.jjpsw.FRAME_LEN, b"\0")
+
     def out_rise(self, board, fb, bitno):
         return self.rise.get((board, fb, bitno), 0)
 
@@ -321,3 +324,52 @@ def test_the_page_shows_a_photo_as_it_is_and_forwards_the_quote_key():
     assert 'V.look === "drawing" || V.photo' in js
     assert "if (lookBox && !V.photo)" in js
     assert "|Quote|" in js
+
+
+def _godfather(tmp_path):
+    """The fixture's game with Godfather's Action button and shaker motor."""
+    d = json.loads(json.dumps(DEVICES))
+    d["switches"].append(sw("dswitch_action_button", "Action Button", 3, 0x10))
+    d["coils"].append({"symbol": "coil_motor_shaker", "name": "Shaker Motor",
+                       "frame_byte": 9, "frame_bit": 0x01, "pulse_ms": 0})
+    clock = Clock()
+    a = jjppf.App(d, FakeShm(), pf_png=png(tmp_path), clock=clock,
+                  game_pid_file=str(tmp_path / "no.pid"))
+    a.clock_ = clock
+    return a
+
+
+def test_space_presses_the_action_button_and_f_plunges(tmp_path):
+    # PAD-1956: "i need the action button mapped here as well (and make sure
+    # it's spacebar for the keyboard shortcut)"
+    a = _godfather(tmp_path)
+    assert a.api("key", ["Space", " ", True])
+    assert a.shm.get_switch(3, 0x10)
+    assert a.codes["KeyF"] == ("ball", "plunge")
+    spec = a.state("main")["panel"]["spec"]
+    assert spec["trough_keys"].startswith("F = plunge")
+    assert any(r["label"] == "Action" and r["keys"] == "Space" for r in spec["rows"])
+
+
+def test_a_title_without_an_action_button_keeps_space_for_plunge(app):
+    assert app.codes["Space"] == ("ball", "plunge")
+    assert app.state("main")["panel"]["spec"]["trough_keys"].startswith("Space = plunge")
+
+
+def test_the_shaker_panel_follows_the_motor(tmp_path):
+    a = _godfather(tmp_path)
+    assert a.state("main")["view"]["shaker"] == {"addr": "coil_motor_shaker"}
+    a.tick_shaker(now=10.0)
+    assert a._shaker_dyn(now=10.0)[:4] == [0, -1, 0, 0]
+    a.shm.frame = bytearray(jjppf.jjpsw.FRAME_LEN)
+    a.shm.frame[9] = 0x01
+    a.tick_shaker(now=11.0)
+    assert a._shaker_dyn(now=12.5)[:4] == [255, -1, 1500, 1]
+    a.shm.frame[9] = 0
+    a.tick_shaker(now=13.0)
+    assert a._shaker_dyn(now=13.0)[:4] == [0, -1, 0, 1]
+
+
+def test_no_shaker_no_panel(app):
+    assert "shaker" not in app.state("main")["view"]
+

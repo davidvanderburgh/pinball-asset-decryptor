@@ -79,7 +79,7 @@ CODES = {"1": ("Digit1",), "5": ("Digit5",), "a": ("KeyA",), "d": ("KeyD",),
          "Up": ("ArrowUp",), "Down": ("ArrowDown",), "apostrophe": ("Quote",),
          "Return": ("Enter",), "KP_Enter": ("NumpadEnter",), "equal": ("Equal", "NumpadAdd"),
          "minus": ("Minus", "NumpadSubtract"), "BackSpace": ("Backspace",),
-         "Escape": ("Escape",), "space": ("Space",)}
+         "Escape": ("Escape",), "space": ("Space",), "f": ("KeyF",)}
 
 #: The four menu buttons inside the coin door: JJP switch, then the look the
 #: Stern panel gives the same button (appf.SERVICE).
@@ -252,6 +252,13 @@ class App:
         self._led_pages = {}
         self._led_buf = b""
         self.coils = jjpsw.drawable_coils(devices.get("coils"))
+        # PAD-1956: the cabinet's shaker motor, for the page's SHAKER panel.
+        # It has no place on the playfield, so drawable_coils leaves it out.
+        self.shaker = next((c for c in devices.get("coils") or []
+                            if "shaker" in (c.get("symbol") or "").lower()
+                            and c.get("frame_byte") is not None and c.get("frame_bit")
+                            and c["frame_byte"] < jjpsw.FRAME_LEN), None)
+        self._shk_on, self._shk_n, self._shk_last = None, 0, ""
         self._coil_rise, self._coil_fires, self._coil_flash = {}, {}, {}
 
         # the cabinet keys, the menu buttons, the coin door
@@ -377,6 +384,28 @@ class App:
             elif self._coil_flash.get(i):
                 self._coil_flash[i] -= 1
 
+    def tick_shaker(self, now=None):
+        c = self.shaker
+        if c is None:
+            return
+        now = time.monotonic() if now is None else now
+        on = bool(self.shm.out_frame(jjpsw.BOARD_IO)[c["frame_byte"]] & c["frame_bit"])
+        if on and self._shk_on is None:
+            self._shk_on = now
+            self._shk_n += 1
+            self._shk_last = time.strftime("%H:%M:%S")
+        elif not on:
+            self._shk_on = None
+
+    def _shaker_dyn(self, now=None):
+        """[power, ms left, ms on, shakes this run, last] for the SHAKER panel.
+        The JJP board switches the motor on and off: power is full or none, and
+        how long a shake will last is not known (-1)."""
+        now = time.monotonic() if now is None else now
+        on = self._shk_on is not None
+        return [255 if on else 0, -1, int((now - self._shk_on) * 1000) if on else 0,
+                self._shk_n, self._shk_last]
+
     # ---- the snapshot ---------------------------------------------------------
     def _audio(self):
         if not self.audio_ctl:
@@ -461,7 +490,8 @@ class App:
                     for k, look in self.svc],
             "clear": None,
             "door": "C" if self.door else None,
-            "trough_keys": "Space = plunge   D = drain",
+            "trough_keys": "%s = plunge   D = drain" % jjpsw.ball_key_label(
+                self.keybindings, "plunge"),
             "balls": {"pos": [str(i + 1) for i in range(len(flags))]} if flags else None,
             "disc": None}
 
@@ -513,6 +543,8 @@ class App:
                  "switches": [[sid(k), s["x"], s["y"], sid(k)] for k, s in sorted(self.switches.items())
                               if s.get("x") is not None and s.get("y") is not None],
                  "trough": None, "info": self._info()}
+            if self.shaker is not None:
+                v["shaker"] = {"addr": self.shaker.get("symbol") or "shaker"}
             cab = self._cab_spec()
             if cab:
                 v["cab"] = cab
@@ -528,6 +560,8 @@ class App:
         if not self.field:
             return {"grid": {}, "sw": self._sw_dyn()}
         d = {"fx": self._fx(), "coil": self._coil_dyn(), "sw": self._sw_dyn()}
+        if self.shaker is not None:
+            d["shaker"] = self._shaker_dyn()
         if self.cab:
             d["cab"] = self._cab_dyn()
         return d
@@ -793,7 +827,10 @@ class App:
                 f[name] = d
             self._sent[name] = cur
         for name, val in (("panel", self._panel_dyn()), ("status", self._status()),
-                          ("live", self._live())):
+                          ("live", self._live()),
+                          ("shaker", self._shaker_dyn() if self.shaker is not None else None)):
+            if val is None:
+                continue
             if self._sent.get(name) != val:
                 f[name] = val
                 self._sent[name] = val
@@ -808,6 +845,7 @@ class App:
         with self.lock:
             if self.field:
                 self.tick_coils()
+            self.tick_shaker()
             if self.feeder is not None:
                 self.feeder.poll()
                 self.latched = {k for k in self.latched if self._closed(k)}

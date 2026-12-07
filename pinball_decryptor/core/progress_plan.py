@@ -433,8 +433,10 @@ class PhaseAdapter:
         if self.plan.index < 0 or self._step_t0 is None or len(self._ranges.get(self.plan.index, ())) <= 2:
             return
         spent = self.plan._clock() - self._step_t0
-        if spent >= 1.0:
-            end = self._first_end if self._first_end is not None else self.plan._clock()
+        # the first job ends at its last count: a second job may only name its items while the count stands still
+        # (the Stern textures and Radium pictures after the pictures), so the step's end is not the first job's
+        end = self._first_end if self._first_end is not None else self._count_t
+        if spent >= 1.0 and end is not None:
             self.plan._took[self._first_key()] = round(min(1.0, max(0.0, (end - self._step_t0) / spent)), 3)
         self._step_t0 = None
 

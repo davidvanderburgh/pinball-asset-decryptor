@@ -396,6 +396,26 @@ def test_the_first_jobs_share_of_a_step_is_learned(tmp_path):
     assert 0.2 < times.seconds("k")["1.first"] < 0.35   # 10 s of sounds in a 40 s step
 
 
+def test_a_second_job_that_only_talks_still_leaves_the_first_its_share(tmp_path):
+    """On a real Extract "Extract images" counts its pictures (13-15 of the old bar) in 2 s, then names 897 textures
+    and 194 Radium pictures for 40 s with the count standing at 15: the first job is the 2 s, not the step."""
+    times = PP.StepTimes(str(tmp_path / "t.json"))
+    clock = Clock()
+    plan = PP.ProgressPlan("k", [("0", "Extract images", 1)], lambda *a: None, times=times, clock=clock)
+    ad = PP.PhaseAdapter(plan, watch=False, ranges={0: (0.13, 0.15, 0.3)})
+    ad.phase(0)
+    for i in (13, 14, 15):
+        clock.t += 1
+        ad.progress(i, 100, "Extracting image")
+    for n in range(40):
+        clock.t += 1
+        ad.progress(15, 100, "Texture %d/897" % n)
+        ad.check_quiet()
+    ad.stop()
+    plan.finish(record=True)
+    assert times.seconds("k")["0.first"] < 0.1
+
+
 def test_a_failed_run_keeps_no_first_job_share(tmp_path):
     times = PP.StepTimes(str(tmp_path / "t.json"))
     clock = Clock()

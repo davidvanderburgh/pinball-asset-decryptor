@@ -272,8 +272,9 @@
         6
       ],
       "name": "PIZZA MAGNET",
-      "callback": null,
-      "dof": null
+      "callback": "PadPizzaMagnet",
+      "dof": null,
+      "_": "the magnet under the pizza disc: the game holds it (255 for 1200 ms, then 128) to keep balls on the spinning disc in its pizza features (PAD-420); PadPizzaMagnet switches a cvpmMagnet on PizzaTrigger and keeps the balls it holds off the turntable (PAD-1950)"
     },
     "9": {
       "coil": [
@@ -1166,13 +1167,13 @@
     "coils_without_object": [
       "VAN DOOR 9/7",
       "VAN DIVERTER 9/8",
-      "PIZZA MAGNET 9/6",
       "UP POST 9/1",
       "GLIDER DIVERTER SERVO 9/0",
       "UPPER LEFT FLIPPER 8/6 (LeftFlipper1 follows the LEFT FLIPPER coil, as the table had it)"
     ]
   },
   "repatch": [
+    {"absent": "' PAD: the pizza disc's magnet holds balls while the game holds PIZZA MAGNET", "why": "balls roll straight off the pizza disc when the game turns its magnet on", "since": "PAD-1950: the pizza disc's magnet holds balls on the spinning disc"},
     {"absent": "' PAD: the ramp signs' clear domes flash for Training", "why": "the ramp signs' domes stay dark through Training modes", "since": "PAD-1914: the ramp signs' domes flash for Training (and the LE's Glider)"},
     {"absent": "' PAD: each turtle's square on the sign lights from its own LED", "why": "the turtle sign never lights the turtle being picked, only a small glow over Leonardo", "since": "PAD-1870: each turtle's square on the sign lights"},
     {"absent": "' PAD: closing the table stops the game, its backglass and DOF", "why": "closing it leaves the cabinet's DOF lights on as the game left them, even with Visual Pinball closed", "since": "PAD-1489: closing the table stops the game, its backglass and DOF"},

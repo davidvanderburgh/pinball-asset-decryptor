@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 6        /* 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 7        /* 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -52,7 +52,7 @@ struct jm_mode {
     void (*start)(void);                  /* it has just started (its form's start sound, multiball... done) */
     int (*shot)(const char *sw);          /* any switch hit while it runs: JM_TAKEN or JM_GO_ON */
     void (*scored)(const char *sw);       /* after the form scored one of its scoring shots */
-    void (*tick)(void);                   /* ten times a second while it runs (not while paused) */
+    void (*tick)(void);                   /* ten times a second while it runs (not while paused); jm_tick_rate changes it */
     void (*end)(const char *why);         /* it is over: "time", "completion", "its code", "ball end"... */
     void (*idle)(const char *sw);         /* any switch hit in a game while it is NOT running: jm_start() starts it */
     /* API 2 (PAD-1512): one of the GAME's modes or multiballs started (1) or ended (0), with a ball
@@ -89,6 +89,29 @@ void jm_game_sounds(const char *which); /* the game's own sounds heard from now 
 int jm_hold_ball(int on);               /* 1: no ball moves (every kick the game asks for waits, the launch button does
                                            nothing, the ball search waits); 0: the ball goes on.  hold_ball = yes holds it
                                            from the start; its end lets go.  Serve a code multiball after letting go. */
+/* -- light shows (API 7, PAD-1973) ---------------------------------------------
+ * The runtime puts the mode's lamps about 125 times a second, so fades and
+ * strip effects run smoothly on their own: the code only says what to show
+ * next.  Up to 512 lamps of its own, and 16 strips of up to 160 lamps. */
+int jm_lamp_fade(const char *name, unsigned rgb, int ms);   /* from the colour it shows now to rgb over ms (0x000000: fade out) */
+int jm_lamp_fitted(const char *name);   /* 1: the lamp is on this machine.  0: no such lamp, or not on this model
+                                           (Godfather's Collector's Edition topper on a Limited Edition) */
+int jm_tick_rate(int per_second);       /* tick() this many times a second, 1 to 60 (10 at each start); returns the rate set */
+#define JM_FX_DARK    0   /* every lamp off (the strip keeps them from the game) */
+#define JM_FX_FILL    1   /* every lamp rgb, faded from what it showed over ms */
+#define JM_FX_CHASE   2   /* size lamps of rgb, tail fading to rgb2, run first to last once every ms */
+#define JM_FX_WAVE    3   /* a smooth wave between rgb and rgb2, size lamps long, rolls one length every ms */
+#define JM_FX_RISE    4   /* rgb fills from the first lamp to the last over ms, then stays (the rest rgb2) */
+#define JM_FX_DRAIN   5   /* lit rgb, goes out to rgb2 from the last lamp to the first over ms */
+#define JM_FX_BREATHE 6   /* the whole strip glows from rgb2 to rgb and back once every ms */
+#define JM_FX_SPARKLE 7   /* lamps of rgb flash rgb2 at random, about size at a time, each fading over ms */
+#define JM_FX_BANDS   8   /* blocks of size lamps, rgb and rgb2 by turns, slide one pair of blocks every ms */
+int jm_strip(int strip, const char *pattern, int first, int last);   /* strip 0-15: "lp_l_rail_%02d", 1, 62 (or a single lamp
+                                           or group name); last < first runs it backwards.  Lamps not on this machine are
+                                           left out.  Returns how many it has (0: none here - light something else) */
+int jm_strip_add(int strip, const char *name);   /* one more lamp at its end (1: added) */
+void jm_strip_fx(int strip, int fx, unsigned rgb, unsigned rgb2, int ms, int size);   /* its effect from now on, faded in */
+void jm_strip_off(int strip);           /* its lamps back to the game */
 /* -- the game's own modes, this game (PAD-1512) -------------------------------- */
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */

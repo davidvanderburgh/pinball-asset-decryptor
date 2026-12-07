@@ -6,7 +6,7 @@ it can load and at least play one or two balls").
     python scripts/vpx_play_each.py [--only word,...] [--balls 2] [--this-kit]
         [--out report.json] [--wait-attach 150] [--wait-ball 150] [--list]
 
-Each table is opened as the tab's Play opens it (VPinballX64.exe -play), the
+Each table is opened as the tab's Play opens it (VPinballX64.exe -play, or 10.9's BGFX or OpenGL build), the
 game behind it starts through PAD.Controller, and the run is judged from the
 desktop and the controller's log: no error dialog from Visual Pinball (a
 script error, the patch's "Can't load / Can't start"), the controller
@@ -42,6 +42,10 @@ sys.path.insert(0, KIT)
 
 import padcontroller  # noqa: E402
 import padlaunch  # noqa: E402
+import vpxsetup  # noqa: E402
+
+# PAD-1964: the exe Play starts (10.9 ships BGFX and OpenGL builds instead)
+VPX_IMAGE = "VPinballX64.exe"
 import padvpx  # noqa: E402
 import vpxsetup  # noqa: E402
 
@@ -93,14 +97,14 @@ def dialog_text(hwnd):
 
 def vpx_pids():
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq VPinballX64.exe", "/FO", "CSV", "/NH"],
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq " + VPX_IMAGE, "/FO", "CSV", "/NH"],
                              capture_output=True, text=True, timeout=30).stdout
     except Exception:                                       # noqa: BLE001
         return []
     pids = []
     for line in out.splitlines():
         cells = [c.strip('"') for c in line.split('","')]
-        if len(cells) > 1 and cells[0].lower() == "vpinballx64.exe":
+        if len(cells) > 1 and cells[0].lower() == VPX_IMAGE.lower():
             try:
                 pids.append(int(cells[1]))
             except ValueError:
@@ -344,7 +348,10 @@ def play_one(vpx, tables_dir, name, balls, wait_attach, wait_ball):
     mark = log_size(log)
     t0 = time.monotonic()
     print("\n== %s (%s, %s)" % (name, title or "no title", platform), flush=True)
-    proc = subprocess.Popen([os.path.join(vpx, "VPinballX64.exe"), "-play", path], cwd=vpx)
+    global VPX_IMAGE
+    exe = vpxsetup.vpx_exe(vpx)
+    VPX_IMAGE = os.path.basename(exe)
+    proc = subprocess.Popen([exe, "-play", path], cwd=vpx)
     pids = {proc.pid}
     attached = False
     try:
@@ -463,7 +470,7 @@ def play_one(vpx, tables_dir, name, balls, wait_attach, wait_ball):
         while time.monotonic() < end and vpx_pids():
             time.sleep(1)
         if vpx_pids():
-            subprocess.run(["taskkill", "/F", "/IM", "VPinballX64.exe"], capture_output=True, timeout=30)
+            subprocess.run(["taskkill", "/F", "/IM", VPX_IMAGE], capture_output=True, timeout=30)
             rec.setdefault("notes", []).append("Visual Pinball had to be killed")
             time.sleep(2)
             kill_stale_controllers()

@@ -396,8 +396,24 @@ def copy_backglass(table_path, out_vpx):
     return None
 
 
-def vpx_ini_path():
-    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "VPinballX", "VPinballX.ini")
+def vpx_ini_path(version=None, folder=None):
+    """Visual Pinball's ini for the player *version* in *folder*. 10.8 keeps
+    it in APPDATA/VPinballX. 10.9 (PAD-1964) keeps one per minor version, in
+    APPDATA/VPinballX/10.9, or beside its exe when its legacy layout is on
+    (an ini there whose [Version] names 10.9). Until 10.9 has run once its
+    folder is not there: the shared ini then, which 10.9 copies into its own
+    on its first start (making the folder here would stop that copy)."""
+    base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "VPinballX")
+    if version and tuple(version[:2]) >= (10, 9):
+        if folder:
+            beside = os.path.join(folder, "VPinballX.ini")
+            said = re.findall(r"\d+", vpx_ini_get("Version", beside).get("vpinball", ""))
+            if said[:2] == [str(v) for v in version[:2]]:
+                return beside
+        own = os.path.join(base, "%d.%d" % tuple(version[:2]))
+        if os.path.isdir(own):
+            return os.path.join(own, "VPinballX.ini")
+    return os.path.join(base, "VPinballX.ini")
 
 
 def vpx_ini_get(section="Player", path=None):

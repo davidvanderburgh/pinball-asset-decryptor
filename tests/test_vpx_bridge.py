@@ -4823,7 +4823,7 @@ def test_setup_layout_writes_the_kit_and_the_ini_and_reads_back(tmp_path, monkey
     monkeypatch.setattr(pl, "KIT", str(tmp_path / "kit.json"))
     ini = tmp_path / "VPinballX.ini"
     ini.write_text("[Player]\nFullScreen = 1\nWidth = 1920\n[Editor]\nX = 1\n", encoding="utf-8")
-    monkeypatch.setattr(pv, "vpx_ini_path", lambda: str(ini))
+    monkeypatch.setattr(pv, "vpx_ini_path", lambda *a, **k: str(ini))
     # PAD-811: a layout also saves the game display; never the real one
     pd = pytest.importorskip("padisplay")
     conf = str(tmp_path / "display.conf")
@@ -4861,7 +4861,7 @@ def test_setup_always_on_top_is_a_choice_layouts_keep(tmp_path, monkeypatch):
     pv = pytest.importorskip("padvpx")
     pd = pytest.importorskip("padisplay")
     monkeypatch.setattr(pl, "KIT", str(tmp_path / "kit.json"))
-    monkeypatch.setattr(pv, "vpx_ini_set", lambda kv: None)
+    monkeypatch.setattr(pv, "vpx_ini_set", lambda kv, **k: None)
     monkeypatch.setattr(pd, "CONF", str(tmp_path / "display.conf"))
     monkeypatch.setattr(pd, "monitors", lambda: [
         {"n": 1, "x": 0, "y": 0, "w": 3840, "h": 2160, "primary": True}])
@@ -4989,7 +4989,7 @@ def test_setup_finds_visual_pinball_from_the_kit_first(tmp_path, monkeypatch):
     assert vs.find_vpx() == "" and vs.vpx_tables_dir() == ""
     mine = tmp_path / "vp"
     mine.mkdir()
-    assert vs.set_vpx(str(mine)).startswith("There is no VPinballX64.exe")
+    assert vs.set_vpx(str(mine)).startswith("There is no Visual Pinball in")
     (mine / "VPinballX64.exe").write_bytes(b"x")
     assert vs.set_vpx(str(mine)) == "ok" and vs.find_vpx() == str(mine)
     assert vs.vpx_tables_dir() == os.path.join(str(mine), "tables")
@@ -5022,6 +5022,89 @@ def test_visual_pinball_version_is_read_from_the_exe(tmp_path):
     shutil.copyfile(sys.executable, str(tmp_path / "VPinballX64.exe"))
     got = vs.vpx_version(str(tmp_path))
     assert got and got[:2] == tuple(sys.version_info[:2])
+
+
+def test_visual_pinball_10_9_builds_are_found_and_started(tmp_path, monkeypatch):
+    """PAD-1964: 10.9 ships its BGFX, OpenGL and DirectX players as separate
+    downloads, and BGFX is its default, so a 10.9 folder often has no
+    VPinballX64.exe: the tab said Visual Pinball was not found and Play could
+    not start it. Any of the three is found now; a 10.8 folder still starts
+    VPinballX64.exe, and 10.9 its BGFX build (else OpenGL) over DirectX."""
+    vs = pytest.importorskip("vpxsetup")
+    pl = pytest.importorskip("padlaunch")
+    monkeypatch.setattr(pl, "KIT", str(tmp_path / "kit.json"))
+    vers = {}
+    monkeypatch.setattr(vs, "exe_version", lambda exe: vers.get(os.path.basename(exe)))
+    vp = tmp_path / "vp109"
+    vp.mkdir()
+    assert vs.vpx_exe(str(vp)) == "" and vs.vpx_build(str(vp)) == ""
+    (vp / "VPinballX_BGFX64.exe").write_bytes(b"x")
+    vers["VPinballX_BGFX64.exe"] = (10, 9, 0)
+    assert vs.set_vpx(str(vp)) == "ok" and vs.find_vpx() == str(vp)
+    assert vs.vpx_exe(str(vp)) == str(vp / "VPinballX_BGFX64.exe") and vs.vpx_build(str(vp)) == "BGFX"
+    assert vs.vpx_version(str(vp)) == (10, 9, 0)
+    (vp / "VPinballX64.exe").write_bytes(b"x")                 # 10.9's DirectX build beside it
+    vers["VPinballX64.exe"] = (10, 9, 0)
+    assert vs.vpx_build(str(vp)) == "BGFX"
+    vers["VPinballX64.exe"] = (10, 8, 1)                       # 10.8.1: as before
+    assert vs.vpx_build(str(vp)) == "DirectX"
+    gl = tmp_path / "gl"
+    gl.mkdir()
+    (gl / "VPinballX_GL64.exe").write_bytes(b"x")
+    assert vs.vpx_build(str(gl)) == "OpenGL"
+    # Play starts that build
+    vers["VPinballX64.exe"] = (10, 9, 0)
+    (vp / "tables").mkdir()
+    (vp / "tables" / "Foo (PAD).vpx").write_bytes(b"x")
+    monkeypatch.setattr(pl, "distro", lambda: "PAD-Runtime")
+    monkeypatch.setattr(pl, "no_linux", lambda d=None: "")
+    monkeypatch.setattr(vs, "refresh_system_script", lambda t: False)
+    opened = []
+    monkeypatch.setattr(vs.subprocess, "Popen", lambda *a, **k: opened.append(a[0]))
+    assert vs.open_table("Foo (PAD).vpx") == "ok"
+    assert opened == [[str(vp / "VPinballX_BGFX64.exe"), "-play", str(vp / "tables" / "Foo (PAD).vpx")]]
+    # 10.9 reads controllers through SDL: no DirectX runtime needed
+    monkeypatch.setattr(vs.sys, "platform", "win32")
+    (tmp_path / "win" / "System32").mkdir(parents=True)          # no xinput1_3.dll there
+    monkeypatch.setenv("SystemRoot", str(tmp_path / "win"))
+    assert vs.missing_directx(str(vp)) == ""
+    assert vs.missing_directx(str(gl)) == vs.NO_DIRECTX          # version unknown: checked as before
+    # the tab names the build
+    monkeypatch.setattr(vs, "controller_registered", lambda: False)
+    got = vs.state()
+    assert (got["vpx_version"], got["vpx_build"]) == ("10.9.0", "BGFX")
+
+
+def test_visual_pinball_10_9_settings_go_to_its_own_ini(tmp_path, monkeypatch):
+    """PAD-1964: 10.9 keeps its settings in APPDATA/VPinballX/10.9, or
+    beside its exe in its legacy layout. The tab's layout and borderless
+    switches write there; before 10.9 has made that folder, the shared ini
+    (10.9 copies it on its first start, so PAD must not make the folder)."""
+    vs = pytest.importorskip("vpxsetup")
+    pv = pytest.importorskip("padvpx")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "ad"))
+    base = tmp_path / "ad" / "VPinballX"
+    shared = str(base / "VPinballX.ini")
+    vp = tmp_path / "vp"
+    vp.mkdir()
+    assert pv.vpx_ini_path() == shared
+    assert pv.vpx_ini_path((10, 8, 1), str(vp)) == shared
+    assert pv.vpx_ini_path((10, 9, 0), str(vp)) == shared       # not run yet
+    assert not (base / "10.9").exists()
+    (base / "10.9").mkdir(parents=True)
+    assert pv.vpx_ini_path((10, 9, 0), str(vp)) == str(base / "10.9" / "VPinballX.ini")
+    assert pv.vpx_ini_path((10, 8, 0), str(vp)) == shared
+    (vp / "VPinballX.ini").write_text("[Version]\nVPinball = 10.8.1.5436\n", encoding="utf-8")
+    assert pv.vpx_ini_path((10, 9, 0), str(vp)) == str(base / "10.9" / "VPinballX.ini")
+    (vp / "VPinballX.ini").write_text("[Version]\nVPinball = 10.9.0.7263\n", encoding="utf-8")
+    assert pv.vpx_ini_path((10, 9, 0), str(vp)) == str(vp / "VPinballX.ini")   # legacy layout
+    # the borderless switch writes the 10.9 ini, not the shared one
+    (vp / "VPinballX.ini").unlink()
+    monkeypatch.setattr(vs, "find_vpx", lambda: str(vp))
+    monkeypatch.setattr(vs, "vpx_version", lambda folder: (10, 9, 0))
+    assert vs.set_borderless() == {"result": "ok", "vpx_fullscreen": False}
+    assert pv.vpx_ini_get("Player", str(base / "10.9" / "VPinballX.ini"))["playfieldfullscreen"] == "1"
+    assert not os.path.exists(shared)
 
 
 def test_setup_answers_the_app_in_one_json_line(tmp_path, monkeypatch, capsys):
@@ -9990,7 +10073,7 @@ def test_the_tab_spots_true_fullscreen_and_switches_it_to_a_borderless_window(tm
     vs = pytest.importorskip("vpxsetup")
     pv = pytest.importorskip("padvpx")
     ini = tmp_path / "VPinballX.ini"
-    monkeypatch.setattr(pv, "vpx_ini_path", lambda: str(ini))
+    monkeypatch.setattr(pv, "vpx_ini_path", lambda *a, **k: str(ini))
     v80, v81 = (10, 8, 0), (10, 8, 1)
     assert vs.vpx_true_fullscreen(v80) is True                  # no ini yet: 10.8.0's default
     ini.write_text("[Player]\nDisplay = 0\n[Editor]\nFullScreen = 0\n", encoding="utf-8")

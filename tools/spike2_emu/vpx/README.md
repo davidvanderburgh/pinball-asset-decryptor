@@ -320,6 +320,39 @@ A load in VPX itself is David's to run, when he asks for one.
   died after its first use (the flipper stayed up, Start never released).
   `PadController._dynamic_` returns `tuple(args)` for every put.
 
+## Visual Pinball 10.9 (PAD-1964)
+
+The same "(PAD)" tables open in 10.8 and 10.9: there is no second patch.
+What 10.9 changed is around the player, and the tab follows it:
+
+* **Its builds are separate downloads**, and BGFX is the default, so a 10.9
+  folder often has no `VPinballX64.exe`. `vpxsetup.vpx_exe` finds
+  `VPinballX64.exe`, `VPinballX_BGFX64.exe` or `VPinballX_GL64.exe`; from
+  10.9 on it starts BGFX (else OpenGL) over DirectX, which 10.9 deprecates.
+  A 10.8 folder starts `VPinballX64.exe` as it always did. The tab shows the
+  build after the version.
+* **Its ini is its own**: `%APPDATA%\VPinballX\10.9\VPinballX.ini`, or beside
+  the exe in its legacy layout (an ini there whose `[Version]` names 10.9).
+  `padvpx.vpx_ini_path(version, folder)` picks it. Until 10.9 has run once
+  that folder is missing and the shared ini is written: 10.9 copies the
+  newest settings it finds into its own folder on its first start, and PAD
+  making the folder first would stop that copy.
+* **No DirectX runtime**: 10.9 reads controllers through SDL, so Play's
+  XINPUT1_3.dll check is skipped for it.
+* Unchanged: the window title ("Visual Pinball Player"), `-play`, the
+  `PlayfieldFullScreen` keys, the script search (the table's folder, then the
+  player's `scripts`), core.vbs's names PADSPIKE2.vbs uses, and the table
+  MAC. 10.9 refuses a table whose MAC is wrong; `vpxfile.write_patched`
+  writes a right one, and every patched table loaded with no hash error.
+
+Proof (2026-12-07): the 16 "(PAD)" tables from the card library, patched
+once, each run headless in WSL on the 10.8.1 and 10.9.0 (build 7263) Linux
+players against a stand-in controller that counts the game's ticks. The 13
+that carry PADSPIKE2.vbs inline reached a running game on both; the 3 that
+load it from beside the table stop on both alike, because the Linux player's
+script engine wants core.vbs's names (`SolCallback`, `vpmShowDips`) before
+core.vbs is loaded. Windows' own VBScript does not.
+
 ## What the machine does that a ROM would not
 
 * **Flippers, slingshots and pop bumpers are fired by the BOARD.** The game

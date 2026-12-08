@@ -1603,6 +1603,7 @@ static pm_t *taker(void *self, hvt_t *h)
     return NULL;
 }
 
+static void ov_who(char *out, size_t n);
 static int refuse(void *self, hvt_t *h, const char *what)
 {
     if (!installed || is_ours(self) || game_mode_bg(self)) return 0;
@@ -1623,8 +1624,9 @@ static int refuse(void *self, hvt_t *h, const char *what)
     long t = now_ms();
     if (t - h->last_log >= 1000) {     /* a rule may ask on every switch */
         h->last_log = t;
-        lg("HELD OFF the game's %s %s (%s) %s: \"%s\" is running (%u refused)", h->mb ? "multiball" : "mode",
-           object_name(self), class_name(h->vt), what, m->name, h->refused);
+        char who[256]; ov_who(who, sizeof who);    /* PAD-1991: what in the game asked for it */
+        lg("HELD OFF the game's %s %s (%s) %s: \"%s\" is running (%u refused; asked by %s)", h->mb ? "multiball" : "mode",
+           object_name(self), class_name(h->vt), what, m->name, h->refused, who);
     }
     return 1;
 }
@@ -1693,6 +1695,7 @@ static void types_init(void)
     si_ti_vt = si ? si + 16 : 0; vmi_ti_vt = vmi ? vmi + 16 : 0;
 }
 
+static void award_install(void);
 static void install_hold(void)
 {
     for (int i = 0; i < npm; i++) if (pms[i].game_modes == POLICY_HOLD || pms[i].inplace[1]) hold_wanted = 1;
@@ -1711,17 +1714,127 @@ static void install_hold(void)
     lg("hold: start gate on %d Mode class(es) (start %#x, restart %#x) and %d MultiballRule class(es) "
        "(start %#x, restart %#x%s)", hvt_modes, VT_START, mode_re_slot, hvt_mbs, mb_start_slot, mb_re_slot,
        ti_mbr ? "" : ", no MultiballRule on this title");
+    award_install();
+}
+
+/* ---- award gate (PAD-1991) --------------------------------------------------
+ * A game's award functions (Godfather's family_select_award_func at the scoop)
+ * put up their own show (the newspaper headline of the mode it picks), take the
+ * speech channel and only then ask a Mode to start.  The start gate refuses the
+ * Mode, but the show was already up under ours.  While a mode of ours holds the
+ * game off, each award function's first 12 bytes become "movabs rax, gate; jmp
+ * rax" to a gate that logs and returns 0; the bytes go back when it ends.  The
+ * swap is made on the proc thread, never while one of them is on its stack. */
+#define MAX_AWARDS 48
+static struct { char name[96]; unsigned char *f; size_t sz; unsigned char orig[12]; unsigned refused; long last_log; }
+    awards[MAX_AWARDS];
+static int nawards, awards_on;
+static long award_held(int i)
+{
+    pm_t *m = holder(0);
+    awards[i].refused++;
+    long t = now_ms();
+    if (t - awards[i].last_log >= 1000) {
+        awards[i].last_log = t;
+        char who[256]; ov_who(who, sizeof who);
+        lg("HELD OFF the game's award %s: \"%s\" is running (%u refused; asked by %s)", awards[i].name,
+           m ? m->name : "a mode of ours", awards[i].refused, who);
+    }
+    return 0;
+}
+#define AG(i) static long ag_##i(void) { return award_held(((i) / 10 - 1) * 8 + (i) % 10); }   /* ag_10..ag_67 -> 0..47 */
+#define AG8(i) AG(i##0) AG(i##1) AG(i##2) AG(i##3) AG(i##4) AG(i##5) AG(i##6) AG(i##7)
+AG8(1) AG8(2) AG8(3) AG8(4) AG8(5) AG8(6)
+#define AGP8(i) ag_##i##0, ag_##i##1, ag_##i##2, ag_##i##3, ag_##i##4, ag_##i##5, ag_##i##6, ag_##i##7
+static long (*const ag_fn[MAX_AWARDS])(void) = { AGP8(1), AGP8(2), AGP8(3), AGP8(4), AGP8(5), AGP8(6) };
+
+static void cb_awards(const char *name, uintptr_t a, size_t sz)
+{
+    /* free functions named *_award_func (_Z<len><name>...), and a mode manager's award()
+     * (_ZN<len><...ModeManager>5awardE..., Godfather's at the scoop); an extra ball or tickets still pay */
+    if (nawards >= MAX_AWARDS || strncmp(name, "_Z", 2) || sz < 16) return;
+    int member = name[2] == 'N';
+    const char *n = name + 2 + member; int len = 0;
+    if (*n < '1' || *n > '9') return;
+    while (*n >= '0' && *n <= '9') len = len * 10 + (*n++ - '0');
+    if ((int)strlen(n) < len) return;
+    if (member) {
+        if (strncmp(n + len, "5awardE", 7) || len < 11 || strncmp(n + len - 11, "ModeManager", 11)) return;   /* not ExtraBall's */
+        snprintf(awards[nawards].name, sizeof awards[0].name, "%.*s::award", len, n);
+    } else {
+        if (len < 11 || strncmp(n + len - 11, "_award_func", 11)) return;
+        snprintf(awards[nawards].name, sizeof awards[0].name, "%.*s", len, n);
+    }
+    awards[nawards].f = (unsigned char *)a; awards[nawards].sz = sz;
+    memcpy(awards[nawards].orig, (void *)a, 12);
+    nawards++;
+}
+
+static void award_install(void)
+{
+    walk_dynsym_type(STT_FUNC, cb_awards);
+    char list[1200]; int w = 0; list[0] = 0;
+    for (int i = 0; i < nawards && w < (int)sizeof list - 100; i++)
+        w += snprintf(list + w, sizeof list - (size_t)w, " %s", awards[i].name);
+    if (nawards) lg("hold: award gate on %d of the game's award function(s), shut while a mode of ours holds the game:%s", nawards, list);
+    else lg("hold: this game has no award functions (*_award_func) to shut");
+}
+
+static int award_write(int i, const unsigned char *b)
+{
+    unsigned char *f = awards[i].f;
+    uintptr_t page = (uintptr_t)f & ~(uintptr_t)4095;
+    size_t span = ((uintptr_t)f + 12 > page + 4096) ? 8192 : 4096;
+    int prot = page_prot((uintptr_t)f);
+    if (!(prot & PROT_WRITE) && mprotect((void *)page, span, PROT_READ | PROT_WRITE | PROT_EXEC)) return 0;
+    memcpy(f, b, 12);
+    __builtin___clear_cache((char *)f, (char *)f + 12);
+    if (!(prot & PROT_WRITE)) mprotect((void *)page, span, prot ? prot : PROT_READ | PROT_EXEC);
+    return 1;
+}
+
+/* On the proc thread, with mu held: shut or open the award functions to match holder(). */
+static void award_sync(void)
+{
+    int want = holder(0) != NULL;
+    if (!nawards || want == awards_on) return;
+    void *fr[64]; int k = backtrace(fr, 64);
+    for (int j = 0; j < k; j++)
+        for (int i = 0; i < nawards; i++)
+            if ((unsigned char *)fr[j] >= awards[i].f && (unsigned char *)fr[j] < awards[i].f + awards[i].sz) return;   /* next tick */
+    int n = 0;
+    for (int i = 0; i < nawards; i++) {
+        unsigned char b[12];
+        if (want) {
+            uintptr_t g = (uintptr_t)ag_fn[i];
+            b[0] = 0x48; b[1] = 0xb8; memcpy(b + 2, &g, 8); b[10] = 0xff; b[11] = 0xe0;   /* movabs rax, g; jmp rax */
+        } else memcpy(b, awards[i].orig, 12);
+        n += award_write(i, b);
+    }
+    awards_on = want;
+    pm_t *m = holder(0);
+    if (want) lg("hold: %d of the game's award function(s) shut: \"%s\" holds the game off", n, m ? m->name : "?");
+    else {
+        unsigned tot = 0;
+        for (int i = 0; i < nawards; i++) { tot += awards[i].refused; awards[i].refused = 0; }
+        lg("hold: the game's award functions open again (%d restored, %u call(s) refused while shut)", n, tot);
+    }
 }
 
 /* ---- sound ----------------------------------------------------------------- */
 static __thread int sg_ours;            /* PAD-1971: >0 while a play of ours runs on this thread (game_sounds lets it by) */
 static void sg_note_ours(void *se);
+static void ov_start(void *v, void *mixer);
+static __thread const char *sg_ours_name, *sg_hint;   /* PAD-1991: the sound of ours starting on this thread (ov_start) */
+static const char *se_name_of(void *se);
 static void play(void *se)
 {
     if (!se) return;
     void **vt = *(void ***)se;
     if (!vt) return;
     sg_note_ours(se);
+    sg_ours_name = se_name_of(se);
+    if (!sg_ours_name) sg_ours_name = sg_hint;
     for (int i = 0; i < 24; i++) {
         Dl_info di;
         if (vt[i] && dladdr(vt[i], &di) && di.dli_sname) {
@@ -2082,6 +2195,7 @@ static int sg_start(void *v, int stream)
     int ours = sg_ours > 0 || (mute && !stream && sga.get_sample && sg_recent_sample(sga.get_sample(v)));
     if (e) e->ours = (unsigned char)ours;
     pthread_mutex_unlock(&sg_mu);
+    if (ours && !stream && sg_ours > 0) ov_start(v, e ? e->mixer : NULL);     /* PAD-1991 */
     if (ours && !stream && sg_ours > 0 && sga.inst_length && sga.inst_freq && sg_len_logged < 400) {
         unsigned n = sga.inst_length(v), hz = sga.inst_freq(v);   /* how long each of the mode's own sounds runs, to space its cues */
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
@@ -2106,6 +2220,155 @@ static void sg_forget(void *v)
     if (e) { e->dead = 1; e->mixer = NULL; }
     for (int i = 0; i < sg_nfades; i++) if (sg_fades[i].v == v) sg_fades[i--] = sg_fades[--sg_nfades];
     pthread_mutex_unlock(&sg_mu);
+}
+
+/* ---- PAD-1991: did each of a mode's own sounds run to its end? ------------------
+ * A one-shot sound of ours (jm_sound, sound_*, sound files) is watched from the
+ * moment its voice starts.  When it ends, one line says so: "ran to its end",
+ * or "CUT" with how far it got and who stopped it (the game's functions that
+ * called the stop, by name), and how low its channel was turned meanwhile.
+ * Music and loops are not watched.  "mode sound: N of M ran to their end" at
+ * each mode's end sums a run. */
+#define OV_MAX 48
+typedef struct { void *v, *mixer; char name[72]; double len; long t0, low_ms, last_t; float low; double pos; int on; } ov_t;
+static ov_t ov[OV_MAX]; static int nov;
+static unsigned long ov_full, ov_cut;
+static unsigned long sg_kept, sg_kept_logged;   /* the game's stops refused (sg_game_may_stop) */
+static pthread_mutex_t ov_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { unsigned (*pos)(void *); int (*mode)(void *); float (*mgain)(void *); void *(*parent)(void *); } ova;
+static const char *se_name_of(void *se)
+{
+    for (int i = 0; se && i < nses; i++) if (ses[i].addr == (uintptr_t)se) return ses[i].name;
+    return NULL;
+}
+static void ov_real(void)
+{
+    if (ova.pos) return;
+    ova.mode = gs_real("al_get_sample_instance_playmode");
+    ova.mgain = gs_real("al_get_mixer_gain");
+    ova.pos = gs_real("al_get_sample_instance_position");
+}
+/* the channel's mixer gain times its parents' (the game ducks a channel at its mixer) */
+static float ov_chan_gain(void *mx)
+{
+    return mx && ova.mgain ? ova.mgain(mx) : 1.f;
+}
+/* who called the stop: the first names on the stack that are not ours */
+static void ov_who(char *out, size_t n)
+{
+    void *bt[16];
+    int k = backtrace(bt, 16), w = 0;
+    Dl_info me;
+    void *self = dladdr((void *)ov_who, &me) ? me.dli_fbase : NULL;
+    out[0] = 0;
+    for (int i = 1; i < k && w < 3; i++) {
+        Dl_info di;
+        if (!dladdr(bt[i], &di) || !di.dli_sname || di.dli_fbase == self) continue;   /* the game's frames, not ours */
+        if (!strncmp(di.dli_sname, "al_", 3) || !strncmp(di.dli_sname, "ov_", 3) || !strncmp(di.dli_sname, "_al_", 4)) continue;
+        size_t L = strlen(out);
+        snprintf(out + L, n - L, "%s%s", w ? " < " : "", di.dli_sname);
+        w++;
+    }
+    if (!w) snprintf(out, n, "an unnamed caller");
+}
+static void ov_start(void *v, void *mixer)
+{
+    ov_real();
+    if (!sga.inst_length || !sga.inst_freq) return;
+    if (ova.mode && ova.mode(v) != 0x100) return;               /* ALLEGRO_PLAYMODE_ONCE only: music and loops are not watched */
+    unsigned n = sga.inst_length(v), hz = sga.inst_freq(v);
+    if (!hz || !n) return;
+    pthread_mutex_lock(&ov_mu);
+    int i;
+    for (i = 0; i < nov && ov[i].v != v; i++) {}
+    if (i == nov) { if (nov >= OV_MAX) { pthread_mutex_unlock(&ov_mu); return; } nov++; }
+    ov_t *o = &ov[i];
+    memset(o, 0, sizeof *o);
+    o->v = v; o->mixer = mixer; o->len = (double)n / hz; o->t0 = o->last_t = now_ms(); o->low = 1.f; o->on = 1;
+    snprintf(o->name, sizeof o->name, "%s", sg_ours_name ? sg_ours_name : "a sound file of the mode");
+    pthread_mutex_unlock(&ov_mu);
+}
+/* ov_mu held: its end, i the slot (removed) */
+static void ov_end(int i, int cut, double at, const char *who)
+{
+    ov_t *o = &ov[i];
+    double ran = (now_ms() - o->t0) / 1000.0;
+    char low[96] = "";
+    if (o->low_ms >= 100) snprintf(low, sizeof low, "; its channel was turned down to %.0f%% for %.2f s", 100.0 * o->low, o->low_ms / 1000.0);
+    if (!cut) { ov_full++; lg("mode sound: %s ran to its end (%.2f s, %.2f s on the clock)%s", o->name, o->len, ran, low); }
+    else { ov_cut++; lg("mode sound: %s CUT at %.2f of %.2f s (%.2f s on the clock), stopped by %s%s", o->name, at, o->len, ran, who, low); }
+    ov[i] = ov[--nov];
+}
+/* a stop of the voice v by the game (al_stop_sample_instance, set playing false, detach, destroy) */
+static void ov_stop(void *v)
+{
+    if (!nov) return;
+    pthread_mutex_lock(&ov_mu);
+    for (int i = 0; i < nov; i++) {
+        if (ov[i].v != v) continue;
+        int on = sga.inst_playing && sga.inst_playing(v);
+        double at = on && ova.pos && sga.inst_freq && sga.inst_freq(v) ? (double)ova.pos(v) / sga.inst_freq(v) : ov[i].pos;
+        if (!on) { ov_end(i, 0, 0, NULL); break; }          /* already over: it ran out (seen before the frame did) */
+        if (at >= ov[i].len - 0.03) { ov_end(i, 0, 0, NULL); break; }
+        char who[256]; ov_who(who, sizeof who);
+        ov_end(i, 1, at, who);
+        break;
+    }
+    pthread_mutex_unlock(&ov_mu);
+}
+/* every frame: a voice not playing any more ran out; the channel's gain is watched */
+static void ov_tick(void)
+{
+    if (!nov) return;
+    long t = now_ms();
+    pthread_mutex_lock(&ov_mu);
+    for (int i = 0; i < nov; i++) {
+        ov_t *o = &ov[i];
+        int on = sga.inst_playing && sga.inst_playing(o->v);
+        if (!on) {                         /* over: ran out, unless it was well short of its end a frame ago */
+            if (o->pos > 0 && o->pos < o->len - 0.15) ov_end(i--, 1, o->pos, "no stop call (its voice went quiet)");
+            else ov_end(i--, 0, 0, NULL);
+            continue;
+        }
+        if (ova.pos && sga.inst_freq) { unsigned hz = sga.inst_freq(o->v); if (hz) o->pos = (double)ova.pos(o->v) / hz; }
+        float g = ov_chan_gain(o->mixer);
+        long dt = t - o->last_t; o->last_t = t;
+        if (g < 0.5f) { o->low_ms += dt > 0 && dt < 200 ? dt : 0; if (g < o->low) o->low = g; }
+    }
+    pthread_mutex_unlock(&ov_mu);
+}
+/* PAD-1991: the game's stop of one of the mode's own voices on a channel the mode holds (the game's
+ * sounds there muted) is refused.  The game stops a whole channel to make room for a line of its own
+ * (Godfather's sound_force_speech kills the speech channel): muted, that line never plays, so the
+ * stop would only cut the mode's.  Our own plays (sg_ours) may restart a voice; detach and destroy
+ * free the game's memory and always go through. */
+static int sg_game_may_stop(void *v)
+{
+    if (sg_ours > 0 || !sg_mute) return 1;
+    sg_real();
+    pthread_mutex_lock(&sg_mu);
+    sg_voice_t *e = sg_slot(v, 0);
+    int ch = e && e->ours && !e->stream && !e->dead ? sg_channel(e->mixer) : -1;
+    pthread_mutex_unlock(&sg_mu);
+    if (ch < 0 || !(sg_mute & (1u << ch)) || !(sga.inst_playing && sga.inst_playing(v))) return 1;
+    sg_kept++;
+    if (sg_kept_logged < 60) {
+        char who[256], name[72] = "a sound of the mode";
+        sg_kept_logged++;
+        ov_who(who, sizeof who);
+        pthread_mutex_lock(&ov_mu);
+        for (int i = 0; i < nov; i++) if (ov[i].v == v) { snprintf(name, sizeof name, "%s", ov[i].name); break; }
+        pthread_mutex_unlock(&ov_mu);
+        lg("mode sound: %s kept playing: the game stopped it (%s), but its channel %d is the mode's now", name, who, ch);
+    }
+    return 0;
+}
+static void ov_report(const char *mode)
+{
+    if (!ov_full && !ov_cut) return;
+    lg("\"%s\": mode sound: %lu of %lu of its own sounds ran to their end, %lu cut; %lu stop(s) by the game refused",
+       mode, ov_full, ov_full + ov_cut, ov_cut, sg_kept);
+    ov_full = ov_cut = 0; sg_kept = sg_kept_logged = 0;
 }
 
 /* the mute begins on channels: what the game has playing there fades out (sg_mu held) */
@@ -2295,7 +2558,22 @@ bool al_set_sample_instance_playing(void *i, bool on)
 {
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_sample_instance_playing");
     if (on && !sg_start(i, 0)) return false;
+    if (!on && !sg_game_may_stop(i)) return true;     /* PAD-1991 */
+    if (!on) ov_stop(i);                   /* PAD-1991 */
     return r(i, on);
+}
+bool al_stop_sample_instance(void *i)
+{
+    static bool (*r)(void *); if (!r) r = gs_real("al_stop_sample_instance");
+    if (!sg_game_may_stop(i)) return true;                 /* PAD-1991 */
+    ov_stop(i);                            /* PAD-1991 */
+    return r(i);
+}
+bool al_detach_sample_instance(void *i)
+{
+    static bool (*r)(void *); if (!r) r = gs_real("al_detach_sample_instance");
+    ov_stop(i);                            /* PAD-1991 */
+    return r(i);
 }
 bool al_set_audio_stream_playing(void *st, bool on)
 {
@@ -2306,6 +2584,7 @@ bool al_set_audio_stream_playing(void *st, bool on)
 void al_destroy_sample_instance(void *i)
 {
     static void (*r)(void *); if (!r) r = gs_real("al_destroy_sample_instance");
+    ov_stop(i);                            /* PAD-1991 */
     sg_forget(i);
     r(i);
 }
@@ -4190,6 +4469,7 @@ static void starts_tick(const char *via, int force)
             start_mode(m, k);
             break;
         }
+    if (hold_wanted) award_sync();
     ticking = 0;
     pthread_mutex_unlock(&mu);
 }
@@ -4641,7 +4921,7 @@ JMAPI int jm_sound(const char *name)
     pm_t *m = jm("jm_sound");
     if (!m) return 0;
     for (int k = 0; name && k < m->nown; k++)           /* one of its sound_files (PAD-1948) */
-        if (!strcmp(m->own[k].name, name)) { if (m->own[k].se) play(m->own[k].se); return m->own[k].se != NULL; }
+        if (!strcmp(m->own[k].name, name)) { if (m->own[k].se) { sg_hint = m->own[k].name; play(m->own[k].se); sg_hint = NULL; } return m->own[k].se != NULL; }
     void *se = sym(name);
     if (!se) { lg("\"%s\" code: no sound called %s in this game", m->name, name ? name : "(null)"); return 0; }
     lg("\"%s\" code: sound %s", m->name, name);   /* PAD-1982: what a run says, and when */
@@ -5250,6 +5530,7 @@ static void mode_over(pm_t *m)
     saver_release(m, in_game() ? "mode end" : "ball end");
     play(m->snd_end);
     lg("\"%s\" over: %d hits, mode total %lld", m->name, m->hits, m->total);
+    if (!m->stage) ov_report(m->name);           /* PAD-1991; a stage's waits for its total screen to go */
 }
 
 static int was_ingame, last_state = -1, attract_state = -1;
@@ -5389,12 +5670,13 @@ static void per_frame(void)
         else if (!r) mode_over(m);          /* lamps are lit from pad_tick_work */
         if (m->stage) {                          /* its code's stage (API 5); after mode_over: its end() may ask it to stay */
             int linger = !r && m->linger_until && now_ms() < m->linger_until;
-            if (!r && !linger && m->linger_until) { m->linger_until = 0; stage_clear(m); lg("\"%s\": its stage is off the screen", m->name); }
+            if (!r && !linger && m->linger_until) { m->linger_until = 0; stage_clear(m); lg("\"%s\": its stage is off the screen", m->name); ov_report(m->name); }
             stage_frame(m, r || linger, r && m->paused);
         }
     }
     sg_apply("a mode ended or paused, or its total screen is over");   /* PAD-1971 */
     sg_fade_tick();
+    ov_tick();                                                         /* PAD-1991 */
 }
 
 static void (*real_flip)(void);

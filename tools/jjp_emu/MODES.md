@@ -230,6 +230,7 @@ about = One or two sentences for the button's tip.
 from_game = my_window.png | graphics/Attract Mode/Some Folder/Window.png
 from_game = my_pane_01.png | graphics/.../Pane_1_swipe.webm | last_frame
 from_game = my_menu.png | graphics/.../Some_Clip.webm | frame 1.5 over my_frame.png
+from_game = my_callout.webm | graphics/.../Callout.webm | cut 0 1.2 mask my_callout_shape.png
 title.game_type_picture = my_menu.png
 ```
 
@@ -242,7 +243,10 @@ title.game_type_picture = my_menu.png
   VP9 decoder drops it, and a picture that lost it is refused); `frame <seconds> [over <picture of the
   pack>]` keeps one frame, a pack picture laid over it; `cut <from s> <seconds> [slow <times>] [top
   <percent>]` keeps a piece of a clip as a clip of its own, slowed, or only its top part (a word
-  burnt in under the picture is left out). All use the FFmpeg the app already has. With one file
+  burnt in under the picture is left out). A cut of a clip with transparency keeps it. Any of these,
+  or a clip alone, may end in `mask <picture of the pack>`: the clip is kept only where that picture
+  is solid and fades out where it is clear (a callout's black corners, a plate's hard edges), and a
+  haze under 5% left by the game's clip goes with it. All use the FFmpeg the app already has. With one file
   missing nothing of the pack is added, and the line says which.
 * **`title.<key>`** sets a title.cfg key where the folder's title.cfg has none (the attract menu's
   look). A key the person set is theirs.
@@ -1180,6 +1184,14 @@ one of ours runs, the gate refuses the start, and the game reads that as "did no
 start". The classes are found from the game's own exported typeinfo, so each title
 brings its own. `jjpport.py` reports what the gate covers on a title (`hold` in its
 port report), read from the file the same way the runtime reads it in the game.
+
+The game's award functions are held as well (PAD-1991). A function named
+`*_award_func` or a mode manager's `award()` (Godfather: `family_select_award_func` on the action button, `ModeManager::award` at the scoop) puts up its own
+show and takes the speech channel before it asks a Mode to start, so refusing the
+start alone left the game's newspaper headline over the wizard mode. While a mode of
+ours holds the game off, each award function returns at once and the log says
+`HELD OFF the game's award family_select_award_func`. When the mode ends, the game's
+own code is put back (`the game's award functions open again`).
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|

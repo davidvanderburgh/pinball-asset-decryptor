@@ -1194,7 +1194,10 @@ ours holds the game off, each award function returns at once and the log says
 own code is put back (`the game's award functions open again`). `jjpport.py` lists them
 from the file (`hold.award_functions`, and a `hold: award gate shuts` line): Godfather
 02.03 has 3, Guns N' Roses 03.03 has 8 (its seven action-button awards and
-`ModeManager::award`), Wonka 03.03 has 1 (`ModeManager::award`).
+`ModeManager::award`; proven live: five action-button awards refused under a mode,
+all 8 put back, the game played on), Elton John 02.03 5, Pirates 01.01 5, Dialed In
+02.02 2, The Hobbit 04.02 6, Toy Story 02.04 1 and Wonka 03.03 1 (each has
+`ModeManager::award`). The runtime can shut up to 48.
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|

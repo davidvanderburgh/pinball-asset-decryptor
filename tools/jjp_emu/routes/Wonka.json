@@ -4,10 +4,10 @@
   "picture": [385, 768],
   "px_per_inch": 19.012,
   "flippers": {
-    "left": {"pivot": [144.5, 645.5], "tip": [194.9, 672.3], "up": [194.9, 618.7], "button": "dswitch_l_flipper_lo"},
-    "right": {"pivot": [235.0, 645.5], "tip": [184.6, 672.3], "up": [184.6, 618.7], "button": "dswitch_r_flipper_lo"},
-    "upper_left": {"pivot": [44.0, 395.5], "tip": [97.6, 415.0], "up": [97.6, 376.0], "button": "dswitch_l_flipper_lo"},
-    "upper_right": {"pivot": [289.0, 247.0], "tip": [235.4, 266.5], "up": [235.4, 227.5], "button": "dswitch_r_flipper_lo"}
+    "left": {"pivot": [144.5, 645.5], "tip": [186.5, 667.8], "up": [186.5, 623.2], "button": "dswitch_l_flipper_lo"},
+    "right": {"pivot": [235.0, 645.5], "tip": [193.0, 667.8], "up": [193.0, 623.2], "button": "dswitch_r_flipper_lo"},
+    "upper_left": {"pivot": [44.0, 388.0], "tip": [52.0, 420.0], "up": [74.8, 399.8], "button": "dswitch_l_flipper_lo"},
+    "upper_right": {"pivot": [300.0, 234.0], "tip": [275.0, 263.0], "up": [261.9, 230.2], "button": "dswitch_r_flipper_lo"}
   },
   "places": {
     "drain": [189.8, 702.7],

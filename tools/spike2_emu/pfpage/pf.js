@@ -1151,11 +1151,29 @@ function startMain() {
       if (!sp) return;
       g.save();
       g.lineCap = "round";
-      for (const [name, pv, tip, up, w] of sp.flippers || []) {
-        const end = steel.f.includes(name) ? up : tip, lw = Math.max(3, w * scale);
-        g.beginPath(); g.moveTo(pv[0] * scale, pv[1] * scale); g.lineTo(end[0] * scale, end[1] * scale);
-        g.lineWidth = lw + 3; g.strokeStyle = "rgba(0,0,0,.55)"; g.stroke();
-        g.lineWidth = lw; g.strokeStyle = steel.f.includes(name) ? "#fff6c8" : "rgba(235,235,235,.8)"; g.stroke();
+      // PAD-1983: a bat's shape, wide and round at the pivot, narrowing to a round tip, in a
+      // rubber ring (a film recorded before then has only the width: radii from that)
+      for (const [name, pv, tip, up, w, rb0, rt0] of sp.flippers || []) {
+        const lit = steel.f.includes(name), end = lit ? up : tip;
+        const px = pv[0] * scale, py = pv[1] * scale, tx = end[0] * scale, ty = end[1] * scale;
+        const rb = Math.max(3, (rb0 || w * 1.2) * scale), rt = Math.max(2, (rt0 || w * 0.7) * scale);
+        const d = Math.hypot(tx - px, ty - py) || 1, a = Math.atan2(ty - py, tx - px);
+        const f = Math.acos(Math.max(-1, Math.min(1, (rb - rt) / d)));
+        const bat = () => {
+          g.beginPath();
+          g.arc(px, py, rb, a + f, a - f + Math.PI * 2);
+          g.arc(tx, ty, rt, a - f, a + f);
+          g.closePath();
+        };
+        g.save(); g.translate(rb * 0.18, rb * 0.25); bat(); g.fillStyle = "rgba(0,0,0,.45)"; g.fill(); g.restore();
+        bat();
+        const body = g.createLinearGradient(px - Math.sin(a) * rb, py + Math.cos(a) * rb, px + Math.sin(a) * rb, py - Math.cos(a) * rb);
+        body.addColorStop(0, lit ? "#e8e2c4" : "#cfd2d6"); body.addColorStop(0.55, lit ? "#fffbe6" : "#f4f5f6");
+        body.addColorStop(1, lit ? "#f2ecd0" : "#dfe1e4");
+        g.fillStyle = body; g.fill();
+        g.lineWidth = Math.max(1.5, rt * 0.42); g.strokeStyle = "#9c1a22"; g.stroke();
+        g.beginPath(); g.arc(px, py, Math.max(1.5, rb * 0.32), 0, Math.PI * 2);
+        g.fillStyle = "#8a9099"; g.fill(); g.lineWidth = 1; g.strokeStyle = "rgba(0,0,0,.55)"; g.stroke();
       }
       const R = Math.max(3, (sp.r || 8) * scale);
       for (const [id, x, y] of steel.b) {

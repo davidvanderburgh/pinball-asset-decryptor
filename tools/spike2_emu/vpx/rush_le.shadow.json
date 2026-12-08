@@ -25,7 +25,8 @@
     "The instrument bank (sw13 drumsticks, sw12 guitar, sw11 bass: 3 BANK DROP LEFT/CENT/RIGHT) is three stand-up HitTargets that the tribute's own hit subs hid to make them drops. With those subs out of the way the targets stood like stand-ups and their switches only blinked, so the game never saw the bank down and never let the ball at what is behind it (sw20, SKILL SHOT: the game says SHOOT BEHIND DROPS). A hit now drops the target (PadDrop) and its switch stays made until the game fires 3 BANK DROP, which stands all three up and opens them; the tribute's ResetDropTargets is no longer called, it started its own target-light rules too (PAD-1228).",
     "The drum clock (Primitive027, the tribute's 12 faces drum_1..drum_12) is the machine's node 10 stepper 0 (home DRUM CLOCK HOME, 94), which the board runs and the table never heard of, so the face stood still. Emulator, rush_le 1.19: home is 6:00, the hand turns the negative way, one game minute a pop and 200 steps an hour (the panel read 7:10 PM at -234, CLOCK 7 lit from -201). `mechs` hands the stepper's place to Controller.GetMech(0) and PadDrumClockTimer shows the hour it points at, the hour of the CLOCK LED the game lights (PAD-1228).",
     "RAMP DIVERTER (PAD-1984): the action button picks the flipper both ramps feed; the game pulls the diverter as a ball enters the ramp on the picked side, and while a ball is in play only that side's LOWER LEFT / LOWER RIGHT FLASH blinks; the fork's flap follows that blink, so each action press that changes sides moves it. The tribute has no fork; a table with AuxGateNormal/AuxGateAlternate (Mike St P's right-ramp fork) gets it worked. His added GI bulbs (RushGIUpper*, RushGIFlippers on 1801; RushGIBack*, RushGIScoop, RushGIFrontScoop on 1901) join those GI strings where a table has them.",
-    "SHOTS (PAD-1993, emulator, rush_le 1.19: a shot counts when its blinking RECORD insert goes steady): LEFT ORBIT 88, INNER LOOP 89 (the mini orbit), SPINNER 83 and RIGHT ORBIT 84 each count alone; the RIGHT RAMP counts on R RAMP ENTER 86 then RIGHT RAMP EXIT 81, and on neither alone. The first map had LL4 (the spinner lane, the tribute's I030 SPINNER shot) on 84 and LL5 (the right orbit, I107) on 81, and the right ramp's own trigger LL7 (on Ramp005, I016 RIGHT RAMP COMBO) on nothing: a right orbit or right ramp never counted and a spinner shot counted as the right orbit. Now Trigger7, in the orbit lane under I107, is 84 (LL5 is above where the plunger lane joins, so a plunge would count too), LL7 is 81, and LL4/LL5 are quiet."
+    "SHOTS (PAD-1993, emulator, rush_le 1.19: a shot counts when its blinking RECORD insert goes steady): LEFT ORBIT 88, INNER LOOP 89 (the mini orbit), SPINNER 83 and RIGHT ORBIT 84 each count alone; the RIGHT RAMP counts on R RAMP ENTER 86 then RIGHT RAMP EXIT 81, and on neither alone. The first map had LL4 (the spinner lane, the tribute's I030 SPINNER shot) on 84 and LL5 (the right orbit, I107) on 81, and the right ramp's own trigger LL7 (on Ramp005, I016 RIGHT RAMP COMBO) on nothing: a right orbit or right ramp never counted and a spinner shot counted as the right orbit. Now Trigger7, in the orbit lane under I107, is 84 (LL5 is above where the plunger lane joins, so a plunge would count too), LL7 is 81, and LL4/LL5 are quiet.",
+    "PAD-1994 (Msaint30: a mode started again on the next ball with no record shot; arrows too pale to tell red from green): LL1, the LEFT ORBIT trigger, is in the left orbit lane, which every plunged ball and every right orbit rolls down on its way into the pops (headless VPX: every plunge that made it round, 13 of 15, sent 88 about 1.2 s after the launch, and right orbits sent 84 then 88). At a ball's start the game (rush_le 1.19, emulator) takes that 88 as a collected left orbit record and the Time Machine starts a mode, the one still unfinished; with no 88 it only charges up toward multiball. A real plunge cannot do that (every ball would light a mode), and a left orbit shot goes up the lane, so LL1 counts on the way up only (up): left orbit shots still send 88, plunges and right orbits no longer do. The shot arrows (I62, I032, I031, I030, I107, I103, I006, and I005 at half) get intensity 80 and falloff power 2 (item_fields): the table had them at 30 with falloff 0.5, and a light only adds its colour over the arrows' pale insert art, so a lit red or green arrow read as pink or mint (headless VPX, arrow saturation red 0.50 to 0.61, green 0.40 to 0.56; a dimmer light only paled them further). Lit RGB inserts take their colour whole (full_colour), not the tribute's Color at a 14th of ColorFull: alone it changed little, with the brighter arrows it is green 0.49 to 0.56, red 0.57 to 0.61."
   ],
   "title": "rush_le",
   "detect": [
@@ -65,7 +66,7 @@
     "Bumper003": {"id": 91, "event": "hit", "name": "RIGHT POP BUMPER"},
     "Bumper001": {"id": 92, "event": "hit", "name": "BOTTOM POP BUMPER"},
     "SpinnerDrax": {"id": 83, "event": "spin", "name": "SPINNER"},
-    "LL1": {"id": 88, "event": "hit", "name": "LEFT ORBIT (the tribute lights I62, SHOOT ME LEFT ORBIT, from it)"},
+    "LL1": {"id": 88, "event": "hit", "up": true, "name": "LEFT ORBIT (the tribute lights I62, SHOOT ME LEFT ORBIT, from it; PAD-1994: on the way up only, as every plunge and right orbit rolls down over it into the pops)"},
     "LL2": {"id": 89, "event": "hit", "name": "INNER LOOP, the game's MINI ORBIT (the top of the little loop, passed both ways)"},
     "Trigger7": {"id": 84, "event": "hit", "name": "RIGHT ORBIT (PAD-1993: the orbit lane under its arrow I107; LL5 higher up is past where the plunger lane joins, LL4 is the spinner lane)"},
     "LL7": {"id": 81, "event": "hit", "name": "RIGHT RAMP EXIT OPTO (PAD-1993: on Ramp005 past R RAMP ENTER; the game counts the right ramp on 86 then 81)"},
@@ -124,6 +125,18 @@
     "PadDrumClockTimer": {"clone": "PulseTimer", "interval_ms": 100},
     "PadTMTimer": {"clone": "PulseTimer", "interval_ms": 1},
     "PadRdvTimer": {"clone": "PulseTimer", "interval_ms": 1}
+  },
+  "full_colour": true,
+  "item_fields": {
+    "_": "PAD-1994: the shot arrows brighter and sharper-edged, so red and green read as red and green",
+    "I62": {"BWTH": 80.0, "FAPO": 2.0},
+    "I032": {"BWTH": 80.0, "FAPO": 2.0},
+    "I031": {"BWTH": 80.0, "FAPO": 2.0},
+    "I030": {"BWTH": 80.0, "FAPO": 2.0},
+    "I107": {"BWTH": 80.0, "FAPO": 2.0},
+    "I103": {"BWTH": 80.0, "FAPO": 2.0},
+    "I006": {"BWTH": 80.0, "FAPO": 2.0},
+    "I005": {"BWTH": 40.0, "FAPO": 2.0}
   },
   "lamps": {
     "_": "table light -> Spike 2 LEDs [node, index] (several = an RGB insert: lit when any is); GUESS = placed by the script's use of the light, not seen on the game",
@@ -259,6 +272,7 @@
     {"absent": "PadLampHome.Exists(o.Name)", "why": "its GI bulbs stay white or go dark when the game lights its red or blue GI", "since": "PAD-1714: the GI bulbs take the colour of the machine's red, white and blue GI strings"},
     {"absent": "PadLamps.Add \"1817\", Array(I001)", "why": "its Cygnus X-1 inserts never go out, and some inserts, the Super Jackpot sign and flashers never follow the game", "since": "PAD-1953: every insert, the Super Jackpot sign, the Rush ramp and the corner flashers follow the machine's lights"},
     {"absent": "Sub PadRampDiverter(e)", "why": "the action button never moved its ramp diverter, so the ramps ignored the flipper the game picked", "since": "PAD-1984: the action button picks which flipper the ramps feed, and a ramp diverter of your own follows it"},
-    {"old": "Sub LL5_Hit : vpmTimer.PulseSw 1081 : End Sub", "why": "its right orbit and right ramp shots never counted, and a spinner shot counted as the right orbit", "since": "PAD-1993: the right orbit, the right ramp and the spinner each count as their own shot"}
+    {"old": "Sub LL5_Hit : vpmTimer.PulseSw 1081 : End Sub", "why": "its right orbit and right ramp shots never counted, and a spinner shot counted as the right orbit", "since": "PAD-1993: the right orbit, the right ramp and the spinner each count as their own shot"},
+    {"old": "Sub LL1_Hit : vpmTimer.PulseSw 1088 : End Sub", "why": "every plunge counted as a left orbit shot, so a ball could start the last mode again without a record shot", "since": "PAD-1994: a plunge no longer counts as a left orbit shot, and the shot arrows light a deeper red and green"}
   ]
 }

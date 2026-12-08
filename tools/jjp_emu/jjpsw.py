@@ -1275,11 +1275,14 @@ class MatrixUI:
         """
         lamp = self.lamps[i]
         if (lamp.get('board') is None
-                and (lamp.get('channel') or 0) >= LILYPAD_FIRST_CHANNEL):
-            # A swdump record carries the channel only: work out its LilyPad
-            # unit, page and triplet once (PAD-1973).
+                and (lamp.get('channel') or 0) > LED_BOARD_LAYOUT[0][4]):
+            # A swdump record carries the channel only: work out its board
+            # (ACC, cabinet, TOP or a LilyPad unit), page and triplet once
+            # (PAD-1973).  PAD-1985: a Collector's Edition Godfather's cabinet
+            # border and topper are on the cabinet and TOP boards; read as LED
+            # board bytes they showed stray colours and a dark topper.
             a = lamp_led_address(lamp['channel'], lamp.get('lamp_kind'))
-            lamp.update({k: a[k] for k in ('board', 'unit', 'page_id',
+            lamp.update({k: a.get(k) for k in ('board', 'unit', 'page_id',
                                            'triplet', 'colour_bytes')})
         used = lamp.get('colour_bytes')
         if not used:

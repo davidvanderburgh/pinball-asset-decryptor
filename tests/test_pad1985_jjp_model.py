@@ -185,3 +185,27 @@ def test_model_tip_is_plain_and_the_page_offers_four_choices():
     for v, label in (("", "From the key"), ("se", "Standard"), ("le", "Limited"),
                      ("ce", "Collector's")):
         assert f'{{ value: "{v}", label: "{label}" }}' in js
+
+
+# ---- the CE's cabinet border and topper are read from their own boards ------
+
+def test_ce_border_and_topper_read_from_the_cabinet_and_top_boards():
+    """A Godfather record has the channel only.  Channels 801-1400 are the
+    cabinet board's pages and 1401-1700 the TOP board's.  Read as LED board
+    bytes they showed stray colours and a dark topper."""
+    from types import SimpleNamespace
+    sys.path.insert(0, os.path.join(ROOT, "tools", "jjp_emu"))
+    import jjpsw
+    cab = bytes([0x00, 0x80, 0x00] + [0] * 60)       # buffer bytes as sent: G at 2, R at 1 -> red
+    top = bytes([0x40, 0x00, 0x00] + [0] * 60)       # byte 0 -> blue
+    ui = SimpleNamespace(lamps=[{"symbol": "lp_cab_01", "channel": 801, "lamp_kind": 263},
+                                {"symbol": "lp_topper_front_strip_01", "channel": 1401, "lamp_kind": 519}],
+                         _led_pages={(3, 0x80): cab, (4, 0x80): top})
+    led = bytes([0x7f] * 3000)                       # the LED board's bytes: must not be read
+    assert jjpsw.MatrixUI.led_rgb(ui, 0, led) == (255, 0, 0)
+    assert ui.lamps[0]["board"] == "cab" and ui.lamps[0]["page_id"] == 0x80
+    r, g, b = jjpsw.MatrixUI.led_rgb(ui, 1, led)
+    assert ui.lamps[1]["board"] == "top" and (r, g) == (0, 0) and b > 0
+    ui._led_pages = {}                               # no page from that board yet: dark, not LED bytes
+    ui.lamps = [{"symbol": "lp_cab_02", "channel": 802, "lamp_kind": 263}]
+    assert jjpsw.MatrixUI.led_rgb(ui, 0, led) == (0, 0, 0)

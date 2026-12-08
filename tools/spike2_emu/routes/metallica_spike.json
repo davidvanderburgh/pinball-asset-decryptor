@@ -19,19 +19,19 @@
   },
   "plunge": {
     "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [148.3, 319.5], [75.1, 522.4]],
-    "v": 160,
+    "v": 110,
     "to": "left"
   },
   "drain": {
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "captive_ball": {"from": "any", "v": 90, "path": ["switch_captive_ball"], "to": "back"},
-    "left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [75.1, 522.4]], "to": "left"},
-    "lt_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_lt_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [75.1, 522.4]], "to": "left"},
-    "right_loop": {"from": "left", "v": 115, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
-    "rt_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_rt_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
-    "rt_ramp_left_tgt": {"from": "left", "v": 115, "path": [{"at": "switch_rt_ramp_left_tgt", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
-    "rt_ramp_right_tgt": {"from": "left", "v": 115, "path": [{"at": "switch_rt_ramp_right_tgt", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"}
+    "captive_ball": {"from": "any", "v": 70, "path": ["switch_captive_ball"], "to": "back"},
+    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [75.1, 522.4]], "to": "left"},
+    "lt_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_lt_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [75.1, 522.4]], "to": "left"},
+    "right_loop": {"from": "left", "v": 88, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
+    "rt_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_rt_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
+    "rt_ramp_left_tgt": {"from": "left", "v": 88, "path": [{"at": "switch_rt_ramp_left_tgt", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"},
+    "rt_ramp_right_tgt": {"from": "left", "v": 88, "path": [{"at": "switch_rt_ramp_right_tgt", "lift": 6.0, "v": 40.0}, [236.9, 522.4]], "to": "right"}
   }
 }

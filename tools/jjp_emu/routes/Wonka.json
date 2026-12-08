@@ -21,23 +21,23 @@
   },
   "plunge": {
     "path": ["@lane", "@lane_top", [238.7, 23.0], [146.3, 30.7], [180.2, 345.6], "~switch_inlane_left_2"],
-    "v": 160,
+    "v": 110,
     "to": "left"
   },
   "drain": {
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "loop_center": {"from": "left", "v": 115, "path": [{"at": "switch_loop_center", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
-    "loop_left": {"from": "right", "v": 115, "path": [{"at": "switch_loop_left", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
-    "loop_right": {"from": "left", "v": 115, "path": [{"at": "switch_loop_right", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
-    "ramp_center": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_center_enter", "lift": 1.0}, {"at": "switch_ramp_center_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
-    "ramp_left": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_left_enter", "lift": 1.0}, {"at": "switch_ramp_left_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
-    "ramp_right": {"from": "left", "v": 115, "path": [{"at": "switch_ramp_right_enter", "lift": 1.0}, {"at": "switch_ramp_right_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
-    "target_captiveball": {"from": "any", "v": 90, "path": ["switch_target_captiveball"], "to": "back"},
-    "target_left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_target_l_loop", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
-    "target_right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_target_right_ramp", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
-    "vuk_gobstopper": {"from": "left", "v": 90, "path": [{"at": "switch_vuk_gobstopper", "hold": {"until": "coil_vuk_gobstopper", "max_s": 12}}, "~switch_inlane_right"], "to": "right"},
-    "vuk_tv": {"from": "left", "v": 90, "path": [{"at": "switch_vuk_tv", "hold": {"until": "coil_vuk_tv", "max_s": 12}}, "~switch_inlane_right"], "to": "right"}
+    "loop_center": {"from": "left", "v": 88, "path": [{"at": "switch_loop_center", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
+    "loop_left": {"from": "right", "v": 88, "path": [{"at": "switch_loop_left", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
+    "loop_right": {"from": "left", "v": 88, "path": [{"at": "switch_loop_right", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
+    "ramp_center": {"from": "right", "v": 88, "path": [{"at": "switch_ramp_center_enter", "lift": 1.0}, {"at": "switch_ramp_center_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
+    "ramp_left": {"from": "right", "v": 88, "path": [{"at": "switch_ramp_left_enter", "lift": 1.0}, {"at": "switch_ramp_left_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
+    "ramp_right": {"from": "left", "v": 88, "path": [{"at": "switch_ramp_right_enter", "lift": 1.0}, {"at": "switch_ramp_right_made", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
+    "target_captiveball": {"from": "any", "v": 70, "path": ["switch_target_captiveball"], "to": "back"},
+    "target_left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_target_l_loop", "lift": 6.0, "v": 40.0}, "~switch_inlane_left_2"], "to": "left"},
+    "target_right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_target_right_ramp", "lift": 6.0, "v": 40.0}, "~switch_inlane_right"], "to": "right"},
+    "vuk_gobstopper": {"from": "left", "v": 70, "path": [{"at": "switch_vuk_gobstopper", "hold": {"until": "coil_vuk_gobstopper", "max_s": 12}}, "~switch_inlane_right"], "to": "right"},
+    "vuk_tv": {"from": "left", "v": 70, "path": [{"at": "switch_vuk_tv", "hold": {"until": "coil_vuk_tv", "max_s": 12}}, "~switch_inlane_right"], "to": "right"}
   }
 }

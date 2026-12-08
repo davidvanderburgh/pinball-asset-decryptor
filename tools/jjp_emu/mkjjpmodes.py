@@ -306,6 +306,8 @@ KEYS = collections.OrderedDict([
     # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
     # where an earned start begins (the next ball on one of these switches)
     ("game_sounds", "game_sounds"), ("hold_ball", ("yes", "no")), ("start_at", "switches"),
+    # PAD-1982: how far the music dips under a callout
+    ("music_duck", "music_duck"),
     ("coil_start", "coil_pulse"), ("coil_shot", "coil_pulse"), ("coil_complete", "coil_pulse"),
     ("coil_hold", "coil_hold"), ("coil_hold_on", "hold_on"),
     # PAD-1354 start rules (jjpmodes.c "start rules")
@@ -484,6 +486,10 @@ def check_value(kind, v, port=None):
             return None
         bad = [w for w in words if w not in ("fx", "effects", "speech", "fanfare", "fanfares")]
         return ("must be all, none, or the channels heard: fx, speech, fanfare (not %s)" % " ".join(bad)) if bad or not words else None
+    if kind == "music_duck":      # game | light | none | 0-100 (PAD-1982)
+        if v.strip() in ("game", "light", "none"):
+            return None
+        return _int_in(v.strip().rstrip("%"), 0, 100, "percent of the music kept") if _INT.match(v.strip().rstrip("%")) else "must be game, light, none or 0-100"
     if kind == "add_ball":        # <switches> [times 1-6]
         if words and _INT.match(words[-1]):
             p = _int_in(words[-1], 1, 6, "times")

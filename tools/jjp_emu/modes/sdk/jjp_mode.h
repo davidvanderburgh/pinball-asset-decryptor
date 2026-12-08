@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 7        /* 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 8        /* 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -116,6 +116,10 @@ void jm_strip_off(int strip);           /* its lamps back to the game */
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */
 int jm_all_played(void);                /* how many of this mode's start_all modes the player up has played toward its next start */
+/* -- the music under callouts (API 8, PAD-1982) ------------------------------- */
+int jm_music_duck(int keep_pct);        /* how much of the music a callout keeps from now on: 0 = the game's own dip
+                                           (Godfather drops it to 15% for every fanfare and line), 70 = a light dip,
+                                           100 = no dip; -1 = the form's music_duck again.  Its end puts it back. */
 /* -- a video mode (API 3, PAD-1674): a mode with `video_mode = <slug>` plays it when it starts and ends when it is
  *    won or lost, end() saying "won" or "lost".  These read its last play, in end() or after it. */
 int jm_video_outcome(void);             /* 1 won, 0 lost, -1 not played to its end (yet, or ended from outside: a tilt...) */

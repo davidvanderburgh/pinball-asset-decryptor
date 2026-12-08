@@ -375,7 +375,9 @@ static char game_name[64];                      /* title.cfg `game`: GAMENAME th
  * game draws below <top> percent of the screen, and <part> (a name the census gives) is drawn only while
  * the bar is up.  A frame without that part (Godfather's family chooser, the game's own films) has no bar:
  * the mode's screen covers it all.  Godfather 02.03's is built in: its bar's top edge (the crest's) is 628
- * of 768 pixels, and atlas_playerup is its player number, drawn on no other screen. */
+ * of 768 pixels, and atlas_playerup is its player number, drawn on no other screen.  Guns N' Roses
+ * 03.03's too (and the LE mods on it): its bar starts with the inlane patch's ring at 541 of 768, and
+ * atlas_playerup_score is the score's own picture; the bar's dark backing is part of its stage picture. */
 static float hud_top;                       /* 0: this title's bar is not known */
 static char hud_part[64];
 static int hud_bar_set;
@@ -395,6 +397,9 @@ static void hud_bar_default(void)
     else if ((gn && !strcasecmp(gn, "Godfather")) || !strcasecmp(game_name, "Godfather")) {
         hud_top = 81; snprintf(hud_part, sizeof hud_part, "atlas_playerup");
         lg("the game's score bar: below %.0f%% of the screen, up while %s is drawn (Godfather's own)", hud_top, hud_part);
+    } else if ((gn && !strcasecmp(gn, "GunsNRoses")) || !strcasecmp(game_name, "GunsNRoses")) {
+        hud_top = 70.5f; snprintf(hud_part, sizeof hud_part, "atlas_playerup_score");
+        lg("the game's score bar: below %.1f%% of the screen, up while %s is drawn (Guns N' Roses' own)", hud_top, hud_part);
     }
 }
 static char background_names[1024];
@@ -6162,7 +6167,8 @@ static int gs_hud_box(const void *p, int is_font, int where, int c, float x0, fl
         if (!hud_cur) { int i = gs_name_of(p, is_font); if (i >= 0 && !strcmp(gs_names[i], hud_part)) hud_cur = 1; }
         return 1;
     }
-    if (!hud_cur) { int i = gs_name_of(p, is_font); if (i >= 0 && !strcmp(gs_names[i], hud_part)) hud_cur = 1; }
+    int is_part = 0;
+    { int i = gs_name_of(p, is_font); if (i >= 0 && !strcmp(gs_names[i], hud_part)) is_part = hud_cur = 1; }
     if (!hud_prev) return 1;
     /* the screen, or a bitmap of the game's the size of the screen that it copies onto it */
     int one = where == 1 || (gs_surf[c].sx > 0.9f && gs_surf[c].sx < 1.1f && gs_surf[c].sy > 0.9f && gs_surf[c].sy < 1.1f
@@ -6170,7 +6176,9 @@ static int gs_hud_box(const void *p, int is_font, int where, int c, float x0, fl
     if (!one) return 1;
     void *tg = ga.target();
     float W = gs_disp_w ? gs_disp_w : 1360, H = gs_disp_h ? gs_disp_h : 768, top = hud_top * H / 100;
-    if (!hud_done && y0 >= top - 1 && y1 <= H + 2 && x1 - x0 >= 0.2f * W) {
+    /* the bar starts at its first wide draw in the strip (Godfather's backing), or at the bar's own part
+     * when the game paints the bar's backing into its full-screen picture (Guns N' Roses' stage) */
+    if (!hud_done && y0 >= top - 1 && ((y1 <= H + 2 && x1 - x0 >= 0.2f * W) || (is_part && y0 < H))) {
         float pl[4] = { gs_surf[c < 0 ? 0 : c].sx, gs_surf[c < 0 ? 0 : c].sy, gs_surf[c < 0 ? 0 : c].ox, gs_surf[c < 0 ? 0 : c].oy };
         hud_inject(where == 2 ? pl : NULL);
         if (hud_done) { hud_tgt = tg; if (where == 1) hud_st.scr++; else hud_st.surf++; }
@@ -6648,7 +6656,7 @@ void al_flip_display(void)
         if (!drew)                               /* a mode that is over, its total screen still up (jm_linger) */
             for (int i = 0; i < npm; i++)
                 if (pms[i].stage && !running(&pms[i]) && pms[i].linger_until && now_ms() < pms[i].linger_until) { draw_linger(&pms[i]); shown = &pms[i]; drew = 1; break; }
-        hud_flip(shown && shown->stage ? shown : NULL);
+        hud_flip(shown);                    /* hud = yes on a mode with no code: its picture and video go under the bar too */
         hud_in_flip = 0;
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;

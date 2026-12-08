@@ -167,7 +167,7 @@ lamp_blink = 4
 | `game_type_hint`, `game_type_at`, `game_type_*_color`, `game_type_font_*`, `game_type_picture`, `game_type_picture_at` | the attract menu's look (PAD-1512): "The game type menu's look" below |
 | `screen_move`, `screen_hide` | the game's OWN screen changed (PAD-1515): a part it draws moved, scaled or hidden, a line each (up to 64): "The game's own screen" below |
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
-| `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in: `81 atlas_playerup`. Without one the stage covers the bar |
+| `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 
 ## The game's own screen (PAD-1515)
@@ -546,9 +546,12 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   game's own bar (its crest, player, score, balls to go and credits) over the layers below `layer`; layers from
   `layer` up, the panel and the text over everything are drawn over it, so a full-screen film on a top layer still
   covers it. `jm_hud(12)` keeps it over every layer, `jm_hud(0)` covers it; `hud = yes` on the form is `jm_hud(12)`
-  from the start. It returns the bar's top in percent of the screen (Godfather: 81), so the stage is laid out
+  from the start, and works on a mode with no code too: its picture and video go under the bar. It returns the
+  bar's top in percent of the screen (Godfather: 81, Guns N' Roses: 70.5), so the stage is laid out
   above it; 100 when the title's bar isn't known (`hud_bar` in title.cfg), and then nothing changes. The game draws
-  the bar last: on each frame the stage's lower layers go in just before the game's first draw in the bar's strip
+  the bar last: on each frame the stage's lower layers go in just before the game's first wide draw in the bar's strip,
+  or its first draw of the bar's own part (Guns N' Roses paints the bar's dark backing into its stage picture, so
+  the mode's screen shows behind its words; its PLAYER 1 label is drawn in a way the runtime can't see, and is covered)
   (on the screen, or in the full-screen picture Godfather draws its frame into, placed to match), so the bar lands
   on top of them. Above the strip the stage is drawn again at the flip, over black, so nothing of the game's own
   screen shows there. While the game's own screen has no bar (Godfather's family chooser, a film of the game's) the

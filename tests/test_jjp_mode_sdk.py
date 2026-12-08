@@ -958,6 +958,9 @@ def test_the_games_score_bar_over_a_stage_pad1987():
     assert mm.check_value("hud_bar", "81 atlas_playerup") is None
     assert mm.check_value("hud_bar", "81") and mm.check_value("hud_bar", "30 atlas_playerup")
     assert '"atlas_playerup"' in src and "hud_top = 81" in src       # Godfather's, measured on the rig
+    assert '"atlas_playerup_score"' in src and "hud_top = 70.5f" in src   # Guns N' Roses', measured on the rig
+    assert "is_part && y0 < H" in src        # its bar has no wide draw of its own: the score's picture starts it
+    assert "hud_flip(shown);" in src         # hud = yes on a mode with no code keeps the bar over its picture
     # the layer hold: the old drawable is kept while the new video has no frame, and dropped once it has
     assert "l->vid && !l->vid->seq && (l->ovid || l->obmp)" in src
     assert "l->vid->seq || l->vid->failed || now_ms() - l->o_t0 > 1500" in src

@@ -188,6 +188,10 @@ say "$TOTAL builds on rig(s) ${SLOTS[*]} for $WHO at ${SPEED:-1}x, $FPS fps, job
 echo $(( 2 * ${#SLOTS[@]} )) > "$OUT/ahead"      # the copier runs this many builds ahead (cardstage.sh)
 
 # ---- stage the cards (cardstage.sh) ----------------------------------------
+# PAD-1979: the shared card store first, once for the batch - unmounted, every card booted off D: and PAD-1975's
+# four-rig sweep failed eight healthy builds at boot and at Start (storemount.sh)
+store_out=$(bash "$RIG/storemount.sh" 2>&1) || true
+[ -n "$store_out" ] && while IFS= read -r l; do say "$l"; done <<< "$store_out"
 if [ "$NOSTAGE" = 0 ] && [ -z "$STAGE" ] && [ -d /mnt/c ] \
    && cut -d'|' -f2 "$OUT/queue" | grep -q '^[[:space:]]*/mnt/[a-z]/'; then
     STAGE=cache

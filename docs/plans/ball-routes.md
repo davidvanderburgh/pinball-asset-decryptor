@@ -71,3 +71,33 @@ picture, and for Wonka. Three fixes came out of drafting them all:
   a route names a switch the game does not have (Godzilla LE calls Pro's Right
   Spinner "Shield Ramp Spinner").
 
+
+## The five titles that "could not start a game" (PAD-1979)
+
+PAD-1975's all-title sweep failed Avengers LE/Pro, D&D LE, King Kong LE/Pro, Star Wars LE and both
+Stranger Things at boot or at Start. None of it was the titles: the shared card store
+(`/mnt/wsl/cards`, cardstore.ps1) had been unmounted by a WSL restart since logon, `~/cardcache`
+pointed at nothing, and every card booted off D: through 9p on four rigs at once. Starved, Avengers
+hung loading its first scenes (a cereal "unregistered polymorphic type (Font)" error, gone with
+the store mounted, then the game's own 10 s watchdog), others crashed or hung at Start or never left Tech
+Alerts. With the store mounted the same eight reached attract in 23-41 s and started a game, 8/8.
+
+`storemount.sh` now mounts the store again (cardmount.sh before it picks a cache, rigbatch once
+per batch), one rig at a time, and when it cannot it warns plainly instead of the old quiet
+"cache not usable - booting from the original".
+
+King Kong LE and Pro had two faults of their own once the store was back:
+
+- **A crash in the game's own code, at boot or at Start** (3 of 11 LE starts, 2 of 4 Pro). King
+  Kong keeps a global list of objects (0x8a497c LE, 0x89445c Pro) that the main thread adds to and
+  that event 133's handler walks from a worker thread with no lock. When an add grows the list mid-walk,
+  the walk reads the freed old block, whose first word glibc has made a free-list link (often NULL),
+  and dies at 0x7c240 / 0x7b9a4 with r0=0. hwshim now gives the list room for 65536 entries at the
+  game's first `pthread_create`, before any other thread runs, so it never grows under the walk. It
+  matches each build on the handler's own code and leaves any other build alone (`PAD_KONG_LIST=0`
+  turns it off). A/B on LE: 0 of 10 crashed with it, 2 of 10 without.
+- **Start refused for want of credit** (10 of 27 LE starts, looking like a frozen game). The left
+  chute takes a quarter and King Kong charges $1.00 a credit, so `plunge.py game`'s one coin a try
+  left 3/4 of a credit after three tries. It only passed when an earlier run had left change in the
+  slot's NVRAM ("CREDITS 3/4" on the attract). `game` now puts a dollar in (four coins); the
+  window's Insert coin button stays one coin a press.

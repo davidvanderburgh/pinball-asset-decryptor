@@ -33,6 +33,23 @@
     "right_orbit": {"from": "left", "v": 91, "path": [[180, 440], [214, 260], "switch_r_orbit_spinner", [196, 60], "switch_r_orbit_hi", [118, 5], [62, 12], "~switch_l_orbit_hi", [26, 130], "~switch_l_orbit_spinner", [24, 360], [28, 470], "~switch_l_inlane_sensor"], "to": "left"},
     "scoop": {"from": "right", "v": 74, "path": [[140, 440], [90, 370], {"at": "switch_scoop", "hold": {"until": "coil_scoop", "max_s": 12}}, [96, 430], [100, 520]], "to": "left"},
     "drop_target": {"from": "any", "v": 74, "path": [[152, 420], "switch_drop_target", [150, 260]], "to": "back"},
-    "right_drop_target": {"from": "left", "v": 74, "path": [[200, 520], "switch_r_drop_target", [236, 520]], "to": "left"}
+    "right_drop_target": {"from": "left", "v": 74, "path": [[200, 520], "switch_r_drop_target", [236, 520]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 92, "path": [[160, 440], {"at": "switch_r_ramp_enter", "lift": 1.0}, {"at": "switch_r_ramp_return", "lift": 4.0, "v": 45}, {"at": [222, 30], "lift": 5.0}, {"at": [264, 44], "lift": 5.0}, {"at": [296, 120], "lift": 4.0}, {"at": [298, 330], "lift": 2.5}, {"at": [278, 470], "lift": 1.0}, "~switch_r_inlane"], "to": "right"},
+    "uturn": {"from": "left", "v": 84, "path": [[160, 470], "switch_uturn_left_lo", "switch_uturn_left_hi", [256, 240], "switch_uturn_right_hi", "switch_uturn_right_lo", "switch_uturn_entry_up", [236, 450]], "to": "right"},
+    "uturn_target": {"from": "left", "v": 74, "path": [[160, 480], "switch_uturn_target", [200, 400]], "to": "back"},
+    "jet_target": {"from": "left", "v": 70, "path": [[150, 560], "switch_jet_bumper_target", [200, 520]], "to": "back"},
+    "l_3bank_1": {"from": "right", "v": 72, "path": [[170, 540], "switch_l_3bank_1", [80, 470]], "to": "back"},
+    "r_3bank_1": {"from": "left", "v": 74, "path": [[150, 480], "switch_r_3bank_1", [180, 360]], "to": "back"},
+    "bumper_target_1": {"from": "left", "v": 72, "path": [[150, 560], "switch_bumper_target_1", [250, 480]], "to": "back"},
+    "l_3bank_2": {"from": "right", "v": 72, "path": [[170, 540], "switch_l_3bank_2", [80, 470]], "to": "back"},
+    "r_3bank_2": {"from": "left", "v": 74, "path": [[150, 480], "switch_r_3bank_2", [180, 360]], "to": "back"},
+    "bumper_target_2": {"from": "left", "v": 72, "path": [[150, 560], "switch_bumper_target_2", [250, 480]], "to": "back"},
+    "l_3bank_3": {"from": "right", "v": 72, "path": [[170, 540], "switch_l_3bank_3", [80, 470]], "to": "back"},
+    "r_3bank_3": {"from": "left", "v": 74, "path": [[150, 480], "switch_r_3bank_3", [180, 360]], "to": "back"},
+    "bumper_target_3": {"from": "left", "v": 72, "path": [[150, 560], "switch_bumper_target_3", [250, 480]], "to": "back"},
+    "u_target_1": {"from": "left", "v": 80, "path": [[150, 440], "switch_u_target_1", [170, 300]], "to": "back"},
+    "u_target_2": {"from": "left", "v": 80, "path": [[150, 440], "switch_u_target_2", [170, 300]], "to": "back"},
+    "u_target_3": {"from": "left", "v": 80, "path": [[150, 440], "switch_u_target_3", [170, 300]], "to": "back"},
+    "u_target_4": {"from": "left", "v": 80, "path": [[150, 440], "switch_u_target_4", [170, 300]], "to": "back"}
   }
 }

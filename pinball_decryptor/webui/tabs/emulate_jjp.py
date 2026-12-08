@@ -41,6 +41,15 @@ INTRO = ("Run a Jersey Jack game on this PC. The game is a native x86-64 "
 ISO_TIP = ("A JJP release ISO (Clonezilla image). It is mounted READ ONLY and "
            "run in place — nothing is written to it.")
 
+#: PAD-1985: which model the game comes up as (the key decides it otherwise)
+MODEL_TIP = ("Brings the game up as this model. A Collector's Edition lights "
+             "its cabinet and topper LEDs; a Limited Edition does not. "
+             "From the key is the default: the game runs as the model your "
+             "security key is for.")
+
+#: picker value -> JJP_MODEL for the rig ("" = from the key)
+MODELS = ("se", "le", "ce")
+
 FIX_TIP = ("Force-restart WSL to clear a wedged emulator — a frozen window "
            "with no border, a game that will not stop, or orphaned board "
            "devices. Closes ALL WSL sessions and takes ~15s; your ISO and "
@@ -148,6 +157,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         # the Stern tab's card variable (a .raw and an .iso in one key is a
         # bug waiting for the first manufacturer switch).
         self.jjp_emulate_iso_var = self.var("iso")
+        self._model_var = self.var("model", "str", "")     # PAD-1985
         self._init_rig_state()
         #: sticky key verdict (see _mark_key_failure)
         self._wrong_key = False
@@ -163,7 +173,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._init_key_setting()
         self._mr_init()                 # PAD-1805: Replay a machine game
         ok = jjp.rig_available()
-        self.set(intro=INTRO, iso_tip=ISO_TIP, fix_tip=FIX_TIP,
+        self.set(intro=INTRO, iso_tip=ISO_TIP, model_tip=MODEL_TIP, fix_tip=FIX_TIP,
                  restart_tip=RESTART_TIP, volume_tip=VOLUME_TIP, platform=sys.platform, rig_ok=ok,
                  go_label="Start", go_enabled=ok, busy=False, go_busy=False,
                  fix_label="Fix stuck state", fix_enabled=True,
@@ -610,6 +620,11 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         so, folder = modes
         return ["JJP_MODS_SO=" + _rig.wsl_path(so), "JJP_MODS_DIR=" + _rig.wsl_path(folder)]
 
+    def _model_env(self):
+        """PAD-1985: ``JJP_MODEL`` for the rig when a model is picked."""
+        m = (self._model_var.get() or "").strip().lower()
+        return ["JJP_MODEL=" + m] if m in MODELS else []
+
     # ------------------------------------------------------------------
     # start / stop
     # ------------------------------------------------------------------
@@ -674,7 +689,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
-                        + self._modes_env(modes)
+                        + self._modes_env(modes) + self._model_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc in (0, None) and not saw_wrong_key

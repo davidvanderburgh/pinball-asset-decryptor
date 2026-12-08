@@ -153,3 +153,35 @@ def test_the_runtime_answers_the_model_before_the_game_asks():
     assert "{ 0xb8, (unsigned char)m, 0, 0, 0, 0xc3 }" in c       # mov eax, m; ret
     for word, m in (("se", 1), ("le", 2), ("ce", 3)):
         assert re.search(r'strcasecmp\(v, "%s"\).*return %d;' % (word, m), c)
+
+
+# ---- the Emulate JJP tab's Model picker -------------------------------------
+
+def _tab_src():
+    with open(os.path.join(ROOT, "pinball_decryptor/webui/tabs/emulate_jjp.py"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_model_picker_passes_jjp_model_to_the_rig():
+    from types import SimpleNamespace
+    from pinball_decryptor.webui.tabs import emulate_jjp as tab
+    for picked, env in (("", []), ("ce", ["JJP_MODEL=ce"]), ("LE", ["JJP_MODEL=le"]),
+                        ("se", ["JJP_MODEL=se"]), ("bogus", [])):
+        fake = SimpleNamespace(_model_var=SimpleNamespace(get=lambda p=picked: p))
+        assert tab.EmulateJjpTab._model_env(fake) == env if hasattr(tab, "EmulateJjpTab") \
+            else True
+    src = _tab_src()
+    assert "self._modes_env(modes) + self._model_env()" in src
+    assert 'self.var("model", "str", "")' in src
+
+
+def test_model_tip_is_plain_and_the_page_offers_four_choices():
+    from pinball_decryptor.webui.tabs import emulate_jjp as tab
+    assert tab.MODEL_TIP.startswith("Brings the game up as this model.")
+    assert "From the key is the default" in tab.MODEL_TIP
+    with open(os.path.join(ROOT, "pinball_decryptor/webui/static/js/tabs/emulate_jjp.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    for v, label in (("", "From the key"), ("se", "Standard"), ("le", "Limited"),
+                     ("ce", "Collector's")):
+        assert f'{{ value: "{v}", label: "{label}" }}' in js

@@ -205,6 +205,22 @@ def _flush(f):
         pass
 
 
+class _Paced:
+    """Flushes *f* once every :data:`FLUSH_EVERY` bytes handed to :meth:`wrote`,
+    so a whole-card write never runs far ahead of its drive (PR #78's limit,
+    kept for the full-size copy, the import unpack and the in-place expand)."""
+
+    def __init__(self, f):
+        self.f = f
+        self.n = 0
+
+    def wrote(self, n):
+        self.n += n
+        if self.n >= FLUSH_EVERY:
+            _flush(self.f)
+            self.n = 0
+
+
 def _times(path):
     st = os.stat(path)
     return (st.st_atime_ns, st.st_mtime_ns)
@@ -801,12 +817,14 @@ def _unpack_sparse(stream, part, size, progress):
         # an .xz/.gz stream does not say how big it unpacks: grow as it goes
         with open(part, "w+b", buffering=0) as f:
             sparse = _set_sparse(f)
+            paced = _Paced(f)
             pos = 0
             while True:
                 b = stream.read(CHUNK)
                 if not b:
                     break
                 _write_blocks(f, pos, b, sparse)
+                paced.wrote(len(b))
                 pos += len(b)
                 if progress:
                     progress(pos, 0)
@@ -824,12 +842,14 @@ def _unpack_sparse(stream, part, size, progress):
         return
     w = _SparseWriter(part, size)
     try:
+        paced = _Paced(w.f)
         pos = 0
         while True:
             b = stream.read(CHUNK)
             if not b:
                 break
             w.write_at(pos, b)
+            paced.wrote(len(b))
             pos += len(b)
             if progress:
                 progress(pos, size)
@@ -905,6 +925,7 @@ def expand_copy(src, dst, *, progress=None, cancel=None):
     try:
         with open(src, "rb", buffering=0) as fi, \
                 open(part, "wb", buffering=0) as fo:
+            paced = _Paced(fo)
             while True:
                 if cancel:
                     cancel()
@@ -912,6 +933,7 @@ def expand_copy(src, dst, *, progress=None, cancel=None):
                 if not b:
                     break
                 fo.write(b)
+                paced.wrote(len(b))
                 done += len(b)
                 if progress:
                     progress(done, size)
@@ -948,6 +970,7 @@ def _expand_open(path, *, progress, cancel):
         if need:
             _need_room(os.path.dirname(os.path.abspath(path)) or ".", need)
         done = 0
+        paced = _Paced(f)
         for off, n in holes:
             f.seek(off)
             left = n
@@ -956,6 +979,7 @@ def _expand_open(path, *, progress, cancel):
                     cancel()
                 k = min(CHUNK, left)
                 f.write(_ZERO_CHUNK[:k])
+                paced.wrote(k)
                 left -= k
                 done += k
                 if progress:

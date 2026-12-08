@@ -4,12 +4,12 @@
   "picture": [334, 768],
   "px_per_inch": 16.696,
   "flippers": {
-    "left": {"pivot": [88.0, 604.0], "tip": [132.2, 627.5], "up": [132.2, 580.5], "button": "dswitch_l_flipper_lo"},
-    "right": {"pivot": [222.0, 600.5], "tip": [177.8, 624.0], "up": [177.8, 577.0], "button": "dswitch_r_flipper_lo"},
+    "left": {"pivot": [91.0, 639.0], "tip": [135.2, 662.5], "up": [135.2, 615.5], "button": "dswitch_l_flipper_lo"},
+    "right": {"pivot": [204.0, 638.0], "tip": [159.8, 661.5], "up": [159.8, 614.5], "button": "dswitch_r_flipper_lo"},
     "upper_left": {"pivot": [99.5, 256.5], "tip": [146.6, 273.6], "up": [146.6, 239.4]}
   },
   "places": {
-    "drain": [155.0, 654.2],
+    "drain": [147.5, 690.0],
     "trough": [266.0, 679.0],
     "lane": [315.0, 682.0],
     "lane_top": [315.0, 76.8]

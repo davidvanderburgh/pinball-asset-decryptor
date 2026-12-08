@@ -61,7 +61,7 @@ FORM_GROUPS = (
     ("Starts", ("start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "sound_like",
-                "music", "music_like", "game_sounds")),
+                "music", "music_like", "game_sounds", "music_duck")),   # PAD-1982
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
@@ -91,6 +91,7 @@ DEFAULTS = {
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
+    "music_duck": "game",                       # PAD-1982
     "progress_at": "0 0 100 100", "progress_seconds": "5",
     "game_type_normal": "NORMAL GAME", "game_type_title": "GAME TYPE",
     "game_type_hint": "FLIPPERS TO CHOOSE - START TO PLAY", "game_type_panel_color": "000000e0",
@@ -126,6 +127,8 @@ LABELS = {
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-1971
     "game_sounds": "The game's own sounds while it runs", "hold_ball": "Hold the ball when it starts",
+    # PAD-1982
+    "music_duck": "Music under callouts (game, light, none, or % kept)",
     "start_at": "Starts when the ball next hits",
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",

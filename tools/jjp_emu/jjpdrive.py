@@ -11,10 +11,19 @@ Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |
      else after the step began)
   |  hold <switch>[,<switch>...] <s> (PAD-1512: held together, e.g. both flipper buttons)
   |  shot <png> (the game's screen, grab.sh)
+  |  shoot <route>[ &] (PAD-1975: a ball resting on a flipper flies a named shot from the title's route
+     file, tools/jjp_emu/routes/<title>.json or JJP_ROUTES, and makes each switch as it gets there; the
+     step ends when the ball has come to rest, or at once with " &" so several balls fly together)
+  |  settle [timeout s] (PAD-1975: until no ball is on its way)
+With a route file `plunge` and `drain` move a ball too: up the shooter lane and onto a flipper, down
+between the flippers into the trough.  The balls' plan goes to PAD_BALL_PLAN (/var/tmp/jjp_balls.json)
+for the playfield page to draw.
 `wait` reads the runtime log (/var/tmp/jjp_run/jjpe/temp/jjpmodes.log by default)."""
 import heapq, json, os, re, sys, time  # noqa: E401
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpsw, jjpball  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike2_emu"))
+import ballpath  # noqa: E402
 
 LOG = os.environ.get("JJP_MODS_LOGFILE", "/var/tmp/jjp_run/jjpe/temp/jjpmodes.log")
 devices = json.load(open(os.environ.get("JJP_DEVICES_JSON", "/var/tmp/jjp_devices.json")))
@@ -49,6 +58,12 @@ for line in feeder.describe():
 for key in feeder.seat_trough():
     pass
 out("ball: trough seated")
+table = ballpath.jjp_table(devices, shm, feeder, jjpsw.BOARD_IO, log=lambda m: out("ball: " + m))
+PLAN = ballpath.JJP_PLAN
+if table is not None:
+    out("ball: routes %s (%s)" % (table.path, ", ".join(sorted(table.r.routes))))
+    import atexit
+    atexit.register(lambda: os.path.exists(PLAN) and os.remove(PLAN))
 
 
 def pump(secs):
@@ -58,9 +73,23 @@ def pump(secs):
         while q and q[0][0] <= now:
             heapq.heappop(q)[2]()
         feeder.poll()
+        if table is not None:
+            table.poll()
+            if table.holding():            # a ball sitting in a scoop is a ball in play, not a lost one
+                feeder._touched = now
+            if table.changed:
+                table.changed = False
+                ballpath.write_plan(PLAN, table.plan())
         if now >= end:
             return
         time.sleep(0.01)
+
+
+def settle(bid=None, secs=30.0):
+    end = time.monotonic() + secs
+    while table.busy(bid) and time.monotonic() < end:
+        pump(0.05)
+    return not table.busy(bid)
 
 
 def by_name(n):
@@ -155,9 +184,37 @@ for raw in open(sys.argv[1]):
     elif op == "sleep":
         pump(float(arg))
     elif op == "plunge":
-        out("plunge: %s" % feeder.plunge()); pump(0.5)
+        out("plunge: %s" % (table.plunge() if table is not None else feeder.plunge())); pump(0.5)
     elif op == "drain":
-        out("drain: %s" % feeder.drain()); pump(0.5)
+        if table is not None:
+            out("drain: %s" % table.drain()); settle()
+        else:
+            out("drain: %s" % feeder.drain())
+        pump(0.5)
+    elif op in ("shoot", "settle"):      # PAD-1975: a shot flown by a ball (not "shot", the screenshot)
+        if table is None:
+            out("%s: no route file for this title (%s)" % (op, ballpath.jjp_routes_path(devices)))
+            rc = 1
+            break
+        if op == "settle":
+            ok = settle(secs=float(arg or 30))
+            out("settle: %s" % ("ok" if ok else "still moving"))
+            continue
+        name, bg = arg.rstrip(" &"), arg.endswith("&")
+        try:
+            bid = table.shoot(name)
+        except (KeyError, LookupError) as e:
+            pump(0.5)                  # one more look: a ball may be just coming to rest
+            try:
+                bid = table.shoot(name)
+            except (KeyError, LookupError) as e2:
+                out("shoot %s: %s" % (name, e2 or e))
+                rc = 1
+                break
+        pump(0.05)
+        if not bg:
+            settle(bid)
+        out("shoot %s: ball %d%s" % (name, bid, " (flying)" if bg else ""))
     elif op == "note":
         out("== " + arg)
     elif op in ("wait", "waitnew"):    # waitnew (PAD-1674): only a line written after this step began

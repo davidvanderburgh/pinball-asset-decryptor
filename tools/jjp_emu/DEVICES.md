@@ -108,6 +108,25 @@ RGB triplets from the main lamp buffer. The rest hold single bytes from a second
 buffer, one byte per channel, filled by kind 8 lamps. Wonka has no lamp on a
 LilyPad, so this layout is read from the code, not seen in frames.
 
+Godfather 02.03 puts nearly all its lamps on LilyPads (PAD-1973): the inserts,
+both hot rails (62 lamps each) and the back panel (60). Seen in live frames:
+
+- Unit u (`/dev/jjplp100+u`) carries channels 1701 + 399u on: 19 pages of 21
+  RGB triplets, page 0x80 first. Every lit slot of all ten units, 410 of 410,
+  lands on a lamp's channel by this rule and by no other unit size.
+- Left rail = 1701-1762, right rail = 1848-1909 (unit 0), back panel =
+  5292-5351 (unit 9). Each unit writes about 560 frames a second.
+- A unit copies the buffer as it is, as ACC and TOP do: a triplet holds B, R,
+  G. A mode's blue 2070ff, read in plain order, came out pink ff2070.
+- Every unit numbers its pages from 0x80, so the shared block keeps each
+  unit's pages apart (`lily_pages`, JJP6).
+- The game sets its lamps' channels a while after its tables can first be
+  read. `jjpsw_launch.sh --rewire-lamps` reads them again until they are set.
+- A lamp the machine lacks keeps channel 0: on a Limited Edition key the
+  Collector's Edition topper strip, spots and headlights and the `lp_cab_*`
+  lamps. The Limited Edition topper is one lamp, `lp_le_topper_spot` (TOP
+  board, channel 1687).
+
 ## Servos
 
 Wonka 3.03 has no servo code at all: no servo class, no servo symbols.  The

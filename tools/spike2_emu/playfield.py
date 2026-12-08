@@ -137,6 +137,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ballmodel
+import ballpath
 import bootprog
 import cablights
 import clipwatch
@@ -3788,6 +3789,10 @@ class Field(LedRing):
         self.base = tuple(wh) if wh else layout_extent()
 
         self.fixtures = group_fixtures(self.leds)
+        # PAD-1975: the balls a play-through driver (balldrive.py) is flying, from its plan file
+        dump = padpath.dump()
+        self.page_balls = ballpath.PageBalls(
+            ballpath.PlanReader(os.path.join(dump, ballpath.SPIKE2_PLAN)) if dump else None)
         for n, F in enumerate(self.fixtures):
             F["fid"] = n
             F["state"] = ()
@@ -3865,6 +3870,7 @@ class Field(LedRing):
             "cab": self.cab_spec(),
             "cab_panel": self.cab.panel(),
             "lens": self.lens_spec(),
+            "balls": self.page_balls.spec() if getattr(self, "page_balls", None) else None,
         }
 
     def lens_spec(self):
@@ -4376,6 +4382,10 @@ class Field(LedRing):
         if live != self.live:
             self.live = live
             frame["live"] = live
+        pb = getattr(self, "page_balls", None)
+        balls = pb.frame() if pb is not None else None
+        if balls is not None:
+            frame["balls"] = balls
         self._log(t0, (time.perf_counter() - t0) * 1000.0)
         return frame
 

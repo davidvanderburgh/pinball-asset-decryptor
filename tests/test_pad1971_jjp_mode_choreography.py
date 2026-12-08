@@ -79,7 +79,7 @@ def test_the_form_shows_every_new_key_once():
 # ------------------------------------------------------------------------------------ the runtime
 def test_api_6_has_the_two_calls_in_header_and_runtime():
     h = _src(os.path.join("modes", "sdk", "jjp_mode.h"))
-    assert re.search(r"#define JM_API 6\b", h)
+    assert re.search(r"#define JM_API (6|7)\b", h)      # 7 (PAD-1973) added light-show calls only
     assert "void jm_game_sounds(const char *which);" in h and "int jm_hold_ball(int on);" in h
     rt = _src("jjpmodes.c")
     assert re.search(r"JMAPI void jm_game_sounds\(const char \*\w+\)", rt)

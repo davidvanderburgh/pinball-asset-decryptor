@@ -885,6 +885,22 @@ function startMain() {
     let ripping = null;
     let shakeLvl = D.shaker ? D.shaker[0] : 0, jiggled = false;
     let scale = 1, dirty = true;
+    // PAD-1975: the balls on the playfield and the flippers that shoot them
+    const steel = { spec: V.balls || null, b: [], f: [], trail: {} };
+    function steelFrame(d) {
+      if (!d) return;
+      if (d.spec !== undefined) steel.spec = d.spec;
+      steel.b = d.b || []; steel.f = d.f || [];
+      const seen = {};
+      for (const [id, x, y] of steel.b) {
+        const t = steel.trail[id] || (steel.trail[id] = []);
+        t.push([x, y]); if (t.length > 9) t.shift();
+        seen[id] = 1;
+      }
+      for (const id in steel.trail) if (!seen[id]) delete steel.trail[id];
+      dirty = true;
+    }
+    steelFrame(D.balls);
     // PAD-668: the inserts the INSERT COLOURS row under the mouse names
     let marked = null;
     markInserts = (fids) => { marked = fids && fids.length ? fids : null; dirty = true; };
@@ -1016,6 +1032,38 @@ function startMain() {
           g.fillStyle = "#00c853"; g.fill();
         }
       }
+      drawSteel(g);
+    }
+    // PAD-1975: flipper bats (raised while flipped), then each ball with a short fading trail
+    function drawSteel(g) {
+      const sp = steel.spec;
+      if (!sp) return;
+      g.save();
+      g.lineCap = "round";
+      for (const [name, pv, tip, up, w] of sp.flippers || []) {
+        const end = steel.f.includes(name) ? up : tip, lw = Math.max(3, w * scale);
+        g.beginPath(); g.moveTo(pv[0] * scale, pv[1] * scale); g.lineTo(end[0] * scale, end[1] * scale);
+        g.lineWidth = lw + 3; g.strokeStyle = "rgba(0,0,0,.55)"; g.stroke();
+        g.lineWidth = lw; g.strokeStyle = steel.f.includes(name) ? "#fff6c8" : "rgba(235,235,235,.8)"; g.stroke();
+      }
+      const R = Math.max(3, (sp.r || 8) * scale);
+      for (const [id, x, y] of steel.b) {
+        const tr = steel.trail[id] || [];
+        for (let i = 0; i < tr.length - 1; i++) {
+          const a = (i + 1) / tr.length;
+          g.beginPath(); g.arc(tr[i][0] * scale, tr[i][1] * scale, R * (0.45 + 0.5 * a), 0, Math.PI * 2);
+          g.fillStyle = `rgba(210,220,235,${0.35 * a})`; g.fill();
+        }
+        const cx = x * scale, cy = y * scale;
+        g.beginPath(); g.arc(cx + R * 0.25, cy + R * 0.35, R, 0, Math.PI * 2);
+        g.fillStyle = "rgba(0,0,0,.45)"; g.fill();
+        const grad = g.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+        grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.35, "#d4d9e0");
+        grad.addColorStop(0.8, "#7c838d"); grad.addColorStop(1, "#3c4148");
+        g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fillStyle = grad; g.fill();
+        g.lineWidth = 1; g.strokeStyle = "rgba(0,0,0,.6)"; g.stroke();
+      }
+      g.restore();
     }
     // the shaker running moves the picture, a few px at its power: the look of
     // a cabinet shaking, not a measurement (the panel's trace is that)
@@ -1123,6 +1171,7 @@ function startMain() {
         if (f.coil) { Object.assign(coilHot, f.coil); dirty = true; }
         if (f.shaker) shakeLvl = f.shaker[0];
         if (f.sw) { Object.assign(made, f.sw); dirty = true; if (cab) cab.touch(); }
+        if (f.balls) steelFrame(f.balls);
         if (f.grid && leds) leds.paint(f.grid);
         if (f.trough && trough) trough.update(f.trough);
       },

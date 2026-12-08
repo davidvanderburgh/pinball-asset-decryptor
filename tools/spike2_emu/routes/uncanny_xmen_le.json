@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "title": "uncanny_xmen_le",
+  "picture": [321, 710],
+  "px_per_inch": 15.852,
+  "flippers": {
+    "right": {"pivot": [229.0, 553.0], "tip": [187.0, 575.3], "up": [187.0, 530.7], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [133.0, 553.0], "tip": [175.0, 575.3], "up": [175.0, 530.7], "button": "switch_left_flipper_button"}
+  },
+  "places": {
+    "drain": [181.0, 600.7],
+    "trough": [262.0, 604.0],
+    "lane": [284.0, 606.0],
+    "lane_top": [284.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [199.0, 21.3], [122.0, 28.4], [173.1, 319.5], [114.0, 513.4]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "dr_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_dr_ramp_exit", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "dr_ramp_tgt": {"from": "right", "v": 115, "path": [{"at": "switch_dr_ramp_tgt", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "left_cent_ramp_entrance": {"from": "left", "v": 115, "path": [{"at": "switch_left_cent_ramp_entrance", "lift": 6.0, "v": 40.0}, [248.0, 513.4]], "to": "right"},
+    "left_center_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_left_center_ramp_exit", "lift": 6.0, "v": 40.0}, [248.0, 513.4]], "to": "right"},
+    "left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop_opto", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "left_loop_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop_ramp_exit", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "left_ramp_tgt": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_tgt", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "right_center_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_center_ramp_enter", "lift": 1.0}, {"at": "switch_right_center_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [114.0, 513.4]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [248.0, 513.4]], "to": "right"},
+    "right_ramp_tgt": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_tgt", "lift": 6.0, "v": 40.0}, [248.0, 513.4]], "to": "right"},
+    "x_mansion_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_x_mansion_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [248.0, 513.4]], "to": "right"}
+  }
+}

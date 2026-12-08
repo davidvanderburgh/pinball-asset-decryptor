@@ -301,6 +301,89 @@ The port report lists every named coil with what a mode may do (`coils`:
 `COIL_HOLDABLE`, `COIL_ANYWAY`; a test keeps them equal to the runtime's), and
 `mkjjpmodes.py check --port` refuses a coil the mode may not use.
 
+## Balls on the playfield page: shot routes (PAD-1975)
+
+A play-through can fly real-looking balls on the playfield page. A ball rests
+on a flipper, the flipper flips, and the ball travels a named shot (a ramp, an
+orbit, the scoop) at a pinball's speed. It makes each switch as it reaches it,
+so the game scores the shot as if a player had made it. A ball the game holds
+(a scoop, a lock) waits there until the game kicks it out. Plunge, drain and
+the game's own multiball show as balls too. This is not collision physics: a
+ball goes where its route says, every time.
+
+**Where the routes live.** One JSON file per title:
+
+| Platform | File | Instead |
+|---|---|---|
+| JJP | `tools/jjp_emu/routes/<title>.json` (`Godfather.json`) | `JJP_ROUTES=<file>` |
+| Spike 2 | `tools/spike2_emu/routes/<game>.json` (`godzilla_pro.json`) | `PAD_ROUTES=<file>` |
+
+Every Spike 2 title whose tables place its switches on the playfield picture
+has a file, and so do Godfather and Wonka. Godfather and both Godzillas have
+been corrected by hand; the rest are drafts, so check a shot's path before you
+rely on it. A title whose tables place nothing (Aerosmith, Elvira, Foo
+Fighters, Guardians, Led Zeppelin, Mandalorian, Munsters, Rush, Sword of Rage,
+Turtles, Venom, and JJP's Guns N' Roses) has no playfield picture, so it has no
+routes.
+
+**A first draft, then fix it by eye.** `ballpath.py draft` writes a first file
+from what the tables know: where the switches and flipper coils are, and what
+the switches are called. `show` draws a file over the playfield picture, each
+route in its own colour, so you can see where a path cuts across the table:
+
+    python tools/spike2_emu/ballpath.py draft --devices jjp_devices.json --pf pf_image.png --title Godfather --out Godfather.json
+    python tools/spike2_emu/ballpath.py draft --tables <rig>/dump/tables/godzilla_pro --title "Godzilla Pro" --out godzilla_pro.json
+    python tools/spike2_emu/ballpath.py draft --devices /var/tmp/jjp_dump/Wonka/devices.json --pf pf_image.png --title Wonka --out Wonka.json
+    python tools/spike2_emu/ballpath.py show Godfather.json --devices jjp_devices.json --pf pf_image.png --out preview.png
+
+The draft gets the shape roughly right and the details wrong. Move the points
+onto the lanes and ramps in the picture, then run `show` again.
+
+**The file.** Coordinates are pixels on the playfield picture.
+
+* `flippers`: `left`, `right` (and `upper_left` / `upper_right`), each a
+  `pivot`, the bat's `tip` at rest, its tip when `up`, and the `button` switch
+  pressed when it flips.
+* `places`: `trough`, `lane` (the shooter lane), `lane_top`, `drain`.
+* `eject`, `plunge`, `drain`: the paths a ball takes from the trough to the
+  shooter lane, up the lane onto a flipper (`to`), and down into the trough.
+* `routes`: the shots, by name. Each has `from` (the flipper that shoots it, or
+  `any`), `v` (its speed off the flipper, inches a second, about 100-130),
+  `path`, and `to`: a flipper, `back` (the flipper that shot it), `hold` or
+  `drain`.
+
+A path is a list of points, each one of:
+
+* `"switch_x"`: the switch's place; the ball makes the switch there.
+* `"~switch_x"`: the switch's place, passed without making it.
+* `"@lane"`: a place from `places`.
+* `[x, y]`: a point on the picture.
+* `{"at": <any of those>, ...}` with `"lift"` (inches above the playfield: a
+  ramp or wireform), `"v"` (the speed there: a ramp's top is about 40), or
+  `"hold": {"until": "coil_x", "max_s": 12}` (the ball waits there until that
+  coil fires, or `max_s` seconds; Spike 2 waits `max_s`).
+
+A target with no route of its own needs none: `shoot drop_target` flies a ball
+up to that switch and back to the flipper it came from.
+
+**The steps.** In a play-through steps file (JJP's `jjpdrive.py`, Spike 2's
+`balldrive.py`):
+
+* `shoot <route>`: the ball on the route's flipper flies it, and the next step
+  waits until it lands. `shoot <route> &` does not wait, so two balls can fly at
+  once in a multiball.
+* `plunge`: the ball in the shooter lane goes up the plunge path.
+* `drain`: a ball rolls down between the flippers into the trough
+  (`drain 3` on Spike 2: three of them).
+* `settle [s]`: wait until no ball is moving (30 s at most).
+
+Multiball needs no step of its own: when the game serves more balls, they
+appear in the shooter lane and fly up the plunge path. `shot <png>` is still
+the screenshot step; `shoot` is the ball.
+
+On a Spike 2 rig, `routecheck.sh` boots a title, starts a game and plays every
+route in its file once (`rigbatch.sh --speed 1 <list> -- bash routecheck.sh`).
+
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
@@ -503,7 +586,7 @@ JM_REGISTER({ .api = JM_API, .start = start, .shot = shot, .scored = scored });
 | `start()` | it has just started (after the form's start sound, multiball, coil) |
 | `shot(sw)` | any switch while it runs: `JM_TAKEN` = the form scores nothing for this hit |
 | `scored(sw)` | after the form scored one of its scoring shots |
-| `tick()` | ten times a second while it runs (not while paused) |
+| `tick()` | ten times a second while it runs (not while paused); `jm_tick_rate(n)` makes it up to 60 |
 | `end(why)` | it is over: `time`, `completion`, `its code`, `ball end`... |
 | `idle(sw)` | any switch in a game while it is NOT running: `jm_start()` starts it (no start rule needed) |
 | `game_mode(name, cls, started)` | API 2 (PAD-1512): one of the game's modes or multiballs started (1) or ended (0) in a game, whether it runs or not; `jm_start()` starts it |
@@ -517,6 +600,40 @@ form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`). Each acts on the mode
 whose callback is running, on the game's proc thread.
+
+**Light shows (API 7, PAD-1973).** The runtime puts a mode's lamps about 125
+times a second, so fades and effects run smoothly without the code doing
+anything each frame. The code says what comes next:
+
+- `jm_lamp_fade(name, rgb, ms)` fades a lamp from what it shows now to `rgb`.
+  `0x000000` fades it out.
+- `jm_tick_rate(n)` calls `tick()` n times a second, 1 to 60. It is 10 at
+  every start.
+- `jm_lamp_fitted(name)` is 1 when the lamp is on this machine. Godfather's
+  Collector's Edition topper is not on a Limited Edition, for one.
+- `jm_strip(k, "lp_l_rail_%02d", 1, 62)` makes strip k (0-15) of those lamps,
+  in that order. `last` below `first` runs it backwards. Lamps not on this
+  machine are left out, and the call returns how many it kept.
+  `jm_strip_add(k, name)` adds one more lamp at its end.
+- `jm_strip_fx(k, fx, rgb, rgb2, ms, size)` runs an effect along it. The new
+  effect fades in over the old one. `jm_strip_off(k)` gives its lamps back to
+  the game.
+
+| Effect | What it shows |
+|---|---|
+| `JM_FX_DARK` | every lamp off |
+| `JM_FX_FILL` | every lamp `rgb`, faded in over `ms` |
+| `JM_FX_CHASE` | `size` lamps of `rgb` with a fading tail run along it once every `ms`, over `rgb2` |
+| `JM_FX_WAVE` | a smooth wave between `rgb` and `rgb2`, `size` lamps long, rolls one length every `ms` |
+| `JM_FX_RISE` | `rgb` fills it from the first lamp to the last over `ms`, then stays |
+| `JM_FX_DRAIN` | lit `rgb`, it goes out to `rgb2` from the last lamp to the first over `ms` |
+| `JM_FX_BREATHE` | the whole strip glows from `rgb2` up to `rgb` and back once every `ms` |
+| `JM_FX_SPARKLE` | lamps of `rgb` flash `rgb2` at random, about `size` at a time |
+| `JM_FX_BANDS` | blocks of `size` lamps, `rgb` and `rgb2` by turns, slide along |
+
+A mode may light up to 512 lamps of its own and 16 strips of up to 160 lamps.
+With `JJP_MODS_TRACE_LAMPS=1` the log says how many times a second each strip
+changed.
 
 **Built to load on every image.** `modes/sdk/build_code.sh` (or `mkjjpmodes.py
 code --modes DIR`, which builds the changed ones and installs g++ as root the

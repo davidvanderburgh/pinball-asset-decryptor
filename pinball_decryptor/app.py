@@ -5744,13 +5744,20 @@ class App:
                 self.msg_queue.put(DoneMsg(False, why))
                 return
         counted = {"progress_cb": _plan_count} if plan is not None else {}
-        _plan_step("stage_audio")
-        pend_a = self._stage_pending_audio(assets_dir, **counted)
-        _plan_step("stage_video")
-        pend_v = self._stage_pending_video(
-            assets_dir, cancel_cb=lambda: self._cancel_requested, **counted)
-        _plan_step("stage_images")
-        pend_i = self._stage_pending_image(assets_dir, **counted)
+        try:
+            _plan_step("stage_audio")
+            pend_a = self._stage_pending_audio(assets_dir, **counted)
+            _plan_step("stage_video")
+            pend_v = self._stage_pending_video(
+                assets_dir, cancel_cb=lambda: self._cancel_requested,
+                **counted)
+            _plan_step("stage_images")
+            pend_i = self._stage_pending_image(assets_dir, **counted)
+        except BaseException:
+            # PR #76 review: a conversion that raises stops the plan too, or
+            # its watchdog would creep the bar on with nothing running
+            _plan_off()
+            raise
         pending = pend_a[0] + pend_v[0] + pend_i[0]
         staged = pend_a[1] + pend_v[1] + pend_i[1]
         failures = pend_a[2] + pend_v[2] + pend_i[2]

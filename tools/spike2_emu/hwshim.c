@@ -5701,12 +5701,17 @@ static unsigned nb_fw_title(void)
     d = ropendir(".");
     if (!d) return v;
     for (;;) {
-        /* glibc's struct dirent puts d_name at +19 on this ABI. */
+        /* readdir's struct dirent puts d_name at +11 on this ABI (32-bit
+         * d_ino and d_off, d_reclen, d_type at +10; the game reads d_type
+         * there too). +19 is readdir64's: it used to stand here, and only
+         * worked because it dropped the name's first 8 characters and the
+         * version is read off the tail, past the last '-' (PAD-1976
+         * measured both layouts in the guest's own libc). */
         const char *nm;
         void *e = rreaddir(d);
         int i, n, dot = -1, dash = -1;
         if (!e) break;
-        nm = (const char *)e + 19;
+        nm = (const char *)e + 11;
         for (n = 0; n < 120 && nm[n]; n++) {
             if (nm[n] == '-') dash = n;
             if (nm[n] == '.') dot = n;
@@ -5744,6 +5749,114 @@ static unsigned nb_fw_title(void)
     }
     if (rclosedir) rclosedir(d);
     return v;
+}
+
+/* ---- PAD-1976: A DIRECTORY ENTRY'S TYPE, AS A MACHINE'S KERNEL GIVES IT ----
+ *
+ * "Rush Pro always boots with a Rush album cover chosen at random. Not so
+ * with PAD; it shows the '74 self-titled cover on every emulation start."
+ *
+ * Rush's DisplayRenderer picks its "Startup In Progress" picture from
+ * assets/lcd/GameLogos (19 covers): it counts the entries whose d_type is
+ * DT_REG (8), rewinds, seeds its RNG with time() and takes the n-th such
+ * entry. Only when it counts none does it fall back to GameLogo.png, which on
+ * the card is byte for byte GameLogos/Rush_logo.png - the 1974 cover.
+ *
+ * On a machine the card is a kernel ext4 mount and every entry carries its
+ * type. Here a card run reads the title through fuse2fs, whose readdir hands
+ * the kernel no file type, so every entry arrives DT_UNKNOWN (0): the count
+ * was 0 on every boot, and so was the fallback. Measured in the guest's own
+ * libc (2.21): d_type 0 for all 21 entries of GameLogos, mode 0100664 from a
+ * stat of the same name.
+ *
+ * So a DT_UNKNOWN entry is given its real type here, from a no-follow stat
+ * relative to the directory (what d_type means, symlinks included), the way
+ * the kernel would have. A known type is never touched, and an entry the
+ * stat cannot see stays DT_UNKNOWN, which POSIX allows. errno is put back:
+ * a caller that zeroes it before a readdir loop reads it at the NULL that
+ * ends the loop, and a failed stat between must not look like a read error.
+ *
+ * Layouts on this ABI (measured, see nb_fw_title): readdir's dirent has
+ * d_type at +10 and d_name at +11, readdir64's at +18 and +19. glibc 2.21
+ * has no fstatat symbol: __fxstatat64(_STAT_VER 3, ...) is it, and its
+ * struct stat64 has st_mode at +16. */
+static void dt_fill(void *dir, unsigned char *type, const char *name)
+{
+    static int (*rdirfd)(void *);
+    static int (*rstatat)(int, int, const char *, void *, int);
+    static int (*rfstatat64)(int, const char *, void *, int);
+    static int tried;
+    unsigned st[40];                     /* struct stat64 is 104 bytes here */
+    int fd, keep, r = -1;
+
+    if (*type) return;
+    if (!tried) {
+        rdirfd  = dlsym(RTLD_NEXT, "dirfd");
+        rstatat = dlsym(RTLD_NEXT, "__fxstatat64");
+        /* glibc 2.33+ keeps __fxstatat64 only as a compat symbol, which
+         * dlsym does not find; its fstatat64 fills the same struct stat64 */
+        if (!rstatat) rfstatat64 = dlsym(RTLD_NEXT, "fstatat64");
+        tried = 1;
+    }
+    if (!rdirfd || (!rstatat && !rfstatat64) || !name[0]) return;
+    keep = *__errno_location();
+    fd = rdirfd(dir);
+    if (fd >= 0)                         /* 0x100 = AT_SYMLINK_NOFOLLOW */
+        r = rstatat ? rstatat(3, fd, name, st, 0x100)
+                    : rfstatat64(fd, name, st, 0x100);
+    if (r == 0)
+        *type = (unsigned char)((st[4] & 0170000u) >> 12);
+    *__errno_location() = keep;
+}
+
+void *shim_readdir(void *d) __asm__("readdir");
+void *shim_readdir(void *d)
+{
+    static void *(*real)(void *);
+    unsigned char *e;
+    if (!real) real = dlsym(RTLD_NEXT, "readdir");
+    if (!real) return 0;
+    e = real(d);
+    if (e) dt_fill(d, e + 10, (const char *)e + 11);
+    return e;
+}
+
+void *shim_readdir64(void *d) __asm__("readdir64");
+void *shim_readdir64(void *d)
+{
+    static void *(*real)(void *);
+    unsigned char *e;
+    if (!real) real = dlsym(RTLD_NEXT, "readdir64");
+    if (!real) return 0;
+    e = real(d);
+    if (e) dt_fill(d, e + 18, (const char *)e + 19);
+    return e;
+}
+
+int shim_readdir_r(void *d, void *ent, void **res) __asm__("readdir_r");
+int shim_readdir_r(void *d, void *ent, void **res)
+{
+    static int (*real)(void *, void *, void **);
+    int r;
+    if (!real) real = dlsym(RTLD_NEXT, "readdir_r");
+    if (!real) return 9;                 /* EBADF */
+    r = real(d, ent, res);
+    if (r == 0 && res && *res)
+        dt_fill(d, (unsigned char *)*res + 10, (const char *)*res + 11);
+    return r;
+}
+
+int shim_readdir64_r(void *d, void *ent, void **res) __asm__("readdir64_r");
+int shim_readdir64_r(void *d, void *ent, void **res)
+{
+    static int (*real)(void *, void *, void **);
+    int r;
+    if (!real) real = dlsym(RTLD_NEXT, "readdir64_r");
+    if (!real) return 9;                 /* EBADF */
+    r = real(d, ent, res);
+    if (r == 0 && res && *res)
+        dt_fill(d, (unsigned char *)*res + 18, (const char *)*res + 19);
+    return r;
 }
 
 /* ★ ITEM 51: THE TITLE'S OWN NODE DIRECTORY, WHEN THE RIG HAS DERIVED IT.

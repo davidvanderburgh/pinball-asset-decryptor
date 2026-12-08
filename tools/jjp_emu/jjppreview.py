@@ -79,6 +79,8 @@ def main(argv=None):
             n2 = names.get(n, n)
             if n2 in has:
                 return n2
+            if n.endswith("_") and m.string.startswith("%", m.end()) and any(h.startswith(n2) for h in has):
+                return n2                          # a strip's pattern ("lp_l_rail_%02d"): this game's lamps by that start
             if n.startswith("se_") and n[3:] in sounds:
                 fn = os.path.basename(sounds[n[3:]])
                 files[fn] = sounds[n[3:]]

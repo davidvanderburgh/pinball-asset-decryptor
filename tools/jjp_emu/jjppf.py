@@ -46,6 +46,7 @@ for _p in (HERE, SPIKE, os.path.join(os.path.dirname(HERE), "ap_emu")):
         sys.path.insert(0, _p)
 
 import pfweb                                                     # noqa: E402
+import ballpath  # noqa: E402  PAD-1975: balls on the picture
 import jjpball                                                   # noqa: E402
 import jjpsw                                                     # noqa: E402
 from appf import SERVICE, light_value                            # noqa: E402
@@ -64,7 +65,12 @@ RESTART_REQ_FILE = "/var/tmp/jjp_restart.req"
 RESTARTING_FILE = "/var/tmp/jjp_restarting"
 #: a request or a restart older than this is a dead one: the button comes back
 RESTART_CAP_S = 90
-TICK_S = 0.1
+# How often the page sends what changed.  30 a second or more, so lamp fades
+# and chases on the inserts and cabinet lights look as smooth as on the
+# machine (PAD-1973; it was 10).  Only what changed is sent.
+TICK_S = 1.0 / 40
+# How often the page looks for a newer read of the game's tables.
+DEVICES_LOOK_S = 2.0
 LED_POLL_S = jjpsw.LED_POLL_MS / 1000.0
 RIP_MS = 40
 #: no page connected for this long, and no window process left: the window is
@@ -147,6 +153,10 @@ def norm_path(p):
     if len(p) > 1 and p[1] == ":":
         return "/mnt/" + p[0].lower() + p[2:].replace("\\", "/")
     return p
+
+
+# Lamp names the game keeps as placeholders, with no light fitted behind them.
+UNUSED_LAMP = re.compile(r"(^lp_unused|_unused_?\d*$)")
 
 
 class Clock:
@@ -255,6 +265,8 @@ class App:
             sym = l.get("symbol") or l.get("name") or ""
             group = cab_group(sym)
             i = len(self.lamps)
+            if group and UNUSED_LAMP.search(sym):
+                continue                # a placeholder (Godfather's lp_cab_unused_N): no light on the machine
             if group:
                 self.lamps.append(l)
                 self.cab.setdefault(group, []).append(i)
@@ -337,6 +349,7 @@ class App:
         self.feeder = None
         with self.lock:
             self._start_balls(devices)
+            self._start_steel(devices)
 
     # ---- the model jjpsw.MatrixUI has, reused -------------------------------
     _find_switch = jjpsw.MatrixUI._find_switch
@@ -375,6 +388,30 @@ class App:
         for line in self.feeder.describe():
             self._ball_log(line)
         self._ball_log(self.feeder.settings())
+
+    #: PAD-1975: does this page's own ball table press switches?  A page that only watches a
+    #: scripted run (the play-through's pfview) sets it False.
+    BALLS_PRESS = True
+
+    def _start_steel(self, devices):
+        """The balls drawn on the picture: a play-through driver's (its plan file) while one
+        runs, else this page's own, following its feeder, from the title's route file."""
+        self.plan_reader = ballpath.PlanReader(ballpath.JJP_PLAN)
+        self.table = None
+        if self.field and not devices.get("cabinet_only"):
+            try:
+                self.table = ballpath.jjp_table(devices, self.shm, self.feeder, jjpsw.BOARD_IO,
+                                                log=self._ball_log,
+                                                watch_only=not self.BALLS_PRESS)
+            except (OSError, ValueError, KeyError) as e:
+                self._ball_log("route file unreadable: %s" % e)
+        self.page_balls = ballpath.PageBalls(self.plan_reader, self.table)
+        if self.table is not None:
+            self._ball_log("ball routes: %s" % os.path.basename(self.table.path))
+
+    def _steel(self):
+        """{"b": balls, "f": flippers up, "spec"?: what to draw them with} or None."""
+        return self.page_balls.frame()
 
     def _ball_opts(self, devices):
         return dict(self.ball_opts)
@@ -607,6 +644,9 @@ class App:
                  "trough": None, "info": self._info()}
             if self.shaker is not None:
                 v["shaker"] = {"addr": self.shaker.get("symbol") or "shaker"}
+            spec = self.page_balls.spec()
+            if spec is not None:
+                v["balls"] = spec
             cab = self._cab_spec()
             if cab:
                 v["cab"] = cab
@@ -624,6 +664,9 @@ class App:
         d = {"fx": self._fx(), "coil": self._coil_dyn(), "sw": self._sw_dyn()}
         if self.shaker is not None:
             d["shaker"] = self._shaker_dyn()
+        steel = self._steel()
+        if steel:
+            d["balls"] = steel
         if self.cab:
             d["cab"] = self._cab_dyn()
         return d
@@ -720,6 +763,8 @@ class App:
         if what == "reset":
             self.all_open()
             self._say("every ball back in the trough")
+        elif self.table is not None and what in ("plunge", "drain"):
+            getattr(self.table, what)()
         elif self.feeder is not None and what in ("plunge", "drain"):
             getattr(self.feeder, what)()
 
@@ -894,6 +939,7 @@ class App:
             self._sent[name] = cur
         for name, val in (("panel", self._panel_dyn()), ("status", self._status()),
                           ("live", self._live()),
+                          ("balls", self._steel() if self.field else None),
                           ("shaker", self._shaker_dyn() if self.shaker is not None else None)):
             if val is None:
                 continue
@@ -915,12 +961,66 @@ class App:
             if self.feeder is not None:
                 self.feeder.poll()
                 self.latched = {k for k in self.latched if self._closed(k)}
+            if self.table is not None and not self.plan_reader.mtime:
+                self.table.poll()       # no driver running: this page's own balls
             return self.frame()
 
+    #: Fields a lamp record takes from its LED channel.
+    ADDRESS_KEYS = ("channel", "board", "unit", "page", "page_id", "triplet",
+                    "byte", "colour", "colour_bytes", "address")
+
+    def refresh_channels(self, devices):
+        """Take the lamps' LED channels from a newer read of the tables.
+
+        Godfather gives its lamps their channels a while after the tables are
+        first read, so the first read has none and the launcher reads them
+        again (PAD-1973).  The lamps keep their places on the page; only where
+        their colour is read from changes.
+        """
+        new = {(l.get("symbol") or l.get("name")): l
+               for l in devices.get("lamps") or []}
+        n = 0
+        for lamp in self.lamps:
+            l = new.get(lamp.get("symbol") or lamp.get("name"))
+            if not l or l.get("channel") == lamp.get("channel"):
+                continue
+            for k in self.ADDRESS_KEYS:
+                lamp.pop(k, None)
+                if k in l:
+                    lamp[k] = l[k]
+            n += 1
+        return n
+
+    def watch_devices(self, now=None):
+        """Re-read the tables file when it changes; True if lamps moved."""
+        path = getattr(self, "devices_path", None)
+        if not path:
+            return False
+        try:
+            m = os.stat(path).st_mtime
+        except OSError:
+            return False
+        if getattr(self, "_devices_mtime", None) in (None, m):
+            self._devices_mtime = m
+            return False
+        self._devices_mtime = m
+        try:
+            with open(path) as f:
+                devices = json.load(f)
+        except (OSError, ValueError):
+            return False
+        with self.lock:
+            return bool(self.refresh_channels(devices))
+
     def led_loop(self):
+        last_look = 0.0
         while not self.stopping:
             with self.lock:
                 self.accumulate_leds()
+            now = time.monotonic()
+            if now - last_look >= DEVICES_LOOK_S:
+                last_look = now
+                self.watch_devices()
             time.sleep(LED_POLL_S)
 
     def poll(self):
@@ -1051,6 +1151,7 @@ def main(argv=None):
                          "auto_drain_s": args.auto_drain_s},
               audio_ctl=args.audio_ctl, lock=lock, stop_req=STOP_REQ_FILE,
               restart_req=RESTART_REQ_FILE)
+    app.devices_path = args.devices
     host = pfweb.WebHost(PAGE_DIR, app, title=TITLE)
     app.host = host
     host.start()

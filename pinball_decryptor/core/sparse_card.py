@@ -65,6 +65,15 @@ IMAGE_SUFFIXES = (".raw", ".img")
 #: compressed downloads :func:`import_card` unpacks
 ARCHIVE_SUFFIXES = (".zip", ".xz", ".gz", ".bz2")
 
+#: a copy hands the drive at most this much before it waits for it.  PLAN-progress-bar.md
+#: PR 5 (Simon, 2026-12-08: "it isn't really possible ... Something must be wrong"): a
+#: Godzilla Write's background card copy left up to 6 GB in Windows' cache, unwritten,
+#: against Windows' own limit of about 1 GB; while that drained every other write in the
+#: app waited (the build's 1 KB sound plan for 3-28 s), so the same Write took 1 min 14 s
+#: one time and 2 min the next.  Flushed every 256 MB the copy goes at the drive's speed
+#: and the rest of the app's writes go straight through.
+FLUSH_EVERY = 256 * 1024 * 1024
+
 _ZERO_CHUNK = bytes(CHUNK)
 _ZERO_BLOCK = bytes(BLOCK)
 
@@ -407,6 +416,7 @@ def sparse_copy(src, dst, *, progress=None, cancel=None):
     that raises to stop.  Returns the bytes written."""
     size = os.path.getsize(src)
     written = 0
+    unflushed = 0
     w = _SparseWriter(dst, size)
     try:
         with open(src, "rb", buffering=0) as fi:
@@ -425,6 +435,10 @@ def sparse_copy(src, dst, *, progress=None, cancel=None):
                         break
                     w.write_at(pos, b)
                     written += len(b)
+                    unflushed += len(b)
+                    if unflushed >= FLUSH_EVERY:
+                        _flush(w.f)
+                        unflushed = 0
                     pos += len(b)
                     covered += len(b)
                     if progress:

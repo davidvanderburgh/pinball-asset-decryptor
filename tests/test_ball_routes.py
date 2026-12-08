@@ -5,6 +5,7 @@ pin its timing, its presses, holds, the feeder it follows, the plan file a page 
 Spike 2 driver's steps, all on a fake clock.
 """
 import json
+import math
 import os
 import sys
 
@@ -127,6 +128,11 @@ def test_draft_finds_the_upper_flipper_and_the_made_optos(gz_tables):
     assert set(data["flippers"]) == {"left", "right", "upper_left"}
     assert data["flippers"]["upper_left"]["pivot"] == [52.0, 315.0]
     assert data["flippers"]["left"]["pivot"][0] < data["flippers"]["right"]["pivot"][0]
+    # the upper bat hangs well down toward the middle, not out like a lower one (PAD-1983)
+    up = data["flippers"]["upper_left"]
+    dx, dy = up["tip"][0] - up["pivot"][0], up["tip"][1] - up["pivot"][1]
+    assert dx > 0 and 55 < math.degrees(math.atan2(dy, dx)) < 75
+    assert up["up"][1] < up["tip"][1] and up["up"][0] > up["tip"][0]
     made = json.dumps(data["routes"])
     assert "switch_l_ramp_made_opto" in made and "switch_r_ramp_made_opto" in made
     assert ballpath._stem("switch_l_ramp_made_opto") == "l_ramp"
@@ -349,3 +355,26 @@ def test_balldrive_names_a_route_switch_the_game_lacks(gz_tables):
     for step in ("plunge", "settle", "shoot godzilla_target"):
         assert d.step(step) == 0, (step, lines)
     assert d.missing == {"switch_godzilla_target"} and d.presses > 0
+
+
+@pytest.mark.parametrize("path", sorted(__import__("glob").glob(os.path.join(ROOT, "tools", "*", "routes", "*.json"))),
+                         ids=os.path.basename)
+def test_every_bat_is_a_bats_length_and_hangs_down(path):
+    """PAD-1983: a bat runs about 2.5 inches from its pivot to its tip's centre (shorter up the
+    table), with its tip below the pivot at rest and higher when flipped."""
+    with open(path) as f:
+        data = json.load(f)
+    ppi = data["px_per_inch"]
+    for side, b in data["flippers"].items():
+        assert 1.5 <= math.dist(b["pivot"], b["tip"]) / ppi <= 2.8, side
+        assert b["tip"][1] > b["pivot"][1] and b["up"][1] < b["tip"][1], side
+
+
+def test_the_page_draws_each_bat_wide_at_the_pivot_and_narrow_at_the_tip():
+    r = ballpath.Routes({"format": 1, "px_per_inch": 16.0, "flippers": {
+        "left": {"pivot": [90, 600], "tip": [126, 620], "up": [126, 580]},
+        "upper_left": {"pivot": [80, 250], "tip": [84, 278], "up": [107, 262]}}}, {})
+    for name, pv, tip, up, w, rb, rt in r.spec()["flippers"]:
+        assert rb > rt > 0 and rb < 0.4 * 16.0
+    pf = open(os.path.join(ROOT, "tools", "spike2_emu", "pfpage", "pf.js"), encoding="utf-8").read()
+    assert "for (const [name, pv, tip, up, w, rb0, rt0] of sp.flippers" in pf

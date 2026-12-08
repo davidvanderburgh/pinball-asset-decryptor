@@ -125,6 +125,17 @@ def smooth(points, step_px=2.0):
     return out
 
 
+#: A standard flipper bat, measured on the Spike 2 drawings' outlines: about 3.1 inches end to
+#: end, 0.66 wide round the pivot and 0.4 at the tip, so 2.5 from the pivot to the tip's centre.
+BAT_IN, BAT_BASE_R_IN, BAT_TIP_R_IN = 2.5, 0.33, 0.2
+
+
+def bat_radii(f, ppi):
+    """A bat's (base, tip) radii in picture pixels: a standard bat's, smaller on a short one."""
+    k = min(1.0, max(0.7, math.dist(f["pivot"], f["tip"]) / (BAT_IN * ppi)))
+    return round(BAT_BASE_R_IN * ppi * k, 2), round(BAT_TIP_R_IN * ppi * k, 2)
+
+
 def flipper_spots(f, ball_px):
     """Where balls rest on a flipper: on the bat, toward its tip first, then nearer the pivot."""
     (px, py), (tx, ty) = f["pivot"], f["tip"]
@@ -317,10 +328,11 @@ class Routes:
         return "right" if x < mid else "left"
 
     def spec(self):
-        """What the page draws besides the balls: their size and the flippers."""
+        """What the page draws besides the balls: their size and the flippers, each as
+        [name, pivot, tip, up, width, base radius, tip radius] (the last two PAD-1983)."""
         return {"r": round(self.ball_px / 2.0, 2),
                 "flippers": [[n, f["pivot"], f["tip"], f.get("up") or f["tip"],
-                              round(max(2.0, 0.28 * self.ppi), 2)]
+                              round(max(2.0, 0.28 * self.ppi), 2)] + list(bat_radii(f, self.ppi))
                              for n, f in sorted(self.flippers.items())]}
 
 
@@ -868,17 +880,19 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
     sw = {k: (float(v[0]), float(v[1])) for k, v in switches.items() if v is not None}
     low = {k.lower(): k for k in sw}
     fl_pos, buttons = find_flippers(coils, buttons or {})
-    L = 3.0 * ppi                                  # a flipper bat, 3 inches
+    L = BAT_IN * ppi                               # a standard bat, pivot to tip
     flippers = {}
     for side, (x, y) in fl_pos.items():
-        if side.endswith("left"):
-            ang = math.radians(28 if side == "left" else 20)
-            tip = [x + L * math.cos(ang), y + L * math.sin(ang)]
-            up = [x + L * math.cos(-ang), y + L * math.sin(-ang)]
+        sx = 1 if side.endswith("left") else -1   # the tip points toward the middle
+        if side in ("left", "right"):              # degrees below level at rest and up
+            rest, lift, n = 28, -28, L
         else:
-            ang = math.radians(28 if side == "right" else 20)
-            tip = [x - L * math.cos(ang), y + L * math.sin(ang)]
-            up = [x - L * math.cos(-ang), y + L * math.sin(-ang)]
+            # an upper or middle bat mostly hangs well down, not out like a lower one: measured
+            # on twelve upper bats (the Spike 2 drawings' outlines, Godfather's and Wonka's art)
+            # they rest 31 to 84 degrees below level, most near 65, about 2.2 inches pivot to tip
+            rest, lift, n = 65, 65 - 55, 2.2 * ppi
+        tip = [x + sx * n * math.cos(math.radians(rest)), y + n * math.sin(math.radians(rest))]
+        up = [x + sx * n * math.cos(math.radians(lift)), y + n * math.sin(math.radians(lift))]
         f = {"pivot": [round(x, 1), round(y, 1)], "tip": [round(tip[0], 1), round(tip[1], 1)],
              "up": [round(up[0], 1), round(up[1], 1)]}
         # an upper or middle bat with no button of its own fires with the main one on its side

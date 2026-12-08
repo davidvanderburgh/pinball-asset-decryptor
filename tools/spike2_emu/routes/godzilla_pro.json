@@ -6,7 +6,7 @@
   "flippers": {
     "left": {"pivot": [94, 569], "tip": [124, 597], "up": [128, 553], "button": "switch_left_flipper_button"},
     "right": {"pivot": [200, 569], "tip": [170, 597], "up": [166, 553], "button": "switch_right_flipper_button"},
-    "upper_left": {"pivot": [52, 313], "tip": [80, 333], "up": [84, 300], "button": "switch_up_left_flip_button"}
+    "upper_left": {"pivot": [52.5, 315.0], "tip": [65.0, 348.0], "up": [86.7, 323.7], "button": "switch_up_left_flip_button"}
   },
   "places": {
     "drain": [147, 640],

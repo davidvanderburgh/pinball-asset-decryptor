@@ -308,6 +308,8 @@ KEYS = collections.OrderedDict([
     ("game_sounds", "game_sounds"), ("hold_ball", ("yes", "no")), ("start_at", "switches"),
     # PAD-1982: how far the music dips under a callout
     ("music_duck", "music_duck"),
+    # PAD-1987: the game's own score bar over the stage (jm_hud)
+    ("hud", ("yes", "no")),
     ("coil_start", "coil_pulse"), ("coil_shot", "coil_pulse"), ("coil_complete", "coil_pulse"),
     ("coil_hold", "coil_hold"), ("coil_hold_on", "hold_on"),
     # PAD-1354 start rules (jjpmodes.c "start rules")
@@ -370,6 +372,8 @@ TITLE_KEYS = collections.OrderedDict([
     # PAD-1515: the game's own screen: a part it draws (a sprite, an animation, a movie, a font: the game's
     # object that holds it, by its exported name) moved, scaled or hidden (MODES.md "The game's own screen")
     ("screen_move", "screen_move"), ("screen_hide", "screen_hide"),
+    # PAD-1987: where the game's score bar is: its top (% of the screen) and the part that marks it
+    ("hud_bar", "hud_bar"),
 ])
 #: how many screen_move + screen_hide lines the runtime takes (jjpmodes.c GS_MOVES)
 MAX_SCREEN_LINES = 64
@@ -471,6 +475,10 @@ HOLD_MAX_S = 60      # jjpmodes.c HOLD_MAX_S: a held ball goes on after this
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
+    if kind == "hud_bar":         # PAD-1987: <top 50-99> <the game's part drawn only with the bar>
+        if len(words) != 2:
+            return "must be <top of the bar, % of the screen> <the part that marks it>"
+        return _int_in(words[0], 50, 99, "top") or None
     if kind == "code":
         return None if CODE_NAME.match(v) else "must be a name of letters, digits and _ (its <name>.cpp)"
     if kind == "multiball":       # <balls in play 2-6> [ball save s 0-120]

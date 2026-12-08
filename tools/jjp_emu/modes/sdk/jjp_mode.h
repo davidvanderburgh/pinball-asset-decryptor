@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 8        /* 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 9        /* 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -158,6 +158,15 @@ void jm_text_fade(int line, int percent, int ms);
 void jm_text_count(int line, long long from, long long to, int ms);   /* a number counting up: 12,345,678 */
 void jm_panel(int show);                                       /* the form's panel (title, total, clock): 0 hides it */
 void jm_linger(int ms);                                        /* from end(): the stage stays up this long after the mode (a total screen) */
+/* The game's own score bar (crest, player, score, balls, credits) over the stage, below `layer`:
+ * layers from `layer` up, the panel and every text line not under a lower layer stay over it, so a
+ * full-screen film on a top layer still covers it.  12 keeps it over every layer, 0 covers it again
+ * (the default, unless the mode has `hud = yes`).  Returns the bar's top in percent of the screen:
+ * lay the stage out above it.  100 when this game's bar isn't known (title.cfg `hud_bar`): then
+ * the stage covers the whole screen.  While the game's own screen has no bar (a chooser, the game's
+ * own film) the stage covers the whole screen there too, and the bar comes back with it.
+ * Since API 9 (PAD-1987). */
+float jm_hud(int layer);
 void jm_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* sw is the game's name for a switch: jm_is(sw, "switch_target_tv") */
 static inline int jm_is(const char *a, const char *b)

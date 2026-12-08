@@ -2908,11 +2908,13 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         # whatever the lead mode's row plays (PAD-444): the same rows, its own
         for rel, modes in follow:
             lead = self._m_follow[rel]
+            words = self._m_moment_words((self._m_modes.get(rel) or [""])[0])
+            head = (words[2][:1].upper() + words[2][1:] if words
+                    else "Same clip as %s" % self._m_label(lead))
             for e in by_rel.get(self._m_of.get(rel) or "", ()):
                 by_rel.setdefault(rel, []).append(replace(
                     e, slot=rel, played_in=modes,
-                    what="Same clip as %s: %s" % (self._m_label(lead),
-                                                  e.what[0].lower() + e.what[1:])))
+                    what="%s: %s" % (head, e.what[0].lower() + e.what[1:])))
         out = []
         for rel in sorted(by_rel, key=str.lower):
             out.extend(by_rel[rel])
@@ -3019,6 +3021,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                           None) is not None),
             # PAD-444: a mode's own clip an earlier build made plays the shared one again
             "back": (self._m_preview(rel) or {}).get("back") or "",
+            "back_label": (self._m_preview(rel) or {}).get("back_label") or "",
             "csave": (self._cs_menu_label(1) if self._per_file_colour()
                       else None),
         }
@@ -3036,7 +3039,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if not why and rel in self._m_follow and not self._assign.get(rel):
             # PAD-444: a mode's row that plays another mode's clip has no clip of its own
             # to vary until it is given one; the clip it plays varies in that mode's row
-            why = ("this row plays the same clip as %s's; give it a replacement first, or "
+            words = self._m_moment_words((self._m_modes.get(rel) or [""])[0])
+            why = ("this row plays %s; give it a replacement first" % words[2] if words else
+                   "this row plays the same clip as %s's; give it a replacement first, or "
                    "add the random clips in that row" % self._m_label(self._m_follow[rel]))
         elif rel in self._m_copy and rel not in ((self._m_clips.name_of if self._m_clips
                                                    else {}) or {}):

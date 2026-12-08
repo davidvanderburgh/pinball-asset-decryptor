@@ -284,8 +284,8 @@ def main(argv=None):
         except OSError:
             pass
 
-    def start_game():                # plunge.py game's coin and Start; the serve is the auto step's
-        plunge.do_coin(m)
+    def start_game():                # plunge.py game's coins and Start; the serve is the auto step's
+        plunge.do_coin(m, plunge.GAME_COINS)     # PAD-1979: a credit at any pricing (King Kong: $1)
         padsw.game_sleep(m, 1.5)
         plunge.do_start(m)
 

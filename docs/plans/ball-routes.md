@@ -72,6 +72,37 @@ picture, and for Wonka. Three fixes came out of drafting them all:
   a route names a switch the game does not have (Godzilla LE calls Pro's Right
   Spinner "Shield Ramp Spinner").
 
+
+## The five titles that "could not start a game" (PAD-1979)
+
+PAD-1975's all-title sweep failed Avengers LE/Pro, D&D LE, King Kong LE/Pro, Star Wars LE and both
+Stranger Things at boot or at Start. None of it was the titles: the shared card store
+(`/mnt/wsl/cards`, cardstore.ps1) had been unmounted by a WSL restart since logon, `~/cardcache`
+pointed at nothing, and every card booted off D: through 9p on four rigs at once. Starved, Avengers
+hung loading its first scenes (a cereal "unregistered polymorphic type (Font)" error, gone with
+the store mounted, then the game's own 10 s watchdog), others crashed or hung at Start or never left Tech
+Alerts. With the store mounted the same eight reached attract in 23-41 s and started a game, 8/8.
+
+`storemount.sh` now mounts the store again (cardmount.sh before it picks a cache, rigbatch once
+per batch), one rig at a time, and when it cannot it warns plainly instead of the old quiet
+"cache not usable - booting from the original".
+
+King Kong LE and Pro had two faults of their own once the store was back:
+
+- **A crash in the game's own code, at boot or at Start** (3 of 11 LE starts, 2 of 4 Pro). King
+  Kong keeps a global list of objects (0x8a497c LE, 0x89445c Pro) that the main thread adds to and
+  that event 133's handler walks from a worker thread with no lock. When an add grows the list mid-walk,
+  the walk reads the freed old block, whose first word glibc has made a free-list link (often NULL),
+  and dies at 0x7c240 / 0x7b9a4 with r0=0. hwshim now gives the list room for 65536 entries at the
+  game's first `pthread_create`, before any other thread runs, so it never grows under the walk. It
+  matches each build on the handler's own code and leaves any other build alone (`PAD_KONG_LIST=0`
+  turns it off). A/B on LE: 0 of 10 crashed with it, 2 of 10 without.
+- **Start refused for want of credit** (10 of 27 LE starts, looking like a frozen game). The left
+  chute takes a quarter and King Kong charges $1.00 a credit, so `plunge.py game`'s one coin a try
+  left 3/4 of a credit after three tries. It only passed when an earlier run had left change in the
+  slot's NVRAM ("CREDITS 3/4" on the attract). `game` now puts a dollar in (four coins); the
+  window's Insert coin button stays one coin a press.
+
 ## Stages 3 and 4: the auto-player and Record film (PAD-1978)
 
 * **The auto-player** (`tools/spike2_emu/autoplay.py`, both platforms). It drives the same
@@ -79,8 +110,10 @@ picture, and for Wonka. Three fixes came out of drafting them all:
   it aims for a moment, then shoots a route from that flipper. Routes it has not played weigh 4x,
   routes played often weigh less, the last shot almost never repeats, and a shot across from the
   other flipper weighs a third. With chance `PAD_AUTO_MISS` (0.12) it flips and lets the ball
-  drain instead, which is how the game reaches its end. The game is over when it has missed at
-  least once and no ball has been anywhere for 12 s. A step in both drivers: `auto [game | <n>
+  drain instead, which is how the game reaches its end. While no ball has come it taps the
+  Action (or Launch / Fire) button every 6 s, because a screen before a ball can wait for it
+  (Godzilla's Kaiju Battle Select). The game is over when it has missed at least once and no ball
+  has been anywhere for 45 s (`PAD_AUTO_OVER_S`). A step in both drivers: `auto [game | <n>
   shots | <s>s]`.
 * **Spike 2** runs it in WSL as `balldrive.py --auto` (it starts a game when none is on, as
   routecheck does: coin, Start). The page server starts that process and stops it with a stop file
@@ -103,4 +136,3 @@ picture, and for Wonka. Three fixes came out of drafting them all:
   that comes back to a flipper would need physics this model does not have.
 * Spike 2 starts the game itself because the rig needs no coins from the player; JJP does not,
   because a JJP game takes credits the operator sets up.
-

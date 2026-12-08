@@ -43,8 +43,9 @@ def test_the_bar_never_goes_back_over_steps():
     p.count(1, 2)
     done = [d for d, _t, _w in bars]
     assert done == sorted(done)
-    assert bars[-1][0] == pytest.approx(850, abs=1)
-    assert lines[-1] == (3, 3, "Checksums", 50)
+    # half the counts of the last step: half of the way to where its last count goes (the rest is its tail, PR 4)
+    assert bars[-1][0] == pytest.approx(1000 * (p._start[2] + p.share[2] * 0.5 * p.count_top()), abs=1)
+    assert lines[-1] == (3, 3, "Checksums", round(50 * p.count_top()))
     assert ("Decoding sound 50/100") in [w for _d, _t, w in bars]
 
 
@@ -128,7 +129,7 @@ def test_only_the_last_runs_are_kept(tmp_path):
     for s in (100, 1, 2, 3, 4, 5):
         times.record("k", {"a": s})
     assert times.load()["k"]["a"] == [1, 2, 3, 4, 5]
-    assert times.seconds("k") == {"a": 3}
+    assert times.seconds("k") == {"a": 4}                # the median of the latest 3
 
 
 def test_a_failed_run_keeps_no_times(tmp_path):
@@ -336,7 +337,7 @@ def test_the_old_progress_call_counts_or_creeps():
     assert 0 < bars[-1][0] < 100
     p.step("decode")
     p.progress(50, 100, "half")
-    assert bars[-1][0] == 400 and bars[-1][2] == "half"
+    assert bars[-1][0] == round(1000 * (p._start[1] + p.share[1] * 0.5 * p.count_top())) and bars[-1][2] == "half"
     p.close()
 
 
@@ -558,4 +559,90 @@ def test_skipping_a_step_already_running_or_unknown_changes_nothing():
     assert list(p.share) == before
     p.skip("music", "check")                           # nothing left after it: the step running takes the rest
     p.count(100, 100)
+    assert bars[-1][0] == 1000 - 1000 * PP.TAIL_BAR       # all but the tail (PR 4)
+    p.finish()
     assert bars[-1][0] == 1000
+
+
+def test_the_estimate_is_the_median_of_the_latest_three_runs(tmp_path):
+    """PR 4: two slow runs (another job on the PC) took three clean runs to forget with the median of 5 - the Heisei
+    Extract's ETA ran 25% high.  The latest 3 forget them after two, and still ignore one odd run."""
+    st = PP.StepTimes(str(tmp_path / "t.json"))
+    for secs in (430, 370, 233, 230):
+        st.record("k", {"music": secs})
+    assert st.seconds("k")["music"] == 233
+    st.record("k", {"music": 900})                       # one odd run
+    assert st.seconds("k")["music"] == 233
+    assert len(st.load()["k"]["music"]) == PP.KEEP_RUNS
+
+
+def test_the_footer_bar_takes_tenths_and_shows_whole_percent():
+    """PR 4: a creep inside a long step moves the bar in fractions; whole percent hid it (21 s at 57%)."""
+    import os
+    from pinball_decryptor.webui import window
+    got = []
+    w = window.WebWindow.__new__(window.WebWindow)
+    w._set_footer = lambda **kw: got.append(kw)
+    w.set_status = lambda text: None
+    w.set_progress(573, 1000)
+    assert got[-1]["pct"] == 57.3
+    w.set_progress(1000, 1000)
+    assert got[-1]["pct"] == 100.0
+    js = open(os.path.join(os.path.dirname(PP.__file__), "..", "webui", "static", "js", "shell.js"),
+              encoding="utf-8").read()
+    assert "const whole = pct == null ? null : Math.floor(pct);" in js and 'whole + "%"' in js
+
+
+def test_a_step_that_goes_on_after_its_last_count_creeps_through_its_tail():
+    """PR 4: the Write's grown sound bank counted every sound, then re-pointed the play tables for 30 s - the step
+    sat at 100% with nothing on screen moving.  Its last count now leaves a tail the watchdog creeps through, with the
+    time spent added to the words."""
+    clock = Clock()
+    bars, lines = [], []
+    p = PP.ProgressPlan("k", STEPS, lambda d, t, w="": bars.append((d, w)), step_cb=lambda *a: lines.append(a),
+                        times=None, clock=clock, watch=True)
+    p.step("decode")
+    for i in range(1, 11):
+        clock.t = float(i)
+        p.count(i, 10, "Deriving the grown sound bank")
+    p.say("Re-pointing the game's play tables")
+    at_last = bars[-1][0]
+    assert lines[-1][3] < 100                          # the last count leaves the tail
+    clock.t = 13
+    p.check_quiet()
+    for t in (15, 20, 30, 40):
+        clock.t = t
+        p._tick()
+    assert bars[-1][0] > at_last and bars[-1][1].startswith("Re-pointing the game's play tables · ")
+    assert bars[-1][0] < round(1000 * (p._start[1] + p.share[1]))    # never past the step's end
+    p.close()
+
+
+def test_a_big_step_leaves_a_tail_of_at_most_one_percent_of_the_bar():
+    p, bars, _ = _plan()
+    p.step("decode")                                   # 60% of the bar: 8% of it would be 4.8%, so 1%
+    assert p.share[1] * (1 - p.count_top()) == pytest.approx(PP.TAIL_BAR)
+    p.step("check")                                    # 30%: 8% of it would be 2.4%, so 1%
+    assert p.share[2] * (1 - p.count_top()) <= PP.TAIL_BAR + 1e-9
+
+
+def test_a_step_counting_bytes_creeps_a_usual_count_on():
+    """PR 4: the Extract's music banks count bytes (PR 2), so "one more count" was one byte and the creep's ceiling
+    sat on the bar - 21 s still inside one big bank.  The next count is now expected one usual step on."""
+    clock = Clock()
+    bars = []
+    p = PP.ProgressPlan("k", STEPS, lambda d, t, w="": bars.append(d), times=None, clock=clock, watch=True)
+    p.step("decode")
+    total = 44 * 5_000_000
+    for i in range(1, 8):
+        clock.t = 10.0 * i
+        p.count(i * 5_000_000, total, "Music mode files: bank %d of 44" % i)
+    at7 = bars[-1]
+    clock.t = 75
+    p.check_quiet()
+    clock.t = 90
+    p._tick()
+    assert bars[-1] - at7 >= 5                          # half a percent and more of the bar in 15 s
+    p.count(8 * 5_000_000, total)
+    assert bars[-1] >= max(bars[:-1])                   # and the next count still moves it on, never back
+    p.close()

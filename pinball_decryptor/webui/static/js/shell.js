@@ -628,14 +628,16 @@ function ProgressStrip({ shell }) {
   const stepEta = useEta(busy ? null : planned ? f.step_pct : f.pct,
     planned ? "step:" + f.step_no : (f.mode || "") + ":" + (f.index ?? -1), running);
   const runEta = useEta(busy || !planned ? null : f.pct, "run:" + (f.started || 0), running);
+  // the bar's width takes tenths (it moves while a long step creeps); the number stays whole, never rounded up to 100
   const pct = f.pct == null ? null : Math.max(0, Math.min(100, f.pct));
+  const whole = pct == null ? null : Math.floor(pct);
   return html`<div class=${cx("lprog", planned && running && "planned")}>
     <div class="lprog-row" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-        aria-valuenow=${busy || pct == null ? undefined : pct} aria-label="Progress">
+        aria-valuenow=${busy || pct == null ? undefined : whole} aria-label="Progress">
       <div class=${cx("pbar", busy && "busy", running && !busy && "live")}>
         <i style=${busy ? "" : `width:${pct || 0}%`}></i>
       </div>
-      <span class="pct mono">${busy ? (running || f.task ? "working…" : "") : pct != null && (running || pct > 0) ? pct + "%" : ""}</span>
+      <span class="pct mono">${busy ? (running || f.task ? "working…" : "") : pct != null && (running || pct > 0) ? whole + "%" : ""}</span>
       ${planned && running && runEta != null
         ? html`<span class="eta mono" title="About this long left in the whole run, from its pace so far">ETA ${fmtClock(runEta)}</span>`
         : !planned && stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(stepEta)}</span>` : null}

@@ -17,8 +17,10 @@ profile must never take the GUI's own log down with it, so every public
 function swallows OSError.
 """
 
+import atexit
 import contextlib
 import os
+import queue
 import re
 import threading
 import time
@@ -148,8 +150,8 @@ def set_project(folder, version="", label=""):
         held.append((session, None, None))
         held.append((None, folder, project))
         return True
-    _append_raw(session)
-    _append_project_raw(project, folder)
+    _write(_append_raw, session)
+    _write(_append_project_raw, project, folder)
     return True
 
 
@@ -176,9 +178,9 @@ def start_session(version):
     """Stamp a session-start banner (called once at app startup)."""
     _prune_old_rolls()
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    _append_raw(
-        "\n%s%s — session started %s =====\n"
-        % (BANNER_PREFIX, version, stamp))
+    _write(_append_raw,
+           "\n%s%s — session started %s =====\n"
+           % (BANNER_PREFIX, version, stamp))
 
 
 def previous_tail(max_lines=None):
@@ -191,6 +193,7 @@ def previous_tail(max_lines=None):
     couple of MB and a partial cut-off would just read as confusing
     (David).  ``max_lines`` remains for callers that want a shorter tail.
     ``[]`` when there's no history (fresh install, or the file rolled)."""
+    flush()
     try:
         with open(log_path(), "r", encoding="utf-8",
                   errors="replace") as fh:
@@ -220,8 +223,9 @@ def append(text, level="info"):
     if held is not None:
         held.append((line, _project_dir, line))
         return
-    _append_raw(line)
-    _append_project_raw(line)
+    _write(_append_raw, line)
+    if _project_dir:
+        _write(_append_project_raw, line, _project_dir)   # the project open NOW, not when the writer gets to it
 
 
 # ---------------------------------------------------------------------------
@@ -264,13 +268,85 @@ def _flush_batch():
     del held[:]
     text = "".join(e[0] for e in entries if e[0])
     if text:
-        _append_raw(text)
+        _write(_append_raw, text)
     by_folder = {}
     for _line, folder, pline in entries:
         if folder and pline:
             by_folder.setdefault(folder, []).append(pline)
     for folder, lines in by_folder.items():
-        _append_project_raw("".join(lines), folder)
+        _write(_append_project_raw, "".join(lines), folder)
+
+
+# ---------------------------------------------------------------------------
+# The files are written off the app's loop.
+#
+# PLAN-progress-bar.md PR 4 (DragonRR, 2026-12-08): during a Write the project
+# folder's drive is busy taking the card image, and one open-and-append of the
+# project's log there stood the app's loop still for 3 to 27 s (py-spy: the
+# loop inside _append_project_raw) - the footer, the page and the agent link
+# all waited with it, mid-step.  So the app starts one writer thread
+# (start_writer) and every write goes to it in order; a reader of the files
+# calls flush() first.  Without the writer (tests, tools) each write is made
+# at once, as before.
+# ---------------------------------------------------------------------------
+
+_writer = None
+_queue = queue.Queue()
+_STOP = object()
+
+
+def _write(fn, *args):
+    if _writer is not None and threading.current_thread() is not _writer:
+        _queue.put((fn, args))
+    else:
+        fn(*args)
+
+
+def _writer_loop():
+    while True:
+        fn, args = _queue.get()
+        if fn is _STOP:
+            args[0].set()
+            return
+        try:
+            if fn is None:
+                args[0].set()                   # a flush() waiting for what came before it
+            else:
+                fn(*args)
+        except Exception:                       # noqa: BLE001 - a log line must never stop the log
+            pass
+
+
+def start_writer():
+    """Write the log files from a thread of their own from now on (the app calls it once at start)."""
+    global _writer
+    if _writer is None:
+        _writer = threading.Thread(target=_writer_loop, name="pad-log-writer", daemon=True)
+        _writer.start()
+        atexit.register(flush, 10.0)
+
+
+def stop_writer(timeout=5.0):
+    """Write what is waiting, then go back to writing each line at once (tests: an app built in one test must not
+    leave the next one's lines on a thread)."""
+    global _writer
+    w = _writer
+    if w is None:
+        return
+    done = threading.Event()
+    _queue.put((_STOP, (done,)))
+    done.wait(timeout)
+    _writer = None
+
+
+def flush(timeout=5.0):
+    """Wait until every line handed on so far is in the files (at most *timeout* seconds: a drive that has gone
+    away must not hold the caller).  True when they are."""
+    if _writer is None or threading.current_thread() is _writer:
+        return True
+    done = threading.Event()
+    _queue.put((None, (done,)))
+    return done.wait(timeout)
 
 
 def _append_raw(line):

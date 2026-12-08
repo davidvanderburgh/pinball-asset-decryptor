@@ -830,7 +830,9 @@ class WebWindow:
 
     def set_progress(self, current, total, desc="", mode="extract"):
         if total and total > 0:
-            pct = max(0, min(100, int(100 * current / total)))
+            # PLAN-progress-bar.md PR 4: tenths, so the bar's width moves while a long step creeps (the Heisei Extract
+            # stood at a whole 57% for 21 s inside one music bank); the footer still shows whole percent
+            pct = max(0.0, min(100.0, round(100.0 * current / total, 1)))
             self._set_footer(pct=pct, busy=False)
         else:
             self._set_footer(pct=None, busy=True)

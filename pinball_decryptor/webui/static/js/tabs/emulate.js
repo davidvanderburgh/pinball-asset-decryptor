@@ -403,6 +403,26 @@ function GameDisplay({ s }) {
   <//>`;
 }
 
+// PAD-1988: start one of the game's own modes at once, without playing up to it
+// (webui/emulate_modestart.py), to see and hear what the project does in it.
+function StartMode({ s }) {
+  const g = s.gms;
+  const era3 = (useNs("shell").mfr || {}).era === "spike3";
+  if (!g || era3) return null;
+  const modes = g.modes || [];
+  const can = modes.length > 0 && g.running && !g.busy;
+  return html`<${Card} title="Start a mode" cls="emu-gms">
+    <span class="small">Starts one of the game's own modes at once, as if you had played up to it, so you can watch its videos and hear its sounds. If no game is in play, it starts one first.</span>
+    ${modes.length ? html`<div class="row wrap">
+      <${Select} sm width=${260} value=${g.sel} options=${modes} disabled=${g.busy}
+        onChange=${(v) => call("emulate.gms_pick", v)} title="The mode to start. These are the modes this game version names." />
+      <${Button} size="sm" disabled=${!can} onClick=${() => call("emulate.gms_start")}
+        title=${g.running ? "Starts the picked mode in the running game." : "Start the emulator first."}>Start mode<//>
+    </div>` : null}
+    ${g.text ? html`<span class="small muted emu-gms-msg">${g.text}</span>` : null}
+  <//>`;
+}
+
 // ------------------------------------------------------------- modals
 const CACHE_COLS = [
   { key: "label", label: "Card", width: "minmax(160px,1.2fr)", cls: "mono", titleOf: (r) => r.label },
@@ -539,6 +559,7 @@ export default function EmulateTab() {
       <div class="stack emu-col">
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
+        <${StartMode} s=${s} />
         <${GameDisplay} s=${s} />
       </div>
     </div>

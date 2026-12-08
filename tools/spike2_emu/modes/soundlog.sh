@@ -22,6 +22,9 @@
 #   * A BOOT WITH A RUNTIME (the card's own modes, the override set, Try it, a scripted
 #     PAD_MODE_SO) keeps it, and soundlog.on is all it is given. A soundlog.only an earlier boot's
 #     stage left behind is taken out first: it would stop that runtime at the sound log.
+#   * PAD-1988: the same runs get /dump/startmode.on, the Emulate tab's Start a mode (the runtime then starts the
+#     game's own modes when tryit.sh startmode asks); every other run has it taken out. It rides on this stage, so a
+#     stock card can start its modes too.
 #   * IT NEVER STOPS A RUN: an install that fails is a line in the log and a boot without the
 #     sound log.
 set -u
@@ -30,7 +33,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DUMP=$ROOT/dump
 
 if [ "${PAD_SOUNDLOG:-}" != 1 ]; then
-    rm -f "$DUMP/soundlog.on" "$DUMP/soundlog.only" 2>/dev/null
+    rm -f "$DUMP/soundlog.on" "$DUMP/soundlog.only" "$DUMP/startmode.on" "$DUMP/startmode.go" 2>/dev/null
     exit 0
 fi
 so=""
@@ -50,5 +53,7 @@ fi
 if ! echo "PAD-1071" > "$DUMP/soundlog.on" 2>/dev/null; then
     echo "[soundlog] could not write $DUMP/soundlog.on, so this run lists no sounds" >&2
 fi
+rm -f "$DUMP/startmode.go" 2>/dev/null
+echo "PAD-1988" > "$DUMP/startmode.on" 2>/dev/null || echo "[soundlog] could not write $DUMP/startmode.on, so Start a mode is off this run" >&2
 [ -n "$so" ] && echo "$so"
 exit 0

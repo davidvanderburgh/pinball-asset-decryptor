@@ -22,6 +22,10 @@
 #                                  [a-z0-9_] only: a code mode reads only its own trigger)
 #   tryit.sh push <file> <K>       an edited mode file in as slot K while the game runs; the
 #                                  runtime re-reads its files twice a second (hot reload)
+#   tryit.sh startmode <route> <n> PAD-1988, the Emulate tab's Start a mode: the game's OWN mode n started now by its
+#                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go or block - the port row
+#                                  that names it). Only a run with startmode.on (soundlog.sh) answers; it waits for a
+#                                  game in play and says what happened in mode.log ("start a mode: ...")
 #   tryit.sh game                  PAD-1669: put a game in play (a coin, Start, the ball plunged: plunge.py game)
 #   tryit.sh replay <name> <inputs> <seed> <level> <offset> [STEP...]
 #                                  PAD-1669: the video mode <name> plays a recording when it next starts:
@@ -291,6 +295,17 @@ case "$cmd" in
         code_mode_name "$n"
         touch "$DUMP/$n.start" || die "could not write $DUMP/$n.start"
         echo "[tryit] $n.start"
+        ;;
+    startmode)
+        r=${2:-}; n=${3:-}
+        case "$r" in rule|wizard|go|block) ;; *) die "a mode's route is rule, wizard, go or block, not '$r'" ;; esac
+        case "$n" in ""|*[!0-9]*) die "a mode's number is a number, not '$n'" ;; esac
+        # where mode.log ends before the request: the app reads the runtime's answer from there (modelog)
+        size=$( [ -f "$DUMP/mode.log" ] && wc -c < "$DUMP/mode.log" | tr -d ' ' )
+        echo "@@modelog ${size:-0}"
+        echo "$r $n" > "$DUMP/startmode.go.tmp" && chmod 666 "$DUMP/startmode.go.tmp" 2>/dev/null
+        mv -f "$DUMP/startmode.go.tmp" "$DUMP/startmode.go" || die "could not write $DUMP/startmode.go"
+        echo "[tryit] startmode.go: $r $n"
         ;;
     game)
         python3 "$HERE/../plunge.py" game || die "could not start a game"

@@ -42,6 +42,7 @@ from ...core import config, rigdata, runtime, staging_work, timesync
 from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
+from ..emulate_modestart import EmulateModeStartMixin
 from ..emulate_replay import MachineReplayMixin
 from .base import TabService, rpc
 from ...core import pad_temp
@@ -248,7 +249,7 @@ def _state_kind(text):
     return "acc"
 
 
-class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
+class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, TabService):
     ns = "emulate"
     key = "Emulate"
     label = "Emulate"
@@ -468,13 +469,14 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
                        if _slots_here() else _SLOTS_NEED_ROOT),
             game=None, which=None, mains_note="", not_card="",
             assets="", ovr_hint=rig.OVR_OFF, ovr_refused=False,
-            cache=None, rename=None, gdisp=None)
+            cache=None, rename=None, gdisp=None, gms=None)
         self._run_label(False, False)
         # The panel wrote the control file at build so it exists before a
         # first Start (padplay.py reads it): the same here, bar captures.
         if not no_rig():
             self._on_volume_change()
         self._mr_init()     # PAD-1786: Replay a machine game (emulate_replay.py)
+        self._gms_init()    # PAD-1988: Start a mode (emulate_modestart.py)
         # build(): the probes and the poll start once the window is up.
         self.ctx.loop.post(self._build)
 
@@ -585,6 +587,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
         self._select_probe_kick()
         self._spike3_kick()
         self._backup_kick()
+        self._gms_kick()
         self._display_paint()
         if no_rig() or self._stopped:
             return
@@ -672,6 +675,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
         self._which_kick()
         self._mains_kick()
         self._editions_kick()
+        self._gms_kick()
 
     # -- which card this is, next to the project (PAD-199) ----------------
     def _which_kick(self):
@@ -4551,8 +4555,11 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, TabService):
                          "Sharing (VNC password: pinball)")
             except Exception:                            # noqa: BLE001
                 pass
+        changed = up != self._last_up
         self._last_up = up
         self.set(up=up)
+        if changed:
+            self._gms_running_changed()
         # a watch.sh this tab launched counts as up for the ONE button, so a
         # poll sampled before the rig saw it cannot offer Start again
         self._run_label(up or self._launched(), busy)

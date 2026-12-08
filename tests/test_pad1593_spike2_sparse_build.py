@@ -91,5 +91,6 @@ def test_trailing_zeros_keep_the_card_size(tmp_path, monkeypatch):
 def test_the_engine_no_longer_copies_the_card_with_copyfile():
     import inspect
     src = inspect.getsource(engine.write_image)
-    assert "sparse_card.sparse_copy(_lp(original_path), _lp(output_path))" in src
+    # PLAN-progress-bar.md PR 3: the call is spread over lines, with a progress counter in a planned build
+    assert "sparse_card.sparse_copy(" in src and "_lp(original_path), _lp(output_path)" in src
     assert "shutil.copyfile(_lp(original_path), _lp(output_path))" not in src

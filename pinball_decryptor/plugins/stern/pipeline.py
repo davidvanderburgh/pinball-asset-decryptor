@@ -637,12 +637,54 @@ class SternWritePipeline(BasePipeline):
         # offers the SD card size that fits (card_size.bigger_card_offer).
         self.card_size_refusal = None
 
-    #: DragonRR (2026-12-07, PLAN-progress-bar.md): the chips (manufacturer.py write_phases) and a first guess at their
-    #: share of the bar; each run's own times replace these (core/progress_plan.StepTimes)
-    PLAN_STEPS = (("Detect", 2), ("Stage", 5), ("Re-encode", 85), ("Patch image", 8))
+    #: DragonRR (2026-12-07, PLAN-progress-bar.md PR 3): the Write's steps, in the order they run, each with a first
+    #: guess at its seconds; each run's own times replace these (core/progress_plan.StepTimes).  The step chips
+    #: (manufacturer.py write_phases) stay as they are; the line under the bar names these.  The 4th item of the
+    #: engine's steps is the slice of its old 0-100 bar the stage counts in (engine._compute_patches_inner: image.bin
+    #: 0-10, the sounds from where they start to 75, the music banks 85-90...).  The first four run in the app before
+    #: the pipeline (App._run_pipeline_with_audio: the checks, then the Replace tabs' files converted).
+    PLAN_STEPS = (
+        ("preflight", "Checking the build can be made", 3),
+        ("stage_audio", "Converting your sounds", 20),
+        ("stage_video", "Converting your videos", 60),
+        ("stage_images", "Converting your pictures", 10),
+        ("detect", "Detecting the card", 2),
+        ("clean", "Taking hidden data out of your files", 5),
+        ("project_prepare", "Bundling the project for the card", 5),
+        ("scan", "Checking the project for changes", 15, (0, 1)),
+        ("image_bin", "Reading image.bin", 10, (0, 10)),
+        ("play_tables", "Reading the play tables", 5, (10, 14)),
+        ("derive", "Growing the sound bank", 30, (12, 30)),
+        ("encode", "Encoding your sounds", 120, (None, 75)),
+        ("verify", "Checking the sounds play right", 30, (74, 85)),
+        ("music", "Music banks", 30, (85, 90)),
+        ("menus", "Service menu and display text", 10, (90, 91)),
+        ("scenes", "Scenes, pictures and themes", 15, (91, 91)),
+        ("features", "Modes, co-op and attract", 10, (91, 94)),
+        ("videos", "Fitting videos to the card", 20, (94, 95)),
+        ("pictures", "Pictures and scene textures", 15, (95, 96)),
+        ("finish", "Sound banks and the validation manifest", 10, (96, 97)),
+        ("digests", "Checking the files that go on whole", 10),
+        ("card_copy", "Copying the card", 30),
+        ("patch", "Writing the changes into the card", 10),
+        ("expand", "Growing the card to its size", 20),
+        ("copy_in", "Copying files onto the card", 60),
+        ("runtime", "Installing PAD's runtime", 5),
+        ("shrink", "Making the image as small as it can be", 20),
+        ("extras", "Remote access, Wi-Fi and buttons", 3),
+        ("project", "Putting the project on the card", 20),
+    )
+
+    def begin_plan(self):
+        """The Write's progress plan, started once: the app starts it before the pipeline runs, for the checks and
+        the Replace tabs' conversions (App._run_pipeline_with_audio)."""
+        plan = getattr(self, "plan", None)
+        if plan is None or plan.over:
+            self.use_plan("stern-spike2-write", self.PLAN_STEPS)
+        return self.plan
 
     def _run(self):
-        self.plan_phases("stern-spike2-write", self.PLAN_STEPS)
+        self.begin_plan()
         # the project bundled before the build (project_on_card.prepare) goes, however the Write ends
         self._prepared = None
         try:
@@ -654,6 +696,7 @@ class SternWritePipeline(BasePipeline):
 
     def _run_write(self):
         self._set_phase(0)  # Detect
+        self.plan.step("detect")
         from ...core import bluetooth_card, remote_buttons, ssh_card, wifi_card
         from ...core.card_extras import ExtrasError
         try:
@@ -700,12 +743,14 @@ class SternWritePipeline(BasePipeline):
         self._check_cancel()
         self._set_phase(1)  # Stage
         _require_engine()
+        self.plan.step("clean")
         _without_hidden_data(self.assets_dir, self._log)
         # Simon (2026-12-07): "Nathan sets 1GB - connected?" - the project the card carries is bundled now, before the
         # build, so a build made as small as it can be keeps room for it (project_on_card.prepare)
         prepared = None
         from . import project_on_card
         if not _is_multi_image(self.original_path) and project_on_card.wanted(self.assets_dir):
+            self.plan.step("project_prepare")
             prepared = project_on_card.prepare(self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
             self._prepared = prepared
         self._set_phase(2)  # Re-encode audio (+ patch, inside the engine)
@@ -716,6 +761,10 @@ class SternWritePipeline(BasePipeline):
         except Exception:
             had_modes = []
         from .card_size import Cancelled, CardSizeError
+        # PLAN-progress-bar.md PR 3: the engine names its stages to the plan (engine._step; a stand-in engine has none)
+        hook = getattr(engine, "_STEP", None)
+        if hook is not None:
+            hook.cb = self.plan.step
         try:
             counts, audio_mode, valpatch_mode = engine.write_image(
                 self.original_path, self.assets_dir, self.output_path,
@@ -742,6 +791,9 @@ class SternWritePipeline(BasePipeline):
             # engine without the class matches nothing here)
             self._log(str(e), "error")
             raise PipelineError("Re-encode", str(e)) from e
+        finally:
+            if hook is not None:
+                hook.cb = None
         self._set_phase(3)  # Patch image
         # Item 149: the modes this build put on the card, from its record.
         try:
@@ -764,6 +816,7 @@ class SternWritePipeline(BasePipeline):
                         "out (%s)") % ", ".join(had_modes))
         ssh_note = wifi_note = buttons_note = bluetooth_note = ''
         if extras_on:
+            self.plan.step("extras")
             marker = str(ssh_card.pending_marker(self.output_path))
             step = 'Remote access'
             try:
@@ -816,6 +869,7 @@ class SternWritePipeline(BasePipeline):
                 if _is_multi_image(self.original_path):
                     pass                                # a multi-boot card carries each game's project in its image
                 elif project_on_card.wanted(self.assets_dir):
+                    self.plan.step("project")
                     project_note = project_on_card.put_on_card(self.output_path, self.assets_dir, log=self._log,
                                                                cancel=lambda: self._cancelled, prepared=prepared)
                 else:

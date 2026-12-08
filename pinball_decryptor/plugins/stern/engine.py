@@ -8812,6 +8812,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # recursive so Write works from the extract root or its audio/ subdir.
     t_scan = time.monotonic()
     if progress:
+        _step("scan")
         progress(0, 100, "Checking the project for changes...")
     baseline = read_checksums(assets_dir)
     audio_edits = _select_changed_idx_wavs(assets_dir, baseline)
@@ -9430,6 +9431,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if cancel():                # before the sound bank is read (PAD-489)
                 return None, None, None, None, None
             t0 = time.monotonic()
+            _step("image_bin")
             gr_path, img_path, reader, fw_node, img_node = _extract_inputs_kept(
                 disk_f, parts, work, log, _read_prog)
             try:
@@ -9484,6 +9486,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # across worker processes (each boots its own emulator), with
                     # a single-process fallback.  Params come from the
                     # Extract-time cache; only a cold cache boots an emulator here.
+                    _step("play_tables")
                     # the card's play tables, kept per card (read at most
                     # once per card image, before any stage moves the bank)
                     _sites_key = _card_sites_key(disk_f, gr_path, img_path)
@@ -9961,6 +9964,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # PAD-1833: the table before the grow, each lengthened sound's
                     # loudness reference (_chain_encode_appended)
                     _stock_params = params
+                    _step("derive")
                     if grows:
                         t0 = time.monotonic()
                         grow_work = grow_work or _work_dir(
@@ -10085,6 +10089,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                   if _family else set())
                     _chain_edits = {i: w for i, w in audio_edits.items()
                                     if i in _grown_idx}
+                    _step("encode")
                     if grown_hit is not None:
                         # The kept bodies are the whole verified set, the
                         # replaced stock sounds' included (every one of them
@@ -10221,6 +10226,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             list_ids=_list_ids(bank_plan, _old_bank_map,
                                                _bank_touched))
                         _stage_done(log, "reading the music modes' sound ids", t0)
+                    _step("verify")
                     # Keep the firmware's master-directory forward-chain intact.
                     # Blip-free (default): patch game_real so the boot-derive reads
                     # STOCK window bytes for the replaced sounds -- fully-stock
@@ -10460,6 +10466,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     if space_chk is not None:
                         space_chk.check()
                     if progress:
+                        _step("music")
                         progress(85, 100, "Re-encoding music bank(s)...")
                     t0 = time.monotonic()
                     music_patches = _compute_music_patches(
@@ -10616,6 +10623,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (text_edits or shader_prof is not None or clip_job is not None
                 or menu_job is not None or wifi_menu):
             if progress:
+                _step("menus")
                 progress(90, 100, "Preparing display text...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
             (text_writes, n_text, _t_ov, fw_text_overlay,
@@ -10839,6 +10847,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     if radimg_edits or texture_edits else None)
         if radimg_edits:
             if progress:
+                _step("scenes")
                 progress(91, 100, "Preparing radium images...")
             grow_work = grow_work or _work_dir(label, base="spike2_grow_")
             radimg_writes, n_radimg, _i_ov = _radium_image_writes(
@@ -11003,6 +11012,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 or flip_cfg or hist_cfg):
             t0 = time.monotonic()
             if progress:
+                _step("features")
                 progress(91, 100, "Building the project's modes..." if _modes_on
                          else "Adding the random clips to the video bank..."
                          if variant_slots else "Adding the jukebox to the video bank..."
@@ -11256,6 +11266,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         video_grow_jobs = []   # (card_rel, source_file) — grown via ext4 driver
         if video_edits:
             if progress:
+                _step("videos")
                 progress(94, 100, "Preparing video...")
             # The user's assigned replacements (extract rel -> source file);
             # oversized ones grow their slot instead of being crushed to fit.
@@ -11284,6 +11295,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         image_patches = []     # (inode, payload bytes == inode size)
         if image_edits:
             if progress:
+                _step("pictures")
                 progress(95, 100, "Preparing images...")
             t0 = time.monotonic()
             image_patches, _iskip = _prepare_image_patches(
@@ -11379,6 +11391,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         audio_inplace = audio_patches
         if grow_places is not None:
             if progress:
+                _step("finish")
                 progress(96, 100, "Composing the grown sound bank...")
             with open(_lp(img_path), "r+b") as f:
                 for body_off, body in audio_patches.items():
@@ -16576,6 +16589,11 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
     # refused leaves the file at the output and its record as they were, and
     # is refused in a second rather than after the whole card was copied.
     copy_err = []
+    # PLAN-progress-bar.md PR 3: how far the background copy is, for the
+    # wait at its end (bytes of the original covered) - in a build with a
+    # progress plan only (decided here: the copy runs on a thread of its own)
+    copy_at = {}
+    copy_counted = getattr(_STEP, "cb", None) is not None
 
     def _bg_copy():
         # PAD-1593: the copy is SPARSE, as Spike 3's is (PAD-1507): only the
@@ -16586,7 +16604,10 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         # (FAT32, exFAT, some shares) gets the zeros written out instead.
         try:
             from ...core import sparse_card
-            sparse_card.sparse_copy(_lp(original_path), _lp(output_path))
+            sparse_card.sparse_copy(
+                _lp(original_path), _lp(output_path),
+                **({"progress": lambda d, t: copy_at.update(d=d, t=t)}
+                   if copy_counted else {}))
         except BaseException as e:          # surfaced to the caller after join
             copy_err.append(e)
 
@@ -16718,6 +16739,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         # What this build puts on the card whole, digested BEFORE any copy
         # runs (a scratch source is gone afterwards) and before the plan
         # below compares it with the last build's.
+        _step("digests")
         index = _CardIndex(disk_f, parts)
         whole = _whole_jobs(grow_plan)
         digests = _whole_digests(whole, assets_dir,
@@ -16748,9 +16770,18 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier = _start_copy()
                 copier.join()
                 _stage_done(log, "copying the card image to the output", t0)
+        _step("card_copy")
         if copier is not None:
             t0 = time.monotonic()
-            copier.join()
+            # a planned build counts the wait (the copy may outlive the edit
+            # computation by minutes on a slow drive)
+            planned = getattr(_STEP, "cb", None) is not None and progress
+            while copier.is_alive():
+                copier.join(0.5)
+                if planned and copy_at.get("t"):
+                    progress(copy_at["d"], copy_at["t"],
+                             "Copying the card: %d of %d MB"
+                             % (copy_at["d"] >> 20, copy_at["t"] >> 20))
             _stage_done(log, "waiting for the card-image copy to finish (the "
                         "copy outlived the edit computation - a faster build "
                         "drive would shorten this)", t0)
@@ -16766,6 +16797,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         whole_record, complete = {}, True
         mode_rec = None
         if updating:
+            _step("patch")
             whole_record, failed = _apply_update(disk_f, index, output_path,
                                                  plan, writes, log, label=label)
             by_file = plan["by_file"]
@@ -16776,6 +16808,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                     no_space=bool(plan.get("no_space")))
             n_audio, n_video, n_image, n_text = counts
         else:
+            _step("patch")
             # the copy is already on disk; patch the changed bytes in place
             t0 = time.monotonic()
             with open(_lp(output_path), "r+b") as out:
@@ -16783,9 +16816,11 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 out.flush()
                 os.fsync(out.fileno())
             _stage_done(log, "writing the patched bytes into the image", t0)
+            _step("expand")
             if grow_to and not shrink and not _expand_card(
                     original_path, output_path, parts, grow_to, log, cancel):
                 return (0, 0, 0, 0), None, None     # cancelled
+            _step("copy_in")
             # Grow the files that outgrew their slots (oversized videos kept at
             # full quality, and the rebuilt firmware when a blip-free build is
             # on) by copying them in through the ext4 driver — done AFTER the
@@ -16838,11 +16873,13 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
             # the mode files and the port - once every games-partition file
             # they depend on has landed.
             if (grow_plan or {}).get("modes"):
+                _step("runtime")
                 mode_rec, _mok = _install_modes(output_path,
                                                 grow_plan["modes"], n_grown,
                                                 n_planned, log)
                 if not _mok:
                     complete = False
+            _step("shrink")
             # PAD-465: a card made smaller for a smaller 16 GB SD card, now
             # that every byte is on it (resize2fs moves files to do it), and
             # PAD-467: one made as small as it can be
@@ -18240,6 +18277,25 @@ def _fitted(output_path, fit):
         return _cs.layout_class(os.path.getsize(_lp(output_path))) is None
     except OSError:
         return False
+
+
+#: DragonRR (2026-12-07, PLAN-progress-bar.md PR 3): the Write's progress plan
+#: (core/progress_plan.py), set by the pipeline for the thread that runs the
+#: build: :func:`_step` names each stage before it starts, so the line under
+#: the bar says what the build is doing and each stage's time is kept.
+_STEP = threading.local()
+
+
+def _step(key):
+    """Name the Write stage *key* to the build's progress plan, if it has one.
+    Never fails a build: a step the plan does not have, or one out of the
+    plan's order, is left out."""
+    cb = getattr(_STEP, "cb", None)
+    if cb is not None:
+        try:
+            cb(key)
+        except Exception:                               # noqa: BLE001
+            pass
 
 
 def _shrink_card(original_path, output_path, target, log, cancel, fit=False,

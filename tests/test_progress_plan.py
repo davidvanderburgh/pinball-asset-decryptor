@@ -53,8 +53,9 @@ def test_a_step_passed_over_counts_as_done():
     p.step("read")
     p.step("check")                          # no sounds this time
     assert bars[-1][0] == pytest.approx(700, abs=1)
-    with pytest.raises(ValueError):
-        p.step("decode")                     # no going back
+    assert p.step("decode") is False         # no going back - and never an error that stops the run
+    assert p.step("no such step") is False
+    assert bars[-1][0] == pytest.approx(700, abs=1)
 
 
 def test_pulse_creeps_but_never_reaches_the_steps_end():
@@ -475,6 +476,20 @@ def test_a_failed_run_keeps_no_first_job_share(tmp_path):
     ad.stop()
     plan.close()
     assert times.load() == {}
+def test_a_pipeline_run_again_starts_a_new_plan(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_PROGRESS_TIMES", str(tmp_path / "t.json"))
+    bars, said = [], []
+    pipe = BasePipeline(lambda *a: None, lambda *a: None, lambda d, t, w="": bars.append(d),
+                        lambda ok, msg: said.append(ok))
+    first = pipe.use_plan("k", STEPS)
+    first.step("check")
+    pipe._done(True, "one")
+    second = pipe.use_plan("k", STEPS)
+    assert second is not first and first.over
+    assert second.step("read") is True       # from the start again
+    pipe._done(True, "two")
+    assert said == [True, True]              # each end once
+    second.close()
 
 
 class _Store:

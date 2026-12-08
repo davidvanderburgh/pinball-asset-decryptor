@@ -61,7 +61,7 @@ FORM_GROUPS = (
     ("Starts", ("start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once", "start_at")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "sound_like",
-                "music", "music_like", "game_sounds", "music_duck")),
+                "music", "music_like", "game_sounds", "music_duck")),   # PAD-1982
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
@@ -126,8 +126,9 @@ LABELS = {
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-1971
-    "game_sounds": "The game's own sounds while it runs",
-    "music_duck": "How far the music dips under a callout", "hold_ball": "Hold the ball when it starts",
+    "game_sounds": "The game's own sounds while it runs", "hold_ball": "Hold the ball when it starts",
+    # PAD-1982
+    "music_duck": "Music under callouts (game, light, none, or % kept)",
     "start_at": "Starts when the ball next hits",
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",

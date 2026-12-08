@@ -235,11 +235,11 @@ function MusicDuck({ k, value }) {
   const [pickPct, setPickPct] = useState(false);
   const how = !v ? (pickPct ? "pct" : "") : (v === "game" || v === "light" || v === "none" ? v : "pct");
   const choose = (c) => { setPickPct(c === "pct"); if (c !== "pct") set(k, c); };
-  return html`<div class="row nw jjpm-parts" ...${tip("How far the game's music dips while a callout or fanfare plays. The game's own dip is the default.")}>
+  return html`<div class="row nw jjpm-parts" ...${tip("How far the game's music dips while a callout or fanfare plays. The game's own dip is the default. A share is how much of the music stays, 0 to 100%.")}>
     <${Select} sm value=${how} onChange=${choose}
       options=${[{ value: "", label: "(default: the game's own dip)" }, { value: "game", label: "the game's own dip" },
-                 { value: "light", label: "a small dip" }, { value: "none", label: "no dip" }, { value: "pct", label: "a set amount" }]} />
-    ${how === "pct" ? html`<${Field} sm value=${/^\d+$/.test(v) ? v : ""} width=${90} type="number" inputCls="num" placeholder="0-100 %"
+                 { value: "light", label: "a small dip" }, { value: "none", label: "no dip" }, { value: "pct", label: "keep a share of the music" }]} />
+    ${how === "pct" ? html`<${Field} sm value=${/^\d+$/.test(v) ? v : ""} width=${90} type="number" inputCls="num" placeholder="% kept"
         onChange=${() => {}} onCommit=${(n) => set(k, String(Math.max(0, Math.min(100, parseInt(n, 10) || 0))))} />` : null}
   </div>`;
 }

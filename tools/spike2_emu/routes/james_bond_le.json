@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": "james_bond_le",
+  "picture": [459, 998],
+  "px_per_inch": 22.667,
+  "flippers": {
+    "right": {"pivot": [281.0, 813.0], "tip": [221.0, 844.9], "up": [221.0, 781.1], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [141.0, 813.0], "tip": [201.0, 844.9], "up": [201.0, 781.1], "button": "switch_left_flipper_button"},
+    "upper_left": {"pivot": [60.0, 432.0], "tip": [123.9, 455.3], "up": [123.9, 408.7], "button": "switch_up_left_flipper_button"}
+  },
+  "places": {
+    "drain": [211.0, 881.2],
+    "trough": [377.0, 854.0],
+    "lane": [416.0, 859.0],
+    "lane_top": [416.0, 99.8]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [284.6, 29.9], [174.4, 39.9], [199.7, 449.1], [113.8, 756.3]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "back_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_back_ramp_opto", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit", [416.0, 169.0], [308.2, 756.3]], "to": "right"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [46.0, 193.0], [113.8, 756.3]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_enter_opto", "lift": 1.0}, {"at": "switch_right_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
+    "right_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_right_vuk_opto", "hold": {"until": "coil_right_vuk", "max_s": 12}}, [308.2, 756.3]], "to": "right"},
+    "rocket_vuk": {"from": "right", "v": 90, "path": [{"at": "switch_rocket_vuk_opto", "hold": {"until": "coil_rocket_vuk", "max_s": 12}}, [113.8, 756.3]], "to": "left"},
+    "side_loop": {"from": "left", "v": 115, "path": [{"at": "switch_side_loop", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"},
+    "side_ramp_target": {"from": "left", "v": 115, "path": [{"at": "switch_side_ramp_target", "lift": 6.0, "v": 40.0}, [308.2, 756.3]], "to": "right"}
+  }
+}

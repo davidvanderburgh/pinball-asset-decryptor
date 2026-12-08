@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "title": "Godfather",
+  "picture": [334, 768],
+  "px_per_inch": 16.696,
+  "flippers": {
+    "left": {"pivot": [88.0, 604.0], "tip": [132.2, 627.5], "up": [132.2, 580.5], "button": "dswitch_l_flipper_lo"},
+    "right": {"pivot": [222.0, 600.5], "tip": [177.8, 624.0], "up": [177.8, 577.0], "button": "dswitch_r_flipper_lo"},
+    "upper_left": {"pivot": [99.5, 256.5], "tip": [146.6, 273.6], "up": [146.6, 239.4]}
+  },
+  "places": {
+    "drain": [155.0, 654.2],
+    "trough": [266.0, 679.0],
+    "lane": [315.0, 682.0],
+    "lane_top": [315.0, 76.8]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", [316, 420], [315, 140], [304, 62], [270, 20], [215, 6], [150, 5], [90, 10], [50, 26], "~switch_l_orbit_hi", [26, 110], "switch_l_orbit_spinner", [24, 360], [28, 470], "~switch_l_inlane_sensor"],
+    "v": 170,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "left_ramp": {"from": "right", "v": 120, "path": [[140, 420], {"at": "switch_l_ramp_enter", "lift": 1.0}, {"at": [104, 52], "lift": 4.0}, {"at": "switch_l_ramp_made", "lift": 6.0, "v": 45}, {"at": [72, 12], "lift": 6.0}, {"at": [38, 58], "lift": 5.0}, {"at": [26, 190], "lift": 3.5}, {"at": "~switch_l_ramp_return", "lift": 2.0}, {"at": [28, 460], "lift": 0.5}, "~switch_l_inlane_sensor"], "to": "left"},
+    "upper_loop_ramp": {"from": "left", "v": 125, "path": [[205, 420], {"at": "switch_u_loop_ramp_enter", "lift": 1.0}, {"at": [262, 120], "lift": 3.0}, {"at": [228, 30], "lift": 5.0}, {"at": "switch_u_loop_ramp_made", "lift": 6.0, "v": 45}, {"at": [104, 10], "lift": 6.0}, {"at": [52, 30], "lift": 5.0}, {"at": [24, 130], "lift": 4.0}, {"at": [22, 300], "lift": 2.5}, {"at": [28, 460], "lift": 0.5}, "~switch_l_inlane_sensor"], "to": "left"},
+    "left_orbit": {"from": "right", "v": 125, "path": [[130, 440], [66, 330], "switch_l_orbit_spinner", [28, 130], "switch_l_orbit_hi", [72, 8], [128, 4], "~switch_r_orbit_hi", [214, 40], "~switch_r_orbit_spinner", [236, 300], [260, 470], "~switch_r_inlane"], "to": "right"},
+    "right_orbit": {"from": "left", "v": 125, "path": [[180, 440], [214, 260], "switch_r_orbit_spinner", [196, 60], "switch_r_orbit_hi", [118, 5], [62, 12], "~switch_l_orbit_hi", [26, 130], "~switch_l_orbit_spinner", [24, 360], [28, 470], "~switch_l_inlane_sensor"], "to": "left"},
+    "scoop": {"from": "right", "v": 95, "path": [[140, 440], [90, 370], {"at": "switch_scoop", "hold": {"until": "coil_scoop", "max_s": 12}}, [96, 430], [100, 520]], "to": "left"},
+    "drop_target": {"from": "any", "v": 95, "path": [[152, 420], "switch_drop_target", [150, 260]], "to": "back"},
+    "right_drop_target": {"from": "left", "v": 95, "path": [[200, 520], "switch_r_drop_target", [236, 520]], "to": "left"}
+  }
+}

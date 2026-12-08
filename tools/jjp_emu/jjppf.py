@@ -46,6 +46,7 @@ for _p in (HERE, SPIKE, os.path.join(os.path.dirname(HERE), "ap_emu")):
         sys.path.insert(0, _p)
 
 import pfweb                                                     # noqa: E402
+import ballpath  # noqa: E402  PAD-1975: balls on the picture
 import jjpball                                                   # noqa: E402
 import jjpsw                                                     # noqa: E402
 from appf import SERVICE, light_value                            # noqa: E402
@@ -348,6 +349,7 @@ class App:
         self.feeder = None
         with self.lock:
             self._start_balls(devices)
+            self._start_steel(devices)
 
     # ---- the model jjpsw.MatrixUI has, reused -------------------------------
     _find_switch = jjpsw.MatrixUI._find_switch
@@ -386,6 +388,30 @@ class App:
         for line in self.feeder.describe():
             self._ball_log(line)
         self._ball_log(self.feeder.settings())
+
+    #: PAD-1975: does this page's own ball table press switches?  A page that only watches a
+    #: scripted run (the play-through's pfview) sets it False.
+    BALLS_PRESS = True
+
+    def _start_steel(self, devices):
+        """The balls drawn on the picture: a play-through driver's (its plan file) while one
+        runs, else this page's own, following its feeder, from the title's route file."""
+        self.plan_reader = ballpath.PlanReader(ballpath.JJP_PLAN)
+        self.table = None
+        if self.field and not devices.get("cabinet_only"):
+            try:
+                self.table = ballpath.jjp_table(devices, self.shm, self.feeder, jjpsw.BOARD_IO,
+                                                log=self._ball_log,
+                                                watch_only=not self.BALLS_PRESS)
+            except (OSError, ValueError, KeyError) as e:
+                self._ball_log("route file unreadable: %s" % e)
+        self.page_balls = ballpath.PageBalls(self.plan_reader, self.table)
+        if self.table is not None:
+            self._ball_log("ball routes: %s" % os.path.basename(self.table.path))
+
+    def _steel(self):
+        """{"b": balls, "f": flippers up, "spec"?: what to draw them with} or None."""
+        return self.page_balls.frame()
 
     def _ball_opts(self, devices):
         return dict(self.ball_opts)
@@ -618,6 +644,9 @@ class App:
                  "trough": None, "info": self._info()}
             if self.shaker is not None:
                 v["shaker"] = {"addr": self.shaker.get("symbol") or "shaker"}
+            spec = self.page_balls.spec()
+            if spec is not None:
+                v["balls"] = spec
             cab = self._cab_spec()
             if cab:
                 v["cab"] = cab
@@ -635,6 +664,9 @@ class App:
         d = {"fx": self._fx(), "coil": self._coil_dyn(), "sw": self._sw_dyn()}
         if self.shaker is not None:
             d["shaker"] = self._shaker_dyn()
+        steel = self._steel()
+        if steel:
+            d["balls"] = steel
         if self.cab:
             d["cab"] = self._cab_dyn()
         return d
@@ -731,6 +763,8 @@ class App:
         if what == "reset":
             self.all_open()
             self._say("every ball back in the trough")
+        elif self.table is not None and what in ("plunge", "drain"):
+            getattr(self.table, what)()
         elif self.feeder is not None and what in ("plunge", "drain"):
             getattr(self.feeder, what)()
 
@@ -905,6 +939,7 @@ class App:
             self._sent[name] = cur
         for name, val in (("panel", self._panel_dyn()), ("status", self._status()),
                           ("live", self._live()),
+                          ("balls", self._steel() if self.field else None),
                           ("shaker", self._shaker_dyn() if self.shaker is not None else None)):
             if val is None:
                 continue
@@ -926,6 +961,8 @@ class App:
             if self.feeder is not None:
                 self.feeder.poll()
                 self.latched = {k for k in self.latched if self._closed(k)}
+            if self.table is not None and not self.plan_reader.mtime:
+                self.table.poll()       # no driver running: this page's own balls
             return self.frame()
 
     #: Fields a lamp record takes from its LED channel.

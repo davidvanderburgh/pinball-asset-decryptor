@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "title": "dungeons_and_dragons_pro",
+  "picture": [315, 710],
+  "px_per_inch": 15.556,
+  "flippers": {
+    "left": {"pivot": [94.5, 560.9], "tip": [135.6, 582.8], "up": [135.6, 539.0], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [220.5, 560.9], "tip": [179.4, 582.8], "up": [179.4, 539.0], "button": "switch_right_flipper_button"}
+  },
+  "places": {
+    "drain": [157.5, 607.7],
+    "trough": [247.0, 610.0],
+    "lane": [282.0, 608.0],
+    "lane_top": [282.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [195.3, 21.3], [119.7, 28.4], [149.7, 319.5], [75.8, 522.0]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "bottom_right_orbit": {"from": "left", "v": 110, "path": ["switch_bottom_right_orbit_opto", [59.0, 249.0], [75.8, 522.0]], "to": "left"},
+    "center_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_center_ramp_opto", "lift": 6.0, "v": 40.0}, [75.8, 522.0]], "to": "left"},
+    "left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [75.8, 522.0]], "to": "left"},
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit", [286.0, 181.0], [239.2, 522.0]], "to": "right"},
+    "left_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [239.2, 522.0]], "to": "right"},
+    "right_loop": {"from": "left", "v": 115, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [239.2, 522.0]], "to": "right"},
+    "right_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_right_ramp_opto", "lift": 6.0, "v": 40.0}, [75.8, 522.0]], "to": "left"},
+    "top_right_orbit": {"from": "left", "v": 110, "path": ["switch_top_right_orbit", [37.0, 106.0], [75.8, 522.0]], "to": "left"},
+    "top_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_top_vuk", "hold": {"max_s": 3}}, [239.2, 522.0]], "to": "right"}
+  }
+}

@@ -81,6 +81,7 @@ is never written to.
   files are kept, so the next Start redoes only what changed.
 - **The first Start with edits is the longest.** It lays down the edited files for this card and project, and the State line says "Preparing your edits (first time: the longest)". Later Starts on the same card and project only patch what changed, and app updates keep the converted pictures.
 - **Leave out of this run** ticks skip chosen kinds of edit (replaced sounds, videos or pictures, music modes, random clips, modes), so a quick test does not wait on the rest. Write builds always carry everything, and the ticks clear when the app restarts.
+- **Start a mode at once.** The card lists the game's own modes. Pick one and press Start to run it now, and the app starts a game first when none is running.
 - **Only the files your edits touch are copied** (e.g. `image.bin` and its
   `.sidx` for a replaced sound). A repeat run reuses them.
 - **On a card the app built,** the edits are prepared from the card your

@@ -29,7 +29,7 @@ def test_a_step_reads_its_slice_of_the_old_bar():
                         lambda *a: None, step_cb=lambda *a: lines.append(a), times=None, clock=Clock())
     p.step("music")
     p.progress(87.5, 100, "half way")
-    assert lines[-1][3] == 50
+    assert lines[-1][3] == round(50 * p.count_top())    # the step's last count leaves its tail (PR 4)
     p.close()
     q = PP.ProgressPlan("k", [("encode", "Sounds", 10, (None, 75))], lambda *a: None,
                         step_cb=lambda *a: lines.append(a), times=None, clock=Clock())
@@ -37,7 +37,7 @@ def test_a_step_reads_its_slice_of_the_old_bar():
     q.progress(31, 100, "first")             # the sounds start at 31 on a build that grows the bank, 10 on one that
     assert lines[-1][3] == 0                 # does not: the step counts from wherever its first count is
     q.progress(53, 100, "half")
-    assert lines[-1][3] == 50
+    assert lines[-1][3] == round(50 * q.count_top())
     q.close()
 
 

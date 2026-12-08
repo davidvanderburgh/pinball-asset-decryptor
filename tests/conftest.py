@@ -480,6 +480,15 @@ def _isolate_title_cache_session(tmp_path_factory):
         tmp_path_factory.mktemp("progress_times") / "progress_times.json")
 
 
+@pytest.fixture(autouse=True)
+def _log_lines_written_at_once():
+    """PLAN-progress-bar.md PR 4: an app built in a test starts the log's writer thread (core/session_log.start_writer);
+    stopped after each test, so the next one's lines reach the files at once, as a test reading them expects."""
+    yield
+    from pinball_decryptor.core import session_log
+    session_log.stop_writer()
+
+
 
 
 # ---------------------------------------------------------------------------

@@ -157,6 +157,8 @@ NAMES = (
     _n("pad-report-machine-", APP, "machine logs for a problem report"),
     _n("pad_prereq_", APP, "installer staging"),
     _n("pad_prereqs_started_", APP, "installer started marker"),
+    _n("pad-wsl-start-failed", APP, "Linux did not start: Install Missing checks WSL",
+       exact=True),
     _n("pad_colour_luts", APP, "color profile tables", exact=True, kept=True),
     _n("pad-video-preview", APP, "video previews", exact=True, kept=True),
     _n("pad-webui-screen", APP, "machine screen pictures", exact=True),

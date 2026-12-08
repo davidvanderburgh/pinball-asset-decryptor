@@ -8525,9 +8525,10 @@ def test_a_press_on_the_loading_window_reaches_the_game_window_under_it(tmp_path
     log, status = tmp_path / "run.log", tmp_path / "status.txt"
     log.write_text("")
     x, y, w, h = -7000, 100, 640, 360
+    err = open(tmp_path / "err.txt", "w")
     p = subprocess.Popen([sys.executable, os.path.join(VPX, "padloading.py"), "pad962_test", str(log), str(status),
                           "--parent", str(os.getpid()), "--rect", str(x), str(y), str(w), str(h)],
-                         creationflags=0x08000000)
+                         creationflags=0x08000000, stderr=err)
     try:
         found = []
         proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -8539,14 +8540,18 @@ def test_a_press_on_the_loading_window_reaches_the_game_window_under_it(tmp_path
                 found.append(hw)
             return True
         styled = 0
-        for _ in range(100):
+        # by the clock, not a count: under pytest -n the window's Tk and
+        # padcontroller imports took more than the 10 s 100 polls gave it
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and p.poll() is None:
             found.clear()
             u.EnumWindows(proc(cb), 0)
             styled = found and u.GetWindowLongW(ctypes.c_void_p(found[0]), -20) & 0x080800a0
             if styled == 0x080800a0:        # NOACTIVATE, LAYERED, TRANSPARENT, TOOLWINDOW
                 break
             time.sleep(0.1)
-        assert found, "the loading window never showed"
+        assert found, "the loading window never showed (exit %s): %s" % (
+            p.poll(), (tmp_path / "err.txt").read_text(errors="replace")[-800:])
         assert styled == 0x080800a0, hex(u.GetWindowLongW(ctypes.c_void_p(found[0]), -20) & 0xffffffff)
         cx, cy = x + w // 2, y + h // 2
         hit = u.WindowFromPoint(ctypes.c_int64((cy << 32) | (cx & 0xffffffff)))
@@ -8557,6 +8562,7 @@ def test_a_press_on_the_loading_window_reaches_the_game_window_under_it(tmp_path
             p.wait(timeout=10)
         except subprocess.TimeoutExpired:
             p.kill()
+        err.close()
 
 
 def test_a_started_run_shows_the_loading_window_until_the_game_is_up(monkeypatch, tmp_path):

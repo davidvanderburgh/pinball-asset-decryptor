@@ -439,7 +439,7 @@ function startMain() {
     filmB.title = "Films the playfield with its lights and balls until you press it again. "
       + "The film is saved in your Videos folder, in PAD films.";
     const showB = btn("Show film", () => { showB.blur(); api("film", "show"); });
-    showB.title = "Opens the folder with the last film saved, the film picked.";
+    showB.title = "Opens your films folder with the newest film picked.";
     bs.append(autoB, filmB, showB);
     sec.append(bs);
     const line = el("div", "kp-note pf-play-line");
@@ -497,7 +497,7 @@ function startMain() {
       };
       mr.onstop = () => {
         r.chain.then(() => api("film", "end")).then((path) => {
-          said = path ? "Saved in Videos, PAD films: " + path.split(/[\\/]/).pop()
+          said = path ? "Film saved: " + path.split(/[\\/]/).pop()
             : "The film was not saved" + (r.bad ? " (a part of it was lost)" : "");
           update();
         });

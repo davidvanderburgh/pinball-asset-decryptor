@@ -1848,6 +1848,33 @@ def test_rushs_right_orbit_and_right_ramp_are_the_switches_the_game_counts():
     assert any(r.get("old") == "Sub LL5_Hit : vpmTimer.PulseSw 1081 : End Sub" for r in m["repatch"])
 
 
+RUSH_VPX = r"C:\Users\david\OneDrive\Desktop\virtual pinball tables\originals\Rush LE 2.0.2.vpx"
+
+
+def test_rushs_left_orbit_counts_upward_balls_and_its_arrows_light_deep():
+    # PAD-1994 (Msaint30): every plunge and right orbit rolls down the left
+    # orbit lane over LL1 into the pops, and the game took that 88 as a left
+    # orbit record, so the Time Machine started the unfinished mode again on
+    # the next ball. LL1 counts on the way up only. The shot arrows were lit
+    # at intensity 30, falloff 0.5: red read pink, green mint
+    m = json.load(open(os.path.join(VPX, "rush_le.shadow.json"), encoding="utf-8"))
+    assert m["switches"]["LL1"]["id"] == 88 and m["switches"]["LL1"].get("up") is True
+    assert m["full_colour"] is True
+    arrows = [k for k, v in m["lamps"].items() if k != "_" and v["name"].startswith("SHOOT ME ")]
+    assert sorted(arrows) == sorted(k for k in m["item_fields"] if k != "_")
+    assert all(m["item_fields"][k]["BWTH"] >= 40.0 and m["item_fields"][k]["FAPO"] == 2.0 for k in arrows)
+    assert any(r.get("old") == "Sub LL1_Hit : vpmTimer.PulseSw 1088 : End Sub" for r in m["repatch"])
+    if not os.path.exists(RUSH_VPX):
+        pytest.skip("the Rush LE 2.0.2 table is not on this machine")
+    vs = pytest.importorskip("vpxshadow")
+    vf = pytest.importorskip("vpxfile")
+    t = vf.VpxTable(RUSH_VPX)
+    out = vs.patch(t.script(), m)[0].split("\n")
+    a = out.index("Sub LL1_Hit")
+    assert out[a + 1].strip() == "If ActiveBall.VelY < 0 Then vpmTimer.PulseSw 1088", out[a:a + 3]
+    assert len(vs.item_fields(t, m)) == len(arrows), "every arrow is a light on the table"
+
+
 def test_rushs_time_machine_magnet_follows_its_coil():
     # PAD-925: the tribute has no magnet; the game's MAGNET (coil 9) found a
     # null callback. A trigger added on the time machine ramp finds the ball.

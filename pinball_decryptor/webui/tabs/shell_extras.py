@@ -625,6 +625,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
     # logs
     # ------------------------------------------------------------------
     def _open_log_history(self):
+        session_log.flush()                     # the lines handed to the log writer so far are in it
         path = session_log.log_path()
         if not os.path.isfile(path):
             compat.messagebox.showinfo(
@@ -637,6 +638,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, DiskMixin, OldDistroMixin, Cards
         return True
 
     def _open_project_log(self):
+        session_log.flush()
         path = session_log.project_log_path()
         mb = compat.messagebox
         if not path:

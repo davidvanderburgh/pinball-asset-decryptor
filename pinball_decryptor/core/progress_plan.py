@@ -39,8 +39,16 @@ PULSE_CAP = 0.95
 PULSE_EVERY_S = 0.5
 #: a watched step whose bar has not moved for this long starts to creep
 QUIET_S = 2.0
-#: how many past runs of a step are kept; the estimate is their median
+#: counts fill a step short of its end: the rest is a tail the watchdog creeps through when the step goes on after its
+#: last count (PR 4: the Write's grown sound bank counted to 100%, then re-pointed the play tables for 30 s with nothing
+#: moving).  The tail is this much of the step, but never more than TAIL_BAR of the whole bar, so a big step that ends
+#: on its last count moves on with a nudge, not a jump
+TAIL_STEP = 0.08
+TAIL_BAR = 0.01
+#: how many past runs of a step are kept
 KEEP_RUNS = 5
+#: the estimate is the median of the latest this many (PR 4: of 5, two slow runs took three clean ones to forget)
+ESTIMATE_RUNS = 3
 #: the least share of the bar a step has
 MIN_SHARE = 0.005
 
@@ -71,10 +79,11 @@ class StepTimes:
             return {}
 
     def seconds(self, kind):
-        """``{step key: typical seconds}`` for run *kind* (the median of the runs kept)."""
+        """``{step key: typical seconds}`` for run *kind* (the median of the latest :data:`ESTIMATE_RUNS` runs)."""
         out = {}
         for key, runs in (self.load().get(kind) or {}).items():
-            runs = sorted(float(r) for r in runs if isinstance(r, (int, float)) and r >= 0)
+            runs = [float(r) for r in runs if isinstance(r, (int, float)) and r >= 0]
+            runs = sorted(runs[-ESTIMATE_RUNS:])
             if runs:
                 out[key] = runs[len(runs) // 2]
         return out
@@ -181,6 +190,7 @@ class ProgressPlan:
         self._count_base = None              # the step's progress when its counting began (a creep may go before)
         self._count_f = 0.0                  # the last count's own fraction
         self._count_n = None                 # the last count's total
+        self._count_k = 0                    # how many counts have moved the bar
         self._interval = None                # the usual time between counts that moved the bar
 
     # ---------------------------------------------------------------- reading
@@ -273,7 +283,7 @@ class ProgressPlan:
                 return
             if self._count_base is None:
                 self._count_base = self._step_frac      # a creep before the first count: counting goes on from there
-            mapped = self._count_base + (1.0 - self._count_base) * frac
+            mapped = self._count_base + (max(self._count_top(), self._count_base) - self._count_base) * frac
             self._count_f, self._count_n = frac, (total if total and total > 0 else None)
             if mapped <= self._step_frac + 1e-9:
                 if self._pulse is not None:
@@ -285,6 +295,7 @@ class ProgressPlan:
             gap = now - self._moved_at
             self._interval = gap if self._interval is None else 0.7 * self._interval + 0.3 * gap
             self._moved_at = now
+            self._count_k += 1
             self._pulse = None
             if words is not None:
                 self._words = str(words)
@@ -340,9 +351,16 @@ class ProgressPlan:
                 return
             if self._clock() - self._moved_at < QUIET_S:
                 return
-            if self._count_n:
+            if self._count_n and self._count_f >= 1.0 - 1e-9:
+                # every count is in but the step goes on: creep through the tail, on the step's own time
+                key = self.steps[self._index][0]
+                self.pulse(self._words, expect_s=max(5.0, self.guess_seconds(key)))
+            elif self._count_n:
                 base = self._count_base or 0.0
-                top = base + (1.0 - base) * min(1.0, self._count_f + 1.0 / self._count_n)
+                # the next count is expected one usual step on: a count of items moves 1 of n, a count of bytes (the
+                # music banks, PR 2) moves a bank's worth - PR 4: "1 of n" bytes held the creep on the bar for 21 s
+                step = max(1.0 / self._count_n, self._count_f / self._count_k if self._count_k else 0.0)
+                top = base + (max(self._count_top(), base) - base) * min(1.0, self._count_f + step)
                 self.pulse(self._words, expect_s=max(2.0, (self._interval or 10.0) * 1.5), ceil=top)
             else:
                 self.pulse(self._words)
@@ -392,6 +410,15 @@ class ProgressPlan:
             if k == key:
                 return i
         raise KeyError("no step %r in this plan" % key)
+
+    def count_top(self):
+        """How far through the step running its last count puts it (the rest is the tail, see :data:`TAIL_STEP`)."""
+        with self._lock:
+            return self._count_top()
+
+    def _count_top(self):
+        share = self.share[self._index] if self._index >= 0 else 1.0
+        return 1.0 - min(TAIL_STEP, TAIL_BAR / share if share > 0 else TAIL_STEP)
 
     def _need_step(self):
         if self._index < 0:

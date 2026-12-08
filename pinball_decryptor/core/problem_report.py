@@ -146,6 +146,7 @@ def log_tail(max_lines=MAX_LOG_LINES):
     """The last *max_lines* lines of the app's session log (this session's
     first; earlier sessions fill the rest when this one is short), cleaned
     the way the log pane cleans them.  ``[]`` when there is no log."""
+    session_log.flush()                         # every line handed to the log writer so far is in the file
     try:
         with open(session_log.log_path(), "r", encoding="utf-8",
                   errors="replace") as fh:

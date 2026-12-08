@@ -382,6 +382,8 @@ class App:
         # Open the rolling on-disk log history for this session (every log
         # pane line is mirrored into it — see core.session_log).
         from .core import session_log
+        # PLAN-progress-bar.md PR 4: the log files are written off the loop (a busy drive stood it still mid-Write)
+        session_log.start_writer()
         session_log.start_session(__version__)
         # The Stern encoder always runs raw: the "Match audio replacements to
         # the game's callouts" shaper (v0.49) never fixed the hardware click it

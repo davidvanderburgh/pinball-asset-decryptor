@@ -155,32 +155,94 @@ def _cut_words(words):
         return None
 
 
+def _clip_has_alpha(src):
+    """True when a WebM clip carries transparency: its track header's AlphaMode element (0x53C0)
+    set to 1, read directly from the head of the file."""
+    if not src.lower().endswith(".webm"):
+        return False
+    try:
+        with open(src, "rb") as f:
+            return b"\x53\xc0\x81\x01" in f.read(8192)
+    except OSError:
+        return False
+
+
+def _mask_words(words, pack_folder):
+    """Takes ``mask <picture of the pack>`` off the end of a how.  -> (words, mask path or None,
+    problem or "")."""
+    if len(words) >= 2 and words[-2] == "mask":
+        mask = os.path.join(pack_folder, os.path.basename(words[-1]))
+        if not os.path.isfile(mask):
+            return words, None, "the pack has no %s to mask it with" % words[-1]
+        return words[:-2], mask, ""
+    return words, None, ""
+
+
 def make_from_game(src, dst, how, pack_folder, ffmpeg=None):
     """One from_game line: *src* (the game's file) -> *dst* in the mode folder.  Returns a problem
-    line, or "" when it is there."""
-    words = how.split()
-    if not words:
+    line, or "" when it is there.
+
+    Every how may end in ``mask <picture of the pack>``: where that picture is transparent, so is
+    the result (PAD-1991: a clip's black box, or the rays round a plate, gone).  A clip with
+    transparency keeps it through ``frame`` and ``cut`` (libvpx reads it; FFmpeg's own VP9 decoder
+    drops it)."""
+    words, mask, why = _mask_words(how.split(), pack_folder)
+    if why:
+        return why
+    if not words and not mask:
         shutil.copyfile(src, dst)
         return ""
     ff = ffmpeg or _ffmpeg()
     if not ff:
         return "needs FFmpeg, which the app could not find"
+    alpha = bool(mask) or _clip_has_alpha(src)
+    dec = ["-c:v", "libvpx-vp9"] if alpha and src.lower().endswith(".webm") else []
+
+    def graph(vf, over=None):
+        """-vf, or a -filter_complex laying a picture over it and/or masking it; the inputs after src."""
+        inputs, chain, n = [], "[0:v]" + (",".join(vf) + "," if vf else "") + "format=rgba[v0]", 1
+        if over:
+            inputs += ["-i", over]
+            chain += ";[v0][1:v]overlay=format=auto[v1]"
+            n = 2
+        last = "[v%d]" % (n - 1)
+        if mask:
+            inputs += ["-loop", "1", "-i", mask]
+            chain += (";%ssplit[c][s];[s]alphaextract[a];[%d:v]format=rgba,alphaextract[m0];[m0][a]scale2ref[m][a2];"
+                      "[a2][m]blend=all_mode=multiply:shortest=1,lut=c0='clip((val-12)*255/243,0,255)'[am];"
+                      "[c][am]alphamerge[out]") % (last, n)
+            # the lut drops a haze under 5% opacity (a game clip's near-clear backdrop) on a smooth ramp
+            last = "[out]"
+        if not over and not mask:
+            return inputs, (["-vf", ",".join(vf)] if vf else [])
+        return inputs, ["-filter_complex", chain, "-map", last]
+
     tmp = dst + ".tmp.png"
-    if words[0] == "last_frame":
+    if not words:                               # the whole clip, masked
+        tmp = dst + ".tmp" + os.path.splitext(dst)[1]
+        inputs, fl = graph([])
+        if dst.lower().endswith(".png"):
+            rc, out = _run([ff, "-y", "-v", "error"] + dec + ["-i", src] + inputs + fl + ["-frames:v", "1", tmp])
+        else:
+            rc, out = _run([ff, "-y", "-v", "error"] + dec + ["-i", src] + inputs + fl + ["-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "good",
+                                                                                         "-cpu-used", "4", "-row-mt", "1", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", tmp])
+    elif words[0] == "last_frame" and len(words) == 1:
         # libvpx reads a WebM's transparency (FFmpeg's own VP9 decoder drops it); every frame is
         # written over the one before, so what is left is the last
-        rc, out = _run([ff, "-y", "-v", "error", "-c:v", "libvpx-vp9", "-i", src, "-update", "1",
+        inputs, fl = graph([])
+        rc, out = _run([ff, "-y", "-v", "error", "-c:v", "libvpx-vp9", "-i", src] + inputs + fl + ["-update", "1",
                         "-pix_fmt", "rgba", tmp])
         if rc == 0 and os.path.isfile(tmp) and not _has_alpha(tmp):
             rc, out = 1, "its transparency was lost"
     elif words[0] == "frame" and len(words) in (2, 4) and (len(words) == 2 or words[2] == "over"):
-        argv = [ff, "-y", "-v", "error", "-ss", words[1], "-i", src]
+        over = None
         if len(words) == 4:
             over = os.path.join(pack_folder, os.path.basename(words[3]))
             if not os.path.isfile(over):
                 return "the pack has no %s to lay over it" % words[3]
-            argv += ["-i", over, "-filter_complex", "[0:v][1:v]overlay"]
-        rc, out = _run(argv + ["-frames:v", "1", tmp])
+        inputs, fl = graph([], over)
+        rc, out = _run([ff, "-y", "-v", "error", "-ss", words[1]] + dec + ["-i", src] + inputs + fl
+                       + ["-frames:v", "1"] + (["-pix_fmt", "rgba"] if alpha else []) + [tmp])
     elif words[0] == "cut" and _cut_words(words):
         # a piece of a clip, as a clip of its own: cut <from s> <seconds> [slow <times>] [top <percent>]
         opts = _cut_words(words)
@@ -190,14 +252,14 @@ def make_from_game(src, dst, how, pack_folder, ffmpeg=None):
             vf.append("setpts=%g*PTS" % opts["slow"])
         if opts["top"] < 100:                   # its top part only, back at the clip's own size
             vf.append("crop=iw:ih*%g:0:0,scale=iw:ih/%g" % (opts["top"] / 100.0, opts["top"] / 100.0))
-        argv = [ff, "-y", "-v", "error", "-ss", words[1], "-t", words[2], "-i", src, "-an"]
-        if vf:
-            argv += ["-vf", ",".join(vf)]
+        inputs, fl = graph(vf) if mask else ([], ["-vf", ",".join(vf)] if vf else [])
+        argv = [ff, "-y", "-v", "error", "-ss", words[1], "-t", words[2]] + dec + ["-i", src] + inputs + ["-an"] + fl
         rc, out = _run(argv + ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "good",
-                               "-cpu-used", "4", "-row-mt", "1", "-pix_fmt", "yuv420p", tmp])
+                               "-cpu-used", "4", "-row-mt", "1"]
+                       + (["-pix_fmt", "yuva420p", "-auto-alt-ref", "0"] if alpha else ["-pix_fmt", "yuv420p"]) + [tmp])
     else:
-        return ("pack.cfg: how \"%s\" is not last_frame, frame <seconds> [over <picture>] or "
-                "cut <from> <seconds> [slow <times>] [top <percent>]" % how)
+        return ("pack.cfg: how \"%s\" is not last_frame, frame <seconds> [over <picture of the pack>] or "
+                "cut <from> <seconds> [slow <times>] [top <percent>], each with an optional mask <picture of the pack>" % how)
     if rc != 0 or not os.path.isfile(tmp):
         if os.path.isfile(tmp):
             os.remove(tmp)

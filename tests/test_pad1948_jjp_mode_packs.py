@@ -323,3 +323,40 @@ def test_a_muted_run_s_sound_is_kept_as_a_wav(tmp_path):
     raw = (tmp_path / "a.wav").read_bytes()
     assert struct.unpack("<I", raw[4:8])[0] == len(raw) - 8 and struct.unpack("<I", raw[40:44])[0] == 400
     assert cap.parse_header(open(str(tmp_path / "a.wav"), "rb")) == (1, 2, 44100, 16)
+
+
+def test_a_mask_makes_a_games_clip_see_through_where_the_picture_is_clear(tmp_path):
+    """PAD-1991: `... mask <picture>` keeps a game clip only where the pack's picture is solid
+    (the TAKE DOWN! callout's black corners, the TOTAL plate's edges), and the result keeps its
+    transparency through a cut."""
+    import subprocess
+    from PIL import Image
+    from pinball_decryptor.plugins.jjp import mode_packs as MP
+    ff = MP._ffmpeg()
+    if not ff:
+        pytest.skip("no ffmpeg")
+    src = str(tmp_path / "clip.webm")
+    subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:r=24:d=1", "-c:v", "libvpx-vp9",
+                    "-pix_fmt", "yuv420p", src], check=True)
+    assert not MP._clip_has_alpha(src)
+    m = Image.new("RGBA", (64, 64), (255, 255, 255, 0))
+    m.paste((255, 255, 255, 255), (32, 0, 64, 64))           # solid on the right half only
+    m.save(str(tmp_path / "half.png"))
+
+    def alpha_at(clip, n=5):
+        png = str(tmp_path / "f.png")
+        subprocess.run([ff, "-v", "error", "-y", "-c:v", "libvpx-vp9", "-i", clip, "-vf",
+                        r"select=eq(n\,%d),format=rgba" % n, "-frames:v", "1", png], check=True)
+        a = Image.open(png).getchannel("A")
+        return a.getpixel((8, 32)), a.getpixel((56, 32))
+
+    for how in ("mask half.png", "cut 0.2 0.5 mask half.png"):
+        dst = str(tmp_path / "out.webm")
+        assert MP.make_from_game(src, dst, how, str(tmp_path), ffmpeg=ff) == "", how
+        assert MP._clip_has_alpha(dst), how
+        left, right = alpha_at(dst)
+        assert left == 0 and right > 240, (how, left, right)
+    again = str(tmp_path / "again.webm")                       # a clip with transparency stays so when cut
+    assert MP.make_from_game(str(tmp_path / "out.webm"), again, "cut 0 0.3", str(tmp_path), ffmpeg=ff) == ""
+    assert MP._clip_has_alpha(again) and alpha_at(again, 2)[0] == 0
+    assert "no gone.png" in MP.make_from_game(src, dst, "mask gone.png", str(tmp_path), ffmpeg=ff)

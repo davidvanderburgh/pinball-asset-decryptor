@@ -825,10 +825,11 @@ def test_a_slow_live_renderer_is_left_to_the_callers_check(tmp_path):
     still what judges it."""
     # PAD-1411: ready only at 3 s, so a release at the 0.5 s bound is told from one on the ready line with room to
     # spare - at 1.2 s a slow macOS runner's bash start-up alone (1164 ms) crossed the old 1100 ms line
-    facts = _wait(tmp_path, "ready", tenths="5", pause="3")
+    # PAD-1991: ready only at 6 s - under a full parallel suite this box took 3588 ms to get past the 0.5 s bound
+    facts = _wait(tmp_path, "ready", tenths="5", pause="6")
     assert facts["RC"] == "0"
     assert facts["ALIVE"] == "1"
-    assert int(facts["MS"]) < 2500
+    assert int(facts["MS"]) < 4500
 
 
 def test_each_attempt_waits_for_the_driver_not_just_the_ring():

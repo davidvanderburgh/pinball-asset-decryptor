@@ -409,3 +409,21 @@ def test_stop_emulator_asks_the_app_to_stop_the_run(tmp_path):
 def test_without_a_request_file_there_is_no_stop_button(app):
     assert "stop" not in app.state("main")["run"]
     assert app.api("stop", []) is False
+
+
+def test_auto_play_taps_the_action_button_while_it_waits(tmp_path):
+    # PAD-1978: a choice screen before a ball waits for Action; the auto-player taps it
+    a = _godfather(tmp_path)
+    assert a._action_key() == (3, 0x10)
+    assert a._auto_wake() is True
+    assert a.shm.get_switch(3, 0x10)            # closed now, opened by the key-up timer
+    assert jjppf.App(json.loads(json.dumps(DEVICES)), FakeShm(), pf_png=png(tmp_path), clock=Clock(),
+                     game_pid_file=str(tmp_path / "no.pid"))._auto_wake() is False
+
+
+def test_auto_play_without_shots_says_so(app):
+    if app.table is None:
+        assert app.api("auto", [True]) is False
+        assert app.state("main")["play"]["text"] == "No shots are written for this game yet"
+    p = app.state("main")["play"]
+    assert p["starts"] is False and p["on"] is False and "filming" in p

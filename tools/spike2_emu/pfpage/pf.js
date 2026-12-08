@@ -303,6 +303,7 @@ function startMain() {
   on("slots", (s) => { if (S) { S.slots = s.values; S.state_busy = s.busy; } if (view) view.slots(s); });
   on("run", (r) => { if (S) S.run = r; if (view) view.run(r); });
   on("clips", (c) => { if (S) S.clips = c; if (view) view.clips(c); });
+  on("play", (p) => { if (S) S.play = p; if (view && view.play) view.play(p); });
 
   function render() {
     app.textContent = "";
@@ -382,6 +383,14 @@ function startMain() {
       const after = clips || top;
       if (after) after.el.after(states.el); else side.prepend(states.el);
     }
+    // PAD-1978: PLAY & FILM, right under the BALLS section
+    let play = null;
+    if (v.film && S.play) {
+      if (!side) { side = el("aside", "pf-panel"); body.append(side); }
+      play = playPanel(S.play, v.film);
+      const under = (panel && panel.ballSec) || v.side;
+      if (under && under.parentNode) under.after(play.el); else side.prepend(play.el);
+    }
     // the last press's answer, in the BALLS section (or atop the side panel;
     // in the bar only for a window with no side panel at all)
     const ballSec = (panel && panel.ballSec) || v.side;
@@ -405,7 +414,109 @@ function startMain() {
       slots(s) { if (states) states.update(s); },
       run(r) { run.update(r); },
       clips(c) { if (clips) clips.update(c); },
+      play(p) { if (play) play.update(p); },
     };
+  }
+
+  // ================================================== PLAY & FILM (PAD-1978)
+  // Auto-play: the auto-player plays the game (the server runs it). Record
+  // film: this window films its own playfield - film.paint() composites it on
+  // a canvas, MediaRecorder records that, and each second of film goes to the
+  // server, which saves it in the Videos folder under PAD films.
+  function playPanel(P, film) {
+    const sec = el("div", "kp-sec pf-play");
+    const h = el("div", "kp-head");
+    h.append(el("span", "kp-group", "PLAY & FILM"));
+    sec.append(h);
+    const bs = el("div", "kp-btns");
+    const autoB = btn("Auto-play", () => { autoB.blur(); api("auto", !P.on); });
+    autoB.title = P.starts
+      ? "Plays a whole game by itself, starting one if none is on. It shoots the ball up the ramps and loops, "
+        + "and now and then lets it drain, until the game is over."
+      : "Plays the game by itself until it is over. Start a game first (coin and Start). It shoots the ball "
+        + "up the ramps and loops, and now and then lets it drain.";
+    const filmB = btn("Record film", () => { filmB.blur(); if (rec) stopRec(); else startRec(); });
+    filmB.title = "Films the playfield with its lights and balls until you press it again. "
+      + "The film is saved in your Videos folder, in PAD films.";
+    const showB = btn("Show film", () => { showB.blur(); api("film", "show"); });
+    showB.title = "Opens the folder with the last film saved, the film picked.";
+    bs.append(autoB, filmB, showB);
+    sec.append(bs);
+    const line = el("div", "kp-note pf-play-line");
+    sec.append(line);
+    let rec = null, said = "";
+
+    function update(p) {
+      if (p) P = p;
+      autoB.hidden = !P.auto;
+      autoB.textContent = P.on ? "Stop auto-play" : "Auto-play";
+      autoB.classList.toggle("on", !!P.on);
+      filmB.textContent = rec ? "Stop and save film" : "Record film";
+      filmB.classList.toggle("on", !!rec);
+      showB.hidden = !!rec || !P.film;
+      let t = P.text || "";
+      if (rec) t = "Recording film " + clock((Date.now() - rec.t0) / 1000) + (P.on && P.text ? " \u00b7 " + P.text : "");
+      else if (said) t = said + (P.on && P.text ? " \u00b7 " + P.text : "");
+      line.textContent = t;
+    }
+    function clock(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+    function say(t) { said = t; update(); }
+
+    const TYPES = ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4",
+      "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+    function b64(blob) {
+      return new Promise((ok, no) => {
+        const fr = new FileReader();
+        fr.onload = () => ok(String(fr.result).split(",", 2)[1] || "");
+        fr.onerror = () => no(fr.error);
+        fr.readAsDataURL(blob);
+      });
+    }
+    async function startRec() {
+      const mime = window.MediaRecorder ? TYPES.find((t) => MediaRecorder.isTypeSupported(t)) : null;
+      if (!mime) { say("This window cannot record video"); return; }
+      // the film at the window's own sharpness, at most 1600 pixels tall, even sizes for the encoder
+      const [w, h] = film.size();
+      const k = Math.min(window.devicePixelRatio || 1, 1600 / Math.max(1, h));
+      const cvs = el("canvas");
+      cvs.width = Math.max(2, Math.round(w * k / 2) * 2);
+      cvs.height = Math.max(2, Math.round(h * k / 2) * 2);
+      const g = cvs.getContext("2d");
+      film.paint(g, cvs.width, cvs.height);
+      const name = await api("film", "begin", mime);
+      if (!name) { say("The film could not be started"); return; }
+      const mr = new MediaRecorder(cvs.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8000000 });
+      const r = { mr, t0: Date.now(), seq: 0, chain: Promise.resolve(true), bad: false };
+      r.paint = setInterval(() => film.paint(g, cvs.width, cvs.height), 1000 / 30);
+      r.tick = setInterval(update, 500);
+      mr.ondataavailable = (e) => {
+        if (!e.data || !e.data.size) return;
+        const n = r.seq++;
+        r.chain = r.chain.then(() => b64(e.data)).then((d) => api("film", "chunk", n, d))
+          .then((ok) => { if (!ok) r.bad = true; });
+      };
+      mr.onstop = () => {
+        r.chain.then(() => api("film", "end")).then((path) => {
+          said = path ? "Saved in Videos, PAD films: " + path.split(/[\\/]/).pop()
+            : "The film was not saved" + (r.bad ? " (a part of it was lost)" : "");
+          update();
+        });
+      };
+      rec = r;
+      said = "";
+      mr.start(1000);
+      update();
+    }
+    function stopRec() {
+      const r = rec;
+      if (!r) return;
+      rec = null;
+      clearInterval(r.paint); clearInterval(r.tick);
+      say("Saving the film...");
+      r.mr.stop();
+    }
+    update();
+    return { el: sec, update };
   }
 
   // ================================================== the clips (PAD-827)
@@ -1176,6 +1287,35 @@ function startMain() {
         if (f.trough && trough) trough.update(f.trough);
       },
       side: balls ? balls.el : null,
+      // PAD-1978: Record film - the stage as it looks, fitted into W x H: its
+      // ground, the picture in its look (the CSS filter and opacity), the
+      // photo, then the canvas of lights, switches and balls
+      film: {
+        size() { const r = stage.getBoundingClientRect(); return [r.width, r.height]; },
+        paint(g, W, H) {
+          const r = stage.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          const k = Math.min(W / r.width, H / r.height);
+          const ox = (W - r.width * k) / 2, oy = (H - r.height * k) / 2;
+          g.save();
+          g.globalAlpha = 1; g.filter = "none";
+          g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+          g.fillStyle = getComputedStyle(stage).backgroundColor || "#000";
+          g.fillRect(ox, oy, r.width * k, r.height * k);
+          for (const im of stage.querySelectorAll("img.art, img.pf-pic")) {
+            const st = getComputedStyle(im);
+            if (!im.complete || !im.naturalWidth || st.display === "none" || st.visibility === "hidden") continue;
+            const b = im.getBoundingClientRect();
+            const a = parseFloat(st.opacity);
+            g.globalAlpha = isNaN(a) ? 1 : a;
+            g.filter = st.filter && st.filter !== "none" ? st.filter : "none";
+            g.drawImage(im, ox + (b.left - r.left) * k, oy + (b.top - r.top) * k, b.width * k, b.height * k);
+          }
+          g.globalAlpha = 1; g.filter = "none";
+          g.drawImage(cv, ox, oy, r.width * k, r.height * k);
+          g.restore();
+        },
+      },
     };
   }
 

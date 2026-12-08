@@ -376,6 +376,14 @@ up to that switch and back to the flipper it came from.
 * `drain`: a ball rolls down between the flippers into the trough
   (`drain 3` on Spike 2: three of them).
 * `settle [s]`: wait until no ball is moving (30 s at most).
+* `auto [game | <n> shots | <s>s]`: the auto-player plays (PAD-1978). It
+  plunges each ball the game serves, and for each ball resting on a flipper
+  picks a shot from that flipper's routes: shots it has not made yet first,
+  never the same one twice running. Now and then (`PAD_AUTO_MISS`, 0.12) it
+  lets the ball drain, so a game ends. `auto` alone plays until the game is
+  over. On Spike 2 it starts a game when no ball is anywhere. JJP waits for
+  one started by hand (it needs coins). `PAD_AUTO_SEED` makes its picks
+  repeatable. balldrive's `--stop-file` ends it early.
 
 Multiball needs no step of its own: when the game serves more balls, they
 appear in the shooter lane and fly up the plunge path. `shot <png>` is still
@@ -383,6 +391,18 @@ the screenshot step; `shoot` is the ball.
 
 On a Spike 2 rig, `routecheck.sh` boots a title, starts a game and plays every
 route in its file once (`rigbatch.sh --speed 1 <list> -- bash routecheck.sh`).
+With `PAD_BALL_STEPS` naming a file that says `auto game`, it lets the
+auto-player play the game instead.
+
+**On the page.** The playfield page has a PLAY & FILM section under BALLS.
+*Auto-play* runs the auto-player until the game is over (*Stop auto-play*
+ends it), with what it is doing on the line below. *Record film* films the
+page's playfield, with its lights and balls, until it is pressed again. The
+film is saved in the Videos folder under `PAD films`, named for the title and
+the time. *Show film* opens that folder with the film picked. The page records
+it itself (MediaRecorder): MP4 where the window can, else WebM, which is turned
+into MP4 when ffmpeg is on the PATH (or `PAD_FFMPEG`). `PAD_FILMS` picks
+another folder.
 
 ## Spike 2's rules (PAD-1508)
 

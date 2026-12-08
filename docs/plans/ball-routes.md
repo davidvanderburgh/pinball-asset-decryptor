@@ -1,8 +1,9 @@
 # Balls on the playfield page: shot routes (PAD-1975)
 
 Stages 1 and 2 of the ball work: balls drawn on the shared playfield page, and shots as named
-routes a play-through can call. Stage 3 (an auto-player that picks the shots) and stage 4 (an app
-panel, a Record film button) build on this; neither is here, and neither is collision physics.
+routes a play-through can call. Stages 3 and 4 (an auto-player that picks the shots, and a panel
+on the page with Auto-play and Record film) came with PAD-1978; see the end of this file. None of
+it is collision physics.
 
 ## What it does
 
@@ -70,4 +71,36 @@ picture, and for Wonka. Three fixes came out of drafting them all:
 * `balldrive.py` counts the presses it makes and fails, naming the switch, when
   a route names a switch the game does not have (Godzilla LE calls Pro's Right
   Spinner "Shield Ramp Spinner").
+
+## Stages 3 and 4: the auto-player and Record film (PAD-1978)
+
+* **The auto-player** (`tools/spike2_emu/autoplay.py`, both platforms). It drives the same
+  `ballpath.Table`: it plunges a served ball after a moment, and for each ball resting on a flipper
+  it aims for a moment, then shoots a route from that flipper. Routes it has not played weigh 4x,
+  routes played often weigh less, the last shot almost never repeats, and a shot across from the
+  other flipper weighs a third. With chance `PAD_AUTO_MISS` (0.12) it flips and lets the ball
+  drain instead, which is how the game reaches its end. The game is over when it has missed at
+  least once and no ball has been anywhere for 12 s. A step in both drivers: `auto [game | <n>
+  shots | <s>s]`.
+* **Spike 2** runs it in WSL as `balldrive.py --auto` (it starts a game when none is on, as
+  routecheck does: coin, Start). The page server starts that process and stops it with a stop file
+  (`--stop-file`), a Windows path passed to WSL as its `/mnt/...` twin. **JJP** runs it inside
+  `jjppf.py`'s own tick on the table it already has, and waits for a game started by hand.
+* **The panel.** PLAY & FILM under BALLS on the page: Auto-play / Stop auto-play, Record film /
+  Stop and save film, Show film, and one status line (`pfplay.caption` turns the driver's lines
+  into it). The server sends it as `play` in `/state` and as `play` events.
+* **Record film** (`tools/spike2_emu/pfplay.py` `Film`). The page paints its stage onto a canvas
+  30 times a second (the picture with its CSS filter and opacity, the photo, the lights-and-balls
+  canvas) and records that canvas with MediaRecorder: MP4 (H.264) where the window can, else WebM.
+  Each second goes to the server as `film chunk <n> <base64>`, in order (a missing one is refused),
+  into a `.part` file renamed when the film ends. WebM is turned into MP4 with ffmpeg when there is
+  one. Films go to `Videos\PAD films` (`PAD_FILMS` overrides). Nothing new is installed: the app's
+  Python has no Playwright, so PAD-1975's `pfrec` recorder is not used here.
+
+### Choices
+
+* The auto-player always makes the shot it picks. Misses are the drains it chooses; a missed ramp
+  that comes back to a flipper would need physics this model does not have.
+* Spike 2 starts the game itself because the rig needs no coins from the player; JJP does not,
+  because a JJP game takes credits the operator sets up.
 

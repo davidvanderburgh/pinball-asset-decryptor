@@ -15,6 +15,8 @@ Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |
      file, tools/jjp_emu/routes/<title>.json or JJP_ROUTES, and makes each switch as it gets there; the
      step ends when the ball has come to rest, or at once with " &" so several balls fly together)
   |  settle [timeout s] (PAD-1975: until no ball is on its way)
+  |  auto [game | <n> shots | <s>s] (PAD-1978: the auto-player picks the shots, spike2_emu/autoplay.py: until the
+     game is over, the default, n shots or s seconds)
 With a route file `plunge` and `drain` move a ball too: up the shooter lane and onto a flipper, down
 between the flippers into the trough.  The balls' plan goes to PAD_BALL_PLAN (/var/tmp/jjp_balls.json)
 for the playfield page to draw.
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpsw, jjpball  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike2_emu"))
 import ballpath  # noqa: E402
+import autoplay  # noqa: E402
 
 LOG = os.environ.get("JJP_MODS_LOGFILE", "/var/tmp/jjp_run/jjpe/temp/jjpmodes.log")
 devices = json.load(open(os.environ.get("JJP_DEVICES_JSON", "/var/tmp/jjp_devices.json")))
@@ -191,6 +194,18 @@ for raw in open(sys.argv[1]):
         else:
             out("drain: %s" % feeder.drain())
         pump(0.5)
+    elif op == "auto":                 # PAD-1978: the auto-player picks the shots
+        if table is None:
+            out("auto: no route file for this title (%s)" % ballpath.jjp_routes_path(devices))
+            rc = 1
+            break
+        ap = autoplay.AutoPlayer(table, log=lambda m: out(m))
+        got = autoplay.run(ap, pump, autoplay.parse_until(arg))
+        settle(secs=10)
+        out("auto: %s%s" % (ap.summary(), "" if got else " (stopped at the time cap)"))
+        if not ap.shots:
+            rc = 1
+            break
     elif op in ("shoot", "settle"):      # PAD-1975: a shot flown by a ball (not "shot", the screenshot)
         if table is None:
             out("%s: no route file for this title (%s)" % (op, ballpath.jjp_routes_path(devices)))

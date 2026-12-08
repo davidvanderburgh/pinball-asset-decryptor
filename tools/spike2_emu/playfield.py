@@ -150,6 +150,7 @@ import keybinds
 import mktables
 import padpath
 import padsw
+import pfplay
 import pfweb
 import trough
 
@@ -4932,6 +4933,11 @@ class Playfield:
         self._sw_names_next = 0.0
         self._wait_deadline = time.time() + TABLES_TIMEOUT_S
         self._wait_next = time.monotonic() + TABLES_EVERY_S
+        # PAD-1978: the PLAY & FILM section - the auto-player (balldrive.py's
+        # auto step, in WSL beside the game) and the film the page records
+        self.auto = None
+        self._auto_text = ""
+        self.film = pfplay.Film(GAME.replace("_", " ").title(), log=lambda m: print("playfield: " + m, flush=True))
         self._build_view()
         if SAVESTATES:
             self.slots_refresh()
@@ -5334,6 +5340,10 @@ class Playfield:
         self._closed = True
         with self.lock:
             self._stop.set()
+            if self.auto is not None:
+                self.auto.stop()
+            if self.film.on:
+                self.film.end()         # what was filmed so far is kept
             if self.holding is not None:
                 self.drv.release(self.holding)
                 self.holding = None
@@ -5360,6 +5370,7 @@ class Playfield:
                   "state_busy": self._state_busy,
                   "slot_msg": self.slot_msg(),
                   "run": self.run.dyn(),
+                  "play": self.play_dyn(),
                   "clips": (self.clips.dyn() if self.clips is not None
                             else None),
                   "acts":([[i, a[0]] for i, a in enumerate(WINDOW_ACTIONS)]
@@ -5512,6 +5523,109 @@ class Playfield:
     def api_restart(self):
         """The status bar's Restart game (PAD-735)."""
         return self.run.ask_restart()
+
+    # ---- PLAY & FILM (PAD-1978) ---------------------------------------------
+    def routes_file(self):
+        try:
+            import balldrive
+            return balldrive.routes_path(GAME, TDIR)
+        except Exception:                                   # noqa: BLE001
+            return None
+
+    def play_dyn(self):
+        last = self.film.path if (self.film.path and not self.film.on) else ""
+        return {"auto": bool(self.routes_file()),
+                "on": bool(self.auto is not None and self.auto.running()),
+                "text": self._auto_text,
+                "starts": True,
+                "filming": self.film.on,
+                "film": os.path.basename(last) if last else "",
+                "films": os.path.dirname(last) if last else ""}
+
+    def _play_said(self, text=None):
+        if text is not None:
+            self._auto_text = text
+        self.publish("play", self.play_dyn())
+
+    def auto_stop_file(self):
+        """The file Stop auto-play writes: one both this server and the
+        driver see (a Windows path here, its /mnt/... twin in WSL)."""
+        if sys.platform == "win32":
+            folder = os.path.join(os.environ.get("LOCALAPPDATA") or HERE, "PAD", "autoplay")
+            os.makedirs(folder, exist_ok=True)
+            return os.path.join(folder, "padauto-%s.stop" % GAME)
+        dump = padpath.dump()
+        return os.path.join(dump or HERE, "padauto.stop")
+
+    def auto_cmd(self, stop):
+        args = ["--game", GAME, "--auto", "--stop-file",
+                padpath.to_wsl(stop) if sys.platform == "win32" else stop]
+        if sys.platform == "win32":
+            return (wsl_head() + ["-e", "env"] + wsl_rig_env()
+                    + ["python3", "-u", "%s/balldrive.py" % WSL_DIR] + args)
+        return [sys.executable, "-u", os.path.join(HERE, "balldrive.py")] + args
+
+    def api_auto(self, on):
+        """Auto-play / Stop auto-play: the auto-player plays a game (it
+        starts one when no ball is anywhere) until the game is over."""
+        if not on:
+            if self.auto is not None and self.auto.stop():
+                self._play_said("Stopping...")
+            return True
+        if self.auto is not None and self.auto.running():
+            return True
+        if not self.routes_file():
+            self._play_said("No shots are written for this game yet")
+            return False
+        stop = self.auto_stop_file()
+        self.auto = pfplay.AutoProc(self.auto_cmd(stop), stop, on_line=self._auto_line,
+                                    on_end=self._auto_end)
+        try:
+            self.auto.start()
+        except OSError as e:
+            self.auto = None
+            self._play_said("Auto-play did not start: %s" % e)
+            return False
+        self._play_said("Auto-play starting")
+        return True
+
+    def _auto_line(self, line):
+        print("auto-play: " + line, flush=True)
+        text = pfplay.caption(line)
+        if text:
+            with self.lock:
+                self._play_said(text)
+
+    def _auto_end(self, rc):
+        with self.lock:
+            done = self._auto_text.startswith(("Done", "Stopped"))
+            if rc != 0 and not done:
+                self._play_said("Auto-play stopped with an error (the playfield log has why)")
+            elif not done:
+                self._play_said("Stopped")
+            else:
+                self._play_said()
+
+    def api_film(self, op, *a):
+        """Record film: begin(mime) -> the film's name; chunk(seq, b64);
+        end -> the saved film's path; cancel; show (in Explorer)."""
+        if op == "begin":
+            name = self.film.begin(a[0] if a else "")
+            self._play_said()
+            return name
+        if op == "chunk":
+            return self.film.chunk(a[0], a[1])
+        if op == "end":
+            path = self.film.end()
+            self._play_said()
+            return path
+        if op == "cancel":
+            self.film.cancel()
+            self._play_said()
+            return True
+        if op == "show":
+            return pfplay.reveal(self.film.path)
+        raise ValueError("film: no such step %s" % op)
 
     def api_stop(self):
         """The status bar's Stop emulator (PAD-1198)."""

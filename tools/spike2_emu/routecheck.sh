@@ -8,6 +8,7 @@
 # dump folder). The verdict fails when a step did not do what it says; balls.log has every step.
 #
 # PAD_BALL_STEPS=<file>  play these balldrive steps instead of every route.
+# PAD_BALL_TAIL_S=<s>   after the steps, a picture every 10 s for that long (tail_NNN.png).
 # PAD_BALL_WATCH=<file>  after the game starts, wait (up to PAD_BALL_WATCH_S, 300) for this file
 #                        to appear: a page being filmed says it is ready.
 # --speed 1: the balls fly in real time; at 4x the game would see every shot four times slower.
@@ -29,5 +30,11 @@ python3 "$RIG/balldrive.py" --game "$GAME" --tables "$DUMP/tables/$GAME" "$@" > 
 rc=$?
 touch "$JOB_OUT/balls_done"
 job_shot "$JOB_OUT/end.png"
+# PAD_BALL_TAIL_S=<s>: a picture every 10 s for that long after the steps (what the game does next,
+# e.g. its game over after an auto game): tail_010.png, tail_020.png, ...
+t=0
+while [ "$t" -lt "${PAD_BALL_TAIL_S:-0}" ]; do
+    sleep 10; t=$((t + 10)); job_shot "$JOB_OUT/$(printf 'tail_%03d.png' "$t")"
+done
 [ "$rc" = 0 ] || job_fail "balldrive rc=$rc ($JOB_OUT/balls.log)"
 job_pass "attract=${JOB_ATTRACT_S}s game=${JOB_GAME_S}s shots=$(grep -c '^> shoot' "$JOB_OUT/balls.log")"

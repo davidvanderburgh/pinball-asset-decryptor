@@ -38672,6 +38672,163 @@ static void cr_arm(void)
     feed(&cr_feed);                               /* the recorder says its "crash records: game start N" line */
 }
 
+/* ---- PAD-1988: the Emulate tab's Start a mode --------------------------------------------------------------------
+ * DoomWalrus666: "I want to test Planet X videos. I don't want to do all the qualifying modes and shots, I want to
+ * start the mode immediately". /dump/startmode.on (modes/soundlog.sh writes it for the Emulate tab's runs only, never
+ * on a machine) arms this at the game's start, before every gate below, so a stock card's sound-log-only runtime has
+ * it too. The game's tick then reads /dump/startmode.go ("<route> <n>", modes/tryit.sh startmode) and calls the
+ * game's OWN start of that mode, as its rules do - the mode then plays as the game plays it, with its own clips,
+ * sounds and lights:
+ *   rule <id>     the mode manager's rule <id> (`site stock_rule_get`, `data stock_mode_manager`, the `rule` row):
+ *                 its object, its vtable checked against the row (stock_object), then v[stock_slot_start]
+ *   wizard <n>    a mini-wizard's object (`data wizard_obj_<n>`, checked by wizm_obj_ok): its enable where the port
+ *                 names one, then its START (wizm_start)
+ *   go <n>        a plain-C title's mini-wizard start function (`site wizard_go_<n>`, r0 `value wizard_arg_<n>`)
+ *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
+ *                 without an object (a plain-C start's arguments are its own)
+ * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
+ * Every outcome is one "start a mode:" line in mode.log, which the tab shows. */
+#if !PM_A64
+#define STARTM_WAIT_MS 90000u
+#define STARTM_POLL_TICKS 8u
+static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at; unsigned ticks; } startm;
+
+static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
+{
+    char key[32];
+    const char *t = 0;
+    struct stock_rule *x;
+    if (str_eq(route, "rule") && (x = stock_rule(n)) != 0) return x->label;
+    if (str_eq(route, "wizard") || str_eq(route, "go")) {
+        pm_snprintf(key, sizeof key, "wizard_name_%u", n);
+        t = pm_port_text(key);
+    } else if (str_eq(route, "block")) {
+        pm_snprintf(key, sizeof key, "block_name_%u", n);
+        t = pm_port_text(key);
+    }
+    if (t && *t) return t;
+    pm_snprintf(buf, cap, "%s %u", route, n);
+    return buf;
+}
+
+/* the start itself: 1 called, 0 refused (why says why) */
+static int startm_call(const char *route, unsigned n, const char **why)
+{
+    char key[32];
+    *why = "";
+    if (str_eq(route, "rule")) {
+        struct stock_rule *x = stock_rule(n);
+        long s = pm_port_value("stock_slot_start", -1);
+        unsigned obj;
+        if (!x || s < 0 || s > 255 || !fn("stock_rule_get") || !data("stock_mode_manager")) {
+            *why = "this build's port cannot fetch that mode";
+            return 0;
+        }
+        if (!(obj = stock_object(x, 1))) {
+            *why = "the game's mode manager did not give its object (another build?)";
+            return 0;
+        }
+        if (!maps_has(((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s], 8,
+                      MAP_R | MAP_X | MAP_GAME)) {
+            *why = "its start is not in the game's code";
+            return 0;
+        }
+        ((void (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)
+             ((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s])(obj, 0u, 0u, 0u);
+        return 1;
+    }
+    if (str_eq(route, "wizard")) {
+        const unsigned *o = wizm_obj((int)n, 0);
+        if (!o || !wizm_obj_ok(o)) {
+            *why = "its object is not where the port says";
+            return 0;
+        }
+        wizm_start(o);
+        return 1;
+    }
+    if (str_eq(route, "go")) {
+        if (!wizf_go((int)n)) {
+            *why = "this build's port names no start for it";
+            return 0;
+        }
+        if (!wizf_start((int)n)) {
+            *why = "the game's own rules said not now (another multiball running?)";
+            return 0;
+        }
+        return 1;
+    }
+    if (str_eq(route, "block")) {
+        pm_addr f, o;
+        pm_snprintf(key, sizeof key, "block_start_%u", n);
+        f = fn(key);
+        pm_snprintf(key, sizeof key, "block_obj_%u", n);
+        o = data(key);
+        if (!f || !o || !maps_has(o, 4, MAP_R)) {
+            *why = "this build's port names no start with an object for it";
+            return 0;
+        }
+        ((void (*)(pm_addr))(unsigned long)f)(o);
+        return 1;
+    }
+    *why = "the app asked for a route this runtime does not know";
+    return 0;
+}
+
+static void on_startm_tick(pm_reg *regs)
+{
+    char b[40], nm[24];
+    const char *a = b, *why;
+    unsigned i;
+    int ok = 0;
+    (void)regs;
+    if (++startm.ticks % STARTM_POLL_TICKS) return;
+    if (pm_trigger_text("startmode.go", b, sizeof b) == 1 && b[0]) {
+        for (i = 0; b[i] && b[i] != ' ' && i < sizeof startm.route - 1; i++) startm.route[i] = b[i];
+        startm.route[i] = 0;
+        a = b + i;
+        while (*a == ' ') a++;
+        startm.n = (unsigned)number(&a, &ok);
+        startm.pending = ok && startm.route[0];
+        if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
+        startm.waited = 0;
+        startm.at = pm_ms();
+    }
+    if (!startm.pending) return;
+    if (!pm_player() || !pm_in_game()) {
+        if (!startm.waited) {
+            startm.waited = 1;
+            say("start a mode: %s waits for a game in play", startm_name(startm.route, startm.n, nm, sizeof nm));
+        }
+        if (pm_ms() - startm.at > STARTM_WAIT_MS) {
+            startm.pending = 0;
+            say("start a mode: %s not started - no game was put in play", startm_name(startm.route, startm.n, nm, sizeof nm));
+        }
+        return;
+    }
+    startm.pending = 0;
+    if (startm_call(startm.route, startm.n, &why))
+        say("start a mode: %s started (the game's own start, %s %u, player %u)", startm_name(startm.route, startm.n, nm, sizeof nm),
+            startm.route, startm.n, pm_player());
+    else
+        say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
+}
+
+static void startm_arm(void)
+{
+    char b[8];
+    if (startm.on || pm_read_file("/dump/startmode.on", b, sizeof b) < 0) return;
+    unlink("/dump/startmode.go");                 /* a request an earlier run of the game left */
+    if (!hook(fn("tick"), on_startm_tick)) {
+        say("start a mode: off - the game's tick could not be hooked");
+        return;
+    }
+    startm.on = 1;
+    say("start a mode: armed (startmode.on) - the Emulate tab can start the game's own modes");
+}
+#else
+static void startm_arm(void) {}
+#endif
+
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
  * nothing in that run of the game. */
@@ -38709,6 +38866,8 @@ static void pad_mode_start(void)
             port.n_switch, N_SWITCHES);
     if (!port_gate()) return;
     addcab_arm();                             /* PAD-1448: before the game's static initialisers read its tables */
+    startm_arm();                             /* PAD-1988: the Emulate tab's Start a mode (startmode.on), before the
+                                               * sound log's stop: a stock card's runtime has it too */
     if (soundlog_arm()) return;               /* PAD-1071: the sound log, and a stock card's stops there */
     mset_arm();                               /* PAD-1382: the settings that share the MORE SETTINGS rows */
     hist_arm();                               /* PAD-1790: GAME HISTORY (after mset_arm: its row may be shared) */

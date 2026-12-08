@@ -10,7 +10,7 @@ plunge tells:
 
   coin    drop a coin in the left chute (39). A machine with no credits
           IGNORES the Start button, silently - see do_coin().
-  game    coin, start, plunge, in the order that actually works. Use this.
+  game    a dollar in coins, start, plunge, in the order that actually works. Use this.
   start   pulse the Start button (36). The game then fires the trough eject
           itself and ballfeed.py lands the ball in the shooter lane, so run
           `plunge` a moment later to launch it. On its own this does NOT start
@@ -187,6 +187,10 @@ def _move(m, sw, val, said):
 def _held(m, sw):
     """What the GAME sees for `sw` - the merge, not either input."""
     return padsw.merged(m, sw)
+
+
+#: `game`'s coins: a dollar in quarters, so a title charging $1.00 a credit starts on its first try (PAD-1979)
+GAME_COINS = 4
 
 
 def do_coin(m, n=1):
@@ -491,7 +495,12 @@ def main():
         # launches it; with PAD_BALL_FEED=0 nothing has, and it says so rather
         # than inventing a ball. So a Start that did not take no longer costs
         # the machine a ball, which was this verb's recorded fault.
-        do_coin(m)
+        # PAD-1979: A DOLLAR, NOT A COIN. The left chute takes a quarter, and King Kong charges $1.00
+        # a credit: one coin a try left 3/4 of a credit after three tries and Start was refused, so
+        # the job passed only when an earlier run had left change in the NVRAM (10 of 27 failed).
+        # Four coins buy a credit at any usual pricing; spare credits do no harm - only Start adds
+        # players. The window's Insert coin button stays one coin a press.
+        do_coin(m, GAME_COINS)
         padsw.game_sleep(m, 1.5)
         do_start(m)
         padsw.game_sleep(m, 5)

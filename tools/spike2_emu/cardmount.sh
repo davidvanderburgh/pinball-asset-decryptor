@@ -50,6 +50,10 @@ CARDS=$PAD_CARDS          # per rig slot (padpath.sh): a slot unmounts only its 
 # move), and the copier below shares each new copy's identical blocks with what is there (storededupe.py): a custom
 # build is the stock card with a few files changed, an LE card shares 73-80% with its Pro. cache_kind `disk`.
 CACHE_DISK=${PAD_CACHE_DISK_MOUNT:-/mnt/wsl/padcache}
+# PAD-1979: a store this machine has but that a WSL restart unmounted is mounted again here, or said loudly - booting
+# every card off D: quietly made a four-rig sweep fail eight healthy builds (storemount.sh)
+. "$SELF/storemount.sh"
+store_ensure
 if [ -n "${PAD_CARD_CACHE_DIR:-}" ]; then
     CACHE=$PAD_CARD_CACHE_DIR
 elif [ -d /mnt/wsl/cards/cardcache ] && mountpoint -q /mnt/wsl/cards 2>/dev/null; then

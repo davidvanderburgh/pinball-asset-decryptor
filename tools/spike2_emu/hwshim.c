@@ -2576,9 +2576,80 @@ static void *th_tramp(void *p)
     }
 }
 
+/* PAD-1979: KING KONG'S EVENT-133 LIST, GIVEN ROOM BEFORE THE GAME'S THREADS RUN.
+ *
+ * King Kong keeps a global std::vector<obj*> (0x8a497c on king_kong_le 1.01,
+ * 0x89445c on king_kong_pro 1.01) that objects push themselves onto from the
+ * main thread (push_back at 0x7c5e0 LE, grown by _M_realloc_insert 0x7c72c),
+ * and nothing ever removes from. Event 133's handler (0x7c1e8 LE, 0x7b94c Pro)
+ * walks it from the game's worker thread (entry 0x314f2c LE) with no lock and
+ * reads byte +0x3c of each element. When a push_back grows the vector while
+ * the walk is on, the walk reads the freed old block, whose first word glibc
+ * has turned into a free-list link - often NULL - and the game dies:
+ * segv at 0x7c240 / 0x7b9a4, r0=0, lr in the bus dispatch. On a busy rig it
+ * took 3 of 11 LE starts and 2 of 4 Pro starts, at boot or at Start.
+ *
+ * Reserving the vector up front means it never grows, so it never frees a block
+ * under the walk. Done at the game's first pthread_create: static init (which
+ * zeroes the vector at 0x7c818) is over and no other guest thread runs yet.
+ * Each build is matched on the handler's own code (movw/movt of the vector,
+ * ldrb [r0,#60]), so another build is left alone. PAD_KONG_LIST=0 turns it off. */
+static const struct { const char *name; unsigned handler, vec; } kong_list_tab[] = {
+    { "king_kong_le 1.01",  0x7c1e8, 0x8a497c },
+    { "king_kong_pro 1.01", 0x7b94c, 0x89445c },
+};
+#define KONG_LIST_ROOM 65536u
+extern void *calloc(unsigned long, unsigned long);
+extern void free(void *);
+
+static unsigned arm_movw_imm(unsigned w) { return ((w >> 4) & 0xf000u) | (w & 0xfffu); }
+
+static void kong_list_presize(void)
+{
+    const char *g = getenv("PAD_GAME"), *e = getenv("PAD_KONG_LIST");
+    char b[200];
+    unsigned i;
+    if (e && e[0] == '0') return;
+    if (!g) return;
+    for (i = 0; "king_kong"[i]; i++)
+        if (g[i] != "king_kong"[i]) return;
+    for (i = 0; i < sizeof kong_list_tab / sizeof kong_list_tab[0]; i++) {
+        const unsigned *h = (const unsigned *)(unsigned long)kong_list_tab[i].handler;
+        unsigned v = kong_list_tab[i].vec;
+        void ***vec;
+        void **nb, **ob;
+        unsigned long n, k;
+        if ((h[1] & 0xfff0f000u) != 0xe3004000u || (h[2] & 0xfff0f000u) != 0xe3404000u
+            || (arm_movw_imm(h[1]) | (arm_movw_imm(h[2]) << 16)) != v || h[22] != 0xe5d0303cu)
+            continue;
+        vec = (void ***)(unsigned long)v;
+        ob = vec[0];
+        n = (unsigned long)(vec[1] - vec[0]);
+        if ((unsigned long)(vec[2] - vec[0]) >= KONG_LIST_ROOM) return;
+        nb = calloc(KONG_LIST_ROOM, sizeof *nb);
+        if (!nb) return;
+        for (k = 0; k < n; k++) nb[k] = ob[k];
+        vec[0] = nb;
+        vec[1] = nb + n;
+        vec[2] = nb + KONG_LIST_ROOM;
+        if (ob) free(ob);
+        snprintf(b, sizeof b, "[kong] event-133 list at 0x%x (%s) given room for %u before the game's threads "
+                 "start (held %lu) - it no longer grows under the worker's walk (PAD-1979)\n",
+                 v, kong_list_tab[i].name, KONG_LIST_ROOM, n);
+        logmsg(b);
+        return;
+    }
+    snprintf(b, sizeof b, "[kong] %s: no known event-133 list in this build - left as it is (PAD-1979)\n", g);
+    logmsg(b);
+}
+
 int shim_pthread_create(unsigned long *th, void *attr, void *(*fn)(void *), void *arg) __asm__("pthread_create");
 int shim_pthread_create(unsigned long *th, void *attr, void *(*fn)(void *), void *arg)
 {
+    {
+        static int kong_once;
+        if (__sync_bool_compare_and_swap(&kong_once, 0, 1)) kong_list_presize();
+    }
     if (!real_pthread_create) {
         real_pthread_create = dlsym(RTLD_NEXT, "pthread_create");
         real_attr_setinheritsched = dlsym(RTLD_NEXT, "pthread_attr_setinheritsched");

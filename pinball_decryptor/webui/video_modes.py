@@ -63,6 +63,18 @@ COPY_TEXT = ("%s has a clip of its own: only it plays this replacement (the card
 CARD_COPY_TEXT = ("%s plays a clip of its own that an earlier build gave it; %s plays %s.")
 BACK_TEXT = ("%s plays the same clip as %s again after the next Write. Choose a replacement in "
              "this row to keep a clip of its own.")
+#: PAD-1989: a moment of a mode (the Planet X Hurry Up jackpot) that plays one of a mode's
+#: clips: its row under that clip, and its own clip once it has one
+MOMENT_FOLLOW_TEXT = ("%s, %s, plays %s. Choose a replacement in this row and it plays your "
+                      "clip every time instead. The card gets it as a new clip on an image build "
+                      "(a direct SD write leaves it out).")
+MOMENT_COPY_TEXT = ("%s, %s, plays this clip every time. The card gets it as a new clip on an "
+                    "image build. Clear the replacement and it plays %s again.")
+MOMENT_CARD_TEXT = ("%s, %s, plays this clip, which an earlier build gave it. Without it, it "
+                    "plays %s.")
+MOMENT_BACK_TEXT = ("%s plays %s again after the next Write. Choose a replacement in this row "
+                    "to keep a clip of its own.")
+MOMENT_BACK_BUTTON = "Go back to the random jackpot clips…"
 UNPLAYED_TEXT = ("The game never plays this clip: nothing in its program asks for it by name, "
                  "so a replacement here changes nothing on the machine.")
 #: the callout's sounds part: the kinds of :mod:`..plugins.stern.clip_sounds` pairing the
@@ -252,6 +264,7 @@ class ModesMixin:
         self._m_unplayed = {by_name[n] for n in clips.unplayed if n in by_name}
         recs = self._m_records()
         named = {r["name"] for r in recs}
+        self._m_moments(clips, by_name, named)
         for rel, name in clips.name_of.items():
             # a copy an earlier build put on the card, extracted again: still a copy
             got = None if name in named else CM.copy_of(name, by_name, reading.labels)
@@ -285,7 +298,8 @@ class ModesMixin:
                 continue
             # the first mode leads; a mode the project pointed back here from a clip of its
             # own on the card follows, in that clip's row
-            lead = ([m for m in ms if (rel, m) not in back] or ms)[0]
+            lead = ([m for m in ms if (rel, m) not in back and not CM.is_moment(m)]
+                    or ms)[0]
             ms = [lead] + [m for m in ms if m != lead]
             self._m_modes[rel] = [lead]
             self._m_lead[rel] = ms[1:]
@@ -326,6 +340,30 @@ class ModesMixin:
                         "list": [{"id": m, "label": reading.label(m), "n": counts[m]}
                                  for m in modes] + extra,
                         "filter": self._m_filter, "why": self._m_why(clips, modes or extra)})
+
+    def _m_moments(self, clips, by_name, named):
+        """PAD-1989: each moment of the card's program joins its shared clip's row (so it gets a
+        row of its own under it), or, when a build gave it its own clip, is that clip's."""
+        from ..plugins.stern import clip_modes as CM
+        for mode, m in (getattr(clips, "moments", None) or {}).items():
+            of = by_name.get(m.get("clip") or "")
+            if not of:
+                continue
+            mine = by_name.get(m.get("own") or "")
+            if mine and m["own"] not in named:
+                self._m_modes[mine] = [mode]
+                self._m_unplayed.discard(mine)
+                self._m_other.discard(mine)
+                self._m_copy[mine] = {"name": m["own"], "clip": m["clip"], "mode": mode,
+                                      "rel": mine, "of": of, "state": "own"}
+            elif not mine:
+                self._m_modes[of] = self._m_sorted(self._m_modes.get(of, []) + [mode])
+
+    def _m_moment_words(self, mode):
+        """``(label, when, what it plays without its own clip)`` of a moment, or None."""
+        from ..plugins.stern import clip_moments as MO
+        spec = MO.moment_spec(mode)
+        return (spec["label"], spec["what"], spec["shared"]) if spec else None
 
     def _m_why(self, clips, listed):
         """PAD-624: ``{line, tip}`` for the toolbar when the card gives the tab nothing (no Played
@@ -411,7 +449,9 @@ class ModesMixin:
         lead = self._m_follow.get(rel)
         if lead and not self._assign.get(rel):
             out["follow"] = self._m_label(lead)
-            out["rep"] = "Same clip as %s" % self._m_label(lead)
+            words = self._m_moment_words(ms[0]) if ms else None
+            out["rep"] = (words[2][:1].upper() + words[2][1:] if words
+                          else "Same clip as %s" % self._m_label(lead))
             out["rep_cls"] = "follow"
         out.update(self._m_seen_row(rel))
         return out
@@ -505,6 +545,10 @@ class ModesMixin:
         lead = self._m_follow.get(rel)
         if not lead or self._assign.get(rel):
             return None
+        ms = self._m_modes.get(rel) or []
+        words = self._m_moment_words(ms[0]) if ms else None
+        if words:
+            return "%s until you choose one for this row" % words[2]
         return "same clip as %s until you choose one for this row" % self._m_label(lead)
 
     def _m_preview(self, rel):
@@ -519,6 +563,13 @@ class ModesMixin:
             return {"rel": rel, "kind": "lead", "back": "",
                     "text": LEAD_TEXT % (_and([mine] + others), mine, tail)}
         lead = self._m_follow.get(rel)
+        words = self._m_moment_words(ms[0]) if ms else None
+        if lead and not self._assign.get(rel) and words:
+            if rel in self._m_virtual:
+                return {"rel": rel, "kind": "follow", "back": "",
+                        "text": MOMENT_FOLLOW_TEXT % words}
+            return {"rel": rel, "kind": "follow", "back": "",
+                    "text": MOMENT_BACK_TEXT % (words[0], words[2])}
         if lead and not self._assign.get(rel):
             label = self._m_label(ms[0]) if ms else ""
             if rel in self._m_virtual:
@@ -527,6 +578,12 @@ class ModesMixin:
             return {"rel": rel, "kind": "follow", "back": "",
                     "text": BACK_TEXT % (label, self._m_label(lead))}
         copy = self._m_copy.get(rel)
+        words = self._m_moment_words(copy["mode"]) if copy is not None else None
+        if words:
+            on_card = rel in ((self._m_clips.name_of or {}))
+            return {"rel": rel, "kind": "copy", "back": words[2] if on_card else "",
+                    "back_label": MOMENT_BACK_BUTTON if on_card else "",
+                    "text": (MOMENT_CARD_TEXT if on_card else MOMENT_COPY_TEXT) % words}
         if copy is not None:
             label = self._m_label(copy["mode"])
             of = self._m_of.get(rel) or ""
@@ -803,10 +860,12 @@ class ModesMixin:
         of = self._m_of.get(rel) or ""
         lead = _and([self._m_label(m) for m in self._m_modes.get(of, ())
                      if m != copy["mode"]]) or "the other modes"
-        if confirm and not compat.messagebox.askyesno(
-                "Use the same clip again",
-                "%s plays the same clip as %s (%s) again after the next Write. The card keeps "
-                "its own clip, unplayed." % (label, lead, copy["clip"])):
+        words = self._m_moment_words(copy["mode"])
+        ask = ("%s plays %s again after the next Write. The card keeps its own clip, unplayed."
+               % (label, words[2]) if words else
+               "%s plays the same clip as %s (%s) again after the next Write. The card keeps "
+               "its own clip, unplayed." % (label, lead, copy["clip"]))
+        if confirm and not compat.messagebox.askyesno("Use the same clip again", ask):
             return False
         recs = [r for r in self._m_records()
                 if not (r["name"] == copy["name"] and r["mode"] == copy["mode"])]

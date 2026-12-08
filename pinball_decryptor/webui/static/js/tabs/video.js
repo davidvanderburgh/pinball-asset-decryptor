@@ -1127,7 +1127,7 @@ export default function VideoTab() {
       info.stern && info.scenes && { sep: true },
       info.stern && info.scenes && { label: "Show scene contents…", onClick: () => call("video.scene_contents", rel) },
       info.back && { sep: true },
-      info.back && { label: `Use the same clip as ${info.back} again…`, onClick: () => call("video.shared_again", rel) },
+      info.back && { label: info.back_label || `Use the same clip as ${info.back} again…`, onClick: () => call("video.shared_again", rel) },
       { sep: true },
       { label: "This clip's conversion", submenu: [
         { label: `Follow the box below (${info.follow})`, checked: info.asis === "box", onClick: () => call("video.set_asis", rel, null) },
@@ -1451,7 +1451,7 @@ export default function VideoTab() {
         ${pv.note ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}
         ${pv.modes && pv.modes.rel === currentRel ? html`<div class="vid-modes">
           <${Note} kind="info" action=${pv.modes.back ? html`<${Button} size="sm" onClick=${() => call("video.shared_again", pv.modes.rel)}
-            disabled=${running}>Use the same clip as ${pv.modes.back} again…<//>` : null}>${pv.modes.text}<//>
+            disabled=${running}>${pv.modes.back_label || `Use the same clip as ${pv.modes.back} again…`}<//>` : null}>${pv.modes.text}<//>
         </div>` : null}
         ${pv.sounds && pv.sounds.rel === currentRel && pv.sounds.inline ? html`<div class="vid-sounds inline">
           <${Note} kind="info"><div class="vid-song-row">

@@ -9316,7 +9316,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                    _clip_modes.mode_label(r["mode"]),
                    "plays the shared clip again:" if r.get("state") == "shared"
                    else "gets a clip of its own instead of",
-                   r["clip"]) for r in own_clips)), "info")
+                   (_clip_modes.shared_words(r) or r["clip"]))
+                   for r in own_clips)), "info")
 
     # PAD-176: what this build copies on whole, against the room on the games
     # partition, before the firmware and the sound bank are read out of the

@@ -90,6 +90,14 @@ export default function EmulateJJP() {
           <${PathField} ns="emulate_jjp" k="iso" value=${s.iso} title=${s.iso_tip} history=${hist}
             placeholder="A JJP release ISO (Clonezilla image)" onBrowse=${() => call("emulate_jjp.browse")} />
           <span class="small muted">${s.iso_tip}</span>
+          <div class="row" style="gap:8px;align-items:center" title=${s.model_tip}>
+            <span>Model</span>
+            <${Seg} ns="emulate_jjp" k="model" value=${s.model || ""}
+              options=${[{ value: "", label: "From the key" },
+                         { value: "se", label: "Standard" },
+                         { value: "le", label: "Limited" },
+                         { value: "ce", label: "Collector's" }]} />
+          </div>
         <//>
         <${Card} title="Security key" cls="emu-key">
           <div class="stack" style="gap:10px">

@@ -301,6 +301,80 @@ The port report lists every named coil with what a mode may do (`coils`:
 `COIL_HOLDABLE`, `COIL_ANYWAY`; a test keeps them equal to the runtime's), and
 `mkjjpmodes.py check --port` refuses a coil the mode may not use.
 
+## Balls on the playfield page: shot routes (PAD-1975)
+
+A play-through can fly real-looking balls on the playfield page. A ball rests
+on a flipper, the flipper flips, and the ball travels a named shot (a ramp, an
+orbit, the scoop) at a pinball's speed. It makes each switch as it reaches it,
+so the game scores the shot as if a player had made it. A ball the game holds
+(a scoop, a lock) waits there until the game kicks it out. Plunge, drain and
+the game's own multiball show as balls too. This is not collision physics: a
+ball goes where its route says, every time.
+
+**Where the routes live.** One JSON file per title:
+
+| Platform | File | Instead |
+|---|---|---|
+| JJP | `tools/jjp_emu/routes/<title>.json` (`Godfather.json`) | `JJP_ROUTES=<file>` |
+| Spike 2 | `tools/spike2_emu/routes/<game>.json` (`godzilla_pro.json`) | `PAD_ROUTES=<file>` |
+
+**A first draft, then fix it by eye.** `ballpath.py draft` writes a first file
+from what the tables know: where the switches and flipper coils are, and what
+the switches are called. `show` draws a file over the playfield picture, each
+route in its own colour, so you can see where a path cuts across the table:
+
+    python tools/spike2_emu/ballpath.py draft --devices jjp_devices.json --pf pf_image.png --title Godfather --out Godfather.json
+    python tools/spike2_emu/ballpath.py draft --tables <rig>/dump/tables/godzilla_pro --title "Godzilla Pro" --out godzilla_pro.json
+    python tools/spike2_emu/ballpath.py show Godfather.json --devices jjp_devices.json --pf pf_image.png --out preview.png
+
+The draft gets the shape roughly right and the details wrong. Move the points
+onto the lanes and ramps in the picture, then run `show` again.
+
+**The file.** Coordinates are pixels on the playfield picture.
+
+* `flippers`: `left`, `right` (and `upper_left` / `upper_right`), each a
+  `pivot`, the bat's `tip` at rest, its tip when `up`, and the `button` switch
+  pressed when it flips.
+* `places`: `trough`, `lane` (the shooter lane), `lane_top`, `drain`.
+* `eject`, `plunge`, `drain`: the paths a ball takes from the trough to the
+  shooter lane, up the lane onto a flipper (`to`), and down into the trough.
+* `routes`: the shots, by name. Each has `from` (the flipper that shoots it, or
+  `any`), `v` (its speed off the flipper, inches a second, about 100-130),
+  `path`, and `to`: a flipper, `back` (the flipper that shot it), `hold` or
+  `drain`.
+
+A path is a list of points, each one of:
+
+* `"switch_x"`: the switch's place; the ball makes the switch there.
+* `"~switch_x"`: the switch's place, passed without making it.
+* `"@lane"`: a place from `places`.
+* `[x, y]`: a point on the picture.
+* `{"at": <any of those>, ...}` with `"lift"` (inches above the playfield: a
+  ramp or wireform), `"v"` (the speed there: a ramp's top is about 40), or
+  `"hold": {"until": "coil_x", "max_s": 12}` (the ball waits there until that
+  coil fires, or `max_s` seconds; Spike 2 waits `max_s`).
+
+A target with no route of its own needs none: `shoot drop_target` flies a ball
+up to that switch and back to the flipper it came from.
+
+**The steps.** In a play-through steps file (JJP's `jjpdrive.py`, Spike 2's
+`balldrive.py`):
+
+* `shoot <route>`: the ball on the route's flipper flies it, and the next step
+  waits until it lands. `shoot <route> &` does not wait, so two balls can fly at
+  once in a multiball.
+* `plunge`: the ball in the shooter lane goes up the plunge path.
+* `drain`: a ball rolls down between the flippers into the trough
+  (`drain 3` on Spike 2: three of them).
+* `settle [s]`: wait until no ball is moving (30 s at most).
+
+Multiball needs no step of its own: when the game serves more balls, they
+appear in the shooter lane and fly up the plunge path. `shot <png>` is still
+the screenshot step; `shoot` is the ball.
+
+On a Spike 2 rig, `routecheck.sh` boots a title, starts a game and plays every
+route in its file once (`rigbatch.sh --speed 1 <list> -- bash routecheck.sh`).
+
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP

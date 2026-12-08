@@ -19,17 +19,17 @@
   },
   "plunge": {
     "path": ["@lane", "@lane_top", [204.6, 21.3], [125.4, 28.4], [156.9, 319.5], [79.4, 520.2]],
-    "v": 160,
+    "v": 110,
     "to": "left"
   },
   "drain": {
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [79.4, 520.2]], "to": "left"},
-    "left_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_left_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
-    "penguin_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_penguin_vuk", "hold": {"max_s": 3}}, [250.6, 520.2]], "to": "right"},
-    "right_loop": {"from": "left", "v": 115, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
-    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"}
+    "left_loop": {"from": "right", "v": 88, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [79.4, 520.2]], "to": "left"},
+    "left_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_left_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
+    "penguin_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_penguin_vuk", "hold": {"max_s": 3}}, [250.6, 520.2]], "to": "right"},
+    "right_loop": {"from": "left", "v": 88, "path": [{"at": "switch_right_loop", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"},
+    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_exit", "lift": 6.0, "v": 40.0}, [250.6, 520.2]], "to": "right"}
   }
 }

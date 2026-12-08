@@ -98,6 +98,19 @@ static long now_ms(void)
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
+
+/* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
+static int duck_of(const char *file, const char *v)
+{
+    if (!strcmp(v, "game")) return 0;
+    if (!strcmp(v, "light")) return 70;
+    if (!strcmp(v, "none")) return 100;
+    int n = 0; const char *e = v;                  /* no strtol: it is __isoc23_strtol on a new glibc, missing on the game's */
+    while (*e >= '0' && *e <= '9' && n <= 100) n = n * 10 + (*e++ - '0');
+    if (e != v && (!*e || (*e == '%' && !e[1])) && n <= 100) return n;
+    lg("%s: music_duck = %s is not game, light, none or 0-100; the game's own dip stays", file, v);
+    return 0;
+}
 static void *need(const char *name)
 {
     void *p = sym(name);
@@ -267,6 +280,7 @@ typedef struct {
     int mb_code;               /* multiball_on = code (PAD-1971): its code serves the balls (jm_multiball) */
     /* PAD-1971: a clean choreography */
     unsigned gs_key, gs_now;   /* game_sounds: the game's channels (bit = se_type) muted by the form, and now (jm_game_sounds) */
+    int duck_key, duck_now;    /* PAD-1982: music_duck - how much of the music a callout's dip keeps (0 = the game's own dip, 100 = none), the form's and now (jm_music_duck) */
     int hold_key;              /* hold_ball = yes: no ball moves from its start until its code lets go (jm_hold_ball) */
     int nstart_at, start_at_sw[MAX_LIST];   /* start_at: an earned start waits for a ball on one of these */
     int at_hit, pending_player;
@@ -690,6 +704,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         else m->nmb_on = parse_switches(buf, m->mb_on_sw);
     }
     else if (!strcmp(k, "game_sounds")) m->gs_key = sg_parse(m->file, v);
+    else if (!strcmp(k, "music_duck")) m->duck_key = duck_of(m->file, v);
     else if (!strcmp(k, "hold_ball"))
         m->hold_key = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false"));
     else if (!strcmp(k, "start_at")) m->nstart_at = parse_switches(buf, m->start_at_sw);
@@ -2029,7 +2044,7 @@ static int sg_start(void *v, int stream)
     int ours = sg_ours > 0 || (mute && !stream && sga.get_sample && sg_recent_sample(sga.get_sample(v)));
     if (e) e->ours = (unsigned char)ours;
     pthread_mutex_unlock(&sg_mu);
-    if (ours && !stream && sg_ours > 0 && sga.inst_length && sga.inst_freq && sg_len_logged < 40) {
+    if (ours && !stream && sg_ours > 0 && sga.inst_length && sga.inst_freq && sg_len_logged < 400) {
         unsigned n = sga.inst_length(v), hz = sga.inst_freq(v);   /* how long each of the mode's own sounds runs, to space its cues */
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
@@ -2134,6 +2149,87 @@ static void sg_apply(const char *why)
     }
     if (mute & ~was) { pthread_mutex_lock(&sg_mu); sg_fade_out(mute & ~was); pthread_mutex_unlock(&sg_mu); }
     pthread_mutex_unlock(&sg_apply_mu);
+}
+
+/* ---- the music's dip under callouts (PAD-1982) ------------------------------
+ * Every frame the game sets each channel's mixer gain to its volume times
+ * (1 + fade), the fade being the deepest of the sounds now playing: each
+ * SoundEffect carries a fade per channel (Godfather's fanfares and narrator
+ * lines all pull the music by 0.85, to 15%, for the whole line).  While a mode
+ * with music_duck runs, the music mixer's dip d = -fade is heard as
+ * 1 - d * (1 - keep/100): keep 0 = the game's own dip, 100 = none; the game's
+ * own attack and release still shape it, so it never steps.  The fade is read
+ * from the game's own table, where SoundEffect::calc_fade_values_if_active
+ * writes it before the gains are set; its place is decoded from that code (the
+ * first movss disp8(%rax),%xmm1 then movss rel32(%rip),%xmm2: the music's
+ * field and its slot), never a fixed address.  Every mode run logs how long
+ * the music was dipped and how deep, the game's dip and the one heard. */
+static volatile float *md_slot; static int md_tried;
+static struct { int mode; long last, on, dip_game, dip_heard; float deep_game, deep_heard; double sum_game, sum_heard; } md = { -1 };
+static void md_find(void)
+{
+    md_tried = 1;
+    const unsigned char *f = sym("_ZN11SoundEffect26calc_fade_values_if_activeEv");
+    if (!f) { lg("music_duck: no SoundEffect::calc_fade_values_if_active on this title; the game's own dip stays"); return; }
+    for (int i = 0; i < 0x180; i++)
+        if (f[i] == 0xf3 && f[i + 1] == 0x0f && f[i + 2] == 0x10 && f[i + 3] == 0x48 && f[i + 4] < 0x80
+            && f[i + 5] == 0xf3 && f[i + 6] == 0x0f && f[i + 7] == 0x10 && f[i + 8] == 0x15) {
+            int32_t rel; memcpy(&rel, f + i + 9, 4);
+            uintptr_t a = (uintptr_t)(f + i + 13) + (intptr_t)rel;
+            if (a < 0x10000 || (a & 3)) break;
+            md_slot = (volatile float *)a;
+            lg("music_duck: the music's fade is a sound's +%#x, the game's slot %p", f[i + 4], (void *)a);
+            return;
+        }
+    lg("music_duck: the music's fade slot not found in calc_fade_values_if_active; the game's own dip stays");
+}
+static int md_mode(void)
+{
+    int c = music_claimed;
+    if (c > 0 && c <= npm) return c - 1;
+    for (int i = 0; i < npm; i++) if (running(&pms[i])) return i;
+    return -1;
+}
+static void md_report(void)
+{
+    if (md.mode < 0 || md.mode >= npm || md.on < 500) return;
+    double on = md.on / 1000.0;
+    lg("\"%s\": music under it %.1f s; the game's callouts dipped it %.0f%% of that time, deepest to %.0f%%, %.0f%% on average; "
+       "heard (music_duck %d): dipped %.0f%% of the time, deepest to %.0f%%, %.0f%% on average",
+       pms[md.mode].name, on, 100.0 * md.dip_game / md.on, 100.0 * md.deep_game, 100.0 * md.sum_game / md.on,
+       pms[md.mode].duck_now, 100.0 * md.dip_heard / md.on, 100.0 * md.deep_heard, 100.0 * md.sum_heard / md.on);
+}
+static float md_gain(float g)
+{
+    if (!md_tried) md_find();
+    int i = md_mode();
+    long t = now_ms();
+    if (i != md.mode) {
+        md_report();
+        memset(&md, 0, sizeof md);
+        md.mode = i; md.deep_game = md.deep_heard = 1.f;
+    }
+    if (i < 0 || !md_slot) { md.last = t; return g; }
+    float f = *md_slot;
+    if (!(f >= -1.f && f <= 0.f)) f = f < -1.f ? -1.f : 0.f;
+    float base = 1.f + f, heard = base;
+    int k = pms[i].duck_now;
+    if (k > 0 && base > 0.01f) heard = 1.f + f * (1.f - k / 100.f);
+    long dt = md.last ? t - md.last : 0;
+    if (dt < 0 || dt > 200) dt = 0;
+    md.last = t; md.on += dt;
+    if (base < 0.97f) md.dip_game += dt;
+    if (heard < 0.97f) md.dip_heard += dt;
+    md.sum_game += base * dt; md.sum_heard += heard * dt;
+    if (base < md.deep_game) md.deep_game = base;
+    if (heard < md.deep_heard) md.deep_heard = heard;
+    return heard == base ? g : g / base * heard;
+}
+bool al_set_mixer_gain(void *mx, float gain)
+{
+    static bool (*r)(void *, float); if (!r) r = gs_real("al_set_mixer_gain");
+    if (npm && mx && sg_channel(mx) == 1) gain = md_gain(gain);     /* the music channel's mixer */
+    return r(mx, gain);
 }
 
 /* Allegro's audio calls the game makes, each passed on to Allegro's own. */
@@ -3346,7 +3442,8 @@ static void start_mode(pm_t *m, int idx)
     m->secs = m->seconds;
     if (m->no_clock) lg("\"%s\" STARTED (no clock: one ball left ends it)", m->name);
     else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
-    m->gs_now = m->gs_key; m->at_hit = 0;        /* PAD-1971: the form's say over the game's sounds, this run */
+    m->gs_now = m->gs_key; m->at_hit = 0;
+    m->duck_now = m->duck_key;                   /* PAD-1982: the form's music_duck, this run */        /* PAD-1971: the form's say over the game's sounds, this run */
     if (m->hold_key) hold_ball(m, 1, "its start");
     if (m->mb_balls && !m->nmb_on && !m->mb_code) serve_multiball(m, "the start");
     else if (m->mb_code) lg("\"%s\": the multiball waits for its code (jm_multiball)", m->name);
@@ -4498,6 +4595,7 @@ JMAPI int jm_sound(const char *name)
         if (!strcmp(m->own[k].name, name)) { if (m->own[k].se) play(m->own[k].se); return m->own[k].se != NULL; }
     void *se = sym(name);
     if (!se) { lg("\"%s\" code: no sound called %s in this game", m->name, name ? name : "(null)"); return 0; }
+    lg("\"%s\" code: sound %s", m->name, name);   /* PAD-1982: what a run says, and when */
     play(se);
     return 1;
 }
@@ -4658,6 +4756,16 @@ JMAPI void jm_game_sounds(const char *which)
     m->gs_now = which && *which ? sg_parse(m->file, which) : m->gs_key;
     lg("\"%s\" code: the game's sounds heard: %s", m->name, sg_words(m->gs_now));
     sg_apply("its code");
+}
+/* PAD-1982: how much of the music a callout's dip keeps from now on, this run: 0 = the game's own dip, 100 = no dip,
+ * 70 = a light one; -1 = the form's music_duck again. */
+JMAPI int jm_music_duck(int keep_pct)
+{
+    pm_t *m = jm("jm_music_duck");
+    if (!m) return 0;
+    m->duck_now = keep_pct < 0 ? m->duck_key : keep_pct > 100 ? 100 : keep_pct;
+    lg("\"%s\" code: music_duck %d (the share of the music a callout's dip keeps)", m->name, m->duck_now);
+    return 1;
 }
 /* PAD-1971: 1 = no ball moves (every kick the game asks for is kept, its launch button is its own, the ball search
  * waits); 0 = the ball goes on, the kicks kept are made now.  Its end lets go too. */

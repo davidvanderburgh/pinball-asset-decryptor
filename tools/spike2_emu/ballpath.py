@@ -36,7 +36,7 @@ THE ROUTE FILE (one per title, JSON; see `draft` for how a first one is made)
      "eject":    {"path": ["@trough", "@lane"]},
      "plunge":   {"path": ["@lane", [315, 90], ...], "to": "left"},
      "drain":    {"path": ["@drain", "@trough"]},
-     "routes":   {"left_ramp": {"from": "right", "v": 100, "to": "left",
+     "routes":   {"left_ramp": {"from": "right", "v": 88, "to": "left",
                                 "path": ["switch_l_ramp_enter", {"at": "switch_l_ramp_made", "lift": 6}, ...]},
                   ...}}
 
@@ -65,20 +65,30 @@ import time
 
 #: A pinball, 1 1/16 inch across.
 BALL_IN = 1.0625
-#: Gravity, inches a second squared, and the part of it along a playfield tilted 6.5 degrees.
+#: Gravity, inches a second squared.
 G = 386.1
-SLOPE_A = G * math.sin(math.radians(6.5))
+#: A ball ROLLS: a solid sphere keeps 2/7 of its energy in its spin, so slope and lift change its
+#: speed by 5/7 of what a sliding ball's would be (PAD-1982: before, it ran downhill 40% too fast).
+ROLL_K = 5.0 / 7.0
+#: The slowing along a playfield tilted 6.5 degrees, of a rolling ball: about 31 in/s^2.
+SLOPE_A = ROLL_K * G * math.sin(math.radians(6.5))
 #: Rolling loss as a steady slowing (in/s^2): a ball let go at the top keeps going, a slow one stops.
 ROLL_A = 6.0
+#: A curve on the playfield (an orbit, a lane bend) pushes the ball into its wall, and the rub costs
+#: speed: dv/v = -WALL_MU * the turn in radians.  An orbit's half turn keeps about 3/4 of the speed.
+WALL_MU = 0.1
 #: ...and on a ramp or a wireform (anywhere lifted off the playfield): plastic and wire slow a ball
 #: far more, which is why a ramp shot comes back down its wire at a walking pace.
 RAMP_A = 45.0
 #: A ramp shot's speed at the top (in/s): it gets there barely rolling, as a made ramp does.
 RAMP_TOP_V = 40.0
 #: No ball crawls slower than this or flies faster: the model has no stalls or misses (stage 3's).
-V_MIN, V_MAX = 9.0, 260.0
-#: A shot's speed off the flipper when its route gives none.
-SHOT_V = 100.0
+V_MIN, V_MAX = 9.0, 160.0
+#: A shot's speed off the flipper when its route gives none.  Real shots up the table, timed from
+#: video, run 2-5 mph (35-88 in/s) (PAD-1982: the rig's ran 110-125 in/s, twice a real game's).
+SHOT_V = 80.0
+#: The draft's speeds off the flipper by kind of shot (in/s), and a plunge's off the plunger.
+RAMP_V, ORBIT_V, OTHER_V, PLUNGE_V = 88, 80, 70, 110
 #: A switch the ball passes is made at least this long (s): long enough for every rig's switch
 #: read to see it, short as a real rollover.  PAD_BALL_PRESS_S changes it.
 PRESS_S = float(os.environ.get("PAD_BALL_PRESS_S") or 0.12)
@@ -163,7 +173,8 @@ def fly(t0, pts, attrs, ppi, v0):
     attrs[i] is the i-th point's {"lift", "v", "sym", "press"}: lift is inches above the playfield
     (a ramp), v a speed forced there, sym/press the switch made there.  Between points lift goes
     linearly with the distance, and the speed follows energy: down the slope it gains, up the slope
-    or a ramp it loses, rolling it loses a little."""
+    or a ramp it loses, rolling it loses a little, a curve rubs it on its wall.  A ramp's shot is
+    raised just enough to make the ramp (see below)."""
     curve = smooth(pts)
     lifts = [a.get("lift", 0.0) for a in attrs]
     # the lift at every sample, by distance along each piece
@@ -180,7 +191,37 @@ def fly(t0, pts, attrs, ppi, v0):
         span = (dist[ib] - dist[ia]) or 1.0
         for i in range(ia, ib + 1):
             lift[i] = lifts[ka] + (lifts[kb] - lifts[ka]) * (dist[i] - dist[ia]) / span
+    def step(i, v, head):
+        """The speed reached at sample i from v at i-1 (before any speed a point forces), the heading."""
+        ds = (dist[i] - dist[i - 1]) / ppi
+        dy = (curve[i][1] - curve[i - 1][1]) / ppi      # + is down the table, toward the player
+        dl = lift[i] - lift[i - 1]
+        lifted = (lift[i] + lift[i - 1]) > 0.6
+        roll = RAMP_A if lifted else ROLL_A
+        v2 = v * v + 2 * SLOPE_A * dy - 2 * ROLL_K * G * dl - 2 * roll * ds
+        if ds:
+            hn = math.atan2(curve[i][1] - curve[i - 1][1], curve[i][0] - curve[i - 1][0])
+            if head is not None and not lifted:      # a ramp's own walls are in RAMP_A
+                turn = abs((hn - head + math.pi) % (2 * math.pi) - math.pi)
+                v2 -= 2 * WALL_MU * turn * v * v
+            head = hn
+        return max(V_MIN, min(V_MAX, math.sqrt(max(V_MIN * V_MIN, v2)))), head
+
     v = max(V_MIN, min(V_MAX, v0))
+    # A ball that makes a ramp had the speed to: up to the first point that forces a speed (a ramp's
+    # top), it never falls below 3/4 of that speed.  The launch is raised as little as that takes.
+    top = next((i for i, c in enumerate(curve) if c[2] is not None and c[2] > 0 and attrs[c[2]].get("v")), None)
+    if top is not None and lift[top] > 0.3:
+        need = 0.75 * float(attrs[curve[top][2]]["v"])
+        while v < V_MAX:
+            w, h, low = v, None, v
+            for i in range(1, top + 1):
+                w, h = step(i, w, h)
+                low = min(low, w)
+            if low >= need:
+                break
+            v = min(V_MAX, v + 2.0)
+    head = None
     t = t0
     keys = [[round(t, 4), round(curve[0][0], 2), round(curve[0][1], 2)]]
     events = []
@@ -189,15 +230,10 @@ def fly(t0, pts, attrs, ppi, v0):
         events.append((t, attrs[0]["sym"], max(PRESS_S, BALL_IN / v)))
     for i in range(1, len(curve)):
         ds = (dist[i] - dist[i - 1]) / ppi
-        dy = (curve[i][1] - curve[i - 1][1]) / ppi      # + is down the table, toward the player
-        dl = lift[i] - lift[i - 1]
-        roll = RAMP_A if (lift[i] + lift[i - 1]) > 0.6 else ROLL_A
-        v2 = v * v + 2 * SLOPE_A * dy - 2 * G * dl - 2 * roll * ds
-        vn = math.sqrt(max(V_MIN * V_MIN, v2))
+        vn, head = step(i, v, head)
         k = curve[i][2]
         if k is not None and attrs[k].get("v"):
-            vn = float(attrs[k]["v"])
-        vn = max(V_MIN, min(V_MAX, vn))
+            vn = max(V_MIN, min(V_MAX, float(attrs[k]["v"])))
         t += ds / ((v + vn) / 2.0) if ds else 0.0
         v = vn
         if k is not None or t - last_key >= STEP_S or i == len(curve) - 1:
@@ -536,7 +572,7 @@ class Table:
 
     def _launch(self, b, t=None):
         p = self.r.data.get("plunge") or {}
-        self._go(b, p.get("path") or [], float(p.get("v") or 160.0), to=p.get("to") or "left", t=t)
+        self._go(b, p.get("path") or [], float(p.get("v") or PLUNGE_V), to=p.get("to") or "left", t=t)
         self.log("ball %d launched" % b.id)
 
     def add(self, where="lane", t=None):
@@ -937,7 +973,7 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
                 path.append("~" + o_spin)
             end = "left" if other == "l" else "right"
             path.append(places_inlane[end])
-            routes[name] = {"from": shooter, "v": 110, "path": path, "to": end}
+            routes[name] = {"from": shooter, "v": ORBIT_V, "path": path, "to": end}
         elif "ramp" in stem or "loop" in stem:
             shooter = far(sw[enter][0] if enter else mx)
             if enter:
@@ -947,7 +983,7 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
                 path.append({"at": "~" + ret, "lift": 3.0})
             end = side_of(sw[ret][0]) if ret else side_of(mx)
             path.append(places_inlane[end])
-            routes[name] = {"from": shooter, "v": 115, "path": path, "to": end}
+            routes[name] = {"from": shooter, "v": RAMP_V, "path": path, "to": end}
         elif re.search(r"scoop|saucer|vuk|kickout", stem):
             coil = _nearest_coil(coils, sw[made], ("scoop", "saucer", "vuk", "kick", "eject"))
             shooter = far(mx)
@@ -955,17 +991,17 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
             path.append({"at": made, "hold": hold})
             end = side_of(mx)
             path.append(places_inlane[end])
-            routes[name] = {"from": shooter, "v": 90, "path": path, "to": end}
+            routes[name] = {"from": shooter, "v": OTHER_V, "path": path, "to": end}
         else:                                       # a target: hit it, back down to the shooter
             shooter = "any" if abs(mx - mid_x) < 0.15 * W else far(mx)
             path.append(made)
-            routes[name] = {"from": shooter, "v": 90, "path": path, "to": "back"}
+            routes[name] = {"from": shooter, "v": OTHER_V, "path": path, "to": "back"}
     plunge = ["@lane", "@lane_top", [round(W * 0.62, 1), round(H * 0.03, 1)], [round(W * 0.38, 1), round(H * 0.04, 1)],
               [round(mid_x - 0.5 * ppi, 1), round(H * 0.45, 1)], places_inlane["left"]]
     return {"format": 1, "title": title, "picture": [W, H], "px_per_inch": round(ppi, 3),
             "flippers": flippers, "places": places,
             "eject": {"path": ["@trough", "@lane"], "v": 40},
-            "plunge": {"path": plunge, "v": 160, "to": "left"},
+            "plunge": {"path": plunge, "v": PLUNGE_V, "to": "left"},
             "drain": {"path": ["@drain", "@trough"]},
             "routes": routes}
 
@@ -1030,6 +1066,31 @@ def show(data, switches, picture, out, scale=2):
     return out
 
 
+def timings(r):
+    """How each route of a title flies (PAD-1982): [{name, v0, s, inches, mean, peak, slowest}], in/s.
+    A shot from its flipper up to where it is held (a scoop) or its end; the plunge from the lane."""
+    def one(name, els, v0, start):
+        pts, attrs = r.path(els)
+        keys, _ev, _ve = fly(0.0, [start] + pts, [{}] + attrs, r.ppi, v0)
+        segs = [(math.hypot(b[1] - a[1], b[2] - a[2]) / r.ppi, b[0] - a[0]) for a, b in zip(keys, keys[1:])]
+        speeds = [d / dt for d, dt in segs if dt > 1e-6 and d > 0.05]
+        total, inches = keys[-1][0], sum(d for d, _dt in segs)
+        return {"name": name, "v0": v0, "s": round(total, 2), "inches": round(inches, 1),
+                "mean": round(inches / total, 1) if total else 0.0,
+                "peak": round(max(speeds or [0.0]), 1), "slowest": round(min(speeds or [0.0]), 1)}
+    out = []
+    for name, rt in r.routes.items():
+        side = rt.get("from", "left")
+        side = "left" if side not in r.spots else side
+        els = rt.get("path") or []
+        cut = next((i + 1 for i, e in enumerate(els) if isinstance(e, dict) and e.get("hold")), len(els))
+        out.append(one(name, els[:cut], float(rt.get("v") or SHOT_V), r.spots[side][0]))
+    p = r.data.get("plunge") or {}
+    if p.get("path") and "lane" in r.places:
+        out.append(one("plunge", p["path"][1:], float(p.get("v") or PLUNGE_V), r.places["lane"]))
+    return out
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description="Ball routes for the playfield page (PAD-1975)")
@@ -1047,9 +1108,23 @@ def main(argv=None):
     s.add_argument("--tables")
     s.add_argument("--pf")
     s.add_argument("--out", required=True)
+    tm = sub.add_parser("times", help="how long each route takes, and how fast (in/s)")
+    tm.add_argument("routes")
+    tm.add_argument("--devices")
+    tm.add_argument("--tables")
     args = ap.parse_args(argv)
     if bool(args.devices) == bool(args.tables):
         ap.error("give --devices (JJP) or --tables (Spike 2)")
+    if args.cmd == "times":
+        if args.tables:
+            sws = spike2_tables(args.tables)["switches"]
+        else:
+            with open(args.devices) as f:
+                sws = jjp_switch_places(json.load(f))
+        for t in timings(Routes.load(args.routes, sws)):
+            print("%(name)-24s off at %(v0)4.0f in/s  %(s)5.2f s  %(inches)5.1f in  mean %(mean)5.1f  "
+                  "peak %(peak)5.1f  slowest %(slowest)5.1f in/s" % t)
+        return 0
     if args.tables:
         tb = spike2_tables(args.tables)
         pf = args.pf or os.path.join(args.tables, "playfield.png")

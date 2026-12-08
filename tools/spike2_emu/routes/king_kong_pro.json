@@ -19,19 +19,19 @@
   },
   "plunge": {
     "path": ["@lane", "@lane_top", [194.1, 21.3], [118.9, 28.4], [148.8, 319.5], "~switch_left_inlane_inner"],
-    "v": 160,
+    "v": 110,
     "to": "left"
   },
   "drain": {
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "biplane_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_biplane_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
-    "center_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_center_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
-    "kong_cave_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_kong_cave_vuk", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
-    "kong_gong_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_kong_gong_vuk_opto", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
-    "left_orbit_entrance": {"from": "right", "v": 110, "path": ["switch_left_orbit_entrance_opto", [258.0, 73.0], "~switch_right_inlane"], "to": "right"},
-    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
-    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [31.0, 99.0], "~switch_left_inlane_inner"], "to": "left"}
+    "biplane_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_biplane_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "center_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_center_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "kong_cave_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_cave_vuk", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
+    "kong_gong_vuk": {"from": "left", "v": 70, "path": [{"at": "switch_kong_gong_vuk_opto", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
+    "left_orbit_entrance": {"from": "right", "v": 80, "path": ["switch_left_orbit_entrance_opto", [258.0, 73.0], "~switch_right_inlane"], "to": "right"},
+    "left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_left_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [31.0, 99.0], "~switch_left_inlane_inner"], "to": "left"}
   }
 }

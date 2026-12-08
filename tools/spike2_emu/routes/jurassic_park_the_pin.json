@@ -19,18 +19,18 @@
   },
   "plunge": {
     "path": ["@lane", "@lane_top", [153.8, 16.6], [94.2, 22.2], [117.9, 249.3], [59.7, 407.1]],
-    "v": 160,
+    "v": 110,
     "to": "left"
   },
   "drain": {
     "path": ["@drain", "@trough"]
   },
   "routes": {
-    "catch_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_catch_ramp_opto", "lift": 6.0, "v": 40.0}, [188.3, 407.1]], "to": "right"},
-    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit", [221.0, 110.0], [188.3, 407.1]], "to": "right"},
-    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [59.7, 407.1]], "to": "left"},
-    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [30.0, 90.0], [59.7, 407.1]], "to": "left"},
-    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_opto", "lift": 6.0, "v": 40.0}, [188.3, 407.1]], "to": "right"},
-    "spino_captive": {"from": "any", "v": 90, "path": ["switch_spino_captive"], "to": "back"}
+    "catch_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_catch_ramp_opto", "lift": 6.0, "v": 40.0}, [188.3, 407.1]], "to": "right"},
+    "left_orbit": {"from": "right", "v": 80, "path": ["switch_left_orbit", [221.0, 110.0], [188.3, 407.1]], "to": "right"},
+    "left_ramp": {"from": "right", "v": 88, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [59.7, 407.1]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 80, "path": ["switch_right_orbit", [30.0, 90.0], [59.7, 407.1]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 88, "path": [{"at": "switch_right_ramp_opto", "lift": 6.0, "v": 40.0}, [188.3, 407.1]], "to": "right"},
+    "spino_captive": {"from": "any", "v": 70, "path": ["switch_spino_captive"], "to": "back"}
   }
 }

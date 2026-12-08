@@ -160,8 +160,8 @@ def test_the_runtime_and_the_checker_know_the_new_keys_and_calls():
     for fn in ("jm_video", "jm_picture"):
         assert re.search(r"JMAPI void %s\(const char \*file\)" % fn, src) and "void %s(const char *file);" % fn in h
     for fn in ("jm_layer", "jm_layer_off", "jm_layer_at", "jm_layer_move", "jm_layer_fade", "jm_layer_busy", "jm_text",
-               "jm_text_at", "jm_text_look", "jm_text_under", "jm_text_fade", "jm_text_count", "jm_panel", "jm_linger"):
-        assert re.search(r"JMAPI (?:void|int) %s\(" % fn, src) and re.search(r"(?:void|int) %s\(" % fn, h), fn
+               "jm_text_at", "jm_text_look", "jm_text_under", "jm_text_fade", "jm_text_count", "jm_panel", "jm_linger", "jm_hud"):
+        assert re.search(r"JMAPI (?:void|int|float) %s\(" % fn, src) and re.search(r"(?:void|int|float) %s\(" % fn, h), fn
     assert 'by_name("libvpx-vp9")' in src                      # a see-through clip keeps its transparency
     assert '!strncmp(m->music_file, "se_", 3)' in src          # music = se_*: the game's own, no file
     assert '!strcmp(k, "sound_files")' in src and '!strcmp(k, "progress_picture")' in src

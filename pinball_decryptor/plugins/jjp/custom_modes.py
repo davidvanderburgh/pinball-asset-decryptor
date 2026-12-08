@@ -65,7 +65,8 @@ FORM_GROUPS = (
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
     ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-                "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at")),   # PAD-1515: places
+                "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
+                "hud")),   # PAD-1515: places; PAD-1987: the game's score bar
     ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save", "hold_ball")),          # PAD-1353, PAD-1971
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),     # PAD-1353
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
@@ -91,6 +92,7 @@ DEFAULTS = {
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
+    "hud": "no",                                # PAD-1987
     "music_duck": "game",                       # PAD-1982
     "progress_at": "0 0 100 100", "progress_seconds": "5",
     "game_type_normal": "NORMAL GAME", "game_type_title": "GAME TYPE",
@@ -127,6 +129,8 @@ LABELS = {
     "add_ball": "Add a ball on", "ball_save": "Ball save",
     # PAD-1971
     "game_sounds": "The game's own sounds while it runs", "hold_ball": "Hold the ball when it starts",
+    "hud": "Keep the game's score bar on show",
+    "hud_bar": "Game's score bar (top %, part that marks it)",
     # PAD-1982
     "music_duck": "Music under callouts (game, light, none, or % kept)",
     "start_at": "Starts when the ball next hits",
@@ -168,7 +172,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",

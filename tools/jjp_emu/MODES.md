@@ -148,6 +148,7 @@ lamp_blink = 4
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`). With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
 | `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball` |
+| `hud` | no | `yes` (PAD-1987): the game's own score bar (crest, player, score, balls, credits) stays on show over the mode's picture, video and stage. The panel and text drawn over everything stay over it. Its code can change it with `jm_hud` |
 | `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
 | `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
 | `ball_save` | none | `<s>` (1-120): when the mode starts, a ball that drains in that time is served back. Ends with the mode, unless the game raised the save past ours (then the game's runs on) |
@@ -166,6 +167,7 @@ lamp_blink = 4
 | `game_type_hint`, `game_type_at`, `game_type_*_color`, `game_type_font_*`, `game_type_picture`, `game_type_picture_at` | the attract menu's look (PAD-1512): "The game type menu's look" below |
 | `screen_move`, `screen_hide` | the game's OWN screen changed (PAD-1515): a part it draws moved, scaled or hidden, a line each (up to 64): "The game's own screen" below |
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
+| `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 
 ## The game's own screen (PAD-1515)
@@ -540,7 +542,26 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   which keep it (FFmpeg's own drop it). 8 **text lines** in the game's fonts: `jm_text(line, text)`,
   `jm_text_at`, `jm_text_look(line, "font_...", rgb)`, `jm_text_fade`, `jm_text_count(line, from, to, ms)` (a
   number counting up, with commas), `jm_text_under(line, layer)` (a clip on that layer covers the text).
-  `jm_panel(0)` hides the form's panel. `jm_linger(ms)` from `end()` keeps the stage up after the mode: a total
+  `jm_panel(0)` hides the form's panel. **The game's score bar** (API 9, PAD-1987): `jm_hud(layer)` keeps the
+  game's own bar (its crest, player, score, balls to go and credits) over the layers below `layer`; layers from
+  `layer` up, the panel and the text over everything are drawn over it, so a full-screen film on a top layer still
+  covers it. `jm_hud(12)` keeps it over every layer, `jm_hud(0)` covers it; `hud = yes` on the form is `jm_hud(12)`
+  from the start, and works on a mode with no code too: its picture and video go under the bar. It returns the
+  bar's top in percent of the screen (Godfather: 81, Guns N' Roses: 70.5), so the stage is laid out
+  above it; 100 when the title's bar isn't known (`hud_bar` in title.cfg), and then nothing changes. The game draws
+  the bar last: on each frame the stage's lower layers go in just before the game's first wide draw in the bar's strip,
+  or its first draw of the bar's own part (Guns N' Roses paints the bar's dark backing into its stage picture, so
+  the mode's screen shows behind its words; its PLAYER 1 label is drawn in a way the runtime can't see, and is covered)
+  (on the screen, or in the full-screen picture Godfather draws its frame into, placed to match), so the bar lands
+  on top of them. Above the strip the stage is drawn again at the flip, over black, so nothing of the game's own
+  screen shows there. While the game's own screen has no bar (Godfather's family chooser, a film of the game's) the
+  stage covers the whole screen, and the bar is back a frame or two after the game shows it again.
+  **A game type's start has no gap**: from the moment a game type is picked until its mode is on the screen, with
+  its first films up and its fades done (at most 5 s), the screen under it is black.
+  **A layer's change has no gap**: when a layer's file changes to a video, what it showed (a picture, a held last
+  frame, a looping clip) stays, where it was, until the new video's first frame is ready (at most 1.5 s), so
+  nothing under it shows between them; `jm_layer_off` then `jm_layer` in the same tick is the same change. A
+  picture is read at once; `jm_layer_off` alone takes the layer off at once. `jm_linger(ms)` from `end()` keeps the stage up after the mode: a total
   screen; the mode's music plays on under it. Cues by the clock go in `tick()` (ten a second) against `jm_ms()`. The checker reads every picture and
   video file name in the code against the mode folder.
 

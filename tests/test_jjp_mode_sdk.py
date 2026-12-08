@@ -842,7 +842,7 @@ def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     and the runtime takes 1 to 3; every read of game_mode checks the api first. API 3 (PAD-1674) added calls only
     (jm_video_*), no callback: a library built for 2 is the same struct."""
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 8 " in h      # 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
+    assert "#define JM_API 9 " in h      # 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
     struct = h[h.index("struct jm_mode {"):h.index("};", h.index("struct jm_mode {"))]
@@ -944,3 +944,23 @@ def test_every_title_that_runs_modes_can_count_plays_and_show_the_menu():
                 text = open(os.path.join(st, f), encoding="utf-8").read()
                 assert "game_type" not in text and "start_all" not in text, (fn, f)
     assert can == 10
+
+
+def test_the_games_score_bar_over_a_stage_pad1987():
+    """PAD-1987: `hud = yes` / jm_hud keep the game's own score bar over a mode's stage; the title's
+    bar is title.cfg `hud_bar` (Godfather's built in); a layer's new video keeps the old one up."""
+    src = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
+    h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
+    mm = _load("mkjjpmodes")
+    assert re.search(r"JMAPI float jm_hud\(int layer\)", src) and "float jm_hud(int layer);" in h
+    assert mm.KEYS["hud"] == ("yes", "no") and mm.TITLE_KEYS["hud_bar"] == "hud_bar"
+    assert '!strcmp(k, "hud")' in src and '!strcmp(k, "hud_bar")' in src
+    assert mm.check_value("hud_bar", "81 atlas_playerup") is None
+    assert mm.check_value("hud_bar", "81") and mm.check_value("hud_bar", "30 atlas_playerup")
+    assert '"atlas_playerup"' in src and "hud_top = 81" in src       # Godfather's, measured on the rig
+    assert '"atlas_playerup_score"' in src and "hud_top = 70.5f" in src   # Guns N' Roses', measured on the rig
+    assert "is_part && y0 < H" in src        # its bar has no wide draw of its own: the score's picture starts it
+    assert "hud_flip(shown);" in src         # hud = yes on a mode with no code keeps the bar over its picture
+    # the layer hold: the old drawable is kept while the new video has no frame, and dropped once it has
+    assert "l->vid && !l->vid->seq && (l->ovid || l->obmp)" in src
+    assert "l->vid->seq || l->vid->failed || now_ms() - l->o_t0 > 1500" in src

@@ -282,6 +282,8 @@ typedef struct {
     unsigned gs_key, gs_now;   /* game_sounds: the game's channels (bit = se_type) muted by the form, and now (jm_game_sounds) */
     int duck_key, duck_now;    /* PAD-1982: music_duck - how much of the music a callout's dip keeps (0 = the game's own dip, 100 = none), the form's and now (jm_music_duck) */
     int hold_key;              /* hold_ball = yes: no ball moves from its start until its code lets go (jm_hold_ball) */
+    int hud_key, hud_under;    /* PAD-1987: hud = yes - the game's own score bar stays on show over its screen (ST_LAYERS);
+                                  this run's (jm_hud): over the stage's layers below hud_under, 0 = the stage covers it */
     int nstart_at, start_at_sw[MAX_LIST];   /* start_at: an earned start waits for a ball on one of these */
     int at_hit, pending_player;
     /* coils (PAD-1353): an index into wcs[], -1 = none */
@@ -368,6 +370,38 @@ static int nwsw;
 static char moddir[512];
 static int background_explicit;                 /* title.cfg named them */
 static char game_name[64];                      /* title.cfg `game`: GAMENAME these modes are for */
+/* PAD-1987: the game's own score bar (the player, the score, balls to go, credits), kept on show over a
+ * mode's screen that asks for it (hud = yes, jm_hud).  hud_bar = <top> <part>: the bar is everything the
+ * game draws below <top> percent of the screen, and <part> (a name the census gives) is drawn only while
+ * the bar is up.  A frame without that part (Godfather's family chooser, the game's own films) has no bar:
+ * the mode's screen covers it all.  Godfather 02.03's is built in: its bar's top edge (the crest's) is 628
+ * of 768 pixels, and atlas_playerup is its player number, drawn on no other screen.  Guns N' Roses
+ * 03.03's too (and the LE mods on it): its bar starts with the inlane patch's ring at 541 of 768, and
+ * atlas_playerup_score is the score's own picture; the bar's dark backing is part of its stage picture. */
+static float hud_top;                       /* 0: this title's bar is not known */
+static char hud_part[64];
+static int hud_bar_set;
+static void hud_bar_parse(const char *file, const char *v)
+{
+    char *e = NULL, part[64] = "";            /* no sscanf: glibc 2.38 headers bind it to a symbol the image lacks */
+    float t = strtof(v, &e);
+    if (e && e != v) { while (*e == ' ' || *e == '\t') e++; int n = 0; while (e[n] && e[n] != ' ' && e[n] != '\t' && n < 63) { part[n] = e[n]; n++; } part[n] = 0; }
+    if (*part && t >= 50 && t < 100) {
+        hud_top = t; snprintf(hud_part, sizeof hud_part, "%s", part); hud_bar_set = 1;
+    } else lg("%s: hud_bar = %s is not <top, 50-99> <part name>; ignored", file, v);
+}
+static void hud_bar_default(void)
+{
+    const char *gn = getenv("GAMENAME");
+    if (hud_bar_set) lg("the game's score bar: below %.1f%% of the screen, up while %s is drawn (title.cfg)", hud_top, hud_part);
+    else if ((gn && !strcasecmp(gn, "Godfather")) || !strcasecmp(game_name, "Godfather")) {
+        hud_top = 81; snprintf(hud_part, sizeof hud_part, "atlas_playerup");
+        lg("the game's score bar: below %.0f%% of the screen, up while %s is drawn (Godfather's own)", hud_top, hud_part);
+    } else if ((gn && !strcasecmp(gn, "GunsNRoses")) || !strcasecmp(game_name, "GunsNRoses")) {
+        hud_top = 70.5f; snprintf(hud_part, sizeof hud_part, "atlas_playerup_score");
+        lg("the game's score bar: below %.1f%% of the screen, up while %s is drawn (Guns N' Roses' own)", hud_top, hud_part);
+    }
+}
 static char background_names[1024];
 static char gt_normal[48] = "NORMAL GAME", gt_title[48] = "GAME TYPE";   /* title.cfg game_type_normal / game_type_title */
 /* PAD-1512: the menu's look, all title.cfg (MODES.md "The game type menu's look"): its box (empty =
@@ -707,6 +741,9 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "music_duck")) m->duck_key = duck_of(m->file, v);
     else if (!strcmp(k, "hold_ball"))
         m->hold_key = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false"));
+    else if (!strcmp(k, "hud"))                    /* PAD-1987: the game's score bar on show over its screen */
+        m->hud_key = !(!strcmp(v, "no") || !strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "false")) ? 12 /* ST_LAYERS */ : 0;
+    else if (!strcmp(k, "hud_bar")) hud_bar_parse(m->file, v);
     else if (!strcmp(k, "start_at")) m->nstart_at = parse_switches(buf, m->start_at_sw);
     else if (!strcmp(k, "add_ball")) {             /* <switches> [times] */
         char *last = strrchr(buf, ' ');
@@ -1017,6 +1054,7 @@ static void load_modes(void)
         lg("these modes are for %s; this game is %s - not loading them", game_name, gn);
         return;
     }
+    hud_bar_default();                   /* PAD-1987 */
     DIR *d = opendir(moddir);
     if (!d) { lg("no mode folder %s", moddir); return; }
     char *names[MAX_MODES * 2]; int nn = 0;
@@ -2300,6 +2338,11 @@ typedef struct {
     video_t *vid; void *bmp; int bw, bh;
     float at0[4], at1[4]; long at_t0; int at_ms;
     float op0, op1; long op_t0; int op_ms;
+    /* PAD-1987: what the layer showed before its file changed, kept on the screen (as it was: its
+     * place, its opacity) until the new video's first frame is ready, so nothing under it shows for
+     * the frame or two the decoder takes */
+    video_t *ovid; void *obmp; int obw, obh; long o_t0;
+    float o_at[4], o_op; int o_saved;
 } st_layer_t;
 typedef struct {
     char text[96]; void *font; unsigned rgb;
@@ -3455,6 +3498,7 @@ static void start_mode(pm_t *m, int idx)
     if (m->vm_idx) vm_begin(m);           /* PAD-1674: its video mode plays now */
     if (m->music) music_reconsider("mode started");
     m->linger_until = 0; stage_clear(m);  /* a clean stage for its start() */
+    m->hud_under = m->hud_key;            /* PAD-1987: `hud = yes`; its code's jm_hud can change it */
     code_started(m);
     sg_apply("its start");                /* PAD-1971: after its start(), which may say otherwise (jm_game_sounds) */
 }
@@ -4495,6 +4539,11 @@ JMAPI void jm_layer(int layer, const char *file, int how)
 {
     st_layer_t *l = jm_ly("jm_layer", layer);
     if (!l) return;
+    if (!l->swap) {                              /* PAD-1987: where and how it showed till now, for the cut */
+        float e = st_ease(l->at_t0, l->at_ms);
+        for (int k = 0; k < 4; k++) l->o_at[k] = l->at0[k] + (l->at1[k] - l->at0[k]) * e;
+        l->o_op = st_op(l->op0, l->op1, l->op_t0, l->op_ms); l->o_saved = 1;
+    }
     snprintf(l->file, sizeof l->file, "%s", file ? file : "");
     l->how = how; l->swap = 1;
     l->op0 = l->op1 = 1; l->op_ms = 0;
@@ -4947,6 +4996,7 @@ static int gt_idx[MAX_MODES];              /* the modes with a game_type, in loa
 static int gt_open, gt_sel, gt_wait, gt_l, gt_r, gt_pick = -1, gt_left_sel;
 static long gt_both_since, gt_input_at, gt_left_at;
 static unsigned gt_first;                  /* bit p: player p's first ball had its game type start */
+static long gt_cover_until;                /* PAD-1987: black until the picked game type's mode is on the screen */
 static volatile int attract_st = -1;       /* the game's state in attract (its HookAttractModeStart_) */
 static int (*btn_l)(void), (*btn_r)(void);
 
@@ -5000,6 +5050,7 @@ static void played_game_start(void)
     gt_open = 0; gt_left_sel = 0; gt_sel = 0; gt_first = 0;
     gt_pick = sel > 0 ? gt_idx[sel - 1] : -1;
     if (ngt) lg("game type: %s", gt_pick >= 0 ? pms[gt_pick].gtype : gt_normal);
+    gt_cover_until = gt_pick >= 0 ? now_ms() + 5000 : 0;   /* the game's own screen never shows before it */
     for (int i = 0; i < ntrk; i++) trk[i].played = 0;
     for (int k = 0; k < npm; k++) {
         memset(pms[k].all_got, 0, sizeof pms[k].all_got);
@@ -5016,6 +5067,7 @@ static void played_ball_start(void)
         gt_first |= 1u << p;
         static char why[64]; snprintf(why, sizeof why, "game type, player %d's first ball", p);
         raise_now(&pms[gt_pick], why);
+        if (pms[gt_pick].pending && gt_cover_until < now_ms() + 1000) gt_cover_until = now_ms() + 1000;
         pms[gt_pick].at_hit = 1;     /* PAD-1971: at a ball's start no ball is loose yet: no start_at wait */
     }
     for (int k = 0; k < npm; k++) {
@@ -5369,6 +5421,8 @@ static struct {
     void (*scale_xf)(ALLEGRO_TRANSFORM *, float, float);
     void (*trans_xf)(ALLEGRO_TRANSFORM *, float, float);
     void (*use_xf)(const ALLEGRO_TRANSFORM *);
+    void (*compose_xf)(ALLEGRO_TRANSFORM *, const ALLEGRO_TRANSFORM *);
+    ALLEGRO_TRANSFORM base; int has_base;        /* PAD-1987: screen -> the game's own bitmap while drawing into it */
     void (*get_blender)(int *, int *, int *);
     void (*set_blender)(int, int, int);
     void *(*cur_display)(void);
@@ -5380,6 +5434,12 @@ static struct {
     float W, H;
 } gx = { .ready = -1 };
 
+/* Use a transform for our drawing, carried into the game's own bitmap when we draw there (PAD-1987). */
+static void gx_use(const ALLEGRO_TRANSFORM *t)
+{
+    if (gx.has_base && gx.compose_xf) { ALLEGRO_TRANSFORM u; gx.copy_xf(&u, t); gx.compose_xf(&u, &gx.base); gx.use_xf(&u); }
+    else gx.use_xf(t);
+}
 static int gx_begin(void)
 {
     if (gx.ready < 0) {
@@ -5387,7 +5447,7 @@ static int gx_begin(void)
         gx.builtin_font = sym("al_create_builtin_font"); gx.cur_xf = sym("al_get_current_transform");
         gx.copy_xf = sym("al_copy_transform"); gx.ident_xf = sym("al_identity_transform");
         gx.scale_xf = sym("al_scale_transform"); gx.trans_xf = sym("al_translate_transform");
-        gx.use_xf = sym("al_use_transform"); gx.get_blender = sym("al_get_blender"); gx.set_blender = sym("al_set_blender");
+        gx.use_xf = sym("al_use_transform"); gx.compose_xf = sym("al_compose_transform"); gx.get_blender = sym("al_get_blender"); gx.set_blender = sym("al_set_blender");
         gx.cur_display = sym("al_get_current_display"); gx.disp_w = sym("al_get_display_width");
         gx.disp_h = sym("al_get_display_height");
         plot_os = (plot_os_t)sym("_Z24font_plot_outline_shadowPK12ALLEGRO_FONT13ALLEGRO_COLORS2_iS2_iffiPKc");
@@ -5402,7 +5462,7 @@ static int gx_begin(void)
     if (d && gx.disp_w && gx.disp_h) { gx.W = (float)gx.disp_w(d); gx.H = (float)gx.disp_h(d); }
     gx.get_blender(&gx.bop, &gx.bsrc, &gx.bdst);
     gx.set_blender(0 /*ADD*/, 1 /*ONE*/, 3 /*INVERSE_ALPHA*/);
-    ALLEGRO_TRANSFORM t; gx.copy_xf(&gx.old, gx.cur_xf()); gx.ident_xf(&t); gx.use_xf(&t);
+    ALLEGRO_TRANSFORM t; gx.copy_xf(&gx.old, gx.cur_xf()); gx.ident_xf(&t); gx_use(&t);
     gs_ours = 1;                                  /* PAD-1515: our drawing is never named, moved or counted */
     return 1;
 }
@@ -5413,9 +5473,9 @@ static void gx_text(unsigned rgba, float x, float y, float scale, int align, con
 {
     if (!gx.bfont && gx.builtin_font) gx.bfont = gx.builtin_font();
     if (!gx.bfont || !gx.scale_xf || !gx.trans_xf) return;
-    ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, scale, scale); gx.trans_xf(&t, x, y); gx.use_xf(&t);
+    ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, scale, scale); gx.trans_xf(&t, x, y); gx_use(&t);
     gx.draw_text(gx.bfont, col(rgba), 0, 0, align, s);
-    gx.ident_xf(&t); gx.use_xf(&t);
+    gx.ident_xf(&t); gx_use(&t);
 }
 
 /* PAD-1515: `s` fitted into a box (pixels): as tall as the box, narrower when it would overflow its
@@ -5435,11 +5495,11 @@ static void gx_text_box(void *f, unsigned rgba, float bx, float by, float bw, fl
     float sc = bh / lh;
     if (tw > 0 && tw * sc > bw) sc = bw / tw;
     ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, sc, sc);
-    gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx.use_xf(&t);
+    gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx_use(&t);
     ALLEGRO_COLOR black = { 0, 0, 0, 1 };
     if (font == f) plot_os(f, col(rgba), black, 2, black, 3, 0, 0, 1, s);
     else gx.draw_text(font, col(rgba), 0, 0, 1, s);
-    gx.ident_xf(&t); gx.use_xf(&t);
+    gx.ident_xf(&t); gx_use(&t);
 }
 
 /* The mode panel's box in pixels: panel_at, else the panel word's place (PAD-1515) */
@@ -5461,6 +5521,12 @@ static void st_layer_drop(st_layer_t *l)
     else if (l->bmp && al_destroy_bitmap_) al_destroy_bitmap_(l->bmp);
     l->bmp = NULL;
 }
+static void st_layer_drop_old(st_layer_t *l)     /* PAD-1987: the one kept for the cut */
+{
+    if (l->ovid) { video_stop(l->ovid); l->ovid = NULL; }
+    else if (l->obmp && al_destroy_bitmap_) al_destroy_bitmap_(l->obmp);
+    l->obmp = NULL;
+}
 static int st_is_video(const char *f)
 {
     const char *e = strrchr(f, '.');
@@ -5473,10 +5539,22 @@ static void stage_frame(pm_t *m, int on, int paused)
     if (!st) return;
     for (int i = 0; i < ST_LAYERS; i++) {
         st_layer_t *l = &st->ly[i];
-        if (!on && (l->vid || l->bmp || *l->file)) { st_layer_drop(l); l->file[0] = 0; l->swap = 0; continue; }
+        if (!on && (l->vid || l->bmp || l->ovid || l->obmp || *l->file)) { st_layer_drop(l); st_layer_drop_old(l); l->file[0] = 0; l->swap = 0; continue; }
         if (l->swap) {
             l->swap = 0;
-            st_layer_drop(l);
+            /* PAD-1987: a new video has no frame for a frame or two: what the layer showed stays up till
+             * it has (a picture is read here, at once, and "" takes the layer off now, as asked) */
+            int shown = (l->vid && l->vid->seq && !l->vid->failed) || (!l->vid && l->bmp);
+            if (*l->file && st_is_video(l->file) && shown) {
+                st_layer_drop_old(l);            /* what is on the screen now stays till the new one is up */
+                l->ovid = l->vid; l->obmp = l->vid ? NULL : l->bmp; l->obw = l->bw; l->obh = l->bh;
+                l->vid = NULL; l->bmp = NULL; l->o_t0 = now_ms();
+                if (!l->o_saved) { memcpy(l->o_at, l->at1, sizeof l->o_at); l->o_op = 1; }
+            } else {
+                st_layer_drop(l);                /* never shown: the one kept before it stays up instead */
+                if (!*l->file || !st_is_video(l->file)) st_layer_drop_old(l);
+            }
+            l->o_saved = 0;
             if (*l->file && al.ok) {
                 if (st_is_video(l->file)) {
                     l->vid = video_open(l->file, l->how == 2);
@@ -5492,6 +5570,9 @@ static void stage_frame(pm_t *m, int on, int paused)
                 }
             }
         }
+        if ((l->ovid || l->obmp) && (!l->vid || l->vid->seq || l->vid->failed || now_ms() - l->o_t0 > 1500))
+            st_layer_drop_old(l);                /* the new one is up (or never will be) */
+        if (l->ovid) l->ovid->pause = paused;
         video_t *v = l->vid;
         if (!v) continue;
         v->pause = paused;
@@ -5503,23 +5584,32 @@ static void stage_frame(pm_t *m, int on, int paused)
 }
 static void stage_draw_text(pm_t *m, float W, float H, int under);
 /* The layers, back to front, each text line just under the layer it was put under. */
-static void stage_draw_layers(pm_t *m, float W, float H)
-{
+static void stage_draw_layers(pm_t *m, float W, float H, int from, int to)
+{   /* layers from..to-1, each with the text put under it (the first one's text only from layer 0:
+     * PAD-1987, the game's score bar between two layers has the text under `from` already) */
     stage_t *st = m->stage;
     if (!st || !al.ok) return;
-    for (int i = 0; i < ST_LAYERS; i++) {
-        stage_draw_text(m, W, H, i);
+    for (int i = from; i < to; i++) {
+        if (i > from || !from) stage_draw_text(m, W, H, i);
         st_layer_t *l = &st->ly[i];
         void *bmp = l->bmp; int bw = l->bw, bh = l->bh;
-        if (l->vid) {
-            if (!l->vid->seq) continue;
-            video_upload(l->vid);
-            bmp = l->vid->bmp; bw = l->vid->w; bh = l->vid->h;
+        float op, at[4];
+        if (l->vid && !l->vid->seq && (l->ovid || l->obmp)) {      /* PAD-1987: the new one's first frame isn't ready */
+            bmp = l->obmp; bw = l->obw; bh = l->obh;
+            if (l->ovid) { video_upload(l->ovid); bmp = l->ovid->bmp; bw = l->ovid->w; bh = l->ovid->h; }
+            op = l->o_op; memcpy(at, l->o_at, sizeof at);
+        } else {
+            if (l->vid) {
+                if (!l->vid->seq) continue;
+                video_upload(l->vid);
+                bmp = l->vid->bmp; bw = l->vid->w; bh = l->vid->h;
+            }
+            float e = st_ease(l->at_t0, l->at_ms);
+            op = st_op(l->op0, l->op1, l->op_t0, l->op_ms);
+            for (int k = 0; k < 4; k++) at[k] = l->at0[k] + (l->at1[k] - l->at0[k]) * e;
         }
         if (!bmp || bw <= 0 || bh <= 0) continue;
-        float op = st_op(l->op0, l->op1, l->op_t0, l->op_ms), e = st_ease(l->at_t0, l->at_ms), at[4];
         if (op <= 0.003f) continue;
-        for (int k = 0; k < 4; k++) at[k] = l->at0[k] + (l->at1[k] - l->at0[k]) * e;
         if (op >= 0.997f || !al.draw_tinted) { draw_fit(bmp, bw, bh, at, W, H); continue; }
         float x = at[0] * W / 100, y = at[1] * H / 100, w = at[2] * W / 100, h = at[3] * H / 100;
         float sc = w / bw < h / bh ? w / bw : h / bh, dw = bw * sc, dh = bh * sc;
@@ -5566,18 +5656,98 @@ static void stage_draw_text(pm_t *m, float W, float H, int under)
         ALLEGRO_COLOR c = { ((l->rgb >> 16) & 0xff) / 255.0f * op, ((l->rgb >> 8) & 0xff) / 255.0f * op, (l->rgb & 0xff) / 255.0f * op, op };
         ALLEGRO_COLOR black = { 0, 0, 0, op };
         ALLEGRO_TRANSFORM t; gx.ident_xf(&t); gx.scale_xf(&t, sc, sc);
-        gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx.use_xf(&t);
+        gx.trans_xf(&t, bx + bw / 2, by + (bh - lh * sc) / 2); gx_use(&t);
         if (gf) plot_os(gf, c, black, 2, black, 3, 0, 0, 1, s);
         else gx.draw_text(font, c, 0, 0, 1, s);
-        gx.ident_xf(&t); gx.use_xf(&t);
+        gx.ident_xf(&t); gx_use(&t);
     }
 }
 /* A mode that is over, its stage still up (jm_linger): a total screen. */
+/* PAD-1987: the game's own score bar over a mode's stage (`hud = yes`, jm_hud).  The game draws its
+ * frame first, the bar last; on a frame after one that had the bar (its part `hud_part` drawn), our
+ * stage's layers under the bar go in just before the game's first draw inside the bar's strip, and
+ * the game's draws above the strip after it are left out.  Layers from hud_under up, the panel and
+ * the text over everything are drawn at the flip, as always: over the bar.  A frame without the bar
+ * (the family chooser, a film of the game's) is ours as before: the stage covers the whole screen. */
+static pm_t *hud_m;                               /* the mode whose stage is on the screen, its bar asked for */
+static int hud_prev, hud_cur, hud_done, hud_in_flip;
+static void *hud_tgt;                             /* where the bar is drawn this frame: the screen, or the game's whole-screen bitmap */
+static struct { int frames, bar, injected, scr, surf, skipped; long t; } hud_st;   /* a line a few seconds, for a proof */
+static int hud_split(pm_t *m) { return m == hud_m && hud_done ? m->hud_under : 0; }
+static void hud_inject(const float *place)     /* place: the bitmap's sx sy ox oy, or NULL for the screen */
+{
+    static void (*get_clip)(int *, int *, int *, int *), (*set_clip)(int, int, int, int);
+    if (!get_clip) { get_clip = sym("al_get_clipping_rectangle"); set_clip = sym("al_set_clipping_rectangle"); }
+    pthread_mutex_lock(&mu);
+    pm_t *m = hud_m;
+    if (m && place && gx.ready > 0 && gx.compose_xf) {      /* the game's bitmap: screen places mapped into it */
+        gx.ident_xf(&gx.base); gx.trans_xf(&gx.base, -place[2], -place[3]);
+        gx.scale_xf(&gx.base, 1 / place[0], 1 / place[1]); gx.has_base = 1;
+    }
+    if (m && gx_begin()) {
+        int cx = 0, cy = 0, cw = 0, ch = 0, clip = get_clip && set_clip;
+        if (clip) { get_clip(&cx, &cy, &cw, &ch); set_clip(0, 0, 8192, 8192); }
+        int h = m->hud_under;
+        if (running(m)) draw_media(m, gx.W, gx.H);
+        stage_draw_layers(m, gx.W, gx.H, 0, h);
+        stage_draw_text(m, gx.W, gx.H, h);
+        if (clip) set_clip(cx, cy, cw, ch);
+        gx_end();
+        hud_done = 1;
+    }
+    gx.has_base = 0;
+    pthread_mutex_unlock(&mu);
+}
+/* At the flip: what the next frame's game draws are checked against. */
+static void hud_flip(pm_t *shown)
+{
+    if (hud_m) {
+        hud_st.frames++; hud_st.bar += hud_cur; hud_st.injected += hud_done;
+        long t = now_ms();
+        if (t - hud_st.t >= 5000) {
+            lg("\"%s\": the game's score bar: %d of %d frame(s) had it, the stage went under it on %d (%d drawn on the screen, %d in the game's own bitmap, %d draw(s) above it left out)",
+               hud_m->name, hud_st.bar, hud_st.frames, hud_st.injected, hud_st.scr, hud_st.surf, hud_st.skipped);
+            memset(&hud_st, 0, sizeof hud_st); hud_st.t = t;
+        }
+    }
+    hud_prev = hud_cur; hud_cur = 0; hud_done = 0; hud_tgt = NULL;
+    hud_m = shown && shown->hud_under > 0 && hud_top > 0 ? shown : NULL;
+}
+JMAPI float jm_hud(int layer)
+{
+    pm_t *m = jm("jm_hud");
+    if (!m) return 100;
+    if (layer < 0 || layer > ST_LAYERS) { lg("\"%s\" code: jm_hud: no layer %d (0-%d)", m->name, layer, ST_LAYERS); return hud_top > 0 ? hud_top : 100; }
+    m->hud_under = layer;
+    lg("\"%s\" code: the game's score bar %s", m->name, !layer ? "off: the stage covers it" : hud_top <= 0 ? "asked for, but this game's bar isn't known (title.cfg hud_bar)" : "over its layers below the one asked for");
+    return hud_top > 0 ? hud_top : 100;
+}
+static int hud_split(pm_t *m);
+/* PAD-1987: above the game's score bar the stage is drawn again at the flip, over black and
+ * kept to that part of the screen, so nothing of the game's own screen gets through there, whatever
+ * call drew it.  The bar's strip keeps what went into the game's frame: the stage with the bar over it. */
+static void hud_cover_top(pm_t *m, float W, float H, int h)
+{
+    static void (*get_clip)(int *, int *, int *, int *), (*set_clip)(int, int, int, int);
+    if (!get_clip) { get_clip = sym("al_get_clipping_rectangle"); set_clip = sym("al_set_clipping_rectangle"); }
+    if (!h || !get_clip || !set_clip || hud_top <= 0) return;
+    int cx, cy, cw, ch, top = (int)(hud_top * H / 100);
+    get_clip(&cx, &cy, &cw, &ch);
+    set_clip(0, 0, (int)W, top);
+    ALLEGRO_COLOR black = { 0, 0, 0, 1 };
+    gx.fill_rect(0, 0, W, (float)top, black);
+    if (running(m)) draw_media(m, W, H);
+    stage_draw_layers(m, W, H, 0, h);
+    stage_draw_text(m, W, H, h);
+    set_clip(cx, cy, cw, ch);
+}
 static void draw_linger(pm_t *m)
 {
     if (!gx_begin()) return;
-    stage_draw_layers(m, gx.W, gx.H);
-    stage_draw_text(m, gx.W, gx.H, ST_LAYERS);
+    int h = hud_split(m);                         /* PAD-1987: layers under the game's score bar are drawn */
+    hud_cover_top(m, gx.W, gx.H, h);
+    stage_draw_layers(m, gx.W, gx.H, h, ST_LAYERS);   /* already, with it over them */
+    if (h < ST_LAYERS || !h) stage_draw_text(m, gx.W, gx.H, ST_LAYERS);
     gx_end();
 }
 
@@ -5585,9 +5755,11 @@ static void draw_screen(pm_t *m)
 {
     if (!gx_begin()) return;
     float W = gx.W, H = gx.H;
-    draw_media(m, W, H);                          /* the mode's video, then its picture, under the panel */
-    stage_draw_layers(m, W, H);                   /* its code's layers (API 5) */
-    if (m->panel == 3 || (m->stage && m->stage->panel_off)) { stage_draw_text(m, W, H, ST_LAYERS); gx_end(); return; }   /* none: no panel and no text, a box or not */
+    int h = hud_split(m);                         /* PAD-1987: under the game's score bar, drawn already */
+    if (!h) draw_media(m, W, H);                  /* the mode's video, then its picture, under the panel */
+    hud_cover_top(m, W, H, h);
+    stage_draw_layers(m, W, H, h, ST_LAYERS);     /* its code's layers (API 5) */
+    if (m->panel == 3 || (m->stage && m->stage->panel_off)) { if (h < ST_LAYERS || !h) stage_draw_text(m, W, H, ST_LAYERS); gx_end(); return; }   /* none: no panel and no text, a box or not */
     float x0, y0, x1, y1;
     panel_box(m, W, H, &x0, &y0, &x1, &y1);
     gx.fill_rect(x0, y0, x1, y1, col(m->panel_rgba));
@@ -5987,6 +6159,33 @@ static int gs_surface_blit(const void *b, float bw, float bh, float x0, float y0
     return gs_surf[k].small ? 2 + k : 1;
 }
 
+/* PAD-1987: a game draw while a mode's stage wants the game's score bar over it (hud_m). */
+static int gs_hud_box(const void *p, int is_font, int where, int c, float x0, float y0, float x1, float y1)
+{
+    if (!hud_m || hud_in_flip) return 1;
+    if (where == 2 && gs_surf[c].small) {             /* a piece of the HUD being drawn: is it the bar's? */
+        if (!hud_cur) { int i = gs_name_of(p, is_font); if (i >= 0 && !strcmp(gs_names[i], hud_part)) hud_cur = 1; }
+        return 1;
+    }
+    int is_part = 0;
+    { int i = gs_name_of(p, is_font); if (i >= 0 && !strcmp(gs_names[i], hud_part)) is_part = hud_cur = 1; }
+    if (!hud_prev) return 1;
+    /* the screen, or a bitmap of the game's the size of the screen that it copies onto it */
+    int one = where == 1 || (gs_surf[c].sx > 0.9f && gs_surf[c].sx < 1.1f && gs_surf[c].sy > 0.9f && gs_surf[c].sy < 1.1f
+                             && gs_surf[c].ox > -40 && gs_surf[c].ox < 40 && gs_surf[c].oy > -40 && gs_surf[c].oy < 40);
+    if (!one) return 1;
+    void *tg = ga.target();
+    float W = gs_disp_w ? gs_disp_w : 1360, H = gs_disp_h ? gs_disp_h : 768, top = hud_top * H / 100;
+    /* the bar starts at its first wide draw in the strip (Godfather's backing), or at the bar's own part
+     * when the game paints the bar's backing into its full-screen picture (Guns N' Roses' stage) */
+    if (!hud_done && y0 >= top - 1 && ((y1 <= H + 2 && x1 - x0 >= 0.2f * W) || (is_part && y0 < H))) {
+        float pl[4] = { gs_surf[c < 0 ? 0 : c].sx, gs_surf[c < 0 ? 0 : c].sy, gs_surf[c < 0 ? 0 : c].ox, gs_surf[c < 0 ? 0 : c].oy };
+        hud_inject(where == 2 ? pl : NULL);
+        if (hud_done) { hud_tgt = tg; if (where == 1) hud_st.scr++; else hud_st.surf++; }
+    }
+    if (hud_done && tg == hud_tgt && y0 < top - 1) { hud_st.skipped++; return 0; }   /* above the bar: our stage is there */
+    return 1;
+}
 /* One draw of the game's: its box on the screen (local x y w h through the current transform),
  * recorded for a census and moved or hidden by a screen_move / screen_hide.  Returns 0 to skip
  * the draw (hidden); else 1, with *saved holding the transform to put back when moved > 0. */
@@ -5994,7 +6193,7 @@ static int gs_draw(const void *p, int is_font, float x, float y, float w, float 
                    ALLEGRO_TRANSFORM *saved, int *moved)
 {
     *moved = 0;
-    if (gs_ours || gs_depth || !installed || !(gs_rec || gs_any_moves) || !gs_setup()) return 1;
+    if (gs_ours || gs_depth || !installed || !(gs_rec || gs_any_moves || hud_m) || !gs_setup()) return 1;
     int c = -1, where = gs_where(&c);
     if (!where) return 1;
     const ALLEGRO_TRANSFORM *t = ga.cur();
@@ -6010,12 +6209,14 @@ static int gs_draw(const void *p, int is_font, float x, float y, float w, float 
     if (where == 2) {
         if (gs_surf[c].small) {                       /* drawn into a piece of the HUD: the piece is the part */
             if (gs_surf[c].id < 0) { int i = gs_name_of(p, is_font); if (i >= 0) gs_surf[c].id = i; }
+            if (hud_m) gs_hud_box(p, is_font, where, c, x0, y0, x1, y1);   /* PAD-1987: the bar's piece? */
             return 1;
         }
         csx = gs_surf[c].sx; csy = gs_surf[c].sy;
         x0 = gs_surf[c].ox + x0 * csx; x1 = gs_surf[c].ox + x1 * csx;
         y0 = gs_surf[c].oy + y0 * csy; y1 = gs_surf[c].oy + y1 * csy;
     }
+    if (hud_m && !gs_hud_box(p, is_font, where, c, x0, y0, x1, y1)) return 0;   /* PAD-1987 */
     int sf = is_font ? 0 : gs_surface_blit(p, (float)ga.bw((void *)p), (float)ga.bh((void *)p), x0, y0, x1, y1);
     if (sf == 1) return 1;                            /* a screen-sized layer: its parts are what is named */
     int id = gs_name_of(p, is_font);                  /* a piece's own name first (an atlas the game draws into) */
@@ -6177,7 +6378,7 @@ void al_draw_text(const void *f, ALLEGRO_COLOR c, float x, float y, int fl, cons
 {
     static void (*r)(const void *, ALLEGRO_COLOR, float, float, int, const char *); if (!r) r = gs_real("al_draw_text");
     ALLEGRO_TRANSFORM saved; int moved = 0;
-    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+    if (!gs_ours && installed && (gs_rec || gs_any_moves || hud_m) && gs_setup()) {
         float w = ga.text_w && s ? (float)ga.text_w(f, s) : 0, h = ga.line_h ? (float)ga.line_h(f) : 0;
         if (!gs_draw(f, 1, gs_ax(x, w, fl), y, w, h, s, &saved, &moved)) return;
     }
@@ -6187,7 +6388,7 @@ void al_draw_ustr(const void *f, ALLEGRO_COLOR c, float x, float y, int fl, cons
 {
     static void (*r)(const void *, ALLEGRO_COLOR, float, float, int, const void *); if (!r) r = gs_real("al_draw_ustr");
     ALLEGRO_TRANSFORM saved; int moved = 0;
-    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+    if (!gs_ours && installed && (gs_rec || gs_any_moves || hud_m) && gs_setup()) {
         float w = ga.ustr_w && u ? (float)ga.ustr_w(f, u) : 0, h = ga.line_h ? (float)ga.line_h(f) : 0;
         if (!gs_draw(f, 1, gs_ax(x, w, fl), y, w, h, ga.cstr && u ? ga.cstr(u) : NULL, &saved, &moved)) return;
     }
@@ -6198,7 +6399,7 @@ void al_draw_justified_text(const void *f, ALLEGRO_COLOR c, float x1, float x2, 
     static void (*r)(const void *, ALLEGRO_COLOR, float, float, float, float, int, const char *);
     if (!r) r = gs_real("al_draw_justified_text");
     ALLEGRO_TRANSFORM saved; int moved = 0;
-    if (!gs_ours && installed && (gs_rec || gs_any_moves) && gs_setup()) {
+    if (!gs_ours && installed && (gs_rec || gs_any_moves || hud_m) && gs_setup()) {
         float h = ga.line_h ? (float)ga.line_h(f) : 0;
         if (!gs_draw(f, 1, x1, y, x2 - x1, h, s, &saved, &moved)) return;
     }
@@ -6409,12 +6610,34 @@ static void gs_frame(void)
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
 #include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
 
+/* PAD-1987: from a game type's pick until its mode is on the screen, films and all, black is under
+ * it: the game's own screen never shows for a frame at its start. */
+static void gt_black(void)
+{
+    if (!gx_begin()) return;
+    ALLEGRO_COLOR black = { 0, 0, 0, 1 };
+    gx.fill_rect(0, 0, gx.W, gx.H, black);
+    gx_end();
+}
+/* a layer of its stage waits for its first picture (a new film not decoded yet), or is still fading */
+static int stage_waiting(pm_t *m)
+{
+    if (!m->stage) return 0;
+    for (int i = 0; i < ST_LAYERS; i++) {
+        st_layer_t *l = &m->stage->ly[i];
+        if (l->swap || (l->vid && !l->vid->seq && !l->vid->failed)) return 1;
+        if (*l->file && l->op_ms > 0 && now_ms() - l->op_t0 < l->op_ms) return 1;   /* still fading in or out */
+    }
+    return 0;
+}
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
     if (++frames == 1) lg("al_flip_display interposed (first frame)");
     if (installed) {
         pthread_mutex_lock(&mu);
+        hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
         if (!our_lb && npm) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
@@ -6422,14 +6645,23 @@ void al_flip_display(void)
         per_frame();
         stock_frame();
         menu_frame();
-        int drew = 0;
+        int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
-            if (running(&pms[i]) && !pms[i].paused) { if (pms[i].vm_idx) vm_frame(&pms[i]); else draw_screen(&pms[i]); drew = 1; }
+            if (running(&pms[i]) && !pms[i].paused) {
+                if (pms[i].vm_idx) vm_frame(&pms[i]);
+                else { if (gt_cover_until && i == gt_pick) gt_black(); draw_screen(&pms[i]); shown = &pms[i]; }   /* PAD-1987 */
+                drew = 1;
+            }
         vm_frame_idle();
         if (!drew)                               /* a mode that is over, its total screen still up (jm_linger) */
             for (int i = 0; i < npm; i++)
-                if (pms[i].stage && !running(&pms[i]) && pms[i].linger_until && now_ms() < pms[i].linger_until) { draw_linger(&pms[i]); drew = 1; break; }
+                if (pms[i].stage && !running(&pms[i]) && pms[i].linger_until && now_ms() < pms[i].linger_until) { draw_linger(&pms[i]); shown = &pms[i]; drew = 1; break; }
+        hud_flip(shown);                    /* hud = yes on a mode with no code: its picture and video go under the bar too */
+        hud_in_flip = 0;
+        if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
+            gt_cover_until = 0;
         if (gt_open) draw_menu();
+        else if (!drew && gt_cover_until) gt_black();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
             long t = now_ms();
             for (int i = 0; i < npm; i++)

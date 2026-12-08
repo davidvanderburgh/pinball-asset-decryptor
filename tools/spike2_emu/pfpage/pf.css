@@ -205,6 +205,10 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .kp-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .kp-btns .btn { background: #33507a; border-color: #456ba1; color: #eaf2ff; }
 .kp-btns .btn:hover:not(:disabled) { background: #456ba1; }
+/* PAD-1978: a PLAY & FILM button that is running (auto-play on, filming) */
+.kp-btns .btn.on { background: #8a2b2b; border-color: #b33c3c; }
+.kp-btns .btn.on:hover:not(:disabled) { background: #a33535; }
+.pf-play-line { min-height: 1.45em; }
 /* PAD-668: the ball controls before the key panel comes, in the side panel */
 .pf-balls .kp-btns { grid-template-columns: repeat(2, 1fr); }
 .pf-balls .pf-trough { display: flex; flex-wrap: wrap; }

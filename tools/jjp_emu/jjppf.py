@@ -47,6 +47,8 @@ for _p in (HERE, SPIKE, os.path.join(os.path.dirname(HERE), "ap_emu")):
 
 import pfweb                                                     # noqa: E402
 import ballpath  # noqa: E402  PAD-1975: balls on the picture
+import autoplay  # noqa: E402  PAD-1978: the auto-player
+import pfplay  # noqa: E402  PAD-1978: PLAY & FILM
 import jjpball                                                   # noqa: E402
 import jjpsw                                                     # noqa: E402
 from appf import SERVICE, light_value                            # noqa: E402
@@ -236,6 +238,11 @@ class App:
         self._sent = {}
         self.calib = devices.get("calibration") or {}
         self.title = devices.get("title") or ""
+        # PAD-1978: the PLAY & FILM section - the auto-player on this page's own
+        # ball table, and the film the page records
+        self.auto = None
+        self._auto_text = ""
+        self.film = pfplay.Film(self.title or "JJP", log=lambda m: print("jjppf: " + m, flush=True))
 
         # the switches, one per frame address (jjpsw.MatrixUI's rule)
         self.switches = {}
@@ -677,7 +684,103 @@ class App:
                     "savestates": False, "kind": "field" if self.field else "schematic",
                     "view": self._view(), "dyn": self._dyn(),
                     "panel": {"spec": self._panel_spec(), "dyn": self._panel_dyn()},
-                    "live": self._live()}
+                    "live": self._live(), "play": self.play_dyn()}
+
+    # ---- PLAY & FILM (PAD-1978) --------------------------------------------------
+    def play_dyn(self):
+        last = self.film.path if (self.film.path and not self.film.on) else ""
+        return {"auto": getattr(self, "table", None) is not None and self.BALLS_PRESS,
+                "on": self.auto is not None, "text": self._auto_text, "starts": False,
+                "filming": self.film.on,
+                "film": os.path.basename(last) if last else "",
+                "films": os.path.dirname(last) if last else ""}
+
+    def _play_said(self, text=None):
+        if text is not None:
+            self._auto_text = text
+        if self.host:
+            self.host.publish("play", self.play_dyn())
+
+    def _auto_log(self, line):
+        self._ball_log(line)
+        text = pfplay.caption(line)
+        if text:
+            self._play_said(text)
+
+    def auto_on(self, on):
+        """Auto-play / Stop auto-play: the auto-player plays the balls the game serves until the
+        game is over.  JJP needs credits, so a game is started by hand (the key panel's coin and
+        Start); until then it waits."""
+        if not on:
+            if self.auto is not None:
+                self._auto_end("Stopped")
+            return True
+        if self.auto is not None:
+            return True
+        if getattr(self, "table", None) is None or not self.BALLS_PRESS:
+            self._play_said("No shots are written for this game yet")
+            return False
+        self.auto = autoplay.AutoPlayer(self.table, now=self.table.now, log=self._auto_log,
+                                        wake=self._auto_wake)
+        if self.auto.idle():
+            self._auto_log("auto: waiting for a ball (start a game)")
+        else:
+            self._play_said("Auto-play on")
+        return True
+
+    def _action_key(self):
+        """The Action / Launch / Fire button's switch, or None."""
+        for word in ("action", "launch", "fire"):
+            for k, sw in sorted(self.switches.items()):
+                sym = (sw.get("symbol") or "").lower()
+                if word in sym and "button" in sym:
+                    return k
+        return None
+
+    def _auto_wake(self):
+        """A tap of the Action button: the auto-player's, while no ball has come (a choice
+        screen before a ball waits for it)."""
+        k = self._action_key()
+        if k is None:
+            return False
+        self.key_down(k)
+        self.key_up(k)
+        return True
+
+    def _auto_end(self, text=None):
+        ap, self.auto = self.auto, None
+        if ap is not None:
+            self._ball_log("auto: %s" % ap.summary())
+            self._play_said(text or "Done: %d shots, %d missed" % (ap.shots, ap.misses))
+
+    def _auto_tick(self):
+        if self.auto is None:
+            return
+        if self.plan_reader.mtime:          # a play-through driver has the balls now
+            self._auto_end("Stopped: a play-through took the balls")
+            return
+        self.auto.tick()
+        if self.auto.game_over():
+            self._auto_end()
+
+    def film_call(self, op, *a):
+        if op == "begin":
+            name = self.film.begin(a[0] if a else "")
+            self._play_said()
+            return name
+        if op == "chunk":
+            return self.film.chunk(a[0], a[1])
+        if op == "end":
+            path = self.film.end()
+            self._play_said()
+            return path
+        if op == "cancel":
+            self.film.cancel()
+            self._play_said()
+            return True
+        if op == "show":
+            return pfplay.reveal(self.film.path)
+        raise ValueError("film: no such step %s" % op)
 
     # ---- tips --------------------------------------------------------------------
     def _switch_tip(self, key):
@@ -880,6 +983,10 @@ class App:
             for k in list(self.ripping):
                 self._rip(k, False)
             return True
+        if m == "auto":
+            return self.auto_on(bool(args[0]) if args else True)
+        if m == "film":
+            return self.film_call(*args)
         if m == "stop":
             return self.ask_stop()
         if m == "restart":
@@ -963,6 +1070,7 @@ class App:
                 self.latched = {k for k in self.latched if self._closed(k)}
             if self.table is not None and not self.plan_reader.mtime:
                 self.table.poll()       # no driver running: this page's own balls
+            self._auto_tick()
             return self.frame()
 
     #: Fields a lamp record takes from its LED channel.

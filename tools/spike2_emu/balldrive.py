@@ -8,7 +8,8 @@ playfield page reads it and draws them.
 
     python3 balldrive.py [--game NAME] [--routes FILE] STEPS...      (or --steps FILE, or --all)
 
---all plays plunge, every route in the file once, then drain. routecheck.sh runs it on a rig.
+--all plays plunge, every route in the file once, then drain; --auto [UNTIL] plays the auto-player
+(the `auto` step). routecheck.sh runs it on a rig.
 
 Steps, one per argument or line:
 
@@ -16,6 +17,8 @@ Steps, one per argument or line:
     shoot <route>[ &]     fly a route from the flipper a ball rests on; " &" does not wait for it
     drain [n]             n balls (1) roll down between the flippers into the trough
     settle [s]            wait for every ball in flight to come to rest (30 s at most)
+    auto [game|<n> shots|<s>s]   the auto-player (autoplay.py) picks the shots: until the game
+                          is over (the default), n shots or s seconds
     flip left|right       flip a flipper (its button is pressed)
     press <switch> [s]    close a switch (name, symbol or id) for s seconds (0.15)
     sleep <s>             wait
@@ -34,7 +37,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import autoplay  # noqa: E402
 import ballpath  # noqa: E402
+
+#: The page's Stop auto-play: this file in the dump folder ends the auto step.
+STOP_FILE = "padauto.stop"
 
 #: How often the balls are moved and their switches made (a spinner's press is ~40 ms).
 TICK_S = 0.005
@@ -78,7 +85,7 @@ class Spike2Feed:
 
 class Driver:
     def __init__(self, routes, ids, m=None, padsw=None, feed=None, plan=None, log=print,
-                 now=time.time, sleep=time.sleep):
+                 now=time.time, sleep=time.sleep, start=None, stop_file=None):
         self.ids = ids
         self.now, self.sleep = now, sleep
         self.m, self.sw = m, padsw
@@ -88,6 +95,8 @@ class Driver:
         self.feed = feed
         self.missing = set()         # route switches this game has no id for
         self.presses = 0
+        self.start = start           # starts a game (the auto step, when no ball is anywhere)
+        self.stop_file = stop_file   # the auto step ends when this appears (the page's Stop)
         self.table = ballpath.Table(routes, press=self.press, feed=feed, now=now,
                                     log=lambda s: log("ball: " + s))
         self.table.path = plan
@@ -127,6 +136,28 @@ class Driver:
             self.pump(0.05)
         return not self.table.busy(bid)
 
+    def launch_button(self):
+        """The game's Action / Launch / Fire button's switch id, or None."""
+        for word in ("action", "launch", "fire"):
+            for sym, sid in sorted(self.ids.items()):
+                if word in sym and "button" in sym:
+                    return sid
+        return None
+
+    def wake(self):
+        """A tap of the Action button (the auto-player's, while it waits for a ball)."""
+        sid = self.launch_button()
+        if sid is None:
+            return False
+        if self.m is not None:
+            if sid not in self._taken:
+                self.sw.take(self.m, (sid,))
+                self._taken.add(sid)
+            self.sw.set_held(self.m, sid, 1)
+            self.sleep(0.15)
+            self.sw.set_held(self.m, sid, 0)
+        return True
+
     def switch_id(self, arg):
         if arg.isdigit():
             return int(arg)
@@ -162,6 +193,19 @@ class Driver:
                     return 1
                 self.settle(secs=8)
             self.log("drain: done")
+        elif op == "auto":
+            try:
+                until = autoplay.parse_until(arg)
+            except ValueError as e:
+                self.log(str(e))
+                return 1
+            ap = autoplay.AutoPlayer(self.table, now=self.now, log=self.log, wake=self.wake)
+            stop = (lambda: os.path.exists(self.stop_file)) if self.stop_file else None
+            got = autoplay.run(ap, self.pump, until, now=self.now, stop=stop, start=self.start)
+            self.settle(secs=10)
+            self.log("auto: %s%s" % (ap.summary(), "" if got else " (stopped at the time cap)"))
+            if not ap.shots and not (stop and stop()):
+                return 1
         elif op == "flip":
             self.table.flip(arg or "left")
             self.pump(0.2)
@@ -212,6 +256,10 @@ def main(argv=None):
     ap.add_argument("--routes")
     ap.add_argument("--tables")
     ap.add_argument("--all", action="store_true", help="plunge, every route in the file once, drain")
+    ap.add_argument("--auto", nargs="?", const="game", metavar="UNTIL",
+                    help="the auto-player: game (the default), '<n> shots' or <s>s")
+    ap.add_argument("--stop-file", help="the auto step ends when this file appears "
+                    "(default: padauto.stop in the dump folder)")
     a = ap.parse_args(argv)
     import gameinfo
     import padpath
@@ -229,12 +277,27 @@ def main(argv=None):
     padsw.set_source("balldrive")
     dump = padpath.dump()
     plan = os.path.join(dump, ballpath.SPIKE2_PLAN) if dump else None
-    drv = Driver(routes, tb["ids"], m=m, padsw=padsw, feed=Spike2Feed(m, plunge), plan=plan)
+    stop_file = a.stop_file or (os.path.join(dump, STOP_FILE) if dump else None)
+    if stop_file:
+        try:
+            os.remove(stop_file)
+        except OSError:
+            pass
+
+    def start_game():                # plunge.py game's coins and Start; the serve is the auto step's
+        plunge.do_coin(m, plunge.GAME_COINS)     # PAD-1979: a credit at any pricing (King Kong: $1)
+        padsw.game_sleep(m, 1.5)
+        plunge.do_start(m)
+
+    drv = Driver(routes, tb["ids"], m=m, padsw=padsw, feed=Spike2Feed(m, plunge), plan=plan,
+                 start=start_game, stop_file=stop_file, log=lambda s: print(s, flush=True))
     print("ball: routes %s (%d), plan %s" % (rp, len(routes.data.get("routes") or {}), plan))
     lines = list(a.steps)
     if a.steps_file:
         with open(a.steps_file) as f:
             lines += [ln.rstrip("\n") for ln in f]
+    if a.auto:
+        lines.append("auto " + a.auto)
     if a.all:
         lines += ["plunge", "settle"] + ["shoot " + n for n in routes.routes] + ["settle", "drain"]
     rc = 0

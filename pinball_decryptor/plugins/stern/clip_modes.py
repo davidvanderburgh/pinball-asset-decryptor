@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 #: 6: the clips of a scene that is no video bank, by name, PAD-624; 7: the plain-C titles and
 #: Deadpool, source file by source file, PAD-634: :mod:`.clip_files`; 8: how the program plays
 #: each clip, PAD-827: :mod:`.clip_static`)
-READ_REV = 8
+READ_REV = 9
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
@@ -154,6 +154,9 @@ def mode_label(cls):
     Room``); a plain-C title's mode key as the Modes tab names it (``SWEET_EMOTION`` -> ``Sweet
     Emotion``, :func:`.clip_files.c_label`)."""
     from .clip_files import c_label, is_c_key
+    if is_moment(cls):
+        from .clip_moments import moment_label
+        return moment_label(cls)
     if is_c_key(cls):
         return c_label(cls)
     if cls.startswith("cmode_"):
@@ -180,6 +183,24 @@ def _singleton_words(cls):
 
 
 _SMALL = ("vs", "and", "of", "the", "a", "an", "to", "in", "on", "at", "for")
+
+
+#: PAD-1989: a "mode" key that is one moment of a mode (:mod:`.clip_moments`), not a mode
+MOMENT = "moment:"
+
+
+def is_moment(mode):
+    return isinstance(mode, str) and mode.startswith(MOMENT)
+
+
+def shared_words(rec):
+    """PAD-1989: what a moment's record plays without its own clip, in words (None for a
+    mode's record: that is its shared clip's name)."""
+    if not is_moment(rec.get("mode")):
+        return None
+    from .clip_moments import moment_spec
+    spec = moment_spec(rec["mode"])
+    return spec["shared"] if spec else None
 
 
 def mode_slug(cls):
@@ -514,6 +535,9 @@ def own_name(clip, mode, taken=()):
     :data:`NAME_MAX` characters, and numbered when *taken* has it already."""
     slug = mode_slug(mode)
     base = "%s_%s" % (clip, slug)
+    if is_moment(mode):
+        from .clip_moments import moment_own
+        base = moment_own(mode) or base
     if len(base) > NAME_MAX:
         room = NAME_MAX - len(clip) - 1
         base = "%s_%s" % (clip, slug[:room]) if room >= 4 else clip[:NAME_MAX - 6] + "_own"
@@ -558,6 +582,8 @@ class ProgramPlan:
     done: list = field(default_factory=list)      # the records whose mode now plays the copy
     skipped: list = field(default_factory=list)   # (record, why)
     moves: list = field(default_factory=list)     # (Ref, the VA it now encodes)
+    #: PAD-1989: (file offset, bytes) the patched program must hold (a moment's writes)
+    expect: list = field(default_factory=list)
 
 
 def program_plan(elf, records, names, base_va, reading=None):
@@ -591,6 +617,10 @@ def program_plan(elf, records, names, base_va, reading=None):
 
     for rec in records:
         name, clip, mode = rec["name"], rec["clip"], rec["mode"]
+        if is_moment(mode):
+            blob.extend(bytes(-len(blob) % 4))
+            _moment_plan(raw, rec, plan, base_va, blob)
+            continue
         label = reading.label(mode)
         back = rec.get("state") == "shared"
         src, dst = (name, clip) if back else (clip, name)
@@ -619,6 +649,36 @@ def program_plan(elf, records, names, base_va, reading=None):
     return plan
 
 
+def _moment_plan(raw, rec, plan, base_va, blob):
+    """PAD-1989: point the moment *rec* names (its ``mode``, ``moment:<key>``) at its own clip,
+    or back at the shared pick (``state == "shared"``)."""
+    from . import clip_moments as MO
+    key = rec["mode"][len(MOMENT):]
+    label = mode_label(rec["mode"])
+    try:
+        site = MO.find(raw, key)
+        if rec.get("state") == "shared":
+            if not site.own:
+                plan.done.append(rec)
+                return
+            writes, expect = MO.unplan(raw, site)
+            line = "%s plays %s again" % (label, MO.MOMENTS[key]["shared"])
+        else:
+            if site.own == rec["name"]:
+                plan.done.append(rec)
+                return
+            writes, expect = MO.plan(raw, site, rec["name"], base_va, blob)
+            line = ("%s plays a clip of its own, %s, instead of %s"
+                    % (label, rec["name"], MO.MOMENTS[key]["shared"]))
+    except MO.MomentError as e:
+        plan.skipped.append((rec, str(e)))
+        return
+    plan.writes += writes
+    plan.expect += expect
+    plan.done.append(rec)
+    plan.lines.append(line)
+
+
 def check_program(elf, plan):
     """Raise :class:`ClipModesError` unless *elf* with *plan*'s writes applied encodes, at every
     reference the plan moves, the address it was moved to - and no write lands on another's
@@ -638,6 +698,10 @@ def check_program(elf, plan):
         if got != va:
             raise ClipModesError("the game program does not read back as planned at 0x%x"
                                  % ref.at)
+    for off, b in plan.expect:
+        if raw[off:off + len(b)] != b:
+            raise ClipModesError("the game program does not read back as planned at file "
+                                 "offset 0x%x" % off)
     return True
 
 
@@ -842,6 +906,10 @@ class CardClips:
     #: PAD-1475: the light shows each mode's own code starts (:class:`.clip_shows.ShowReading`, a dict here until
     #: :attr:`show_reading` reads it)
     shows: dict = field(default_factory=dict)
+    #: PAD-1989: the moments this card's program has (:mod:`.clip_moments`): mode key
+    #: (``moment:<key>``) -> {"clip": the shared clip its row is under, "own": the clip a
+    #: build gave it ("" for none)}
+    moments: dict = field(default_factory=dict)
 
     @property
     def show_reading(self):
@@ -863,7 +931,8 @@ class CardClips:
                 "bank_of": dict(self.bank_of), "note": self.note,
                 "unplayed": list(self.unplayed), "sounds": dict(self.sounds),
                 "twins": dict(self.twins), "scenes": list(self.scenes),
-                "static": dict(self.static), "shows": dict(self.shows)}
+                "static": dict(self.static), "shows": dict(self.shows),
+                "moments": dict(self.moments)}
 
     @classmethod
     def from_json(cls, d):
@@ -872,7 +941,8 @@ class CardClips:
                    dict(d.get("bank_of") or {}), d.get("note", ""),
                    list(d.get("unplayed") or ()), dict(d.get("sounds") or {}),
                    dict(d.get("twins") or {}), list(d.get("scenes") or ()),
-                   static=dict(d.get("static") or {}), shows=dict(d.get("shows") or {}))
+                   static=dict(d.get("static") or {}), shows=dict(d.get("shows") or {}),
+                   moments=dict(d.get("moments") or {}))
 
 
 def manifest_rows(project):
@@ -987,6 +1057,7 @@ def read_card(card, rows, cancel=None):
     out.sounds = _sounds(elf, names, fragments, out, ctx)
     out.static = _static(out, ctx)
     out.shows = _shows(out, ctx)
+    out.moments = _moments(elf, names)
     for name, v in own.items():                     # a bank's clip of the name comes first
         banks.setdefault(name, v)
     out.bank_of = {n: v for n, v in banks.items()}
@@ -1003,6 +1074,21 @@ def read_card(card, rows, cancel=None):
             os.replace(tmp, cache)
         except OSError:
             pass
+    return out
+
+
+def _moments(elf, names):
+    """PAD-1989: :attr:`CardClips.moments` of the game program *elf* (a moment whose shared
+    clip is in no bank of the card is left out)."""
+    from . import clip_moments as MO
+    out = {}
+    for key in MO.MOMENTS:
+        try:
+            site = MO.find(elf, key)
+        except (MO.MomentError, ValueError, struct.error):
+            continue
+        if site.names and site.names[0] in names:
+            out[MOMENT + key] = {"clip": site.names[0], "own": site.own}
     return out
 
 

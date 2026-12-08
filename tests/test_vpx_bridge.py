@@ -1832,6 +1832,22 @@ def test_rushs_right_return_lanes_match_their_inserts():
     assert lamps["I97"]["leds"] == [[8, 6]] and "OUTER" in lamps["I97"]["name"]
 
 
+def test_rushs_right_orbit_and_right_ramp_are_the_switches_the_game_counts():
+    # PAD-1993 (emulator, rush_le 1.19): a right orbit counts on RIGHT ORBIT
+    # 84, a right ramp on R RAMP ENTER 86 then RIGHT RAMP EXIT 81. The first
+    # map had the spinner lane LL4 on 84, the orbit LL5 on 81 and the ramp's
+    # own trigger LL7 on nothing, so neither shot ever counted
+    m = json.load(open(os.path.join(VPX, "rush_le.shadow.json"), encoding="utf-8"))
+    sw = {k: v["id"] for k, v in m["switches"].items() if k != "_"}
+    assert sw["Trigger7"] == 84 and sw["LL7"] == 81 and sw["RightRampTrigger"] == 86
+    assert [k for k, v in sw.items() if v in (81, 84)] == ["Trigger7", "LL7"]
+    assert "LL4" not in sw and "LL5" not in sw
+    assert {"LL4_Hit", "LL5_Hit"} <= set(m["quiet_subs"])
+    assert m["lamps"]["I107"]["name"] == "SHOOT ME RIGHT ORBIT"
+    assert m["lamps"]["I030"]["name"] == "SHOOT ME SPINNER"
+    assert any(r.get("old") == "Sub LL5_Hit : vpmTimer.PulseSw 1081 : End Sub" for r in m["repatch"])
+
+
 def test_rushs_time_machine_magnet_follows_its_coil():
     # PAD-925: the tribute has no magnet; the game's MAGNET (coil 9) found a
     # null callback. A trigger added on the time machine ramp finds the ball.

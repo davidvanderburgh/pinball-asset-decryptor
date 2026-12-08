@@ -306,3 +306,46 @@ def test_plan_file_readable_by_others(tmp_path):
     p = tmp_path / "padballs.json"
     ballpath.write_plan(str(p), {"t": 1, "balls": []})
     assert os.stat(p).st_mode & 0o044 == 0o044
+
+
+# ---------------------------------------------------------------------------- every title's drafts
+
+@pytest.mark.parametrize("sym,side", [
+    ("coil_right_flipper", "right"), ("coil_left_flipper", "left"), ("UP LEFT FLIP", "upper_left"),
+    ("coil_mid_r_flip", "middle_right"), ("coil_up_p/f_r_flip", "upper_right"),
+    ("coil_flipper_right_hold", "right"), ("coil_lower_flipper", None)])
+def test_flipper_side_reads_whole_words(sym, side):
+    # Jaws LE: RIGHT FLIPPER, MID R FLIP and UP P/F R FLIP are three bats, not one averaged
+    assert ballpath.flipper_side(sym) == side
+
+
+def test_find_flippers_keeps_each_bat_apart():
+    coils = {"coil_right_flipper": (194, 581), "coil_mid_r_flip": (258, 430),
+             "coil_up_p_f_r_flip": (101, 180), "coil_left_flipper": (100, 581)}
+    fl, _ = ballpath.find_flippers(coils, {})
+    assert fl == {"right": [194, 581], "middle_right": [258, 430], "upper_right": [101, 180],
+                  "left": [100, 581]}
+
+
+def test_a_saved_jjp_dump_names_its_switches_and_gets_the_cabinet_buttons():
+    # a title's saved devices.json says "name"; the live dump says "symbol"
+    dev = {"switches": [{"name": "dswitch_left_ramp", "x": 10, "y": 20},
+                        {"symbol": "dswitch_scoop", "x": 30, "y": 40},
+                        {"name": "dswitch_unplaced"}]}
+    places = ballpath.jjp_switch_places(dev)
+    assert places == {"dswitch_left_ramp": (10, 20), "dswitch_scoop": (30, 40)}
+    assert ballpath.jjp_buttons(places, dev) == {"left": "dswitch_l_flipper_lo",
+                                                 "right": "dswitch_r_flipper_lo"}
+
+
+def test_balldrive_names_a_route_switch_the_game_lacks(gz_tables):
+    routes, tb = gz_routes(gz_tables)
+    ids = dict(tb["ids"])
+    del ids["switch_godzilla_target"]
+    clock, feed, lines = Clock(), Feed(trough=6), []
+    feed.eject()
+    d = balldrive.Driver(routes, ids, feed=feed, log=lines.append, now=clock, sleep=clock.sleep)
+    d.pump(0.5)
+    for step in ("plunge", "settle", "shoot godzilla_target"):
+        assert d.step(step) == 0, (step, lines)
+    assert d.missing == {"switch_godzilla_target"} and d.presses > 0

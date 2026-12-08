@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "title": "jurassic_park_le",
+  "picture": [312, 710],
+  "px_per_inch": 15.407,
+  "flippers": {
+    "right": {"pivot": [194.0, 580.0], "tip": [153.2, 601.7], "up": [153.2, 558.3], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [100.0, 580.0], "tip": [140.8, 601.7], "up": [140.8, 558.3], "button": "switch_left_flipper_button"},
+    "upper_right": {"pivot": [249.0, 320.0], "tip": [205.6, 335.8], "up": [205.6, 304.2], "button": "switch_up_right_flipper_button"}
+  },
+  "places": {
+    "drain": [147.0, 626.4],
+    "trough": [254.0, 614.0],
+    "lane": [282.0, 609.0],
+    "lane_top": [282.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [139.3, 319.5], [81.5, 541.5]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit_enter", "switch_left_orbit_exit_opto", [209.0, 74.0], [212.5, 541.5]], "to": "right"},
+    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_enter_opto", "lift": 1.0}, {"at": "switch_left_ramp_exit_opto", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit_enter_opto", "switch_right_orbit_exit", [28.0, 117.0], [81.5, 541.5]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_exit", "lift": 6.0, "v": 40.0}, [212.5, 541.5]], "to": "right"}
+  }
+}

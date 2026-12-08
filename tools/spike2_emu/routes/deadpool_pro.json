@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "title": "deadpool_pro",
+  "picture": [329, 710],
+  "px_per_inch": 16.247,
+  "flippers": {
+    "right": {"pivot": [200.0, 575.0], "tip": [157.0, 597.9], "up": [157.0, 552.1], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [104.0, 575.0], "tip": [147.0, 597.9], "up": [147.0, 552.1], "button": "switch_left_flipper_button"}
+  },
+  "places": {
+    "drain": [152.0, 623.9],
+    "trough": [264.0, 603.0],
+    "lane": [292.0, 598.0],
+    "lane_top": [292.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [204.0, 21.3], [125.0, 28.4], [143.9, 319.5], [84.5, 534.4]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "inner_loop": {"from": "right", "v": 115, "path": [{"at": "switch_inner_loop", "lift": 6.0, "v": 40.0}, [84.5, 534.4]], "to": "left"},
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit", [291.0, 144.0], [219.5, 534.4]], "to": "right"},
+    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [84.5, 534.4]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [37.0, 134.0], [84.5, 534.4]], "to": "left"},
+    "top_left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_top_l_ramp_opto", "lift": 6.0, "v": 40.0}, [84.5, 534.4]], "to": "left"}
+  }
+}

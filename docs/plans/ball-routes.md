@@ -56,3 +56,18 @@ panel, a Record film button) build on this; neither is here, and neither is coll
   page filmed headless at the same time: the ball flies each route with its trail and the
   flipper bats lift. Film and before/after shots in `work/artifacts/PAD-1975`.
 * `tests/test_ball_routes.py`.
+
+## Every title (follow-up, same ticket)
+
+Drafts now ship for the 30 other Spike 2 titles that place their switches on the
+picture, and for Wonka. Three fixes came out of drafting them all:
+
+* Flipper sides are read as whole words, so Jaws LE's main, middle and upper
+  right bats stay three flippers instead of one averaged bat.
+* A title's saved JJP device dump names its switches "name", not "symbol"; the
+  draft reads both. The flipper buttons sit on the cabinet board, so a saved
+  dump falls back to `dswitch_l_flipper_lo` / `dswitch_r_flipper_lo`.
+* `balldrive.py` counts the presses it makes and fails, naming the switch, when
+  a route names a switch the game does not have (Godzilla LE calls Pro's Right
+  Spinner "Shield Ramp Spinner").
+

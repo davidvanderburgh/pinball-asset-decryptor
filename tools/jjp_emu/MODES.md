@@ -318,6 +318,14 @@ ball goes where its route says, every time.
 | JJP | `tools/jjp_emu/routes/<title>.json` (`Godfather.json`) | `JJP_ROUTES=<file>` |
 | Spike 2 | `tools/spike2_emu/routes/<game>.json` (`godzilla_pro.json`) | `PAD_ROUTES=<file>` |
 
+Every Spike 2 title whose tables place its switches on the playfield picture
+has a file, and so do Godfather and Wonka. Godfather and both Godzillas have
+been corrected by hand; the rest are drafts, so check a shot's path before you
+rely on it. A title whose tables place nothing (Aerosmith, Elvira, Foo
+Fighters, Guardians, Led Zeppelin, Mandalorian, Munsters, Rush, Sword of Rage,
+Turtles, Venom, and JJP's Guns N' Roses) has no playfield picture, so it has no
+routes.
+
 **A first draft, then fix it by eye.** `ballpath.py draft` writes a first file
 from what the tables know: where the switches and flipper coils are, and what
 the switches are called. `show` draws a file over the playfield picture, each
@@ -325,6 +333,7 @@ route in its own colour, so you can see where a path cuts across the table:
 
     python tools/spike2_emu/ballpath.py draft --devices jjp_devices.json --pf pf_image.png --title Godfather --out Godfather.json
     python tools/spike2_emu/ballpath.py draft --tables <rig>/dump/tables/godzilla_pro --title "Godzilla Pro" --out godzilla_pro.json
+    python tools/spike2_emu/ballpath.py draft --devices /var/tmp/jjp_dump/Wonka/devices.json --pf pf_image.png --title Wonka --out Wonka.json
     python tools/spike2_emu/ballpath.py show Godfather.json --devices jjp_devices.json --pf pf_image.png --out preview.png
 
 The draft gets the shape roughly right and the details wrong. Move the points

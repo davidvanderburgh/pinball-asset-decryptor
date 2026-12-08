@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "title": "james_bond_60th_le",
+  "picture": [202, 443],
+  "px_per_inch": 9.975,
+  "flippers": {
+    "left": {"pivot": [60.6, 350.0], "tip": [86.9, 364.0], "up": [86.9, 335.9], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [141.4, 350.0], "tip": [115.1, 364.0], "up": [115.1, 335.9], "button": "switch_right_flipper_button"}
+  },
+  "places": {
+    "drain": [101.0, 380.0],
+    "trough": [168.0, 381.0],
+    "lane": [183.0, 380.0],
+    "lane_top": [183.0, 44.3]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [125.2, 13.3], [76.8, 17.7], [96.0, 199.3], [48.6, 325.1]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "captive_ball": {"from": "left", "v": 90, "path": ["switch_captive_ball"], "to": "back"},
+    "left_loop": {"from": "right", "v": 115, "path": [{"at": "switch_left_loop", "lift": 6.0, "v": 40.0}, [48.6, 325.1]], "to": "left"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [19.0, 75.0], [48.6, 325.1]], "to": "left"},
+    "top_left_scoop": {"from": "right", "v": 90, "path": [{"at": "switch_top_left_scoop", "hold": {"max_s": 3}}, [48.6, 325.1]], "to": "left"},
+    "top_right_scoop": {"from": "left", "v": 90, "path": [{"at": "switch_top_right_scoop", "hold": {"max_s": 3}}, [153.4, 325.1]], "to": "right"}
+  }
+}

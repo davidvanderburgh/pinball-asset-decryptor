@@ -787,6 +787,21 @@ def _stem(sym):
         s = t
 
 
+def flipper_side(sym):
+    """left, right, upper_left, middle_right, ... from a flipper coil's words, read whole:
+    Jaws LE has RIGHT FLIPPER, MID R FLIP and UP P/F R FLIP, three bats, not one."""
+    w = [t for t in re.split(r"[_/\s]+", sym.lower()) if t]
+    side = ("left" if any(t in ("l", "left", "lt") for t in w) else
+            "right" if any(t in ("r", "right", "rt") for t in w) else None)
+    if side is None:
+        return None
+    if any(t in ("u", "up", "upper", "top") for t in w):
+        return "upper_" + side
+    if any(t in ("mid", "middle", "m") for t in w):
+        return "middle_" + side
+    return side
+
+
 def find_flippers(coils, buttons):
     """Flippers from their coils' places (power and hold, the mean of the pair), the bat drawn
     from there toward the middle and down: a draft to correct by hand."""
@@ -795,10 +810,7 @@ def find_flippers(coils, buttons):
         cl = c.lower()
         if "flip" not in cl or pos is None:         # "UP LEFT FLIP" on Godzilla
             continue
-        side = ("upper_left" if re.search(r"(upper|up|u)_?l(eft)?_", cl) else
-                "upper_right" if re.search(r"(upper|up|u)_?r(ight)?_", cl) else
-                "left" if re.search(r"(^|_)l(eft)?_", cl) else
-                "right" if re.search(r"(^|_)r(ight)?_", cl) else None)
+        side = flipper_side(cl)
         if side:
             out.setdefault(side, []).append(pos)
     fl = {}
@@ -823,7 +835,7 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
     L = 3.0 * ppi                                  # a flipper bat, 3 inches
     flippers = {}
     for side, (x, y) in fl_pos.items():
-        if side in ("left", "upper_left"):
+        if side.endswith("left"):
             ang = math.radians(28 if side == "left" else 20)
             tip = [x + L * math.cos(ang), y + L * math.sin(ang)]
             up = [x + L * math.cos(-ang), y + L * math.sin(-ang)]
@@ -833,8 +845,10 @@ def draft(switches, coils, size, ppi, shots=(), title="", buttons=None, lane=Non
             up = [x - L * math.cos(-ang), y + L * math.sin(-ang)]
         f = {"pivot": [round(x, 1), round(y, 1)], "tip": [round(tip[0], 1), round(tip[1], 1)],
              "up": [round(up[0], 1), round(up[1], 1)]}
-        if buttons.get(side):
-            f["button"] = buttons[side]
+        # an upper or middle bat with no button of its own fires with the main one on its side
+        btn = buttons.get(side) or buttons.get(side.split("_")[-1])
+        if btn:
+            f["button"] = btn
         flippers[side] = f
     if "left" not in flippers or "right" not in flippers:   # no flipper coils placed: the bottom middle
         y = H * 0.79
@@ -1060,8 +1074,8 @@ def main(argv=None):
         size = Image.open(args.pf).size
         cal = (dev.get("calibration") or {}).get("x") or {}
         ppi = float(cal.get("scale") or size[0] / float((dev.get("playfield_inches") or {}).get("width") or 20.25))
-        coils = {c["symbol"]: (c["x"], c["y"]) for c in dev.get("coils") or []
-                 if c.get("symbol") and c.get("x") is not None}
+        coils = {_dsym(c): (c["x"], c["y"]) for c in dev.get("coils") or []
+                 if _dsym(c) and c.get("x") is not None}
         data = draft(sws, coils, size, ppi, shots=args.shots, title=args.title,
                      buttons=jjp_buttons(sws, dev), lane=jjp_lane(sws), trough=jjp_trough_exit(sws))
         with open(args.out, "w") as f:
@@ -1134,18 +1148,24 @@ def spike2_tables(tdir):
 
 
 # ---------------------------------------------------------------------------- JJP's tables
+def _dsym(d):
+    """A JJP device's symbol: the live dump (swdump.py) says "symbol", a title's saved
+    devices.json (jjpdevices.py) says "name"."""
+    return d.get("symbol") or d.get("name") or ""
+
+
 def jjp_switch_places(devices):
     """{symbol: (x, y)} for every switch the JJP device tables place on the picture."""
     out = {}
     for s in devices.get("switches") or []:
-        if s.get("symbol") and s.get("x") is not None and s.get("y") is not None:
-            out.setdefault(s["symbol"], (s["x"], s["y"]))
+        if _dsym(s) and s.get("x") is not None and s.get("y") is not None:
+            out.setdefault(_dsym(s), (s["x"], s["y"]))
     return out
 
 
 def jjp_buttons(places, devices):
     out = {}
-    names = [s.get("symbol") or "" for s in devices.get("switches") or []]
+    names = [_dsym(s) for s in devices.get("switches") or []]
     for side, pats in (("left", (r"^dswitch_l(eft)?_flipper(_lo)?$", r"^dswitch_l(eft)?_flipper")),
                        ("right", (r"^dswitch_r(ight)?_flipper(_lo)?$", r"^dswitch_r(ight)?_flipper"))):
         for p in pats:
@@ -1153,6 +1173,10 @@ def jjp_buttons(places, devices):
             if hit:
                 out[side] = sorted(hit, key=len)[0]
                 break
+    # the buttons are on the cabinet board, the same two on every JJP title, and a title's saved
+    # devices.json (jjpdevices.py) holds the playfield's switches only
+    for side, sym in (("left", "dswitch_l_flipper_lo"), ("right", "dswitch_r_flipper_lo")):
+        out.setdefault(side, sym)
     return out
 
 
@@ -1218,11 +1242,11 @@ def jjp_table(devices, shm, feeder, board, log=None, watch_only=False, path=None
     routes = Routes.load(path, jjp_switch_places(devices))
     keys, coils, seen = {}, {}, {}
     for s in devices.get("switches") or []:
-        if s.get("symbol") and s.get("frame_byte") is not None and s.get("frame_bit"):
-            keys.setdefault(s["symbol"].lower(), (s["frame_byte"], s["frame_bit"]))
+        if _dsym(s) and s.get("frame_byte") is not None and s.get("frame_bit"):
+            keys.setdefault(_dsym(s).lower(), (s["frame_byte"], s["frame_bit"]))
     for c in devices.get("coils") or []:
-        if c.get("symbol") and c.get("frame_byte") is not None and c.get("frame_bit"):
-            coils[c["symbol"].lower()] = (c["frame_byte"], c["frame_bit"])
+        if _dsym(c) and c.get("frame_byte") is not None and c.get("frame_bit"):
+            coils[_dsym(c).lower()] = (c["frame_byte"], c["frame_bit"])
 
     def press(sym, on):
         k = keys.get((sym or "").lower())

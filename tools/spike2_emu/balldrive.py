@@ -86,6 +86,8 @@ class Driver:
         self.plan_path = plan
         self._taken = set()
         self.feed = feed
+        self.missing = set()         # route switches this game has no id for
+        self.presses = 0
         self.table = ballpath.Table(routes, press=self.press, feed=feed, now=now,
                                     log=lambda s: log("ball: " + s))
         self.table.path = plan
@@ -93,7 +95,10 @@ class Driver:
     def press(self, sym, on):
         sid = self.ids.get(sym)
         if sid is None:
+            self.missing.add(sym)
             return
+        if on:
+            self.presses += 1
         if self.m is None:
             return
         if sid not in self._taken:
@@ -240,6 +245,10 @@ def main(argv=None):
                 print("> " + ln.strip(), flush=True)
                 rc |= drv.step(ln.strip())
         drv.settle()
+        print("ball: %d switch presses" % drv.presses)
+        if drv.missing:
+            print("ball: no switch of that name in this game: %s" % ", ".join(sorted(drv.missing)))
+            rc |= 1
     finally:
         for sid in drv._taken:
             padsw.set_held(m, sid, 0)

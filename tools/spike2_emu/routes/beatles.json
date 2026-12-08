@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "title": "beatles",
+  "picture": [336, 710],
+  "px_per_inch": 16.593,
+  "flippers": {
+    "left": {"pivot": [100.8, 560.9], "tip": [144.6, 584.3], "up": [144.6, 537.5], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [235.2, 560.9], "tip": [191.4, 584.3], "up": [191.4, 537.5], "button": "switch_right_flipper_button"}
+  },
+  "places": {
+    "drain": [168.0, 610.8],
+    "trough": [272.0, 606.0],
+    "lane": [297.0, 602.0],
+    "lane_top": [297.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [208.3, 21.3], [127.7, 28.4], [159.7, 319.5], [80.9, 519.4]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit_opto", [238.0, 101.0], [255.1, 519.4]], "to": "right"},
+    "left_orbit_target": {"from": "right", "v": 110, "path": ["switch_left_orbit_target", [264.0, 204.0], [255.1, 519.4]], "to": "right"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit_opto", [66.0, 131.0], [80.9, 519.4]], "to": "left"},
+    "right_orbit_target": {"from": "left", "v": 110, "path": ["switch_right_orbit_target", [82.0, 272.0], [80.9, 519.4]], "to": "left"},
+    "spinner_right_orbit": {"from": "left", "v": 110, "path": ["switch_spinner_right_orbit", [64.0, 296.0], [80.9, 519.4]], "to": "left"}
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "title": "king_kong_le",
+  "picture": [312, 710],
+  "px_per_inch": 15.407,
+  "flippers": {
+    "left": {"pivot": [93.6, 560.9], "tip": [134.3, 582.6], "up": [134.3, 539.2], "button": "switch_left_flipper_button"},
+    "right": {"pivot": [218.4, 560.9], "tip": [177.7, 582.6], "up": [177.7, 539.2], "button": "switch_right_flipper_button"}
+  },
+  "places": {
+    "drain": [156.0, 607.3],
+    "trough": [247.0, 610.0],
+    "lane": [283.0, 608.0],
+    "lane_top": [283.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [148.3, 319.5], "~switch_left_inlane_inner"],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "biplane_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_biplane_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "center_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_center_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "kong_cave_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_kong_cave_vuk", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
+    "kong_gong_vuk": {"from": "left", "v": 90, "path": [{"at": "switch_kong_gong_vuk_opto", "hold": {"max_s": 3}}, "~switch_right_inlane"], "to": "right"},
+    "left_orbit_entrance": {"from": "right", "v": 110, "path": ["switch_left_orbit_entrance_opto", [257.0, 73.0], "~switch_right_inlane"], "to": "right"},
+    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_made_opto", "lift": 6.0, "v": 40.0}, "~switch_left_inlane_inner"], "to": "left"},
+    "right_orbit": {"from": "left", "v": 110, "path": ["switch_right_orbit", [30.0, 99.0], "~switch_left_inlane_inner"], "to": "left"}
+  }
+}

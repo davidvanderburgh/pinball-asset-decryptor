@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "title": "iron_maiden_le",
+  "picture": [312, 710],
+  "px_per_inch": 15.407,
+  "flippers": {
+    "right": {"pivot": [194.0, 580.0], "tip": [153.2, 601.7], "up": [153.2, 558.3], "button": "switch_right_flipper_button"},
+    "left": {"pivot": [100.0, 580.0], "tip": [140.8, 601.7], "up": [140.8, 558.3], "button": "switch_left_flipper_button"},
+    "upper_left": {"pivot": [107.0, 225.0], "tip": [150.4, 240.8], "up": [150.4, 209.2], "button": "switch_up_l_flipper_button"},
+    "upper_right": {"pivot": [271.0, 342.0], "tip": [227.6, 357.8], "up": [227.6, 326.2], "button": "switch_up_r_flipper_button"}
+  },
+  "places": {
+    "drain": [147.0, 626.4],
+    "trough": [257.0, 610.0],
+    "lane": [281.0, 607.0],
+    "lane_top": [281.0, 71.0]
+  },
+  "eject": {
+    "path": ["@trough", "@lane"],
+    "v": 40
+  },
+  "plunge": {
+    "path": ["@lane", "@lane_top", [193.4, 21.3], [118.6, 28.4], [139.3, 319.5], [81.5, 541.5]],
+    "v": 160,
+    "to": "left"
+  },
+  "drain": {
+    "path": ["@drain", "@trough"]
+  },
+  "routes": {
+    "captive_ball_hit": {"from": "any", "v": 90, "path": ["switch_captive_ball_hit"], "to": "back"},
+    "left_orbit": {"from": "right", "v": 110, "path": ["switch_left_orbit_opto", [239.0, 188.0], [212.5, 541.5]], "to": "right"},
+    "left_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_left_ramp_opto", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "load_ramp": {"from": "right", "v": 115, "path": [{"at": "switch_load_ramp", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "mini_loop_rollunder": {"from": "left", "v": 115, "path": [{"at": "switch_mini_loop_rollunder", "lift": 6.0, "v": 40.0}, [212.5, 541.5]], "to": "right"},
+    "mini_loop_target": {"from": "left", "v": 115, "path": [{"at": "switch_mini_loop_target", "lift": 6.0, "v": 40.0}, [212.5, 541.5]], "to": "right"},
+    "orbit_detect": {"from": "left", "v": 110, "path": ["switch_orbit_detect_opto", [51.0, 109.0], [81.5, 541.5]], "to": "left"},
+    "ramp_motor_cpu_unload": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_motor_cpu_unload", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "ramp_motor_flat": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_motor_flat", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "ramp_motor_load": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_motor_load", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "ramp_motor_unload": {"from": "right", "v": 115, "path": [{"at": "switch_ramp_motor_unload", "lift": 6.0, "v": 40.0}, [81.5, 541.5]], "to": "left"},
+    "right_ramp": {"from": "left", "v": 115, "path": [{"at": "switch_right_ramp_opto", "lift": 6.0, "v": 40.0}, [212.5, 541.5]], "to": "right"}
+  }
+}

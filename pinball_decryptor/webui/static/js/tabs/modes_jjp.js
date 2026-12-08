@@ -196,6 +196,7 @@ function BallCoil({ k, kind, value, j }) {
   if (kind === "hold_on") return html`<${HoldOn} k=${k} value=${value} names=${names} />`;
   if (kind === "multiball_on") return html`<${MultiballOn} k=${k} value=${value} names=${names} />`;
   if (kind === "game_sounds") return html`<${GameSounds} k=${k} value=${value} />`;
+  if (kind === "music_duck") return html`<${MusicDuck} k=${k} value=${value} />`;
   return null;
 }
 // multiball_on (PAD-1971): switches of its own, or code (its code serves the balls with jm_multiball)
@@ -228,6 +229,20 @@ function GameSounds({ k, value }) {
       <input type="checkbox" checked=${on.has(w)} onChange=${() => flip(w)} />${label}</label>`)}
   </div>`;
 }
+// music_duck (PAD-1982): game | light | none | a percent 0-100
+function MusicDuck({ k, value }) {
+  const v = (value || "").trim();
+  const [pickPct, setPickPct] = useState(false);
+  const how = !v ? (pickPct ? "pct" : "") : (v === "game" || v === "light" || v === "none" ? v : "pct");
+  const choose = (c) => { setPickPct(c === "pct"); if (c !== "pct") set(k, c); };
+  return html`<div class="row nw jjpm-parts" ...${tip("How far the game's music dips while a callout or fanfare plays. The game's own dip is the default.")}>
+    <${Select} sm value=${how} onChange=${choose}
+      options=${[{ value: "", label: "(default: the game's own dip)" }, { value: "game", label: "the game's own dip" },
+                 { value: "light", label: "a small dip" }, { value: "none", label: "no dip" }, { value: "pct", label: "a set amount" }]} />
+    ${how === "pct" ? html`<${Field} sm value=${/^\d+$/.test(v) ? v : ""} width=${90} type="number" inputCls="num" placeholder="0-100 %"
+        onChange=${() => {}} onCommit=${(n) => set(k, String(Math.max(0, Math.min(100, parseInt(n, 10) || 0))))} />` : null}
+  </div>`;
+}
 // coil_hold_on: shots | start | switches; "switches of its own" stays picked while none is chosen yet
 function HoldOn({ k, value, names }) {
   const [pickSw, setPickSw] = useState(false);
@@ -244,7 +259,7 @@ function HoldOn({ k, value, names }) {
     ${how === "switches" ? html`<${NamePick} k=${k} value=${value} names=${names.switches} multi title="The game's switches" />` : null}
   </div>`;
 }
-const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on", "multiball_on", "game_sounds"]);
+const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "coil_hold", "hold_on", "multiball_on", "game_sounds", "music_duck"]);
 // PAD-1508: keys given on several lines (one rule a line), and what a line looks like
 const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
   screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",

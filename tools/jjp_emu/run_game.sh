@@ -96,6 +96,31 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     # proof runs only: log what a lamp_pattern puts (PAD-1508)
     [ -n "${JJP_MODS_TRACE_LAMPS:-}" ] && MODS_ENV="$MODS_ENV; export JJP_MODS_TRACE_LAMPS=1"
 fi
+# PAD-1985: the model the game comes up as, whatever the key says: JJP_MODEL =
+# se | le | ce.  A lent key is one model's (David's Godfather key is an LE's),
+# and an LE leaves a Collector's Edition's cabinet border and topper "Not Used".
+# The mode runtime answers the game's model question (jjpmodes.c,
+# model_override), so a run without modes preloads it with none: it then only
+# logs the game's events.  An image with modes of its own keeps its own runtime
+# and is handed JJP_MODEL.
+if [ -n "${JJP_MODEL:-}" ]; then
+    case "$JJP_MODEL" in
+        se|le|ce|SE|LE|CE|1|2|3) ;;
+        *) echo "run_game.sh: JJP_MODEL=$JJP_MODEL is not se, le or ce" >&2; exit 5 ;;
+    esac
+    if [ -z "$MODS_ENV" ] && [ ! -r "$JJP_JAIL$JJPEDIR/scripts/padmodes.sh" ]; then
+        MODEL_SO=${JJP_MODEL_SO:-$JJP_BASE/jjpmodes_model.so}
+        if [ ! -s "$MODEL_SO" ] || [ "$HERE/jjpmodes.c" -nt "$MODEL_SO" ]; then
+            JJP_MODS_SO="$MODEL_SO" bash "$HERE/buildmods.sh" >/dev/null \
+                || { echo "run_game.sh: JJP_MODEL=$JJP_MODEL needs the mode runtime, and buildmods.sh failed" >&2; exit 5; }
+        fi
+        rm -rf "$JJP_JAIL/tmp/padmodes"; mkdir -p "$JJP_JAIL/tmp/padmodes/modes"
+        cp -f "$MODEL_SO" "$JJP_JAIL/tmp/padmodes/jjpmodes.so"
+        MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
+    fi
+    MODS_ENV="${MODS_ENV:+$MODS_ENV; }export JJP_MODEL='$JJP_MODEL'"
+    echo "[rig] model: JJP_MODEL=$JJP_MODEL"
+fi
 rm -f "$JJP_JAIL/jjpe/temp/jjpmodes.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log" "$JJP_JAIL/jjpe/temp/pad_input_trace.log.1"
 
 # PAD-1805: a replay of a machine's game boots with that machine's settings, audits

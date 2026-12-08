@@ -262,31 +262,7 @@ class App:
         self.art = pf_png if pf_png and os.path.isfile(pf_png) else None
         self.size = png_size(self.art) if self.art else None
         self.field = bool(self.size)
-        cx = self.calib.get("x") if self.calib.get("ok") else None
-        cy = self.calib.get("y") if self.calib.get("ok") else None
-        self.lamps = []                 # every lamp the LED pages can light
-        self.on_pf = []                 # indexes into self.lamps drawn on the photo
-        self.cab = {}                   # section -> [indexes]
-        for l in devices.get("lamps") or []:
-            l = dict(l)
-            sym = l.get("symbol") or l.get("name") or ""
-            group = cab_group(sym)
-            i = len(self.lamps)
-            if group and UNUSED_LAMP.search(sym):
-                continue                # a placeholder (Godfather's lp_cab_unused_N): no light on the machine
-            if group:
-                self.lamps.append(l)
-                self.cab.setdefault(group, []).append(i)
-                continue
-            if not l.get("placed") or not cx or not cy or not self.field:
-                continue
-            l["px"] = int(round(cx["scale"] * l["x_in"] + cx["offset"]))
-            l["py"] = int(round(cy["scale"] * l["y_in"] + cy["offset"]))
-            if not (0 <= l["px"] < self.size[0] and 0 <= l["py"] < self.size[1]):
-                continue
-            self.lamps.append(l)
-            self.on_pf.append(i)
-        self.lamp_r = round(max(3.0, min(7.0, 0.3 * cx["scale"])), 1) if cx else 5.5
+        self._build_lamps(devices)
         self._led_pages = {}
         self._led_buf = b""
         self.coils = jjpsw.drawable_coils(devices.get("coils"))
@@ -619,7 +595,10 @@ class App:
         labels = {name: label for name, label, _p in CAB_GROUPS}
 
         def by_x(ids):
-            return sorted(ids, key=lambda i: (self.lamps[i].get("x_in") or 0, i))
+            # a strip in its own order first (a Collector's Edition Godfather's
+            # topper front strip), then the single lights, left to right
+            return sorted(ids, key=lambda i: ("_strip_" not in (self.lamps[i].get("symbol") or ""),
+                                              self.lamps[i].get("x_in") or 0, i))
 
         def bottom_up(ids):
             return sorted(ids, key=lambda i: (-(self.lamps[i].get("y_in") or 0), i))
@@ -1073,6 +1052,49 @@ class App:
             self._auto_tick()
             return self.frame()
 
+    def _build_lamps(self, devices):
+        """Which lamps the page draws: on the photo, or in the cabinet column.
+
+        A name the game keeps as a placeholder ("Not Used": on a Limited
+        Edition Godfather, the Collector's Edition cabinet border and topper
+        strip) has no light behind it and is left off (PAD-1973).  The names
+        are the RUNNING model's: they change while the game comes up, so a
+        newer read of the tables rebuilds this (PAD-1985, watch_devices)."""
+        self.calib = devices.get("calibration") or self.calib
+        cx = self.calib.get("x") if self.calib.get("ok") else None
+        cy = self.calib.get("y") if self.calib.get("ok") else None
+        self.lamps = []                 # every lamp the LED pages can light
+        self.on_pf = []                 # indexes into self.lamps drawn on the photo
+        self.cab = {}                   # section -> [indexes]
+        self._lamp_names = self.lamp_names(devices)
+        for l in devices.get("lamps") or []:
+            l = dict(l)
+            sym = l.get("symbol") or l.get("name") or ""
+            group = cab_group(sym)
+            if group and UNUSED_LAMP.search(sym):
+                continue                # a placeholder (Godfather's lp_cab_unused_N): no light on the machine
+            i = len(self.lamps)
+            if group:
+                self.lamps.append(l)
+                self.cab.setdefault(group, []).append(i)
+                continue
+            if not l.get("placed") or not cx or not cy or not self.field:
+                continue
+            l["px"] = int(round(cx["scale"] * l["x_in"] + cx["offset"]))
+            l["py"] = int(round(cy["scale"] * l["y_in"] + cy["offset"]))
+            if not (0 <= l["px"] < self.size[0] and 0 <= l["py"] < self.size[1]):
+                continue
+            self.lamps.append(l)
+            self.on_pf.append(i)
+        self.lamp_r = round(max(3.0, min(7.0, 0.3 * cx["scale"])), 1) if cx else 5.5
+
+    @staticmethod
+    def lamp_names(devices):
+        """The lamps a read of the tables has, by name: what tells a read of a
+        different model (or a half-made one) from a read with new channels."""
+        return frozenset((l.get("symbol") or l.get("name") or "")
+                         for l in devices.get("lamps") or [])
+
     #: Fields a lamp record takes from its LED channel.
     ADDRESS_KEYS = ("channel", "board", "unit", "page", "page_id", "triplet",
                     "byte", "colour", "colour_bytes", "address")
@@ -1118,6 +1140,17 @@ class App:
         except (OSError, ValueError):
             return False
         with self.lock:
+            names = getattr(self, "_lamp_names", None)
+            if names is not None and App.lamp_names(devices) != names:
+                # PAD-1985: the game renamed its lamps since the page was made
+                # (Godfather fits its model's lights a while after its tables
+                # are first readable): draw the lamps this read has
+                self._build_lamps(devices)
+                for k in ("fx", "cab"):
+                    self._sent.pop(k, None)
+                if self.host:
+                    self.host.publish("layout")
+                return True
             return bool(self.refresh_channels(devices))
 
     def led_loop(self):

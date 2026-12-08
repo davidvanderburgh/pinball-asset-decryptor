@@ -1,0 +1,155 @@
+"""PAD-1985: Godfather's Collector's Edition cabinet border and topper.
+
+David, watching the film of Kiss the Ring: "why aren't the longer rails
+lighting up at all? ... are those the under cabinet or back cabinet leds like
+on a CE?"  A JJP game takes its model from the Sentinel key
+(dongle_get_game_model: 1 Standard, 2 Limited, 3 Collector's); the lent
+Godfather key is an LE's, so the CE's 226 cabinet LEDs and its topper strip
+came up "Not Used".  JJP_MODEL=ce answers for the key, and the playfield page
+draws the lamps of the model that is running, also when the game renames them
+after the page was made.
+"""
+import json
+import os
+import re
+import struct
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JJP = os.path.join(ROOT, "tools", "jjp_emu")
+SPIKE = os.path.join(ROOT, "tools", "spike2_emu")
+for p in (JJP, SPIKE, os.path.dirname(os.path.abspath(__file__))):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+
+def _src(name):
+    with open(os.path.join(JJP, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class Host:
+    def __init__(self):
+        self.said = []
+
+    def publish(self, kind, *a):
+        self.said.append(kind)
+
+
+def png(tmp_path, w=334, h=768):
+    p = tmp_path / "pf.png"
+    p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", w, h)
+                  + b"\x08\x06\x00\x00\x00" + b"\x00" * 4)
+    return str(p)
+
+
+def lamp(sym, name, x, y):
+    return {"symbol": sym, "name": name, "placed": bool(x or y), "x_in": x, "y_in": y}
+
+
+RAILS = [lamp("lp_l_rail_%02d" % i, "Left Hotrail", 0.25, i) for i in (1, 2)] + \
+        [lamp("lp_r_rail_%02d" % i, "Right Hotrail", 19.875, i) for i in (1, 2)]
+# a Limited Edition: the CE lights are placeholders, the LE topper spot is fitted
+LE = RAILS + [lamp("lp_cab_unused_%d" % i, "Not Used", 0, 0) for i in (1, 2, 3, 4)] + \
+    [lamp("lp_le_topper_spot", "LE Topper Spot", 10, -36.7),
+     lamp("lp_topper_unused_5", "Not Used", 0, 0)]
+# a Collector's Edition: underlights along the cabinet, backers up the backbox
+CE = RAILS + [lamp("lp_cab_01", "Left Bottomer #1 (back)", 0.25, 3.0),
+              lamp("lp_cab_02", "Left Bottomer #2", 0.25, 3.6),
+              lamp("lp_cab_295", "Left Backer #1 (top)", 0.25, -30.0),
+              lamp("lp_cab_148", "Right Bottomer #1 (back)", 20.0, 3.0),
+              lamp("lp_cab_442", "Right Backer #1 (top)", 20.0, -30.0),
+              lamp("lp_topper_spot_left", "Topper Spot Left", 4.0, -36.7),
+              lamp("lp_topper_front_strip_02", "Topper front strip 02", 1.5, -36.7),
+              lamp("lp_topper_front_strip_01", "Topper front strip 01 (left)", 1.0, -36.7),
+              lamp("lp_topper_unused_287", "Not Used", 0, 0)]
+
+
+def devices(lamps):
+    return {"title": "Godfather", "switches": [], "coils": [], "lamps": lamps,
+            "calibration": {"ok": True, "x": {"scale": 10.0, "offset": 0.0},
+                            "y": {"scale": 10.0, "offset": 0.0}}}
+
+
+def page(tmp_path, lamps):
+    jjppf = pytest.importorskip("jjppf")
+    from test_jjp_web_playfield import FakeShm, Clock
+    path = tmp_path / "devices.json"
+    path.write_text(json.dumps(devices(lamps)))
+    a = jjppf.App(devices(lamps), FakeShm(), pf_png=png(tmp_path), clock=Clock())
+    a.devices_path = str(path)
+    a.host = Host()
+    assert a.watch_devices() is False           # the first look only remembers the file
+    return a, path
+
+
+def reread(app, path, lamps, when):
+    path.write_text(json.dumps(devices(lamps)))
+    os.utime(path, (when, when))
+    return app.watch_devices()
+
+
+def panel(app):
+    spec = app._cab_spec() or {"sections": []}
+    secs = {s["key"]: s for s in spec["sections"]}
+    names = lambda ids: [app.lamps[int(i)]["symbol"] for i in ids]
+    return {"bars": [names(b) for b in secs.get("sides", {}).get("bars", [])],
+            "topper": names(secs.get("topper", {}).get("row", []))}
+
+
+def test_an_le_shows_its_rails_and_its_own_topper_only(tmp_path):
+    a, _ = page(tmp_path, LE)
+    p = panel(a)
+    assert len(p["bars"]) == 2 and all("rail" in s for b in p["bars"] for s in b)
+    assert p["topper"] == ["lp_le_topper_spot"]
+
+
+def test_a_ce_shows_four_bars_and_the_topper_strip_first(tmp_path):
+    a, _ = page(tmp_path, CE)
+    p = panel(a)
+    left_out, left_rail, right_rail, right_out = p["bars"]
+    # bottom to top: the cabinet's underlight front to back, then the backbox
+    assert left_out == ["lp_cab_02", "lp_cab_01", "lp_cab_295"]
+    assert right_out == ["lp_cab_148", "lp_cab_442"]
+    assert all("rail" in s for s in left_rail + right_rail)
+    assert p["topper"] == ["lp_topper_front_strip_01", "lp_topper_front_strip_02", "lp_topper_spot_left"]
+
+
+def test_lamps_renamed_after_the_page_came_up_leave_the_panel(tmp_path):
+    """The filmed bug: the first read had the binary's own lp_cab_NN names, the
+    LE game renamed them "Not Used" a while later, and the page kept all four
+    columns and 47 topper lights for the whole film."""
+    a, path = page(tmp_path, CE)
+    assert len(panel(a)["bars"]) == 4
+    assert reread(a, path, LE, 2e9) is True
+    p = panel(a)
+    assert len(p["bars"]) == 2 and p["topper"] == ["lp_le_topper_spot"]
+    assert a.host.said == ["layout"]            # the browser draws the new panel
+
+
+def test_new_channels_alone_do_not_redraw_the_page(tmp_path):
+    a, path = page(tmp_path, LE)
+    wired = [dict(l, channel=1700 + i) for i, l in enumerate(LE)]
+    assert reread(a, path, wired, 2e9) is True
+    assert a.host.said == []                    # same lamps: only their channels moved
+    assert a.lamps[0]["channel"] == 1700
+
+
+def test_run_game_hands_the_model_to_the_game():
+    sh = _src("run_game.sh")
+    assert re.search(r"se\|le\|ce\|SE\|LE\|CE\|1\|2\|3\) ;;", sh)
+    assert "export JJP_MODEL='$JJP_MODEL'" in sh
+    # with no modes, the runtime is preloaded for the model alone
+    assert 'JJP_MODS_SO="$MODEL_SO" bash "$HERE/buildmods.sh"' in sh
+
+
+def test_the_runtime_answers_the_model_before_the_game_asks():
+    c = _src("jjpmodes.c")
+    init = c[c.index("static void jjpmodes_init(void)"):]
+    assert init.index("model_override();") < init.index("pthread_create")
+    assert "_Z21dongle_get_game_modelv" in c
+    assert "{ 0xb8, (unsigned char)m, 0, 0, 0, 0xc3 }" in c       # mov eax, m; ret
+    for word, m in (("se", 1), ("le", 2), ("ce", 3)):
+        assert re.search(r'strcasecmp\(v, "%s"\).*return %d;' % (word, m), c)

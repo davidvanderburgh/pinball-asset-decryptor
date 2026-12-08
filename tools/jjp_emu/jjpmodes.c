@@ -6738,11 +6738,51 @@ static void crashes_guard(void)
     }
 }
 
+/* PAD-1985: which model the game comes up as.  A JJP game asks its Sentinel key
+ * (dongle_get_game_model: 1 Standard, 2 Limited, 3 Collector's Edition) and
+ * fits that model's lights: on an LE, Godfather's 226 cabinet border LEDs and its
+ * topper strip are "Not Used".  JJP_MODEL = se | le | ce (or 1-3) answers for the
+ * key.  The function is still the envelope's 5-byte call into its decryptor at
+ * this point (nothing has called it yet), so writing "mov eax, N; ret" over it
+ * means the decryptor never runs for it and every caller gets N. */
+static int model_of(const char *v)
+{
+    if (!v || !*v) return 0;
+    if (!strcasecmp(v, "se") || !strcasecmp(v, "standard") || !strcmp(v, "1")) return 1;
+    if (!strcasecmp(v, "le") || !strcasecmp(v, "limited") || !strcmp(v, "2")) return 2;
+    if (!strcasecmp(v, "ce") || !strcasecmp(v, "collectors") || !strcmp(v, "3")) return 3;
+    return -1;
+}
+
+static void model_override(void)
+{
+    const char *v = getenv("JJP_MODEL");
+    int m = model_of(v);
+    if (!m) return;
+    static const char *names[] = { "", "Standard", "Limited", "Collector's" };
+    if (m < 0) { lg("JJP_MODEL=%s is not se, le or ce; the game takes its model from the key", v); return; }
+    unsigned char *f = sym("_Z21dongle_get_game_modelv");
+    if (!f) { lg("JJP_MODEL=%s: this game has no dongle_get_game_model; it takes its model from the key", v); return; }
+    unsigned char stub[6] = { 0xb8, (unsigned char)m, 0, 0, 0, 0xc3 };      /* mov eax, m; ret */
+    uintptr_t page = (uintptr_t)f & ~(uintptr_t)4095;
+    size_t span = ((uintptr_t)f + sizeof stub > page + 4096) ? 8192 : 4096;
+    int prot = page_prot((uintptr_t)f);
+    if (!(prot & PROT_WRITE) && mprotect((void *)page, span, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        lg("JJP_MODEL=%s: could not write the game's code; it takes its model from the key", v);
+        return;
+    }
+    memcpy(f, stub, sizeof stub);
+    __builtin___clear_cache((char *)f, (char *)f + sizeof stub);
+    if (!(prot & PROT_WRITE)) mprotect((void *)page, span, prot ? prot : PROT_READ | PROT_EXEC);
+    lg("model: %s Edition (JJP_MODEL=%s), whatever the key says", names[m], v);
+}
+
 __attribute__((constructor)) static void jjpmodes_init(void)
 {
     /* LD_PRELOAD rides into every child the game starts (its shell scripts,
      * aplay, ...).  Only the game exports the engine; stay silent elsewhere. */
     if (!dlsym(RTLD_DEFAULT, "_Z14jjpe_state_getv")) return;
+    model_override();
     const char *d = getenv("JJP_MODS_DIR");
     if (d && *d) snprintf(moddir, sizeof moddir, "%s", d);
     else {

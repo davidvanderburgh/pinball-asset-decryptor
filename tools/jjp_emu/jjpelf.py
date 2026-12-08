@@ -71,6 +71,7 @@ class GameElf:
 
         self.syms = {}       # name -> (addr, size)
         self.by_addr = {}    # addr -> name (first wins)
+        self.funcs = set()   # names of STT_FUNC symbols (PAD-1991)
         for i in range(nchain):
             o = so + i * syment
             nm, _info, _other, _shndx, value, size = struct.unpack_from('<IBBHQQ', d, o)
@@ -79,6 +80,8 @@ class GameElf:
             end = d.index(b'\0', st + nm)
             name = d[st + nm:end].decode('latin1')
             self.syms[name] = (value, size)
+            if _info & 0xf == 2:
+                self.funcs.add(name)
             if value:
                 self.by_addr.setdefault(value, name)
 

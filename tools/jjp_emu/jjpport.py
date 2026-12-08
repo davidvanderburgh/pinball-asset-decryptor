@@ -313,7 +313,41 @@ def hold(e):
         ("slots", slots),
         ("mode_classes", len(modes)),
         ("multiball_classes", sorted(mbs)),
+        ("award_functions", award_functions(e)),
     ])
+
+
+#: jjpmodes.c MAX_AWARDS: how many award functions the runtime's gate can shut
+MAX_AWARDS = 48
+
+
+def award_name(mangled):
+    """PAD-1991, jjpmodes.c cb_awards' rule: a free function named *_award_func, or a
+    *ModeManager's award() (not ExtraBall's or a RedemptionTask's: those pay, they start
+    no mode). -> the name the runtime logs, or None."""
+    m = re.match(r"_Z(N?)([1-9]\d*)", mangled)
+    if not m:
+        return None
+    n = int(m.group(2))
+    rest = mangled[m.end():]
+    if len(rest) < n or n < 11:
+        return None
+    name = rest[:n]
+    if m.group(1):
+        return name + "::award" if name.endswith("ModeManager") and rest[n:].startswith("5awardE") else None
+    return name if name.endswith("_award_func") else None
+
+
+def award_functions(e):
+    """The game's award functions the hold gate shuts while a mode of ours holds the game
+    (jjpmodes.c award_install), in the order the runtime walks them."""
+    out = []
+    for mangled, (a, s) in e.syms.items():
+        if a and s >= 16 and mangled in getattr(e, "funcs", e.syms):
+            n = award_name(mangled)
+            if n:
+                out.append(n)
+    return out
 
 
 def has_hook(e, hook):
@@ -798,6 +832,11 @@ def main(argv=None):
     print("  own media: %s" % ("yes" if p["media"]["can_play_own_media"] else
                                "no (%s)" % " ".join(k for k, v in p["media"]["ok"].items() if not v)))
     print("  vtable %s" % " ".join("%s=%s" % (k, hex(v) if v is not None else "-") for k, v in p["mode_vtable"].items()))
+    if p["hold"].get("can_hold"):
+        aw = p["hold"]["award_functions"]
+        print("  hold: award gate shuts %d function(s)%s%s" % (
+            len(aw), (": " + " ".join(aw)) if aw else "",
+            " - MORE than the runtime's %d, the rest stay open" % MAX_AWARDS if len(aw) > MAX_AWARDS else ""))
     if p["engine"] == "proc":
         print("  proc engine: %d game mode function(s) watched: %s" % (len(p["proc_modes"]), " ".join(p["proc_modes"])))
     print("  defaults %s" % json.dumps(p["defaults"]))

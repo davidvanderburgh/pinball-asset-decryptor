@@ -1191,7 +1191,10 @@ show and takes the speech channel before it asks a Mode to start, so refusing th
 start alone left the game's newspaper headline over the wizard mode. While a mode of
 ours holds the game off, each award function returns at once and the log says
 `HELD OFF the game's award family_select_award_func`. When the mode ends, the game's
-own code is put back (`the game's award functions open again`).
+own code is put back (`the game's award functions open again`). `jjpport.py` lists them
+from the file (`hold.award_functions`, and a `hold: award gate shuts` line): Godfather
+02.03 has 3, Guns N' Roses 03.03 has 8 (its seven action-button awards and
+`ModeManager::award`), Wonka 03.03 has 1 (`ModeManager::award`).
 
 | Image | Mode classes | Multiball classes | Slots (start, restart; multiball start, restart) | Library loads (2026-11-16 build) |
 |---|---|---|---|---|

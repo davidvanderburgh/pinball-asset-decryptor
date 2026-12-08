@@ -67,20 +67,17 @@ def test_install_hold_also_finds_the_games_award_functions():
 
 
 def test_award_name_match_reads_the_mangled_length():
-    """cb_awards reads _Z<len><name> (ends in _award_func) and _ZN<len><...ModeManager>5awardE."""
-    def match(mangled):
-        m = re.match(r"_Z(N?)(\d+)", mangled)
-        if not m or m.group(2).startswith("0"):
-            return None
-        n = int(m.group(2))
-        name = mangled[m.end():m.end() + n]
-        if len(name) < n:
-            return None
-        if m.group(1):
-            ok = mangled[m.end() + n:].startswith("5awardE") and name.endswith("ModeManager")
-            return name + "::award" if ok else None
-        return name if name.endswith("_award_func") else None
+    """cb_awards reads _Z<len><name> (ends in _award_func) and _ZN<len><...ModeManager>5awardE.
+    jjpport.award_name is the same rule on the file (the port report's hold.award_functions)."""
+    import sys
+    sys.path.insert(0, JJP)
+    import jjpport
+    match = jjpport.award_name
     assert match("_Z24family_select_award_funcb") == "family_select_award_func"
+    assert match("_Z27itf_button_award_func_xv") is None                   # the name must END in _award_func
+    assert match("_Z21itf_button_award_funcv") == "itf_button_award_func"  # Guns N' Roses' action button awards
+    assert match("_ZN15JobsModeManager5awardEv") == "JobsModeManager::award"
+    assert match("_ZN11ModeManager12award_if_litEv") is None
     assert match("_ZN11ModeManager5awardEv") == "ModeManager::award"
     assert match("_ZN9ExtraBall5awardEv") is None             # an extra ball still pays
     assert match("_ZN14RedemptionTask5awardEv") is None       # and tickets
@@ -89,6 +86,28 @@ def test_award_name_match_reads_the_mangled_length():
     assert match("_Z28family_select_award_func_oldv") is None
     c = _src()
     assert "while (*n >= '0' && *n <= '9') len = len * 10 + (*n++ - '0');" in c
+    assert "#define MAX_AWARDS %d" % jjpport.MAX_AWARDS in c
+
+
+def test_the_port_report_lists_the_award_functions_from_the_file():
+    """jjpport's hold report names what the gate will shut, read off the file (functions of 16+ bytes only,
+    as cb_awards), and the tool prints it."""
+    import sys
+    sys.path.insert(0, JJP)
+    import jjpport
+
+    class Elf:
+        syms = {"_Z24family_select_award_funcb": (0x1000, 64), "_ZN11ModeManager5awardEv": (0x2000, 300),
+                "_Z15tiny_award_funcv": (0x3000, 8), "_Z22data_named_award_funcv": (0x4000, 64),
+                "_ZN9ExtraBall5awardEv": (0x5000, 80)}
+        funcs = {"_Z24family_select_award_funcb", "_ZN11ModeManager5awardEv", "_Z15tiny_award_funcv",
+                 "_ZN9ExtraBall5awardEv"}
+    assert jjpport.award_functions(Elf()) == ["family_select_award_func", "ModeManager::award"]
+    src = open(os.path.join(JJP, "jjpport.py"), encoding="utf-8").read()
+    assert '("award_functions", award_functions(e))' in src
+    assert "hold: award gate shuts %d function(s)" in src
+    elf = open(os.path.join(JJP, "jjpelf.py"), encoding="utf-8").read()
+    assert "if _info & 0xf == 2:" in elf and "self.funcs.add(name)" in elf
 
 
 def test_the_gate_shuts_and_opens_on_the_proc_thread_never_under_a_running_award():

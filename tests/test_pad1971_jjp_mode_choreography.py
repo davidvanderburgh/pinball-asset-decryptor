@@ -73,13 +73,14 @@ def test_the_form_shows_every_new_key_once():
     assert CM.DEFAULTS["game_sounds"] == "all" and CM.DEFAULTS["hold_ball"] == "no"
     js = open(os.path.join(os.path.dirname(RIG), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
                            "modes_jjp.js"), encoding="utf-8").read()
-    assert '"multiball_on", "game_sounds"]' in js            # drawn by their own widgets
+    assert '"multiball_on", "game_sounds"' in js             # drawn by their own widgets (PAD-1985 added music_duck after)
 
 
 # ------------------------------------------------------------------------------------ the runtime
 def test_api_6_has_the_two_calls_in_header_and_runtime():
     h = _src(os.path.join("modes", "sdk", "jjp_mode.h"))
-    assert re.search(r"#define JM_API (6|7|8)\b", h)      # 7 (PAD-1973) added light-show calls only
+    api = re.search(r"#define JM_API (\d+)\b", h)
+    assert api and int(api.group(1)) >= 6                  # later versions (PAD-1973, 1982, 1987) only add calls
     assert "void jm_game_sounds(const char *which);" in h and "int jm_hold_ball(int on);" in h
     rt = _src("jjpmodes.c")
     assert re.search(r"JMAPI void jm_game_sounds\(const char \*\w+\)", rt)

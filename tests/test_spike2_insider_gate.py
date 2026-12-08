@@ -58,7 +58,9 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
     # carrying nothing but the log (soundlog.only) stops there. PAD-1382's shared MORE SETTINGS rows arm next (a thread
     # of their own that scores nothing), before any setting's reader takes its address. PAD-1448: the cabinet lights a
     # card adds go straight after the port gate, before the game's start-up reads its light tables (they score nothing)
-    assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
+    assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n"
+                     r"\s*startm_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1988: the Emulate tab's Start a mode (scores nothing)
+                     r"\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
                      r"\s*mset_arm\(\);[^\n]*\n"
                      r"\s*hist_arm\(\);[^\n]*\n"         # PAD-1790: GAME HISTORY, after the rows it may share
                      r"\s*clipv_arm\(\);[^\n]*\n\s*sndm_arm\(\);[^\n]*\n"

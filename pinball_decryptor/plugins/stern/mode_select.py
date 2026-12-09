@@ -33,9 +33,9 @@ MENU_HELP = "Lets you start any of the game's modes at once, for testing."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
-WHERE = ("Lets you start any of the game's own modes at once, to test new videos and sounds on the machine. "
+WHERE = ("Lets you start any of the game's modes at once, to test new videos and sounds on the machine. "
          "On by default. On Godzilla, Avengers: Infinity Quest and Foo Fighters, pick the mode on the start menu's "
-         "MODE CHALLENGE entry. On other games, the top line names a mode while the first ball waits to be "
+         "MODE CHALLENGE entry. On other games, the top line names one while the first ball waits to be "
          "launched: step with the flippers, then launch the ball to start it. Scores are not sent to Insider "
          "Connected while it is On. Off: the game plays as usual.")
 

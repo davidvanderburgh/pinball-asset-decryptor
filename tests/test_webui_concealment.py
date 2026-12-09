@@ -35,7 +35,9 @@ WORDS = re.compile(r"\b(modes?|mode maker|mode editor|try it|code modes?|film cu
 ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mode", "Music Mode", "Alternative Modes",
            "game's modes", "pick the mode", "a mode whose lit shots",
            # Nathan Hestley (2026-12-01): the rows that follow it, named as the machine names them
-           "Modes Available", "MODES AVAILABLE", "ALTERNATIVE MODES")
+           "Modes Available", "MODES AVAILABLE", "ALTERNATIVE MODES",
+           # PAD-2004: MODE SELECT's row and the start menu entry it uses, named as the machine names them
+           "Mode Select", "MODE CHALLENGE")
 
 #: store keys whose VALUES are data, not words a page shows (paths, ids, option values)
 _DATA_KEYS = {"mode", "modes", "kind", "key", "ns", "id", "icon", "path", "value"}

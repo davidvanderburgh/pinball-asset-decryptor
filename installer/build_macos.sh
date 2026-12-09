@@ -348,6 +348,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.battle_select" \
     --hidden-import "pinball_decryptor.plugins.stern.scene_variants" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_project" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_records" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
     --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \

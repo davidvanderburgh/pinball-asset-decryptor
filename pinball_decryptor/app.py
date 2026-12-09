@@ -9441,16 +9441,17 @@ class App:
     #: Settings key for the Write tab's "SD card size" (Stern Spike 2,
     #: plugins/stern/card_size.py): "" builds at the original's size, "16G" /
     #: "32G" grows the card's games partition to that class, "16S" builds for
-    #: a 16 GB SD card a little short of Stern's 16 GB image (PAD-465).
+    #: a 16 GB SD card a little short of Stern's 16 GB image (PAD-465), "64G"
+    #: for a 64 GB SD card (card_size.BIG, no Stern class).
     _CARD_SIZE_KEY = "card_size"
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("16S", "16G", "32G")
+    _CARD_SIZES = ("16S", "16G", "32G", "64G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "16S" / "16G" / "32G", anything else "".
+        """A saved or chosen card size: "16S" / "16G" / "32G" / "64G", anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

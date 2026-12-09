@@ -157,7 +157,8 @@ def test_requested_reads_the_build_option(monkeypatch):
     monkeypatch.delenv(cs.ENV, raising=False)
     assert cs.requested() is None
     for v, want in (("16G", "16G"), ("32g", "32G"), (" 16G ", "16G"),
-                    ("8G", None), ("64G", None), ("", None), ("yes", None)):
+                    ("8G", None), ("64G", "64G"), ("128G", None), ("", None),
+                    ("yes", None)):
         monkeypatch.setenv(cs.ENV, v)
         assert cs.requested() == want
 
@@ -413,11 +414,14 @@ def test_the_bigger_card_hint_only_where_it_helps(tmp_path):
     c16 = make_card(tmp_path / "16.raw", "16G", marks=False)
     c32 = make_card(tmp_path / "32.raw", "32G", marks=False)
     h8 = engine._bigger_card_hint(nospace, str(c8), p3)
-    assert "16 GB or 32 GB" in h8 or not cs.supported()
+    assert "16 GB, 32 GB or 64 GB" in h8 or not cs.supported()
     assert "32 GB" in engine._bigger_card_hint(nospace, str(c16), p3) \
         or not cs.supported()
     assert "16 GB" not in engine._bigger_card_hint(nospace, str(c16), p3)
-    assert engine._bigger_card_hint(nospace, str(c32), p3) == ""
+    # a 32 GB original has one bigger size: the 64 GB card (card_size.BIG)
+    h32 = engine._bigger_card_hint(nospace, str(c32), p3)
+    assert "(64 GB)" in h32 or not cs.supported()
+    assert "32 GB" not in h32
     # the system partition never grows; a failure that isn't for space is
     # not answered with a size
     assert engine._bigger_card_hint(nospace, str(c8), 24576 * 512) == ""
@@ -440,9 +444,9 @@ def test_offered_is_what_the_original_can_be_built_for(tmp_path, monkeypatch):
     c8 = make_card(tmp_path / "8.raw", "8G", marks=False)
     c16 = make_card(tmp_path / "16.raw", "16G", marks=False)
     c32 = make_card(tmp_path / "32.raw", "32G", marks=False)
-    assert cs.offered(str(c8)) == ["16G", "32G"]
-    assert cs.offered(str(c16)) == ["32G"]
-    assert cs.offered(str(c32)) == []
+    assert cs.offered(str(c8)) == ["16G", "32G", "64G"]
+    assert cs.offered(str(c16)) == ["32G", "64G"]
+    assert cs.offered(str(c32)) == ["64G"]
     _set_p3_superblock(c8, 0x0246)                  # a pending journal
     assert cs.offered(str(c8)) == []
     monkeypatch.setattr(cs, "supported", lambda: False)

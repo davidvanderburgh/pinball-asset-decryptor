@@ -89,8 +89,9 @@ CARD_SIZE_WAY_BACK = ("To build it at its own size, choose \"Same as the "
 #: the sizes a build can be made for, smallest first (card_size.CARD_SIZES
 #: holds the 8 GB class too, which no card grows to): "16S" is the smaller
 #: 16 GB card (PAD-465, card_size.SMALL), which an 8 GB card grows to and a
-#: 16 GB card is made smaller for
-CARD_SIZE_CHOICES = ("16S", "16G", "32G")
+#: 16 GB card is made smaller for; "64G" is card_size.BIG (no Stern class:
+#: Simon, 2026-12-09, one game bigger than a 32 GB card holds)
+CARD_SIZE_CHOICES = ("16S", "16G", "32G", "64G")
 #: PAD-1235: the probe's "own" for an original laid out the way Stern lays a
 #: card out at no Stern size: one made as small as it can be (card_size
 #: fit_image), which a build can still grow to any bigger size
@@ -282,7 +283,7 @@ def _size_label(name):
 #: "...Release.8G.sdcard.raw"; a build for the smaller 16 GB card is named
 #: "...Release.16G-small.sdcard-modified.raw")
 _NAME_CLASS = re.compile(
-    r"(?<![0-9A-Za-z])(8|16|32)G(?:-small)?(?![0-9A-Za-z])")
+    r"(?<![0-9A-Za-z])(8|16|32|64)G(?:-small)?(?![0-9A-Za-z])")
 #: the token a size takes in a file name, where it isn't the size itself
 _NAME_TOKEN = {"16S": "16G-small"}
 

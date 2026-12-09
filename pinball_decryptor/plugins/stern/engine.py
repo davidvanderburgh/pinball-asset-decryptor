@@ -8452,8 +8452,10 @@ class _SpaceCheck:
             items.append((card.growth(self.img_rel, bank_bytes) * bs,
                           "the sound bank with the longer sounds"))
         fits = cs.smallest_fit(need * bs, card.room, above=card.current)
+        # (LAYOUT_SIZES: a card built for 64 GB, card_size.BIG, has room
+        # at a size Stern doesn't ship)
         bigger = [c for c in card.room if card.current is None
-                  or cs.CARD_SIZES[c] > cs.CARD_SIZES.get(card.current, 0)]
+                  or cs.LAYOUT_SIZES[c] > cs.LAYOUT_SIZES.get(card.current, 0)]
         largest = bigger[-1] if bigger and not fits else None
         self.done = True
         raise cs.WontFit(
@@ -18581,11 +18583,12 @@ def _bigger_card_hint(err, image, part_offset, sizes=None):
             cls = _cs.layout_class(_cs.read_layout(f).laid_out)
     except Exception:  # noqa: BLE001 - a device, a multi-boot card, unreadable
         return ""
-    bigger = [c for c in (_cs.CARD_SIZES if sizes is None else sizes)
-              if _cs.CARD_SIZES[c] > _cs.LAYOUT_SIZES.get(cls, 1 << 62)]
+    # (SUGGESTED: Stern's sizes and the 64 GB card, card_size.BIG)
+    bigger = [c for c in (_cs.SUGGESTED if sizes is None else sizes)
+              if _cs.LAYOUT_SIZES[c] > _cs.LAYOUT_SIZES.get(cls, 1 << 62)]
     if not bigger:
         return ""
-    bigger.sort(key=_cs.CARD_SIZES.get)
+    bigger.sort(key=_cs.LAYOUT_SIZES.get)
     need = getattr(err, "need", None)
     avail = getattr(err, "avail", None)
     if need is not None and avail is not None:
@@ -18619,7 +18622,13 @@ def _bigger_card_hint(err, image, part_offset, sizes=None):
     return ("  Or, if the SD card in the machine is bigger than this image, "
             "build for a bigger card: SD card size on the Write tab (%s) "
             "grows the games partition to fill it."
-            % " or ".join(_cs.words(c) for c in bigger))
+            % _or_list([_cs.words(c) for c in bigger]))
+
+
+def _or_list(names):
+    """``"16 GB, 32 GB or 64 GB"``: *names* joined for a sentence."""
+    return (", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1
+            else "".join(names))
 
 
 def _grow_boot_screen(image_or_device, grow_plan, log):

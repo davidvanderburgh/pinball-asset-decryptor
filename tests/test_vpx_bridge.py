@@ -1875,6 +1875,51 @@ def test_rushs_left_orbit_counts_upward_balls_and_its_arrows_light_deep():
     assert len(vs.item_fields(t, m)) == len(arrows), "every arrow is a light on the table"
 
 
+def test_rushs_extra_gi_bulbs_and_fork_are_settled_when_patched():
+    # PAD-1994 (Msaint30): a fresh patch of the tribute stopped on Windows
+    # VPX with "Variable is undefined: 'RushGIUpper1'": the map looked Mike St
+    # P's added bulbs up with Eval at run time, and VPX reports a failed Eval
+    # even under On Error Resume Next. His bulbs are optional lamps now, and
+    # the fork test is answered by the patcher from the table's objects
+    vs = pytest.importorskip("vpxshadow")
+    m = json.load(open(os.path.join(VPX, "rush_le.shadow.json"), encoding="utf-8"))
+    ev = m["extra_vbs"]
+    assert "Eval(" not in ev and "PadRdvOwnGI" not in ev and "RushGI" not in ev
+    assert 'PadRdvFork = PadHasItems("AuxGateNormal AuxGateAlternate")' in ev
+    bulbs = {k: v["leds"][0] for k, v in m["lamps"].items() if k.startswith("RushGI")}
+    assert bulbs == {**{n: [8, 1] for n in ("RushGIUpper1", "RushGIUpper2", "RushGIUpper3",
+                                           "RushGIUpper4", "RushGIFlippers")},
+                     **{n: [9, 1] for n in ("RushGIBack1", "RushGIBack2", "RushGIBack3",
+                                           "RushGIBack4", "RushGIScoop", "RushGIFrontScoop")}}
+    assert all(m["lamps"][k]["optional"] is True for k in bulbs)
+    assert any(r.get("old") == "Sub PadRdvOwnGI(k, names)" for r in m["repatch"])
+    # an optional lamp the table lacks is dropped without a "left out" note
+    mm = {"lamps": {"li1": {"leds": [[1, 1]]}, "li2": {"leds": [[1, 2]], "optional": True},
+                    "li3": {"leds": [[1, 3]]}}}
+    assert vs.drop_missing_lights(mm, {"li1"}) == ["li3"] and list(mm["lamps"]) == ["li1"]
+    assert vs.has_items('x = PadHasItems("A B")', {"a", "b"}) == "x = True"
+    assert vs.has_items('x = PadHasItems("A B")', {"a"}) == "x = False"
+    assert vs.has_items('x = PadHasItems("A")', None) == "x = False"
+    if not os.path.exists(RUSH_VPX):
+        pytest.skip("the Rush LE 2.0.2 table is not on this machine")
+    vf = pytest.importorskip("vpxfile")
+    t = vf.VpxTable(RUSH_VPX)
+    names = {n.lower() for _, n, _ in (t.item_info(d) for d in t.items)}
+    for extra, fork in ((set(), "False"),
+                        ({n.lower() for n in bulbs} | {"auxgatenormal", "auxgatealternate"}, "True")):
+        mc = json.loads(json.dumps(m))
+        assert vs.drop_missing_lights(mc, names | extra) == []
+        mc["_names"] = names | extra
+        lines = [l.strip() for l in vs.patch(t.script(), mc)[0].split("\n")]
+        assert "PadRdvFork = %s" % fork in lines
+        gi = [l for l in lines if l.startswith('PadLamps.Add "1801"') or l.startswith('PadLamps.Add "1901"')]
+        assert len(gi) == 2
+        assert all(("RushGIUpper1" in g or "RushGIBack1" in g) == bool(extra) for g in gi), gi
+        if not extra:   # the tribute: no line names an object it lacks
+            assert not any("RushGI" in l or "AuxGate" in l and "Eval" in l for l in lines
+                           if not l.startswith("'"))
+
+
 def test_rushs_time_machine_magnet_follows_its_coil():
     # PAD-925: the tribute has no magnet; the game's MAGNET (coil 9) found a
     # null callback. A trigger added on the time machine ramp finds the ball.

@@ -96,3 +96,13 @@ def test_the_video_report_opens_a_spike3_card_through_its_games_volume(monkeypat
                         lambda reader, *a: seen.append(reader) or ["row"])
     assert engine.card_video_quality("card.raw") == ["row"]
     assert seen[0][0] == "ext4" and seen[0][3] == 4096 and Vol.closed
+
+
+def test_compare_reads_a_spike3_cards_settings_table():
+    """PAD-1998: Compare's Adjustments section reads a Spike 3 (64-bit) game
+    program; it said "table not readable" before (library card, else skip)."""
+    from tests.test_pad1321_spike3_menu_rows import program
+    from pinball_decryptor.plugins.stern import compare
+    _g, _v, elf = program("fallout_le")
+    adjust, _scores = compare._firmware_tables(elf)
+    assert adjust and len(adjust) > 100 and "AD_CUSTOM_MESSAGE" in adjust

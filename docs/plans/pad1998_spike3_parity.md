@@ -24,12 +24,14 @@ the library cards in `D:\Pinball\images\Stern\spike3` with
 | Default Settings tab (settings editor) | `settings_editor=True`; the tab reads the 64-bit program (`wide_ok`); a build bakes defaults, ranges and high-score names in place through the encrypted games volume (`spike3_settings.bake`: the title's program and a modes card's `game.pad`, `.sidx` refreshed, `send_ranges` extended). Menu widening, coin door, final wizard, topper and start volume stay Spike 2 only (32-bit patchers) | Fallout LE 0.82 copy: Compare shows AD_BALLS_PER_GAME 3 -> 5, AD_FREE_PLAY 0 -> 1, GRAND CHAMPION FLN -> PAD; 0 stale `.sidx` records of 2918 (`artifacts/PAD-1998/spike3_settings_bake_proof.txt`). Note: a name string the linker shares (Fallout's co-op GC P1 uses the same FLN/FLYNN) changes with it, as on Spike 2 |
 | SD card in the reader: direct extract, card line, save card as image | `direct_ssd`, `identify_card`, `read_card_image`; `spike3.open_card_file` (RawDeviceFile for a device) under `is_spike3_card` / `open_games`; `spike3_card.identify` names the game off the games volume; picking a drive switches the era (`card_era`) and keeps the picked card. Writing in place onto the card stays off (`direct_ssd_write`): a Spike 3 Write builds an image for Build / flash | Fallout LE 0.82 read as a device: "Fallout LE (Spike 3) 0.82.0", 308 images extracted (`artifacts/PAD-1998/spike3_direct_sd_extract_proof.txt`); tests in `test_pad1998_spike3_mode_tabs.py`, `test_webui_extract.py::test_stern_eras` |
 
-## Still open (next run: take them in this order)
+## Still open
 
 Picture settings need nothing: `picture_settings.OFFERED` is False, so no card
 of either era offers them.
 
-1. **Mode-family items left out on Spike 3** (docs/plans/spike3_modes.md):
-   co-op and handicaps (64-bit work), stock mode tables
-   (`stock_modes` has no Spike 3 builds), and the Video modes tab's mode-clip
-   reader (`clip_modes.read_card` is Spike 2 only; `_m_kick` skips Spike 3).
+1. **Mode-family items left out on Spike 3**: split into their own tickets.
+   They all need the program analyser (`stock_scan`) ported to 64-bit first.
+   - PAD-2000: 64-bit program analyser, plus the Video modes tab's mode-clip reader.
+   - PAD-2001: stock mode tables (waits on PAD-2000).
+   - PAD-2002: co-op play (waits on PAD-2000).
+   - PAD-2003: handicaps (waits on PAD-2000).

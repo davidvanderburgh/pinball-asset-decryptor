@@ -128,7 +128,8 @@ def test_a_32g_original_is_offered_it_without_a_size(tmp_path, retheme):
     with web_app(tmp_path, mfr="stern") as w:
         point_at(w, card)
         assert wait_for(w, lambda: w.state("write")["card_fit_cap"])
-        assert w.state("write")["card_size_cap"] is False
+        # its one bigger size is card_size.BIG (64 GB)
+        assert [o["value"] for o in w.state("write")["card_size_options"]]             == ["", "64G"]
 
 
 def test_no_option_without_a_spike2_card(tmp_path):

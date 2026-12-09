@@ -321,7 +321,8 @@ lamp 988          0              PIKACHU SPOT  # lamp 374, I/O group 8 index 84,
 # not carried yet: the port names no switch_edge, so a teammate's held button cannot be read
 # site coop_player_change 0x007a2830 0xf0014ee2 0xf9462042
 # site coop_add_player  0x007a23f0 0xa9be53f3 0x52800a00
-# data coop_player            0x031a0bc0
+# PAD-2003: the player byte (cur_player; the ball is the next byte) is carried for the handicaps, which read it
+data coop_player            0x031a0bc0
 # data coop_players           0x032f4ba0
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is
 # data message_table          0x031c8828

@@ -1,5 +1,5 @@
 """Build a Spike 2 card for a BIGGER SD card: the games partition grown to
-fill Stern's 16 GB or 32 GB card class.
+fill Stern's 16 GB or 32 GB card class, or a 64 GB SD card.
 
 WHY.  Every file a build replaces whole (full-size videos, a grown sound bank,
 a rebuilt game program) lands on the card's games partition, p3.  On an 8 GB
@@ -116,11 +116,23 @@ CARD_SIZES = collections.OrderedDict([
 #: :func:`smallest_fit`): only a user who picks it gets it.
 SMALL = "16S"
 SMALL_CUT = 5 * 32768 * 8           # five 128 MiB block groups, in sectors
+#: A card for a 64 GB SD card.  Simon (2026-12-09): "HOW do we test a larger
+#: than 32Gb raw image on spike 2?" - one game whose files need more than
+#: Stern's 32 GB card holds (mostly video).  Stern ships no 64 GB class, so
+#: this is Stern's 32 GB layout with the games partition longer by a whole
+#: 32 GB image: twice the 32 GB image, 60.7 GB, well under any 64 GB SD card
+#: (they hold 62-64 GB).  Grown the way the 16 GB and 32 GB classes are (the
+#: extended partition moved to the end, resize2fs).  Suggested only when a
+#: build is too big for the 32 GB card (:data:`SUGGESTED`, :func:`offered`,
+#: :func:`smallest_fit`): Simon, the latest Heisei with all its assets "is
+#: refused by PAD because it exceeds 32GB".
+BIG = "64G"
 #: Every layout a card this app builds can have, smallest first: Stern's
-#: three classes and :data:`SMALL`.
+#: three classes, :data:`SMALL` and :data:`BIG`.
 LAYOUT_SIZES = collections.OrderedDict(sorted(
     list(CARD_SIZES.items())
-    + [(SMALL, CARD_SIZES["16G"] - SMALL_CUT * SECTOR)],
+    + [(SMALL, CARD_SIZES["16G"] - SMALL_CUT * SECTOR),
+       (BIG, 2 * CARD_SIZES["32G"])],
     key=lambda kv: kv[1]))
 #: The build option, set by the Write tab (webui/tabs/write.py) like the other
 #: Stern build options: unset means "the original's size", which is what every
@@ -217,7 +229,7 @@ Layout = collections.namedtuple(
 
 def requested():
     """The card size the build was asked for (``"16S"`` / ``"16G"`` /
-    ``"32G"``), or ``None`` for the original's own size."""
+    ``"32G"`` / ``"64G"``), or ``None`` for the original's own size."""
     v = (os.environ.get(ENV) or "").strip().upper()
     return v if v in LAYOUT_SIZES and v != "8G" else None
 
@@ -970,14 +982,23 @@ def room_by_class(layout, space, classes, route=ROUTE_MOUNT):
     return out
 
 
+#: the sizes a build is pointed at (:func:`smallest_fit`) and grown to
+#: (:func:`offered`): Stern's own, then the 64 GB card (:data:`BIG`).  Never
+#: the smaller 16 GB card (:data:`SMALL`), which is for a user who picks it.
+SUGGESTED = tuple(CARD_SIZES) + (BIG,)
+
+
 def smallest_fit(need, room, above=None):
     """The smallest class of *room* (:func:`room_by_class`) whose usable
     bytes hold *need* bytes, or ``None``.  With *above*, only classes bigger
-    than that one are considered.  Only Stern's own classes are ever named:
-    the smaller 16 GB card (:data:`SMALL`) is for a user who picks it."""
+    than that one are considered.  Only :data:`SUGGESTED` sizes are ever
+    named: the smaller 16 GB card (:data:`SMALL`) is for a user who picks it."""
     floor = LAYOUT_SIZES.get(above, 0) if above else 0
     for c, have in room.items():
-        if c in CARD_SIZES and CARD_SIZES[c] > floor and need <= have:
+        # Simon: the latest Heisei with all its assets "is refused by PAD
+        # because it exceeds 32GB" - a build too big for Stern's 32 GB card
+        # is pointed at the 64 GB one (BIG), the next size that holds it
+        if c in SUGGESTED and LAYOUT_SIZES[c] > floor and need <= have:
             return c
     return None
 
@@ -1144,7 +1165,9 @@ def bigger_card_offer(refusal):
     if not isinstance(refusal, WontFit) or refusal.fixed or not supported():
         return None
     cur, fits = refusal.current, refusal.fits
-    if fits not in CARD_SIZES:
+    # the 64 GB card (BIG) too: a build too big for Stern's 32 GB card is
+    # offered it in one click like any other size that fits
+    if fits not in SUGGESTED:
         return None
     if cur is None:
         # PAD-1235: measured at its own size, which is no Stern size (a card
@@ -1153,7 +1176,7 @@ def bigger_card_offer(refusal):
         return None, fits
     if cur not in LAYOUT_SIZES:
         return None
-    if CARD_SIZES[fits] <= LAYOUT_SIZES[cur]:
+    if LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
         return None
     return cur, fits
 
@@ -1170,7 +1193,8 @@ def offer_question(current, fits):
                 "bigger." % (words(fits), words(fits)))
     now = words(current)
     need = ("hold a %s image" % size_words(CARD_SIZES[fits])
-            if current == SMALL else "be %s or bigger" % words(fits))
+            if current == SMALL and fits in CARD_SIZES
+            else "be %s or bigger" % words(fits))
     return ("Your assets no longer fit on %s %s SD card. Would you like to "
             "change the size requirement to %s so that you don't have to "
             "compress any assets?\n\nThe SD card in the machine has to %s."
@@ -1451,7 +1475,7 @@ def offered(original_path):
     if not supported():
         return []
     out = []
-    for c in CARD_SIZES:
+    for c in SUGGESTED:
         try:
             if target_for(original_path, c):
                 out.append(c)
@@ -1486,7 +1510,7 @@ def _zero_range(f, off, n):
 
 def expand_image(path, target, log=None, cancel=None, epoch=None):
     """Grow the card image at *path* IN PLACE to Stern's *target* class
-    (``"16G"`` / ``"32G"``).  Returns True when it grew, False when it was
+    (``"16G"`` / ``"32G"``), or :data:`BIG`.  Returns True when it grew, False when it was
     that size or bigger already.  Raises :class:`CardSizeError` (and
     :class:`Cancelled` when *cancel* says so); a failure before the partition
     table is rewritten leaves the card as it was.  *epoch*: see

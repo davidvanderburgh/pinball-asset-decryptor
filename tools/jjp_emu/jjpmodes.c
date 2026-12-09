@@ -281,6 +281,7 @@ typedef struct {
     int ball_save;             /* ball_save = <s>, a mode without a multiball */
     int no_clock;              /* seconds = 0 on a multiball: one ball left ends it, no timer */
     int mb_code;               /* multiball_on = code (PAD-1971): its code serves the balls (jm_multiball) */
+    int mb_last;               /* PAD-2010: multiball_until = last_ball - one ball left plays on; the ball's end (or its code) ends it */
     /* PAD-1971: a clean choreography */
     unsigned gs_key, gs_now;   /* game_sounds: the game's channels (bit = se_type) muted by the form, and now (jm_game_sounds) */
     int duck_key, duck_now;    /* PAD-1982: music_duck - how much of the music a callout's dip keeps (0 = the game's own dip, 100 = none), the form's and now (jm_music_duck) */
@@ -302,6 +303,7 @@ typedef struct {
     int running_seen;
     int mb_served, mb_seen2, adds, saver_ours, mb_checked;
     long mb_served_at, one_ball_since;
+    int one_ball_logged;       /* PAD-2010: multiball_until = last_ball said "plays on" (or its fault) this serve */
     int saver_cs;              /* the saver's time left (1/100 s) just after our last request */
     int combo_pos; long combo_t;          /* combo: how far along, and when the last step was */
     const char *pending;                  /* a start raised by a rule, waiting for a free moment in this ball */
@@ -752,6 +754,11 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (!strcmp(v, "code")) { m->mb_code = 1; m->nmb_on = 0; }
         else m->nmb_on = parse_switches(buf, m->mb_on_sw);
     }
+    else if (!strcmp(k, "multiball_until")) {      /* PAD-2010: one_ball (item 167's rule) | last_ball */
+        if (!strcmp(v, "last_ball") || !strcmp(v, "last ball") || !strcmp(v, "last")) m->mb_last = 1;
+        else if (!strcmp(v, "one_ball") || !strcmp(v, "one ball") || !strcmp(v, "one") || !*v) m->mb_last = 0;
+        else lg("%s: multiball_until %s: one_ball or last_ball; one_ball used", m->file, v);
+    }
     else if (!strcmp(k, "game_sounds")) m->gs_key = sg_parse(m->file, v);
     else if (!strcmp(k, "music_duck")) m->duck_key = duck_of(m->file, v);
     else if (!strcmp(k, "hold_ball"))
@@ -1168,6 +1175,7 @@ static void load_modes(void)
         if (m->seconds < 1) m->seconds = 1;
         if (m->nmb_on && !m->mb_balls) { lg("%s: multiball_on without a multiball line: ignored", m->file); m->nmb_on = 0; }
         if (m->nmb_on && m->no_clock) { lg("%s: multiball_on needs seconds (the time to hit it); 30 used", m->file); m->no_clock = 0; m->seconds = 30; }
+        if (m->mb_last && !m->mb_balls) { lg("%s: multiball_until without a multiball line: ignored", m->file); m->mb_last = 0; }
         if (m->mb_code && !m->mb_balls) { lg("%s: multiball_on = code without a multiball line: ignored", m->file); m->mb_code = 0; }
         if (m->mb_code && !*m->code) lg("%s: multiball_on = code, but it has no code: its multiball never comes", m->file);
         if (m->hold_key && !*m->code) lg("%s: hold_ball, but it has no code to let go: the ball is held %d s at most", m->file, HOLD_MAX_S);
@@ -3376,7 +3384,7 @@ static void serve_multiball(pm_t *m, const char *why)
     int bip = balls_in_play(), known = balls_known ? balls_known() : -1, before = saver_now();
     mb_kicks_mark();
     mb_request(m->mb_balls, m->mb_save * 100);
-    m->mb_served = 1; m->mb_checked = 0; m->mb_served_at = now_ms(); m->one_ball_since = 0;
+    m->mb_served = 1; m->mb_checked = 0; m->mb_served_at = now_ms(); m->one_ball_since = 0; m->one_ball_logged = 0;
     saver_note(m, before);
     lg("\"%s\" MULTIBALL on %s: %d ball(s) in play asked for (%d in play, %d accounted for), ball save %d s",
        m->name, why, m->mb_balls, bip, known, m->mb_save);
@@ -3868,7 +3876,7 @@ static void start_mode(pm_t *m, int idx)
 {
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
-    m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0;
+    m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
     m->pending = NULL; m->combo_pos = 0; m->runs_ball++; m->runs_game++;
     for (int k = 0; k < m->nat; k++) m->at[k].done = 0;
     m->want_end = NULL;         /* an end asked for at a ball end the game got to first is not this run's */
@@ -3892,7 +3900,7 @@ static void start_mode(pm_t *m, int idx)
         }
     }
     m->secs = m->seconds;
-    if (m->no_clock) lg("\"%s\" STARTED (no clock: one ball left ends it)", m->name);
+    if (m->no_clock) lg("\"%s\" STARTED (no clock: %s ends it)", m->name, m->mb_last ? "the last ball's end" : "one ball left");
     else lg("\"%s\" STARTED for %d s", m->name, m->seconds);
     m->gs_now = m->gs_key; m->at_hit = 0;
     m->duck_now = m->duck_key;                   /* PAD-1982: the form's music_duck, this run */        /* PAD-1971: the form's say over the game's sounds, this run */
@@ -5923,6 +5931,13 @@ static void ts_frame(void)
 }
 
 JMAPI int jm_player(void) { return player_now(); }
+/* PAD-2010 (API 10): the balls in play now, the count the runtime's own multiball rules read; 0 outside a game or
+ * when this game has no count to read. */
+JMAPI int jm_balls(void)
+{
+    int b = balls_in_play && in_game() ? balls_in_play() : 0;
+    return b > 0 ? b : 0;
+}
 JMAPI int jm_played(const char *name)
 {
     int p = player_now();
@@ -6228,8 +6243,14 @@ static void per_frame(void)
             if (balls_in_play() > 1) { m->mb_seen2 = 1; m->one_ball_since = 0; }
             else {
                 if (!m->one_ball_since) m->one_ball_since = t;
-                if (t - m->mb_served_at >= m->mb_save * 1000L + 3000 && t - m->one_ball_since >= 2000)
-                    end_mode(m, m->mb_seen2 ? "one ball left" : "no second ball was served");
+                if (t - m->mb_served_at >= m->mb_save * 1000L + 3000 && t - m->one_ball_since >= 2000) {
+                    if (!m->mb_last) end_mode(m, m->mb_seen2 ? "one ball left" : "no second ball was served");
+                    else if (!m->one_ball_logged) {   /* PAD-2010: multiball_until = last_ball - the ball's end ends it */
+                        m->one_ball_logged = 1;
+                        if (m->mb_seen2) lg("\"%s\": one ball left: it plays on to the last ball (multiball_until = last_ball)", m->name);
+                        else lg("\"%s\": FAULT - no second ball was served; it plays on with one ball (multiball_until = last_ball)", m->name);
+                    }
+                }
             }
         }
         if (r && m->paused) lamps_release(m);          /* the game mode has the lamps */

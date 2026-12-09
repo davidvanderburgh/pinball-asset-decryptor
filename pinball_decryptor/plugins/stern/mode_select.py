@@ -33,7 +33,7 @@ MENU_HELP = "Off: normal games. On: practice any mode, no Insider scores."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
-WHERE = ("Adds Practice Mode: start any of the game's own modes at once and play it, to practise it or to try "
+WHERE = ("Adds Practice Mode: start any of the game's modes at once and play it, to practise it or to try "
          "new videos and sounds on the machine. On by default. On Godzilla, Avengers: Infinity Quest and Foo "
          "Fighters, pick the mode under PRACTICE on the start menu. On other games, the top line names a mode while "
          "the first ball waits in the shooter lane: step with the flippers, then launch the ball to start it. "

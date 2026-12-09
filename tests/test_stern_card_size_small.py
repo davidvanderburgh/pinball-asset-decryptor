@@ -33,7 +33,7 @@ BOND_SHRUNK_FREE = 1071958
 def test_the_smaller_16g_card_is_sterns_16g_with_a_shorter_games_partition(
         tmp_path):
     assert cs.LAYOUT_SIZES["16S"] == 14823718912
-    assert list(cs.LAYOUT_SIZES) == ["8G", "16S", "16G", "32G"]
+    assert list(cs.LAYOUT_SIZES) == ["8G", "16S", "16G", "32G", "64G"]
     with open(make_card(tmp_path / "c.raw", "16G", marks=False), "rb") as f:
         lay = cs.read_layout(f)
     assert cs.shrinks(lay, "16S")

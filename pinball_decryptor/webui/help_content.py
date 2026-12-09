@@ -723,7 +723,7 @@ HELP_CONTENT = {
                 {"icon": "star", "tone": "ok", "title": "Best quality",
                  "text": "Tick **Best quality** (or toolbar **Best quality…**): each clip "
                          "gets the bits its picture needs."}]},
-            "- Too big? Build for a 16 GB or 32 GB SD card on the Write tab; a build that "
+            "- Too big? Build for a 16, 32 or 64 GB SD card on the Write tab; a build that "
             "won't fit says so before copying.\n"
             "- Converted clips are kept, so a rebuild converts only what changed.",
             "### Finding your original files\n"
@@ -2028,6 +2028,12 @@ HELP_CONTENT = {
          "- Each build is made whole from the original, never updated in place.\n"
          "- The Build / flash dialog points at it when a 16 GB image won't fit the "
          "SD card you picked.\n\n"
+         "### 64 GB card\n"
+         "For a project too big for Stern's 32 GB card, mostly video. **64 GB card** "
+         "builds a 60.72 GB image, which fits any SD card sold as 64 GB. Stern ships "
+         "no 64 GB Spike 2 card: this is the 32 GB card with a games partition 30 GB "
+         "bigger.\n\n"
+         "A build too big for 32 GB says so and offers this size.\n\n"
          "### Make the image as small as it can be\n"
          "A finished image still carries all the free room on its games partition: "
          "gigabytes on a card built for a bigger SD card. Tick **Make the image as "

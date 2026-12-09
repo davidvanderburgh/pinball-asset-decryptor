@@ -69,9 +69,13 @@ name's words:
   nine library programs, 117 of the 119 shared-clip copies can be made (AC/DC 9/10,
   Transformers 19/20, every other title all of them). The written card reads back with the
   copy played only by its mode, on AC/DC, Pokemon LE and Walking Dead.
-- **Rig proof is pending.** The Spike 3 rig segfaults now even on stock cards (exit 139 in
-  the GL bridge, about 13-22 s in). A patched Pokemon run did list the new asset in the bank
-  before that crash.
+- **Proven on the rig** (Walking Dead LE 0.92, s3proof `sweep`, 4 balls, every switch 3 times
+  a ball). The Write step (`own_clip_jobs`) gave PRISON_ATTACK its own copies of five Prison
+  Multiball clips, and the game opened the copies 6 times and the originals none. A Spike 3
+  run needs `--bus`: without it the game decodes video itself and segfaults in the GL bridge
+  (exit 139), on stock cards too. A clip can also be played by a scene in its bank rather
+  than by a name in the program (Walking Dead's GeneralScoreAward_3seconds). Those plays
+  keep the original whatever the program names, as on Spike 2.
 - **No "Not played by the game" list on Spike 3.** AC/DC's display layers play clips its
   program never names (Hell's Bells total, the combo award). "Nothing names it" is
   therefore no proof that a clip never shows.

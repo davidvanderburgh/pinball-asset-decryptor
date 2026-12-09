@@ -176,6 +176,14 @@ def test_the_bank_gains_each_copy_once_and_keeps_every_stock_clip():
     assert next(c for c in b.library.entries if c.name == "Gamma").size == 5000
 
 
+
+def test_a_copy_of_a_clip_whose_name_has_a_space_goes_in_the_bank():
+    """PAD-2000: the game's own names can have spaces (Walking Dead's "Well_Walker_Award 2",
+    Metallica's "Metallica Moth into Flame v1"), and a copy keeps its clip's name."""
+    new, added = CM.bank_plan(synthetic(), [("Moth into Flame v1_mode", 77)])
+    assert added == [("Moth into Flame v1_mode", "2.asset/3.asset")]
+    assert "Moth into Flame v1_mode" in {c.name for c in VB.parse(new).library.entries}
+
 def _job(tmp_path, recs, data=b"copy bytes"):
     proj = tmp_path / "proj"
     (proj / "video").mkdir(parents=True)

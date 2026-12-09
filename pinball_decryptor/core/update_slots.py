@@ -553,8 +553,16 @@ def keep_users_entries(old, app_dir):
             shutil.move(os.path.join(old, name), os.path.join(app_dir, name))
             moved.append(name)
         except (OSError, shutil.Error) as e:
-            failed.append((name, str(e)))
+            failed.append((name, _Why(e)))
     return moved, failed
+
+
+class _Why(str):
+    """An error's text that keeps the error (PAD-2007: was it a refusal)."""
+    def __new__(cls, err):
+        why = super().__new__(cls, str(err))
+        why.err = err
+        return why
 
 
 def clear_leftovers(app_dir, current_version):
@@ -567,6 +575,9 @@ def clear_leftovers(app_dir, current_version):
     would not move is left alone (PAD-1081)."""
     from .old_versions import _version
     deleted, failed = [], []
+    if swap_running(app_dir):
+        # the helper that just started this version deletes these itself
+        return deleted, failed
     targets = [old_dir(app_dir)]
     staged = staged_version(app_dir)
     if staged and _version(staged) <= _version(str(current_version)):
@@ -583,17 +594,74 @@ def clear_leftovers(app_dir, current_version):
             continue
         if path == old_dir(app_dir) and os.path.isdir(app_dir):
             _, stuck = keep_users_entries(path, app_dir)
+            if stuck and not _elevated() and all(
+                    _refused(getattr(why, "err", None)) for _, why in stuck):
+                continue    # the next update's elevated swap moves them
             if stuck:
                 failed.append((path, "kept: %d of your own file(s) in it "
                                "could not be moved back (%s)" % (
                                    len(stuck), stuck[0][1])))
                 continue
-        shutil.rmtree(path, ignore_errors=True)
-        if os.path.exists(path):
-            failed.append((path, "still in use"))
+        errors = []
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=lambda _f, _p, e: errors.append(e))
         else:
+            shutil.rmtree(path, onerror=lambda _f, _p, x: errors.append(x[1]))
+        if not os.path.exists(path):
             deleted.append(path)
+            continue
+        first = errors[0] if errors else None
+        if _refused(first) and not _elevated():
+            # PAD-2007: an app without Administrator may not delete in
+            # Program Files.  The next Restart to update runs elevated and
+            # deletes a leftover .old before it swaps, so say nothing
+            continue
+        failed.append((path, _delete_reason(first)))
     return deleted, failed
+
+
+def swap_running(app_dir):
+    """True while a Restart to update helper still holds this install's swap
+    lock (PAD-2007).  It starts the new version BEFORE it deletes .old, so a
+    start that prunes meanwhile only races it.  An elevated helper's lock
+    may refuse an unelevated open: that refusal means it is there too."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenMutexW.restype = ctypes.c_void_p
+        h = k32.OpenMutexW(0x00100000, False,      # SYNCHRONIZE
+                           "Global\\PinballAssetDecryptorUpdateSwap-"
+                           + _app_tag(app_dir))
+        if h:
+            k32.CloseHandle(ctypes.c_void_p(h))
+            return True
+        return ctypes.get_last_error() == 5        # ERROR_ACCESS_DENIED
+    except Exception:                               # noqa: BLE001
+        return False
+
+
+def _elevated():
+    from .admin import is_admin
+    return is_admin()
+
+
+def _refused(err):
+    return isinstance(err, PermissionError) and getattr(
+        err, "winerror", None) == 5
+
+
+def _delete_reason(err):
+    """Plain words for why a leftover folder would not go."""
+    code = getattr(err, "winerror", None)
+    if code in (32, 33):        # sharing / lock violation
+        return "still in use by a running program"
+    if _refused(err):
+        return "Windows refused (access denied)"
+    if err is None:
+        return "still in use"
+    return str(err)
 
 
 def _psq(text):
@@ -805,7 +873,7 @@ if ($fromUser) {
   } catch { Say ('permissions not set: ' + $_) }
 }
 if ($whole -and -not $stuck) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
-if (Test-Path -LiteralPath $old) { Say ($old + ' is left for the next start to delete') }
+if (Test-Path -LiteralPath $old) { Say ($old + ' is left for the next update to delete') }
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 """
 

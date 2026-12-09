@@ -662,8 +662,8 @@ def _offer(monkeypatch, tmp_path, why, answer):
     import pinball_decryptor.app as app_mod
     from pinball_decryptor.core import extract_source
     last = str(tmp_path / "build" / "v1.raw")
-    monkeypatch.setattr(extract_source, "latest_build",
-                        lambda a, also=None, skip=None: last)
+    monkeypatch.setattr(extract_source, "project_builds",
+                        lambda a, also=None, skip=None: [last])
     asked = []
     monkeypatch.setattr(app_mod.messagebox, "askyesnocancel",
                         lambda title, text, **k: asked.append((title, text))
@@ -685,10 +685,88 @@ def test_a_new_file_name_is_offered_the_last_build(monkeypatch, tmp_path,
     assert "v1.raw is kept as it is" in text
 
 
-def test_no_offer_when_the_last_build_cannot_be_updated(monkeypatch,
-                                                        tmp_path):
-    got, asked, _ = _offer(monkeypatch, tmp_path, "it carried modes", True)
+def _explain(monkeypatch, tmp_path, builds, why_of, ok):
+    """The prompt with *builds* (newest first) whose update reasons are
+    *why_of[name]*; *ok* answers the "build from the original" note."""
+    import pinball_decryptor.app as app_mod
+    from pinball_decryptor.core import extract_source
+    paths = [str(tmp_path / "build" / b) for b in builds]
+    monkeypatch.setattr(extract_source, "project_builds",
+                        lambda a, also=None, skip=None: list(paths))
+    asked = []
+    monkeypatch.setattr(app_mod.messagebox, "askyesnocancel",
+                        lambda title, text, **k: asked.append((title, text))
+                        or True)
+    monkeypatch.setattr(app_mod.messagebox, "askokcancel",
+                        lambda title, text, **k: asked.append((title, text))
+                        or ok)
+
+    class M(_Mfr):
+        def build_update_reason(self, original, assets, card):
+            got = why_of[os.path.basename(card)]
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+    stub = type("Stub", (), {"_current_mfr": M(True, None)})()
+    got = app_mod.App._offer_update_as_new(
+        stub, "a.raw", "assets", str(tmp_path / "build" / "v3.raw"))
+    return got, asked, paths
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_last_build_that_cannot_be_updated_says_why(monkeypatch, tmp_path,
+                                                      ok):
+    """A new name used to build from the original without a word when the
+    last build couldn't be updated; now the reason is said first."""
+    got, asked, _ = _explain(monkeypatch, tmp_path, ["v1.raw"],
+                             {"v1.raw": "the last build here carried modes"},
+                             ok)
+    assert got == ("" if ok else None)
+    (title, text), = asked
+    assert title == "Build the new file from the original?"
+    assert ("Your last build of this project, v1.raw, can't be updated into "
+            "the new file, because the last build here carried modes."
+            in text)
+    assert ("v3.raw will be built from the original, which takes longer. "
+            "v1.raw is kept as it is." in text)
+
+
+def test_an_older_build_that_can_be_updated_is_offered(monkeypatch, tmp_path):
+    """A newer build that can't be updated doesn't hide an older one that
+    can; a reason check that fails counts as a reason."""
+    got, asked, paths = _explain(
+        monkeypatch, tmp_path, ["v2.raw", "v1b.raw", "v1.raw"],
+        {"v2.raw": "it was built by a different version of this app (1.0)",
+         "v1b.raw": OSError("unreadable"), "v1.raw": None}, True)
+    assert got == paths[2]
+    (title, text), = asked
+    assert title == "Save the update as a new file?"
+    assert "v1.raw is kept as it is" in text
+
+
+def test_no_prompt_without_an_earlier_build(monkeypatch, tmp_path):
+    got, asked, _ = _explain(monkeypatch, tmp_path, [], {}, True)
     assert got == "" and asked == []
     stub = type("Stub", (), {"_current_mfr": _Mfr(False, None)})()
     import pinball_decryptor.app as app_mod
     assert app_mod.App._offer_update_as_new(stub, "a", "b", "c.raw") == ""
+
+
+@pytest.mark.parametrize("lang,want", [
+    ("de", "Ihr letzter Build dieses Projekts, v1.raw, kann nicht in die "
+           "neue Datei aktualisiert werden: Der letzte Build hier enthielt "
+           "Modi."),
+    ("fr", "Votre dernière génération de ce projet, v1.raw, ne peut pas"),
+    ("es", "Tu última compilación de este proyecto, v1.raw, no se puede")])
+def test_the_reason_note_is_translated(lang, want):
+    from pinball_decryptor.webui.i18n import translator
+    tr = translator(lang)
+    got = tr("Your last build of this project, v1.raw, can't be updated "
+             "into the new file, because the last build here carried modes.")
+    assert want in got
+    assert tr("Build the new file from the original?") != (
+        "Build the new file from the original?")
+    en = ("v3.raw will be built from the original, which takes longer. "
+          "v1.raw is kept as it is.")
+    assert tr(en) != en and "v3.raw" in tr(en) and "v1.raw" in tr(en)

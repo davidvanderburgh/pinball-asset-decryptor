@@ -3133,17 +3133,45 @@ class App:
         mfr = self._current_mfr
         if not mfr.supports_build_update():
             return ""
+        # The newest build that can be updated, not just the newest build: a
+        # later one made with modes, by an older app or for another card size
+        # must not hide an earlier one that still can be.  When none can, the
+        # newest one's reason is said, so a new name never builds from the
+        # original without a word (a renamed build got no question at all).
+        last, why, newest = "", "", ""
         try:
-            from .core.extract_source import latest_build
-            last = latest_build(assets_dir,
-                                also=os.path.dirname(output_path),
-                                skip=output_path)
-            if not last or mfr.build_update_reason(
-                    original, assets_dir, last) is not None:
-                return ""
+            from .core.extract_source import project_builds
+            for card in project_builds(assets_dir,
+                                       also=os.path.dirname(output_path),
+                                       skip=output_path):
+                try:
+                    reason = mfr.build_update_reason(original, assets_dir,
+                                                     card)
+                except Exception as e:  # noqa: BLE001 - say it, don't hide it
+                    reason = str(e) or type(e).__name__
+                if reason is None:
+                    last = card
+                    break
+                if not newest:
+                    newest, why = card, reason
         except Exception:
             return ""
-        old, new = os.path.basename(last), os.path.basename(output_path)
+        new = os.path.basename(output_path)
+        if not last:
+            if not newest:
+                return ""
+            old = os.path.basename(newest)
+            if not messagebox.askokcancel(
+                    "Build the new file from the original?",
+                    f"Your last build of this project, {old}, can't be "
+                    f"updated into the new file, because "
+                    f"{str(why).rstrip('.')}.\n\n"
+                    f"{new} will be built from the original, which takes "
+                    f"longer. {old} is kept as it is.",
+                    icon="question"):
+                return None
+            return ""
+        old = os.path.basename(last)
         choice = messagebox.askyesnocancel(
             "Save the update as a new file?",
             "Your last build of this project can be updated into the new "

@@ -308,14 +308,13 @@ lamp 542          0              MILLENIUM FALCON FLASH  # lamp 234, I/O group 8
 
 # PAD-1326: co-op play - the framework's player change, add player and player bytes, read off the program by
 # portcoop.lines_a64 (the same shapes as Star Wars ELG 1.10's paired lines; the ball is the byte after the player's)
-# not carried yet: the port names no switch_edge, so a teammate's held button cannot be read
-# site coop_player_change 0x00503bd0 0x90001d42 0xf9476442
-# site coop_add_player  0x00503790 0xa9be53f3 0x528009c0
-# data coop_player            0x008ba52e
-# data coop_players           0x009c8240
+site coop_player_change 0x00503bd0 0x90001d42 0xf9476442
+site coop_add_player  0x00503790 0xa9be53f3 0x528009c0
+data coop_player            0x008ba52e
+data coop_players           0x009c8240
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is
-# data message_table          0x008e2948
-# value coop_ball_msg          1252
+# (the table is declared with the messages below)
+value coop_ball_msg          1252
 
 # ---- PAD-1327 (emulator-proven 2026-11-16: entry on the menu, picked, game 1 played as Competition): the start menu (CHOOSE YOUR MODE OF PLAY), a menu of game-mode table indices read off this program's
 # own menu function 0x27d8c0; the frame point `ldr w22, [x24, w20, sxtw #2]`: the index under the cursor once the press has moved it (w20), the list x24 = sp+0x1c0 (room for 10: 0x1e8 is the next object), the count in w23.

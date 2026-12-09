@@ -147,17 +147,19 @@ CLASSIC_HOW = ("1 (Classic) plays co-op and the team games with no special abili
                "character, but none of them has its ability; 2 (Enhanced) plays them with the abilities")
 
 
-#: PAD-1326: a Spike 3 card's co-op. The 64-bit runtime cannot add to the game's start menu yet (the menu's frame hook is
-#: 32-bit only), and the characters, their abilities, the awards and the team games' menu entries read 32-bit code: a
-#: teammate joins with the right flipper button held, and CO-OP PLAY is Off / On (the runtime reads 1 as Classic: a
-#: game with no characters plays the same either way)
+#: PAD-1326: a Spike 3 card's co-op. PAD-2002: the start menu's CO-OP PLAY and TEAM PLAY entries are on it too (the
+#: runtime's team-menu hooks read 64-bit frames and registers); the characters, their abilities and the awards still
+#: read 32-bit code. CO-OP PLAY is Off / On (the runtime reads 1 as Classic: a game with no characters plays the same
+#: either way)
 MENU_VALUES_A64 = 2
-MENU_HELP_A64 = "0 Off. 1 On: hold right flipper, press Start. Insider off"
-HOW_A64 = ("hold the right flipper button and press Start to add a teammate, up to four (2-4 players share one game, "
-           "taking turns, one score for the team); a plain Start adds a competing player as always")
+MENU_HELP_A64 = "0 Off. 1 On: co-op and team games on start menu. Insider off"
+HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offers CO-OP PLAY and TEAM PLAY 2 VS 2, "
+           "2 VS 1 and 3 VS 1. In CO-OP PLAY, 2-4 players take turns on one game and share one score, and each Start "
+           "in the first ball adds a teammate. In any game, holding the right flipper button while pressing Start adds "
+           "a teammate")
 #: what a Spike 3 card's co-op leaves out, said once on the Write
-A64_LEFT_OUT = ("on a Spike 3 game the start menu's CO-OP PLAY and TEAM PLAY entries, the characters and their "
-                "abilities, the end-of-game awards and the co-op videos are not added yet")
+A64_LEFT_OUT = ("on a Spike 3 game the characters and their abilities, the end-of-game awards and the co-op videos "
+                "are not added yet")
 
 
 class CoopError(ValueError):

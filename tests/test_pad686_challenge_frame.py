@@ -115,7 +115,7 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     # and the game-play pick is Standard's on the entry (the game re-applies the picked index's flags as it starts),
     # the game's own again off it
     assert '*gpm = (unsigned)pm_port_value("challenge_mode_plain", 1)' in frame and "*gpm = entry" in frame
-    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "32"   # PAD-1715: was 16
+    assert re.search(r"#define N_OWN_CHALLENGE (\d+)", _rt()).group(1) == "96"   # PAD-1715: was 16, then 32; PAD-2004: 96 (MODE SELECT's stock modes)
 
 
 def test_the_port_names_the_menu_frame():
@@ -167,7 +167,7 @@ def test_the_hint_line_holds_while_mode_challenge_steps():
     assert "return eat != 0 || frame_folder >= 0;" in keeps
     team = _lift(src, "static void team_menu_frame(")
     assert "challenge_frame_keeps((unsigned)r[creg]" in team
-    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor(r[creg]")
+    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor((unsigned)r[creg]")
     menu = _lift(src, "static void challenge_menu_frame(")
     assert "frame_ours_g = ours_at;" in menu and "frame_m_g = m;" in menu
 

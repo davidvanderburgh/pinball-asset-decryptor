@@ -78,7 +78,7 @@ def test_only_checks_in_front_of_the_chooser():
     held = R._lift(src, "static void coop_style_held(void)\n{")
     assert held.index("if (coop_regular_only())") < held.index("if (!d || coop_row_styles()) return;")
     team = R._lift(src, "static void team_menu_frame(pm_reg *r)\n{")
-    assert team.index("if (!nk && coop_alt_off()) sty_alt_off_tidy();") < team.index("if (creg > 12 || breg > 12")
+    assert team.index("if (!nk && coop_alt_off()) sty_alt_off_tidy();") < team.index("creg > FULL_REG_LAST || breg > FULL_REG_LAST")
     kinds = R._lift(src, "static unsigned team_menu_kinds(unsigned *kinds)\n{")
     assert kinds.index("if (coop.teams_always && coop_alt_off()) return 0;") < kinds.index("if (coop.teams_always) {")
 
@@ -150,7 +150,7 @@ def test_the_online_coop_row(tmp_path):
         R._lift(src, "int pm_online(void)\n{")
     assert 'text += "online_row 0x%08x\\n" % online_setting' in inspect.getsource(MW.feed_into)
     eng = inspect.getsource(E)
-    assert "show_menu, timer_menu, online_menu, hist_menu, *extra_menus," in eng
+    assert "show_menu, timer_menu, online_menu, hist_menu, msel_menu, *extra_menus," in eng
     assert "online_setting=online_setting," in eng
 
 

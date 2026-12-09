@@ -310,14 +310,13 @@ lamp 264          0              MILLENIUM FALCON FLASH  # lamp 139, I/O group 8
 
 # PAD-1326: co-op play - the framework's player change, add player and player bytes, read off the program by
 # portcoop.lines_a64 (the same shapes as Star Wars ELG 1.10's paired lines; the ball is the byte after the player's)
-# not carried yet: the port names no switch_edge, so a teammate's held button cannot be read
-# site coop_player_change 0x003c6d70 0xd0001c02 0xf9467842
-# site coop_add_player  0x003c6950 0xa9be53f3 0x52800980
-# data coop_player            0x00759286
-# data coop_players           0x00818220
+site coop_player_change 0x003c6d70 0xd0001c02 0xf9467842
+site coop_add_player  0x003c6950 0xa9be53f3 0x52800980
+data coop_player            0x00759286
+data coop_players           0x00818220
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is
-# data message_table          0x007770d8
-# value coop_ball_msg          1248
+# (the table is declared with the messages below)
+value coop_ball_msg          1248
 
 # ---- PAD-1327 (emulator-proven 2026-11-16: a LEFT press from the first entry reaches ours, picked, game 1 played as
 # Competition): the start menu (CHOOSE YOUR MODE OF PLAY), a menu of game-mode table indices read off this program's
@@ -330,6 +329,8 @@ value comp_menu_frame_list_at    360
 value comp_menu_frame_count_at   156
 value comp_menu_frame_cap        4
 value comp_menu_frame_cursor_reg 22
+value comp_menu_frame_wrap_at    1    # PAD-2002: its right step wraps after index 1 (Competition), whatever the count
+value comp_menu_frame_buttons_reg 25   # the presses at the site (bit 1 right, bit 2 left)
 value comp_menu_index            2   # COMPETITION (its flag alone)
 value comp_menu_index_msg        1910   # ALL RANDOMNESS REMOVED
 value comp_menu_end_index        1   # STANDARD

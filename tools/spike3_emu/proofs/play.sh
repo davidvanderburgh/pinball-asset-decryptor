@@ -16,6 +16,8 @@
 #   challenge (PAD-1506) with MENU_PICK (a mode.log regex: the start-menu entry the right flipper steps to before the
 #             second Start): wait out the picked game's first ball, then DRAINS drains (a mode's own challenge, or
 #             Prolonged Competition's entry with EXTRA=comp.cfg)
+#   teams     (PAD-2002) with MENU_PICK (the start menu's CO-OP PLAY / TEAM PLAY entry) and EXTRA=coop.cfg: COOP_ADDS
+#             more Starts (co-op teammates), then DRAINS turns, each shot, its save waited out and drained
 #   spare     (PAD-1329) with spare_sweep_mode.c in the runtime (SO=): close the input its `sweep:` line names on the
 #             board (s3press.py set) twice, 3 s each; its shot pulses the spare output it names (the bridge's nbtrace)
 # The title's switch names (Star Wars ELG 1.10's by default) - each list is `|`-separated:
@@ -46,17 +48,23 @@ if [ "${PROOF:-game}" = edge ]; then
   echo "[play] attract: the flipper buttons at $(date +%T)"; IFS='|' read -r -a fl <<< "$FLIP_SWS"
   for s in "${fl[@]}"; do $P sw "$SLOT" "$s" 400; sleep 2; done
 fi
+# SETUP_HOLD_MS (PAD-2002): a held Start before any credit, to leave Star Wars ELG's first-boot GAME SETUP screen (its
+# flipper buttons set the volume there, so the start menu cannot open until it is gone; PAD-1804: 6000)
+[ "${SETUP_HOLD_MS:-0}" -gt 0 ] && { $P sw "$SLOT" "START BUTTON" "$SETUP_HOLD_MS"; sleep 5; }
 [ "$COINS" -gt 0 ] && { $P coin "$SLOT" "$COINS"; sleep 3; }
 # PAD-1506: a start menu that opens in attract (MENU_OPEN=flippers: both flipper buttons held at once, as Bond's and
 # Pokemon's CHOOSE YOUR MODE OF PLAY): open it, step it to MENU_PICK, and the Start below picks it
 if [ -n "${MENU_PICK:-}" ] && [ "${MENU_OPEN:-}" = flippers ]; then
   for t in 1 2 3; do
-    IFS='|' read -r -a fl <<< "$FLIP_SWS"; for s in "${fl[@]}"; do $P sw "$SLOT" "$s" 1500 & done; wait; sleep 3
+    # FLIP_HOLDS: ms per FLIP_SWS button (PAD-2002: Star Wars ELG and Walking Dead close the menu when both are let
+    # go at once, so FLIP_HOLDS="2500|1500" lets the right one go a second first)
+    IFS='|' read -r -a fl <<< "$FLIP_SWS"; IFS='|' read -r -a fh <<< "${FLIP_HOLDS:-}"
+    for i in "${!fl[@]}"; do $P sw "$SLOT" "${fl[$i]}" "${fh[$i]:-1500}" & done; wait; sleep 3
     for m in $(seq 1 10); do grep -aqE "${MENU_SEEN:-appended|on the start menu as entry}" $L && break 2; sleep 1; done
   done
   echo "[play] attract menu after $t try(s): $(grep -aE "${MENU_SEEN:-appended|on the start menu as entry}" $L | tail -1 | cut -c1-160)"
   for m in $(seq 1 16); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
-  echo "[play] menu after $m step(s): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"
+  echo "[play] menu after $m step(s) at $(date +%T): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"
 fi
 for k in $(seq 1 8); do
   # a retry drops its coins again: coins dropped while the game is still booting are not counted (PAD-1289, Pokemon)
@@ -187,6 +195,21 @@ challenge)   # PAD-1506 (MENU_PICK picked the entry): wait out the picked game's
   for k in $(seq 1 120); do grep -aqE "END|ended" $L && break; sleep 1; done
   for d in $(seq 1 ${DRAINS:-3}); do echo "[play] drain $d: $(drain)"; sleep 8; plunge > /dev/null; sleep 4; done
   grep -aE "challenge|competition|START|END|one ball|extra ball|high score" $L | tail -14
+  sleep 5 ;;
+teams)   # PAD-2002 (EXTRA=coop.cfg, MENU_PICK the start menu's CO-OP PLAY / TEAM PLAY entry): COOP_ADDS more Starts in
+         # ball 1 (teammates), then each turn its shots, the save waited out (SAVE_WAIT) and a drain, up
+         # to DRAINS drains or the game's end                 
+  sleep 6; for k in $(seq 1 "${COOP_ADDS:-0}"); do   # a credit and AFTER_START_SWS for each
+    [ "$COINS" -gt 0 ] && { $P coin "$SLOT" "$COINS" > /dev/null 2>&1; sleep 3; }; $P sw "$SLOT" "START BUTTON"; sleep 4; [ -n "$AFTER_START_SWS" ] && sws "$AFTER_START_SWS" 3; done
+  for d in $(seq 1 "${DRAINS:-4}"); do
+    sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2
+    sleep "${SAVE_WAIT:-42}"
+    echo "[play] drain $d at $(date +%T): $(drain)"; sleep 14
+    grep -aq "the game is over" $L && { echo "[play] game over after $d drain(s)"; break; }
+    for k in $(seq 1 6); do out=$(plunge); echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+    echo "[play] plunge after drain $d: $out"
+  done
+  grep -aE "teams:|co-op:" $L | tail -24
   sleep 5 ;;
 spare)
   for i in $(seq 1 60); do grep -q "sweep: input" $L && break; sleep 1; done

@@ -33,5 +33,5 @@ of either era offers them.
    They all need the program analyser (`stock_scan`) ported to 64-bit first.
    - PAD-2000: 64-bit program analyser, plus the Video modes tab's mode-clip reader.
    - PAD-2001: stock mode tables (waits on PAD-2000).
-   - PAD-2002: co-op play (waits on PAD-2000).
+   - PAD-2002: co-op play: done, the start menu's CO-OP PLAY and TEAM PLAY on all eight programs (see spike3_modes.md).
    - PAD-2003: handicaps (waits on PAD-2000).

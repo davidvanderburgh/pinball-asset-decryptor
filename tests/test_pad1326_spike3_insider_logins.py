@@ -271,8 +271,8 @@ def test_a_spike3_coop_plan_says_what_it_is(tmp_path):
 
 # ---- the player sites on every Spike 3 port ------------------------------------------------------------------------
 
-PORTS = {"fallout_le": ("fallout_le-0.82", True), "pokemon_le": ("pokemon_le-0.82", False),
-         "star_wars_2025_le": ("star_wars_2025_le-0.96", False), "star_wars_2025_pro": ("star_wars_2025_pro-0.84", False),
+PORTS = {"fallout_le": ("fallout_le-0.82", True), "pokemon_le": ("pokemon_le-0.82", True),          # PAD-2002: carried
+         "star_wars_2025_le": ("star_wars_2025_le-0.96", True), "star_wars_2025_pro": ("star_wars_2025_pro-0.84", True),
          "star_wars_elg": ("star_wars_elg-1.10", True), "walking_dead_remastered_le": ("walking_dead_remastered_le-0.92", True),
          "transformers_mtmte_le": ("transformers_mtmte_le-0.96", True)}
 
@@ -317,8 +317,9 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     from pinball_decryptor.plugins.stern import mode_project as MP
     profs = {k: p for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64"}
     on = sorted(k for k, p in profs.items() if not CP.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
-                  "walking_dead_remastered_le_0_92_spike3"]
+    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_pro_0_87_spike3",   # PAD-2002: + 4
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
+                  "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
     for k, p in profs.items():
         if k not in on:
             assert CP.title_refusal(p) == CP.NO_PORT % p.label
@@ -350,7 +351,9 @@ def test_the_runtime_steps_the_message_table_by_pointer_size():
     src = _src()
     assert "4u * borrow[i].idx" not in src and "4u * idx" not in src and "4u * (unsigned)v" not in src
     # borrow and restore go through PAD-1327's message_slot (which also makes a 64-bit table page writable), find steps it
-    assert src.count('data("message_table") + sizeof(void *) *') == 2 and "*message_slot(borrow[i].idx) = borrow[i].old;" in src
+    # (PAD-2004: message_slot reads the table through msg_table())
+    assert src.count('data("message_table") + sizeof(void *) *') == 1 and "msg_table() + sizeof(void *) * idx" in src
+    assert "*message_slot(borrow[i].idx) = borrow[i].old;" in src
 
 
 # ---- handicaps on Spike 3 -------------------------------------------------------------------------------------------
@@ -370,8 +373,9 @@ def test_a_spike3_handicap_cfg():
 def test_handicaps_go_on_the_titles_that_take_coop():
     from pinball_decryptor.plugins.stern import handicap as HC, mode_project as MP, spike3_modes as S3M
     on = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64" and not HC.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
-                  "walking_dead_remastered_le_0_92_spike3"]
+    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_pro_0_87_spike3",   # PAD-2002: + 4
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
+                  "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
     assert "handicaps" not in S3M.FAMILY_LEFT_OUT
 
 

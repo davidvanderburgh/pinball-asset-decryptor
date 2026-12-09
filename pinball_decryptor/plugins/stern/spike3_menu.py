@@ -175,8 +175,9 @@ def _placed(s, names, log):
             "Put this card on a Multi-boot card with the other editions, in that order, and the "
             "setting picks the one that boots." % (s.where, s.values, s.help), "info")
     elif s.key == MS.COOP_PLAY:
-        log("Co-op play: CO-OP PLAY is in the operator menu (%s), 0 (Off) by default. Set it to 1 (On) "
-            "and a player can hold the right flipper button and press Start to add a teammate. At 1 most "
+        log("Co-op play: CO-OP PLAY is in the operator menu (%s), 0 (Off) by default. At 1 (On) the start "
+            "menu offers CO-OP PLAY and the TEAM PLAY games (hold both flipper buttons in attract to open it), "
+            "and holding the right flipper button while pressing Start adds a teammate. At 1 most "
             "Insider Connected features are off; at 0 the card reports as usual (on a card without "
             "modes)." % s.where, "info")
     elif s.key == MS.HANDICAP:

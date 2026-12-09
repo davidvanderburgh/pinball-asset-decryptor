@@ -39,7 +39,8 @@ def test_offered_on_every_latest_title_without_its_own_coop():
     # PAD-1553: + Pokemon Pro 0.87 (Spike 3), refused like the LE
     # PAD-1293: + Transformers LE (Spike 3), refused; PAD-1326: + Fallout LE and Walking Dead Remastered LE (Spike 3:
     # their ports read the button) and Transformers LE (Spike 3, the same), offered
-    assert len(offered) == 41
+    # PAD-2002: + Pokemon Pro 0.87, Star Wars 2025 LE 0.96 and Pro 0.84 (Spike 3: their ports carry co-op now), offered
+    assert len(offered) == 44
     assert {SMo.title_key(p) for p in offered} >= {"godzilla_le-1.16", "james_bond_le-1.06", "jurassic_park_the_pin-1.05"}
     for p in own:
         assert CP.title_refusal(p) == CP.OWN % p.label
@@ -371,6 +372,7 @@ def test_the_gate_holds_back_only_while_co_op_play_is_on(tmp_path):
         "static int str_starts(const char *s, const char *prefix)",
         "static int insider_blocked(const char *endpoint)", "static unsigned coop_row_mode(unsigned v)",
         "static int insider_holding(unsigned while_at, unsigned value)")) + "\nstatic unsigned insider_while;\n" + \
+        "static int msel_insider(void) { return -1; }\n" + \
         R._lift(src, "static int insider_holding_now(void)") + "\n" + \
         R._lift(src, "static void on_agent_header(pm_reg *r)") + "\n" + \
         R._lift(src, "static int on_agent_begin(pm_reg *r)")

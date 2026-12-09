@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | left out | the player sites, a 64-bit message table, the menu row (the switch edges are there since PAD-1322) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core, PAD-2002 start menu) on all eight library programs | still left out: the characters and their abilities, the end-of-game awards and the co-op videos (they read 32-bit code) |
 | handicaps | handicap.cfg, HANDICAP row | left out | `coop_player`, the menu row; handicap.py reads 32-bit code (the flipper edges are there since PAD-1322) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1661,3 +1661,52 @@ shows: the song timing, the app's Spike 3 side and the family line above.
   left to the game (no steps of its own there), then MAIN followed request 66 (16 ms after it) and node 2 went blue
   at 127.0 s, red at 137.0, green at 146.5 and back to the game at 156.6 (`over (its steps are over) after 30003
   ms`). The strips take G, R, B per pixel.
+
+## Co-op and team games on the Spike 3 start menu (PAD-2002)
+
+PAD-1326 put co-op's core on four Spike 3 programs (a teammate joins with the right flipper button held and Start).
+PAD-2002 adds the rest of the eight library programs and the start menu's entries: holding both flipper buttons in
+attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 and 3 VS 1 on every one
+(Star Wars 2025 LE 0.96's menu has room for the first three: no 3 VS 1 there).
+
+- **The ports.** Pokemon LE 0.82, Pokemon Pro 0.87, Star Wars 2025 LE 0.96 and Pro 0.84 now carry their co-op lines
+  (`coop_player_change`, `coop_add_player`, `coop_player`, `coop_players`, `message_table`, `coop_ball_msg`), the
+  lines `portcoop.lines_a64` / `message_lines_a64` find in each program. Pokemon LE 0.87's port stays commented
+  (its card is not in the library).
+- **The menu hooks at 64-bit.** Two shapes, both now word-size clean (`pm_addr`, `FULL_REG_LAST`, `FULL_SP`):
+  - a builder (ELG, WDR: the `challenge_menu` / `challenge_menu_pick` sites): `team_menu_built` appends our entries
+    after the game's (16-byte entries, caption + 8-byte name), `team_menu_picked` reads the kind under the cursor;
+  - an index menu (Fallout, Pokemon LE / Pro, SW2025 LE / Pro, Transformers: `comp_menu_frame`): `team_menu_frame`.
+    New port values for it: `comp_menu_frame_list_reg` / `_count_reg` (the list or count in a register, not on the
+    stack), `comp_menu_frame_last_at` (the loop's own copy of the last index, Pokemon LE) and
+    `comp_menu_frame_moved` (the hook sits after the press has moved the cursor, so no buttons are read).
+  - the cursor is kept on the menu with ours on it: a game's own step wraps at its own count, so past the last of
+    ours it goes back to 0. SW2025 Pro 0.84's right step wraps after index 1 (Competition) whatever the count (site
+    0x1d1f1c compares the cursor with a constant 1; only its left step from 0 reads the live count at sp+0x9c), so
+    `comp_menu_frame_wrap_at 1` with `comp_menu_frame_buttons_reg 25` (bit 1 right) sends that wrap on to our first
+    entry instead.
+- **Rig proofs** (s3proof.sh `PROOF=teams`, muted, scratch runner in C:/tmp/PAD-2002):
+  - Fallout LE 0.82, TEAM PLAY 2 VS 2: "CO-OP PLAY and TEAM PLAY on the start menu as entries 9-12", the game began
+    as the menu's TEAM PLAY 2 VS 2, "4 players added at once (team 1: 2, team 2: 2)", turns alternated team 1 /
+    team 2 through ball 2, scores non-zero.
+  - Fallout LE 0.82, CO-OP PLAY: the second Start in ball 1 added teammate 2 ("ball 1, teammate 1 of 2 done - the
+    next teammate, the same ball", then "teammate 2 of 2 done - teammate 1, the next ball"), one team score.
+  - TEAM PLAY 2 VS 2, the same story on each (picked, "4 players added at once (team 1: 2, team 2: 2)", turns
+    alternating team 1 / team 2): Pokemon LE 0.82 (entries 3-6), Pokemon Pro 0.87 (stepped left), Star Wars 2025 LE
+    0.96 (entries 8-10: its menu has room for three of our four, so 3 VS 1 is left off there), Star Wars 2025 Pro
+    0.84 (entries 3-4, reached past its wrap after Competition), Transformers 0.96 (entries 6-9).
+  - Walking Dead Remastered LE 0.92 (the builder shape), TEAM PLAY 2 VS 2: "CO-OP PLAY and the team games on the
+    start menu as entries 3-6 (Standard's caption)", picked, "4 players added at once (team 1: 2, team 2: 2)", turns
+    alternating through ball 2, scores non-zero.
+  - Fallout LE 0.82, TEAM PLAY 3 VS 1: picked four steps past CO-OP PLAY, "4 players added at once (team 1: 3, team
+    2: 1)", team 2's one player taking every other turn ("team 1 player 3 done - the other team: team 2 player 2").
+  - Star Wars ELG 1.10 (the builder shape), TEAM PLAY 2 VS 2: "CO-OP PLAY and the team games on the start menu as
+    entries 3-6 (Standard's caption)", picked, "4 players added at once (team 1: 2, team 2: 2)", turns alternating
+    team 1 / team 2 through ball 2, scores non-zero.
+- **Rig notes.** `MENU_SEEN` must match "as entries" (the log says entries, plural). A title whose env sets
+  `AFTER_START_SWS` (Fallout's ACTION BUTTON, its character select) needs that press after each extra Start too:
+  play.sh's teams case now does it. Let the attract run ~110 s (`ATTRACT_WAIT`) before the chord on a busy rig, or
+  the menu does not open. ELG's and WDR's menus close when both buttons let go at once (play.sh `FLIP_HOLDS="2500|1500"` lets the
+  right one go a second first); Pokemon Pro's cursor steps left at
+  once after the chord. Star Wars ELG's fresh slot boots to its GAME SETUP screen (PAD-1804), where the flipper
+  buttons set the volume and no menu opens: play.sh's `SETUP_HOLD_MS=6000` holds Start before any credit to leave it.

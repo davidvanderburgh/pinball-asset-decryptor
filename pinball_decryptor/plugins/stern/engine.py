@@ -12423,6 +12423,48 @@ def _drop_stale_p2_sidecar(output_path, log=None):
                     "warning")
 
 
+def copy_build(src_path, dst_path, progress=None, cancel=None):
+    """PAD-2008: the build at *src_path* copied to *dst_path*, a new name, so
+    the next build can UPDATE the copy instead of starting from the original,
+    and the build at *src_path* stays as it is.
+
+    The copy is sparse, like a whole build's (core.sparse_card), and its record
+    comes along with the copy's own stamp: the record names the original, the
+    project and what the build put where, none of which a copy changes, and its
+    ``output`` stamp (size and mtime) is what says the file is still that
+    build.  A ``.p2.md5`` beside the build comes too.
+
+    *dst_path* must not exist: this never replaces a file.  Anything that stops
+    the copy (*cancel* raising, a full drive) takes the half-made copy and its
+    record away again and raises."""
+    from ...core import sparse_card
+    import shutil
+    if os.path.exists(_lp(dst_path)):
+        raise FileExistsError("%s already exists" % dst_path)
+    rec = read_build_manifest(src_path)
+    if not rec or rec.get("building"):
+        raise ValueError("%s has no finished build record" % src_path)
+    made = [dst_path]
+    try:
+        sparse_card.sparse_copy(_lp(src_path), _lp(dst_path),
+                                progress=progress, cancel=cancel)
+        side = str(src_path) + P2_SIDECAR_SUFFIX
+        if os.path.isfile(_lp(side)):
+            made.append(str(dst_path) + P2_SIDECAR_SUFFIX)
+            shutil.copyfile(_lp(side), _lp(made[-1]))
+        rec = dict(rec, output=_file_stamp(dst_path))
+        made.append(build_manifest_path(dst_path))
+        _write_build_manifest(dst_path, rec)
+    except BaseException:
+        for path in made:
+            try:
+                os.remove(_lp(path))
+            except OSError:
+                pass
+        raise
+    return rec
+
+
 def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     """PAD-446: ``(slots, profile)`` - the project's clips that play one of several at random
     (:mod:`.clip_variants`) this build carries, and the title of the card they are for; ``({},

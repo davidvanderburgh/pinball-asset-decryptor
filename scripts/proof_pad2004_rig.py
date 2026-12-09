@@ -1,6 +1,6 @@
 """PAD-2004 emulator proof: MODE SELECT puts the game's own modes on Godzilla Pro 1.16's start menu, and a pick starts.
 
-    python scripts/proof_pad2004_rig.py <out> --slot N [--step-to "Battle vs Ebirah"] [--title deadpool_pro]
+    python scripts/proof_pad2004_rig.py <out> --slot N [--step-to "Battle vs Ebirah"] [--title deadpool_pro|venom_le]
 
 --title deadpool_pro: Deadpool Pro 1.16, whose start menu has no room for the modes (the same project, on Left orbit):
 coins, Start, and as ball 1 waits in the lane the BALL line's pick (PICK A MODE, then the modes) is stepped with the
@@ -34,11 +34,20 @@ REPO, say = P.REPO, P.say
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw"
 VER, LABEL = "1.16", "Godzilla Pro 1.16"
 PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_pro-1.16.port")
-BALL = "--title" in sys.argv and sys.argv[sys.argv.index("--title") + 1] == "deadpool_pro"
-if BALL:
+TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else ""
+BALL = TITLE in ("deadpool_pro", "venom_le")
+SHOT = "Right scoop"
+if TITLE == "deadpool_pro":
     CARD = r"D:\Pinball\images\Stern\spike2\deadpool_pro-1_16_0.Release.8G.sdcard.raw"
     VER, LABEL = "1.16", "Deadpool Pro 1.16"
     PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "deadpool_pro-1.16.port")
+    SHOT = "Left orbit"
+elif TITLE == "venom_le":
+    # an older build whose port places no message table: the Write reads it off the card's program (modeselect.cfg)
+    CARD = r"D:\Pinball\images\Stern\spike2\venom_le-1_07_0.Release.8G.sdcard.raw"
+    VER, LABEL = "1.07", "Venom LE 1.07"
+    PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "venom_le-1.07.port")
+    SHOT = "Left target"
 
 
 def main():
@@ -58,7 +67,7 @@ def main():
     scratch = P.rig_scratch.make("pad2004rig-")
     project = os.path.join(scratch, "%s Extract" % LABEL)
     os.makedirs(os.path.join(project, "modes"))
-    P.PROJ.make(project, "Left orbit" if BALL else "Right scoop", media=False)   # Try it wants a mode to try
+    P.PROJ.make(project, SHOT, media=False)   # Try it wants a mode to try
     from pinball_decryptor.plugins.stern import block_modes as BM, video_mode_build as VMB
     BM.save(project, P.PROJ.BLOCKS, BM.load(project, P.PROJ.BLOCKS))
     VMB.refresh(project, log=say)
@@ -214,6 +223,9 @@ def ball_way(rig, result, keep, stock, want):
     result["picked"] = ln
     say("picked:", ln)
     ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
+    if not ln:                                           # it can come in with the pick's line (2 s on), already read
+        log = rig("modelog")
+        ln = next((x for x in log.splitlines() if re.search(r"start a mode: .+ (started|not started)", x)), None)
     result["started"] = ln
     say("started:", ln)
     time.sleep(4)

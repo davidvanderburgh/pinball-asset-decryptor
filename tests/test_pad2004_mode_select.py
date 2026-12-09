@@ -124,6 +124,39 @@ def test_a_short_menu_picks_on_the_ball_line(tmp_path, monkeypatch):
     assert MSel.cfg_text(1, (), False, []).splitlines() == ["row\t0x00000001"]
 
 
+def test_an_older_build_with_no_table_in_its_port_reads_it_off_the_program(tmp_path, monkeypatch):
+    """Venom LE 1.07 and 15 other older builds: their ports place no message table, so the Write reads the table and
+    its BALL line off the card's program into modeselect.cfg, and the runtime uses them once the line says BALL %d."""
+    from pinball_decryptor.plugins.stern import engine as E, mode_select as MSel, sound_modes as SMo, coop_play as CP
+    venom = _port("venom_le-1.07.port")
+    assert not MSel.fits(venom)
+    monkeypatch.setattr(SMo, "flipper_buttons", lambda elf: [11, 12])
+    monkeypatch.setattr(CP, "action_button", lambda elf: 34)
+    monkeypatch.setattr(MSel, "ball_line_of", lambda elf: (0x006b07b4, 1255))
+
+    class _S:
+        live, default, where = 0x00a1b2c4, 2, "a row of its own"
+    said = []
+    job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
+    job.setting = _S()
+    path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "venom_le-1.07.port"), game_elf=b"x")
+    lines = open(path, encoding="utf-8").read().splitlines()
+    assert lines[1:6] == ["left 11", "right 12", "action 34", "table 0x006b07b4", "ball 1255"]
+    assert "picked on the top line while the first ball waits" in said[-1]
+    # a port that places the table keeps the port's: no table line
+    path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "deadpool_pro-1.16.port"), game_elf=b"x")
+    assert not [ln for ln in open(path, encoding="utf-8").read().splitlines() if ln.startswith(("table", "ball"))]
+    monkeypatch.undo()
+    assert MSel.ball_line_of(b"not a program") is None
+    elf = os.path.join(ROOT, "..", "..", "artifacts", "PAD-1894", "elfs", "venom_le-1.07.0.elf")
+    if os.path.isfile(elf):                                   # the program, where this machine keeps one
+        assert MSel.ball_line_of(open(elf, "rb").read()) == (0x006b07b4, 1255)
+    src = open(RUNTIME, encoding="utf-8").read()
+    assert "(msg_table() + sizeof(void *) * idx)" in src                       # the borrow reads the cfg's table
+    arm = src[src.index("static void msel_arm(void)\n{"):]
+    assert 'str_starts(p, "table ")' in arm and 'str_eq(group[0], "BALL %d")' in arm and "msg_table_cfg = cfg_table" in arm
+
+
 def test_the_write_and_the_installers_carry_the_file():
     from pinball_decryptor.plugins.stern import engine as E
     from pinball_decryptor.plugins.stern import mode_write as MW

@@ -6138,9 +6138,17 @@ static struct { unsigned id, idx; const char **old; const char *group[6]; char w
 
 /* PAD-1327: the table's slot for line idx - a pointer each (8 bytes on Spike 3, where the table is the program's own
  * relocated data: its page is made writable first, as a hooked site's is) */
+/* PAD-2004: the game's message table as MODE SELECT's cfg names it (read off the card's program at the Write), for a
+ * port that places none (older builds); the port's own wins */
+static pm_addr msg_table_cfg;
+static pm_addr msg_table(void)
+{
+    return data("message_table") ? data("message_table") : msg_table_cfg;
+}
+
 static const char ***message_slot(unsigned idx)
 {
-    const char ***slot = (const char ***)(unsigned long)(data("message_table") + sizeof(void *) * idx);
+    const char ***slot = (const char ***)(unsigned long)(msg_table() + sizeof(void *) * idx);
 #if PM_A64
     mprotect((void *)((unsigned long)slot & ~0xfffUL), 0x1000, 3);
 #endif
@@ -38966,6 +38974,8 @@ static void msel_arm(void)
     long n = -1, i, start = 0;
     unsigned k, num, slots = 0;
     int ok, j;
+    pm_addr cfg_table = 0;
+    long cfg_ball = -1;
     for (k = 0; k < sizeof MSEL_CFGS / sizeof MSEL_CFGS[0] && n < 0; k++)
         n = pm_read_file(MSEL_CFGS[k], raw, sizeof raw - 1);
     if (n <= 0) return;
@@ -38986,6 +38996,13 @@ static void msel_arm(void)
                 p += p[0] == 'a' ? 7 : p[0] == 'r' ? 6 : 5;
                 *to = (unsigned)number(&p, &ok);
                 if (!ok) *to = 0;
+            } else if (str_starts(p, "table ") || str_starts(p, "ball ")) {
+                int is_ball = p[0] == 'b';
+                pm_addr v;
+                p += is_ball ? 5 : 6;
+                v = (pm_addr)number(&p, &ok);
+                if (ok && is_ball) cfg_ball = (long)v;
+                else if (ok) cfg_table = v;
             } else if ((str_starts(p, "mode ") || str_starts(p, "mode\t")) && msel.n < N_MSEL
                        && msel_line(p + 5, route, sizeof route, &num, &name)) {
                 str_copy(msel_mode[msel.n].route, sizeof msel_mode[msel.n].route, route, sizeof route);
@@ -39013,6 +39030,20 @@ static void msel_arm(void)
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
         if (coop_ball_msg < 0) coop_ball_find();
+        if (coop_ball_msg < 0 && !data("message_table") && cfg_table && cfg_ball >= 0 && cfg_ball < 20000
+            && maps_has(cfg_table + sizeof(void *) * (unsigned long)cfg_ball, sizeof(void *), MAP_R)) {
+            /* the port places no message table: the cfg's, read off this card's program, once its line says BALL %d */
+            const char **group = *(const char ***)(unsigned long)(cfg_table + sizeof(void *) * (unsigned long)cfg_ball);
+            if (group && maps_has((unsigned long)group, sizeof(void *), MAP_R) && group[0]
+                && maps_has((unsigned long)group[0], 8, MAP_R) && str_eq(group[0], "BALL %d")) {
+                msg_table_cfg = cfg_table;
+                coop_ball_msg = (int)cfg_ball;
+                say("mode select: the message table 0x%08" PMA " and its BALL line %ld from the cfg (the port has none)",
+                    cfg_table, cfg_ball);
+            } else
+                say("mode select: the cfg's message table 0x%08" PMA " line %ld is not \"BALL %%d\" - not used",
+                    cfg_table, cfg_ball);
+        }
         if (msel.n && msel.left && msel.right && coop_ball_msg >= 0 && startm_hook()) {
             msel.ball = msel.armed = 1;
             mpk.open = mpk.seen = 0;

@@ -13992,6 +13992,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
     from . import game_mode_start as _GMS
     modes = []
     buttons = []
+    ball_line = None                                    # the port places no message table: read off the program
     if game_elf:
         from . import sound_modes as _SMo
         from .coop_play import action_button
@@ -14008,13 +14009,15 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
         except OSError:
             text = ""
         modes = _GMS.modes(text)
+        if modes and game_elf and not _MSel.fits(text):
+            ball_line = _MSel.ball_line_of(game_elf)
         if not modes:
             menu.log("Mode select: this game's build has no modes PAD can start, so MODE SELECT adds nothing.",
                      "warning")
         elif _MSel.menu_fits(text):
             menu.log("Mode select: %d of the game's modes are on the start menu's MODE CHALLENGE entry." % len(modes),
                      "info")
-        elif _MSel.ball_line_fits(text) and len(buttons) >= 2:
+        elif len(buttons) >= 2 and (_MSel.ball_line_fits(text) or ball_line):
             menu.log("Mode select: %d of the game's modes can be picked on the top line while the first ball waits "
                      "to be launched." % len(modes), "info")
         else:
@@ -14023,7 +14026,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
     os.makedirs(_lp(work), exist_ok=True)
     path = os.path.join(work, _MSel.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons))
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line))
     return path
 
 

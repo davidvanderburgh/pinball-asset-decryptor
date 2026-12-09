@@ -58,15 +58,32 @@ def ball_line_fits(port_text):
     return False
 
 
+def ball_line_of(game_elf):
+    """``(table, line)``: the game's message table and its "BALL %d" line read off *game_elf* (the program's bytes),
+    for a port that places no table (older builds); None when not found."""
+    try:
+        from .portcoop import Elf
+        from .portchallenge import message_table, message_text
+        e = Elf(game_elf)
+        table, count = message_table(e)
+        if not table:
+            return None
+        ball = next((i for i in range(count) if message_text(e, table, i) == "BALL %d"), None)
+    except Exception:                                   # a program the reader cannot read
+        return None
+    return None if ball is None else (table, ball)
+
+
 def fits(port_text):
     """MODE SELECT can offer the game's modes on this card: its start menu, or its BALL line."""
     return menu_fits(port_text) or ball_line_fits(port_text)
 
 
-def cfg_text(live, modes=(), only=False, buttons=()):
+def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None):
     """``modeselect.cfg``: the row's value word *live* (the game's address of the value, or the runtime's shared word
     on the MORE SETTINGS rows), ``only`` for a card of nothing else, the BALL line pick's *buttons* (the left and right
-    flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, then each of *modes*
+    flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, the *ball_line*
+    ``(table, line)`` of :func:`ball_line_of` as ``table`` and ``ball`` (a port with no table), then each of *modes*
     (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``."""
     lines = ["row\t0x%08x" % (int(live) & 0xffffffff)]
     if only:
@@ -77,6 +94,9 @@ def cfg_text(live, modes=(), only=False, buttons=()):
         lines.append("right %d" % int(buttons[1]))
         if len(buttons) >= 3 and buttons[2]:
             lines.append("action %d" % int(buttons[2]))
+    if ball_line:
+        lines.append("table 0x%08x" % int(ball_line[0]))
+        lines.append("ball %d" % int(ball_line[1]))
     for m in modes:
         name = " ".join(str(m.get("label", "")).split())[:39]
         if name and m.get("route") and str(m.get("n", "")).isdigit():

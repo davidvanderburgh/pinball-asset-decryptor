@@ -114,6 +114,8 @@ BOOT_SHOW = "boot_show"
 BOOT_TIMER = "boot_timer"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`): the machine's own game history, Off / On / Clear (stored 0, 1, 2)
 GAME_HISTORY = "game_history"
+#: PAD-2004: MODE SELECT (:mod:`.mode_select`): the game's own modes on the start menu, Off / On (stored 0, 1)
+MODE_SELECT = "mode_select"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -170,6 +172,7 @@ SETTINGS = {
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
+    MODE_SELECT: (None, "MODE SELECT", "Mode Select", 16),                      # PAD-2004
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),

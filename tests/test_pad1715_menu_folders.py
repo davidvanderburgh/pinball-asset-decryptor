@@ -123,7 +123,7 @@ def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     assert "own_challenge[k].by != current" in api                              # the adder only
     with open(os.path.join(SDK, "pad_mode.h"), encoding="utf-8") as f:
         assert "int pm_challenge_folder(unsigned slot, const char *words);" in f.read()
-    assert re.search(r"#define N_OWN_CHALLENGE 32\b", src)
+    assert re.search(r"#define N_OWN_CHALLENGE 96\b", src)
 
 
 def test_a_challenge_hat_names_its_folder():

@@ -634,6 +634,7 @@ class ModePlan:
     #: BOOT MENU FLIPPER: ``padmenu.cfg`` beside the mode files, where padmenu.so reads the row ("" = none)
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
+    modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
     scenes_file: str = ""
     scene_files: list = field(default_factory=list)
@@ -2874,6 +2875,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import game_history as GH
             dst = os.path.join(out_dir, GH.CFG_NAME)
             shutil.copyfile(result.history_file, dst)
+            extras.append(dst)
+        if getattr(result, "modeselect_file", ""):     # PAD-2004: modeselect.cfg, MODE SELECT for the runtime
+            from . import mode_select as MSel
+            dst = os.path.join(out_dir, MSel.CFG_NAME)
+            shutil.copyfile(result.modeselect_file, dst)
             extras.append(dst)
         if getattr(result, "scenes_file", ""):         # image sets: scenes.cfg and the variants' scene files
             from . import scene_variants as SV

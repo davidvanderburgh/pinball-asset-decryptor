@@ -35,7 +35,7 @@ PORTS = {"james_bond_le-1.06": BOND, "james_bond_pro-1.06": BOND, "stranger_thin
 LE = MP.profile_from_port(str(SDK / "ports" / "james_bond_le-1.06.port"))
 STP = MP.profile_from_port(str(SDK / "ports" / "stranger_things-1.13.port"))
 BARE = MP.profile_from_port(str(SDK / "ports" / "king_kong_pro-0.97.port"))   # PAD-619: no challenge in its game modes
-GZP = MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.16.port"))    # PAD-619: challenges by flag, no menu of ours
+GZP = MP.profile_from_port(str(SDK / "ports" / "godzilla_pro-1.15.port"))    # PAD-619: challenges by flag, no menu of ours (PAD-2004: 1.16 has one now)
 UNPROVEN = replace(LE, key="james_bond_le_1_06_challengenot", challenges=(),
                    cannot=tuple(LE.cannot) + MP._challenge_cannot(
                        "james_bond_le-9.99", LE.label, MP.read_port(str(SDK / "ports" / "james_bond_le-1.06.port"))))
@@ -516,7 +516,7 @@ def test_a_challenge_of_its_own_is_written_as_new_and_refused_where_the_menu_is_
     lines = _lines(spec)
     assert "challenge      new" in lines and not [l for l in lines if l.startswith("trigger")]
     assert MP.validate(_spec(GZP, starts_on="challenge", challenge=MP.CHALLENGE_NEW)) == [
-        "A challenge of its own is not on Godzilla Pro 1.16: its start menu is not one the app can add to."]
+        "A challenge of its own is not on Godzilla Pro 1.15: its start menu is not one the app can add to."]
     spec = _spec(GZP, starts_on="challenge", challenge=MP.CHALLENGE_NEW)
     MP._switch_off_what_it_cannot(spec, GZP)
     assert (spec.starts_on, spec.challenge) == ("shot", -1)
@@ -657,7 +657,8 @@ def test_the_tab_offers_a_challenge_of_its_own_on_bond(tmp_path):
         with web_app(tmp_path, mfr="stern") as w:
             _project(w, proj)
             w.call("modes.new")
-            assert w.state("modes")["profile"]["challenge_new"] == ""                 # PAD-619: Godzilla's menu
+            prof = w.state("modes")["profile"]                                     # PAD-2004: its start menu proven
+            assert prof["challenge_new"] == "A new challenge of its own" and prof["challenge_room"] == MP.CHALLENGE_FRAME_ROOM
     finally:
         preview.enabled = old
 

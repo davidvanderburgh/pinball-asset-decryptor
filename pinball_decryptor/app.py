@@ -2990,6 +2990,7 @@ class App:
         # overwrite prompt: the Build button's own click handler used to ask
         # the same question a second time.
         update = None
+        update_from = ""
         if os.path.exists(output_path):
             if again and os.path.abspath(output_path) == os.path.abspath(
                     getattr(self, "_last_build_output", None) or ""):
@@ -3001,6 +3002,14 @@ class App:
                                                   output_path)
                 if update is None:
                     return
+        elif not again:
+            # PAD-2008: a new File Name, while this project's last build
+            # (under its old name) could still be updated: offer to copy it
+            # to the new name and update the copy, keeping the old file.
+            update_from = self._offer_update_as_new(original, assets_dir,
+                                                    output_path)
+            if update_from is None:
+                return
 
         # Catch the silent "assigned replacements for one folder, then pointed
         # Build at another" trap: the Write flow's folder-match guard would
@@ -3088,6 +3097,8 @@ class App:
         self._apply_card_fit_spare_env(self.window.card_fit_spare_choice())
         if self._current_mfr.supports_build_update():
             write_kwargs["update"] = update
+            if update_from:
+                write_kwargs["update_from"] = update_from
         self._chain_flash_after_build = (
             (chain_flash_device, output_path, bool(chain_flash_verify))
             + ((True,) if chain_flash_keep_data else ())
@@ -3108,6 +3119,43 @@ class App:
         threading.Thread(
             target=self._run_pipeline_with_audio, args=(assets_dir,),
             kwargs={"original": original}, daemon=True).start()
+
+    def _offer_update_as_new(self, original, assets_dir, output_path):
+        """PAD-2008: the prompt for a Build to a file that doesn't exist yet,
+        when this project already has a build under another name that could
+        be updated in place (in the project's build folder or the Build
+        Location).
+
+        Returns that build's path to copy it to *output_path* and update the
+        copy, ``""`` to build from the original (also when there is nothing
+        to offer), ``None`` when the user cancelled.  The old build is never
+        changed either way."""
+        mfr = self._current_mfr
+        if not mfr.supports_build_update():
+            return ""
+        try:
+            from .core.extract_source import latest_build
+            last = latest_build(assets_dir,
+                                also=os.path.dirname(output_path),
+                                skip=output_path)
+            if not last or mfr.build_update_reason(
+                    original, assets_dir, last) is not None:
+                return ""
+        except Exception:
+            return ""
+        old, new = os.path.basename(last), os.path.basename(output_path)
+        choice = messagebox.askyesnocancel(
+            "Save the update as a new file?",
+            "Your last build of this project can be updated into the new "
+            f"file instead of building it from the original:\n\n{old}\n\n"
+            f"in {os.path.dirname(last)}\n\n"
+            f"Yes: copy it to {new} and update the copy. Only what changed "
+            f"since that build is written, and {old} is kept as it is.\n\n"
+            f"No: build {new} from the original.\n\nCancel: don't build.",
+            icon="question")
+        if choice is None:
+            return None
+        return last if choice else ""
 
     def _confirm_build_over(self, original, assets_dir, output_path):
         """The prompt for a Build whose output file already exists.

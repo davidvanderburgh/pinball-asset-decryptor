@@ -13498,5 +13498,10 @@
 "Disk space warning": "Speicherplatz-Warnung",
 "Shows a warning each time PAD's disk space passes another {} GiB. On by default.": "Zeigt eine Warnung, sobald der Speicherplatz von PAD weitere {} GiB überschreitet. Standardmäßig an.",
 "Warn every {} GiB…": "Warnen alle {} GiB…",
-"Change the step in Manage disk space.": "Die Stufe ändern Sie in „Speicherplatz verwalten“."
+"Change the step in Manage disk space.": "Die Stufe ändern Sie in „Speicherplatz verwalten“.",
+"Save the update as a new file?": "Das Update als neue Datei speichern?",
+"Your last build of this project can be updated into the new file instead of building it from the original:": "Ihr letzter Build dieses Projekts kann in die neue Datei aktualisiert werden, statt sie aus dem Original zu bauen:",
+"Yes: copy it to {} and update the copy. Only what changed since that build is written, and {} is kept as it is.": "Ja: ihn nach {} kopieren und die Kopie aktualisieren. Es wird nur geschrieben, was sich seit diesem Build geändert hat, und {} bleibt unverändert.",
+"No: build {} from the original.": "Nein: {} aus dem Original bauen.",
+"Copying the last build to the new name": "Letzten Build unter dem neuen Namen kopieren"
 }

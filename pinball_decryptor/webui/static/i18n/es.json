@@ -13498,5 +13498,10 @@
 "Disk space warning": "Aviso de espacio en disco",
 "Shows a warning each time PAD's disk space passes another {} GiB. On by default.": "Muestra un aviso cada vez que el espacio en disco de PAD supera otros {} GiB. Activado de forma predeterminada.",
 "Warn every {} GiB…": "Avisar cada {} GiB…",
-"Change the step in Manage disk space.": "Cambia el escalón en Gestionar espacio en disco."
+"Change the step in Manage disk space.": "Cambia el escalón en Gestionar espacio en disco.",
+"Save the update as a new file?": "¿Guardar la actualización como un archivo nuevo?",
+"Your last build of this project can be updated into the new file instead of building it from the original:": "Tu última compilación de este proyecto se puede actualizar en el archivo nuevo en lugar de compilarlo desde el original:",
+"Yes: copy it to {} and update the copy. Only what changed since that build is written, and {} is kept as it is.": "Sí: cópiala a {} y actualiza la copia. Solo se escribe lo que cambió desde esa compilación, y {} se queda como está.",
+"No: build {} from the original.": "No: compila {} desde el original.",
+"Copying the last build to the new name": "Copiando la última compilación con el nombre nuevo"
 }

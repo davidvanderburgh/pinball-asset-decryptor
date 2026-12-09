@@ -39,8 +39,22 @@ class ScanError(ValueError):
 
 
 # ---- the program ------------------------------------------------------------------------------
+def program(data):
+    """The analyser's view of the game program *data* (bytes): a :class:`Program` for Spike 2's
+    32-bit ARM, a :class:`.stock_scan64.Program64` for Spike 3's 64-bit one (PAD-2000)."""
+    b = bytes(data)
+    if len(b) > 5 and b[:4] == b"\x7fELF" and b[4] == 2:
+        from .stock_scan64 import Program64
+        return Program64(b)
+    return Program(b)
+
+
 class Program:
     """A 32-bit little-endian ARM ELF held in memory, with its code indexed once."""
+
+    a64 = False
+    #: a pointer's size (8 on :class:`.stock_scan64.Program64`)
+    P = 4
 
     def __init__(self, data):
         self.b = bytes(data)
@@ -154,6 +168,21 @@ class Program:
         if len(s) < 2 or any(c < 0x20 or c > 0x7E for c in s):
             return None
         return s.decode("latin1")
+
+    def init_functions(self):
+        """The VAs ``.init_array`` lists, in order."""
+        sec = self.sections.get(".init_array")
+        if not sec:
+            return []
+        addr, off, size = sec
+        out = []
+        for i in range(min(size, 1 << 16) // 4):
+            if off + 4 * i + 4 > len(self.b):
+                break
+            w = struct.unpack_from("<I", self.b, off + 4 * i)[0]
+            if self.in_text(w):
+                out.append(w)
+        return out
 
     # -- where to look for class data --
     def asset_blob(self):
@@ -927,7 +956,11 @@ def class_model(prog):
     """``{class name: {"mangled", "typeinfo", "base", "bases", "vtable", "nvirt"}}`` from the
     program's RTTI (a stripped program keeps it): every typeinfo object (a word pointing at a
     mangled name, then its base typeinfo(s)) and every vtable (``[0][typeinfo][functions]``).
-    The candidate words are found with numpy; the rules are GCC's typeinfo layouts."""
+    The candidate words are found with numpy; the rules are GCC's typeinfo layouts. A 64-bit
+    program's is :func:`.stock_scan64.class_model`'s."""
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import class_model as class_model64
+        return class_model64(prog)
     b = prog.b
     u32 = lambda o: struct.unpack_from("<I", b, o)[0]  # noqa: E731
     names = {}
@@ -1070,6 +1103,9 @@ def plausible_function(prog, fn):
 
 def vslots(prog, model, cls):
     """The class's virtual functions, cut at the first entry that is not a function."""
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import vslots as vslots64
+        return vslots64(prog, model, cls)
     m = model.get(cls)
     if not m or not m.get("vtable"):
         return []

@@ -1,0 +1,189 @@
+"""PAD-2000: the Video tab's "Played in" on a Spike 3 card - the 64-bit program analyser
+(:mod:`stock_scan64`) and the mode-clip reader on top of it.
+
+The decoder is checked against capstone on random words; the library titles (skipped when
+``D:/Pinball/images/Stern/spike3`` is not here) prove clips land on the modes their names say.
+"""
+
+import glob
+import os
+import random
+import struct
+
+import pytest
+
+from pinball_decryptor.plugins.stern import clip_modes as CM
+from pinball_decryptor.plugins.stern import stock_scan64 as S64
+from tests.test_pad444_clip_modes import FOLLOW, GIGAN, SHARED, SOLO, OTHER, MAIN, TAG, _ready, _stub_reading
+from tests.test_webui_video import _project, _row, _rels, _scan
+from tests.webui_harness import web_app
+
+LIB = "D:/Pinball/images/Stern/spike3"
+
+
+# ---- the decoder ------------------------------------------------------------------------------
+def _cs():
+    capstone = pytest.importorskip("capstone")
+    return capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
+
+
+def _imm(op_str):
+    return int(op_str.rsplit("#", 1)[1], 0)
+
+
+def test_branches_and_page_addresses_decode_as_capstone_reads_them():
+    md = _cs()
+    rnd = random.Random(2000)
+    va = 0x412340
+    seen = {"bl": 0, "b": 0, "adrp": 0, "adr": 0, "bcc": 0}
+    for top, mask in ((0x94000000, 0x03FFFFFF), (0x14000000, 0x03FFFFFF),
+                      (0x90000000, 0x60FFFFFF), (0x10000000, 0x60FFFFFF),
+                      (0x54000000, 0x00FFFFEF), (0x34000000, 0x01FFFFFF)):
+        for _ in range(300):
+            w = top | (rnd.getrandbits(32) & mask)
+            got = S64.decode(w, va)
+            ins = next(md.disasm(struct.pack("<I", w), va), None)
+            if ins is None or got[0] not in seen:
+                continue
+            seen[got[0]] += 1
+            want = _imm(ins.op_str)                    # capstone wraps a target below 0
+            if got[0] in ("adrp", "adr"):
+                assert got[1] == w & 31 and got[2] % (1 << 64) == want, (hex(w), ins.op_str, got)
+            else:
+                assert got[1] % (1 << 64) == want, (hex(w), ins.mnemonic, ins.op_str, got)
+    assert all(n >= 100 for n in seen.values()), seen
+
+
+def test_a_logical_immediate_is_the_value_capstone_moves():
+    md = _cs()
+    rnd = random.Random(7)
+    checked = 0
+    for _ in range(4000):
+        sf, n = rnd.getrandbits(1), rnd.getrandbits(1)
+        if not sf and n:
+            continue
+        w = (sf << 31) | 0x32000000 | (n << 22) | (rnd.getrandbits(12) << 10) | (31 << 5) | 3
+        got = S64.decode(w, 0)
+        ins = next(md.disasm(struct.pack("<I", w), 0), None)
+        if got[0] != "movi" or ins is None or "#" not in ins.op_str:
+            continue
+        assert got[2] == _imm(ins.op_str) & (0xFFFFFFFFFFFFFFFF if sf else 0xFFFFFFFF), \
+            (hex(w), ins.op_str, got)
+        checked += 1
+    assert checked > 500
+
+
+def test_uleb_reads_the_unwind_table_numbers():
+    assert S64._uleb(bytes([0xE5, 0x8E, 0x26]), 0) == (624485, 3)
+    assert S64._uleb(bytes([0, 0x7F]), 1) == (127, 2)
+
+
+# ---- the Video tab ----------------------------------------------------------------------------
+def test_a_spike3_cards_shared_clip_stays_one_row_played_by_both_modes(tmp_path, monkeypatch):
+    """A Spike 3 Write can't give one mode of a shared clip its own copy, so the clip is one
+    row whose Played in names both modes, and no follower row is offered."""
+    proj = _project(tmp_path, names=(SHARED, SOLO, OTHER, MAIN))
+    _stub_reading(monkeypatch, tmp_path, proj)
+    stub = CM.read_card
+
+    def spike3(card, rows, cancel=None):
+        got = stub(card, rows, cancel)
+        got.own_clips = False
+        return got
+    monkeypatch.setattr(CM, "read_card", spike3)
+    with web_app(tmp_path, mfr="stern") as w:
+        _scan(w, proj)
+        st = _ready(w)
+        assert FOLLOW not in _rels(st)
+        row = _row(st, SHARED)
+        assert row["modes"] == ["Battle vs Ghidorah and Gigan", "Battle vs Gigan"]
+        assert not row["pair"] and not row["follow"]
+        assert {m["id"]: m["n"] for m in st["modes"]["list"]}[GIGAN] == 2
+        assert w.call("video.set_mode_filter", TAG) is True
+        assert _rels(w.state("video")) == [SHARED]
+
+
+def test_the_cards_reading_keeps_whether_it_can_own_clips():
+    got = CM.CardClips(card="c", own_clips=False)
+    assert CM.CardClips.from_json(got.to_json()).own_clips is False
+    old = got.to_json()
+    del old["own_clips"]                            # a reading cached before PAD-2000
+    assert CM.CardClips.from_json(old).own_clips is True
+
+
+# ---- the library's Spike 3 titles -------------------------------------------------------------
+def _card(prefix):
+    got = sorted(glob.glob(os.path.join(LIB, prefix + "*.raw")))
+    if not got:
+        pytest.skip("no %s card in the library" % prefix)
+    return got[-1]
+
+
+def _read(prefix):
+    """(game program, every clip name its banks hold, the banks' directories) of the
+    library card, read as the harness did."""
+    from pinball_decryptor.plugins.stern import spike3_card, spike3_modes
+    from pinball_decryptor.plugins.stern import video_bank as VB
+    from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
+    card = _card(prefix)
+    try:
+        vol = spike3_card.open_games(card)
+    except Exception as e:                                  # noqa: BLE001 - no key here
+        pytest.skip("the card could not be opened: %s" % e)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _st, target = spike3_modes.card_state(reader)
+        elf = bytes(reader.read_file_bytes(spike3_modes.game_program(reader, target)))
+        names, dirs = set(), []
+        for path, _k, _i, node in reader.iter_tree():
+            if path.endswith("/scene.radium") and "/lcd/" in path and node["size"] <= 64 << 20:
+                try:
+                    bank = VB.parse(bytes(reader.read_file_bytes(node)))
+                except Exception:                           # noqa: BLE001 - a scene, no bank
+                    continue
+                names.update(c.name for c in bank.library.entries)
+                dirs.append(path[:-len("/scene.radium")])
+    finally:
+        vol.close()
+    return elf, names, dirs
+
+
+@pytest.mark.parametrize("prefix,want", [
+    ("walking_dead_remastered_le", {"Arena_Completed": "ARENA", "Siege_Award3": "SIEGE",
+                                    "Crossbow_Background": "CROSSBOW_SEQUENCE"}),
+    ("ac_dc_remastered", {"Thunderstruck_Start": "THUNDERSTRUCK_MODE"}),
+    ("fallout_le", {"Gulper_phase1_loop12": "cmode_gulper",
+                    "The_Kings_award2": "cmode_the_kings_multiball"}),
+    ("pokemon_le", {"PK_Magikarp_Award1": "cmode_magikarp_multiball"}),
+    ("star_wars_2025_le", {"hoth_multiball_loop": "cmode_hoth_multiball",
+                           "ESB_Luke_Yoda_Tree_13": "cmode_luke_4"}),
+    ("transformers_mtmte_le", {"TF_PRIME_TARGET_MODE_TOTAL_FAILED": "cmode_mission_prime_target"}),
+])
+def test_a_spike3_titles_clips_are_owned_by_the_modes_their_names_say(prefix, want):
+    elf, names, _d = _read(prefix)
+    reading = CM.analyse(elf, names)
+    for clip, mode in want.items():
+        assert reading.modes_of(clip) == [mode], (clip, reading.modes_of(clip))
+
+
+def test_walking_dead_audit_ids_come_from_its_64_bit_descriptors():
+    """Its audit ids skip numbers: the 100th audit name is id 89, so its place is no id."""
+    from pinball_decryptor.plugins.stern import stock_scan as S, stock_scan_c as SC
+    elf, _n, _d = _read("walking_dead_remastered_le")
+    names, by_id, rec = SC.audit_ids(S.program(elf))
+    assert rec is not None and rec[2] == 48
+    assert by_id[89] == "AUD_SCORE_HISTO_2" == names[100]
+
+
+def test_read_card_reads_a_spike3_card(monkeypatch):
+    card = _card("ac_dc_remastered")
+    _elf, names, dirs = _read("ac_dc_remastered")
+    rows = {"video/%d.mp4" % i: "/" + d.lstrip("/") + "/scene.assets/0.asset"
+            for i, d in enumerate(dirs)}
+    monkeypatch.setattr(CM, "_cache_path", lambda c: None)
+    got = CM.read_card(card, rows)
+    assert got.note == "" and got.game == "ac_dc_remastered" and got.version == "0.87.0"
+    assert set(got.bank_of) == names
+    assert got.own_clips is False and got.unplayed == []
+    assert got.reading.modes_of("Thunderstruck_Start") == ["THUNDERSTRUCK_MODE"]
+    assert len(got.reading.labels) >= 20

@@ -347,6 +347,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan_c" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_scan_cpp" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_scan64" \
     --hidden-import "pinball_decryptor.plugins.stern.game_mode_blocks" \
     --hidden-import "pinball_decryptor.plugins.stern.game_mode_start" \
     --hidden-import "pinball_decryptor.plugins.stern.clip_moments" \

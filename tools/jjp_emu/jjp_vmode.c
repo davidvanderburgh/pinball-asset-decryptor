@@ -282,6 +282,17 @@ static struct {
     int nkept; struct { void *o; int n; } kept[VMJ_HOLDERS];
 } hb = { .act_si = -1 };
 static void hb_keep(void *self, int n);
+/* PAD-1996: every kick the game makes of a ball device, counted, so a mode's
+ * multiball can say whether the game asked its trough for the balls */
+static struct { void *o; volatile unsigned n, base; } vm_kicks[VMJ_HOLDERS];
+static int vm_nkicks;
+static void vm_kick_count(void *self)
+{
+    int k;
+    for (k = 0; k < vm_nkicks && vm_kicks[k].o != self; k++) {}
+    if (k == vm_nkicks) { if (k >= VMJ_HOLDERS) return; vm_kicks[k].o = self; vm_nkicks++; }
+    __atomic_add_fetch(&vm_kicks[k].n, 1, __ATOMIC_RELAXED);
+}
 static int vm_sym_is(const void *p, const char *pre, char *out, size_t n)
 {
     Dl_info di;
@@ -363,11 +374,13 @@ static long vm_kick_gate(void *self, int n)
         if (vmp.kicks_kept <= 4) lg("vm %s: the game asked %s to kick (%d): kept until the play ends", vmp.v->slug, vmp.holder_name, n);
         return 1;
     }
+    vm_kick_count(self);
     return orig ? ((long (*)(void *, int))orig)(self, n) : 0;
 }
 static void vm_kick_now(void *self, int n)
 {
     uintptr_t *vt = *(uintptr_t **)self;
+    vm_kick_count(self);
     for (int k = 0; k < vm_nkvts; k++)
         if (vm_kvts[k].vt == vt) { ((long (*)(void *, int))vm_kvts[k].orig)(self, n); return; }
 }
@@ -1256,6 +1269,29 @@ static const char *hb_name(void *o)
 {
     for (int i = 0; i < vm_nholders; i++) if (vm_holders[i].o == o) return vm_holders[i].name;
     return "a ball device";
+}
+static void mb_kicks_mark(void)
+{
+    for (int k = 0; k < vm_nkicks; k++) vm_kicks[k].base = vm_kicks[k].n;
+}
+/* 3 s after a mode's multiball: the balls the game says are in play, its ball
+ * saver, and the kicks it asked of its ball devices since the request.  No kick
+ * asked: the game took the request and served nothing (a multiball of one ball
+ * on a machine); kicks asked and no ball out: the device did not fire. */
+static void mb_check(pm_t *m)
+{
+    char kicks[400] = ""; size_t o = 0; unsigned total = 0;
+    for (int k = 0; k < vm_nkicks; k++) {
+        unsigned d = vm_kicks[k].n - vm_kicks[k].base;
+        if (!d) continue;
+        total += d;
+        if (o < sizeof kicks - 80) o += (size_t)snprintf(kicks + o, sizeof kicks - o, "%s%s %u", o ? ", " : "", hb_name(vm_kicks[k].o), d);
+    }
+    int t = saver_now();
+    lg("\"%s\" MULTIBALL after 3 s: %d ball(s) in play (%d asked for), %d accounted for, ball saver %s (%d.%02d s left); "
+       "kicks the game asked for since: %s",
+       m->name, balls_in_play ? balls_in_play() : -1, m->mb_balls, balls_known ? balls_known() : -1,
+       saver_running && saver_running() ? "running" : "NOT running", t / 100, t % 100, total ? kicks : vm_nkvts ? "NONE" : "not watched (no kick gates on this title)");
 }
 static void hb_keep(void *self, int n)
 {

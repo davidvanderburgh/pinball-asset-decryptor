@@ -9764,6 +9764,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # go into a bank too, each played by bank sound ids the
                     # runtime points the game's requests at
                     _sm_frags, _sm_sids, _sm_seqs = {}, set(), []
+                    _sm_idle = set()
                     # PAD-1797: the attract items' sounds go into sound banks of their own, as the
                     # modes' own sounds on a carrier do: the game holds image.bin in memory for
                     # good and a bank only while it plays (a dozen 5-minute songs under a flipper
@@ -9787,22 +9788,18 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             list(mode_own_used or ()) + ([mode_sound_used]
                                                         if mode_sound_used else []),
                             _old_bank_map, log, grows=grows,
-                            user_grows=_user_grows, fixed=_sm_key)
+                            user_grows=_user_grows, fixed=_sm_key, unplayed=_sm_idle)
                     # PAD-1378: a file for a song of the game's own sound banks
                     # plays from a bank of ours or not at all: one that found no
-                    # bank road comes off the card again
-                    _sm_lost = [u for u in sound_mode_used if u.get("vbank")
-                                and int(u["host"]) not in _sm_frags]
+                    # bank road comes off the card again. PAD-1995: and one only
+                    # sound ids the game never plays name (it held image.bin's
+                    # room for good, played by nothing)
+                    _sm_lost = [u for u in sound_mode_used if (u.get("vbank")
+                                and int(u["host"]) not in _sm_frags)
+                                or int(u["host"]) in _sm_idle]
                     if _sm_lost:
-                        sound_mode_used = [u for u in sound_mode_used
-                                           if not any(u is x for x in _sm_lost)]
-                        _sm_left = {int(u["host"]) for u in sound_mode_used}
-                        for _u in _sm_lost:
-                            _h = int(_u["host"])
-                            if _h not in _sm_left:
-                                grows.pop(_h, None)
-                                audio_edits.pop(_h, None)
-                                _sm_grows.pop(_h, None)
+                        sound_mode_used = _sm_take_off(sound_mode_used, _sm_lost, grows,
+                                                       audio_edits, _sm_grows)
                     if (_user_grows or _old_bank_map) and desc_sites:
                         (_game_ok, _game_why, _bank_touched,
                          _game_seqs) = _game_sounds_for_banks(
@@ -9846,16 +9843,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     "the game's own on this card (%s)" % (
                                         _SMo_who(_u["mode"]), _SMo_what(_u),
                                         str(_room).split("\n")[0].rstrip(".")), "warning")
-                            sound_mode_used = [u for u in sound_mode_used
-                                               if not any(u is x for x in _sm_lost)]
-                            _sm_left = {int(u["host"]) for u in sound_mode_used}
-                            for _u in _sm_lost:
-                                _h = int(_u["host"])
-                                if _h not in _sm_left:
-                                    _sm_frags.pop(_h, None)
-                                    grows.pop(_h, None)
-                                    audio_edits.pop(_h, None)
-                                    _sm_grows.pop(_h, None)
+                            sound_mode_used = _sm_take_off(sound_mode_used, _sm_lost, grows,
+                                                           audio_edits, _sm_grows, _sm_frags)
                     # PAD-1438: after the tries, not inside them: a plan that came out at once
                     # breaks out of the loop, and its banked sounds must still leave _user_grows
                     if bank_plan is not None:
@@ -25229,8 +25218,22 @@ def _SMo_is_juke(mode):
     return _SMo.is_juke(mode)
 
 
+def _sm_take_off(used, lost, *maps):
+    """PAD-1378 / PAD-1995: *used* without the music modes' entries *lost*, each of whose hosts no
+    entry left plays is taken out of every one of *maps* (``grows``, ``audio_edits``...): the
+    host's record stays the copy of the game's sound it was made as, and nothing on the card
+    holds the file."""
+    left = [u for u in used if not any(u is x for x in lost)]
+    keep = {int(u["host"]) for u in left}
+    for u in lost:
+        if int(u["host"]) not in keep:
+            for m in maps:
+                m.pop(int(u["host"]), None)
+    return left
+
+
 def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_map, log,
-                           grows=None, user_grows=None, fixed=()):
+                           grows=None, user_grows=None, fixed=(), unplayed=None):
     """PAD-608: ``(frags, sids, seqs)`` for the music modes' files and the sounds in turn
     (*sm_used*, :func:`_sound_modes_grow`'s entries): ``frags`` ``{host idx: [(entry,
     game sid), ...]}`` the hosts a sound bank can hold, each with the game's sound ids
@@ -25264,7 +25267,11 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
     by the bank sound ids of the game's that play that song (:func:`_game_bank_songs`) and a
     request list names, one fragment each; where files for two songs of one sound id share a
     mode, the longer song's has it.  Such a file has no road through ``image.bin``: one no
-    request can reach is left out (logged), and the Write takes it off the card."""
+    request can reach is left out (logged), and the Write takes it off the card.
+
+    PAD-1995: *unplayed*, a set, gets the hosts whose every sound id is one the game never plays
+    (:func:`.bank_build.never_played`): no request can start them, so the Write takes them off the
+    card too rather than hold them in ``image.bin`` for good."""
     from . import bank_build as BB
     from . import mode_write as _MW
     from . import sound_modes as _SMo
@@ -25310,7 +25317,7 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
             if k not in claim or n > claim[k][0]:
                 claim[k] = (n, u["rel"])
     for host, us in sorted(by_host.items()):
-        got, bad, parted = [], None, None
+        got, bad, parted, idle_only = [], None, None, False
         for u in us:
             if u.get("vbank"):
                 # PAD-1378: a song of one of the game's own sound banks
@@ -25344,6 +25351,7 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
             host_sids.setdefault(host, set()).update(sids)
             if sids and all(sid in idle for sid in sids):
                 bad = BB._unplayed_why(sids)
+                idle_only = True
             elif not sids:
                 bad = "no sound id of the game plays sound idx %d" % slot
             sids = [sid for sid in sids if sid not in idle]
@@ -25367,7 +25375,18 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
         if not bad and parted:
             in_parts[host] = (us, parted)
             continue
-        if bad:
+        if bad and idle_only and unplayed is not None and not any(u.get("vbank") for u in us):
+            # PAD-1995: no request of the game's can start it, so it has no use on the card. Kept in
+            # image.bin, a Godzilla card's files for the map's and a menu's songs (sound ids 2548, 2570)
+            # in three music modes and an audio profile held 261 MB there for good, and its maker's
+            # Stoner Rock song was refused for the machine's memory.
+            why[host] = bad
+            unplayed.add(host)
+            for u in us:
+                log("%s: %s is not put on this card: %s." % (
+                    _SMo.who(u["mode"]), _SMo.what(u["rel"], u["mode"], u.get("name", "")), bad),
+                    "info")
+        elif bad:
             why[host] = bad
             for u in us:
                 if u.get("vbank"):

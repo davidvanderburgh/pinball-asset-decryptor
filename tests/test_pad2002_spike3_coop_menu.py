@@ -300,3 +300,14 @@ def test_the_play_options_offer_awards_and_characters_on_a_spike3_game(tmp_path,
     svc.set_coop(True)
     assert state["coop_awards_ok"] is True and state["coop_style_ok"] is True   # Default Style too
     assert "picks a character" in state["coop_note"]
+
+
+def test_the_style_chooser_starts_on_the_cards_default_style():
+    """PAD-2002: a game with no style step on its start menu (Walking Dead) asks at ball 1; the chooser starts on the
+    card's Default Style, so a player who lets the time run out plays that, not NORMAL."""
+    src = (ROOT / "tools/spike2_emu/modes/sdk/pad_mode_runtime.c").read_text(encoding="utf-8")
+    body = src[src.index("static void sty_open(unsigned kind)"):]
+    body = body[:body.index("\n}\n")]
+    assert "sty.at = sty.preset >= 1 && sty.preset <= 3 ? 0 : sty_default_for(kind, coop_card_style()) - 1;" in body
+    assert body.index("sty_default_for(kind, coop_card_style())") < body.index("sty_grid_skip(kind, sty.at, 1)")
+    assert "the chooser starts on %s (the card's default style)" in body

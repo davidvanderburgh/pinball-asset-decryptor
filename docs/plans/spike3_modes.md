@@ -1725,6 +1725,19 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
   PICK: NAME"); with no Action button (ELG) the one shown is taken when the pick time ends.
 - **The CO-OP PLAY row.** Spike 3's row is Off / On, and its coop.cfg had no `switch`, so the runtime read On (1) as
   PAD-1073's Classic: the picks with no powers. `cfg_text` now writes `switch` for Spike 3 too: On plays as a card with
-  no row - a game begun on the start menu first asks NORMAL / CHARACTERS / ENHANCED on the top line.
+  no row. Start on the start menu's CO-OP with no style chosen takes the card's Default Style (the coop.cfg `style`
+  line the Play options write; ENHANCED = characters with powers).
+- **The award count line.** `coop_audit_seen` says "co-op award: NAME counts for teammate n (audit id +k)" the first
+  time an audit award counts for a teammate in a game, so a rig run shows the audits arriving, not only the end tally.
+- **Rig proof** (C:/tmp/PAD-2002 run3.sh, `style enhanced`, DRAINS=16, Action pressed twice 5 s before each drain):
+  - Fallout LE 0.82: CO-OP ENHANCED by default; teammate 1 SAVER ("the game reads adjustment 92: 15 (its own 8)",
+    15 s save), teammate 2 GUARD (three "GUARD's Action button ball save (10 s)"); turns alternate to ball 3, game
+    over, MOST POINTS and LONGEST BALL awarded, "2 awards on the attract mode's champion pages".
+  - Pokemon LE 0.82: the same picks (adjustment 93: 10, its own 5), GUARD's saves, and the audit awards count during
+    play (MOST RAMPS audit 245, MOST MODES STARTED audits 158/162) - at game over MOST MODES STARTED - PLAYER 2 (1:2 2:5).
+  - MOST BALL SAVES stayed 0 in these runs: every save was GUARD's (the drains came after the game's own save ran
+    out), and the game does not count a save PAD starts as AUD_TOTAL_BALLS_SAVED.
+  - Star Wars 2025 LE and Walking Dead / ELG close the start menu when both flippers are let go at once; the walk lets
+    the right one go first (FLIP_HOLDS).
 - **The app.** The Play options' Awards... and Characters... are live for a Spike 3 game; the Write's lines list the
   awards and characters; `A64_LEFT_OUT` names only the picture cards and the videos.

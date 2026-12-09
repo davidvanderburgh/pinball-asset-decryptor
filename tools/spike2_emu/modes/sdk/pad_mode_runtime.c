@@ -23911,10 +23911,14 @@ static void sty_say(void)
     coop_ball_held = ball_line_borrow(COOP_MSG_ID, words);
 }
 
+static int sty_default_for(unsigned kind, unsigned dflt);   /* below */
+
 static void sty_open(unsigned kind)
 {
     sty.kind = kind;
-    sty.at = 0;
+    /* PAD-2002: the chooser starts on the card's default style (the Play options' Default Style), so a player who
+     * lets the time run out plays it - not NORMAL whatever the card says */
+    sty.at = sty.preset >= 1 && sty.preset <= 3 ? 0 : sty_default_for(kind, coop_card_style()) - 1;
     sty.at = sty_grid_skip(kind, sty.at, 1);                  /* Nathan: the first style the grid allows */
     sty.phase = 0;
     sty.walk = sty.take = 0;
@@ -23928,6 +23932,8 @@ static void sty_open(unsigned kind)
     else
         say("styles: %s from the start menu - NORMAL, CHARACTERS or ENHANCED first (the flippers walk, %s); ball 1 waits",
             sty_label(kind), coop_action ? "Action takes one" : "the one shown is taken after 20 s");
+    if (!(sty.preset >= 1 && sty.preset <= 3) && sty.at)
+        say("styles: the chooser starts on %s (the card's default style)", STY_NAMES[sty.at]);
 }
 
 /* PAD-1449: the chooser may come up now: no start film of the game's up (or seen go down 0.5 s ago; none seen 2 s after

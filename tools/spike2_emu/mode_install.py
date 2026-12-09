@@ -128,7 +128,12 @@ CLIPS_FILE = "clips.cfg"
 STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coop.cfg", "idle.cfg", "wifiqr.cfg",
                     "handicap.cfg",
                     "access.cfg", "cabshow.cfg", "comp.cfg", "scorefeed.cfg", "records.cfg", "scenes.cfg", "padmenu.cfg",
-                    "history.cfg", "modeselect.cfg")
+                    "history.cfg", "modeselect.cfg",
+                    # Simon (2026-12-09): a fresh project's Write put its service menu (the Example layout's
+                    # stand-in rows) on the card with "[error] Modes: the mode runtime could not be put on the
+                    # card's system partition" - settings.cfg alone was refused, so the rows went on with no
+                    # runtime to turn them (sub-pages, MORE SETTINGS)
+                    "settings.cfg")
 #: image sets: a scene's variant beside scenes.cfg (scene_variants.file_name), any number of them; one an earlier
 #: install left and this one does not bring is removed too
 SCENE_PREFIX, SCENE_SUFFIX = "scn_", ".radium"
@@ -274,7 +279,7 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     if not cfg_path and not assets and not set(STANDALONE_FILES) & {os.path.basename(x) for x in extras}:
         raise mk.Refused("no mode file, no code mode's assets, no clips.cfg, no sounds.cfg, no "
                          "picture.cfg, no attract.cfg, no coop.cfg, no idle.cfg, no wifiqr.cfg, no handicap.cfg, no access.cfg, no comp.cfg, no "
-                         "cabshow.cfg, no scorefeed.cfg and no records.cfg - "
+                         "cabshow.cfg, no scorefeed.cfg, no records.cfg and no settings.cfg - "
                          "nothing has been written")
     if extra_cfgs and not cfg_path:
         raise mk.Refused("slot files without a mode.cfg - nothing has been written")

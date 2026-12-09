@@ -78,7 +78,7 @@ def test_the_installer_and_the_emulator_carry_the_file():
     assert 'put "$S/history.cfg" "$DUMP/history.cfg"' in tryit and tryit.count('"$DUMP"/history.cfg') == 2
     cm = open(os.path.join(modes, "cardmodes.sh"), encoding="utf-8").read()
     assert cm.count('"$DUMP/history.cfg"') == 1 and cm.count('"$DUMP"/history.cfg') == 1
-    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then' in cm
+    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ]; }; then' in cm
 
 
 def test_the_runtime_acts_on_a_change_only():

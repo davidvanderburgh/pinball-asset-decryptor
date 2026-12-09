@@ -1691,6 +1691,24 @@ def gen(m, had, quiet=None, dof=None):
     fdof = {k: v for k, v in m.get("flipper_dof", {}).items() if k != "_"}
     fflag = flipper_flag(m)
     for const, sub in flips.items():
+        arm = (had.get("_nfozzy") or {}).get(const)
+        if arm:
+            # nFozzy's tricks (nfozzy_arming), armed as the table's key handler
+            # did: FlipperActivate on the press, FlipperDeActivate on the
+            # release, each on its edge only (a coil's level may come again
+            # unchanged), or the press flag itself for a table that sets it
+            # (Hook); then the table's own flipper sub
+            def on(b, p):
+                return ("If %s <> 1 Then FlipperActivate %s, %s" % (p, b, p)) if b else "%s = 1" % p
+
+            def off(b, p):
+                return ("If %s = 1 Then FlipperDeActivate %s, %s" % (p, b, p)) if b else "%s = 0" % p
+            out += ["Sub PadNfz_%s(e)" % const, "\tIf CBool(e) Then"]
+            out += ["\t\t" + on(b, p) for b, p in arm]
+            out += ["\tElse"]
+            out += ["\t\t" + off(b, p) for b, p in arm]
+            out += ["\tEnd If", "\t%s e" % sub, "End Sub"]
+            sub = "PadNfz_" + const
         if fflag:
             # PAD-1096: the table's flipper sub plays its flipper sound and DOF
             # event only while ITS game runs (Batman 66: `if bGameInPlay then
@@ -1906,6 +1924,173 @@ def flipper_warnings(m, had, lines):
     return out
 
 
+#: a call of nFozzy's FlipperActivate as a statement: its bat and press flag
+_NFZ_ARM = re.compile(r"(?:^|:|\bThen\b|\bElse\b)\s*(?:Call\s+)?FlipperActivate\s*\(?\s*(\w+)\s*,\s*(\w+)", re.I)
+#: nFozzy's polarity objects name their flipper: `LF.SetObjects "LF", LeftFlipper, TriggerLF`
+#: (newer), `LF.Object = LeftFlipper` (older)
+_NFZ_ALIAS = re.compile(r"^\s*(\w+)\.(?:SetObjects\s+\"\w*\"\s*,\s*(\w+)|Object\s*=\s*(\w+)\s*$)", re.I)
+#: the key a line of a key handler is about: `If keycode = LeftFlipperKey`, `Case LeftFlipperKey`,
+#: or a key of the table's own (Harlem Globetrotters' KeyUpperLeft)
+_NFZ_KEY = re.compile(r"(?:\bkeycode\s*=\s*|^\s*Case\s+)(\w+)", re.I)
+#: a press flag set straight in a key handler (Hook: `If keycode = LeftFlipperKey Then LFPress = 1`)
+_NFZ_FLAG = re.compile(r"(?:^|:|\bThen\b|\bElse\b)\s*(\w*F\w*Press\w*)\s*=\s*1\b", re.I)
+#: the machine's flipper coils, by the cabinet button that fires them
+_NFZ_SIDE = {"sLLFlipper": "leftflipperkey", "sULFlipper": "leftflipperkey",
+             "sLRFlipper": "rightflipperkey", "sURFlipper": "rightflipperkey"}
+
+
+def _code_only(ln):
+    """`ln` without its comment: from the first ' outside a string literal on."""
+    q = False
+    for i, ch in enumerate(ln):
+        if ch == '"':
+            q = not q
+        elif ch == "'" and not q:
+            return ln[:i]
+    return ln
+
+
+def sub_chain(lines, sub, seen=None):
+    """The code of `sub` and of every sub of the script it hands on to,
+    comments stripped (the walk bats_moved makes)."""
+    seen = set() if seen is None else seen
+    if not sub or sub.lower() in seen:
+        return []
+    seen.add(sub.lower())
+    start = re.compile(r"^\s*(?:Public\s+|Private\s+)?Sub\s+%s\b" % re.escape(sub), re.I)
+    body, inside, calls = [], False, set()
+    for ln in lines:
+        if not inside:
+            inside = bool(start.match(ln))
+            if not inside:
+                continue
+            ln = start.sub("", ln)
+        ln = _code_only(ln)
+        body.append(ln)
+        calls |= set(re.findall(r"(?:^|:|\bThen\b|\bElse\b)\s*(\w+)(?=\s|$)", ln, re.I))
+        if re.search(r"(?:^|:)\s*End\s+Sub\b", ln, re.I):
+            break
+    for c in calls:
+        if has_sub(lines, c):
+            body += sub_chain(lines, c, seen)
+    return body
+
+
+def _nfz_key_pairs(lines):
+    """The table's own arming, as its key handler does it: key (lower case)
+    -> [(bat, press)], from the FlipperActivate calls under each key in its
+    KeyDown sub (Table1_KeyDown, renamed `_orig` by now, or a table's own
+    name: Tommy_KeyDown), and (None, press) for a press flag it sets itself
+    (Hook: `LFPress = 1`)."""
+    out, cur, inside = {}, None, False
+    start = re.compile(r"^\s*(?:Public\s+|Private\s+)?Sub\s+\w+_KeyDown(?:_orig)?\b", re.I)
+    for ln in lines:
+        if not inside:
+            inside = bool(start.match(ln))
+            cur = None
+            continue
+        code = _code_only(ln)
+        if re.search(r"(?:^|:)\s*End\s+Sub\b", code, re.I):
+            inside = False
+            continue
+        k = _NFZ_KEY.search(code)
+        if k:
+            cur = k.group(1).lower()
+        found = _NFZ_ARM.findall(code) + [(None, f) for f in _NFZ_FLAG.findall(code)]
+        for bat, press in found:
+            if cur:
+                pr = out.setdefault(cur, [])
+                if (bat, press) not in pr and not any(p.lower() == press.lower() for _, p in pr):
+                    pr.append((bat, press))
+    return out
+
+
+def nfozzy_arming(m, had, lines):
+    """nFozzy's flipper tricks, armed from the machine's flipper coils.
+
+    An nFozzy table arms end-of-stroke torque, live catch and the cradle check
+    (FlipperTricks) through the press flags (LFPress, RFPress) that its
+    FlipperActivate / FlipperDeActivate set, and many tables call those from
+    their own key handler, beside their SolLFlipper. A table the machine flips
+    never reaches that handler for the flipper keys (gen's `skip`), so the
+    tricks never arm: the flipper fires, as a plain flipper. PAD-1610 wrote the
+    fix by hand in the Deadpool and Munsters mods' maps (PadLFlip / PadRFlip);
+    this does it for every table, from the table's own code, since tables do
+    it differently (names, upper flippers, polarity objects, their own edits).
+
+    -> (const -> [(bat, press)], report lines). For each coil, the table's own
+    `FlipperActivate <bat>, <press>` pairs: those whose bat the coil's flipper
+    sub moves (through nFozzy's `LF.Object = LeftFlipper` too), else, for a
+    lower flipper, those its key handler arms under that coil's button. A map
+    names them outright with `"nfozzy_arm": {"sLLFlipper": [["LeftFlipper",
+    "LFPress"]], ...}`, or turns this off with `"nfozzy_arm": false`.
+
+    Left alone: a table without nFozzy (no FlipperActivate and
+    FlipperDeactivate), and a flipper whose sub (or a sub it calls) arms
+    already: calls FlipperActivate (a PAD-1610 map's PadLFlip, Jurassic Park,
+    Rush, King Kong, a table someone fixed by hand) or sets its press flag
+    itself (the Star Wars TFC mod's `lfpress = 1`)."""
+    want = m.get("nfozzy_arm")
+    if want is False:
+        return {}, []
+    if not (has_sub(lines, "FlipperActivate") and has_sub(lines, "FlipperDeactivate")):
+        return {}, []
+    extra = (m.get("extra_vbs") or "").split("\n")
+    flips = flipper_subs(m, had)
+    if isinstance(want, dict):
+        arm = {c: [tuple(p) for p in v] for c, v in want.items() if c in flips and v}
+        return arm, (["flippers: nFozzy's tricks armed from the machine's coils, as the map names "
+                      "them (%s)" % "; ".join("%s: %s" % (c, ", ".join("%s/%s" % bp for bp in v))
+                                              for c, v in arm.items())] if arm else [])
+    pairs = {}
+    for ln in lines:
+        for bat, press in _NFZ_ARM.findall(_code_only(ln)):
+            pairs.setdefault(bat.lower(), (bat, press))
+    alias = {}
+    for ln in lines:
+        a = _NFZ_ALIAS.match(_code_only(ln))
+        if a:
+            alias[a.group(1).lower()] = (a.group(2) or a.group(3)).lower()
+    keyed = _nfz_key_pairs(lines)
+    chains = {c: sub_chain(lines + extra, s) for c, s in flips.items()}
+    moved = {c: {alias.get(b, b) for b in bats_moved(lines + extra, s)} for c, s in flips.items()}
+
+    def armed(body, press=None):
+        if any(re.search(r"\bFlipperActivate\b", b, re.I) for b in body):
+            return True
+        flag = re.escape(press) if press else r"\w*F\w*Press\w*"
+        return any(re.search(r"(?:^|:|\bThen\b|\bElse\b)\s*%s\s*=\s*1\b" % flag, b, re.I)
+                   for b in body)
+
+    arm, rep, unplaced = {}, [], []
+    for const in flips:
+        if armed(chains[const]):
+            continue
+        # the pairs for the bats this coil's sub moves
+        got = [pairs[b] for b in sorted(moved[const]) if b in pairs]
+        if not got and const in ("sLLFlipper", "sLRFlipper"):
+            # else what the key handler arms under this coil's button, but not
+            # a bat another coil's sub moves (an upper flipper on its own coil)
+            others = set().union(*[moved[c] for c in flips if c != const])
+            got = [bp for bp in keyed.get(_NFZ_SIDE[const], [])
+                   if bp[0] is None or bp[0].lower() not in others]
+        got = [bp for bp in got if not armed(chains[const], bp[1])]
+        if got:
+            arm[const] = got
+        elif pairs or keyed:
+            unplaced.append(const)
+    if not pairs and not any(keyed.values()) and not any(armed(b) for b in chains.values()):
+        rep.append("nfozzy: the table has FlipperActivate but never calls it, before the "
+                   "patch or after: its flipper tricks are not armed")
+    if arm:
+        rep.append("flippers: nFozzy's tricks armed from the machine's coils (%s)" % "; ".join(
+            "%s: %s" % (c, ", ".join("%s/%s" % (b or "flag", p) for b, p in v)) for c, v in arm.items()))
+    if any(c in ("sLLFlipper", "sLRFlipper") for c in unplaced):
+        rep.append("WARNING: nFozzy: no FlipperActivate pair found for %s; name them in the map's "
+                   "`nfozzy_arm`" % ", ".join(unplaced))
+    return arm, rep
+
+
 def bats_moved(lines, sub, seen=None):
     """The flipper objects `sub` turns up (`X.RotateToEnd`, `X.Fire`), and
     those of the subs it hands on to (Bond's map: PadLFlip calls the table's
@@ -1922,6 +2107,9 @@ def bats_moved(lines, sub, seen=None):
             if not inside:
                 continue
             ln = start.sub("", ln)
+        # code only: a comment names bats too (Rollercoaster Tycoon VPW's
+        # `RightFlipper1.RotateToEnd 'rightflipper.rotatetoend`)
+        ln = _code_only(ln)
         bats |= {b.lower() for b in re.findall(r"(\w+)\.(?:RotateToEnd|Fire)\b", ln, re.I)}
         calls |= set(re.findall(r"(?:^|:|\bThen\b|\bElse\b)\s*(\w+)(?=\s|$)", ln, re.I))
         if re.search(r"(?:^|:)\s*End\s+Sub\b", ln, re.I):
@@ -2046,6 +2234,8 @@ def patch(script, m):
         rep.append("ramp sounds: each kicker takes the ball it holds off the table's "
                    "ramp-roll list first (WireRampOff), so no held ball stays on it")
     rep.extend(flipper_warnings(m, had, lines))
+    had["_nfozzy"], nfz_rep = nfozzy_arming(m, had, lines)
+    rep.extend(nfz_rep)
     quiet = {}
     for name in m.get("quiet_subs", []):
         args = quiet_sub(lines, name, rep)
@@ -2434,6 +2624,13 @@ def main(argv):
     print("wrote %s\n  MAC %s  verify %s  +%d items" % (dst, mac.hex(), "OK" if ok else "MISMATCH", len(items)))
     for r in rep:
         print("  " + r)
+    side = dst[:-4] + ".vbs"
+    if os.path.exists(side):
+        # Visual Pinball runs a script beside the table in place of the one in
+        # it: a hand-edited or optimized copy of an older patch there keeps
+        # whatever this patch changed (nFozzy's arming too) off the table
+        print("  WARNING: %s is beside it: Visual Pinball runs that script, not this patch's"
+              % os.path.basename(side))
     return 0 if ok else 1
 
 

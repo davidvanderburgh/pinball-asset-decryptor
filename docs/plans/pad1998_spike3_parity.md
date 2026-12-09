@@ -26,7 +26,10 @@ the library cards in `D:\Pinball\images\Stern\spike3` with
 
 ## Still open (next run: take them in this order)
 
+Picture settings need nothing: `picture_settings.OFFERED` is False, so no card
+of either era offers them.
+
 1. **Mode-family items left out on Spike 3** (docs/plans/spike3_modes.md):
-   co-op, handicaps and picture settings (64-bit work), stock mode tables
+   co-op and handicaps (64-bit work), stock mode tables
    (`stock_modes` has no Spike 3 builds), and the Video modes tab's mode-clip
    reader (`clip_modes.read_card` is Spike 2 only; `_m_kick` skips Spike 3).

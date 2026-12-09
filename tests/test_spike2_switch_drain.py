@@ -55,6 +55,8 @@ static volatile unsigned switch_fired[N_SWITCH_IDS];
 static void lit_hold_check(unsigned id) { (void)id; }    /* PAD-503's, not under test here */
 static volatile int att_live;                            /* PAD-641's, not under test here */
 static volatile int gms_live;                            /* PAD-945's, not under test here */
+static volatile int msel_live;                            /* PAD-2004's MODE SELECT pick, not under test here */
+static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) { (void)id; (void)level; (void)flags; (void)polarity; }
 static volatile int sg_hide;                             /* PAD-1656's screen game, not under test here */
 static struct { int live, hide; unsigned sw[3]; } acode;   /* PAD-1746's attract flipper code, not under test here */
 static volatile unsigned hl_sw;                          /* PAD-1789's health numbers, not under test here */

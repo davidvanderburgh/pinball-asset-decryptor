@@ -335,6 +335,7 @@
 "Keep the stock tail scrap (pre-v{} behavior)": "Keep the stock tail scrap (pre-v{} behaviour)",
 "Key color": "Key colour",
 "Lamp color": "Lamp colour",
+"Leave the machine in attract mode (no game running). About every minute it shows the {} high scores. The small gray line at the bottom of that screen is the version, for example:": "Leave the machine in attract mode (no game running). About every minute it shows the {} high scores. The small grey line at the bottom of that screen is the version, for example:",
 "Leaves every color as you made it.": "Leaves every colour as you made it.",
 "Left by crashed or canceled runs, or by one still going. Safe to delete.": "Left by crashed or cancelled runs, or by one still going. Safe to delete.",
 "Left by crashed or canceled runs. Safe to delete.": "Left by crashed or cancelled runs. Safe to delete.",

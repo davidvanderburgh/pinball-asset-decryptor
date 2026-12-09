@@ -217,6 +217,11 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
     np = _np()
     rs = spike3_sound.RECORD_SIZE
     plans = []
+    levels, said_loud = slot_levels(assets_dir), False  # PAD-1998: the Audio tab's Level column
+    if levels:
+        log("Per-clip loudness set on %d sound(s): %s." % (
+            len(levels), ", ".join("%s %+.1f dB" % (os.path.basename(r), db)
+                                   for r, db in sorted(levels.items()))), "info")
     cut_on, cut, cut_one = _cut_to_original(assets_dir), [], []
     one_rels = set() if cut_on else _cut_rels(assets_dir)   # ... or one replacement at a time
     for card_path, node, folder, stem in project_sound_dirs(reader):
@@ -224,6 +229,10 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
         news = list((adds or {}).get(card_path) or ())
         if not edits and not news:
             continue
+        if edits and not said_loud:                     # PAD-1998: as Spike 2's build log
+            from .engine import _loudness_log_phrase
+            log("Replacement loudness: %s." % _loudness_log_phrase(), "info")
+            said_loud = True
         hdr, img = read_container(reader, node)
         dir_len = spike3_sound._align16(rs * img.count)
         d = bytearray(reader.read_range(node, img.md_off, dir_len))
@@ -241,6 +250,10 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
                 continue
             rec = img.records[idx]
             a = _pcm(edits[idx], rec, np)
+            # PAD-1998: matched to the loudness of the sound it replaces, plus the build-wide
+            # "Replacement loudness" and the sound's own Level, as on Spike 2
+            a = _level_to_stock(a, reader.read_range(node, rec.offset, rec.body_bytes), rec, np,
+                                _slot_level(levels, assets_dir, edits[idx]))
             db = (own_db or {}).get((folder.replace(os.sep, "/").strip("/"), stem.lower() if stem else None, idx))
             if db:                                      # PAD-1909: MODE 1 LOUDNESS's default and room
                 a = np.clip(np.rint(a.astype(np.float64) * 10 ** (db / 20.0)), -32768, 32767).astype(a.dtype)
@@ -286,6 +299,69 @@ def plan_sounds(reader, assets_dir, baseline, work_dir, log, cancel=None,
         log("%d replacement(s) run past their original sound's length and are cut to it: %s. "
             "Cut: %s." % (len(cut_one), _CUT_ONE_WHY, ", ".join(cut_one)), "info")
     return plans
+
+
+def slot_levels(assets_dir):
+    """PAD-1998: ``{rel: dB}`` the Replace Audio tab's Level column set (``audio_levels`` in
+    ``.staged_changes.json``), the non-zero ones."""
+    from ...core import staged_changes
+    out = {}
+    for rel, db in ((staged_changes.load(assets_dir) or {}).get("audio_levels") or {}).items():
+        try:
+            db = float(db)
+        except (TypeError, ValueError):
+            continue
+        if db:
+            out[str(rel).replace("\\", "/")] = db
+    return out
+
+
+def _slot_key(rel):
+    """``(folder, sound)`` of a project WAV's *rel*: its idx, or ``(bank, idx)`` of a music-bank
+    song, so a level set before an Auto-transcribe rename still finds its sound."""
+    from . import engine
+    folder, stem = os.path.split(os.path.splitext(rel.replace("\\", "/"))[0])
+    m = _MUSIC_STEM_RE.search(stem)
+    return (folder, (int(m.group(1)), int(m.group(2))) if m else engine._wav_idx(stem))
+
+
+def _slot_level(levels, assets_dir, path):
+    """The Level (dB) set on the project WAV at *path*, or ``None``."""
+    if not levels:
+        return None
+    rel = os.path.relpath(path, assets_dir).replace(os.sep, "/")
+    if rel in levels:
+        return levels[rel]
+    key = _slot_key(rel)
+    for r, db in levels.items():
+        if key[1] is not None and _slot_key(r) == key:
+            return db
+    return None
+
+
+def _level_to_stock(a, stock, rec, np, slot_db=None):
+    """The replacement *a* (frames x ch int16) gained to the loudness of *stock* (the sound
+    it replaces, the record's PCM body), the build-wide "Replacement loudness" and the sound's
+    own Level (*slot_db*) on top, soft-limited: Spike 2's :func:`engine._fit_level`, on 16-bit
+    PCM. A silent or unreadable stock sound falls back to Spike 2's fixed peak cap, the
+    offsets still on top."""
+    from . import engine
+    if not a.size:
+        return a
+    _fade, headroom = engine._declick_params()
+    gain = engine._slot_gain_db(slot_db) if slot_db else None
+    if not engine._match_loudness_enabled():           # Advanced: "Replacement loudness" off
+        stock = None
+    ref = np.frombuffer(bytes(stock or b""), "<i2")
+    ref = (ref[:len(ref) - len(ref) % rec.channels].reshape(-1, rec.channels).astype(np.int64)
+           if ref.size else None)
+    x = a.astype(np.int64)
+    if rec.channels == 1:
+        y = engine._fit_level(x[:, 0], None if ref is None else ref[:, 0], 32767, np, headroom,
+                              gain_db=gain).reshape(-1, 1)
+    else:
+        y = engine._fit_level(x, ref, 32767, np, headroom, gain_db=gain)
+    return np.clip(y, -32768, 32767).astype(np.int16)
 
 
 def dir_crc(d, count):

@@ -68,6 +68,19 @@ PADMODES_SH = """#!/bin/sh
 # exports below reach ./game.  Loads the JJP mode SDK runtime with the modes in
 # $JJPEDIR/padmodes/modes.  To turn the modes off without reinstalling, create
 # %(off)s.
+# PAD-1997: the logs sit on /jjpe/temp, its own partition, so they outlive a
+# power cycle.  Each game start caps them: a log over 2 MB moves to .1 (the
+# older .1 goes), and padboot.log gets one line naming what is installed.
+_pl=${PAD_LOG_DIR:-/jjpe/temp}
+for _pf in game.log jjpmodes.log padkeyclient.log padmodes_install.log padboot.log; do
+    if [ -f "$_pl/$_pf" ] && [ "$(wc -c < "$_pl/$_pf")" -gt 2097152 ]; then
+        cp "$_pl/$_pf" "$_pl/$_pf.1" && : > "$_pl/$_pf"
+    fi
+done
+_pv=$(head -n 1 $JJPEDIR/padmodes/version.txt 2>/dev/null)
+[ -e %(off)s ] && _pv="$_pv (switched off)"
+echo "$(date '+%%F %%T') game start: ${_pv:-no PAD custom modes}" >> "$_pl/padboot.log" 2>/dev/null
+unset _pl _pf _pv
 if [ -r $JJPEDIR/padmodes/jjpmodes.so ] && [ ! -e %(off)s ]; then
     export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }$JJPEDIR/padmodes/jjpmodes.so"
     export JJP_MODS_DIR=$JJPEDIR/padmodes/modes
@@ -134,12 +147,16 @@ on)
     rm -f "$OFF"; sync; say "modes ON ($OFF removed)"
     ;;
 remove)
+    say "removes: $(head -n 1 "$J/padmodes/version.txt" 2>/dev/null || echo 'no version file')"
     if grep -q "^$MARK" "$J/scripts/rungame.sh"; then unhook || fail "could not edit rungame.sh"; fi
     rm -rf "$J/padmodes" "$J/scripts/padmodes.sh"
     sync; say "modes REMOVED: $J/padmodes gone, rungame.sh as shipped"
     ;;
 install)
     [ -r "$SRC/padmodes/jjpmodes.so" ] || fail "no padmodes/jjpmodes.so on the stick"
+    if [ -r "$J/padmodes/version.txt" ]; then say "replaces: $(head -n 1 "$J/padmodes/version.txt")"
+    elif [ -d "$J/padmodes" ]; then say "replaces: custom modes from before version numbers"
+    else say "replaces: nothing (first install)"; fi
     ( cd "$SRC" && sha256sum -c --quiet padmodes.sha256 ) >> "$LOG" 2>&1 \
         || fail "a file on the stick does not match what was written (copy it again)"
     if ! grep -q "^$MARK" "$J/scripts/rungame.sh"; then
@@ -149,7 +166,7 @@ install)
     rm -rf "$J/padmodes.new" && mkdir -p "$J/padmodes.new" \
         && cp -r "$SRC/padmodes/." "$J/padmodes.new/" || fail "could not copy the modes"
     chown -R 0:0 "$J/padmodes.new"; chmod 0755 "$J/padmodes.new/jjpmodes.so"
-    chmod 0644 "$J/padmodes.new/modes/"* "$J/padmodes.new/build.json"
+    chmod 0644 "$J/padmodes.new/modes/"* "$J/padmodes.new/build.json" "$J/padmodes.new/version.txt" 2>/dev/null
     rm -rf "$J/padmodes" && mv "$J/padmodes.new" "$J/padmodes" || fail "could not put the modes in place"
     cp "$SRC/padmodes.sh" "$J/scripts/padmodes.sh" && chmod 0755 "$J/scripts/padmodes.sh" \
         || fail "could not write scripts/padmodes.sh"
@@ -163,6 +180,7 @@ install)
     rm -f "$OFF"
     sync
     say "INSTALLED $(ls "$J/padmodes/modes" | grep -c '\.mode$') mode(s): @NAMES@"
+    say "version: $(head -n 1 "$J/padmodes/version.txt" 2>/dev/null)"
     ;;
 *)
     fail "unknown action $ACTION"
@@ -227,6 +245,7 @@ def stick(a):
             with open(tc, encoding="utf-8") as f:
                 game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
         names = ", ".join(m.get("name") or m["file"] for m in modes)
+        versions = content_version(a.modes, getattr(a, "pad_version", None))
     if not re.match(r"^[A-Za-z0-9_.-]*$", game):
         raise Refused("game %r: letters, digits, _ . - only" % game)
     if not game and not a.any_game:
@@ -261,6 +280,10 @@ def stick(a):
             ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
             ("so_sha256", sums[0][0]),
         ])
+        manifest.update(versions)                 # PAD-1997: content_version, pad_version, version_line
+        vt = (versions["version_line"] + "\n").encode()
+        write("padmodes/version.txt", vt, binary=True)
+        sums.append((hashlib.sha256(vt).hexdigest(), "padmodes/version.txt"))
         bj = (json.dumps(manifest, indent=1) + "\n").encode()
         write("padmodes/build.json", bj, binary=True)
         sums.append((hashlib.sha256(bj).hexdigest(), "padmodes/build.json"))
@@ -279,7 +302,52 @@ def stick(a):
         f.write((STICK_README % {"what": what, "written": written, "version": VERSION, "log": STICK_LOG,
                                  "game": game or "any JJP title"}).replace("\n", "\r\n").encode())
     print("wrote %s: %s%s" % (hot, what, " (%s only)" % game if game else ""))
+    if action == "install":
+        print("version: %s" % versions["version_line"])
     return 0
+
+
+def pad_app_version():
+    """PAD's own version (pinball_decryptor/__init__.py beside this tools folder), or ''."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pinball_decryptor", "__init__.py")
+    try:
+        with open(p, encoding="utf-8") as f:
+            m = re.search(r'^__version__\s*=\s*["\']([^"\']+)', f.read(), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def content_version(mode_dir, pad_version=None):
+    """PAD-1997: what a build of *mode_dir* is called, for the machine and the logs.  The content
+    version is title.cfg's 'version', else 'build ' and 8 hex of the folder's files (any change
+    to a mode, a picture or a sound gives a new one).  The label is the modes' game_type (the
+    start menu's name for them), else the folder's name.  -> {content_version, content_sha256,
+    pad_version, version_line}; version_line is plain ASCII, the line the machine shows."""
+    h = hashlib.sha256()
+    for fn, p in folder_files(mode_dir):
+        h.update(fn.encode("utf-8") + b"\0" + sha256_file(p).encode() + b"\n")
+    digest = h.hexdigest()
+    label, ver = "", ""
+    tc = os.path.join(mode_dir, "title.cfg")
+    if os.path.isfile(tc):
+        with open(tc, encoding="utf-8", errors="replace") as f:
+            ver = next((v for _n, k, v in parse_cfg(f.read()) if k == "version"), "")
+    for fn, p in folder_files(mode_dir):
+        if fn.endswith(".mode") and not label:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                label = next((v for _n, k, v in parse_cfg(f.read()) if k == "game_type"), "")
+    if not label:
+        label = os.path.basename(os.path.normpath(mode_dir))
+    small = ("a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to")
+    label = " ".join((w.lower() if i and w.lower() in small else w.capitalize()) if w.isupper() else w
+                     for i, w in enumerate(label.split()))
+    cv = ver.strip() or "build " + digest[:8]
+    pv = pad_version if pad_version is not None else pad_app_version()
+    line = "%s %s%s" % (label, cv, " / PAD %s" % pv if pv else "")
+    line = "".join(c for c in line if " " <= c <= "~")[:80]
+    return collections.OrderedDict([("label", label), ("content_version", cv), ("content_sha256", digest),
+                                    ("pad_version", pv), ("version_line", line)])
 
 
 # ============================================================================= mode files
@@ -363,6 +431,8 @@ def start_text(m):
 #: keys only title.cfg takes
 TITLE_KEYS = collections.OrderedDict([
     ("game", "text"), ("ingame_state", "int"), ("background_modes", "modes"),
+    # PAD-1997: what the owner calls this version of the folder: the stick and the build show it on the machine
+    ("version", "text"),
     ("coil_holds", ("on", "off")),
     ("input_trace", ("on", "off")),                                # PAD-1805: jjp_trace.c reads it
     ("game_type_normal", "text"), ("game_type_title", "text"),     # PAD-1512: the attract menu's lines
@@ -1211,6 +1281,9 @@ def stage_modes(mj, raw, so_path, mode_dir, manifest):
         put(so_path, PADMODES_DIR + "/jjpmodes.so", 0o755)
         for fn, p in folder_files(mode_dir):
             put(p, PADMODES_DIR + "/modes/" + fn, 0o644)
+        versions = content_version(mode_dir)      # PAD-1997: the machine shows it; Send says what it replaces
+        manifest.update(versions)
+        put((versions["version_line"] + "\n").encode(), PADMODES_DIR + "/version.txt", 0o644)
         put(PADMODES_SH.encode(), MODES_HOOK, 0o755)
         with open(rg, "r", encoding="utf-8", errors="surrogateescape") as f:
             text = f.read()
@@ -1430,6 +1503,8 @@ def main(argv=None):
     s.add_argument("--port")
     s.add_argument("--game", help="the game directory it runs on (default: title.cfg's 'game')")
     s.add_argument("--any-game", action="store_true", help="no title check (off/on/remove)")
+    s.add_argument("--pad-version", help="the PAD version the machine shows beside the modes' own "
+                                         "(default: this checkout's)")
     s.add_argument("--force", action="store_true")
     s = sub.add_parser("runtime", help="build the mode runtime against a stock ISO's own glibc (root, WSL): "
                                        "what a stick installs")

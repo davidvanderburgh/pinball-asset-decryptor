@@ -909,6 +909,8 @@ void pm_place_release(unsigned id) { if (id < 128) place_fn[id] = 0; }
 int pm_place_counts(unsigned id) { return id < 128; }
 const char *pm_game_mode_name(unsigned id) { return id < 128 ? "Desk Mode" : 0; }
 void pm_place_over(int won) { printf("%6lu PLACE OVER %s\n", now_ms, won ? "COMPLETED" : "not completed"); }
+void pm_place_passable(unsigned id) { (void)id; }
+int pm_place_pass(void) { printf("%6lu PLACE PASSED\n", now_ms); return 1; }
 int pm_game_mode_start(unsigned id) { (void)id; return 0; }
 int pm_game_mode_stop(unsigned id, int won) { (void)id; (void)won; return 0; }
 int pm_clip_swap_next(const char *ours, unsigned ms) { (void)ours; (void)ms; return 0; }

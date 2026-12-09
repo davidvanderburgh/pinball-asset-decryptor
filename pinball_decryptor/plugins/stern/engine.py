@@ -1116,10 +1116,33 @@ def card_video_quality(image_path, log=None, progress=None, cancel=None):
     """
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
-    with open(_lp(image_path), "rb") as disk_f:
-        reader, _fw_node, _img_node = _locate(disk_f,
-                                              _linux_partitions(image_path))
+    f, reader = open_card_reader(image_path)
+    try:
         return scan_video_quality(reader, log, progress, cancel)
+    finally:
+        f.close()
+
+
+def open_card_reader(image_path):
+    """``(file, reader)``: the games partition of the card image at *image_path* as an ext4
+    reader, the caller closing *file*.  A Spike 3 card's games volume is unlocked with the
+    key its Extract used (PAD-1998), anything else found by :func:`_locate`."""
+    if _spike3_card(image_path):
+        from . import spike3_card
+        from .ext4 import Ext4Reader
+        vol = spike3_card.open_games(_lp(image_path))
+        try:
+            return vol, Ext4Reader(vol, 0, vol.size)
+        except BaseException:
+            vol.close()
+            raise
+    f = open(_lp(image_path), "rb")
+    try:
+        reader, _fw_node, _img_node = _locate(f, _linux_partitions(image_path))
+    except BaseException:
+        f.close()
+        raise
+    return f, reader
 
 
 _IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga", ".webp")

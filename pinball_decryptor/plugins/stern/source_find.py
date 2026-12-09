@@ -19,7 +19,6 @@ import tempfile
 import threading
 
 from ...core import source_match, video_quality
-from ...core.longpath import ext as _lp
 from ...core import pad_temp
 
 
@@ -32,10 +31,9 @@ def _manifest_map(assets_dir):
 
 
 def _open(image_path):
-    from .engine import _linux_partitions, _locate, find_card_videos
-    f = open(_lp(image_path), "rb")
+    from .engine import find_card_videos, open_card_reader
+    f, reader = open_card_reader(image_path)            # PAD-1998: Spike 3 cards too
     try:
-        reader, _fw, _img = _locate(f, _linux_partitions(image_path))
         vids, _radiums = find_card_videos(reader)
     except Exception:
         f.close()

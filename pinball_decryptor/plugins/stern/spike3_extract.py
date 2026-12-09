@@ -132,7 +132,8 @@ def decode_sound_containers(pipe, items, rel_of, extract_to, game_of=None):
         try:
             got = spike3_sound.decode_container(out, audio, progress=prog,
                                                 cancel=pipe._check_cancel,
-                                                stem=stem)
+                                                stem=stem, duration_names=getattr(
+                                                    pipe, "duration_names", False))
         except ValueError as e:
             pipe._log("%s could not be decoded to WAVs (%s); the container "
                       "is kept as it is." % (rel, e), "warn")
@@ -315,12 +316,13 @@ class Spike3ExtractPipeline(BasePipeline):
 
     def __init__(self, input_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 extract_categories=None, key_source=None):
+                 extract_categories=None, key_source=None, duration_names=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.input_path = input_path
         self.output_dir = output_dir
         self.extract_categories = extract_categories
         self.key_source = key_source
+        self.duration_names = bool(duration_names)      # PAD-1998: length-prefixed WAV names
 
     # -- helpers -------------------------------------------------------------
     def _want(self, cat):
@@ -342,7 +344,12 @@ class Spike3ExtractPipeline(BasePipeline):
                 "Detect",
                 "Not a Stern Spike 3 secure SD-card image (expected the "
                 "Spike 3 boot/LUKS partition layout).")
-        title = _title_from_filename(self.input_path, "Spike 3")
+        from ...core.rawdevice import is_device_path
+        if is_device_path(self.input_path):
+            # PAD-1998: an SD card in the reader has no file name to read the title from
+            title = spike3_card.identify(self.input_path, key_source=self.key_source)
+        else:
+            title = _title_from_filename(self.input_path, "Spike 3")
         self._log("Detected: %s" % title, "success")
         self._check_cancel()
 
@@ -476,7 +483,7 @@ class Spike3ExtractPipeline(BasePipeline):
                 try:
                     got = spike3_sound.decode_container(
                         tmp, dest, progress=prog, cancel=self._check_cancel,
-                        stem=stem)
+                        stem=stem, duration_names=self.duration_names)
                 except ValueError as e:
                     self._log("%s could not be decoded to WAVs (%s)."
                               % (card_path, e), "warn")

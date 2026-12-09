@@ -809,6 +809,7 @@ _STICK_MARK = "PAD custom modes stick"
 _KEYSHARE_MARK = "PAD key sharing stick"
 _KEYSERVER_MARK = "PAD key server stick"          # keyclient.py (PAD-1936)
 _KEYSETUP_MARK = "PAD machine setup stick"        # keysetup.py (PAD-1936)
+_MACHINESTICK_MARK = "PAD one-stick machine kit"   # machinestick.py (PAD-1997)
 
 
 def runtime_path(iso):
@@ -896,7 +897,8 @@ def hotfix_on(stick):
             head = f.read(4096)
         return "pad" if (_STICK_MARK in head or _KEYSHARE_MARK in head
                          or _KEYSERVER_MARK in head
-                         or _KEYSETUP_MARK in head) else "other"
+                         or _KEYSETUP_MARK in head
+                         or _MACHINESTICK_MARK in head) else "other"
     except OSError:
         return "other"
 
@@ -914,6 +916,11 @@ def write_stick(label, stick, action, so=""):
     if action == "install":
         argv += ["--modes", title_dir(label), "--so", so,
                  "--port", os.path.join(ports_dir(), label + ".json")]
+        try:                                                # PAD-1997: the machine shows PAD's version too
+            from ... import __version__
+            argv += ["--pad-version", __version__]
+        except ImportError:
+            pass
     else:
         port = load_port(label) or {}
         game = read_title(label).get("game") or port.get("game") or ""

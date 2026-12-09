@@ -6918,6 +6918,7 @@ static void block_defaults(unsigned *m)
 
 static void wizard_refused(pm_addr start);   /* PAD-436: the game's mini-wizards, below */
 static int place_take(pm_reg *r, unsigned id);   /* PAD-710: a mode in the place of one of the game's, below */
+static int place_passing = -1;   /* PAD-2005: the game's mode id whose own START pm_place_pass is running now */
 /* PAD-715: a mode whose block_start is a check before its start (James Bond's lock multiballs: the lock-open check the
  * lamps ask too, and the lock handler at every lock) names the start itself, `site place_start_<id>` (the function
  * that sets its flags, mode_framework.plain_books): its place is taken there, hooked on its own, never at the check.
@@ -7080,6 +7081,7 @@ static int block_start_veto(pm_reg *r, unsigned hook_n)
     unsigned id;
     for (id = 0; id < BLOCK_IDS; id++)          /* this start's mode: its object, or the start is its own */
         if (block_hook_of[id] == hook_n + 1 && bm_has(block_named, id) && (!block_obj[id] || block_obj[id] == r[0])) break;
+    if (id < BLOCK_IDS && (int)id == place_passing) return 0;   /* PAD-2005: handed back - the game's own START runs */
     if (id < BLOCK_IDS && !place_check[id] && place_take(r, id)) return 1;   /* PAD-710: a mode of ours takes its place */
     if (lit_hold_until && id < BLOCK_IDS) {     /* PAD-503: a lit mode's shot, the game handling it now */
         if ((long)(lit_hold_until - pm_ms()) > 0 && !running && pm_in_game()) {
@@ -7113,7 +7115,7 @@ static int block_start_veto(pm_reg *r, unsigned hook_n)
 /* PAD-715: the start a port names for a mode whose block_start is a check: a claimed place is taken here */
 static int on_place_start(pm_reg *r, unsigned id)
 {
-    if (id < BLOCK_IDS && place_from[id] && place_take(r, id)) return 1;
+    if (id < BLOCK_IDS && place_from[id] && (int)id != place_passing && place_take(r, id)) return 1;   /* PAD-2005 */
     if (id < BLOCK_IDS) gm_seen(id, 0, "its own start");          /* PAD-1537 */
     return 0;
 }
@@ -14851,7 +14853,10 @@ static void more_ball_end(void)
 #define PLACE_IDS BLOCK_IDS
 static int (*place_fn[PLACE_IDS])(unsigned id);
 static const struct pm_mode *place_by[PLACE_IDS];
-static struct { unsigned obj, id; unsigned char on, owed, plain; signed char won; } place_held[5];   /* per player 1-4 */
+static struct { unsigned obj, id; unsigned char on, owed, plain, counted, started_owed; signed char won; } place_held[5];   /* per player 1-4 */
+/* PAD-2005: the game's modes a claimant may hand back (pm_place_passable): the manager's STARTED notice waits for how it
+ * goes - sent as the mode in its place ends, never when it is handed back (the game's own START sends its own) */
+static unsigned char place_passable[PLACE_IDS];
 /* place_counts_on: above gm_seen - the port names the game's mode framework */
 
 static const char *place_name(unsigned id)
@@ -14986,6 +14991,8 @@ static void place_begin(pm_addr obj, unsigned id, unsigned up)
     place_held[up].id = id;
     place_held[up].obj = 0;
     place_held[up].plain = 0;
+    place_held[up].counted = 0;
+    place_held[up].started_owed = 0;
     if (!obj && place_plain(id)) {                  /* a plain-C title: its STARTED audit and PLAYED flag */
         long a = place_book("audit_started", id), fl = place_book("flag_played", id);
         int set = fl > 0 ? place_flag_set(fl) : -1;
@@ -15011,20 +15018,31 @@ static void place_begin(pm_addr obj, unsigned id, unsigned up)
     place_set_stopped(obj, p, 0);                   /* PAD-716: through the mode's own setter where it has one */
     if (reason >= 0) *(unsigned char *)(unsigned long)(obj + (unsigned)reason + p) = 0;
     if (starts >= 0) *(unsigned *)(unsigned long)(obj + (unsigned)starts + 4 * p) += 1;
-    if (f_started && mgr && id_at >= 0)
+    place_held[up].counted = starts >= 0;
+    if (f_started && mgr && id_at >= 0 && place_passable[id])
+        place_held[up].started_owed = 1;            /* PAD-2005: told as it ends; a pass leaves it to the game's START */
+    else if (f_started && mgr && id_at >= 0)
         ((void (*)(unsigned, unsigned))(unsigned long)f_started)(mgr, rw(obj + (unsigned)id_at));   /* STARTED */
     place_held[up].obj = obj;
     say("place: the game's %s (mode %u, object 0x%08" PMA ") counts as started for player %u - its START's bookkeeping, it "
         "does not run: stopped/reason cleared, starts %u -> %u%s", place_name(id), id, obj, up, was, place_starts(obj, p),
-        f_started && mgr ? ", the manager's STARTED notice" : "");
+        place_held[up].started_owed ? ", the manager's STARTED notice held back (it may hand the place back)"
+        : f_started && mgr ? ", the manager's STARTED notice" : "");
 }
 
 /* The game's own STOP of it with the outcome, for the player up; 1 when it ran */
 static int place_end(unsigned p, int won)
 {
     unsigned obj = place_held[p].obj, id = place_held[p].id, f;
+    unsigned f_started = fn("mode_started"), mgr = data("mode_manager");
+    long id_at = pm_port_value("mode_id_at", 4);
     place_held[p].on = 0;
     place_held[p].owed = 0;
+    if (place_held[p].started_owed) {               /* PAD-2005: not handed back, so it counts as started now */
+        place_held[p].started_owed = 0;
+        if (obj && f_started && mgr && id_at >= 0)
+            ((void (*)(unsigned, unsigned))(unsigned long)f_started)(mgr, rw(obj + (unsigned)id_at));   /* STARTED */
+    }
     if (!obj && place_held[p].plain) {              /* a plain-C title: completed = its COMPLETED flag and audit */
         long a = place_book("audit_completed", id), fl = place_book("flag_completed", id);
         int set = -1;
@@ -15107,9 +15125,14 @@ int pm_place_claim(unsigned id, int (*on_start)(unsigned id))
     return 1;
 }
 
+void pm_place_passable(unsigned id)
+{
+    if (id < PLACE_IDS && place_by[id] == current && place_fn[id]) place_passable[id] = 1;
+}
+
 void pm_place_release(unsigned id)
 {
-    if (id < PLACE_IDS && place_by[id] == current) place_fn[id] = 0, place_by[id] = 0;
+    if (id < PLACE_IDS && place_by[id] == current) place_fn[id] = 0, place_by[id] = 0, place_passable[id] = 0;
 }
 
 int pm_place_counts(unsigned id)
@@ -15247,6 +15270,52 @@ int pm_game_mode_start(unsigned id)
     say("place: the game's %s (mode %u) started for a test (its START at 0x%08" PMA ", object 0x%08" PMA ")", place_name(id),
         id, f, block_obj[id]);
     ((void (*)(pm_addr))(unsigned long)f)(block_obj[id]);
+    return 1;
+}
+
+/* PAD-2005 (BEN: "When using blocks in modes and you override an existing mode you may want the option to still play
+ * the existing mode but also gives the opportunity for additional logic to be performed before returning back to the
+ * original mode"): the place the player up's mode holds is handed back and the game's own mode starts after all, as if
+ * it had never been taken. The take's bookkeeping is undone first (its start count; its STARTED notice was held back
+ * by pm_place_passable), so the game's START, run now as its rules run it (its object in r0, on the game's thread: a
+ * mode's tick is), writes all of it once: its shots, lights, screens, music and audits are the game's own. Its veto
+ * lets that one START through. A C++ title's only: a plain-C start takes arguments of its own, which a mode cannot
+ * give. 1 = the game's START ran; 0 = nothing held, or the game's mode cannot be started from here (it is then the
+ * caller's to end it, pm_place_over). */
+int pm_place_pass(void)
+{
+    char key[24];
+    unsigned up = pm_player(), id, p;
+    long starts = pm_port_value("mode_starts_at", -1);
+    pm_addr f, obj;
+    if (!(can & PM_CAN_PLACE) || !pm_in_game() || up < 1 || up > 4 || !place_held[up].on || place_held[up].owed)
+        return 0;
+    id = place_held[up].id;
+    if (id >= PLACE_IDS || !(obj = block_obj[id])) {
+        say("place: the game's %s (mode %u) cannot be handed back - a plain-C start takes arguments a mode cannot give",
+            place_name(id), id);
+        return 0;
+    }
+    pm_snprintf(key, sizeof key, "block_start_%u", id);
+    if (!(f = place_check[id] ? place_from[id] : fn(key)) || !maps_has(f, 8, MAP_R | MAP_X | MAP_GAME)) {
+        say("place: the game's %s (mode %u) cannot be handed back - its START is not in the game's code", place_name(id), id);
+        return 0;
+    }
+    p = place_player();
+    if (place_held[up].obj == obj && place_held[up].counted && starts >= 0 && p == up
+        && rw(obj + (unsigned)starts + 4 * p))
+        *(unsigned *)(unsigned long)(obj + (unsigned)starts + 4 * p) -= 1;   /* the take's +1: the START counts it */
+    place_held[up].on = place_held[up].owed = place_held[up].counted = place_held[up].started_owed = 0;
+    place_held[up].obj = 0;
+    place_held[up].plain = 0;
+    say("place: the game's %s (mode %u) is handed back for player %u - its own START runs (0x%08" PMA ", object 0x%08" PMA ")",
+        place_name(id), id, up, f, obj);
+    place_passing = (int)id;
+    ((void (*)(pm_addr))(unsigned long)f)(obj);
+    place_passing = -1;
+    if (starts >= 0 && p == up)
+        say("place: the game's %s (mode %u) START ran for player %u - starts now %u", place_name(id), id, up,
+            place_starts((unsigned)obj, p));
     return 1;
 }
 

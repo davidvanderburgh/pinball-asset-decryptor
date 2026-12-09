@@ -431,6 +431,31 @@ def test_an_off_stick_needs_no_iso_or_runtime(tmp_path, preview_on, monkeypatch)
             w.call("modes.jjp_stick_action", "format")
 
 
+def test_remove_stick_with_remote_access_and_key_borrowing_too(tmp_path, preview_on, monkeypatch):
+    # PAD-1997: the tick box makes it the one stick, for install and remove only
+    _fake_runtime(tmp_path, monkeypatch)
+    stick = tmp_path / "W"
+    stick.mkdir()
+    with web_app(tmp_path, mfr="jjp") as w:
+        _open_wonka(w)
+        w.call("modes.jjp_set_stick", str(stick))
+        w.call("modes.jjp_stick_action", "off")
+        assert not _jjp(w)["stick"]["whole_can"]
+        w.call("modes.jjp_stick_action", "remove")
+        k = _jjp(w)["stick"]
+        assert k["whole_can"] and not k["whole"]
+        w.call("modes.jjp_stick_whole", True)
+        assert _jjp(w)["stick"]["whole"]
+        assert "padstick_install.log" in _jjp(w)["stick"]["steps"][-1]
+        w.call("modes.jjp_write_stick")
+        assert _wait(w, lambda: _jjp(w)["stick"].get("done"))
+        k = _jjp(w)["stick"]
+        assert k["ok"] and "remote access and key borrowing out" in k["msg"], k
+        assert (stick / "hotfix" / "machine" / "runme.sh").is_file()
+        assert (stick / "hotfix" / "modes" / "runme.sh").is_file()
+        assert "PAD one-stick machine kit" in (stick / "hotfix" / "runme.sh").read_text()
+
+
 def test_install_stick_waits_for_the_stock_iso_and_a_clean_check(tmp_path, preview_on, monkeypatch):
     _fake_runtime(tmp_path, monkeypatch)
     stick = tmp_path / "G"

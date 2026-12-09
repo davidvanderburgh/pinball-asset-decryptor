@@ -559,7 +559,7 @@ class WebWindow:
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),
             "Modes": self.modes_preview_on(mfr),
-            # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2)
+            # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2, and Spike 3: PAD-1998)
             "Attract": g("modes"),
             # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
@@ -577,10 +577,10 @@ class WebWindow:
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
             "Expression Lights": g("modes"),
             # PAD-802: Visual Pinball on the Spike 2 emulator (a preview until
-            # PAD-1136); PAD-943 (David): on every manufacturer the app emulates
-            # (not Spike 3: its rig has no Visual Pinball bridge - PAD-1090)
-            "Visual Pinball": (any(g(c) for c in VPX_EMULATORS) and self.vpx_preview_on()
-                               and getattr(mfr, "_era", None) != "spike3"),
+            # PAD-1136); PAD-943 (David): on every manufacturer the app emulates.
+            # PAD-1998: Spike 3 too, its bridge since PAD-1560 (the tab lists every
+            # machine's tables whatever the era)
+            "Visual Pinball": any(g(c) for c in VPX_EMULATORS) and self.vpx_preview_on(),
         }
         return gates
 

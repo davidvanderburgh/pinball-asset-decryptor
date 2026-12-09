@@ -727,6 +727,12 @@ function StickCard({ j }) {
         <${Button} kind="ghost" size="sm" icon="refresh" disabled=${busy} title="Look for USB sticks again"
           onClick=${() => call(R("stick_refresh"))}>Find sticks<//>
       </div></div>
+      ${k.whole_can ? html`<div class="jjpm-row"><span class="jjpm-lbl"></span><div class="jjpm-in">
+        <label class="row nw small" style="gap:6px" ...${tip(k.action === "remove"
+          ? "Takes remote access and key borrowing out as well as the modes."
+          : "Also lets this PC reach the machine over the network, and lets the machine borrow its security key from a PC running PAD's key server. The stick gets a PC setup folder and a printable sheet for whoever is at the machine.")}>
+          <input type="checkbox" checked=${!!k.whole} disabled=${busy} onChange=${(e) => call(R("stick_whole"), e.target.checked)} />
+          Remote access and key borrowing too</label></div></div>` : null}
       ${fsBad ? html`<${Note} kind="warn">This stick is ${k.fs}. The machine reads FAT32 sticks: format it FAT32 first.<//>` : null}
       ${k.owner === "other" ? html`<${Note} kind="warn">This stick already has a hotfix folder that is not a modes stick. Use another stick, or delete that folder first.<//>` : null}
       <div class="row" style="gap:8px;margin-top:8px">

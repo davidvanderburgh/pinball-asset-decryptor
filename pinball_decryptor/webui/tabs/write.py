@@ -228,6 +228,15 @@ FOREIGN_SURFACES = (("audio", "Replace Audio", "_foreign"),
                     ("images", "Replace Images", "_foreign_rels"))
 
 
+def _direct_ok(mfr):
+    """Whether the Write tab offers writing onto the SD card in the reader:
+    the manufacturer reads cards in place, and (PAD-1998) writes them in place
+    too (not Spike 3, whose Write builds an image to flash)."""
+    return bool(mfr is not None
+                and getattr(mfr.capabilities, "direct_ssd", False)
+                and getattr(mfr, "direct_ssd_write", True))
+
+
 def _is_admin():
     try:
         from ...core.admin import is_admin
@@ -687,7 +696,8 @@ class WriteTab(TabService):
     def on_manufacturer(self, mfr):
         self._hook_mirrors()
         caps = mfr.capabilities
-        g = lambda n: bool(getattr(caps, n, False))    # noqa: E731
+        g = lambda n: (_direct_ok(mfr) if n == "direct_ssd"  # noqa: E731
+                       else bool(getattr(caps, n, False)))
         noun = getattr(mfr, "extract_input_label", None)
         primary = (mfr.input_spec.extensions[0]
                    if mfr.input_spec and mfr.input_spec.extensions
@@ -807,14 +817,14 @@ class WriteTab(TabService):
     def _is_direct(self):
         mfr = self.mfr
         return bool(mfr is not None
-                    and getattr(mfr.capabilities, "direct_ssd", False)
+                    and _direct_ok(mfr)
                     and self.write_input_source_var.get() == "ssd")
 
     def _on_source_var(self):
         if self._applying:
             return
         mfr = self.mfr
-        if mfr is None or not getattr(mfr.capabilities, "direct_ssd", False):
+        if mfr is None or not _direct_ok(mfr):
             return
         self._on_input_source_change()
 
@@ -2398,7 +2408,7 @@ class WriteTab(TabService):
     def _block_write(self):
         mfr = self.mfr
         return bool(sys.platform == "win32" and mfr is not None
-                    and getattr(mfr.capabilities, "direct_ssd", False)
+                    and _direct_ok(mfr)
                     and not _is_admin()
                     and self.write_input_source_var.get() == "ssd")
 

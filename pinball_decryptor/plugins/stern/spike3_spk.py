@@ -111,12 +111,13 @@ class Spike3SpkExtractPipeline(BasePipeline):
 
     def __init__(self, input_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 extract_categories=None, key_source=None):
+                 extract_categories=None, key_source=None, duration_names=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.input_path = input_path
         self.output_dir = output_dir
         self.extract_categories = extract_categories
         self.key_source = key_source
+        self.duration_names = bool(duration_names)      # PAD-1998: length-prefixed WAV names
 
     def _want(self, cat):
         return want_category(self.extract_categories, cat)

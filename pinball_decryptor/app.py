@@ -2990,6 +2990,7 @@ class App:
         # overwrite prompt: the Build button's own click handler used to ask
         # the same question a second time.
         update = None
+        update_from = ""
         if os.path.exists(output_path):
             if again and os.path.abspath(output_path) == os.path.abspath(
                     getattr(self, "_last_build_output", None) or ""):
@@ -3001,6 +3002,14 @@ class App:
                                                   output_path)
                 if update is None:
                     return
+        elif not again:
+            # PAD-2008: a new File Name, while this project's last build
+            # (under its old name) could still be updated: offer to copy it
+            # to the new name and update the copy, keeping the old file.
+            update_from = self._offer_update_as_new(original, assets_dir,
+                                                    output_path)
+            if update_from is None:
+                return
 
         # Catch the silent "assigned replacements for one folder, then pointed
         # Build at another" trap: the Write flow's folder-match guard would
@@ -3088,6 +3097,8 @@ class App:
         self._apply_card_fit_spare_env(self.window.card_fit_spare_choice())
         if self._current_mfr.supports_build_update():
             write_kwargs["update"] = update
+            if update_from:
+                write_kwargs["update_from"] = update_from
         self._chain_flash_after_build = (
             (chain_flash_device, output_path, bool(chain_flash_verify))
             + ((True,) if chain_flash_keep_data else ())
@@ -3108,6 +3119,71 @@ class App:
         threading.Thread(
             target=self._run_pipeline_with_audio, args=(assets_dir,),
             kwargs={"original": original}, daemon=True).start()
+
+    def _offer_update_as_new(self, original, assets_dir, output_path):
+        """PAD-2008: the prompt for a Build to a file that doesn't exist yet,
+        when this project already has a build under another name that could
+        be updated in place (in the project's build folder or the Build
+        Location).
+
+        Returns that build's path to copy it to *output_path* and update the
+        copy, ``""`` to build from the original (also when there is nothing
+        to offer), ``None`` when the user cancelled.  The old build is never
+        changed either way."""
+        mfr = self._current_mfr
+        if not mfr.supports_build_update():
+            return ""
+        # The newest build that can be updated, not just the newest build: a
+        # later one made with modes, by an older app or for another card size
+        # must not hide an earlier one that still can be.  When none can, the
+        # newest one's reason is said, so a new name never builds from the
+        # original without a word (a renamed build got no question at all).
+        last, why, newest = "", "", ""
+        try:
+            from .core.extract_source import project_builds
+            for card in project_builds(assets_dir,
+                                       also=os.path.dirname(output_path),
+                                       skip=output_path):
+                try:
+                    reason = mfr.build_update_reason(original, assets_dir,
+                                                     card)
+                except Exception as e:  # noqa: BLE001 - say it, don't hide it
+                    reason = str(e) or type(e).__name__
+                if reason is None:
+                    last = card
+                    break
+                if not newest:
+                    newest, why = card, reason
+        except Exception:
+            return ""
+        new = os.path.basename(output_path)
+        if not last:
+            if not newest:
+                return ""
+            old = os.path.basename(newest)
+            if not messagebox.askokcancel(
+                    "Build the new file from the original?",
+                    f"Your last build of this project, {old}, can't be "
+                    f"updated into the new file, because "
+                    f"{str(why).rstrip('.')}.\n\n"
+                    f"{new} will be built from the original, which takes "
+                    f"longer. {old} is kept as it is.",
+                    icon="question"):
+                return None
+            return ""
+        old = os.path.basename(last)
+        choice = messagebox.askyesnocancel(
+            "Save the update as a new file?",
+            "Your last build of this project can be updated into the new "
+            f"file instead of building it from the original:\n\n{old}\n\n"
+            f"in {os.path.dirname(last)}\n\n"
+            f"Yes: copy it to {new} and update the copy. Only what changed "
+            f"since that build is written, and {old} is kept as it is.\n\n"
+            f"No: build {new} from the original.\n\nCancel: don't build.",
+            icon="question")
+        if choice is None:
+            return None
+        return last if choice else ""
 
     def _confirm_build_over(self, original, assets_dir, output_path):
         """The prompt for a Build whose output file already exists.
@@ -9393,16 +9469,17 @@ class App:
     #: Settings key for the Write tab's "SD card size" (Stern Spike 2,
     #: plugins/stern/card_size.py): "" builds at the original's size, "16G" /
     #: "32G" grows the card's games partition to that class, "16S" builds for
-    #: a 16 GB SD card a little short of Stern's 16 GB image (PAD-465).
+    #: a 16 GB SD card a little short of Stern's 16 GB image (PAD-465), "64G"
+    #: for a 64 GB SD card (card_size.BIG, no Stern class).
     _CARD_SIZE_KEY = "card_size"
     #: card_size.ENV, spelled out so the setting is applied before (and
     #: without) the Stern plugin being imported.
     _CARD_SIZE_ENV = "PAD_STERN_CARD_SIZE"
-    _CARD_SIZES = ("16S", "16G", "32G")
+    _CARD_SIZES = ("16S", "16G", "32G", "64G")
 
     @classmethod
     def _norm_card_size(cls, val):
-        """A saved or chosen card size: "16S" / "16G" / "32G", anything else "".
+        """A saved or chosen card size: "16S" / "16G" / "32G" / "64G", anything else "".
         Always "" where a card can't be grown (macOS: no loop devices, and
         the Write tab doesn't offer the option there)."""
         from .webui.tabs.write import card_size_supported

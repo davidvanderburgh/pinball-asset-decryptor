@@ -98,6 +98,8 @@ int pm_in_game(void) { return in_game; }
 static volatile unsigned switch_fired[N_SWITCH_IDS];
 static void lit_hold_check(unsigned id) { (void)id; }
 static int att_live, gms_live, coop_live, edge_shots = 1;
+static int msel_live;                                     /* PAD-2004's MODE SELECT pick, not under test here */
+static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) { (void)id; (void)level; (void)flags; (void)polarity; }
 static unsigned att_n;
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) { att_n++; }
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}

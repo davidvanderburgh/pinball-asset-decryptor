@@ -550,12 +550,24 @@ class Sym:
 THIS = Sym("this")
 
 
+def _a64_pair(sites):
+    """A ``movz Rd, #lo`` + ``movk Rd, #hi, lsl 16`` pair on one register (a 32-bit value)."""
+    lo, hi = sites[0][1], sites[1][1]
+    return ((lo & 0x7FE00000) == 0x52800000 and (hi & 0x7FE00000) == 0x72A00000
+            and lo & 31 == hi & 31)
+
+
 def kind_of(val):
     """``(kind tuple, [word hex])`` for a tracked value, in the table grammar: ``("imm", va)``,
     ``("movw", va)``, ``("movwt", va, va)``, ``("lit", pool va)``, ``("data", va)`` or
     ``("code", va)``. The words are the instruction words (the literal word itself for
     lit/data)."""
     hows = [s[2] for s in val.sites]
+    if hows in (["a64imm"], ["a64mvn"]):
+        # PAD-2001: one 64-bit mov (movz, movn or orr-immediate)
+        return ("a64imm", val.sites[0][0]), ["%08x" % val.sites[0][1]]
+    if hows == ["a64imm", "movk"] and _a64_pair(val.sites):
+        return ("a64movk", val.sites[0][0], val.sites[1][0]), ["%08x" % s[1] for s in val.sites]
     if hows in (["imm"], ["mvn"]):
         return ("imm", val.sites[0][0]), ["%08x" % val.sites[0][1]]
     if hows == ["movw"]:
@@ -811,6 +823,9 @@ def _disassembler():
 def _regs_at(prog, va):
     """``(registers read, registers written)`` (as numbers) of the instruction at *va*, None
     for a word that isn't one. Disassembled once per program."""
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import _regs_at64
+        return _regs_at64(prog, va)
     cache = prog._regs
     if va in cache:
         return cache[va]
@@ -837,6 +852,9 @@ def other_uses(prog, val, facts, consumer):
     r12 - a call it's live into may take it as an argument: a read), or the function returns
     (r0: the return value, a read). A backward branch while it is live (a loop), or an
     instruction that can't be read, counts as a read at that VA: unknown is not "only one"."""
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import other_uses as other_uses64
+        return other_uses64(prog, val, facts, consumer)
     if not val.sites:
         return []
     va0 = val.sites[-1][0]
@@ -909,6 +927,9 @@ def other_uses(prog, val, facts, consumer):
 def const_return(prog, fn):
     """A function that only returns a constant: ``(value, kind tuple, [word hex])``, or None.
     ``mov r0, #v; bx lr``, ``movw r0, #v; bx lr`` or a literal load then ``bx lr``."""
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import const_return as const_return64
+        return const_return64(prog, fn)
     w0, w1 = prog.word(fn), prog.word(fn + 4)
     if w0 is None or w1 is None:
         return None
@@ -1177,6 +1198,9 @@ def settings_table(prog):
     a Python walk of every word costs seconds on the biggest programs). Raises ValueError as
     the class does."""
     from .adjustments import _AD_RE, AdjustmentTable
+    if getattr(prog, "a64", False):
+        # PAD-2001: a Spike 3 program's 64-bit table, as Compare reads it (PAD-1998)
+        return AdjustmentTable(prog.b, wide_ok=True)
 
     class _Fast(AdjustmentTable):
         def _find_names(self):
@@ -1252,6 +1276,9 @@ def find_get_adjustment(prog):
         at = settings_table(prog)
     except ValueError:
         return None, None
+    if getattr(prog, "a64", False):
+        from .stock_scan64 import find_get_adjustment as find64
+        return find64(prog, at), at
     extra = (at.record_va, at.record_va + 4) if getattr(at, "record_va", None) else ()
     return find_indexer(prog, at.table_va, at.count, extra), at
 

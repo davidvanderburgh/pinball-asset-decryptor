@@ -42,11 +42,12 @@ def test_a_16g_original_is_offered_the_smaller_16g_card(tmp_path,
         assert s["card_size_options"] == [
             {"value": "", "label": "Same as the original"},
             {"value": "16S", "label": "Smaller 16 GB card"},
-            {"value": "32G", "label": "32 GB card"}]
+            {"value": "32G", "label": "32 GB card"},
+            {"value": "64G", "label": "64 GB card"}]
         room = ("The original is a 16 GB card. Its games partition, where "
                 "replaced videos and longer sounds go, has 5.03 GB free; built "
                 "for a smaller 16 GB card it has 4.37 GB, for a 32 GB card "
-                "19.66 GB.")
+                "19.66 GB, for a 64 GB card 49.54 GB.")
         assert s["card_size_note"] == room
         assert "Smaller 16 GB card is for a 16 GB SD card" in s["card_size_tip"]
         assert name() == NAMED % "16G"
@@ -77,7 +78,7 @@ def test_a_full_16g_original_is_not_offered_it(tmp_path, monkeypatch):
         assert wait_for(w, lambda: w.state("write")["card_size_note_kind"]
                         == "err")
         s = w.state("write")
-        assert values(s) == ["", "32G", "16S"]       # the one asked for, kept
+        assert values(s) == ["", "32G", "64G", "16S"]       # the one asked for, kept
         assert s["card_size_note"] == (
             "This card can't be built for a smaller 16 GB SD card: its games "
             "partition already holds 14.09 GB, more than fits on one.")
@@ -207,7 +208,7 @@ def test_a_card_built_for_the_smaller_card_reads_as_that_size(
         point_at(w, card)
         assert wait_for(w, lambda: w.state("write")["card_size_cap"])
         s = w.state("write")
-        assert values(s) == ["", "16G", "32G"]
+        assert values(s) == ["", "16G", "32G", "64G"]
         assert s["card_size_note"].startswith(
             "The original is a smaller 16 GB card.")
     hint = engine._bigger_card_hint(ext4_grow.Ext4GrowNoSpace("full"),

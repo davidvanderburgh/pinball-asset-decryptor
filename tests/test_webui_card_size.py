@@ -147,8 +147,11 @@ def test_setting_persists_and_mirrors_the_env(tmp_path):
         w.call("ui.set", "write", "card_size", "")
         assert ENV not in os.environ
         assert w.app._settings.get("card_size") == ""
-        # anything else reads as the original's size
+        # card_size.BIG (Simon, 2026-12-09)
         w.call("ui.set", "write", "card_size", "64G")
+        assert os.environ.get(ENV) == "64G"
+        # anything else reads as the original's size
+        w.call("ui.set", "write", "card_size", "128G")
         assert win.write_card_size_var.get() == ""
         assert win.card_size_choice() == ""
         assert ENV not in os.environ
@@ -215,7 +218,8 @@ def test_an_8g_original_offers_16_and_32(tmp_path):
             {"value": "", "label": "Same as the original"},
             {"value": "16S", "label": "Smaller 16 GB card"},
             {"value": "16G", "label": "16 GB card"},
-            {"value": "32G", "label": "32 GB card"}]
+            {"value": "32G", "label": "32 GB card"},
+            {"value": "64G", "label": "64 GB card"}]
         assert s["card_size_shown"] == ""
         assert s["card_size_note"] == "The original is an 8 GB card."
         assert s["card_size_note_kind"] == ""
@@ -229,6 +233,10 @@ def test_an_8g_original_offers_16_and_32(tmp_path):
         assert w.state("write")["card_size_note"].endswith(
             "The built image is 30.36 GB and needs an SD card of at least "
             "32 GB; flashing it takes longer.")
+        w.call("ui.set", "write", "card_size", "64G")
+        assert w.state("write")["card_size_note"].endswith(
+            "The built image is 60.72 GB and needs an SD card of at least "
+            "64 GB; flashing it takes longer.")
 
 
 def test_a_card_made_as_small_as_it_can_be_offers_every_size(tmp_path):
@@ -241,7 +249,7 @@ def test_a_card_made_as_small_as_it_can_be_offers_every_size(tmp_path):
         point_at(w, card)
         assert wait_for(w, lambda: w.state("write")["card_size_cap"])
         s = w.state("write")
-        assert values(s) == ["", "16S", "16G", "32G"]
+        assert values(s) == ["", "16S", "16G", "32G", "64G"]
         assert s["card_size_note"] == (
             "The original is a card image made as small as it can be "
             "(7.44 GB), not one of Stern's card sizes.")
@@ -260,13 +268,13 @@ def test_the_question_for_a_card_made_as_small_as_it_can_be():
         "card in the machine has to be 16 GB or bigger.")
 
 
-def test_a_16g_original_offers_only_32(tmp_path):
+def test_a_16g_original_offers_32_and_64(tmp_path):
     card = make_card(tmp_path / "jaws.raw", "16G")
     with web_app(tmp_path, mfr="stern", settings={"card_size": "16G"}) as w:
         point_at(w, card)
         assert wait_for(w, lambda: w.state("write")["card_size_cap"])
         s = w.state("write")
-        assert values(s) == ["", "32G"]
+        assert values(s) == ["", "32G", "64G"]
         # 16 GB asked for, and the card is that already: the build is the
         # original's size, and the control says so
         assert s["card_size_shown"] == ""
@@ -277,14 +285,17 @@ def test_a_16g_original_offers_only_32(tmp_path):
         assert "at least 32 GB" in s["card_size_note"]
 
 
-def test_a_32g_original_has_nothing_to_offer(tmp_path):
+def test_a_32g_original_offers_only_64(tmp_path):
+    """Stern's biggest class grows only to card_size.BIG (Simon, 2026-12-09:
+    one game bigger than a 32 GB card holds)."""
     card = make_card(tmp_path / "met.raw", "32G")
     with web_app(tmp_path, mfr="stern") as w:
         point_at(w, card)
         svc = w.window.service("write")
         assert wait_for(w, lambda: svc._card_probe is not None)
         assert svc._card_probe["own"] == "32G"
-        assert w.state("write")["card_size_cap"] is False
+        assert wait_for(w, lambda: w.state("write")["card_size_cap"])
+        assert values(w.state("write")) == ["", "64G"]
 
 
 def test_the_original_changing_re_reads_it(tmp_path):
@@ -292,10 +303,11 @@ def test_the_original_changing_re_reads_it(tmp_path):
     big = make_card(tmp_path / "jaws.raw", "16G")
     with web_app(tmp_path, mfr="stern") as w:
         point_at(w, small)
-        assert wait_for(w, lambda: values(w.state("write")) == ["", "16S",
-                                                                 "16G", "32G"])
+        assert wait_for(w, lambda: values(w.state("write")) == [
+            "", "16S", "16G", "32G", "64G"])
         point_at(w, big)
-        assert wait_for(w, lambda: values(w.state("write")) == ["", "32G"])
+        assert wait_for(w, lambda: values(w.state("write")) == ["", "32G",
+                                                                 "64G"])
 
 
 # ------------------------------------------------- can't be built that big
@@ -733,7 +745,7 @@ def test_a_computer_that_cant_grow_a_card_is_refused_first(tmp_path,
                 "image as a disk.")
         assert s["card_size_note"] == want
         # the other sizes stay on offer, the one asked for once
-        assert values(s) == ["", "16S", "16G", "32G"]
+        assert values(s) == ["", "16S", "16G", "32G", "64G"]
         assert s["card_size_shown"] == "16G"
         assert w.run(w.window.card_size_problem) == want
         # the build's own check (the worker's backstop) says the same
@@ -924,7 +936,7 @@ def _stock_partition(monkeypatch, geometry, harness=None):
 GZ_ROOM = ("The original is an 8 GB card. Its games partition, where replaced "
            "videos and longer sounds go, has 352 MB free; built for a smaller "
            "16 GB card it has 7.21 GB, for a 16 GB card 7.87 GB, for a 32 GB "
-           "card 22.50 GB.")
+           "card 22.50 GB, for a 64 GB card 52.39 GB.")
 
 
 def test_the_note_gives_the_real_room_at_each_size(tmp_path, monkeypatch):
@@ -946,7 +958,8 @@ def test_the_note_gives_the_real_room_at_each_size(tmp_path, monkeypatch):
         assert probe["room"] == {"8G": (89975 - 4096) * 4096,
                                  "16S": (1763599 - 4096) * 4096,
                                  "16G": (1924909 - 4096) * 4096,
-                                 "32G": (5497389 - 4096) * 4096}
+                                 "32G": (5497389 - 4096) * 4096,
+                                 "64G": (12794181 - 4096) * 4096}
         n = len(asked)
         w.call("ui.set", "write", "card_size", "16G")
         assert w.state("write")["card_size_note"] == (
@@ -981,7 +994,7 @@ def test_a_16g_original_gives_its_own_room_and_32(tmp_path, monkeypatch):
         assert w.state("write")["card_size_note"] == (
             "The original is a 16 GB card. Its games partition, where "
             "replaced videos and longer sounds go, has 6.31 GB free; built "
-            "for a 32 GB card it has 20.93 GB.")
+            "for a 32 GB card it has 20.93 GB, for a 64 GB card 50.81 GB.")
 
 
 def test_the_room_is_read_off_the_real_partition(tmp_path):

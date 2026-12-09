@@ -69,7 +69,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
 | co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
-| handicaps | handicap.cfg, HANDICAP row | left out | `coop_player`, the menu row; handicap.py reads 32-bit code (the flipper edges are there since PAD-1322) |
+| handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
 | attract items | attract.cfg, clips | **goes on (PAD-1371) on Star Wars ELG 1.10, (PAD-1380) Star Wars 2025 LE / Pro, (PAD-1415) Pokemon, Fallout, Transformers and Walking Dead Remastered: every Spike 3 title** | tables read (PAD-1328) on four titles; the item's page shows the bank's scene as the game's own clip pages do. The 'stall' was the runtime's 32-bit hold of the scene show's address (below). PAD-1380: Walking Dead Remastered's items wait on an attract bank of their own (NO_GLASS); Pokemon's table was not its attract (a director starts its pages, as Fallout's and Transformers'), so it is refused with them; Star Wars 2025 Pro's go on with its clip route (below) |
@@ -1360,6 +1360,34 @@ handicaps-only ELG card opened and took both players' picks (P1 +1, P2 +0). Plan
 after the music modes that returned no plan for a card of co-op alone (fixed; a test pins every such check).
 Rig scripts: C:/tmp/PAD-1326/rig (plan_coop.py, job_coop.sh, play_coop.sh, setval.py, watch_bytes.py, inject.py).
 Tests: tests/test_pad1326_spike3_insider_logins.py.
+
+**Handicaps on every Spike 3 build, and beside co-op (PAD-2003).** The handicaps need the player byte (`data
+coop_player`) and the switch edge site; Pokemon LE 0.82 / 0.87, Pokemon Pro 0.87 and both Star Wars 2025 builds had
+the edge site since PAD-1673 but their player byte only as a comment beside the unproven co-op sites. Their ports now
+carry `data coop_player` = their cur_player (the finder's byte on every build; the co-op sites stay commented, so co-op
+still refuses there). Pokemon Pro 0.87's commented co-op lines were 0.82 LE's; they are its own program's now.
+Proofs (2026-12-09, Spike 3 rig, hidden and MUTED, PROOF=handicap with the title's handicap.cfg, `hrun.sh`): each
+build's pick walked with the flippers to -1, `player 1 takes -1 (the ball scored)`, and at the ball's end the game read
+its ball save one level lower - Pokemon Pro 0.87 (adjustment 92: 4, its own 5), Pokemon LE 0.82 (93: 4/5), Star Wars
+2025 LE 0.96 (91: 11/12), Pro 0.84 (89: 11/12), Walking Dead LE 0.92 (93: 4/5), Transformers LE 0.96 (92: 11/12),
+Fallout LE 0.82 (92: 7/8). Pokemon LE 0.87 has no card here (its byte is the finder's and its cur_player).
+Rig note, Fallout: its dumped mode log trails the game by ~14 s, and its game auto-launches the first ball ~7 s after
+the eject, so a script that waits on the log's "pick is open" presses after the pick has closed. play.sh `PICK_FROM=eject`
+presses from a watcher of the bridge's live log instead.
+The co-op gate is lifted: on today's runtime ELG with coop.cfg and handicap.cfg (coop `hold on`, the teammate added by
+Start with the right flipper held) played a two-teammate game through every turn change (`ball 1, teammate 1 of 2
+done` ... `ball 3`), teammate 2 picked -1 and on their turns the game read adjustment 94 as 7 (its own 8), teammate 1
+at 0 its own. The PAD-1326 stop did not come back, so hand_wanted, the plan's warning, the Play options tab's red note
+and hand_arm's 64-bit refusal are gone. Proof scripts: `PROOF=coophand` in play.sh (COOPCFG / HANDCFG in s3proof.sh).
+The pick on the glass: `PICK_SHOT=1` (play.sh, PROOF=handicap) keeps a frame before the presses and after each; Star
+Wars 2025 LE 0.96 showed P1 HANDICAP 0, -1, -2, -1 at the top right, Pokemon Pro 0.87 the same line under its credits.
+AC/DC Remastered 0.87 is left without handicaps (and without a port): a port drafted from Fallout's (s3port.py) ran
+on the rig (MB TEST served 3 balls, 5 shots scored 15,000,000, ended on its clock) and its handicap pick took -1 (ball
+save 4, its own 5), but AC/DC's flippers at each ball's start step the game's own song select (LIVE WIRE, GIRLS GOT
+RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too, and its top line shows the song, not
+BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
+line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
+0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
 
 ## Music modes on Spike 3 (PAD-1324)
 

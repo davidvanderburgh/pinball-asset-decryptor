@@ -320,30 +320,49 @@ def _same_dir(a: str, b: str) -> bool:
                               == os.path.normcase(os.path.abspath(b)))
 
 
-def latest_build(assets_dir: str) -> Optional[str]:
+def latest_build(assets_dir: str, also: Optional[str] = None,
+                 skip: Optional[str] = None) -> Optional[str]:
     """The newest card PAD built from *assets_dir* into the project's build
     folder, or ``None``.  Only the build folder's own files are looked at,
-    and only the ones whose build record names this project."""
+    and only the ones whose build record names this project.  *also*
+    (PAD-2008): another folder looked in the same way, the Write tab's
+    Build Location; *skip*: a card left out (the one about to be built)."""
+    found = project_builds(assets_dir, also=also, skip=skip)
+    return found[0] if found else None
+
+
+def project_builds(assets_dir: str, also: Optional[str] = None,
+                   skip: Optional[str] = None) -> list:
+    """Every card :func:`latest_build` would consider, newest first."""
     from .project_file import project_build_dir
+    folders = []
     try:
-        folder = project_build_dir(assets_dir)
-        names = os.listdir(folder)
+        folders.append(project_build_dir(assets_dir))
     except (OSError, ValueError):
-        return None
-    best, best_t = None, None
-    for name in names:
-        if not name.endswith(BUILD_RECORD_SUFFIX):
-            continue
-        card = os.path.join(folder, name[:-len(BUILD_RECORD_SUFFIX)])
-        if not _same_dir(_build_project(card) or "", assets_dir):
-            continue
+        pass
+    if also and not any(_same_dir(also, f) for f in folders):
+        folders.append(also)
+    found = []
+    for folder in folders:
         try:
-            t = os.path.getmtime(card)
+            names = os.listdir(folder)
         except OSError:
             continue
-        if best_t is None or t > best_t:
-            best, best_t = card, t
-    return best
+        for name in names:
+            if not name.endswith(BUILD_RECORD_SUFFIX):
+                continue
+            card = os.path.join(folder, name[:-len(BUILD_RECORD_SUFFIX)])
+            if skip and _same_dir(card, skip):
+                continue
+            if not _same_dir(_build_project(card) or "", assets_dir):
+                continue
+            try:
+                t = os.path.getmtime(card)
+            except OSError:
+                continue
+            found.append((t, card))
+    found.sort(key=lambda tc: tc[0], reverse=True)
+    return [card for _t, card in found]
 
 
 def card_relation(card_path: str, assets_dir: str,

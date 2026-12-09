@@ -503,7 +503,8 @@ def test_the_index_menu_frame_at_spike3s_word_size(tmp_path):
 def test_the_message_slots_are_pointer_wide():
     src = RUNTIME.read_text(encoding="utf-8")
     slot = R._lift(src, "static const char ***message_slot(unsigned idx)")
-    assert 'msg_table() + sizeof(void *) * idx' in slot and "mprotect(" in slot
+    # PAD-2004: msg_table() is the port's message_table, or the one MODE SELECT's cfg names on an older build
+    assert "msg_table() + sizeof(void *) * idx" in slot and "mprotect(" in slot
     assert "4u * borrow[i].idx" not in src and 'data("message_table") + 4u * idx' not in src
 
 

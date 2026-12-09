@@ -320,6 +320,7 @@ lamp 988          0              PIKACHU SPOT  # lamp 374, I/O group 8 index 84,
 # portcoop.lines_a64 (the same shapes as Star Wars ELG 1.10's paired lines; the ball is the byte after the player's)
 site coop_player_change 0x007a2830 0xf0014ee2 0xf9462042
 site coop_add_player  0x007a23f0 0xa9be53f3 0x52800a00
+# the player byte (cur_player; the ball is the next byte), which the handicaps read too (PAD-2003)
 data coop_player            0x031a0bc0
 data coop_players           0x032f4ba0
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is

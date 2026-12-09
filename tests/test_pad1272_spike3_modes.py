@@ -416,13 +416,15 @@ def test_no_port_for_a_spike3_build_reads_as_any_build_with_none():
         MP.NO_PORT_HELP % "Pokemon LE 0.82"
 
 
-def test_a_64_bit_program_skips_the_game_rules_step(monkeypatch):
+def test_a_64_bit_program_reads_the_game_rules_too(monkeypatch):
+    # PAD-2001: a Spike 3 program's own modes are read like a Spike 2 one's
     from pinball_decryptor.plugins.stern import port_derive as PD, stock_reader, title_reader as TR
     monkeypatch.setattr(PD, "ensure_port", lambda *a, **k: PD.PortResult(missing=("no port for this build",)))
-    monkeypatch.setattr(stock_reader, "ensure_table", lambda *a, **k: pytest.fail("read Spike 2's rules"))
-    tr = TR.read_elf(_elf64(0x400000, [1, 2]), "x", "1.0.0")
-    assert tr.stock_build is None and tr.stock_notes == (TR.SPIKE3_NO_STOCK,)
-    assert TR.SPIKE3_NO_STOCK in tr.notes
+    asked = []
+    monkeypatch.setattr(stock_reader, "ensure_table",
+                        lambda elf, *a, **k: asked.append(elf[4]) or stock_reader.TableResult())
+    TR.read_elf(_elf64(0x400000, [1, 2]), "x", "1.0.0")
+    assert asked == [2]
 
 
 def test_a_spike3_cards_game_program_is_read_off_its_games_partition(monkeypatch):

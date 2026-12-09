@@ -83,7 +83,7 @@ SETTINGS = (
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
-    ("mode_select", "Mode Select", MSel.WHERE),                     # PAD-2004
+    ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "

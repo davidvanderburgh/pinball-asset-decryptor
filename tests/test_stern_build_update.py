@@ -560,3 +560,213 @@ def test_the_prompt_is_the_plain_question_for_other_plugins(monkeypatch):
     got, asked = _prompt(monkeypatch, _Mfr(False, "n/a"), yesno=False)
     assert got is None and "ync" not in asked
     assert "can't be updated" not in asked["yn"][1]
+
+
+# --------------------------------------------------------------------------
+# PAD-2008: save the update as a new file
+# --------------------------------------------------------------------------
+
+def test_the_last_build_updated_into_a_new_file_keeps_the_old_one(card,
+                                                                 monkeypatch):
+    _first_build(card)
+    r = card.reader
+    old_md5, old_rec = _md5(card.out), _record(card)
+    new = card.out.with_name("turtles_pro-v2.raw")
+    engine.copy_build(str(card.out), str(new))
+    assert engine.build_update_reason(
+        engine.read_build_manifest(str(new)), str(card.stock), str(new),
+        str(card.project)) is None
+    # Build #2 into the copy: an update, never a copy of the original
+    card.state["writes"] = [(_disk(r, IMAGE, 40), b"OTHER")]
+    card.state["grow"] = _grow((V1, str(card.clips / "one.mp4")),
+                               (V2, str(card.clips / "two.mp4")))
+    card.state["copies"].clear()
+    monkeypatch.setattr(sparse_card, "sparse_copy",
+                        lambda *a, **k: pytest.fail("the card was copied"))
+    lines = []
+    engine.write_image(str(card.stock), str(card.project), str(new),
+                       log=lambda m, l="info", *a, **k: lines.append(m),
+                       update=True)
+    assert any(m.startswith("Updating the build already at") for m in lines)
+    assert card.state["copies"] == [
+        (new.name, 0, [(V2, (card.clips / "two.mp4").read_bytes())])]
+    o40 = _disk(r, IMAGE, 40)
+    assert new.read_bytes()[o40:o40 + 5] == b"OTHER"
+    rec = json.loads(open(engine.build_manifest_path(new)).read())
+    assert rec["complete"] and rec["output"]["path"] == os.path.abspath(new)
+    # the old build and its record are as they were
+    assert _md5(card.out) == old_md5 and _record(card) == old_rec
+
+
+def test_copy_build_never_replaces_a_file_and_cleans_up_when_stopped(card):
+    _first_build(card)
+    new = card.out.with_name("v2.raw")
+    new.write_bytes(b"mine")
+    with pytest.raises(FileExistsError):
+        engine.copy_build(str(card.out), str(new))
+    assert new.read_bytes() == b"mine"
+    new.unlink()
+
+    def stop():
+        raise RuntimeError("Cancel")
+    with pytest.raises(RuntimeError):
+        engine.copy_build(str(card.out), str(new), cancel=stop)
+    assert not new.exists()
+    assert not os.path.exists(engine.build_manifest_path(new))
+    with pytest.raises(ValueError):                     # no record, no copy
+        engine.copy_build(str(card.stock), str(new))
+
+
+def _pipe(monkeypatch, tmp_path, copy):
+    from pinball_decryptor.plugins.stern import pipeline as pl
+    seen, lines = {}, []
+
+    def fake_write(original, assets, out, log=None, progress=None,
+                   cancel=None, label=None, update=None):
+        seen["update"] = update
+        return (0, 0, 0, 0), None, None
+    monkeypatch.setattr(pl, "detect_game", lambda p: "turtles_pro")
+    monkeypatch.setattr(pl, "_require_engine", lambda: None)
+    monkeypatch.setattr(pl, "_log_multi_image", lambda p, log: None)
+    monkeypatch.setattr(pl.engine, "write_image", fake_write)
+    monkeypatch.setattr(pl.engine, "copy_build", copy)
+    p = pl.SternWritePipeline("a.raw", "assets", str(tmp_path / "new.raw"),
+                              lambda m, *a, **k: lines.append(m),
+                              lambda *a, **k: None, lambda *a, **k: None,
+                              lambda *a, **k: None,
+                              update_from=str(tmp_path / "old.raw"))
+    p._run()
+    return seen, lines
+
+
+def test_the_pipeline_copies_the_last_build_then_updates_it(monkeypatch,
+                                                           tmp_path):
+    copied = []
+    seen, lines = _pipe(monkeypatch, tmp_path,
+                        lambda s, d, **k: copied.append((s, d)))
+    assert copied == [(str(tmp_path / "old.raw"), str(tmp_path / "new.raw"))]
+    assert seen["update"] is True
+    assert any("old.raw is kept as it is" in m for m in lines)
+
+
+def test_a_copy_that_fails_builds_from_the_original(monkeypatch, tmp_path):
+    def fail(s, d, **k):
+        raise OSError("disk full")
+    seen, lines = _pipe(monkeypatch, tmp_path, fail)
+    assert seen["update"] is False
+    assert any("could not be copied to the new name (disk full)" in m
+               for m in lines)
+
+
+def _offer(monkeypatch, tmp_path, why, answer):
+    import pinball_decryptor.app as app_mod
+    from pinball_decryptor.core import extract_source
+    last = str(tmp_path / "build" / "v1.raw")
+    monkeypatch.setattr(extract_source, "project_builds",
+                        lambda a, also=None, skip=None: [last])
+    asked = []
+    monkeypatch.setattr(app_mod.messagebox, "askyesnocancel",
+                        lambda title, text, **k: asked.append((title, text))
+                        or answer)
+    stub = type("Stub", (), {"_current_mfr": _Mfr(True, why)})()
+    got = app_mod.App._offer_update_as_new(
+        stub, "a.raw", "assets", str(tmp_path / "build" / "v2.raw"))
+    return got, asked, last
+
+
+@pytest.mark.parametrize("answer", [True, False, None])
+def test_a_new_file_name_is_offered_the_last_build(monkeypatch, tmp_path,
+                                                   answer):
+    got, asked, last = _offer(monkeypatch, tmp_path, None, answer)
+    assert got == {True: last, False: "", None: None}[answer]
+    title, text = asked[0]
+    assert title == "Save the update as a new file?"
+    assert "Yes: copy it to v2.raw and update the copy" in text
+    assert "v1.raw is kept as it is" in text
+
+
+def _explain(monkeypatch, tmp_path, builds, why_of, ok):
+    """The prompt with *builds* (newest first) whose update reasons are
+    *why_of[name]*; *ok* answers the "build from the original" note."""
+    import pinball_decryptor.app as app_mod
+    from pinball_decryptor.core import extract_source
+    paths = [str(tmp_path / "build" / b) for b in builds]
+    monkeypatch.setattr(extract_source, "project_builds",
+                        lambda a, also=None, skip=None: list(paths))
+    asked = []
+    monkeypatch.setattr(app_mod.messagebox, "askyesnocancel",
+                        lambda title, text, **k: asked.append((title, text))
+                        or True)
+    monkeypatch.setattr(app_mod.messagebox, "askokcancel",
+                        lambda title, text, **k: asked.append((title, text))
+                        or ok)
+
+    class M(_Mfr):
+        def build_update_reason(self, original, assets, card):
+            got = why_of[os.path.basename(card)]
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+    stub = type("Stub", (), {"_current_mfr": M(True, None)})()
+    got = app_mod.App._offer_update_as_new(
+        stub, "a.raw", "assets", str(tmp_path / "build" / "v3.raw"))
+    return got, asked, paths
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_last_build_that_cannot_be_updated_says_why(monkeypatch, tmp_path,
+                                                      ok):
+    """A new name used to build from the original without a word when the
+    last build couldn't be updated; now the reason is said first."""
+    got, asked, _ = _explain(monkeypatch, tmp_path, ["v1.raw"],
+                             {"v1.raw": "the last build here carried modes"},
+                             ok)
+    assert got == ("" if ok else None)
+    (title, text), = asked
+    assert title == "Build the new file from the original?"
+    assert ("Your last build of this project, v1.raw, can't be updated into "
+            "the new file, because the last build here carried modes."
+            in text)
+    assert ("v3.raw will be built from the original, which takes longer. "
+            "v1.raw is kept as it is." in text)
+
+
+def test_an_older_build_that_can_be_updated_is_offered(monkeypatch, tmp_path):
+    """A newer build that can't be updated doesn't hide an older one that
+    can; a reason check that fails counts as a reason."""
+    got, asked, paths = _explain(
+        monkeypatch, tmp_path, ["v2.raw", "v1b.raw", "v1.raw"],
+        {"v2.raw": "it was built by a different version of this app (1.0)",
+         "v1b.raw": OSError("unreadable"), "v1.raw": None}, True)
+    assert got == paths[2]
+    (title, text), = asked
+    assert title == "Save the update as a new file?"
+    assert "v1.raw is kept as it is" in text
+
+
+def test_no_prompt_without_an_earlier_build(monkeypatch, tmp_path):
+    got, asked, _ = _explain(monkeypatch, tmp_path, [], {}, True)
+    assert got == "" and asked == []
+    stub = type("Stub", (), {"_current_mfr": _Mfr(False, None)})()
+    import pinball_decryptor.app as app_mod
+    assert app_mod.App._offer_update_as_new(stub, "a", "b", "c.raw") == ""
+
+
+@pytest.mark.parametrize("lang,want", [
+    ("de", "Ihr letzter Build dieses Projekts, v1.raw, kann nicht in die "
+           "neue Datei aktualisiert werden: Der letzte Build hier enthielt "
+           "Modi."),
+    ("fr", "Votre dernière génération de ce projet, v1.raw, ne peut pas"),
+    ("es", "Tu última compilación de este proyecto, v1.raw, no se puede")])
+def test_the_reason_note_is_translated(lang, want):
+    from pinball_decryptor.webui.i18n import translator
+    tr = translator(lang)
+    got = tr("Your last build of this project, v1.raw, can't be updated "
+             "into the new file, because the last build here carried modes.")
+    assert want in got
+    assert tr("Build the new file from the original?") != (
+        "Build the new file from the original?")
+    en = ("v3.raw will be built from the original, which takes longer. "
+          "v1.raw is kept as it is.")
+    assert tr(en) != en and "v3.raw" in tr(en) and "v1.raw" in tr(en)

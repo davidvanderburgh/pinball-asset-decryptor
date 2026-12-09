@@ -312,6 +312,7 @@ lamp 264          0              MILLENIUM FALCON FLASH  # lamp 139, I/O group 8
 # portcoop.lines_a64 (the same shapes as Star Wars ELG 1.10's paired lines; the ball is the byte after the player's)
 site coop_player_change 0x003c6d70 0xd0001c02 0xf9467842
 site coop_add_player  0x003c6950 0xa9be53f3 0x52800980
+# the player byte (cur_player; the ball is the next byte), which the handicaps read too (PAD-2003)
 data coop_player            0x00759286
 data coop_players           0x00818220
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is

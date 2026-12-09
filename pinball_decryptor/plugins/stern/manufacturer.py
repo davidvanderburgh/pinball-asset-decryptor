@@ -1469,7 +1469,7 @@ class SternManufacturer(Manufacturer):
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,
-                            update=None):
+                            update=None, update_from=None):
         if self._era == "sam":
             return SamWritePipeline(
                 original_path, assets_dir, output_path,
@@ -1485,7 +1485,8 @@ class SternManufacturer(Manufacturer):
                 log_cb, phase_cb, progress_cb, done_cb)
         return SternWritePipeline(
             original_path, assets_dir, output_path,
-            log_cb, phase_cb, progress_cb, done_cb, update=update)
+            log_cb, phase_cb, progress_cb, done_cb, update=update,
+            update_from=update_from)
 
     # A Spike 2 build leaves a record beside its output of what it put on the
     # card, and the next build of the same project onto the same file can

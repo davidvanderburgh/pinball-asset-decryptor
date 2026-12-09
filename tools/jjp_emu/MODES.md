@@ -146,7 +146,8 @@ lamp_blink = 4
 | `game_modes` | hold | `hold` (PAD-1348): while this mode runs, a start of the game's that goes through its class's start or restart (on Wonka 03.03: the multiballs, proven with the Gobstopper multiball) is refused and the game carries on as if it was not asked. Some game modes start another way (Wonka's Oompa hurry-up, Wonka Wash Frenzy) and are not held: this mode pauses for them, as `pause` does, and resumes after. Or the older choices for when a game mode or multiball runs: `pause` (timer held, shots not scored, panel hidden, lamps handed back), `end`, or `ignore` (none of these refuse the game's starts) |
 | `hold_multiballs` | yes | with `hold`: `no` lets the game's multiballs start (and pause this mode) |
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
-| `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`). With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
+| `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
+| `multiball_until` | `one_ball` | with `multiball` (PAD-2010): `last_ball` lets the mode play on with one ball. It ends when that ball drains (the ball's end), when its code calls `jm_end()`, or when its clock runs out if it has one. A later `jm_multiball` still serves balls back up to its count. A multiball that never got a second ball is logged as a fault but plays on. `one_ball`: one ball left ends it, as `multiball` says |
 | `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball` |
 | `hud` | no | `yes` (PAD-1987): the game's own score bar (crest, player, score, balls, credits) stays on show over the mode's picture, video and stage. The panel and text drawn over everything stay over it. Its code can change it with `jm_hud` |
 | `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
@@ -268,6 +269,28 @@ played). `JJP_MODS_TRACE_LAMPS=1` logs each lamp a mode's code sets, with its co
 A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200, which dropped
 sounds off the end of a long `sound_files` line; the check now refuses a longer line). A shaker
 takes one short pulse of the game's own length at a time, so a rumble is a run of pulses.
+
+## Godfather's weapon (PAD-2012)
+
+On Godfather the spinners build the weapon: 5 spins light a notch, 4 notches light a level. The
+player presses Action to spend a level and start the weapon, which multiplies every score for
+about 12 seconds. Pressing Action again within a second spends another level and moves up a
+weapon: 1.5x, then 2x, 2.5x, 3x and on to 10x.
+
+This keeps working while a mode runs. The spinners still build levels, even with
+`game_sounds = none`, `hold_ball` and the stage up, and Action still starts the weapon.
+
+`jm_score` pays the points as they are and leaves the weapon out. To pay a shot through the
+weapon, the way the game pays its own shots, use `jm_score_weapon(points)`: it pays the points
+times the weapon, adds them to the mode total, and returns what it paid.
+`jm_weapon_mult()` reads the weapon now: 1.0 when none is running. Both stack with the mode's
+own multipliers: `jm_score_weapon(base * my_mult)`. On other titles there is no weapon, so
+`jm_score_weapon` pays the points as they are and `jm_weapon_mult()` is 1.0.
+
+The stage covers the game's own weapon picture, so the player cannot see the weapon on the
+screen while the mode runs. The weapon lamps on the playfield stay the game's unless the mode
+lights them itself. To show the weapon on the stage, put `jm_weapon_mult()` in a text line,
+such as "WEAPON 2.5x".
 
 ## Balls and coils (PAD-1353)
 
@@ -708,6 +731,8 @@ JM_REGISTER({ .api = JM_API, .start = start, .shot = shot, .scored = scored });
 Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_set_seconds`, `jm_add_seconds`, `jm_ms`, `jm_end`, `jm_start`, `jm_running`,
 `jm_title` (the panel's title this run), `jm_player`, `jm_played`, `jm_all_played` (PAD-1512),
+`jm_balls()` (API 10, PAD-2010: the balls in play now, 0 outside a game; e.g. pay a shot 1.1x a ball over one),
+`jm_score_weapon(points)` and `jm_weapon_mult()` (API 11, PAD-2012: see Godfather's weapon below),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
@@ -1055,6 +1080,7 @@ files.
   nothing it yields to runs. A raised start not done by the end of the ball is
   dropped (logged). Several rules on one mode: any of them starts it.
 * A multiball is more than one ball in play for half a second (the count blips); one ball left ends it
+  (a mode's own multiball with `multiball_until = last_ball` plays on to the ball's end, PAD-2010)
   (PAD-1512: before, nothing ended it, and every start of ours waited for the game's end). Where a folder watches the game's modes (a `start_all` or a mode's code built for API 2, PAD-1512),
   one of the game's multiballs counts from the moment its MultiballRule says it runs, before a second ball
   comes; the ones running two seconds into a ball (a title's always-on ones) do not.

@@ -66,11 +66,13 @@ FORMAT = 1
 
 #: kind -> how many tokens follow it
 KIND_ARITY = {"imm": 1, "movw": 1, "movwt": 2, "lit": 1, "data": 1, "adj": 2, "code": 1,
-              "path": 1, "qword": 1, "insn": 1}
+              "path": 1, "qword": 1, "insn": 1, "a64imm": 1, "a64movk": 2}
 #: kinds whose number is one or more words at VAs this module can rewrite
-WORD_KINDS = ("imm", "movw", "movwt", "lit", "data", "path", "qword", "insn")
+WORD_KINDS = ("imm", "movw", "movwt", "lit", "data", "path", "qword", "insn", "a64imm", "a64movk")
 #: kinds whose words are INSTRUCTIONS (a skeleton + a value)
-INSN_KINDS = ("imm", "movw", "movwt", "insn")
+INSN_KINDS = ("imm", "movw", "movwt", "insn", "a64imm", "a64movk")
+#: PAD-2001: Spike 3 (AArch64) instructions. ``a64imm`` is one ``mov`` (movz, movn or orr of a
+#: bitmask: whichever holds the value), ``a64movk`` a ``movz`` low half + ``movk`` high half
 #: kinds whose one VA starts a run of several words (else: one word per VA)
 WORD_COUNT = {"path": 4, "qword": 2}
 #: ``uncertain``: one word the app could write, but what the game does with it isn't certain
@@ -364,9 +366,10 @@ class Number:
             what = {"imm": "an instruction", "movw": "an instruction",
                     "movwt": "two instructions", "lit": "a literal word",
                     "data": "a data word", "path": "a 16-byte path entry",
-                    "qword": "a data word pair", "insn": "an instruction"}[self.kind]
+                    "qword": "a data word pair", "insn": "an instruction",
+                    "a64imm": "an instruction", "a64movk": "two instructions"}[self.kind]
             return "game program, %s at 0x%x%s" % (
-                what if n == 1 or self.kind == "movwt" else "%d words" % n, self.args[0],
+                what if n == 1 or self.kind in ("movwt", "a64movk") else "%d words" % n, self.args[0],
                 ", shared by %d" % self.shared if self.shared else "")
         if self.kind == "code":
             return "computed in code at 0x%x" % self.args[0] if self.args else "computed in code"
@@ -578,7 +581,7 @@ def _with_imm16(w, v):
 
 def _arity(kind):
     """Words per site: a multi-word kind (a path entry, a qword) keeps all of its words at ONE VA."""
-    return WORD_COUNT.get(kind, 2 if kind == "movwt" else 1)
+    return WORD_COUNT.get(kind, 2 if kind in ("movwt", "a64movk") else 1)
 
 
 def decode(kind, words):
@@ -592,6 +595,14 @@ def decode(kind, words):
 
 
 def _decode_one(kind, words):
+    if kind == "a64imm" and len(words) == 1:
+        return _a64_mov_value(words[0])
+    if kind == "a64movk" and len(words) == 2:
+        lo, hi = words
+        if not (_a64_is_movz(lo) and _a64_is_movk(hi) and (lo >> 21) & 3 == 0
+                and (hi >> 21) & 3 == 1 and lo & 31 == hi & 31):
+            return None
+        return ((hi >> 5) & 0xFFFF) << 16 | ((lo >> 5) & 0xFFFF)
     if kind == "imm" and len(words) == 1:
         w = words[0]
         if _is_mov(w):
@@ -630,6 +641,11 @@ def skeleton(kind, words):
     skeletons match (condition, opcode, register). None for a whole-word kind."""
     if kind == "imm":
         return tuple(w & 0xFFFFF000 for w in words)
+    if kind == "a64imm":
+        # the size and the register: the value may move between movz, movn and orr
+        return tuple(w & 0x8000001F for w in words)
+    if kind == "a64movk":
+        return tuple(w & 0xFFE0001F for w in words)
     if kind in ("movw", "movwt"):
         # a movwt pair's low word may be a plain mov (its value is the low 12 bits)
         return tuple(w & 0xFFFFF000 if (_is_mov(w) or _is_mvn(w)) else w & 0xFFF0F000
@@ -656,6 +672,22 @@ def _encode_one(kind, stock_words, value):
     value = int(value)
     if value < 0:
         raise StockModeError("a negative number can't be written here")
+    if kind == "a64imm":
+        w = stock_words[0]
+        enc = _a64_mov_encoding(value, w >> 31, w & 31)
+        if enc is None:
+            near = _a64_nearest(value, w >> 31)
+            raise StockModeError(
+                "%s doesn't fit this instruction (a 16-bit value, maybe shifted by 16 bits%s)"
+                % (format(value, ","), "; the nearest that fits is " + ", ".join(
+                    format(n, ",") for n in near) if near else ""))
+        return (enc,)
+    if kind == "a64movk":
+        if value > 0xFFFFFFFF:
+            raise StockModeError("%s is too big (at most 4,294,967,295)" % format(value, ","))
+        lo_w, hi_w = stock_words
+        return ((lo_w & ~(0xFFFF << 5) & 0xFFFFFFFF) | (value & 0xFFFF) << 5,
+                (hi_w & ~(0xFFFF << 5) & 0xFFFFFFFF) | (value >> 16) << 5)
     if kind == "imm":
         w = stock_words[0]
         if _is_mvn(w):
@@ -714,6 +746,105 @@ def _encode_one(kind, stock_words, value):
         # mov rd, #value: the load's condition and destination register, the value in place
         return ((w & 0xF0000000) | 0x03A00000 | (w & 0x0000F000) | enc[0] << 8 | enc[1],)
     raise StockModeError("a '%s' number can't be written in place" % kind)
+
+
+def _a64_is_movz(w):
+    return (w & 0x7F800000) == 0x52800000
+
+
+def _a64_is_movn(w):
+    return (w & 0x7F800000) == 0x12800000
+
+
+def _a64_is_movk(w):
+    return (w & 0x7F800000) == 0x72800000
+
+
+def _a64_is_orr_imm(w):
+    return (w & 0x7F8003E0) == 0x320003E0           # orr Rd, zr, #bitmask
+
+
+_A64_BITMASKS = {}
+
+
+def _a64_bitmasks(sf):
+    """``{value: (N, immr, imms)}`` for every bitmask immediate of a 32-bit (sf 0) or 64-bit
+    (sf 1) orr: a run of ones, rotated, repeated across the register."""
+    sf = 1 if sf else 0
+    if sf not in _A64_BITMASKS:
+        width = 64 if sf else 32
+        out = {}
+        e = 2
+        while e <= width:
+            for s_ in range(e - 1):
+                ones = (1 << (s_ + 1)) - 1
+                for r in range(e):
+                    elt = ((ones >> r) | (ones << (e - r))) & ((1 << e) - 1) if r else ones
+                    v = 0
+                    for k in range(width // e):
+                        v |= elt << (k * e)
+                    imms = ((0x3F ^ (2 * e - 1)) | s_) & 0x3F if e < 64 else s_
+                    out.setdefault(v, (1 if e == 64 else 0, r, imms))
+            e *= 2
+        _A64_BITMASKS[sf] = out
+    return _A64_BITMASKS[sf]
+
+
+def _a64_mov_value(w):
+    """The value a movz, movn or orr-bitmask ``mov`` puts in its register, None for another word."""
+    mask = 0xFFFFFFFFFFFFFFFF if w >> 31 else 0xFFFFFFFF
+    hw = (w >> 21) & 3
+    if _a64_is_movz(w):
+        return ((w >> 5) & 0xFFFF) << (16 * hw)
+    if _a64_is_movn(w):
+        return ~(((w >> 5) & 0xFFFF) << (16 * hw)) & mask
+    if _a64_is_orr_imm(w):
+        key = ((w >> 22) & 1, (w >> 16) & 0x3F, (w >> 10) & 0x3F)
+        for v, enc in _a64_bitmasks(w >> 31).items():
+            if enc == key:
+                return v
+    return None
+
+
+def _a64_mov_encoding(value, sf, rd):
+    """One ``mov`` of *value* into register *rd* (sf 1: x, 0: w), or None when no single
+    instruction holds it: movz (16 bits at a 16-bit step), movn (the inverse), else orr."""
+    width = 64 if sf else 32
+    mask = (1 << width) - 1
+    if value > mask:
+        return None
+    base = (0x80000000 if sf else 0) | rd
+    for hw in range(width // 16):
+        if value & ~(0xFFFF << (16 * hw)) & mask == 0:
+            return base | 0x52800000 | hw << 21 | ((value >> (16 * hw)) & 0xFFFF) << 5
+    inv = ~value & mask
+    for hw in range(width // 16):
+        if inv & ~(0xFFFF << (16 * hw)) & mask == 0:
+            return base | 0x12800000 | hw << 21 | ((inv >> (16 * hw)) & 0xFFFF) << 5
+    enc = _a64_bitmasks(sf).get(value)
+    if enc is not None:
+        n, immr, imms = enc
+        return base | 0x320003E0 | n << 22 | immr << 16 | imms << 10
+    return None
+
+
+def _a64_nearest(value, sf):
+    """The values either side of *value* one ``mov`` holds (for the refusal message)."""
+    width = 64 if sf else 32
+    lo = hi = None
+    for hw in range(width // 16):
+        step = 1 << (16 * hw)
+        if value < 0x10000 * step:
+            down, up = value // step * step, -(-value // step) * step
+            if up < 0x10000 * step:
+                hi = up if hi is None else min(hi, up)
+            lo = down if lo is None else max(lo, down)
+    for c in _a64_bitmasks(sf):
+        if c <= value and (lo is None or c > lo):
+            lo = c
+        if c >= value and (hi is None or c < hi):
+            hi = c
+    return [c for c in (lo, hi) if c is not None and c != value]
 
 
 def _nearest_imm8(value):
@@ -943,15 +1074,34 @@ def family_words(build, mode_id, values):
 
 # ---- the ELF -------------------------------------------------------------------------------
 class ElfImage:
-    """VA <-> file offset through a 32-bit little-endian ELF's PT_LOAD headers."""
+    """VA <-> file offset through a little-endian ELF's PT_LOAD headers (32-bit, or 64-bit:
+    a Spike 3 program, PAD-2001)."""
 
     def __init__(self, data):
         self.data = data
-        if bytes(data[:4]) != b"\x7fELF" or data[4] != 1 or data[5] != 1:
-            raise StockModeError("the game program isn't a 32-bit little-endian ELF")
+        if bytes(data[:4]) != b"\x7fELF" or data[4] not in (1, 2) or data[5] != 1:
+            raise StockModeError("the game program isn't a little-endian ELF")
+        self.wide = data[4] == 2
+        self.loads = []
+        try:
+            self._read_loads(data)
+        except struct.error:
+            raise StockModeError("the game program's headers are cut short") from None
+        if not self.loads:
+            raise StockModeError("the game program has no loadable segment")
+
+    def _read_loads(self, data):
+        if self.wide:
+            phoff = struct.unpack_from("<Q", data, 0x20)[0]
+            phent, phnum = struct.unpack_from("<HH", data, 0x36)
+            for i in range(phnum):
+                p_type, _flg, off, va, _pa, fsz, _msz, _al = struct.unpack_from(
+                    "<IIQQQQQQ", data, phoff + i * phent)
+                if p_type == 1:
+                    self.loads.append((off, va, fsz))
+            return
         phoff = struct.unpack_from("<I", data, 0x1C)[0]
         phent, phnum = struct.unpack_from("<HH", data, 0x2A)
-        self.loads = []
         for i in range(phnum):
             p_type, off, va, _pa, fsz, _msz, _flg, _al = struct.unpack_from(
                 "<8I", data, phoff + i * phent)
@@ -1563,6 +1713,10 @@ def plan_overlay(elf_bytes, assets_dir, log, builds=None, stats=None):
         f_overlay, f_n = _plan_path_family(img, build, mid, rec, say, sites, stats)
         overlay.update(f_overlay)
         n += f_n
+    if img.wide:
+        # a Spike 3 program: its staged operator settings are baked by spike3_settings.bake
+        # (the Defaults tab's writer there), which reads the 64-bit setting table
+        return overlay, n, build
     s_overlay, s_n = _plan_setting_defaults(elf_bytes, build, assets_dir, rec["touched"], say,
                                             overlay, stats)
     overlay.update(s_overlay)

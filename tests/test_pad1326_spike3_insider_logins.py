@@ -293,8 +293,10 @@ def test_the_finder_names_each_ports_player_sites(key):
     carried = [l.split("#")[0].split() for l in text.splitlines() if not l.startswith("#")]
     commented = [l[2:].split() for l in text.splitlines() if l.startswith("# site coop_") or l.startswith("# data coop_")]
     for line in lines:
-        assert line.split() in (carried if PORTS[key][1] else commented), line
-        assert line.split() not in (commented if PORTS[key][1] else carried), line
+        # PAD-2003: the player byte is carried on every port (the handicaps read it); the rest only where co-op is
+        live = PORTS[key][1] or line.startswith("data coop_player ")
+        assert line.split() in (carried if live else commented), line
+        assert line.split() not in (commented if live else carried), line
     if not PORTS[key][1] and key not in ("pokemon_le", "pokemon_pro", "star_wars_2025_le",
                                                    "star_wars_2025_pro"):
         assert not re.search(r"^site switch_edge", text, re.M)   # no switch edge: the button cannot be read
@@ -352,9 +354,8 @@ def test_the_runtime_steps_the_message_table_by_pointer_size():
     src = _src()
     assert "4u * borrow[i].idx" not in src and "4u * idx" not in src and "4u * (unsigned)v" not in src
     # borrow and restore go through PAD-1327's message_slot (which also makes a 64-bit table page writable), find steps it
-    # (PAD-2004: message_slot reads the table through msg_table())
-    assert src.count('data("message_table") + sizeof(void *) *') == 1 and "msg_table() + sizeof(void *) * idx" in src
-    assert "*message_slot(borrow[i].idx) = borrow[i].old;" in src
+    # PAD-2004: message_slot reads msg_table() (the port's message_table, or MODE SELECT's cfg's on an older build)
+    assert src.count("msg_table() + sizeof(void *) *") == 1 and src.count('data("message_table") + sizeof(void *) *') == 1 and "*message_slot(borrow[i].idx) = borrow[i].old;" in src
 
 
 # ---- handicaps on Spike 3 -------------------------------------------------------------------------------------------
@@ -374,10 +375,26 @@ def test_a_spike3_handicap_cfg():
 def test_handicaps_go_on_the_titles_that_take_coop():
     from pinball_decryptor.plugins.stern import handicap as HC, mode_project as MP, spike3_modes as S3M
     on = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64" and not HC.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_pro_0_87_spike3",   # PAD-2002: + 4
-                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
-                  "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
+    # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (PAD-2002 carries
+    # the co-op sites on the library's programs; Pokemon LE 0.87's are not found yet), so the handicaps go on every latest Spike 3 build whose port is proven
+    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
+                  "pokemon_pro_0_87_spike3", "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
+                  "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
+                  "walking_dead_remastered_le_0_92_spike3"]
     assert "handicaps" not in S3M.FAMILY_LEFT_OUT
+
+
+def test_the_handicaps_player_byte_is_the_ports_own_player():
+    """PAD-2003: the five ports given `data coop_player` for the handicaps carry the byte their cur_player names (the
+    player up, the ball the next byte; proven on the rig for each with a card here)"""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    for key in ("pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3", "pokemon_pro_0_87_spike3",
+                "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3"):
+        port = MP.read_port(MP.port_path(MP.profiles()[key]))
+        assert port["data"]["coop_player"] == port["data"]["cur_player"], key
+        # PAD-2002 carries the co-op sites on the library's programs; Pokemon LE 0.87's are not found yet
+        has = "coop_player_change" in port["site"] and "coop_add_player" in port["site"]
+        assert has == (key != "pokemon_le_0_87_spike3"), key
 
 
 def test_coop_play_and_handicap_rows_grow_together():
@@ -399,28 +416,26 @@ def test_the_runtime_handicap_on_64bit():
     assert "id &= 0xffffu;" in src[src.index("static unsigned adj_chain(unsigned id)"):][:400]
 
 
-# ---- co-op and handicaps are not put on one Spike 3 card ----------------------------------------------------------
+# ---- co-op and handicaps on one Spike 3 card (PAD-2003 lifted PAD-1326's gate) -------------------------------------
 
-def test_a_spike3_card_with_coop_leaves_the_handicaps_out(monkeypatch):
+def test_a_spike3_card_with_coop_keeps_the_handicaps(monkeypatch):
     from pinball_decryptor.plugins.stern import handicap as HC, mode_project as MP, mode_write as MW
     from pinball_decryptor.plugins.stern import spike3_modes as S3M
     prof = MP.profiles()["star_wars_elg_1_10_spike3"]
     monkeypatch.setattr(HC, "load", lambda p: True)
     monkeypatch.setattr(HC, "project_title", lambda p, probe=False: prof)
     monkeypatch.setattr(MW, "host_refusal", lambda: "")
-    monkeypatch.setattr(S3M, "coop_wanted", lambda p, real_card=True: None)
-    assert S3M.hand_wanted("proj", real_card=False) is prof              # handicaps alone go on
-    monkeypatch.setattr(S3M, "coop_wanted", lambda p, real_card=True: prof)
-    assert S3M.hand_wanted("proj", real_card=False) is None              # beside co-op they do not
-    assert "co-op" in S3M.HAND_WITH_COOP and not S3M.HAND_WITH_COOP.endswith(".")
+    for coop in (None, prof):
+        monkeypatch.setattr(S3M, "coop_wanted", lambda p, real_card=True, c=coop: c)
+        assert S3M.hand_wanted("proj", real_card=False) is prof          # beside co-op or not
+    assert not hasattr(S3M, "HAND_WITH_COOP")
 
 
-def test_the_runtime_refuses_handicaps_beside_coop_on_64bit():
+def test_the_runtime_arms_handicaps_beside_coop_on_64bit():
     src = _src()
     arm = src[src.index("static void hand_arm(void)\n{"):]
-    head = arm[:arm.index("#endif")]
-    assert head.lstrip().startswith("static void hand_arm(void)\n{\n#if PM_A64")
-    assert "if (coop_wanted()) {" in head and "return;" in head
+    arm = arm[:arm.index("\n}\n")]
+    assert "coop_wanted()" not in arm and "do not go together" not in src
 
 
 # ---- beside the music modes (PAD-1324): their program is the one the machine runs ----------------------------------

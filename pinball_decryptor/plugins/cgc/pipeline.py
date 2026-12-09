@@ -212,8 +212,10 @@ class ExtractPipeline(BasePipeline):
             raise PipelineError("Detect",
                 f"Cannot identify CGC game from filename: "
                 f"{os.path.basename(self.img_path)}\n\n"
-                f"Recognized hints: MedievalMadness, AttackFromMars, "
-                f"MonsterBash, PulpFiction, CactusCanyon (case-insensitive).")
+                f"The filename must contain the game's name: Medieval "
+                f"Madness, Attack From Mars, Monster Bash, Pulp Fiction or "
+                f"Cactus Canyon. Rename the file to include it and try "
+                f"again.")
         info = GAME_DB[game_key]
         self._log(f"Game detected: {info['display']}", "success")
         self._log(f"  Platform: {info['platform']}", "info")

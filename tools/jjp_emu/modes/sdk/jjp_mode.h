@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 9        /* 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 11       /* 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -82,6 +82,9 @@ void jm_lamp_off(const char *name);     /* back to the game */
 int jm_coil(const char *name, int ms);  /* pulse a coil the form may fire (0 ms = its own pulse) */
 int jm_multiball(int balls, int ball_save_seconds);
 int jm_ball_save(int seconds);
+int jm_balls(void);                     /* the balls in play now, 1-6 (0: no game).  Since API 10 (PAD-2010). */
+float jm_weapon_mult(void);             /* the game's weapon multiplier now (Godfather 1x-10x; 1.0: none).  API 11 (PAD-2012). */
+long long jm_score_weapon(long long pts); /* score pts times the game's weapon multiplier; returns what it paid.  API 11. */
 /* -- a clean choreography (API 6, PAD-1971) ------------------------------------ */
 void jm_game_sounds(const char *which); /* the game's own sounds heard from now on: "all", "none", or the channels heard
                                            ("fx", "speech", "fanfare": "fx" = effects only); "" = the form's game_sounds.

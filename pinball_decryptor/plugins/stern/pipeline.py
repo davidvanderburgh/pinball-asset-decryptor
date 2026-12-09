@@ -622,11 +622,17 @@ class SternWritePipeline(BasePipeline):
     """Re-encode edited WAVs back into a copy of the card image (size-neutral)."""
 
     def __init__(self, original_path, assets_dir, output_path,
-                 log_cb, phase_cb, progress_cb, done_cb, update=None):
+                 log_cb, phase_cb, progress_cb, done_cb, update=None,
+                 update_from=None):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.original_path = original_path
         self.assets_dir = assets_dir
         self.output_path = output_path
+        # PAD-2008: a build of this project under ANOTHER name, copied to
+        # output_path (a new file) and updated there, so a new name costs
+        # what changed rather than a build from the original.  The build at
+        # update_from is left as it is.
+        self.update_from = update_from
         # Whether to UPDATE the build already at output_path in place (only
         # what changed since it was built is written) rather than build it
         # whole: the user's answer to the Build button's prompt, or None to
@@ -651,6 +657,7 @@ class SternWritePipeline(BasePipeline):
         ("detect", "Detecting the card", 2),
         ("clean", "Taking hidden data out of your files", 5),
         ("project_prepare", "Bundling the project for the card", 5),
+        ("build_copy", "Copying the last build to the new name", 30),
         ("scan", "Checking the project for changes", 15, (0, 1)),
         ("image_bin", "Reading image.bin", 10, (0, 10)),
         ("play_tables", "Reading the play tables", 5, (10, 14)),
@@ -693,6 +700,31 @@ class SternWritePipeline(BasePipeline):
             if self._prepared is not None:
                 self._prepared.close()
                 self._prepared = None
+
+    def _copy_last_build(self):
+        """PAD-2008: put the build at ``update_from`` at the output, a new file, with its record, so the engine
+        updates it in place.  Only what changed since that build is then written, and that build stays as it is.
+        Anything that stops the copy but the user's Cancel builds from the original instead, as an update that
+        can't be does."""
+        src, dst = self.update_from, self.output_path
+        if os.path.exists(dst):
+            self._log("%s already exists, so %s is not copied over it." % (dst, os.path.basename(src)), "warning")
+            return
+        self.plan.step("build_copy")
+        self._log("Copying the last build, %s, to %s. Only what changed since it was built is then written, and "
+                  "%s is kept as it is." % (src, os.path.basename(dst), os.path.basename(src)), "info")
+        try:
+            engine.copy_build(src, dst, progress=lambda d, t: self.plan.progress(
+                                  d, t, "%d of %d MB" % (d >> 20, t >> 20)),
+                              cancel=self._check_cancel)
+        except PipelineError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the build from the original is the fallback
+            self._log("The last build could not be copied to the new name (%s); building from the original "
+                      "instead." % e, "warning")
+            self.update = False
+            return
+        self.update = True
 
     def _run_write(self):
         self._set_phase(0)  # Detect
@@ -753,6 +785,8 @@ class SternWritePipeline(BasePipeline):
             self.plan.step("project_prepare")
             prepared = project_on_card.prepare(self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
             self._prepared = prepared
+        if self.update_from and self.update is not False:
+            self._copy_last_build()
         self._set_phase(2)  # Re-encode audio (+ patch, inside the engine)
         # Item 149: the modes the build already at the output carried, if any.
         try:

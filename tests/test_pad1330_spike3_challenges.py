@@ -71,7 +71,7 @@ typedef unsigned long pm_reg;
 static int (*challenge_fn[N_CHALLENGE])(unsigned slot);
 static char challenge_title[N_CHALLENGE][40];
 static int challenges_n;
-static struct { int (*fn)(unsigned slot); const void *by; char name[40]; int launch; } own_challenge[N_OWN_CHALLENGE];
+static struct { int (*fn)(unsigned slot); const void *by; char name[40]; int launch; int stock; } own_challenge[N_OWN_CHALLENGE];
 static volatile int own_pending = -1;
 static int challenge_menu_said, challenge_menu_room_said;
 static long pm_port_value(const char *k, long d)

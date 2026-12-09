@@ -267,7 +267,7 @@ def test_a_reference_that_cannot_move_is_refused_with_why(words, offs, why):
 
 @pytest.mark.parametrize("prefix,done,kinds", [
     ("ac_dc_remastered", 9, {"adrp_a64"}),
-    ("fallout_le", 11, {"adrp_a64", "rel_a64"}),       # a relocated pointer too
+    ("fallout_le", 13, {"adrp_a64", "rel_a64"}),       # a relocated pointer too; PAD-2001: +Vault Multiball's clips
 ])
 def test_each_shared_clips_mode_can_get_its_own_copy(prefix, done, kinds):
     elf, names, _d = _read(prefix)

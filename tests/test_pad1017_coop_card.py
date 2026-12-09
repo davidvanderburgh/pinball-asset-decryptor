@@ -372,7 +372,7 @@ def test_the_gate_holds_back_only_while_co_op_play_is_on(tmp_path):
         "static int str_starts(const char *s, const char *prefix)",
         "static int insider_blocked(const char *endpoint)", "static unsigned coop_row_mode(unsigned v)",
         "static int insider_holding(unsigned while_at, unsigned value)")) + "\nstatic unsigned insider_while;\n" + \
-        "static int msel_insider(void) { return -1; }\n" + \
+        "static int msel_insider(void) { return -1; }   /* PAD-2004: MODE SELECT has no say here */\n" + \
         R._lift(src, "static int insider_holding_now(void)") + "\n" + \
         R._lift(src, "static void on_agent_header(pm_reg *r)") + "\n" + \
         R._lift(src, "static int on_agent_begin(pm_reg *r)")

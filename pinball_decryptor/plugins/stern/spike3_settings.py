@@ -80,9 +80,11 @@ def changed_runs(a, b):
     return runs
 
 
-def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
-    """Write the settings into the built Spike 3 card *card*, in place.  Returns
-    the number of settings (plus score slots) the title's own program took."""
+def _patch_in_place(card, patch, log=None, key_source=None):
+    """Run ``patch(raw, rel, first) -> new bytes`` (same size) on each game program of the
+    built Spike 3 card *card* (:func:`programs`; *first* is True for the title's own) and
+    write what changed in place, through the encrypted games volume: the program's ``.sidx``
+    record is refreshed and the build manifest's ``send_ranges`` get the changed runs."""
     from . import engine, spike3_card, spike3_write
     from .ext4 import Ext4Reader
     log = log or (lambda *a, **k: None)
@@ -93,17 +95,17 @@ def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
         key_source = Spike3KeySource.discover(
             image_path=src, image_id=spike3_card.image_id(src))
     vol = spike3_card.open_games(card, writable=True, key_source=key_source)
-    sent, n_first = {}, None
+    sent = {}
     try:
         reader = Ext4Reader(vol, 0, vol.size)
         found = programs(reader)
         if not found:
             raise ValueError("this card has no game program at /games/game")
-        for rel, node in found:
+        for i, (rel, node) in enumerate(found):
             raw = bytes(reader.read_file_bytes(node))
-            new, n_set, n_names = patch_program(raw, vals, ranges, names)
-            if n_first is None:
-                n_first = n_set + n_names
+            new = bytes(patch(raw, rel, i == 0))
+            if len(new) != len(raw):
+                raise ValueError("a patch changed the game program's size")
             runs = changed_runs(raw, new)
             if not runs:
                 continue
@@ -139,4 +141,48 @@ def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
                 engine._write_build_manifest(card, rec)
             except OSError:
                 pass
-    return n_first or 0
+    return sent
+
+
+def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
+    """Write the settings into the built Spike 3 card *card*, in place.  Returns
+    the number of settings (plus score slots) the title's own program took."""
+    took = []
+
+    def patch(raw, _rel, first):
+        new, n_set, n_names = patch_program(raw, vals, ranges, names)
+        if first:
+            took.append(n_set + n_names)
+        return new
+
+    _patch_in_place(card, patch, log=log, key_source=key_source)
+    return took[0] if took else 0
+
+
+def stock_words(card, assets_dir, log=None, key_source=None):
+    """PAD-2001: the numbers the Modes tab staged in the game's own modes (their word rows:
+    a title, a timer, a count) written into the built Spike 3 card *card*'s game programs,
+    in place.  Operator-setting rows are left to :func:`bake`.  Returns how many numbers
+    the title's own program took (0 when the project stages none)."""
+    from . import stock_modes
+    if not stock_modes.manages(assets_dir):
+        return 0
+    log = log or (lambda *a, **k: None)
+    took = []
+
+    def patch(raw, rel, first):
+        # the title's program says what was written; a modes card's game.pad (a copy of it
+        # that runs) takes the same words, quietly when it isn't the same build
+        say = log if first else (lambda *a, **k: None)
+        overlay, n, _build = stock_modes.plan_overlay(raw, assets_dir, say)
+        if first:
+            took.append(n)
+        if not overlay:
+            return raw
+        buf = bytearray(raw)
+        for off, body in overlay.items():
+            buf[off:off + len(body)] = body
+        return bytes(buf)
+
+    _patch_in_place(card, patch, log=log, key_source=key_source)
+    return took[0] if took else 0

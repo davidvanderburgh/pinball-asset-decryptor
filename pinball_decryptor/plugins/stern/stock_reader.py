@@ -92,6 +92,17 @@ KNOWN_STOCK = {
     "9af74699c9be1196c1e1f871006a961bbd6471fe": "turtles_pro 1.59.0",
     "0d33470241a7143cfe7b9e39dbcdea83ba6a5b95": "uncanny_xmen_le 0.98.0",
     "43ba72d8b82d8a912c3c28c4a7b46ac77d79680a": "venom_le 1.07.0",
+    # PAD-2001: Spike 3 (64-bit) programs, as Stern shipped them
+    "6d5e36bf2c06bded7710a7d82dce7332f634bda7": "ac_dc_remastered 0.87.0",
+    "f0d0080b86c2646d31a7844c1735fed781d2f0d2": "fallout_le 0.81.0",
+    "19081048c0b2427efca8c05775efb109e13689da": "fallout_le 0.82.0",
+    "36560010984f742b74fb8e582f7465c76e852e3d": "pokemon_le 0.82.0",
+    "6ef2e77c1b01da92503022b8095b17403cd3d221": "pokemon_pro 0.87.0",
+    "91fb0281b13b607d400fb1b971e9e04c2f71568d": "star_wars_2025_le 0.96.0",
+    "2c9070fbd10913ecb3a25d93a7fc5cc2eea74bde": "star_wars_2025_pro 0.84.0",
+    "ceb8d70b73a63698d06afddfe571c1bbab775c0a": "star_wars_elg 1.10.0",
+    "a3b67ca1f27d43de47bb15f73cc2a7808ea36439": "transformers_mtmte_le 0.96.0",
+    "bcf428e162bfec6add82aac519f5f93968d0e283": "walking_dead_remastered_le 0.92.0",
 }
 
 INDEX = "index.json"
@@ -131,7 +142,7 @@ def generate(elf, game, version, progress=None, cancel=None):
     say = progress or (lambda f, t="": None)
     t0 = time.monotonic()
     say(0.0, "Reading the game program")
-    prog = S.Program(elf)
+    prog = S.program(elf)
     if cancel is not None and cancel():
         raise Cancelled()
     say(0.03, "Reading the program's classes")

@@ -32,10 +32,6 @@ STEP_WORDS = {
 }
 
 
-#: PAD-1272: why a Spike 3 build's own modes are not listed (the stock step reads Spike 2's)
-SPIKE3_NO_STOCK = ("The game's own modes are read on Spike 2 cards only, so a mode here cannot "
-                   "take the place of one of them yet.")
-
 
 class Cancelled(Exception):
     """The reader was asked to stop."""
@@ -193,14 +189,6 @@ def read_elf(elf, game, version, progress=None, cancel=None):
     _check(cancel)
     t = time.monotonic()
     _say(progress, "stock", 0.0)
-    if elf[4:5] == b"\x02":
-        # PAD-1272: a Spike 3 game (64-bit); the game's own modes are read off Spike 2's only
-        out.stock_notes = (SPIKE3_NO_STOCK,)
-        out.notes = tuple(notes) + out.stock_notes
-        out.timings["stock"] = time.monotonic() - t
-        _say(progress, "stock", 1.0)
-        out.seconds = time.monotonic() - t0
-        return out
     tr = stock_reader.ensure_table(elf, game, version,
                                    progress=lambda f, s="": _say(progress, "stock", f, s),
                                    cancel=cancel)

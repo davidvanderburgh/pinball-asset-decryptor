@@ -86,8 +86,21 @@ def test_a_multiball_says_what_the_game_asked_of_its_ball_devices():
     vm = _src("jjp_vmode.c")
     gate = _fn(vm, "static long vm_kick_gate(void *self, int n)")
     # counted only when the kick goes to the game's device, not when a hold keeps it
-    assert gate.index("hb_keep(self, n); return 1;") < gate.index("vm_kick_count(self)")
+    assert gate.index("hb_keep(self, n)) return 1;") < gate.index("vm_kick_count(self)")
     assert "vm_kick_count(self)" in _fn(vm, "static void vm_kick_now(void *self, int n)")
     check = _fn(vm, "static void mb_check(pm_t *m)")
     assert "MULTIBALL after 3 s" in check and "kicks the game asked for since" in check
     assert '"NONE"' in check and "not watched (no kick gates on this title)" in check
+
+
+def test_a_kick_at_the_moment_the_hold_lets_go_is_never_lost():
+    vm = _src("jjp_vmode.c")
+    keep = _fn(vm, "static int hb_keep(void *self, int n)")
+    # kept only while the hold is on, checked under the lock the release takes
+    assert keep.index("pthread_mutex_lock(&hb_mu)") < keep.index("if (!hb.on) kept = 0;")
+    assert "return kept;" in keep
+    rel = _fn(vm, "static void hold_ball(pm_t *m, int on, const char *why)")
+    lock = rel.index("pthread_mutex_lock(&hb_mu)")
+    assert lock < rel.index("__atomic_store_n(&hb.on, 0") < rel.rindex("hb.nkept = 0;") < rel.index("pthread_mutex_unlock(&hb_mu)")
+    # the kept kicks are made from the copy, after the lock is let go
+    assert rel.index("pthread_mutex_unlock(&hb_mu)") < rel.index("vm_kick_now(ks[k].o")

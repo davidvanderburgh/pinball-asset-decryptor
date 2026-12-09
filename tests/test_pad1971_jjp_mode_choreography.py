@@ -111,7 +111,7 @@ def test_sound_gate_lets_the_modes_own_sounds_through():
 def test_the_hold_keeps_every_kick_and_the_launch_button():
     vm = _src("jjp_vmode.c")
     gate = _func(vm, "static long vm_kick_gate(void *self, int n)\n")
-    assert "if (hb.on) { hb_keep(self, n); return 1; }" in gate
+    assert "if (hb.on && hb_keep(self, n)) return 1;" in gate
     assert "hb.act_si" in _func(vm, "static int vm_swallow(")
     rel = _func(vm, "static void hold_ball(")
     assert "vm_kick_now" in rel

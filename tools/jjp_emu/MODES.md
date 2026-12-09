@@ -633,24 +633,34 @@ Ring on Godfather 02.03 does.
   else by the ball number against balls per game, which the runtime raises to the last ball. The
   flippers come back at the next ball's start. A
   mode earned inside a normal game, or one started as another game type, ends as it always has. The
-  game's scores, audits and own high score entry are the game's as before.
+  game's scores and audits count the challenge game as before.
+* **None of the game's own tables.** A challenge game goes on no table of the game's: not its high
+  scores or Grand Champion, not Today's High Score, not its mode champions. Those stay for full games.
+  The game's tables are the list `HighScoreToDate::hstd_list`; each gets its own copy of its vtable
+  whose `enabled()` says no from a challenge game's start till attract, and as before otherwise.
 * **The table** keeps the challenge's total (the mode's points, as its end screen shows) for each
   player, never the game's score. It is a text file in the game's own kept folder,
   `/jjpe/perm/padmodes/<mode file>.scores` (`JJP_MODS_PERM` moves it), written whole and renamed
   into place, so it survives power cycles and PAD updates. A new machine shows `---` in every place.
   It is cleared when the game's high scores are reset in the service menu (its
   `HookHighScoreReset_` list).
-* **Initials.** After the game's own high score entry (if any), in attract, a total that makes the
-  table opens our entry over the game: three letters, the flipper buttons pick a letter, Start or
-  the action button enters it (`<` goes back a letter). 45 s without a button enters the letters
-  shown. Then the table shows with the new place blinking.
+* **Initials, on the game's own entry screen.** The table is one more node on the game's list, an
+  object of the runtime's with the 13 calls the game makes on a table (`check_for_winners`,
+  `get_winner_entry`, `store_winner`, `title`, `get_score`, `get_initials` and the rest) over the
+  `.scores` file. It is enabled only in a challenge game of its own mode. So at the game's end the
+  game's own code finds the winner, runs its own initials entry (its buttons, its timeout, 3 or 11
+  letters as its setting says) and its award screen, then hands the initials to the table. The entry
+  is titled `<game_type> #<place>` (`KISS THE RING #1`). No credits are awarded for it. Then attract
+  shows the table at once with the new place lit.
 * **In attract** the table shows for `score_table_seconds` every `score_table_every` seconds (the
   first 15 s into attract), over the game's attract, in the mode's look; straight after a challenge
-  game it shows at once. The game type menu and our entry take the buttons first.
+  game it shows at once. The game type menu takes the buttons first.
 * **Logs:** `challenge game: N mode(s) end the game, N keep a score table; ...` at install (every
   part the runtime found named), `score table: "<mode>" on the screen`, `score table: player N's
-  <total> entered as "ABC" (...): place N` and `score table saved`. `score table: attract waits: ...`
-  says why the entry or table is not up yet in attract.
+  <total> makes place N of "<mode>": the game's own initials entry takes it`, `score table: player N's
+  <total> entered as "ABC": place N` and `score table saved`; `score table: N table(s) of ours in the
+  game's high score list, after its N own` at install. The file is a comment line, then
+  `<total> <initials>` a line, best first.
 * **Attract after a game.** `game_flow_get_ball_in_play` is the ball number, and the game leaves its
   last one there after a game: it is not "no ball in play". Once the game's own attract hook has run,
   its state is what says attract, for the game type menu too (before this, the menu would not open
@@ -658,11 +668,13 @@ Ring on Godfather 02.03 does.
 
 Proven on Godfather 02.03 on the emulator rig (2026-12-08, hidden and muted, Kiss the Ring with
 `game_over = yes` and `score_table = 5`): a won challenge game ended at its ball 1 (`2 ball(s) left
-dropped (reserve balls play)`, `the game ends here`), the game's own entry came first, then ours took
-ACE for 1,020,500,000 and the table showed with the place lit. After a restart the table was read back
-(`1 of 5 place(s) kept`) and showed 15 s into attract; a lost challenge (6,000,000, the balls drained
-after the ball save) ended the game the same way and BBB went into place 2. On the released runtime
-the same game played on after the challenge and attract had no table.
+dropped (reserve balls play)`, `the game ends here`), the game's own entry screen opened once, for
+our table (game state 10, then its award screen, state 11), took ACE for 1,020,500,000 and attract
+showed the table at once with the place lit. After a restart the table was read back (`1 of 5
+place(s) kept`); a lost challenge (6,000,000) ended the game the same way and BBB went into place 2
+through the same entry. The game's 21 tables, read from the live game after each game, held neither
+ACE nor BBB nor either total, while they still held the entries an earlier build had let challenge
+games make. A normal game after them ran the game's own end as before and left our table alone.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 

@@ -9,8 +9,10 @@ gets saved and shown in attract".
   ball-end prologue hook drops extra balls and, for the last player, takes the
   ball as the game's last, so the game ends.
 * ``score_table = N``: the challenge totals only, kept in /jjpe/perm/padmodes,
-  initials entered in attract, shown in attract in the mode's look, cleared
-  with the game's own high score reset.
+  initials entered on the game's own entry screen (the table is one more of the
+  game's HighScoreToDate tables), shown in attract in the mode's look, cleared
+  with the game's own high score reset.  A challenge game goes on none of the
+  game's own tables (David: Today's High Score is for full games only).
 """
 import os
 import re
@@ -67,15 +69,35 @@ def test_the_table_is_kept_atomically_and_reset_with_the_games():
     assert re.search(r'HookHighScoreReset_.*hk_ts_reset', c, re.S)
 
 
-def test_initials_and_the_attract_screen():
+def test_initials_go_through_the_games_own_entry():
+    """David: "the existing score entry UI should be followed, not reinvented"."""
     c = _src()
-    assert 'TE_SET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ <"' in c
-    assert "FLIPPERS PICK A LETTER - START ENTERS IT" in c
-    # Start and Action are ours while the entry is open, before the game's own dispatch
-    assert "if (!ts_swallow((b) * 8 + (k)) && !vm_swallow(" in c
-    f = _src()
-    assert "draw_entry();" in f and "draw_table(ts_show);" in f
+    inst = _body(c, "static void hs_install(void)")
+    # our table is one more node on the game's own high score list, so its game end enters it
+    assert "_ZN15HighScoreToDate9hstd_listE" in inst and "hs_vt + 2" in inst
+    assert "hs_install();" in _body(c, "static void ch_install(")
+    # the entered initials go to the mode's own file, never the game's
+    store = _body(c, "static void hs_store(")
+    assert "ts_save(m," in store and "ch_game_ended = 1" in store
+    assert "ch_post" in _body(c, "static void hs_check(")
+    # no entry screen of our own any more
+    for gone in ("TE_SET", "draw_entry", "ts_swallow", "te_next"):
+        assert gone not in c, gone
+    assert "draw_table(ts_show);" in c
     assert "ts_frame();" in _body(c, "al_flip_display(")
+
+
+def test_a_challenge_game_goes_on_none_of_the_games_tables():
+    """David: "the todays high score should only be for full games, not challenge modes"."""
+    c = _src()
+    en = _body(c, "static unsigned char hs_game_enabled(void *o)")
+    assert "ch_in_game ? 0 : hsw[i].orig(o)" in en
+    assert "hs_game_enabled" in _body(c, "static void hs_install(void)")
+    # on from a challenge game's start till attract, ours only in its own challenge game
+    assert "ch_in_game = ch_mode != NULL;" in c
+    assert "ch_in_game = 0;" in c[c.index("static int hk_attract(void *a) {"):][:300]
+    assert "ch_in_game && ch_mode == h->m" in c
+    assert "return 0; }   /* no credits for a challenge */" in c
 
 
 def test_the_checker_takes_the_keys(tmp_path):

@@ -353,7 +353,7 @@ typedef struct {
     float ts_at[4], ts_pic_at[4];
     void *ts_bmp, *ts_font_title, *ts_font_line;
     unsigned ts_panel, ts_title_rgba, ts_line_rgba;
-    struct { char ini[4]; long long score; } ts[10];
+    struct { char ini[12]; long long score; int player; } ts[10];   /* player: its winner in the game that just ended */
     int vm_idx;                          /* PAD-1674: video_mode = <slug> -> vmodes[vm_idx - 1] (0: none) */
 } pm_t;
 
@@ -5345,22 +5345,20 @@ static void (*fl_active)(int);             /* jjpe_flippers_active: what a tilt 
 static int *gf_ball, *gf_xball, *gf_left;
 static int (*gf_reserve)(void);            /* game_flow_game_is_reserve_balls: the game goes by balls left, not the ball number */   /* gf_left: the game's balls left per player (reserve balls play) */            /* the game's ball number (game_flow_get_ball_in_play's), ExtraBall::extra_ball_counter */
 static int (*gf_players)(void), (*gf_bpg)(void), (*ini_active)(void);
-/* its initials entry and its table in attract (render thread, mu held) */
-static struct { int on, player, pos, letter, l, r; volatile int enter; long long score; char ini[4]; long input_at; pm_t *m; } te;
+/* its table in attract (render thread, mu held) */
 static pm_t *ts_show;                      /* the table on the screen now */
 static long ts_show_until, ts_next_at;
-static int ts_hl = -1, ts_in_attract, ts_turn, ts_start_si = -1, ts_act_si = -1;
-static const char TE_SET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ <";   /* a space, and < takes a letter back */
+static int ts_hl = -1, ts_lit = -1, ts_in_attract, ts_turn;
 static void ch_game_start(void);
 
 static volatile int attract_hooked;         /* the hook has fired: attract_st is the game's word (PAD-1805) */
-static int hk_attract(void *a) { (void)a; if (state_get) { attract_st = state_get(); attract_hooked = 1; } return 0; }
+static volatile int ch_in_game;              /* PAD-1992: a challenge game is on, from its start till attract */
+static int hk_attract(void *a) { (void)a; if (state_get) { attract_st = state_get(); attract_hooked = 1; } ch_in_game = 0; return 0; }
 static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the service menu - no menu of ours until attract"); return 0; }
 
 static void menu_frame(void)
 {
     if (!ngt || !btn_l || !btn_r || !state_get) return;
-    if (te.on) { gt_both_since = 0; return; }      /* PAD-1992: the flippers are the initials entry's */
     int st = state_get();
     /* game_flow_get_ball_in_play is the ball number, and the game leaves its last one there after a game
      * (Godfather 02.03, PAD-1992): it says "no ball" only before the first game.  The state the game's own
@@ -5449,11 +5447,13 @@ static void played_ball_start(void)
  * (bonus, its own high score entry, game over, attract).  A mode earned in a normal game is untouched.
  *
  * score_table = <places>: each challenge game's totals (the mode's total, jm_total) go on the mode's
- * own table, never the game's.  It is kept in /jjpe/perm/padmodes/<mode file>.scores (as the game keeps
- * its own scores there: an update leaves it, a full install starts it empty), cleared by the game's own
- * high score reset.  A total that makes it is entered in attract once the game's own entry is done: three
- * letters, the flipper buttons pick each one, Start (or the action button) enters it.  In attract the
- * table takes the screen for score_table_seconds every score_table_every seconds, in the mode's look. */
+ * own table, and a challenge game goes on none of the game's own (its high scores, Today's High Score,
+ * its mode champions).  The table is one more of the game's own high score tables (HighScoreToDate, see
+ * hs_install), so a total that makes it is entered on the game's own initials screen at the game's end,
+ * as any high score is.  It is kept in /jjpe/perm/padmodes/<mode file>.scores (as the game keeps its own
+ * scores there: an update leaves it, a full install starts it empty), never in the game's own files, and
+ * cleared by the game's own high score reset.  In attract the table takes the screen for
+ * score_table_seconds every score_table_every seconds, in the mode's look. */
 
 static void ts_path(const pm_t *m, char *out, size_t n)
 {
@@ -5472,7 +5472,7 @@ static void ts_sort(pm_t *m)
         }
 }
 
-/* the table file: a comment line, then "<3 letters> <score>" a line, best first */
+/* the table file: a comment line, then "<score> <initials>" a line, best first */
 static void ts_load(pm_t *m)
 {
     char p[600]; ts_path(m, p, sizeof p);
@@ -5482,11 +5482,11 @@ static void ts_load(pm_t *m)
     char buf[4096]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
     buf[r > 0 ? r : 0] = 0;
     for (char *s, *line = strtok_r(buf, "\n", &s); line && m->ts_n < m->ts_places; line = strtok_r(NULL, "\n", &s)) {
-        if (*line == '#' || strlen(line) < 5 || line[3] != ' ') continue;
-        long long sc = num(line + 4);
-        if (sc <= 0) continue;
-        memcpy(m->ts[m->ts_n].ini, line, 3); m->ts[m->ts_n].ini[3] = 0;
-        m->ts[m->ts_n].score = sc; m->ts_n++;
+        char *rest = line; long long sc = 0;          /* (no strtoll: the image's glibc lacks its C23 name) */
+        while (*rest >= '0' && *rest <= '9') sc = sc * 10 + (*rest++ - '0');
+        if (sc <= 0 || *rest != ' ') continue;
+        snprintf(m->ts[m->ts_n].ini, sizeof m->ts[0].ini, "%s", rest + 1);
+        m->ts[m->ts_n].score = sc; m->ts[m->ts_n].player = 0; m->ts_n++;
     }
     ts_sort(m);
     lg("\"%s\": score table: %d of %d place(s) kept (%s); best %s %lld", m->name, m->ts_n, m->ts_places, p,
@@ -5501,8 +5501,8 @@ static void ts_save(pm_t *m, const char *why)
     snprintf(dir, sizeof dir, "%s", p); *strrchr(dir, '/') = 0;
     mkdir(dir, 0755);
     snprintf(tmp, sizeof tmp, "%s.new", p);
-    char buf[1024]; int o = snprintf(buf, sizeof buf, "# PAD custom mode \"%s\": its own high score table (initials score), best first\n", m->name);
-    for (int i = 0; i < m->ts_n && o < (int)sizeof buf - 40; i++) o += snprintf(buf + o, sizeof buf - o, "%.3s %lld\n", m->ts[i].ini, m->ts[i].score);
+    char buf[1024]; int o = snprintf(buf, sizeof buf, "# PAD custom mode \"%s\": its own high score table (score initials), best first\n", m->name);
+    for (int i = 0; i < m->ts_n && o < (int)sizeof buf - 40; i++) o += snprintf(buf + o, sizeof buf - o, "%lld %s\n", m->ts[i].score, m->ts[i].ini);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0 || write(fd, buf, (size_t)o) != o) {
         lg("\"%s\": score table: FAIL - cannot write %s (%s)", m->name, tmp, strerror(errno));
@@ -5524,15 +5524,134 @@ static int ts_rank(const pm_t *m, long long sc)
     return m->ts_n < m->ts_places ? m->ts_n : -1;
 }
 
-static int ts_insert(pm_t *m, const char *ini, long long sc)
+static int ts_insert(pm_t *m, const char *ini, long long sc, int player)
 {
     int at = ts_rank(m, sc);
     if (at < 0) return -1;
     int n = m->ts_n < m->ts_places ? m->ts_n + 1 : m->ts_places;
     for (int i = n - 1; i > at; i--) m->ts[i] = m->ts[i - 1];
-    snprintf(m->ts[at].ini, sizeof m->ts[at].ini, "%.3s", ini);
-    m->ts[at].score = sc; m->ts_n = n;
+    snprintf(m->ts[at].ini, sizeof m->ts[at].ini, "%s", ini ? ini : "");
+    m->ts[at].score = sc; m->ts[at].player = player; m->ts_n = n;
     return at;
+}
+
+/* ---- the table as one of the game's own high score tables -------------------------------------------
+ * The game's end (HighScoreToDate::game_end) goes down HighScoreToDate::hstd_list (nodes of { order,
+ * table, name, next }): for each table that is enabled it checks for winners; for each player with a
+ * winner it runs its own initials entry (game state 10), has each table store the initials and shows its
+ * award; the stock tables are objects with a vtable of 13 calls (do_upgrade_db, do_init, do_reset,
+ * enabled, check_for_winners, get_winner_entry, store_winner, numentries, get_award_type, numcredits,
+ * title, get_score, get_initials).  Ours is one more node: an object of our own with those calls over the
+ * mode's .scores file (ClassicHSTD::store_winner writes the game's one high score file, so none of its
+ * code is used), enabled in a challenge game only.  Each table of the game's gets its own copy of its
+ * vtable with enabled() off in a challenge game.  Read from Godfather 02.03's code (PAD-1992). */
+typedef struct hs_node { int order; void *obj; const char *name; struct hs_node *next; } hs_node;
+typedef struct { const void *vt; pm_t *m; char title[10][64]; } pad_hs;
+static struct { void *obj; unsigned char (*orig)(void *); } hsw[64];
+static int nhsw, hs_ours;
+
+static unsigned char hs_game_enabled(void *o)        /* a table of the game's: off in a challenge game */
+{
+    for (int i = 0; i < nhsw; i++) if (hsw[i].obj == o) return ch_in_game ? 0 : hsw[i].orig(o);
+    return 0;
+}
+static void hs_nothing(pad_hs *h) { (void)h; }
+static unsigned long hs_zero(pad_hs *h) { (void)h; return 0; }
+static void hs_do_reset(pad_hs *h, int all)
+{
+    (void)all;
+    pthread_mutex_lock(&mu);
+    if (h->m->ts_n) { h->m->ts_n = 0; ts_save(h->m, "the game's high scores were reset"); }
+    pthread_mutex_unlock(&mu);
+}
+static unsigned char hs_enabled(pad_hs *h) { return ch_in_game && ch_mode == h->m; }
+static void hs_check(pad_hs *h, const char *fallback)
+{
+    pthread_mutex_lock(&mu);
+    pm_t *m = h->m;
+    for (int i = 0; i < m->ts_n; i++) m->ts[i].player = 0;
+    for (int p = 1; p <= MAX_PLAYERS; p++) {
+        if (!(ch_post & (1u << p))) continue;
+        int at = ts_insert(m, fallback, ch_total[p], p);
+        if (at >= 0) lg("score table: player %d's %lld makes place %d of \"%s\": the game's own initials entry takes it", p, ch_total[p], at + 1, m->name);
+        else lg("score table: player %d's %lld does not make \"%s\"", p, ch_total[p], m->name);
+    }
+    ch_post = 0;
+    pthread_mutex_unlock(&mu);
+}
+static int hs_winner(pad_hs *h, int p)
+{
+    for (int i = 0; i < h->m->ts_n; i++) if (h->m->ts[i].player == p) return i;
+    return -1;
+}
+static void hs_store(pad_hs *h, int p, const char *ini)
+{
+    pthread_mutex_lock(&mu);
+    int i = hs_winner(h, p);
+    if (i >= 0) {
+        pm_t *m = h->m;
+        snprintf(m->ts[i].ini, sizeof m->ts[i].ini, "%s", ini ? ini : "");
+        for (int k = (int)strlen(m->ts[i].ini) - 1; k >= 0 && m->ts[i].ini[k] == ' '; k--) m->ts[i].ini[k] = 0;
+        lg("score table: player %d's %lld entered as \"%s\": place %d", p, m->ts[i].score, m->ts[i].ini, i + 1);
+        ts_save(m, "a new score");
+        ts_lit = i; ch_game_ended = 1;          /* attract shows it at once, the new place lit */
+    }
+    pthread_mutex_unlock(&mu);
+}
+static int hs_numentries(pad_hs *h) { return h->m->ts_places; }
+static long hs_award_type(pad_hs *h)
+{
+    long (*f)(void *) = (long (*)(void *))sym("_ZN11SingleChamp14get_award_typeEv");
+    return f ? f(h) : 0;                       /* the operator's award setting, as a mode champion's */
+}
+static long hs_numcredits(pad_hs *h, int i) { (void)h; (void)i; return 0; }   /* no credits for a challenge */
+static const char *hs_title(pad_hs *h, int i) { return i >= 0 && i < h->m->ts_places ? h->title[i] : ""; }
+static unsigned long long hs_score(pad_hs *h, int i) { return i >= 0 && i < h->m->ts_n ? (unsigned long long)h->m->ts[i].score : 0; }
+static const char *hs_initials(pad_hs *h, int i) { return i >= 0 && i < h->m->ts_n ? h->m->ts[i].ini : ""; }
+static const void *const hs_vt[2 + 16] = {
+    0, 0,                                      /* offset to top, type info: none (nothing casts a table) */
+    (void *)hs_nothing, (void *)hs_nothing, (void *)hs_do_reset, (void *)hs_enabled, (void *)hs_check,
+    (void *)hs_winner, (void *)hs_store, (void *)hs_numentries, (void *)hs_award_type, (void *)hs_numcredits,
+    (void *)hs_title, (void *)hs_score, (void *)hs_initials, (void *)hs_zero, (void *)hs_zero, (void *)hs_zero,
+};
+
+static void hs_install(void)
+{
+    hs_node **list = sym("_ZN15HighScoreToDate9hstd_listE");
+    if (!list || !sym("_ZN15HighScoreToDate8game_endEv")) {
+        lg("score table: FAIL - this title has no HighScoreToDate list: its totals are not entered");
+        return;
+    }
+    int game = 0;
+    for (hs_node *n = *list; n; n = n->next) {
+        if (nhsw >= (int)(sizeof hsw / sizeof *hsw)) { lg("score table: FAIL - over %d tables of the game's: the rest stay on in a challenge game", nhsw); break; }
+        uintptr_t *vt = *(uintptr_t **)n->obj, *c = malloc(18 * sizeof *c);
+        if (!c) break;
+        memcpy(c, vt - 2, 18 * sizeof *c);
+        hsw[nhsw].obj = n->obj; hsw[nhsw++].orig = (unsigned char (*)(void *))vt[3];
+        c[2 + 3] = (uintptr_t)hs_game_enabled;
+        *(uintptr_t **)n->obj = c + 2;
+        game++;
+    }
+    hs_node **tail = list;
+    while (*tail) tail = &(*tail)->next;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!m->ts_places) continue;
+        pad_hs *h = calloc(1, sizeof *h);
+        hs_node *n = calloc(1, sizeof *n);
+        if (!h || !n) break;
+        h->vt = hs_vt + 2; h->m = m;
+        char head[48];                         /* the game's entry and award screens name the challenge */
+        snprintf(head, sizeof head, "%s", *m->gtype ? m->gtype : *m->title ? m->title : m->name);
+        for (int k = 0; k < m->ts_places && k < 10; k++)
+            if (m->ts_places == 1) snprintf(h->title[k], sizeof h->title[k], "%s", head);
+            else snprintf(h->title[k], sizeof h->title[k], "%s #%d", head, k + 1);
+        n->order = 5000 + i; n->obj = h; n->name = m->name;
+        *tail = n; tail = &n->next;
+        hs_ours++;
+    }
+    lg("score table: %d table(s) of ours in the game's high score list, after its %d own (those are off in a challenge game)", hs_ours, game);
 }
 
 /* the game's own ball number: game_flow_get_ball_in_play is `[endbr64] mov rel32(%rip),%eax; ret` on
@@ -5587,18 +5706,12 @@ static void ch_install(void)
     gf_players = (int (*)(void))sym("_Z25game_flow_get_num_playersv");
     gf_bpg = (int (*)(void))sym("_Z28game_flow_get_balls_per_gamev");
     ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
-    if (!btn_l) btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
-    if (!btn_r) btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
-    if (nts) {
-        ts_start_si = sw_index("dswitch_start");                 /* wrapped below: the entry takes them */
-        if (sym("dswitch_action_button")) ts_act_si = sw_index("dswitch_action_button");
-    }
+    if (nts) hs_install();
     lg("challenge game: %d mode(s) end the game, %d keep a score table; flippers off %s, ball number %s, extra balls %s, "
-       "balls left %s%s, players %s, balls per game %s, the game's own entry %s, buttons %s, Start %s, action button %s",
+       "balls left %s%s, players %s, balls per game %s, the game's own entry %s",
        ch_any, nts, fl_active ? "yes" : "MISSING", gf_ball ? "found" : "MISSING", gf_xball ? "found" : "MISSING",
        gf_left ? "found" : "MISSING", gf_reserve ? " (reserve balls play watched)" : "",
-       gf_players ? "yes" : "MISSING", gf_bpg ? "yes" : "MISSING", ini_active ? "watched" : "not known",
-       btn_l && btn_r ? "yes" : "MISSING", ts_start_si >= 0 ? "yes" : "no", ts_act_si >= 0 ? "yes" : "no");
+       gf_players ? "yes" : "MISSING", gf_bpg ? "yes" : "MISSING", ini_active ? "watched" : "not known");
     if (ch_any && (!gf_ball || !gf_bpg || !gf_players)) lg("challenge game: FAIL - this title's game flow is not known: the game plays on after the challenge");
 }
 
@@ -5606,16 +5719,11 @@ static void ch_install(void)
 static void ch_game_start(void)
 {
     if (ch_flip_off && fl_active) { fl_active(1); lg("challenge game: flippers back on (a new game)"); }
-    ch_flip_off = 0; ch_draining = 0; ch_player = 0; ch_game_ended = 0;
-    for (int p = 1; p <= MAX_PLAYERS; p++)          /* a total its entry never got to: kept, with no initials */
-        if ((ch_post & (1u << p)) && ch_mode) {
-            int at = ts_insert(ch_mode, "   ", ch_total[p]);
-            if (at >= 0) ts_save(ch_mode, "a new game started before its initials were entered");
-        }
-    ch_post = 0;
-    if (te.on) { te.on = 0; lg("score table: entry closed by a new game"); }
+    ch_flip_off = 0; ch_draining = 0; ch_player = 0; ch_game_ended = 0; ch_post = 0; ts_lit = -1;
     ts_show = NULL;
+    for (int i = 0; i < npm; i++) for (int k = 0; k < pms[i].ts_n; k++) pms[i].ts[k].player = 0;
     ch_mode = gt_pick >= 0 && (pms[gt_pick].game_over || pms[gt_pick].ts_places) ? &pms[gt_pick] : NULL;
+    ch_in_game = ch_mode != NULL;          /* the game's own high score tables are off till attract */
     if (ch_mode) lg("challenge game: \"%s\"%s%s", ch_mode->name, ch_mode->game_over ? ": the game ends with it" : "",
                     ch_mode->ts_places ? ", its totals go on its own score table" : "");
 }
@@ -5675,17 +5783,9 @@ static int hk_ts_reset(void *a)
     (void)a;
     pthread_mutex_lock(&mu);
     for (int i = 0; i < npm; i++)
-        if (pms[i].ts_places) { pms[i].ts_n = 0; ts_save(&pms[i], "the game's high scores were reset"); }
+        if (pms[i].ts_places && pms[i].ts_n) { pms[i].ts_n = 0; ts_save(&pms[i], "the game's high scores were reset"); }
     pthread_mutex_unlock(&mu);
     return 0;
-}
-
-/* Start / the action button (their dispatch, the game's proc thread): the entry's while it is open */
-static int ts_swallow(int si)
-{
-    if (!te.on || si < 0 || (si != ts_start_si && si != ts_act_si)) return 0;
-    __atomic_store_n(&te.enter, 1, __ATOMIC_SEQ_CST);
-    return 1;
 }
 
 static void ts_show_now(pm_t *m, int hl, long t)
@@ -5695,32 +5795,7 @@ static void ts_show_now(pm_t *m, int hl, long t)
     lg("score table: \"%s\" on the screen%s", m->name, hl >= 0 ? " (the new place lit)" : "");
 }
 
-static void te_save(const char *why, long t)
-{
-    if (te.pos < 3 && TE_SET[te.letter] != '<' && strstr(why, "no button")) te.ini[te.pos++] = TE_SET[te.letter];
-    te.on = 0;
-    int at = ts_insert(te.m, te.ini, te.score);
-    lg("score table: player %d's %lld entered as \"%s\" (%s): place %d", te.player, te.score, te.ini, why, at + 1);
-    if (at >= 0) { ts_save(te.m, "a new score"); ts_show_now(te.m, at, t); }
-}
-
-/* the next waiting total that makes the table: its entry opens */
-static void te_next(long t)
-{
-    for (int p = 1; p <= MAX_PLAYERS; p++) {
-        if (!(ch_post & (1u << p))) continue;
-        ch_post &= ~(1u << p);
-        if (!ch_mode || ts_rank(ch_mode, ch_total[p]) < 0) { lg("score table: player %d's %lld does not make it", p, ch_total[p]); continue; }
-        memset(&te, 0, sizeof te);
-        te.on = 1; te.m = ch_mode; te.player = p; te.score = ch_total[p]; te.input_at = t;
-        memcpy(te.ini, "   ", 4); te.l = te.r = 1;           /* a flipper held from the game is not a press */
-        lg("score table: player %d's %lld makes place %d: initials entry open (flippers pick a letter, Start enters it)",
-           p, te.score, ts_rank(ch_mode, te.score) + 1);
-        return;
-    }
-}
-
-/* every frame (render thread, mu held): the entry's buttons, and the table's turn in attract */
+/* every frame (render thread, mu held): the table's turn in attract */
 static void ts_frame(void)
 {
     if (!nts || !state_get) return;
@@ -5728,7 +5803,7 @@ static void ts_frame(void)
     int st = state_get();
     int attract = attract_st >= 0 && st == attract_st && (attract_hooked || !(ball_flag && ball_flag()))
                && !(ini_active && (ini_active() & 0xff));       /* the game's own entry goes first */
-    if (!attract && attract_st >= 0 && st == attract_st && (ch_post || ch_game_ended)) {
+    if (!attract && attract_st >= 0 && st == attract_st && ch_game_ended) {
         static long why_at;                  /* attract by its state, but not yet ours: say why, now and then */
         if (t - why_at > 10000) {
             why_at = t;
@@ -5736,30 +5811,15 @@ static void ts_frame(void)
                ball_flag ? ball_flag() : -1, attract_hooked, ini_active ? ini_active() & 0xff : -1);
         }
     }
-    if (!attract) {
-        if (te.on) te_save("the game left attract", t);
-        ts_show = NULL; ts_in_attract = 0;
-        return;
-    }
+    if (!attract) { ts_show = NULL; ts_in_attract = 0; return; }
     if (!ts_in_attract) {                    /* attract again: straight after a challenge game, else a while in */
         ts_in_attract = 1;
-        ts_next_at = t + (ch_game_ended || ch_post ? 0 : 15000L);
-        ch_game_ended = 0;
-    }
-    if (!te.on && ch_post) te_next(t);
-    if (te.on) {
-        int l = btn_l ? btn_l() & 0xff : 0, r = btn_r ? btn_r() & 0xff : 0, n = (int)sizeof TE_SET - 1;
-        if (l && !te.l) { te.letter = (te.letter + n - 1) % n; te.input_at = t; }
-        if (r && !te.r) { te.letter = (te.letter + 1) % n; te.input_at = t; }
-        te.l = l; te.r = r;
-        if (__atomic_exchange_n(&te.enter, 0, __ATOMIC_SEQ_CST)) {
-            te.input_at = t;
-            char c = TE_SET[te.letter];
-            if (c == '<') { if (te.pos > 0) te.ini[--te.pos] = ' '; }
-            else { te.ini[te.pos++] = c; if (te.pos == 3) te_save("entered", t); }
+        ts_next_at = t + 15000L;
+        if (ch_game_ended && ch_mode && ch_mode->ts_places && !gt_open) {
+            ts_show_now(ch_mode, ts_lit, t);
+            ts_next_at = ts_show_until + ch_mode->ts_every * 1000L;
         }
-        if (te.on && t - te.input_at > 45000) te_save("no button for 45 s", t);
-        return;
+        ch_game_ended = 0; ts_lit = -1;
     }
     if (gt_open) { ts_show = NULL; return; }
     if (ts_show && t >= ts_show_until) { ts_next_at = t + ts_show->ts_every * 1000L; ts_show = NULL; ts_hl = -1; }
@@ -5924,7 +5984,7 @@ static void on_switch(int si)
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (!ts_swallow((b) * 8 + (k)) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
@@ -6557,7 +6617,7 @@ static void draw_menu(void)
     gx_end();
 }
 
-/* PAD-1992: a challenge's score table and its initials entry, in the mode's look: its picture, the panel
+/* PAD-1992: a challenge's score table in attract, in the mode's look: its picture, the panel
  * (score_table_at), its fonts and colors (the mode's own title and value ones unless it names others) */
 static void ts_commas(long long v, char *out, size_t n)
 {
@@ -6606,32 +6666,6 @@ static void draw_table(pm_t *m)
     }
     gx_end();
 }
-static void draw_entry(void)
-{
-    pm_t *m = te.m;
-    float x0, y0, bw, bh; void *ft, *fl; unsigned tc, lc;
-    if (!m || !ts_backdrop(m, &x0, &y0, &bw, &bh, &ft, &fl, &tc, &lc)) return;
-    char head[96], line[64], score[40];
-    ts_heading(m, head, sizeof head);
-    int np = gf_players ? gf_players() : 1;
-    if (np > 1) snprintf(line, sizeof line, "PLAYER %d - NEW HIGH SCORE", te.player);
-    else snprintf(line, sizeof line, "NEW HIGH SCORE");
-    ts_commas(te.score, score, sizeof score);
-    gx_text_box(ft, tc, x0 + bw * 0.05f, y0 + bh * 0.04f, bw * 0.9f, bh * 0.12f, head);
-    gx_text_box(fl, lc, x0 + bw * 0.05f, y0 + bh * 0.20f, bw * 0.9f, bh * 0.09f, line);
-    gx_text_box(fl, tc, x0 + bw * 0.05f, y0 + bh * 0.32f, bw * 0.9f, bh * 0.12f, score);
-    int lit = (now_ms() / 250) & 1;
-    for (int i = 0; i < 3; i++) {             /* the three letters; the one being picked lit, a bar under it */
-        float cw = bw * 0.16f, cx = x0 + bw / 2 + (i - 1) * cw * 1.25f - cw / 2, cy = y0 + bh * 0.52f, ch = bh * 0.20f;
-        char s[2] = { i < te.pos ? te.ini[i] : i == te.pos ? TE_SET[te.letter] : '_', 0 };
-        if (s[0] == ' ') s[0] = '_';
-        gx_text_box(fl, i == te.pos ? tc : lc, cx, cy, cw, ch, s);
-        if (i == te.pos && lit) gx.fill_rect(cx + cw * 0.1f, cy + ch * 1.04f, cx + cw * 0.9f, cy + ch * 1.10f, col(tc));
-    }
-    gx_text_box(fl, lc, x0 + bw * 0.05f, y0 + bh * 0.84f, bw * 0.9f, bh * 0.07f, "FLIPPERS PICK A LETTER - START ENTERS IT");
-    gx_end();
-}
-
 /* PAD-1512: a mode's progress board: each progress line's picture, lit when the player up has
  * played that start_all mode toward the next start, else its unlit picture (if it has one) */
 static void draw_progress(pm_t *m)
@@ -7437,7 +7471,6 @@ void al_flip_display(void)
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
         if (gt_open) draw_menu();
-        else if (te.on) draw_entry();             /* PAD-1992 */
         else if (ts_show) draw_table(ts_show);
         else if (!drew && gt_cover_until) gt_black();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */

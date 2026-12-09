@@ -450,6 +450,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         self._init_how()
         self.set(coop_on=False, coop_locked=False, coop_note="", coop_note_kind="", coop_shown=False,   # PAD-1017
                  coop_awards_ok=False,
+                 coop_style_ok=False,
                  coop_aw={"why": "", "note": "", "rows": [], "max_words": 27}, coop_awards_tip="",   # PAD-1028
                  coop_ch={"why": "", "note": "", "pick": False, "rows": [], "abilities": [], "preset": "",
                           "max_name": 27, "max": 16}, coop_chars_tip="",                      # PAD-1031
@@ -873,7 +874,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                 note += " In the service menu the operator can change: %s." % ", ".join(names[k] for k in rows)
         self.set(coop_shown=bool(project), coop_on=on, coop_locked=locked, coop_note=note,
                  coop_note_kind=kind,
-                 coop_awards_ok=on and kind != "err" and not a64,                               # PAD-1028/1326
+                 coop_awards_ok=on and kind != "err",                     # PAD-1028 (PAD-2002: Spike 3 too)
+                 coop_style_ok=on and kind != "err",                      # PAD-2002: Default Style, Spike 3 too
                  coop_awards_tip=self.COOP_AWARDS_TIP,
                  coop_chars_tip=self.COOP_CHARS_TIP,                                            # PAD-1031
                  coop_save_tip=self.COOP_SAVE_TIP, coop_load_tip=self.COOP_LOAD_TIP,            # PAD-1053

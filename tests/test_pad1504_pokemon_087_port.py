@@ -30,6 +30,7 @@ CHANGED = {
     "challenge_menu_frame_cursor_reg": 20, "challenge_menu_frame_caption_msg": 1915,
     "challenge_menu_frame_name_msg": 1916, "challenge_menu_caption": 1922, "challenge_on_flag": 18,
     "attract_count": 63,
+    "coop_ball_msg": 1256,   # PAD-2002: 0.87's "BALL %d" line (portcoop.message_lines_a64)
 }
 #: 0.82 kept the count and a copy of the last index; 0.87 keeps the last index alone
 GONE = {"comp_menu_frame_last_at", "challenge_menu_frame_last_at"}

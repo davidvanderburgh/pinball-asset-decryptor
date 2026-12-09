@@ -39,7 +39,9 @@ def test_offered_on_every_latest_title_without_its_own_coop():
     # PAD-1553: + Pokemon Pro 0.87 (Spike 3), refused like the LE
     # PAD-1293: + Transformers LE (Spike 3), refused; PAD-1326: + Fallout LE and Walking Dead Remastered LE (Spike 3:
     # their ports read the button) and Transformers LE (Spike 3, the same), offered
-    assert len(offered) == 41
+    # PAD-2002: + Pokemon Pro 0.87, Star Wars 2025 LE 0.96 and Pro 0.84 (Spike 3: their ports carry co-op now), offered;
+    # + Pokemon LE 0.87 (its own co-op sites, read off its program), offered
+    assert len(offered) == 45
     assert {SMo.title_key(p) for p in offered} >= {"godzilla_le-1.16", "james_bond_le-1.06", "jurassic_park_the_pin-1.05"}
     for p in own:
         assert CP.title_refusal(p) == CP.OWN % p.label
@@ -63,7 +65,7 @@ def test_the_plan_puts_coop_cfg_beside_the_runtime(tmp_path, monkeypatch):
     prof = MP.profile_for_card("godzilla", "1.16") if hasattr(MP, "profile_for_card") else None
     prof = prof or next(p for p in MP.profiles().values() if SMo.title_key(p) == "godzilla_le-1.16")
     monkeypatch.setattr(CP, "cfg_text", lambda elf, awards=None, characters=None, sites=(), values=None, setting=0,
-                        only=False: "coop on\nbutton 59\n")
+                        only=False, port=None: "coop on\nbutton 59\n")
     monkeypatch.setattr(MW, "find_port", lambda prof, elf: MP.port_path(prof))
     result = MW.plan(str(tmp_path), b"", b"", b"elf", str(tmp_path / "scratch"), modes_on=False,
                      coop=True, coop_prof=prof)

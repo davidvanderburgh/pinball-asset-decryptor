@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | left out | the player sites, a 64-bit message table, the menu row (the switch edges are there since PAD-1322) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1689,3 +1689,100 @@ shows: the song timing, the app's Spike 3 side and the family line above.
   left to the game (no steps of its own there), then MAIN followed request 66 (16 ms after it) and node 2 went blue
   at 127.0 s, red at 137.0, green at 146.5 and back to the game at 156.6 (`over (its steps are over) after 30003
   ms`). The strips take G, R, B per pixel.
+
+## Co-op and team games on the Spike 3 start menu (PAD-2002)
+
+PAD-1326 put co-op's core on four Spike 3 programs (a teammate joins with the right flipper button held and Start).
+PAD-2002 adds the rest of the eight library programs and the start menu's entries: holding both flipper buttons in
+attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 and 3 VS 1 on every one
+(Star Wars 2025 LE 0.96's menu has room for the first three: no 3 VS 1 there).
+
+- **The ports.** Pokemon LE 0.82, Pokemon Pro 0.87, Star Wars 2025 LE 0.96 and Pro 0.84 now carry their co-op lines
+  (`coop_player_change`, `coop_add_player`, `coop_player`, `coop_players`, `message_table`, `coop_ball_msg`), the
+  lines `portcoop.lines_a64` / `message_lines_a64` find in each program. Pokemon LE 0.87's port stays commented
+  (its card is not in the library).
+- **The menu hooks at 64-bit.** Two shapes, both now word-size clean (`pm_addr`, `FULL_REG_LAST`, `FULL_SP`):
+  - a builder (ELG, WDR: the `challenge_menu` / `challenge_menu_pick` sites): `team_menu_built` appends our entries
+    after the game's (16-byte entries, caption + 8-byte name), `team_menu_picked` reads the kind under the cursor;
+  - an index menu (Fallout, Pokemon LE / Pro, SW2025 LE / Pro, Transformers: `comp_menu_frame`): `team_menu_frame`.
+    New port values for it: `comp_menu_frame_list_reg` / `_count_reg` (the list or count in a register, not on the
+    stack), `comp_menu_frame_last_at` (the loop's own copy of the last index, Pokemon LE) and
+    `comp_menu_frame_moved` (the hook sits after the press has moved the cursor, so no buttons are read).
+  - the cursor is kept on the menu with ours on it: a game's own step wraps at its own count, so past the last of
+    ours it goes back to 0. SW2025 Pro 0.84's right step wraps after index 1 (Competition) whatever the count (site
+    0x1d1f1c compares the cursor with a constant 1; only its left step from 0 reads the live count at sp+0x9c), so
+    `comp_menu_frame_wrap_at 1` with `comp_menu_frame_buttons_reg 25` (bit 1 right) sends that wrap on to our first
+    entry instead.
+- **Rig proofs** (s3proof.sh `PROOF=teams`, muted, scratch runner in C:/tmp/PAD-2002):
+  - Fallout LE 0.82, TEAM PLAY 2 VS 2: "CO-OP PLAY and TEAM PLAY on the start menu as entries 9-12", the game began
+    as the menu's TEAM PLAY 2 VS 2, "4 players added at once (team 1: 2, team 2: 2)", turns alternated team 1 /
+    team 2 through ball 2, scores non-zero.
+  - Fallout LE 0.82, CO-OP PLAY: the second Start in ball 1 added teammate 2 ("ball 1, teammate 1 of 2 done - the
+    next teammate, the same ball", then "teammate 2 of 2 done - teammate 1, the next ball"), one team score.
+  - TEAM PLAY 2 VS 2, the same story on each (picked, "4 players added at once (team 1: 2, team 2: 2)", turns
+    alternating team 1 / team 2): Pokemon LE 0.82 (entries 3-6), Pokemon Pro 0.87 (stepped left), Star Wars 2025 LE
+    0.96 (entries 8-10: its menu has room for three of our four, so 3 VS 1 is left off there), Star Wars 2025 Pro
+    0.84 (entries 3-4, reached past its wrap after Competition), Transformers 0.96 (entries 6-9).
+  - Walking Dead Remastered LE 0.92 (the builder shape), TEAM PLAY 2 VS 2: "CO-OP PLAY and the team games on the
+    start menu as entries 3-6 (Standard's caption)", picked, "4 players added at once (team 1: 2, team 2: 2)", turns
+    alternating through ball 2, scores non-zero.
+  - Fallout LE 0.82, TEAM PLAY 3 VS 1: picked four steps past CO-OP PLAY, "4 players added at once (team 1: 3, team
+    2: 1)", team 2's one player taking every other turn ("team 1 player 3 done - the other team: team 2 player 2").
+  - Star Wars ELG 1.10 (the builder shape), TEAM PLAY 2 VS 2: "CO-OP PLAY and the team games on the start menu as
+    entries 3-6 (Standard's caption)", picked, "4 players added at once (team 1: 2, team 2: 2)", turns alternating
+    team 1 / team 2 through ball 2, scores non-zero.
+- **Rig notes.** `MENU_SEEN` must match "as entries" (the log says entries, plural). A title whose env sets
+  `AFTER_START_SWS` (Fallout's ACTION BUTTON, its character select) needs that press after each extra Start too:
+  play.sh's teams case now does it. Let the attract run ~110 s (`ATTRACT_WAIT`) before the chord on a busy rig, or
+  the menu does not open. ELG's and WDR's menus close when both buttons let go at once (play.sh `FLIP_HOLDS="2500|1500"` lets the
+  right one go a second first); Pokemon Pro's cursor steps left at
+  once after the chord. Star Wars ELG's fresh slot boots to its GAME SETUP screen (PAD-1804), where the flipper
+  buttons set the volume and no menu opens: play.sh's `SETUP_HOLD_MS=6000` holds Start before any credit to leave it.
+
+### Awards and characters on Spike 3 (PAD-2002, round 2)
+
+- **Awards.** `coop_play.award_choices` reads a 64-bit program with `mode_records.audit_ids_a64` (only where the port
+  carries `site audit_add`: all eight do) and `champions_a64(prog, port)` (72-byte descriptors, getter +8, titles +48).
+  `cfg_text` writes the `award` lines for Spike 3 as for Spike 2; the project's award cache is version 2. The runtime's
+  `coop_audit_seen` compares the audit id and adds the amount at 32 bits (`(unsigned)r[0]`, `(unsigned)r[1]`): on
+  64-bit the registers' upper halves are not the id's.
+- **Characters.** `character_lines` with the port's sites and the 64-bit adjustment table (`AdjustmentTable(...,
+  wide_ok=True)`): the general powers a Spike 3 port allows - LONGER BALL SAVE (`adj:<id>x200`), the save after an added
+  ball, ACTION BUTTON BALL SAVE (`save:10`) and ADD A BALL (`addball:1`, through `multiball_serve`). The other powers
+  need port spots measured only on Spike 2 titles. No screens: each player picks on the game's top line ("PLAYER n
+  PICK: NAME"); with no Action button (ELG) the one shown is taken when the pick time ends.
+- **The CO-OP PLAY row.** Spike 3's row is Off / On, and its coop.cfg had no `switch`, so the runtime read On (1) as
+  PAD-1073's Classic: the picks with no powers. `cfg_text` now writes `switch` for Spike 3 too: On plays as a card with
+  no row. Start on the start menu's CO-OP with no style chosen takes the card's Default Style (the coop.cfg `style`
+  line the Play options write; ENHANCED = characters with powers).
+- **The award count line.** `coop_audit_seen` says "co-op award: NAME counts for teammate n (audit id +k)" the first
+  time an audit award counts for a teammate in a game, so a rig run shows the audits arriving, not only the end tally.
+- **Rig proof** (C:/tmp/PAD-2002 run3.sh, `style enhanced`, DRAINS=16, Action pressed twice 5 s before each drain):
+  - Fallout LE 0.82: CO-OP ENHANCED by default; teammate 1 SAVER ("the game reads adjustment 92: 15 (its own 8)",
+    15 s save), teammate 2 GUARD (three "GUARD's Action button ball save (10 s)"); turns alternate to ball 3, game
+    over, MOST POINTS and LONGEST BALL awarded, "2 awards on the attract mode's champion pages".
+  - Pokemon LE 0.82: the same picks (adjustment 93: 10, its own 5), GUARD's saves, and the audit awards count during
+    play (MOST RAMPS audit 245, MOST MODES STARTED audits 158/162) - at game over MOST MODES STARTED - PLAYER 2 (1:2 2:5).
+  - The other six, each to game over with the awards given: Star Wars 2025 LE (adjustment 91: 15, its own 12) and
+    Pro (89: 15, its own 12); Pokemon Pro 0.87 (92: 10, its own 5; MOST RAMPS audit 248 and MOST MODES STARTED
+    audits 160/164 counted per teammate); Transformers LE 0.96 (92: 15, its own 12); Walking Dead Remastered LE
+    (93: 10, its own 5). GUARD's Action save went off on every one of teammate 2's balls.
+  - Walking Dead and Star Wars ELG have no style step on the start menu: CO-OP opens the after-start chooser, which
+    now starts on the card's Default Style ("the chooser starts on ENHANCED (the card's default style)"; Walking
+    Dead's Action takes it, ELG's time does). ELG has no Action button, so its teammates pick at their first ball by
+    launching (three teammates: SAVER - adjustment 94: 15, its own 8 - GUARD and LOADER, the last two with no power).
+  - MOST BALL SAVES stayed 0 in these runs: every save was GUARD's (the drains came after the game's own save ran
+    out), and the game does not count a save PAD starts as AUD_TOTAL_BALLS_SAVED.
+  - Star Wars 2025 LE and Walking Dead / ELG close the start menu when both flippers are let go at once; the walk lets
+    the right one go first (FLIP_HOLDS).
+  - Pokemon LE 0.87 (its card left the library; the stored card, `CARD=/mnt/wsl/cards/spike3/cards/pokemon_le-0_87_0_spike3-aa6f54dd38`):
+    its co-op sites were read off its own program by `portcoop.lines_a64` (which gives 0.82's port lines back exactly
+    on 0.82's program) and `message_lines_a64` (BALL %d at 1256, as Pokemon Pro 0.87). Its coop.cfg, made the Write's
+    way, has its own audit ids and SAVER on adjustment 92. On the rig: CO-OP PLAY on the start menu (entries 3-6),
+    CO-OP ENHANCED, SAVER ("adjustment 92: 10 (its own 5)"), GUARD's Action saves, MOST RAMPS (audit 249) and MOST
+    MODES STARTED (160/164) counted per teammate, game over and the awards.
+  - After the merge with PAD-2003's handicaps, Pokemon Pro 0.87 with coop.cfg and handicap.cfg: each teammate's
+    character and handicap pick at their first ball, turns through ball 3, GUARD's saves, game over with the awards,
+    and "handicap: the game is over" - the two go together on a port whose co-op sites PAD-2002 carries.
+- **The app.** The Play options' Awards... and Characters... are live for a Spike 3 game; the Write's lines list the
+  awards and characters; `A64_LEFT_OUT` names only the picture cards and the videos.

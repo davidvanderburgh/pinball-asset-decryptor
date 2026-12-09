@@ -168,8 +168,9 @@ function RowsCard({ s }) {
   const ctl = {
     alt_avail: html`<${Select} sm value=${s.coop_alt_avail || "all"} options=${s.coop_alt_avail_opts} disabled=${!usable}
       title=${off || h.avail} onChange=${(v) => call("modes.set_coop_alt_default", "avail", v)} />`,
-    alt_style: html`<${Select} sm value=${s.coop_style || "normal"} options=${styleOpts} disabled=${!usable}
-      title=${off || "The style a game plays when the player does not choose one."} onChange=${(v) => call("modes.set_coop_style", v)} />`,
+    // PAD-2002: a Spike 3 game has no grid or rows, but its card takes the default style
+    alt_style: html`<${Select} sm value=${s.coop_style || "normal"} options=${styleOpts} disabled=${!usable && !s.coop_style_ok}
+      title=${(!s.coop_style_ok && off) || "The style a game plays when the player does not choose one."} onChange=${(v) => call("modes.set_coop_style", v)} />`,
     alt_pick: html`<${Select} sm value=${s.coop_alt_pick || "player"} options=${s.coop_alt_pick_opts} disabled=${!usable}
       title=${off || h.pick} onChange=${(v) => call("modes.set_coop_alt_default", "pick", v)} />`,
   };
@@ -179,7 +180,7 @@ function RowsCard({ s }) {
     <p class="po-does">Each row is ticked on the Service menu tab. A ticked row lets the operator change it at the machine,
       starting on the value set here. Not ticked: Modes Available is All, Style Selection is Player choice, and Default
       Style is the value set here.</p>
-    <div class=${cx("po-rows", !usable && "greyed")}>
+    <div class=${cx("po-rows", !usable && !s.coop_style_ok && "greyed")}>
       ${ROWS.map(([k, name]) => html`
         <span class="lbl" key=${k + "l"}>${name}</span>
         <span key=${k + "c"}>${ctl[k]}</span>

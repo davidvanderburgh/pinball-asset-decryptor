@@ -318,15 +318,14 @@ lamp 988          0              PIKACHU SPOT  # lamp 374, I/O group 8 index 84,
 
 # PAD-1326: co-op play - the framework's player change, add player and player bytes, read off the program by
 # portcoop.lines_a64 (the same shapes as Star Wars ELG 1.10's paired lines; the ball is the byte after the player's)
-# not carried yet: the port names no switch_edge, so a teammate's held button cannot be read
-# site coop_player_change 0x007a2830 0xf0014ee2 0xf9462042
-# site coop_add_player  0x007a23f0 0xa9be53f3 0x52800a00
-# PAD-2003: the player byte (cur_player; the ball is the next byte) is carried for the handicaps, which read it
+site coop_player_change 0x007a2830 0xf0014ee2 0xf9462042
+site coop_add_player  0x007a23f0 0xa9be53f3 0x52800a00
+# the player byte (cur_player; the ball is the next byte), which the handicaps read too (PAD-2003)
 data coop_player            0x031a0bc0
-# data coop_players           0x032f4ba0
+data coop_players           0x032f4ba0
 # the message table and its "BALL %d" line (portcoop.message_lines_a64), the line that says whose turn it is
-# data message_table          0x031c8828
-# value coop_ball_msg          1252
+# (the table is declared with the messages below)
+value coop_ball_msg          1252
 
 # ---- PAD-1327 (emulator-proven 2026-11-16: entry on the menu, picked, game 1 played as Competition): the start menu (CHOOSE YOUR MODE OF PLAY), a menu of game-mode table indices read off this program's
 # own menu function 0x4cb3f0; the frame point `ldr w24, [x0, w21, sxtw #2]`: the index under the cursor once the press has moved it (w21), the list sp+0xd8 (room for 12: 0x108 is the next object), the count at sp+136 and the loop's copy of the last index at sp+140.

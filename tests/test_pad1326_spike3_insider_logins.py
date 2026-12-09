@@ -199,7 +199,8 @@ def test_every_spike3_program_names_its_flipper_buttons(key):
 def test_a_spike3_coop_cfg_is_the_core_lines():
     b = _library_program("star_wars_elg")
     assert CP.cfg_text(b, awards={"x": True}, setting=0x70afd8, only=True).splitlines() == [
-        "coop on", "button 49", "setting 0x0070afd8", "only", "users 0x00710c20 0x190 0x198"]
+        "coop on", "button 49", "setting 0x0070afd8", "switch", "only", "users 0x00710c20 0x190 0x198",
+        "award score - MOST POINTS", "award time - LONGEST BALL (SEC)"]     # PAD-2002: the row's switch, the awards
 
 
 def test_the_coop_play_row_grows_into_the_elg_program():
@@ -271,8 +272,8 @@ def test_a_spike3_coop_plan_says_what_it_is(tmp_path):
 
 # ---- the player sites on every Spike 3 port ------------------------------------------------------------------------
 
-PORTS = {"fallout_le": ("fallout_le-0.82", True), "pokemon_le": ("pokemon_le-0.82", False),
-         "star_wars_2025_le": ("star_wars_2025_le-0.96", False), "star_wars_2025_pro": ("star_wars_2025_pro-0.84", False),
+PORTS = {"fallout_le": ("fallout_le-0.82", True), "pokemon_le": ("pokemon_le-0.82", True),          # PAD-2002: carried
+         "star_wars_2025_le": ("star_wars_2025_le-0.96", True), "star_wars_2025_pro": ("star_wars_2025_pro-0.84", True),
          "star_wars_elg": ("star_wars_elg-1.10", True), "walking_dead_remastered_le": ("walking_dead_remastered_le-0.92", True),
          "transformers_mtmte_le": ("transformers_mtmte_le-0.96", True)}
 
@@ -319,8 +320,10 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     from pinball_decryptor.plugins.stern import mode_project as MP
     profs = {k: p for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64"}
     on = sorted(k for k, p in profs.items() if not CP.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
-                  "walking_dead_remastered_le_0_92_spike3"]
+    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
+                  "pokemon_pro_0_87_spike3",
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
+                  "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
     for k, p in profs.items():
         if k not in on:
             assert CP.title_refusal(p) == CP.NO_PORT % p.label
@@ -373,8 +376,8 @@ def test_a_spike3_handicap_cfg():
 def test_handicaps_go_on_the_titles_that_take_coop():
     from pinball_decryptor.plugins.stern import handicap as HC, mode_project as MP, spike3_modes as S3M
     on = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64" and not HC.title_refusal(p))
-    # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (their co-op sites
-    # stay comments: no add player found), so the handicaps go on every latest Spike 3 build whose port is proven
+    # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (PAD-2002 carries
+    # their co-op sites too), so the handicaps go on every latest Spike 3 build whose port is proven
     assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
                   "pokemon_pro_0_87_spike3", "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
                   "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
@@ -390,7 +393,7 @@ def test_the_handicaps_player_byte_is_the_ports_own_player():
                 "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3"):
         port = MP.read_port(MP.port_path(MP.profiles()[key]))
         assert port["data"]["coop_player"] == port["data"]["cur_player"], key
-        assert "coop_player_change" not in port["site"] and "coop_add_player" not in port["site"], key
+        assert "coop_player_change" in port["site"] and "coop_add_player" in port["site"], key   # PAD-2002
 
 
 def test_coop_play_and_handicap_rows_grow_together():

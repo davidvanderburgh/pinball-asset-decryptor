@@ -52,7 +52,7 @@ def test_the_card_says_switch_and_styles_rows(tmp_path):
     src = inspect.getsource(MW.coop_into)
     assert "text += CP.place_line(project, game_elf)" in src and "text += CP.rows_text(rows)" in src
     assert 'if place == "alt":' not in src
-    assert '+ ("switch\\n" if setting and not wide else "")' in inspect.getsource(CP.cfg_text)
+    assert '+ ("switch\\n" if setting else "")' in inspect.getsource(CP.cfg_text)   # PAD-2002: Spike 3's too
 
 
 def test_the_runtime_reads_styles_alt_only():
@@ -78,7 +78,7 @@ def test_only_checks_in_front_of_the_chooser():
     held = R._lift(src, "static void coop_style_held(void)\n{")
     assert held.index("if (coop_regular_only())") < held.index("if (!d || coop_row_styles()) return;")
     team = R._lift(src, "static void team_menu_frame(pm_reg *r)\n{")
-    assert team.index("if (!nk && coop_alt_off()) sty_alt_off_tidy();") < team.index("if (creg > 12 || breg > 12")
+    assert team.index("if (!nk && coop_alt_off()) sty_alt_off_tidy();") < team.index("creg > FULL_REG_LAST || breg > FULL_REG_LAST")
     kinds = R._lift(src, "static unsigned team_menu_kinds(unsigned *kinds)\n{")
     assert kinds.index("if (coop.teams_always && coop_alt_off()) return 0;") < kinds.index("if (coop.teams_always) {")
 

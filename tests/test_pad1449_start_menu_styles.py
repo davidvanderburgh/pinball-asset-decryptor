@@ -164,7 +164,7 @@ def test_round4_the_menu_asks_on_action_and_the_game_start_never_waits():
     assert "sty_menu_edge(id, (level & 1u) == closed);" in R._lift(
         src, "static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)\n{")
     frame = R._lift(src, "static void team_menu_frame(pm_reg *r)\n{")
-    assert frame.index("sty_menu_walk(&r[breg], 4u, 2u);") < frame.index("c = challenge_frame_keeps(") \
+    assert frame.index("sty_menu_walk(buttons, 4u, 2u);") < frame.index("c = moved || challenge_frame_keeps(") \
         < frame.index(": comp_frame_cursor(") < frame.index("sty_menu_frame(c, ")   # PAD-1715: a challenge step keeps it
     walk = R._lift(src, "static void sty_menu_walk(pm_reg *buttons, unsigned lbit, unsigned rbit)")
     assert "STY_MENU_GONE_MS) {" in walk and 'sty_menu_reset("the menu is up again");' in walk \
@@ -470,7 +470,7 @@ int main(void)
     read = R._lift(src, "static void sty_overlay_read(void)")
     assert "smn.open && !smn.act" in read
     hook = R._lift(src, "static void team_menu_frame(pm_reg *r)")
-    assert hook.index("sty_overlay_read();") < hook.index("sty_menu_walk(&r[breg]")
+    assert hook.index("sty_overlay_read();") < hook.index("sty_menu_walk(buttons")
 
 
 def test_round8_a_start_that_begins_no_game_leaves_the_mode_list_its_step(tmp_path):

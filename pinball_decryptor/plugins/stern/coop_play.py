@@ -147,17 +147,19 @@ CLASSIC_HOW = ("1 (Classic) plays co-op and the team games with no special abili
                "character, but none of them has its ability; 2 (Enhanced) plays them with the abilities")
 
 
-#: PAD-1326: a Spike 3 card's co-op. The 64-bit runtime cannot add to the game's start menu yet (the menu's frame hook is
-#: 32-bit only), and the characters, their abilities, the awards and the team games' menu entries read 32-bit code: a
-#: teammate joins with the right flipper button held, and CO-OP PLAY is Off / On (the runtime reads 1 as Classic: a
-#: game with no characters plays the same either way)
+#: PAD-1326: a Spike 3 card's co-op. PAD-2002: the start menu's CO-OP PLAY and TEAM PLAY entries are on it too (the
+#: runtime's team-menu hooks read 64-bit frames and registers), and the awards and characters (the general powers
+#: its port allows, picked on the game's top line). CO-OP PLAY is Off / On, written ``switch`` as Spike 2's row
 MENU_VALUES_A64 = 2
-MENU_HELP_A64 = "0 Off. 1 On: hold right flipper, press Start. Insider off"
-HOW_A64 = ("hold the right flipper button and press Start to add a teammate, up to four (2-4 players share one game, "
-           "taking turns, one score for the team); a plain Start adds a competing player as always")
+MENU_HELP_A64 = "0 Off. 1 On: co-op and team games on start menu. Insider off"
+HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offers CO-OP PLAY and TEAM PLAY 2 VS 2, "
+           "2 VS 1 and 3 VS 1. In CO-OP PLAY, 2-4 players take turns on one game and share one score, and each Start "
+           "in the first ball adds a teammate. In any game, holding the right flipper button while pressing Start adds "
+           "a teammate. With the Default Style set to Enhanced, each teammate picks a character at their first ball")
 #: what a Spike 3 card's co-op leaves out, said once on the Write
-A64_LEFT_OUT = ("on a Spike 3 game the start menu's CO-OP PLAY and TEAM PLAY entries, the characters and their "
-                "abilities, the end-of-game awards and the co-op videos are not added yet")
+A64_LEFT_OUT = ("on a Spike 3 game each player picks a character on the game's top line, with no picture cards. "
+                "A character gives a longer ball save, an Action button ball save or an added ball. "
+                "The co-op videos are not added yet")
 
 
 class CoopError(ValueError):
@@ -584,7 +586,7 @@ def project_title(project, probe=False):
     return _pt(project, probe=probe)
 
 
-def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, setting=0, only=False):
+def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, setting=0, only=False, port=None):
     """``coop.cfg`` for the card whose game program is *game_elf* (bytes): co-op on, the right flipper button,
     (round 2) *setting*, the CO-OP PLAY row's live value, when the service menu switches it; *only* when the card
     carries no modes (then the Insider Connected gate holds back only while CO-OP PLAY says On; PAD-1443: with no
@@ -598,15 +600,18 @@ def cfg_text(game_elf, awards=None, characters=None, sites=(), values=None, sett
         raise CoopError(NO_BUTTON)
     wide = is_wide(bytes(game_elf[:0x40]))
     head = ("coop on\nbutton %d\n" % buttons[1] + ("setting 0x%08x\n" % setting if setting else "")
-            # Simon: the Spike 2 row is Off / On (MENU_VALUES): On plays as a card with no row, the gate per game
-            + ("switch\n" if setting and not wide else "")
+            # Simon: the row is Off / On (MENU_VALUES): On plays as a card with no row, the gate per game. PAD-2002:
+            # Spike 3's too - without it the runtime reads its On (1) as Classic, the characters with no powers
+            + ("switch\n" if setting else "")
             + ("only\n" if only else "")                 # PAD-1443: no setting - the gate holds per game
             + "".join(line + "\n" for line in insider_lines(game_elf)))
     if wide:
-        # PAD-1326: a Spike 3 program - co-op and the team games with the logins swapped; the awards and the
-        # characters read 32-bit code, so they stay off (A64_LEFT_OUT says so on the Write). The setting is the
-        # program's own address: the runtime adds the PIE's load address.
-        return head
+        # PAD-1326: a Spike 3 program - co-op and the team games with the logins swapped. PAD-2002: the awards, read
+        # with the *port*, and the characters with the powers its port and adjustment table allow (picked on the
+        # game's own message line where the title shows no screens of ours). The setting is the program's own
+        # address: the runtime adds the PIE's load address.
+        return (head + "".join(line + "\n" for line in award_lines(game_elf, awards, port))
+                + "".join(line + "\n" for line in character_lines(game_elf, characters, sites, values)))
     return (head
             + "".join(line + "\n" for line in award_lines(game_elf, awards))
             + "".join(line + "\n" for line in character_lines(game_elf, characters, sites, values)))
@@ -919,22 +924,32 @@ def _champions(game_elf):
     return out
 
 
-def award_choices(game_elf):
+def award_choices(game_elf, port=None):
     """Every award the card's game program can count, in the order the Modes tab lists them:
     ``[{"key", "words", "on", "counts", "kind", "ids"}]`` (``on``: ticked by default; ``kind``: score, time, audit,
-    champion; ``ids``: the audit ids or the champion category, for coop.cfg)."""
+    champion; ``ids``: the audit ids or the champion category, for coop.cfg). PAD-2002: a 64-bit Spike 3 program's
+    audits and champion categories are read with its *port* (its audit add and category table), as a mode's records
+    read them (mode_records.count_choices)."""
     from . import stock_scan as S
     from .mode_framework import audit_add
     from .portchallenge import Elf
     out = [{"key": k, "words": w, "on": on, "counts": c, "kind": k, "ids": []} for k, w, on, c in OWN_AWARDS]
-    ids = _audit_ids(S.Program(game_elf)) if audit_add(Elf(game_elf)) else {}
+    if bytes(game_elf[:5]) == b"\x7fELF\x02":
+        from . import mode_records as MR
+        from . import spike3_requests as S3R
+        prog = S3R.Program(bytes(game_elf))
+        ids = MR.audit_ids_a64(prog) if "audit_add" in (port or {}).get("site", {}) else {}
+        champs = MR.champions_a64(prog, port)
+    else:
+        ids = _audit_ids(S.Program(game_elf)) if audit_add(Elf(game_elf)) else {}
+        champs = _champions(game_elf)
     for key, words, on, counts, test in AUDIT_AWARDS:
         got = (_mode_audits(ids, key == "modes_won") if test is None
                else [i for n, i in sorted(ids.items(), key=lambda kv: kv[1]) if test(n)])
         if got:
             out.append({"key": "audit:" + key, "words": words, "on": on, "counts": counts, "kind": "audit",
                         "ids": got})
-    for cat, name in _champions(game_elf):
+    for cat, name in champs:
         out.append({"key": "champion:" + name, "words": short_words(name), "on": False,
                     "counts": "the game's own %s count" % name.title(), "kind": "champion", "ids": [cat]})
     return out
@@ -992,17 +1007,17 @@ def short_words(name):
     return name[:MAX_WORDS]
 
 
-def awards(game_elf, chosen=None):
+def awards(game_elf, chosen=None, port=None):
     """:func:`award_choices` with the project's *chosen* (:func:`load_awards`) applied: each one's ``on`` and
     ``words`` (and ``stock_words``, the game's default)."""
-    return _apply(award_choices(game_elf), chosen)
+    return _apply(award_choices(game_elf, port), chosen)
 
 
-def award_lines(game_elf, chosen=None):
+def award_lines(game_elf, chosen=None, port=None):
     """coop.cfg's ``award`` lines: ``award <kind> <ids, or -> <words>`` for each award ticked, up to
     :data:`MAX_AWARDS`."""
     out = []
-    for a in awards(game_elf, chosen):
+    for a in awards(game_elf, chosen, port):
         if a["on"] and a["words"]:
             out.append("award %s %s %s" % (a["kind"], ",".join(str(i) for i in a["ids"][:MAX_IDS]) or "-", a["words"]))
     return out[:MAX_AWARDS]
@@ -1031,18 +1046,18 @@ def project_awards(project):
     try:
         with open(cache, encoding="utf-8") as f:
             raw = json.load(f)
-        if raw.get("key") == key and raw.get("v") == 1:
+        if raw.get("key") == key and raw.get("v") == 2:          # PAD-2002: 2, Spike 3 awards
             choices = raw["choices"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
     if choices is None:
         try:
-            choices = award_choices(TR.game_program(card)[2])
+            choices = award_choices(TR.game_program(card)[2], port_of(project_title(project)))
         except Exception as e:                          # noqa: BLE001 - an unreadable card: say so
             return "The game program could not be read from the card: %s" % e, []
         try:
             with open(cache, "w", encoding="utf-8") as f:
-                json.dump({"v": 1, "key": key, "choices": choices}, f)
+                json.dump({"v": 2, "key": key, "choices": choices}, f)
         except OSError:
             pass
     return "", _apply(choices, load_awards(project))
@@ -1448,7 +1463,7 @@ def timed_plunger(game_elf):
     after it came, cutting the pick short."""
     from .adjustments import AdjustmentTable
     try:
-        return AdjustmentTable(game_elf).by_name.get("AD_TIMED_PLUNGER")
+        return AdjustmentTable(bytes(game_elf), wide_ok=True).by_name.get("AD_TIMED_PLUNGER")
     except Exception:                                   # noqa: BLE001 - a program the table cannot be read off
         return None
 
@@ -1477,7 +1492,7 @@ def abilities(game_elf, label="This game", sites=(), values=None):
     values = dict(values or {})
     from .adjustments import AdjustmentTable
     try:
-        table = AdjustmentTable(bytes(game_elf))
+        table = AdjustmentTable(bytes(game_elf), wide_ok=True)      # PAD-2002: a Spike 3 program too
     except (ValueError, struct.error, IndexError):
         table = None
     action = action_button(game_elf)
@@ -1499,7 +1514,7 @@ def powers(game_elf, label="This game", sites=(), values=None, table=None, actio
     if table is None:
         from .adjustments import AdjustmentTable
         try:
-            table = AdjustmentTable(bytes(game_elf))
+            table = AdjustmentTable(bytes(game_elf), wide_ok=True)      # PAD-2002: a Spike 3 program too
         except (ValueError, struct.error, IndexError):
             table = None
     if action is None:
@@ -1985,6 +2000,17 @@ def port_values(prof):
         return {}
     try:
         return dict(MP.read_port(MP.port_path(prof)).get("value", {}))
+    except (OSError, MP.ModeProjectError):
+        return {}
+
+
+def port_of(prof):
+    """PAD-2002: *prof*'s whole port (``{}`` when it has none)."""
+    from . import mode_project as MP
+    if prof is None:
+        return {}
+    try:
+        return MP.read_port(MP.port_path(prof))
     except (OSError, MP.ModeProjectError):
         return {}
 

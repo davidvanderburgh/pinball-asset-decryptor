@@ -22895,7 +22895,8 @@ static void coop_awards_begin(void)
     coop_turn_ms = pm_ms();
 }
 
-/* the game counts an audit (id r0, amount r1): the teammate up's */
+/* the game counts an audit (id r0, amount r1): the teammate up's. PAD-2002: on Spike 3 both are 32-bit (w0, w1), so
+ * a register's high half is not theirs */
 static void coop_audit_seen(pm_reg *r)
 {
     int i;
@@ -22904,7 +22905,12 @@ static void coop_audit_seen(pm_reg *r)
     for (i = 0; i < coop_aw_n; i++)
         if (coop_aw[i].kind == COOP_AW_AUDIT)
             for (k = 0; k < coop_aw[i].n_ids; k++)
-                if (coop_aw[i].ids[k] == r[0]) coop_aw[i].got[coop.turn - 1] += r[1];
+                if (coop_aw[i].ids[k] == (unsigned)r[0]) {
+                    if (!coop_aw[i].got[coop.turn - 1] && (unsigned)r[1])   /* PAD-2002: once a game per teammate */
+                        say("co-op award: %s counts for teammate %u (audit %u +%u)", coop_aw[i].words, coop.turn,
+                            (unsigned)r[0], (unsigned)r[1]);
+                    coop_aw[i].got[coop.turn - 1] += (unsigned)r[1];
+                }
 }
 
 /* who has the most of n teammates' counts: "PLAYER 2", "PLAYERS 1+3", "ALL PLAYERS" (every one tied) in who (24
@@ -23973,10 +23979,14 @@ static void sty_say(void)
     coop_ball_held = ball_line_borrow(COOP_MSG_ID, words);
 }
 
+static int sty_default_for(unsigned kind, unsigned dflt);   /* below */
+
 static void sty_open(unsigned kind)
 {
     sty.kind = kind;
-    sty.at = 0;
+    /* PAD-2002: the chooser starts on the card's default style (the Play options' Default Style), so a player who
+     * lets the time run out plays it - not NORMAL whatever the card says */
+    sty.at = sty.preset >= 1 && sty.preset <= 3 ? 0 : sty_default_for(kind, coop_card_style()) - 1;
     sty.at = sty_grid_skip(kind, sty.at, 1);                  /* Nathan: the first style the grid allows */
     sty.phase = 0;
     sty.walk = sty.take = 0;
@@ -23990,6 +24000,8 @@ static void sty_open(unsigned kind)
     else
         say("styles: %s from the start menu - NORMAL, CHARACTERS or ENHANCED first (the flippers walk, %s); ball 1 waits",
             sty_label(kind), coop_action ? "Action takes one" : "the one shown is taken after 20 s");
+    if (!(sty.preset >= 1 && sty.preset <= 3) && sty.at)
+        say("styles: the chooser starts on %s (the card's default style)", STY_NAMES[sty.at]);
 }
 
 /* PAD-1449: the chooser may come up now: no start film of the game's up (or seen go down 0.5 s ago; none seen 2 s after
@@ -31844,14 +31856,15 @@ static unsigned team_kind_of(unsigned kind)
     return kind > TEAM_KIND && kind <= TEAM_KIND + TEAM_KIND_LAST ? kind - TEAM_KIND : 0u;
 }
 
-/* the kind (1-5) of the entry at ent when it is ours, else 0 */
+/* the kind (1-5) of the entry at ent when it is ours, else 0 (PAD-2002: the name a whole pointer, 8 bytes on Spike 3) */
 static unsigned team_entry_at(const unsigned char *ent, unsigned kat, unsigned nat)
 {
-    unsigned name = *(const unsigned *)(ent + nat), kind = *(const unsigned *)(ent + kat);
+    pm_addr name = *(const pm_addr *)(ent + nat);
+    unsigned kind = *(const unsigned *)(ent + kat);
     if (team_kind_of(kind)) return team_kind_of(kind);
-    return name == (unsigned)(unsigned long)team_name_2v2 ? 4u : name == (unsigned)(unsigned long)team_name_2v1 ? 3u
-        : name == (unsigned)(unsigned long)team_name_coop ? 1u : name == (unsigned)(unsigned long)team_name_std ? 2u
-        : name == (unsigned)(unsigned long)team_name_3v1 ? 5u : name == (unsigned)(unsigned long)team_name_ecoop ? 6u
+    return name == (pm_addr)(unsigned long)team_name_2v2 ? 4u : name == (pm_addr)(unsigned long)team_name_2v1 ? 3u
+        : name == (pm_addr)(unsigned long)team_name_coop ? 1u : name == (pm_addr)(unsigned long)team_name_std ? 2u
+        : name == (pm_addr)(unsigned long)team_name_3v1 ? 5u : name == (pm_addr)(unsigned long)team_name_ecoop ? 6u
         : 0u;
 }
 
@@ -31913,18 +31926,22 @@ static void sty_menu_own(unsigned own)
             : "challenge", own ? "picked" : "no longer picked");
 }
 
+/* PAD-2002: the menu's sp and count as Prolonged Competition's (menu_count_of: a register of hook_full's, r4-r12 on
+ * Spike 2 and x19-x28 on Spike 3, or the frame), the entry's name a whole pointer (Star Wars ELG / Walking Dead's
+ * Spike 3 lists of 24-byte entries) */
 static void team_menu_built(pm_reg *r)
 {
-    long creg = pm_port_value("challenge_menu_count_reg", -1);
-    unsigned char *fsp = (unsigned char *)(r + (creg >= 0 ? 14 : 6));   /* the menu function's sp */
-    unsigned *count = creg >= 0 && creg <= 12 ? (unsigned *)&r[creg] : (unsigned *)(fsp + pm_port_value("challenge_menu_count_at", 0));
+    unsigned char *fsp;
+    unsigned *count = menu_count_of(r, &fsp);
     unsigned char *list = fsp + pm_port_value("challenge_menu_list_at", 0);
     unsigned cap = (unsigned)pm_port_value("challenge_menu_cap", 0), es = (unsigned)pm_port_value("challenge_menu_entry", 12);
     unsigned kat = MENU_KIND_AT, cat = MENU_CAPTION_AT, nat = MENU_NAME_AT;
-    unsigned i, j, k, n0 = *count, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds);
+    unsigned i, j, k, n0, tmpl = 0, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds);
     static int room_said, said;
-    if (!nk) return;                                       /* the row says Off: no entry */
-    if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es || nat + 4 > es || cat + 2 > es)
+    if (!nk || !count) return;                             /* the row says Off: no entry */
+    n0 = *count;
+    if (n0 > cap || !n0 || (es != 12 && es != 16 && es != 20 && es != 24) || kat + 4 > es
+        || nat + sizeof(pm_addr) > es || cat + 2 > es || (sizeof(pm_addr) == 8 && (nat & 7)))
         return;
     for (i = 0; i < n0; i++) {
         if (team_entry_at(list + es * i, kat, nat)) return;   /* an every-frame site: there already */
@@ -31934,7 +31951,7 @@ static void team_menu_built(pm_reg *r)
         i = n0 + j;
         for (k = 0; k < es; k++) list[es * i + k] = list[es * tmpl + k];   /* Standard's entry: its caption, its words */
         *(unsigned *)(list + es * i + kat) = TEAM_KIND + kinds[j];
-        *(unsigned *)(list + es * i + nat) = (unsigned)(unsigned long)team_kind_name(kinds[j]);
+        *(pm_addr *)(list + es * i + nat) = (pm_addr)(unsigned long)team_kind_name(kinds[j]);
     }
     if (j < nk && !room_said++)
         say("teams: room for %u of our %u entries on the start menu - the game's menu holds %u", j, nk, cap);
@@ -31948,20 +31965,23 @@ static void team_menu_built(pm_reg *r)
 static void team_menu_picked(pm_reg *r)
 {
     long back = pm_port_value("challenge_menu_pick_back", 0);
+    /* PAD-2002: the register the kind under the cursor is in at the pick, as comp_menu_picked's (r3 on Spike 2; Star
+     * Wars ELG's Spike 3: w1) */
+    long kreg = pm_port_value("challenge_menu_pick_reg", 3);
     unsigned char *e8 = back > 0 ? (unsigned char *)(unsigned long)(r[3] - (unsigned)back) - MENU_KIND_AT : 0;
     int was = tm.pending;          /* the game runs this on every frame of the menu: say only a change */
-    unsigned was_kind = tm.kind,
-        k = back > 0 ? team_entry_at(e8, MENU_KIND_AT, MENU_NAME_AT)
-            : team_kind_of(r[3]);
+    unsigned was_kind = tm.kind, k;
+    if (back <= 0 && (kreg < 0 || kreg > (sizeof(pm_addr) == 8 ? 8 : 3))) return;   /* the argument registers a plain hook saves */
+    k = back > 0 ? team_entry_at(e8, MENU_KIND_AT, MENU_NAME_AT) : team_kind_of((unsigned)r[kreg]);
     tm.pending = k != 0;
     if (tm.pending) {                                       /* the game plays it as Standard */
         if (back > 0) *(unsigned *)(e8 + MENU_KIND_AT) = 0;
-        else r[3] = 0;
+        else r[kreg] = 0;
         tm.kind = k;
         tm.seen_ms = pm_ms();
         tm.own = 0;
     } else {                                                /* PAD-1449: the game's own Standard or a challenge */
-        sty_menu_own(sty_own_of_kind(back > 0 ? *(unsigned *)(e8 + MENU_KIND_AT) : (unsigned)r[3],
+        sty_menu_own(sty_own_of_kind(back > 0 ? *(unsigned *)(e8 + MENU_KIND_AT) : (unsigned)r[kreg],
                                      (unsigned)pm_port_value("challenge_menu_kind", 0)));
     }
     if (tm.pending != was || (tm.pending && k != was_kind))
@@ -32005,24 +32025,38 @@ static void sty_alt_off_tidy(void)
     team_frame_n = 0;
 }
 
+/* PAD-2002: the Spike 3 index menus as Prolonged Competition's comp_menu_frame reads them: hooked just after the press
+ * has moved the cursor (`value comp_menu_frame_moved 1`: no buttons to read, the cursor already this frame's), the list
+ * and count in the frame or in registers (`comp_menu_frame_list_reg` / `_count_reg`, hook_full's x19-x28), Pokemon's
+ * copy of the last index (`comp_menu_frame_last_at`) kept in step with the count */
 static void team_menu_frame(pm_reg *r)
 {
-    unsigned char *sp = (unsigned char *)(r + 14);
+    unsigned char *sp = FULL_SP(r);
     unsigned cap = (unsigned)pm_port_value("comp_menu_frame_cap", 0);
-    int copy;
-    unsigned *list = frame_list_read(r, "comp_menu_frame",                       /* PAD-1572 */
-                                     (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_list_at", 0)), cap, &copy);
-    unsigned *count = (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_count_at", 0));
+    long lreg = pm_port_value("comp_menu_frame_list_reg", -1), nreg = pm_port_value("comp_menu_frame_count_reg", -1);
+    long last_at = pm_port_value("comp_menu_frame_last_at", -1), wrap_at = pm_port_value("comp_menu_frame_wrap_at", -1);
+    unsigned moved = pm_port_value("comp_menu_frame_moved", 0) ? 1u : 0u;
+    int copy = 0;
+    unsigned *list, *count;
     unsigned last = pm_port_value("comp_menu_frame_count_last", 0) ? 1u : 0u;
-    unsigned creg = (unsigned)pm_port_value("comp_menu_frame_cursor_reg", 13);
-    unsigned breg = (unsigned)pm_port_value("comp_menu_frame_buttons_reg", 13);
+    unsigned creg = (unsigned)pm_port_value("comp_menu_frame_cursor_reg", 99);
+    unsigned breg = (unsigned)pm_port_value("comp_menu_frame_buttons_reg", moved ? 0 : 99);
     unsigned idx = (unsigned)pm_port_value("comp_menu_end_index", 0);
     unsigned msg = (unsigned)pm_port_value("comp_menu_end_msg", 0);
-    unsigned n = *count + last, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds), was_kind = tm.kind;
+    unsigned n, c, j, kinds[TEAM_KIND_LAST], nk = team_menu_kinds_shown(kinds), was_kind = tm.kind;
+    pm_reg nobuttons = 0, *buttons;
     static int room_said;
+    static unsigned cursor_was;
     int was = tm.pending;
     if (!nk && coop_alt_off()) sty_alt_off_tidy();     /* Simon: ALTERNATIVE MODES Off - the game's words back */
-    if (creg > 12 || breg > 12 || !idx || !msg || n > cap || !nk) return;
+    if (lreg > FULL_REG_LAST || nreg > FULL_REG_LAST || creg > FULL_REG_LAST || breg > FULL_REG_LAST) return;
+    list = lreg >= 0 ? (unsigned *)(unsigned long)r[lreg]
+                     : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_list_at", 0));
+    count = nreg >= 0 ? (unsigned *)&r[nreg] : (unsigned *)(sp + (unsigned)pm_port_value("comp_menu_frame_count_at", 0));
+    if (lreg < 0) list = frame_list_read(r, "comp_menu_frame", list, cap, &copy);      /* PAD-1572 */
+    buttons = moved ? &nobuttons : &r[breg];            /* a `moved` site: the press is in the cursor already */
+    n = *count + last;
+    if (!idx || !msg || n > cap || !nk) return;
     if ((unsigned long)sp != team_frame_sp || !team_frame_n || team_frame_at + team_frame_n > n
         || list[team_frame_at] != idx) {                                        /* a new menu */
         team_frame_sp = (unsigned long)sp;
@@ -32040,15 +32074,29 @@ static void team_menu_frame(pm_reg *r)
         }
         team_frame_n = j;
         *count += team_frame_at + j - n;
+        if (last_at > 0) *(unsigned *)(sp + last_at) = *count + last - 1;   /* PAD-2002: the loop's copy of the last index */
         say("teams: %s%s on the start menu as entries %u-%u (Standard's game-mode index %u; cursor %" PMU ")",
             team_kind_name(kinds[0]), j > 1 ? " and TEAM PLAY" : "", team_frame_at + 1, team_frame_at + j, idx, r[creg]);
     }
+    if (moved) {
+        /* PAD-2002: a `moved` site whose right step wraps at an index of its own making (Star Wars 2025 Pro's loop
+         * wraps after its own last entry, whatever the count says: `comp_menu_frame_wrap_at`) carries a right press
+         * on from there to our first entry, its buttons read in `comp_menu_frame_buttons_reg`; and a cursor past our
+         * last entry (a right press there) goes round to the first, never past the list */
+        unsigned cur = (unsigned)r[creg], all = *count + last;      /* with ours (n is from before they went on) */
+        if (wrap_at >= 0 && (r[breg] & 2u) && cursor_was == (unsigned)wrap_at && !cur && all > (unsigned)wrap_at + 1)
+            cur = (unsigned)wrap_at + 1;
+        else if (cur >= all)
+            cur = 0;
+        if (cur != (unsigned)r[creg]) r[creg] = cur;
+        cursor_was = cur;
+    }
     sty_overlay_read();                                 /* PAD-1449 round 7: the game's Insider overlay */
-    sty_menu_walk(&r[breg], 4u, 2u);                    /* PAD-1449 round 2: the style step has the flippers */
-    /* as Prolonged Competition's: the press read just now moves the cursor after this point */
+    sty_menu_walk(buttons, 4u, 2u);                     /* PAD-1449 round 2: the style step has the flippers */
+    /* as Prolonged Competition's: the press read just now moves the cursor after this point (a `moved` site: it has) */
     /* PAD-1715: a step of MODE CHALLENGE's does not move the cursor (challenge_frame_keeps) */
-    c = challenge_frame_keeps((unsigned)r[creg], (r[breg] & 4u) != 0, (r[breg] & 2u) != 0) ? (unsigned)r[creg]
-        : comp_frame_cursor(r[creg], *count + last, r[breg] & 4u, r[breg] & 2u);
+    c = moved || challenge_frame_keeps((unsigned)r[creg], (*buttons & 4u) != 0, (*buttons & 2u) != 0) ? (unsigned)r[creg]
+        : comp_frame_cursor((unsigned)r[creg], *count + last, (unsigned)(*buttons & 4u), (unsigned)(*buttons & 2u));
     tm.pending = c >= team_frame_at && c < team_frame_at + team_frame_n;
     if (tm.pending) {
         unsigned cap_msg = (unsigned)pm_port_value("comp_menu_end_caption_msg", 0), entry;
@@ -32080,8 +32128,11 @@ static void team_menu_frame(pm_reg *r)
 
 static void team_menu_arm(void)
 {
+    /* PAD-2002: the list / count in registers too (the Spike 3 index menus: Fallout LE, Star Wars 2025 LE,
+     * Transformers keep the count in one) */
     int frame = site("comp_menu_frame") && pm_port_value("comp_menu_frame_cap", 0) > 0
-        && pm_port_value("comp_menu_frame_list_at", 0) > 0 && pm_port_value("comp_menu_frame_count_at", 0) > 0
+        && (pm_port_value("comp_menu_frame_list_at", 0) > 0 || pm_port_value("comp_menu_frame_list_reg", -1) >= 0)
+        && (pm_port_value("comp_menu_frame_count_at", 0) > 0 || pm_port_value("comp_menu_frame_count_reg", -1) >= 0)
         && pm_port_value("comp_menu_end_index", 0) > 0 && pm_port_value("comp_menu_end_msg", 0) > 0;
     int list = !frame && site("challenge_menu") && site("challenge_menu_pick") && pm_port_value("challenge_menu_cap", 0) > 0
         && pm_port_value("challenge_menu_list_at", 0) > 0

@@ -167,7 +167,7 @@ def test_the_hint_line_holds_while_mode_challenge_steps():
     assert "return eat != 0 || frame_folder >= 0;" in keeps
     team = _lift(src, "static void team_menu_frame(")
     assert "challenge_frame_keeps((unsigned)r[creg]" in team
-    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor(r[creg]")
+    assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor((unsigned)r[creg]")
     menu = _lift(src, "static void challenge_menu_frame(")
     assert "frame_ours_g = ours_at;" in menu and "frame_m_g = m;" in menu
 

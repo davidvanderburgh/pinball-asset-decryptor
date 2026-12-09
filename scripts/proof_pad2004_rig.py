@@ -1,6 +1,11 @@
 """PAD-2004 emulator proof: MODE SELECT puts the game's own modes on Godzilla Pro 1.16's start menu, and a pick starts.
 
-    python scripts/proof_pad2004_rig.py <out> --slot N [--step-to "Battle vs Ebirah"]
+    python scripts/proof_pad2004_rig.py <out> --slot N [--step-to "Battle vs Ebirah"] [--title deadpool_pro]
+
+--title deadpool_pro: Deadpool Pro 1.16, whose start menu has no room for the modes (the same project, on Left orbit):
+coins, Start, and as ball 1 waits in the lane the BALL line's pick (PICK A MODE, then the modes) is stepped with the
+right flipper to a mode (the third, or --step-to's), then the ball is launched; mode.log must say the pick was taken
+as the ball was launched and the game's own start of that mode.
 
 PAD-1668's project (scripts/pad1668_project.py: a blocks mode and a video mode) against the stock Godzilla Pro 1.16
 card, with MODE SELECT ticked on the Service menu tab, through the app's Try it (Write's own code), served headless
@@ -23,11 +28,17 @@ import proof_pad1668_rig as P  # noqa: E402
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
+    '    start)   python3 plunge.py start ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw"
 VER, LABEL = "1.16", "Godzilla Pro 1.16"
 PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_pro-1.16.port")
+BALL = "--title" in sys.argv and sys.argv[sys.argv.index("--title") + 1] == "deadpool_pro"
+if BALL:
+    CARD = r"D:\Pinball\images\Stern\spike2\deadpool_pro-1_16_0.Release.8G.sdcard.raw"
+    VER, LABEL = "1.16", "Deadpool Pro 1.16"
+    PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "deadpool_pro-1.16.port")
 
 
 def main():
@@ -47,7 +58,7 @@ def main():
     scratch = P.rig_scratch.make("pad2004rig-")
     project = os.path.join(scratch, "%s Extract" % LABEL)
     os.makedirs(os.path.join(project, "modes"))
-    P.PROJ.make(project, "Right scoop", media=False)
+    P.PROJ.make(project, "Left orbit" if BALL else "Right scoop", media=False)   # Try it wants a mode to try
     from pinball_decryptor.plugins.stern import block_modes as BM, video_mode_build as VMB
     BM.save(project, P.PROJ.BLOCKS, BM.load(project, P.PROJ.BLOCKS))
     VMB.refresh(project, log=say)
@@ -105,6 +116,9 @@ def main():
             return 1
         time.sleep(60)                                       # into attract
         rig.shot("1_attract.png")
+        if BALL:
+            rc = ball_way(rig, result, keep, stock, want)
+            return rc
         for _ in range(3):
             say("coin", rig("coin").strip()[-80:])
         time.sleep(3)
@@ -159,6 +173,52 @@ def main():
         proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("DONE rc=%s" % rc)
+
+
+def ball_way(rig, result, keep, stock, want):
+    """Deadpool: the pick on the BALL line as ball 1 waits, stepped, then the launch takes it."""
+    fl = re.search(r"flippers (\d+)/(\d+) step", result.get("armed") or "")
+    if not fl:
+        say("the armed line names no flipper buttons")
+        return 1
+    right = int(fl.group(2))
+    for _ in range(2):
+        say("coin", rig("coin").strip()[-80:])
+    say("start", rig("start").strip()[-120:])
+    ln, _m = P.wait_line(rig, r"mode select: (the BALL line picks|MODE SELECT is Off)", 240, keep)
+    result["pick_open"] = ln
+    say("pick:", ln)
+    if not ln or "picks" not in ln:
+        return 1
+    time.sleep(2)
+    rig.shot("2_pick.png")
+    shown, target, at = None, None, 0
+    for k in range(60):
+        rig("press", right, 150)
+        time.sleep(1.2)
+        for ln2 in rig.new_lines():
+            keep.append(ln2)
+            m = re.search(r"the BALL line shows (.+?) \((\d+) of (\d+)\)", ln2)
+            if m:
+                shown, at = m.group(1), int(m.group(2))
+                say("step %d: %s" % (k + 1, ln2.strip()[-120:]))
+        if shown and (shown.upper() == want.upper() if want else at >= 3):
+            target = shown
+            break
+    result["shown"] = target
+    rig.shot("3_picked.png")
+    if not target:
+        return 1
+    say("plunge", rig("plunge").strip()[-120:])
+    ln, _m = P.wait_line(rig, r"mode select: .+ taken as the ball was launched|mode select: .+ on the BALL line", 120, keep)
+    result["picked"] = ln
+    say("picked:", ln)
+    ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
+    result["started"] = ln
+    say("started:", ln)
+    time.sleep(4)
+    rig.shot("4_started.png")
+    return 0 if ln and " started (" in ln and target.upper()[:12] in ln.upper() else 1
 
 
 if __name__ == "__main__":

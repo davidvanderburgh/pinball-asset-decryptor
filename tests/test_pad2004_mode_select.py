@@ -91,12 +91,37 @@ def test_the_cfg_lists_the_games_own_modes(tmp_path):
     assert len(modes) >= 20 and "mode\trule 12\tBattle vs Ebirah" in modes
     assert all(re.match(r"mode\t(rule|wizard|go|block) \d+\t\S", ln) for ln in modes)
     assert "Mode select: %d of the game's modes" % len(modes) in said[-1]
-    # a short-list start menu (a Bond-era record menu) has no room yet: said, and nothing listed for nothing
+    assert not [ln for ln in lines if ln.split()[0] in ("left", "right", "action")]   # no program: no buttons
+    # a build PAD can show neither way on (no frame menu, no message table placed): said
     from pinball_decryptor.plugins.stern import mode_select as MSel
-    short = next(n for n in sorted(os.listdir(PORTS)) if n.endswith(".port") and not MSel.menu_fits(_port(n)))
+    from pinball_decryptor.plugins.stern import game_mode_start as GMS
+    none = next(n for n in sorted(os.listdir(PORTS))
+                if n.endswith(".port") and not MSel.fits(_port(n)) and GMS.modes(_port(n)))
     said.clear()
-    E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, short))
-    assert "no room" in said[-1]
+    E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, none))
+    assert "cannot show the modes" in said[-1]
+
+
+def test_a_short_menu_picks_on_the_ball_line(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E, mode_select as MSel, sound_modes as SMo, coop_play as CP
+    dp = _port("deadpool_pro-1.16.port")
+    assert not MSel.menu_fits(dp) and MSel.ball_line_fits(dp) and MSel.fits(dp)
+    fits = [n for n in os.listdir(PORTS) if n.endswith(".port") and MSel.fits(_port(n))]
+    assert len(fits) >= 60                                        # 6 frame menus and 55 BALL lines (2026-12-09)
+    monkeypatch.setattr(SMo, "flipper_buttons", lambda elf: [11, 12])
+    monkeypatch.setattr(CP, "action_button", lambda elf: 34)
+
+    class _S:
+        live, default, where = 0x00a1b2c4, 2, "a row of its own"
+    said = []
+    job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
+    job.setting = _S()
+    path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "deadpool_pro-1.16.port"), game_elf=b"x")
+    lines = open(path, encoding="utf-8").read().splitlines()
+    assert lines[1:4] == ["left 11", "right 12", "action 34"]
+    assert "picked on the top line while the first ball waits" in said[-1]
+    assert MSel.cfg_text(1, (), False, [11, 12, None]).splitlines()[1:] == ["left 11", "right 12"]
+    assert MSel.cfg_text(1, (), False, []).splitlines() == ["row\t0x00000001"]
 
 
 def test_the_write_and_the_installers_carry_the_file():
@@ -154,13 +179,25 @@ def test_the_runtime_puts_the_modes_on_the_entry():
     assert hold.index("msel_insider()") < hold.index("return", hold.index("msel_insider()") + 40)
     picked = _lift(src, "static void msel_picked(")
     assert "startm_queue(" in picked and "MSEL_AFTER_MS" in picked
+    # the BALL line's pick: both drains hand it the edges, the start-a-mode tick runs it, the arm falls back to it
+    assert src.count("if (msel_live) msel_edge(id, level, flags, pol);") == 2
+    tick = _lift(src, "static void on_startm_tick(")
+    assert tick.index("msel_ball_tick();") < tick.index("if (!startm.pending) return;")
+    arm = _lift(src, "static void msel_arm(")
+    assert "coop_ball_find()" in arm and "msel.ball = msel.armed = 1;" in arm and "msel_live = 1;" in arm
+    ball = _lift(src, "static void msel_ball_tick(")
+    assert "msel_lane()" in ball and "switch_held(" in _lift(src, "static int msel_lane(") and "taken as the ball was launched" in ball
+    assert "pk.open || ci.phase" in ball                          # co-op's pick and intro keep the line first
+    close = _lift(src, "static void msel_pick_close(")
+    assert "pm_message_restore(MSEL_MSG_ID);" in close and "startm_queue(" in close
 
 
 @needs_cc
 def test_the_row_the_insider_gate_and_a_mode_line(tmp_path):
     src = _rt()
     code = "#include <stdio.h>\n#include <string.h>\n" + "\n".join(_lift(src, s) for s in (
-        "static int msel_on_in(", "static int msel_insider_in(", "static int msel_line(")) + r"""
+        "static int msel_on_in(", "static int msel_insider_in(", "static int msel_line(",
+        "static int msel_step(")) + r"""
 int main(void)
 {
     char r[8]; unsigned n = 0; const char *name = 0; int ok;
@@ -170,6 +207,8 @@ int main(void)
     ok = msel_line("rule 12\tBattle vs Ebirah", r, sizeof r, &n, &name);
     printf("line %d %s %u [%s]\n", ok, r, n, name);
     printf("bad %d %d\n", msel_line("rule x\tFoo", r, sizeof r, &n, &name), msel_line("rule 3", r, sizeof r, &n, &name));
+    printf("step %d %d %d %d %d\n", msel_step(0, 1, 3), msel_step(3, 1, 3), msel_step(0, -1, 3), msel_step(2, -5, 3),
+           msel_step(0, 1, 0));
     return 0;
 }
 """
@@ -180,3 +219,4 @@ int main(void)
     assert out[1] == "ins -1 1 1 0 -1"               # On holds back; Off alone: the game's own; Off with modes: the card's
     assert out[2] == "line 1 rule 12 [Battle vs Ebirah]"
     assert out[3] == "bad 0 0"
+    assert out[4] == "step 1 0 3 1 0"                # round the list: PICK A MODE, the modes, back to PICK A MODE

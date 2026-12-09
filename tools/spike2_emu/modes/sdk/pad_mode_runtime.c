@@ -15683,6 +15683,8 @@ static char challenge_title[N_CHALLENGE][40];   /* round 2: the name the start m
 static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; char folder[24]; int stock; } own_challenge[N_OWN_CHALLENGE];
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
 static void msel_picked(int k);          /* PAD-2004: a stock mode picked: the game's own start of it as the ball starts */
+static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);   /* PAD-2004: the BALL line's pick */
+static volatile int msel_live;           /* PAD-2004: MODE SELECT's BALL-line pick watches the flippers and Action */
 static int challenge_launch[N_CHALLENGE];   /* PAD-643: pm_challenge_launch - 0 its start clip, -1 the player, ms */
 static int sty_menu_up(void);            /* PAD-1449 round 2: the start menu's style step has the flippers */
 static volatile int own_pending = -1;    /* the own challenge picked on the start menu, until its ball starts */
@@ -20452,6 +20454,7 @@ static void on_switch_edge(pm_reg *r)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
     if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
@@ -20565,6 +20568,7 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
     if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
@@ -38787,6 +38791,7 @@ static int startm_call(const char *route, unsigned n, const char **why)
     return 0;
 }
 
+static void msel_ball_tick(void);        /* PAD-2004, below */
 static void on_startm_tick(pm_reg *regs)
 {
     char b[40], nm[24];
@@ -38807,6 +38812,7 @@ static void on_startm_tick(pm_reg *regs)
         startm.at = pm_ms();
         startm.after = 0;
     }
+    msel_ball_tick();                                         /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (!startm.pending) return;
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
@@ -38875,7 +38881,11 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
  * challenge game - and as its ball starts the game's OWN start of the mode is called (startm_call, as the Emulate
  * tab's Start a mode). While the row is On the Insider gate holds back (the game's scores, events and achievements stay
  * on the machine): on a card with modes it always does; on a card of MODE SELECT alone, Off is the game's own again.
- * A list of records (the Bond generation's menus, 3 to 14 entries) has no room for them: not there. */
+ * A list of records (the Bond generation's menus, 3 to 14 entries) has no room for them, and some games have no start
+ * menu at all: there the pick is on the game's top line, "BALL 1" (the message table's "BALL %d", as co-op's turn
+ * line), while a game's first ball waits in the shooter lane: PICK A MODE, then each mode's name as the flippers step
+ * (the cfg's `left`, `right` and `action` switches); the ball's launch (or Action) takes the one shown, and the game's
+ * own start of it is called MSEL_AFTER_MS later. PICK A MODE launched plays the game as it is. */
 #define N_MSEL 96
 #define MSEL_AFTER_MS 2000u
 #if PM_A64
@@ -38883,8 +38893,11 @@ static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/
 #else
 static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
 #endif
-static struct { int armed, only, n; pm_addr at; } msel;
-static struct { char route[8]; unsigned n; } msel_mode[N_MSEL];
+static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
+#define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */
+#define MSEL_NO_LANE_MS 30000u          /* no shooter lane to watch: the one shown is taken after this */
+static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since; } mpk;
+static struct { char route[8]; unsigned n; char name[40]; } msel_mode[N_MSEL];
 
 /* the row's value says the modes show (tests lift it verbatim): no row is On */
 static int msel_on_in(int has_row, unsigned value)
@@ -38968,10 +38981,16 @@ static void msel_arm(void)
                 msel.at = ok && msel.at ? setting_addr(msel.at) : 0;
             } else if (str_eq(p, "only")) {
                 msel.only = 1;
+            } else if (str_starts(p, "left ") || str_starts(p, "right ") || str_starts(p, "action ")) {
+                unsigned *to = p[0] == 'l' ? &msel.left : p[0] == 'r' ? &msel.right : &msel.action;
+                p += p[0] == 'a' ? 7 : p[0] == 'r' ? 6 : 5;
+                *to = (unsigned)number(&p, &ok);
+                if (!ok) *to = 0;
             } else if ((str_starts(p, "mode ") || str_starts(p, "mode\t")) && msel.n < N_MSEL
                        && msel_line(p + 5, route, sizeof route, &num, &name)) {
                 str_copy(msel_mode[msel.n].route, sizeof msel_mode[msel.n].route, route, sizeof route);
                 msel_mode[msel.n].n = num;
+                challenge_words(msel_mode[msel.n].name, name);
                 for (j = 0; j < N_OWN_CHALLENGE && own_challenge[j].fn; j++) ;
                 if (j < N_OWN_CHALLENGE) {
                     own_challenge[j].fn = msel_take;
@@ -38993,8 +39012,21 @@ static void msel_arm(void)
     if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
-        say("mode select: off - this game's start menu %s", site("challenge_menu_frame")
-            ? "could not be hooked" : "is a short list with no room for the game's modes");
+        if (coop_ball_msg < 0) coop_ball_find();
+        if (msel.n && msel.left && msel.right && coop_ball_msg >= 0 && startm_hook()) {
+            msel.ball = msel.armed = 1;
+            mpk.open = mpk.seen = 0;
+            msel_live = 1;
+            say("mode select: armed - %d of the game's own modes on the BALL line while a game's first ball waits "
+                "(flippers %u/%u step, the launch%s takes one); MODE SELECT %s%s", msel.n, msel.left, msel.right,
+                msel.action ? " or Action" : "", msel.at ? "row found, read as each game starts" : "has no row: always on",
+                msel.only ? "; Insider Connected held back only while it is On" : "");
+            return;
+        }
+        say("mode select: off - this game's start menu %s, and %s", site("challenge_menu_frame")
+            ? "could not be hooked" : "is a short list with no room for the game's modes",
+            !msel.n ? "the cfg names no modes" : !msel.left || !msel.right ? "the cfg names no flipper buttons"
+            : coop_ball_msg < 0 ? "no \"BALL %d\" line was found to show them on" : "the game's tick could not be hooked");
         return;
     }
     msel.armed = 1;
@@ -39003,8 +39035,101 @@ static void msel_arm(void)
         msel.at ? "row found, read each time the menu shows" : "has no row: always on",
         msel.only ? "; Insider Connected held back only while it is On" : "");
 }
+
+/* the step after `at` by `walk` of n + 1 (0 PICK A MODE, then the modes; tests lift it verbatim) */
+static int msel_step(int at, int walk, int n)
+{
+    int m = n + 1;
+    if (m <= 0) return 0;
+    at = (at + walk) % m;
+    return at < 0 ? at + m : at;
+}
+
+static void msel_pick_say(void)
+{
+    char w[48];
+    if (!mpk.at) str_copy(w, sizeof w, "PICK A MODE", 12);
+    else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
+    ball_line_borrow(MSEL_MSG_ID, w);
+    mpk.shown = mpk.at;
+    say("mode select: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
+}
+
+static void msel_pick_close(const char *how)
+{
+    int i = mpk.at - 1;
+    mpk.open = 0;
+    pm_message_restore(MSEL_MSG_ID);
+    if (i < 0 || i >= msel.n) {
+        say("mode select: PICK A MODE %s - the game plays as it is", how);
+        return;
+    }
+    startm_queue(msel_mode[i].route, msel_mode[i].n, MSEL_AFTER_MS);
+    say("mode select: %s %s on the BALL line - the game's own start of it in %u ms (%s %u)",
+        msel_mode[i].name, how, MSEL_AFTER_MS, msel_mode[i].route, msel_mode[i].n);
+}
+
+/* from the switch drain: a flipper steps the pick, Action takes the one shown */
+static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
+{
+    unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    if (!mpk.open || (level & 1u) != closed) return;
+    if (id == msel.left) mpk.walk--;
+    else if (id == msel.right) mpk.walk++;
+    else if (msel.action && id == msel.action) mpk.take = 1;
+}
+
+/* the shooter lane's switch itself (1 a ball there, 0 not), else the game's own say (-1 not known): the game's
+ * "ball in the plunger" flag stays up past a launch until a playfield switch (emulator, Deadpool Pro 1.16) */
+static int msel_lane(void)
+{
+    long sw = dto_shooter_id();
+    if (sw > 0 && sw < N_SWITCH_IDS && edge.records) return switch_held((unsigned)sw) > 0;
+    if (sw > 0) return sw_level(sw) > 0;
+    return pm_ball_in_shooter_lane();
+}
+
+/* every STARTM_POLL_TICKS of the game's tick: opens as a game's first ball waits in the lane, closes as it leaves */
+static void msel_ball_tick(void)
+{
+    int lane, w;
+    if (!msel.ball) return;
+    if (!pm_in_game() || !pm_player()) {
+        if (mpk.open) msel_pick_close("left as the game ended");
+        mpk.seen = 0;
+        return;
+    }
+    lane = msel_lane();
+    if (!mpk.open) {
+        if (mpk.seen) return;
+        if (pk.open || ci.phase) return;                       /* co-op's pick and intro have the BALL line first */
+        if (!msel_shows()) { mpk.seen = 1; say("mode select: MODE SELECT is Off - no pick this game"); return; }
+        if (lane == 0) return;                                 /* the ball is not in the lane yet */
+        mpk.seen = mpk.open = 1;
+        mpk.at = 0;
+        mpk.walk = mpk.take = 0;
+        mpk.lane_was = lane;
+        mpk.since = pm_ms();
+        msel_pick_say();
+        say("mode select: the BALL line picks one of %d modes - the flippers step, %s takes the one shown", msel.n,
+            lane > 0 ? (msel.action ? "the launch or Action" : "the launch") : (msel.action ? "Action" : "the wait"));
+        return;
+    }
+    if ((w = mpk.walk) != 0) {
+        mpk.walk -= w;
+        mpk.at = msel_step(mpk.at, w, msel.n);
+    }
+    if (mpk.at != mpk.shown) msel_pick_say();
+    if (mpk.take) { msel_pick_close("taken by Action"); return; }
+    if (lane == 0 && mpk.lane_was > 0) { msel_pick_close("taken as the ball was launched"); return; }
+    if (lane < 0 && pm_ms() - mpk.since >= MSEL_NO_LANE_MS) msel_pick_close("taken after the wait");
+}
 #else
 static void startm_arm(void) {}
+static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
+{
+    (void)id; (void)level; (void)flags; (void)polarity;
+}
 static int msel_shows(void) { return 0; }
 static void msel_picked(int k) { (void)k; }
 static int msel_insider(void) { return -1; }

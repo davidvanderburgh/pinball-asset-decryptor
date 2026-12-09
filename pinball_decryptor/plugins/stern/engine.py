@@ -11141,7 +11141,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
                 if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
-                    msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on))
+                    msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on),
+                                                game_elf=bytes(reader.read_file_bytes(fw_node)))
                 mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
@@ -13983,12 +13984,23 @@ def _shared_settings_cfg(menu_job, work, log):
     return path
 
 
-def _mode_select_cfg(menu, work, port=None, only=False):
+def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
     """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
-    and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op)."""
+    and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op) and
+    the buttons of the BALL line's pick (read from *game_elf*, the game program)."""
     from . import mode_select as _MSel
     from . import game_mode_start as _GMS
     modes = []
+    buttons = []
+    if game_elf:
+        from . import sound_modes as _SMo
+        from .coop_play import action_button
+        try:
+            buttons = list(_SMo.flipper_buttons(game_elf))
+            if len(buttons) == 2:
+                buttons.append(action_button(game_elf))
+        except Exception:                               # a program the switch reader cannot read: no BALL line pick
+            buttons = []
     if port:
         try:
             with open(_lp(port), encoding="utf-8", errors="replace") as f:
@@ -13996,20 +14008,22 @@ def _mode_select_cfg(menu, work, port=None, only=False):
         except OSError:
             text = ""
         modes = _GMS.modes(text)
-        if not _MSel.menu_fits(text):
-            menu.log("Mode select: this game's start menu is a short list with no room for the game's modes, so MODE "
-                     "SELECT does nothing on this card yet. It works on Godzilla, Avengers: Infinity Quest and Foo "
-                     "Fighters.", "warning")
-        elif not modes:
-            menu.log("Mode select: this game's build has no modes PAD can start, so MODE SELECT adds nothing to the "
-                     "start menu.", "warning")
-        else:
+        if not modes:
+            menu.log("Mode select: this game's build has no modes PAD can start, so MODE SELECT adds nothing.",
+                     "warning")
+        elif _MSel.menu_fits(text):
             menu.log("Mode select: %d of the game's modes are on the start menu's MODE CHALLENGE entry." % len(modes),
                      "info")
+        elif _MSel.ball_line_fits(text) and len(buttons) >= 2:
+            menu.log("Mode select: %d of the game's modes can be picked on the top line while the first ball waits "
+                     "to be launched." % len(modes), "info")
+        else:
+            menu.log("Mode select: PAD cannot show the modes on this game's build yet, so MODE SELECT does nothing "
+                     "on this card.", "warning")
     os.makedirs(_lp(work), exist_ok=True)
     path = os.path.join(work, _MSel.CFG_NAME)
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only))
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons))
     return path
 
 

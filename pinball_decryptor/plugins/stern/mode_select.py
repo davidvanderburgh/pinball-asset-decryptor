@@ -16,7 +16,10 @@ start of the mode is called as its ball starts. While the row is On, the game's 
 the machine (the Insider gate); on a card with modes they always do.
 
 Only the start menus that step one entry through any number of modes have room for the list (the frame menus:
-Godzilla, Avengers: Infinity Quest, Foo Fighters); :func:`menu_fits` says whether a port's has.
+Godzilla, Avengers: Infinity Quest, Foo Fighters); :func:`menu_fits` says whether a port's has. Every other game shows
+the pick on its top line, "BALL 1", while a game's first ball waits in the shooter lane: PICK A MODE, then each mode as
+the flippers step, the launch (or Action) taking the one shown (:func:`ball_line_fits`: the port has the game's
+message table, where that line is; the cfg's ``left``, ``right`` and ``action`` switches).
 """
 
 KEY = "mode_select"
@@ -26,14 +29,15 @@ MENU_VALUES = len(MENU_NAMES)
 #: menu_settings counts a default from 1: 2 is On
 MENU_DEFAULT = 2
 #: the help line on the machine (63 characters at most)
-MENU_HELP = "Lets the start menu begin any of the game's modes at once."
+MENU_HELP = "Lets you start any of the game's modes at once, for testing."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
-WHERE = ("Lets you start any of the game's own modes from the start menu, to test new videos and sounds on the "
-         "machine. On by default. On: hold both flippers in attract, go to MODE CHALLENGE and step to a mode with "
-         "the flippers; it starts as the ball does. Scores are not sent to Insider Connected. Off: the start menu "
-         "is the game's own.")
+WHERE = ("Lets you start any of the game's own modes at once, to test new videos and sounds on the machine. "
+         "On by default. On Godzilla, Avengers: Infinity Quest and Foo Fighters, pick the mode on the start menu's "
+         "MODE CHALLENGE entry. On other games, the top line names a mode while the first ball waits to be "
+         "launched: step with the flippers, then launch the ball to start it. Scores are not sent to Insider "
+         "Connected while it is On. Off: the game plays as usual.")
 
 
 def menu_fits(port_text):
@@ -45,13 +49,34 @@ def menu_fits(port_text):
     return False
 
 
-def cfg_text(live, modes=(), only=False):
+def ball_line_fits(port_text):
+    """The card's game can show the pick on its "BALL 1" line (the port places the game's message table)."""
+    for line in (port_text or "").splitlines():
+        w = line.split()
+        if len(w) >= 3 and w[0] == "data" and w[1] == "message_table" and w[2].lower().startswith("0x"):
+            return True
+    return False
+
+
+def fits(port_text):
+    """MODE SELECT can offer the game's modes on this card: its start menu, or its BALL line."""
+    return menu_fits(port_text) or ball_line_fits(port_text)
+
+
+def cfg_text(live, modes=(), only=False, buttons=()):
     """``modeselect.cfg``: the row's value word *live* (the game's address of the value, or the runtime's shared word
-    on the MORE SETTINGS rows), ``only`` for a card of nothing else, then each of *modes*
+    on the MORE SETTINGS rows), ``only`` for a card of nothing else, the BALL line pick's *buttons* (the left and right
+    flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, then each of *modes*
     (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``."""
     lines = ["row\t0x%08x" % (int(live) & 0xffffffff)]
     if only:
         lines.append("only")
+    buttons = list(buttons or ())
+    if len(buttons) >= 2 and buttons[0] and buttons[1]:
+        lines.append("left %d" % int(buttons[0]))
+        lines.append("right %d" % int(buttons[1]))
+        if len(buttons) >= 3 and buttons[2]:
+            lines.append("action %d" % int(buttons[2]))
     for m in modes:
         name = " ".join(str(m.get("label", "")).split())[:39]
         if name and m.get("route") and str(m.get("n", "")).isdigit():

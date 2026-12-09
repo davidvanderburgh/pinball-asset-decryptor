@@ -22827,7 +22827,8 @@ static void coop_awards_begin(void)
     coop_turn_ms = pm_ms();
 }
 
-/* the game counts an audit (id r0, amount r1): the teammate up's */
+/* the game counts an audit (id r0, amount r1): the teammate up's. PAD-2002: on Spike 3 both are 32-bit (w0, w1), so
+ * a register's high half is not theirs */
 static void coop_audit_seen(pm_reg *r)
 {
     int i;
@@ -22836,7 +22837,12 @@ static void coop_audit_seen(pm_reg *r)
     for (i = 0; i < coop_aw_n; i++)
         if (coop_aw[i].kind == COOP_AW_AUDIT)
             for (k = 0; k < coop_aw[i].n_ids; k++)
-                if (coop_aw[i].ids[k] == r[0]) coop_aw[i].got[coop.turn - 1] += r[1];
+                if (coop_aw[i].ids[k] == (unsigned)r[0]) {
+                    if (!coop_aw[i].got[coop.turn - 1] && (unsigned)r[1])   /* PAD-2002: once a game per teammate */
+                        say("co-op award: %s counts for teammate %u (audit %u +%u)", coop_aw[i].words, coop.turn,
+                            (unsigned)r[0], (unsigned)r[1]);
+                    coop_aw[i].got[coop.turn - 1] += (unsigned)r[1];
+                }
 }
 
 /* who has the most of n teammates' counts: "PLAYER 2", "PLAYERS 1+3", "ALL PLAYERS" (every one tied) in who (24

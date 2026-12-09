@@ -52,7 +52,7 @@ def test_the_card_says_switch_and_styles_rows(tmp_path):
     src = inspect.getsource(MW.coop_into)
     assert "text += CP.place_line(project, game_elf)" in src and "text += CP.rows_text(rows)" in src
     assert 'if place == "alt":' not in src
-    assert '+ ("switch\\n" if setting and not wide else "")' in inspect.getsource(CP.cfg_text)
+    assert '+ ("switch\\n" if setting else "")' in inspect.getsource(CP.cfg_text)   # PAD-2002: Spike 3's too
 
 
 def test_the_runtime_reads_styles_alt_only():

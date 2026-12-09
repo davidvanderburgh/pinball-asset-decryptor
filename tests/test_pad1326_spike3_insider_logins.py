@@ -199,7 +199,8 @@ def test_every_spike3_program_names_its_flipper_buttons(key):
 def test_a_spike3_coop_cfg_is_the_core_lines():
     b = _library_program("star_wars_elg")
     assert CP.cfg_text(b, awards={"x": True}, setting=0x70afd8, only=True).splitlines() == [
-        "coop on", "button 49", "setting 0x0070afd8", "only", "users 0x00710c20 0x190 0x198"]
+        "coop on", "button 49", "setting 0x0070afd8", "switch", "only", "users 0x00710c20 0x190 0x198",
+        "award score - MOST POINTS", "award time - LONGEST BALL (SEC)"]     # PAD-2002: the row's switch, the awards
 
 
 def test_the_coop_play_row_grows_into_the_elg_program():

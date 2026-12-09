@@ -205,3 +205,98 @@ def test_a_right_press_reaches_our_entries_where_the_game_wraps_early():
     assert re.search(r"^value comp_menu_frame_wrap_at\s+1\b", port, re.M)
     assert re.search(r"^value comp_menu_frame_buttons_reg\s+25\b", port, re.M)
     assert re.search(r"^value comp_menu_frame_moved\s+1\b", port, re.M)
+
+
+# ---- the awards and the characters on a Spike 3 card (PAD-2002, the follow-up folded in) ----------------------------
+#: a directory of Spike 3 game programs, <game>.game (as tests/test_pad1327_spike3_prolonged_comp.py reads them)
+PROGS = os.environ.get("PAD_S3_PROGRAMS", "")
+WIDE = b"\x7fELF\x02\x01" + b"\0" * 64          # little-endian 64-bit (adjustments.is_wide)
+
+
+def test_the_awards_of_a_64_bit_program_are_read_with_its_port(monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_records as MRec
+    from pinball_decryptor.plugins.stern import spike3_requests as S3R
+    monkeypatch.setattr(S3R, "Program", lambda raw: object())
+    monkeypatch.setattr(MRec, "audit_ids_a64", lambda prog: {"AUD_TOTAL_BALLS_SAVED": 116, "AUD_TOTAL_EXTRA_BALLS": 73,
+                                                             "AUD_SHOT_LEFT_RAMP_HIT": 171})
+    monkeypatch.setattr(MRec, "champions_a64", lambda prog, port: [(2, "COMBO CHAMPION")])
+    port = MP.read_port(str(PORTS / "fallout_le-0.82.port"))
+    got = {a["key"]: a for a in CP.award_choices(WIDE, port)}
+    assert got["audit:balls_saved"]["ids"] == [116] and got["audit:extra_balls"]["ids"] == [73]
+    assert got["audit:ramps"]["ids"] == [171] and got["champion:COMBO CHAMPION"]["ids"] == [2]
+    assert {"score", "time"} <= set(got)
+    lines = CP.award_lines(WIDE, None, port)
+    assert "award audit 116 MOST BALL SAVES" in lines and "award score - MOST POINTS" in lines
+    assert not any(line.startswith("award champion") for line in lines)        # the game's own: off by default
+    # a port with no audit add: no audit awards (they would never count); the champions still
+    port["site"].pop("audit_add")
+    assert [a["kind"] for a in CP.award_choices(WIDE, port)] == ["score", "time", "champion"]
+
+
+def test_a_spike3_cfg_carries_the_awards_and_the_characters(monkeypatch):
+    monkeypatch.setattr(CP._SMo, "flipper_buttons", lambda elf: [24, 25])
+    monkeypatch.setattr(CP, "insider_lines", lambda elf: [])
+    monkeypatch.setattr(CP, "award_lines", lambda elf, chosen=None, port=None: ["award score - MOST POINTS"]
+                        if port == {"p": 1} else [])
+    monkeypatch.setattr(CP, "character_lines", lambda elf, chars=None, sites=(), values=None:
+                        ["pick on", "character save:10 GUARD|ACTION BUTTON BALL SAVE"] if chars else [])
+    text = CP.cfg_text(WIDE, None, {"pick": True}, port={"p": 1})
+    assert text.splitlines() == ["coop on", "button 25", "award score - MOST POINTS", "pick on",
+                                 "character save:10 GUARD|ACTION BUTTON BALL SAVE"]
+
+    # the CO-OP PLAY row's On is On, not Classic: the card says the row is Off / On, as Spike 2's
+    row = CP.cfg_text(WIDE, None, {"pick": True}, setting=0x70afd8, port={"p": 1}).splitlines()
+    assert row[:4] == ["coop on", "button 25", "setting 0x0070afd8", "switch"]
+
+
+def test_the_runtime_takes_spike3s_audit_add_at_32_bits():
+    src = RUNTIME.read_text(encoding="utf-8")
+    body = src[src.index("static void coop_audit_seen(pm_reg *r)"):]
+    body = body[:body.index("\n}\n")]
+    assert "coop_aw[i].ids[k] == (unsigned)r[0]" in body and "+= (unsigned)r[1]" in body
+
+
+def test_the_texts_name_only_what_a_spike3_card_still_leaves_out():
+    assert "award" not in CP.A64_LEFT_OUT and "picks a character" in CP.A64_LEFT_OUT
+
+
+TITLES3 = ("fallout_le-0.82", "pokemon_le-0.82", "pokemon_pro-0.87", "star_wars_2025_le-0.96",
+           "star_wars_2025_pro-0.84", "star_wars_elg-1.10", "transformers_mtmte_le-0.96", "walking_dead_remastered_le-0.92")
+
+
+@pytest.mark.parametrize("stem", TITLES3)
+def test_each_spike3_program_gets_awards_and_powers(stem):
+    path = os.path.join(PROGS, stem.split("-")[0] + ".game")
+    if not PROGS or not os.path.isfile(path):
+        pytest.skip("no Spike 3 program (PAD_S3_PROGRAMS)")
+    raw = open(path, "rb").read()
+    port = MP.read_port(str(PORTS / (stem + ".port")))
+    kinds = [line.split()[1] for line in CP.award_lines(raw, None, port)]
+    assert kinds[:3] == ["score", "time", "audit"] and kinds.count("audit") >= 3
+    assert CP.award_choices(raw, port)[-1]["kind"] == "champion"
+    sites = sorted(set(port["site"]) | set(port.get("data", {})))
+    have = [p["key"] for p in CP.powers(raw, sites=sites, values=port.get("value", {})) if p["cfg"]]
+    assert "ball_save_x2" in have
+    if not stem.startswith("star_wars_elg"):                     # ELG has no Action button
+        assert {"action_save", "addball"} <= set(have)
+    lines = CP.character_lines(raw, {"pick": True, "list": [{"name": "SAVER", "powers": ["ball_save_x2"]}]},
+                               sites, port.get("value", {}))
+    assert "pick on" in lines and any(line.startswith("character adj:") for line in lines)
+    assert any(line.startswith("intro_start ") for line in lines)
+
+
+def test_the_play_options_offer_awards_and_characters_on_a_spike3_game(tmp_path, monkeypatch):
+    """The Awards... and Characters... buttons are live under a Spike 3 game's co-op tick, as on Spike 2's."""
+    from types import SimpleNamespace
+    from pinball_decryptor.webui.tabs import modes as M
+    svc = M.ModesTab.__new__(M.ModesTab)
+    state = {}
+    monkeypatch.setattr(svc, "set", lambda **kw: state.update(kw), raising=False)
+    monkeypatch.setattr(svc, "get", lambda k, d=None: state.get(k, d), raising=False)
+    monkeypatch.setattr(svc, "project", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(svc, "_say", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(CP, "project_title", lambda project, probe=False: SimpleNamespace(arch="a64"))
+    monkeypatch.setattr(CP, "title_refusal", lambda prof: "")
+    svc.set_coop(True)
+    assert state["coop_awards_ok"] is True and state["coop_style_ok"] is True   # Default Style too
+    assert "picks a character" in state["coop_note"]

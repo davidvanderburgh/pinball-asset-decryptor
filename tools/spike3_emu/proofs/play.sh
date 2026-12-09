@@ -63,7 +63,7 @@ if [ -n "${MENU_PICK:-}" ] && [ "${MENU_OPEN:-}" = flippers ]; then
     for m in $(seq 1 10); do grep -aqE "${MENU_SEEN:-appended|on the start menu as entry}" $L && break 2; sleep 1; done
   done
   echo "[play] attract menu after $t try(s): $(grep -aE "${MENU_SEEN:-appended|on the start menu as entry}" $L | tail -1 | cut -c1-160)"
-  for m in $(seq 1 16); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
+  for m in $(seq 1 ${MENU_STEPS:-16}); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
   echo "[play] menu after $m step(s) at $(date +%T): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"
 fi
 for k in $(seq 1 8); do
@@ -77,7 +77,7 @@ for k in $(seq 1 8); do
   if [ -n "${MENU_PICK:-}" ] && [ "${MENU_OPEN:-}" != flippers ] && grep -aq "in_game 0 -> 1" $L; then
     for m in $(seq 1 30); do grep -aqE "${MENU_SEEN:-appended|on the start menu as entry}" $L && break; sleep 1; done
     echo "[play] menu up after ${m}s: $(grep -aE "${MENU_SEEN:-appended|on the start menu as entry}" $L | tail -1 | cut -c1-160)"
-    for m in $(seq 1 16); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
+    for m in $(seq 1 ${MENU_STEPS:-16}); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
     echo "[play] menu after $m step(s): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"; $P sw "$SLOT" "START BUTTON"; sleep 8
   fi
   grep -q "in_game 0 -> 1\|\[probe\] in game${GAME_SEEN:+\|$GAME_SEEN}" $L && break   # GAME_SEEN: a mode's own line (PAD-1673)
@@ -201,9 +201,26 @@ teams)   # PAD-2002 (EXTRA=coop.cfg, MENU_PICK the start menu's CO-OP PLAY / TEA
          # to DRAINS drains or the game's end                 
   sleep 6; for k in $(seq 1 "${COOP_ADDS:-0}"); do   # a credit and AFTER_START_SWS for each
     [ "$COINS" -gt 0 ] && { $P coin "$SLOT" "$COINS" > /dev/null 2>&1; sleep 3; }; $P sw "$SLOT" "START BUTTON"; sleep 4; [ -n "$AFTER_START_SWS" ] && sws "$AFTER_START_SWS" 3; done
+  if [ -n "${STYLE_STEPS:-}" ]; then   # PAD-2002: a card with characters asks NORMAL / CHARACTERS / ENHANCED first:
+    # the right flipper steps STYLE_STEPS on, then Action takes it (no ACTION_SW: the one shown is taken after 20 s)
+    for k in $(seq 1 180); do grep -aq "styles: the chooser is up" $L && break; sleep 1; done
+    echo "[play] style chooser up after ${k}s"; RF=${FLIP_SWS##*|}
+    for k in $(seq 1 "$STYLE_STEPS"); do sleep 1.5; $P sw "$SLOT" "$RF"; done
+    sleep 1.5; if [ -n "${ACTION_SW:-}" ]; then $P sw "$SLOT" "$ACTION_SW"; else sleep 22; fi
+    sleep 4; grep -a "styles:" $L | tail -3
+  fi
   for d in $(seq 1 "${DRAINS:-4}"); do
     sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2
-    sleep "${SAVE_WAIT:-42}"
+    if [ -n "${ACTION_SW:-}" ]; then   # PAD-2002: a character's Action x2 power (its save or added ball), past its pick,
+      # the two presses from one process (the runtime wants them 600 ms apart at most), 5 s before the drain: a save
+      # catches it, and the game counts its ball save
+      sleep $(( ${SAVE_WAIT:-42} > 6 ? ${SAVE_WAIT:-42} - 5 : 1 ))
+      python3 -c "import sys, time; sys.path.insert(0, '$REPO/tools/spike3_emu'); import s3press as S
+S.sw_by_name($SLOT, sys.argv[1], 150); time.sleep(0.2); S.sw_by_name($SLOT, sys.argv[1], 150)" "$ACTION_SW"
+      echo "[play] Action x2 at $(date +%T)"; sleep 5
+    else
+      sleep "${SAVE_WAIT:-42}"
+    fi
     echo "[play] drain $d at $(date +%T): $(drain)"; sleep 14
     grep -aq "the game is over" $L && { echo "[play] game over after $d drain(s)"; break; }
     for k in $(seq 1 6); do out=$(plunge); echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done

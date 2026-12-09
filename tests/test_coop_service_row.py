@@ -36,11 +36,11 @@ def test_the_row_is_off_on_and_on_to_start_with():
     assert len(CP.MENU_HELP) <= 63                                  # the spare help lines' room
 
 
-def test_the_card_says_switch_only_with_a_spike2_row():
+def test_the_card_says_switch_only_with_a_row():
     """coop.cfg's `switch` tells the runtime the row is Off / On (coop_row_styles); no row, no line."""
     import inspect
     body = inspect.getsource(CP.cfg_text)
-    assert '("switch\\n" if setting and not wide else "")' in body
+    assert '("switch\\n" if setting else "")' in body   # PAD-2002: Spike 3's Off / On row too
     assert body.index('"switch') < body.index('"only')
 
 

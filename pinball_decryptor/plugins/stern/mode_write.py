@@ -2136,7 +2136,8 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
             result.replaced.append(("%s/%s" % (result.profile.game_dir, rel), src))
     try:
         text = CP.cfg_text(game_elf, CP.load_awards(project), CP.load_characters(project),     # PAD-1028/1031
-                           CP.port_sites(result.profile), CP.port_values(result.profile), setting=setting, only=only)
+                           CP.port_sites(result.profile), CP.port_values(result.profile), setting=setting, only=only,
+                           port=CP.port_of(result.profile) if a64 else None)
         if CP.load_characters(project).get("pick"):          # PAD-1449 round 2: the start menu's ENHANCED line
             text += "team_words %s\n" % CP.team_words(project).upper()
         text += CP.style_line(project)                       # PAD-1558: the style when none is chosen
@@ -2184,6 +2185,11 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
             result.lines.append("co-op play: switched in the service menu (CO-OP PLAY: 0 Off, 1 On); %s" % (
                 "Insider Connected is off only while it is 1" if only
                 else "the card's modes keep its scores off Insider Connected either way"))
+        got = [line.split(" ", 3)[3] for line in text.splitlines() if line.startswith("award ")]
+        result.lines.append("co-op awards after each co-op game: %s" % (", ".join(got) if got else "none"))
+        got = [line.split(" ", 2)[2].split("|")[0] for line in text.splitlines() if line.startswith("character ")]
+        if got:                                       # PAD-2002: picked on the game's own message line
+            result.lines.append("co-op characters, each teammate picks one at their first ball: %s" % ", ".join(got))
         result.lines.append("co-op play: %s" % CP.A64_LEFT_OUT)
         return result
     result.lines.append("co-op play: %s" % CP.HOW)

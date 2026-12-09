@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core, PAD-2002 start menu) on all eight library programs | still left out: the characters and their abilities, the end-of-game awards and the co-op videos (they read 32-bit code) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | left out | `coop_player`, the menu row; handicap.py reads 32-bit code (the flipper edges are there since PAD-1322) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1710,3 +1710,21 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
   right one go a second first); Pokemon Pro's cursor steps left at
   once after the chord. Star Wars ELG's fresh slot boots to its GAME SETUP screen (PAD-1804), where the flipper
   buttons set the volume and no menu opens: play.sh's `SETUP_HOLD_MS=6000` holds Start before any credit to leave it.
+
+### Awards and characters on Spike 3 (PAD-2002, round 2)
+
+- **Awards.** `coop_play.award_choices` reads a 64-bit program with `mode_records.audit_ids_a64` (only where the port
+  carries `site audit_add`: all eight do) and `champions_a64(prog, port)` (72-byte descriptors, getter +8, titles +48).
+  `cfg_text` writes the `award` lines for Spike 3 as for Spike 2; the project's award cache is version 2. The runtime's
+  `coop_audit_seen` compares the audit id and adds the amount at 32 bits (`(unsigned)r[0]`, `(unsigned)r[1]`): on
+  64-bit the registers' upper halves are not the id's.
+- **Characters.** `character_lines` with the port's sites and the 64-bit adjustment table (`AdjustmentTable(...,
+  wide_ok=True)`): the general powers a Spike 3 port allows - LONGER BALL SAVE (`adj:<id>x200`), the save after an added
+  ball, ACTION BUTTON BALL SAVE (`save:10`) and ADD A BALL (`addball:1`, through `multiball_serve`). The other powers
+  need port spots measured only on Spike 2 titles. No screens: each player picks on the game's top line ("PLAYER n
+  PICK: NAME"); with no Action button (ELG) the one shown is taken when the pick time ends.
+- **The CO-OP PLAY row.** Spike 3's row is Off / On, and its coop.cfg had no `switch`, so the runtime read On (1) as
+  PAD-1073's Classic: the picks with no powers. `cfg_text` now writes `switch` for Spike 3 too: On plays as a card with
+  no row - a game begun on the start menu first asks NORMAL / CHARACTERS / ENHANCED on the top line.
+- **The app.** The Play options' Awards... and Characters... are live for a Spike 3 game; the Write's lines list the
+  awards and characters; `A64_LEFT_OUT` names only the picture cards and the videos.

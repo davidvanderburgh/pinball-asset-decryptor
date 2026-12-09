@@ -67,7 +67,7 @@ FORM_GROUPS = (
     ("Screen", ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
                 "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
                 "hud")),   # PAD-1515: places; PAD-1987: the game's score bar
-    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save", "hold_ball")),          # PAD-1353, PAD-1971
+    ("Balls", ("multiball", "multiball_on", "multiball_until", "add_ball", "ball_save", "hold_ball")),   # PAD-1353, PAD-1971, PAD-2010
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),     # PAD-1353
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max",
@@ -98,6 +98,7 @@ DEFAULTS = {
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
     "hud": "no",                                # PAD-1987
+    "multiball_until": "one_ball",              # PAD-2010
     "music_duck": "game",                       # PAD-1982
     "progress_at": "0 0 100 100", "progress_seconds": "5",
     "game_type_normal": "NORMAL GAME", "game_type_title": "GAME TYPE",
@@ -135,6 +136,7 @@ LABELS = {
     "game": "Game", "ingame_state": "Ball-in-play state", "background_modes": "Always-on game modes",
     "multiball": "Multiball", "multiball_on": "Multiball balls come on",
     "add_ball": "Add a ball on", "ball_save": "Ball save",
+    "multiball_until": "Multiball mode ends at",   # PAD-2010
     # PAD-1971
     "game_sounds": "The game's own sounds while it runs", "hold_ball": "Hold the ball when it starts",
     "hud": "Keep the game's score bar on show",

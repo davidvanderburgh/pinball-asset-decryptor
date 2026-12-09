@@ -304,7 +304,7 @@ export function stmtTemplates(ch, vars, prog = {}) {
 
 function valueTemplates(ch, vars, timers, prog = {}) {
   if (isJjp(ch)) return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" },
-    { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "op", op: "+", a: null, b: null }];
+    { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "balls" }, { k: "op", op: "+", a: null, b: null }];
   return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" }, { k: "mode_hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
     { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },          // PAD-708

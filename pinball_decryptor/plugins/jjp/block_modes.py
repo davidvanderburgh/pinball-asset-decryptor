@@ -28,7 +28,7 @@ set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jj
 color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text}.
 values: num {v}, var {name}, hits {shot} (a switch's hits this run), scored (the form's scoring
 shots made), total, secs_left, all_played (its start_all modes the player up has played, PAD-1512),
-op {op, a, b}.  conditions: cmp {op, a, b}, and, or, not, running.
+balls (the balls in play now, PAD-2010), op {op, a, b}.  conditions: cmp {op, a, b}, and, or, not, running.
 """
 import json
 import os
@@ -38,7 +38,7 @@ FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
        "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log")
-VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "op")
+VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op")
 CONDS = ("cmp", "and", "or", "not", "running")
 RESETS = ("mode", "kept")
 ARITH = {"+": "+", "-": "-", "*": "*", "/": "/"}
@@ -257,6 +257,8 @@ class _Gen:
             return "(long long)jm_seconds_left()"
         if k == "all_played":
             return "(long long)jm_all_played()"
+        if k == "balls":                                # PAD-2010
+            return "(long long)jm_balls()"
         if k == "op":
             a, b, op = self.val(v.get("a")), self.val(v.get("b")), ARITH.get(v.get("op"), "+")
             if op == "/":

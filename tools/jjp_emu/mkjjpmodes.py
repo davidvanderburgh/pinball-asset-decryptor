@@ -370,7 +370,9 @@ KEYS = collections.OrderedDict([
     # place) and its three lines' boxes (% of the panel), each line fitted into its box
     ("panel_at", "box"), ("title_at", "box"), ("value_at", "box"), ("timer_at", "box"),
     # PAD-1353: balls and coils
-    ("multiball", "multiball"), ("multiball_on", "multiball_on"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
+    ("multiball", "multiball"), ("multiball_on", "multiball_on"),
+    # PAD-2010: one ball left ends a multiball mode (one_ball), or it plays on to the ball's end (last_ball)
+    ("multiball_until", ("one_ball", "last_ball")), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
     # PAD-1971: a clean choreography: the game's own sounds while it runs, its ball held from its start, and
     # where an earned start begins (the next ball on one of these switches)
     ("game_sounds", "game_sounds"), ("hold_ball", ("yes", "no")), ("start_at", "switches"),
@@ -978,6 +980,8 @@ def check_modes(mode_dir, port=None):
                             "runs as pause there)" % (fn, port.get("title", "this game")))
         problems.extend(spike2_rule_problems(fn, m, mode_dir))
         problems.extend(played_problems(fn, m, mode_dir))
+        if m.get("multiball_until") and not m.get("multiball"):
+            problems.append("%s: multiball_until without a multiball line (it is ignored)" % fn)
         if m.get("multiball_on") and not m.get("multiball"):
             problems.append("%s: multiball_on without a multiball line (it is ignored)" % fn)
         if (m.get("multiball_on") or "").strip() == "code" and not code:

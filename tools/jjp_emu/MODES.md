@@ -270,6 +270,28 @@ A `.mode` or `title.cfg` line may be up to 4,094 characters (it was cut at 1,200
 sounds off the end of a long `sound_files` line; the check now refuses a longer line). A shaker
 takes one short pulse of the game's own length at a time, so a rumble is a run of pulses.
 
+## Godfather's weapon (PAD-2012)
+
+On Godfather the spinners build the weapon: 5 spins light a notch, 4 notches light a level. The
+player presses Action to spend a level and start the weapon, which multiplies every score for
+about 12 seconds. Pressing Action again within a second spends another level and moves up a
+weapon: 1.5x, then 2x, 2.5x, 3x and on to 10x.
+
+This keeps working while a mode runs. The spinners still build levels, even with
+`game_sounds = none`, `hold_ball` and the stage up, and Action still starts the weapon.
+
+`jm_score` pays the points as they are and leaves the weapon out. To pay a shot through the
+weapon, the way the game pays its own shots, use `jm_score_weapon(points)`: it pays the points
+times the weapon, adds them to the mode total, and returns what it paid.
+`jm_weapon_mult()` reads the weapon now: 1.0 when none is running. Both stack with the mode's
+own multipliers: `jm_score_weapon(base * my_mult)`. On other titles there is no weapon, so
+`jm_score_weapon` pays the points as they are and `jm_weapon_mult()` is 1.0.
+
+The stage covers the game's own weapon picture, so the player cannot see the weapon on the
+screen while the mode runs. The weapon lamps on the playfield stay the game's unless the mode
+lights them itself. To show the weapon on the stage, put `jm_weapon_mult()` in a text line,
+such as "WEAPON 2.5x".
+
 ## Balls and coils (PAD-1353)
 
 Everything goes through the game's own engine, the same exported calls on every
@@ -710,6 +732,7 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_set_seconds`, `jm_add_seconds`, `jm_ms`, `jm_end`, `jm_start`, `jm_running`,
 `jm_title` (the panel's title this run), `jm_player`, `jm_played`, `jm_all_played` (PAD-1512),
 `jm_balls()` (API 10, PAD-2010: the balls in play now, 0 outside a game; e.g. pay a shot 1.1x a ball over one),
+`jm_score_weapon(points)` and `jm_weapon_mult()` (API 11, PAD-2012: see Godfather's weapon below),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)

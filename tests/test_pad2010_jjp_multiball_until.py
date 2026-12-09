@@ -87,7 +87,8 @@ def test_the_runtime_ends_at_one_ball_only_without_last_ball():
 
 def test_jm_balls_is_api_10_in_the_header_and_the_runtime():
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 10 " in h and re.search(r"^int jm_balls\(void\);", h, re.M)
+    api = int(re.search(r"^#define JM_API (\d+) ", h, re.M).group(1))      # 10 or later (PAD-2012 made it 11)
+    assert api >= 10 and re.search(r"^int jm_balls\(void\);", h, re.M)
     src = _src()
     body = src[src.index("JMAPI int jm_balls(void)"):]
     body = body[:body.index("\n}\n")]

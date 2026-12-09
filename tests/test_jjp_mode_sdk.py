@@ -842,7 +842,7 @@ def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     and the runtime takes 1 to 3; every read of game_mode checks the api first. API 3 (PAD-1674) added calls only
     (jm_video_*), no callback: a library built for 2 is the same struct."""
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 10 " in h      # 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
+    assert "#define JM_API 11 " in h      # 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
     struct = h[h.index("struct jm_mode {"):h.index("};", h.index("struct jm_mode {"))]

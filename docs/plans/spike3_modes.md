@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1775,5 +1775,14 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
     out), and the game does not count a save PAD starts as AUD_TOTAL_BALLS_SAVED.
   - Star Wars 2025 LE and Walking Dead / ELG close the start menu when both flippers are let go at once; the walk lets
     the right one go first (FLIP_HOLDS).
+  - Pokemon LE 0.87 (its card left the library; the stored card, `CARD=/mnt/wsl/cards/spike3/cards/pokemon_le-0_87_0_spike3-aa6f54dd38`):
+    its co-op sites were read off its own program by `portcoop.lines_a64` (which gives 0.82's port lines back exactly
+    on 0.82's program) and `message_lines_a64` (BALL %d at 1256, as Pokemon Pro 0.87). Its coop.cfg, made the Write's
+    way, has its own audit ids and SAVER on adjustment 92. On the rig: CO-OP PLAY on the start menu (entries 3-6),
+    CO-OP ENHANCED, SAVER ("adjustment 92: 10 (its own 5)"), GUARD's Action saves, MOST RAMPS (audit 249) and MOST
+    MODES STARTED (160/164) counted per teammate, game over and the awards.
+  - After the merge with PAD-2003's handicaps, Pokemon Pro 0.87 with coop.cfg and handicap.cfg: each teammate's
+    character and handicap pick at their first ball, turns through ball 3, GUARD's saves, game over with the awards,
+    and "handicap: the game is over" - the two go together on a port whose co-op sites PAD-2002 carries.
 - **The app.** The Play options' Awards... and Characters... are live for a Spike 3 game; the Write's lines list the
   awards and characters; `A64_LEFT_OUT` names only the picture cards and the videos.

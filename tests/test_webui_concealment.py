@@ -36,8 +36,9 @@ ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mod
            "game's modes", "pick the mode", "a mode whose lit shots",
            # Nathan Hestley (2026-12-01): the rows that follow it, named as the machine names them
            "Modes Available", "MODES AVAILABLE", "ALTERNATIVE MODES",
-           # PAD-2004: MODE SELECT's row and the start menu entry it uses, named as the machine names them
-           "Mode Select", "MODE CHALLENGE")
+           # PAD-2004: MODE SELECT starts the game's own modes; the Service menu tab names its row and the menu entries as the
+           # machine does
+           "Mode Select", "MODE SELECT", "game's own modes", "MODE CHALLENGE", "names a mode")
 
 #: store keys whose VALUES are data, not words a page shows (paths, ids, option values)
 _DATA_KEYS = {"mode", "modes", "kind", "key", "ns", "id", "icon", "path", "value"}

@@ -2103,6 +2103,41 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
     return loop_name, out
 
 
+def coop_drawn_into(result, project, scratch):
+    """PAD-2015: a Spike 3 card's co-op cards. Spike 3 draws its display through Godot, so the pick, view, style and
+    award cards cannot go into the HUD scene as on Spike 2: their pictures (the same :func:`.coop_play.pick_screens` /
+    :func:`.coop_play.award_screens` draw for Spike 2, with no Classic patches or video windows) go into one picture
+    set beside mode.so (:data:`.coop_play.DRAWN_SET`, with a font for their words), which the runtime draws over the
+    game's display with the picture layer. Returns coop.cfg's lines for them ("" when the characters have no pick)."""
+    from . import coop_play as CP
+    from . import gfx_set
+    from . import video_mode_build as VMB
+    import numpy as np
+    from PIL import Image
+    screens = (CP.pick_screens(project, words_for=CP.words_for(project), classic=False, videos=False)
+               + CP.award_screens(project))
+    if not screens:
+        return ""
+    font = None
+    for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
+        try:
+            font = gfx_set.ttf_font(face, CP.DRAWN_FONT_PX, name="coop")
+            break
+        except Exception:                                    # noqa: BLE001 - a face that does not load: the next
+            continue
+    pics = [(s["name"], Image.fromarray(np.asarray(s["art_rgba"], dtype=np.uint8), "RGBA")) for s in screens]
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, CP.DRAWN_SET)
+    try:
+        size = gfx_set.write(path, pics, fonts=[font] if font else ())
+    except (ValueError, OSError) as e:
+        raise ModeWriteError("the co-op cards' pictures: %s" % e) from None
+    result.asset_files.append((CP.DRAWN_SET, path))
+    result.lines.append("co-op characters: their pick and award cards are drawn over the game's display (%d pictures, "
+                        "%.1f MB beside mode.so)" % (len(pics), size / 1e6))
+    return "screens @%s\n" % CP.DRAWN_SET + "".join(line + "\n" for line in CP.drawn_lines(screens)) + "award_cards on\n"
+
+
 def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", stock_font=b"", stock_bank=b"",
               ffmpeg=None, progress=None, read_card=None, rows=None):
     """``coop.cfg`` for *result*'s card: co-op on, the right flipper button read off *game_elf*, and (round 2) the
@@ -2116,7 +2151,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     if why:
         raise ModeWriteError(why)
     project = getattr(result, "project", "")
-    a64 = getattr(result.profile, "arch", "arm") == "a64"     # PAD-1326: no pick, characters or videos on Spike 3
+    a64 = getattr(result.profile, "arch", "arm") == "a64"     # PAD-1326 / PAD-2015: Spike 3's cards are drawn
     screens = not a64 and CP.wants_screens(project, result.profile)
     if screens and result.build is None:
         if not stock_hud:
@@ -2148,6 +2183,8 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         if rows and not a64:
             text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
             text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
+        if a64:
+            text += coop_drawn_into(result, project, scratch)  # PAD-2015: the cards drawn over the display
         if screens:
             text += "screens %s\n" % result.profile.hud_scene
             text += "award_cards on\n"            # PAD-1028 round 2: the awards on the winners' cards
@@ -2159,12 +2196,11 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
                 text += "char_clip %d %s\n" % (n, name)             # PAD-1079: its video, behind its card
             if clips:
                 text += "clip_crop %s\n" % CLIP_CROP
-        intro = None if a64 else coop_intro_into(result, stock_bank, scratch, ffmpeg=ffmpeg,   # PAD-1114
-                                                 progress=progress)
+        intro = coop_intro_into(result, stock_bank, scratch, ffmpeg=ffmpeg, progress=progress)   # PAD-1114
         if intro:
             text += "intro %s %d\n" % intro
-        for n, name, ms in ([] if a64 else coop_picked_into(result, stock_bank, scratch, ffmpeg=ffmpeg,
-                                                             progress=progress)):
+        for n, name, ms in coop_picked_into(result, stock_bank, scratch, ffmpeg=ffmpeg,   # PAD-2015: Spike 3 too
+                                            progress=progress):
             text += "char_picked %d %s %d\n" % (n, name, ms)           # PAD-1123: full screen once picked
         bonus = None if a64 else coop_bonus_into(result, stock_bank, scratch, read_card=read_card, ffmpeg=ffmpeg,
                                                  progress=progress)

@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play. Still left out: a character's own video, the ceremony video and the End of Ball Bonus loop (no backdrop to play behind a card); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1749,8 +1749,8 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
 - **Characters.** `character_lines` with the port's sites and the 64-bit adjustment table (`AdjustmentTable(...,
   wide_ok=True)`): the general powers a Spike 3 port allows - LONGER BALL SAVE (`adj:<id>x200`), the save after an added
   ball, ACTION BUTTON BALL SAVE (`save:10`) and ADD A BALL (`addball:1`, through `multiball_serve`). The other powers
-  need port spots measured only on Spike 2 titles. No screens: each player picks on the game's top line ("PLAYER n
-  PICK: NAME"); with no Action button (ELG) the one shown is taken when the pick time ends.
+  need port spots measured only on Spike 2 titles. With no Action button (ELG) the one shown is taken when the pick
+  time ends. (PAD-2002 had no screens: each player picked on the game's top line; PAD-2015 draws the cards.)
 - **The CO-OP PLAY row.** Spike 3's row is Off / On, and its coop.cfg had no `switch`, so the runtime read On (1) as
   PAD-1073's Classic: the picks with no powers. `cfg_text` now writes `switch` for Spike 3 too: On plays as a card with
   no row. Start on the start menu's CO-OP with no style chosen takes the card's Default Style (the coop.cfg `style`
@@ -1777,3 +1777,35 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
     the right one go first (FLIP_HOLDS).
 - **The app.** The Play options' Awards... and Characters... are live for a Spike 3 game; the Write's lines list the
   awards and characters; `A64_LEFT_OUT` names only the picture cards and the videos.
+
+### PAD-2015: the co-op cards drawn on Spike 3
+
+Spike 3 draws its display through Godot, so the HUD screens Spike 2 grafts the pick, view, style and award cards into
+have no counterpart to find. Instead the runtime draws the cards itself with the picture layer (PAD-1655/1673), over
+the game's frames at the page flip:
+
+- **The Write.** `mode_write.coop_drawn_into` (a64 only) renders the same `pick_screens(..., classic=False,
+  videos=False)` and `award_screens` pictures as Spike 2 into one set, `coop.padgfx` beside mode.so, with a 48 px
+  font for their words (`VMB.PROMPT_FACES`). coop.cfg gets `screens @coop.padgfx`, a `drawn NAME x y wx wy ws scale`
+  line per screen (`coop_play.drawn_lines`: tenths of a pixel, thousandths of scale, the words laid out as
+  `scene_write.screen` lays out a grafted screen's) and `award_cards on`. ELG's three characters: 15 pictures, 31 MB.
+- **The runtime.** A `screens` name starting `@` routes `pm_node` / `pm_text` to the drawn screens (`drawn_node`),
+  and `pm_show` / `pm_set_text` to `drawn_show` / `drawn_set_text`, so the co-op code that walks, shows and words the
+  cards is the Spike 2 code unchanged. The set is read ahead on a thread (`pm_gfx_preload`); the cards are owned by
+  `drawn_owner`, which `runs_now` always accepts, so `gfx_tick` keeps them while no mode is running. Each change
+  republishes one list (a quad per shown card, its words centred under it); a list another mode is drawing is not
+  taken over (it waits, dirty). The ceremony covers the game's display in dark blue (0x080c1c) under the award
+  cards and uncovers it after.
+- **Clips.** `pm_clip` works on Spike 3, so `coop_intro_into` and `coop_picked_into` now run for a64 too. The clip
+  handle went back to the mode through a 32-bit cast; it is `(pm_reg)(unsigned long)` now. A character's own video
+  (`char_clip`), the ceremony video and the bonus loop play behind a card on a backdrop surface Spike 3 does not
+  have, and stay out; `A64_LEFT_OUT` says so on the Write and in the Play options.
+- **Rig proof** (C:/tmp/PAD-2015 run.sh on the PAD-2002 play.sh `teams` walk, ELG 1.10, three characters):
+  "drawn screens: coop.padgfx loaded - 15 of its 15 screens, with a font for their words"; the chooser ("CHOOSE HOW
+  TO PLAY" with its three cards) and each teammate's "CHOOSE YOUR CHARACTER" card drawn over the game as the
+  flippers walk SAVER / GUARD / LOADER; the character card on a later ball's held left flipper. The picture layer
+  cost 3-5 us a frame at 57 frames a second with 30 MB of pictures on GL.
+  A second run with two teammates (ADDS=0, DRAINS=9) went to game over: "the ceremony - the game's display covered",
+  MOST POINTS PLAYER 2 216,030 on SAVER's card, LONGEST BALL and MOST MODES STARTED on LOADER's and SAVER's, each over
+  the dark blue cover with FINAL SCORE 400,840 under it, "4 shown on the winners' cards in 14016 ms", then the game's
+  own initials entry.

@@ -156,10 +156,33 @@ HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offe
            "2 VS 1 and 3 VS 1. In CO-OP PLAY, 2-4 players take turns on one game and share one score, and each Start "
            "in the first ball adds a teammate. In any game, holding the right flipper button while pressing Start adds "
            "a teammate. With the Default Style set to Enhanced, each teammate picks a character at their first ball")
-#: what a Spike 3 card's co-op leaves out, said once on the Write
-A64_LEFT_OUT = ("on a Spike 3 game each player picks a character on the game's top line, with no picture cards. "
+#: what a Spike 3 card's co-op leaves out, said once on the Write. PAD-2015: the cards are drawn over the game's display
+#: (:func:`drawn_lines`); a video behind a card has no place to play on Spike 3 (no backdrop surface)
+A64_LEFT_OUT = ("each player picks a character on a picture card, and the winners' award cards show at the game's end. "
                 "A character gives a longer ball save, an Action button ball save or an added ball. "
-                "The co-op videos are not added yet")
+                "Spike 3 cannot play a video behind a card, so a character's own video, the awards ceremony video and "
+                "the End of Ball Bonus video are left out")
+#: PAD-2015: a Spike 3 card's co-op cards, one picture set beside mode.so that the runtime draws itself (coop.cfg's
+#: ``screens @coop.padgfx``), and the size its words' font is packed at
+DRAWN_SET = "coop.padgfx"
+DRAWN_FONT_PX = 48
+
+
+def drawn_lines(screens):
+    """PAD-2015: coop.cfg's ``drawn`` lines for *screens* (:func:`pick_screens` / :func:`award_screens`' dicts), in
+    the order they draw: name, its top left on the 1360x768 glass and its words' place (tenths of a pixel), the
+    words' scale and its own (thousandths; words 0 when it has no words line). The runtime centres the words across
+    the picture with their middle at the words' y, as :func:`.scene_write.screen` lays out a grafted screen's."""
+    out = []
+    for s in screens:
+        h = int(s["art_rgba"].shape[0])
+        wx, wy = s.get("words_at") if s.get("words_at") is not None else (20.0, h + 50.0)
+        ws = float(s.get("words_scale", 1.0)) if s.get("words_name") else 0.0
+        out.append("drawn %s %d %d %d %d %d %d" % (s["name"], round(float(s.get("x", 360.0)) * 10),
+                                                   round(float(s.get("y", 200.0)) * 10), round(float(wx) * 10),
+                                                   round(float(wy) * 10), round(ws * 1000),
+                                                   round(float(s.get("scale", 1.0)) * 1000)))
+    return out
 
 
 class CoopError(ValueError):

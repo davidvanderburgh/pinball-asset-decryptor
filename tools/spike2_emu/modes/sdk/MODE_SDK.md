@@ -4601,6 +4601,16 @@ tab:** Mode > Starts on > *the game starting its* <mode>. **In blocks:** the Whe
 end (its clock, an End the mode block) completes it. The Modes tab offers the game's modes on the builds it was proven on
 (`mode_project.PLACE_PROVEN`), leaving Godzilla's battles to the battle hat (PAD-706).
 
+**Handing it back (PAD-2005).** A mode may let the game's own mode run after all: `pm_place_passable(id)` beside the
+claim, then `pm_place_pass()` from the tick (with your own mode ended, or the game's would give way to it). The take's
+start count is undone and the game's START runs as its rules run it, so the game's mode plays as if it had never been
+taken: its own shots, lights, screens, music and audits, counted once (with `pm_place_passable` the manager's STARTED
+notice waits for how the place goes, and a pass leaves it to the game's START). It returns 0, and does nothing, on a
+plain-C title, whose starts take arguments a mode cannot give: end it with `pm_place_over` then. **In blocks:** the
+block *Let the game's mode run*. In the *When the game starts its* <mode> script with no Start the mode, the blocks
+before it run and then the game's mode starts at once. With the mode running in its place, the game's mode starts as
+the mode ends instead of being counted (a drain or a tilt ending it still counts as not completed).
+
 **The port lines** (`mode_framework.py` reads them off each build's own program; `framework_lines.py <game ELF>` is the
 command line; the card build adds them from the card's own program to a port that lacks them, and a derived port gets
 them as it is derived):

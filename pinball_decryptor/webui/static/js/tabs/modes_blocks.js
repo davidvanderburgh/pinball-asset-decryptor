@@ -265,7 +265,8 @@ export function stmtTemplates(ch, vars, prog = {}) {
       { op: "unlight_mode", mode: "" }, { op: "end_mode" }, { op: "add_time", seconds: num(5) },
       { op: "set_time", seconds: num(10) }, { op: "set_time", seconds: num(15), at_least: true },
       { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 }, { op: "drain_to_one" },
-      { op: "game_wizard", name: ((ch.game_wizards || [])[0] || {}).name || "", how: "light" }]],
+      { op: "game_wizard", name: ((ch.game_wizards || [])[0] || {}).name || "", how: "light" },
+      ...((ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2005
     // PAD-395: the mechanisms the form's Magnet, Scoop and Other mechanisms hold (greyed where the game cannot)
     ["Mechanisms", [{ op: "hold", what: ((ch.mechs || [])[0] || {}).name || "magnet", ms: num(2000) },
       { op: "scoop_hold", ms: num(3000), which: "next" }, { op: "let_go", what: "*" },
@@ -333,7 +334,7 @@ const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot 
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
   shields_away: "the shield targets face away" };
-export const STMT_CLASS = { start_mode: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
+export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
@@ -513,6 +514,7 @@ function StmtBody({ b, path, ed }) {
   }
   switch (b.op) {
     case "start_mode": return html`<span class="bk-w">Start the mode</span>`;
+    case "place_pass": return html`<span class="bk-w" ...${tip(PASS_TIP)}>Let the game's mode run</span>`;   // PAD-2005
     case "end_mode": {   // PAD-706: the battle it took the place of, won; PAD-710: the game's mode, completed
       const hats = ((ed.prog || {}).scripts || []).map((sc) => (sc.hat || {}).kind);
       const place = hats.includes("game_mode") && !hats.includes("battle");
@@ -802,8 +804,10 @@ const END_OPTS = [["-", "(the battle lost)"], ["won", ", the battle won"]];
 const MORE_TIP = "A new monster on the battle selection screen: the game's seven battles are fixed in its program, but the card build adds tiles of your own to its screen, laid out with the game's seven in two columns (smaller when they must be) and drawn in the card's own style. This mode's tile stands in the place of the battle you pick here: the flippers walk the cursor onto it, the Action button (or the screen's timer) picks it, and it runs this script; its mode counts as that place's battle, won or lost, and a lost one plays again at the next lit scoop. The place's own battle stays on the screen. At most 5 new monsters on a card.";
 const MORE_PIC_TIP = "The monster's picture on the battle selection screen (a PNG: its tile and its portrait, in the card's own frames). With none, its badge's picture, else a tile lettered with its name.";
 // PAD-710: what the game-mode hat does, and End the mode's "completed"
-const PLACE_TIP = "When the game starts this one of its own modes (the player earned it, as in any game), this script runs instead and the game's own mode never runs: put Start the mode in it. Where the app knows the game's mode framework, the game counts the mode as its own: its start as that mode starting (its start count and STARTED audit), and when the mode ends, an End the mode, completed block ending it (a mode with no such block: its own end, its clock or an End the mode block) as that mode completed - its COMPLETED audit, its wins and the wizards and unlocks the game opens for it - and the ball draining first as not completed. One mode per game mode.";
+const PLACE_TIP = "When the game starts this one of its own modes (the player earned it, as in any game), this script runs instead of the game's own mode: put Start the mode in it. Add Let the game's mode run to play the game's own mode after all. Where the app knows the game's mode framework, the game counts the mode as its own: its start as that mode starting (its start count and STARTED audit), and when the mode ends, an End the mode, completed block ending it (a mode with no such block: its own end, its clock or an End the mode block) as that mode completed - its COMPLETED audit, its wins and the wizards and unlocks the game opens for it - and the ball draining first as not completed. One mode per game mode.";
 const END_PLACE_TIP = "For a mode that runs in the place of one of the game's own modes: that mode completed. The game then counts it as completed (its audits, its wins, what it opens). A drain before it ends: not completed.";
+// PAD-2005: hand the game's mode back
+const PASS_TIP = "Plays the game's own mode after all. If this script does not start the mode, the game's mode starts as soon as the script is done. If the mode runs, the game's mode starts when the mode ends. A drain or a tilt counts it as not completed instead. It only works in a mode with a When the game starts one of its modes script.";
 const END_PLACE_OPTS = [["-", "(not completed)"], ["won", ", completed"]];
 // PAD-747: what the completed hat does
 const DONE_TIP = "This script runs once the player has completed this many of the game's own modes ticked here, in one game: put Start the mode in it. A mode counts when the game itself records it completed (as its audits do), once a game, whichever ball it was. When the count is reached and something is in the way (another mode of yours, or one of the game's modes this one gives way to), it runs as soon as nothing is, that game. A mode of yours running in a game mode's place counts as that mode when it ends completed. Two scripts with two counts make a mini-wizard after a few of the game's modes and a bigger wizard after all of them (one per blocks mode).";
@@ -966,7 +970,7 @@ function jjpHatLabel(h) {
 }
 
 export function stmtLabel(b) {
-  return { start_mode: "Start the mode", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", drain_to_one: "Take the extra balls away",
+  return { start_mode: "Start the mode", place_pass: "Let the game's mode run", light_mode: "Light the mode at a shot", unlight_mode: "Put out the light", end_mode: "End the mode", add_time: "Add seconds", set_time: b.at_least ? "Keep time on the clock" : "Set the clock", multiball: "Multiball", ball_save: "Ball save", drain_to_one: "Take the extra balls away",
     score: "Score points", set: "Set a variable", change: "Change a variable", set_hits: "Set the hits of a shot", callout: "Say a callout",
     words: "Show words", fade: "Fade the screen", light_shot: "Light a shot or insert", lights_off: "Hand back lights", gi: "Turn the GI dark", show: "Run a light show", game_show: "Play the game's light show", log: "Write in the log",
     clip: "Play a clip", sound: "Play a sound", music: "Play the music",

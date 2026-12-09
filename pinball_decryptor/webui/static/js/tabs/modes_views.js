@@ -103,7 +103,7 @@ export function countBlocks(sc) {
 
 // ------------------------------------------------------------------ a block in words (PAD-614)
 // The block's family, as the Blocks tab colors it: modes_blocks.js STMT_CLASS (a test keeps the two the same)
-export const FAMILY = { start_mode: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode",
+export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode",
   add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score", set: "var", change: "var",
   if: "flow", callout: "show", words: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show",
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
@@ -171,6 +171,7 @@ export function stmtWords(b, ch = {}) {
   switch (b.op) {
     case "start_mode": return "Start the mode";
     case "end_mode": return b.won ? "End the mode, the battle won" : "End the mode";   // PAD-706
+    case "place_pass": return "Let the game's mode run";   // PAD-2005
     case "light_mode": return `Light the mode at ${b.shot || "?"} (${colorWord(b.color)}, ${PATTERN_WORDS[b.pattern] || b.pattern || ""})`;
     case "unlight_mode": return `Put out the light of ${((ch.modes || []).find((m) => m.slug === b.mode) || {}).name || b.mode || "this mode"}`;
     case "add_time": return `Add ${valWords(b.seconds)} seconds`;
@@ -336,7 +337,7 @@ export function cellHat(row, when) {
 // ------------------------------------------------------------------ Timeline (PAD-614)
 export const LANES = [["clock", "Mode and clock"], ["lights", "Lights"], ["shows", "Light shows"], ["sound", "Sound"],
   ["screen", "Screen and HUD"], ["score", "Score and variables"], ["other", "Mechanisms and the rest"]];
-const LANE_OF = { start_mode: "clock", end_mode: "clock", add_time: "clock", set_time: "clock", timer_start: "clock",
+const LANE_OF = { start_mode: "clock", end_mode: "clock", place_pass: "clock", add_time: "clock", set_time: "clock", timer_start: "clock",
   timer_stop: "clock", multiball: "clock", ball_save: "clock", drain_to_one: "clock", game_wizard: "clock", light_mode: "lights", unlight_mode: "lights",
   light_shot: "lights", lights_off: "lights", gi: "lights", show: "shows", game_show: "shows", callout: "sound", sound: "sound",
   words: "screen", clip: "screen", hud_text: "screen", hud_counter: "screen", hud_gauge: "screen", fade: "screen", hud_award: "screen", hud_progress: "screen", roster_progress: "screen", menu_open: "screen", menu_close: "screen", video_play: "screen",

@@ -116,7 +116,8 @@ def test_the_check_takes_nothing_and_the_start_takes_the_place():
     assert "!place_check[id] && place_take(r, id)" in hook
     for want in ('pm_snprintf(name, sizeof name, "place_start_%u", id);',
                  "hook_veto_n(a, on_place_start, id, 0)) place_from[id] = a;",
-                 "if (id < BLOCK_IDS && place_from[id] && place_take(r, id)) return 1;",   # PAD-1537: else its own start is seen
+                 # PAD-1537: else its own start is seen; PAD-2005: a start handed back is let through
+                 "if (id < BLOCK_IDS && place_from[id] && (int)id != place_passing && place_take(r, id)) return 1;",
                  "if (place_check[id] && !place_from[id]) return 0;",
                  "if (!(f = place_check[id] ? place_from[id] : fn(key))) return 0;"):
         assert want in rt, want

@@ -300,7 +300,7 @@ typedef struct {
     const char *volatile want_end;     /* an end asked for outside a proc, done in the mode's own tick */
     long long total;
     int running_seen;
-    int mb_served, mb_seen2, adds, saver_ours;
+    int mb_served, mb_seen2, adds, saver_ours, mb_checked;
     long mb_served_at, one_ball_since;
     int saver_cs;              /* the saver's time left (1/100 s) just after our last request */
     int combo_pos; long combo_t;          /* combo: how far along, and when the last step was */
@@ -604,7 +604,7 @@ static int name_has(const char *n, const char *const *list)
 }
 
 typedef struct {
-    char name[64]; void *obj; int cap_ms; unsigned char pulse_ok, hold_ok;
+    char name[64]; void *obj; int cap_ms; unsigned char pulse_ok, hold_ok, missed;
     long last_pulse, win_at; int win_n;
     volatile int holding; void *owner; long held_at, until, hold_end, hwin_at; int hwin_n; unsigned pattern;
 } wc_t;
@@ -3362,12 +3362,16 @@ static void saver_note(pm_t *m, int before)
 }
 static int saver_now(void) { return saver_time && saver_running && saver_running() ? saver_time() : 0; }
 
+static void mb_kicks_mark(void);
+static void mb_check(pm_t *m);
+
 static void serve_multiball(pm_t *m, const char *why)
 {
     if (!ball_api()) { lg("\"%s\": MULTIBALL refused: this game exports no ball saver to ask", m->name); return; }
     int bip = balls_in_play(), known = balls_known ? balls_known() : -1, before = saver_now();
+    mb_kicks_mark();
     mb_request(m->mb_balls, m->mb_save * 100);
-    m->mb_served = 1; m->mb_served_at = now_ms(); m->one_ball_since = 0;
+    m->mb_served = 1; m->mb_checked = 0; m->mb_served_at = now_ms(); m->one_ball_since = 0;
     saver_note(m, before);
     lg("\"%s\" MULTIBALL on %s: %d ball(s) in play asked for (%d in play, %d accounted for), ball save %d s",
        m->name, why, m->mb_balls, bip, known, m->mb_save);
@@ -3423,6 +3427,82 @@ static pthread_mutex_t coil_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int coil_state(wc_t *c) { return *(volatile int *)((char *)c->obj + COIL_OBJ_STATE); }
 
+/* PAD-1996: the game's coil table is not complete when the runtime installs, on
+ * every boot.  Godfather 02.03 (rig, JJP_MODEL=ce) had its shaker, topper flash
+ * and knocker missing from it at the install's look on 1 boot in 4 and present
+ * on the others: those are the model's own coils, entered once the game knows
+ * its model.  So a coil not there yet is looked for again (coil_late, and at a
+ * mode's pulse or hold of it) until it is, never written off for the power-up. */
+static void **coil_tab;             /* the game's coil_table and its size */
+static size_t coil_ntab;
+static void **ball_hook[3];         /* hook_trough_coil &c: read at each use, the game may set them late */
+static const char *const ball_hook_name[3] = { "hook_trough_coil", "hook_autoplunger_coil", "hook_trough_jam_coil" };
+static long coils_looked_at;        /* the install's look */
+
+static int coil_tab_filled(void)
+{
+    int n = 0;
+    for (size_t k = 0; k < coil_ntab; k++) if (coil_tab[k]) n++;
+    return n;
+}
+
+/* the game's own ball coil this object is (its trough, its plunger), or NULL */
+static const char *ball_coil_of(void *o)
+{
+    for (int b = 0; b < 3; b++) if (o && ball_hook[b] && *ball_hook[b] == o) return ball_hook_name[b] + 5;
+    return NULL;
+}
+
+/* coil_mu held (or no mode runs yet).  1 when the game's coil table holds the
+ * coil: its object kept, its own pulse time read, the coil logged. */
+static int coil_find(wc_t *c)
+{
+    if (c->obj) return 1;
+    if (!coil_tab) return 0;
+    void *o = sym(c->name);
+    size_t k = 0;
+    while (o && k < coil_ntab && coil_tab[k] != o) k++;
+    if (!o || k == coil_ntab) return 0;
+    const char *bn = ball_coil_of(o);
+    if (bn && c->pulse_ok) { lg("coils: %s is the game's %s: a mode may not fire it", c->name, bn); c->pulse_ok = c->hold_ok = 0; }
+    int own = *(int *)((char *)o + 0x10);
+    c->cap_ms = own >= 1 && own <= COIL_PULSE_MAX_MS ? own : own > COIL_PULSE_MAX_MS ? COIL_PULSE_MAX_MS : 32;
+    const char *label = *(const char **)((char *)o + 8);
+    char late[64] = "";
+    if (c->missed) snprintf(late, sizeof late, " - in the table %.1f s after the first look", (now_ms() - coils_looked_at) / 1000.0);
+    lg("coils: %s \"%s\": pulse up to %d ms (the game's own %d)%s%s%s", c->name, label ? label : "?", c->cap_ms, own,
+       c->pulse_ok ? "" : " - refused", c->hold_ok ? (coil_holds_on && c_duty && c_pattern ? ", holds on" : ", holds off") : "", late);
+    __atomic_store_n(&c->obj, o, __ATOMIC_RELEASE);
+    return 1;
+}
+
+/* Looks again for every coil the table did not hold yet: every 100 ms for a
+ * minute, every 5 s after that, until all are found. */
+static void *coil_late(void *arg)
+{
+    (void)arg;
+    int said = 0;
+    for (;;) {
+        long waited = now_ms() - coils_looked_at;
+        usleep(waited < 60000 ? 100000 : 5000000);
+        char left[300] = ""; size_t o = 0; int n = 0;
+        pthread_mutex_lock(&coil_mu);
+        for (int i = 0; i < nwc; i++)
+            if (!coil_find(&wcs[i])) {
+                n++;
+                if (o < sizeof left - 70) o += (size_t)snprintf(left + o, sizeof left - o, "%s%s", o ? ", " : "", wcs[i].name);
+            }
+        pthread_mutex_unlock(&coil_mu);
+        if (!n) { lg("coils: every coil of the modes is in the game's coil table now (%d of %zu entries filled)", coil_tab_filled(), coil_ntab); return NULL; }
+        if (!said && now_ms() - coils_looked_at >= 60000) {
+            said = 1;
+            lg("coils: still not in the game's coil table after a minute: %s (%d of %zu entries filled); looked for every 5 s from now",
+               left, coil_tab_filled(), coil_ntab);
+        }
+    }
+    return NULL;
+}
+
 /* After the game's static constructors: each named coil checked against the
  * engine's coil_table, its own pulse time read, and the coils the game's trough
  * and plunger use (hook_*_coil) refused whatever they are called. */
@@ -3439,29 +3519,27 @@ static void resolve_coils(void)
         Dl_info di; const ElfW(Sym) *es = NULL;
         if (tab && dladdr1(tab, &di, (void **)&es, RTLD_DL_SYMENT) && es) ntab = es->st_size / sizeof(void *);
     }
-    void *ball_coils[3] = { 0 };
-    const char *bc[3] = { "hook_trough_coil", "hook_autoplunger_coil", "hook_trough_jam_coil" };
-    for (int i = 0; i < 3; i++) { void **p = sym(bc[i]); if (p) ball_coils[i] = *p; }
+    for (int i = 0; i < 3; i++) ball_hook[i] = sym(ball_hook_name[i]);
     if (!c_pulse || !c_off || !tab || !ntab) {
         lg("coils: FAIL - Coil::coil_pulse %p, coil_off %p, coil_table %p (%zu): modes fire no coils",
            (void *)c_pulse, (void *)c_off, (void *)tab, ntab);
         for (int i = 0; i < nwc; i++) wcs[i].pulse_ok = wcs[i].hold_ok = 0;
         return;
     }
-    for (int i = 0; i < nwc; i++) {
-        wc_t *c = &wcs[i];
-        void *o = sym(c->name);
-        size_t k = 0;
-        while (k < ntab && tab[k] != o) k++;
-        if (!o || k == ntab) { lg("coils: %s is not in the game's coil table: not fired", c->name); c->pulse_ok = c->hold_ok = 0; continue; }
-        c->obj = o;
-        for (int b = 0; b < 3; b++)
-            if (o == ball_coils[b] && c->pulse_ok) { lg("coils: %s is the game's %s: a mode may not fire it", c->name, bc[b] + 5); c->pulse_ok = c->hold_ok = 0; }
-        int own = *(int *)((char *)o + 0x10);
-        c->cap_ms = own >= 1 && own <= COIL_PULSE_MAX_MS ? own : own > COIL_PULSE_MAX_MS ? COIL_PULSE_MAX_MS : 32;
-        const char *label = *(const char **)((char *)o + 8);
-        lg("coils: %s \"%s\": pulse up to %d ms (the game's own %d)%s%s", c->name, label ? label : "?", c->cap_ms, own,
-           c->pulse_ok ? "" : " - refused", c->hold_ok ? (coil_holds_on && c_duty && c_pattern ? ", holds on" : ", holds off") : "");
+    pthread_mutex_lock(&coil_mu);
+    coil_tab = tab; coil_ntab = ntab; coils_looked_at = now_ms();
+    int missing = 0;
+    for (int i = 0; i < nwc; i++)
+        if (!coil_find(&wcs[i])) {
+            wcs[i].missed = 1; missing++;
+            lg("coils: %s is not in the game's coil table yet (%d of %zu entries filled): looked for again until it is",
+               wcs[i].name, coil_tab_filled(), coil_ntab);
+        }
+    pthread_mutex_unlock(&coil_mu);
+    if (missing) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, coil_late, NULL) == 0) pthread_detach(t);
+        else lg("coils: FAIL - no thread to look again; a mode's pulse of a missing coil still looks");
     }
 }
 
@@ -3479,7 +3557,9 @@ static void coil_fire(pm_t *m, int ci, int ms, const char *why)
     pthread_mutex_lock(&coil_mu);
     long t = now_ms();
     const char *no = NULL;
-    if (!c->obj || !c->pulse_ok || !c_pulse) no = "not a coil a mode may fire";
+    if (!c->pulse_ok || !c_pulse) no = "not a coil a mode may fire";
+    else if (!coil_find(c)) no = "not in the game's coil table (yet)";
+    else if (ball_coil_of(c->obj)) no = "the game's own ball coil";
     else if (!in_game()) no = "no ball in play";
     else if (c->holding) no = "a mode holds it";
     else if (coil_state(c)) no = "the game is driving it";
@@ -3521,7 +3601,9 @@ static void coil_hold(pm_t *m, const char *why)
     long t = now_ms();
     const char *no = NULL;
     if (!coil_holds_on) no = "coil holds are off on this title until title.cfg says coil_holds = on";
-    else if (!c->obj || !c->hold_ok || !c_duty || !c_pattern || !c_off) no = "not a coil a mode may hold";
+    else if (!c->hold_ok || !c_duty || !c_pattern || !c_off) no = "not a coil a mode may hold";
+    else if (!coil_find(c)) no = "not in the game's coil table (yet)";
+    else if (ball_coil_of(c->obj)) no = "the game's own ball coil";
     else if (!coil_watch_up) no = "no watchdog to end it";
     else if (!in_game()) no = "no ball in play";
     else if (c->holding) no = "it is held already";
@@ -3781,7 +3863,7 @@ static void start_mode(pm_t *m, int idx)
 {
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
-    m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = 0; m->mb_served_at = m->one_ball_since = 0;
+    m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0;
     m->pending = NULL; m->combo_pos = 0; m->runs_ball++; m->runs_game++;
     for (int k = 0; k < m->nat; k++) m->at[k].done = 0;
     m->want_end = NULL;         /* an end asked for at a ball end the game got to first is not this run's */
@@ -6137,6 +6219,7 @@ static void per_frame(void)
         if (r && m->mb_balls && m->mb_served && !m->want_end && balls_in_play) {
             /* item 167's rule: one ball (or none) for 2 s, once the ball save and 3 s more have passed */
             long t = now_ms();
+            if (!m->mb_checked && t - m->mb_served_at >= 3000) { m->mb_checked = 1; mb_check(m); }   /* PAD-1996 */
             if (balls_in_play() > 1) { m->mb_seen2 = 1; m->one_ball_since = 0; }
             else {
                 if (!m->one_ball_since) m->one_ball_since = t;

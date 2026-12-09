@@ -992,8 +992,11 @@ def drop_missing_lights(m, names):
     a name the table lacks stops the whole script with "Variable is
     undefined" before the table plays: a copy of a table that dropped or
     renamed one light (JP's Deadpool without li044a001) would never start.
-    `names` is the table's object names, lower case."""
+    `names` is the table's object names, lower case. A lamp marked
+    `optional` (a light only some copies of the table add, PAD-1994) goes
+    as quietly: it is not in the returned list."""
     gone = [n for n in m.get("lamps", {}) if n != "_" and n.lower() not in names]
+    quiet = {n.lower() for n in gone if m["lamps"][n].get("optional")}
     low = {n.lower() for n in gone}
     for n in m.get("dark", []):
         if n.lower() not in names and n.lower() not in low:
@@ -1003,7 +1006,20 @@ def drop_missing_lights(m, names):
         m["lamps"] = {k: v for k, v in m.get("lamps", {}).items() if k.lower() not in low}
         if "dark" in m:
             m["dark"] = [n for n in m["dark"] if n.lower() not in low]
-    return gone
+    return [n for n in gone if n.lower() not in quiet]
+
+
+def has_items(text, names):
+    """PAD-1994: `PadHasItems("A B")` in a map's extra_vbs becomes True when
+    the table has every object named, else False, answered here from the
+    table's objects. Windows VPX stops a table with "Variable is undefined"
+    on a run-time Eval of a name it lacks, On Error Resume Next or not (the
+    Rush tribute with Mike St P's bulb names), so the script never probes.
+    `names` is the table's object names, lower case; None (no table) = False."""
+    def answer(mo):
+        want = mo.group(1).split()
+        return "True" if names is not None and all(w.lower() in names for w in want) else "False"
+    return re.sub(r'PadHasItems\("([\w ]+)"\)', answer, text)
 
 
 def lamp_calls(m):
@@ -1730,7 +1746,7 @@ def gen(m, had, quiet=None, dof=None):
             "\tf.Close",
             "\tfso.DeleteFile p",
             "End Sub", ""]
-    out += [m.get("extra_vbs", "")]
+    out += [has_items(m.get("extra_vbs", ""), m.get("_names"))]
     return "\n".join(out) + "\n"
 
 
@@ -2389,6 +2405,7 @@ def main(argv):
         | {n.lower() for n in m.get("retrofit_targets", {})} \
         | {n.lower() for n in m.get("retrofit_items", {})}
     unlit = drop_missing_lights(m, names)
+    m["_names"] = names
     for name in list(m["switches"]) + list(saucers(m)):
         if name != "_" and name.lower() not in names:
             print("WARNING: the table has no object named %s" % name)

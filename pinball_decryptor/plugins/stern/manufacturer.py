@@ -230,6 +230,14 @@ _SPIKE3_CAPS = Capabilities(
     # volume (spike3_settings).  The 32-bit-only patches (menu widening, coin
     # door, final wizard, topper, start volume) stay Spike 2's.
     settings_editor=True,
+    # PAD-1998: an SD card in the reader.  Extract reads it in place through the
+    # unlocked games volume; "Save card as image" copies it to a file; the card
+    # line names its game when the user's key opens it.  Writing in place onto
+    # the card stays off (direct_ssd_write): a Spike 3 Write builds an image
+    # that Build / flash puts on the card.
+    direct_ssd=True,
+    identify_card=True,
+    read_card_image=True,
     # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
     # The flash is a plain sector copy with no Spike card check
     # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,
@@ -604,9 +612,16 @@ class SternManufacturer(Manufacturer):
     music_id_phases = ("Scan", "Identify", "Write CSV")
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
-    direct_ssd_extract_phases = ("Read SD card", "Locate partitions",
-                                 "Extract video", "Extract images",
-                                 "Decode audio", "Checksums")
+    _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",
+                             "Extract video", "Extract images",
+                             "Decode audio", "Checksums")
+
+    @property
+    def direct_ssd_extract_phases(self):
+        # PAD-1998: a Spike 3 card in the reader is read by the Spike 3 extractor
+        if getattr(self, "_era", "") == "spike3":
+            return tuple(Spike3ExtractPipeline.PHASES)
+        return self._SPIKE2_DIRECT_PHASES
     direct_ssd_write_phases = ("Scan", "Re-encode audio", "Write to SD card")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
@@ -1118,6 +1133,10 @@ class SternManufacturer(Manufacturer):
         named by its era alone rather than guessed at.
         """
         from .multiimage import card_images, pretty
+        if _spike3.is_spike3_card(path):
+            # PAD-1998: its game folders are on the encrypted games volume
+            from . import spike3_card
+            return spike3_card.identify(path)
         try:
             images = card_images(path)
         except Exception:
@@ -1683,11 +1702,37 @@ class SternManufacturer(Manufacturer):
                     out.append((fname, rel, n))
         return out
 
+    def card_era(self, path):
+        """PAD-1998: ``"spike3"`` or ``"spike2"`` for the SD card in the reader at
+        *path* (the eras that read a card in place), else "".  Picking a drive
+        switches the app to it, as picking an image file does."""
+        if _spike3.is_spike3_card(path):
+            return "spike3"
+        try:
+            from .multiimage import card_images
+            if card_images(path):
+                return "spike2"
+        except Exception:                               # noqa: BLE001
+            pass
+        return ""
+
+    @property
+    def direct_ssd_write(self):
+        """Whether the Write tab offers writing in place onto the SD card in the
+        reader.  Not on Spike 3 (PAD-1998): its Write builds an image to flash."""
+        return self._era != "spike3"
+
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None, extract_categories=None,
             duration_names=False):
+        if self._era == "spike3":
+            # PAD-1998: the Spike 3 extractor reads the card through RawDeviceFile
+            return Spike3ExtractPipeline(
+                device_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         return SternDirectSsdExtractPipeline(
             device_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override,
@@ -1698,6 +1743,9 @@ class SternManufacturer(Manufacturer):
             self, device_path, assets_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None):
+        if self._era == "spike3":
+            raise ValueError("A Spike 3 card is not written in place: build an "
+                             "image, then put it on the card with Build / flash.")
         return SternDirectSsdWritePipeline(
             device_path, assets_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override)

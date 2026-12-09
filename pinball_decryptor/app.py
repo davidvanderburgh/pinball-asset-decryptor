@@ -2865,6 +2865,7 @@ class App:
         # original ISO and no output folder — the SSD itself is the
         # destination.
         if (self._current_mfr.capabilities.direct_ssd
+                and getattr(self._current_mfr, "direct_ssd_write", True)
                 and getattr(self.window, "write_input_source_var", None)
                 is not None
                 and self.window.write_input_source_var.get() == "ssd"):

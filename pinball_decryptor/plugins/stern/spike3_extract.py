@@ -344,7 +344,12 @@ class Spike3ExtractPipeline(BasePipeline):
                 "Detect",
                 "Not a Stern Spike 3 secure SD-card image (expected the "
                 "Spike 3 boot/LUKS partition layout).")
-        title = _title_from_filename(self.input_path, "Spike 3")
+        from ...core.rawdevice import is_device_path
+        if is_device_path(self.input_path):
+            # PAD-1998: an SD card in the reader has no file name to read the title from
+            title = spike3_card.identify(self.input_path, key_source=self.key_source)
+        else:
+            title = _title_from_filename(self.input_path, "Spike 3")
         self._log("Detected: %s" % title, "success")
         self._check_cancel()
 

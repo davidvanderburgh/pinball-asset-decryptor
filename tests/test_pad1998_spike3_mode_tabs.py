@@ -227,3 +227,95 @@ def test_a_spike3_build_bakes_staged_settings_through_spike3_settings(
     obj._apply_staged_settings_to_build()
     assert seen == [(str(out), staged, {}, names)]
     assert obj._defaults_baked and "Spike 3 card" in logs[-1]
+
+
+def _as_card_in_reader(monkeypatch, path):
+    """Make *path* read as an SD card in the reader (RawDeviceFile reads a
+    plain file too); returns the list of paths opened that way."""
+    from pinball_decryptor.core import rawdevice
+    opened = []
+    real = rawdevice.RawDeviceFile
+
+    class Spy(real):
+        def __init__(self, p, *a, **k):
+            opened.append(p)
+            super().__init__(p, *a, **k)
+    monkeypatch.setattr(rawdevice, "RawDeviceFile", Spy)
+    monkeypatch.setattr(rawdevice, "is_device_path", lambda p: p == path)
+    return opened
+
+
+def test_a_spike3_card_in_the_reader_is_named_and_switches_the_era(monkeypatch):
+    """PAD-1998: a Spike 3 card in the reader is found, named off its own
+    games volume (no file name to go by) and read through RawDeviceFile
+    (library card, else skip)."""
+    from tests.test_pad1321_spike3_menu_rows import CARDS, LIBRARY, program
+    program("fallout_le")
+    card = os.path.join(LIBRARY, CARDS["fallout_le"])
+    opened = _as_card_in_reader(monkeypatch, card)
+    m = SternManufacturer()
+    assert m.card_era(card) == "spike3"
+    assert m.identify_card(card) == "Fallout LE (Spike 3) 0.82.0"
+    assert opened and set(opened) == {card}
+    m.set_era("spike3")
+    pipe = m.make_direct_ssd_extract_pipeline(card, "out", *[None] * 4)
+    assert type(pipe).__name__ == "Spike3ExtractPipeline"
+    assert m.direct_ssd_extract_phases[0] == "Detect"
+
+
+def test_spike3_card_line_without_a_key(monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_card
+
+    def no_key(*a, **k):
+        raise spike3_card.Spike3KeyError("no key")
+    monkeypatch.setattr(spike3_card, "open_games", no_key)
+    assert spike3_card.identify("card") == "Stern Spike 3 card"
+
+
+def test_spike3_is_not_written_in_place_on_the_card():
+    """PAD-1998: the Write tab offers no in-place SD write on Spike 3 (its
+    Write builds an image for Build / flash); Spike 2 keeps it."""
+    from pinball_decryptor.webui.tabs.write import _direct_ok
+    m = SternManufacturer()
+    m.set_era("spike2")
+    assert _direct_ok(m)
+    m.set_era("spike3")
+    assert m.capabilities.direct_ssd and not _direct_ok(m)
+    with pytest.raises(ValueError):
+        m.make_direct_ssd_write_pipeline("dev", "assets", *[None] * 4)
+
+
+def test_picking_a_card_of_another_era_switches_the_app(monkeypatch):
+    """PAD-1998: the drive pick switches the era like a picked image does,
+    and the drive list read again keeps the card the user picked."""
+    from pinball_decryptor.webui.tabs.extract import ExtractTab
+    m = SternManufacturer()
+    m.set_era("spike2")
+    applied = []
+    tab = types.SimpleNamespace(
+        _card_seq=1, mfr=m, get=lambda k: True,
+        window=types.SimpleNamespace(
+            apply_manufacturer=lambda mfr, reset_era: applied.append(mfr._era),
+            cb={}),
+        set=lambda **k: None)
+    ExtractTab._apply_card_identity(tab, 1, m, "Fallout LE (Spike 3) 0.82.0",
+                                    "spike3", r"\\.\PhysicalDrive3")
+    assert m._era == "spike3" and applied == ["spike3"]
+    assert tab._keep_device == r"\\.\PhysicalDrive3"
+
+
+def test_the_drive_list_read_again_keeps_the_picked_card(monkeypatch):
+    from pinball_decryptor.core import drives as D
+    from pinball_decryptor.webui.tabs.extract import ExtractTab
+    monkeypatch.setattr(D, "visible_drives", lambda drives, prefer, keep: drives)
+    a = types.SimpleNamespace(display="A", device_path="devA")
+    b = types.SimpleNamespace(display="B", device_path="devB")
+    shown = []
+    m = SternManufacturer()
+    tab = types.SimpleNamespace(
+        _enum_seq=1, mfr=m, _keep_device="devB", set=lambda **k: None,
+        log=lambda *a: None,
+        extract_drive_display_var=types.SimpleNamespace(set=shown.append),
+        _on_drive_selected=lambda: None)
+    ExtractTab._apply_drives(tab, 1, m, [a, b], (a, "high", ""))
+    assert shown == ["B"] and tab._keep_device == ""

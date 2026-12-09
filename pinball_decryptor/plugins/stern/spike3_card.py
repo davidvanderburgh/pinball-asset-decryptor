@@ -128,7 +128,7 @@ def open_games(path, writable=False, key_source=None):
     """Unlock the games volume of the Spike 3 card at *path* and return a
     :class:`GamesVolume` over it.  Raises :class:`Spike3KeyError` when no key
     the user gave opens it, ``ValueError`` when *path* is not a Spike 3 card."""
-    f = open(path, "r+b" if writable else "rb")
+    f = _s3.open_card_file(path, writable)          # PAD-1998: an SD card in the reader too
     try:
         parts = _s3.parse_partitions(f)
         if not _s3.is_spike3_card_parts(parts):
@@ -155,6 +155,47 @@ def open_games(path, writable=False, key_source=None):
     except BaseException:
         f.close()
         raise
+
+
+def card_title(path, key_source=None):
+    """PAD-1998: ``(title key, version)`` of the Spike 3 card at *path* (an image or
+    an SD card in the reader), read off its games volume: the program ``/games/game``
+    names and the SD-validation manifest's ``<title>-<version>.sidx``.  Needs the
+    key; ``("", "")`` for a part it can't read."""
+    from .ext4 import Ext4Reader
+    from . import sidx, spike3_modes
+    vol = open_games(path, key_source=key_source)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _state, target = spike3_modes.card_state(reader)
+        bits = target.strip("/").split("/")
+        title = bits[-2] if len(bits) >= 2 else ""
+        version = ""
+        try:
+            spath, _node = sidx.find_sidx(reader)
+            stem = os.path.basename(spath or "").rsplit(".", 1)[0]
+            if "-" in stem:
+                version = stem.split("-", 1)[1].replace("_", ".")
+                title = title or stem.split("-", 1)[0]
+        except Exception:                               # noqa: BLE001
+            pass
+    finally:
+        vol.close()
+    return title, version
+
+
+def identify(path, key_source=None):
+    """"Fallout LE (Spike 3) 0.82.0" for the Spike 3 card at *path*, or "Stern
+    Spike 3 card" when no key the user gave opens it."""
+    from .spike3_games import spike3_display, spike3_key_for_path
+    try:
+        title, version = card_title(path, key_source)
+    except Exception:                                   # noqa: BLE001 - no key, unreadable
+        title = version = ""
+    if not title:
+        return "Stern Spike 3 card"
+    name = spike3_display(spike3_key_for_path(title), title)
+    return ("%s %s" % (name, version)).strip()
 
 
 def volume_parts(vol):

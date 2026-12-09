@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import struct
 import sys
 import wave
@@ -195,12 +196,26 @@ class ImageSound:
         return max(4, len(str(self.count - 1)))
 
 
-def wav_name(img: "ImageSound", rec: SoundRecord) -> str:
-    """``idxNNNN.wav``, zero-padded to the directory width (the CLI's names)."""
-    return "idx%0*d.wav" % (img.name_width, rec.index)
+def wav_name(img: "ImageSound", rec: SoundRecord, duration_names=False) -> str:
+    """``idxNNNN.wav``, zero-padded to the directory width (the CLI's names).
+
+    PAD-1998: with *duration_names* (the Extract tab's length-prefix option) the
+    play length leads, as on Spike 2: ``01m22s235 - idx0001.wav``."""
+    name = "idx%0*d.wav" % (img.name_width, rec.index)
+    if not duration_names:
+        return name
+    ms = int(round(rec.frames * 1000.0 / SAMPLE_RATE))
+    m, rem = divmod(ms, 60000)
+    s, ms = divmod(rem, 1000)
+    return "%02dm%02ds%03d - %s" % (m, s, ms, name)
 
 
-def decode_container(path, out_dir, progress=None, cancel=None, stem=None):
+#: an earlier extract's idx WAVs, bare or length-prefixed, renamed or not (Spike 2's styles)
+_OLD_IDX_WAV = re.compile(r"^(?:\d+m\d+s\d+ - )?idx\d+(?: - .*)?\.wav$", re.IGNORECASE)
+
+
+def decode_container(path, out_dir, progress=None, cancel=None, stem=None,
+                     duration_names=False):
     """Decode every sound in the image.bin at *path* to ``out_dir/idxNNNN.wav``.
 
     With *stem* (``"music_cat07"``, for an ``image-sc07.bin`` music bank) the
@@ -218,7 +233,8 @@ def decode_container(path, out_dir, progress=None, cancel=None, stem=None):
     lead = (stem + "_").lower() if stem else "idx"
     for name in os.listdir(out_dir):
         low = name.lower()
-        if low.startswith(lead) and low.endswith(".wav"):
+        if (low.startswith(lead) and low.endswith(".wav")) or (
+                not stem and _OLD_IDX_WAV.match(name)):
             try:
                 os.remove(os.path.join(out_dir, name))
             except OSError:
@@ -236,7 +252,7 @@ def decode_container(path, out_dir, progress=None, cancel=None, stem=None):
                 raise ValueError("record %d: short read (%d of %d bytes)"
                                  % (r.index, len(pcm), r.body_bytes))
             fname = ("%s_%04d.wav" % (stem, r.index) if stem
-                     else wav_name(img, r))
+                     else wav_name(img, r, duration_names))
             with wave.open(os.path.join(out_dir, fname), "wb") as w:
                 w.setnchannels(r.channels)
                 w.setsampwidth(SAMPLE_WIDTH)

@@ -176,12 +176,22 @@ def is_spike3_card_parts(parts):
             and p2["luks"])
 
 
+def open_card_file(path, writable=False):
+    """PAD-1998: *path* opened for reading (or read-write): an SD card in the
+    reader (a raw device, through RawDeviceFile's aligned I/O) or an image file."""
+    from ...core.rawdevice import RawDeviceFile, is_device_path
+    if is_device_path(path):
+        return RawDeviceFile(path, writable=writable)
+    return open(path, "r+b" if writable else "rb")
+
+
 def is_spike3_card(path):
-    """Structural Spike 3 detection over a file path (reads only a few sectors)."""
+    """Structural Spike 3 detection over an image file or an SD card in the
+    reader (reads only a few sectors)."""
     try:
-        with open(path, "rb") as f:
+        with open_card_file(path) as f:
             return is_spike3_card_parts(parse_partitions(f))
-    except (OSError, ValueError):
+    except Exception:                                   # noqa: BLE001 - unreadable, not a card
         return False
 
 

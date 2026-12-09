@@ -117,15 +117,20 @@ def _initials_mask(data):
     return np.concatenate(packed) if packed else np.zeros(0, dtype=np.uint8)
 
 
-def _np_hits(table, words, n, mask):
+def _np_hits(table, words, n, mask, ptr=4):
     """The indexes ``j < n`` whose word is a VA *table* maps (as ``_off``
-    does: the first load that holds it) onto a set bit of *mask*."""
+    does: the first load that holds it) onto a set bit of *mask*.  *ptr* is
+    the word size: 8 on a Spike 3 (64-bit) program (PAD-1998)."""
     import numpy as np
     out = []
     step = 4 << 20                     # bounded memory on a 190 MB ELF
+    dt = np.uint64 if ptr == 8 else np.uint32
     for s in range(0, n, step):
-        w = np.frombuffer(words, dtype=np.uint32, count=min(step, n - s),
-                          offset=4 * s).astype(np.int64)
+        w = np.frombuffer(words, dtype=dt, count=min(step, n - s),
+                          offset=ptr * s)
+        if ptr == 8:                   # no VA of a game program is this high
+            w = np.where(w < (1 << 62), w, 0)
+        w = w.astype(np.int64)
         off = np.full(len(w), -1, dtype=np.int64)
         for po, pv, fsz in table._loads:
             sel = (off < 0) & (w >= pv) & (w < pv + fsz)
@@ -150,7 +155,15 @@ class HighScoreDefaults:
     def __init__(self, elf_bytes, table):
         self.data = bytes(elf_bytes)
         self._t = table
+        # PAD-1998: a Spike 3 program (``AdjustmentTable(wide_ok=True)``) holds
+        # the same records with 8-byte words: initials @0, name @8, handler
+        # @0x10, 0, caption @0x20 (Fallout LE 0.82, stride 0x40).
+        self.ptr = getattr(table, "ptr", 4)
+        self._w = "<Q" if self.ptr == 8 else "<I"
         self.offset, self.stride, self.rows = self._locate()
+
+    def _word(self, off):
+        return struct.unpack_from(self._w, self.data, off)[0]
 
     # ---- discovery ---------------------------------------------------
     def _label_owners(self):
@@ -172,7 +185,7 @@ class HighScoreDefaults:
             off = t._off(t.table_va + i * t.elem)
             if off is None:
                 continue
-            va = struct.unpack_from("<I", self.data, off + OFF_MENU_LABEL)[0]
+            va = self._word(off + getattr(t, "fields", {}).get("label", OFF_MENU_LABEL))
             va, cap = self._label_ptr(va)
             if cap:
                 by_va[va] = t.names[i]
@@ -223,8 +236,8 @@ class HighScoreDefaults:
         if s and len(s) >= 4:
             return va, s
         off = t._off(va)
-        if off is not None and off + 4 <= len(data):
-            first = struct.unpack_from("<I", data, off)[0]
+        if off is not None and off + self.ptr <= len(data):
+            first = self._word(off)
             if first:
                 s = _cstr(t, data, first, 64)
                 if s and len(s) >= 4:
@@ -238,17 +251,16 @@ class HighScoreDefaults:
         the other tail words are tried — record layouts drift a little
         between titles.
         """
-        data = self.data
-        if stride > OFF_LABEL:
-            va, s = self._label_ptr(
-                struct.unpack_from("<I", data, off + OFF_LABEL)[0])
+        p = self.ptr
+        lab = OFF_LABEL * p // 4
+        if stride > lab:
+            va, s = self._label_ptr(self._word(off + lab))
             if s:
                 return va, s
-        for k in range(3, stride // 4):
-            if k == OFF_LABEL // 4:
+        for k in range(3, stride // p):
+            if k == lab // p:
                 continue
-            va, s = self._label_ptr(
-                struct.unpack_from("<I", data, off + k * 4)[0])
+            va, s = self._label_ptr(self._word(off + k * p))
             if s:
                 return va, s
         return 0, None
@@ -272,16 +284,16 @@ class HighScoreDefaults:
         second, and length only breaks the remaining ties — a title with no
         captions at all still resolves like before.
         """
-        t, data = self._t, self.data
+        t, data, p = self._t, self.data, self.ptr
         cands = []
         initials = _initials_mask(data)
         for po, _pv, fsz in t._loads:
-            base = (po + 3) & ~3
-            n = (po + fsz - base) // 4
+            base = (po + p - 1) & ~(p - 1)
+            n = (po + fsz - base) // p
             if n <= 3:
                 continue
-            words = memoryview(data)[base:base + n * 4].cast("I")
-            for j in _np_hits(t, words, n - 3, initials):
+            words = memoryview(data)[base:base + n * p].cast("Q" if p == 8 else "I")
+            for j in _np_hits(t, words, n - 3, initials, p):
                 w0 = words[j]
                 if not w0:
                     continue
@@ -291,9 +303,14 @@ class HighScoreDefaults:
                 s1 = _cstr(t, data, words[j + 1], 40)
                 if not s1 or not 1 <= len(s1) <= 32:
                     continue
+                # PAD-1998: on a 64-bit program the settings records line up
+                # in the same shape, binary bytes passing as latin1 initials
+                # (Star Wars 2025 Pro 0.84); real initials and names are ASCII.
+                if p == 8 and not (s0.isascii() and s1.isascii()):
+                    continue
                 handler = words[j + 2]
                 if handler:
-                    cands.append((base + 4 * j, handler))
+                    cands.append((base + p * j, handler))
         by_handler = collections.defaultdict(list)
         for off, handler in cands:
             by_handler[handler].append(off)
@@ -302,7 +319,7 @@ class HighScoreDefaults:
         best = best_key = None
         for offs in by_handler.values():
             offs.sort()
-            for stride in range(16, 129, 4):
+            for stride in range(4 * p, 32 * p + 1, p):
                 run, cur = [], [offs[0]]
                 for o in offs[1:]:
                     if o - cur[-1] == stride:
@@ -340,7 +357,7 @@ class HighScoreDefaults:
         claimed = set()
         rows = []
         for i, off in enumerate(run):
-            w = struct.unpack_from("<2I", data, off)
+            w = (self._word(off), self._word(off + p))
             label_va, label = self._slot_label(off, stride)
             rows.append({
                 "index": i,
@@ -385,7 +402,7 @@ class HighScoreDefaults:
             row = rows.get(label)
             if row is None:
                 raise ValueError("unknown high-score slot %r" % label)
-            w = struct.unpack_from("<2I", self.data, row["offset"])
+            w = (self._word(row["offset"]), self._word(row["offset"] + self.ptr))
             for key, va, cap in (("initials", w[0], row["initials_max"]),
                                  ("name", w[1], row["name_max"])):
                 if key not in vals:

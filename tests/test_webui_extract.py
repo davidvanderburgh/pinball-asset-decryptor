@@ -139,6 +139,7 @@ def test_layout_per_manufacturer(tmp_path, key):
 
 @pytest.mark.parametrize("era,label,cats,capture", [
     ("spike2", "Card image", 4, False),
+    ("spike3", "Secure SD-card image", 4, False),
     ("spike1", "Card image", 0, False),
     ("whitestar", "ROM zip", 0, True),
     ("sam", "Game file", 0, True),
@@ -150,9 +151,11 @@ def test_stern_eras(tmp_path, era, label, cats, capture):
         assert st["input_label"] == label
         assert len(st["categories"]) == cats
         assert st["capture_cap"] is capture
-        assert st["direct"] is (era == "spike2")
-        assert st["identify"] is (era == "spike2")
-        assert st["read_card"] is (era == "spike2")
+        # PAD-1998: a Spike 3 card in the reader is read in place too
+        sd = era in ("spike2", "spike3")
+        assert st["direct"] is sd
+        assert st["identify"] is sd
+        assert st["read_card"] is sd
         assert st["block_reason"] == (
             "Pick a %s on the Select card tab first." % label)
 

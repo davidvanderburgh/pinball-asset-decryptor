@@ -218,6 +218,43 @@ _SPIKE3_CAPS = Capabilities(
     modpack=True,
     mod_transfer=True,
     partition_explorer=True,
+    # PAD-1998: the Modes tab and the tabs that ride the mode runtime (Attract,
+    # Video Modes, Play Options, Service Menu, Expression Lights).  Each already
+    # reads a Spike 3 card (its 64-bit program, the 64-bit runtime mode64.so,
+    # Try it on the Spike 3 rig) and spike3_write puts their work on the card
+    # (spike3_modes), but with no ``modes`` here the app hid every one of them
+    # the moment a Spike 3 card was picked.
+    modes=True,
+    # PAD-1998: the Default Settings tab.  It reads the 64-bit program's settings
+    # and high-score board; a build bakes them in through the encrypted games
+    # volume (spike3_settings).  The 32-bit-only patches (menu widening, coin
+    # door, final wizard, topper, start volume) stay Spike 2's.
+    settings_editor=True,
+    # PAD-1998: an SD card in the reader.  Extract reads it in place through the
+    # unlocked games volume; "Save card as image" copies it to a file; the card
+    # line names its game when the user's key opens it.  Writing in place onto
+    # the card stays off (direct_ssd_write): a Spike 3 Write builds an image
+    # that Build / flash puts on the card.
+    direct_ssd=True,
+    identify_card=True,
+    read_card_image=True,
+    # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
+    # The flash is a plain sector copy with no Spike card check
+    # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,
+    # menu-only, network settings) are off for this era (the properties below).
+    flash_image=True,
+    # PAD-1998: the Replace Audio tab's Level column, profiles and balancing.
+    # spike3_write levels each replacement to the stock sound it replaces
+    # (engine._fit_level, as Spike 2) with the build-wide offset and the
+    # clip's own Level on top.
+    audio_level_offset=True,
+    # PAD-1998: the Video tab's quality report and source search read the
+    # clips off the unlocked games volume (engine.open_card_reader).
+    video_quality_report=True,
+    video_source_search=True,
+    # PAD-1998: the Extract tab's length-prefixed sound names
+    # (spike3_sound.wav_name), as on Spike 2.
+    audio_duration_names=True,
 )
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
@@ -575,9 +612,16 @@ class SternManufacturer(Manufacturer):
     music_id_phases = ("Scan", "Identify", "Write CSV")
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
-    direct_ssd_extract_phases = ("Read SD card", "Locate partitions",
-                                 "Extract video", "Extract images",
-                                 "Decode audio", "Checksums")
+    _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",
+                             "Extract video", "Extract images",
+                             "Decode audio", "Checksums")
+
+    @property
+    def direct_ssd_extract_phases(self):
+        # PAD-1998: a Spike 3 card in the reader is read by the Spike 3 extractor
+        if getattr(self, "_era", "") == "spike3":
+            return tuple(Spike3ExtractPipeline.PHASES)
+        return self._SPIKE2_DIRECT_PHASES
     direct_ssd_write_phases = ("Scan", "Re-encode audio", "Write to SD card")
     flash_phases = ("Check card", "Write image", "Verify card", "Flush")
     flash_skip_verify = True
@@ -585,13 +629,24 @@ class SternManufacturer(Manufacturer):
     #: ...and the same four for a MENU-ONLY write, named for what they really
     #: do there: the check is "is this the card this image was flashed from",
     #: and the write is one partition, not the image.
-    menu_flash_phases = ("Check the card", "Write the menu", "Verify", "Flush")
+    #: PAD-1998: none of these three on Spike 3, whose card (LUKS2 partitions, a GPT of
+    #: its own) has no Spike 2 menu partition, /data or network files to carry over.
+    @property
+    def menu_flash_phases(self):
+        return () if self._era == "spike3" else (
+            "Check the card", "Write the menu", "Verify", "Flush")
+
     #: The flash dialog's "Keep the SD card's settings, audits and high
     #: scores" (PAD-736): a whole-image flash that puts the card's own /data
     #: back.  make_flash_pipeline takes ``keep_data=``; no other brand does.
-    flash_keep_data = True
+    @property
+    def flash_keep_data(self):
+        return self._era != "spike3"
+
     #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
-    flash_keep_network = True
+    @property
+    def flash_keep_network(self):
+        return self._era != "spike3"
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")
@@ -1078,6 +1133,10 @@ class SternManufacturer(Manufacturer):
         named by its era alone rather than guessed at.
         """
         from .multiimage import card_images, pretty
+        if _spike3.is_spike3_card(path):
+            # PAD-1998: its game folders are on the encrypted games volume
+            from . import spike3_card
+            return spike3_card.identify(path)
         try:
             images = card_images(path)
         except Exception:
@@ -1323,8 +1382,9 @@ class SternManufacturer(Manufacturer):
         return out
 
     def video_quality(self, path, log=None, progress=None, cancel=None):
-        # Spike 2 cards only — the clips are ftyp assets on an ext4 games
-        # partition, which neither a Whitestar ROM zip nor a Spike 1 card has.
+        # Spike 2 and Spike 3 cards — the clips are ftyp assets on an ext4
+        # games partition, which neither a Whitestar ROM zip nor a Spike 1
+        # card has.
         if _rom_file(path):
             return []
         if detect_spike1_game(path) is not None:
@@ -1337,7 +1397,7 @@ class SternManufacturer(Manufacturer):
                            cancel=None):
         for path in (card, stock):
             if _rom_file(path) or detect_spike1_game(path) is not None:
-                raise ValueError("Pick Spike 2 card images: %s isn't one."
+                raise ValueError("Pick Spike 2 or Spike 3 card images: %s isn't one."
                                  % os.path.basename(path))
         from .source_find import find_video_sources
         return find_video_sources(card, stock, assets_dir, roots,
@@ -1366,10 +1426,12 @@ class SternManufacturer(Manufacturer):
             if _spike3_spk.is_spk_input(input_path):
                 return Spike3SpkExtractPipeline(
                     input_path, output_dir, log_cb, phase_cb, progress_cb,
-                    done_cb, extract_categories=extract_categories)
+                    done_cb, extract_categories=extract_categories,
+                    duration_names=duration_names)
             return Spike3ExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
-                done_cb, extract_categories=extract_categories)
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         if _spike2_spk.is_spike2_spk(input_path):
             # Stern's own download: read as the card would be (PAD-1641)
             return Spike2SpkExtractPipeline(
@@ -1640,11 +1702,37 @@ class SternManufacturer(Manufacturer):
                     out.append((fname, rel, n))
         return out
 
+    def card_era(self, path):
+        """PAD-1998: ``"spike3"`` or ``"spike2"`` for the SD card in the reader at
+        *path* (the eras that read a card in place), else "".  Picking a drive
+        switches the app to it, as picking an image file does."""
+        if _spike3.is_spike3_card(path):
+            return "spike3"
+        try:
+            from .multiimage import card_images
+            if card_images(path):
+                return "spike2"
+        except Exception:                               # noqa: BLE001
+            pass
+        return ""
+
+    @property
+    def direct_ssd_write(self):
+        """Whether the Write tab offers writing in place onto the SD card in the
+        reader.  Not on Spike 3 (PAD-1998): its Write builds an image to flash."""
+        return self._era != "spike3"
+
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None, extract_categories=None,
             duration_names=False):
+        if self._era == "spike3":
+            # PAD-1998: the Spike 3 extractor reads the card through RawDeviceFile
+            return Spike3ExtractPipeline(
+                device_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         return SternDirectSsdExtractPipeline(
             device_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override,
@@ -1655,6 +1743,9 @@ class SternManufacturer(Manufacturer):
             self, device_path, assets_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None):
+        if self._era == "spike3":
+            raise ValueError("A Spike 3 card is not written in place: build an "
+                             "image, then put it on the card with Build / flash.")
         return SternDirectSsdWritePipeline(
             device_path, assets_dir, log_cb, phase_cb, progress_cb, done_cb,
             partition_override=partition_override)

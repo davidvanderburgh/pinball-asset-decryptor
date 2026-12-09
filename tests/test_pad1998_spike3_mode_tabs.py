@@ -106,3 +106,46 @@ def test_compare_reads_a_spike3_cards_settings_table():
     _g, _v, elf = program("fallout_le")
     adjust, _scores = compare._firmware_tables(elf)
     assert adjust and len(adjust) > 100 and "AD_CUSTOM_MESSAGE" in adjust
+    # The high-score board reads off the same 64-bit program (PAD-1998).
+    assert _scores, "high-score board not readable"
+    gc = next(r for r in _scores.values() if r["display"] == "GRAND CHAMPION")
+    assert (gc["initials"], gc["player"]) == ("FLN", "FLYNN")
+
+
+@pytest.mark.parametrize("key", [
+    "fallout_le", "pokemon_le", "star_wars_2025_le", "star_wars_2025_pro",
+    "star_wars_elg", "transformers_mtmte_le", "walking_dead_remastered_le"])
+def test_spike3_high_score_board_starts_at_grand_champion(key):
+    """PAD-1998: the high-score reader walks 8-byte records on Spike 3, and
+    never takes a run of settings records for the board (SW 2025 Pro 0.84
+    did before initials had to be plain text)."""
+    from tests.test_pad1321_spike3_menu_rows import program
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    from pinball_decryptor.plugins.stern.high_scores import HighScoreDefaults
+    _g, _v, elf = program(key)
+    rows = HighScoreDefaults(elf, AdjustmentTable(elf, wide_ok=True)).rows
+    assert rows[0]["display"] == "GRAND CHAMPION"
+    assert rows[0]["adjustment"] == "AD_GRAND_CHAMPION_SCORE"
+    assert all(r["initials"].isascii() for r in rows)
+
+
+def test_card_readers_take_the_titles_program_not_the_spike3_menu():
+    """PAD-1998: Compare and Info read the game program; on Spike 3 the
+    "game" beside image.bin is the 4 MB spike_menu, not the title's."""
+    from pinball_decryptor.plugins.stern.info import _game_elf_bytes
+
+    class R:
+        def peek(self, node, n):
+            return b"\x7fELF"
+
+        def read_file_bytes(self, node):
+            return node["name"].encode()
+
+    def found(img, elves):
+        return {"image_bin_path": img, "game_elves": {
+            k: {"size": 10, "name": k} for k in elves}}
+    s3 = found("/fallout_le/spike3/spike_menu/image.bin",
+               ["/fallout_le/game", "/fallout_le/spike3/spike_menu/game"])
+    assert _game_elf_bytes(R(), s3) == b"/fallout_le/game"
+    s2 = found("/godzilla_le/image.bin", ["/godzilla_le/game"])
+    assert _game_elf_bytes(R(), s2) == b"/godzilla_le/game"

@@ -101,6 +101,9 @@ static unsigned team_menu_kinds_shown(unsigned *kinds) { return team_menu_kinds(
 #define MENU_KIND_AT 0u
 #define MENU_CAPTION_AT 4u
 #define MENU_NAME_AT 8u
+#define FULL_REG_LAST 12                              /* PAD-2002: the runtime's frame macros */
+#define FULL_SP(r) ((unsigned char *)((r) + 14))
+#define HOOK_SP(r) ((unsigned char *)((r) + 6))
 static unsigned sty_own_of_kind(unsigned k, unsigned f) { (void)k; (void)f; return 0; }   /* PAD-1449 */
 static unsigned sty_own_of_index(unsigned i, unsigned s, const unsigned *c, unsigned n) { (void)i; (void)s; (void)c; (void)n; return 0; }
 static unsigned sty_challenge_indices(unsigned *ch) { (void)ch; return 0; }
@@ -131,6 +134,7 @@ static long pm_port_value(const char *n, long d)
 
 MENU_FNS = ROW_FNS + ("static const char *team_kind_name(unsigned k)\n{", "static unsigned team_kind_of(unsigned kind)",
                       "static unsigned team_entry_at(const unsigned char *ent, unsigned kat, unsigned nat)",
+                      "static unsigned *menu_count_of(pm_reg *r, unsigned char **fsp)",
                       "static void team_menu_built(pm_reg *r)", "static void team_menu_picked(pm_reg *r)")
 
 LIST_MAIN = MENU_PRELUDE + r"""

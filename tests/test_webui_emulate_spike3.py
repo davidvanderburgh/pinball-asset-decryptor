@@ -359,7 +359,7 @@ def test_a_spike3_run_opens_the_virtual_playfield(tmp_path, monkeypatch):
         assert opened[0]["root_wsl"] == "/var/tmp/pad-s3/slot1"
 
 
-def test_a_spike3_card_gets_the_emulate_tab_and_not_visual_pinball():
+def test_a_spike3_card_gets_the_emulate_tab_and_visual_pinball():
     """David opened a Spike 3 card in the ticket's app and saw no Emulate tab:
     the era's capabilities were extract-only, and the window's gate is where
     a tab appears - so it is asked here, not the tab."""
@@ -373,7 +373,7 @@ def test_a_spike3_card_gets_the_emulate_tab_and_not_visual_pinball():
     gates = WebWindow._gate(fake, mfr)
     assert gates["Emulate"] is True
     assert gates["Extract"] is True
-    assert not gates["Visual Pinball"]
+    assert gates["Visual Pinball"]          # PAD-1998: its bridge is PAD-1560's
     mfr.set_era("spike2")
     assert WebWindow._gate(fake, mfr)["Visual Pinball"]
 

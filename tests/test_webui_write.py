@@ -333,12 +333,12 @@ def test_extras_refresh_modified_files_after_an_unchanged_scan(tmp_path, monkeyp
         assert wait_for(w, lambda: not w.state('write')['scanning'])
         assert any('SSH server' in row['file'] and 'enable' in row['file']
                    and row['tag'] == 'pending' for row in w.state('write')['rows'])
-        builds = recorder(w, 'on_build_flash' if era == 'spike2' else 'on_write')
+        # both eras build through the Build / flash dialog (Spike 3 since PAD-1998)
+        builds = recorder(w, 'on_build_flash')
         assert w.call('write.primary') is True
-        if era == 'spike2':
-            assert w.state('write')['flash_dlg']['build'] is True
-            w.call('write.flash_set', 'write', False)
-            assert w.call('write.flash_start') is True
+        assert w.state('write')['flash_dlg']['build'] is True
+        w.call('write.flash_set', 'write', False)
+        assert w.call('write.flash_start') is True
         assert len(builds) == 1
         assert not any(a['title'] == 'Nothing modified' for a in w.asked)
         w.call('ui.select_tab', 'network')

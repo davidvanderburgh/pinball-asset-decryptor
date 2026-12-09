@@ -139,6 +139,17 @@ def _wav(path, frames, ch, value=1000):
         w.writeframes(struct.pack("<h", value) * frames * ch)
 
 
+def _rms(body):
+    v = struct.unpack("<%dh" % (len(body) // 2), body)
+    return (sum(x * x for x in v) / max(1, len(v))) ** 0.5
+
+
+def _near(body, stock, db=3.0):
+    """*body* within *db* of the loudness of *stock* (RMS)."""
+    import math
+    return abs(20 * math.log10(max(_rms(body), 1) / max(_rms(stock), 1))) <= db
+
+
 def _project(tmp_path, reader, cont):
     """A project extracted from *reader*: the WAVs and the baseline."""
     from pinball_decryptor.core.checksums import generate_checksums
@@ -198,7 +209,8 @@ def test_a_replaced_bank_song_goes_into_its_own_bank(tmp_path):
     (tmp_path / "bank.bin").write_bytes(bytes(out))
     new = SND.ImageSound(str(tmp_path / "bank.bin"))
     assert new.records[1].frames == 30
-    assert max(struct.unpack("<60h", new.read_body(new.records[1]))) > 6000
+    stock = SND.ImageSound(str(tmp_path / "src_audio_image.bin"))
+    assert _near(new.read_body(new.records[1]), stock.read_body(stock.records[1]))
 
 
 def test_a_grown_bank_stages_under_its_own_name(tmp_path):
@@ -237,7 +249,8 @@ def test_a_shorter_sound_plays_its_own_length_in_place(tmp_path):
     r0 = new.records[0]
     assert (r0.offset, r0.frames) == (img.records[0].offset, 60)
     assert new.records[1].frames == 50
-    assert max(struct.unpack("<60h", new.read_body(r0))) > 4000
+    # matched to the loudness of the stock sound it replaced (PAD-1998)
+    assert _near(new.read_body(r0), img.read_body(img.records[0]))
     assert struct.unpack_from("<I", out, len(out) - 8)[0] == \
         zlib.crc32(bytes(out[new.md_off:new.md_off + 48]))
     assert [(x.param, x.param2) for x in new.records] == \
@@ -395,7 +408,7 @@ def test_spike3_offers_the_replace_tabs_and_write():
     for c in ("extract", "write", "replace_audio", "replace_video",
               "replace_image", "replace_text", "emulate"):
         assert getattr(caps, c), c
-    assert not caps.dmd_shades and not caps.modes          # Scenes on, no modes
+    assert not caps.dmd_shades and caps.modes              # Scenes on; modes since PAD-1998
     assert m.write_output_ext() == ".raw"
     assert tuple(m.write_phases) == W.PHASES
     p = m.make_write_pipeline("in.raw", "proj", "out.raw", *([lambda *a, **k: None] * 4))
@@ -519,3 +532,37 @@ def test_write_card_runs_through_and_closes_the_original(tmp_path, monkeypatch):
     import json
     rec = json.load(open(out + ".pad-build.json"))
     assert rec["complete"] and rec["spike3"] and rec["build_id"]
+
+
+def test_a_replacement_is_matched_to_the_stock_sound_and_its_level_moves_it():
+    """PAD-1998: as on Spike 2, a replacement plays at the loudness of the
+    sound it replaces, and its own Level (dB) moves it from there."""
+    import types
+    import numpy as np
+    rec = types.SimpleNamespace(channels=1)
+    t = np.arange(4000)
+    stock = (8000 * np.sin(t / 7)).astype("<i2").tobytes()
+    quiet = (500 * np.sin(t / 5)).astype(np.int16).reshape(-1, 1)
+    flat = W._level_to_stock(quiet, stock, rec, np)
+    up6 = W._level_to_stock(quiet, stock, rec, np, 6.0)
+    assert flat.dtype == np.int16 and flat.shape == quiet.shape
+    assert _near(flat.tobytes(), stock)
+    assert 4.5 < 20 * np.log10(_rms(up6.tobytes()) / _rms(flat.tobytes())) < 7.5
+    st = types.SimpleNamespace(channels=2)
+    two = W._level_to_stock(np.repeat(quiet, 2, 1), np.repeat(
+        np.frombuffer(stock, "<i2"), 2).tobytes(), st, np)
+    assert two.shape == (4000, 2) and _near(two.tobytes(), stock)
+
+
+def test_slot_levels_key_a_renamed_song_to_its_slot(tmp_path):
+    from pinball_decryptor.core import staged_changes
+    d = tmp_path / "audio"
+    d.mkdir()
+    _wav(d / "music_cat02_0001 - Theme.wav", 10, 1)
+    _wav(d / "idx0003.wav", 10, 1)
+    staged_changes.save(str(tmp_path), {"audio_levels": {
+        "audio/music_cat02_0001.wav": 4.0, "audio/idx0003.wav": -2.0}})
+    lv = W.slot_levels(str(tmp_path))
+    assert W._slot_level(lv, str(tmp_path), str(d / "music_cat02_0001 - Theme.wav")) == 4.0
+    assert W._slot_level(lv, str(tmp_path), str(d / "idx0003.wav")) == -2.0
+    assert W._slot_level(lv, str(tmp_path), str(d / "idx0004.wav")) is None

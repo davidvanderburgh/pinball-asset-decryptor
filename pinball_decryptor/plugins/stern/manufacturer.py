@@ -218,6 +218,23 @@ _SPIKE3_CAPS = Capabilities(
     modpack=True,
     mod_transfer=True,
     partition_explorer=True,
+    # PAD-1998: the Modes tab and the tabs that ride the mode runtime (Attract,
+    # Video Modes, Play Options, Service Menu, Expression Lights).  Each already
+    # reads a Spike 3 card (its 64-bit program, the 64-bit runtime mode64.so,
+    # Try it on the Spike 3 rig) and spike3_write puts their work on the card
+    # (spike3_modes), but with no ``modes`` here the app hid every one of them
+    # the moment a Spike 3 card was picked.
+    modes=True,
+    # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
+    # The flash is a plain sector copy with no Spike card check
+    # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,
+    # menu-only, network settings) are off for this era (the properties below).
+    flash_image=True,
+    # PAD-1998: the Replace Audio tab's Level column, profiles and balancing.
+    # spike3_write levels each replacement to the stock sound it replaces
+    # (engine._fit_level, as Spike 2) with the build-wide offset and the
+    # clip's own Level on top.
+    audio_level_offset=True,
 )
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
@@ -585,13 +602,24 @@ class SternManufacturer(Manufacturer):
     #: ...and the same four for a MENU-ONLY write, named for what they really
     #: do there: the check is "is this the card this image was flashed from",
     #: and the write is one partition, not the image.
-    menu_flash_phases = ("Check the card", "Write the menu", "Verify", "Flush")
+    #: PAD-1998: none of these three on Spike 3, whose card (LUKS2 partitions, a GPT of
+    #: its own) has no Spike 2 menu partition, /data or network files to carry over.
+    @property
+    def menu_flash_phases(self):
+        return () if self._era == "spike3" else (
+            "Check the card", "Write the menu", "Verify", "Flush")
+
     #: The flash dialog's "Keep the SD card's settings, audits and high
     #: scores" (PAD-736): a whole-image flash that puts the card's own /data
     #: back.  make_flash_pipeline takes ``keep_data=``; no other brand does.
-    flash_keep_data = True
+    @property
+    def flash_keep_data(self):
+        return self._era != "spike3"
+
     #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
-    flash_keep_network = True
+    @property
+    def flash_keep_network(self):
+        return self._era != "spike3"
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")

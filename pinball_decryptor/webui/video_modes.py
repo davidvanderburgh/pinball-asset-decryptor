@@ -185,11 +185,14 @@ class ModesMixin:
 
     def _m_kick(self, project):
         """After a scan: read which mode plays each clip, once per card (Stern only)."""
-        # (a Spike 2 game program's modes: a Spike 3 card has none to read,
-        # PAD-1186 - its capabilities carry no ``modes``)
-        caps = getattr(getattr(self, "mfr", None), "capabilities", None)
+        # (a Spike 2 game program's mode clips: clip_modes reads a Spike 2 card's
+        # partitions and 32-bit program, so a Spike 3 card, which has the Modes
+        # tab since PAD-1998, is not read)
+        mfr = getattr(self, "mfr", None)
+        caps = getattr(mfr, "capabilities", None)
         if (self._mfr_key() != "stern" or not project
-                or not getattr(caps, "modes", False)):
+                or not getattr(caps, "modes", False)
+                or getattr(mfr, "_era", None) == "spike3"):
             self._m_reset()
             return
         card = self._m_card(project)

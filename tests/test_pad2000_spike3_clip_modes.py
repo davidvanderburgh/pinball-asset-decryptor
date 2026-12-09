@@ -187,3 +187,41 @@ def test_read_card_reads_a_spike3_card(monkeypatch):
     assert got.own_clips is False and got.unplayed == []
     assert got.reading.modes_of("Thunderstruck_Start") == ["THUNDERSTRUCK_MODE"]
     assert len(got.reading.labels) >= 20
+    assert got.sounds["note"] == "" and got.sounds["count"] == 456     # PAD-2000: its sounds too
+    assert len(got.sounds["pairs"]) >= 15 and got.sounds["calls"] >= 200
+
+
+# ---- a Spike 3 card's sounds ------------------------------------------------------------------
+@pytest.mark.parametrize("word,want", [
+    (0x2A0003E1, (1, 0)),        # mov w1, w0
+    (0x12003C00, (0, 0)),        # and w0, w0, #0xffff: a request stays whole
+    (0x53003E62, (2, 19)),       # uxth w2, w19
+    (0x91000003, (3, 0)),        # mov x3, x0 (add #0)
+    (0x910003E3, None),          # mov x3, sp: no argument
+    (0x12001C00 | (28 << 16), None),   # and w0, w0, #0xff0: cuts the request
+])
+def test_which_instructions_carry_a_request_on(word, want):
+    from pinball_decryptor.plugins.stern import clip_sounds64 as C64
+    assert C64._copy_of(word, S64.decode(word, 0x1000)) == want
+
+
+def test_fallout_clips_are_paired_with_the_sounds_their_names_say():
+    from pinball_decryptor.plugins.stern import clip_sounds64 as C64, spike3_card, spike3_modes
+    from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
+    elf, names, _d = _read("fallout_le")
+    vol = spike3_card.open_games(_card("fallout_le"))
+    try:
+        frags = C64.card_sound_ids(Ext4Reader(vol, 0, vol.size), "fallout_le")
+    finally:
+        vol.close()
+    assert frags > 2000
+    ctx = {}
+    reading = CM.analyse(elf, names, ctx=ctx)
+    got = C64.analyse(elf, names, frags, refs=reading.refs, ctx=ctx)
+    assert got.note == "" and got.origin == "located" and got.calls >= 250
+    sure = [c for c, ps in got.pairs.items() if any(p[1] in ("record", "next", "name") for p in ps)]
+    assert len(sure) >= 400
+    assert got.pairs["CapStash_Lit"][0][:2] == [273, "record"]
+    assert got.names[273] == "SE FO CAPSTASH LIT"
+    assert [370, "next"] in [p[:2] for p in got.pairs["GameOver_Ghoul"]]
+    assert got.modes                                        # the modes' own sound calls

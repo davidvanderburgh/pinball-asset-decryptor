@@ -62,8 +62,8 @@ from dataclasses import dataclass, field
 #: and a bank's clip another bank also names, and the scenes that play their own clips, PAD-627;
 #: 6: the clips of a scene that is no video bank, by name, PAD-624; 7: the plain-C titles and
 #: Deadpool, source file by source file, PAD-634: :mod:`.clip_files`; 8: how the program plays
-#: each clip, PAD-827: :mod:`.clip_static`)
-READ_REV = 10
+#: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000)
+READ_REV = 11
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
@@ -1155,10 +1155,9 @@ def read_card(card, rows, cancel=None):
         return out
     ctx = {}
     out.reading = analyse(elf, names, ctx=ctx)
-    if elf[4:5] == b"\x02":                # PAD-2000: their readers read 32-bit code (Spike 2)
+    if elf[4:5] == b"\x02":                # PAD-2000: a Spike 3 program, read by the 64-bit readers
         from .clip_shows import ShowReading
-        from .clip_sounds import SoundReading
-        out.sounds = SoundReading(note="the app doesn't read a Spike 3 game's sounds yet").to_json()
+        out.sounds = _sounds64(elf, names, fragments, out, ctx)
         out.shows = ShowReading(note="the app doesn't read a Spike 3 game's light shows yet").to_json()
         out.static = {}
     else:
@@ -1233,7 +1232,8 @@ def _open_spike3(card):
             if node is None or (node["mode"] & 0xF000) != 0x8000 or node["size"] > cap:
                 return None
             return bytes(reader.read_file_bytes(node))
-        yield game, version, preview, None
+        from .clip_sounds64 import card_sound_ids
+        yield game, version, preview, card_sound_ids(reader, game)
     finally:
         vol.close()
 
@@ -1274,6 +1274,16 @@ def _sounds(elf, names, fragments, clips, ctx):
     try:
         got = CS.analyse(elf, names, fragments, game=clips.game, version=clips.version,
                          refs=clips.reading.refs or None, ctx=ctx)
+    except Exception as e:                                  # noqa: BLE001
+        got = CS.SoundReading(note="the sounds could not be read (%s)" % e)
+    return got.to_json()
+
+
+def _sounds64(elf, names, fragments, clips, ctx):
+    """PAD-2000: :func:`_sounds` of a Spike 3 (64-bit) program (:mod:`.clip_sounds64`)."""
+    from . import clip_sounds as CS, clip_sounds64 as C64
+    try:
+        got = C64.analyse(elf, names, fragments, refs=clips.reading.refs or None, ctx=ctx)
     except Exception as e:                                  # noqa: BLE001
         got = CS.SoundReading(note="the sounds could not be read (%s)" % e)
     return got.to_json()

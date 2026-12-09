@@ -802,9 +802,10 @@ def _reg(i):
 def track(prog, start, entry_args=False):
     """Walk one function linearly with x0 = ``this`` at entry (and x1..x7 = its arguments when
     *entry_args*): :func:`.stock_scan.track` on 64-bit ARM, into the same :class:`.stock_scan.
-    Facts`. A branch target's state is what every path into it agrees on; a backward branch
-    forgets everything; code no branch reaches after a return or an unconditional branch starts
-    from nothing."""
+    Facts`. A branch target's state is what every path into it agrees on; at the target of a
+    backward branch (a loop head) that is less every register the loop writes (PAD-2001: a
+    guarded static's base register, set before the loop, lives through it); code no branch
+    reaches after a return or an unconditional branch starts from nothing."""
     end, _lits = function_extent(prog, start)
     out = Facts64(start)
     out.end = end
@@ -814,7 +815,7 @@ def track(prog, start, entry_args=False):
             state[k] = Sym("arg", k)
     stack = {}
     preds = {}
-    back = set()
+    back = {}                        # loop head -> the last branch back to it
     va = start
     while va < end:
         w = prog.word(va)
@@ -822,8 +823,60 @@ def track(prog, start, entry_args=False):
             break
         d = decode(w, va)
         if d[0] in ("b", "bcc") and start <= d[1] <= va:
-            back.add(d[1])
+            back[d[1]] = max(back.get(d[1], va), va)
         va += 4
+    loop_writes = {}
+    flow = {}
+
+    def succ(a):
+        got = flow.get(a)
+        if got is None:
+            x = prog.word(a)
+            dd = decode(x, a) if x is not None else ("ret",)
+            if dd[0] == "b":
+                got = (dd[1],) if start <= dd[1] < end else ()
+            elif dd[0] == "bcc":
+                got = (a + 4, dd[1]) if start <= dd[1] < end else (a + 4,)
+            elif dd[0] in ("ret", "br"):
+                got = ()
+            else:
+                got = (a + 4,)
+            flow[a] = got = tuple(t for t in got if t < end)
+        return got
+
+    def written_in(head, src):
+        """The registers written on a path from the loop head back to the branch at *src*:
+        the code both reachable from the head and reaching *src* (a cold block placed after the
+        function's main path jumps back to it, PAD-2001's guarded statics)."""
+        fwd, todo = {head}, [head]
+        while todo:
+            a = todo.pop()
+            for t in succ(a):
+                if t not in fwd and t >= start:
+                    fwd.add(t)
+                    todo.append(t)
+        pred = {}
+        for a in fwd:
+            for t in succ(a):
+                pred.setdefault(t, []).append(a)
+        body, todo = {src}, [src]
+        while todo:
+            a = todo.pop()
+            for f in pred.get(a, ()):
+                if f not in body:
+                    body.add(f)
+                    todo.append(f)
+        regs = set()
+        for a in body:
+            x = prog.word(a)
+            if x is None:
+                continue
+            if (x & 0xFC000000) == 0x94000000 or (x & 0xFFFFFC1F) == 0xD63F0000:
+                regs.update(range(19))
+                regs.add(30)
+            else:
+                regs.update(written(x))
+        return regs
     falls = True
     va = start
     while va < end:
@@ -831,7 +884,19 @@ def track(prog, start, entry_args=False):
         if w is None:
             break
         if va in back:
-            state, stack = {}, {}
+            ps = preds.pop(va, [])
+            if falls:
+                ps.append((state, stack))
+            if ps:
+                kill = loop_writes.get(va)
+                if kill is None:
+                    kill = loop_writes[va] = written_in(va, back[va])
+                st0 = ps[0][0]
+                state = {r: v for r, v in st0.items() if r not in kill
+                         and all(p[0].get(r) == v for p in ps[1:])}
+            else:
+                state = {}
+            stack = {}
         elif va in preds:
             ps = preds.pop(va)
             if falls:
@@ -849,7 +914,7 @@ def track(prog, start, entry_args=False):
         elif kind == "adr":
             state[d[1]] = Val(d[2], [(va, w, "adr")])
         elif kind in ("movz", "movn"):
-            state[d[1]] = Val(d[2], [(va, w, "imm" if kind == "movz" else "mvn")])
+            state[d[1]] = Val(d[2], [(va, w, "a64imm" if kind == "movz" else "a64mvn")])
         elif kind == "movk":
             lo = state.get(d[1])
             if isinstance(lo, Val):
@@ -858,7 +923,7 @@ def track(prog, start, entry_args=False):
             else:
                 state.pop(d[1], None)
         elif kind == "movi":
-            state[d[1]] = Val(d[2], [(va, w, "imm")])
+            state[d[1]] = Val(d[2], [(va, w, "a64imm")])
         elif kind == "movr":
             src = state.get(d[2]) if d[2] != 31 else None
             if d[1] == 31:
@@ -912,7 +977,7 @@ def track(prog, start, entry_args=False):
                 state[rt] = got
         elif kind == "str":
             rt, rn, off = d[1], d[2], d[3]
-            src = state.get(rt) if rt != 31 else Val(0, [(va, w, "imm")])
+            src = state.get(rt) if rt != 31 else Val(0, [(va, w, "zr")])
             if rn == 31 and off is not None:
                 if src is not None:
                     stack[off] = src
@@ -929,7 +994,7 @@ def track(prog, start, entry_args=False):
             rt, rt2, rn, off, mode, sc = d[1], d[2], d[3], d[4], d[5], d[6]
             if mode == 2:
                 for r, o in ((rt, off), (rt2, off + sc)):
-                    src = state.get(r) if r != 31 else Val(0, [(va, w, "imm")])
+                    src = state.get(r) if r != 31 else Val(0, [(va, w, "zr")])
                     if rn == 31:
                         if src is not None:
                             stack[o] = src
@@ -1264,3 +1329,166 @@ def reference_value(raw, ref):
     if pages & (1 << 20):
         pages -= 1 << 21
     return ((ref["at"] >> 12) + pages << 12) + ((u >> 10) & 0xFFF)
+
+
+# ---- constants the stock-mode tables edit (PAD-2001) -------------------------------------------
+def is_mov_imm(w):
+    """``movz`` / ``movn`` / ``orr Rd, zr, #bitmask`` (the three ``mov Rd, #imm`` forms)."""
+    op = w & 0x7F800000
+    return op in (0x52800000, 0x12800000) or (op == 0x32000000 and (w >> 5) & 31 == 31)
+
+
+def is_movk(w):
+    return (w & 0x7F800000) == 0x72800000
+
+
+def const_return(prog, fn):
+    """A function that only returns a constant (``mov w0, #v; ret``, or a ``movz``+``movk`` pair
+    then ``ret``): ``(value, kind tuple, [word hex])`` as :func:`.stock_scan.const_return`."""
+    from .stock_scan import kind_of
+    ws = [prog.word(fn + 4 * k) for k in range(3)]
+    if None in ws[:2]:
+        return None
+    if ws[1] == RET and is_mov_imm(ws[0]) and ws[0] & 31 == 0:
+        d = decode(ws[0], fn)
+        v = Val(d[2], [(fn, ws[0], "a64mvn" if d[0] == "movn" else "a64imm")])
+    elif ws[2] == RET and (ws[0] & 0x7F800000) == 0x52800000 and is_movk(ws[1]) \
+            and ws[0] & 31 == 0 and ws[1] & 31 == 0:
+        d0, d1 = decode(ws[0], fn), decode(ws[1], fn + 4)
+        v = Val(d0[2] | d1[2] << d1[3], [(fn, ws[0], "a64imm"), (fn + 4, ws[1], "movk")])
+    else:
+        return None
+    kd, words = kind_of(v)
+    return v.v, kd, words
+
+
+def find_get_adjustment(prog, table):
+    """``get_adjustment`` on a 64-bit program: the callee handed the most distinct constant
+    setting ids (``mov w0, #id`` before the call) that checks the id against a count it loads
+    in its first instructions. A Spike 3 settings record's table pointer is made at load time,
+    so the address route of the 32-bit finder doesn't reach it."""
+    import collections
+    sites, tgts, vals = prog.call_constants(0)
+    ok = (vals > 0) & (vals < table.count)
+    ids = collections.defaultdict(set)
+    for t, v in zip(tgts[ok].tolist(), vals[ok].tolist()):
+        ids[t].add(v)
+    for f in sorted(ids, key=lambda t: -len(ids[t]))[:8]:
+        if len(ids[f]) < max(5, table.count // 5):
+            break
+        for k in range(8):
+            w = prog.word(f + 4 * k)
+            if w is not None and (w & 0x7F20001F) == 0x6B20001F:      # cmp Xn, Wm, uxt*
+                return f
+            if w is not None and (w & 0x7F20001F) == 0x6B00001F:      # cmp Wn, Wm
+                return f
+    return None
+
+
+_CS64 = []
+
+
+def _regs_at64(prog, va):
+    """``(registers read, registers written)`` (0..30; w and x alike) of the instruction at *va*,
+    None for a word capstone can't read. Disassembled once per program."""
+    cache = prog.__dict__.setdefault("_regs64", {})
+    if va in cache:
+        return cache[va]
+    if not _CS64:
+        import capstone
+        cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
+        cs.detail = True
+        _CS64.append(cs)
+    cs = _CS64[0]
+
+    def num(r):
+        n = cs.reg_name(r)
+        if n in ("lr", "x30", "w30"):
+            return 30
+        if n in ("fp", "x29", "w29"):
+            return 29
+        if n and n[0] in "xw" and n[1:].isdigit():
+            return int(n[1:])
+        return None
+
+    o = prog.va2off(va)
+    if o is not None:
+        for i in cs.disasm(prog.b[o:o + 256], va):
+            try:
+                r, w = i.regs_access()
+            except Exception:
+                cache[i.address] = None
+                continue
+            cache[i.address] = (frozenset(x for x in map(num, r) if x is not None),
+                                frozenset(x for x in map(num, w) if x is not None))
+    return cache.setdefault(va, None)
+
+
+def other_uses(prog, val, facts, consumer):
+    """:func:`.stock_scan.other_uses` on AArch64: where else the register *val*'s instruction
+    sets is read in *facts*' function, besides at *consumer*. A call may take x0-x7 as
+    arguments and clobbers x0-x18; ``ret`` reads x0; a backward branch while the register is
+    live, an indirect branch or an unreadable word count as reads (unknown is not "only one")."""
+    if not val.sites:
+        return []
+    va0 = val.sites[-1][0]
+    try:
+        got = _regs_at64(prog, va0)
+    except ImportError:
+        return [va0]
+    if not got or len(got[1]) != 1:
+        return [va0]
+    reg = next(iter(got[1]))
+    mine = {consumer} if isinstance(consumer, int) else set(consumer)
+    start, end = facts.start, facts.end
+    uses, pending, live = [], set(), True
+    va = va0 + 4
+    while va < end:
+        if va in pending:
+            pending.discard(va)
+            live = True
+        if not live:
+            nxt = [t for t in pending if t > va]
+            if not nxt:
+                break
+            va = min(nxt)
+            continue
+        w = prog.word(va)
+        rw = _regs_at64(prog, va) if w is not None else None
+        if rw is None:
+            uses.append(va)
+            va += 4
+            continue
+        reads, writes = rw
+        d = decode(w, va)
+        if reg in reads and va not in mine:
+            uses.append(va)
+        k = d[0]
+        if k in ("bl", "blr"):
+            if reg <= 7 and va not in mine:
+                uses.append(va)                       # it may be an argument
+            if reg <= 18 or reg == 30:
+                live = False                          # the callee may overwrite it
+        elif k in ("b", "bcc"):
+            tgt = d[1]
+            if not start <= tgt < end:
+                if reg <= 7 and va not in mine:
+                    uses.append(va)                   # a tail call may take it
+            elif tgt <= va:
+                uses.append(va)                       # a loop: it comes round again
+            else:
+                pending.add(tgt)
+            if k == "b":
+                live = False
+        elif k == "ret":
+            if reg == 0 and va not in mine:
+                uses.append(va)
+            live = False
+        elif k == "br":
+            if va not in mine:
+                uses.append(va)                       # a switch or tail call: unknown
+            live = False
+        elif reg in writes:
+            live = False                              # replaced (a read was counted above)
+        va += 4
+    return sorted(set(uses))

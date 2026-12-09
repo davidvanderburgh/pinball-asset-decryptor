@@ -63,8 +63,16 @@ def family(model):
 
 # ---- the mode objects -------------------------------------------------------------------------
 def vptr_sites(prog, vptrs):
-    """``{code VA: vptr}`` for every movw/movt pair or literal load of one of *vptrs*."""
+    """``{code VA: vptr}`` for every movw/movt pair or literal load of one of *vptrs* (an
+    ``adrp`` + ``add`` on a 64-bit program)."""
     out = {}
+    if getattr(prog, "a64", False):
+        for reg in range(31):
+            for v, sites in prog.movwt_values(reg).items():
+                if v in vptrs:
+                    for s_ in sites:
+                        out[s_] = v
+        return out
     for reg in range(13):
         for v, sites in prog.movwt_values(reg).items():
             if v in vptrs:
@@ -83,6 +91,8 @@ def _entries_before(prog, f, n=3):
     called: an instruction the compiler scheduled ahead of the push (PAD-834: Jurassic Park
     LE's Goat Mania constructor is called at ``movw r1`` one word before its ``push``)."""
     out = []
+    if getattr(prog, "a64", False):
+        return out                   # a 64-bit function starts 16-aligned (stock_scan64)
     for k in range(1, n + 1):
         va = f - 4 * k
         w = prog.word(va)
@@ -102,8 +112,10 @@ def init_objects(prog, model, root):
     vptr into its first argument; the static initialisers are the functions that call
     constructors (or pair a constructor call with a destructor's registration) on constant
     object addresses."""
+    a64 = getattr(prog, "a64", False)
     classes = [c for c in model if S.derives(model, c, root) and (model[c] or {}).get("vtable")]
-    by_vptr = {model[c]["vtable"] + 8: c for c in classes}
+    # the vptr points past the offset-to-top and typeinfo words (two pointers)
+    by_vptr = {model[c]["vtable"] + 2 * getattr(prog, "P", 4): c for c in classes}
     sites = vptr_sites(prog, set(by_vptr))
     ctor_class = {}
     for f in sorted({prog.func_start(s_) for s_ in sites}):
@@ -123,17 +135,24 @@ def init_objects(prog, model, root):
         for f in S.vslots(prog, model, c)[:6]:
             dtor.setdefault(f, set()).add(c)
     dtor = {f: sorted(cs)[0] for f, cs in dtor.items() if len(cs) == 1}
-    for v, sites_ in prog.movwt_values(1).items():
-        if v in dtor:
-            for s_ in sites_:
-                funcs[prog.func_start(s_)] += 1
+    if a64:
+        # PAD-2001: the static initialisers are what .init_array lists
+        for f in prog.init_functions():
+            funcs[prog.func_start(f)] += 3
+    else:
+        for v, sites_ in prog.movwt_values(1).items():
+            if v in dtor:
+                for s_ in sites_:
+                    funcs[prog.func_start(s_)] += 1
+    # __aeabi_atexit(obj, dtor) on 32-bit ARM, __cxa_atexit(dtor, obj) on 64-bit
+    dreg, oreg = ("r0", "r1") if a64 else ("r1", "r0")
     out, seen = [], set()
     for f, n in funcs.most_common():
         if n < 3 or f in ctor_class:
             continue
         calls = prog.facts(f).calls
         for i, c in enumerate(calls):
-            d1, obj = c["args"].get("r1"), c["args"].get("r0")
+            d1, obj = c["args"].get(dreg), c["args"].get(oreg)
             if c.get("tail") or not isinstance(d1, Val) or d1.v not in dtor \
                     or not isinstance(obj, Val):
                 continue
@@ -165,8 +184,10 @@ def init_objects(prog, model, root):
             rid = val("r1")
             if rid is not None and rid > 0xFFFF and prog.is_address(rid):
                 rid = None               # a pointer to a descriptor filled at run time
-            out.append({"id": rid, "a": val("r2"), "award": val("r3"), "b": val("sp0"),
-                        "timer": val("sp4"), "class": cls, "obj": obj.v,
+            # the fifth and sixth arguments: on the stack on 32-bit ARM, x4/x5 on 64-bit
+            out.append({"id": rid, "a": val("r2"), "award": val("r3"),
+                        "b": val("r4" if a64 else "sp0"),
+                        "timer": val("r5" if a64 else "sp4"), "class": cls, "obj": obj.v,
                         "ctor": c["target"], "ctor_call": c["va"], "init": f})
     return out
 

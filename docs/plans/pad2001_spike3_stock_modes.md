@@ -89,7 +89,16 @@ Pokemon LE 0.82: all 27 mode-title rows were staged (each mode gets the next one
 - No title function was called during plain play: Pokemon asks for a mode's title only when the
   mode starts, and no mode started in the run.
 
-Scratch: `C:/tmp/PAD-2001/rig` (`run.sh`, `titles.py`, `hits_titles.log`, `hits_stock.log`).
+**The Write hook on a real card** (a sparse copy of Fallout LE 0.82, as PAD-1998 proved
+`bake`): Vault Multiball's title 3491 -> 3437 and Radaway Hurry Up's timer 30 -> 45 were
+staged, then `spike3_write._stock_words` was run. Reading the written card's games volume
+back:
+- both rows are "ours" (`528005a0` = 45, `5281ada0` = 3437);
+- every other word row is still stock;
+- `send_ranges` has the 2 changed words;
+- Compare's probe finds 0 stale `.sidx` records of 2918.
+
+Scratch: `C:/tmp/PAD-2001/write_proof.py`, `C:/tmp/PAD-2001/rig` (`run.sh`, `titles.py`, `hits_titles.log`, `hits_stock.log`).
 
 ## Tests
 

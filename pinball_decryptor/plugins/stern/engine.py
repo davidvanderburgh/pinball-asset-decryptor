@@ -18583,11 +18583,12 @@ def _bigger_card_hint(err, image, part_offset, sizes=None):
             cls = _cs.layout_class(_cs.read_layout(f).laid_out)
     except Exception:  # noqa: BLE001 - a device, a multi-boot card, unreadable
         return ""
-    bigger = [c for c in (_cs.CARD_SIZES if sizes is None else sizes)
-              if _cs.CARD_SIZES[c] > _cs.LAYOUT_SIZES.get(cls, 1 << 62)]
+    # (SUGGESTED: Stern's sizes and the 64 GB card, card_size.BIG)
+    bigger = [c for c in (_cs.SUGGESTED if sizes is None else sizes)
+              if _cs.LAYOUT_SIZES[c] > _cs.LAYOUT_SIZES.get(cls, 1 << 62)]
     if not bigger:
         return ""
-    bigger.sort(key=_cs.CARD_SIZES.get)
+    bigger.sort(key=_cs.LAYOUT_SIZES.get)
     need = getattr(err, "need", None)
     avail = getattr(err, "avail", None)
     if need is not None and avail is not None:

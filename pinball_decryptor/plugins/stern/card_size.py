@@ -122,9 +122,10 @@ SMALL_CUT = 5 * 32768 * 8           # five 128 MiB block groups, in sectors
 #: this is Stern's 32 GB layout with the games partition longer by a whole
 #: 32 GB image: twice the 32 GB image, 60.7 GB, well under any 64 GB SD card
 #: (they hold 62-64 GB).  Grown the way the 16 GB and 32 GB classes are (the
-#: extended partition moved to the end, resize2fs).  Like :data:`SMALL` it
-#: is never suggested (:func:`offered`, :func:`smallest_fit`): only a user
-#: who picks it gets it.
+#: extended partition moved to the end, resize2fs).  Suggested only when a
+#: build is too big for the 32 GB card (:data:`SUGGESTED`, :func:`offered`,
+#: :func:`smallest_fit`): Simon, the latest Heisei with all its assets "is
+#: refused by PAD because it exceeds 32GB".
 BIG = "64G"
 #: Every layout a card this app builds can have, smallest first: Stern's
 #: three classes, :data:`SMALL` and :data:`BIG`.
@@ -981,14 +982,23 @@ def room_by_class(layout, space, classes, route=ROUTE_MOUNT):
     return out
 
 
+#: the sizes a build is pointed at (:func:`smallest_fit`) and grown to
+#: (:func:`offered`): Stern's own, then the 64 GB card (:data:`BIG`).  Never
+#: the smaller 16 GB card (:data:`SMALL`), which is for a user who picks it.
+SUGGESTED = tuple(CARD_SIZES) + (BIG,)
+
+
 def smallest_fit(need, room, above=None):
     """The smallest class of *room* (:func:`room_by_class`) whose usable
     bytes hold *need* bytes, or ``None``.  With *above*, only classes bigger
-    than that one are considered.  Only Stern's own classes are ever named:
-    the smaller 16 GB card (:data:`SMALL`) is for a user who picks it."""
+    than that one are considered.  Only :data:`SUGGESTED` sizes are ever
+    named: the smaller 16 GB card (:data:`SMALL`) is for a user who picks it."""
     floor = LAYOUT_SIZES.get(above, 0) if above else 0
     for c, have in room.items():
-        if c in CARD_SIZES and CARD_SIZES[c] > floor and need <= have:
+        # Simon: the latest Heisei with all its assets "is refused by PAD
+        # because it exceeds 32GB" - a build too big for Stern's 32 GB card
+        # is pointed at the 64 GB one (BIG), the next size that holds it
+        if c in SUGGESTED and LAYOUT_SIZES[c] > floor and need <= have:
             return c
     return None
 
@@ -1462,7 +1472,7 @@ def offered(original_path):
     if not supported():
         return []
     out = []
-    for c in CARD_SIZES:
+    for c in SUGGESTED:
         try:
             if target_for(original_path, c):
                 out.append(c)

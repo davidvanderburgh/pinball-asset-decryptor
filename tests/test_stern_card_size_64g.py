@@ -76,13 +76,26 @@ def test_an_8g_card_grows_to_64g_with_its_partitions_moved(tmp_path, monkeypatch
     assert cs.expand_image(str(path), "64G") is False
 
 
-def test_it_is_built_for_on_request_but_never_suggested(tmp_path, monkeypatch):
+def test_it_is_suggested_only_when_32g_is_too_small(tmp_path, monkeypatch):
+    # Simon: the latest Heisei with all its assets "is refused by PAD because
+    # it exceeds 32GB" - the refusal now names the 64 GB card
     monkeypatch.setattr(cs, "supported", lambda: True)
     c32 = make_card(tmp_path / "32.raw", "32G", marks=False)
     assert cs.target_for(str(c32), "64G") == "64G"
-    assert cs.offered(str(c32)) == []
-    room = {"32G": 10, "64G": 100}
-    assert cs.smallest_fit(50, room) is None
+    assert cs.offered(str(c32)) == ["64G"]
+    room = {"16S": 5, "16G": 6, "32G": 10, "64G": 100}
+    assert cs.smallest_fit(50, room) == "64G"
+    assert cs.smallest_fit(8, room) == "32G"
+    assert cs.smallest_fit(200, room) is None
+    # the smaller 16 GB card is still never named
+    assert cs.smallest_fit(5, {"16S": 5, "64G": 100}) == "64G"
+
+
+def test_the_refusal_names_the_64g_card():
+    w = cs.WontFit(40 << 30, 20 << 30, fits="64G", fits_room=50 << 30,
+                   current="32G")
+    assert "Build it for a 64 GB SD card" in str(w)
+    assert "Even a" not in str(w)
 
 
 def test_a_build_names_it_in_its_file_name():

@@ -130,8 +130,9 @@ def test_candidates_are_the_originals_own_size_then_the_offered(tmp_path,
     monkeypatch.setattr(cs, "supported", lambda: True)
     c8 = _stern_card(tmp_path / "8.raw", _tiny_fs(), "8G")
     c16 = _stern_card(tmp_path / "16.raw", _tiny_fs(), "16G")
-    assert cs.candidates(str(c8)) == ["8G", "16G", "32G"]
-    assert cs.candidates(str(c16)) == ["16G", "32G"]
+    # (64G: the 64 GB card, card_size.BIG, for a build 32 GB can't hold)
+    assert cs.candidates(str(c8)) == ["8G", "16G", "32G", "64G"]
+    assert cs.candidates(str(c16)) == ["16G", "32G", "64G"]
     monkeypatch.setattr(cs, "supported", lambda: False)
     assert cs.candidates(str(c8)) == ["8G"]
 

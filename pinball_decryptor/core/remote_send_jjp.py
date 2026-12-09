@@ -214,6 +214,31 @@ def _check_identity(rec, machine, ledger):
                              posixpath.basename(wrong[0])))
 
 
+#: PAD-1997: the line naming the custom modes on the machine (mkjjpmodes writes it; the machine shows it)
+MODES_VERSION = '/jjpe/gen1/padmodes/version.txt'
+
+
+def machine_modes_version(machine):
+    """The machine's custom modes version line, '' for none (or modes from before version lines)."""
+    try:
+        _rc, out = machine.sh('head -n 1 %s 2>/dev/null' % MODES_VERSION, timeout=30)
+    except Exception:                                   # noqa: BLE001 - only a log line rides on it
+        return ''
+    return (out or '').strip()
+
+
+def build_modes_version(iso, puts):
+    """The version line this Send brings, if it changes one ('' when the build has none)."""
+    for f in puts:
+        if f.get('path') == MODES_VERSION and 'file' in f:
+            try:
+                with open(os.path.join(set_dir(iso), f['file']), encoding='utf-8', errors='replace') as fh:
+                    return fh.readline().strip()
+            except OSError:
+                return ''
+    return ''
+
+
 def send_build(iso, machine, log=None, progress=None, cancel=None):
     """Send the JJP build at *iso* to *machine*; a summary line."""
     log = log or (lambda *a, **k: None)
@@ -242,6 +267,10 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     puts, backs = _plan(rec, machine, ledger)
     if not puts and not backs:
         return 'The machine already has this build: nothing to send.'
+    was, brings = machine_modes_version(machine), build_modes_version(iso, puts)
+    if was or brings:
+        log('Custom modes on the machine now: %s. After this Send: %s.'
+            % (was or 'none with a version', brings or was or 'none with a version'), 'info')
     known = ledger.get('paths') or {}
     need = sum(f.get('size', 0) for f in puts) * 2 + SPARE
     free = machine.free('/')

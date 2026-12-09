@@ -379,6 +379,10 @@ static wsw_t wsw[MAX_SW];
 static int nwsw;
 
 static char moddir[512];
+/* PAD-1997: what is installed, in one line (version.txt beside the modes folder, written by the stick or
+ * the build: "<modes> <version> / PAD <version>"), drawn small at the foot of the challenge's score table
+ * and the game type menu, so the owner can read it out; JJP_MODS_VERSION stands in for the file */
+static char pad_version_line[96];
 static int background_explicit;                 /* title.cfg named them */
 static char game_name[64];                      /* title.cfg `game`: GAMENAME these modes are for */
 /* PAD-1987: the game's own score bar (the player, the score, balls to go, credits), kept on show over a
@@ -961,6 +965,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "ingame_state")) { ingame_state = (int)num(v); ingame_explicit = 1; }
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
     else if (!strcmp(k, "input_trace")) { }                   /* PAD-1805: read by jjp_trace.c's own thread */
+    else if (!strcmp(k, "version")) { }                       /* PAD-1997: the stick's own (version.txt) */
     else if (!strcmp(k, "background_modes")) {
         background_explicit = 1;
         snprintf(background_names, sizeof background_names, " %s ", v);
@@ -6558,6 +6563,7 @@ static void draw_screen(pm_t *m)
 }
 
 /* PAD-1512: the game type menu, over the game's attract */
+static void draw_version(void);
 static void draw_menu(void)
 {
     if (!gx_begin()) return;
@@ -6614,6 +6620,7 @@ static void draw_menu(void)
     }
 #undef GT_BOX
 #undef GT_TEXT
+    draw_version();
     gx_end();
 }
 
@@ -6646,6 +6653,13 @@ static int ts_backdrop(pm_t *m, float *x0, float *y0, float *bw, float *bh, void
     *lc = m->ts_line_rgba ? m->ts_line_rgba : m->value_rgba;
     return 1;
 }
+/* PAD-1997: the installed version, small, centred at the foot of the screen */
+static void draw_version(void)
+{
+    if (!*pad_version_line) return;
+    float sc = gx.H / 400.0f;
+    gx_text(0xb4b4b4ff, gx.W / 2, gx.H - 14 * sc, sc, 1, pad_version_line);
+}
 static void draw_table(pm_t *m)
 {
     float x0, y0, bw, bh; void *ft, *fl; unsigned tc, lc;
@@ -6664,6 +6678,7 @@ static void draw_table(pm_t *m)
         gx_text_box(fl, c, x0 + bw * 0.16f, ty, bw * 0.24f, th, i < m->ts_n ? m->ts[i].ini : "---");
         if (*score) gx_text_box(fl, c, x0 + bw * 0.42f, ty, bw * 0.54f, th, score);
     }
+    draw_version();
     gx_end();
 }
 /* PAD-1512: a mode's progress board: each progress line's picture, lit when the player up has
@@ -7488,6 +7503,28 @@ void al_flip_display(void)
 }
 
 static void hook_crashes(int chain);
+/* PAD-1997: pad_version_line from JJP_MODS_VERSION, else the first line of version.txt beside the modes
+ * folder ($JJPEDIR/padmodes/version.txt on the machine); printable ASCII only */
+static void read_version_line(void)
+{
+    char buf[sizeof pad_version_line] = "";
+    const char *e = getenv("JJP_MODS_VERSION");
+    if (e && *e) snprintf(buf, sizeof buf, "%s", e);
+    else if (*moddir) {
+        char p[600]; snprintf(p, sizeof p, "%s", moddir);
+        char *sl = strrchr(p, '/');
+        if (sl) {
+            snprintf(sl, sizeof p - (size_t)(sl - p), "/version.txt");
+            FILE *f = fopen(p, "r");
+            if (f) { if (!fgets(buf, sizeof buf, f)) buf[0] = 0; fclose(f); }
+        }
+    }
+    size_t o = 0;
+    for (size_t i = 0; buf[i] && buf[i] != '\n' && buf[i] != '\r' && o + 1 < sizeof pad_version_line; i++)
+        if (buf[i] >= 32 && buf[i] < 127) pad_version_line[o++] = buf[i];
+    pad_version_line[o] = 0;
+    if (o) lg("installed: %s", pad_version_line);
+}
 
 /* Which engine runs our modes: Mode objects when the title has the Mode class
  * (every title but The Wizard of Oz), else our own procs (PAD-1365).
@@ -7838,6 +7875,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    read_version_line();
     hook_crashes(0);
     if (getenv("JJP_MODS_SELFTEST")) selftest();
     pthread_t t;

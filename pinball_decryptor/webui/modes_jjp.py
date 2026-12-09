@@ -40,6 +40,7 @@ import threading
 import time
 
 from ..plugins.jjp import custom_modes as CM
+from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..plugins.jjp import screen_layout as SL
 from .tabs.base import rpc
@@ -1040,7 +1041,12 @@ class JjpModesMixin:
                   "owner": CM.hotfix_on(path) if path and os.path.isdir(path) else "",
                   "runtime_ready": bool(rt and os.path.isfile(rt)), "iso": iso,
                   "running": self._jjp_proc is not None and self._jjp_job == "stick",
-                  "busy": self._jjp_proc is not None, "steps": list(CM.STICK_STEPS)})
+                  "busy": self._jjp_proc is not None, "steps": list(CM.STICK_STEPS),
+                  # PAD-1997: the one stick - remote access and key borrowing in the same hot fix
+                  "whole": self._jjp_recall("stick_whole") == "yes",
+                  "whole_can": (action if action in dict(CM.STICK_ACTIONS) else "install") in MS.ACTIONS})
+        if s["whole"] and s["whole_can"]:
+            s["steps"] = [st.replace("padmodes_install.log", MS.LOG) for st in s["steps"]]
         return s
 
     @rpc
@@ -1062,6 +1068,14 @@ class JjpModesMixin:
         if action not in dict(CM.STICK_ACTIONS):
             raise ValueError("unknown stick action %r" % action)
         self._jjp_remember("stick_action", action)
+        self._jjp_stick = None
+        self._jjp_publish(stick=self._jjp_stick_state())
+
+    @rpc
+    def jjp_stick_whole(self, on):
+        """PAD-1997: tick = the stick sets up remote access and key borrowing too (or takes them out)."""
+        self._jjp_need()
+        self._jjp_remember("stick_whole", "yes" if on else "")
         self._jjp_stick = None
         self._jjp_publish(stick=self._jjp_stick_state())
 
@@ -1110,10 +1124,11 @@ class JjpModesMixin:
         self._jjp_proc = True
         self._jjp_job = "stick"
         self._jjp_publish(stick=self._jjp_stick_state(), build=self._jjp_build_state())
-        threading.Thread(target=self._jjp_stick_worker, args=(label, path, action, rt, rt_argv),
+        whole = s["whole"] and action in MS.ACTIONS
+        threading.Thread(target=self._jjp_stick_worker, args=(label, path, action, rt, rt_argv, whole),
                          daemon=True, name="jjp-modes-stick").start()
 
-    def _jjp_stick_worker(self, label, path, action, rt, rt_argv):
+    def _jjp_stick_worker(self, label, path, action, rt, rt_argv, whole=False):
         ok, msg = False, ""
         lines = self._jjp_stick_lines
         try:
@@ -1130,9 +1145,16 @@ class JjpModesMixin:
             self._jjp_proc = True                           # no Linux process to cancel now
             lines.append("writing the stick at %s" % path)
             self.ctx.loop.post(self._jjp_stick_tick)
-            ok, out = CM.write_stick(label, path, action, rt)
+            if whole:
+                ok, out = MS.write_stick(path, label, action, rt)
+            else:
+                ok, out = CM.write_stick(label, path, action, rt)
             lines.extend(out)
-            if ok:
+            if ok and whole:
+                msg = ("Written: the stick installs the modes, remote access and key borrowing. Give the PC its "
+                       "PC setup folder too." if action == "install"
+                       else "Written: the stick takes the modes, remote access and key borrowing out.")
+            elif ok:
                 msg = {"install": "Written: the stick installs %d mode(s)." % len(CM.list_modes(label)),
                        "off": "Written: the stick turns the modes off.",
                        "on": "Written: the stick turns the modes back on.",

@@ -589,7 +589,7 @@ def test_stick_writes_runme_payload_and_sums(tmp_path):
     assert "ACTION=install" in text and "GAME=GunsNRoses" in text and "Jam Session" in text
     assert "'[ -r $JJPEDIR/scripts/padmodes.sh ] && . $JJPEDIR/scripts/padmodes.sh'" in text   # single-quoted
     sums = (hot / "padmodes.sha256").read_text().splitlines()
-    assert len(sums) == 4                                      # so, title.cfg, the mode, build.json
+    assert len(sums) == 5                                      # so, title.cfg, the mode, build.json, version.txt
     for ln in sums:
         h, rel = ln.split("  ", 1)
         assert hashlib.sha256((hot / rel).read_bytes()).hexdigest() == h

@@ -305,6 +305,8 @@ class Sim:
                 self.start()
             elif op == "end_mode":
                 self.end("block")
+            elif op == "place_pass":
+                pass                            # PAD-2005: the desk has no game modes to hand back to
             elif op == "score":
                 if self.running:
                     self.points += self.val(b.get("points"))

@@ -25,7 +25,7 @@ def num(v):
 
 #: one of every block there is (fields as the page's templates make them, modes_blocks.js stmtTemplates)
 EVERY_BLOCK = [
-    {"op": "start_mode"}, {"op": "end_mode"},
+    {"op": "start_mode"}, {"op": "end_mode"}, {"op": "place_pass"},
     {"op": "light_mode", "shot": "Right ramp", "insert": "MR. HENDERSON", "color": "#ffd000", "pattern": "blink"},
     {"op": "unlight_mode", "mode": ""}, {"op": "add_time", "seconds": num(5)}, {"op": "set_time", "seconds": num(10)},
     {"op": "multiball", "balls": 2, "save": 10}, {"op": "ball_save", "seconds": 15}, {"op": "drain_to_one"}, {"op": "flippers", "to": "off"}, {"op": "pulse", "what": "sentinel_kick"}, {"op": "device", "what": "UPPER_LOCK", "keep": "hold"}, {"op": "kickback", "to": "on"}, {"op": "toy", "what": "sentinel_head", "action": "up"},

@@ -104,6 +104,7 @@ def _ms(v):
 SAY = {
     "start_mode": lambda b: "Start the mode",
     "end_mode": lambda b: "End the mode",
+    "place_pass": lambda b: "Let the game's mode run",   # PAD-2005
     "light_mode": lambda b: "Light the mode at %s (%s, %s)" % (b.get("shot") or b.get("insert") or "?",
                                                                colour(b.get("color")), PATTERN_WORDS.get(b.get("pattern"), "")),
     "unlight_mode": lambda b: "Put out the light of %s" % (b.get("mode") or "this mode"),
@@ -164,7 +165,7 @@ SAY = {
     "menu_close": lambda b: "Close the menu %s" % (b.get("menu") or "?"),
 }
 #: the block's family, as the page colours it (modes_blocks.js STMT_CLASS)
-FAMILY = {"start_mode": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
+FAMILY = {"start_mode": "mode", "place_pass": "mode", "light_mode": "mode", "unlight_mode": "mode", "set_hits": "var", "online_add": "var", "end_mode": "mode",
           "add_time": "mode", "set_time": "mode", "multiball": "mode", "ball_save": "mode", "drain_to_one": "mode", "game_wizard": "mode", "score": "score",
           "flippers": "mech", "pulse": "mech", "device": "mech", "kickback": "mech", "toy": "mech",
           "set": "var", "change": "var", "if": "flow", "callout": "show", "words": "show", "fade": "show", "light_shot": "show",

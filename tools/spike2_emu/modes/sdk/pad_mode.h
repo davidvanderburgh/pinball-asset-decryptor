@@ -1152,6 +1152,13 @@ void pm_place_release(unsigned id);
 int pm_place_counts(unsigned id);                                /* 1 = it counts as the game's mode id */
 const char *pm_game_mode_name(unsigned id);                      /* "Hoth I" (the port's name), or 0 */
 void pm_place_over(int won);                                     /* the mode that took the place ends */
+/* PAD-2005: hand the place back - the game's own mode starts after all, as if never taken. pm_place_passable(id) on a
+ * claimed id first (as it loads): the take then holds the game's STARTED notice back until the mode in its place ends,
+ * so a pass counts the start once. pm_place_pass() runs the game's START for the place the player up's mode holds (call
+ * it from the tick, not from on_start; end your own mode first or the game's mode gives way to it): 1 = it ran, 0 =
+ * nothing held or it cannot here (a plain-C title's start takes arguments of its own): end it with pm_place_over. */
+void pm_place_passable(unsigned id);
+int pm_place_pass(void);
 int pm_game_mode_start(unsigned id);  /* for a test: the game's START of mode id, as its rules call it (a plain-C
                                          start only while claimed: the claim refuses it); 1 = called */
 /* PAD-768: a battle picked on the game's selection screen wins over the game's own modes running then (David: "Anything

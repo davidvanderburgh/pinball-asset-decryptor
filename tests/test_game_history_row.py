@@ -61,7 +61,7 @@ def test_the_write_carries_it():
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = inspect.getsource(E)
     assert "hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f)" in src
-    assert "online_menu, hist_menu, *extra_menus," in src
+    assert "online_menu, hist_menu, msel_menu, *extra_menus," in src
     assert "mode_plan.history_file = hist_cfg" in src
     assert 'history_file: str = ""' in inspect.getsource(MW)
     assert 'getattr(result, "history_file", "")' in inspect.getsource(MW)
@@ -78,7 +78,7 @@ def test_the_installer_and_the_emulator_carry_the_file():
     assert 'put "$S/history.cfg" "$DUMP/history.cfg"' in tryit and tryit.count('"$DUMP"/history.cfg') == 2
     cm = open(os.path.join(modes, "cardmodes.sh"), encoding="utf-8").read()
     assert cm.count('"$DUMP/history.cfg"') == 1 and cm.count('"$DUMP"/history.cfg') == 1
-    assert '[ "$HISTROW" = 0 ]; }; then' in cm
+    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then' in cm
 
 
 def test_the_runtime_acts_on_a_change_only():
@@ -101,4 +101,4 @@ def test_the_service_menu_tab_offers_it(project):
     from pinball_decryptor.webui.tabs import svcmenu
     names = dict((k, n) for k, n, _w in svcmenu.SETTINGS)
     assert names["game_history"] == "Game History"
-    assert "elif key in SM.BOOT_KEYS or key == SM.HISTORY_KEY:" in inspect.getsource(svcmenu.ServiceMenuTab)
+    assert "elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):" in inspect.getsource(svcmenu.ServiceMenuTab)

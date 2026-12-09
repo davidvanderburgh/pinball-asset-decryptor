@@ -16,6 +16,7 @@ import threading
 from .base import TabService, rpc
 from ...plugins.stern import boot_flip as BF
 from ...plugins.stern import game_history as GH
+from ...plugins.stern import mode_select as MSel
 
 INTRO = ("The game's service menu as this card will show it at the machine: the rows the app adds, where the Write "
          "puts them, and what the operator sees. Click a row for its help.")
@@ -82,6 +83,7 @@ SETTINGS = (
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
+    ("mode_select", "Mode Select", MSel.WHERE),                     # PAD-2004
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "
@@ -226,7 +228,7 @@ class ServiceMenuTab(TabService):
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
             if (key == "coop_play" and not spike3
-                    or key in SM.ALT_SUB_KEYS and spike3):
+                    or (key in SM.ALT_SUB_KEYS or key == SM.MSEL_KEY) and spike3):
                 continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
@@ -243,7 +245,7 @@ class ServiceMenuTab(TabService):
                 else:
                     note = OFF_NOTES[key]
                 row.update(can=True, on=on, note=note)
-            elif key in SM.BOOT_KEYS or key == SM.HISTORY_KEY:   # needs nothing in the project; unticked to start with
+            elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key == "coop_play":                    # Simon: ticking it here switches co-op play on too

@@ -1,0 +1,104 @@
+"""MODE SELECT: start any of the game's own modes from the start menu, for testing a card on the machine (PAD-2004).
+
+DoomWalrus666 asked to pick any game mode from the main start menu and have it start at once, as the Emulate tab's
+Start a mode does (PAD-1988), to try replacement videos, sounds and other assets on the real machine; with a service
+menu row to turn it on and off, and Insider Connected not active while it is on.
+
+Ticked on the Service menu tab, the card gets a MODE SELECT row in the game's own service menu:
+
+    0 Off   the start menu is the game's own
+    1 On    the start menu's MODE CHALLENGE entry also steps through the game's own modes (the default)
+
+The Write puts :data:`CFG_NAME` beside the mode runtime (:func:`cfg_text`): where the row keeps its value, ``only``
+when the card has no modes and no co-op, and one ``mode`` line per mode the card's port can start
+(:func:`.game_mode_start.modes`, the Emulate tab's list). Picked, the game plays a whole Standard game and the game's own
+start of the mode is called as its ball starts. While the row is On, the game's scores, events and achievements stay on
+the machine (the Insider gate); on a card with modes they always do.
+
+Only the start menus that step one entry through any number of modes have room for the list (the frame menus:
+Godzilla, Avengers: Infinity Quest, Foo Fighters); :func:`menu_fits` says whether a port's has. Every other game shows
+the pick on its top line, "BALL 1", while a game's first ball waits in the shooter lane: PICK A MODE, then each mode as
+the flippers step, the launch (or Action) taking the one shown (:func:`ball_line_fits`: the port has the game's
+message table, where that line is; the cfg's ``left``, ``right`` and ``action`` switches).
+"""
+
+KEY = "mode_select"
+#: Off / On, stored 0 / 1
+MENU_NAMES = ("Off", "On")
+MENU_VALUES = len(MENU_NAMES)
+#: menu_settings counts a default from 1: 2 is On
+MENU_DEFAULT = 2
+#: the help line on the machine (63 characters at most)
+MENU_HELP = "Lets you start any of the game's modes at once, for testing."
+#: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
+CFG_NAME = "modeselect.cfg"
+#: the Service menu tab's words for the row
+WHERE = ("Lets you start any of the game's own modes at once, to test new videos and sounds on the machine. "
+         "On by default. On Godzilla, Avengers: Infinity Quest and Foo Fighters, pick the mode on the start menu's "
+         "MODE CHALLENGE entry. On other games, the top line names a mode while the first ball waits to be "
+         "launched: step with the flippers, then launch the ball to start it. Scores are not sent to Insider "
+         "Connected while it is On. Off: the game plays as usual.")
+
+
+def menu_fits(port_text):
+    """The card's start menu can step through the game's modes (a frame menu, ``site challenge_menu_frame``)."""
+    for line in (port_text or "").splitlines():
+        w = line.split()
+        if len(w) >= 2 and w[0] == "site" and w[1] == "challenge_menu_frame":
+            return True
+    return False
+
+
+def ball_line_fits(port_text):
+    """The card's game can show the pick on its "BALL 1" line (the port places the game's message table)."""
+    for line in (port_text or "").splitlines():
+        w = line.split()
+        if len(w) >= 3 and w[0] == "data" and w[1] == "message_table" and w[2].lower().startswith("0x"):
+            return True
+    return False
+
+
+def ball_line_of(game_elf):
+    """``(table, line)``: the game's message table and its "BALL %d" line read off *game_elf* (the program's bytes),
+    for a port that places no table (older builds); None when not found."""
+    try:
+        from .portcoop import Elf
+        from .portchallenge import message_table, message_text
+        e = Elf(game_elf)
+        table, count = message_table(e)
+        if not table:
+            return None
+        ball = next((i for i in range(count) if message_text(e, table, i) == "BALL %d"), None)
+    except Exception:                                   # a program the reader cannot read
+        return None
+    return None if ball is None else (table, ball)
+
+
+def fits(port_text):
+    """MODE SELECT can offer the game's modes on this card: its start menu, or its BALL line."""
+    return menu_fits(port_text) or ball_line_fits(port_text)
+
+
+def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None):
+    """``modeselect.cfg``: the row's value word *live* (the game's address of the value, or the runtime's shared word
+    on the MORE SETTINGS rows), ``only`` for a card of nothing else, the BALL line pick's *buttons* (the left and right
+    flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, the *ball_line*
+    ``(table, line)`` of :func:`ball_line_of` as ``table`` and ``ball`` (a port with no table), then each of *modes*
+    (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``."""
+    lines = ["row\t0x%08x" % (int(live) & 0xffffffff)]
+    if only:
+        lines.append("only")
+    buttons = list(buttons or ())
+    if len(buttons) >= 2 and buttons[0] and buttons[1]:
+        lines.append("left %d" % int(buttons[0]))
+        lines.append("right %d" % int(buttons[1]))
+        if len(buttons) >= 3 and buttons[2]:
+            lines.append("action %d" % int(buttons[2]))
+    if ball_line:
+        lines.append("table 0x%08x" % int(ball_line[0]))
+        lines.append("ball %d" % int(ball_line[1]))
+    for m in modes:
+        name = " ".join(str(m.get("label", "")).split())[:39]
+        if name and m.get("route") and str(m.get("n", "")).isdigit():
+            lines.append("mode\t%s %s\t%s" % (m["route"], m["n"], name))
+    return "\n".join(lines) + "\n"

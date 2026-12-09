@@ -1379,6 +1379,15 @@ Start with the right flipper held) played a two-teammate game through every turn
 done` ... `ball 3`), teammate 2 picked -1 and on their turns the game read adjustment 94 as 7 (its own 8), teammate 1
 at 0 its own. The PAD-1326 stop did not come back, so hand_wanted, the plan's warning, the Play options tab's red note
 and hand_arm's 64-bit refusal are gone. Proof scripts: `PROOF=coophand` in play.sh (COOPCFG / HANDCFG in s3proof.sh).
+The pick on the glass: `PICK_SHOT=1` (play.sh, PROOF=handicap) keeps a frame before the presses and after each; Star
+Wars 2025 LE 0.96 showed P1 HANDICAP 0, -1, -2, -1 at the top right, Pokemon Pro 0.87 the same line under its credits.
+AC/DC Remastered 0.87 is left without handicaps (and without a port): a port drafted from Fallout's (s3port.py) ran
+on the rig (MB TEST served 3 balls, 5 shots scored 15,000,000, ended on its clock) and its handicap pick took -1 (ball
+save 4, its own 5), but AC/DC's flippers at each ball's start step the game's own song select (LIVE WIRE, GIRLS GOT
+RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too, and its top line shows the song, not
+BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
+line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
+0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
 
 ## Music modes on Spike 3 (PAD-1324)
 

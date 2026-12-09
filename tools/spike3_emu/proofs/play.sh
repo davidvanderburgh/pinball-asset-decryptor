@@ -115,8 +115,15 @@ handicap)
   # log trails its game by ~14 s, and its game auto-launches the ball ~7 s after the eject)
   for k in $(seq 1 $(( ${PICK_WAIT:-150} * 5 ))); do grep -aq "pick is open" $L && break; sleep 0.2; done
   echo "[play] pick at $(date +%T.%N | cut -c1-12): $(grep -a "pick is open\|pick waits" $L | tail -1 | cut -c1-160)"
+  # PICK_SHOT=1: the glass before the presses and after each (pick_<TAG>_<n>.png; the second-newest frame, as the
+  # newest can be half written)
+  glass() { [ "${PICK_SHOT:-0}" = 1 ] || return 0; sleep 1.5
+    F=$(ls /var/tmp/pad-s3/slot$SLOT/frames/frame_*.png 2> /dev/null | sort -t_ -k2 -n | tail -2 | head -1)
+    [ -n "$F" ] && cp "$F" "$OUT/pick_${TAG}_$1.png" && echo "[play] the glass ($1): $OUT/pick_${TAG}_$1.png"; }
   if [ "${PICK_FROM:-}" != eject ]; then   # else the watcher above pressed them
-    $P sw "$SLOT" "${fl[0]}" 300; sleep 1; $P sw "$SLOT" "${fl[0]}" 300; sleep 1; $P sw "$SLOT" "${fl[1]}" 300; sleep 1
+    glass 0
+    $P sw "$SLOT" "${fl[0]}" 300; glass 1; sleep 1; $P sw "$SLOT" "${fl[0]}" 300; glass 2; sleep 1
+    $P sw "$SLOT" "${fl[1]}" 300; glass 3; sleep 1
     echo "[play] flippers pressed by $(date +%T.%N | cut -c1-12)"
   fi
   for k in $(seq 1 6); do out=$(plunge); echo "[play] plunge $k: $out"; echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done

@@ -482,6 +482,14 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 | `progress_at` | 0 0 100 100 | the shared box of every line without its own, `x y w h` in percent of the screen, as `picture_at` |
 | `progress_seconds` | 5 | how long the board shows: when a game mode that lit a picture ends, and at a ball's start once one is lit |
 | `game_type` | none | the mode's line on the attract menu (up to 9 a folder): a game started with it picked starts this mode on each player's first ball. It is a start rule of its own |
+| `game_over` | no | `yes`: a game started as this game type ends when the challenge ends, won or lost, and goes back to attract (PAD-1992). Only with `game_type` |
+| `score_table` | 0 (none) | how many places (1 to 10) the challenge's own high score table keeps: challenge totals only, kept across power cycles, shown in attract. Only with `game_type` |
+| `score_table_title` | the mode's name + HIGH SCORES | the table's heading |
+| `score_table_picture`, `score_table_picture_at` | none, 0 0 100 100 | a picture drawn under the table, and its box |
+| `score_table_at` | 20 8 60 84 | the table's panel, `x y w h` in percent of the screen |
+| `score_table_panel_color`, `score_table_title_color`, `score_table_line_color` | 000000c8, the mode's title and value colours | the panel and the text colours |
+| `score_table_font_title`, `score_table_font_line` | the mode's `font_title`, `font_value` | the heading's and the lines' fonts |
+| `score_table_every`, `score_table_seconds` | 45, 8 | in attract the table shows for this many seconds, every this many seconds |
 
 * **Played** means the game started it for that player: one of the game's `Mode` or
   `MultiballRule` objects whose `is_running` went from false to true with a ball in play (on The
@@ -607,6 +615,54 @@ its 7 multiballs by name (`played: watching`).
 **Test hook** (proof runs only): `JJP_MODS_TEST_GAMEMODE=<global>,<global>...` with
 `JJP_MODS_TEST_SWITCH=<switch>,<switch>...` starts each of the game's modes or multiballs from its
 own switch, and `JJP_MODS_TEST_END_SWITCH` ends whichever runs.
+
+### A challenge game and its score table (PAD-1992)
+
+A `game_type` mode can be a challenge of its own: `game_over = yes` makes the game it starts end
+with it, and `score_table = 5` gives it its own high score table. Any title can use them; Kiss the
+Ring on Godfather 02.03 does.
+
+* **The game ends with the challenge.** When the challenge ends, won or lost, the flipper buttons
+  go off (as a tilt does) and the game's own modes are held off while the balls drain. At the ball's
+  end (its `HookBallEndFinish_` list, run straight before `game_flow_advance_player` decides what
+  comes next) the runtime drops any extra balls and the player's balls left; the next player plays
+  their challenge in turn, and after the last one the game ends and goes back to attract
+  (`challenge game: ... the game ends here`). The game has two ways of counting balls and both are
+  handled: with reserve balls play on (`game_flow_game_is_reserve_balls`, on by default on Godfather
+  02.03) it goes on while a player has balls left (`game_flow_get_balls_left_player_num`'s array),
+  else by the ball number against balls per game, which the runtime raises to the last ball. The
+  flippers come back at the next ball's start. A
+  mode earned inside a normal game, or one started as another game type, ends as it always has. The
+  game's scores, audits and own high score entry are the game's as before.
+* **The table** keeps the challenge's total (the mode's points, as its end screen shows) for each
+  player, never the game's score. It is a text file in the game's own kept folder,
+  `/jjpe/perm/padmodes/<mode file>.scores` (`JJP_MODS_PERM` moves it), written whole and renamed
+  into place, so it survives power cycles and PAD updates. A new machine shows `---` in every place.
+  It is cleared when the game's high scores are reset in the service menu (its
+  `HookHighScoreReset_` list).
+* **Initials.** After the game's own high score entry (if any), in attract, a total that makes the
+  table opens our entry over the game: three letters, the flipper buttons pick a letter, Start or
+  the action button enters it (`<` goes back a letter). 45 s without a button enters the letters
+  shown. Then the table shows with the new place blinking.
+* **In attract** the table shows for `score_table_seconds` every `score_table_every` seconds (the
+  first 15 s into attract), over the game's attract, in the mode's look; straight after a challenge
+  game it shows at once. The game type menu and our entry take the buttons first.
+* **Logs:** `challenge game: N mode(s) end the game, N keep a score table; ...` at install (every
+  part the runtime found named), `score table: "<mode>" on the screen`, `score table: player N's
+  <total> entered as "ABC" (...): place N` and `score table saved`. `score table: attract waits: ...`
+  says why the entry or table is not up yet in attract.
+* **Attract after a game.** `game_flow_get_ball_in_play` is the ball number, and the game leaves its
+  last one there after a game: it is not "no ball in play". Once the game's own attract hook has run,
+  its state is what says attract, for the game type menu too (before this, the menu would not open
+  after a finished game).
+
+Proven on Godfather 02.03 on the emulator rig (2026-12-08, hidden and muted, Kiss the Ring with
+`game_over = yes` and `score_table = 5`): a won challenge game ended at its ball 1 (`2 ball(s) left
+dropped (reserve balls play)`, `the game ends here`), the game's own entry came first, then ours took
+ACE for 1,020,500,000 and the table showed with the place lit. After a restart the table was read back
+(`1 of 5 place(s) kept`) and showed 15 s into attract; a lost challenge (6,000,000, the balls drained
+after the ball save) ended the game the same way and BBB went into place 2. On the released runtime
+the same game played on after the challenge and attract had no table.
 
 ## A mode's own rules: C++ and blocks (PAD-1384)
 

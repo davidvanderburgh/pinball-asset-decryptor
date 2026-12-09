@@ -331,6 +331,12 @@ KEYS = collections.OrderedDict([
     # PAD-1512: the game's modes played (a wizard mode's rule), its progress board, a game type
     ("start_all", "played"), ("start_all_count", "int"), ("progress", "progress"), ("progress_picture", "picture_file"), ("progress_at", "box"),
     ("progress_seconds", "int"), ("game_type", "game_type"),
+    # PAD-1992: a challenge game (the game ends with its game type's mode) and its own score table
+    ("game_over", ("yes", "no")), ("score_table", "int"), ("score_table_title", "text"),
+    ("score_table_picture", "picture_file"), ("score_table_picture_at", "box"), ("score_table_at", "box"),
+    ("score_table_panel_color", "rgba"), ("score_table_title_color", "rgba"), ("score_table_line_color", "rgba"),
+    ("score_table_font_title", "font"), ("score_table_font_line", "font"),
+    ("score_table_every", "int"), ("score_table_seconds", "int"),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32}
@@ -754,6 +760,17 @@ def game_type_problems(modes):
         if k in seen:
             out.append("%s: game_type %s is %s's too (two menu lines would read the same)" % (m["file"], m["game_type"], seen[k]))
         seen.setdefault(k, m["file"])
+    # PAD-1992: a challenge game and its score table belong to a game type
+    for m in modes:
+        gt = (m.get("game_type") or "").strip()
+        if not gt and (m.get("game_over") or "").strip().lower() == "yes":
+            out.append("%s: game_over without a game_type (only a game started as its game type ends with it)" % m["file"])
+        st = (m.get("score_table") or "").strip()
+        if st:
+            if not gt:
+                out.append("%s: score_table without a game_type (only a game started as its game type posts to it)" % m["file"])
+            if st.isdigit() and not 0 <= int(st) <= 10:
+                out.append("%s: score_table %s: the table keeps 1 to 10 places" % (m["file"], st))
     return out
 
 

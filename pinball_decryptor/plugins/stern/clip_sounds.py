@@ -606,7 +606,7 @@ def getters(prog, raw, refs, count):
     return out
 
 
-def records(prog, refs, count):
+def records(prog, refs, count, off=REC_OFF):
     """``{clip: [(request, record VA)]}``: the data records that hold a clip's name and, at
     :data:`REC_OFF`, the request the code plays with it (Godzilla LE 1.16 0x1260d0:
     ``clip_play(rec->name)`` then ``sound_play(rec->sound)``, the Xilien table at 0x642828;
@@ -629,7 +629,7 @@ def records(prog, refs, count):
             j += 1
         got = []
         for at, clip in rows[i:j]:
-            w = prog.word(at + REC_OFF)
+            w = prog.word(at + off)
             if w is None or prog.is_address(w) or not 0 < (w & 0xFFFF) < count:
                 continue
             got.append((at, clip, w & 0xFFFF))
@@ -719,6 +719,10 @@ def pair(prog, refs, calls, count=0, raw=None, extra=None, maybes=None):
     and, with the program's bytes *raw*, its class's sound getter (:func:`getters`); *extra*
     (``{clip: [request]}``, :func:`named`'s) adds ``name``; *maybes* (:func:`maybe`'s) adds
     ``names`` and ``part`` to a clip with none of :data:`SURE`."""
+    places_of, records_of = _places, records
+    if getattr(prog, "a64", False):                 # PAD-2000: a Spike 3 program
+        from . import clip_sounds64 as C64
+        places_of, records_of = C64.places, C64.records
     by_fn = {}
     for c in calls:
         by_fn.setdefault(c.fn, []).append(c)
@@ -726,7 +730,7 @@ def pair(prog, refs, calls, count=0, raw=None, extra=None, maybes=None):
     for clip, rs in refs.items():
         pl = []
         for r in rs:
-            for fn, va in _places(prog, r):
+            for fn, va in places_of(prog, r):
                 pl.append((fn, va))
                 fn_places.setdefault(fn, []).append((va, clip))
         places[clip] = pl
@@ -739,9 +743,11 @@ def pair(prog, refs, calls, count=0, raw=None, extra=None, maybes=None):
             got = _nearest(c.at, ps)
             if got is not None:
                 nearest[c.at] = got
-    recs = records(prog, refs, count) if count else {}
+    recs = records_of(prog, refs, count) if count else {}
     if count and raw is not None:
-        for clip, got in getters(prog, raw, refs, count).items():
+        got_of = (C64.getters(prog, refs, count) if getattr(prog, "a64", False)
+                  else getters(prog, raw, refs, count))
+        for clip, got in got_of.items():
             recs.setdefault(clip, []).extend(got)
     extra = extra or {}
     maybes = maybes or {}

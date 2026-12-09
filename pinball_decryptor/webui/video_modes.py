@@ -185,14 +185,11 @@ class ModesMixin:
 
     def _m_kick(self, project):
         """After a scan: read which mode plays each clip, once per card (Stern only)."""
-        # (a Spike 2 game program's mode clips: clip_modes reads a Spike 2 card's
-        # partitions and 32-bit program, so a Spike 3 card, which has the Modes
-        # tab since PAD-1998, is not read)
-        mfr = getattr(self, "mfr", None)
-        caps = getattr(mfr, "capabilities", None)
+        # (a game program's mode clips: a Spike 2 card's 32-bit program, and PAD-2000 a
+        # Spike 3 card's 64-bit one, read off its games partition)
+        caps = getattr(getattr(self, "mfr", None), "capabilities", None)
         if (self._mfr_key() != "stern" or not project
-                or not getattr(caps, "modes", False)
-                or getattr(mfr, "_era", None) == "spike3"):
+                or not getattr(caps, "modes", False)):
             self._m_reset()
             return
         card = self._m_card(project)
@@ -297,7 +294,7 @@ class ModesMixin:
         taken = set(clips.bank_of) | named
         for rel in sorted(self._m_modes):
             ms = self._m_sorted(self._m_modes[rel])
-            if len(ms) < 2 or rel in self._m_copy or rel not in real:
+            if len(ms) < 2 or rel in self._m_copy or rel not in real or not clips.own_clips:
                 continue
             # the first mode leads; a mode the project pointed back here from a clip of its
             # own on the card follows, in that clip's row

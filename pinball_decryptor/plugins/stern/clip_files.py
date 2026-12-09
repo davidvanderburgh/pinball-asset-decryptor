@@ -72,12 +72,42 @@ class _Graph:
         return self.inits[j] if j < len(self.inits) else None
 
 
+class _Graph64(_Graph):
+    """:class:`_Graph` for a 64-bit program (PAD-2000). GCC for 64-bit ARM puts the static
+    initialisers' code together at the start, so it ends no file there; but ``.eh_frame``
+    keeps every file's functions together in link order with its initialiser last
+    (:meth:`.stock_scan64.Program64.unwind_records`; all 253 of Star Wars ELG 1.10's
+    initialisers close such a run), and that is where a file ends."""
+
+    def __init__(self, prog, inits):
+        super().__init__(prog, inits)
+        ini = set(self.inits)
+        rows, pending = [], []
+        for lo, hi in prog.unwind_records():
+            pending.append((lo, hi))
+            if lo in ini:
+                rows += [(a, b, lo) for a, b in pending]
+                pending = []
+        rows.sort()
+        self._lo = [r[0] for r in rows]
+        self._rows = rows
+
+    def file_of(self, va):
+        j = bisect.bisect_right(self._lo, va) - 1
+        if j < 0:
+            return None
+        lo, hi, fi = self._rows[j]
+        return fi if va < hi else None
+
+
 # ---- plain C: the modes, and whose code a function is -----------------------------------------
 def bit_writer(prog, f):
     """``"set"`` / ``"clear"`` when the function at *f* sets or clears one bit of a bit array
     indexed by its first argument - ``ldrb rX, [rB, r0, asr #3]`` then ``orr`` / ``bic`` of
     ``1 << (r0 & 7)`` - else None (a test reads the bit and writes none; Stranger Things
     0x4296cc, handed flag-sized ids too, stores into a table)."""
+    if getattr(prog, "a64", False):
+        return _bit_writer64(prog, f)
     load = op = None
     for k in range(FLAG_FN_MAX):
         w = prog.word(f + 4 * k)
@@ -94,6 +124,29 @@ def bit_writer(prog, f):
             break                               # a return, or the next function's push (a
             #                                     prologue's can come a few words in)
     return op if load else None
+
+
+def _bit_writer64(prog, f):
+    """:func:`bit_writer` on a 64-bit program (PAD-2000): a byte loaded by register offset
+    (``ldrb wT, [xB, xI]``), a bit ``orr``-ed in or ``bic``-ed out, and the byte stored back
+    (``strb``) - past the id's range check, whose fail path returns first."""
+    load = store = False
+    op = None
+    for k in range(FLAG_FN_MAX + 12):
+        w = prog.word(f + 4 * k)
+        if w is None:
+            break
+        if (w & 0xFFE00C00) == 0x38600800:
+            load = True
+        elif (w & 0xFFE00C00) == 0x38200800:
+            store = True
+        elif (w & 0x7F200000) == 0x2A000000 and op is None and load:
+            op = "set"
+        elif (w & 0x7F200000) == 0x0A200000 and op is None and load:
+            op = "clear"
+        if store:
+            break
+    return op if load and store else None
 
 
 def flag_writers(prog, count):
@@ -315,6 +368,9 @@ class FileOwners:
     def loaded(self):
         """Every value the code makes with a ``movw``/``movt`` pair or loads from a literal pool
         (built once: Batman 66 walks back from 2000 table pointers)."""
+        if self._loaded is None and getattr(self.prog, "a64", False):
+            # PAD-2000: an adrp pair's address
+            self._loaded = set(self.prog._addr_pairs()[2].tolist())
         if self._loaded is None:
             prog = self.prog
             got = set()
@@ -346,10 +402,11 @@ class FileOwners:
             return self._table[wva]
         got = ("", "")
         loaded = self.loaded()
+        step = getattr(self.prog, "P", 4)
         for k in range(TABLE_BACK):
-            if wva - 4 * k not in loaded:
+            if wva - step * k not in loaded:
                 continue
-            refs = self.prog.references(wva - 4 * k)
+            refs = self.prog.references(wva - step * k)
             if not refs:
                 continue
             owners = {self.of_code(r)[0] for r in refs}
@@ -358,6 +415,19 @@ class FileOwners:
             break
         self._table[wva] = got
         return got
+
+
+class _LayerOwners(FileOwners):
+    """:class:`FileOwners`, and before the file a display layer's own virtual: ``(mode,
+    "own")`` (PAD-2000)."""
+
+    def __init__(self, prog, graph, modes_of_file, own):
+        super().__init__(prog, graph, modes_of_file)
+        self.own = own
+
+    def of_code(self, va):
+        m = self.own.get(self.prog.func_start(va))
+        return (m, "own") if m else super().of_code(va)
 
 
 def _files_of(graph, records):
@@ -392,7 +462,10 @@ def owners(S, prog, model=None, modes=None, anchors=None):
     inits = _inits(S, prog)
     if not inits:
         return None, {}
-    graph = _Graph(prog, inits)
+    a64 = getattr(prog, "a64", False)
+    graph = _Graph64(prog, inits) if a64 else _Graph(prog, inits)
+    if modes and a64:
+        return None, {}             # PAD-2000: the display-effect reading is 32-bit
     if modes:
         files = _files_of(graph, {f: collections.Counter({m: 1})
                                   for f, m in (anchors or {}).items()})
@@ -403,8 +476,21 @@ def owners(S, prog, model=None, modes=None, anchors=None):
         keys, recs = c_modes(prog)
         if not keys:
             return None, {}
+        own = {}
+        if a64 and model:
+            # PAD-2000: a 64-bit plain-C title's display layers are classes named for the mode
+            # they show (AC/DC's BDLTntModeBackground: TNT_MODE): their virtuals are its own
+            # code, and evidence for their file
+            from .clip_modes import _anchors, _layers
+            own = _anchors(S, prog, model, [], _layers(model, keys))
+            recs = dict(recs)
+            for f, k in own.items():
+                recs[f] = recs.get(f, collections.Counter()) + collections.Counter({k: 1})
         files = _files_of(graph, recs)
         labels = {k: c_label(k) for k in keys}
+        if own:
+            return _LayerOwners(prog, graph, files, own), labels
     if not files:
         return None, {}
     return FileOwners(prog, graph, files), labels
+

@@ -9,7 +9,8 @@ title carries is enough to list its modes and the numbers an operator can alread
   number on any title - the word the Defaults tab writes;
 * the audits (``AUD_*``): one ``..._STARTED`` audit per mode names it, and the game counts it
   when the mode starts. The audit id the code passes is the HIGH half of the descriptor's
-  type word (``+0x12`` in a 28-byte descriptor, ``+0x0a`` in a 16-byte one), not the name's
+  type word (``+0x12`` in a 28-byte descriptor, ``+0x0a`` in a 16-byte one, ``+0x22`` in a
+  64-bit program's 48-byte one), not the name's
   place in the name array (only a byte-sized descriptor uses the place);
 * ``get_adjustment`` and the audit counter, located structurally: the function that indexes
   the settings table and whose callers most often pass a constant setting id, and the callee
@@ -56,6 +57,8 @@ def name_array(prog, prefix):
                 names[va] = prog.b[m.start():m.end() - 1].decode("latin1")
     if not names:
         return []
+    if getattr(prog, "a64", False):
+        return _name_array64(prog, names, prefix.decode())
     keys = np.fromiter(names.keys(), dtype=np.uint32, count=len(names))
     best = (0, None)
     for off, va, fsz, _msz, _flg in prog.loads:
@@ -92,9 +95,40 @@ def name_array(prog, prefix):
     return out
 
 
+def _name_array64(prog, names, pre):
+    """:func:`name_array` on a 64-bit program (PAD-2000): its pointers are relocations (the
+    file holds zeros there), 8 bytes apart."""
+    at, to = prog.rel_at, prog.rel_to
+    keys = np.fromiter(names.keys(), dtype=np.int64, count=len(names))
+    hit = np.isin(to, keys)
+    if not hit.any():
+        return []
+    # runs of hits whose slots are 8 bytes apart
+    step = np.concatenate(([False], np.diff(at) == 8))
+    run_start = ~(hit & np.concatenate(([False], hit[:-1])) & step)
+    ids = np.cumsum(run_start)
+    best = np.bincount(ids[hit]).argmax()
+    first = int(at[np.nonzero(hit & (ids == best))[0][0]])
+    out, va = [], first
+    while len(out) < 8000:
+        w = prog.ptr(va)
+        if w in names:
+            out.append(names[w])
+        else:
+            s = prog.cstring(w) if w else None
+            if out and (not s or not s.startswith(pre)):
+                break
+            out.append(s or "")
+        va += 8
+    return out
+
+
 def descriptor_record(prog, count):
     """``(table VA, count, elem)`` of the ``{live, table, count, elem, ...}`` record whose
     count is *count* and whose table is an address, or None."""
+    if getattr(prog, "a64", False):
+        recs = _records64(prog, count)
+        return recs[0] if recs else None
     for off, _va, fsz, _msz, _flg in prog.loads:
         base = (off + 3) & ~3
         n = (off + fsz - base) // 4
@@ -126,7 +160,7 @@ def audit_ids(prog):
     best, best_rec = {}, None
     for cand in _records_of(prog, len(names)):
         table, count, elem = cand
-        idoff = {28: 0x12, 16: 0x0A}.get(elem)
+        idoff = {28: 0x12, 16: 0x0A, 48: 0x22}.get(elem)
         got = {}
         for i in range(min(count, len(names))) if idoff is not None else ():
             hid = prog.u16(table + i * elem + idoff)
@@ -142,6 +176,8 @@ def audit_ids(prog):
 def _records_of(prog, count):
     """Every ``{live, table, count, elem}`` record whose count is *count*, whose element is a
     descriptor's size (16 or 28 bytes) and whose table is an address."""
+    if getattr(prog, "a64", False):
+        return _records64(prog, count)
     out = []
     for off, _va, fsz, _msz, _flg in prog.loads:
         base = (off + 3) & ~3
@@ -153,6 +189,20 @@ def _records_of(prog, count):
             table = int(w[i + 1])
             if prog.va2off(table) is not None:
                 out.append((table, count, int(w[i + 3])))
+    return out
+
+
+def _records64(prog, count):
+    """PAD-2000: a 64-bit program's ``{table, count, elem}`` records, each an 8-byte word (the
+    table a relocated pointer, Walking Dead's audits 48-byte entries whose ``+0x20`` word is
+    ``id << 16 | type``). Ids are not the names' places there: they skip numbers."""
+    at = prog.rel_at
+    out = []
+    for a, t in zip(at.tolist(), prog.rel_to.tolist()):
+        if prog.u64(a + 8) == count:
+            elem = prog.u64(a + 16)
+            if elem and 8 <= elem <= 96 and elem % 8 == 0 and prog.va2off(t) is not None:
+                out.append((t, count, elem))
     return out
 
 

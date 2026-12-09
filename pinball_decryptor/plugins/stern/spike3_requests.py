@@ -145,14 +145,21 @@ def _read_list(prog, va):
 
 
 def request_table(prog, fragments):
-    """``[[sid, ...] per request]`` of the game program, or ``[]``.
+    """``[[sid, ...] per request]`` of the game program, or ``[]`` (:func:`request_table_at`)."""
+    return request_table_at(prog, fragments)[0]
+
+
+def request_table_at(prog, fragments):
+    """``(lists, table VA, registry triple VA)``: :func:`request_table`'s ``[[sid, ...] per
+    request]`` and where the table and its registry triple are (PAD-2000: the code that makes
+    either address is the sound worker's, :mod:`.clip_sounds64`), or ``([], None, None)``.
 
     A registry triple ``{table, count, size}`` is a candidate only when its table's last record
     points at the table's own end. The one whose lists reach the most of the card's *fragments*
     sound ids is taken when it reaches half of them, or a tenth and :data:`_DOMINANCE` times any
     other candidate (the meaning test that tells the table from the generator's other tables)."""
     if not fragments:
-        return []
+        return [], None, None
     found = []
     for a, table in prog.rel.items():
         count = prog.u64(a + 8)
@@ -170,17 +177,17 @@ def request_table(prog, fragments):
             lists.append(_read_list(prog, p) if p else [])
         reach = len({s for li in lists for s in li if s < fragments})
         if reach:
-            found.append((reach, count, lists))
+            found.append((reach, count, lists, table, a))
     if not found:
-        return []
+        return [], None, None
     found.sort(key=lambda f: (f[0], f[1]), reverse=True)
-    reach, _count, lists = found[0]
+    reach, _count, lists, table, reg = found[0]
     runner_up = found[1][0] if len(found) > 1 else 0
     if reach * _SPAN_DEN >= fragments * _SPAN_NUM:
-        return lists
+        return lists, table, reg
     if reach * _FLOOR_DEN >= fragments * _FLOOR_NUM and reach >= _DOMINANCE * runner_up:
-        return lists
-    return []
+        return lists, table, reg
+    return [], None, None
 
 
 def menu_entries(prog, lists):

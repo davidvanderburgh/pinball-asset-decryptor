@@ -51,17 +51,25 @@ def test_older_eras_still_have_no_mode_tabs(era):
         assert not gates[tab], (era, tab)
 
 
-def test_video_tab_does_not_read_mode_clips_off_a_spike3_card(monkeypatch):
-    """The Video tab's which-mode-plays-this-clip reader is Spike 2's: a Spike 3 card is not read."""
+def test_video_tab_reads_mode_clips_off_a_spike3_card(monkeypatch):
+    """PAD-2000: the Video tab's which-mode-plays-this-clip reader reads a Spike 3 card's
+    64-bit program too (it was Spike 2's only)."""
     from pinball_decryptor.webui import video_modes
     m = SternManufacturer()
     m.set_era("spike3")
     read = []
+
+    class Stop(Exception):
+        pass
+
+    def card(project):
+        read.append("card")
+        raise Stop
     tab = types.SimpleNamespace(mfr=m, _mfr_key=lambda: "stern",
-                                _m_reset=lambda: read.append("reset"),
-                                _m_card=lambda project: read.append("card") or "")
-    video_modes.ModesMixin._m_kick(tab, "C:/proj")
-    assert read == ["reset"]
+                                _m_reset=lambda: read.append("reset"), _m_card=card)
+    with pytest.raises(Stop):
+        video_modes.ModesMixin._m_kick(tab, "C:/proj")
+    assert read == ["card"]
 
 
 def test_spike3_flashes_an_image_with_no_spike2_options():

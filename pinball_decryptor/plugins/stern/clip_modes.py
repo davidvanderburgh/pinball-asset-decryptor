@@ -49,6 +49,7 @@ functions and no other's, which is what makes ``init`` safe.
 from __future__ import annotations
 
 import bisect
+import contextlib
 import hashlib
 import json
 import os
@@ -61,14 +62,17 @@ from dataclasses import dataclass, field
 #: and a bank's clip another bank also names, and the scenes that play their own clips, PAD-627;
 #: 6: the clips of a scene that is no video bank, by name, PAD-624; 7: the plain-C titles and
 #: Deadpool, source file by source file, PAD-634: :mod:`.clip_files`; 8: how the program plays
-#: each clip, PAD-827: :mod:`.clip_static`)
-READ_REV = 9
+#: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000;
+#: 12: a Spike 3 card's modes can own their copies too, PAD-2000)
+READ_REV = 12
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
 NAME_MAX = 64
 #: how far back from a table's pointer the table's start is looked for (words)
 TABLE_BACK = 256
+#: PAD-2000: how far back (bytes) from a global an initialiser fills the code's use of it is looked for
+GLOBAL_BACK = 4096
 #: how many of one mode's own virtuals in a row before a static initialiser make it that
 #: mode's file's (a mode's file has dozens; a stray one in another file stands alone)
 INIT_RUN = 3
@@ -261,6 +265,10 @@ def _mode_classes(S, model, prog=None):
         return out
     if out:
         return out
+    if getattr(prog, "a64", False):
+        # PAD-2000: the Spike 3 titles with no cmode (AC/DC, The Walking Dead, Star Wars ELG)
+        # are plain C; their singletons are the jukebox and display parts, no mode
+        return []
     return sorted(c for c in model if "Singleton<%s>" % c in S.chain_of(model, c)
                   and not NOT_MODES.search(c))
 
@@ -303,21 +311,20 @@ def _anchors(S, prog, model, modes, layers):
 
 def _inits(S, prog):
     """The sorted VAs the static initialisers start at: every ``.init_array`` entry, and the
-    function a one-instruction ``b`` stub there branches to."""
-    sec = prog.sections.get(".init_array")
-    if not sec:
-        return []
-    addr, off, size = sec
+    function a one-instruction ``b`` stub there branches to (PAD-2000: on a 64-bit program
+    too, whose entries are relocations)."""
     out = set()
-    for i in range(min(size, 1 << 16) // 4):
-        if off + 4 * i + 4 > len(prog.b):
-            break
-        w = struct.unpack_from("<I", prog.b, off + 4 * i)[0]
-        if not prog.in_text(w):
-            continue
+    for w in prog.init_functions():
         out.add(w)
         x = prog.word(w)
-        if x is not None and (x & 0x0F000000) == 0x0A000000 and (x >> 28) == 0xE:
+        if x is None:
+            continue
+        if getattr(prog, "a64", False):
+            if (x & 0xFC000000) == 0x14000000:
+                t = w + 4 * ((x & 0x3FFFFFF) - ((x & 0x2000000) << 1))
+                if prog.in_text(t):
+                    out.add(t)
+        elif (x & 0x0F000000) == 0x0A000000 and (x >> 28) == 0xE:
             out.add(S.branch_target(x, w))
     return sorted(out)
 
@@ -353,7 +360,97 @@ class _Owners:
         return "", ""
 
     def of_code(self, va):
-        return self.of_function(self.prog.func_start(va))
+        fn = self.prog.func_start(va)
+        if getattr(self.prog, "a64", False) and fn in self.init_code():
+            got = self.of_init_ref(fn, va)
+            if got[0]:
+                return got
+        return self.of_function(fn)
+
+    # -- PAD-2000: a 64-bit program's static initialisers --------------------------------------
+    # GCC for 64-bit ARM puts every file's static initialiser in .text.startup, which the linker
+    # gathers at the START of the code: an initialiser no longer ends its own file, so the
+    # file's mode can't be read off where it is. Instead a clip name an initialiser hands over
+    # is followed to the global it fills (the object a constructor builds from it, or the word
+    # it is stored at), and the global belongs to the mode whose code alone uses it.
+    def init_code(self):
+        """The functions that are a static initialiser's: each one, and a function only they
+        call (a ``__static_initialization_and_destruction_0`` left out of line)."""
+        got = getattr(self, "_init_code", None)
+        if got is None:
+            got = set(self.inits)
+            if got:
+                # the initialisers sit together: a piece among them no call reaches is theirs
+                lo, hi = min(got), self.prog.next_start(max(got))
+                got.update(f for f in self.prog.starts_in(lo, hi)
+                           if not self.prog.callers(f) and not self.prog.referenced(f))
+            todo, seen = list(got), set()
+            while todo:
+                for c in self.prog.facts(todo.pop()).calls:
+                    t = c["target"]
+                    if t in got or t in seen or not self.prog.in_text(t):
+                        continue
+                    seen.add(t)
+                    if got.issuperset(self.prog.caller_functions(t)):
+                        got.add(t)
+                        todo.append(t)
+            self._init_code = got
+        return got
+
+    def of_init_ref(self, fn, va):
+        """``(mode, "global")`` of the clip name made at *va* in the initialiser code at *fn*."""
+        from .stock_scan import Val
+        f = self.prog.facts(fn)
+        dest = None
+        mine = lambda v: isinstance(v, Val) and any(s[0] == va for s in v.sites)  # noqa: E731
+        for c in f.calls:
+            if c["va"] < va or not any(mine(v) for v in c["args"].values()):
+                continue
+            o = c["args"].get("r0")
+            if isinstance(o, Val) and self.is_global(o.v):
+                dest = o.v
+            break
+        stores = [(sva, addr, src) for sva, addr, src in getattr(f, "gstores", ())
+                  if sva >= va and self.is_global(addr)]
+        if dest is None:
+            dest = next((addr for _s, addr, src in stores if mine(src)), None)
+        if dest is None and stores:
+            # a list built on the stack and copied into a global (a vector's buffer): the
+            # first global the initialiser fills after the name is made
+            dest = stores[0][1]
+        if dest is None:
+            return "", ""
+        m = self.of_global(dest)
+        return (m, "global") if m else ("", "")
+
+    def is_global(self, v):
+        """Whether *v* is the address of a global (past the code; a small number such as a
+        size is an address too in a program loaded at 0)."""
+        return v >= self.prog.thi and self.prog.is_address(v)
+
+    def of_global(self, dest):
+        """The mode whose code alone makes the address of the global at *dest* (or of the
+        nearest one before it that any code outside the initialisers makes), else ""."""
+        got = self._table.get(("g", dest))
+        if got is not None:
+            return got
+        inits = self.init_code()
+        out = ""
+        hits = self.prog.address_range(dest - GLOBAL_BACK, dest + 1)
+        by = {}
+        for v, a, _u, _k in hits:
+            by.setdefault(v, []).append(a)
+        for v in sorted(by, reverse=True):
+            fns = {self.prog.func_start(a) for a in by[v]}
+            fns -= inits
+            if not fns:
+                continue
+            owners = {self.of_function(f)[0] for f in fns} - {""}
+            if len(owners) == 1:
+                out = owners.pop()
+            break
+        self._table[("g", dest)] = out
+        return out
 
     def of_table(self, wva):
         """The mode whose functions alone load the address of the table holding the pointer
@@ -361,8 +458,9 @@ class _Owners:
         if wva in self._table:
             return self._table[wva]
         got = ("", "")
+        step = getattr(self.prog, "P", 4)
         for k in range(TABLE_BACK):
-            refs = self.prog.references(wva - 4 * k)
+            refs = self.prog.references(wva - step * k)
             if not refs:
                 continue
             owners = {self.of_code(r)[0] for r in refs}
@@ -449,7 +547,7 @@ def analyse(elf, names, ctx=None):
     elf = bytes(elf)
     out = Reading(sha1=hashlib.sha1(elf).hexdigest())
     try:
-        prog = S.Program(elf)
+        prog = S.program(elf)
     except S.ScanError:
         return out
     if ctx is not None:
@@ -497,8 +595,12 @@ def clip_refs(prog, elf, names, owners=None):
     from . import progreloc
     from . import stock_scan as S
     spans, at_name = _spans(elf, sorted(set(names)))
-    census = progreloc.reference_census(elf, spans)
-    _wide_pairs(S, prog, elf, spans, at_name, census)
+    if getattr(prog, "a64", False):
+        from . import stock_scan64 as S64
+        census = S64.reference_census(prog, spans)
+    else:
+        census = progreloc.reference_census(elf, spans)
+        _wide_pairs(S, prog, elf, spans, at_name, census)
     out = {}
     for off, refs in census.items():
         for ref in refs:
@@ -522,9 +624,10 @@ def own(prog, refs, owners):
     reference by the function it is in, a pointer in a table by the code that loads the
     table."""
     from . import progreloc
+    from .stock_scan64 import KIND_ADRP
     for rs in refs.values():
         for r in rs:
-            code = r.kind in (progreloc.KIND_A32, progreloc.KIND_T32) or (
+            code = r.kind in (progreloc.KIND_A32, progreloc.KIND_T32, KIND_ADRP) or (
                 prog.tlo <= r.at < prog.code_end)
             r.mode, r.how = owners.of_code(r.at) if code else owners.of_table(r.at)
 
@@ -600,8 +703,25 @@ def program_plan(elf, records, names, base_va, reading=None):
     for r in records:
         want.update((r["name"], r["clip"]))
     reading = reading or analyse(raw, want)
-    segs = progreloc.load_segments(raw)
-    off2va, _va2off = progreloc.seg_maps(segs)
+    a64 = raw[4:5] == b"\x02"
+    if a64:                                      # PAD-2000: a Spike 3 card's 64-bit program
+        from . import stock_scan64 as S64
+        off2va = S64.file_off2va(raw)
+        prog64 = S64.Program64(raw)
+
+        def why_not(ref):
+            return S64.retarget_check(raw, _ref64(ref), prog64)
+
+        def moved(ref, va):
+            return S64.retarget_writes(raw, _ref64(ref), va)
+    else:
+        off2va, _va2off = progreloc.seg_maps(progreloc.load_segments(raw))
+
+        def why_not(ref):
+            return ""
+
+        def moved(ref, va):
+            return progreloc.retarget_writes(raw, {"kind": ref.kind, "offs": ref.offs}, va)
     plan = ProgramPlan()
     blob = bytearray()
     placed = {}
@@ -633,10 +753,13 @@ def program_plan(elf, records, names, base_va, reading=None):
             why = ("the game program has no place where %s plays %s" % (label, src))
             plan.skipped.append((rec, why))
             continue
+        why = next((w for w in map(why_not, moving) if w), "")
+        if why:
+            plan.skipped.append((rec, why))
+            continue
         va = address(dst)
         for ref in moving:
-            plan.writes += progreloc.retarget_writes(
-                raw, {"kind": ref.kind, "offs": ref.offs}, va)
+            plan.writes += moved(ref, va)
             plan.moves.append((ref, va))
         plan.done.append(rec)
         plan.lines.append(
@@ -647,6 +770,10 @@ def program_plan(elf, records, names, base_va, reading=None):
             % (label, name, clip, len(moving)))
     plan.blob = bytes(blob)
     return plan
+
+
+def _ref64(ref):
+    return {"kind": ref.kind, "offs": list(ref.offs), "at": ref.at}
 
 
 def _moment_plan(raw, rec, plan, base_va, blob):
@@ -694,7 +821,11 @@ def check_program(elf, plan):
         buf[off:off + len(b)] = b
     raw = bytes(buf)
     for ref, va in plan.moves:
-        got = progreloc.reference_value(raw, {"kind": ref.kind, "offs": ref.offs})
+        if raw[4:5] == b"\x02":
+            from . import stock_scan64 as S64
+            got = S64.reference_value(raw, _ref64(ref))
+        else:
+            got = progreloc.reference_value(raw, {"kind": ref.kind, "offs": ref.offs})
         if got != va:
             raise ClipModesError("the game program does not read back as planned at 0x%x"
                                  % ref.at)
@@ -715,7 +846,8 @@ def bank_plan(bank, adds):
     for name, size in adds:
         if name in have:
             continue
-        bank, info = VB.add_clip(bank, name, size)
+        # a copy is named after the game's own clip, and some have spaces ("Well_Walker_Award 2")
+        bank, info = VB.add_clip(bank, name, size, spaces=" " in name)
         have.add(name)
         out.append((name, info["path"]))
     return bank, out
@@ -910,6 +1042,9 @@ class CardClips:
     #: (``moment:<key>``) -> {"clip": the shared clip its row is under, "own": the clip a
     #: build gave it ("" for none)}
     moments: dict = field(default_factory=dict)
+    #: PAD-2000: whether Write can give one mode of a shared clip a clip of its own (False keeps
+    #: a shared clip one row, played by each of its modes; every card's Write can now)
+    own_clips: bool = True
 
     @property
     def show_reading(self):
@@ -932,7 +1067,7 @@ class CardClips:
                 "unplayed": list(self.unplayed), "sounds": dict(self.sounds),
                 "twins": dict(self.twins), "scenes": list(self.scenes),
                 "static": dict(self.static), "shows": dict(self.shows),
-                "moments": dict(self.moments)}
+                "moments": dict(self.moments), "own_clips": self.own_clips}
 
     @classmethod
     def from_json(cls, d):
@@ -942,7 +1077,8 @@ class CardClips:
                    list(d.get("unplayed") or ()), dict(d.get("sounds") or {}),
                    dict(d.get("twins") or {}), list(d.get("scenes") or ()),
                    static=dict(d.get("static") or {}), shows=dict(d.get("shows") or {}),
-                   moments=dict(d.get("moments") or {}))
+                   moments=dict(d.get("moments") or {}),
+                   own_clips=bool(d.get("own_clips", True)))
 
 
 def manifest_rows(project):
@@ -1004,28 +1140,20 @@ def read_card(card, rows, cancel=None):
             return got
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             pass
-    from .explorer import CardImage
-    from .mode_tryit import TryItError, card_title
-    try:
-        game, version, part = card_title(card)
-    except TryItError as e:
-        out.note = str(e)
-        return out
-    out.game, out.version = game or "", version or ""
+    from . import spike3
     names, banks, twins, scenes, own = set(), {}, {}, [], {}
-    fragments = None
     try:
-        with CardImage(card) as img:
-            elf = img.preview(part, "/%s/game" % game, cap=256 << 20) if game else None
-            if game:
-                from .clip_sounds import card_fragments
-                fragments = card_fragments(img, part, game)
+        opened = _open_spike3 if spike3.is_spike3_card(card) else _open_spike2
+        out.own_clips = True               # PAD-2000: a Spike 3 Write makes the copies too
+        with opened(card) as (game, version, preview, fragments):
+            out.game, out.version = game or "", version or ""
+            elf = preview("/%s/game" % game, 256 << 20) if game else None
             for d in _bank_dirs(rows):
                 if cancel is not None and cancel():
                     return out
                 data = bank = None
                 try:
-                    data = img.preview(part, "%s/scene.radium" % d, cap=64 << 20)
+                    data = preview("%s/scene.radium" % d, 64 << 20)
                     bank = VB.parse(data) if data else None
                 except (OSError, ValueError, VB.VideoBankError):
                     bank = None
@@ -1044,6 +1172,9 @@ def read_card(card, rows, cancel=None):
                         twins.setdefault(c.name, []).append([d, c.path])
                     else:
                         banks[c.name] = [d, c.path]
+    except _CardNote as e:
+        out.note = str(e)
+        return out
     except (OSError, ValueError) as e:
         out.note = "the card could not be read (%s)" % e
         return out
@@ -1054,15 +1185,23 @@ def read_card(card, rows, cancel=None):
         return out
     ctx = {}
     out.reading = analyse(elf, names, ctx=ctx)
-    out.sounds = _sounds(elf, names, fragments, out, ctx)
-    out.static = _static(out, ctx)
-    out.shows = _shows(out, ctx)
+    if elf[4:5] == b"\x02":                # PAD-2000: a Spike 3 program, read by the 64-bit readers
+        from .clip_shows import ShowReading
+        out.sounds = _sounds64(elf, names, fragments, out, ctx)
+        out.shows = ShowReading(note="the app doesn't read a Spike 3 game's light shows yet").to_json()
+        out.static = {}
+    else:
+        out.sounds = _sounds(elf, names, fragments, out, ctx)
+        out.static = _static(out, ctx)
+        out.shows = _shows(out, ctx)
     out.moments = _moments(elf, names)
     for name, v in own.items():                     # a bank's clip of the name comes first
         banks.setdefault(name, v)
     out.bank_of = {n: v for n, v in banks.items()}
     out.twins, out.scenes = twins, scenes
-    out.unplayed = unplayed(out.reading, banks)
+    # PAD-2000: not on a Spike 3 card - its display layers play clips their program never
+    # names (AC/DC's Hell's Bells total, combo award), so an unnamed clip may still show
+    out.unplayed = unplayed(out.reading, banks) if elf[4:5] != b"\x02" else []
     if not out.reading.labels:
         out.note = "the app can't tell this game's modes apart in its program"
     _name_rows(out, rows)
@@ -1077,11 +1216,65 @@ def read_card(card, rows, cancel=None):
     return out
 
 
+class _CardNote(Exception):
+    """A card :func:`read_card` can't read, in words for the tab."""
+
+
+@contextlib.contextmanager
+def _open_spike2(card):
+    """``(game, version, preview(path, cap), image.bin's fragment count)`` of a Spike 2 card."""
+    from .explorer import CardImage
+    from .mode_tryit import TryItError, card_title
+    from .clip_sounds import card_fragments
+    try:
+        game, version, part = card_title(card)
+    except TryItError as e:
+        raise _CardNote(str(e)) from None
+    with CardImage(card) as img:
+        fragments = card_fragments(img, part, game) if game else None
+        yield game, version, (lambda path, cap: img.preview(part, path, cap=cap)), fragments
+
+
+@contextlib.contextmanager
+def _open_spike3(card):
+    """PAD-2000: the same of a Spike 3 card: its games partition, opened read-only with the
+    user's own key. The game program is the one ``/games/game`` names (a card with modes
+    keeps the stock one's link), and the card's name gives the version."""
+    from . import mode_project as MP, spike3_card, spike3_modes
+    from .ext4 import Ext4Reader
+    from .mode_write import lookup
+    game, version = MP.card_from_name(card) or ("", "")
+    try:
+        vol = spike3_card.open_games(card)
+    except Exception as e:                                  # noqa: BLE001 - no key, unreadable
+        raise _CardNote("the Spike 3 card could not be opened (%s)" % e) from None
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _state, target = spike3_modes.card_state(reader)
+        if not game and target and "/" in target:
+            game = target.split("/")[-2]
+
+        def preview(path, cap):
+            if path == "/%s/game" % game:
+                node = spike3_modes.game_program(reader, target) if target else None
+            else:
+                node = lookup(reader, path)
+            if node is None or (node["mode"] & 0xF000) != 0x8000 or node["size"] > cap:
+                return None
+            return bytes(reader.read_file_bytes(node))
+        from .clip_sounds64 import card_sound_ids
+        yield game, version, preview, card_sound_ids(reader, game)
+    finally:
+        vol.close()
+
+
 def _moments(elf, names):
     """PAD-1989: :attr:`CardClips.moments` of the game program *elf* (a moment whose shared
     clip is in no bank of the card is left out)."""
     from . import clip_moments as MO
     out = {}
+    if elf[4:5] == b"\x02":                # PAD-2000: its sites are 32-bit code (Spike 2)
+        return out
     for key in MO.MOMENTS:
         try:
             site = MO.find(elf, key)
@@ -1116,12 +1309,22 @@ def _sounds(elf, names, fragments, clips, ctx):
     return got.to_json()
 
 
+def _sounds64(elf, names, fragments, clips, ctx):
+    """PAD-2000: :func:`_sounds` of a Spike 3 (64-bit) program (:mod:`.clip_sounds64`)."""
+    from . import clip_sounds as CS, clip_sounds64 as C64
+    try:
+        got = C64.analyse(elf, names, fragments, refs=clips.reading.refs or None, ctx=ctx)
+    except Exception as e:                                  # noqa: BLE001
+        got = CS.SoundReading(note="the sounds could not be read (%s)" % e)
+    return got.to_json()
+
+
 def _static(clips, ctx):
     """:func:`.clip_static.analyse`'s facts per clip; {} when the program could not be read
     (it rides along, it never breaks the tab)."""
     from . import clip_static as ST
     prog = ctx.get("prog")
-    if prog is None:
+    if prog is None or getattr(prog, "a64", False):     # PAD-2000: it reads 32-bit code
         return {}
     return ST.analyse(prog, clips.reading.refs, clips.game, clips.version).facts()
 

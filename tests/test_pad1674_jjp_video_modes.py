@@ -177,7 +177,8 @@ def test_deleting_the_mode_takes_its_video_mode_with_it(modes_dir):
 def test_the_api_header_and_the_runtime_agree_on_the_video_calls():
     h = open(os.path.join(EMU, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
     rt = open(os.path.join(EMU, "jjp_vmode.c"), encoding="utf-8").read()
-    assert re.search(r"#define JM_API [3-9]\b", h)
+    api = re.search(r"#define JM_API (\d+)\b", h)
+    assert api and int(api.group(1)) >= 3   # the video calls came in API 3; later APIs keep them
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
         assert re.search(r"JMAPI [a-z ]+%s\(void\)" % fn, rt), fn

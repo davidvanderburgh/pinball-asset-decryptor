@@ -225,6 +225,11 @@ _SPIKE3_CAPS = Capabilities(
     # (spike3_modes), but with no ``modes`` here the app hid every one of them
     # the moment a Spike 3 card was picked.
     modes=True,
+    # PAD-1998: the Default Settings tab.  It reads the 64-bit program's settings
+    # and high-score board; a build bakes them in through the encrypted games
+    # volume (spike3_settings).  The 32-bit-only patches (menu widening, coin
+    # door, final wizard, topper, start volume) stay Spike 2's.
+    settings_editor=True,
     # PAD-1998: Build / flash writes a finished Spike 3 image onto an SD card.
     # The flash is a plain sector copy with no Spike card check
     # (SternFlashImagePipeline); the Spike 2 options (keep the card's data,

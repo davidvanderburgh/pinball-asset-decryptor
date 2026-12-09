@@ -21,18 +21,15 @@ the library cards in `D:\Pinball\images\Stern\spike3` with
 | Compare: Adjustments | `compare._firmware_tables` reads 64-bit programs; `info._game_elf_bytes` takes `<title>/game`, not the spike_menu program beside image.bin (Info tab too) | Fallout LE 0.81 -> 0.82: 435 -> 421 settings, 16 added |
 | Compare: High scores | `high_scores` walks 8-byte records (stride 0x40) and needs plain-text initials on 64-bit | all 7 library titles start at GRAND CHAMPION; Fallout 0.81 -> 0.82: 70 -> 79 places; `artifacts/PAD-1998/compare_high_scores_fallout_081_082.txt` |
 | Length-prefixed sound names | `spike3_sound.wav_name(duration_names)`, both extract pipelines | `test_length_prefixed_names_extract_and_write_back` |
+| Default Settings tab (settings editor) | `settings_editor=True`; the tab reads the 64-bit program (`wide_ok`); a build bakes defaults, ranges and high-score names in place through the encrypted games volume (`spike3_settings.bake`: the title's program and a modes card's `game.pad`, `.sidx` refreshed, `send_ranges` extended). Menu widening, coin door, final wizard, topper and start volume stay Spike 2 only (32-bit patchers) | Fallout LE 0.82 copy: Compare shows AD_BALLS_PER_GAME 3 -> 5, AD_FREE_PLAY 0 -> 1, GRAND CHAMPION FLN -> PAD; 0 stale `.sidx` records of 2918 (`artifacts/PAD-1998/spike3_settings_bake_proof.txt`). Note: a name string the linker shares (Fallout's co-op GC P1 uses the same FLN/FLYNN) changes with it, as on Spike 2 |
 
 ## Still open (next run: take them in this order)
 
-1. **Settings editor** (`settings_editor`). `explorer.adjustment_table` needs
-   `wide_ok`, and the save path has to rebuild the Spike 3 game program through
-   spike3_write / spike3_menu (the ELF rewrite PAD-1321 already does for menu
-   rows), not Spike 2's in-place patch.
-2. **Direct SD card read / identify / read card image** (`direct_ssd`,
+1. **Direct SD card read / identify / read card image** (`direct_ssd`,
    `identify_card`, `read_card_image`). Needs RawDeviceFile under
    `spike3_card.open_games`. Extract first; read_card_image only matters once
    direct_ssd is on.
-3. **Mode-family items left out on Spike 3** (docs/plans/spike3_modes.md):
+2. **Mode-family items left out on Spike 3** (docs/plans/spike3_modes.md):
    co-op, handicaps and picture settings (64-bit work), stock mode tables
    (`stock_modes` has no Spike 3 builds), and the Video modes tab's mode-clip
    reader (`clip_modes.read_card` is Spike 2 only; `_m_kick` skips Spike 3).

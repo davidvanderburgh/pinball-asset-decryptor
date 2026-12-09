@@ -188,30 +188,41 @@ def read_image(path):
         from ...plugins.stern.adjustments import all_rows, curated_rows
         from ...plugins.stern.explorer import CardImage
         from ...plugins.stern.menu_visibility import statuses, widen_plan
-        with CardImage(path) as c:
-            table, part, fw = c.adjustment_table()
-            elf = c.read_firmware(part, fw)
+        from ...plugins.stern import spike3
+        s3 = spike3.is_spike3_card(path)
+        if s3:
+            # PAD-1998: a Spike 3 card's 64-bit program, off its encrypted
+            # games volume.  Its defaults and high scores are editable; the
+            # Spike 2 (32-bit) patches below are not offered.
+            from ...plugins.stern.adjustments import AdjustmentTable
+            from ...plugins.stern.title_reader import spike3_game_program
+            game, _ver, elf = spike3_game_program(path)
+            table, part, fw = AdjustmentTable(elf, wide_ok=True), None, "/%s/game" % game
+        else:
+            with CardImage(path) as c:
+                table, part, fw = c.adjustment_table()
+                elf = c.read_firmware(part, fw)
         # Best-effort by design: a build whose menu can't be read still gets
         # the list and the editor, just without the flags.
         try:
-            menu = statuses(table)
+            menu = {} if s3 else statuses(table)
         except Exception:                               # noqa: BLE001
             menu = {}
         try:
-            plan = widen_plan(table)
+            plan = None if s3 else widen_plan(table)
         except Exception:                               # noqa: BLE001
             plan = None
         # PAD-755: a Home Edition's coin door (None on a build that has one
         # wired, or whose tables can't be read with certainty)
         try:
             from ...plugins.stern import coin_door
-            coin = coin_door.plan(elf, table)
+            coin = None if s3 else coin_door.plan(elf, table)
         except Exception:                               # noqa: BLE001
             coin = None
         # PAD-786: a final wizard that ends the game (None on a build whose final wizard is not one the app knows)
         try:
             from ...plugins.stern import final_wizard
-            wizard = final_wizard.plan(elf)
+            wizard = None if s3 else final_wizard.plan(elf)
         except Exception:                               # noqa: BLE001
             wizard = None
         # PAD-1010: a feature locked behind the topper, on the games proven to
@@ -219,13 +230,13 @@ def read_image(path):
         try:
             from ...plugins.stern import topper
             title = (fw or "").strip("/").split("/")[0]
-            topper_plan = topper.plan(elf, title)
+            topper_plan = None if s3 else topper.plan(elf, title)
         except Exception:                               # noqa: BLE001
             topper_plan = None
         # The volume a machine actually starts at is a byte of its own, not
         # the (inert) compiled default - see plugins.stern.factory_volume.
         try:
-            master_volume = factory_volume.find(table)
+            master_volume = None if s3 else factory_volume.find(table)
         except Exception:                               # noqa: BLE001
             master_volume = None
         rows = curated_rows(table, menu, master_volume=master_volume)
@@ -567,8 +578,8 @@ class DefaultsTab(TabService):
             self.set(phase="error", reset_enabled=False, loaded=False,
                      message="Couldn't read settings from this image:\n%s\n\n"
                              "(The Extract tab's card image must be a Stern "
-                             "Spike 2 card. Some newer game builds aren't "
-                             "decoded yet.)" % res[1])
+                             "Spike 1, 2 or 3 card. Some newer game builds "
+                             "aren't decoded yet.)" % res[1])
             return
         if res[0] == "ok_spike1":
             # Spike 1: no curated form / high scores / menu widening - just

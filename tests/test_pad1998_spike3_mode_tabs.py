@@ -4,6 +4,7 @@ The Spike 3 era's capabilities had no ``modes``, so picking a Spike 3 card hid M
 Video Modes, Play Options, Service Menu and Expression Lights, though each reads a Spike 3 card
 and the Spike 3 Write puts their work on it.
 """
+import os
 import sys
 import types
 
@@ -149,3 +150,80 @@ def test_card_readers_take_the_titles_program_not_the_spike3_menu():
     assert _game_elf_bytes(R(), s3) == b"/fallout_le/game"
     s2 = found("/godzilla_le/image.bin", ["/godzilla_le/game"])
     assert _game_elf_bytes(R(), s2) == b"/godzilla_le/game"
+
+
+def test_spike3_has_the_default_settings_tab():
+    assert _gates("spike3")["Default Settings"]
+
+
+def test_spike3_settings_patch_round_trips_on_the_program():
+    """PAD-1998: defaults, a range and a Grand Champion go into a Spike 3
+    program at its own size and read back (library card, else skip)."""
+    from tests.test_pad1321_spike3_menu_rows import program
+    from pinball_decryptor.plugins.stern import spike3_settings as S
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    from pinball_decryptor.plugins.stern.high_scores import HighScoreDefaults
+    _g, _v, raw = program("fallout_le")
+    new, n_set, n_names = S.patch_program(
+        raw, {"AD_FREE_PLAY": 1, "AD_BALLS_PER_GAME": 5}, {},
+        {"GRAND CHAMPION": {"initials": "PAD", "name": "PADTEST"}})
+    assert len(new) == len(raw) and (n_set, n_names) == (2, 1)
+    t = AdjustmentTable(new, wide_ok=True)
+    assert t.get("AD_FREE_PLAY")["default"] == 1
+    assert t.get("AD_BALLS_PER_GAME")["default"] == 5
+    gc = HighScoreDefaults(new, t).by_label()["GRAND CHAMPION"]
+    assert (gc["initials"], gc["name"]) == ("PAD", "PADTEST")
+    runs = S.changed_runs(raw, new)
+    assert runs and sum(n for _o, n in runs) < 64
+
+
+def test_changed_runs():
+    from pinball_decryptor.plugins.stern.spike3_settings import changed_runs
+    assert changed_runs(b"abcdef", b"aXcdYZ") == [(1, 1), (4, 2)]
+    assert changed_runs(b"abc", b"abc") == []
+
+
+def test_defaults_tab_reads_a_spike3_card():
+    """PAD-1998: the Defaults tab lists a Spike 3 card's settings and board,
+    with the Spike 2-only patches left off (library card, else skip)."""
+    from tests.test_pad1321_spike3_menu_rows import CARDS, LIBRARY, program
+    from pinball_decryptor.webui.tabs.defaults import read_image
+    program("fallout_le")                       # skips with no card / key
+    res = read_image(os.path.join(LIBRARY, CARDS["fallout_le"]))
+    assert res[0] == "ok", res
+    _ok, table, part, fw, rows, _p, hstd, every, plan, coin, wizard, top = res
+    assert fw == "/fallout_le/game" and len(every) > 400 and rows
+    assert hstd.rows[0]["display"] == "GRAND CHAMPION"
+    assert (plan, coin, wizard, top) == (None, None, None, None)
+
+
+def test_a_spike3_build_bakes_staged_settings_through_spike3_settings(
+        monkeypatch, tmp_path):
+    """PAD-1998: after a Spike 3 Write the staged settings and scores go to
+    spike3_settings.bake, not Spike 2's CardImage patch."""
+    from pinball_decryptor import app as A
+    from pinball_decryptor.plugins.stern import spike3, spike3_settings
+    out = tmp_path / "card.raw"
+    out.write_bytes(b"\0" * 4096)
+    seen, logs = [], []
+    monkeypatch.setattr(spike3, "is_spike3_card", lambda p: True)
+    monkeypatch.setattr(spike3_settings, "bake",
+                        lambda card, vals, ranges=None, names=None, log=None:
+                        seen.append((card, vals, ranges, names)) or 3)
+    obj = A.App.__new__(A.App)
+    obj._defaults_baked = False
+    obj._current_mfr = types.SimpleNamespace(
+        capabilities=types.SimpleNamespace(settings_editor=True))
+    staged = {"AD_FREE_PLAY": 1}
+    names = {"GRAND CHAMPION": {"initials": "PAD", "name": "PADTEST"}}
+    obj.window = types.SimpleNamespace(
+        write_assets_var=types.SimpleNamespace(get=lambda: str(tmp_path)),
+        staged_default_settings=lambda d: staged,
+        staged_setting_ranges=lambda d: {},
+        staged_high_scores=lambda d: names,
+        staged_menu_expose=lambda d: None,
+        _target_write_path=lambda: str(out),
+        append_log=lambda m, *a: logs.append(m))
+    obj._apply_staged_settings_to_build()
+    assert seen == [(str(out), staged, {}, names)]
+    assert obj._defaults_baked and "Spike 3 card" in logs[-1]

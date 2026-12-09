@@ -9047,6 +9047,33 @@ class App:
                     "warning")
         return True
 
+    def _apply_spike3_default_settings(self, out, vals, source, ranges=None,
+                                       names=None):
+        """PAD-1998: bake staged/preset default settings (and high-score
+        initials / names) into a built Spike 3 card's game program, through
+        its encrypted games volume.  Returns True when *out* is a Spike 3 card
+        (handled here), False to fall through to the Spike 2 path."""
+        from .plugins.stern import spike3
+        if not spike3.is_spike3_card(out):
+            return False
+        if not vals and not ranges and not names:
+            return True
+        try:
+            from .plugins.stern import spike3_settings
+            n = spike3_settings.bake(out, vals, ranges=ranges, names=names,
+                                     log=self.window.append_log)
+            if n:
+                self.window.append_log(
+                    "Applied %s (%d setting(s)) to the built Spike 3 card."
+                    % (source, n), "success")
+                self._defaults_baked = True
+        except Exception as e:
+            self.window.append_log(
+                "Couldn't apply %s to the Spike 3 build (%s) — they stay "
+                "set on the Defaults tab for the next build." % (source, e),
+                "warning")
+        return True
+
     def _apply_active_preset_to_build(self):
         """After a successful Stern build, bake the active Default Settings
         preset into the output card image (only the adjustments that title
@@ -9071,6 +9098,10 @@ class App:
         if not out or not os.path.isfile(out):
             return
         if self._apply_spike1_default_settings(
+                out, vals, "Default Settings preset \"%s\"" % active,
+                ranges=ranges):
+            return
+        if self._apply_spike3_default_settings(
                 out, vals, "Default Settings preset \"%s\"" % active,
                 ranges=ranges):
             return
@@ -9156,6 +9187,10 @@ class App:
             return
         if self._apply_spike1_default_settings(
                 out, vals, "staged default setting(s)", ranges=ranges):
+            return
+        if self._apply_spike3_default_settings(
+                out, vals, "staged default setting(s)", ranges=ranges,
+                names=names):
             return
         try:
             from .plugins.stern.adjustments import resolve_overrides

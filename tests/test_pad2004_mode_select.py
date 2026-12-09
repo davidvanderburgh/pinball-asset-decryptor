@@ -283,6 +283,11 @@ def test_round_2_the_practice_game():
     end = _lift(src, "static void on_ball_end(")
     assert end.index("ball_end_hold_run();") < end.index("prc_ball_end();")
     assert "prc_tick();" in _lift(src, "static void on_startm_tick(")
+    # the ticks stop with the game: the practice game ends when the game_over count moves, asked by the getters
+    assert 'prc_overs() != prc.overs) prc_off("the game ended");' in _lift(src, "static int prc_on(")
+    assert "prc.overs = prc_overs();" in _lift(src, "static void prc_begin(")
+    # player 2's first ball waits in the lane too: the first-ball picker must not open over a practice game
+    assert "if (prc_on()) { mpk.seen = 1; return; }" in _lift(src, "static void msel_ball_tick(")
     # the balls-per-game getters' refused answer is word 7 of the trampoline, rewritten as the game goes
     put = _lift(src, "static __attribute__((unused)) void chg_balls_set(")
     assert "t[7] = 0x13a00000u | v;" in put and "__builtin___clear_cache" in put
@@ -296,9 +301,12 @@ def test_round_2_the_practice_game():
     assert "chg_end_owed = 1;" in stop and "prc.end_ok" in stop
     tick = _lift(src, "static void prc_tick(")
     assert "PRC_END_QUIET_MS" in tick and "stock_ball_ends != prc.ends" in tick
+    assert tick.index("if (prc.menu) return;") < tick.index('pm_trigger("practice.end")')
+    assert re.search(r'if \(pm_trigger\("practice\.end"\)\) \{[^}]*prc_end_ball\(\);', tick)   # the rig's stand-in end
     # each player once, then the menu; START MENU makes this round the last
     turn = _lift(src, "static void prc_ball_end(")
     assert "if (p < players) {" in turn and "prc_menu(&mode)" in turn
+    assert re.search(r"prc\.menu = 1;\s*how = prc_menu\(&mode\);\s*prc\.menu = 0;", turn)
     assert re.search(r"if \(how == 2\) \{\s*chg_balls_set\(ball\);", turn)
     assert turn.count("chg_balls_set(ball + 1u);") == 2
     menu = _lift(src, "static int prc_menu(")
@@ -306,3 +314,6 @@ def test_round_2_the_practice_game():
     assert "PRC_MENU_MS" in menu and "prc_sw(msel.left)" in menu
     words = _lift(src, "static void prc_menu_say(")
     assert '"REPLAY %s"' in words and '"NEW MODE"' in words and '"START MENU"' in words
+    # Deadpool's line holds 16: a REPLAY too long for it shows "REPLAY" and the mode's name by turns
+    assert "ball_line_len(w) > ball_line_cap()" in _lift(src, "static int prc_menu_long(")
+    assert "prc_menu_long(level, at) && pm_ms() - swap >= PRC_SWAP_MS" in menu

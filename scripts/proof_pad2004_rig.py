@@ -33,6 +33,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py ${3:-59} "$2" & python3 swpoke.py ${4:-60} "$2"; wait ;;\n'
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
+    '    endmode) touch "$ROOT/dump/practice.end" && chmod 666 "$ROOT/dump/practice.end" && echo asked ;;\n'
     '    start)   python3 plunge.py start ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
@@ -169,7 +170,7 @@ def main():
         rc = 0 if ln and " started (" in ln and target.upper() in ln.upper() else 1
         if rc == 0 and "--practice" in sys.argv:
             say("plunge", rig("plunge").strip()[-120:])      # Godzilla's ball waits in the lane for the player
-            rc = practice_flow(rig, result, keep, 59, 60)
+            rc = practice_flow(rig, result, keep, 60, 59)   # the card cfg: left flipper button 60, right 59
         return rc
     finally:
         log = rig("modelog")
@@ -258,7 +259,16 @@ def practice_flow(rig, result, keep, left, right):
                 last_end = time.time()                    # the rig's ball never drains: launch it, tilt it away, drain it
                 say("  plunge", rig("plunge").strip()[-80:])
                 time.sleep(2)
-                say("  no menu after %ds: tilting the ball away" % end_after, rig("tilt").strip()[-120:])
+                if "--drain" in sys.argv:                 # a plain drain once the saver is long done: no TILT screen
+                    time.sleep(40)
+                elif "--tilt" not in sys.argv:            # the mode's end, asked for: the game's challenge end of ball
+                    time.sleep(8)
+                    say("  no menu after %ds: practice.end" % end_after, rig("endmode").strip()[-60:])
+                    time.sleep(4)                         # flippers off: on a machine the ball rolls home by itself
+                    say("  drain", rig("drain").strip()[-80:])
+                    continue
+                else:
+                    say("  no menu after %ds: tilting the ball away" % end_after, rig("tilt").strip()[-120:])
                 time.sleep(3)
                 say("  drain", rig("drain").strip()[-120:])
             if tap and time.time() - t0 < tap and time.time() - last_tap > 20:
@@ -302,10 +312,14 @@ def practice_flow(rig, result, keep, left, right):
             rig.shot("7_start_menu.png")
         rig("both", 300, left, right)
         if choice == "START":
-            ln = watch(r"practice game is over", 180)
-            result["game_over"] = ln
-            time.sleep(8)
+            time.sleep(25)                                # the game ends to attract; a new game shows it is over
             rig.shot("8_after.png")
+            rig("coin")
+            say("start", rig("start").strip()[-80:])
+            ln = watch(r"practice game is over", 120)
+            result["game_over"] = ln
+            time.sleep(6)
+            rig.shot("9_next_game.png")
             return 0 if ln else 1
         ln = watch(r"practice mode: round \d+ - ", 30)
         if not ln:

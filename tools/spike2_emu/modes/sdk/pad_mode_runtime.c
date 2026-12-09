@@ -18500,6 +18500,7 @@ static void challenge_menu_frame(pm_reg *r)
     unsigned cap = (unsigned)pm_port_value("challenge_menu_frame_cap", 9);
     unsigned entry = (unsigned)pm_port_value("challenge_menu_frame_entry", 4);
     unsigned lbit = (unsigned)pm_port_value("challenge_menu_frame_left", 4);
+    (void)prc_on();                                   /* PAD-2004: the start menu is up - a finished practice game ends */
     unsigned rbit = (unsigned)pm_port_value("challenge_menu_frame_right", 2);
     unsigned moved = pm_port_value("challenge_menu_frame_moved", 0) ? 1u : 0u;
     unsigned creg = (unsigned)pm_port_value("challenge_menu_frame_cursor_reg", 6);
@@ -39318,12 +39319,23 @@ static void msel_ball_tick(void)
 #define PRC_MENU_MS 300000u
 enum { PRC_IDLE, PRC_QUEUED, PRC_RUNNING, PRC_ENDED };
 static struct {
-    int on, mode, state, owed, menu_ok, end_ok;
-    unsigned round, ev_seen, ends;
+    int on, mode, state, owed, menu_ok, end_ok, menu;
+    unsigned round, ev_seen, ends, overs;
     unsigned long at, quiet;
 } prc;
 
-static int prc_on(void) { return prc.on; }
+static void prc_off(const char *why);
+static unsigned prc_overs(void)
+{
+    int e = pm_event("game_over");
+    return e >= 0 ? event_count(e) : 0u;
+}
+/* on until the game it was picked in is over: the ticks stop with the game, so the getters ask here */
+static int prc_on(void)
+{
+    if (prc.on && prc_overs() != prc.overs) prc_off("the game ended");
+    return prc.on;
+}
 
 /* the mode's running state by its route (1 running, 0 not, -1 cannot tell) */
 static int prc_running(int i)
@@ -39390,6 +39402,7 @@ static void prc_begin(int i, const char *how)
 {
     if (i < 0 || i >= msel.n) return;
     prc.on = 1;
+    prc.overs = prc_overs();
     prc.mode = i;
     prc.round = 1;
     prc.owed = 0;
@@ -39420,6 +39433,7 @@ static void prc_tick(void)
     int r;
     if (!prc.on) return;
     if (!pm_player()) { prc_off("the game ended"); return; }
+    if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
     if (prc.owed) {
         unsigned now = prc_ball_starts();
         int started = pm_event("ball_start") >= 0 ? now != prc.ev_seen
@@ -39428,6 +39442,11 @@ static void prc_tick(void)
         prc.owed = 0;
         prc.ev_seen = now;
         prc_start_ball();
+        return;
+    }
+    if (pm_trigger("practice.end")) {          /* the rig's stand-in for a mode played to its end */
+        say("practice mode: practice.end - %s's end, asked for from outside", msel_mode[prc.mode].name);
+        prc_end_ball();
         return;
     }
     if (prc.state == PRC_QUEUED) {
@@ -39467,21 +39486,34 @@ static int prc_sw(unsigned id)
 }
 
 /* the menu's line: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes */
+#define PRC_SWAP_MS 1500u
+static int prc_swap;                         /* REPLAY too long for the line: 0 "REPLAY", 1 the mode's name */
+static int prc_menu_long(int level, int at)
+{
+    char w[64];
+    if (level || at) return 0;
+    pm_snprintf(w, sizeof w, "REPLAY %s", msel_mode[prc.mode].name);
+    return ball_line_len(w) > ball_line_cap();
+}
 static void prc_menu_say(int level, int at)
 {
     char w[64];
     if (level) str_copy(w, sizeof w, msel_mode[at].name, sizeof msel_mode[0].name);
     else if (at == 0) pm_snprintf(w, sizeof w, "REPLAY %s", msel_mode[prc.mode].name);
     else str_copy(w, sizeof w, at == 1 ? "NEW MODE" : "START MENU", 11);
-    ball_line_borrow(MSEL_MSG_ID, w);
     say("practice mode: the menu shows %s", w);
+    if (prc_menu_long(level, at)) {          /* "REPLAY" and the mode's name take turns */
+        prc_swap = 0;
+        str_copy(w, sizeof w, "REPLAY", 7);
+    }
+    ball_line_borrow(MSEL_MSG_ID, w);
 }
 
 /* on the game thread at the last player's end of ball: 0 replay, 1 a new mode (*mode), 2 the start menu */
 static int prc_menu(int *mode)
 {
     void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
-    unsigned long t0 = pm_ms();
+    unsigned long t0 = pm_ms(), swap = t0;
     int level = 0, at = 0, m, lw = 1, rw = 1, aw = 1, l, rr, a, off, take;
     const char *how = "taken";
     off = fl_hold(1);
@@ -39503,7 +39535,12 @@ static int prc_menu(int *mode)
             level = 1;                       /* NEW MODE: the modes, from the one just played */
             at = prc.mode;
         }
-        if ((l && !lw) || (rr && !rw) || take) prc_menu_say(level, at);
+        if ((l && !lw) || (rr && !rw) || take) { prc_menu_say(level, at); swap = pm_ms(); }
+        else if (prc_menu_long(level, at) && pm_ms() - swap >= PRC_SWAP_MS) {
+            swap = pm_ms();
+            prc_swap ^= 1;
+            ball_line_borrow(MSEL_MSG_ID, prc_swap ? msel_mode[prc.mode].name : "REPLAY");
+        }
         lw = l, rw = rr, aw = a;
     }
     fl_hold(0);
@@ -39535,7 +39572,9 @@ static void prc_ball_end(void)
             msel_mode[prc.mode].name);
         return;
     }
+    prc.menu = 1;
     how = prc_menu(&mode);
+    prc.menu = 0;
     if (how == 2) {
         chg_balls_set(ball);
         say("practice mode: START MENU - round %u is the last, the game ends to the start menu", prc.round);

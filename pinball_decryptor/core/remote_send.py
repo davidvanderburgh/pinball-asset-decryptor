@@ -1195,6 +1195,19 @@ if [ -f $W/lost ]; then
 fi
 [ -f $W/done ] || pad_say """
 
+#: PAD-2006: the Send is about to change the machine's files.  When the watchdog already gave the game back (PAD was
+#: quiet for SCREEN_LOST seconds while nothing had changed), it says so and changes nothing; else the phase is
+#: "changing".  Which of the two came first is settled by one ``mkdir $W/fate`` (atomic): the watchdog makes it
+#: before it gives the game back, this before it says "changing", and the one that finds it made stands down
+CHANGING_SCRIPT = r"""
+. @W@/fns
+date +%s > $W/alive
+if [ "$(cat $W/phase 2>/dev/null)" = "changing" ]; then echo PAD_SEND_CHANGING; exit 0; fi
+if ! mkdir $W/fate 2>/dev/null; then echo PAD_SEND_GIVEN_BACK; exit 0; fi
+echo changing > $W/phase
+echo PAD_SEND_CHANGING
+"""
+
 #: the watchdog, left running on the machine for the length of the Send
 SCREEN_WATCH = r"""
 . @W@/fns
@@ -1212,6 +1225,11 @@ while true; do
   else
     pad_say @LOST_SAFE@
     sleep 4
+    # PAD-2006: PAD heard from again in the meantime, or it has begun changing files (it made `fate` first): the
+    # game stays held
+    last=$(cat $W/alive 2>/dev/null || echo 0)
+    [ $(($(date +%s) - last)) -lt @LOST@ ] && continue
+    mkdir $W/fate 2>/dev/null || continue
     pad_resume >/dev/null
   fi
   exit 0
@@ -1222,6 +1240,7 @@ done
 PAUSE_SCRIPT = r"""
 . @W@/fns
 rm -f $W/done
+rmdir $W/fate 2>/dev/null
 date +%s > $W/alive
 echo safe > $W/phase
 ls /tmp/game_restarts 2>/dev/null | tr '
@@ -2473,10 +2492,13 @@ class SshMachine(Machine):
         self._beat = threading.Thread(target=self._heartbeat, daemon=True, name="pad-send-screen")
         self._beat.start()
 
-    def _read_link(self):
-        """PAD-1738: the link this Send runs over (:data:`LINK_PROBE`; the current connection, never a scan)."""
+    def _read_link(self, beat=False):
+        """PAD-1738: the link this Send runs over (:data:`LINK_PROBE`; the current connection, never a scan).
+        *beat*: asked by the heartbeat, so it tells the watchdog PAD is there too (PAD-2006: on a busy machine a
+        slow probe plus a slow beat came near the watchdog's limit)."""
         try:
-            _rc, out = self.sh(LINK_PROBE, check=False, timeout=20)
+            _rc, out = self.sh(("date +%%s > %s/alive 2>/dev/null\n" % SCREEN_DIR if beat else "") + LINK_PROBE,
+                               check=False, timeout=20)
         except Exception:
             return {}
         return parse_link(out)
@@ -2486,12 +2508,15 @@ class SshMachine(Machine):
 
     def _heartbeat(self):
         """Every few seconds: tell the machine PAD is still there, and redraw its screen (the moving mark)."""
-        while not self._beat_stop.wait(2.5):
+        # PAD-2006: this beat's own stop: a hold taken again (a reconnect, a game the watchdog gave back) starts a
+        # new beat with a new stop, and this one must end rather than wait on that one's
+        stop = self._beat_stop
+        while not stop.wait(2.5):
             self._screen["tick"] += 1
             if self._screen["tick"] % 12 == 0:
                 # PAD-1738: every half minute the link again (the machine can move between 2.4 and 5 GHz)
                 with contextlib.suppress(Exception):
-                    self._screen["link"] = self._read_link()
+                    self._screen["link"] = self._read_link(beat=True)
             with contextlib.suppress(Exception):
                 self.sh(self._fns(HEARTBEAT_SCRIPT) + _q(self._screen_line()), check=False, timeout=20)
 
@@ -2514,8 +2539,23 @@ class SshMachine(Machine):
             self._screen["pace"].add(done, total, self._screen["what"])
 
     def screen_changing(self):
-        if getattr(self, "_paused", False):
-            self.sh("echo changing > %s/phase" % SCREEN_DIR, check=False)
+        if not getattr(self, "_paused", False):
+            return
+        _rc, out = self.sh(self._fns(CHANGING_SCRIPT), check=False)
+        if "PAD_SEND_GIVEN_BACK" not in out:
+            return
+        # PAD-2006: the machine was too busy to hear PAD for SCREEN_LOST seconds (40 minutes hashing a big Send's
+        # files on its card), so its watchdog took PAD for gone and, nothing having changed yet, gave the game back.
+        # The Send carried on as if it still held the game, and changed files under the running game ("text file
+        # busy" on its program).  Held again here, before the first change, as a reconnect does
+        self.log("The machine was too busy to answer for a while, so it restarted the game. Stopping the game "
+                 "again before anything changes.", "warning")
+        self._beat_stop.set()
+        self._paused = False
+        self.pause_game()
+        _rc, out = self.sh(self._fns(CHANGING_SCRIPT), check=False)
+        if "PAD_SEND_CHANGING" not in out:
+            raise SendError("The machine's game couldn't be stopped for the Send. Nothing was changed; send again.")
 
     def resume_game(self, text=None):
         if not getattr(self, "_paused", False):
@@ -3039,6 +3079,11 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         log("Every file arrived whole; putting them in place.", "info")
         progress(1, 1, "Finishing")
         check()
+        if temps and not changed:
+            # PAD-2006: the renames change the machine: from here a lost connection must not put the game back on a
+            # half-changed card saying "nothing changed", and a game its watchdog gave back is held again first
+            machine.screen_changing()
+            changed = True
         links = [(op.path, op.target, op.uid, op.gid) for op in needed if op.kind == "link"]
         deletes = [(op.path, getattr(op, "cur", None) == ("dir",))
                    for op in sorted((o for o in needed if o.kind == "delete"), key=lambda o: -o.path.count("/"))]

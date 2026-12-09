@@ -690,6 +690,25 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
     return None, state == "modes"
 
 
+def _stock_words(output_path, original_path, assets_dir, log, key_source):
+    """PAD-2001: the numbers the Modes tab staged in the game's own modes, written into the
+    finished card's game program(s) in place (:func:`.spike3_settings.stock_words`)."""
+    from . import engine, spike3_settings
+    if not engine._stock_mode_managed(assets_dir):
+        return 0
+    if key_source is None:
+        from . import spike3_card
+        from .spike3_keys import Spike3KeySource
+        key_source = Spike3KeySource.discover(
+            image_path=original_path, image_id=spike3_card.image_id(original_path))
+    try:
+        return spike3_settings.stock_words(output_path, assets_dir, log=log,
+                                           key_source=key_source)
+    except (OSError, ValueError) as e:
+        raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
+                            "complete." % e) from None
+
+
 def write_card(original_path, assets_dir, output_path, log=None,
                progress=None, cancel=None, phase=None, key_source=None, allow_empty=False):
     """Build *output_path* from the Spike 3 card *original_path* with the
@@ -893,6 +912,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
                       counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
+        _stock_words(output_path, original_path, assets_dir, log, key_source)
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s))."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,

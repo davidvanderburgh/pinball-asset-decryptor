@@ -566,3 +566,27 @@ def test_slot_levels_key_a_renamed_song_to_its_slot(tmp_path):
     assert W._slot_level(lv, str(tmp_path), str(d / "music_cat02_0001 - Theme.wav")) == 4.0
     assert W._slot_level(lv, str(tmp_path), str(d / "idx0003.wav")) == -2.0
     assert W._slot_level(lv, str(tmp_path), str(d / "idx0004.wav")) is None
+
+
+def test_length_prefixed_names_extract_and_write_back(tmp_path):
+    """PAD-1998: the Extract tab's length-prefixed names on Spike 3, as on
+    Spike 2 ("00m00s002 - idx0000.wav"); a replaced one still lands on its
+    sound, and a re-extract in the other style leaves no twin."""
+    from pinball_decryptor.core.checksums import generate_checksums, read_checksums
+    from pinball_decryptor.plugins.stern import spike3_requests as RQ
+    cont = _container_bytes(tmp_path)
+    src = tmp_path / "c.bin"
+    d = tmp_path / "proj" / "audio"
+    SND.decode_container(str(src), str(d))
+    SND.decode_container(str(src), str(d), duration_names=True)
+    names = sorted(os.listdir(d))
+    assert names == ["00m00s001 - idx0001.wav", "00m00s002 - idx0000.wav"]
+    assert RQ.apply_names(str(d), {0: "PIPBOY"}) == 1
+    assert "00m00s002 - idx0000 - PIPBOY.wav" in os.listdir(d)
+    r = _Reader({"/pk/image.bin": cont}, "/pk/image.bin")
+    proj = tmp_path / "proj"
+    generate_checksums(str(proj))
+    _wav(d / "00m00s001 - idx0001.wav", 30, 2, 7000)
+    plans = W.plan_sounds(r, str(proj), read_checksums(str(proj)),
+                          str(tmp_path), lambda *a: None)
+    assert [p.padded for p in plans] == [[1]]

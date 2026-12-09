@@ -254,7 +254,7 @@ def sound_names(entries, lists, parts, seconds_by_idx, log=None):
 
 
 _ILLEGAL_FN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-_BARE_WAV = re.compile(r"^idx0*(\d+)\.wav$", re.IGNORECASE)
+_BARE_WAV = re.compile(r"^(?:\d+m\d+s\d+ - )?idx0*(\d+)\.wav$", re.IGNORECASE)  # PAD-1998: length-prefixed too
 
 
 def apply_names(audio_dir, name_map, log=None):

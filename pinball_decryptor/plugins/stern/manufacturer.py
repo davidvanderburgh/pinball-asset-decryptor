@@ -239,6 +239,9 @@ _SPIKE3_CAPS = Capabilities(
     # clips off the unlocked games volume (engine.open_card_reader).
     video_quality_report=True,
     video_source_search=True,
+    # PAD-1998: the Extract tab's length-prefixed sound names
+    # (spike3_sound.wav_name), as on Spike 2.
+    audio_duration_names=True,
 )
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
@@ -1399,10 +1402,12 @@ class SternManufacturer(Manufacturer):
             if _spike3_spk.is_spk_input(input_path):
                 return Spike3SpkExtractPipeline(
                     input_path, output_dir, log_cb, phase_cb, progress_cb,
-                    done_cb, extract_categories=extract_categories)
+                    done_cb, extract_categories=extract_categories,
+                    duration_names=duration_names)
             return Spike3ExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
-                done_cb, extract_categories=extract_categories)
+                done_cb, extract_categories=extract_categories,
+                duration_names=duration_names)
         if _spike2_spk.is_spike2_spk(input_path):
             # Stern's own download: read as the card would be (PAD-1641)
             return Spike2SpkExtractPipeline(

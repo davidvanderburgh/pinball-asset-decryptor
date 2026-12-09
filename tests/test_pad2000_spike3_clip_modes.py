@@ -80,8 +80,9 @@ def test_uleb_reads_the_unwind_table_numbers():
 
 # ---- the Video tab ----------------------------------------------------------------------------
 def test_a_spike3_cards_shared_clip_stays_one_row_played_by_both_modes(tmp_path, monkeypatch):
-    """A Spike 3 Write can't give one mode of a shared clip its own copy, so the clip is one
-    row whose Played in names both modes, and no follower row is offered."""
+    """A card whose Write can't give one mode of a shared clip its own copy (``own_clips``
+    False) shows the clip as one row whose Played in names both modes, and offers no follower
+    row."""
     proj = _project(tmp_path, names=(SHARED, SOLO, OTHER, MAIN))
     _stub_reading(monkeypatch, tmp_path, proj)
     stub = CM.read_card
@@ -184,7 +185,7 @@ def test_read_card_reads_a_spike3_card(monkeypatch):
     got = CM.read_card(card, rows)
     assert got.note == "" and got.game == "ac_dc_remastered" and got.version == "0.87.0"
     assert set(got.bank_of) == names
-    assert got.own_clips is False and got.unplayed == []
+    assert got.own_clips is True and got.unplayed == []          # PAD-2000: copies on Spike 3 too
     assert got.reading.modes_of("Thunderstruck_Start") == ["THUNDERSTRUCK_MODE"]
     assert len(got.reading.labels) >= 20
     assert got.sounds["note"] == "" and got.sounds["count"] == 456     # PAD-2000: its sounds too
@@ -225,3 +226,100 @@ def test_fallout_clips_are_paired_with_the_sounds_their_names_say():
     assert got.names[273] == "SE FO CAPSTASH LIT"
     assert [370, "next"] in [p[:2] for p in got.pairs["GameOver_Ghoul"]]
     assert got.modes                                        # the modes' own sound calls
+
+
+# ---- a mode's own copy on a Spike 3 card --------------------------------------------------------
+def _adrp(rd, pages):
+    return 0x90000000 | ((pages & 3) << 29) | (((pages >> 2) & 0x7FFFF) << 5) | rd
+
+
+def _add(rd, rn, imm):
+    return 0x91000000 | (imm << 10) | (rn << 5) | rd
+
+
+def test_an_adrp_add_pair_is_moved_to_a_far_new_name():
+    at = 0x412340
+    raw = bytearray(struct.pack("<III", _adrp(1, 0x10), 0xD503201F, _add(1, 1, 0x234)))
+    ref = {"kind": S64.KIND_ADRP, "offs": [0, 8], "at": at}
+    assert S64.reference_value(bytes(raw), ref) == 0x422234
+    for new in (0x9F0A3C8, 0x5000, 0x412FFF):
+        buf = bytearray(raw)
+        for off, b in S64.retarget_writes(bytes(raw), ref, new):
+            buf[off:off + len(b)] = b
+        assert S64.reference_value(bytes(buf), ref) == new
+        md = _cs()
+        ins = list(md.disasm(bytes(buf), at))
+        assert _imm(ins[0].op_str) + _imm(ins[2].op_str) == new, [i.op_str for i in ins]
+
+
+@pytest.mark.parametrize("words,offs,why", [
+    ((0x10000001,), [0], "adr"),                                  # adr x1: 1 MB reach
+    ((_adrp(1, 1), _add(2, 1, 8)), [0, 4], "can't move"),         # add x2, x1: the page lives on
+    ((_adrp(1, 1), 0xAA0103E3, _add(1, 1, 8)), [0, 8], "something else"),   # mov x3, x1 between
+])
+def test_a_reference_that_cannot_move_is_refused_with_why(words, offs, why):
+    raw = struct.pack("<%dI" % len(words), *words)
+    got = S64.retarget_check(raw, {"kind": S64.KIND_ADRP, "offs": offs, "at": 0x400000})
+    assert why in got
+    with pytest.raises(ValueError):
+        S64.retarget_writes(raw, {"kind": S64.KIND_ADRP, "offs": offs, "at": 0x400000}, 0x9000000)
+
+
+@pytest.mark.parametrize("prefix,done,kinds", [
+    ("ac_dc_remastered", 9, {"adrp_a64"}),
+    ("fallout_le", 11, {"adrp_a64", "rel_a64"}),       # a relocated pointer too
+])
+def test_each_shared_clips_mode_can_get_its_own_copy(prefix, done, kinds):
+    elf, names, _d = _read(prefix)
+    reading = CM.analyse(elf, names)
+    recs = [{"name": CM.own_name(c, m, names), "clip": c, "mode": m}
+            for c in sorted(names) for m in reading.modes_of(c) if len(reading.modes_of(c)) > 1]
+    loads, _r = S64._elf64(elf)
+    base = (max(v + n for _o, v, n in loads) + 0xFFFF) & ~0xFFFF
+    plan = CM.program_plan(elf, recs, names, base, reading=reading)
+    assert CM.check_program(elf, plan)
+    assert len(plan.done) == done and len(plan.done) + len(plan.skipped) == len(recs)
+    assert {r.kind for r, _v in plan.moves} == kinds
+    assert all(why for _r, why in plan.skipped)
+
+
+def test_a_spike3_write_gives_a_mode_its_own_copy(tmp_path):
+    """The Write step on the library's Pokemon card: the game program (its Generic mode now
+    naming the copy, the name in a segment of its own), the bank with the copy added, and the
+    copy's file at the path the bank gives it."""
+    from pinball_decryptor.core import staged_changes
+    from pinball_decryptor.plugins.stern import mode_write as MW, spike3_card, spike3_write, video_bank as VB
+    from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
+    clip, mode = "PK_BGPattern_PokeBallGrey", "cmode_generic"
+    elf, names, _d = _read("pokemon_le")
+    vol = spike3_card.open_games(_card("pokemon_le"))
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        d = "/pokemon_le/assets/lcd/auto_loaded/60ed7e5036b8ce09d35a3e101ea6fc1380b37d97"
+        bank = VB.parse(bytes(reader.read_file_bytes(MW.lookup(reader, d + "/scene.radium"))))
+        path = next(c.path for c in bank.library.entries if c.name == clip)
+        proj = str(tmp_path / "proj")
+        os.makedirs(os.path.join(proj, "video"))
+        with open(os.path.join(proj, "video", "manifest.txt"), "w") as f:
+            f.write("%s.mp4\t%s/scene.assets/%s\n" % (clip, d, path))
+        name = CM.own_name(clip, mode, names)
+        with open(os.path.join(proj, "video", name + ".mp4"), "wb") as f:
+            f.write(b"\0" * 4096)
+        staged_changes.save(proj, {CM.KEY: [{"name": name, "clip": clip, "mode": mode, "state": "own",
+                                             "rel": "video/%s.mp4" % name, "of": "video/%s.mp4" % clip}]})
+        lines = []
+        jobs = spike3_write.own_clip_jobs(reader, proj, CM.records(proj), None, None, [],
+                                          str(tmp_path / "work"), lambda m, *a: lines.append(m))
+    finally:
+        vol.close()
+    rels = [r for r, _s in jobs]
+    assert rels[0] == "pokemon_le/game" and rels[1] == d.lstrip("/") + "/scene.radium"
+    assert rels[2].startswith(d.lstrip("/") + "/scene.assets/") and len(jobs) == 3
+    with open(jobs[0][1], "rb") as f:
+        prog = f.read()
+    got = CM.analyse(prog, names | {name})
+    assert got.modes_of(name) == [mode]
+    assert mode not in got.modes_of(clip) and len(got.modes_of(clip)) == 7
+    with open(jobs[1][1], "rb") as f:
+        assert name in {c.name for c in VB.parse(f.read()).library.entries}
+    assert any("plays a clip of its own" in m for m in lines)

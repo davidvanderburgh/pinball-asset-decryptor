@@ -1145,3 +1145,122 @@ def reference_census(prog, spans):
         if refs:
             out[off] = refs
     return out
+
+
+# ---- pointing a reference somewhere else (PAD-2000: a mode's own clip on a Spike 3 card) --------
+def _elf64(raw):
+    """``([(file offset, VA, file size)] of the PT_LOADs, (offset, size) of .rela.dyn or None)``."""
+    phoff = struct.unpack_from("<Q", raw, 0x20)[0]
+    phent, phnum = struct.unpack_from("<HH", raw, 0x36)
+    loads = []
+    for i in range(phnum):
+        typ, _f, off, va, _pa, fsz = struct.unpack_from("<IIQQQQ", raw, phoff + i * phent)
+        if typ == 1:
+            loads.append((off, va, fsz))
+    rela = None
+    shoff = struct.unpack_from("<Q", raw, 0x28)[0]
+    shent, shnum, shstr = struct.unpack_from("<HHH", raw, 0x3A)
+    if shoff and shnum and shoff + shnum * shent <= len(raw):
+        hs = [struct.unpack_from("<IIQQQQ", raw, shoff + i * shent) for i in range(shnum)]
+        stroff = hs[shstr][4]
+        for h in hs:
+            if raw[stroff + h[0]:stroff + h[0] + 10] == b".rela.dyn\0":
+                rela = (h[4], h[5])
+    return loads, rela
+
+
+def file_off2va(raw):
+    """A function from a file offset of the 64-bit program *raw* to its VA (None outside)."""
+    loads, _r = _elf64(raw)
+
+    def off2va(off):
+        for o, v, n in loads:
+            if o <= off < o + n:
+                return v + off - o
+        return None
+    return off2va
+
+
+def _rela_entry(raw, va):
+    """The file offset of the RELATIVE relocation that fills the pointer at *va*."""
+    _l, rela = _elf64(raw)
+    if rela is None:
+        raise ValueError("the game program has no relocations")
+    off, size = rela
+    r = np.frombuffer(raw, dtype=np.dtype([("o", "<u8"), ("i", "<u8"), ("a", "<i8")]),
+                      count=size // 24, offset=off)
+    hit = np.nonzero((r["o"] == va) & ((r["i"] & 0xFFFFFFFF) == R_RELATIVE))[0]
+    if not len(hit):
+        raise ValueError("no relocation fills the pointer at 0x%x" % va)
+    return off + 24 * int(hit[0])
+
+
+def _reads(w, reg):
+    """Whether the instruction *w* may read (or write) register *reg*: any register field
+    holding it. Errs on yes."""
+    return reg in (w & 31, (w >> 5) & 31, (w >> 10) & 31, (w >> 16) & 31)
+
+
+def retarget_check(raw, ref, prog=None):
+    """Why *ref* (``kind``, ``offs``, ``at``) cannot be moved to a new address, or "". An
+    ``adr`` reaches only 1 MB; an ``adrp`` whose page another instruction also uses (a second
+    ``add``, or a read before its own) would move that one too."""
+    if ref["kind"] == KIND_REL:
+        _rela_entry(raw, ref["at"])
+        return ""
+    if len(ref["offs"]) != 2:
+        return "the game program makes that address with an adr, which can't reach the new name"
+    oa, ou = ref["offs"]
+    a = struct.unpack_from("<I", raw, oa)[0]
+    u = struct.unpack_from("<I", raw, ou)[0]
+    rd = a & 31
+    if (u & 0x7FC00000) != 0x11000000 or (u >> 5) & 31 != rd or u & 31 != rd:
+        return "the game program makes that address in a way the app can't move"
+    for o in range(oa + 4, ou, 4):
+        if _reads(struct.unpack_from("<I", raw, o)[0], rd):
+            return "the game program uses that address's page for something else too"
+    if prog is not None:
+        p = prog._addr_pairs()
+        idx = (prog.va2off(ref["at"]) - prog.va2off(prog.tlo)) // 4
+        if int(np.count_nonzero(p[0] == idx)) > 1:
+            return "the game program uses that address's page for something else too"
+    return ""
+
+
+def retarget_writes(raw, ref, new_va):
+    """``[(file offset, bytes)]`` that make *ref* (``kind``, ``offs``, ``at`` its first
+    instruction's or the pointer's VA) give *new_va*: an ``adrp`` + ``add`` pair re-encoded, or
+    a relocated pointer's addend (and its stored copy, when it holds one). Raises ValueError
+    when it can't (:func:`retarget_check`)."""
+    why = retarget_check(raw, ref)
+    if why:
+        raise ValueError(why)
+    if ref["kind"] == KIND_REL:
+        e = _rela_entry(raw, ref["at"])
+        old = struct.unpack_from("<q", raw, e + 16)[0]
+        out = [(e + 16, struct.pack("<q", new_va))]
+        if struct.unpack_from("<q", raw, ref["offs"][0])[0] == old:
+            out.append((ref["offs"][0], struct.pack("<q", new_va)))
+        return out
+    oa, ou = ref["offs"]
+    pages = (new_va >> 12) - (ref["at"] >> 12)
+    if not -(1 << 20) <= pages < (1 << 20):
+        raise ValueError("the new name is out of an adrp's reach")
+    a = struct.unpack_from("<I", raw, oa)[0]
+    u = struct.unpack_from("<I", raw, ou)[0]
+    a = (a & 0x9F00001F) | ((pages & 3) << 29) | (((pages >> 2) & 0x7FFFF) << 5)
+    u = (u & ~(0xFFF << 10)) | ((new_va & 0xFFF) << 10)
+    return [(oa, struct.pack("<I", a)), (ou, struct.pack("<I", u))]
+
+
+def reference_value(raw, ref):
+    """The address *ref* gives in *raw*, read back (:func:`retarget_writes`'s check)."""
+    if ref["kind"] == KIND_REL:
+        return struct.unpack_from("<q", raw, _rela_entry(raw, ref["at"]) + 16)[0]
+    oa, ou = ref["offs"]
+    a = struct.unpack_from("<I", raw, oa)[0]
+    u = struct.unpack_from("<I", raw, ou)[0]
+    pages = (((a >> 5) & 0x7FFFF) << 2) | ((a >> 29) & 3)
+    if pages & (1 << 20):
+        pages -= 1 << 21
+    return ((ref["at"] >> 12) + pages << 12) + ((u >> 10) & 0xFFF)

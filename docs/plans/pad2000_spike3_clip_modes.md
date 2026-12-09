@@ -59,15 +59,25 @@ name's words:
 
 ## Decisions
 
-- **A shared clip stays one row on Spike 3** (`CardClips.own_clips = False`). On Spike 2, a
-  replacement in a follower row becomes that mode's own clip at Write time. The Spike 3
-  writer never reads `own_clips`, and a copy needs a program patch that is 32-bit only. So
-  the row lists every mode that plays it, and no follower row is offered.
+- **A mode can own its copy of a shared clip on Spike 3 too** (`own_clips = True`). The
+  Spike 3 Write runs the Spike 2 own-clip step (`spike3_write.own_clip_jobs`). It retargets
+  that mode's name references to a copy appended in a new read-only segment
+  (`stock_scan64.retarget_writes`: adrp+add page/imm12, or a RELATIVE reloc addend), adds
+  the copy to the bank, and puts the program, `scene.radium` and the new asset on whole.
+  A reference it can't move is refused with a reason, and that mode keeps the shared clip:
+  an `adr`, an add on another register, or an adrp page shared with another pair. On the
+  nine library programs, 117 of the 119 shared-clip copies can be made (AC/DC 9/10,
+  Transformers 19/20, every other title all of them). The written card reads back with the
+  copy played only by its mode, on AC/DC, Pokemon LE and Walking Dead.
+- **Rig proof is pending.** The Spike 3 rig segfaults now even on stock cards (exit 139 in
+  the GL bridge, about 13-22 s in). A patched Pokemon run did list the new asset in the bank
+  before that crash.
 - **No "Not played by the game" list on Spike 3.** AC/DC's display layers play clips its
   program never names (Hell's Bells total, the combo award). "Nothing names it" is
   therefore no proof that a clip never shows.
-- **Sounds, light shows, static facts and moments** read 32-bit code. On a Spike 3 card they
-  are skipped, and the tab says "the app doesn't read a Spike 3 game's sounds yet".
+- **Sounds are read by `clip_sounds64`.** It finds the sound worker through its GOT slot and
+  follows the request id through register copies and stack slots. Light shows, static facts
+  and moments still read 32-bit code only.
 - Co-op, handicaps and stock mode tables on Spike 3 are separate tickets.
 
 ## Tests
@@ -75,7 +85,10 @@ name's words:
 `tests/test_pad2000_spike3_clip_modes.py`:
 - the decoder against capstone on random words;
 - logical immediates;
-- the Video tab's one-row shared clip;
+- the Video tab's shared-clip rows;
+- adrp+add retargeting (against capstone) and the three refusals;
+- own-copy plans on AC/DC and Fallout, and a Spike 3 Write on Pokemon LE giving one mode its copy;
+- clip sounds on Fallout and AC/DC;
 - library-gated checks: name-confirmed clips on six titles, Walking Dead's audit ids, and
   `read_card` on AC/DC.
 

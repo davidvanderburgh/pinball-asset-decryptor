@@ -778,7 +778,9 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if godot is not None:
             n_video += godot.n_video
             n_image += godot.n_image
-        if not writes and not sounds and not (grow_plan or {}).get("jobs") \
+        from . import clip_modes
+        own_recs = clip_modes.records(assets_dir)       # PAD-2000: modes' own copies of shared clips
+        if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
                 and godot is None and mplan is None and not mremove and menu is None and not allow_empty:
             raise engine.NothingToWrite(
                 "Nothing to write: no sound, video, image, scene or text in "
@@ -804,6 +806,17 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 jobs += mplan.jobs        # the title's scenes the modes' screens and clips rewrite
             if menu is not None:
                 jobs.append(menu.job)     # PAD-1325: the game program, its menu grown
+            if own_recs:
+                # PAD-2000: a mode's own copy of a clip it shares - its references in the game
+                # program (menu-grown or stock) moved to the copy's name, the copy in the bank
+                try:
+                    own_jobs = own_clip_jobs(out_reader, assets_dir, own_recs, menu, mplan,
+                                             (grow_plan or {}).get("jobs") or [],
+                                             os.path.join(work, "own_clips"), log)
+                except RuntimeError as e:
+                    raise PipelineError("Write card", str(e)) from None
+                for rel, src in own_jobs:
+                    jobs = [j for j in jobs if j[0].lstrip("/") != rel.lstrip("/")] + [(rel, src)]
             for p in sounds:
                 if p.staged:
                     jobs.append((p.card_path.lstrip("/"), p.staged))
@@ -893,6 +906,61 @@ def write_card(original_path, assets_dir, output_path, log=None,
         src.close()
         engine._rmtree(work)
         engine._rmtree_grow_plan(grow_plan)
+
+
+def own_clip_jobs(reader, assets_dir, records, menu, mplan, grow_jobs, work, log):
+    """PAD-2000: the files a Spike 3 Write puts on whole for the modes' own copies of shared
+    clips (*records*, :func:`.clip_modes.records`): the game program (*menu*'s grown one, else
+    the card's) with each copy's mode pointed at its name, the new names in a read-only segment
+    of their own, then each bank that gains a copy and the copy's file. ``[]`` when no copy can
+    be made (the log says why). Raises RuntimeError when a copy whose program part is planned
+    can't get its bank entry, so no mode names a clip the card lacks."""
+    from types import SimpleNamespace
+    from . import clip_modes, engine, menu_settings as MS, spike3_modes
+    job = engine._own_clip_job(reader, assets_dir, records, log)
+    if job is None:
+        return []
+    rel = raw = None
+    if menu is not None:
+        rel = menu.rel
+        with open(menu.staged, "rb") as f:
+            raw = f.read()
+    else:
+        try:
+            state, target = spike3_modes.card_state(reader)
+            node = (spike3_modes.game_program(reader, target)
+                    if target and state in ("stock", "modes") else None)
+        except Exception:                                   # noqa: BLE001 - an unreadable link
+            node = None
+        if node is not None:
+            rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
+            raw = bytes(reader.read_file_bytes(node))
+    out = []
+    if raw is None:
+        job.fail("the card's game program could not be read")
+    else:
+        buf = bytearray(raw)
+        try:
+            base_va = MS._wide_append_segment(bytearray(raw), b"\0")   # where the names will be
+            plan = job.plan_program(raw, base_va)
+            for off, b in plan.writes:
+                buf[off:off + len(b)] = b
+            if plan.blob and MS._wide_append_segment(buf, plan.blob) != base_va:
+                raise ValueError("the names' segment moved")
+        except Exception as e:                              # noqa: BLE001 - never fail a Write over it
+            job.fail("the game program could not be changed for them (%s)" % e)
+        if job.done and plan.writes:
+            os.makedirs(work, exist_ok=True)
+            staged = os.path.join(work, "game_program")
+            with open(staged, "wb") as f:
+                f.write(bytes(buf))
+            out.append((rel, staged))
+    modes = SimpleNamespace(replaced=[(r.lstrip("/"), s) for r, s in (mplan.jobs if mplan else [])
+                                      if r.endswith("/scene.radium")])
+    files = engine._own_clip_files(reader, job, assets_dir, work, modes, {}, list(grow_jobs), log)
+    if files is None:
+        return []
+    return out + list(files["replaced"]) + list(files["new"])
 
 
 class _Cancelled(Exception):

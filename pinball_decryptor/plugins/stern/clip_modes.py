@@ -62,8 +62,9 @@ from dataclasses import dataclass, field
 #: and a bank's clip another bank also names, and the scenes that play their own clips, PAD-627;
 #: 6: the clips of a scene that is no video bank, by name, PAD-624; 7: the plain-C titles and
 #: Deadpool, source file by source file, PAD-634: :mod:`.clip_files`; 8: how the program plays
-#: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000)
-READ_REV = 11
+#: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000;
+#: 12: a Spike 3 card's modes can own their copies too, PAD-2000)
+READ_REV = 12
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
@@ -702,8 +703,25 @@ def program_plan(elf, records, names, base_va, reading=None):
     for r in records:
         want.update((r["name"], r["clip"]))
     reading = reading or analyse(raw, want)
-    segs = progreloc.load_segments(raw)
-    off2va, _va2off = progreloc.seg_maps(segs)
+    a64 = raw[4:5] == b"\x02"
+    if a64:                                      # PAD-2000: a Spike 3 card's 64-bit program
+        from . import stock_scan64 as S64
+        off2va = S64.file_off2va(raw)
+        prog64 = S64.Program64(raw)
+
+        def why_not(ref):
+            return S64.retarget_check(raw, _ref64(ref), prog64)
+
+        def moved(ref, va):
+            return S64.retarget_writes(raw, _ref64(ref), va)
+    else:
+        off2va, _va2off = progreloc.seg_maps(progreloc.load_segments(raw))
+
+        def why_not(ref):
+            return ""
+
+        def moved(ref, va):
+            return progreloc.retarget_writes(raw, {"kind": ref.kind, "offs": ref.offs}, va)
     plan = ProgramPlan()
     blob = bytearray()
     placed = {}
@@ -735,10 +753,13 @@ def program_plan(elf, records, names, base_va, reading=None):
             why = ("the game program has no place where %s plays %s" % (label, src))
             plan.skipped.append((rec, why))
             continue
+        why = next((w for w in map(why_not, moving) if w), "")
+        if why:
+            plan.skipped.append((rec, why))
+            continue
         va = address(dst)
         for ref in moving:
-            plan.writes += progreloc.retarget_writes(
-                raw, {"kind": ref.kind, "offs": ref.offs}, va)
+            plan.writes += moved(ref, va)
             plan.moves.append((ref, va))
         plan.done.append(rec)
         plan.lines.append(
@@ -749,6 +770,10 @@ def program_plan(elf, records, names, base_va, reading=None):
             % (label, name, clip, len(moving)))
     plan.blob = bytes(blob)
     return plan
+
+
+def _ref64(ref):
+    return {"kind": ref.kind, "offs": list(ref.offs), "at": ref.at}
 
 
 def _moment_plan(raw, rec, plan, base_va, blob):
@@ -796,7 +821,11 @@ def check_program(elf, plan):
         buf[off:off + len(b)] = b
     raw = bytes(buf)
     for ref, va in plan.moves:
-        got = progreloc.reference_value(raw, {"kind": ref.kind, "offs": ref.offs})
+        if raw[4:5] == b"\x02":
+            from . import stock_scan64 as S64
+            got = S64.reference_value(raw, _ref64(ref))
+        else:
+            got = progreloc.reference_value(raw, {"kind": ref.kind, "offs": ref.offs})
         if got != va:
             raise ClipModesError("the game program does not read back as planned at 0x%x"
                                  % ref.at)
@@ -1012,8 +1041,8 @@ class CardClips:
     #: (``moment:<key>``) -> {"clip": the shared clip its row is under, "own": the clip a
     #: build gave it ("" for none)}
     moments: dict = field(default_factory=dict)
-    #: PAD-2000: whether Write can give one mode of a shared clip a clip of its own (a Spike 3
-    #: card's Write can't: its shared clips stay one row, played by each of their modes)
+    #: PAD-2000: whether Write can give one mode of a shared clip a clip of its own (False keeps
+    #: a shared clip one row, played by each of its modes; every card's Write can now)
     own_clips: bool = True
 
     @property
@@ -1114,7 +1143,7 @@ def read_card(card, rows, cancel=None):
     names, banks, twins, scenes, own = set(), {}, {}, [], {}
     try:
         opened = _open_spike3 if spike3.is_spike3_card(card) else _open_spike2
-        out.own_clips = opened is _open_spike2
+        out.own_clips = True               # PAD-2000: a Spike 3 Write makes the copies too
         with opened(card) as (game, version, preview, fragments):
             out.game, out.version = game or "", version or ""
             elf = preview("/%s/game" % game, 256 << 20) if game else None

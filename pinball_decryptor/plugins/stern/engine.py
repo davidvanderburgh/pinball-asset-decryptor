@@ -8881,7 +8881,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # clip in the video bank and that mode's references in the game program
     # moved to its name (plugins/stern/clip_modes.py)
     from . import clip_modes as _clip_modes
-    own_clips = _clip_modes.records(assets_dir)
+    # (PAD-2000: a Spike 3 card's are spike3_write's, the 64-bit program moved there)
+    own_clips = [] if _is_spike3(disk_f) else _clip_modes.records(assets_dir)
     # Recoloured display text (text/colors.tsv) — the colour lives in the scene,
     # not in the font, so this is a radium patch too.
     color_edits = _changed_radium_text_colors(assets_dir)

@@ -143,6 +143,9 @@ typedef void (*plot_os_t)(const void *font, ALLEGRO_COLOR c, ALLEGRO_COLOR outli
 
 static mode_ctor_t mode_ctor;
 static int_fn_t state_get, balls_in_play;
+/* PAD-2012: Godfather's weapon (built on the spinners, started with Action): the game pays every award through
+ * weapon_calc_score (x times a table entry in half-units while the weapon runs or is in its grace, else x). */
+static unsigned long long (*weapon_calc)(unsigned long long);
 static int ingame_state = 5;
 static int ingame_explicit;            /* title.cfg set ingame_state */
 static int ingame_learned;             /* ...or the runtime learned it (learn_ingame) */
@@ -5938,6 +5941,28 @@ JMAPI int jm_balls(void)
     int b = balls_in_play && in_game() ? balls_in_play() : 0;
     return b > 0 ? b : 0;
 }
+/* PAD-2012 (API 11): the multiplier the game's own weapon puts on points now (Godfather: 1x-10x, built on the
+ * spinners); 1.0 with no weapon running, outside a game, and on titles without one.  Read through the game's own
+ * weapon_calc_score, so it is the multiplier the game would pay with, grace period included. */
+JMAPI float jm_weapon_mult(void)
+{
+    if (!weapon_calc || !in_game()) return 1.0f;
+    unsigned long long w = weapon_calc(1000ULL);
+    return w ? (float)w / 1000.0f : 1.0f;
+}
+/* PAD-2012 (API 11): pay pts times the game's weapon multiplier, as the game pays its own shots; returns what it
+ * paid (pts itself with no weapon running or no weapon on this title). */
+JMAPI long long jm_score_weapon(long long pts)
+{
+    pm_t *m = jm("jm_score_weapon");
+    if (!m || !running(m) || pts <= 0) return 0;
+    long long pay = weapon_calc && in_game() ? (long long)weapon_calc((unsigned long long)pts) : pts;
+    if (pay <= 0) pay = pts;
+    mode_score(m, pay);
+    m->total += pay;
+    lg("\"%s\" code scored %lld (%lld x weapon %.1f; mode total %lld)", m->name, pay, pts, (double)pay / (double)pts, m->total);
+    return pay;
+}
 JMAPI int jm_played(const char *name)
 {
     int p = player_now();
@@ -7693,6 +7718,7 @@ static void *installer(void *arg)
     balls_in_play = (int_fn_t)sym("_Z28mb_get_logical_balls_in_playv");
     if (!balls_in_play) balls_in_play = (int_fn_t)sym("_Z20mb_get_balls_in_playv");
     am_proc = (int (*)(void))sym("_Z16proc_am_i_a_procv");
+    weapon_calc = (unsigned long long (*)(unsigned long long))sym("_Z17weapon_calc_scorey");   /* PAD-2012: Godfather */
     ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
     if (!pick_engine() || !state_get) { lg("FAIL: this game's engine lacks what a mode needs"); return NULL; }
     if (engine_proc) {

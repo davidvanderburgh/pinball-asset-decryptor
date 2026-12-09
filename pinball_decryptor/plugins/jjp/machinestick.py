@@ -302,7 +302,7 @@ def sheet(label, example):
     """The one-page sheet for the machine's owner (no names: it goes in the post)."""
     version = textwrap.fill(
         "Leave the machine in attract mode (no game running). About every minute it shows the %s high "
-        "scores. The small grey line at the bottom of that screen is the version, for example:" % label, 76)
+        "scores. The small gray line at the bottom of that screen is the version, for example:" % label, 76)
     return SHEET % {"version": version, "example": example, "steps": _wrap_steps(), "log": LOG, "pc_dir": PC_DIR}
 
 

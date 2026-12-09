@@ -76,6 +76,11 @@ FORM_GROUPS = (
     # PAD-1512: a wizard mode (every one of the game's modes played) and a game type picked in attract
     ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds",
                                    "game_type")),
+    # PAD-1992: a challenge game and its own score table
+    ("Challenge game and score table", ("game_over", "score_table", "score_table_title", "score_table_at",
+                                        "score_table_picture", "score_table_picture_at", "score_table_panel_color",
+                                        "score_table_title_color", "score_table_line_color", "score_table_font_title",
+                                        "score_table_font_line", "score_table_every", "score_table_seconds")),
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
 #: (the New mode window, PAD-1384) and shown as how the mode is made
@@ -100,6 +105,9 @@ DEFAULTS = {
     "game_type_bar_color": "ffdc00", "game_type_title_color": "ffdc00", "game_type_item_color": "9a9a9a",
     "game_type_pick_color": "ffffff", "game_type_pick_bar_color": "ffffff38", "game_type_hint_color": "c8c8c8",
     "game_type_picture_at": "0 0 100 100",
+    # PAD-1992: the challenge's score table (empty title, colors, fonts: the mode's own)
+    "game_over": "no", "score_table": "0", "score_table_at": "20 8 60 84", "score_table_picture_at": "0 0 100 100",
+    "score_table_panel_color": "000000c8", "score_table_every": "45", "score_table_seconds": "8",
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -157,6 +165,16 @@ LABELS = {
     "progress": "Progress pictures (one a line: game mode picture [unlit picture] [x y w h])",
     "progress_at": "Progress box (x y w h, % of screen)", "progress_seconds": "Progress shows for (seconds)",
     "game_type": "Game type on the attract menu (its line)",
+    # PAD-1992
+    "game_over": "Game ends when the challenge ends",
+    "score_table": "Places on its own high score table (0 = none)",
+    "score_table_title": "Score table heading", "score_table_at": "Score table box (x y w h, % of screen)",
+    "score_table_picture": "Score table: picture under it (a file of ours)",
+    "score_table_picture_at": "Score table picture box (x y w h, % of screen)",
+    "score_table_panel_color": "Score table: panel color", "score_table_title_color": "Score table: heading color",
+    "score_table_line_color": "Score table: line color", "score_table_font_title": "Score table: heading font",
+    "score_table_font_line": "Score table: line font",
+    "score_table_every": "Score table shows every (seconds)", "score_table_seconds": "Score table shows for (seconds)",
     "game_type_normal": "Attract menu: the normal game's line", "game_type_title": "Attract menu: its heading",
     "game_type_hint": "Attract menu: the hint line (none hides it)",
     "game_type_at": "Attract menu box (x y w h, % of screen; empty = centred)",

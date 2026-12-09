@@ -235,6 +235,10 @@ _SPIKE3_CAPS = Capabilities(
     # (engine._fit_level, as Spike 2) with the build-wide offset and the
     # clip's own Level on top.
     audio_level_offset=True,
+    # PAD-1998: the Video tab's quality report and source search read the
+    # clips off the unlocked games volume (engine.open_card_reader).
+    video_quality_report=True,
+    video_source_search=True,
 )
 
 # Capture-only capabilities for the Whitestar era (no write/replace/Direct-SD
@@ -1351,8 +1355,9 @@ class SternManufacturer(Manufacturer):
         return out
 
     def video_quality(self, path, log=None, progress=None, cancel=None):
-        # Spike 2 cards only — the clips are ftyp assets on an ext4 games
-        # partition, which neither a Whitestar ROM zip nor a Spike 1 card has.
+        # Spike 2 and Spike 3 cards — the clips are ftyp assets on an ext4
+        # games partition, which neither a Whitestar ROM zip nor a Spike 1
+        # card has.
         if _rom_file(path):
             return []
         if detect_spike1_game(path) is not None:
@@ -1365,7 +1370,7 @@ class SternManufacturer(Manufacturer):
                            cancel=None):
         for path in (card, stock):
             if _rom_file(path) or detect_spike1_game(path) is not None:
-                raise ValueError("Pick Spike 2 card images: %s isn't one."
+                raise ValueError("Pick Spike 2 or Spike 3 card images: %s isn't one."
                                  % os.path.basename(path))
         from .source_find import find_video_sources
         return find_video_sources(card, stock, assets_dir, roots,

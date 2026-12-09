@@ -73,3 +73,26 @@ def test_spike3_flashes_an_image_with_no_spike2_options():
     m.set_era("spike2")
     assert m.capabilities.flash_image
     assert m.flash_keep_data and m.flash_keep_network and m.menu_flash_phases
+
+
+def test_the_video_report_opens_a_spike3_card_through_its_games_volume(monkeypatch):
+    """PAD-1998: the quality report and source search read a Spike 3 card's
+    clips off its unlocked games volume, not Spike 2's partition finder."""
+    from pinball_decryptor.plugins.stern import engine, ext4, spike3_card
+    from pinball_decryptor.plugins.stern.manufacturer import _SPIKE3_CAPS
+    assert _SPIKE3_CAPS.video_quality_report and _SPIKE3_CAPS.video_source_search
+
+    class Vol:
+        size, closed = 4096, False
+
+        def close(self):
+            Vol.closed = True
+    monkeypatch.setattr(engine, "_spike3_card", lambda p: True)
+    monkeypatch.setattr(spike3_card, "open_games", lambda p: Vol())
+    monkeypatch.setattr(ext4, "Ext4Reader", lambda v, off, size: ("ext4", v, off, size))
+    monkeypatch.setattr(engine, "_locate", lambda *a: pytest.fail("Spike 2 finder used"))
+    seen = []
+    monkeypatch.setattr(engine, "scan_video_quality",
+                        lambda reader, *a: seen.append(reader) or ["row"])
+    assert engine.card_video_quality("card.raw") == ["row"]
+    assert seen[0][0] == "ext4" and seen[0][3] == 4096 and Vol.closed

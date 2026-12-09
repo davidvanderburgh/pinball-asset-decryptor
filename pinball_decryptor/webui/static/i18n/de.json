@@ -13503,5 +13503,8 @@
 "Your last build of this project can be updated into the new file instead of building it from the original:": "Ihr letzter Build dieses Projekts kann in die neue Datei aktualisiert werden, statt sie aus dem Original zu bauen:",
 "Yes: copy it to {} and update the copy. Only what changed since that build is written, and {} is kept as it is.": "Ja: ihn nach {} kopieren und die Kopie aktualisieren. Es wird nur geschrieben, was sich seit diesem Build geändert hat, und {} bleibt unverändert.",
 "No: build {} from the original.": "Nein: {} aus dem Original bauen.",
-"Copying the last build to the new name": "Letzten Build unter dem neuen Namen kopieren"
+"Copying the last build to the new name": "Letzten Build unter dem neuen Namen kopieren",
+"Build the new file from the original?": "Die neue Datei aus dem Original bauen?",
+"Your last build of this project, {}, can't be updated into the new file, because {}.": "Ihr letzter Build dieses Projekts, {}, kann nicht in die neue Datei aktualisiert werden: {}.",
+"{} will be built from the original, which takes longer. {} is kept as it is.": "{} wird aus dem Original gebaut, was länger dauert. {} bleibt unverändert."
 }

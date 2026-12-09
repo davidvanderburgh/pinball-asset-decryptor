@@ -327,6 +327,13 @@ def latest_build(assets_dir: str, also: Optional[str] = None,
     and only the ones whose build record names this project.  *also*
     (PAD-2008): another folder looked in the same way, the Write tab's
     Build Location; *skip*: a card left out (the one about to be built)."""
+    found = project_builds(assets_dir, also=also, skip=skip)
+    return found[0] if found else None
+
+
+def project_builds(assets_dir: str, also: Optional[str] = None,
+                   skip: Optional[str] = None) -> list:
+    """Every card :func:`latest_build` would consider, newest first."""
     from .project_file import project_build_dir
     folders = []
     try:
@@ -335,7 +342,7 @@ def latest_build(assets_dir: str, also: Optional[str] = None,
         pass
     if also and not any(_same_dir(also, f) for f in folders):
         folders.append(also)
-    best, best_t = None, None
+    found = []
     for folder in folders:
         try:
             names = os.listdir(folder)
@@ -353,9 +360,9 @@ def latest_build(assets_dir: str, also: Optional[str] = None,
                 t = os.path.getmtime(card)
             except OSError:
                 continue
-            if best_t is None or t > best_t:
-                best, best_t = card, t
-    return best
+            found.append((t, card))
+    found.sort(key=lambda tc: tc[0], reverse=True)
+    return [card for _t, card in found]
 
 
 def card_relation(card_path: str, assets_dir: str,

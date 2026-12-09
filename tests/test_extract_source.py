@@ -6,7 +6,7 @@ import os
 
 from pinball_decryptor.core.extract_source import (
     BUILD_RECORD_SUFFIX, SIDE_CAR, amend_extract_source, built_card_source,
-    card_relation, latest_build,
+    card_relation, latest_build, project_builds,
     find_extract_for, other_card_recorded, read_extract_source,
     stale_source_message, version_for_dir, version_hint_for_dir,
     version_hint_from_name, write_extract_source)
@@ -497,3 +497,5 @@ def test_latest_build_also_looks_in_the_build_location(tmp_path):
     assert latest_build(str(proj)) == str(built)
     assert latest_build(str(proj), also=str(away)) == str(other)
     assert latest_build(str(proj), also=str(away), skip=str(other)) == str(built)
+    assert project_builds(str(proj), also=str(away)) == [str(other),
+                                                          str(built)]

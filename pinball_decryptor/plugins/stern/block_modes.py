@@ -389,7 +389,8 @@ STATEMENTS = ("start_mode", "end_mode", "score", "set", "change", "online_add", 
               "light_mode", "unlight_mode", "set_hits",
               "spare_drive",                                             # PAD-826: a driver output the game never fires
               "menu_open", "menu_close",                                 # PAD-1404: a menu picked with the flippers
-              "video_play")                                              # PAD-1668: play one of the project's video modes
+              "video_play",                                              # PAD-1668: play one of the project's video modes
+              "place_pass")                                              # PAD-2005: let the game's own mode run after all
 #: PAD-395: the mechanisms a block holds, through the runtime as the form's Magnet, Scoop and Other
 #: mechanisms do (PAD-381): a time asked for, clamped to these, and every other limit the runtime's own
 HOLD_MIN_MS, HOLD_MAX_MS = MP.COIL_MIN_MS, MP.COIL_MAX_MS
@@ -1411,7 +1412,9 @@ def card_checks(p):
                                                                    else []),
         "hold_caps": {n: ms for n, ms in getattr(p, "coil_caps", ()) or ()},
         "roster": list(getattr(p, "roster", ()) or ()),     # PAD-706: the battle slots a mode may take ([] = none)
-        "places": [list(x) for x in getattr(p, "places", ()) or ()],   # PAD-710: [[id, name, counts]] ([] = none)
+        # PAD-710: [[id, name, counts, passes]] ([] = none); PAD-2005: passes = its place can be handed back
+        "places": [list(x)[:3] + [x[0] not in (getattr(p, "places_plain", ()) or ())]
+                   for x in getattr(p, "places", ()) or ()],
         "flippers": bool(getattr(p, "flippers", False)),   # PAD-1406: pm_flippers on this card's game
         "own_mechs": dict(getattr(p, "own_game_coils", ()) or ()) if p.can("coils") else {},   # PAD-1406
         "pulses": dict(getattr(p, "pulse_coils", ()) or ()),                                   # PAD-1406
@@ -1443,7 +1446,8 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     light may be put out in; so is ``challenges`` (PAD-615): the names of the game's challenges a mode may take the
     place of ([] = none on this game); so is ``roster`` (PAD-706): the names of the battle selection's slots, in slot
     order ([] = none a mode may take on this game); so is ``places`` (PAD-710): the game's own modes a mode may take
-    the place of, ``[[id, name, counts], ...]`` ([] = none on this game).
+    the place of, ``[[id, name, counts, passes], ...]`` ([] = none on this game; PAD-2005: ``passes``, when there, is
+    whether a Let the game's mode run block can hand that one back).
     The C is written anyway (a missing shot is 0 to the game, which never matches),
     so a half-made program always saves."""
     program = normalize(program)
@@ -1557,6 +1561,15 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     for i, s in enumerate(program["scripts"]):
         _check_hat(s.get("hat") or {}, i + 1, ctx)
         _check_stack(s.get("do") or [], 1, "Script %d" % (i + 1), ctx)
+    if ctx["places"] and any(b.get("op") == "place_pass" for s in program["scripts"] for b in _walk(s.get("do") or [])):
+        for s in program["scripts"]:                                                 # PAD-2005
+            hat = s.get("hat") or {}
+            x = ctx["places"].get(int(hat["mode"])) if hat.get("kind") == "game_mode" and _int_ok(hat.get("mode"), 0,
+                                                                                               PLACE_MAX - 1) else None
+            if x is not None and len(x) > 3 and not x[3]:
+                out.append("Let the game's mode run cannot start the game's %s on this card's game, so it would count "
+                           "as not completed instead. Take the block out, or pick another of the game's modes."
+                           % place_name(hat))
     combos = [s.get("hat") for s in program["scripts"] if (s.get("hat") or {}).get("kind") == "combo"]
     if len(combos) > MAX_COMBOS:                      # PAD-708
         out.append("%d combos: %d at most." % (len(combos), MAX_COMBOS))
@@ -1683,9 +1696,15 @@ def notes(program):
                    "plays it again, as the game does with its own).")               # PAD-706
     places = any((s.get("hat") or {}).get("kind") == "game_mode" for s in program["scripts"])    # PAD-710
     if any((s.get("hat") or {}).get("kind") == "game_mode"
-           and not any(b.get("op") == "start_mode" for b in _walk(s.get("do") or [])) for s in program["scripts"]):
+           and not any(b.get("op") in ("start_mode", "place_pass") for b in _walk(s.get("do") or []))
+           for s in program["scripts"]):
         out.append("A When the game starts one of its modes script with no Start the mode in it starts nothing: the "
-                   "game's mode does not run either, and counts as lost.")
+                   "game's mode does not run either, and counts as lost. Add Let the game's mode run to play the "
+                   "game's own mode instead.")
+    passes = any(b.get("op") == "place_pass" for s in program["scripts"] for b in _walk(s.get("do") or []))   # PAD-2005
+    if passes and not places:
+        out.append("Let the game's mode run does nothing here. It only works in a mode with a When the game starts "
+                   "one of its modes script.")
     if places and not wins:
         out.append("No End the mode block says it was completed, so the game's mode it runs in the place of counts as "
                    "completed when the mode ends by its clock or an End the mode block, and as not completed when the "
@@ -2604,6 +2623,8 @@ class _Gen:
         # every lit scoop until it is won - and only a drain, a tilt or the game moving on loses it
         self.battle_hat = any((sc.get("hat") or {}).get("kind") in ("battle", "game_mode")   # PAD-710: the same rule
                               for sc in program["scripts"])
+        # PAD-2005: a Let the game's mode run block hands a game mode's place back - only where a hat takes one
+        self.place_hat = any((sc.get("hat") or {}).get("kind") == "game_mode" for sc in program["scripts"])
         self.wins_by_end = self.battle_hat and not any(
             b.get("op") == "end_mode" and b.get("won") for sc in program["scripts"] for b in _walk(sc.get("do") or []))
 
@@ -2772,6 +2793,11 @@ class _Gen:
         if True:
             if op == "start_mode":
                 out.append(pad + 'start("a block", 1);')
+            elif op == "place_pass":                     # PAD-2005: the game's own mode runs after all
+                if self.place_hat:
+                    out.append(pad + "place_pass = 1;")
+                else:
+                    out.append(pad + "/* Let the game's mode run: no When the game starts one of its modes */")
             elif op == "end_mode":
                 if b.get("won") or self.wins_by_end:   # PAD-706: the battle it took the place of is won
                     self.battle_won = True
@@ -3192,6 +3218,8 @@ def to_c(program, slug):
     battle_slots = []                       # PAD-706: the battle selection's slots its scripts take the place of
     battle_more = set()                     # PAD-707: of those, the ones it is a monster on MORE KAIJU behind
     place_ids = []                          # PAD-710: the game's own modes its scripts take the place of
+    passes = g.place_hat and any(b.get("op") == "place_pass" for sc in program["scripts"]
+                                 for b in _walk(sc.get("do") or []))   # PAD-2005: a Let the game's mode run block
     done_hats = []                          # PAD-747: (count, ids) of each When the player has completed
     spare_inputs = []                       # PAD-826: (node, input, closed high) of each When a spare switch closes
     for kind, items in bodies.items():
@@ -3613,6 +3641,9 @@ def to_c(program, slug):
         L.append("static int battle_held;                /* PAD-706: it runs on a battle pick: its end gives the pick back */")
     if place_ids:
         L.append("static int place_held;                 /* PAD-710: it runs in the place of one of the game's modes */")
+    if passes:
+        L.append("static int place_pass;                 /* PAD-2005: a Let the game's mode run block: it starts after all */")
+        L.append("static int place_lost;                 /* ... but not after a drain, a tilt or the ball's end */")
     if not has_hud:
         L.append("static char award_next[96];           /* PAD-574: an Award of When the mode ends, after the one showing */")
         L.append("static unsigned award_next_ticks;")
@@ -4343,8 +4374,22 @@ def to_c(program, slug):
     if place_ids:
         L.append("    if (place_held) {                 /* PAD-710: the game's mode it ran in the place of: the game counts it */")
         L.append("        place_held = 0;")
-        L.append('        pm_log("the game\'s mode it took the place of: %s", won ? "COMPLETED" : "not completed");')
-        L.append("        pm_place_over(won);")
+        if passes:
+            L.append("        if (place_pass && !place_lost) {   /* PAD-2005: ... or, handed back, the game's own mode starts now */")
+            L.append("            place_pass = 0;")
+            L.append('            pm_log("the game\'s mode it took the place of starts now - handed back");')
+            L.append("            if (!pm_place_pass()) {")
+            L.append('                pm_log("the game\'s mode cannot be handed back on this game: %s", won ? "COMPLETED" : "not completed");')
+            L.append("                pm_place_over(won);")
+            L.append("            }")
+            L.append("        } else {")
+            L.append("            place_pass = 0;")
+            L.append('            pm_log("the game\'s mode it took the place of: %s", won ? "COMPLETED" : "not completed");')
+            L.append("            pm_place_over(won);")
+            L.append("        }")
+        else:
+            L.append('        pm_log("the game\'s mode it took the place of: %s", won ? "COMPLETED" : "not completed");')
+            L.append("        pm_place_over(won);")
         L.append("    }")
     L.append("    end_clip = 0;")
     L.append("}")
@@ -4354,7 +4399,11 @@ def to_c(program, slug):
     L.append(" * kit's kit_end_now) */")
     L.append("static void end_now(const char *why)")
     L.append("{")
+    if passes:
+        L.append("    place_lost = 1;                   /* PAD-2005: a drain or the game moving on hands nothing back */")
     L.append("    end(why);")
+    if passes:
+        L.append("    place_lost = 0;")
     L.append("    hide_ticks = 0;")
     L.append("    total_hide();                     /* PAD-574: its TOTAL, and an Award waiting for it, go too */")
     if has_bar:
@@ -4543,6 +4592,8 @@ def to_c(program, slug):
         L.append("    for (i = 0; i < %d; i++)" % len(place_ids))
         L.append("        if (!pm_place_claim(PLACE_IDS[i], on_place))")
         L.append('            pm_log("the game\'s mode %u is not one this game lets a mode take the place of", PLACE_IDS[i]);')
+        if any(b.get("op") == "place_pass" for s in program["scripts"] for b in _walk(s.get("do") or [])):
+            L.append("        else pm_place_passable(PLACE_IDS[i]);   /* PAD-2005: it may hand the place back */")
     if battle_slots:                                # PAD-706
         L.append("    for (i = 0; i < %d; i++)" % len(battle_slots))
         L.append("        if (BATTLE_MORE[i] ? pm_roster_more(BATTLE_SLOTS[i], MODE_NAME, MORE_PAGE, 0, on_battle) < 0   /* PAD-707 */")
@@ -4880,10 +4931,20 @@ def to_c(program, slug):
         L.append("            pm_place_over(0);")
         L.append("        } else {")
         L.append("            pick_go = 1;                  /* PAD-733: the game began its own: nothing to wait out */")
+        if passes:
+            L.append("            place_pass = 0;")
         L.extend("        " + line if line else line for code in place_scripts for line in code.split("\n"))
         L.append("            pick_go = 0;")
         L.append("            if (run.on) place_held = 1;")
-        L.append("            else {")
+        if passes:
+            L.append("            else if (place_pass) {        /* PAD-2005: not started: the game's own mode runs at once */")
+            L.append("                place_pass = 0;")
+            L.append('                pm_log("the game started its mode and this lets it run");')
+            L.append("                if (!pm_place_pass()) {")
+            L.append('                    pm_log("the game\'s mode cannot be handed back on this game - not completed");')
+            L.append("                    pm_place_over(0);")
+            L.append("                }")
+        L.append("            } else {" if passes else "            else {")
         L.append('                pm_log("the game started its mode and this started nothing - not completed");')
         L.append("                pm_place_over(0);")
         L.append("            }")
@@ -5033,7 +5094,11 @@ def to_c(program, slug):
         L.append("    ms = drain_long ? DRAIN_TOTAL_MS : 0;   /* the HUD's TOTAL */")
     else:
         L.append("    ms = 0;")
+    if passes:
+        L.append("    place_lost = 1;                   /* PAD-2005: the ball is over: nothing is handed back */")
     L.append("    end(\"ball ended\");")
+    if passes:
+        L.append("    place_lost = 0;")
     L.append("    if (screen && (total_due || hide_ticks)) {   /* an Award it ended on, then its TOTAL; or the rest of one */")
     L.append("        unsigned t = total_due ? total_due + ENDING_NOW_MS / 1000 * TICKS_PER_SECOND : hide_ticks;")
     L.append("        if (t * 1000 / TICKS_PER_SECOND > ms) ms = t * 1000 / TICKS_PER_SECOND;")

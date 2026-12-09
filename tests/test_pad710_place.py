@@ -157,7 +157,8 @@ def test_the_words_and_notes():
 def test_card_checks_carry_the_places():
     p = MP.profile("godzilla_le_1_16")
     places = BM.card_checks(p)["places"]
-    assert places == [list(x) for x in p.places]
+    assert [x[:3] for x in places] == [list(x) for x in p.places]
+    assert all(x[3] is (x[0] not in p.places_plain) for x in places)      # PAD-2005: can it be handed back
     if p.can("place"):
         names = [n for _i, n, _c in p.places]
         assert "Jet Fighter Attack" in names and not any(n.startswith("Battle vs") for n in names)
@@ -400,3 +401,68 @@ def test_a_blocks_mode_a_challenge_started_counts_its_end():
     end = c[c.index("if (challenge_run) {"):]
     assert end.index("challenge_run = 0;") < end.index("pm_place_over(won);")
     assert "challenge_run" not in BM.to_c({"name": "P", "scripts": [{"hat": {"kind": "mode_start"}, "do": []}]}, "p")
+
+
+# ---- PAD-2005: let the game's mode run after all ---------------------------------------------------
+def _passing(at_once):
+    p = jet()
+    p["scripts"][0]["do"] = [{"op": "score", "points": {"k": "num", "v": 1000}}, {"op": "place_pass"}] if at_once \
+        else [{"op": "start_mode"}]
+    if not at_once:
+        p["scripts"].append({"hat": {"kind": "mode_end"}, "do": [{"op": "place_pass"}]})
+    return p
+
+
+def test_the_block_hands_the_place_back_at_once_or_when_the_mode_ends():
+    for at_once in (True, False):
+        p = _passing(at_once)
+        c = BM.to_c(p, "jet_stand_in")
+        assert "pm_place_passable(PLACE_IDS[i])" in c and "place_pass = 1;" in c
+        assert c.count("pm_place_pass()") == 2                       # at once from the hat, or at the mode's end
+        assert "pm_place_over(0);" in c                              # a game that cannot take it back counts it
+        assert not problems(p), problems(p)
+        used = set(re.findall(r"\b(pm_[a-z_]+)\s*\(", c))
+        with open(os.path.join(SDK, "pad_mode.h"), encoding="utf-8") as f:
+            assert used <= set(re.findall(r"\b(pm_[a-z_]+)\s*\(", f.read()))
+    c = BM.to_c(_passing(False), "jet_stand_in")
+    assert "place_lost = 1;                   /* PAD-2005: a drain or the game moving on hands nothing back */" in c
+
+
+def test_without_the_block_nothing_is_passable():
+    c = BM.to_c(jet(), "jet_stand_in")
+    assert "pm_place_pass" not in c and "place_pass" not in c and "place_lost" not in c
+
+
+def test_the_notes_and_problems_of_handing_back():
+    p = _passing(True)
+    assert not any("starts nothing" in n for n in BM.notes(p))       # handing back is not starting nothing
+    p["scripts"][0]["do"] = []
+    assert any("Add Let the game's mode run" in n for n in BM.notes(p))
+    lone = {"name": "X", "seconds": 30, "game_modes": "stack",
+            "scripts": [{"hat": {"kind": "mode_start"}, "do": [{"op": "place_pass"}]}]}
+    assert any("Let the game's mode run does nothing here" in n for n in BM.notes(lone))
+    assert "place_pass" not in BM.to_c(lone, "x").replace("/* place_pass", "")
+    plain = [[21, "Jet Fighter Attack", True, False], [23, "Tesla Strike", True, True]]
+    assert any("cannot start the game's Jet Fighter Attack" in x for x in problems(_passing(True), plain))
+    assert not problems(_passing(True), [[21, "Jet Fighter Attack", True, True]])
+
+
+def test_handed_back_at_once_the_games_mode_runs_and_nothing_is_counted(tmp_path):   # PAD-2005
+    out = play(tmp_path, _passing(True), "gamestart", 21, "secs", 2)
+    assert "GAMESTART 21 -> 1" in out and "the game started its mode and this lets it run" in out
+    assert "START (a block)" not in out
+    assert out.count("PLACE PASSED") == 1 and "PLACE OVER" not in out
+
+
+def test_handed_back_at_its_end_the_games_mode_runs_after_it(tmp_path):   # PAD-2005
+    out = play(tmp_path, _passing(False), "gamestart", 21, "secs", 1, "shot", "Left ramp", "secs", 2)
+    assert "[JET STAND IN] START (a block): player 1" in out
+    assert "the game's mode it took the place of starts now - handed back" in out
+    assert out.count("PLACE PASSED") == 1 and "PLACE OVER" not in out
+    assert out.index("START (a block)") < out.index("PLACE PASSED")
+
+
+def test_a_drain_hands_nothing_back(tmp_path):   # PAD-2005
+    out = play(tmp_path, _passing(False), "gamestart", 21, "secs", 1, "ball_end", "secs", 12)
+    assert "END (ball ended)" in out and "PLACE PASSED" not in out
+    assert out.count("PLACE OVER") == 1 and "PLACE OVER not completed" in out

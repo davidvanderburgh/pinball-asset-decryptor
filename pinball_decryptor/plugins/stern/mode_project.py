@@ -131,6 +131,8 @@ class TitleProfile:
     #                                  names, in the game's menu order); () where the title names none a mode can take
     places: tuple = ()               # PAD-710: ((id, name, counts), ...) the game's own modes a mode may run in the
     #                                  place of (when the game starts one); counts: it counts as that mode there
+    places_plain: tuple = ()         # PAD-2005: the ids of those whose start takes arguments of its own (a plain-C
+    #                                  title's): a mode cannot hand their place back (Let the game's mode run)
     done_modes: tuple = ()           # PAD-747: ((id, name), ...) the game's own modes whose completion the runtime
     #                                  sees, for a mode that starts once the player has completed some of them
     follows: tuple = ()              # PAD-1537: ((id, name, ends), ...) the game's own modes a mode can run WITH (its
@@ -1348,6 +1350,12 @@ def _places(port):
             continue
         out.append((i, name, c))
     return tuple(out)
+
+
+def _places_plain(port):
+    """PAD-2005: the ids of :func:`_places` with no mode object (a plain-C title's starts take arguments of their own,
+    so the runtime cannot run one for a mode handing its place back)."""
+    return tuple(i for i, _n, _c in _places(port) if not port["data"].get("block_obj_%d" % i))
 
 
 def _place_cannot(key, label, port=None):
@@ -3468,6 +3476,7 @@ def profile_from_port(path):
         challenges=_challenges(port) if key in CHALLENGE_PROVEN and not any(c[0] == "challenge" for c in cannot) else (),   # PAD-615
         challenge_menu=_challenge_menu(key, port) if not any(c[0] == "challenge" for c in cannot) else 0,
         places=_places(port) if not any(c[0] == "place" for c in cannot) else (),   # PAD-710
+        places_plain=_places_plain(port) if port else (),                    # PAD-2005
         done_modes=_done_modes(port) if not any(c[0] == "done" for c in cannot) else (),   # PAD-747
         follows=_follows(port) if not any(c[0] == "with" for c in cannot) else (),   # PAD-1537
         # PAD-619: not where a challenge is the game-play mode's index or a game-mode table's (Jaws, Godzilla, Venom:
@@ -3870,6 +3879,7 @@ try:
         roster=_roster("godzilla_pro", _port_115) if not _roster_cannot(_key_115, _label_115, _port_115) else (),
         roster_counts=bool(_port_115 and "battle_stop" in _port_115["site"]),   # PAD-706: not on Pro 1.15
         places=_places(_port_115) if not _place_cannot(_key_115, _label_115, _port_115) else (),   # PAD-710
+        places_plain=_places_plain(_port_115) if _port_115 else (),         # PAD-2005
         done_modes=_done_modes(_port_115) if not _done_cannot(_key_115, _label_115, _port_115) else (),   # PAD-747
         follows=_follows(_port_115) if not _with_cannot(_key_115, _label_115, _port_115) else (),   # PAD-1537
         spare=_spare(_port_115, _key_115),                   # PAD-826

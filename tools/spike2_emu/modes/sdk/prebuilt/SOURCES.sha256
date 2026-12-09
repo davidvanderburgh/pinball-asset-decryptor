@@ -1,9 +1,9 @@
 # prebuilt/mode.so was built by build_prebuilt.sh from these files (CRs stripped before
 # hashing and compiling). tests/test_stern_mode_runtime.py compares them with the SDK.
-082791f8914f050d61d6e7712df6ee083b285a7d60808076e8c476f809682afe  pad_mode.h
+f6a18a4b3e250bf8fdcb347d2cdaf3909fe555c5cd74fc314c576657e2b421ed  pad_mode.h
 9dd3264a8dab132e2879b224678c78e66536320a78d7f55606bb55f2eed9806e  pad_stock.h
-2ad76e1e73acdfa94a758f96b114de9d3ce24ea72c263ae8a4f6e217b221940c  pad_mode_runtime.c
+1d30ffb714fd887b73a6d4c127e97be666275d32e87781614e0e1d87f392b44c  pad_mode_runtime.c
 eb14b8547197a0a67160c53f4fe5ad17cc946b99c936cee4acc2ad81ab7c6b01  mode_file.c
 cf56ecb6ba9fcb9c3513ec5c708a5fa7c27a5b1dcdabb9b370f4f7a44fcf3586  build_mode.sh
-fd8edd02b3a7ef933908a57431a0c65049dd1f5d986d2e945fd66b0cda5a7647  mode.so
+e4a416f4f34015a3c5b2651e2a16c383b008a8ae57e6fdfd924d01093b8be309  mode.so
 compiler arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

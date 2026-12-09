@@ -768,7 +768,9 @@ def test_a_send_holds_the_game_and_shows_how_far_it_is_on_the_machine():
     assert m.view() == as_machine(build_games())
     assert m.events[0] == ("pause",)                                  # held before anything is touched
     assert m.events.index(("sync",)) < m.events.index(("resume",))    # back only on the new files
-    assert ("changing",) not in m.events and ("stopped", False) not in m.events
+    assert ("stopped", False) not in m.events
+    # PAD-2006: the renames that put the new files in place are a change: marked so just before them
+    assert m.events.index(("changing",)) < m.events.index(("sync",))
     assert m.screen and all(what.split(" ")[0] in ("Uploading", "Updating", "Checking", "Finishing")
                             for _d, _t, what in m.screen)
     assert m.screen[-1] == (1, 1, "Finishing")                        # PAD-1433: it reached 100%, then Finish

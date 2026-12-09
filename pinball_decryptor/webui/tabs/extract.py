@@ -885,7 +885,13 @@ class ExtractTab(TabService):
         self._drives_cache = list(shown)
         self.set(drives=[{"display": d.display, "device": d.device_path}
                          for d in shown], drives_state="ok")
-        if best is not None:
+        keep_dev, self._keep_device = getattr(self, "_keep_device", ""), ""
+        kept = next((d for d in shown if keep_dev and d.device_path == keep_dev),
+                    None)
+        if kept is not None:
+            self.extract_drive_display_var.set(kept.display)
+            self._on_drive_selected()
+        elif best is not None:
             self.extract_drive_display_var.set(best.display)
             self._on_drive_selected()
             self.log("Selected SSD: %s" % best.display,
@@ -931,20 +937,39 @@ class ExtractTab(TabService):
         self.set(card_line="Reading the card…")
 
         def _work():
+            # PAD-1998: the card's era first, so a Spike 3 card picked while
+            # the app is on Spike 2 (or the other way) switches it over
+            era = ""
+            try:
+                era = getattr(mfr, "card_era", lambda p: "")(device_path) or ""
+            except Exception:                           # noqa: BLE001
+                era = ""
             try:
                 caption = mfr.identify_card(device_path) or ""
             except Exception:                           # noqa: BLE001
                 caption = ""
-            self.ctx.loop.post(self._apply_card_identity, seq, mfr, caption)
+            self.ctx.loop.post(self._apply_card_identity, seq, mfr, caption,
+                               era, device_path)
 
         t = threading.Thread(target=_work, daemon=True,
                              name="extract-card-id")
         self._card_thread = t
         t.start()
 
-    def _apply_card_identity(self, seq, mfr, caption):
+    def _apply_card_identity(self, seq, mfr, caption, era="", device_path=""):
         if seq != self._card_seq or self.mfr is not mfr \
                 or not self.get("identify"):
+            return
+        if (era and hasattr(mfr, "set_era")
+                and getattr(mfr, "_era", "") != era):
+            mfr.set_era(era)
+            self.window.apply_manufacturer(mfr, reset_era=False)
+            recheck = self.window.cb.get("on_recheck_prereqs")
+            if recheck is not None:
+                recheck()
+            # the new era's tabs are up and its drive list is being read
+            # again: keep the card the user picked, not the list's best guess
+            self._keep_device = device_path
             return
         if caption:
             self.set(card_line="Card: %s" % caption)

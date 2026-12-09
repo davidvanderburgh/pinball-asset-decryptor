@@ -87,6 +87,9 @@ remove)
     fi
     rm -f "$R@HOOK@"@GONE@
     without_our_key
+    # PAD-1997: what install made and nothing else uses goes too (only when empty), so the root is stock again
+    [ -s "$KEYS" ] || rm -f "$KEYS"
+    rmdir "$R/root/.ssh" "$R/usr/local/libexec" 2>/dev/null
     sync
     say "REMOVED: no remote access, and the machine needs its own key again"
     ;;

@@ -74,7 +74,7 @@ def _firmware_tables(fw):
     build (the caller degrades to a note instead of a diff)."""
     try:
         from .adjustments import AdjustmentTable
-        table = AdjustmentTable(fw)
+        table = AdjustmentTable(fw, wide_ok=True)   # PAD-1998: a Spike 3 program too
     except Exception:
         return None, None
     adjust = {}

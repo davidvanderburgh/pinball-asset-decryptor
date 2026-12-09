@@ -423,8 +423,12 @@ def _game_elf_bytes(reader, found):
     img_path = found["image_bin_path"]
     if not img_path:
         return b""
-    node = found["game_elves"].get(
-        img_path.rsplit("/", 1)[0] + "/game")
+    here = img_path.rsplit("/", 1)[0]
+    # PAD-1998: on a Spike 3 card image.bin sits in <title>/spike3/spike_menu,
+    # whose "game" is the 4 MB menu program; the title's own is <title>/game.
+    if here.endswith("/spike3/spike_menu"):
+        here = here[:-len("/spike3/spike_menu")]
+    node = found["game_elves"].get(here + "/game")
     if node is None or not (0 < node["size"] <= 256 << 20):
         return b""
     try:

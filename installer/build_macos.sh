@@ -255,6 +255,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_extract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
@@ -441,6 +442,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_extract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \

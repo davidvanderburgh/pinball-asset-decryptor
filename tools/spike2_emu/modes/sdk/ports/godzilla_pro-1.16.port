@@ -1027,6 +1027,26 @@ site  challenge_extra_ball 0x0042de20 0xe3023290 0xe340307e
 site  extra_ball_award   0x0042e154 0xe92d4070 0xe1a06000
 # the game's own challenges end the ball when they are over: so does a mode that took the pick
 site  challenge_end_ball  0x00373168 0xe30528ea 0xe340207e
+# PAD-2004: the start menu (process 0x5f4b8; Premium/LE 1.16's 0x5f930, the same code 0x478 lower) lists game-mode
+# table indices on its stack at sp+300, the count at sp+64, room for 9; its every-frame point is the one Prolonged
+# Competition's comp_menu_frame uses (the buttons in r5, the cursor in r6). ONE MODE CHALLENGE entry is appended there:
+# King of the Monsters' own index again, its name message the mode's name, its flippers stepping through the modes'
+# own and MODE SELECT's (the game's GamePlayModes table at 0x7a617c: the twelve reads Premium/LE makes of 0x7b2814 read
+# it at the same places).
+site  challenge_menu_frame            0x0005ff60 0xe0833106 0xe51330d4
+value challenge_menu_frame_buttons_reg 5
+value challenge_menu_frame_list_at    300
+value challenge_menu_frame_count_at   64
+value challenge_menu_frame_cap        9
+value challenge_menu_frame_entry      4
+value challenge_menu_frame_cursor_reg 6
+value challenge_menu_frame_left       4
+value challenge_menu_frame_right      2
+value challenge_menu_slot             0
+data  game_play_modes                 0x007a617c
+value game_play_mode_at               8
+value challenge_mode_plain            1
+value challenge_menu_sets_on          1
 
 # ---- PAD-643: a mode's challenge ball launched for the player, and the game's ball-start work that skips a challenge game run in a mode's (portchallenge.py) ----
 site  ball_launch         0x0036efc4 0xe92d4010 0xe30744e4

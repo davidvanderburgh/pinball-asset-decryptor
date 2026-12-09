@@ -15678,8 +15678,11 @@ static unsigned long challenge_ours_ms;   /* PAD-619: when it was taken */
 static char challenge_title[N_CHALLENGE][40];   /* round 2: the name the start menu shows for a taken one ("" = its own) */
 /* round 2: challenges of a mode's own, added to the game's start menu: slot CHALLENGE_OWN + k */
 #define CHALLENGE_OWN 16
-#define N_OWN_CHALLENGE 32       /* PAD-686: Godzilla's MODE CHALLENGE steps through every mode of a pack (13 and more; PAD-1715: 32, a pack and its video modes) */
-static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; char folder[24]; } own_challenge[N_OWN_CHALLENGE];
+#define N_OWN_CHALLENGE 96       /* PAD-686: Godzilla's MODE CHALLENGE steps through every mode of a pack (13 and more; PAD-1715: 32, a pack and its video modes; PAD-2004: and MODE SELECT's stock modes, Venom's 56) */
+/* PAD-2004: `stock` 1 + an index of msel_mode - one of the game's own modes MODE SELECT put on the start menu (by 0) */
+static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; char folder[24]; int stock; } own_challenge[N_OWN_CHALLENGE];
+static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
+static void msel_picked(int k);          /* PAD-2004: a stock mode picked: the game's own start of it as the ball starts */
 static int challenge_launch[N_CHALLENGE];   /* PAD-643: pm_challenge_launch - 0 its start clip, -1 the player, ms */
 static int sty_menu_up(void);            /* PAD-1449 round 2: the start menu's style step has the flippers */
 static volatile int own_pending = -1;    /* the own challenge picked on the start menu, until its ball starts */
@@ -15899,7 +15902,8 @@ int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot))
     if (!pm_challenge_menu() || !on_pick || !words || !*words) return -1;
     challenge_words(name, words);
     for (k = 0; k < N_OWN_CHALLENGE; k++) {
-        if (own_challenge[k].fn && own_challenge[k].by == current && str_eq(own_challenge[k].name, name)) {
+        if (own_challenge[k].fn && !own_challenge[k].stock && own_challenge[k].by == current
+            && str_eq(own_challenge[k].name, name)) {
             own_challenge[k].fn = on_pick;                               /* the same one again: a reload */
             return CHALLENGE_OWN + k;
         }
@@ -15937,7 +15941,7 @@ void pm_challenge_release(unsigned slot)
 {
     if (slot >= CHALLENGE_OWN && slot < CHALLENGE_OWN + N_OWN_CHALLENGE) {
         unsigned k = slot - CHALLENGE_OWN;
-        if (own_challenge[k].fn && own_challenge[k].by == current) {
+        if (own_challenge[k].fn && !own_challenge[k].stock && own_challenge[k].by == current) {
             say("challenge %u (%s): taken out of the game's start menu", slot, own_challenge[k].name);
             own_challenge[k].fn = 0; own_challenge[k].by = 0;
             own_challenge[k].launch = 0; own_challenge[k].folder[0] = 0;   /* PAD-1715 */
@@ -15974,7 +15978,7 @@ static int challenge_veto(pm_reg *r, unsigned n)
     pm_snprintf(key, sizeof key, "challenge_flag_%u", n);
     on = game_flag((unsigned)pm_port_value("challenge_on_flag", 0));
     picked = game_flag((unsigned)pm_port_value(key, 0));
-    if (n == 0 && own_pending >= 0 && challenge_takes(1, on, picked)) {    /* round 2: a challenge of a mode's own */
+    if (n == 0 && own_pending >= 0 && !own_challenge[own_pending].stock && challenge_takes(1, on, picked)) {    /* round 2: a challenge of a mode's own */
         int k = own_pending;
         own_pending = -1;
         if (own_challenge[k].fn) {
@@ -16527,8 +16531,8 @@ static int chg_page_names(char names[][40], int cap)
         const char *name = 0;
         if (s < pm_challenge_slots() && s < N_CHALLENGE && challenge_fn[s] && challenge_by[s])
             name = challenge_title[s][0] ? challenge_title[s] : challenge_by[s]->name;
-        else if (s >= CHALLENGE_OWN && own_challenge[s - CHALLENGE_OWN].fn)
-            name = own_challenge[s - CHALLENGE_OWN].name;
+        else if (s >= CHALLENGE_OWN && own_challenge[s - CHALLENGE_OWN].fn && !own_challenge[s - CHALLENGE_OWN].stock)
+            name = own_challenge[s - CHALLENGE_OWN].name;          /* PAD-2004: a stock mode keeps no champions */
         if (!name || !*name) continue;
         challenge_words(w, name);
         for (i = 0; i < n && !str_eq(names[i], w); i++) ;
@@ -18097,7 +18101,7 @@ static void challenge_menu_built(pm_reg *r)
     }
     if (mine) return;                                      /* PAD-619: an every-frame site - already appended */
     for (k = 0; k < N_OWN_CHALLENGE; k++) {
-        if (!own_challenge[k].fn) continue;
+        if (!own_challenge[k].fn || own_challenge[k].stock) continue;   /* PAD-2004: a list of records has no room */
         if (*count >= cap) {
             if (!challenge_menu_room_said++)
                 say("challenge menu: no room for %s - the game's menu holds %u entries", own_challenge[k].name, cap);
@@ -18445,7 +18449,7 @@ static void challenge_menu_frame(pm_reg *r)
     }
     cursor = (unsigned)r[creg];
     for (k = 0; k < N_OWN_CHALLENGE; k++)
-        if (own_challenge[k].fn) own[n++] = k;
+        if (own_challenge[k].fn && (!own_challenge[k].stock || msel_shows())) own[n++] = k;   /* PAD-2004: Off hides them */
     if (!n || cnt > cap) return;
     frame_ms = pm_ms() | 1ul;
     /* PAD-1715: the folders - only where Start on one can be held back (the game's start wrapped; a `moved` menu has
@@ -18697,6 +18701,11 @@ static void challenge_ball_start(void)
     int on = game_flag((unsigned)pm_port_value("challenge_on_flag", 0)), k = own_pending, took;
     long slot = pm_port_value("challenge_menu_slot", 0);
     unsigned n;
+    if (k >= 0 && own_challenge[k].stock) {   /* PAD-2004: one of the game's own modes - a whole game, its start now */
+        own_pending = -1;
+        msel_picked(k);
+        return;
+    }
     if (on != 1 && k >= 0 && pm_port_value("challenge_menu_sets_on", 0)) on = 1;   /* PAD-619: a menu of no challenge */
     if (on != 1) {
         if (k >= 0) say("challenge %d (%s): the ball started in no challenge game (flag %ld is %d) - not played",
@@ -18746,7 +18755,7 @@ static int challenge_balls_veto(pm_reg *r, unsigned n)
     (void)r; (void)n;
     /* PAD-619: also from the start menu's pick of one of ours to the game's start - Star Wars ELG reads the setting as
      * the game starts, before the ball's start hands the game to the mode */
-    if (!challenge_ours && !(own_pending >= 0 && !pm_in_game())) return 0;
+    if (!challenge_ours && !(own_pending >= 0 && !own_challenge[own_pending].stock && !pm_in_game())) return 0;
     if (!said++) say("challenge game: a mode's - one ball (the balls-per-game getter says 1)");
     return 1;
 }
@@ -32328,8 +32337,11 @@ static int coop_game_now(void)
 
 /* PAD-1443: the gate holds back now - a card with modes always; a co-op card with the row while it is not Off; a co-op
  * card without it while this game is one of ours (a teammate joining mid-game holds the rest of it back) */
+static int msel_insider(void);           /* PAD-2004 (below): -1 not MODE SELECT's say, else 1 hold / 0 not */
 static int insider_holding_now(void)
 {
+    int ms = msel_insider();
+    if (ms >= 0) return ms;
     if (insider_while)
         return insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while);
     if (!insider_per_game) return 1;
@@ -38691,7 +38703,8 @@ static void cr_arm(void)
 #if !PM_A64
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
-static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at; unsigned ticks; } startm;
+/* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
+static struct { int on, pending, waited; char route[8]; unsigned n; unsigned long at, after; unsigned ticks; } startm;
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
 {
@@ -38792,8 +38805,10 @@ static void on_startm_tick(pm_reg *regs)
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
+        startm.after = 0;
     }
     if (!startm.pending) return;
+    if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
         if (!startm.waited) {
             startm.waited = 1;
@@ -38813,20 +38828,187 @@ static void on_startm_tick(pm_reg *regs)
         say("start a mode: %s not started - %s", startm_name(startm.route, startm.n, nm, sizeof nm), why);
 }
 
+/* the game's tick hooked for the starts: 1 it is */
+static int startm_hook(void)
+{
+    if (startm.on) return 1;
+    if (!hook(fn("tick"), on_startm_tick)) {
+        say("start a mode: off - the game's tick could not be hooked");
+        return 0;
+    }
+    startm.on = 1;
+    return 1;
+}
+
 static void startm_arm(void)
 {
     char b[8];
     if (startm.on || pm_read_file("/dump/startmode.on", b, sizeof b) < 0) return;
     unlink("/dump/startmode.go");                 /* a request an earlier run of the game left */
-    if (!hook(fn("tick"), on_startm_tick)) {
-        say("start a mode: off - the game's tick could not be hooked");
+    if (startm_hook()) say("start a mode: armed (startmode.on) - the Emulate tab can start the game's own modes");
+}
+
+/* PAD-2004: a start the runtime asks for itself (MODE SELECT's pick), `after` ms from now */
+static void startm_queue(const char *route, unsigned n, unsigned long after)
+{
+    unsigned i;
+    for (i = 0; route[i] && i < sizeof startm.route - 1; i++) startm.route[i] = route[i];
+    startm.route[i] = 0;
+    startm.n = n;
+    startm.pending = 1;
+    startm.waited = 0;
+    startm.at = pm_ms();
+    startm.after = after;
+}
+
+/* ---- PAD-2004: MODE SELECT - any of the game's own modes from the start menu -------------------------------------
+ * DoomWalrus666: "select any game mode from the main start menu and start it immediately (like the Emulator feature) so
+ * I can test replacement video, audio and other assets on real machine hardware", with a service menu row to turn it
+ * on and off, and Insider Connected not active while it is on. Ticked on the Service menu tab, the game's own service
+ * menu gets MODE SELECT (menu_settings.MODE_SELECT, mode_select.py): 0 Off, 1 On, On to start with, and the Write puts
+ * modeselect.cfg beside the runtime (cfg_text):
+ *   row <the row's value>          an address, or MSET_BASE + 4k on the shared rows
+ *   only                           the card carries no modes and no co-op
+ *   mode <route> <n> <TAB> <name>  one of the game's own modes (game_mode_start.modes: PAD-1988's routes)
+ * Each mode is a step of the start menu's MODE CHALLENGE entry (the frame menus, challenge_menu_frame: one entry steps
+ * through any number), shown while the row is not Off. Picked, the game plays a whole Standard game - not a one-ball
+ * challenge game - and as its ball starts the game's OWN start of the mode is called (startm_call, as the Emulate
+ * tab's Start a mode). While the row is On the Insider gate holds back (the game's scores, events and achievements stay
+ * on the machine): on a card with modes it always does; on a card of MODE SELECT alone, Off is the game's own again.
+ * A list of records (the Bond generation's menus, 3 to 14 entries) has no room for them: not there. */
+#define N_MSEL 96
+#define MSEL_AFTER_MS 2000u
+#if PM_A64
+static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
+#else
+static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
+#endif
+static struct { int armed, only, n; pm_addr at; } msel;
+static struct { char route[8]; unsigned n; } msel_mode[N_MSEL];
+
+/* the row's value says the modes show (tests lift it verbatim): no row is On */
+static int msel_on_in(int has_row, unsigned value)
+{
+    return !has_row || value != 0u;
+}
+
+static int msel_shows(void)
+{
+    return msel.armed && msel_on_in(msel.at != 0, msel.at ? *(volatile const unsigned *)(unsigned long)msel.at : 0u);
+}
+
+/* the Insider gate's say (tests lift it verbatim): -1 none (not armed, or Off on a card with modes - the card's own
+ * gate decides), 1 hold back (On), 0 the game's own (Off on a card of MODE SELECT alone) */
+static int msel_insider_in(int armed, int only, int on)
+{
+    if (!armed) return -1;
+    if (on) return 1;
+    return only ? 0 : -1;
+}
+
+static int msel_insider(void)
+{
+    return msel_insider_in(msel.armed, msel.only, msel_shows());
+}
+
+static int msel_take(unsigned slot)              /* never called: a stock pick goes to msel_picked */
+{
+    (void)slot;
+    return 0;
+}
+
+static void msel_picked(int k)
+{
+    unsigned i = (unsigned)own_challenge[k].stock - 1u;
+    if (i >= (unsigned)msel.n) return;
+    if (!startm_hook()) return;
+    startm_queue(msel_mode[i].route, msel_mode[i].n, MSEL_AFTER_MS);
+    say("mode select: %s picked on the start menu - the game's own start of it as the ball starts (%s %u)",
+        own_challenge[k].name, msel_mode[i].route, msel_mode[i].n);
+}
+
+/* one `mode` line's route, number and name (tests lift it verbatim): 1 understood */
+static int msel_line(const char *p, char *route, unsigned rcap, unsigned *n, const char **name)
+{
+    unsigned i = 0;
+    unsigned long v = 0;
+    while (*p == ' ' || *p == '\t') p++;
+    while (*p && *p != ' ' && *p != '\t' && i + 1 < rcap) route[i++] = *p++;
+    route[i] = 0;
+    if (!i || (*p != ' ' && *p != '\t')) return 0;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p < '0' || *p > '9') return 0;
+    while (*p >= '0' && *p <= '9') v = v * 10u + (unsigned)(*p++ - '0');
+    while (*p == ' ' || *p == '\t') p++;
+    *n = (unsigned)v;
+    *name = p;
+    return *p != 0;
+}
+
+static void msel_arm(void)
+{
+    static char raw[8192];
+    const char *p, *name;
+    char route[8];
+    long n = -1, i, start = 0;
+    unsigned k, num, slots = 0;
+    int ok, j;
+    for (k = 0; k < sizeof MSEL_CFGS / sizeof MSEL_CFGS[0] && n < 0; k++)
+        n = pm_read_file(MSEL_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    msel.at = 0;
+    msel.n = 0;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            raw[i] = 0;
+            p = raw + start;
+            if (str_starts(p, "row ") || str_starts(p, "row\t")) {
+                p += 4;
+                msel.at = (pm_addr)number(&p, &ok);
+                msel.at = ok && msel.at ? setting_addr(msel.at) : 0;
+            } else if (str_eq(p, "only")) {
+                msel.only = 1;
+            } else if ((str_starts(p, "mode ") || str_starts(p, "mode\t")) && msel.n < N_MSEL
+                       && msel_line(p + 5, route, sizeof route, &num, &name)) {
+                str_copy(msel_mode[msel.n].route, sizeof msel_mode[msel.n].route, route, sizeof route);
+                msel_mode[msel.n].n = num;
+                for (j = 0; j < N_OWN_CHALLENGE && own_challenge[j].fn; j++) ;
+                if (j < N_OWN_CHALLENGE) {
+                    own_challenge[j].fn = msel_take;
+                    own_challenge[j].by = 0;
+                    challenge_words(own_challenge[j].name, name);
+                    own_challenge[j].launch = 0;
+                    str_copy(own_challenge[j].folder, sizeof own_challenge[j].folder, "GAME MODES", 11);
+                    own_challenge[j].stock = msel.n + 1;
+                    slots++;
+                }
+                msel.n++;
+            }
+            start = i + 1;
+        }
+    if (msel.at && !maps_has(msel.at, sizeof(unsigned), MAP_R)) {
+        say("mode select: the MODE SELECT row's word 0x%08" PMA " is not mapped - no row (the modes show)", msel.at);
+        msel.at = 0;
+    }
+    if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
+        for (j = 0; j < N_OWN_CHALLENGE; j++)
+            if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
+        say("mode select: off - this game's start menu %s", site("challenge_menu_frame")
+            ? "could not be hooked" : "is a short list with no room for the game's modes");
         return;
     }
-    startm.on = 1;
-    say("start a mode: armed (startmode.on) - the Emulate tab can start the game's own modes");
+    msel.armed = 1;
+    say("mode select: armed - %u of the game's own modes on the start menu's MODE CHALLENGE entry%s; MODE SELECT "
+        "%s%s", slots, slots < (unsigned)msel.n ? " (the rest had no room)" : "",
+        msel.at ? "row found, read each time the menu shows" : "has no row: always on",
+        msel.only ? "; Insider Connected held back only while it is On" : "");
 }
 #else
 static void startm_arm(void) {}
+static int msel_shows(void) { return 0; }
+static void msel_picked(int k) { (void)k; }
+static int msel_insider(void) { return -1; }
+static void msel_arm(void) {}
 #endif
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
@@ -39063,6 +39245,7 @@ static void pad_mode_start(void)
     shownum_arm();                                  /* PAD-1476: and any of them by the game's own number */
     wizards_arm();                                  /* PAD-436: the game's own mini-wizards */
     challenges_arm();                               /* PAD-615: the game's Challenge list */
+    msel_arm();                                     /* PAD-2004: MODE SELECT's stock modes on it (after challenges_arm) */
     attract_arm();                                  /* PAD-782: the owner's attract items */
     coop_arm();                                     /* PAD-1017: co-op play */
     sg_arm();                                       /* PAD-1656: after co-op's wrap of the add a player */

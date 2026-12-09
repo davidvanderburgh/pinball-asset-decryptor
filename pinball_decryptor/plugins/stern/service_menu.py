@@ -94,6 +94,8 @@ def wanted(project, honour_off=True):
         jobs.append(E._OnlineCoopMenu(log))
     if HISTORY_KEY in on_keys(project):                 # PAD-1790: GAME HISTORY
         jobs.append(E._GameHistoryMenu(log))
+    if MSEL_KEY in on_keys(project):                    # PAD-2004: MODE SELECT
+        jobs.append(E._ModeSelectMenu(log))
     # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION - ticked, set up
     jobs += E._extra_row_jobs(project, log)
     if honour_off:
@@ -110,7 +112,7 @@ def wanted(project, honour_off=True):
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
                 "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
-                "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "coop_awards", "coop_pick_time",
+                "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "mode_select", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
 
@@ -223,6 +225,8 @@ TIMER_KEY = "boot_timer"
 ONLINE_KEY = "online_coop"
 #: PAD-1790: GAME HISTORY (:mod:`.game_history`), ticked here only: it needs nothing in the project
 HISTORY_KEY = "game_history"
+#: PAD-2004: MODE SELECT (:mod:`.mode_select`), ticked here only: it needs nothing in the project (Spike 2)
+MSEL_KEY = "mode_select"
 #: every row the "on" list can hold
 #: Simon (2026-12-02, with Nathan Hestley: "Alternative modes row is unnecessary"): MODES AVAILABLE, DEFAULT STYLE and
 #: STYLE SELECTION, each ticked on its own (coop_play.ALT_KEYS), no ALTERNATIVE MODES row
@@ -231,7 +235,7 @@ ALT_SUB_KEYS = ("alt_avail", "alt_style", "alt_pick")
 EXTRA_KEYS = ("coop_awards", "coop_pick_time", "prolonged_comp")
 #: PAD-1909: MODE 1 LOUDNESS .. MODE 8 LOUDNESS, each ticked here on its own (:mod:`.music_gain`)
 GAIN_KEYS = MS.MUSIC_GAINS
-TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
+TICK_KEYS = (OFF_KEYS + (FLIP_KEY, SHOW_KEY, TIMER_KEY, ONLINE_KEY, HISTORY_KEY, MSEL_KEY) + ALT_SUB_KEYS + EXTRA_KEYS
              + GAIN_KEYS)
 #: the rows that need nothing in the project (the boot menu's)
 BOOT_KEYS = (FLIP_KEY, SHOW_KEY, TIMER_KEY)
@@ -282,7 +286,7 @@ DEFAULT_FOLDERS = (
                                                                                          "coop_awards")))),
     ("Accessibility", ("colour_blind", "spoken_scores"), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
-    ("Extras", ("video_modes", "game_history"), ()),
+    ("Extras", ("video_modes", "game_history", "mode_select"), ()),
 )
 
 

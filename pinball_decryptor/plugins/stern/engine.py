@@ -10565,6 +10565,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
+        # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
+        msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
+                     else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
@@ -10575,7 +10578,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           *gain_menus,
                                                                           hand_menu, cvd_menu, spk_menu, saved_menu,
                                                                           video_menu, flip_menu, show_menu,
-                                                                          timer_menu, hist_menu)
+                                                                          timer_menu, hist_menu, msel_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -10594,7 +10597,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -10610,6 +10613,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
+        msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
                 or menu_job is not None or wifi_menu):
             if progress:
@@ -10655,6 +10659,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if hist_menu is not None and hist_menu.ok:
                 # PAD-1790: GAME HISTORY's value word, for the runtime
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
+            if msel_menu is not None and msel_menu.ok:
+                # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
+                msel_cfg = _mode_select_cfg(msel_menu, grow_work)
             if saved_menu is not None and saved_menu.ok:
                 # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
                 saved_setting = saved_menu.setting.live
@@ -10987,7 +10994,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on or _cabs_on
-                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg)):
+                         or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg
+                         or msel_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
             raise RuntimeError(
@@ -10999,7 +11007,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg):
+                or flip_cfg or hist_cfg or msel_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -11025,7 +11033,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -11120,7 +11128,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
                     video_setting=video_setting,                       # PAD-1668: VIDEO MODES
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -11132,6 +11140,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
+                if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
+                    msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on))
+                mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
                 # on in the rewritten scene: in-place ones were in the bytes it was built from,
@@ -13679,6 +13690,35 @@ class _OnlineCoopMenu(_MusicModeMenu):
                  "set, with no switch." % self.why, "warning")
 
 
+class _ModeSelectMenu(_MusicModeMenu):
+    """PAD-2004: MODE SELECT Off / On in the game's own service menu (:mod:`.mode_select`), ticked on the Service menu
+    tab. On, the start menu's MODE CHALLENGE entry steps through the game's own modes and the picked one starts as the
+    ball does; scores stay off Insider Connected. On by default."""
+
+    KEY = "mode_select"
+
+    def __init__(self, log):
+        from . import mode_select as _MSel
+        super().__init__(_MSel.MENU_VALUES, _MSel.MENU_NAMES, log)
+
+    def wanted(self):
+        from . import mode_select as _MSel
+        return self.KEY, self.count, self.names, {"default": _MSel.MENU_DEFAULT, "help_text": _MSel.MENU_HELP}
+
+    def done(self):
+        self.ok = True
+        self.log("Mode select: MODE SELECT is in the operator menu (%s), On by default. On: the start menu can begin "
+                 "any of the game's modes, and scores are not sent to Insider Connected. Off: the start menu is the "
+                 "game's own." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Mode select: MODE SELECT could not be added to the operator menu (%s), so the card has no mode "
+                 "select." % self.why, "warning")
+
+
 class _GameHistoryMenu(_MusicModeMenu):
     """PAD-1790: GAME HISTORY Off / On / Clear in the game's own service menu (:mod:`.game_history`), ticked on the
     Service menu tab. Off, the machine records no more games; Clear deletes the ones it has and stops. On to start
@@ -13940,6 +13980,36 @@ def _shared_settings_cfg(menu_job, work, log):
         "SETTINGS picks one and the row under it shows its value (%s). The card keeps each one's value."
         % (", ".join(_MSet.SETTINGS[j.KEY][1] for j in shared),
            shared[0].setting.where.rsplit(",", 1)[0]), "info")
+    return path
+
+
+def _mode_select_cfg(menu, work, port=None, only=False):
+    """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
+    and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op)."""
+    from . import mode_select as _MSel
+    from . import game_mode_start as _GMS
+    modes = []
+    if port:
+        try:
+            with open(_lp(port), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            text = ""
+        modes = _GMS.modes(text)
+        if not _MSel.menu_fits(text):
+            menu.log("Mode select: this game's start menu is a short list with no room for the game's modes, so MODE "
+                     "SELECT does nothing on this card yet. It works on Godzilla, Avengers: Infinity Quest and Foo "
+                     "Fighters.", "warning")
+        elif not modes:
+            menu.log("Mode select: this game's build has no modes PAD can start, so MODE SELECT adds nothing to the "
+                     "start menu.", "warning")
+        else:
+            menu.log("Mode select: %d of the game's modes are on the start menu's MODE CHALLENGE entry." % len(modes),
+                     "info")
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _MSel.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only))
     return path
 
 

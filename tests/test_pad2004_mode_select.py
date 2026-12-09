@@ -1,0 +1,182 @@
+"""PAD-2004: MODE SELECT - a service menu row that puts the game's own modes on the start menu, for testing a card's
+videos and sounds on the machine (DoomWalrus666: "select any game mode from the main start menu and have it start
+immediately", with a row to turn it on and off and Insider Connected not active while it is on)."""
+import importlib.util
+import inspect
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SDK = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+RUNTIME = os.path.join(SDK, "pad_mode_runtime.c")
+PORTS = os.path.join(SDK, "ports")
+CC = shutil.which("gcc") or shutil.which("cc")
+needs_cc = pytest.mark.skipif(not CC or os.name == "nt", reason="needs a C compiler (WSL or Linux)")
+
+
+def _rt():
+    with open(RUNTIME, encoding="utf-8") as f:
+        return f.read()
+
+
+def _port(name):
+    with open(os.path.join(PORTS, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _lift(src, signature):
+    i = src.index(signature)
+    while src.find(";", i) < src.find("{", i):
+        i = src.index(signature, i + 1)
+    depth = 0
+    for k in range(src.index("{", i), len(src)):
+        depth += {"{": 1, "}": -1}.get(src[k], 0)
+        if depth == 0:
+            return src[i:k + 1]
+    raise AssertionError("unbalanced braces after " + signature)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    from pinball_decryptor.core import staged_changes
+    side = {}
+    monkeypatch.setattr(staged_changes, "load", lambda p: dict(side))
+    monkeypatch.setattr(staged_changes, "save", lambda p, d: (side.clear(), side.update(d)))
+    return str(tmp_path), side
+
+
+def test_the_values_and_help():
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import menu_settings as MS
+    assert MSel.MENU_NAMES == ("Off", "On") and MSel.MENU_DEFAULT == 2             # counted from 1: On
+    assert len(MSel.MENU_HELP) <= 63                                              # the machine's help line
+    assert MS.SETTINGS[MS.MODE_SELECT][1:] == ("MODE SELECT", "Mode Select", 16)
+    assert "On by default" in MSel.WHERE and "Insider Connected" in MSel.WHERE
+    assert "as the rows" not in MSel.WHERE and "see the" not in MSel.WHERE.lower()
+
+
+def test_unticked_to_start_and_wanted_once_ticked(project):
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    path, _side = project
+    assert SM.MSEL_KEY == MSel.KEY and SM.MSEL_KEY in SM.TICK_KEYS and SM.MSEL_KEY not in SM.OFF_KEYS
+    assert SM.MSEL_KEY not in SM.on_keys(path)
+    assert not [w for w in SM.wanted(path) if w[0] == MSel.KEY]
+    SM.save(path, {"on": [MSel.KEY]})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.KEY]
+    assert got == [(MSel.KEY, 2, ["Off", "On"], {"default": 2, "help_text": MSel.MENU_HELP})]
+    assert MSel.KEY in SM.ENGINE_ORDER
+
+
+def test_the_cfg_lists_the_games_own_modes(tmp_path):
+    from pinball_decryptor.plugins.stern import engine as E
+
+    class _S:
+        live, default, where = 0x00a1b2c4, 2, "a row of its own"
+    said = []
+    job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
+    job.setting = _S()
+    job.done()
+    assert job.ok and "On by default" in said[0]
+    port = os.path.join(PORTS, "godzilla_pro-1.16.port")
+    path = E._mode_select_cfg(job, str(tmp_path), port, only=True)
+    assert os.path.basename(path) == "modeselect.cfg"
+    lines = open(path, encoding="utf-8").read().splitlines()
+    assert lines[:2] == ["row\t0x00a1b2c4", "only"]
+    modes = [ln for ln in lines if ln.startswith("mode\t")]
+    assert len(modes) >= 20 and "mode\trule 12\tBattle vs Ebirah" in modes
+    assert all(re.match(r"mode\t(rule|wizard|go|block) \d+\t\S", ln) for ln in modes)
+    assert "Mode select: %d of the game's modes" % len(modes) in said[-1]
+    # a short-list start menu (a Bond-era record menu) has no room yet: said, and nothing listed for nothing
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    short = next(n for n in sorted(os.listdir(PORTS)) if n.endswith(".port") and not MSel.menu_fits(_port(n)))
+    said.clear()
+    E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, short))
+    assert "no room" in said[-1]
+
+
+def test_the_write_and_the_installers_carry_the_file():
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    src = inspect.getsource(E)
+    assert "mode_plan.modeselect_file = msel_cfg" in src
+    assert "only=not (_modes_on or _coop_on)" in src
+    assert 'modeselect_file: str = ""' in inspect.getsource(MW)
+    path = os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py")
+    spec = importlib.util.spec_from_file_location("mode_install_msel", path)
+    mi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mi)
+    assert ("modeselect.cfg", 0o100644) in mi.EXTRA_FILES and "modeselect.cfg" in mi.STANDALONE_FILES
+    modes = os.path.join(ROOT, "tools", "spike2_emu", "modes")
+    tryit = open(os.path.join(modes, "tryit.sh"), encoding="utf-8").read()
+    assert 'put "$S/modeselect.cfg" "$DUMP/modeselect.cfg"' in tryit and tryit.count('"$DUMP"/modeselect.cfg') == 2
+    cm = open(os.path.join(modes, "cardmodes.sh"), encoding="utf-8").read()
+    assert cm.count('"$DUMP/modeselect.cfg"') == 1 and cm.count('"$DUMP"/modeselect.cfg') == 1
+    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then' in cm
+
+
+def test_the_service_menu_tab_offers_it():
+    from pinball_decryptor.webui.tabs import svcmenu
+    names = dict((k, n) for k, n, _w in svcmenu.SETTINGS)
+    assert names["mode_select"] == "Mode Select"
+    assert "key in (SM.HISTORY_KEY, SM.MSEL_KEY)" in inspect.getsource(svcmenu.ServiceMenuTab)
+
+
+def test_the_godzilla_pro_start_menu_is_ported_like_the_le():
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    pro, le = _port("godzilla_pro-1.16.port"), _port("godzilla_le-1.16.port")
+    assert MSel.menu_fits(pro) and MSel.menu_fits(le)
+
+    def values(text):
+        out = {}
+        for line in text.splitlines():
+            w = line.split()
+            if len(w) >= 3 and w[0] == "value" and (w[1].startswith("challenge_menu") or w[1] in (
+                    "game_play_mode_at", "challenge_mode_plain")):
+                out[w[1]] = w[2]
+        return out
+    assert values(pro) == values(le)
+    assert re.search(r"^site\s+challenge_menu_frame\s+0x0005ff60\b", pro, re.M)
+
+
+def test_the_runtime_puts_the_modes_on_the_entry():
+    src = _rt()
+    assert re.search(r"#define N_OWN_CHALLENGE 96\b", src)
+    assert '"/usr/local/padmode/modeselect.cfg"' in src and '"/dump/modeselect.cfg"' in src
+    assert re.search(r"challenges_arm\(\);[^\n]*\n\s*msel_arm\(\);", src)
+    start = _lift(src, "static void challenge_ball_start(")
+    assert re.search(r"own_challenge\[k\]\.stock\) \{[^}]*own_pending = -1;\s*msel_picked\(k\);\s*return;", start)
+    hold = _lift(src, "static int insider_holding_now(")
+    assert hold.index("msel_insider()") < hold.index("return", hold.index("msel_insider()") + 40)
+    picked = _lift(src, "static void msel_picked(")
+    assert "startm_queue(" in picked and "MSEL_AFTER_MS" in picked
+
+
+@needs_cc
+def test_the_row_the_insider_gate_and_a_mode_line(tmp_path):
+    src = _rt()
+    code = "#include <stdio.h>\n#include <string.h>\n" + "\n".join(_lift(src, s) for s in (
+        "static int msel_on_in(", "static int msel_insider_in(", "static int msel_line(")) + r"""
+int main(void)
+{
+    char r[8]; unsigned n = 0; const char *name = 0; int ok;
+    printf("on %d %d %d\n", msel_on_in(0, 0), msel_on_in(1, 0), msel_on_in(1, 1));
+    printf("ins %d %d %d %d %d\n", msel_insider_in(0, 0, 1), msel_insider_in(1, 0, 1), msel_insider_in(1, 1, 1),
+           msel_insider_in(1, 1, 0), msel_insider_in(1, 0, 0));
+    ok = msel_line("rule 12\tBattle vs Ebirah", r, sizeof r, &n, &name);
+    printf("line %d %s %u [%s]\n", ok, r, n, name);
+    printf("bad %d %d\n", msel_line("rule x\tFoo", r, sizeof r, &n, &name), msel_line("rule 3", r, sizeof r, &n, &name));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out[0] == "on 1 0 1"                      # no row: On; a row: its value
+    assert out[1] == "ins -1 1 1 0 -1"               # On holds back; Off alone: the game's own; Off with modes: the card's
+    assert out[2] == "line 1 rule 12 [Battle vs Ebirah]"
+    assert out[3] == "bad 0 0"

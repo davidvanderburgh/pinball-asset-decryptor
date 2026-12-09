@@ -1,0 +1,165 @@
+"""PAD-2004 emulator proof: MODE SELECT puts the game's own modes on Godzilla Pro 1.16's start menu, and a pick starts.
+
+    python scripts/proof_pad2004_rig.py <out> --slot N [--step-to "Battle vs Ebirah"]
+
+PAD-1668's project (scripts/pad1668_project.py: a blocks mode and a video mode) against the stock Godzilla Pro 1.16
+card, with MODE SELECT ticked on the Service menu tab, through the app's Try it (Write's own code), served headless
+from this tree on rig slot N (muted, hidden). In attract: coins, both flippers held 3.5 s (the start menu), then the
+right flipper steps until MODE CHALLENGE shows one of the game's own modes (the first, or --step-to's), and Start.
+mode.log must say MODE SELECT armed, the pick, and the game's own start of that mode in the game it began.
+
+Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started).
+"""
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import proof_pad1668_rig as P  # noqa: E402
+
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
+    '    modelog) cat',
+    '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
+    '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
+REPO, say = P.REPO, P.say
+CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw"
+VER, LABEL = "1.16", "Godzilla Pro 1.16"
+PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_pro-1.16.port")
+
+
+def main():
+    out = os.path.abspath(sys.argv[1])
+    slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
+    want = sys.argv[sys.argv.index("--step-to") + 1] if "--step-to" in sys.argv else ""
+    if slot not in ("1", "2", "3", "4", "5"):
+        print("refused: --slot must be a rig slot of 1 to 5 taken for PAD-2004, not %r" % slot)
+        return 2
+    os.makedirs(out, exist_ok=True)
+    sys.path.insert(0, REPO)
+    from pinball_decryptor.plugins.stern import game_mode_start as GMS, service_menu as SM
+    with open(PORT, encoding="utf-8") as f:
+        stock = [" ".join(m["label"].split())[:39] for m in GMS.modes(f.read())]
+    result = {"card": LABEL, "stock_modes": len(stock)}
+    rig = P.Rig(slot, out)
+    scratch = P.rig_scratch.make("pad2004rig-")
+    project = os.path.join(scratch, "%s Extract" % LABEL)
+    os.makedirs(os.path.join(project, "modes"))
+    P.PROJ.make(project, "Right scoop", media=False)
+    from pinball_decryptor.plugins.stern import block_modes as BM, video_mode_build as VMB
+    BM.save(project, P.PROJ.BLOCKS, BM.load(project, P.PROJ.BLOCKS))
+    VMB.refresh(project, log=say)
+    with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
+        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
+    SM.save(project, {"on": ["mode_select"]})
+    result["ticked"] = SM.MSEL_KEY in SM.on_keys(project)
+    with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
+        codes = json.load(f).get("preview_codes", [])
+    launcher = os.path.join(scratch, "launch2004.py")
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(P.LAUNCHER % REPO)
+    settings = os.path.join(scratch, "settings.json")
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes,
+                   "emulate_card": CARD, "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
+    cfgdir = os.path.join(scratch, "cfg", "pinball_decryptor")
+    os.makedirs(cfgdir, exist_ok=True)
+    with open(os.path.join(cfgdir, "audio_ctl.json"), "w", encoding="utf-8") as f:
+        json.dump({"gain": 0.0, "muted": True}, f)
+    import site
+    tmp = os.path.join(scratch, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
+           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2004",
+           "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
+    proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
+    say("server", url.split("?")[0], "scratch", scratch)
+    rc, keep = 1, []
+    api = state = None
+    try:
+        api, state = P.webui_shot.api, P.webui_shot.state
+        api(url, "ui.pick_manufacturer", "stern")
+        api(url, "ui.select_tab", "modes")
+        time.sleep(3)
+        say("rig before:", rig("ps").strip() or "(nothing running)")
+        api(url, "modes.tryit")
+        t0, last, ts = time.time(), None, {}
+        while time.time() - t0 < 3600:
+            ts = (state(url).get("modes", {}) or {}).get("tryit") or {}
+            now = (ts.get("state"), (ts.get("reason") or "")[:300])
+            if now != last:
+                say("%5ds tryit %s" % (time.time() - t0, now))
+                last = now
+            if ts.get("state") in ("live", "ended", "failed"):
+                break
+            time.sleep(10)
+        result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
+        if (ts.get("state") or "") != "live":
+            return 2
+        ln, _m = P.wait_line(rig, r"mode select: (armed|off)", 300, keep)
+        result["armed"] = ln
+        say("armed:", ln)
+        if not ln or "armed" not in ln:
+            return 1
+        time.sleep(60)                                       # into attract
+        rig.shot("1_attract.png")
+        for _ in range(3):
+            say("coin", rig("coin").strip()[-80:])
+        time.sleep(3)
+        rig("both", 3500)                                    # both flippers held: the start menu
+        time.sleep(2)
+        rig.shot("2_menu.png")
+        shown, target = None, None
+        for k in range(60):
+            rig("press", 60, 150)
+            time.sleep(1.2)
+            for ln2 in rig.new_lines():
+                keep.append(ln2)
+                m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
+                if m:
+                    shown = m.group(1)
+                    say("step %d: %s" % (k + 1, ln2.strip()[-140:]))
+            if shown and (shown.upper() == want.upper() if want else shown.upper() in {x.upper() for x in stock}):
+                target = shown
+                break
+        result["shown"] = target
+        rig.shot("3_picked.png")
+        if not target:
+            say("no stock mode came up on MODE CHALLENGE")
+            return 1
+        rig("press", 36, 200)                                # Start: the game begins from the menu
+        ln, _m = P.wait_line(rig, r"mode select: .+ picked on the start menu", 120, keep)
+        result["picked"] = ln
+        say("picked:", ln)
+        ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
+        result["started"] = ln
+        say("started:", ln)
+        time.sleep(4)
+        rig.shot("4_started.png")
+        rc = 0 if ln and " started (" in ln and target.upper() in ln.upper() else 1
+        return rc
+    finally:
+        log = rig("modelog")
+        with open(os.path.join(out, "mode.log"), "w", encoding="utf-8") as f:
+            f.write(log)
+        result["insider"] = [x for x in log.splitlines() if re.search(r"insider|Insider", x)][:12]
+        result["menu"] = [x for x in log.splitlines() if "challenge menu:" in x][:8]
+        with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=1, default=str)
+        try:
+            api(url, "ui.select_tab", "emulate")
+            st = state(url).get("emulate", {})
+            if st.get("up") or st.get("running"):
+                api(url, "emulate.toggle")
+                time.sleep(20)
+        except Exception as e:                        # noqa: BLE001
+            print("stop:", e, flush=True)
+        proc.terminate()
+        say("rig after:", rig("ps").strip() or "(nothing running)")
+        say("DONE rc=%s" % rc)
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

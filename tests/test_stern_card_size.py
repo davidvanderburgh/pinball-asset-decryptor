@@ -157,7 +157,8 @@ def test_requested_reads_the_build_option(monkeypatch):
     monkeypatch.delenv(cs.ENV, raising=False)
     assert cs.requested() is None
     for v, want in (("16G", "16G"), ("32g", "32G"), (" 16G ", "16G"),
-                    ("8G", None), ("64G", None), ("", None), ("yes", None)):
+                    ("8G", None), ("64G", "64G"), ("128G", None), ("", None),
+                    ("yes", None)):
         monkeypatch.setenv(cs.ENV, v)
         assert cs.requested() == want
 

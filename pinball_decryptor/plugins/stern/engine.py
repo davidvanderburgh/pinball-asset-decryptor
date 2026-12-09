@@ -8452,8 +8452,10 @@ class _SpaceCheck:
             items.append((card.growth(self.img_rel, bank_bytes) * bs,
                           "the sound bank with the longer sounds"))
         fits = cs.smallest_fit(need * bs, card.room, above=card.current)
+        # (LAYOUT_SIZES: a card built for 64 GB, card_size.BIG, has room
+        # at a size Stern doesn't ship)
         bigger = [c for c in card.room if card.current is None
-                  or cs.CARD_SIZES[c] > cs.CARD_SIZES.get(card.current, 0)]
+                  or cs.LAYOUT_SIZES[c] > cs.LAYOUT_SIZES.get(card.current, 0)]
         largest = bigger[-1] if bigger and not fits else None
         self.done = True
         raise cs.WontFit(

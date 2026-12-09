@@ -116,11 +116,22 @@ CARD_SIZES = collections.OrderedDict([
 #: :func:`smallest_fit`): only a user who picks it gets it.
 SMALL = "16S"
 SMALL_CUT = 5 * 32768 * 8           # five 128 MiB block groups, in sectors
+#: A card for a 64 GB SD card.  Simon (2026-12-09): "HOW do we test a larger
+#: than 32Gb raw image on spike 2?" - one game whose files need more than
+#: Stern's 32 GB card holds (mostly video).  Stern ships no 64 GB class, so
+#: this is Stern's 32 GB layout with the games partition longer by a whole
+#: 32 GB image: twice the 32 GB image, 60.7 GB, well under any 64 GB SD card
+#: (they hold 62-64 GB).  Grown the way the 16 GB and 32 GB classes are (the
+#: extended partition moved to the end, resize2fs).  Like :data:`SMALL` it
+#: is never suggested (:func:`offered`, :func:`smallest_fit`): only a user
+#: who picks it gets it.
+BIG = "64G"
 #: Every layout a card this app builds can have, smallest first: Stern's
-#: three classes and :data:`SMALL`.
+#: three classes, :data:`SMALL` and :data:`BIG`.
 LAYOUT_SIZES = collections.OrderedDict(sorted(
     list(CARD_SIZES.items())
-    + [(SMALL, CARD_SIZES["16G"] - SMALL_CUT * SECTOR)],
+    + [(SMALL, CARD_SIZES["16G"] - SMALL_CUT * SECTOR),
+       (BIG, 2 * CARD_SIZES["32G"])],
     key=lambda kv: kv[1]))
 #: The build option, set by the Write tab (webui/tabs/write.py) like the other
 #: Stern build options: unset means "the original's size", which is what every
@@ -217,7 +228,7 @@ Layout = collections.namedtuple(
 
 def requested():
     """The card size the build was asked for (``"16S"`` / ``"16G"`` /
-    ``"32G"``), or ``None`` for the original's own size."""
+    ``"32G"`` / ``"64G"``), or ``None`` for the original's own size."""
     v = (os.environ.get(ENV) or "").strip().upper()
     return v if v in LAYOUT_SIZES and v != "8G" else None
 
@@ -1486,7 +1497,7 @@ def _zero_range(f, off, n):
 
 def expand_image(path, target, log=None, cancel=None, epoch=None):
     """Grow the card image at *path* IN PLACE to Stern's *target* class
-    (``"16G"`` / ``"32G"``).  Returns True when it grew, False when it was
+    (``"16G"`` / ``"32G"``), or :data:`BIG`.  Returns True when it grew, False when it was
     that size or bigger already.  Raises :class:`CardSizeError` (and
     :class:`Cancelled` when *cancel* says so); a failure before the partition
     table is rewritten leaves the card as it was.  *epoch*: see

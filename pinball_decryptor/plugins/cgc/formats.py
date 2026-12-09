@@ -3,9 +3,9 @@
 Detection is filename-based: reading P3 to peek at the package.dat
 version string takes ~20 s per probe (3 GB dd) and the picker pings
 every plugin on every browse.  CGC's installer images have always
-shipped with the convention ``<Game><version>Installer.img`` (e.g.
-``MedievalMadness300Installer.img``), so the hints in :mod:`.games`
-are reliable.
+shipped with the game's name in the filename, either run together
+(``MedievalMadness300Installer.img``) or spaced (``Pulp Fiction
+v1.0.4.img``); the match ignores case, spaces and punctuation.
 """
 
 import os
@@ -34,12 +34,24 @@ def detect_game(img_path):
     """Return the game key for a CGC installer `.img`, or None."""
     if not is_img_file(img_path):
         return None
-    name = os.path.basename(img_path).lower()
+    name = _squash(os.path.basename(img_path))
     for key, info in GAME_DB.items():
         for hint in info["filename_hints"]:
-            if hint in name:
+            if _squash(hint) in name:
                 return key
     return None
+
+
+def _squash(text):
+    """Lower-case ``text`` and drop everything but letters and digits.
+
+    CGC's own downloads are not consistent about spacing: the 1.0.2
+    installer was ``PulpFiction102Installer.img`` but 1.0.4 ships as
+    ``Pulp Fiction v1.0.4.img`` (PAD-2011).  Squashing both the filename
+    and the hint means ``Pulp Fiction``, ``Pulp_Fiction``, ``pulp-fiction``
+    and ``PulpFiction`` all match the one hint.
+    """
+    return "".join(ch for ch in text.lower() if ch.isalnum())
 
 
 # ---------------------------------------------------------------------------

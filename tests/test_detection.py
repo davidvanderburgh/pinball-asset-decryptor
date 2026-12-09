@@ -169,6 +169,13 @@ def _make_fake_cgc_img(path):
     # Lowercased / spaced variants the hints accept.
     ("medievalmadness_2.5.img", "mm_remake"),
     ("AFM_remake_v1.0.0.img", "afm_remake"),
+    # PAD-2011: CGC's 1.0.4 download puts a space in the name.
+    ("Pulp Fiction v1.0.4.img", "pulp_fiction"),
+    ("pulp-fiction_1.0.4.img", "pulp_fiction"),
+    ("Medieval Madness 3.0.img", "mm_remake"),
+    ("Attack From Mars v1.0.1.img", "afm_remake"),
+    ("Monster Bash 1.0.4.img", "mb_remake"),
+    ("Cactus Canyon cc113 card.img", "cactus_canyon"),
 ])
 def test_cgc_detect_filename(manufacturers_by_key, tmp_path,
                               filename, expected_key):

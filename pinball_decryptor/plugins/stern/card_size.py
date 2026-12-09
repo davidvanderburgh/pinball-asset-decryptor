@@ -1,5 +1,5 @@
 """Build a Spike 2 card for a BIGGER SD card: the games partition grown to
-fill Stern's 16 GB or 32 GB card class.
+fill Stern's 16 GB or 32 GB card class, or a 64 GB SD card.
 
 WHY.  Every file a build replaces whole (full-size videos, a grown sound bank,
 a rebuilt game program) lands on the card's games partition, p3.  On an 8 GB
@@ -1165,7 +1165,9 @@ def bigger_card_offer(refusal):
     if not isinstance(refusal, WontFit) or refusal.fixed or not supported():
         return None
     cur, fits = refusal.current, refusal.fits
-    if fits not in CARD_SIZES:
+    # the 64 GB card (BIG) too: a build too big for Stern's 32 GB card is
+    # offered it in one click like any other size that fits
+    if fits not in SUGGESTED:
         return None
     if cur is None:
         # PAD-1235: measured at its own size, which is no Stern size (a card
@@ -1174,7 +1176,7 @@ def bigger_card_offer(refusal):
         return None, fits
     if cur not in LAYOUT_SIZES:
         return None
-    if CARD_SIZES[fits] <= LAYOUT_SIZES[cur]:
+    if LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
         return None
     return cur, fits
 
@@ -1191,7 +1193,8 @@ def offer_question(current, fits):
                 "bigger." % (words(fits), words(fits)))
     now = words(current)
     need = ("hold a %s image" % size_words(CARD_SIZES[fits])
-            if current == SMALL else "be %s or bigger" % words(fits))
+            if current == SMALL and fits in CARD_SIZES
+            else "be %s or bigger" % words(fits))
     return ("Your assets no longer fit on %s %s SD card. Would you like to "
             "change the size requirement to %s so that you don't have to "
             "compress any assets?\n\nThe SD card in the machine has to %s."

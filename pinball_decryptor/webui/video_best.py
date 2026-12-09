@@ -31,7 +31,7 @@ BEST_TIP = (
     "Convert every replacement at full quality instead of holding it to the "
     "size of the clip it replaces. Each clip gets the bits its picture "
     "needs: a detailed one comes out bigger than the stock clip, a simple "
-    "one can come out smaller. Build for a 16 GB or 32 GB SD card (Write tab "
+    "one can come out smaller. Build for a 16, 32 or 64 GB SD card (Write tab "
     "→ SD card size) if they don't fit on 8 GB; a Write that won't fit says "
     "so before it copies anything. A replacement that already suits its "
     "slot still goes on exactly as it is.")
@@ -39,7 +39,7 @@ BEST_TIP = (
 INTRO = (
     "Every replaced clip is re-encoded from your own file at full quality, "
     "instead of being squeezed to the size of the clip it replaces. That "
-    "takes room: build for a 16 GB or 32 GB SD card on the Write tab.")
+    "takes room: build for a 16, 32 or 64 GB SD card on the Write tab.")
 
 FIND_INTRO = (
     "Don't have the files recorded here, or want the originals behind them? "
@@ -432,7 +432,7 @@ class BestQualityMixin:
                      "them (%d changed)." % (len(picked), changed), "success")
         self.log("Replace Video: best quality is on — the next Write "
                  "converts %d replacement(s) at full quality. Build for a "
-                 "16 GB or 32 GB SD card if they don't fit on 8 GB."
+                 "16, 32 or 64 GB SD card if they don't fit on 8 GB."
                  % live, "success" if not was_on or picked else "info")
         self._best_set(on=True, summary=self._best_summary(),
                        status=("Done: %d file(s) in use and best quality is "

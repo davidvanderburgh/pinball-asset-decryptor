@@ -105,3 +105,25 @@ def test_a_build_names_it_in_its_file_name():
         "godzilla_le-1_16_0_spike2.Release.8G.sdcard-modified.raw", "64G") \
         == "godzilla_le-1_16_0_spike2.Release.64G.sdcard-modified.raw"
     assert write._name_for_class("x.Release.64G.sdcard.raw", "32G") == "x.Release.32G.sdcard.raw"
+
+
+def test_the_one_click_offer_names_the_64g_card():
+    # PR #79 review: the refusal named the 64 GB card, but the Write Failed
+    # dialog's one-click offer took only Stern's own sizes, so it never asked
+    for cur in ("32G", "16G", "16S", "8G", None):
+        w = cs.WontFit(40 << 30, 20 << 30, fits="64G", fits_room=50 << 30,
+                       current=cur)
+        assert cs.bigger_card_offer(w) == ((cur, "64G") if cs.supported()
+                                           else None)
+    # a card already built for 64 GB is offered nothing bigger
+    w = cs.WontFit(40 << 30, 20 << 30, fits="64G", fits_room=50 << 30,
+                   current="64G")
+    assert cs.bigger_card_offer(w) is None
+    # from the smaller 16 GB card a 64 GB SD card is said by its class
+    # (Stern has no 64 GB image to name in bytes)
+    assert cs.offer_question("16S", "64G").endswith(
+        "has to be 64 GB or bigger.")
+    assert cs.offer_question("32G", "64G").startswith(
+        "Your assets no longer fit on a 32 GB SD card.")
+    assert cs.offer_question(None, "64G").endswith(
+        "has to be 64 GB or bigger.")

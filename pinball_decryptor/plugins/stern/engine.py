@@ -18622,7 +18622,13 @@ def _bigger_card_hint(err, image, part_offset, sizes=None):
     return ("  Or, if the SD card in the machine is bigger than this image, "
             "build for a bigger card: SD card size on the Write tab (%s) "
             "grows the games partition to fill it."
-            % " or ".join(_cs.words(c) for c in bigger))
+            % _or_list([_cs.words(c) for c in bigger]))
+
+
+def _or_list(names):
+    """``"16 GB, 32 GB or 64 GB"``: *names* joined for a sentence."""
+    return (", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1
+            else "".join(names))
 
 
 def _grow_boot_screen(image_or_device, grow_plan, log):

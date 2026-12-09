@@ -414,7 +414,7 @@ def test_the_bigger_card_hint_only_where_it_helps(tmp_path):
     c16 = make_card(tmp_path / "16.raw", "16G", marks=False)
     c32 = make_card(tmp_path / "32.raw", "32G", marks=False)
     h8 = engine._bigger_card_hint(nospace, str(c8), p3)
-    assert "16 GB or 32 GB or 64 GB" in h8 or not cs.supported()
+    assert "16 GB, 32 GB or 64 GB" in h8 or not cs.supported()
     assert "32 GB" in engine._bigger_card_hint(nospace, str(c16), p3) \
         or not cs.supported()
     assert "16 GB" not in engine._bigger_card_hint(nospace, str(c16), p3)

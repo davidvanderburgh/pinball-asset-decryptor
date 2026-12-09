@@ -54,7 +54,7 @@ def test_the_values_and_help():
     from pinball_decryptor.plugins.stern import menu_settings as MS
     assert MSel.MENU_NAMES == ("Off", "On") and MSel.MENU_DEFAULT == 2             # counted from 1: On
     assert len(MSel.MENU_HELP) <= 63                                              # the machine's help line
-    assert MS.SETTINGS[MS.MODE_SELECT][1:] == ("MODE SELECT", "Mode Select", 16)
+    assert MS.SETTINGS[MS.MODE_SELECT][1:] == ("PRACTICE MODE", "Practice Mode", 16)   # round 2: renamed
     assert "On by default" in MSel.WHERE and "Insider Connected" in MSel.WHERE
     assert "as the rows" not in MSel.WHERE and "see the" not in MSel.WHERE.lower()
 
@@ -90,7 +90,7 @@ def test_the_cfg_lists_the_games_own_modes(tmp_path):
     modes = [ln for ln in lines if ln.startswith("mode\t")]
     assert len(modes) >= 20 and "mode\trule 12\tBattle vs Ebirah" in modes
     assert all(re.match(r"mode\t(rule|wizard|go|block) \d+\t\S", ln) for ln in modes)
-    assert "Mode select: %d of the game's modes" % len(modes) in said[-1]
+    assert "Practice mode: %d of the game's modes are under PRACTICE" % len(modes) in said[-1]
     assert not [ln for ln in lines if ln.split()[0] in ("left", "right", "action")]   # no program: no buttons
     # a build PAD can show neither way on (no frame menu, no message table placed): said
     from pinball_decryptor.plugins.stern import mode_select as MSel
@@ -180,7 +180,7 @@ def test_the_write_and_the_installers_carry_the_file():
 def test_the_service_menu_tab_offers_it():
     from pinball_decryptor.webui.tabs import svcmenu
     names = dict((k, n) for k, n, _w in svcmenu.SETTINGS)
-    assert names["mode_select"] == "Mode Select"
+    assert names["mode_select"] == "Practice Mode"
     assert "key in (SM.HISTORY_KEY, SM.MSEL_KEY)" in inspect.getsource(svcmenu.ServiceMenuTab)
 
 
@@ -211,7 +211,10 @@ def test_the_runtime_puts_the_modes_on_the_entry():
     hold = _lift(src, "static int insider_holding_now(")
     assert hold.index("msel_insider()") < hold.index("return", hold.index("msel_insider()") + 40)
     picked = _lift(src, "static void msel_picked(")
-    assert "startm_queue(" in picked and "MSEL_AFTER_MS" in picked
+    assert "prc_begin((int)i, " in picked                       # round 2: a practice game
+    begin = _lift(src, "static void prc_begin(")
+    assert "prc_start_ball();" in begin
+    assert "startm_queue(" in _lift(src, "static void prc_start_ball(") and "MSEL_AFTER_MS" in _lift(src, "static void prc_start_ball(")
     # the BALL line's pick: both drains hand it the edges, the start-a-mode tick runs it, the arm falls back to it
     assert src.count("if (msel_live) msel_edge(id, level, flags, pol);") == 2
     tick = _lift(src, "static void on_startm_tick(")
@@ -222,7 +225,7 @@ def test_the_runtime_puts_the_modes_on_the_entry():
     assert "msel_lane()" in ball and "switch_held(" in _lift(src, "static int msel_lane(") and "taken as the ball was launched" in ball
     assert "pk.open || ci.phase" in ball                          # co-op's pick and intro keep the line first
     close = _lift(src, "static void msel_pick_close(")
-    assert "pm_message_restore(MSEL_MSG_ID);" in close and "startm_queue(" in close
+    assert "pm_message_restore(MSEL_MSG_ID);" in close and "prc_begin(i, how);" in close
 
 
 @needs_cc
@@ -253,3 +256,53 @@ int main(void)
     assert out[2] == "line 1 rule 12 [Battle vs Ebirah]"
     assert out[3] == "bad 0 0"
     assert out[4] == "step 1 0 3 1 0"                # round the list: PICK A MODE, the modes, back to PICK A MODE
+
+
+def test_round_2_help_names_off_and_on_plainly():
+    """DoomWalrus666 asked for helper text on the row: what Off and On do, inside the machine's 63 characters."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    assert len(MSel.MENU_HELP) <= 63
+    assert MSel.MENU_HELP.startswith("Off: ") and " On: " in MSel.MENU_HELP
+    assert "PRACTICE" in MSel.WHERE and "each one plays the mode once" in MSel.WHERE
+    assert "On by default" in MSel.WHERE and "MODE CHALLENGE" not in MSel.WHERE
+
+
+def test_round_2_the_start_menu_letters_practice():
+    """The start menu's category over the game's own modes reads PRACTICE, a pack's challenges keep CHALLENGE."""
+    frame = _lift(_rt(), "static void challenge_menu_frame(")
+    assert 'stock ? "PRACTICE"' in frame
+    assert "cap > 0 ? message_text((unsigned)cap) : 0" in frame        # Godzilla names no CHALLENGE message of its own
+    for name in ("godzilla_pro-1.16.port", "godzilla_le-1.16.port"):
+        assert re.search(r"^value challenge_menu_frame_caption_msg 1921\b", _port(name), re.M)
+
+
+def test_round_2_the_practice_game():
+    """A pick is a practice game: each player's ball starts the mode, its end ends the ball, and after the last player
+    the BALL line's menu (REPLAY, NEW MODE, START MENU) decides whether the game goes on."""
+    src = _rt()
+    end = _lift(src, "static void on_ball_end(")
+    assert end.index("ball_end_hold_run();") < end.index("prc_ball_end();")
+    assert "prc_tick();" in _lift(src, "static void on_startm_tick(")
+    # the balls-per-game getters' refused answer is word 7 of the trampoline, rewritten as the game goes
+    put = _lift(src, "static __attribute__((unused)) void chg_balls_set(")
+    assert "t[7] = 0x13a00000u | v;" in put and "__builtin___clear_cache" in put
+    assert "if (prc_on()) return 1;" in _lift(src, "static int challenge_balls_veto(")
+    assert "!prc_on()" in _lift(src, "static int challenge_extra_veto(")
+    getters = _lift(src, "static void chg_getters_hook(")
+    assert getters.count("was = tramp_used;") == 2 and "chg_balls_slot[0] = was;" in getters
+    assert "chg_getters_hook();" in _lift(src, "static void prc_arm(")
+    # the mode's end: the game's own challenge end of ball, from its next bus call
+    stop = _lift(src, "static void prc_end_ball(")
+    assert "chg_end_owed = 1;" in stop and "prc.end_ok" in stop
+    tick = _lift(src, "static void prc_tick(")
+    assert "PRC_END_QUIET_MS" in tick and "stock_ball_ends != prc.ends" in tick
+    # each player once, then the menu; START MENU makes this round the last
+    turn = _lift(src, "static void prc_ball_end(")
+    assert "if (p < players) {" in turn and "prc_menu(&mode)" in turn
+    assert re.search(r"if \(how == 2\) \{\s*chg_balls_set\(ball\);", turn)
+    assert turn.count("chg_balls_set(ball + 1u);") == 2
+    menu = _lift(src, "static int prc_menu(")
+    assert 'fn("proc_sleep")' in menu and "fl_hold(1)" in menu and "pm_message_restore(MSEL_MSG_ID);" in menu
+    assert "PRC_MENU_MS" in menu and "prc_sw(msel.left)" in menu
+    words = _lift(src, "static void prc_menu_say(")
+    assert '"REPLAY %s"' in words and '"NEW MODE"' in words and '"START MENU"' in words

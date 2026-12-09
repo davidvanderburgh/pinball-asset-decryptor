@@ -172,7 +172,7 @@ SETTINGS = {
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
-    MODE_SELECT: (None, "MODE SELECT", "Mode Select", 16),                      # PAD-2004
+    MODE_SELECT: (None, "PRACTICE MODE", "Practice Mode", 16),                      # PAD-2004
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),

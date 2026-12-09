@@ -1,13 +1,13 @@
-"""MODE SELECT: start any of the game's own modes from the start menu, for testing a card on the machine (PAD-2004).
+"""PRACTICE MODE (was MODE SELECT): start any of the game's own modes from the start menu, for testing a card on the machine (PAD-2004).
 
 DoomWalrus666 asked to pick any game mode from the main start menu and have it start at once, as the Emulate tab's
 Start a mode does (PAD-1988), to try replacement videos, sounds and other assets on the real machine; with a service
 menu row to turn it on and off, and Insider Connected not active while it is on.
 
-Ticked on the Service menu tab, the card gets a MODE SELECT row in the game's own service menu:
+Ticked on the Service menu tab, the card gets a PRACTICE MODE row in the game's own service menu:
 
     0 Off   the start menu is the game's own
-    1 On    the start menu's MODE CHALLENGE entry also steps through the game's own modes (the default)
+    1 On    the start menu's PRACTICE entry also steps through the game's own modes (the default)
 
 The Write puts :data:`CFG_NAME` beside the mode runtime (:func:`cfg_text`): where the row keeps its value, ``only``
 when the card has no modes and no co-op, and one ``mode`` line per mode the card's port can start
@@ -29,15 +29,17 @@ MENU_VALUES = len(MENU_NAMES)
 #: menu_settings counts a default from 1: 2 is On
 MENU_DEFAULT = 2
 #: the help line on the machine (63 characters at most)
-MENU_HELP = "Lets you start any of the game's modes at once, for testing."
+MENU_HELP = "Off: normal games. On: practice any mode, no Insider scores."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
-WHERE = ("Lets you start any of the game's own modes at once, to test new videos and sounds on the machine. "
-         "On by default. On Godzilla, Avengers: Infinity Quest and Foo Fighters, pick the mode on the start menu's "
-         "MODE CHALLENGE entry. On other games, the top line names a mode while the first ball waits to be "
-         "launched: step with the flippers, then launch the ball to start it. Scores are not sent to Insider "
-         "Connected while it is On. Off: the game plays as usual.")
+WHERE = ("Adds Practice Mode: start any of the game's own modes at once and play it, to practise it or to try "
+         "new videos and sounds on the machine. On by default. On Godzilla, Avengers: Infinity Quest and Foo "
+         "Fighters, pick the mode under PRACTICE on the start menu. On other games, the top line names a mode while "
+         "the first ball waits in the shooter lane: step with the flippers, then launch the ball to start it. "
+         "When the mode ends, the flippers go off and the ball drains. With more players, each one plays the mode "
+         "once. Then a menu offers the same mode again, a new mode, or the start menu. Scores are not sent to "
+         "Insider Connected while it is On. Off: the game plays as usual.")
 
 
 def menu_fits(port_text):
@@ -75,7 +77,7 @@ def ball_line_of(game_elf):
 
 
 def fits(port_text):
-    """MODE SELECT can offer the game's modes on this card: its start menu, or its BALL line."""
+    """PRACTICE MODE can offer the game's modes on this card: its start menu, or its BALL line."""
     return menu_fits(port_text) or ball_line_fits(port_text)
 
 

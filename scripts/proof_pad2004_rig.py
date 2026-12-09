@@ -13,7 +13,11 @@ from this tree on rig slot N (muted, hidden). In attract: coins, both flippers h
 right flipper steps until MODE CHALLENGE shows one of the game's own modes (the first, or --step-to's), and Start.
 mode.log must say MODE SELECT armed, the pick, and the game's own start of that mode in the game it began.
 
-Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started).
+--practice (round 2): the practice game played on - the mode's end (or the ball's drain) ends the ball, and at the
+last player's end of ball the menu on the BALL line is driven: REPLAY (both flippers), then NEW MODE and the next mode,
+then START MENU, and the game must end. --players 2 adds a second player at the start (Deadpool's way).
+
+Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started, the practice menus).
 """
 import json
 import os
@@ -27,7 +31,8 @@ import proof_pad1668_rig as P  # noqa: E402
 
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    modelog) cat',
-    '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
+    '    both)    python3 swpoke.py ${3:-59} "$2" & python3 swpoke.py ${4:-60} "$2"; wait ;;\n'
+    '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    start)   python3 plunge.py start ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
@@ -118,7 +123,7 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
-        ln, _m = P.wait_line(rig, r"mode select: (armed|off)", 300, keep)
+        ln, _m = P.wait_line(rig, r"practice mode: (armed|off)", 300, keep)
         result["armed"] = ln
         say("armed:", ln)
         if not ln or "armed" not in ln:
@@ -153,7 +158,7 @@ def main():
             say("no stock mode came up on MODE CHALLENGE")
             return 1
         rig("press", 36, 200)                                # Start: the game begins from the menu
-        ln, _m = P.wait_line(rig, r"mode select: .+ picked on the start menu", 120, keep)
+        ln, _m = P.wait_line(rig, r"practice mode: .+ picked on the start menu", 120, keep)
         result["picked"] = ln
         say("picked:", ln)
         ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
@@ -162,6 +167,9 @@ def main():
         time.sleep(4)
         rig.shot("4_started.png")
         rc = 0 if ln and " started (" in ln and target.upper() in ln.upper() else 1
+        if rc == 0 and "--practice" in sys.argv:
+            say("plunge", rig("plunge").strip()[-120:])      # Godzilla's ball waits in the lane for the player
+            rc = practice_flow(rig, result, keep, 59, 60)
         return rc
     finally:
         log = rig("modelog")
@@ -194,7 +202,10 @@ def ball_way(rig, result, keep, stock, want):
     for _ in range(2):
         say("coin", rig("coin").strip()[-80:])
     say("start", rig("start").strip()[-120:])
-    ln, _m = P.wait_line(rig, r"mode select: (the BALL line picks|MODE SELECT is Off)", 240, keep)
+    if "--players" in sys.argv and sys.argv[sys.argv.index("--players") + 1] == "2":
+        time.sleep(3)
+        say("start (player 2)", rig("start").strip()[-120:])
+    ln, _m = P.wait_line(rig, r"practice mode: (the BALL line picks|PRACTICE MODE is Off)", 240, keep)
     result["pick_open"] = ln
     say("pick:", ln)
     if not ln or "picks" not in ln:
@@ -219,7 +230,7 @@ def ball_way(rig, result, keep, stock, want):
     if not target:
         return 1
     say("plunge", rig("plunge").strip()[-120:])
-    ln, _m = P.wait_line(rig, r"mode select: .+ taken as the ball was launched|mode select: .+ on the BALL line", 120, keep)
+    ln, _m = P.wait_line(rig, r"practice mode: .+ taken as the ball was launched|practice mode: .+ on the BALL line", 120, keep)
     result["picked"] = ln
     say("picked:", ln)
     ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
@@ -230,7 +241,82 @@ def ball_way(rig, result, keep, stock, want):
     say("started:", ln)
     time.sleep(4)
     rig.shot("4_started.png")
-    return 0 if ln and " started (" in ln and target.upper()[:12] in ln.upper() else 1
+    rc = 0 if ln and " started (" in ln and target.upper()[:12] in ln.upper() else 1
+    if rc == 0 and "--practice" in sys.argv:
+        rc = practice_flow(rig, result, keep, int(fl.group(1)), right)
+    return rc
+
+
+def practice_flow(rig, result, keep, left, right):
+    """Round 2: the practice game to its menus - REPLAY, then NEW MODE (one step on), then START MENU (game over)."""
+    seen = result.setdefault("practice", [])
+
+    def watch(pattern, secs, tap=0, end_after=0):
+        t0, last_tap, last_end = time.time(), 0, time.time()
+        while time.time() - t0 < secs:
+            if end_after and time.time() - last_end > end_after:
+                last_end = time.time()                    # the rig's ball never drains: launch it, tilt it away, drain it
+                say("  plunge", rig("plunge").strip()[-80:])
+                time.sleep(2)
+                say("  no menu after %ds: tilting the ball away" % end_after, rig("tilt").strip()[-120:])
+                time.sleep(3)
+                say("  drain", rig("drain").strip()[-120:])
+            if tap and time.time() - t0 < tap and time.time() - last_tap > 20:
+                rig("press", left, 100)                   # someone at the controls: the feeder keeps the ball up
+                last_tap = time.time()
+            for ln in rig.new_lines():
+                keep.append(ln)
+                if "practice mode:" in ln or "start a mode:" in ln or "challenge: the ball ended" in ln:
+                    seen.append(ln.strip()[-200:])
+                    say("  ", ln.strip()[-160:])
+                    if re.search(pattern, ln):
+                        return ln
+            time.sleep(1.5)
+        return None
+
+    for n, choice in enumerate(("REPLAY", "NEW", "START"), 1):
+        ln = watch(r"practice mode: the menu shows", 480, tap=50, end_after=60)
+        if not ln:
+            say("no practice menu came (round %d)" % n)
+            return 1
+        time.sleep(1.5)
+        rig.shot("5_menu_%d.png" % n)
+        if choice == "NEW":
+            rig("press", right, 150)
+            if not watch(r"the menu shows NEW MODE", 20):
+                return 1
+            rig("both", 300, left, right)
+            if not watch(r"the menu shows", 20):
+                return 1
+            rig("press", right, 150)
+            if not watch(r"the menu shows", 20):
+                return 1
+            time.sleep(1.5)
+            rig.shot("6_new_mode.png")
+        elif choice == "START":
+            for _ in range(2):
+                rig("press", right, 150)
+                if not watch(r"the menu shows", 20):
+                    return 1
+            time.sleep(1.5)
+            rig.shot("7_start_menu.png")
+        rig("both", 300, left, right)
+        if choice == "START":
+            ln = watch(r"practice game is over", 180)
+            result["game_over"] = ln
+            time.sleep(8)
+            rig.shot("8_after.png")
+            return 0 if ln else 1
+        ln = watch(r"practice mode: round \d+ - ", 30)
+        if not ln:
+            return 1
+        ln = watch(r"start a mode: .+ (started|not started)", 180)
+        if not ln or " started (" not in ln:
+            return 1
+        if not BALL:
+            time.sleep(3)
+            say("plunge", rig("plunge").strip()[-120:])
+    return 1
 
 
 if __name__ == "__main__":

@@ -1735,6 +1735,14 @@ attract opens the menu, and it offers CO-OP PLAY and TEAM PLAY 2 VS 2, 2 VS 1 an
     over, MOST POINTS and LONGEST BALL awarded, "2 awards on the attract mode's champion pages".
   - Pokemon LE 0.82: the same picks (adjustment 93: 10, its own 5), GUARD's saves, and the audit awards count during
     play (MOST RAMPS audit 245, MOST MODES STARTED audits 158/162) - at game over MOST MODES STARTED - PLAYER 2 (1:2 2:5).
+  - The other six, each to game over with the awards given: Star Wars 2025 LE (adjustment 91: 15, its own 12) and
+    Pro (89: 15, its own 12); Pokemon Pro 0.87 (92: 10, its own 5; MOST RAMPS audit 248 and MOST MODES STARTED
+    audits 160/164 counted per teammate); Transformers LE 0.96 (92: 15, its own 12); Walking Dead Remastered LE
+    (93: 10, its own 5). GUARD's Action save went off on every one of teammate 2's balls.
+  - Walking Dead and Star Wars ELG have no style step on the start menu: CO-OP opens the after-start chooser, which
+    now starts on the card's Default Style ("the chooser starts on ENHANCED (the card's default style)"; Walking
+    Dead's Action takes it, ELG's time does). ELG has no Action button, so its teammates pick at their first ball by
+    launching (three teammates: SAVER - adjustment 94: 15, its own 8 - GUARD and LOADER, the last two with no power).
   - MOST BALL SAVES stayed 0 in these runs: every save was GUARD's (the drains came after the game's own save ran
     out), and the game does not count a save PAD starts as AUD_TOTAL_BALLS_SAVED.
   - Star Wars 2025 LE and Walking Dead / ELG close the start menu when both flippers are let go at once; the walk lets

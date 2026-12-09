@@ -40,6 +40,15 @@ sws() { local list s; IFS='|' read -r -a list <<< "$1"; for s in "${list[@]}"; d
 plunge() { $P plunge "$SLOT" 2>&1 | tail -1; }
 drain() { $P drain "$SLOT" 2>&1 | tail -1; }
 
+# PAD-2003: PICK_FROM=eject (PROOF=handicap) - the pick's flipper presses come from a watcher of the bridge's live log,
+# a second after the first ball leaves the trough: Fallout's dumped mode log trails its game by ~14 s, which held this
+# script's own steps back, and its game auto-launches the ball ~7 s after the eject
+if [ "${PICK_FROM:-}" = eject ]; then
+  ( IFS='|' read -r -a wf <<< "$FLIP_SWS"; tail -n0 -F "$B" 2>/dev/null | grep -aqm1 "trough eject: a ball leaves"; sleep 1
+    echo "[play] eject seen at $(date +%T.%N | cut -c1-12): the pick's presses"
+    $P sw "$SLOT" "${wf[0]}" 300; sleep 1; $P sw "$SLOT" "${wf[0]}" 300; sleep 1; $P sw "$SLOT" "${wf[1]}" 300
+    echo "[play] flippers pressed by $(date +%T.%N | cut -c1-12)" ) &
+fi
 sleep 5; for i in $(seq 1 240); do grep -q "ready on\|\[mode\]\|armed" $L 2>/dev/null && break; sleep 1; done
 echo "[play] ready after ${i}s"; sleep "${ATTRACT_WAIT:-20}"   # Walking Dead Remastered takes a Start only ~60 s on
 if [ "${PROOF:-game}" = edge ]; then
@@ -51,7 +60,10 @@ fi
 # Pokemon's CHOOSE YOUR MODE OF PLAY): open it, step it to MENU_PICK, and the Start below picks it
 if [ -n "${MENU_PICK:-}" ] && [ "${MENU_OPEN:-}" = flippers ]; then
   for t in 1 2 3; do
-    IFS='|' read -r -a fl <<< "$FLIP_SWS"; for s in "${fl[@]}"; do $P sw "$SLOT" "$s" 1500 & done; wait; sleep 3
+    IFS='|' read -r -a fl <<< "$FLIP_SWS"
+    if [ "${MENU_STAGGER:-0}" = 1 ]; then   # Star Wars ELG: both let go at once closes it - the right goes a second first
+      $P sw "$SLOT" "${fl[0]}" 2500 & $P sw "$SLOT" "${fl[1]}" 1500 & wait; sleep 3
+    else for s in "${fl[@]}"; do $P sw "$SLOT" "$s" 1500 & done; wait; sleep 3; fi
     for m in $(seq 1 10); do grep -aqE "${MENU_SEEN:-appended|on the start menu as entry}" $L && break 2; sleep 1; done
   done
   echo "[play] attract menu after $t try(s): $(grep -aE "${MENU_SEEN:-appended|on the start menu as entry}" $L | tail -1 | cut -c1-160)"
@@ -94,6 +106,51 @@ ballsave)
   grep -E "END|end of ball|ball ended" $L | tail -4 ;;
 game)
   sleep "${HOLD:-70}" ;;
+handicap)
+  # PAD-2003 (with PLUNGE=0 and a handicap.cfg in EXTRA): ball 1 waits in the shooter lane, so player 1's pick opens;
+  # the left flipper twice and the right once walk it to -1, the plunge and a scoring shot take it, then a drain past
+  # the ball save ends the ball (the game reads its adjustments at the ball's start and end)
+  IFS='|' read -r -a fl <<< "$FLIP_SWS"
+  # PICK_FROM=eject: from the bridge's live log, a second after the ball leaves the trough (Fallout: the dumped mode
+  # log trails its game by ~14 s, and its game auto-launches the ball ~7 s after the eject)
+  for k in $(seq 1 $(( ${PICK_WAIT:-150} * 5 ))); do grep -aq "pick is open" $L && break; sleep 0.2; done
+  echo "[play] pick at $(date +%T.%N | cut -c1-12): $(grep -a "pick is open\|pick waits" $L | tail -1 | cut -c1-160)"
+  # PICK_SHOT=1: the glass before the presses and after each (pick_<TAG>_<n>.png; the second-newest frame, as the
+  # newest can be half written)
+  glass() { [ "${PICK_SHOT:-0}" = 1 ] || return 0; sleep 1.5
+    F=$(ls /var/tmp/pad-s3/slot$SLOT/frames/frame_*.png 2> /dev/null | sort -t_ -k2 -n | tail -2 | head -1)
+    [ -n "$F" ] && cp "$F" "$OUT/pick_${TAG}_$1.png" && echo "[play] the glass ($1): $OUT/pick_${TAG}_$1.png"; }
+  if [ "${PICK_FROM:-}" != eject ]; then   # else the watcher above pressed them
+    glass 0
+    $P sw "$SLOT" "${fl[0]}" 300; glass 1; sleep 1; $P sw "$SLOT" "${fl[0]}" 300; glass 2; sleep 1
+    $P sw "$SLOT" "${fl[1]}" 300; glass 3; sleep 1
+    echo "[play] flippers pressed by $(date +%T.%N | cut -c1-12)"
+  fi
+  for k in $(seq 1 6); do out=$(plunge); echo "[play] plunge $k: $out"; echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+  sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2
+  echo "[play] waiting out the ball save"; sleep "${SAVE_WAIT:-42}"
+  echo "[play] drain at $(date +%T): $(drain)"; sleep "${HOLD:-20}"
+  grep -a "handicap" $L | tail -6 ;;
+coophand)
+  # PAD-2003 (PLUNGE=0, coop.cfg and handicap.cfg in): Start with the right flipper held adds teammate 2, then each ball:
+  # a pick walked with the flippers if one is open, the plunge, the shots, the ball save waited out and a drain, over
+  # DRAINS drains (the turn changes are where co-op and the handicaps once stopped ELG's game)
+  IFS='|' read -r -a fl <<< "$FLIP_SWS"
+  $P sw "$SLOT" "${fl[1]}" 4000 & sleep 1; $P sw "$SLOT" "START BUTTON"; wait; sleep 3
+  echo "[play] teammates: $(grep -a "co-op" $L | grep -a "join\|teammate" | tail -1 | cut -c1-160)"
+  for d in $(seq 1 "${DRAINS:-5}"); do
+    for k in $(seq 1 40); do grep -a "pick is open" $L | wc -l | grep -qx "$d" && break; sleep 0.5; done
+    echo "[play] ball $d pick at $(date +%T): $(grep -a "pick is open" $L | tail -1 | cut -c1-140)"
+    $P sw "$SLOT" "${fl[0]}" 300; sleep 1; $P sw "$SLOT" "${fl[1]}" 300; sleep 1; $P sw "$SLOT" "${fl[0]}" 300; sleep 1
+    for k in $(seq 1 6); do out=$(plunge); echo "$out" | grep -q "nothing in the shooter" || break; sleep 4; done
+    echo "[play] plunge $d: $out"
+    sleep 2; sws "$EARLY_SWS" 1; sws "$SHOT_SWS" 2
+    sleep "${SAVE_WAIT:-42}"
+    echo "[play] drain $d at $(date +%T): $(drain)"; sleep 14
+    grep -a "co-op: ball\|game is over" $L | tail -1 | sed 's/^/[play] /' | cut -c1-170
+    grep -aq "the game's end counts" $L && { echo "[play] game over after $d drain(s)"; break; }
+  done
+  grep -a "handicap\|co-op: ball" $L | tail -14 ;;
 fullgame)
   # PAD-1804: a whole game for the input trace (a "machine" game to replay): each ball gets the early and scoring
   # shots, its ball save waited out (SAVE_WAIT), then a drain, up to DRAINS drains, until the runtime says the game is

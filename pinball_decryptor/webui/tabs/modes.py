@@ -2202,9 +2202,6 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if on:
             if why:
                 note, kind = why, "err"
-            elif getattr(prof, "arch", "arm") == "a64" and _hand_coop_on(project):
-                from ...plugins.stern import spike3_modes as _S3M          # PAD-1326: not beside co-op on Spike 3
-                note, kind = "Left out of the card: " + _S3M.HAND_WITH_COOP + ".", "err"
             else:
                 note = _HC.NOTE
         self.set(hand_shown=bool(project) and (on or not why), hand_on=on, hand_note=note, hand_note_kind=kind)
@@ -6561,10 +6558,3 @@ def _why_words(num):
 TAB = ModesTab
 
 
-def _hand_coop_on(project):
-    """PAD-1326: whether *project* has co-op play ticked (a Spike 3 card then carries no handicaps)."""
-    from ...plugins.stern import coop_play as _CP
-    try:
-        return bool(_CP.load(project))
-    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: no co-op
-        return False

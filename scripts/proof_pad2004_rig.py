@@ -15,7 +15,7 @@ mode.log must say MODE SELECT armed, the pick, and the game's own start of that 
 
 --practice (round 2): the practice game played on - the mode's end (or the ball's drain) ends the ball, and at the
 last player's end of ball the menu on the BALL line is driven: REPLAY (both flippers), then NEW MODE and the next mode,
-then START MENU, and the game must end. --players 2 adds a second player at the start (Deadpool's way).
+then START MENU, and the game must end. --players 2 adds a second player at the start (Start again, on either title).
 
 Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started, the practice menus).
 """
@@ -162,6 +162,9 @@ def main():
         ln, _m = P.wait_line(rig, r"practice mode: .+ picked on the start menu", 120, keep)
         result["picked"] = ln
         say("picked:", ln)
+        if "--players" in sys.argv and sys.argv[sys.argv.index("--players") + 1] == "2":
+            time.sleep(3)                                # ball 1 begun: Start again adds player 2, as in any game
+            say("start (player 2)", rig("press", 36, 200).strip()[-120:])
         ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
         result["started"] = ln
         say("started:", ln)

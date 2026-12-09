@@ -117,7 +117,7 @@ fi
 #: PAD-1805: /jjpe/temp/pad_input_trace.log(.1) is the mode runtime's record of every switch edge of the last
 #: games (the Emulate JJP tab replays them); padmodes/build.json says which game version the mode card is for
 JJP_LOG_LIST = ('for f in /jjpe/temp/*.log* /var/log/syslog /var/log/syslog.1 /var/log/kern.log '
-                '/var/log/Xorg.0.log /var/log/dmesg /jjpe/gen1/padmodes/build.json; do '
+                '/var/log/Xorg.0.log /var/log/dmesg /jjpe/gen1/padmodes/build.json /jjpe/gen1/padmodes/version.txt; do '
                 '[ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 #: PAD-1805: PAD's mode files on a JJP machine, as PADMODE_LIST on a Stern
 JJP_PADMODE_LIST = ('cd /jjpe/gen1/padmodes 2>/dev/null && find . -type f | sort | while read -r f; do '
@@ -142,9 +142,12 @@ echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
 read u _ < /proc/uptime; echo "up ${u%%.*}"
 nmcli -t -f ACTIVE,SSID,FREQ,SIGNAL dev wifi 2>/dev/null | grep "^yes:" | head -1 | sed "s/^/nm /"
 d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 -br addr show "$d" 2>/dev/null | awk '{print $3}')"
-df -k / /jjpe/perm 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+df -k / /jjpe/perm /jjpe/temp 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
 [ -L /etc/systemd/system/multi-user.target.wants/pad-sshd.service ] && echo "pad remote yes"
 [ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+v=$(head -n 1 /jjpe/gen1/padmodes/version.txt 2>/dev/null); [ -d /jjpe/gen1/padmodes ] && echo "jjpmodes ${v:-?}"
+[ -e /jjpe/perm/padmodes.off ] && echo "jjpmodesoff yes"
+[ -r /jjpe/gen1/scripts/padkeyclient.sh ] && echo "keyclient $(pgrep -f 'padkeyclient/[p]adkeyclient.py' >/dev/null && echo running || echo stopped) $(tail -n 1 /jjpe/temp/padkeyclient.log 2>/dev/null | cut -c1-160)"
 '''
 
 
@@ -199,7 +202,8 @@ def _duration(seconds):
 #: where each disk the status names is, in words
 _DISKS = {'/games': 'Room on the card, games', '/dump': 'Room on the card, logs',
           '/var/volatile/multi': 'Room on the card, games',     # a multi-boot card: where its games are mounted
-          '/': 'Room on the disk, system', '/jjpe/perm': 'Room on the disk, settings'}
+          '/': 'Room on the disk, system', '/jjpe/perm': 'Room on the disk, settings',
+          '/jjpe/temp': 'Room on the disk, logs'}
 
 
 def _bluetooth_installed():
@@ -292,6 +296,8 @@ def parse_status(text, bluetooth_installed='', now=None):
                 disks.append((b[0], int(b[1]) * 1024, int(b[2]) * 1024))
         elif key == 'pad':
             pad.append(rest)
+        elif key in ('jjpmodes', 'jjpmodesoff', 'keyclient'):     # PAD-1997
+            got[key] = rest.strip()
         elif key == 'crashes':
             b = rest.split(None, 1)
             if len(b) == 2 and b[0] == 'count':
@@ -334,8 +340,20 @@ def parse_status(text, bluetooth_installed='', now=None):
         rows.append(('Wi-Fi', 'not connected (%s)' % wifi.get('wpa_state', 'unknown')))
     if got.get('net'):
         rows.append(('Network', got['net']))
+    if 'jjpmodes' in got:
+        # PAD-1997: the line the machine shows under its high scores, so what someone reads out can be matched
+        v = got['jjpmodes'] if got['jjpmodes'] not in ('', '?') else 'installed, from before version lines'
+        rows.append(('Custom modes', v + (' (switched off)' if 'jjpmodesoff' in got else '')))
+    if 'keyclient' in got:
+        state, _, last = got['keyclient'].partition(' ')
+        rows.append(('Key borrowing', ('borrows its key from the PC with the key server' if state == 'running'
+                                       else 'set up, but not running now') + ('. Last: ' + last if last else '')))
     rows += _crash_rows(counts, newest, last_start, time.time() if now is None else now)
+    seen = set()
     for mount, free, total in disks:
+        if mount in seen:                       # one disk named twice (a folder that is not its own partition)
+            continue
+        seen.add(mount)
         rows.append((_DISKS.get(mount, 'Room on ' + mount), '%s free of %s' % (_human(free), _human(total))))
     # PAD-1802: the recorder's rows go with the health numbers, before what taking them costs
     sampled, recorded = health_rows(health), recorder_rows(health, rec)
@@ -373,6 +391,10 @@ def parse_status(text, bluetooth_installed='', now=None):
                 ' ' + tag if tag else '', late,
                 ' (switched itself off after a game that ended badly; Check it on the machine, on the Plugins '
                 'tab, switches it back on)' if bt_off else ''))
+    if 'jjpmodes' in got:                       # PAD-1997: the one stick's parts on a JJP
+        names.append('Custom modes')
+    if 'keyclient' in got:
+        names.append('Key borrowing from the PC')
     rows.append(('From PAD on this card', names))
     return rows
 

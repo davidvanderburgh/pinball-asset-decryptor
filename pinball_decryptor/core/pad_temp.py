@@ -118,6 +118,8 @@ NAMES = (
     _n("pad_jjp_usb_", "Jersey Jack Pinball", "USB stick hand-over"),
     _n("pad_jjp_pic_", "Jersey Jack Pinball", "replacement image recompress"),
     _n("pad_jjp_keyclient_", "Jersey Jack Pinball", "key borrowing set-up sent to a machine"),
+    _n("pad_jjp_machinestick_", "Jersey Jack Pinball", "one USB stick for modes, remote access and key borrowing"),
+    _n("pad_jjp_modesnet_", "Jersey Jack Pinball", "custom modes built for the one USB stick"),
     _n("pad_sam_", "Williams / Stern SAM", "ROM capture staging"),
     _n("pad_ap_playfield.log", "American Pinball", "playfield log",
        exact=True),

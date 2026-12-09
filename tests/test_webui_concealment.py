@@ -38,7 +38,10 @@ ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mod
            "Modes Available", "MODES AVAILABLE", "ALTERNATIVE MODES",
            # PAD-2004: MODE SELECT starts the game's own modes; the Service menu tab names its row and the menu entries as the
            # machine does
-           "Mode Select", "MODE SELECT", "game's own modes", "MODE CHALLENGE", "names a mode")
+           "Mode Select", "MODE SELECT", "game's own modes", "MODE CHALLENGE", "names a mode",
+           # then renamed Practice Mode, with its end-of-mode menu (replay, a new mode, the start menu)
+           "Practice Mode", "PRACTICE MODE", "When the mode ends", "plays the mode once", "the same mode again",
+           "a new mode")
 
 #: store keys whose VALUES are data, not words a page shows (paths, ids, option values)
 _DATA_KEYS = {"mode", "modes", "kind", "key", "ns", "id", "icon", "path", "value"}

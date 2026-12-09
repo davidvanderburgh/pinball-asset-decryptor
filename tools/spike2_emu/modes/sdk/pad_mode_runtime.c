@@ -13022,6 +13022,7 @@ static void more_ball_end(void);          /* PAD-707 */
 static void roster_late_run(const char *why);
 static void place_ball_end(void);         /* PAD-710 */
 static void og_ball_end(void);                   /* PAD-1400, below */
+static void prc_ball_end(void);                  /* PAD-2004 round 2: PRACTICE MODE's turns and its menu, below */
 static void on_ball_end(pm_reg *r)
 {
     static int said;
@@ -13047,6 +13048,7 @@ static void on_ball_end(pm_reg *r)
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
+    prc_ball_end();                           /* PAD-2004 round 2: the next player's turn, or the practice menu */
     beh.tilts = pm_event("tilt") >= 0 ? event_count(pm_event("tilt")) : 0;
     if (disp_linger_until) disp_release("the ball ended");
     bd_reset("the ball ended");
@@ -15760,6 +15762,7 @@ static char challenge_title[N_CHALLENGE][40];   /* round 2: the name the start m
 static struct { int (*fn)(unsigned slot); const struct pm_mode *by; char name[40]; int launch; char folder[24]; int stock; } own_challenge[N_OWN_CHALLENGE];
 static int msel_shows(void);             /* PAD-2004: MODE SELECT's row is not Off (below) */
 static void msel_picked(int k);          /* PAD-2004: a stock mode picked: the game's own start of it as the ball starts */
+static int prc_on(void);                 /* PAD-2004 round 2: a practice game of PRACTICE MODE's is being played (below) */
 static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);   /* PAD-2004: the BALL line's pick */
 static volatile int msel_live;           /* PAD-2004: MODE SELECT's BALL-line pick watches the flippers and Action */
 static int challenge_launch[N_CHALLENGE];   /* PAD-643: pm_challenge_launch - 0 its start clip, -1 the player, ms */
@@ -18488,6 +18491,7 @@ static int challenge_frame_list(pm_reg *r, unsigned **list, unsigned **count, in
 
 static unsigned frame_cursor_was;            /* PAD-1369: the cursor at the last frame (a `moved` site's press) */
 static unsigned frame_caption_msg;           /* PAD-1369: the caption message we lettered CHALLENGE (0: none) */
+static const char *frame_caption_word;       /* PAD-2004: the words it has now (CHALLENGE, or PRACTICE) */
 
 static void challenge_menu_frame(pm_reg *r)
 {
@@ -18496,6 +18500,7 @@ static void challenge_menu_frame(pm_reg *r)
     unsigned cap = (unsigned)pm_port_value("challenge_menu_frame_cap", 9);
     unsigned entry = (unsigned)pm_port_value("challenge_menu_frame_entry", 4);
     unsigned lbit = (unsigned)pm_port_value("challenge_menu_frame_left", 4);
+    (void)prc_on();                                   /* PAD-2004: the start menu is up - a finished practice game ends */
     unsigned rbit = (unsigned)pm_port_value("challenge_menu_frame_right", 2);
     unsigned moved = pm_port_value("challenge_menu_frame_moved", 0) ? 1u : 0u;
     unsigned creg = (unsigned)pm_port_value("challenge_menu_frame_cursor_reg", 6);
@@ -18602,9 +18607,20 @@ static void challenge_menu_frame(pm_reg *r)
         frame_moving = leaving ? -1 : 0;
         if (msg > 0 && leaving) pm_message_restore((unsigned)msg);
         else if (msg > 0) pm_message_set((unsigned)msg, name);
-        if (cmsg > 0 && !frame_caption_msg) {
-            const char *w = message_text((unsigned)pm_port_value("challenge_menu_caption", 0));
-            if (w && pm_message_set((unsigned)cmsg, w)) frame_caption_msg = (unsigned)cmsg;
+        /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
+         * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
+        if (cmsg > 0) {
+            int stock = item < 0 ? own_challenge[own[-1 - item]].stock : own_challenge[own[item]].stock;
+            long cap = pm_port_value("challenge_menu_caption", 0);
+            const char *w = leaving ? 0 : stock ? "PRACTICE" : cap > 0 ? message_text((unsigned)cap) : 0;
+            if (!w && frame_caption_msg) {
+                pm_message_restore(frame_caption_msg);
+                frame_caption_msg = 0;
+                frame_caption_word = 0;
+            } else if (w && w != frame_caption_word && pm_message_set((unsigned)cmsg, w)) {
+                frame_caption_msg = (unsigned)cmsg;
+                frame_caption_word = w;
+            }
         }
         if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder || frame_resay)
             say("challenge menu: MODE CHALLENGE shows %s%s (%d of %d%s%s)", name,
@@ -18625,6 +18641,7 @@ static void challenge_menu_frame(pm_reg *r)
             if (msg > 0) pm_message_restore((unsigned)msg);      /* the game's own words again */
             if (frame_caption_msg) pm_message_restore(frame_caption_msg);
             frame_caption_msg = 0;
+            frame_caption_word = 0;
             own_pending = -1;
             frame_pick = 0;
             if (frame_folder >= 0) say("challenge menu: the cursor left MODE CHALLENGE - its folder shut");
@@ -18834,6 +18851,7 @@ static int challenge_balls_veto(pm_reg *r, unsigned n)
     (void)r; (void)n;
     /* PAD-619: also from the start menu's pick of one of ours to the game's start - Star Wars ELG reads the setting as
      * the game starts, before the ball's start hands the game to the mode */
+    if (prc_on()) return 1;                  /* PAD-2004 round 2: a practice game's rounds (chg_balls_set) */
     if (!challenge_ours && !(own_pending >= 0 && !own_challenge[own_pending].stock && !pm_in_game())) return 0;
     if (!said++) say("challenge game: a mode's - one ball (the balls-per-game getter says 1)");
     return 1;
@@ -18886,9 +18904,66 @@ static int challenge_extra_veto(pm_reg *r, unsigned n)
 {
     static int said;
     (void)r; (void)n;
-    if (!challenge_ours) return 0;
+    if (!challenge_ours && !prc_on()) return 0;   /* PAD-2004 round 2: nor in a practice game (one turn each) */
     if (!said++) say("challenge game: a mode's - an extra ball earned in it is not played (one ball)");
     return 1;
+}
+
+/* PAD-2004 round 2: a practice game of PRACTICE MODE's lasts as many rounds as its menu says: the balls-per-game
+ * getters' refused answer (the trampoline's `movne r0, #refused`, word 7 in both veto layouts, hook_veto_n and
+ * hook_veto_bl) is rewritten as it goes - the next round's number while it goes on, this one's to end it, and 1 again
+ * (a challenge game's one ball) once it is over */
+static int chg_balls_slot[2] = { -1, -1 };
+
+static __attribute__((unused)) void chg_balls_set(unsigned v)
+{
+#if !PM_A64
+    int k;
+    if (v < 1u) v = 1u;
+    if (v > 255u) v = 255u;
+    for (k = 0; k < 2; k++)
+        if (chg_balls_slot[k] >= 0) {
+            unsigned *t = tramp + chg_balls_slot[k] * 16;
+            t[7] = 0x13a00000u | v;          /* movne r0, #v */
+            __builtin___clear_cache((char *)(t + 7), (char *)(t + 8));
+        }
+#else
+    (void)v;
+#endif
+}
+
+static __attribute__((unused)) int chg_balls_hooked(void)
+{
+    return chg_balls_slot[0] >= 0 || chg_balls_slot[1] >= 0;
+}
+
+/* the balls-per-game getters and the extra-ball test, hooked once: from challenges_arm, or PRACTICE MODE's arm on a
+ * game whose challenges are not armed */
+static void chg_getters_hook(void)
+{
+    static int done;
+    int was;
+    if (done++) return;
+#if !PM_A64
+    was = tramp_used;
+#else
+    was = -1;
+#endif
+    if (site("challenge_balls") && (!fn("challenge_balls") || !hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)))
+        say("challenges: the balls-per-game getter could not be hooked - a mode's challenge game is as long as the game's");
+    else if (site("challenge_balls"))
+        chg_balls_slot[0] = was;
+    /* PAD-619: the older builds (Batman 1.13, Iron Maiden LE 1.16, Rush LE 1.18, ...) also ask a per-player sum of the
+     * balls-per-game setting and the next one (`site challenge_balls_2`) when they decide the game is over */
+#if !PM_A64
+    was = tramp_used;
+#endif
+    if (site("challenge_balls_2") && (!fn("challenge_balls_2") || !hook_veto_n(fn("challenge_balls_2"), challenge_balls_veto, 1, 1)))
+        say("challenges: the per-player balls getter could not be hooked - an older build's challenge game may run on");
+    else if (site("challenge_balls_2"))
+        chg_balls_slot[1] = was;
+    if (site("challenge_extra_ball") && (!fn("challenge_extra_ball") || !hook_veto_n(fn("challenge_extra_ball"), challenge_extra_veto, 0, 0)))
+        say("challenges: the extra-ball test could not be hooked - an extra ball earned in a mode's challenge game is played");
 }
 
 /* ---- PAD-643 (luvthatapex, Bond LE): a mode's challenge ball, launched for the player and started as every other ball
@@ -19129,15 +19204,8 @@ static void challenges_arm(void)
     }
     challenge_ball_id = event_bus_id("ball_start");
     challenge_game_id = event_bus_id("game_start");
-    if (site("challenge_balls") && (!fn("challenge_balls") || !hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)))
-        say("challenges: the balls-per-game getter could not be hooked - a mode's challenge game is as long as the game's");
-    /* PAD-619: the older builds (Batman 1.13, Iron Maiden LE 1.16, Rush LE 1.18, ...) also ask a per-player sum of the
-     * balls-per-game setting and the next one (`site challenge_balls_2`) when they decide the game is over */
-    if (site("challenge_balls_2") && (!fn("challenge_balls_2") || !hook_veto_n(fn("challenge_balls_2"), challenge_balls_veto, 1, 1)))
-        say("challenges: the per-player balls getter could not be hooked - an older build's challenge game may run on");
+    chg_getters_hook();                              /* the balls-per-game getters and the extra-ball test (PAD-2004: once) */
     balls_at_arm();                                  /* PAD-1330: Spike 3's, built into their callers */
-    if (site("challenge_extra_ball") && (!fn("challenge_extra_ball") || !hook_veto_n(fn("challenge_extra_ball"), challenge_extra_veto, 0, 0)))
-        say("challenges: the extra-ball test could not be hooked - an extra ball earned in a mode's challenge game is played");
     for (n = 0; n < (unsigned)challenges_n; n++)
         if (!challenge_site[n] && challenge_ball_id < 0) {
             say("challenges: the port has no ball_start event - no challenge list");
@@ -38861,6 +38929,7 @@ static int startm_call(const char *route, unsigned n, const char **why)
 }
 
 static void msel_ball_tick(void);        /* PAD-2004, below */
+static void prc_tick(void);              /* PAD-2004 round 2, below */
 static void on_startm_tick(pm_reg *regs)
 {
     char b[40], nm[24];
@@ -38882,6 +38951,7 @@ static void on_startm_tick(pm_reg *regs)
         startm.after = 0;
     }
     msel_ball_tick();                                         /* PAD-2004: MODE SELECT's pick on the BALL line */
+    prc_tick();                                               /* PAD-2004 round 2: the practice game's turns */
     if (!startm.pending) return;
     if (startm.after && pm_ms() - startm.at < startm.after) return;   /* PAD-2004 */
     if (!pm_player() || !pm_in_game()) {
@@ -38999,14 +39069,13 @@ static int msel_take(unsigned slot)              /* never called: a stock pick g
     return 0;
 }
 
+static void prc_begin(int i, const char *how);   /* PAD-2004 round 2, below */
 static void msel_picked(int k)
 {
     unsigned i = (unsigned)own_challenge[k].stock - 1u;
     if (i >= (unsigned)msel.n) return;
     if (!startm_hook()) return;
-    startm_queue(msel_mode[i].route, msel_mode[i].n, MSEL_AFTER_MS);
-    say("mode select: %s picked on the start menu - the game's own start of it as the ball starts (%s %u)",
-        own_challenge[k].name, msel_mode[i].route, msel_mode[i].n);
+    prc_begin((int)i, "picked on the start menu");
 }
 
 /* one `mode` line's route, number and name (tests lift it verbatim): 1 understood */
@@ -39027,6 +39096,7 @@ static int msel_line(const char *p, char *route, unsigned rcap, unsigned *n, con
     return *p != 0;
 }
 
+static void prc_arm(void);              /* PAD-2004 round 2, below */
 static void msel_arm(void)
 {
     static char raw[8192];
@@ -39084,7 +39154,7 @@ static void msel_arm(void)
             start = i + 1;
         }
     if (msel.at && !maps_has(msel.at, sizeof(unsigned), MAP_R)) {
-        say("mode select: the MODE SELECT row's word 0x%08" PMA " is not mapped - no row (the modes show)", msel.at);
+        say("practice mode: the MODE SELECT row's word 0x%08" PMA " is not mapped - no row (the modes show)", msel.at);
         msel.at = 0;
     }
     if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
@@ -39099,30 +39169,32 @@ static void msel_arm(void)
                 && maps_has((unsigned long)group[0], 8, MAP_R) && str_eq(group[0], "BALL %d")) {
                 msg_table_cfg = cfg_table;
                 coop_ball_msg = (int)cfg_ball;
-                say("mode select: the message table 0x%08" PMA " and its BALL line %ld from the cfg (the port has none)",
+                say("practice mode: the message table 0x%08" PMA " and its BALL line %ld from the cfg (the port has none)",
                     cfg_table, cfg_ball);
             } else
-                say("mode select: the cfg's message table 0x%08" PMA " line %ld is not \"BALL %%d\" - not used",
+                say("practice mode: the cfg's message table 0x%08" PMA " line %ld is not \"BALL %%d\" - not used",
                     cfg_table, cfg_ball);
         }
         if (msel.n && msel.left && msel.right && coop_ball_msg >= 0 && startm_hook()) {
             msel.ball = msel.armed = 1;
             mpk.open = mpk.seen = 0;
             msel_live = 1;
-            say("mode select: armed - %d of the game's own modes on the BALL line while a game's first ball waits "
-                "(flippers %u/%u step, the launch%s takes one); MODE SELECT %s%s", msel.n, msel.left, msel.right,
+            prc_arm();
+            say("practice mode: armed - %d of the game's own modes on the BALL line while a game's first ball waits "
+                "(flippers %u/%u step, the launch%s takes one); PRACTICE MODE %s%s", msel.n, msel.left, msel.right,
                 msel.action ? " or Action" : "", msel.at ? "row found, read as each game starts" : "has no row: always on",
                 msel.only ? "; Insider Connected held back only while it is On" : "");
             return;
         }
-        say("mode select: off - this game's start menu %s, and %s", site("challenge_menu_frame")
+        say("practice mode: off - this game's start menu %s, and %s", site("challenge_menu_frame")
             ? "could not be hooked" : "is a short list with no room for the game's modes",
             !msel.n ? "the cfg names no modes" : !msel.left || !msel.right ? "the cfg names no flipper buttons"
             : coop_ball_msg < 0 ? "no \"BALL %d\" line was found to show them on" : "the game's tick could not be hooked");
         return;
     }
     msel.armed = 1;
-    say("mode select: armed - %u of the game's own modes on the start menu's MODE CHALLENGE entry%s; MODE SELECT "
+    prc_arm();
+    say("practice mode: armed - %u of the game's own modes on the start menu's PRACTICE entry%s; PRACTICE MODE "
         "%s%s", slots, slots < (unsigned)msel.n ? " (the rest had no room)" : "",
         msel.at ? "row found, read each time the menu shows" : "has no row: always on",
         msel.only ? "; Insider Connected held back only while it is On" : "");
@@ -39144,7 +39216,7 @@ static void msel_pick_say(void)
     else str_copy(w, sizeof w, msel_mode[mpk.at - 1].name, sizeof msel_mode[0].name);
     ball_line_borrow(MSEL_MSG_ID, w);
     mpk.shown = mpk.at;
-    say("mode select: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
+    say("practice mode: the BALL line shows %s (%d of %d)", w, mpk.at, msel.n);
 }
 
 static void msel_pick_close(const char *how)
@@ -39153,12 +39225,10 @@ static void msel_pick_close(const char *how)
     mpk.open = 0;
     pm_message_restore(MSEL_MSG_ID);
     if (i < 0 || i >= msel.n) {
-        say("mode select: PICK A MODE %s - the game plays as it is", how);
+        say("practice mode: PICK A MODE %s - the game plays as it is", how);
         return;
     }
-    startm_queue(msel_mode[i].route, msel_mode[i].n, MSEL_AFTER_MS);
-    say("mode select: %s %s on the BALL line - the game's own start of it in %u ms (%s %u)",
-        msel_mode[i].name, how, MSEL_AFTER_MS, msel_mode[i].route, msel_mode[i].n);
+    prc_begin(i, how);
 }
 
 /* from the switch drain: a flipper steps the pick, Action takes the one shown */
@@ -39194,8 +39264,9 @@ static void msel_ball_tick(void)
     lane = msel_lane();
     if (!mpk.open) {
         if (mpk.seen) return;
-        if (pk.open || ci.phase) return;                       /* co-op's pick and intro have the BALL line first */
-        if (!msel_shows()) { mpk.seen = 1; say("mode select: MODE SELECT is Off - no pick this game"); return; }
+        if (prc_on()) { mpk.seen = 1; return; }                /* a practice game picks its own modes, at its menu */
+        if (pk.open || ci.phase) return;                      /* co-op's pick and intro have the BALL line first */
+        if (!msel_shows()) { mpk.seen = 1; say("practice mode: PRACTICE MODE is Off - no pick this game"); return; }
         if (lane == 0) return;                                 /* the ball is not in the lane yet */
         mpk.seen = mpk.open = 1;
         mpk.at = 0;
@@ -39203,7 +39274,7 @@ static void msel_ball_tick(void)
         mpk.lane_was = lane;
         mpk.since = pm_ms();
         msel_pick_say();
-        say("mode select: the BALL line picks one of %d modes - the flippers step, %s takes the one shown", msel.n,
+        say("practice mode: the BALL line picks one of %d modes - the flippers step, %s takes the one shown", msel.n,
             lane > 0 ? (msel.action ? "the launch or Action" : "the launch") : (msel.action ? "Action" : "the wait"));
         return;
     }
@@ -39216,6 +39287,311 @@ static void msel_ball_tick(void)
     if (lane == 0 && mpk.lane_was > 0) { msel_pick_close("taken as the ball was launched"); return; }
     if (lane < 0 && pm_ms() - mpk.since >= MSEL_NO_LANE_MS) msel_pick_close("taken after the wait");
 }
+/* ---- PAD-2004 round 2: PRACTICE MODE's practice game -------------------------------------------------------------
+ * DoomWalrus666 on v1.754.0: MODE SELECT is PRACTICE MODE now, and "when the mode ends, instead of normal play
+ * resuming: turn off the flippers and drain the ball(s), then a menu: replay the same mode (showing which mode was just
+ * played), choose a new mode (the ball goes to the shooter lane and the mode starts), or return to the start menu";
+ * and "if multiple players are added, each player gets to play through the mode one time, then the menu after all
+ * players have completed". So a pick makes a practice game:
+ * - each player's ball starts the picked mode (the game's own start, MSEL_AFTER_MS after the ball's start);
+ * - the mode seen running, then off for PRC_END_QUIET_MS: the game's own "end this ball now" (challenge_end_ball(1, 1),
+ *   as a challenge's end: flippers and devices off, the ball drains dead), from the game's next bus call (PAD-663);
+ *   a ball drained first simply ends;
+ * - an extra ball is not played (one turn each), and the balls-per-game getters answer the round's number + 1 while
+ *   the game goes on (chg_balls_set);
+ * - at the last player's end of ball the game waits (proc_sleep, as a mode's end-of-ball hold), flippers off, on the
+ *   menu, shown on the game's BALL line (co-op's turn line): REPLAY <the mode>, NEW MODE, START MENU. The flippers
+ *   step, Action takes (no Action: both flippers together). NEW MODE steps through the modes the same way. REPLAY
+ *   and a new mode are one more round; START MENU makes this round the last, and the game ends to its attract and
+ *   start menu. Left alone PRC_MENU_MS, the menu takes START MENU.
+ * A build with no BALL line, no proc_sleep or no balls getter has no menu: each player plays the mode once and the
+ * game ends; with no challenge_end_ball the mode's end leaves the ball in play. */
+#define PRC_END_QUIET_MS 1500u
+#define PRC_SEEN_MS 20000u
+#define PRC_MENU_MS 300000u
+enum { PRC_IDLE, PRC_QUEUED, PRC_RUNNING, PRC_ENDED };
+static struct {
+    int on, mode, state, owed, menu_ok, end_ok, menu;
+    unsigned round, ev_seen, ends, overs;
+    unsigned long at, quiet;
+} prc;
+
+static void prc_off(const char *why);
+static unsigned prc_overs(void)
+{
+    int e = pm_event("game_over");
+    return e >= 0 ? event_count(e) : 0u;
+}
+/* on until the game it was picked in is over: the ticks stop with the game, so the getters ask here */
+static int prc_on(void)
+{
+    if (prc.on && prc_overs() != prc.overs) prc_off("the game ended");
+    return prc.on;
+}
+
+/* the mode's running state by its route (1 running, 0 not, -1 cannot tell) */
+static int prc_running(int i)
+{
+    const char *r = msel_mode[i].route;
+    unsigned n = msel_mode[i].n;
+    int k = -1;
+    if (str_eq(r, "rule")) {
+        struct pm_stock_rule *x = pm_stock_rule(n);
+        k = x ? pm_stock_active(x) : -1;
+    } else if (str_eq(r, "wizard")) {
+        const unsigned *o = wizm_obj((int)n, 0);
+        k = o ? wizm_active(o) : -1;
+    } else if (str_eq(r, "go"))
+        k = wizf_runs((int)n);
+    if (k < 0) k = pm_stock_mode_running(PM_STOCK_BATTLE | PM_STOCK_MULTIBALL | PM_STOCK_ANY);
+    return k < 0 ? -1 : k > 0;
+}
+
+/* the game's players now (co-op's byte), else 1 */
+static unsigned prc_players(void)
+{
+    pm_addr a = data("coop_players");
+    unsigned n = a && maps_has(a, 1, MAP_R) ? *(volatile const unsigned char *)(unsigned long)a : 1u;
+    return n >= 1u && n <= 4u ? n : 1u;
+}
+
+/* the ball's number now (co-op's byte), else the round */
+static unsigned prc_ball(void)
+{
+    pm_addr a = data("coop_player");
+    unsigned b = a && maps_has(a + 1, 1, MAP_R) ? *(volatile const unsigned char *)(unsigned long)(a + 1) : 0u;
+    return b >= 1u && b <= 50u ? b : prc.round;
+}
+
+static unsigned prc_ball_starts(void)
+{
+    int ev = pm_event("ball_start");
+    return ev >= 0 ? event_count(ev) : 0u;
+}
+
+static void prc_start_ball(void)
+{
+    startm_queue(msel_mode[prc.mode].route, msel_mode[prc.mode].n, MSEL_AFTER_MS);
+    prc.state = PRC_QUEUED;
+    prc.at = pm_ms();
+    prc.quiet = 0;
+    prc.ends = stock_ball_ends;
+    say("practice mode: player %u, round %u - %s starts in %u ms (the game's own start, %s %u)", pm_player(), prc.round,
+        msel_mode[prc.mode].name, MSEL_AFTER_MS, msel_mode[prc.mode].route, msel_mode[prc.mode].n);
+}
+
+static void prc_off(const char *why)
+{
+    if (!prc.on) return;
+    prc.on = 0;
+    prc.state = PRC_IDLE;
+    prc.owed = 0;
+    chg_balls_set(1u);
+    say("practice mode: the practice game is over (%s)", why);
+}
+
+static void prc_begin(int i, const char *how)
+{
+    if (i < 0 || i >= msel.n) return;
+    prc.on = 1;
+    prc.overs = prc_overs();
+    prc.mode = i;
+    prc.round = 1;
+    prc.owed = 0;
+    prc.ev_seen = prc_ball_starts();
+    chg_balls_set(prc_ball() + 1u);
+    say("practice mode: %s %s - a practice game: each player plays it once, then %s", msel_mode[i].name, how,
+        prc.menu_ok ? "the menu (REPLAY, NEW MODE, START MENU)" : "the game ends (no menu on this build)");
+    prc_start_ball();
+}
+
+static void prc_end_ball(void)
+{
+    prc.state = PRC_ENDED;
+    if (!prc.end_ok) {
+        say("practice mode: %s ended - this build has no challenge_end_ball, so the ball plays on",
+            msel_mode[prc.mode].name);
+        return;
+    }
+    say("practice mode: %s ended - flippers off and the ball drains (the game's own challenge end of ball)",
+        msel_mode[prc.mode].name);
+    chg_end_owed_ms = pm_ms();
+    chg_end_owed = 1;                        /* from the game's next bus call (PAD-663), else the tick's */
+}
+
+/* every STARTM_POLL_TICKS: a turn's ball start, and the mode's end */
+static void prc_tick(void)
+{
+    int r;
+    if (!prc.on) return;
+    if (!pm_player()) { prc_off("the game ended"); return; }
+    if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
+    if (prc.owed) {
+        unsigned now = prc_ball_starts();
+        int started = pm_event("ball_start") >= 0 ? now != prc.ev_seen
+                                                   : pm_in_game() && stock_ball_ends == prc.ends && msel_lane() > 0;
+        if (!started || !pm_in_game()) return;
+        prc.owed = 0;
+        prc.ev_seen = now;
+        prc_start_ball();
+        return;
+    }
+    if (pm_trigger("practice.end")) {          /* the rig's stand-in for a mode played to its end */
+        say("practice mode: practice.end - %s's end, asked for from outside", msel_mode[prc.mode].name);
+        prc_end_ball();
+        return;
+    }
+    if (prc.state == PRC_QUEUED) {
+        if (startm.pending) return;
+        if (stock_ball_ends != prc.ends) { prc.state = PRC_IDLE; return; }
+        r = prc_running(prc.mode);
+        if (r > 0) {
+            prc.state = PRC_RUNNING;
+            say("practice mode: %s is running - its end ends the ball", msel_mode[prc.mode].name);
+        } else if (r < 0) {
+            prc.state = PRC_IDLE;
+            say("practice mode: this build cannot say whether %s runs - the ball plays on to its drain",
+                msel_mode[prc.mode].name);
+        } else if (pm_ms() - prc.at > MSEL_AFTER_MS + PRC_SEEN_MS) {
+            prc.state = PRC_IDLE;
+            say("practice mode: %s was not seen running - the ball plays on to its drain", msel_mode[prc.mode].name);
+        }
+        return;
+    }
+    if (prc.state != PRC_RUNNING) return;
+    if (stock_ball_ends != prc.ends) {        /* drained first: the game's own end of ball */
+        prc.state = PRC_IDLE;
+        return;
+    }
+    r = prc_running(prc.mode);
+    if (r > 0) { prc.quiet = 0; return; }
+    if (!prc.quiet) { prc.quiet = pm_ms() | 1; return; }
+    if (pm_ms() - prc.quiet >= PRC_END_QUIET_MS && pm_in_game()) prc_end_ball();
+}
+
+/* switch `id` closed now: the per-switch table where the drain keeps one, else the switch block */
+static int prc_sw(unsigned id)
+{
+    if (!id) return 0;
+    if (edge.records) return switch_held(id) > 0;
+    return sw_level((long)id) > 0;
+}
+
+/* the menu's line: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes */
+#define PRC_SWAP_MS 1500u
+static int prc_swap;                         /* REPLAY too long for the line: 0 "REPLAY", 1 the mode's name */
+static int prc_menu_long(int level, int at)
+{
+    char w[64];
+    if (level || at) return 0;
+    pm_snprintf(w, sizeof w, "REPLAY %s", msel_mode[prc.mode].name);
+    return ball_line_len(w) > ball_line_cap();
+}
+static void prc_menu_say(int level, int at)
+{
+    char w[64];
+    if (level) str_copy(w, sizeof w, msel_mode[at].name, sizeof msel_mode[0].name);
+    else if (at == 0) pm_snprintf(w, sizeof w, "REPLAY %s", msel_mode[prc.mode].name);
+    else str_copy(w, sizeof w, at == 1 ? "NEW MODE" : "START MENU", 11);
+    say("practice mode: the menu shows %s", w);
+    if (prc_menu_long(level, at)) {          /* "REPLAY" and the mode's name take turns */
+        prc_swap = 0;
+        str_copy(w, sizeof w, "REPLAY", 7);
+    }
+    ball_line_borrow(MSEL_MSG_ID, w);
+}
+
+/* on the game thread at the last player's end of ball: 0 replay, 1 a new mode (*mode), 2 the start menu */
+static int prc_menu(int *mode)
+{
+    void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
+    unsigned long t0 = pm_ms(), swap = t0;
+    int level = 0, at = 0, m, lw = 1, rw = 1, aw = 1, l, rr, a, off, take;
+    const char *how = "taken";
+    off = fl_hold(1);
+    prc_menu_say(level, at);
+    for (;;) {
+        sleep1(1);
+        if (off) fl_hold(1);                 /* again each tick, as the end-of-ball hold */
+        if (!pm_player()) { how = "the game was gone"; at = 2; level = 0; break; }
+        if (pm_ms() - t0 >= PRC_MENU_MS) { how = "left alone"; at = 2; level = 0; break; }
+        l = prc_sw(msel.left);
+        rr = prc_sw(msel.right);
+        a = msel.action ? prc_sw(msel.action) : 0;
+        m = level ? msel.n : 3;
+        take = (a && !aw) || (l && rr && !(lw && rw));
+        if (l && !lw) at = (at + m - 1) % m;
+        if (rr && !rw) at = (at + 1) % m;
+        if (take) {
+            if (level || at != 1) break;
+            level = 1;                       /* NEW MODE: the modes, from the one just played */
+            at = prc.mode;
+        }
+        if ((l && !lw) || (rr && !rw) || take) { prc_menu_say(level, at); swap = pm_ms(); }
+        else if (prc_menu_long(level, at) && pm_ms() - swap >= PRC_SWAP_MS) {
+            swap = pm_ms();
+            prc_swap ^= 1;
+            ball_line_borrow(MSEL_MSG_ID, prc_swap ? msel_mode[prc.mode].name : "REPLAY");
+        }
+        lw = l, rw = rr, aw = a;
+    }
+    fl_hold(0);
+    pm_message_restore(MSEL_MSG_ID);
+    say("practice mode: %s %s after %lu ms", level ? msel_mode[at].name : at == 0 ? "REPLAY" : "START MENU", how,
+        pm_ms() - t0);
+    if (level) { *mode = at; return 1; }
+    return at == 0 ? 0 : 2;
+}
+
+/* from on_ball_end, on the game thread: the next player's turn, or after the last one the menu */
+static void prc_ball_end(void)
+{
+    unsigned p = pm_player(), players = prc_players(), ball = prc_ball();
+    int mode = prc.mode, how;
+    if (!prc.on || !p) return;
+    prc.state = PRC_IDLE;
+    startm.pending = 0;                      /* a start not made yet is not for the next ball */
+    if (p < players) {
+        prc.owed = 1;
+        prc.ends = stock_ball_ends;
+        chg_balls_set(ball + 1u);
+        say("practice mode: player %u's turn is over - player %u plays %s next", p, p + 1u, msel_mode[prc.mode].name);
+        return;
+    }
+    if (!prc.menu_ok) {
+        chg_balls_set(ball);
+        say("practice mode: every player has played %s - the game ends (no menu on this build)",
+            msel_mode[prc.mode].name);
+        return;
+    }
+    prc.menu = 1;
+    how = prc_menu(&mode);
+    prc.menu = 0;
+    if (how == 2) {
+        chg_balls_set(ball);
+        say("practice mode: START MENU - round %u is the last, the game ends to the start menu", prc.round);
+        return;
+    }
+    prc.mode = mode;
+    prc.round++;
+    prc.owed = 1;
+    prc.ends = stock_ball_ends;
+    chg_balls_set(ball + 1u);
+    say("practice mode: round %u - %s for %u player(s), from player 1", prc.round, msel_mode[prc.mode].name, players);
+}
+
+static void prc_arm(void)
+{
+    chg_getters_hook();
+    if (coop_ball_msg < 0) coop_ball_find();
+    msel_live = 1;
+    prc.end_ok = fn("challenge_end_ball") != 0;
+    prc.menu_ok = chg_balls_hooked() && fn("proc_sleep") && coop_ball_msg >= 0 && msel.left && msel.right;
+    say("practice mode: a pick is a practice game - its end %s, each player's turn, then %s", prc.end_ok
+        ? "ends the ball (challenge_end_ball)" : "leaves the ball in play (no challenge_end_ball)", prc.menu_ok
+        ? "the menu on the BALL line" : !chg_balls_hooked() ? "the game as long as its own (no balls getter: no menu)"
+        : "the game's end (no BALL line, proc_sleep or flipper buttons: no menu)");
+}
 #else
 static void startm_arm(void) {}
 static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
@@ -39226,6 +39602,8 @@ static int msel_shows(void) { return 0; }
 static void msel_picked(int k) { (void)k; }
 static int msel_insider(void) { return -1; }
 static void msel_arm(void) {}
+static int prc_on(void) { return 0; }
+static void prc_ball_end(void) {}
 #endif
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The

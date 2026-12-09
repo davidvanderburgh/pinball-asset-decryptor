@@ -13776,7 +13776,7 @@ class _ModeSelectMenu(_MusicModeMenu):
 
     def done(self):
         self.ok = True
-        self.log("Mode select: MODE SELECT is in the operator menu (%s), On by default. On: the start menu can begin "
+        self.log("Practice mode: PRACTICE MODE is in the operator menu (%s), On by default. On: the start menu can begin "
                  "any of the game's modes, and scores are not sent to Insider Connected. Off: the start menu is the "
                  "game's own." % self.setting.where, "info")
 
@@ -13784,8 +13784,8 @@ class _ModeSelectMenu(_MusicModeMenu):
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
-        self.log("Mode select: MODE SELECT could not be added to the operator menu (%s), so the card has no mode "
-                 "select." % self.why, "warning")
+        self.log("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
+                 "practice mode." % self.why, "warning")
 
 
 class _GameHistoryMenu(_MusicModeMenu):
@@ -14080,16 +14080,16 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
         if modes and game_elf and not _MSel.fits(text):
             ball_line = _MSel.ball_line_of(game_elf)
         if not modes:
-            menu.log("Mode select: this game's build has no modes PAD can start, so MODE SELECT adds nothing.",
+            menu.log("Practice mode: this game's build has no modes PAD can start, so PRACTICE MODE adds nothing.",
                      "warning")
         elif _MSel.menu_fits(text):
-            menu.log("Mode select: %d of the game's modes are on the start menu's MODE CHALLENGE entry." % len(modes),
+            menu.log("Practice mode: %d of the game's modes are under PRACTICE on the start menu." % len(modes),
                      "info")
         elif len(buttons) >= 2 and (_MSel.ball_line_fits(text) or ball_line):
-            menu.log("Mode select: %d of the game's modes can be picked on the top line while the first ball waits "
+            menu.log("Practice mode: %d of the game's modes can be picked on the top line while the first ball waits "
                      "to be launched." % len(modes), "info")
         else:
-            menu.log("Mode select: PAD cannot show the modes on this game's build yet, so MODE SELECT does nothing "
+            menu.log("Practice mode: PAD cannot show the modes on this game's build yet, so PRACTICE MODE does nothing "
                      "on this card.", "warning")
     os.makedirs(_lp(work), exist_ok=True)
     path = os.path.join(work, _MSel.CFG_NAME)

@@ -1156,6 +1156,7 @@ value challenge_menu_frame_entry      4
 value challenge_menu_frame_cursor_reg 6
 value challenge_menu_frame_left       4
 value challenge_menu_frame_right      2
+value challenge_menu_frame_caption_msg 1921   # PAD-2004: CHALLENGE over King of the Monsters, lettered PRACTICE on PRACTICE MODE's modes
 value challenge_menu_slot             0
 # the game applies the picked index's flags again as the game starts: on MODE CHALLENGE the pick is Standard's (the
 # GamePlayModes singleton, its index at +8) and the menu's pick alone makes it the mode's one-ball challenge game

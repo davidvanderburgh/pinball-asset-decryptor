@@ -153,7 +153,9 @@ def test_the_runtime_takes_flags_at_the_dispatch_and_makes_a_mode_challenge_one_
     assert "challenge_ball_start();" in disp and "challenge_ours = 0;" in disp
     arm = src[src.index("static void challenges_arm(void)"):]
     arm = arm[:arm.index("\n}\n")]
-    assert 'hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)' in arm
+    assert "chg_getters_hook();" in arm                           # PAD-2004: hooked once, from here or PRACTICE MODE
+    getters = src[src.index("static void chg_getters_hook(void)"):]
+    assert 'hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)' in getters[:getters.index("\n}\n")]
     assert 'event_bus_id("ball_start")' in arm
     built = src[src.index("static void challenge_menu_built(pm_reg *r)"):]
     built = built[:built.index("\n}\n")]

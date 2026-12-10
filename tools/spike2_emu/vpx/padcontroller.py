@@ -608,8 +608,8 @@ class VpxMap:
         for sect in ("lamps", "lamp_calls", m.get("retrofit_lights", {}).get("lights", {})):
             table = m.get(sect, {}) if isinstance(sect, str) else sect
             for name, v in table.items():
-                if name == "_" or not isinstance(v, dict):
-                    continue
+                if name == "_" or not isinstance(v, dict) or "raw" in v:
+                    continue    # `raw`: the call reads its raw_lamp_rewrite level (PAD-2023)
                 leds = [tuple(x) for x in v["leds"]]
                 self.lamp_groups[lamp_number(*leds[0])] = leds
                 # an insert's R, G and B LEDs; or ONE LED that is all three

@@ -320,7 +320,8 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     from pinball_decryptor.plugins.stern import mode_project as MP
     profs = {k: p for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64"}
     on = sorted(k for k, p in profs.items() if not CP.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_pro_0_87_spike3",   # PAD-2002: + 4
+    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
+                  "pokemon_pro_0_87_spike3",
                   "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
                   "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
     for k, p in profs.items():
@@ -376,7 +377,7 @@ def test_handicaps_go_on_the_titles_that_take_coop():
     from pinball_decryptor.plugins.stern import handicap as HC, mode_project as MP, spike3_modes as S3M
     on = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64" and not HC.title_refusal(p))
     # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (PAD-2002 carries
-    # the co-op sites on the library's programs; Pokemon LE 0.87's are not found yet), so the handicaps go on every latest Spike 3 build whose port is proven
+    # their co-op sites too), so the handicaps go on every latest Spike 3 build whose port is proven
     assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
                   "pokemon_pro_0_87_spike3", "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
                   "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
@@ -392,9 +393,7 @@ def test_the_handicaps_player_byte_is_the_ports_own_player():
                 "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3"):
         port = MP.read_port(MP.port_path(MP.profiles()[key]))
         assert port["data"]["coop_player"] == port["data"]["cur_player"], key
-        # PAD-2002 carries the co-op sites on the library's programs; Pokemon LE 0.87's are not found yet
-        has = "coop_player_change" in port["site"] and "coop_add_player" in port["site"]
-        assert has == (key != "pokemon_le_0_87_spike3"), key
+        assert "coop_player_change" in port["site"] and "coop_add_player" in port["site"], key   # PAD-2002
 
 
 def test_coop_play_and_handicap_rows_grow_together():

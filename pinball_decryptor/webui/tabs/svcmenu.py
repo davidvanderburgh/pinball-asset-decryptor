@@ -393,7 +393,8 @@ class ServiceMenuTab(TabService):
                     taken.add(got["category"])
                 owner.append(dict({"name": p["name"], "under": p.get("under", "custom"), "keys": keys, "id": p["id"],
                                    "category": got["category"] if got else None},
-                                  **({"in": p["in"]} if p.get("in") else {})))
+                                  **({"in": p["in"]} if p.get("in") else {}),
+                                  **({"help": p["help"]} if p.get("help") else {})))
             shown = owner
         else:
             shown = [dict(q, id="auto%d" % n) for n, q in enumerate(shown)]
@@ -430,6 +431,11 @@ class ServiceMenuTab(TabService):
                 "example": _is_example(mine, rows, menu),
                 "pages": shown, "home": home, "machine": machine, "pool": pool, "unused": unused, "info": info,
                 "names": mine["names"],
+                # Simon (2026-12-10: "Currently we cannot alter the service menu helper text"): the owner's help lines
+                # and the room the machine has for one (a setting's, a folder's)
+                "helps": mine.get("helps") or {},
+                "help_room": (menu or {}).get("help_room") or 63,
+                "folder_help_room": (menu or {}).get("folder_help_room") or 63,
                 "labels": labels,
                 "rows_a_page": (menu or {}).get("rows_a_page") or 2, "page_max": SM.PAGE_NAME_MAX,
                 # Simon (2026-12-02: "tell the user that Edition will remove the facility to have 3 options"): the
@@ -490,7 +496,8 @@ class ServiceMenuTab(TabService):
             name = SM._clean_name(p.get("name"), SM.PAGE_NAME_MAX) or "New Page"
             clean.append(dict({"name": name, "keys": keys_of(p.get("keys")),
                                "under": p.get("under") if p.get("under") in SM.UNDER else "custom"},
-                              **{k: str(p[k]) for k in ("id", "in") if p.get(k)}))
+                              **{k: str(p[k]) for k in ("id", "in") if p.get(k)},
+                              **({"help": SM._clean_help(p["help"])} if SM._clean_help(p.get("help")) else {})))
         # Simon (2026-12-03): three folder levels, no deeper
         if _too_deep(clean):
             return False
@@ -534,7 +541,8 @@ class ServiceMenuTab(TabService):
             pages.append(dict({"name": SM._clean_name(pg.get("name"), SM.PAGE_NAME_MAX) or "New Folder",
                                "keys": keys_of(pg.get("keys")),
                                "under": pg.get("under") if pg.get("under") in SM.UNDER else "custom"},
-                              **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)}))
+                              **{k: str(pg[k]) for k in ("id", "in") if pg.get(k)},
+                              **({"help": SM._clean_help(pg["help"])} if SM._clean_help(pg.get("help")) else {})))
         if _too_deep(pages):                            # as set_layout: three folder levels
             return None
         lay = self.get("layout") or {}
@@ -555,6 +563,10 @@ class ServiceMenuTab(TabService):
         room = int(lay.get("name_max") or 16)           # PR #62 review: as set_name, the game's room for a name
         data["names"] = {k: SM._clean_name(v, room) for k, v in names.items()
                          if k in known and SM._clean_name(v, room)}
+        if isinstance(st.get("helps"), dict):           # Simon (2026-12-10): the owner's help lines
+            hroom = int(lay.get("help_room") or 63)
+            data["helps"] = {k: SM._clean_name(v, hroom) for k, v in st["helps"].items()
+                             if k in known and SM._clean_name(v, hroom)}
         values = st.get("values") if isinstance(st.get("values"), dict) else {}
         data["values"] = dict(data["values"], **{k: int(v) for k, v in values.items()
                                                  if k in known and isinstance(v, int) and not isinstance(v, bool)
@@ -594,7 +606,7 @@ class ServiceMenuTab(TabService):
         data = SM.load(project)
         rows = self.get("settings") or []
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "pages": data["pages"], "home": data["home"],
-               "machine": data["machine"], "names": data["names"], "roots": data["roots"],
+               "machine": data["machine"], "names": data["names"], "roots": data["roots"], "helps": data["helps"],
                "values": {x["key"]: x.get("value") for x in rows if x.get("value")},
                "on": [x["key"] for x in rows if x.get("on")], "off": [x["key"] for x in rows if not x.get("on")]}
         try:
@@ -711,6 +723,62 @@ class ServiceMenuTab(TabService):
             names.pop(key, None)
         data["names"] = names
         self._save(project, data, "name of %s" % key)
+        return True
+
+    @rpc
+    def set_help(self, key, text):
+        """Simon (2026-12-10: "Currently we cannot alter the service menu helper text. We need to be able to do this"):
+        the owner's help line for setting *key* ("" back to PAD's). Refused when it does not fit the machine's room."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project or not isinstance(key, str):
+            return False
+        room = int((self.get("layout") or {}).get("help_room") or 63)
+        text = SM._clean_name(text, SM.HELP_MAX)
+        if len(text) > room:
+            self.toast("That help is too long: the machine has room for %d characters there." % room, "error")
+            return False
+        data = SM.load(project)
+        helps = dict(data["helps"])
+        if text:
+            helps[key] = text
+        else:
+            helps.pop(key, None)
+        data["helps"] = helps
+        label = ((self.get("layout") or {}).get("labels") or {}).get(key) or key
+        self._save(project, data, "help line of %s" % label)
+        return True
+
+    @rpc
+    def set_folder_help(self, folder_id, text):
+        """Simon (2026-12-10): the owner's help line for the folder *folder_id* ("" back to PAD's, which names what is
+        in the folder). A folder PAD made (nothing laid out yet) is the owner's from now: the map is saved as it shows."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project:
+            return False
+        room = int((self.get("layout") or {}).get("folder_help_room") or 63)
+        text = SM._clean_name(text, SM.HELP_MAX)
+        if len(text) > room:
+            self.toast("That help is too long: the machine has room for %d characters there." % room, "error")
+            return False
+        data = SM.load(project)
+        pages = [dict(p) for p in data["pages"]]
+        if not pages:                                   # PAD's own folders on the map: they become the owner's
+            lay = self.get("layout") or {}
+            pages = [dict({"name": p["name"], "keys": list(p["keys"]), "under": p.get("under") or "custom",
+                           "id": p["id"]}, **({"in": p["in"]} if p.get("in") else {}))
+                     for p in lay.get("pages") or []]
+            data["home"], data["machine"] = list(lay.get("home") or []), list(lay.get("machine") or [])
+        hit = next((p for p in pages if p.get("id") == folder_id), None)
+        if hit is None:
+            return False
+        if text:
+            hit["help"] = text
+        else:
+            hit.pop("help", None)
+        data["pages"] = pages
+        self._save(project, data, "help line of %s" % hit["name"])
         return True
 
     @rpc

@@ -440,6 +440,16 @@ def _page_ids(pages):
     return out
 
 
+#: Simon (2026-12-10: "Currently we cannot alter the service menu helper text. We need to be able to do this"): the
+#: owner's help line for a setting or a folder, kept up to this many characters (the machine screen's box limits it to
+#: the room the game has, :func:`help_room`)
+HELP_MAX = 80
+
+
+def _clean_help(text):
+    return _clean_name(text, HELP_MAX)
+
+
 def _clean_name(text, most):
     """*text* as a menu can show it: printable ASCII, single spaces, at most *most* characters."""
     text = "".join(c if 32 <= ord(c) < 127 else " " for c in str(text or ""))
@@ -476,7 +486,7 @@ def load(project):
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
     off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
     out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {},
-           "roots": {}, "cleared": False}
+           "roots": {}, "cleared": False, "helps": {}}
     if not project:
         return out
     from ...core import staged_changes
@@ -499,7 +509,8 @@ def load(project):
                 out["pages"].append(dict({"name": _clean_name(p.get("name"), PAGE_NAME_MAX) or "Settings",
                                           "keys": [k for k in p["keys"] if isinstance(k, str)],
                                           "under": p.get("under") if p.get("under") in UNDER else "custom"},
-                                         **{k: str(p[k]) for k in ("id", "in") if p.get(k)}))
+                                         **{k: str(p[k]) for k in ("id", "in") if p.get(k)},
+                                         **({"help": _clean_help(p["help"])} if _clean_help(p.get("help")) else {})))
         out["pages"] = _page_ids(out["pages"])
     if isinstance(raw, dict) and isinstance(raw.get("home"), list):     # Simon: settings on Custom Code itself
         out["home"] = [k for k in raw["home"] if isinstance(k, str)]
@@ -508,6 +519,8 @@ def load(project):
     if isinstance(raw, dict) and isinstance(raw.get("names"), dict):
         out["names"] = {k: _clean_name(v, 40) for k, v in raw["names"].items()
                         if isinstance(k, str) and _clean_name(v, 40)}
+    if isinstance(raw, dict) and isinstance(raw.get("helps"), dict):   # Simon (2026-12-10): the owner's help lines
+        out["helps"] = {k: _clean_help(v) for k, v in raw["helps"].items() if isinstance(k, str) and _clean_help(v)}
     if isinstance(raw, dict) and isinstance(raw.get("values"), dict):  # Simon: the value each setting starts at
         out["values"] = {k: int(v) for k, v in raw["values"].items()
                          if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
@@ -559,7 +572,8 @@ def save(project, data):
     coop = data.get("coop") is True
     pages = [dict({"name": _clean_name(p.get("name"), PAGE_NAME_MAX) or "Settings", "keys": list(p.get("keys") or [])},
                   **({"under": p["under"]} if p.get("under") in UNDER[1:] else {}),
-                  **{k: str(p[k]) for k in ("id", "in") if p.get(k)})
+                  **{k: str(p[k]) for k in ("id", "in") if p.get(k)},
+                  **({"help": _clean_help(p["help"])} if _clean_help(p.get("help")) else {}))
              for p in _page_ids([p for p in (data.get("pages") or []) if isinstance(p, dict)])]
     for p in pages:                                 # "custom" is the default: not written
         if p.get("under") == "custom":
@@ -569,11 +583,13 @@ def save(project, data):
     machine = [k for k in (data.get("machine") or []) if isinstance(k, str)]
     values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
     roots = _roots_of(data.get("roots") or {})
+    helps = {k: _clean_help(v) for k, v in (data.get("helps") or {}).items() if isinstance(k, str) and _clean_help(v)}
     cleared = data.get("cleared") is True and not (pages or home or machine)
-    if order or on or coop or pages or names or home or machine or values or roots or cleared:
+    if order or on or coop or pages or names or home or machine or values or roots or cleared or helps:
         side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
                                               ("names", names), ("home", home), ("machine", machine),
-                                              ("values", values), ("roots", roots), ("cleared", cleared)) if v}
+                                              ("values", values), ("roots", roots), ("cleared", cleared),
+                                              ("helps", helps)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -595,7 +611,9 @@ def arrange(project, jobs, log=None):
     # Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders as a tree, empty ones too (a
     # folder holding only folders is made), told to every setting: (index, name, under, index of the folder it is in)
     ids = {p["id"]: n for n, p in enumerate(mine["pages"])}
-    tree = tuple((n, p["name"], p.get("under", "custom"), ids.get(p.get("in"))) for n, p in enumerate(mine["pages"]))
+    # Simon (2026-12-10): a folder's help line of the owner's rides as the fifth item ("" = PAD's, naming what is in it)
+    tree = tuple((n, p["name"], p.get("under", "custom"), ids.get(p.get("in")), p.get("help") or "")
+                 for n, p in enumerate(mine["pages"]))
     if place:
         at = {k: i for p in mine["pages"] for i, k in enumerate(p["keys"])}
         at.update({k: i for i, k in enumerate(mine["home"])})
@@ -620,6 +638,8 @@ def arrange(project, jobs, log=None):
             extra["under"] = under[j.KEY]
         if mine["names"].get(j.KEY):
             extra["caption"] = mine["names"][j.KEY]
+        if mine["helps"].get(j.KEY):                    # Simon (2026-12-10): the owner's help line for it
+            extra["owner_help"] = mine["helps"][j.KEY]
         if tree:
             extra["tree"] = tree
         if mine["roots"]:
@@ -640,9 +660,23 @@ def _dress(job, extra):
         more = dict(extra)
         if "default" in more and not 1 <= int(more["default"]) <= int(w[1]):     # a value the setting no longer has
             more.pop("default")
+        # Simon (2026-12-10): a stand-in row keeps saying it does nothing yet - the owner's help shows once it is set up
+        if w[3].get("placeholder"):
+            more.pop("owner_help", None)
         return w[:3] + (dict(w[3], **more),)
     job._undressed = base
     job.wanted = wanted
+
+
+def _spare_help_room(t, spare):
+    """The shortest help line of the game's spare rows *spare* (names): where a setting of ours puts its help."""
+    rooms = []
+    for name in spare:
+        try:
+            rooms.append(MS._row_places(t, t.by_name[name])[2])
+        except Exception:                               # noqa: BLE001 - a row we cannot read: not counted
+            continue
+    return min(rooms, default=0) or 63
 
 
 def _desc(t, i):
@@ -771,6 +805,10 @@ def pages(raw, rows):
         out["name_room"] = min((st.pages[4] for st in slots), default=0) or min(
             (len(st.caption) for st in own if st.caption), default=16)
         out["sub_count"] = pages_n
+        # Simon (2026-12-10): the most characters an owner's help line for a setting may have - the shortest help line
+        # a setting of ours may land on (each sub-page row's, else each spare row's); a folder's is the runtime's own
+        out["help_room"] = min(HELP_MAX, min((st.pages[2] for st in slots), default=0) or _spare_help_room(t, spare))
+        out["folder_help_room"] = MS.FOLDER_HELP_ROOM
     except Exception:                                   # noqa: BLE001 - the tab says nothing of them then
         out["sub_room"] = out["sub_count"] = 0
     if isinstance(table, MS.StandardList):            # round 4: the games without a category table (22 of 53)
@@ -804,9 +842,9 @@ def pages(raw, rows):
     placed0 = [x for x in settings if not MS.is_slot(x) and not MS.is_fixed(x) and (x.pages or not MS.is_shared(x))]
     # Simon (2026-12-02): the pages of ours under Machine Settings and Adjustments (a page's pages come before its
     # rows at the machine), and the settings on Machine Settings itself
-    out["machine_links"] = [{"name": sname, "link": sp} for sp, _l, _h, sname, _hp in sub_names
+    out["machine_links"] = [{"name": sname, "link": sp, "help": _hp} for sp, _l, _h, sname, _hp in sub_names
                             if machine_pg is not None and parents.get(sp) == machine_pg]
-    out["adjust_links"] = [{"name": sname, "link": sp} for sp, _l, _h, sname, _hp in sub_names
+    out["adjust_links"] = [{"name": sname, "link": sp, "help": _hp} for sp, _l, _h, sname, _hp in sub_names
                            if adjust_pg is not None and parents.get(sp) == adjust_pg]
     out["machine_rows"] = [_our_row(x, kinds) for x in placed0 if machine_pg is not None and x.category == machine_pg]
     # Simon (2026-12-02): a page's rows of ours in the order the card lists them (the owner's), EDITION wherever it is

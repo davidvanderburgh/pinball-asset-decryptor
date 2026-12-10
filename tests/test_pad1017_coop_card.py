@@ -202,13 +202,11 @@ def test_the_service_menu_row_and_the_cfg_name_its_live_value():
         AdjustmentTable(elf), [__import__("pinball_decryptor.plugins.stern.engine", fromlist=["_"])._CoopMenu(lambda *a: None).wanted()])
     assert not refused and len(settings) == 1
     s = settings[0]
-    # PAD-1042: 0 Off, 1 Co-op, 2 Team 2v2 (Off/On's 0 and 1 keep their meaning), shown as a number the way GAME ID
-    # is, Off to start with
-    assert (s.caption, s.values, s.low, s.default, s.kind) == ("Co-op Play", CP.MENU_VALUES, 0, 0, M.number_kind(AdjustmentTable(elf)))
-    assert s.kind == 2 and len(CP.MENU_HELP) <= 63
-    assert CP.MENU_VALUES == 3                                # PAD-1073: 0 Off, 1 Classic, 2 Enhanced
-    assert CP.MENU_HELP.startswith("0 Off. 1 Classic. 2 Enhanced") and "Insider off" in CP.MENU_HELP
-    assert s.help == CP.MENU_HELP and s.where == "Adjustments > Machine Settings > Attract Mode"
+    # 584afcc5e: an Off / On row again, On by default (Team 2v2 and the Classic / Enhanced pick are the start menu's)
+    table = AdjustmentTable(elf)
+    assert (s.caption, s.values, s.low, s.default, s.kind) == ("Co-op Play", CP.MENU_VALUES, 0, 1, M.onoff_kind(table))
+    assert CP.MENU_VALUES == 2 and len(CP.MENU_HELP) <= 63 and "Insider" in CP.MENU_HELP
+    assert s.help == CP.MENU_HELP and s.where == "Adjustments > Machine Settings > Special Settings"
     raw = bytearray(elf)
     for off, data in writes.items():
         raw[off:off + len(data)] = data

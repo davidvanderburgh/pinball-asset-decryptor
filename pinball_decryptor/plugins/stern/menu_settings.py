@@ -1280,8 +1280,11 @@ def _row_kind(table, opts):
     return number_kind(table)
 
 
-def _help_text(names, values, help_text, room):
-    """A setting's help line in *room* characters: its own line, or its values' names."""
+def _help_text(names, values, help_text, room, owner=None):
+    """A setting's help line in *room* characters: the owner's (Simon, 2026-12-10), else its own line, or its values'
+    names."""
+    if owner:
+        help_text = owner
     if help_text is not None:
         return " ".join(str(help_text).split())[:room].rstrip()
     return help_line(list(names)[:values] + ["Mode %d" % (k + 1) for k in range(len(names), values)], room)
@@ -1289,7 +1292,7 @@ def _help_text(names, values, help_text, room):
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
          category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None,
-         placeholder=False, signed=False):
+         placeholder=False, signed=False, owner_help=None):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1379,7 +1382,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("%s's caption has no room for \"%s\"" % (ad, row_caption))
     if help_room < 12:
         raise MenuSettingError("%s's help line has no room to name the modes" % ad)
-    text = _help_text(names, values, help_text, help_room)
+    text = _help_text(names, values, help_text, help_room, owner_help)
     writes = {
         table._off(cap_va): caption.encode("ascii") + b"\x00" * (cap_room + 1 - len(caption)),
         row[0]: row_caption.encode("ascii") + b"\x00" * (row_room + 1 - len(row_caption)),
@@ -1935,7 +1938,8 @@ def plan_shared(table, rows):
     for k, (key, values, names, opts, kind) in enumerate(share, 1):
         low = low_of(opts, values)
         out.append(MenuSetting(
-            key, value.id, shown_caption(key, row_room), _help_text(names, values, opts.get("help_text"), help_room),
+            key, value.id, shown_caption(key, row_room), _help_text(names, values, opts.get("help_text"), help_room,
+                                                                           opts.get("owner_help")),
             values, SHARED_BASE + 4 * k, value.category, int(opts.get("default", 1)) - 1 + low,
             "%s, %s %d" % (pick.where, SETTINGS[MORE_SELECT][1], k), low, kind, (k,)))
     return out, writes, cat, refused
@@ -2363,6 +2367,8 @@ def plan_pages(table, rows):
         raise MenuSettingError("the new pages are not the next ones")
     parents = {pages[n]: under[n] for n in range(len(layout))}
     pnames = {pages[n]: layout[n][0][:24] for n in range(len(layout))}
+    # Simon (2026-12-10): the owner's help lines for the folders (only the tree's: PAD's own pages carry its own words)
+    phelps = {pages[n]: order[n][1] for n in range(len(layout)) if order is not None and order[n][1]}
     # every page holding settings, Custom Code's and Machine Settings' own rows first: (page, name, keys)
     placed = (([(OWN_CATEGORY, OWN_PAGE, [s[0] for s in home])] if home else [])
               + ([(machine_pg, "Machine Settings", [s[0] for s in mach])] if mach else [])
@@ -2407,6 +2413,8 @@ def plan_pages(table, rows):
         inner = [nm for pg, nm in pnames.items() if parents.get(pg) == page and pg != page]
         if inner:                                   # the folders in it are named too (Simon: "ONE more folder level")
             help_text = ", ".join(inner + ([help_text] if help_text else []))[:63]
+        if phelps.get(page):                        # Simon (2026-12-10): the owner's own help line for the folder
+            help_text = " ".join(str(phelps[page]).split())[:FOLDER_HELP_ROOM]
         if page in (OWN_CATEGORY, machine_pg):      # Custom Code or Machine Settings itself: its own name, no move
             pass
         elif page in new_pages:                     # a page of the grown table: named where it is made
@@ -2423,7 +2431,7 @@ def plan_pages(table, rows):
             low = low_of(opts, values)
             out.append(MenuSetting(
                 key, slot_st[slot].id, _caption_for(key, opts, row_room),
-                _help_text(nms, values, opts.get("help_text"), help_room), values, SHARED_BASE + 4 * k, page,
+                _help_text(nms, values, opts.get("help_text"), help_room, opts.get("owner_help")), values, SHARED_BASE + 4 * k, page,
                 int(opts.get("default", 1)) - 1 + low,
                 _page_path(page, name, parents, machine_pg, pnames),
                 low, kind, (k,), pages=(page, slot)))
@@ -2438,7 +2446,7 @@ def plan_pages(table, rows):
         value = int(opts.get("default", 1)) - 1 + low
         out.append(MenuSetting(
             key, slot_st[0].id, _caption_for(key, opts, places[0][4]), _help_text(nms, values, opts.get("help_text"),
-                                                                                  places[0][2]),
+                                                                                  places[0][2], opts.get("owner_help")),
             values, SHARED_BASE + 4 * k, placed[next(n for n, p in enumerate(placed) if p[2])][0], value,
             "not in the menu: always %s" % (nms[value - low] if 0 <= value - low < len(nms) else value),
             low, kind, (k,), pages=(None, 0)))
@@ -2485,6 +2493,11 @@ def _page_path(page, name, parents, machine_pg, names=None):
     return "Adjustments > %s" % name
 
 
+#: The help line a folder of ours shows (Simon, 2026-12-10: the owner may write it): the runtime keeps a folder's help in
+#: its own strings, PAD's own help for one was always cut to this
+FOLDER_HELP_ROOM = 63
+
+
 def _tree_layout(tree, loose, ed, slots, room):
     """Simon (2026-12-02: "I want ONE more folder level allowable"): the owner's folders *tree* (``(index, name, under,
     index of the folder it is in or None)``) as pages, each before the folders in it: ``[(name, help, keys, parent,
@@ -2518,7 +2531,9 @@ def _tree_layout(tree, loose, ed, slots, room):
         if len(keys[i]) > slots:
             raise MenuSettingError("%s holds %d settings, not %d" % (nodes[i][1], len(keys[i]), slots))
         n = len(order)
-        order.append((str(nodes[i][1])[:24] or "Settings", "", keys[i], ref, i))
+        # Simon (2026-12-10): the owner's help line for the folder (the tree's fifth item), else "" (PAD's)
+        order.append((str(nodes[i][1])[:24] or "Settings", str(nodes[i][4] if len(nodes[i]) > 4 else "") or "",
+                      keys[i], ref, i))
         if depth < 3:                           # Simon (2026-12-03): three folder levels
             for c in kids.get(i, []):
                 walk(c, n, depth + 1)

@@ -80,6 +80,100 @@ function valueText(r, picks) {
   return hit ? hit.text : r.value;
 }
 
+// Simon (2026-12-10): "Currently we cannot alter the service menu helper text. We need to be able to do this ... A
+// great way to implement would simply be to click in the text areas on the red screen and be able to alter. This could
+// also apply to all other text which is user modifiable" - the help box on the machine screen edits in place: a dashed
+// outline and a pencil on what can be changed, a box in the screen's own font, the room the machine has counted
+const SETTING_ROWS = new Set(["more_select", "more_value"]);   // lines PAD writes for whichever setting is picked
+function textOf(v) { return String(v || "").replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7e]/g, ""); }
+
+function InPlace({ text, shown, owned, max, onSave, lock, what, cls, rows = 2, reset }) {
+  const [on, setOn] = useState(false);
+  const [v, setV] = useState(text || "");
+  const [once] = useState({ done: false });         // Esc or Enter closes it once: the blur as it goes saves nothing
+  useEffect(() => { if (!on) setV(text || ""); else once.done = false; }, [text, on]);
+  if (lock || !onSave) {
+    return html`<div class=${cx(cls, lock && "sm-locked")} title=${lock || ""}>${shown != null ? shown : text}</div>`;
+  }
+  if (!on) {
+    return html`<div class=${cx(cls, "sm-editable")} role="button" tabIndex="0" title=${`Click to change the ${what}`}
+        onClick=${(e) => { e.stopPropagation(); setOn(true); }}
+        onKeyDown=${(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setOn(true); } }}>
+      ${shown != null ? shown : text}<span class="sm-pencil" aria-hidden="true">✎</span>
+      ${owned ? html`<span class="sm-edited" title="Changed by you">edited</span>` : null}</div>`;
+  }
+  const done = (save) => {
+    if (once.done) return;
+    once.done = true;
+    setOn(false);
+    const t = v.replace(/ +/g, " ").trim();
+    if (save && t !== (text || "").trim()) onSave(t);
+  };
+  return html`<div class="sm-editing" onClick=${(e) => e.stopPropagation()} onMouseDown=${(e) => e.stopPropagation()}>
+    <textarea class=${cx(cls, "sm-input")} value=${v} maxLength=${max} rows=${rows} autoFocus=${true}
+      aria-label=${`The ${what}`} ref=${(el) => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }}
+      onInput=${(e) => setV(textOf(e.target.value).slice(0, max))}
+      onKeyDown=${(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); done(true); }
+        if (e.key === "Escape") { e.preventDefault(); done(false); }
+      }}
+      onBlur=${() => done(true)} />
+    <div class="sm-edit-meta">
+      <span class=${cx("sm-count", v.length >= max && "full")} title=${`The machine has room for ${max} characters here`}>${v.length}/${max}</span>
+      ${owned && reset ? html`<button type="button" class="sm-reset" title=${reset}
+          onMouseDown=${(e) => { e.preventDefault(); once.done = true; setOn(false); onSave(""); }}>Back to PAD's text</button>` : null}
+      <span class="sm-keys">Enter saves · Esc cancels</span>
+    </div>
+  </div>`;
+}
+
+// the map's Undo remembers a change made on the screen too, so Ctrl+Z takes back a help line or a name like a move
+const mapUndo = { remember: null };
+const saving = (fn) => (t) => { if (mapUndo.remember) mapUndo.remember(); return fn(t); };
+
+// what the help box may change for row *r* of a screen: the owner's name and help line for one of the app's settings,
+// a folder's help line (its name is changed on the map), or why not
+function editsFor(r, ed) {
+  if (!r || !ed) return {};
+  const lay = ed.lay || {};
+  if (r.link != null) {
+    const f = (lay.pages || []).find((p) => p.category === r.link);
+    if (!f) return { lock: "This folder's line is written by PAD." };
+    return { folder: f, help: { text: r.help, owned: !!f.help, max: lay.folder_help_room || 63,
+      save: saving((t) => call("svcmenu.set_folder_help", f.id, t)) } };
+  }
+  if (!r.ours) return { lock: "The game's own text. PAD does not change it." };
+  if (SETTING_ROWS.has(r.key)) return { lock: "PAD writes this line itself: it names the setting each number picks." };
+  const it = (lay.info || {})[r.key];
+  if (!it) return { lock: "PAD writes this line itself." };
+  const name = { text: (lay.labels || {})[r.key] || r.caption, owned: !!(lay.names || {})[r.key],
+    max: lay.name_max || 16, save: saving((t) => call("svcmenu.set_name", r.key, t)) };
+  if (it.empty || it.standin) {
+    return { name, lock: "Nothing is set up for this setting yet, so the machine says it does nothing. "
+      + "You can change this line once the setting is set up." };
+  }
+  return { name, help: { text: r.help, owned: !!(lay.helps || {})[r.key], max: lay.help_room || 63,
+    save: saving((t) => call("svcmenu.set_help", r.key, t)) } };
+}
+
+// the help box of a screen: the row's name and help line, each changed in place where it may be
+function HelpBox({ r, now, ed, extra }) {
+  const e = editsFor(r, ed);
+  return html`<div class="sm-help">
+    ${r ? html`
+      <${InPlace} cls="sm-help-cap" what="setting's name in the menu" text=${e.name ? e.name.text : r.caption}
+        shown=${r.caption} owned=${e.name && e.name.owned} max=${e.name ? e.name.max : 24} rows=${1}
+        onSave=${e.name ? e.name.save : null} reset="Use PAD's name again" />
+      <${InPlace} cls="sm-help-text" what=${r.link != null ? "help line the menu shows for this folder" : "help line"}
+        text=${r.help} owned=${e.help && e.help.owned} max=${e.help ? e.help.max : 63}
+        onSave=${e.help ? e.help.save : null} lock=${e.help ? null : e.lock || null}
+        reset=${r.link != null ? "Use PAD's line again: it names what is in the folder" : "Use PAD's line again"} />
+      ${now !== "" && !r.link ? html`<div class="sm-help-vals">Current Value = ${now}<br />Default Value = ${r.default}</div>` : null}`
+      : extra || null}
+  </div>`;
+}
+
 // round 4: the games without a category table (Aerosmith, Venom, TMNT... 22 of 53) have the older dot-matrix menu,
 // one adjustment a screen (Aerosmith LE 1.16 in the emulator): "STANDARD ADJUSTMENT #n", the row's caption, its value
 function DmdScreen({ page, sel, setSel, picks }) {
@@ -102,7 +196,7 @@ function DmdScreen({ page, sel, setSel, picks }) {
   </div>`;
 }
 
-function Screen({ page, sel, setSel, picks, onOpen, colourOf }) {
+function Screen({ page, sel, setSel, picks, onOpen, colourOf, ed }) {
   const rows = shownRows(page, picks);
   const cur = rows[sel] || rows[0];
   const now = cur ? valueText(cur, picks) : "";
@@ -121,12 +215,7 @@ function Screen({ page, sel, setSel, picks, onOpen, colourOf }) {
           </button>`;
         })}
       </div>
-      <div class="sm-help">
-        ${cur ? html`<div class="sm-help-cap">${cur.caption}</div>
-          <div class="sm-help-text">${cur.help}</div>
-          ${now !== "" && !cur.link ? html`<div class="sm-help-vals">Current Value = ${now}<br />Default Value = ${cur.default}</div>` : null}`
-          : null}
-      </div>
+      <${HelpBox} r=${cur} now=${now} ed=${ed} />
     </div>
   </div>`;
 }
@@ -441,13 +530,17 @@ function MenuMap({ lay, onOpen }) {
   // the map as it is, for Undo / Redo
   const snap = () => ({
     home: [...home], machine: [...machine], off: [...off], names: { ...names },
-    pages: pages.map((p) => ({ id: p.id, name: p.name, keys: [...p.keys], under: p.under, ...(p.in ? { in: p.in } : {}) })),
+    pages: pages.map((p) => ({ id: p.id, name: p.name, keys: [...p.keys], under: p.under, ...(p.in ? { in: p.in } : {}),
+      ...(p.help ? { help: p.help } : {}) })),
     values: Object.fromEntries(every.map((k) => [k, valueOf(k)])),
+    helps: { ...(lay.helps || {}) },               // Simon (2026-12-10): the owner's help lines too
     // Simon (2026-12-03: "I cannot undo a text change"): the owner's names of Special Settings and Machine Settings too
     roots: Object.fromEntries(["machine"].filter((id) => rootName(id) !== ROOTS.find((r) => r.id === id).name)
       .map((id) => [id, rootName(id)])),
   });
   const remember = () => setHist((h) => ({ undo: [...h.undo.slice(-49), snap()], redo: [] }));
+  mapUndo.remember = remember;
+  useEffect(() => () => { mapUndo.remember = null; }, []);
   const putBack = (st) => {
     setLocal({ ...local, home: st.home, machine: st.machine, off: st.off, values: st.values,
       pages: st.pages.map((p) => ({ ...p, in: p.in || null })) });
@@ -484,7 +577,8 @@ function MenuMap({ lay, onOpen }) {
     remember();
     setLocal({ ...local, home: h, machine: m, pages: ps, off: offNow || off });
     if (moved) { setFlash(moved); setTimeout(() => setFlash(null), 2500); }
-    call("svcmenu.set_layout", h, ps.map((p) => ({ id: p.id, name: p.name, keys: p.keys, under: p.under, ...(p.in ? { in: p.in } : {}) })), m);
+    call("svcmenu.set_layout", h, ps.map((p) => ({ id: p.id, name: p.name, keys: p.keys, under: p.under, ...(p.in ? { in: p.in } : {}),
+      ...(p.help ? { help: p.help } : {}) })), m);
   };
   const fits = (keys, key) => (key === "edition" && edCost) || keys.includes(key) || count(keys) < most;
   const room = lay.room || 0;                      // the most folders the game takes (Godzilla 1.16: 11)
@@ -761,11 +855,13 @@ function MenuMap({ lay, onOpen }) {
     if (drag.kind === "set") return canTake(to, drag.key) ? "can" : "full";
     return canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "inside") || canFolder(drag.kind === "new" ? {} : { id: drag.id }, to, "before") ? "can" : "full";
   };
-  const openFor = (to) => {
+  // Simon (2026-12-10): "when you click an item - it scrolls you down to the table screen with the item highlighted" -
+  // a setting's tile opens the screen it is on with its row picked
+  const openFor = (to, key) => {
     if (edit || Date.now() - editEnded < 400) return;        // renaming: stay on the map (Simon, 2026-12-03)
     const [kind, id] = to.split(":");
-    if (kind === "root") onOpen(id === "custom" ? null : { level: id });
-    else { const p = byId(id); if (p && p.category != null) onOpen(p.category); }
+    if (kind === "root") onOpen(id === "custom" ? null : { level: id }, key);
+    else { const p = byId(id); if (p && p.category != null) onOpen(p.category, key); }
   };
   // Simon (2026-12-02): "allow the user to click in a settings box to choose a value to set the setting at by default.
   // If the setting is put in the service menu it will inherit that setting. If they don't it will ALWAYS have that
@@ -813,7 +909,7 @@ function MenuMap({ lay, onOpen }) {
         } else if (drag) warn("tile:" + k, "Only settings go here: drop a folder on a folder or a parent.");
         setDrag(null); setOver(null);
       }}
-      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to))}
+      onClick=${() => (to === "pool" || to === "unused" ? null : openFor(to, k))}
       ...${to === "pool" || to === "unused" ? {} : hoverOn("tile:" + k)}>
     <span class="mm-grip" aria-hidden="true">⠿</span>
     <${MapName} value=${names[k] || ""} placeholder=${label(k)} max=${lay.name_max}
@@ -1040,7 +1136,7 @@ function WayThere({ menu, page, level, setLevel, onOwn, onSub }) {
   </div>`;
 }
 
-function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf }) {
+function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf, ed, want }) {
   const own = menu.own || "Special Settings";
   const lv = level === "machine"
     ? { title: machineName(menu), rows: menu.machine_list || [], go: { [own]: "own" } }
@@ -1050,6 +1146,14 @@ function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf }) {
   const links = (level === "machine" ? menu.machine_links : level === "adjust" ? menu.adjust_links : null) || [];
   const mine = (level === "machine" ? menu.machine_rows : null) || [];
   const up = { adjust: "menu", machine: "adjust" }[level];
+  // Simon (2026-12-10): the app's rows here are picked first, as on the machine, so their help shows (and changes); a
+  // second click opens a folder
+  const [pick, setPick] = useState(null);           // "l<category>" or "r<key>"
+  useEffect(() => { setPick(want && mine.some((r) => r.key === want.key) ? "r" + want.key : null); }, [level, want]);
+  const picked = pick && pick[0] === "l" ? links.find((l) => "l" + l.link === pick)
+    : pick ? mine.find((r) => "r" + r.key === pick) : null;
+  const row = picked ? (picked.link != null ? { caption: picked.name, help: picked.help || "", link: picked.link, ours: true }
+    : { ...picked, ours: true }) : null;
   return html`${up ? html`<div class="row sm-sub-back"><${Button} size="sm" kind="ghost" icon="left"
       onClick=${() => setLevel(up)} title="As the machine's BACK button">Back<//></div>` : null}
     <div class="sm-screen sm-list-screen" aria-label=${lv.title}>
@@ -1061,24 +1165,29 @@ function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf }) {
               title=${go ? `Open ${n}` : "The game's own: nothing of the app's here"}
               onClick=${() => (go === "own" ? onOwn() : go && setLevel(go))}><span class="sm-cap">${n}</span></button>`;
         })}
-        ${links.map((l) => html`<button type="button" key=${"l" + l.link} class="sm-row on ours link"
-            style=${colourOf ? { "--pc": colourOf(l.link) } : null} title=${`Open ${l.name}`}
-            onClick=${() => onSub(l.link)}><span class="sm-cap">${l.name} ›</span></button>`)}
-        ${mine.map((r) => html`<div key=${"r" + r.key} class="sm-row ours" title=${r.help || ""}>
-            <span class="sm-cap">${r.caption}</span><span class="sm-val">${r.value}</span></div>`)}
+        ${links.map((l) => html`<button type="button" key=${"l" + l.link}
+            class=${cx("sm-row ours link", (!pick || pick === "l" + l.link) && "on", pick === "l" + l.link && "picked")}
+            style=${colourOf ? { "--pc": colourOf(l.link) } : null}
+            title=${pick === "l" + l.link ? `Open ${l.name}` : `Show ${l.name}'s help. Click again to open it`}
+            onClick=${() => (pick === "l" + l.link ? onSub(l.link) : setPick("l" + l.link))}>
+            <span class="sm-cap">${l.name} ›</span></button>`)}
+        ${mine.map((r) => html`<button type="button" key=${"r" + r.key} class=${cx("sm-row ours", pick === "r" + r.key && "on picked")}
+            title="Show its help" onClick=${() => setPick("r" + r.key)}>
+            <span class="sm-cap">${r.caption}</span><span class="sm-val">${r.value}</span></button>`)}
       </div>
-      ${level === "machine" && menu.own_help ? html`<div class="sm-help"><div class="sm-help-text">${menu.own_help}</div></div>` : null}
+      ${row ? html`<${HelpBox} r=${row} now="" ed=${ed} />`
+        : level === "machine" && menu.own_help ? html`<div class="sm-help"><div class="sm-help-text">${menu.own_help}</div></div>` : null}
       </div>
     </div>`;
 }
 
-function PageView({ page, picks, setPicks, sel, setSel, readOnly, onOpen, onBack, colourOf }) {
+function PageView({ page, picks, setPicks, sel, setSel, readOnly, onOpen, onBack, colourOf, ed }) {
   const rows = shownRows(page, picks);
   return html`${onBack ? html`<div class="row sm-sub-back"><${Button} size="sm" kind="ghost" icon="left" onClick=${onBack}
         title="As the machine's BACK button">Back<//></div>` : null}
     ${page.style === "dmd" ? html`<${DmdScreen} page=${page} sel=${sel} setSel=${setSel} picks=${picks} />`
       : html`<${Screen} page=${page} sel=${sel} setSel=${setSel} picks=${picks} onOpen=${readOnly ? null : onOpen}
-          colourOf=${colourOf} />`}
+          colourOf=${colourOf} ed=${readOnly ? null : ed} />`}
     ${readOnly ? null : html`<${Stepper} row=${rows[sel]} picks=${picks} setPicks=${setPicks} onOpen=${onOpen} />`}`;
 }
 
@@ -1096,11 +1205,15 @@ export default function ServiceMenuTab() {
     const i = (lay.pages || []).findIndex((p) => p.category === cat);
     return i < 0 ? null : PAGE_COLOURS[i % PAGE_COLOURS.length];
   };
-  const openFromMap = (cat) => {
+  // Simon (2026-12-10): the setting whose tile was clicked, picked on the screen it opens
+  const [want, setWant] = useState(null);
+  const openFromMap = (cat, key) => {
     if (cat && cat.level) { setSub(null); setLevel(cat.level); }
     else { setLevel(null); setSub(cat == null ? null : cat); }
+    setWant(key ? { key, n: Date.now() } : null);
     jumpTo(".sm-hero");
   };
+  const ed = { lay };
   const si = sub == null ? -1 : pages.findIndex((p) => p.category === sub && p.parent != null);
   const ours = si >= 0 ? pages[si] : oi >= 0 ? pages[oi] : null;
   const others = pages.filter((p, i) => i !== oi && p.parent == null);
@@ -1109,11 +1222,23 @@ export default function ServiceMenuTab() {
   const [qi, setQi] = useState(0);
   const [qsel, setQsel] = useState(0);
   const other = others[Math.min(qi, others.length - 1)];
+  // Simon (2026-12-10): the row picked stays picked when the menu is read again (after a help line or name is changed);
+  // a folder opened starts on its first row of the app's, or on the setting whose tile was clicked on the map
+  const [mem] = useState({ id: null });
+  const rowId = (r) => (r ? (r.link != null ? "l" + r.link : "k" + r.key) : null);
+  useEffect(() => { if (ours && ours.rows[sel]) mem.id = rowId(ours.rows[sel]); }, [sel, sub]);
   useEffect(() => {
     if (!ours) return;
     const first = ours.rows.findIndex((r) => r.ours);
-    setSel(first < 0 ? 0 : first);
-  }, [menu, sub]);
+    const at = want ? ours.rows.findIndex((r) => r.key === want.key && !r.link) : -1;
+    setSel(at >= 0 ? at : first < 0 ? 0 : first);
+  }, [sub, want]);
+  useEffect(() => {
+    if (!ours) return;
+    const kept = ours.rows.findIndex((r) => rowId(r) === mem.id);
+    const first = ours.rows.findIndex((r) => r.ours);
+    setSel(kept >= 0 ? kept : first < 0 ? 0 : first);
+  }, [menu]);
   const openSub = (c) => { setLevel(null); setSub(c); };
   const backSub = si >= 0 ? () => {
     const dad = pages[si].parent;
@@ -1159,13 +1284,13 @@ export default function ServiceMenuTab() {
               extra=${lay.on ? html`<${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".sm-board-card")}
                 title="Scroll back up to the map, where you arrange the menu">↑ Back to the map<//>` : null}>
             ${!ours && shownLevel ? html`<${LevelScreen} menu=${menu} level=${shownLevel} setLevel=${setLevel}
-                onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
+                onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} ed=${ed} want=${want} />`
               : ours ? html`<${WayThere} menu=${menu} page=${ours} level=${level} setLevel=${setLevel} onSub=${openSub}
                   onOwn=${() => { setLevel(null); setSub(null); }} />
                 ${level ? html`<${LevelScreen} menu=${menu} level=${level} setLevel=${setLevel}
-                    onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} />`
+                    onOwn=${() => { setLevel(null); setSub(null); }} onSub=${openSub} colourOf=${colourOf} ed=${ed} want=${want} />`
                   : html`<${PageView} page=${ours} picks=${picks} setPicks=${setPicks} sel=${sel} setSel=${setSel}
-                    onOpen=${openSub} onBack=${backSub || (() => setLevel("machine"))} colourOf=${colourOf} />`}
+                    onOpen=${openSub} onBack=${backSub || (() => setLevel("machine"))} colourOf=${colourOf} ed=${ed} />`}
                 <${Real} s=${s} page=${ours} pi=${si >= 0 ? si : oi} sel=${sel} />`
               : html`<${Empty} icon="list" title="Nothing of the app's in the menu yet">Drag a setting onto a folder in the
                   map above and it shows here, as the machine will show it.<//>`}

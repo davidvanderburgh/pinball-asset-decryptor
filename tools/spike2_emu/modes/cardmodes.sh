@@ -282,6 +282,15 @@ if [ "$MSELROW" != 0 ]; then
     if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ]; then WHAT="the MODE SELECT row"
     else WHAT="$WHAT and the MODE SELECT row"; fi
 fi
+# Simon (2026-12-09): settings.cfg (the service menu's own settings: sub-pages, MORE SETTINGS, stand-in rows) is one
+# too - a fresh project's Write carries the Example layout's stand-in rows and nothing else
+SETROWS=0
+[ -f "$S/settings.cfg" ] && SETROWS=$(grep -c "^option	" "$S/settings.cfg" 2>/dev/null)
+case "$SETROWS" in ''|*[!0-9]*) SETROWS=0 ;; esac
+if [ "$SETROWS" != 0 ]; then
+    if [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; then WHAT="the service menu settings"
+    else WHAT="$WHAT and the service menu settings"; fi
+fi
 
 
 # PAD-1552: THREE forms of the hook load the runtime (modehook.py BLOCKS). A single card's names the object
@@ -305,7 +314,7 @@ if [ -n "${PAD_MODE_SO:-}" ]; then
         "(PAD_MODE_SO=$PAD_MODE_SO): that one runs, the card's own modes are left out"
     exit 0
 fi
-if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then
+if [ ! -f "$S/game.port" ] || { [ "$N" = 0 ] && [ "$CLIPS" = 0 ] && [ "$SOUNDS" = 0 ] && [ "$PICTURE" = 0 ] && [ "$ATTRACT" = 0 ] && [ "$COOP" = 0 ] && [ "$IDLE" = 0 ] && [ "$WQR" = 0 ] && [ "$HAND" = 0 ] && [ "$CABS" = 0 ] && [ "$COMP" = 0 ] && [ "$FEED" = 0 ] && [ "$REC" = 0 ] && [ "$SCENES" = 0 ] && [ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ]; }; then
     forget
     say "$WHO carries a mode object but no $([ -f "$S/game.port" ] && echo "mode file" || echo "port file") beside it:"
     say "  nothing the emulator can run. This run boots without it"

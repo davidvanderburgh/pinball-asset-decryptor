@@ -256,7 +256,9 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | Metallica Remastered 1.05 | ✓ | ✓ | ✓ | all | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Pokemon LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Pokemon LE 0.87 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Pokemon LE 0.88 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Pokemon Pro 0.87 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Pokemon Pro 0.88 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Rush LE 1.18 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
 | Rush LE 1.19 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Rush Pro 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |

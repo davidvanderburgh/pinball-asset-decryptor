@@ -174,7 +174,7 @@ def test_the_write_and_the_installers_carry_the_file():
     assert 'put "$S/modeselect.cfg" "$DUMP/modeselect.cfg"' in tryit and tryit.count('"$DUMP"/modeselect.cfg') == 2
     cm = open(os.path.join(modes, "cardmodes.sh"), encoding="utf-8").read()
     assert cm.count('"$DUMP/modeselect.cfg"') == 1 and cm.count('"$DUMP"/modeselect.cfg') == 1
-    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then' in cm
+    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ]; }; then' in cm
 
 
 def test_the_service_menu_tab_offers_it():

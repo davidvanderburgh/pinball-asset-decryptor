@@ -11164,6 +11164,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 if mode_plan is None:
                     raise _MW.ModeWriteError("none of the project's random clips can go on "
                                              "this card")
+                if settings_cfg and not (mode_list or code_list):
+                    # Simon (2026-12-09): a card whose service menu is its only change of ours (a fresh project's
+                    # stand-in rows) keeps Insider Connected - the runtime then arms the rows and nothing else
+                    with open(_lp(settings_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
@@ -11611,6 +11616,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1280: the owner's records on the game's high scores (their names)
                 "records": ([r["name"] for r in rec_list] if getattr(mode_plan, "records_file", "") else []),
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
+                # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
+                "service_menu": bool(getattr(mode_plan, "settings_file", "")),
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per})
                     if n - 1 < len(scenes_sets["names"])] if scenes_staged[0] and scenes_sets else []),
@@ -16344,7 +16351,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("coop") or modes.get("idle")
                                                  or modes.get("wifi_qr")
                                                  or modes.get("handicap") or modes.get("comp")
-                                                 or modes.get("score_feed") or modes.get("records"))
+                                                 or modes.get("score_feed") or modes.get("records")
+                                                 or modes.get("service_menu"))
            else "Random clips" if modes.get("variants") else "Music modes"
            if modes.get("music_modes") else "Picture settings" if modes.get("picture")
            else "Attract items" if modes.get("attract")   # PAD-782
@@ -16354,7 +16362,8 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Handicaps" if modes.get("handicap")      # PAD-1033
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
-           else "High score records")                     # PAD-1280
+           else "High score records" if modes.get("records")   # PAD-1280
+           else "Service menu settings")                  # Simon (2026-12-09): the service menu alone
     if who == "Music modes" and all(t.endswith(" in attract") for t in modes["music_modes"]):
         who = "Attract flipper sounds"   # PAD-641: the same program, its own words
     elif who == "Music modes" and all(t.endswith((" in turn)", " in attract"))
@@ -16373,11 +16382,11 @@ def _install_modes(output_path, modes, landed, planned, log):
                 "that picks them was NOT put on the system partition. The grown "
                 "sound bank and game program may already be on it, so do not use "
                 "this card: fix the issue above and Write again.", "error")
-        elif who == "Picture settings":
-            log("Picture settings: not every file reached the card, so the program "
+        elif who in ("Picture settings", "Service menu settings"):
+            log("%s: not every file reached the card, so the program "
                 "that applies them was NOT put on the system partition. The game "
                 "program with the menu rows may already be on it, so do not use "
-                "this card: fix the issue above and Write again.", "error")
+                "this card: fix the issue above and Write again." % who, "error")
         elif who == "Attract items":           # PAD-782
             log("Attract items: not every file reached the card, so the program "
                 "that plays them was NOT put on the system partition. The "
@@ -16397,11 +16406,12 @@ def _install_modes(output_path, modes, landed, planned, log):
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
-               if who == "Picture settings" else "program that picks them",
+               if who in ("Picture settings", "Service menu settings") else "program that picks them",
                {"Modes": "modes", "Random clips": "random clips",
                 "Picture settings": "picture settings",
                 "Attract flipper sounds": "sounds for the flipper buttons in attract",
                 "Attract items": "attract items",
+                "Service menu settings": "service menu settings",
                 }.get(who, "music modes"), e),
             "error")
         return None, False
@@ -16414,7 +16424,7 @@ def _install_modes(output_path, modes, landed, planned, log):
             "info")
     log("%s: /etc/init.d/game_monitor now loads the %s (port %s)."
         % (who, "mode runtime" if who == "Modes" else "program that applies them"
-           if who == "Picture settings" else "program that plays them" if who == "Attract items"
+           if who in ("Picture settings", "Service menu settings") else "program that plays them" if who == "Attract items"
            else "program that picks them",
            modes.get("port")), "info")
     snd = modes.get("end_sound")
@@ -16461,7 +16471,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                   or modes.get("idle") or modes.get("wifi_qr") or modes.get("handicap")
                                   or modes.get("comp")
                                   or modes.get("score_feed") or modes.get("records")
-                                  or modes.get("themes")):     # PAD-1462: a themes-only card is no "0 mode(s)"
+                                  or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
+                                  or modes.get("service_menu")):   # nor is a service-menu-only one
         log("Modes: %d mode(s) on the card: %s."
             % (len(modes.get("names") or ()), ", ".join(modes.get("names") or ())),
             "success")

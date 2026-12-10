@@ -36437,6 +36437,10 @@ static pm_addr mset_sel, mset_val, mset_desc, mset_help, mset_row;
 static unsigned mset_help_room, mset_row_room;
 static int mset_off[4] = { 4, 8, 12, -1 };                /* default, min, max, kind */
 static int mset_loaded, mset_bad;
+/* Simon (2026-12-09): settings.cfg `only` - the card's service menu is its only change of ours (a fresh project's
+ * stand-in rows): the rows are armed and nothing else, so the card keeps Insider Connected (the score gate holds back
+ * a MODE's points, and the service menu's settings score nothing) */
+static int mset_only;
 static unsigned mset_cur, mset_seen;                      /* the pick shown, and the value row's value as last put */
 static unsigned long mset_since;                          /* when the pick was first seen */
 
@@ -36477,6 +36481,7 @@ static void mset_line(char *s)
     while (*s == ' ' || *s == '\t') s++;
     if (!*s || *s == '#') return;
     n = mset_fields(s, f, 9);
+    if (n == 1 && str_eq(f[0], "only")) { mset_only = 1; return; }      /* Simon (2026-12-09) */
     if (n == 3 && str_eq(f[0], "select")) {
         mset_sel = (pm_addr)mset_num(f[1], &ok);
         k = (unsigned)mset_num(f[2], &ok2);
@@ -36921,6 +36926,9 @@ static void *mset_loop(void *u)
     }
     return 0;
 }
+
+/* Simon (2026-12-09): the service menu's settings are this card's only change of ours */
+static int mset_cfg_only(void) { return mset_n && mset_only; }
 
 static void mset_arm(void)
 {
@@ -39165,6 +39173,23 @@ static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/
 static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
 #endif
 static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
+
+/* PR #80 review: a modeselect.cfg naming modes wants the whole arming, as co-op, attract items and records do - a
+ * card of MODE SELECT with no modes of ours that also carries a cfg of its own saying "only" (the service menu's
+ * settings.cfg, access.cfg, scorefeed.cfg) would otherwise stop at the no-modes gate before msel_arm */
+static int msel_wanted(void)
+{
+    static char raw[8192];
+    long n = -1, i;
+    unsigned k;
+    for (k = 0; k < sizeof MSEL_CFGS / sizeof MSEL_CFGS[0] && n < 0; k++)
+        n = pm_read_file(MSEL_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return 0;
+    raw[n] = 0;
+    for (i = 0; i + 5 <= n; i++)
+        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t"))) return 1;
+    return 0;
+}
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */
 #define MSEL_NO_LANE_MS 30000u          /* no shooter lane to watch: the one shown is taken after this */
 static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since; } mpk;
@@ -39787,6 +39812,7 @@ static int msel_shows(void) { return 0; }
 static void msel_picked(int k) { (void)k; }
 static int msel_insider(void) { return -1; }
 static void msel_arm(void) {}
+static int msel_wanted(void) { return 0; }
 static int prc_on(void) { return 0; }
 static void prc_ball_end(void) {}
 #endif
@@ -39848,20 +39874,21 @@ static void pad_mode_start(void)
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
-         || feed_cfg_only() || acc_cfg_only())
-        && !attract_wanted() && !coop_wanted() && !rec_wanted()) {   /* PAD-782: attract items take the whole gate;
+         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only())
+        && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
             hand_cfg_only() ? "handicaps " : "",
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
+            mset_cfg_only() ? "service menu settings " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
-            : acc_cfg_only() ? "access.cfg" : "cabshow.cfg");
+            : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */

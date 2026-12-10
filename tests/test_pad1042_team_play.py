@@ -257,9 +257,9 @@ int main(void)
     assert "COOP_JOIN_ROUNDS" in R._lift(src, "static void coop_join_tick(void)\n{")   # said twice: a film hid one
     assert "coop_team_fill" not in R._lift(src, "static void coop_tick(void)\n{")
     built = R._lift(src, "static void team_menu_built(pm_reg *r)")
-    assert "*(unsigned *)(list + es * i + kat) = TEAM_KIND + kinds[j];" in built and "if (!nk) return;" in built
+    assert "*(unsigned *)(list + es * i + kat) = TEAM_KIND + kinds[j];" in built and "if (!nk || !count) return;" in built   # PAD-2002: no count, no entry
     picked = R._lift(src, "static void team_menu_picked(pm_reg *r)")
-    assert "else r[3] = 0;" in picked                                  # the game plays it as Standard
+    assert "else r[kreg] = 0;" in picked      # the game plays it as Standard (PAD-2002: r3 on Spike 2, the port's reg)
     frame = R._lift(src, "static void team_menu_frame(pm_reg *r)")
     assert 'pm_port_value("comp_menu_end_index", 0)' in frame and "pm_message_set(msg, team_kind_name(entry));" in frame
     arm = R._lift(src, "static void team_menu_arm(void)\n{")

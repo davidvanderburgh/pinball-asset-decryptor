@@ -37,8 +37,10 @@ def test_a_spike3_build_needs_the_sites_and_a_rig_proof():
     """Spike 2's add a player wrap is not asked of a Spike 3 port (the edge point's hider keeps Start from the game); the
     hider, flippers, a fire handler and the plunger device are; and a build with all of them waits for its rig proof."""
     port = MP.read_port(str(S3 / "pokemon_le-0.82.port"))
-    assert "coop_add_player" not in port["site"]
     assert MP._video_cannot("pokemon_le-0.82/spike3", "Pokemon LE 0.82 (Spike 3)", port, "a64") == []
+    no_add = copy.deepcopy(port)       # PAD-2002 put coop_add_player on every Spike 3 port, for co-op's start menu
+    no_add["site"].pop("coop_add_player", None)
+    assert MP._video_cannot("pokemon_le-0.82/spike3", "Pokemon LE 0.82 (Spike 3)", no_add, "a64") == []
     [(part, why)] = MP._video_cannot("pokemon_le-0.99/spike3", "Pokemon LE 0.99 (Spike 3)", port, "a64")
     assert part == "video" and "has not yet seen it hold them for a video mode in the emulator" in why
     for drop in ("switch_edge", "flippers_off", "flippers_on", "device_fire_1"):

@@ -47,7 +47,8 @@ def test_plain_jm_score_is_unchanged_so_existing_modes_pay_as_before():
 
 def test_the_header_is_api_11_with_both_calls():
     h = _read("modes", "sdk", "jjp_mode.h")
-    assert "#define JM_API 11 " in h
+    api = int(re.search(r"#define JM_API (\d+)", h).group(1))
+    assert api >= 11 and "11 (PAD-2012): jm_weapon_mult, jm_score_weapon" in h     # a later API keeps both calls
     assert "float jm_weapon_mult(void);" in h
     assert "long long jm_score_weapon(long long pts);" in h
 

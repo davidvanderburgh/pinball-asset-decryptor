@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play. Still left out: a character's own video, the ceremony video and the End of Ball Bonus loop (no backdrop to play behind a card); characters get the general powers only (ball saves, Action save, add a ball) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (frame sheets, up to 6 s looped). Still left out: the End of Ball Bonus character (it swaps the game's own bonus clip, unmapped on Spike 3); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1797,9 +1797,25 @@ the game's frames at the page flip:
   taken over (it waits, dirty). The ceremony covers the game's display in dark blue (0x080c1c) under the award
   cards and uncovers it after.
 - **Clips.** `pm_clip` works on Spike 3, so `coop_intro_into` and `coop_picked_into` now run for a64 too. The clip
-  handle went back to the mode through a 32-bit cast; it is `(pm_reg)(unsigned long)` now. A character's own video
-  (`char_clip`), the ceremony video and the bonus loop play behind a card on a backdrop surface Spike 3 does not
-  have, and stay out; `A64_LEFT_OUT` says so on the Write and in the Play options.
+  handle went back to the mode through a 32-bit cast; it is `(pm_reg)(unsigned long)` now.
+- **Films.** A character's own video and the ceremony video played on Spike 2 behind a card on a backdrop surface
+  Spike 3 does not have (its clips fill only the game's video area, 33-72% of the glass). They are drawn instead:
+  `coop_play.film_frames` has ffmpeg take each video's first seconds at 10 frames a second (a character's at 228x184,
+  0.6 of its card's window; the ceremony's at 384x216, stretched over the glass), `film_sheet` lays them on one sheet
+  (at most 4096 a side) in the set, and coop.cfg gets `drawn_film NAME x y w h fw fh frames cols fps`, with
+  `char_clip N @PadCoopFilmN` and `ceremony @PadCoopCerFilm -`. The runtime draws a shown film under the cards and
+  republishes when its frame changes; `coop_clip_show` / `coop_cards_show` show a clip name starting `@` as a film.
+  The pick card gets its window (`videos=True`), and `can_video` is true for a64.
+- **The set's size.** The runtime takes a picture set of at most 96 MB (`GFX_FILE_MAX`, `CP.DRAWN_SET_MAX`). The cards
+  come first (about 7 MB a character); every film gets the same length from what is left, 1 to 6 s. When even 1 s does
+  not fit (12 or more characters), the cards are stored smaller and a `drawn` line's optional 8th field (`store`,
+  thousandths) has the runtime draw them back up, words laid out on the full card. 16 characters: cards at 93%, 94.5
+  MiB. Three characters with videos and a ceremony video: 85 MB, 6 s films.
+- **Fallout.** Its Pip-Boy display is a second crtc the same size as the main one; the cards went there. A crtc the
+  same size with a higher id is now taken as the main screen. And with no intro state word on Spike 3, the chooser
+  waits for the game's start film (`pm_start_film`) instead.
+- **End of Ball Bonus.** The character on the bonus swaps the game's own bonus clip by name; Spike 3's bonus clips
+  are not mapped, so it stays out (`A64_LEFT_OUT`, and the Characters dialog turns its tick box off).
 - **Rig proof** (C:/tmp/PAD-2015 run.sh on the PAD-2002 play.sh `teams` walk, ELG 1.10, three characters):
   "drawn screens: coop.padgfx loaded - 15 of its 15 screens, with a font for their words"; the chooser ("CHOOSE HOW
   TO PLAY" with its three cards) and each teammate's "CHOOSE YOUR CHARACTER" card drawn over the game as the
@@ -1809,3 +1825,11 @@ the game's frames at the page flip:
   MOST POINTS PLAYER 2 216,030 on SAVER's card, LONGEST BALL and MOST MODES STARTED on LOADER's and SAVER's, each over
   the dark blue cover with FINAL SCORE 400,840 under it, "4 shown on the winners' cards in 14016 ms", then the game's
   own initials entry.
+- **Film proof** (the same run.sh, three characters with test videos and a ceremony video, 85 MB sets, DRAINS=9):
+  every program on hand drew a character's video in its pick card's window, stepping at 10 frames a second ("taken
+  off (122-192 frames drawn)") - ELG 1.10, Fallout LE, Pokemon Pro 0.87, Star Wars 2025 LE and Pro, Transformers LE,
+  Walking Dead Remastered LE. With two teammates the ceremony video filled the glass behind the award cards: ELG and
+  Pokemon Pro ("149 frames drawn", "4 shown on the winners' cards"), and Fallout on its main screen (the run's cap
+  ended it mid-ceremony). Pokemon LE 0.87's card is no longer on D: (0.88 replaced it), so it was not rerun; its
+  0.82 pick card was drawn in the first run. A 119 MB set (films before the budget) was refused by the runtime's 96 MB
+  cap - that is why the films now share the set's room with the cards.

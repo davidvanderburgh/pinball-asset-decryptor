@@ -257,7 +257,7 @@ def test_the_runtime_takes_spike3s_audit_add_at_32_bits():
 
 
 def test_the_texts_name_only_what_a_spike3_card_still_leaves_out():
-    # PAD-2015: the pick and award cards are drawn on Spike 3 now; only the videos behind a card stay out
+    # PAD-2015: the pick and award cards and their videos are drawn on Spike 3 now; only the bonus video stays out
     assert "picture card" in CP.A64_LEFT_OUT and "picks a character" in CP.A64_LEFT_OUT
     assert "top line" not in CP.A64_LEFT_OUT and "not added yet" not in CP.A64_LEFT_OUT
 

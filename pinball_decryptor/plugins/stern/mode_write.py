@@ -2103,18 +2103,31 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
     return loop_name, out
 
 
-def coop_drawn_into(result, project, scratch):
+def _shrunk(rgba, factor):
+    """PAD-2015: an RGBA picture (array) *factor* times its size, for a picture set that would not fit otherwise."""
+    import numpy as np
+    from PIL import Image
+    h, w = int(rgba.shape[0]), int(rgba.shape[1])
+    pic = Image.fromarray(np.asarray(rgba, dtype=np.uint8), "RGBA")
+    return np.asarray(pic.resize((max(1, round(w * factor)), max(1, round(h * factor))), Image.LANCZOS))
+
+
+def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
     """PAD-2015: a Spike 3 card's co-op cards. Spike 3 draws its display through Godot, so the pick, view, style and
     award cards cannot go into the HUD scene as on Spike 2: their pictures (the same :func:`.coop_play.pick_screens` /
-    :func:`.coop_play.award_screens` draw for Spike 2, with no Classic patches or video windows) go into one picture
-    set beside mode.so (:data:`.coop_play.DRAWN_SET`, with a font for their words), which the runtime draws over the
-    game's display with the picture layer. Returns coop.cfg's lines for them ("" when the characters have no pick)."""
+    :func:`.coop_play.award_screens` draw for Spike 2, with no Classic patches) go into one picture set beside mode.so
+    (:data:`.coop_play.DRAWN_SET`, with a font for their words), which the runtime draws over the game's display with
+    the picture layer. A character with a video gets its card's window and a FILM in the set (its video's first seconds
+    as frames, :func:`.coop_play.film_frames`), and the owner's awards ceremony video a film behind the award cards.
+    Returns coop.cfg's lines for them ("" when the characters have no pick)."""
     from . import coop_play as CP
     from . import gfx_set
     from . import video_mode_build as VMB
     import numpy as np
     from PIL import Image
-    screens = (CP.pick_screens(project, words_for=CP.words_for(project), classic=False, videos=False)
+    chars = CP.load_characters(project)
+    clips = CP.clip_entries(project, chars) if chars.get("pick") else []
+    screens = (CP.pick_screens(project, words_for=CP.words_for(project), classic=False, videos=bool(clips))
                + CP.award_screens(project))
     if not screens:
         return ""
@@ -2125,17 +2138,69 @@ def coop_drawn_into(result, project, scratch):
             break
         except Exception:                                    # noqa: BLE001 - a face that does not load: the next
             continue
+    cer_src = CP.ceremony_path(project) if project else ""
+    if clips or cer_src:
+        ffmpeg = _ffmpeg_for(ffmpeg, "the co-op videos")
+    box = CP.film_window()
+    cfw = int(round(box[2] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
+    cfh = int(round(box[3] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
+    # every film's frames, and the set's room (the runtime's GFX_FILE_MAX): the cards first, then the films
+    sizes = [(cfw, cfh)] * len(clips) + ([CP.DRAWN_CER_FRAME] if cer_src else [])
+    per_frame = sum(w * h * 4 for w, h in sizes)
+    room = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM
+    cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
+    least = per_frame * CP.DRAWN_FILM_FPS                    # a second of every film
+    store = 1.0
+    if cards + least > room:                                 # many characters: their cards kept smaller in the set
+        store = max(0.25, ((room - least) / float(cards)) ** 0.5) if room > least else 0.25
+        screens = [dict(s, art_rgba=_shrunk(s["art_rgba"], store), store=store) for s in screens]
+        cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
+        result.lines.append("co-op characters: %d cards kept at %d%% of their size in the picture set, to fit its "
+                            "%d MB (drawn back up to their size)" % (len(screens), round(store * 100),
+                                                                     CP.DRAWN_SET_MAX >> 20))
+    most = CP.DRAWN_FILM_FPS * CP.DRAWN_FILM_SECONDS
+    want = max(CP.DRAWN_FILM_FPS, min(most, (room - cards) // per_frame)) if per_frame else 0
     pics = [(s["name"], Image.fromarray(np.asarray(s["art_rgba"], dtype=np.uint8), "RGBA")) for s in screens]
+    films, extra = [], ""
+    if clips:                                                # a character's video, in its card's window
+        for k, (i, _clip, src) in enumerate(clips):
+            if progress is not None:
+                progress(k, len(clips) + 1, "Making the co-op characters' videos...")
+            try:
+                sheet, n, cols = CP.film_sheet(CP.film_frames(src, cfw, cfh, want, ffmpeg))
+            except CP.CoopError as e:
+                raise ModeWriteError(str(e)) from None
+            name = CP.DRAWN_FILM % (i + 1)
+            pics.append((name, sheet))
+            films.append(CP.film_line(name, box, (cfw, cfh), n, cols))
+            extra += "char_clip %d @%s\n" % (i + 1, name)
+        result.lines.append("co-op characters: %d character video(s) play in their cards' windows (each loops its "
+                            "first %.1f s)" % (len(clips), want / float(CP.DRAWN_FILM_FPS)))
+    if cer_src:                                              # PAD-1219's ceremony video, behind the award cards
+        if progress is not None:
+            progress(len(clips), len(clips) + 1, "Making the co-op awards ceremony video...")
+        fw, fh = CP.DRAWN_CER_FRAME
+        try:
+            sheet, n, cols = CP.film_sheet(CP.film_frames(cer_src, fw, fh, want, ffmpeg, fit=True))
+        except CP.CoopError as e:
+            raise ModeWriteError(str(e)) from None
+        pics.append((CP.DRAWN_CER_FILM, sheet))
+        films.append(CP.film_line(CP.DRAWN_CER_FILM, (0.0, 0.0) + tuple(float(v) for v in CP.GLASS), (fw, fh), n,
+                                  cols))
+        extra += "ceremony @%s -\n" % CP.DRAWN_CER_FILM
+        result.lines.append("co-op awards: %s plays behind the award cards (its first %.1f s, looped)"
+                            % (os.path.basename(cer_src), n / float(CP.DRAWN_FILM_FPS)))
     os.makedirs(scratch, exist_ok=True)
     path = os.path.join(scratch, CP.DRAWN_SET)
     try:
-        size = gfx_set.write(path, pics, fonts=[font] if font else ())
+        size = gfx_set.write(path, pics, fonts=[font] if font else (), max_side=CP.DRAWN_SHEET_SIDE)
     except (ValueError, OSError) as e:
         raise ModeWriteError("the co-op cards' pictures: %s" % e) from None
     result.asset_files.append((CP.DRAWN_SET, path))
     result.lines.append("co-op characters: their pick and award cards are drawn over the game's display (%d pictures, "
                         "%.1f MB beside mode.so)" % (len(pics), size / 1e6))
-    return "screens @%s\n" % CP.DRAWN_SET + "".join(line + "\n" for line in CP.drawn_lines(screens)) + "award_cards on\n"
+    return ("screens @%s\n" % CP.DRAWN_SET + "".join(line + "\n" for line in CP.drawn_lines(screens) + films)
+            + "award_cards on\n" + extra)
 
 
 def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", stock_font=b"", stock_bank=b"",
@@ -2184,7 +2249,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
             text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
             text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
         if a64:
-            text += coop_drawn_into(result, project, scratch)  # PAD-2015: the cards drawn over the display
+            text += coop_drawn_into(result, project, scratch, ffmpeg=ffmpeg, progress=progress)   # PAD-2015
         if screens:
             text += "screens %s\n" % result.profile.hud_scene
             text += "award_cards on\n"            # PAD-1028 round 2: the awards on the winners' cards

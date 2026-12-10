@@ -5,6 +5,7 @@ vpxshadow.py. The glider follows the LE's GLIDER DIVERTER SERVO 9/0, a
 position (LE 1.59 on the rig: 150 left, 190 centre, 230 right)."""
 import json
 import pathlib
+import shutil
 import sys
 
 import pytest
@@ -124,3 +125,44 @@ def test_raw_coil_rewrite_refuses_an_entry_it_cannot_read(tmp_path, entry):
     mapping.write_text(json.dumps({"raw_coil_rewrite": entry}), encoding="utf-8")
     with pytest.raises(ValueError):
         pc.VpxMap(None).load(str(mapping))
+
+
+# Msaint30 on VPX 10.8 (Windows): "Compile error, Line 48484, Syntax error".
+# Windows VBScript refuses a one-line If whose Then part is a call without
+# arguments ("If e Then o.M Else o.N"), and the table never loads.
+_ONE_LINE_ELSE = r"(?im)^[^'\n]*\bThen[ \t]+(?:Call[ \t]+)?[\w.]+(?:\(\))?[ \t]+Else\b"
+
+
+def _maps_with_vbs():
+    for f in sorted(VPX.glob("*.json")):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        v = d.get("extra_vbs") if isinstance(d, dict) else None
+        if isinstance(v, list):
+            v = "\n".join(v)
+        if v:
+            yield f.name, v
+
+
+def test_no_map_has_a_one_line_if_windows_vbscript_refuses():
+    import re
+    bad = [(n, m.group(0).strip()) for n, v in _maps_with_vbs() for m in re.finditer(_ONE_LINE_ELSE, v)]
+    assert not bad, bad
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="compiles the maps' VBScript under cscript")
+def test_every_map_script_compiles_under_windows_vbscript(tmp_path):
+    import subprocess
+    bad = []
+    for name, v in _maps_with_vbs():
+        p = tmp_path / (name + ".vbs")
+        # quit before anything runs: only the compile is checked
+        p.write_bytes(("WScript.Quit 0\r\n" + v.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n")
+                      .encode("latin-1", "replace"))
+        r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)
+        if r.returncode or "error" in (r.stdout + r.stderr).lower():
+            bad.append((name, (r.stdout + r.stderr).strip()))
+    assert not bad, bad

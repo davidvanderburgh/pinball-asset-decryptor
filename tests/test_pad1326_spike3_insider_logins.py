@@ -321,7 +321,7 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     profs = {k: p for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64"}
     on = sorted(k for k, p in profs.items() if not CP.title_refusal(p))
     assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
-                  "pokemon_pro_0_87_spike3",
+                  "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
                   "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
                   "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
     for k, p in profs.items():
@@ -379,7 +379,8 @@ def test_handicaps_go_on_the_titles_that_take_coop():
     # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (PAD-2002 carries
     # their co-op sites too), so the handicaps go on every latest Spike 3 build whose port is proven
     assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
-                  "pokemon_pro_0_87_spike3", "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
+                  "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
                   "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
                   "walking_dead_remastered_le_0_92_spike3"]
     assert "handicaps" not in S3M.FAMILY_LEFT_OUT

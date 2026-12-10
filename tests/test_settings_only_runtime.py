@@ -69,3 +69,66 @@ def test_the_write_names_it_and_does_not_call_it_a_modes_card():
     assert 'else "Service menu settings")' in src
     assert 'or modes.get("service_menu"))' in src                   # not "Modes", so no Insider note
     assert 'or modes.get("service_menu")):   # nor is a service-menu-only one' in src
+
+
+# ---- PR #80 review: MODE SELECT (Practice Mode) still arms on such a card -----------------------------------------
+# A card with Practice Mode ticked and no modes of ours carries settings.cfg too (the rows are on the shared table), so
+# its new "only" would stop the runtime at the no-modes gate before msel_arm - Practice Mode gone. modeselect.cfg
+# naming modes takes the whole arming, as co-op, attract items and records do.
+
+import shutil
+import subprocess
+import pytest
+
+CC = shutil.which("gcc") or shutil.which("cc")
+
+
+def _lift(src, signature):
+    i = src.index(signature)
+    while src.find(";", i) < src.find("{", i):
+        i = src.index(signature, i + 1)
+    depth = 0
+    for k in range(src.index("{", i), len(src)):
+        depth += {"{": 1, "}": -1}.get(src[k], 0)
+        if depth == 0:
+            return src[i:k + 1]
+    raise AssertionError("unbalanced braces after " + signature)
+
+
+def test_mode_select_takes_the_whole_arming():
+    src = open(RUNTIME, encoding="utf-8").read()
+    assert "&& !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {" in src
+    assert "static int msel_wanted(void) { return 0; }" in src          # the 64-bit build's stand-in (no MODE SELECT)
+    assert src.index("static int msel_wanted(void)\n") < src.index("static void pad_mode_start(void)")
+
+
+@pytest.mark.skipif(not CC or os.name == "nt", reason="needs a C compiler (WSL or Linux)")
+def test_mode_select_wanted_reads_its_mode_lines(tmp_path):
+    src = open(RUNTIME, encoding="utf-8").read()
+    cfg = tmp_path / "modeselect.cfg"
+    code = r"""#include <stdio.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+static const char *MSEL_CFGS[] = { "%s" };
+static long pm_read_file(const char *p, char *b, unsigned long cap)
+{ int fd = open(p, O_RDONLY); long n; if (fd < 0) return -1; n = read(fd, b, cap); close(fd); return n; }
+static int str_starts(const char *s, const char *p) { return strncmp(s, p, strlen(p)) == 0; }
+""" % cfg + _lift(src, "static int msel_wanted(void)\n") + r"""
+int main(void) { printf("%d\n", msel_wanted()); return 0; }
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+
+    def run(text):
+        if text is None:
+            cfg.unlink(missing_ok=True)
+        else:
+            cfg.write_text(text)
+        return subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+
+    assert run(None) == "0"                                              # no file: nothing wanted
+    assert run("row 0x1234\nonly\nleft 9\nright 10\n") == "0"           # no modes named: msel_arm arms nothing
+    assert run("row 0x1234\nonly\nmode rule 12\tBattle vs Ebirah\n") == "1"
+    assert run("mode\trule 3\tFoo") == "1"                              # first line, a tab, no newline at the end
+    assert run("# modes\nmodes 3\n") == "0"

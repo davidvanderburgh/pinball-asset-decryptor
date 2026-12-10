@@ -39173,6 +39173,23 @@ static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/
 static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
 #endif
 static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
+
+/* PR #80 review: a modeselect.cfg naming modes wants the whole arming, as co-op, attract items and records do - a
+ * card of MODE SELECT with no modes of ours that also carries a cfg of its own saying "only" (the service menu's
+ * settings.cfg, access.cfg, scorefeed.cfg) would otherwise stop at the no-modes gate before msel_arm */
+static int msel_wanted(void)
+{
+    static char raw[8192];
+    long n = -1, i;
+    unsigned k;
+    for (k = 0; k < sizeof MSEL_CFGS / sizeof MSEL_CFGS[0] && n < 0; k++)
+        n = pm_read_file(MSEL_CFGS[k], raw, sizeof raw - 1);
+    if (n <= 0) return 0;
+    raw[n] = 0;
+    for (i = 0; i + 5 <= n; i++)
+        if ((!i || raw[i - 1] == '\n') && (str_starts(raw + i, "mode ") || str_starts(raw + i, "mode\t"))) return 1;
+    return 0;
+}
 #define MSEL_MSG_ID 0xC0093u             /* our borrow of the BALL line (STY_HINT_ID + 1) */
 #define MSEL_NO_LANE_MS 30000u          /* no shooter lane to watch: the one shown is taken after this */
 static struct { int open, seen, at, shown, lane_was, waited; volatile int walk, take; unsigned long since; } mpk;
@@ -39795,6 +39812,7 @@ static int msel_shows(void) { return 0; }
 static void msel_picked(int k) { (void)k; }
 static int msel_insider(void) { return -1; }
 static void msel_arm(void) {}
+static int msel_wanted(void) { return 0; }
 static int prc_on(void) { return 0; }
 static void prc_ball_end(void) {}
 #endif
@@ -39857,7 +39875,7 @@ static void pad_mode_start(void)
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
          || feed_cfg_only() || acc_cfg_only() || mset_cfg_only())
-        && !attract_wanted() && !coop_wanted() && !rec_wanted()) {   /* PAD-782: attract items take the whole gate;
+        && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
         say("armed: %s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",

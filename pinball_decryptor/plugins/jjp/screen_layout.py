@@ -194,7 +194,9 @@ def menu_defaults(n):
     menu = [22.0, (1 - ph) / 2 * 100, 56.0, ph * 100]
     head = [0.0, (_MENU_HEAD_MID - _MENU_HEAD_H / 2) / ph * 100, 100.0, _MENU_HEAD_H / ph * 100]
     lines = [_MENU_LINES_IN, _MENU_LINES_TOP / ph * 100, 100 - 2 * _MENU_LINES_IN, n * _MENU_ROW / ph * 100]
-    hint = [0.0, (ph - _MENU_HINT_UP - _MENU_HINT_H / 2) / ph * 100, 100.0, _MENU_HINT_H / ph * 100]
+    # the hint runs as wide as the lines and shrinks to fit there (PAD-2028)
+    hint = [_MENU_LINES_IN, (ph - _MENU_HINT_UP - _MENU_HINT_H / 2) / ph * 100, 100 - 2 * _MENU_LINES_IN,
+            _MENU_HINT_H / ph * 100]
     r = lambda b: [round(t, 2) for t in b]
     return {"game_type_at": r(menu), "game_type_title_at": r(head), "game_type_lines_at": r(lines),
             "game_type_hint_at": r(hint)}

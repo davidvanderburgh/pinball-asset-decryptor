@@ -427,6 +427,7 @@ static void hud_bar_default(void)
 }
 static char background_names[1024];
 static char gt_normal[48] = "NORMAL GAME", gt_title[48] = "GAME TYPE";   /* title.cfg game_type_normal / game_type_title */
+#define GT_HINT_ACTION "FLIPPERS TO CHOOSE - START OR ACTION TO PLAY"   /* the default on a title with Action (PAD-2028) */
 /* PAD-1512: the menu's look, all title.cfg (MODES.md "The game type menu's look"): its box (empty =
  * centred, sized to its lines), colors, the game's fonts, a hint line, a picture of ours under it */
 static struct {
@@ -436,9 +437,10 @@ static struct {
     char pic_file[160]; float pic_at[4]; void *pic_bmp; int pic_w, pic_h;
     /* PAD-1515: its heading, its lines and its hint, each a box in % of the menu's box */
     float t_at[4], l_at[4], h_at[4]; int has_t, has_l, has_h;
+    int hint_set;                         /* title.cfg names its hint (PAD-2028) */
 } gtl = { "FLIPPERS TO CHOOSE - START TO PLAY", {0, 0, 0, 0}, 0,
           0x000000e0, 0xffdc00ff, 0xffdc00ff, 0x9a9a9aff, 0xffffffff, 0xffffff38, 0xc8c8c8ff,
-          NULL, NULL, NULL, "", {0, 0, 100, 100}, NULL, 0, 0, {0}, {0}, {0}, 0, 0, 0 };
+          NULL, NULL, NULL, "", {0, 0, 100, 100}, NULL, 0, 0, {0}, {0}, {0}, 0, 0, 0, 0 };
 
 /* ---- config parsing -------------------------------------------------------- */
 static char *trim(char *s)
@@ -948,7 +950,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "score_table_seconds")) { long long s = num(v); if (s >= 2) m->ts_secs = (int)s; }
     else if (!strcmp(k, "game_type_normal")) snprintf(gt_normal, sizeof gt_normal, "%s", v);
     else if (!strcmp(k, "game_type_title")) snprintf(gt_title, sizeof gt_title, "%s", v);
-    else if (!strcmp(k, "game_type_hint")) snprintf(gtl.hint, sizeof gtl.hint, "%s", strcmp(v, "none") ? v : "");
+    else if (!strcmp(k, "game_type_hint")) { snprintf(gtl.hint, sizeof gtl.hint, "%s", strcmp(v, "none") ? v : ""); gtl.hint_set = 1; }
     else if (!strcmp(k, "game_type_at")) { parse_box(v, gtl.at); gtl.has_at = gtl.at[2] > 0; }
     else if (!strcmp(k, "game_type_panel_color")) gtl.panel = parse_rgba(v, gtl.panel);
     else if (!strcmp(k, "game_type_bar_color")) gtl.bar = parse_rgba(v, gtl.bar);
@@ -5467,6 +5469,24 @@ static volatile int ch_in_game;              /* PAD-1992: a challenge game is on
 static int hk_attract(void *a) { (void)a; if (state_get) { attract_st = state_get(); attract_hooked = 1; } ch_in_game = 0; return 0; }
 static int hk_diag(void *a) { (void)a; attract_st = -2; lg("game type: the service menu - no menu of ours until attract"); return 0; }
 
+/* PAD-2028: with the menu open, the cabinet's Action button starts the game as Start does.  Its press is not the
+ * game's: the game's own Start dispatch is called in its place (switch thread), so the game asks for credits and
+ * starts exactly as from Start, and the game leaving attract is the menu's pick as ever (menu_frame).  Titles with
+ * no Action button (Start is their third button) have nothing to change.  The menu closed: Action is the game's */
+static int gt_act_si = -1;                 /* dswitch_action_button's shot slot (wrapped), or -1 */
+static void *gt_start_obj;                 /* dswitch_start: its dispatch read at each press (+0x10, as wrapped) */
+static int gt_swallow(int si, unsigned a)
+{
+    if (si != gt_act_si || !gt_start_obj || !__atomic_load_n(&gt_open, __ATOMIC_SEQ_CST)) return 0;
+    swd_t start = (swd_t)__atomic_load_n((void **)((char *)gt_start_obj + 0x10), __ATOMIC_SEQ_CST);
+    if (!start) return 0;
+    int sel = __atomic_load_n(&gt_sel, __ATOMIC_SEQ_CST);
+    lg("game type menu: Action pressed with %s picked - the game's Start (dispatch %u)",
+       sel > 0 && sel <= ngt ? pms[gt_idx[sel - 1]].gtype : gt_normal, a);
+    start(a);
+    return 1;
+}
+
 static void menu_frame(void)
 {
     if (!ngt || !btn_l || !btn_r || !state_get) return;
@@ -6124,7 +6144,7 @@ static void on_switch(int si)
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (!vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!gt_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
@@ -6758,7 +6778,11 @@ static void draw_menu(void)
     }
     if (*gtl.hint) {
         if (gtl.has_h) { GT_BOX(gtl.h_at, bx, by, bw, bh); gx_text_box(fh, gtl.hint_rgba, bx, by, bw, bh, gtl.hint); }
-        else GT_TEXT(fh, gtl.hint_rgba, y1 - H * 0.065f * s, 2.5f, gtl.hint);
+        else if (plot_os && fh) GT_TEXT(fh, gtl.hint_rgba, y1 - H * 0.065f * s, 2.5f, gtl.hint);
+        else {      /* the built-in font at 2.5 times its 8 px, narrower when it would run past the panel (PAD-2028) */
+            float hh = 8 * 2.5f * s;
+            gx_text_box(NULL, gtl.hint_rgba, x0 + in, y1 - H * 0.065f * s - hh / 2, x1 - x0 - 2 * in, hh, gtl.hint);
+        }
     }
 #undef GT_BOX
 #undef GT_TEXT
@@ -8203,6 +8227,14 @@ static void *installer(void *arg)
         btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
         if (!btn_l || !btn_r) { lg("game type: FAIL - this game exports no jjpe_is_left/right_flipper_pressed: no menu"); ngt = 0; }
         else lg("game type: %d on the attract menu (hold both flipper buttons a second there)", ngt);
+    }
+    if (ngt && sym("dswitch_action_button")) {      /* PAD-2028: Action starts the picked game too */
+        gt_start_obj = sym("dswitch_start");
+        if (!gt_start_obj) lg("game type: no dswitch_start on this game: only its own Start starts a game type");
+        else if ((gt_act_si = sw_index("dswitch_action_button")) >= 0) {    /* wrapped below */
+            if (!gtl.hint_set) snprintf(gtl.hint, sizeof gtl.hint, "%s", GT_HINT_ACTION);
+            lg("game type: the Action button starts the picked game too (as Start)");
+        }
     }
     track_init();
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */

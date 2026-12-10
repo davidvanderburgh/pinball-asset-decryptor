@@ -159,12 +159,14 @@ pyinstaller \
     `# imported by the rig's bare python3 inside the container, so they must` \
     `# exist on disk beside tools/spike2_emu rather than only inside the` \
     `# frozen PYZ archive (multiboot_docker._PACKAGE_FILES).` \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/atomic_file.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/audio.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/checksums.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/colour_profile.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/ext4_used.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/longpath.py:pinball_decryptor/core"     --add-data "$ROOT_DIR/pinball_decryptor/core/pad_temp.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/core/rawdevice.py:pinball_decryptor/core" \
+    --add-data "$ROOT_DIR/pinball_decryptor/core/source_alias.py:pinball_decryptor/core" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/adjustments.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/editions.py:pinball_decryptor/plugins/stern" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/engine.py:pinball_decryptor/plugins/stern" \

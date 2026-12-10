@@ -37,6 +37,17 @@ def _paths(where, image=None):
     return where, image or os.path.join(os.path.dirname(where), "image.bin")
 
 
+def _takes_priority(prog, table, reg, req):
+    """PAD-2016: the runtime raises a carrier's priority while a word plays (pm_sound_priority), and refuses a record
+    whose priority is past 9 or whose check byte is set. Pokemon 0.88's request 50 is priority 251 (one the census's
+    switches never reach): the words would ride it at 251, so such a request is no carrier."""
+    size = prog.u64(reg + 16) if reg else None
+    o = prog.off(table + req * size) if size else None
+    if o is None or o + size > len(prog.raw):
+        return True                                     # the record is filled at run time: nothing to tell
+    return prog.raw[o + size - 4] <= 9 and prog.raw[o + size - 1] == 0
+
+
 def candidates(prog_path, image_path):
     """``[(request, sid, record, seconds)]`` longest first."""
     from pinball_decryptor.plugins.stern import spike3_requests as Q
@@ -45,7 +56,8 @@ def candidates(prog_path, image_path):
     with open(image_path, "rb") as f:
         fragments, _count = container_counts(f.read(0x100))
     with open(prog_path, "rb") as f:
-        lists = Q.request_table(Q.Program(f.read()), fragments)
+        prog = Q.Program(f.read())
+    lists, table, reg = Q.request_table_at(prog, fragments)
     if not lists:
         raise SystemExit("s3carriers: no request table read off %s" % prog_path)
     parts = Q.sound_parts(image_path)
@@ -56,7 +68,7 @@ def candidates(prog_path, image_path):
             named[s] = named.get(s, 0) + 1
     out = []
     for req, sids in enumerate(lists):
-        if req in NEVER or len(sids) != 1 or named.get(sids[0]) != 1:
+        if req in NEVER or len(sids) != 1 or named.get(sids[0]) != 1 or not _takes_priority(prog, table, reg, req):
             continue
         idx = (parts.get(sids[0]) or [None])[0]
         r = recs.get(idx)

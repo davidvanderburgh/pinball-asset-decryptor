@@ -230,6 +230,8 @@ def _card(prefix):
     ("fallout_le-0_82", 30, 25),
     ("pokemon_le-0_82", 25, 25),
     ("pokemon_pro-0_87", 25, 25),
+    ("pokemon_le-0_88", 25, 25),      # PAD-2016
+    ("pokemon_pro-0_88", 25, 25),
     ("star_wars_2025_le-0_96", 55, 50),
     ("star_wars_2025_pro-0_84", 40, 35),
     ("star_wars_elg-1_10", 8, 0),

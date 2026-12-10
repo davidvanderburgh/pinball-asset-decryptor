@@ -56,6 +56,7 @@ import padcabinet  # noqa: E402
 import padisplay  # noqa: E402
 import padlaunch   # noqa: E402
 import padvpx      # noqa: E402
+import vpxfile     # noqa: E402
 
 VPX_URL = ("https://github.com/vpinball/vpinball/releases/download/v10.8.0-2051-28dd6c3/"
            "Developer.VPinballX-10.8.0-2051-28dd6c3-Release-win-x64.zip")
@@ -421,7 +422,7 @@ def catalog_match(file_name, catalog=None):
 
 
 #: what a cache entry must carry (older ones are read again; 3: no_game, PAD-952)
-DOWNLOADS_CACHE_V = 3
+DOWNLOADS_CACHE_V = 4     # 4: `titles`, every listed map that fits (PAD-2027)
 
 
 def maps_signature():
@@ -505,7 +506,8 @@ def downloads_in(tables_dir, cache=None):
                "mtime": int(st.st_mtime), "read": False, "title": "", "catalog": None}
         c = cache.get(path)
         if c and c.get("size") == row["size"] and c.get("mtime") == row["mtime"] and c.get("v") == DOWNLOADS_CACHE_V                 and (c.get("title") or c.get("maps") == maps_sig):
-            row.update(read=True, title=c.get("title") or "", catalog=c.get("catalog"))
+            row.update(read=True, title=c.get("title") or "", catalog=c.get("catalog"),
+                       titles=c.get("titles") or ([c["title"]] if c.get("title") else []))
             cat = row["catalog"] or {}
             # the card image the game boots, when the catalogue names the title
             row["card"] = padlaunch.card_for(cat["title"], cat.get("platform") or "spike2") or ""                 if cat.get("title") else ""
@@ -523,14 +525,14 @@ def read_downloads(tables_dir, say=None):
     for row in downloads_in(tables_dir, cache):
         if row["read"]:
             continue
-        title = ""
+        title, fits = "", []
         try:
             fits = [t for t, info in padvpx.fitting(row["path"]) if info.get("listed", True)]
             title = fits[0] if fits else ""
         except Exception as exc:                            # noqa: BLE001
             if say:
                 say("%s: not read (%s)" % (row["file"], exc))
-        cache[row["path"]] = {"size": row["size"], "mtime": row["mtime"], "title": title,
+        cache[row["path"]] = {"size": row["size"], "mtime": row["mtime"], "title": title, "titles": fits,
                               "catalog": catalog_match(row["file"], catalog), "v": DOWNLOADS_CACHE_V,
                               "maps": maps_signature()}
         changed = True
@@ -549,8 +551,10 @@ def link_downloads(rows, downloads):
     fits (its Patch then takes the file without asking)."""
     by_title = {}
     for d in downloads:
-        if d["read"] and d["title"]:
-            by_title.setdefault(d["title"], d["path"])
+        # PAD-2027: every title that fits it (TMNT's Pro and the Glider made on it)
+        for t in (d.get("titles") or [d["title"]]) if d["read"] else []:
+            if t:
+                by_title.setdefault(t, d["path"])
     for row in rows:
         row["download"] = next((by_title[t] for t in row.get("titles") or [] if t in by_title), "")
     return rows
@@ -562,17 +566,34 @@ GAMENAME_RES = (re.compile(r'^\s*Controller\.GameName\s*=\s*"([^"]+)"', re.M),
                 re.compile(r'^\s*Const\s+cGameName\s*=\s*"([^"]+)"', re.M | re.I))
 
 
+def patched_script(tables_dir, out_name):
+    """The script of a (PAD) table: the one written beside it, else (a
+    (PAD) table someone shared as a file, PAD-2027) the table's own. ""
+    when neither can be read."""
+    try:
+        return open(os.path.join(tables_dir, out_name[:-4] + ".script.vbs"),
+                    encoding="utf-8", errors="replace").read()
+    except OSError:
+        pass
+    try:
+        t = vpxfile.VpxTable(os.path.join(tables_dir, out_name))
+    except Exception:                                       # noqa: BLE001
+        return ""
+    try:
+        return t.script()
+    except Exception:                                       # noqa: BLE001
+        return ""
+    finally:
+        t.ole.close()
+
+
 def patched_title(tables_dir, out_name):
     """The title a (PAD) table was patched for, from the script every patcher
     writes beside it (`<name>.script.vbs`): an earlier patch may be for another
     model than Patch takes now (PAD-900: Bond's table, patched for the LE
     before the Pro map). "" when the script is not there or names none; a
     name that is none of the row's titles is the table's own, not a model."""
-    try:
-        text = open(os.path.join(tables_dir, out_name[:-4] + ".script.vbs"),
-                    encoding="utf-8", errors="replace").read()
-    except OSError:
-        return ""
+    text = patched_script(tables_dir, out_name)
     for rx in GAMENAME_RES:
         m = rx.search(text)
         if m:
@@ -616,10 +637,8 @@ def missed_fixes(tables_dir, out_name, marks):
     missed when the script lacks it."""
     if not marks:
         return []
-    try:
-        text = open(os.path.join(tables_dir, out_name[:-4] + ".script.vbs"),
-                    encoding="utf-8", errors="replace").read()
-    except OSError:
+    text = patched_script(tables_dir, out_name)
+    if not text:
         return []
     squash = lambda t: re.sub(r"\s+", " ", t).lower()      # noqa: E731
     text = squash(text)

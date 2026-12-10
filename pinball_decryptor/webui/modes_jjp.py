@@ -165,10 +165,11 @@ class JjpModesMixin:
         """{key: {label, kind, default, choices}} for every key the form shows."""
         out = {}
         port = (CM.load_port(self._jjp_label) if self._jjp_label else None) or {}
+        defaults = CM.title_defaults(self._jjp_label)       # PAD-2028: the menu hint names Action where there is one
         for k in list(CM.mk().KEYS) + [t for t in CM.mk().TITLE_KEYS if t != "game"]:
             kind = CM.key_kind(k)
             choices = list(kind) if isinstance(kind, tuple) else []
-            default = CM.DEFAULTS.get(k, "")
+            default = defaults.get(k, "")
             if k == "game_modes" and port.get("engine") == "proc":
                 # PAD-1365: no Mode class to hold off (The Wizard of Oz): a game mode pauses ours
                 choices, default = [c for c in choices if c != "hold"], "pause"
@@ -520,6 +521,7 @@ class JjpModesMixin:
             return {}
         folder = CM.title_dir(label)
         title = dict(CM.read_title(label))
+        defaults = CM.title_defaults(label)
         form = dict(CM.read_mode(label, self._jjp_file)) if self._jjp_file else {}
         types = []
         for m in CM.list_modes(label):
@@ -528,11 +530,11 @@ class JjpModesMixin:
                 types.append(gt)
         out = {"size": list(SL.SCREEN),
                "backdrops": SL.backdrops(folder, self._jjp_recall("layout_backdrops") or ()),
-               "title_mode": SL.mode_screen({}, title, folder, scope="title", defaults=CM.DEFAULTS),
+               "title_mode": SL.mode_screen({}, title, folder, scope="title", defaults=defaults),
                "game": SL.game_screen(folder, title, self.__dict__.get("_jjp_screen_label", "")),
-               "menu": SL.game_menu(title, types, folder, defaults=CM.DEFAULTS)}
+               "menu": SL.game_menu(title, types, folder, defaults=defaults)}
         if self._jjp_file:
-            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=CM.DEFAULTS)
+            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=defaults)
             if (form.get("progress") or "").strip():
                 out["progress"] = SL.progress_board(form, folder)
         return out

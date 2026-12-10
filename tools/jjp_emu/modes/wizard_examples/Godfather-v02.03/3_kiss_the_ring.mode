@@ -6,7 +6,7 @@
 #   - play all 16 of the game's modes the 16 stained-glass panes stand for (the 12 jobs and the
 #     4 multiballs) in one game, as each player; or
 #   - pick KISS THE RING on the attract menu (hold both flipper buttons a second in attract,
-#     flippers to choose, Start to play): it starts on each player's first ball.
+#     flippers to choose, Start or Action to play): it starts on each player's first ball.
 name = Kiss the Ring
 title = KISS THE RING
 start_all = BoxingMode PursuitMode TributeMode DeliveryMode HungJuryMode TurnpikeMode MarketDayMode ShakedownMode WeddingFavorMode DinnerSpecialsMode TakeTheCannoliMode RaidMode CompoundMB FiveFamiliesMB SicilyMB TurfWarMB

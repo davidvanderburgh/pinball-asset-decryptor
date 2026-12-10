@@ -9,6 +9,8 @@ Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |
   |  ballin <switch>  |  ballout <switch> (PAD-1674: a ball resting in a VUK or scoop: its switch closed, no idle drain)
   |  mark  |  waitnew <regex> [timeout s] (PAD-1674: as wait, matching only what is logged after the last mark,
      else after the step began)
+  |  absent <regex> <s> (PAD-2028: fails if a line matching is logged after the last mark, else after the step
+     began, within s seconds: something that must NOT happen)
   |  hold <switch>[,<switch>...] <s> (PAD-1512: held together, e.g. both flipper buttons)
   |  shot <png> (the game's screen, grab.sh)
   |  shoot <route>[ &] (PAD-1975: a ball resting on a flipper flies a named shot from the title's route
@@ -243,6 +245,19 @@ for raw in open(sys.argv[1]):
         ok = bool(re.search(pat, log_text()[start_len:]))
         out("wait %r: %s" % (pat, "ok" if ok else "TIMED OUT"))
         if not ok:
+            rc = 1
+            break
+    elif op == "absent":
+        parts = arg.rsplit(None, 1)
+        pat, tmo = (parts[0], float(parts[1])) if len(parts) == 2 and re.match(r"^\d+(\.\d+)?$", parts[1]) else (arg, 10.0)
+        start_len = mark if mark is not None else len(log_text())
+        mark = None
+        end = time.monotonic() + tmo
+        while time.monotonic() < end and not re.search(pat, log_text()[start_len:]):
+            pump(0.25)
+        hit = re.search(pat, log_text()[start_len:])
+        out("absent %r for %gs: %s" % (pat, tmo, "ok (none)" if not hit else "FAILED: " + hit.group(0)))
+        if hit:
             rc = 1
             break
 print("driver done rc=%d" % rc)

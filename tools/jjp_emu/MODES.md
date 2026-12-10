@@ -572,7 +572,9 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
 * **The menu.** In attract, hold both flipper buttons a second: the menu opens over the game's
   attract with the normal game first and every `game_type` after it. The flipper buttons move
   through it; Start starts the game as Start always does (credits as the game asks), with the
-  picked line as its game type. Thirty seconds without a button closes it (a normal game). The
+  picked line as its game type. On a title with an Action button, Action starts it too, exactly as
+  Start does: the same credits, the same game, and a normal game when NORMAL GAME is picked
+  (PAD-2028). With the menu closed, Action does what it always did. Thirty seconds without a button closes it (a normal game). The
   buttons are read through the engine's own `jjpe_is_left_flipper_pressed` /
   `jjpe_is_right_flipper_pressed`, the calls its own menus use, and the menu is attract's only
   (the state its `HookAttractModeStart_` list ran in; its `HookDiagStart_` list turns it off for
@@ -585,7 +587,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   | title.cfg key | Default | Meaning |
   |---|---|---|
   | `game_type_title`, `game_type_normal` | GAME TYPE, NORMAL GAME | its heading and the normal game's line |
-  | `game_type_hint` | FLIPPERS TO CHOOSE - START TO PLAY | the line under the choices; `none` hides it |
+  | `game_type_hint` | FLIPPERS TO CHOOSE - START TO PLAY (START OR ACTION TO PLAY on a title with an Action button) | the line under the choices; `none` hides it |
   | `game_type_at` | centred, as tall as its lines | its box, `x y w h` in percent of the screen; the whole layout (text too, in the built-in font) scales into it |
   | `game_type_panel_color` | 000000e0 | the panel; `00000000` for none (a picture of ours can be the frame) |
   | `game_type_bar_color` | ffdc00 | the bars along its top and bottom; `00000000` for none |

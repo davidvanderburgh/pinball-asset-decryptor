@@ -112,6 +112,20 @@ DEFAULTS = {
     "game_over": "no", "score_table": "0", "score_table_at": "20 8 60 84", "score_table_picture_at": "0 0 100 100",
     "score_table_panel_color": "000000c8", "score_table_every": "45", "score_table_seconds": "8",
 }
+#: the menu's hint line on a title with an Action button, which starts the picked game as Start does (PAD-2028)
+GAME_TYPE_HINT_ACTION = "FLIPPERS TO CHOOSE - START OR ACTION TO PLAY"
+
+
+def title_defaults(label):
+    """:data:`DEFAULTS` as the runtime has them on *label*: the menu's hint names the Action button where the title
+    has one (its port report's switches), as jjpmodes.c's default does."""
+    d = dict(DEFAULTS)
+    sw = ((load_port(label) or {}).get("switches") or []) if label else []
+    if any((s if isinstance(s, str) else (s or {}).get("name")) == "dswitch_action_button" for s in sw):
+        d["game_type_hint"] = GAME_TYPE_HINT_ACTION
+    return d
+
+
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
     "shots": "Scoring shots", "points": "Points a shot", "seconds": "Seconds", "complete": "Shots to complete",

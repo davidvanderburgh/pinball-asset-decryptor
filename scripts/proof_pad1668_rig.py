@@ -53,6 +53,9 @@ export PAD_SLOT=%(slot)s PAD_LABEL=PAD-1668 PAD_HOME=/mnt/wsl/paddata/spike2 HOM
 RIG=%(rig)s
 cd "$RIG" || exit 9
 . "$RIG/padpath.sh"
+for h in /home/pad /home/david; do   # the slots' home after a WSL restart, or the rig in Ubuntu (PAD_RIG_DISTRO)
+    [ -d "$PAD_HOME/padslots/%(slot)s/root/dump" ] || PAD_HOME=$h
+done
 ROOT=$PAD_HOME/padslots/%(slot)s/root
 CFG=$ROOT/dump/buttons.cfg
 [ -f "$CFG" ] || CFG=$ROOT/usr/local/padmode/buttons.cfg
@@ -89,7 +92,7 @@ class Rig:
     def __call__(self, *args, timeout=180, tries=4):
         for _ in range(tries):
             try:
-                r = subprocess.run(["wsl", "-d", "PAD-Runtime", "-u", "root", "--", "bash", self.sh] + [str(a) for a in args],
+                r = subprocess.run(["wsl", "-d", os.environ.get("PAD_RIG_DISTRO", "PAD-Runtime"), "-u", "root", "--", "bash", self.sh] + [str(a) for a in args],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                                    env=dict(os.environ, MSYS_NO_PATHCONV="1"))
             except subprocess.TimeoutExpired:

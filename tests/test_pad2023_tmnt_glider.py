@@ -166,3 +166,58 @@ def test_every_map_script_compiles_under_windows_vbscript(tmp_path):
         if r.returncode or "error" in (r.stdout + r.stderr).lower():
             bad.append((name, (r.stdout + r.stderr).strip()))
     assert not bad, bad
+
+
+ACTION_KEYS = ("LockBarKey", "PlungerKey", "13", "28", "46")
+# v1.768.4's Table1_KeyDown skip list: the plunger key fell through to nothing
+OLD_KEYDOWN = ("\tSelect Case KeyCode\n\t\tCase StartGameKey, AddCreditKey, AddCreditKey2, LockBarKey, "
+               "13, 28, 46, 207, 19, 21, 64, 20, 35, 72, LeftFlipperKey, RightFlipperKey\n")
+
+
+def test_every_key_the_table_reads_as_action_presses_the_machines(tmp_path):
+    """The Glider table reads its Action button from the lockbar key, Enter,
+    = and C, and its plunger key launches too. The map skips all of them for
+    the table's own rules, so each must press the machine's Action button
+    (1034): a cabinet with its Launch button on Enter had a dead button."""
+    m = _map()
+    assert tuple(m["cabinet"]["launch_key"]) == ACTION_KEYS
+    for k in ACTION_KEYS:
+        assert k in m["keys_skip_orig"]
+    # a copy patched before is told to patch again; a fresh one is not
+    vset = pytest.importorskip("vpxsetup")
+    shadow = pytest.importorskip("vpxshadow")
+    mark = [r for r in m["repatch"] if r["since"].startswith("PAD-2023")][0]
+    assert mark["old"] in OLD_KEYDOWN
+    tmp = pathlib.Path(tmp_path)
+    script = tmp / (m["output"][:-4] + ".script.vbs")
+    script.write_text(OLD_KEYDOWN, encoding="utf-8")
+    assert mark["why"] in vset.missed_fixes(str(tmp), m["output"], m["repatch"])
+    script.write_text(OLD_KEYDOWN.replace("LockBarKey, 13", "LockBarKey, PlungerKey, 13"), encoding="utf-8")
+    assert mark["why"] not in vset.missed_fixes(str(tmp), m["output"], m["repatch"])
+
+
+def test_a_list_of_launch_keys_makes_a_switch_line_each():
+    shadow = pytest.importorskip("vpxshadow")
+    sys.path.insert(0, str(ROOT / "tests"))
+    tvb = pytest.importorskip("test_vpx_bridge")
+    m = json.loads((VPX / "jaws_le.shadow.json").read_text(encoding="utf-8"))
+    m = dict(m, cabinet=dict(m["cabinet"], launch_key=["LockBarKey", "13"]))
+    out, _ = shadow.patch(tvb.PULL_TRIBUTE, m)
+    down = tvb._last_sub(out, "Table1_KeyDown")
+    up = tvb._last_sub(out, "Table1_KeyUp")
+    for k in ("LockBarKey", "13"):
+        assert "If KeyCode = %s Then Controller.Switch(1034) = True" % k in down
+        assert "If KeyCode = %s Then Controller.Switch(1034) = False" % k in up
+
+
+def test_no_map_drops_the_plunger_key():
+    """A map that keeps the plunger key from the table's own rules must send
+    it to the machine as the Action button, or the key does nothing."""
+    for path in sorted(VPX.glob("*.shadow.json")):
+        m = json.loads(path.read_text(encoding="utf-8"))
+        skip = set(m.get("keys_skip_orig") or [])
+        lk = m.get("cabinet", {}).get("launch_key") or []
+        lk = {lk} if isinstance(lk, str) else set(lk)
+        for k in ("PlungerKey", "28"):
+            if k in skip:
+                assert k in lk, (path.name, k)

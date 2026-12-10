@@ -140,3 +140,27 @@ def test_s3port_reads_the_lamps_past_the_other_table(title):
 
     got = lamps(new, "0.88")
     assert len(got) == 90 and got == lamps(old, "0.87")
+
+
+def test_the_spoken_scores_carriers_of_0_88():
+    """PAD-2016: the census (s3soundcensus.sh) heard 494 of the candidates on both 0.88 builds: the LE and Pro share
+    five carriers. Request 50 is not one: its record is priority 251 (the runtime cannot lower it for the words)."""
+    from pinball_decryptor.plugins.stern import accessibility as AC
+    le, pro = (AC.SPEAK_CARRIERS_A64["%s_0_88_spike3" % t] for t in TITLES)
+    assert le == pro == (495, 492, 521, 659, 550)
+    assert AC.carrier_calls(MP.profiles()["pokemon_le_0_88_spike3"]) == le
+
+
+@pytest.mark.parametrize("title", TITLES)
+def test_every_carrier_takes_the_runtimes_priority(title):
+    """s3carriers.py leaves out a request whose record pm_sound_priority refuses (priority past 9, check byte set)."""
+    from pinball_decryptor.plugins.stern import accessibility as AC
+    prog = _program(title)
+    sys.path.insert(0, str(ROOT / "tools" / "spike3_emu" / "proofs"))
+    import s3carriers
+    reg = next(a for a, t in prog.rel.items() if t == _port(title + "-0.88")["data"]["sound_requests"]
+               and prog.u64(a + 16) == 32)
+    table = prog.rel[reg]
+    for req in AC.SPEAK_CARRIERS_A64["%s_0_88_spike3" % title]:
+        assert s3carriers._takes_priority(prog, table, reg, req), req
+    assert not s3carriers._takes_priority(prog, table, reg, 50)

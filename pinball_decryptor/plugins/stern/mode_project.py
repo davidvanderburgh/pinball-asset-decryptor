@@ -2180,6 +2180,8 @@ VIDEO_PROVEN_SPIKE3 = frozenset((
     "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
     "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
     "pokemon_le-0.87/spike3",                    # PAD-1722: 16/16, the control 16/16, a flipper held across it 16/16
+    "pokemon_le-0.88/spike3",                    # PAD-2016: 16/16; the control 15/16 (no 2nd player), as Pro 0.87 today
+    "pokemon_pro-0.88/spike3",                   # PAD-2016: 16/16; the control 15/16 (no 2nd player), as Pro 0.87 today
 ))
 
 #: PAD-1728: what a screen game needs of a Spike 3 port: VIDEO_SITES but the add a player wrap, which Spike 2 keeps

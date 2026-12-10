@@ -65,8 +65,8 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | **score feed** | scorefeed.cfg | **goes on (files alone)** | tick, hook_dispatch, game_start / ball_start / game_over, u64 scores: all live, and the Insider logins since PAD-1326 (`coop_play.insider_users_a64`; the runtime reads the tables pointer-sized, the manager moved by the PIE's load address) |
 | random clips | clips.cfg, clips in the video bank | **goes on (PAD-1323)** | done: the clip v2 route asks for no `string_new` (the runtime builds the name), the name read as an 8-byte pointer, surfaces compared at full width. A port with the clip v2 lines: Star Wars ELG's today |
 | screen times | `stime` lines in clips.cfg | **goes on (PAD-1323)** | done: the slot read and written as 8 bytes, moved by the PIE's load address; screen_time.py reads 64-bit programs (Fallout LE, Pokemon LE, Transformers LE have the screens) |
-| music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505) and Pokemon Pro 0.87 (PAD-1553) (below) |
-| editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) take it |
+| music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) and Pokemon LE / Pro 0.88 (PAD-2016) (below) |
+| editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553), Pokemon LE / Pro 0.88 (PAD-2016) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
 | co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | still left out: the pick and award picture cards and the co-op videos (they need the title's screens: Spike 3 draws its own, not found yet); characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
@@ -1150,9 +1150,15 @@ Proof (2026-12-09, Spike 3 rig, hidden and MUTED, this build's mode64.so, both 0
 - CLIP TEST: JUKEBOX_LOOP4 played from the mode's start; s3vid opened the new bank's `scene.assets/2.asset`.
 - The game's own multiball never started on the rig, so stacking on it is unproven, as on every Pokemon build.
 
-Not yet on 0.88: EDITION and MUSIC MODE. The 0.88 menus grow the same as 0.87's (EDITION on Attract Mode, MUSIC MODE
-on Audio Content), but the hand-driven rig walk PAD-1505 / PAD-1553 made has not been made on 0.88, so neither is
-offered for it yet. A stock/custom dual-boot card (mks3multi) has no version gate and takes 0.88.
+EDITION and MUSIC MODE on 0.88 (PAD-2016, both cards, the rig walks of PAD-1505 / PAD-1553 made again):
+- MUSIC MODE: on Audio Content, read back 3, 1, 2, 2 across the walk; request 64 played 99% 700 Hz in mode 2,
+  request 66 93% 1100 Hz in mode 3, request 67 the game's own song in mode 1 (mode.log "mode 2/3/1 from here on").
+- EDITION: `write_card` with "Standard, Dark Side" grew Attract Mode by its 7th row, "Edition (*)" (values 2, id 31).
+  Set to 2 on the rig and the menu left, nvm.c read 2 from /data/nv/pokemon_{le,pro}/NVM/00000003 (key SHA1("EDITION")
+  8f5d41ac...), which `mks3multi.edition_contract` names. The grown game was booted on the stock card with a whole-file
+  games.patch (no OTP key needed). `editions.SPIKE3_PROVEN` and `spike3_music.PROVEN` carry both 0.88 keys.
+- Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 495 492 521 659 550 on both).
+A stock/custom dual-boot card (mks3multi) has no version gate and takes 0.88.
 Tests: tests/test_pad2016_pokemon_088_ports.py (with PAD_S3_PROGRAMS holding pokemon_*-0.88.game).
 
 ### Star Wars 2025 LE 0.96 (PAD-1290)

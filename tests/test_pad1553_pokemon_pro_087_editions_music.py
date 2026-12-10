@@ -53,7 +53,7 @@ def test_the_le_stays_proven_beside_it():
 
 def test_the_refusal_names_the_pro():
     why = Ed.spike3_refusal("some_new_title", "0.10.0")
-    assert "Pokemon 0.87, LE and Pro" in why and "Transformers 0.96" in why
+    assert "Pokemon 0.87 and 0.88, LE and Pro" in why and "Transformers 0.96" in why
 
 
 def test_its_port_names_the_lookup_the_modes_swap_at():

@@ -1113,6 +1113,48 @@ Content), and the same runs as PAD-1505's were made on the Pro card from the lib
   SHA1("EDITION"), 2 values); booting the image a stored EDITION names is PAD-1325's, proven on ELG.
 Tests: tests/test_pad1553_pokemon_pro_087_editions_music.py (with PAD_S3_PROGRAMS holding pokemon_pro-0.87.game).
 
+### Pokemon LE and Pro 0.88 (PAD-2016)
+
+`ports/spike3/pokemon_le-0.88.port` (program sha1 0dce21f0..., the card `pokemon_le-0_88_0_spike3`) and
+`ports/spike3/pokemon_pro-0.88.port` (sha1 6e157897..., `pokemon_pro-0_88_0_spike3`), Stern's 9 December 2026 build,
+carried from the proven 0.87 ports: `s3port.py <0.87 game> pokemon_*-0.87.port <0.88 game> --version 0.88` drafted
+both, and every line is 0.87's with 0.88's addresses. The entries s3port cannot place were found on 0.88's own code
+(C:/tmp/PAD-2016 carry.py): the sound request table (LE 0x32dac88, Pro 0x32daf48), the co-op player byte and players
+table (LE 0x3224f62 / 0x3357cf0, Pro 0x32246ac / 0x3349b70) and the co-op player-change and add-player sites (LE
+0x71d680 / 0x71d240, Pro 0x65f520 / 0x65f0e0). 0.88 added two messages ahead of the menus', so the message values
+moved: comp_menu_index_msg 1923, comp_menu_end_msg 1918, challenge_menu_frame_caption_msg 1917,
+challenge_menu_frame_name_msg 1918, challenge_menu_caption 1924, coop_ball_msg 1258; attract_count is 64.
+
+Two fixes came with it:
+- **surface_set_video takes a third argument on 0.88** (0, from every one of the game's own calls). The runtime's
+  calls went through two; they now go through `sv_call`, which passes 0. Older builds ignore the extra register.
+- **s3port.light_lists** took a stray table on LE 0.88 (0x31fe968) as a light list. A table is now taken only when
+  every id in it is below 4096. The lamp lines came out as 0.87's, 90 on each.
+
+The video bank changed (scene.radium ff9a569d). The proof envs (`titles/pokemon_le.env`, `pokemon_pro.env`) now
+default to the 0.88 cards and ports; `modes/pokemon_le/` gained comp.cfg and challenge.cfg, and the captions in
+comp.cfg are 0.88's (1922 / 1917; 0.87 had 1920 / 1915).
+
+Proof (2026-12-09, Spike 3 rig, hidden and MUTED, this build's mode64.so, both 0.88 cards in the shared store
+`/mnt/wsl/cards/spike3`), the same on LE and Pro:
+- POKE TEST scored 6 shots (+21,000,000) and ended on its 20 s clock; SAVE TEST served the drain inside its save back
+  (trough eject, auto plunger) and the drain after it ended the ball; SAVE CONTROL ended the ball on its first drain
+  (5.9 s); MB TEST served 3 balls, its 40 s clock ended it and "ours is over".
+- Spare I/O: the switch struct checked out (LE 98, Pro 96); spare input 8:13 (LE) / 9:12 (Pro) came as the mode's
+  shot twice, output 9:1 (LE) / 9:0 (Pro) as the pulse, the held command and its OFF.
+- PAD CHALLENGE (`challenge new`): MODE CHALLENGE shown and picked on the frame menu, START as the ball started,
+  launched, its 30 s clock ended the ball, one ball, the extra ball refused, its own high score filed. Prolonged
+  Competition: entry 4 of 4, UNTIL POWERED OFF picked, game 1 played as Competition (flag 17).
+- Co-op: CO-OP PLAY picked, teammate 2 joined, the SAVER and GUARD characters worked, turns passed between teammates
+  and awards counted.
+- CLIP TEST: JUKEBOX_LOOP4 played from the mode's start; s3vid opened the new bank's `scene.assets/2.asset`.
+- The game's own multiball never started on the rig, so stacking on it is unproven, as on every Pokemon build.
+
+Not yet on 0.88: EDITION and MUSIC MODE. The 0.88 menus grow the same as 0.87's (EDITION on Attract Mode, MUSIC MODE
+on Audio Content), but the hand-driven rig walk PAD-1505 / PAD-1553 made has not been made on 0.88, so neither is
+offered for it yet. A stock/custom dual-boot card (mks3multi) has no version gate and takes 0.88.
+Tests: tests/test_pad2016_pokemon_088_ports.py (with PAD_S3_PROGRAMS holding pokemon_*-0.88.game).
+
 ### Star Wars 2025 LE 0.96 (PAD-1290)
 
 `ports/spike3/star_wars_2025_le-0.96.port` (program sha1 91fb0281...), drafted from ELG's Spike 3 port: every core site

@@ -1044,20 +1044,27 @@ def light_lists(t, setter):
     got = _got_loads(t, setter, 20)
     cnt = next((g for g in got if t.off(g) is not None and t.u32(g + 4) == 0 and 1 <= (t.u32(g) or 0) < 4096), None)
     n = t.u32(cnt) if cnt else 0
-    tab = next((g for g in got if g != cnt and n and all((g + 16 * k) in t.ptr or t.u32(g + 16 * k) == 0 for k in range(n))), None)
-    if not tab:
-        return []
-    out = []
-    for k in range(n):
-        p, ids = t.ptr.get(tab + 16 * k), []
-        while p and len(ids) < 16:
-            o = t.off(p + 2 * len(ids))
-            v = struct.unpack_from("<H", t.b, o)[0] if o is not None else 0
-            if not v:
-                break
-            ids.append(v)
-        out.append(sorted(ids))
-    return out
+
+    def lists(tab):
+        out = []
+        for k in range(n):
+            p, ids = t.ptr.get(tab + 16 * k), []
+            while p and len(ids) < 16:
+                o = t.off(p + 2 * len(ids))
+                v = struct.unpack_from("<H", t.b, o)[0] if o is not None else 0
+                if not v:
+                    break
+                ids.append(v)
+            out.append(sorted(ids))
+        return out
+    # PAD-2016: another table the setter loads can be pointers or zero all the way too (Pokemon LE 0.88: 0x31fe968,
+    # read before the light table 0x324e2b0); its "ids" run to 65532, so a table is taken only when every id is a light
+    for g in got:
+        if g != cnt and n and all((g + 16 * k) in t.ptr or t.u32(g + 16 * k) == 0 for k in range(n)):
+            out = lists(g)
+            if all(i < 4096 for ids in out for i in ids):
+                return out
+    return []
 
 
 def light_engine(ref, rport_lines, tgt, placed):

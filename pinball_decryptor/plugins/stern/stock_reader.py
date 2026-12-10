@@ -98,6 +98,8 @@ KNOWN_STOCK = {
     "19081048c0b2427efca8c05775efb109e13689da": "fallout_le 0.82.0",
     "36560010984f742b74fb8e582f7465c76e852e3d": "pokemon_le 0.82.0",
     "6ef2e77c1b01da92503022b8095b17403cd3d221": "pokemon_pro 0.87.0",
+    "0dce21f0e6720e49050bb77f34d79a6857e7485f": "pokemon_le 0.88.0",    # PAD-2016
+    "6e1578979be96c0dcea3e300642465c1a69a433b": "pokemon_pro 0.88.0",   # PAD-2016
     "91fb0281b13b607d400fb1b971e9e04c2f71568d": "star_wars_2025_le 0.96.0",
     "2c9070fbd10913ecb3a25d93a7fc5cc2eea74bde": "star_wars_2025_pro 0.84.0",
     "ceb8d70b73a63698d06afddfe571c1bbab775c0a": "star_wars_elg 1.10.0",

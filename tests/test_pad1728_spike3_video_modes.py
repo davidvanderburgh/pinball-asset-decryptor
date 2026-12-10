@@ -15,7 +15,8 @@ from pinball_decryptor.plugins.stern import mode_write as MW  # noqa: E402
 
 S3 = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 PROVEN = {"star_wars_elg-1.10", "star_wars_2025_le-0.96", "star_wars_2025_pro-0.84", "walking_dead_remastered_le-0.92",
-          "pokemon_le-0.82", "pokemon_le-0.87", "pokemon_pro-0.87", "fallout_le-0.82"}
+          "pokemon_le-0.82", "pokemon_le-0.87", "pokemon_pro-0.87", "fallout_le-0.82",
+          "pokemon_le-0.88", "pokemon_pro-0.88"}   # PAD-2016
 
 
 def test_every_rig_proven_spike3_build_plays_a_video_mode_and_transformers_says_why():

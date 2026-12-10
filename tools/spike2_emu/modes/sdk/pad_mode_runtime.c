@@ -4154,13 +4154,20 @@ static void ck_drop(const char *why)
     ck.check_ms = 0;
 }
 
+/* surface_set_video(surface, &name, 0). PAD-2016: from Pokemon 0.88 the game's own calls pass a third argument, 0
+ * but for one (its own field); the builds before take two and never read the register, so 0 is right on every build */
+static int sv_call(void *surf, void *name)
+{
+    return ((int (*)(void *, void *, int))(unsigned long)fn("surface_set_video"))(surf, name, 0);
+}
+
 /* set and play `name` on the bank's surface: 0 when the bank has no such clip */
 static int clip2_start(void *surf, const char *name)
 {
     pm_str str = std_string(name);
     int ok;
     ck_ours = 1;
-    ok = ((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));
+    ok = sv_call(surf, PM_STR(str));
     if (ok) {
         ck_gl_ms = 0;                     /* PAD-725: ours on the surface, not the game's loop */
         clip2_show(1);
@@ -4451,7 +4458,7 @@ int pm_game_clip(const char *name, int loop)
     }
     if (!(can & PM_CAN_CLIPS) || !clip_v2 || !name || !*name || !(surf = clip2_surface())) return 0;
     str = std_string(name);
-    ok = ((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));
+    ok = sv_call(surf, PM_STR(str));
     if (ok) ((int (*)(void *, int, int))(unsigned long)fn("surface_play"))(surf, loop ? 1 : 0, -1);
     say("clip: \"%s\" put on the bank's surface as the game's own%s, for a test%s", name, loop ? ", looped" : "",
         ok ? "" : " - the video bank has no such clip");
@@ -5145,7 +5152,7 @@ static void bd2_play(void *surf)
     bd.since = pm_ms();
     str = std_string(was);
     ck_ours = 1;                          /* PAD-530: ours, not a clip of the game's */
-    i = (unsigned)((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str));
+    i = (unsigned)sv_call(surf, PM_STR(str));
     ck_ours = 0;
     if (!i) {
         say("backdrop: the video bank has no clip \"%s\"", was);
@@ -5244,7 +5251,7 @@ static void ck_idle_tick(void)
     ck_last_ours = 0;
     str = std_string(ck_idle);
     ck_ours = 1;
-    if (((int (*)(void *, void *))(unsigned long)fn("surface_set_video"))(surf, PM_STR(str)))
+    if (sv_call(surf, PM_STR(str)))
         ((int (*)(void *, int, int))(unsigned long)fn("surface_play"))(surf, 1, -1);
     ck_ours = 0;
     if (said++ < 20)

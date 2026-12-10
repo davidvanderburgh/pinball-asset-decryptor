@@ -28,6 +28,8 @@ PORTS = SDK / "ports" / "spike3"
 CARRIED = {
     "pokemon_le-0.82.port": ("0x007a2830", "0x007a23f0", "0x031a0bc0", "0x032f4ba0", "1252"),
     "pokemon_pro-0.87.port": ("0x0083c430", "0x0083bff0", "0x03225770", "0x033a7970", "1256"),
+    "pokemon_le-0.88.port": ("0x0071d680", "0x0071d240", "0x03224f62", "0x03357cf0", "1258"),     # PAD-2016
+    "pokemon_pro-0.88.port": ("0x0065f520", "0x0065f0e0", "0x032246ac", "0x03349b70", "1258"),
     "star_wars_2025_le-0.96.port": ("0x00503bd0", "0x00503790", "0x008ba52e", "0x009c8240", "1252"),
     "star_wars_2025_pro-0.84.port": ("0x003c6d70", "0x003c6950", "0x00759286", "0x00818220", "1248"),
 }
@@ -46,7 +48,7 @@ def test_the_port_carries_co_op_off_its_own_program(name):
 
 
 def test_every_newest_spike3_port_carries_co_op():
-    newest = ["fallout_le-0.82.port", "pokemon_le-0.82.port", "pokemon_pro-0.87.port", "star_wars_2025_le-0.96.port",
+    newest = ["fallout_le-0.82.port", "pokemon_le-0.82.port", "pokemon_pro-0.88.port", "star_wars_2025_le-0.96.port",
               "star_wars_2025_pro-0.84.port", "star_wars_elg-1.10.port", "transformers_mtmte_le-0.96.port",
               "walking_dead_remastered_le-0.92.port"]
     for name in newest:
@@ -260,7 +262,7 @@ def test_the_texts_name_only_what_a_spike3_card_still_leaves_out():
     assert "award" not in CP.A64_LEFT_OUT and "picks a character" in CP.A64_LEFT_OUT
 
 
-TITLES3 = ("fallout_le-0.82", "pokemon_le-0.82", "pokemon_pro-0.87", "star_wars_2025_le-0.96",
+TITLES3 = ("fallout_le-0.82", "pokemon_le-0.82", "pokemon_pro-0.88", "star_wars_2025_le-0.96",
            "star_wars_2025_pro-0.84", "star_wars_elg-1.10", "transformers_mtmte_le-0.96", "walking_dead_remastered_le-0.92")
 
 

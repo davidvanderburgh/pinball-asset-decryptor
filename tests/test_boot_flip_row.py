@@ -202,4 +202,4 @@ def test_the_emulator_runs_a_multi_boot_cards_own_runtime_files():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "cardmodes.sh"), encoding="utf-8").read()
     assert "hooked()" in src and r'grep -qF "PADPRE=\${PADPRE:+\$PADPRE:}$CARD_DIR/mode.so"' in src   # David's PAD-1552
     assert 'FLIPROW=$(grep -c "^flip_secs\t" "$S/padmenu.cfg"' in src
-    assert '[ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ]; }; then' in src
+    assert '[ "$ACC" = 0 ] && [ "$FLIPROW" = 0 ] && [ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ]; }; then' in src

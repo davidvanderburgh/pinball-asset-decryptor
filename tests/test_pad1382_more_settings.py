@@ -168,7 +168,9 @@ def test_the_shared_rows_table_rides_with_the_runtime():
     sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu"))
     import mode_install
     assert ("settings.cfg", 0o100644) in mode_install.EXTRA_FILES
-    assert "settings.cfg" not in mode_install.STANDALONE_FILES     # always with a setting's own cfg
+    # Simon (2026-12-09): no longer always with a setting's own cfg - a fresh project's stand-in rows (and settings
+    # with no file of their own, such as Edition) are a card's service menu and nothing else
+    assert "settings.cfg" in mode_install.STANDALONE_FILES
     tryit = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "tryit.sh"), encoding="utf-8").read()
     assert 'put "$S/settings.cfg" "$DUMP/settings.cfg"' in tryit
     assert tryit.count('"$DUMP"/settings.cfg') == 2                # cleared before an install and by a removal

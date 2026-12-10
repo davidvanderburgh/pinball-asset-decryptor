@@ -309,7 +309,10 @@ def test_a_test_can_put_a_clip_on_the_surface_as_the_games_own():
     """PAD-725: pm_game_clip sets and plays a bank clip NOT marked ours, so the hooks take it for the game's"""
     src = RUNTIME.read_text(encoding="utf-8")
     body = _lift(src, "int pm_game_clip(const char *name, int loop)")
-    assert "ck_ours" not in body and 'fn("surface_set_video")' in body and 'fn("surface_play")' in body
+    # (2026-12-09: surface_set_video is called through sv_call, which marks nothing ours either)
+    sv = _lift(src, "static int sv_call(void *surf, void *name)")
+    assert "ck_ours" not in body and "sv_call(surf, " in body and 'fn("surface_play")' in body
+    assert "ck_ours" not in sv and 'fn("surface_set_video")' in sv
     assert "int pm_game_clip(const char *name, int loop);" in (RUNTIME.parent / "pad_mode.h").read_text(encoding="utf-8")
 
 

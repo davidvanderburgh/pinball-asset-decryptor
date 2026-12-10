@@ -223,6 +223,48 @@ class FirstRun(unittest.TestCase):
             self.assertEqual(gh.served("Pinball_Asset_Decryptor_" + p)[0], "1.2.3")
 
 
+class WindowsBash(unittest.TestCase):
+    """PAD-2026: the Windows build ran WSL's bash.exe, so its copy never landed."""
+
+    ENV = {"SystemRoot": r"C:\Windows", "ProgramFiles": r"C:\Program Files",
+           "PATH": r"C:\Windows\system32;C:\Windows;"
+                   r"C:\Users\r\AppData\Local\Microsoft\WindowsApps;"
+                   r"C:\Program Files\Git\bin;C:\tools"}
+
+    def test_skips_the_wsl_launcher_for_git_bash(self):
+        found = {r"C:\Windows\system32\bash.exe", r"C:\Program Files\Git\bin\bash.exe",
+                 r"C:\Users\r\AppData\Local\Microsoft\WindowsApps\bash.exe"}
+        self.assertEqual(mli.bash_exe(self.ENV, found.__contains__, windows=True),
+                         r"C:\Program Files\Git\bin\bash.exe")
+
+    def test_git_install_folder_when_not_on_path(self):
+        env = dict(self.ENV, PATH=r"C:\Windows\system32")
+        found = {r"C:\Windows\system32\bash.exe", r"C:\Program Files\Git\bin\bash.exe"}
+        self.assertEqual(mli.bash_exe(env, found.__contains__, windows=True),
+                         r"C:\Program Files\Git\bin\bash.exe")
+
+    def test_no_git_bash_is_an_error_not_wsl(self):
+        with self.assertRaises(RuntimeError):
+            mli.bash_exe(self.ENV, {r"C:\Windows\system32\bash.exe"}.__contains__, windows=True)
+
+    def test_elsewhere_and_override(self):
+        self.assertEqual(mli.bash_exe({}, lambda p: False, windows=False), "bash")
+        self.assertEqual(mli.bash_exe({"ATTACH_BASH": "/x/bash"}, lambda p: False, windows=True),
+                         "/x/bash")
+
+    def test_upload_failure_says_what_the_script_said(self):
+        import subprocess
+        gh = mli.GH()
+        orig = subprocess.run
+        subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
+            a[0], 1, "::error::x.exe: not attached after 5 attempts\n", "")
+        try:
+            with self.assertRaisesRegex(RuntimeError, "not attached after 5 attempts"):
+                gh._run(["bash", "attach_release_asset.sh", "installers", "x.exe"])
+        finally:
+            subprocess.run = orig
+
+
 class Workflows(unittest.TestCase):
     def test_every_release_build_copies_its_installer(self):
         for fn, globs in (("release.yml", ("*.exe", "*.dmg", "*.AppImage")),

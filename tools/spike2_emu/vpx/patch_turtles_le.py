@@ -135,6 +135,95 @@ def gen_lamp_lines(m):
     return out
 
 
+#: PAD-2027: a glider table patched before the machine steered its glider gets Patch again
+GLIDER_MARK = "' PAD: the glider follows the machine's servo and reports its ball on GLIDER LOCK OPTO"
+
+
+def glider_subs(g):
+    """PAD-2027: Msaint30's glider on this table (his GL_ ramps, GL_Diverter
+    and GL_SetDiverter, kept from his table by Patch again) steered by the
+    machine. The ball on the deck closes GLIDER LOCK OPTO; the game then
+    turns GLIDER DIVERTER SERVO, read as a lamp (raw_coil_rewrite): low
+    levels point left, high ones right, the middle is centred. His own
+    GL_Timer, which caught and steered the ball by itself, is switched off.
+    A table without his glider leaves the timer off and nothing else."""
+    x0, x1 = g["deck"]["x"]
+    y0, y1 = g["deck"]["y"]
+    z = g["deck"]["z_above"]
+    return [
+        "",
+        GLIDER_MARK,
+        "' A ball on the glider's deck closes GLIDER LOCK OPTO. The game then turns the",
+        "' GLIDER DIVERTER SERVO (its drive level: %d and below points left, %d and above"
+        % (g["left_at_most"], g["right_at_least"]),
+        "' right, centred between). While it is centred the ball waits at the top of the",
+        "' deck, %d ms at most, then rolls off to the left as the table's own glider let it."
+        % g["hold_ms"],
+        "Dim padGliderOn, padGlider91, padGliderLvl, padGliderDir, padGliderT0, padGliderHeld",
+        "padGliderOn = -1 : padGlider91 = False : padGliderLvl = -1 : padGliderDir = 0 : padGliderT0 = 0",
+        "Set padGliderHeld = CreateObject(\"Scripting.Dictionary\")",
+        "Sub PadGliderStart",
+        "\tpadGliderOn = 0",
+        "\tOn Error Resume Next",
+        "\tGL_Timer.Enabled = False",
+        "\tErr.Clear",
+        "\tGL_SetDiverter 0",
+        "\tIf Err.Number = 0 Then padGliderOn = 1",
+        "\tOn Error GoTo 0",
+        "\tIf padGliderOn = 0 Then PadGliderTimer.Enabled = False",
+        "End Sub",
+        "Sub PadGliderSteer(dir)",
+        "\tpadGliderDir = dir",
+        "\tOn Error Resume Next",
+        "\tGL_SetDiverter dir",
+        "\tOn Error GoTo 0",
+        "\tIf dir <> 0 Then padGliderHeld.RemoveAll",
+        "End Sub",
+        "Sub PadGliderTimer_Timer",
+        "\tDim b, on91, k, p, lvl",
+        "\tIf padGliderOn = -1 Then PadGliderStart",
+        "\tIf padGliderOn = 0 Then Exit Sub",
+        "\tlvl = LampState(%d)" % g["servo"],
+        "\tIf lvl <> padGliderLvl Then",
+        "\t\tpadGliderLvl = lvl",
+        "\t\tIf lvl > 0 And lvl <= %d Then" % g["left_at_most"],
+        "\t\t\tPadGliderSteer 1",
+        "\t\tElseIf lvl >= %d Then" % g["right_at_least"],
+        "\t\t\tPadGliderSteer -1",
+        "\t\tElseIf lvl > 0 Then",
+        "\t\t\tPadGliderSteer 0",
+        "\t\tEnd If",
+        "\tEnd If",
+        "\ton91 = False",
+        "\tFor Each b In GetBalls",
+        "\t\tIf b.Z > %d And b.X > %d And b.X < %d And b.Y > %d And b.Y < %d Then" % (z, x0, x1, y0, y1),
+        "\t\t\ton91 = True",
+        "\t\t\tIf Not padGlider91 And padGliderHeld.Count = 0 Then padGliderT0 = GameTime",
+        "\t\t\tk = CStr(b.ID)",
+        "\t\t\tIf padGliderDir = 0 And (b.Y < %d Or padGliderHeld.Exists(k)) Then" % g["hold_above_y"],
+        "\t\t\t\tIf GameTime - padGliderT0 < %d Then" % g["hold_ms"],
+        "\t\t\t\t\tIf Not padGliderHeld.Exists(k) Then padGliderHeld.Add k, Array(b.X, b.Y, b.Z)",
+        "\t\t\t\t\tp = padGliderHeld(k)",
+        "\t\t\t\t\tb.X = p(0) : b.Y = p(1) : b.Z = p(2)",
+        "\t\t\t\t\tb.VelX = 0 : b.VelY = 0 : b.VelZ = 0",
+        "\t\t\t\tElse",
+        "\t\t\t\t\tPadGliderSteer 1",
+        "\t\t\t\tEnd If",
+        "\t\t\tEnd If",
+        "\t\tEnd If",
+        "\tNext",
+        "\tIf on91 <> padGlider91 Then",
+        "\t\tpadGlider91 = on91",
+        "\t\tController.Switch(%d) = on91" % (1000 + g["opto"]),
+        "\t\tIf Not on91 Then",
+        "\t\t\tpadGliderHeld.RemoveAll",
+        "\t\t\tpadGliderLvl = -1        ' the deck is empty: back to where the servo points",
+        "\t\tEnd If",
+        "\tEnd If",
+        "End Sub",
+    ]
+
+
 def trigger_subs(m):
     """A retrofit trigger with a `switch` holds that switch while a ball sits
     on it, as a rollover on the machine does."""
@@ -967,6 +1056,10 @@ def patch_script(src, m):
 
     text = "\n".join(out)
     text += "\n".join(pad_subs(m))
+    if m.get("glider"):
+        text += "\n" + "\n".join(glider_subs(m["glider"]))
+        rep.append("glider: steered by the servo (lamp %d), deck reports opto %d"
+                   % (m["glider"]["servo"], m["glider"]["opto"]))
     text, how = exit_sub(text)
     rep.append("on close: %s" % how)
     rep.append("switch edges dropped (no Stern switch): %d; edges added: %d" % (dropped, edges))

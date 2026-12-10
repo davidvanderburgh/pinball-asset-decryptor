@@ -5537,7 +5537,7 @@ def test_every_table_row_links_its_download():
     assert rows["ac_dc_remastered"]["url"] == "https://vpinball.com/?p=54131"
     # PAD-1907: fAthAwg's AC/DC Remastered is on VPUniverse
     assert rows["ac_dc_remastered_fathawg"]["url"] == "https://vpuniverse.com/files/file/32736-acdc-remastered/"
-    # PAD-2023: Msaint30 shares his TMNT with Glider from a Google Drive folder
+    # PAD-2023/PAD-2027: Msaint30 shares his TMNT with Glider from a Google Drive folder
     assert rows["turtles_le_glider"]["url"].startswith("https://drive.google.com/drive/folders/")
     for r in rows.values():
         assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$|vpinball\.com/\?p=\d+$|drive\.google\.com/drive/folders/[\w-]+$)", r["url"]), r

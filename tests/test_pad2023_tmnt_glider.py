@@ -1,8 +1,8 @@
-"""PAD-2023: Msaint30's "Teenage Mutant Ninja Turtles with Glider" VPX table
-(an original-rules mash-up, no ROM) on the TMNT LE game, a map of its own
-beside Bigus's TMNT table: turtles_le_glider.shadow.json, patched by
-vpxshadow.py. The glider follows the LE's GLIDER DIVERTER SERVO 9/0, a
-position (LE 1.59 on the rig: 150 left, 190 centre, 230 right)."""
+"""PAD-2023: the pieces made for Msaint30's TMNT with Glider that every map
+still uses: the GLIDER DIVERTER SERVO's level read from the coil drive bytes
+(raw_coil_rewrite), Windows VBScript's refusals in map scripts, a list of
+Action keys and the plunger key. The glider table itself is now patched from
+the TMNT LE map (PAD-2027, tests/test_pad2027_tmnt_glider_remix.py)."""
 import json
 import pathlib
 import shutil
@@ -13,84 +13,6 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 VPX = ROOT / "tools" / "spike2_emu" / "vpx"
 sys.path.insert(0, str(VPX))
-MAP = VPX / "turtles_le_glider.shadow.json"
-
-
-def _map():
-    return json.loads(MAP.read_text(encoding="utf-8"))
-
-
-def test_the_glider_map_is_the_le_game_and_its_own_table():
-    padvpx = pytest.importorskip("padvpx")
-    m = _map()
-    assert m["model"] == "LE" and m["game"] == "turtles_le"
-    info = padvpx.maps()["turtles_le_glider"]
-    assert info["kind"] == "shadow" and info["game"] == "turtles_le" and info["listed"]
-    # Bigus's table keeps its own map: neither map's words are in the other's table
-    old = json.loads((VPX / "turtles_le.vpxmap.json").read_text(encoding="utf-8"))
-    assert not set(w.lower() for w in old["detect"]) & set(w.lower() for w in m["detect"])
-    assert "GliderSteerDir" in m["detect"]
-
-
-def test_every_switch_and_coil_once():
-    m = _map()
-    ids = [v["id"] for k, v in m["switches"].items() if k != "_"]
-    assert len(ids) == len(set(ids)) == 30
-    coils = [tuple(v["coil"]) for k, v in m["solenoids"].items() if k != "_"]
-    assert len(coils) == len(set(coils))
-    sols = {k: v for k, v in m["solenoids"].items() if k != "_"}
-    assert sols["10"]["coil"] == [9, 0] and sols["10"]["callback"] is None
-    assert m["plunger"]["auto_plunger"] is True       # DR2 fires at full strength
-
-
-def test_the_glider_servo_reaches_the_table_as_its_position():
-    pc = pytest.importorskip("padcontroller")
-    shadow = pytest.importorskip("vpxshadow")
-    m = _map()
-    vm = pc.VpxMap(None)
-    vm.load(str(MAP))
-    assert vm.raw_coil_rewrite[990] == (9, 0) and 990 not in vm.raw_lamp_rewrite
-    # 9/0 is not also an on/off lamp: its level never drops to 0
-    assert pc.lamp_number(9, 0) not in vm.lamp_groups
-    calls = shadow.lamp_calls(m)
-    assert [c["call"] for c in calls[990]] == ["PadGlider"]
-    vbs = m["extra_vbs"]
-    assert "Sub PadGlider(a, v)" in vbs and "SetDiverter padGliderDir" in vbs
-    assert "padGliderDir = 1" in vbs and "padGliderDir = -1" in vbs and "padGliderDir = 0" in vbs
-
-
-def test_gi_is_not_the_servo_or_the_up_post():
-    m = _map()
-    gi = [tuple(l) for v in m["lamp_calls"].values() if isinstance(v, dict) and v.get("call") == "PadGi"
-          for l in v["leds"]]
-    assert (9, 0) not in gi and (9, 1) not in gi and (8, 0) in gi
-    old = json.loads((VPX / "turtles_le.vpxmap.json").read_text(encoding="utf-8"))
-    assert [9, 0] not in old["gi_leds"]["leds"] and [9, 1] not in old["gi_leds"]["leds"]
-
-
-def test_inserts_and_signs_brighter():
-    m = _map()
-    f = m["item_fields"]
-    signs = [k for k in f if k.startswith(("Flasher_Training", "Flasher_Glider", "Light_FlasherTraining"))
-             or k in ("L182", "L183")]
-    assert signs and all(f[k]["BWTH"] >= 60 for k in signs)      # the table's were 8-10
-    inserts = [v for k, v in f.items() if k[:1] in "Ll" and k[1:].isdigit()
-               and k not in ("L160", "L162", "L182", "L183")]
-    assert inserts and all(v["BWTH"] >= 150 for v in inserts)
-
-
-def test_ramp_balls_reach_the_glider_and_close_its_opto():
-    """The table's invisible Wall026 caught every wire-ramp ball short of the
-    glider; with it gone a timer closes GLIDER LOCK OPTO 91 while a ball rides
-    the glider and holds it while the servo sits centred (3 s at most)."""
-    m = _map()
-    assert m["item_fields"]["Wall026"] == {"CLDW": 0}
-    assert m["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
-    assert "PadTestTimer" not in m["retrofit_timers"]
-    x = m["extra_vbs"]
-    assert "Sub PadGliderTimer_Timer" in x and "Controller.Switch(1091) = on91" in x
-    assert "GameTime - padGliderT0 < 3000" in x
-    assert "If padGliderDir <> 0 Then padGliderHeld.RemoveAll" in x
 
 
 def test_the_servo_level_is_read_from_the_coil_drive_bytes(tmp_path):
@@ -166,34 +88,6 @@ def test_every_map_script_compiles_under_windows_vbscript(tmp_path):
         if r.returncode or "error" in (r.stdout + r.stderr).lower():
             bad.append((name, (r.stdout + r.stderr).strip()))
     assert not bad, bad
-
-
-ACTION_KEYS = ("LockBarKey", "PlungerKey", "13", "28", "46")
-# v1.768.4's Table1_KeyDown skip list: the plunger key fell through to nothing
-OLD_KEYDOWN = ("\tSelect Case KeyCode\n\t\tCase StartGameKey, AddCreditKey, AddCreditKey2, LockBarKey, "
-               "13, 28, 46, 207, 19, 21, 64, 20, 35, 72, LeftFlipperKey, RightFlipperKey\n")
-
-
-def test_every_key_the_table_reads_as_action_presses_the_machines(tmp_path):
-    """The Glider table reads its Action button from the lockbar key, Enter,
-    = and C, and its plunger key launches too. The map skips all of them for
-    the table's own rules, so each must press the machine's Action button
-    (1034): a cabinet with its Launch button on Enter had a dead button."""
-    m = _map()
-    assert tuple(m["cabinet"]["launch_key"]) == ACTION_KEYS
-    for k in ACTION_KEYS:
-        assert k in m["keys_skip_orig"]
-    # a copy patched before is told to patch again; a fresh one is not
-    vset = pytest.importorskip("vpxsetup")
-    shadow = pytest.importorskip("vpxshadow")
-    mark = [r for r in m["repatch"] if r["since"].startswith("PAD-2023")][0]
-    assert mark["old"] in OLD_KEYDOWN
-    tmp = pathlib.Path(tmp_path)
-    script = tmp / (m["output"][:-4] + ".script.vbs")
-    script.write_text(OLD_KEYDOWN, encoding="utf-8")
-    assert mark["why"] in vset.missed_fixes(str(tmp), m["output"], m["repatch"])
-    script.write_text(OLD_KEYDOWN.replace("LockBarKey, 13", "LockBarKey, PlungerKey, 13"), encoding="utf-8")
-    assert mark["why"] not in vset.missed_fixes(str(tmp), m["output"], m["repatch"])
 
 
 def test_a_list_of_launch_keys_makes_a_switch_line_each():

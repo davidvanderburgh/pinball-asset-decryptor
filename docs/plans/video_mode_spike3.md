@@ -172,6 +172,7 @@ same on all (each imports the same presentation calls).
 | Fallout LE 0.82 | the screen game's lines | yes: 15/15; and begun with the ball in play (its auto plunger launches the first ball at once: `SG_TRIGGER=sg.save`), the ball served back after a drain inside its save stayed in the shooter lane all 47 s of it (the auto plunger fires 8 s after a ball arrives otherwise), 15/15 |
 | Transformers LE 0.96 | the lines are found (and parked); its flippers drop and its ball is held, but **in this emulator none of its flipper or Start presses reaches the game's switch drain** (the board's rules see them; its right flipper button reads held from the game's start, as if its sense were inverted): the buttons cannot be proven here | not yet |
 | Pokemon LE 0.87 | the edge point's lines (0x6f63e4) and the screen game's (PAD-1722) | yes: 16/16, the control 16/16 and a flipper held across the start 16/16 |
+| Pokemon LE / Pro 0.88 | the edge point's lines and the screen game's, carried from 0.87 (PAD-2016) | yes: 16/16 each. The control 15/16 on both: a Start mid-ball 1 added no player. Pro 0.87 gives the same 15/16 today, so it is the control's timing, not 0.88 |
 
 Where a port gains the edge point for its buttons (Pokemon LE 0.82 and 0.87, both Star Wars 2025), `value switch_edge_shots 0`
 keeps its shots on the switch_hit sites the rig proved (the runtime's PAD-645 switch; the buttons hook the edge point

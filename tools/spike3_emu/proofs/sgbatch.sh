@@ -11,7 +11,7 @@ set -u
 LIST=${1:?a list of runs}
 REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 HERE=$REPO/tools/spike3_emu/proofs
-OUT=${OUT:-/var/tmp/pad-sgrun}; mkdir -p "$OUT"
+OUT=${OUT:-/var/tmp/pad-sgrun}; mkdir -p "$OUT" /var/tmp/pad1673
 read -r -a SLOTS <<< "${SLOTS:-86 87 88}"
 declare -A BUSY
 total=$(grep -c '|' "$LIST"); done_n=0

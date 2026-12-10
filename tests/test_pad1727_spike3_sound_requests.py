@@ -16,7 +16,8 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PORTS = ROOT / "tools" / "spike2_emu" / "modes" / "sdk" / "ports" / "spike3"
 PROGS = os.environ.get("PAD_S3_PROGRAMS", "")
-FIXED = {"pokemon_le-0.87": 0x032D3FB0, "pokemon_pro-0.87": 0x032C3180}
+FIXED = {"pokemon_le-0.87": 0x032D3FB0, "pokemon_pro-0.87": 0x032C3180,
+         "pokemon_le-0.88": 0x032DAC88, "pokemon_pro-0.88": 0x032DAF48}   # PAD-2016
 
 
 def _lines(name):

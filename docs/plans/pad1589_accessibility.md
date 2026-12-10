@@ -144,6 +144,12 @@ the seven other Spike 3 builds read unchanged. Rig (PAD-Runtime, hidden, muted; 
 hundred thirty five thousand three hundred thirty", ~4.5 s), and the left flipper held in attract said all four,
 every word a lookup of request 469 taking its record.
 
+Pokemon LE and Pro 0.88 (PAD-2016): the census heard 101 requests on the LE and 103 on the Pro; both carry
+495 492 521 659 550 (`SPEAK_CARRIERS_A64`). Request 50 is priority 251 in the table, which the runtime's
+pm_sound_priority refuses (a carrier must be at most 9, its check byte 0), so `s3carriers.candidates` now drops a
+request whose record the runtime would refuse; 0.87's picks are unchanged. Rig (ballsave, slots 155/157): both said
+"player one five hundred two thousand eight hundred seventy" at ball 1's end, nine words on request 495.
+
 The flipper hold in attract needs the runtime to see the switch edges: Pokemon and both Star Wars 2025 ports have no
 `site switch_edge` (PAD-1326), so there `access.cfg` names no flipper buttons and the app says the scores come at
 each ball's end only (`accessibility.flipper_hold_ok`).

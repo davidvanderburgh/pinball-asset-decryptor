@@ -478,6 +478,9 @@ def _isolate_title_cache_session(tmp_path_factory):
     # PLAN-progress-bar.md: how long each step of a run took is the developer's own (core/progress_plan.StepTimes)
     os.environ["PAD_PROGRESS_TIMES"] = str(
         tmp_path_factory.mktemp("progress_times") / "progress_times.json")
+    # PAD-2022: which file each exported copy was made from is the developer's own (core/source_alias)
+    os.environ["PAD_SOURCE_ALIASES"] = str(
+        tmp_path_factory.mktemp("source_aliases") / "source_aliases.json")
 
 
 @pytest.fixture(autouse=True)

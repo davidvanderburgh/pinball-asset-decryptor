@@ -214,15 +214,23 @@ def _same_file(a, b):
 def plan(staged, dest, project=None, isfile=os.path.isfile):
     """Where each recorded file goes in *dest*: ``{"dest", "files": [{"src",
     "kind", "to", "size", "uses", "state"}], "gone": [path], "counts": {kind:
-    n}, "bytes": n}``.  ``state`` is ``"copy"``, ``"there"`` (already in its
-    folder of *dest*, left as it is) or ``"same"`` (a copy of the same bytes is
-    already there, a re-export).  Each file is named after the game's file of
-    the slot it replaces (:func:`stock_name`); a file a v1.346.0 export left
-    under its own name is ``"rename"``d to it.  Two different files of one
-    name get "name (2).ext"; one file named by many slots is one copy.
-    Nothing is written."""
+    n}, "bytes": n, "update": bool, "unused": [path]}``.  ``state`` is ``"copy"``, ``"there"``
+    (already in its folder of *dest*, left as it is) or ``"same"`` (a copy of
+    the same bytes is already there, a re-export).  Each file is named after
+    the game's file of the slot it replaces (:func:`stock_name`); a file a
+    v1.346.0 export left under its own name is ``"rename"``d to it.  Two
+    different files of one name get "name (2).ext"; one file named by many
+    slots is one copy.  Nothing is written.
+
+    PAD-2022: exporting again into the same folder updates it ("update"): only
+    new and changed files are copied, and the record is written again.  A copy
+    the earlier export made (:func:`_earlier_copies`) that the project no
+    longer names is ``"unused"``: left where it is, never overwritten or
+    deleted, as it may be the only copy of a clip someone swapped out."""
     files, gone, taken = [], [], {}
     slots = slots_of(staged)
+    named = {os.path.normcase(os.path.abspath(p)) for p in recorded_files(staged)}
+    earlier = _earlier_copies(dest)
     counts = {k: 0 for k in KINDS}
     total = 0
     for src, e in recorded_files(staged).items():
@@ -270,10 +278,49 @@ def plan(staged, dest, project=None, isfile=os.path.isfile):
         files.append({"src": src, "kind": kind, "to": to, "size": size,
                       "uses": e["uses"], "state": state})
         counts[kind] += 1
-        if state in ("copy", "rename"):
+        if state in _COPIES:
             total += size
+    unused = sorted(p for p in earlier if p not in named and p not in taken)
     return {"dest": dest, "files": files, "gone": gone, "counts": counts,
-            "bytes": total}
+            "bytes": total, "update": os.path.isfile(os.path.join(dest, RECORD_NAME)),
+            "unused": unused}
+
+
+#: the states of :func:`plan` that copy a file
+_COPIES = ("copy", "rename")
+
+
+def _earlier_copies(dest):
+    """The files (normcased full paths) the ``replacements.json`` already in
+    *dest* names in its own Video / Audio / Images folders: the copies an
+    earlier export made there."""
+    path = os.path.join(dest, RECORD_NAME)
+    if not os.path.isfile(path):
+        return set()
+    try:
+        _rec, records, _missing = read_record(path)
+    except (OSError, ValueError):
+        return set()
+    return {os.path.normcase(os.path.abspath(p)) for p in recorded_files(records)
+            if _inside(p, dest)}
+
+
+def last_export_folder(staged):
+    """The folder this project was last exported into and pointed at, or "":
+    the one holding a ``replacements.json`` beside the Video / Audio / Images
+    folder most of the project's files are in (PAD-2022: exporting again
+    starts there, so it updates that export)."""
+    votes = {}
+    for p in recorded_files(staged):
+        sub = os.path.dirname(os.path.abspath(p))
+        if os.path.basename(sub) not in KIND_DIRS.values():
+            continue
+        top = os.path.dirname(sub)
+        votes[top] = votes.get(top, 0) + 1
+    for top, _n in sorted(votes.items(), key=lambda kv: -kv[1]):
+        if os.path.isfile(os.path.join(top, RECORD_NAME)):
+            return top
+    return ""
 
 
 def _copy(src, to, progress, done_bytes, total, cancel):
@@ -324,7 +371,7 @@ def export(staged, result, progress=None, cancel=None, move_there=False):
             os.replace(f["src"], f["to"])
             done += f["size"]
             copied += 1
-        elif f["state"] in ("copy", "rename"):
+        elif f["state"] in _COPIES:
             try:
                 done = _copy(f["src"], f["to"], progress, done, total, cancel)
             except _Cancelled:
@@ -334,6 +381,10 @@ def export(staged, result, progress=None, cancel=None, move_there=False):
         else:
             reused += 1
         mapping[f["src"]] = f["to"]
+    # PAD-2022: the next Write knows each copy as the file it was made from, so
+    # it encodes none of them again
+    from . import source_alias
+    source_alias.remember(mapping)
     return {"mapping": mapping, "copied": copied, "reused": reused,
             "bytes": done, "cancelled": cancelled}
 

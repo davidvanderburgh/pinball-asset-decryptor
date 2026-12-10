@@ -560,7 +560,8 @@ class StagedCache:
             shape = [info.vcodec, info.width, info.height,
                      round(info.fps, 3), info.profile, info.level,
                      info.has_audio, info.has_alpha, info.pix_fmt]
-        blob = json.dumps([CONVERSION_REV, os.path.normcase(os.path.abspath(rep)),
+        from .source_alias import origin   # PAD-2022: an exported copy is the file it was copied from
+        blob = json.dumps([CONVERSION_REV, os.path.normcase(origin(rep)),
                            st.st_size, st.st_mtime_ns, slot.ext, shape,
                            sorted(options.items())], default=str)
         return hashlib.sha1(blob.encode("utf-8")).hexdigest()

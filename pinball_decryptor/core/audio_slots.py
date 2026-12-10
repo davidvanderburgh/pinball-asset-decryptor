@@ -322,7 +322,8 @@ def _audio_recipe(slot, rep, orig, trim, eq=None):
         ost = os.stat(orig)
     except (OSError, TypeError):
         return None
-    blob = json.dumps([_staging_code(), os.path.normcase(os.path.abspath(rep)),
+    from .source_alias import origin   # PAD-2022: an exported copy is the file it was copied from
+    blob = json.dumps([_staging_code(), os.path.normcase(origin(rep)),
                        st.st_size, st.st_mtime_ns, ost.st_size,
                        ost.st_mtime_ns, slot.ext, bool(trim)]
                       + ([sorted(eq.items())] if eq else []))

@@ -23,6 +23,7 @@ from .checksums import slot_dir_filter
 from .image import (IMAGE_EXTS, ImageInfo, detect_image_info, pil_available,
                     transcode_image_to)
 from .video_slots import StagedCache as _StagedCache
+from .source_alias import origin as _source_origin
 
 
 @dataclass
@@ -262,7 +263,8 @@ class PictureCache(_StagedCache):
             except OSError:
                 shape = None
         blob = json.dumps([_converter_key(colour is not None),
-                           os.path.normcase(os.path.abspath(rep)),
+                           # PAD-2022: an exported copy is the file it was copied from
+                           os.path.normcase(_source_origin(rep)),
                            st.st_size, st.st_mtime_ns, shape, bool(keep_size),
                            colour.key() if colour is not None else None])
         return hashlib.sha1(blob.encode("utf-8")).hexdigest()

@@ -429,6 +429,7 @@ def sound_wavs(project, log=None, ffmpeg=None):
     if not ff:
         log("Attract sounds: %d item(s)' sound left out of this build: ffmpeg was not found." % len(want), "warning")
         return []
+    from ...core.source_alias import origin   # PAD-2022: an exported copy is the file it was copied from
     folder = os.path.join(project, CACHE_DIR, "sounds")
     os.makedirs(folder, exist_ok=True)
     out, keep = [], set()
@@ -443,7 +444,7 @@ def sound_wavs(project, log=None, ffmpeg=None):
         else:
             ms = 1000 * max(1, min(most, it.seconds or most))
         st = os.stat(src)
-        name = "sound_%s.wav" % hashlib.md5(("%s|%d|%d|ms%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns,
+        name = "sound_%s.wav" % hashlib.md5(("%s|%d|%d|ms%d" % (origin(src), st.st_size, st.st_mtime_ns,
                                                                 ms)).encode()).hexdigest()[:12]
         wav = os.path.join(folder, name)
         keep.add(name)

@@ -1275,7 +1275,13 @@ def gen(m, had, quiet=None, dof=None):
     if cab.get("up_left_flipper"):
         keymap.append(("LeftFlipperKey", cab["up_left_flipper"]))
     if cab.get("launch_key") and cab.get("launch"):
-        keymap.append((cab["launch_key"], cab["launch"]))
+        # one key, or several: a tribute that reads its Action button from
+        # more than one key (the TMNT Glider: the lockbar key, Enter, = and C)
+        # has cabinets wired to any of them, and a key it skips must still
+        # reach the machine (PAD-2023)
+        lk = cab["launch_key"]
+        for k in ([lk] if isinstance(lk, str) else lk):
+            keymap.append((k, cab["launch"]))
     out += ["Sub Table1_KeyDown(ByVal KeyCode)"]
     for key, sw in keymap:
         out.append("\tIf KeyCode = %s Then Controller.Switch(%d) = True" % (key, sw))

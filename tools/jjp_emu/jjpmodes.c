@@ -2676,7 +2676,7 @@ typedef struct video {
  * mode's own video and picture, and text lines over those.  The code asks (proc
  * thread, under mu); the frame pass (render thread) loads, plays, fades and draws. */
 #define ST_LAYERS 12
-#define ST_LINES 8
+#define ST_LINES 16                /* PAD-2029: 16 text lines (API 13); 8 before */
 typedef struct {
     char file[160]; int how, swap;
     video_t *vid; void *bmp; int bw, bh;

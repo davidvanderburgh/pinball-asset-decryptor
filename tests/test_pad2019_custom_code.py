@@ -96,7 +96,7 @@ def test_the_runtime_limits_match_the_checker():
 
 def test_the_sdk_declares_rows_and_reads_them():
     h = _src("modes", "sdk", "jjp_mode.h")
-    assert "#define JM_API 12 " in h
+    assert int(re.search(r"#define JM_API (\d+) ", h).group(1)) >= 12     # PAD-2029 made it 13
     assert re.search(r"long long jm_setting\(const char \*key\);", h)
     struct = h[h.index("struct jm_mode {"):h.index("\n};", h.index("struct jm_mode {"))]
     assert "const char *const *settings;" in struct

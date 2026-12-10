@@ -618,7 +618,7 @@ sound_start = se_VO_GF_Narrator_KissTheRing1
   `jm_layer_at(layer, x, y, w, h)` (percent of the screen; the picture keeps its shape, centred),
   `jm_layer_move(..., ms)` glides it there, `jm_layer_fade(layer, percent, ms)`, `jm_layer_off`, `jm_layer_busy`.
   A WebM with transparency shows what is under it: the runtime decodes VP8/VP9 with the game's libvpx decoders,
-  which keep it (FFmpeg's own drop it). 8 **text lines** in the game's fonts: `jm_text(line, text)`,
+  which keep it (FFmpeg's own drop it). 16 **text lines** (0-15; 8 before API 13, PAD-2029) in the game's fonts: `jm_text(line, text)`,
   `jm_text_at`, `jm_text_look(line, "font_...", rgb)`, `jm_text_fade`, `jm_text_count(line, from, to, ms)` (a
   number counting up, with commas), `jm_text_under(line, layer)` (a clip on that layer covers the text).
   `jm_panel(0)` hides the form's panel. **The game's score bar** (API 9, PAD-1987): `jm_hud(layer)` keeps the

@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 11       /* 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 12       /* 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -59,6 +59,12 @@ struct jm_mode {
      * in play, whether this mode runs or not.  name is its global ("boxing_mode"), cls its class
      * ("BoxingMode"; on The Wizard of Oz both are its mode proc's name).  jm_start() starts this mode. */
     void (*game_mode)(const char *name, const char *cls, int started);
+    /* API 12 (PAD-2019): the mode's own rows under CUSTOM CODE in the game's SETTINGS menu, NULL-ended,
+     * each as a .mode file's `setting =` line: "key | Label | values | default | help", e.g.
+     *   static const char *const rows[] = { "shots | Shots to Finish | 3-8 | 5 | Shots it takes to finish the mode.", 0 };
+     *   JM_REGISTER({ .api = JM_API, .start = start, .settings = rows });
+     * The operator's choice is kept on the machine; jm_setting reads it. */
+    const char *const *settings;
 };
 
 /* -- points and time -------------------------------------------------------- */
@@ -71,6 +77,7 @@ void jm_set_seconds(int seconds);       /* the clock to this (1 or more) */
 void jm_add_seconds(int seconds);       /* more time (negative: less, never under 1) */
 long jm_ms(void);                       /* ms since it started */
 /* -- the mode ---------------------------------------------------------------- */
+long long jm_setting(const char *key); /* one of its rows under CUSTOM CODE (API 12): a number row's number, else the value's place (0 = the first) */
 void jm_end(void);                      /* end it now ("its code") */
 void jm_start(void);                    /* from idle(): start it at the next free moment, as a start rule does */
 int jm_running(void);

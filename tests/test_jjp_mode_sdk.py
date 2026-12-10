@@ -629,7 +629,12 @@ def test_stick_runme_installs_turns_off_on_and_removes_like_the_python_hook(tmp_
 
     off.parent.mkdir()
     off.write_text("")
+    adj = j / "GunsNRoses" / "vf" / "adj"           # PAD-2019: the Custom Code rows' values live here
+    adj.mkdir(parents=True)
+    (adj / "pad_lanepause").write_bytes(b"\1" + b"\0" * 7)
+    (adj / "jmstq4").write_bytes(b"\24" + b"\0" * 7)   # one of the game's own
     assert run("--modes", mods, "--so", so) == 0
+    assert (adj / "pad_lanepause").exists()           # an install keeps the operator's choices
     assert (j / "scripts" / "rungame.sh").read_text() == mm.hook_rungame_modes(RUNGAME)
     assert (j / "padmodes" / "modes" / "1_jam.mode").exists() and not off.exists()
     assert run("--modes", mods, "--so", so) == 0                # again: hooked once
@@ -640,6 +645,7 @@ def test_stick_runme_installs_turns_off_on_and_removes_like_the_python_hook(tmp_
     assert run("--action", "remove", "--game", "GunsNRoses") == 0
     assert (j / "scripts" / "rungame.sh").read_text() == RUNGAME
     assert not (j / "padmodes").exists() and not (j / "scripts" / "padmodes.sh").exists()
+    assert not (adj / "pad_lanepause").exists() and (adj / "jmstq4").exists()
 
 def test_stick_runtime_comes_from_the_stock_iso(tmp_path):
     # PAD-1375: the app's Write to USB stick has no prebuilt runtime; `runtime` builds it against
@@ -842,7 +848,7 @@ def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     and the runtime takes 1 to 3; every read of game_mode checks the api first. API 3 (PAD-1674) added calls only
     (jm_video_*), no callback: a library built for 2 is the same struct."""
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 11 " in h      # 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
+    assert "#define JM_API 12 " in h      # 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
     struct = h[h.index("struct jm_mode {"):h.index("};", h.index("struct jm_mode {"))]

@@ -370,6 +370,8 @@ static void gs_parse(const char *k, const char *v);
 static int gs_nfiles;
 static const char *gs_file_of(const void *b);
 static int load_code(pm_t *m);
+static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
+static volatile int cc_modes_loaded;
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
 static int vm_playing(const pm_t *m);
 static void vmj_key(pm_t *m, const char *k, const char *v), vm_begin(pm_t *m), vm_tick(pm_t *m), vm_install(void);
@@ -976,6 +978,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
     else if (!strcmp(k, "input_trace")) { }                   /* PAD-1805: read by jjp_trace.c's own thread */
     else if (!strcmp(k, "version")) { }                       /* PAD-1997: the stick's own (version.txt) */
+    else if (!strcmp(k, "setting")) {                         /* PAD-2019: a row of its own under CUSTOM CODE */
+        if (!strcmp(m->file, "title.cfg")) lg("title.cfg: setting belongs in a .mode file (ignored)");
+        else cc_declare(m->file, v);
+    }
     else if (!strcmp(k, "background_modes")) {
         background_explicit = 1;
         snprintf(background_names, sizeof background_names, " %s ", v);
@@ -1149,6 +1155,8 @@ static void load_modes(void)
         }
         if (m->nalso && !m->nstart) { lg("%s: start_also adds to start, and there is no start line: ignored", m->file); m->nalso = 0; }
         if (*m->code && !load_code(m)) { lg("%s: mode skipped (its code)", m->file); continue; }
+        if (m->cm && m->cm->api >= 12 && m->cm->settings)      /* PAD-2019: rows its code declares */
+            for (int k = 0; k < 48 && m->cm->settings[k]; k++) cc_declare(m->file, m->cm->settings[k]);
         if (m->vm_idx && !vm_load_files(m)) { lg("%s: mode skipped (its video mode)", m->file); m->vm_idx = 0; continue; }
         if (!m->nstart && !m->start_on && !m->after[1] && m->start_score <= 0 && m->ncombo < 2 && !(m->cm && m->cm->idle)
             && !m->inplace[1] && !m->nall && !*m->gtype && !(m->cm && m->cm->api >= 2 && m->cm->game_mode)) {
@@ -7697,11 +7705,390 @@ static void watch_only(void)
 }
 
 /* ---- install --------------------------------------------------------------- */
+/* ---- PAD-2019: CUSTOM CODE, a section of the game's own SETTINGS menu ------
+ * Coin door open, Enter, SETTINGS: beside GAME SETTINGS and the rest sits one
+ * more page, CUSTOM CODE, built by the game's own DiagAdjustments constructor
+ * under dm_adjustments (last, after the stock sections).  Its rows are the
+ * game's own AdjustmentCustom objects of type 0 (the hidden list no page
+ * shows), so the game reads, saves and factory-resets them like any other row:
+ * an 8-byte file each in its vf/adj folder, named pad_* (the stick's remove
+ * deletes them).  The page has a type of its own, CC_TYPE; the only two calls
+ * a page uses for its rows, Adjustment::get_adjustment(type, i) and
+ * get_adjustment_count(type), first send any type above 8 to an error path.
+ * That one branch is pointed at a stub that answers for CC_TYPE from our list
+ * and goes on to the error path for anything else.
+ *
+ * Rows come from a mode (`setting = key | Label | values | default | help` in
+ * its .mode file, or the same lines in its code's jm_mode.settings, API 12;
+ * read back with jm_setting) and from the stock game (cc_stock below). */
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+#define CC_TYPE 77
+#define CC_MAX 48
+#define CC_VALS 64
+#define CC_HELP_MAX 63            /* a help line under the rows; the same room as a Spike 2 service-menu help line */
+#define CC_LABEL_MAX 32
+typedef struct {
+    char mode[64];                /* the .mode file it came from; "" = a stock-game row */
+    char key[24], file[56], group[48], label[CC_LABEL_MAX + 1], help[CC_HELP_MAX + 1];
+    char *vals[CC_VALS + 1];      /* the value names, NULL-terminated (AdjustmentCustom's list) */
+    long long nums[CC_VALS];      /* a number row: each value's number */
+    int nvals, def, numeric;
+    void *adj;                    /* the game's AdjustmentCustom, once built */
+} cc_row_t;
+static cc_row_t cc_rows[CC_MAX];
+static int ncc;
+static void *cc_adjs[CC_MAX];     /* the built rows, in page order */
+static volatile int ncc_adj;
+static long long (*cc_get_fn)(void *);
+static void **cc_shooter;         /* hook_shooter_switch: the engine's Switch* of the shooter lane */
+static int (*cc_balls)(void);
+static void *volatile cc_pause_adj;   /* the "Pause timers in the shooter lane" row, once built */
+static int cc_timer_hooked;
+
+/* "3-8", "5-60 by 5", "-5-5": a range of numbers -> 1; anything else (names) -> 0.  No sscanf: glibc 2.38
+ * headers bind it to a symbol the image lacks. */
+static int cc_range(const char *p, long long *a, long long *z, long long *st)
+{
+    long long n[3] = { 0, 0, 1 };
+    for (int i = 0; i < 3; i++) {
+        while (*p == ' ') p++;
+        if (i == 2) {
+            if (!*p) break;
+            if (p[-1] != ' ' || strncmp(p, "by ", 3)) return 0;
+            p += 3; while (*p == ' ') p++;
+        }
+        int neg = i < 2 && *p == '-';
+        if (neg) p++;
+        if (*p < '0' || *p > '9') return 0;
+        long long x = 0;
+        while (*p >= '0' && *p <= '9' && x < 1000000000000LL) x = x * 10 + (*p++ - '0');
+        n[i] = neg ? -x : x;
+        while (*p == ' ') p++;
+        if (i == 0) { if (*p != '-') return 0; p++; }
+    }
+    if (*p) return 0;
+    *a = n[0]; *z = n[1]; *st = n[2];
+    return 1;
+}
+
+/* drop row r (a new one, or an earlier one this line was replacing) */
+static void cc_drop(cc_row_t *r)
+{
+    for (int v = 0; v < r->nvals; v++) free(r->vals[v]);
+    int i = (int)(r - cc_rows);
+    memmove(&cc_rows[i], &cc_rows[i + 1], (size_t)(ncc - i - 1) * sizeof *r);
+    ncc--;
+}
+
+/* "key | Label | values | default | help" -> a row of mode file `mode` ("" = stock).  Values: names
+ * ("Off, On"), or numbers as "3-8" or "5-60 by 5".  Default: one of the values (else the first). */
+static int cc_declare(const char *mode, const char *line)
+{
+    char b[MAX_CFG_LINE], *f[5] = { 0 };
+    snprintf(b, sizeof b, "%s", line);
+    int nf = 0;
+    for (char *s = b; nf < 5; ) {
+        f[nf++] = s;
+        char *bar = strchr(s, '|');
+        if (!bar) break;
+        *bar = 0; s = bar + 1;
+    }
+    for (int i = 0; i < nf; i++) f[i] = trim(f[i]);
+    const char *who = *mode ? mode : "stock";
+    if (nf < 3 || !*f[0] || !*f[1] || !*f[2]) { lg("%s: setting = %s: wants key | Label | values [| default | help]; skipped", who, line); return 0; }
+    for (const char *p = f[0]; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_')) { lg("%s: setting %s: a key is a-z, 0-9 and _; skipped", who, f[0]); return 0; }
+    if (strlen(f[0]) >= sizeof cc_rows[0].key) { lg("%s: setting %s: key longer than %d; skipped", who, f[0], (int)sizeof cc_rows[0].key - 1); return 0; }
+    cc_row_t *r = NULL;
+    for (int i = 0; i < ncc; i++) if (!strcmp(cc_rows[i].mode, mode) && !strcmp(cc_rows[i].key, f[0])) r = &cc_rows[i];
+    if (!r) {
+        if (ncc >= CC_MAX) { lg("%s: setting %s: more than %d rows; skipped", who, f[0], CC_MAX); return 0; }
+        r = &cc_rows[ncc++];
+    } else for (int v = 0; v < r->nvals; v++) free(r->vals[v]);
+    memset(r, 0, sizeof *r);
+    snprintf(r->mode, sizeof r->mode, "%s", mode);
+    snprintf(r->key, sizeof r->key, "%s", f[0]);
+    snprintf(r->label, sizeof r->label, "%s", f[1]);
+    if (strlen(f[1]) > CC_LABEL_MAX) lg("%s: setting %s: label cut to %d characters", who, f[0], CC_LABEL_MAX);
+    if (nf > 4) {
+        snprintf(r->help, sizeof r->help, "%s", f[4]);
+        if (strlen(f[4]) > CC_HELP_MAX) lg("%s: setting %s: help cut to %d characters", who, f[0], CC_HELP_MAX);
+    }
+    /* values: "a-b" / "a-b by s" (numbers), else a comma list of names */
+    long long a, z, st;
+    if (cc_range(f[2], &a, &z, &st)) {
+        if (st < 1 || z < a || (z - a) / st + 1 > CC_VALS) { lg("%s: setting %s: %s is not a range of up to %d values; skipped", who, f[0], f[2], CC_VALS); cc_drop(r); return 0; }
+        for (long long v = a; v <= z; v += st) {
+            char t[24]; snprintf(t, sizeof t, "%lld", v);
+            r->nums[r->nvals] = v; r->vals[r->nvals++] = strdup(t);
+        }
+        r->numeric = 1;
+    } else {
+        for (char *s = f[2]; s && *s && r->nvals < CC_VALS; ) {
+            char *c = strchr(s, ',');
+            if (c) *c = 0;
+            char *t = trim(s);
+            if (*t) r->vals[r->nvals++] = strdup(t);
+            s = c ? c + 1 : NULL;
+        }
+    }
+    if (r->nvals < 2) { lg("%s: setting %s: fewer than two values; skipped", who, f[0]); cc_drop(r); return 0; }
+    r->def = 0;
+    if (nf > 3 && *f[3]) {
+        int d = -1;
+        for (int v = 0; v < r->nvals; v++) if (!strcasecmp(r->vals[v], f[3])) d = v;
+        if (d < 0) lg("%s: setting %s: default %s is not one of its values; the first (%s) is", who, f[0], f[3], r->vals[0]);
+        else r->def = d;
+    }
+    /* the file: pad_<mode>_<key>, or pad_<key> for the stock game */
+    char stem[40] = ""; int k = 0;
+    for (const char *p = mode; *p && *p != '.' && k < 20; p++)
+        stem[k++] = (char)((isalnum((unsigned char)*p)) ? tolower((unsigned char)*p) : '_');
+    stem[k] = 0;
+    if (*stem) snprintf(r->file, sizeof r->file, "pad_%s_%s", stem, r->key);
+    else snprintf(r->file, sizeof r->file, "pad_%s", r->key);
+    return 1;
+}
+
+/* The chosen value of row `key` of mode file `mode`: a number row's number, else the value's place (0 = first).
+ * Before the game builds the rows (early in power-up) and on a game without the section: the default. */
+static long long cc_value(const char *mode, const char *key, int *found)
+{
+    for (int i = 0; i < ncc; i++) {
+        cc_row_t *r = &cc_rows[i];
+        if (strcmp(r->mode, mode) || strcmp(r->key, key)) continue;
+        long long ix = r->adj && cc_get_fn ? cc_get_fn(r->adj) : r->def;
+        if (ix < 0 || ix >= r->nvals) ix = r->def;
+        if (found) *found = 1;
+        return r->numeric ? r->nums[ix] : ix;
+    }
+    if (found) *found = 0;
+    return 0;
+}
+
+/* The two lookups' stub (on the game's proc thread, whenever the page draws or a button moves) */
+static void *cc_get_adj(int type, int i) { (void)type; return i >= 0 && i < ncc_adj ? cc_adjs[i] : NULL; }
+static int cc_count_adj(int type) { (void)type; return ncc_adj; }
+
+static int cc_poke(unsigned char *at, const void *b, size_t n)
+{
+    uintptr_t page = (uintptr_t)at & ~(uintptr_t)4095;
+    size_t span = ((uintptr_t)at + n > page + 4096) ? 8192 : 4096;
+    int prot = page_prot((uintptr_t)at);
+    if (!(prot & PROT_WRITE) && mprotect((void *)page, span, PROT_READ | PROT_WRITE | PROT_EXEC)) return 0;
+    memcpy(at, b, n);
+    __builtin___clear_cache((char *)at, (char *)at + n);
+    if (!(prot & PROT_WRITE)) mprotect((void *)page, span, prot ? prot : PROT_READ | PROT_EXEC);
+    return 1;
+}
+
+/* A page of our stubs within a rel32 jump of the game's code (a non-PIE game: low addresses are free) */
+static unsigned char *cc_page, *cc_at;
+static unsigned char *cc_stub(uintptr_t near, size_t n)
+{
+    if (!cc_page) {
+        for (uintptr_t h = (near & ~(uintptr_t)0xfffff) - 0x100000; h >= 0x100000 && near - h < 0x70000000; h -= 0x100000) {
+            void *p = mmap((void *)h, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (p == (void *)h) { cc_page = cc_at = p; break; }
+            if (p != MAP_FAILED) munmap(p, 4096);
+        }
+        if (!cc_page) return NULL;
+    }
+    intptr_t d = (intptr_t)(cc_at - (unsigned char *)near);
+    if (cc_at + n > cc_page + 4096 || d > 0x70000000 || d < -0x70000000) return NULL;
+    unsigned char *s = cc_at; cc_at += (n + 15) & ~(size_t)15;
+    return s;
+}
+static unsigned char *cc_abs_jmp(unsigned char *p, const void *to)   /* movabs rax, to; jmp rax */
+{
+    *p++ = 0x48; *p++ = 0xb8; uint64_t v = (uintptr_t)to; memcpy(p, &v, 8); p += 8;
+    *p++ = 0xff; *p++ = 0xe0;
+    return p;
+}
+
+/* get_adjustment / get_adjustment_count: endbr64; push rbx | sub rsp,8; cmp edi,<last type>; ja <error>.
+ * The ja goes to a stub: our type -> undo the prologue and tail-call ours; any other -> the game's error path. */
+static int cc_redirect(const char *name, void *ours)
+{
+    unsigned char *f = sym(name);
+    if (!f) { lg("custom code: no %s in this game", name); return 0; }
+    int undo = 0, o = 4;                                     /* f[0..3] endbr64 */
+    if (f[0] != 0xf3 || f[1] != 0x0f || f[2] != 0x1e || f[3] != 0xfa) o = 0;
+    unsigned char fix[4]; int nfix;
+    if (f[o] == 0x53) { fix[0] = 0x5b; nfix = 1; undo = 1; }                                  /* push rbx -> pop rbx */
+    else if (f[o] == 0x48 && f[o + 1] == 0x83 && f[o + 2] == 0xec && f[o + 3] == 0x08) {        /* sub rsp,8 -> add rsp,8 */
+        fix[0] = 0x48; fix[1] = 0x83; fix[2] = 0xc4; fix[3] = 0x08; nfix = 4; undo = 4;
+    } else nfix = -1;
+    unsigned char *c = f + o + undo;
+    if (nfix < 0 || c[0] != 0x83 || c[1] != 0xff || c[2] >= CC_TYPE || c[3] != 0x0f || c[4] != 0x87) {
+        lg("custom code: %s is not the code it was read from (%02x %02x %02x %02x %02x %02x); no section", name, f[o], f[o + 1], f[o + 2], f[o + 3], f[o + 4], f[o + 5]);
+        return 0;
+    }
+    unsigned char *ja = c + 3;
+    int32_t rel; memcpy(&rel, ja + 2, 4);
+    unsigned char *err = ja + 6 + rel;
+    unsigned char *s = cc_stub((uintptr_t)f, 48);
+    if (!s) { lg("custom code: no room for a stub near the game's code; no section"); return 0; }
+    unsigned char *p = s;
+    *p++ = 0x81; *p++ = 0xff; int32_t t = CC_TYPE; memcpy(p, &t, 4); p += 4;   /* cmp edi, CC_TYPE */
+    *p++ = 0x75; *p++ = (unsigned char)(nfix + 12);                              /* jne other */
+    memcpy(p, fix, (size_t)nfix); p += nfix;
+    p = cc_abs_jmp(p, ours);
+    cc_abs_jmp(p, err);                                                          /* other: the game's own error path */
+    int32_t nrel = (int32_t)(s - (ja + 6));
+    if (!cc_poke(ja + 2, &nrel, 4)) { lg("custom code: could not write %s", name); return 0; }
+    return 1;
+}
+
+/* game_timers_paused(): Godfather's job timer, its hurry-ups, the 5 Families start, Honor, the weapon,
+ * influence and shot timers all ask it, and so do the game's Timers that pause with play.  It says
+ * "paused" with no ball in play; a ball waiting in the shooter lane is in play, so they run.  The row
+ * makes it say "paused" while one lone ball sits in the lane, until the plunge. */
+static int cc_hold(void *caller)
+{
+    static int was, nseen;
+    static void *seen[8];
+    void *a = cc_pause_adj;
+    unsigned char *sw = cc_shooter ? *cc_shooter : NULL;
+    int on = a && cc_get_fn(a) && sw && sw[0x3e] && (!cc_balls || cc_balls() <= 1);   /* Switch +0x3e: its settled state */
+    if (on != was) { was = on; nseen = 0; lg("custom code: timers %s (a ball in the shooter lane)", on ? "held" : "running again"); }
+    if (on && nseen < 8) {                      /* name each timer the hold stops, once a hold */
+        int k = 0;
+        while (k < nseen && seen[k] != caller) k++;
+        if (k == nseen) {
+            Dl_info di;
+            seen[nseen++] = caller;
+            lg("custom code: held %s", dladdr(caller, &di) && di.dli_sname ? di.dli_sname : "(unnamed)");
+        }
+    }
+    return on;
+}
+static void cc_hook_timers(void)
+{
+    unsigned char *f = sym("_Z18game_timers_pausedv");
+    cc_shooter = sym("hook_shooter_switch");
+    if (!f || !cc_shooter) return;
+    static const unsigned char want[] = { 0xf3, 0x0f, 0x1e, 0xfa, 0x41, 0x54, 0xe8 };    /* endbr64; push r12; call */
+    if (memcmp(f, want, sizeof want)) { lg("custom code: game_timers_paused is not the code it was read from; no shooter-lane pause"); return; }
+    unsigned char *s = cc_stub((uintptr_t)f, 48);
+    if (!s) return;
+    unsigned char *p = s;
+    static const unsigned char pre[] = { 0x48, 0x8b, 0x3c, 0x24,                        /* mov rdi,[rsp]: who asked (no args to keep) */
+                                         0x48, 0x83, 0xec, 0x08, 0x48, 0xb8 };          /* sub rsp,8; movabs rax, */
+    memcpy(p, pre, sizeof pre); p += sizeof pre;
+    uint64_t fn = (uintptr_t)cc_hold; memcpy(p, &fn, 8); p += 8;
+    static const unsigned char post[] = { 0xff, 0xd0, 0x48, 0x83, 0xc4, 0x08,            /* call rax; add rsp,8 */
+                                          0x85, 0xc0, 0x74, 0x06,                        /* test eax,eax; jz game */
+                                          0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3,            /* mov eax,1; ret */
+                                          0x41, 0x54, 0xe9 };                            /* game: push r12; jmp f+6 */
+    memcpy(p, post, sizeof post); p += sizeof post;
+    int32_t back = (int32_t)((f + 6) - (p + 4)); memcpy(p, &back, 4);
+    unsigned char j[5] = { 0xe9 };
+    int32_t to = (int32_t)(s - (f + 5)); memcpy(j + 1, &to, 4);
+    if (!cc_poke(f, j, sizeof j)) { lg("custom code: could not write game_timers_paused"); return; }
+    cc_timer_hooked = 1;
+}
+
+/* The stock game's rows: only where the game has what each one changes. */
+static void cc_stock(void)
+{
+    if (cc_timer_hooked)
+        cc_declare("", "lanepause | Pause Timers in Shooter Lane | Off, On | Off | "
+                       "Timers and hurry-ups wait for the plunge. Off by default.");
+}
+
+/* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
+static int cc_patched;
+static void cc_early(void)
+{
+    if (!sym("dm_adjustments") || !sym("_ZN15DiagAdjustmentsC1EPKciP8DiagItemP9JJPEAtlasiiS5_i15adj_main_type_tS1_S1_")
+        || !sym("_ZN16AdjustmentCustomC1E15adj_main_type_tPKcS2_S2_iS2_PS2_xPFvP10AdjustmentxE10adj_flag_tPFxS5_ESA_SA_SA_Pv")) {
+        lg("custom code: this game's menu has no DiagAdjustments / AdjustmentCustom; no section");
+        return;
+    }
+    if (!cc_redirect("_ZN10Adjustment14get_adjustmentE15adj_main_type_ti", (void *)cc_get_adj)) return;
+    if (!cc_redirect("_ZN10Adjustment20get_adjustment_countE15adj_main_type_t", (void *)cc_count_adj)) return;
+    cc_patched = 1;
+    cc_hook_timers();
+}
+
+typedef void (*cc_da_ctor_t)(void *self, const char *title, int order, void *parent, void *atlas, int a, int b,
+                             void *atlas2, int c, int type, const char *s1, const char *s2);
+typedef void (*cc_adj_ctor_t)(void *self, int type, const char *group, const char *file, const char *label, int order,
+                              const char *help, char **values, long long def, void *cb, int flags,
+                              void *f1, void *f2, void *f3, void *f4, void *arg);
+
+/* Once the game's menu tree is linked: the rows, then the page. */
+static void *cc_thread(void *arg)
+{
+    (void)arg;
+    unsigned char *linked = sym("_ZN8DiagItem19parents_initializedE");
+    for (int t = 0; t < 1200 && !(linked && *linked && cc_modes_loaded); t++) usleep(100000);
+    if (!linked || !*linked) { lg("custom code: the game's menu never finished linking; no section"); return NULL; }
+    sleep(1);
+    cc_stock();
+    cc_get_fn = (long long (*)(void *))sym("_ZN10Adjustment3getEv");
+    cc_balls = (int (*)(void))sym("_Z20mb_get_balls_in_playv");
+    void (*read_now)(void *) = (void (*)(void *))sym("_ZN10Adjustment14force_read_nowEv");
+    cc_adj_ctor_t mk = (cc_adj_ctor_t)sym("_ZN16AdjustmentCustomC1E15adj_main_type_tPKcS2_S2_iS2_PS2_xPFvP10AdjustmentxE10adj_flag_tPFxS5_ESA_SA_SA_Pv");
+    cc_da_ctor_t page = (cc_da_ctor_t)sym("_ZN15DiagAdjustmentsC1EPKciP8DiagItemP9JJPEAtlasiiS5_i15adj_main_type_tS1_S1_");
+    unsigned char *parent = sym("dm_adjustments");
+    if (!cc_get_fn || !read_now) { lg("custom code: no Adjustment::get / force_read_now; no section"); return NULL; }
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++)                   /* the stock game's rows first, then each mode's */
+    for (int i = 0; i < ncc; i++) {
+        cc_row_t *r = &cc_rows[i];
+        if (!*r->mode != !pass) continue;
+        if (*r->mode) {                                    /* a row of a mode that loaded */
+            int live = 0;
+            for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
+            if (!live) continue;
+        } else snprintf(r->group, sizeof r->group, "STOCK GAME");
+        for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
+        const char *group = r->group;                      /* one heading per group: the page compares the pointers */
+        for (int k = 0; k < i; k++) if (cc_rows[k].adj && !strcmp(cc_rows[k].group, r->group)) { group = cc_rows[k].group; break; }
+        void *a = calloc(1, 0x200);
+        mk(a, 0, group, r->file, r->label, 0x7f000 + n, r->help, r->vals, r->def, NULL, 0, NULL, NULL, NULL, NULL, NULL);
+        read_now(a);
+        r->adj = a;
+        if (!*r->mode && !strcmp(r->key, "lanepause")) cc_pause_adj = a;
+        cc_adjs[n++] = a;
+        long long ix = cc_get_fn(a);
+        lg("custom code: row %s \"%s\" (%s) = %s%s", r->file, r->label, r->group, ix >= 0 && ix < r->nvals ? r->vals[ix] : "?",
+           ix == r->def ? " (its default)" : "");
+    }
+    if (!n) return NULL;
+    /* last in SETTINGS: 10 past its last section */
+    int order = 0;
+    for (unsigned char *nd = *(unsigned char **)(parent + 0x70); nd; nd = *(unsigned char **)(nd + 0x18))
+        if (*(int *)nd > order) order = *(int *)nd;
+    order += 10;
+    void *pg = calloc(1, 0x400);
+    page(pg, "CUSTOM CODE", order, parent, NULL, 0, 0, NULL, 0, CC_TYPE, NULL, NULL);
+    ncc_adj = n;
+    lg("custom code: section CUSTOM CODE (SETTINGS, order %d) with %d row(s)", order, n);
+    return NULL;
+}
+
+/* PAD-2019: a mode's own row, by key: a number row's number, else the value's place (0 = the first). */
+JMAPI long long jm_setting(const char *key)
+{
+    pm_t *m = jm("jm_setting");
+    if (!m || !key) return 0;
+    int found;
+    long long v = cc_value(m->file, key, &found);
+    if (!found) lg("\"%s\" code: jm_setting(%s): no such setting in %s", m->name, key, m->file);
+    return v;
+}
+
 static void *installer(void *arg)
 {
     (void)arg;
     lg("PAD JJP mode SDK %s, modes from %s", SDK_VERSION, moddir);
     load_modes();
+    cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     if (!npm && !nst) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
@@ -7994,6 +8381,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
      * aplay, ...).  Only the game exports the engine; stay silent elsewhere. */
     if (!dlsym(RTLD_DEFAULT, "_Z14jjpe_state_getv")) return;
     model_override();
+    cc_early();                        /* PAD-2019: CUSTOM CODE in SETTINGS, the shooter-lane pause */
     const char *d = getenv("JJP_MODS_DIR");
     if (d && *d) snprintf(moddir, sizeof moddir, "%s", d);
     else {
@@ -8010,6 +8398,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
     if (getenv("JJP_MODS_SELFTEST")) selftest();
     pthread_t t;
     if (pthread_create(&t, NULL, installer, NULL) == 0) pthread_detach(t);
+    if (cc_patched && pthread_create(&t, NULL, cc_thread, NULL) == 0) pthread_detach(t);
     /* PAD-1805: the input trace runs with or without modes */
     if (pthread_create(&t, NULL, tr_thread, NULL) == 0) pthread_detach(t);
 }

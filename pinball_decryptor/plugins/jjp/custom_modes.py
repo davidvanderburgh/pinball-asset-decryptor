@@ -81,6 +81,8 @@ FORM_GROUPS = (
                                         "score_table_picture", "score_table_picture_at", "score_table_panel_color",
                                         "score_table_title_color", "score_table_line_color", "score_table_font_title",
                                         "score_table_font_line", "score_table_every", "score_table_seconds")),
+    # PAD-2019: its rows in the game's operator menu (SETTINGS, CUSTOM CODE); its code reads them
+    ("Operator settings", ("setting",)),
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
 #: (the New mode window, PAD-1384) and shown as how the mode is made
@@ -151,6 +153,7 @@ LABELS = {
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",
     "start_once": "Starts at most once a", "code": "Its own code",
+    "setting": "Rows in the operator menu (one a line: key | Label | values | default | help)",   # PAD-2019
     "video_mode": "Its video mode", "video_hold": "Hold its ball in",
     # PAD-1508
     "shot_points": "Points per shot (one a line: switches points)", "points_ladder": "Each shot pays",

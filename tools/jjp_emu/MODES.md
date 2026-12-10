@@ -156,6 +156,7 @@ lamp_blink = 4
 | `coil_start`, `coil_shot`, `coil_complete` | none | `<coil> [ms]`: pulse that coil when the mode starts, on each scoring shot, on completion. `ms` can only shorten the coil's own pulse (the time the game built it with) |
 | `coil_hold` | none | `<coil> <ms> [power]`: hold a magnet, diverter, post, gate, shaker or light on for 100-5000 ms, on `power` of every 32 steps (1-16, 8 when absent). Off at its time, at the mode's end or pause, at the ball's end. Needs `coil_holds = on` in title.cfg |
 | `coil_hold_on` | shots | `shots` (each scoring shot), `start`, or switch(es) of its own |
+| `setting` | none | `key \| Label \| values \| default \| help` (PAD-2019, up to 16): a row of the mode's own in the game's operator menu, under SETTINGS > CUSTOM CODE. Its code reads it with `jm_setting("key")`. "Operator settings" below |
 
 ### title.cfg only
 
@@ -291,6 +292,47 @@ The stage covers the game's own weapon picture, so the player cannot see the wea
 screen while the mode runs. The weapon lamps on the playfield stay the game's unless the mode
 lights them itself. To show the weapon on the stage, put `jm_weapon_mult()` in a text line,
 such as "WEAPON 2.5x".
+
+## Operator settings: CUSTOM CODE (PAD-2019)
+
+The game's operator menu (coin door open, ENTER, FULL MENU, SETTINGS) gets one more page,
+CUSTOM CODE, last in the list. It holds rows of two kinds:
+
+- **Stock game rows**, made by the runtime itself. On Godfather: "Pause Timers in Shooter
+  Lane", Off by default. On: while one ball waits in the shooter lane (after a lock, the Luca
+  escape, or any served ball not yet plunged), the job timer, the hurry-ups and the other
+  timers that stop when play stops wait for the plunge. Off: the game as shipped.
+- **A mode's own rows**, under the mode's name. A mode declares them with `setting` lines:
+
+```
+setting = shots | Shots to Finish | 3-8 | 5 | Shots it takes to finish the mode. 5 by default.
+setting = bonus | Finish Bonus | Off, Small, Big | Small | Points for finishing it. Small by default.
+```
+
+  or in its code (API 12), with `.settings` in `JM_REGISTER`:
+
+```c
+static const char *const rows[] = { "secs | Mode Time | 10-40 by 5 | 20 | Seconds the mode runs. 20 by default.", 0 };
+JM_REGISTER({ .api = JM_API, .start = start, .settings = rows });
+```
+
+A row is `key | Label | values | default | help`. The key is 1-23 of a-z, 0-9 and `_`. A key
+used twice in one mode: the later line wins. The label has room for 32 characters, the help line for 63. Values are 2-64
+names (`Off, On`) or a range of numbers (`3-8`, `5-60 by 5`, `-2-2`). The default is one of
+the values; without one it is the first. Say the default in the help line, plainly.
+
+`jm_setting("key")` gives a number row's number, and for a named row the value's place
+(0 for the first). An unknown key logs a line and gives 0.
+
+The operator's choice is kept across power cycles, in the game's own settings folder
+(`vf/adj/pad_<mode file>_<key>`, `pad_<key>` for a stock row). A reinstall of the modes keeps
+it; a stick with `--action remove` clears it. Renaming a mode file starts its rows again from
+their defaults. The log says what was built: `custom code: row ... = <value>` and
+`custom code: section CUSTOM CODE (SETTINGS, order N) with N row(s)`.
+
+Proven on Godfather 02.03 (with the Godfather key, `tools/jjp_emu/modes/settings_examples`).
+The page needs the game's own menu code as it is there; a title whose menu reads differently
+logs why and shows no page, and its modes' `jm_setting` gives each row's default.
 
 ## Balls and coils (PAD-1353)
 
@@ -733,6 +775,7 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_title` (the panel's title this run), `jm_player`, `jm_played`, `jm_all_played` (PAD-1512),
 `jm_balls()` (API 10, PAD-2010: the balls in play now, 0 outside a game; e.g. pay a shot 1.1x a ball over one),
 `jm_score_weapon(points)` and `jm_weapon_mult()` (API 11, PAD-2012: see Godfather's weapon below),
+`jm_setting("key")` (API 12, PAD-2019: one of the mode's rows in the operator menu, "Operator settings" above),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
@@ -1149,7 +1192,8 @@ ENTER: the game runs the stick's `hotfix/runme.sh` through its own
 sha256 before copying, refuses a `rungame.sh` it does not know, and writes what
 it did to `padmodes_install.log` on the stick and in `/jjpe/temp`. The same
 command with `--action off`, `on` or `remove` writes a stick that turns the
-modes off, back on, or takes them out (`rungame.sh` back exactly as shipped).
+modes off, back on, or takes them out (`rungame.sh` back exactly as shipped,
+and the CUSTOM CODE rows' stored values cleared).
 Changing a mode = edit the folder, write the stick again, apply it again.
 `stick` takes the runtime from `--so`; with `--iso <stock>.iso` instead (root,
 WSL) it builds it against that ISO's glibc first, which is also

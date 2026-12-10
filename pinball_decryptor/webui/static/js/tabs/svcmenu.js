@@ -80,8 +80,6 @@ function valueText(r, picks) {
   return hit ? hit.text : r.value;
 }
 
-// round 4: the games without a category table (Aerosmith, Venom, TMNT... 22 of 53) have the older dot-matrix menu,
-// one adjustment a screen (Aerosmith LE 1.16 in the emulator): "STANDARD ADJUSTMENT #n", the row's caption, its value
 // Simon (2026-12-10): "Currently we cannot alter the service menu helper text. We need to be able to do this ... A
 // great way to implement would simply be to click in the text areas on the red screen and be able to alter. This could
 // also apply to all other text which is user modifiable" - the help box on the machine screen edits in place: a dashed
@@ -176,6 +174,8 @@ function HelpBox({ r, now, ed, extra }) {
   </div>`;
 }
 
+// round 4: the games without a category table (Aerosmith, Venom, TMNT... 22 of 53) have the older dot-matrix menu,
+// one adjustment a screen (Aerosmith LE 1.16 in the emulator): "STANDARD ADJUSTMENT #n", the row's caption, its value
 function DmdScreen({ page, sel, setSel, picks }) {
   const rows = shownRows(page, picks);
   const cur = rows[sel] || rows[0];

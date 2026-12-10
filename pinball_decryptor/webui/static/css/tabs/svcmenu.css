@@ -233,3 +233,27 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .btn.sm-example-on { border: 2px solid #e5484d; animation: sm-example-pulse 1.4s ease-in-out infinite; }
 @keyframes sm-example-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, .7); border-color: #e5484d; }
   50% { box-shadow: 0 0 0 5px rgba(229, 72, 77, 0); border-color: rgba(229, 72, 77, .35); } }
+
+/* Simon (2026-12-10): "click in the text areas on the red screen and be able to alter" - the help box edits in place */
+.sm-editable { position: relative; cursor: text; border-radius: .4cqw; outline: 1px dashed transparent; outline-offset: .3cqw;
+  transition: outline-color .15s, background .15s; }
+.sm-editable:hover, .sm-editable:focus-visible { outline-color: rgba(255, 255, 255, .45); background: rgba(0, 0, 0, .18); }
+.sm-pencil { display: inline-block; margin-left: .8cqw; font-size: .85em; opacity: 0; transition: opacity .15s; color: #ffab1f; }
+.sm-editable:hover .sm-pencil, .sm-editable:focus-visible .sm-pencil { opacity: 1; }
+.sm-edited { display: inline-block; margin-left: .8cqw; padding: 0 .6cqw; border: 1px solid #ffab1f; border-radius: .5cqw;
+  color: #ffab1f; font-size: 1.6cqw; line-height: 1.5; vertical-align: middle; text-transform: uppercase; letter-spacing: .05em; }
+.sm-locked { cursor: not-allowed; }
+.sm-editing { margin-top: .5cqw; }
+.sm-input { display: block; width: 100%; box-sizing: border-box; resize: none; margin: 0; padding: .4cqw .6cqw; font: inherit;
+  color: #fff; background: rgba(0, 0, 0, .35); border: 1px solid #ffab1f; border-radius: .4cqw; outline: none;
+  box-shadow: 0 0 0 .3cqw rgba(255, 171, 31, .18); }
+.sm-help-cap.sm-input { font-size: 3.6cqw; line-height: 1.15; }
+.sm-help-text.sm-input { font-size: 2.4cqw; line-height: 1.2; }
+.sm-edit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4cqw 1.2cqw; margin-top: .6cqw; font-size: 1.7cqw;
+  color: #cfcfcf; }
+.sm-count { font-variant-numeric: tabular-nums; }
+.sm-count.full { color: #ffab1f; }
+.sm-keys { opacity: .7; }
+.sm-reset { all: unset; cursor: pointer; color: #2fe3e8; text-decoration: underline; }
+.sm-reset:hover { color: #fff; }
+.sm-list-rows .sm-row.ours { cursor: pointer; }

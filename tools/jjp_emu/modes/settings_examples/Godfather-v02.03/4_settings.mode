@@ -1,0 +1,14 @@
+# PAD-2019: a mode with rows of its own under CUSTOM CODE in the game's SETTINGS menu
+# (coin door open, Enter, SETTINGS, CUSTOM CODE).  Its code reads them with jm_setting.
+# Every key: tools/jjp_emu/MODES.md ("Settings rows").
+name = Settings Demo
+title = SETTINGS DEMO
+start = switch_u_target_1
+shots = switch_u_target_1 switch_l_orbit_hi switch_l_ramp_made
+points = 1000000
+seconds = 20
+sound_start = se_SFX_JobMode_RampRule_ModeStart
+sound_shot = se_Fanfare_TurfwarMultiball_Jackpot
+code = settings_demo
+setting = shots | Shots to Finish | 3-8 | 5 | Shots it takes to finish the mode. 5 by default.
+setting = bonus | Finish Bonus | Off, Small, Big | Small | Points for finishing it. Small by default.

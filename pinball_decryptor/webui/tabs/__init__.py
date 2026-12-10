@@ -42,6 +42,8 @@ TABS = (
     ("plugins", "plugins", "Plugins", "Plugins", "Make", "blocks"),
     # PAD-1382: the game's service menu as the card will show it, with the app's rows in it (Stern Spike 2)
     ("svcmenu", "svcmenu", "Service Menu", "Service menu", "Make", "list"),
+    # PAD-2019: a JJP game's CUSTOM CODE page as the machine will show it, its rows edited
+    ("jjpmenu", "jjpmenu", "Service Menu JJP", "Service menu", "Make", "list"),
     # PAD-782: the attract mode editor (Stern Spike 2)
     ("attract", "attract", "Attract", "Attract", "Make", "film"),
     # PAD-1040: the cabinet's expression light shows (Stern Spike 2)

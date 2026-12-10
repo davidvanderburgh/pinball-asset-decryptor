@@ -46,7 +46,7 @@ MULTIBOOT_PHASES = ("Media", "Copy", "Inject", "Verify")
 PHASE_ROW_BY_KEY = {
     "Extract": "extract", "Compare": "extract", "Mod Pack": "extract",
     "Write": "write", "Modes": "write", "Video Modes": None, "Attract": "write", "Expression Lights": "write", "Play Options": "write",
-    "Service Menu": "write",
+    "Service Menu": "write", "Service Menu JJP": None,
     "Emulate": "emulate", "Emulate JJP": "emulate",
     "Emulate Spike1": "emulate", "Emulate BoF": "emulate",
     "Emulate DP": "emulate",
@@ -574,6 +574,8 @@ class WebWindow:
             "Plugins": _plugins_offered(mfr),
             # PAD-1382: the service menu with the app's rows in it (Stern Spike 2, the mode runtime's)
             "Service Menu": g("modes"),
+            # PAD-2019: a JJP game's CUSTOM CODE page, with the JJP Modes tab's modes
+            "Service Menu JJP": g("jjp_modes") and self.modes_preview_on(mfr),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
             "Expression Lights": g("modes"),
             # PAD-802: Visual Pinball on the Spike 2 emulator (a preview until

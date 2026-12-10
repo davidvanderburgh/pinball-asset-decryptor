@@ -1749,6 +1749,24 @@ HELP_CONTENT = {
     ],
     "Modes": [],
     # PAD-1382: the game's service menu with the app's rows in it
+    "Service Menu JJP": [
+        ("What it's for", [
+            "Adds your own rows to the game's settings menu. They go on a page of their own, **Custom Code**, the "
+            "last entry under Settings. The tab draws that page as the machine does. Click a row to see its help line.",
+            "The operator changes the rows at the machine, and they keep their values when the machine is turned off.",
+        ]),
+        ("Stock game rows", [
+            "Rows the app adds for the game itself. **Pause Timers in Shooter Lane** holds the job timer and "
+            "hurry-ups while the ball waits in the shooter lane. It is Off by default.",
+            "Untick a row to leave it off the card. Pick a default to change what it starts at.",
+        ]),
+        ("A mode's own rows", [
+            "**Add a row** gives a mode a setting its code reads with jm_setting. Give it a name, its choices (Off, On, "
+            "or numbers such as 3-8 or 5-60 by 5), a default and a help line of up to 63 characters.",
+            "A row with a problem is marked in red and left off the machine until it is fixed. Rows a mode's C++ "
+            "declares are shown too, and are changed in its code.",
+        ]),
+    ],
     "Service Menu": [
         ("What it's for", [
             "The settings the app adds to the game's own **service menu** (Music Mode, Edition, Handicap), "

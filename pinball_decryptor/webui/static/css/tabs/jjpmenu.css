@@ -1,0 +1,38 @@
+/* Service menu (JJP, PAD-2019): the CUSTOM CODE page drawn as the game draws it (Godfather 02.03, emulator),
+   and the row editor beside it. */
+.jm-screen { background: #1d1f2b; border: 2px solid #3a3d4e; border-radius: 4px; color: #e8e8ee;
+  font-family: "Segoe UI", Arial, sans-serif; display: flex; flex-direction: column; aspect-ratio: 16 / 9;
+  overflow: hidden; margin-bottom: 8px; }
+.jm-top { display: flex; align-items: stretch; gap: 6px; padding: 6px 6px 0; }
+.jm-icon { background: #e7a518; color: #fff; width: 64px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; font-size: 9px; font-weight: 700; line-height: 1.1; text-align: center; padding: 4px; }
+.jm-icon .icon { width: 22px; height: 22px; }
+.jm-title { flex: 1; background: #3a3d55; font-size: 20px; padding: 4px 10px; letter-spacing: .5px;
+  align-self: flex-start; }
+.jm-body { flex: 1; padding: 6px 10px 6px 76px; overflow: auto; font-size: 12px; }
+.jm-head { color: #f2d21b; font-weight: 700; margin-top: 2px; }
+.jm-row { display: grid; grid-template-columns: minmax(0, 15em) 5em minmax(0, 1fr); gap: 8px; padding-left: 8px;
+  color: #8f9be0; cursor: pointer; }
+.jm-row.on { color: #fff; }
+.jm-row .jm-val { text-align: right; color: #3fcf55; }
+.jm-row .jm-help { color: #fff; }
+.jm-empty { color: #9a9aab; padding-top: 20px; }
+.jm-foot { display: flex; gap: 22px; padding: 4px 10px 4px 76px; background: #14151d; font-size: 11px; font-weight: 600; }
+.jm-foot .g { color: #3fcf55; } .jm-foot .r { color: #e0443a; } .jm-foot .x { color: #9a8f8a; }
+.jm-over { color: var(--danger, #d33); font-weight: 600; }
+
+.jm-stock { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
+.jm-stock .sp { flex: 1; }
+.jm-stock-help { flex-basis: 100%; padding-left: 26px; }
+
+.jm-edit { border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 8px; margin-bottom: 8px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.jm-edit.bad { border-color: var(--danger, #d33); }
+.jm-grid { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+.jm-tools { display: flex; flex-direction: column; gap: 2px; }
+.jm-count { font-variant-numeric: tabular-nums; opacity: .7; margin-left: 4px; }
+.jm-count.bad { color: var(--danger, #d33); opacity: 1; font-weight: 600; }
+.jm-msg { grid-column: 1 / -1; font-size: 12px; }
+.jm-msg.bad { color: var(--danger, #d33); }
+.jm-msg.warn { color: var(--warn, #b7791f); }
+.jm-code { padding: 4px 0; }

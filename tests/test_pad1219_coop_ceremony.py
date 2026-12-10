@@ -181,7 +181,7 @@ def test_the_ceremony_keeps_the_hud_off_and_its_clip_behind_the_cards():
     show = R._lift(src, "static void coop_cards_show(unsigned n)")
     # the build's clip first (a bonus end the game never shows at a game's end is not waited for), then the HUD off,
     # the clip up, the cards, the clip given back, the HUD back
-    assert show.index("if (coop_cer_clip[0])") < show.index("coop_cer_begin();") \
+    assert show.index("if (coop_cer_clip[0] && coop_cer_clip[0] != '@')") < show.index("coop_cer_begin();") \
         < show.index("coop_cards_backdrop(coop_bonus_clip)") < show.index("pm_show(coop_card[c], 1);") \
         < show.index("coop_cards_backdrop(0);") < show.index("coop_cer_end();")
     begin = R._lift(src, "static void coop_cer_begin(void)\n{")

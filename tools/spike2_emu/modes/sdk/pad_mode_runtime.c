@@ -1114,7 +1114,9 @@ static int layer_of(const struct pm_mode *m)
     return -1;
 }
 /* m is running: the base, or a layer */
-static int runs_now(const struct pm_mode *m) { return m && (m == running || layer_of(m) >= 0); }
+/* PAD-2015: the co-op cards' own drawing (section "drawn screens") owns its pictures as a mode would, always running */
+static const struct pm_mode drawn_owner = { "co-op cards", 0, 0, 0, 0, 0 };
+static int runs_now(const struct pm_mode *m) { return m && (m == running || m == &drawn_owner || layer_of(m) >= 0); }
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
 /* PAD-1656: the mode that has the game in screen game state (pm_screen_game, the buttons section below); 0 = none.
@@ -3876,12 +3878,34 @@ static void *find_with(pm_addr finder, const char *where, const char *path)
 #endif
 }
 
-void *pm_node(const char *where, const char *path) { return find_with(fn("find_node"), where, path); }
-void *pm_text(const char *where, const char *path) { return find_with(fn("find_text"), where, path); }
+/* PAD-2015: DRAWN SCREENS - a scene name that starts with '@' names a picture set (`@coop.padgfx`) whose pictures the
+ * runtime draws itself with the picture layer, where the game's own scenes cannot take a grafted screen (Spike 3 draws
+ * through Godot). Its screens are found, shown and given words as a scene's nodes are (the section "drawn screens") */
+static void *drawn_node(const char *where, const char *path, int words);
+static int drawn_show(void *node, int on);
+static int drawn_set_text(void *text, const char *words);
+static void drawn_add(const char *line);
+static void drawn_cover_set(int on, unsigned rgb);
+static void drawn_tick(void);
+static void drawn_film_add(const char *line);
+static int drawn_film_show(const char *name, int on);
+static unsigned drawn_film_frames(const char *name);
+
+void *pm_node(const char *where, const char *path)
+{
+    if (where && where[0] == '@') return drawn_node(where + 1, path, 0);
+    return find_with(fn("find_node"), where, path);
+}
+void *pm_text(const char *where, const char *path)
+{
+    if (where && where[0] == '@') return drawn_node(where + 1, path, 1);
+    return find_with(fn("find_text"), where, path);
+}
 
 void pm_show(void *node, int on)
 {
     long slot = pm_port_value("node_visible_vfn", -1);
+    if (drawn_show(node, on)) return;
     if (!(can & PM_CAN_SCREENS) || !node || slot < 0) return;
     /* PAD-1284: the value is the slot's byte offset in the vtable: 4 bytes a slot on Spike 2, 8 on Spike 3 */
     ((void (*)(void *, unsigned))(unsigned long)(*(void ***)node)[slot / (long)sizeof(void *)])(node, on ? 1u : 0u);
@@ -3912,6 +3936,7 @@ static int text_unchanged(void *text, const char *words)
 void pm_set_text(void *text, const char *words)
 {
     pm_str str;
+    if (drawn_set_text(text, words)) return;
     if (!(can & PM_CAN_SCREENS) || !text || !words) return;
     if (text_unchanged(text, words)) return;
     str = std_string(words);
@@ -12847,6 +12872,7 @@ static void on_tick(pm_reg *r)
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
+    drawn_tick();                             /* PAD-2015: the co-op cards drawn on Spike 3 */
     magnet_tick();                            /* PAD-381: after the modes, so a grab's deadline is checked the tick it passes */
     scoop_tick();                             /* PAD-381: the scoop's wrap goes in on the first tick */
     building_tick();                          /* PAD-393: a put-back owed */
@@ -24066,6 +24092,10 @@ static void sty_tick(void)
     }
     if (!sty.ready) {
         int up = ci_film_up();
+        /* PAD-2015: a Spike 3 port has no intro state word (-1), and Fallout's film is asked a moment after the Start,
+         * so the pick opened under it. The start film watch (PAD-1464) sees Spike 3's films: it reads 1 from the Start
+         * until one is asked for (SF_ASK_MS) and while it plays */
+        if (up < 0 && coop_scr_scene[0] == '@') up = pm_start_film() ? 1 : -1;
         if (up == 1) {
             if (!sty.film_seen) say("styles: the game's start film is up - the chooser waits for it");
             sty.film_seen = 1;
@@ -25298,7 +25328,7 @@ static void coop_cards_show(unsigned n)
             !coop_cards_found ? "none found in the HUD scene" : "the port names no proc_sleep");
         return;
     }
-    if (coop_cer_clip[0]) {                                   /* PAD-1219: the build names the ceremony's clip */
+    if (coop_cer_clip[0] && coop_cer_clip[0] != '@') {       /* PAD-1219: the build names the ceremony's clip */
         str_copy(coop_bonus_clip, sizeof coop_bonus_clip, coop_cer_clip, sizeof coop_bonus_clip);
         str_copy(coop_bonus_crop, sizeof coop_bonus_crop, coop_cer_crop, sizeof coop_bonus_crop);
         say("co-op awards: the ceremony's clip \"%s\" (crop %s) goes behind the cards", coop_bonus_clip,
@@ -25313,6 +25343,9 @@ static void coop_cards_show(unsigned n)
         say("co-op awards: no bonus loop is known (no bonus end seen, no bonus_loop line) - the cards show over the "
             "main play");
     coop_cer_begin();                                         /* PAD-1219: the HUD off, the final score up */
+    if (coop_cer_clip[0] == '@')                              /* PAD-2015: Spike 3 - its frames under the cards */
+        say("co-op awards: the ceremony video %s %s", coop_cer_clip, drawn_film_show(coop_cer_clip, 1)
+            ? "plays behind the cards (drawn frames)" : "is not in the drawn set - the cover alone behind the cards");
     backdrop = coop_bonus_clip[0] && coop_cards_backdrop(coop_bonus_clip);   /* round 3: the bonus's loop under them */
     for (i = 0; i < coop_won_n && pm_ms() - t0 < COOP_CARDS_MAX_MS; i++)
         for (t = 1; t <= n && t <= 4 && pm_ms() - t0 < COOP_CARDS_MAX_MS; t++) {
@@ -25330,6 +25363,8 @@ static void coop_cards_show(unsigned n)
             shown++;
         }
     if (backdrop) coop_cards_backdrop(0);
+    if (coop_cer_clip[0] == '@' && drawn_film_show(coop_cer_clip, 0))
+        say("co-op awards: the ceremony video taken off (%u frames drawn)", drawn_film_frames(coop_cer_clip));
     coop_cer_end();
     say("co-op awards: %d shown on the winners' cards in %lu ms - then the game's end goes on", shown, pm_ms() - t0);
 }
@@ -25353,6 +25388,9 @@ static void coop_final_words_of(char *out, unsigned cap, int teams, unsigned lon
     if (k > COOP_FINAL_FITS) pm_snprintf(out, cap, "T1 %s  T2 %s", a, b);
 }
 
+/* PAD-2015: the colour a drawn ceremony covers the game's display with (the cards' own dark blue) */
+#define COOP_CER_COVER 0x080c1cu
+
 /* PAD-1219: the ceremony begins - the cards' scene alone (and the clip behind it) on the glass, the final score up */
 static void coop_cer_begin(void)
 {
@@ -25367,7 +25405,15 @@ static void coop_cer_begin(void)
     coop_cer_up = 1;                                          /* PAD-1451: the bonus loop is the game's own now */
     coop_cer_gone_n = coop_cer_vetoes = 0;
     coop_cer_on = coop_cer_keep != 0 && (can & PM_CAN_BACKDROP);
+    if (coop_scr_scene[0] == '@') {                           /* PAD-2015: drawn cards - the game's display covered */
+        drawn_cover_set(1, COOP_CER_COVER);
+        say("co-op awards: the ceremony - the game's display covered, the cards and the final score drawn over it");
+    }
     ccer_begin();                                             /* PAD-1317: the ceremony's own music */
+    if (coop_scr_scene[0] == '@') {                           /* PAD-2015: no scene to keep - say the score */
+        say("co-op awards: %s", coop_final ? words : "no final score band in the drawn cards");
+        return;
+    }
     say("co-op awards: the cards' scene 0x%08x, its player 0x%08x", (unsigned)(unsigned long)coop_cer_keep,
         (unsigned)(unsigned long)coop_cer_keep_player);
     say("co-op awards: the ceremony - %s; %s", coop_cer_on ? "the game's HUD off the glass" :
@@ -25380,6 +25426,7 @@ static void coop_cer_end(void)
     unsigned k;
     ccer_end();                                               /* PAD-1317 */
     if (coop_final) pm_show(coop_final, 0);
+    if (coop_scr_scene[0] == '@') drawn_cover_set(0, 0);      /* PAD-2015: the game's display back */
     if (coop_cer_on) {
         say("co-op awards: the ceremony is over - %u scene show(s) of %u scene(s) kept off the glass, the HUD back",
             coop_cer_vetoes, coop_cer_gone_n);
@@ -25469,13 +25516,28 @@ static void coop_clip_show(int want)
     int c = want >= 0 && want < coop_ch_n && coop_clip[want][0] ? want : -1;
     unsigned k;
     if (c == coop_clip_on) return;
-    if (coop_clip_on >= 0) {
+    if (coop_clip_on >= 0 && coop_clip[coop_clip_on][0] == '@') {   /* PAD-2015: a drawn film */
+        drawn_film_show(coop_clip[coop_clip_on], 0);
+        say("co-op characters: %s's video taken off (%u frames drawn)", coop_ch[coop_clip_on].name,
+            drawn_film_frames(coop_clip[coop_clip_on]));
+    } else if (coop_clip_on >= 0) {
         pm_backdrop(0);
         bd_crop_next[0] = 0;
         say("co-op characters: %s's video given back", coop_ch[coop_clip_on].name);
     }
     coop_clip_on = c;
     if (c < 0) return;
+    if (coop_clip[c][0] == '@') {                            /* PAD-2015: Spike 3 - its frames in the card's window */
+        if (!drawn_film_show(coop_clip[c], 1)) {
+            say("co-op characters: %s's video %s is not in the drawn set - its window stays empty", coop_ch[c].name,
+                coop_clip[c]);
+            coop_clip_on = -1;
+            coop_clip[c][0] = 0;
+            return;
+        }
+        say("co-op characters: %s's video %s plays in its card's window (drawn frames)", coop_ch[c].name, coop_clip[c]);
+        return;
+    }
     if (!(can & PM_CAN_BACKDROP) || !pm_backdrop(coop_clip[c])) {
         say("co-op characters: %s's video \"%s\" cannot play - %s", coop_ch[c].name, coop_clip[c],
             (can & PM_CAN_BACKDROP) ? "another of the card's modes has the backdrop" : "this port has no backdrop");
@@ -26481,7 +26543,7 @@ static int ci_film_swap(pm_reg *r)
     if (ci.film_veto != 2) ci.film_veto = coop_button_held();
     ci.film_skip = 0;
     ci.freed = 0;                                             /* PAD-1361: each flipper let go once before a skip */
-    r[0] = (unsigned)(unsigned long)ci.clip;
+    r[0] = (pm_reg)(unsigned long)ci.clip;            /* PAD-2015: the whole address on Spike 3 */
     say("co-op intro: the game's start film \"%s\" asked for - \"%s\" plays in its place", ci.film_was, ci.clip);
     return 1;
 }
@@ -28820,6 +28882,8 @@ static void coop_line(const char *s)
         if (ok) coop_pick_ms = (v > COOP_PICK_MAX_S ? COOP_PICK_MAX_S : v) * 1000ul;
         return;
     }
+    if (str_starts(s, "drawn_film ")) { drawn_film_add(s + 11); return; }   /* PAD-2015: a video as frames */
+    if (str_starts(s, "drawn ")) { drawn_add(s + 6); return; }            /* PAD-2015: a drawn screen */
     if (str_starts(s, "screens ")) {                                      /* PAD-1031: the pick's own screens */
         for (p = s + 8; *p == ' '; p++) ;
         str_copy(coop_scr_scene, sizeof coop_scr_scene, p, sizeof coop_scr_scene);
@@ -40805,8 +40869,15 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
         unsigned area = f->width * f->height;
         fx.FreeFB(f);
-        if (area > flip_main_area) {
-            if (flip_main_crtc) say("gfx: crtc %u shows the larger picture - drawn on instead of crtc %u", crtc, flip_main_crtc);
+        /* PAD-2015: two screens the same size (Fallout's backbox and Pip-Boy, both 1920x1080 in the emulator): the game's
+         * main one is its display_number 1, the second HDMI output, whose crtc has the higher id (Fallout's Pip-Boy is
+         * HDMI-A-1). Taking the first one flipped drew the co-op cards on the Pip-Boy */
+        if (area > flip_main_area || (area == flip_main_area && crtc > flip_main_crtc)) {
+            if (flip_main_crtc && area > flip_main_area)
+                say("gfx: crtc %u shows the larger picture - drawn on instead of crtc %u", crtc, flip_main_crtc);
+            else if (flip_main_crtc)
+                say("gfx: crtc %u shows a picture the same size as crtc %u's - drawn on as the game's main screen (the "
+                    "later output)", crtc, flip_main_crtc);
             flip_main_crtc = crtc, flip_main_area = area;
         }
     }
@@ -41469,6 +41540,334 @@ void pm_gfx_clear(void)
     gfx_open = 0;
     gfx_publish(6, 0, 0);
     gfx_drawer = current;
+}
+
+/* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------
+ * Spike 3 draws its display through Godot, so a co-op card cannot be grafted into one of the game's scenes as on
+ * Spike 2 (scene_write.add_screens). The build packs the same pictures into a set (`coop.padgfx`, beside mode.so), and
+ * coop.cfg names it as the screens' scene with an '@' (`screens @coop.padgfx`) and places each picture on the glass
+ * (`drawn <name> <x> <y> <words x> <words y> <words scale x1000> <scale x1000>`, positions in tenths of a pixel of the
+ * 1360x768 stage, as scene_write places a screen: its words centred across it, their middle at words y). pm_node /
+ * pm_text on such a scene give one of these instead of a node, and pm_show / pm_set_text change it: each change draws
+ * a new list (shown screens in the order coop.cfg names them, each one's words over it) that every frame of the game
+ * then shows, until the next. The co-op code does not tell the two apart. The set is read on a thread of its own
+ * first (pm_gfx_preload), so the game does not stop while it is read; until then the screens are "not found yet",
+ * which the co-op code asks again for a second later. */
+#define DRAWN_MAX       64
+#define DRAWN_WORDS_PX  44.0f                  /* the words' size at scale 1: ~32 px capitals, as the HUD's text draws */
+#define DRAWN_WORDS_RGB 0xffe600u              /* scene_write.screen's words colour (1.0, 0.9, 0.0) */
+static struct drawn_scr {
+    char name[24];
+    float x, y, wx, wy, ws, scale;             /* ws 0: no words line */
+    float store;                               /* PAD-2015: the picture's size in the set over the card's (<= 1) */
+    int pic, shown;
+    unsigned w, h;
+    char words[96];
+} drawn[DRAWN_MAX];
+static int drawn_n, drawn_state;               /* state: 0 not loaded, 1 reading ahead, 2 loaded, -1 none (said why) */
+static int drawn_set, drawn_font, drawn_dirty, drawn_unready, drawn_cover, drawn_busy_said;
+static unsigned drawn_cover_rgb;
+static char drawn_file[64];
+/* a FILM: a video's first seconds as frames on one sheet (coop.cfg `drawn_film <name> <x> <y> <w> <h> <frame w>
+ * <frame h> <frames> <columns> <fps>`, the box in tenths of a stage pixel), drawn in turn under the cards: a
+ * character's video in its card's window, the ceremony video behind the award cards (Spike 3 has no backdrop to play
+ * a clip in, coop_play.film_frames) */
+#define DRAWN_FILMS 18
+static struct drawn_film {
+    char name[24];
+    float x, y, w, h;
+    unsigned fw, fh, frames, cols, fps, drawn;  /* drawn: frames put on the glass since it was shown */
+    int pic, shown, frame;
+    unsigned long at;
+} drawn_film[DRAWN_FILMS];
+static int drawn_film_n;
+
+static long drawn_num(const char **p)
+{
+    const char *s = *p;
+    long v = 0;
+    int neg = 0;
+    while (*s == ' ') s++;
+    if (*s == '-') neg = 1, s++;
+    while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
+    *p = s;
+    return neg ? -v : v;
+}
+
+static void drawn_add(const char *line)
+{
+    struct drawn_scr *d;
+    unsigned k = 0;
+    const char *p = line;
+    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
+    d = &drawn[drawn_n];
+    while (*p == ' ') p++;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof d->name) d->name[k++] = *p++;
+    d->name[k] = 0;
+    if (!k) return;
+    d->x = drawn_num(&p) / 10.0f;
+    d->y = drawn_num(&p) / 10.0f;
+    d->wx = drawn_num(&p) / 10.0f;
+    d->wy = drawn_num(&p) / 10.0f;
+    d->ws = drawn_num(&p) / 1000.0f;
+    d->scale = drawn_num(&p) / 1000.0f;
+    if (d->scale <= 0) d->scale = 1;
+    d->store = drawn_num(&p) / 1000.0f;        /* optional: a big set keeps its cards smaller, drawn back up here */
+    if (d->store <= 0 || d->store > 1) d->store = 1;
+    d->pic = d->shown = 0;
+    d->words[0] = 0;
+    drawn_n++;
+}
+
+static void drawn_film_add(const char *line)
+{
+    struct drawn_film *f;
+    unsigned k = 0;
+    const char *p = line;
+    if (drawn_film_n >= DRAWN_FILMS) { say("drawn screens: more than %d films - the rest left out", DRAWN_FILMS); return; }
+    f = &drawn_film[drawn_film_n];
+    while (*p == ' ') p++;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->name) f->name[k++] = *p++;
+    f->name[k] = 0;
+    f->x = drawn_num(&p) / 10.0f;
+    f->y = drawn_num(&p) / 10.0f;
+    f->w = drawn_num(&p) / 10.0f;
+    f->h = drawn_num(&p) / 10.0f;
+    f->fw = (unsigned)drawn_num(&p);
+    f->fh = (unsigned)drawn_num(&p);
+    f->frames = (unsigned)drawn_num(&p);
+    f->cols = (unsigned)drawn_num(&p);
+    f->fps = (unsigned)drawn_num(&p);
+    if (!k || !f->fw || !f->fh || !f->frames || !f->cols || !f->fps || f->w <= 0 || f->h <= 0) {
+        say("drawn screens: a drawn_film line that does not hold together (\"%s\") - left out", line);
+        return;
+    }
+    f->pic = f->shown = f->frame = 0;
+    f->drawn = 0;
+    drawn_film_n++;
+}
+
+/* the set loaded and its pictures named (2), or not yet (0) */
+static int drawn_load(const char *file)
+{
+    const struct pm_mode *was = current;
+    int i, got = 0, r;
+    if (drawn_state == 2 || drawn_state < 0) return drawn_state == 2;
+    if (!drawn_state) str_copy(drawn_file, sizeof drawn_file, file, sizeof drawn_file);
+    current = &drawn_owner;
+    r = pm_gfx_preload(drawn_file);
+    if (r == 1) {                              /* still reading: asked again later */
+        if (!drawn_state) say("drawn screens: %s is being read ahead", drawn_file);
+        drawn_state = 1;
+        current = was;
+        return 0;
+    }
+    drawn_set = pm_gfx_load(drawn_file);
+    if (!drawn_set) {
+        drawn_state = -1;
+        current = was;
+        say("drawn screens: %s not loaded (the log's pictures line says why) - no co-op cards on the glass", drawn_file);
+        return 0;
+    }
+    drawn_font = pm_gfx_font(drawn_set, 0);
+    for (i = 0; i < drawn_n; i++) {
+        drawn[i].pic = pm_gfx_picture(drawn_set, drawn[i].name);
+        if (drawn[i].pic) pm_gfx_picture_size(drawn[i].pic, &drawn[i].w, &drawn[i].h), got++;
+    }
+    for (i = 0; i < drawn_film_n; i++) {
+        unsigned w = 0, h = 0;
+        drawn_film[i].pic = pm_gfx_picture(drawn_set, drawn_film[i].name);
+        if (drawn_film[i].pic) pm_gfx_picture_size(drawn_film[i].pic, &w, &h);
+        if (drawn_film[i].pic && (w < drawn_film[i].fw * drawn_film[i].cols
+                                  || h < drawn_film[i].fh * ((drawn_film[i].frames + drawn_film[i].cols - 1) / drawn_film[i].cols))) {
+            say("drawn screens: film %s's sheet (%ux%u) is smaller than its %u frames - left out", drawn_film[i].name, w, h,
+                drawn_film[i].frames);
+            drawn_film[i].pic = 0;
+        }
+        if (drawn_film[i].pic)
+            say("drawn screens: film %s - %u frames of %ux%u, %u a second, in a %.0fx%.0f box", drawn_film[i].name,
+                drawn_film[i].frames, drawn_film[i].fw, drawn_film[i].fh, drawn_film[i].fps, drawn_film[i].w, drawn_film[i].h);
+    }
+    current = was;
+    drawn_state = 2;
+    say("drawn screens: %s loaded - %d of its %d screens, %s", drawn_file, got, drawn_n,
+        drawn_font ? "with a font for their words" : "no font (no words drawn)");
+    return 1;
+}
+
+static void *drawn_node(const char *where, const char *path, int words)
+{
+    int i;
+    unsigned k;
+    if (!path || !*path || !drawn_load(where)) return 0;
+    for (i = 0; i < drawn_n; i++) {
+        if (!drawn[i].pic) continue;
+        for (k = 0; drawn[i].name[k] && path[k] == drawn[i].name[k]; k++) ;
+        if (drawn[i].name[k]) continue;
+        if (!words) { if (!path[k]) return &drawn[i]; continue; }
+        /* the words: "<name>.<name>_Words", or "<name>_Words" */
+        if (path[k] == '.' || (path[k] == '_' && str_eq(path + k, "_Words")))
+            return drawn[i].ws > 0 ? (void *)drawn[i].words : 0;
+    }
+    return 0;
+}
+
+static struct drawn_scr *drawn_of(const void *p, int words)
+{
+    int i;
+    for (i = 0; i < drawn_n; i++)
+        if (p == (words ? (const void *)drawn[i].words : (const void *)&drawn[i])) return &drawn[i];
+    return 0;
+}
+
+static void drawn_publish(void)
+{
+    const struct pm_mode *was = current;
+    int i, any = drawn_cover;
+    if (drawn_state != 2) return;
+    if (gfx_drawer && gfx_drawer != &drawn_owner && runs_now(gfx_drawer)) {   /* a card's mode draws: after it */
+        if (!drawn_busy_said)
+            say("drawn screens: %s draws pictures of its own - the co-op cards wait for it to end",
+                mode_name(gfx_drawer, "a mode"));
+        drawn_busy_said = 1;
+        drawn_dirty = 1;
+        return;
+    }
+    drawn_busy_said = 0;
+    current = &drawn_owner;
+    for (i = 0; i < drawn_n; i++) any |= drawn[i].shown && drawn[i].pic;
+    for (i = 0; i < drawn_film_n; i++) any |= drawn_film[i].shown && drawn_film[i].pic;
+    drawn_dirty = 0;
+    if (!any) {
+        if (gfx_drawer == &drawn_owner) pm_gfx_clear();
+        current = was;
+        drawn_unready = 0;
+        return;
+    }
+    if (!pm_gfx_begin()) {
+        current = was;
+        drawn_dirty = 1;
+        return;
+    }
+    pm_gfx_cover(drawn_cover, drawn_cover_rgb);
+    for (i = 0; i < drawn_film_n; i++) {      /* the films first: under every card (a card's window shows its own) */
+        struct drawn_film *f = &drawn_film[i];
+        struct pm_quad q = { 0 };
+        if (!f->shown || !f->pic) continue;
+        f->frame = (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames);
+        q.pic = f->pic;
+        q.sx = (float)((unsigned)f->frame % f->cols * f->fw);
+        q.sy = (float)((unsigned)f->frame / f->cols * f->fh);
+        q.sw = (float)f->fw;
+        q.sh = (float)f->fh;
+        q.x = f->x;
+        q.y = f->y;
+        q.scale_x = f->w / f->fw;
+        q.scale_y = f->h / f->fh;
+        q.alpha = 1;
+        q.depth = -2.0f + i * 0.01f;
+        pm_gfx_quad(&q);
+        f->drawn++;
+    }
+    for (i = 0; i < drawn_n; i++) {
+        struct drawn_scr *d = &drawn[i];
+        struct pm_quad q = { 0 };
+        if (!d->shown || !d->pic) continue;
+        q.pic = d->pic;
+        q.x = d->x;
+        q.y = d->y;
+        q.scale_x = q.scale_y = d->scale / d->store;
+        q.alpha = 1;
+        q.depth = (float)i;
+        pm_gfx_quad(&q);
+        if (d->ws > 0 && d->words[0] && drawn_font) {
+            float size = DRAWN_WORDS_PX * d->ws * d->scale;
+            pm_gfx_text(drawn_font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
+                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER, DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
+        }
+    }
+    pm_gfx_end();
+    drawn_unready = !pm_gfx_ready(drawn_set);  /* a picture not on the GPU yet is left out: drawn again when it is */
+    current = was;
+}
+
+static int drawn_show(void *node, int on)
+{
+    struct drawn_scr *d = drawn_of(node, 0);
+    if (!d) return 0;
+    if (d->shown != (on != 0)) {
+        d->shown = on != 0;
+        drawn_publish();
+    }
+    return 1;
+}
+
+static int drawn_set_text(void *text, const char *words)
+{
+    struct drawn_scr *d = drawn_of(text, 1);
+    unsigned k;
+    if (!d) return 0;
+    if (!words) return 1;
+    for (k = 0; words[k] && k + 1 < sizeof d->words; k++) ;
+    if (!words[k] && str_eq(d->words, words)) return 1;
+    str_copy(d->words, sizeof d->words, words, sizeof d->words);
+    if (d->shown) drawn_publish();
+    return 1;
+}
+
+static void drawn_cover_set(int on, unsigned rgb)
+{
+    if (drawn_state != 2 || drawn_cover == (on != 0)) return;
+    drawn_cover = on != 0;
+    drawn_cover_rgb = rgb;
+    drawn_publish();
+}
+
+static void drawn_tick(void)
+{
+    const struct pm_mode *was = current;
+    int ready;
+    int i;
+    if (drawn_state != 2) return;
+    for (i = 0; i < drawn_film_n && !drawn_dirty; i++) {   /* a film shown: its next frame is a new list */
+        struct drawn_film *f = &drawn_film[i];
+        if (f->shown && f->pic && (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames) != f->frame) drawn_dirty = 1;
+    }
+    if (!(drawn_dirty || drawn_unready)) return;
+    if (drawn_dirty) { drawn_publish(); return; }
+    current = &drawn_owner;
+    ready = pm_gfx_ready(drawn_set);
+    current = was;
+    if (ready) drawn_publish();
+}
+
+/* a film shown (on 1) or taken off by its name ("@name" or "name"); 0 when no film has the name or the set is not
+ * loaded */
+static int drawn_film_show(const char *name, int on)
+{
+    int i;
+    if (name && name[0] == '@') name++;
+    if (!name || drawn_state != 2) return 0;
+    for (i = 0; i < drawn_film_n; i++) {
+        struct drawn_film *f = &drawn_film[i];
+        if (!f->pic || !str_eq(f->name, name)) continue;
+        if (f->shown == (on != 0)) return 1;
+        f->shown = on != 0;
+        if (on) f->at = pm_ms(), f->frame = 0, f->drawn = 0;
+        drawn_publish();
+        return 1;
+    }
+    return 0;
+}
+
+/* the frames a film put on the glass since it was last shown */
+static unsigned drawn_film_frames(const char *name)
+{
+    int i;
+    if (name && name[0] == '@') name++;
+    for (i = 0; name && i < drawn_film_n; i++)
+        if (str_eq(drawn_film[i].name, name)) return drawn_film[i].drawn;
+    return 0;
 }
 
 /* ---- PAD-1789: the health numbers - load, memory, heat, the game's pace and each mode's cost ---------------------

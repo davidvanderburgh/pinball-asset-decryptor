@@ -55,6 +55,11 @@ if TITLE == "deadpool_pro":
     VER, LABEL = "1.16", "Deadpool Pro 1.16"
     PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "deadpool_pro-1.16.port")
     SHOT = "Left orbit"
+elif TITLE == "godzilla_le":
+    # PAD-2021: the LE / Premium program (DoomWalrus666's card is a Godzilla Premium 1.16)
+    CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+    VER, LABEL = "1.16", "Godzilla LE 1.16"
+    PORT = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_le-1.16.port")
 elif TITLE == "venom_le":
     # an older build whose port places no message table: the Write reads it off the card's program (modeselect.cfg)
     CARD = r"D:\Pinball\images\Stern\spike2\venom_le-1_07_0.Release.8G.sdcard.raw"
@@ -107,6 +112,8 @@ def main():
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
            "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2004",
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
+    if os.environ.get("PAD_RIG_DISTRO", "PAD-Runtime") != "PAD-Runtime":
+        env["PAD_RUNTIME"] = "0"                   # PAD-2021: the rig in the default distro (PAD-Runtime down)
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
     rc, keep = 1, []
@@ -182,6 +189,10 @@ def main():
         time.sleep(4)
         rig.shot("4_started.png")
         rc = 0 if ln and " started (" in ln and target.upper() in ln.upper() else 1
+        if rc == 0 and "--reset" in sys.argv:
+            say("plunge", rig("plunge").strip()[-120:])
+            rc = reset_flow(rig, result, keep)
+            return rc
         if rc == 0 and "--practice" in sys.argv:
             say("plunge", rig("plunge").strip()[-120:])      # Godzilla's ball waits in the lane for the player
             rc = practice_flow(rig, result, keep, 60, 59)   # the card cfg: left flipper button 60, right 59
@@ -260,6 +271,86 @@ def ball_way(rig, result, keep, stock, want):
     if rc == 0 and "--practice" in sys.argv:
         rc = practice_flow(rig, result, keep, int(fl.group(1)), right)
     return rc
+
+
+def reset_flow(rig, result, keep):
+    """PAD-2021 (DoomWalrus666: "During the battle, he used Start + Left Flipper to reset the game and the screen/game
+    froze entirely"): the practice game's mode running, Start (36) held with the left flipper (60) as the game's own
+    reset. The game must be out of its game within 60 s, with no practice menu, and the next game a plain one."""
+    log = result.setdefault("reset", [])
+
+    def lines():
+        for ln in rig.new_lines():
+            keep.append(ln)
+            if re.search(r"practice mode:|start a mode:|in_game|handicap: Start|challenge: the ball", ln):
+                log.append(ln.strip()[-200:])
+                say("  ", ln.strip()[-160:])
+                yield ln
+
+    t0 = time.time()
+    running = None
+    while time.time() - t0 < 90 and not running:
+        running = next((x for x in list(lines()) if "is running" in x or "not seen running" in x), None)
+        time.sleep(2)
+    result["running"] = running
+    time.sleep(6)
+    rig.shot("5_battle.png")
+    if "--menu-reset" in sys.argv:                # the battle over first: the practice menu holds the game's thread
+        say("  practice.end", rig("endmode").strip()[-60:])
+        time.sleep(4)
+        say("  drain", rig("drain").strip()[-80:])
+        t0, shown = time.time(), None
+        while time.time() - t0 < 60 and not shown:
+            shown = next((x for x in list(lines()) if "the menu shows" in x), None)
+            time.sleep(2)
+        result["menu_before_reset"] = shown
+        if not shown:
+            say("no practice menu came")
+            return 1
+        time.sleep(3)
+        rig.shot("5_menu.png")
+    say("reset: Start + left flipper held 3 s", rig("both", 3000, 36, 60).strip()[-80:])
+    t1, out, menu, shots = time.time(), None, None, 0
+    while time.time() - t1 < 75:
+        for x in lines():
+            if "the menu shows" in x and "--menu-reset" not in sys.argv:
+                menu = menu or x
+            if "in_game 1 -> 0" in x:
+                out = out or x
+        if shots < 3 and time.time() - t1 > (5, 25, 60)[shots]:
+            rig.shot("6_after_reset_%02ds.png" % (5, 25, 60)[shots])
+            shots += 1
+        if out and shots >= 2:
+            break
+        time.sleep(2)
+    result["menu_after_reset"], result["out_of_game"] = menu, out
+    say("after the reset: out of the game %s, practice menu %s" % (bool(out), bool(menu)))
+    time.sleep(5)
+    say("drain", rig("drain").strip()[-80:])          # the rig's ball never drains by itself: every ball home first
+    time.sleep(10)
+    for _ in range(2):
+        say("coin", rig("coin").strip()[-80:])
+    say("start (a plain game)", rig("press", 36, 200).strip()[-80:])   # free play: plunge.py start reads no credits
+    t2, began = time.time(), None
+    while time.time() - t2 < 60 and not began:
+        began = next((x for x in list(lines()) if "in_game 0 -> 1" in x), None)   # every line read is kept
+        time.sleep(2)
+    if began:
+        say("plunge", rig("plunge").strip()[-80:])
+    t3, shot = time.time(), 0
+    while time.time() - t3 < 90:                      # the next game played on: nothing of the practice game's in it
+        for x in lines():
+            pass
+        if not shot and time.time() - t3 > 20:
+            rig.shot("7_next_game.png")
+            shot = 1
+        time.sleep(3)
+    rig.shot("8_next_game_90s.png")
+    stray = [x for x in log[log.index(began.strip()[-200:]):]
+             if re.search(r"practice mode:|challenge: the ball|in_game 1 -> 0", x)] if began else []
+    result["next_game"], result["practice_in_next_game"] = began, stray
+    say("next game: began %s, practice lines in it %d" % (bool(began), len(stray)))
+    return 0 if out and not menu and began and not stray else 1
 
 
 def practice_flow(rig, result, keep, left, right):

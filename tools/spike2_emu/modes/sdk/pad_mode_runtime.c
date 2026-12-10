@@ -39441,11 +39441,19 @@ static void msel_ball_tick(void)
 #define PRC_END_QUIET_MS 1500u
 #define PRC_SEEN_MS 20000u
 #define PRC_MENU_MS 300000u
+/* PAD-2021 (DoomWalrus666: Biollante Battle picked in Practice Mode, "he used Start + Left Flipper to reset the game and
+ * the screen/game froze entirely"): the game's own reset, Start held with the left flipper, ends the ball (its
+ * end-of-ball bonus) and leaves the game with no game_over and the player byte still 1 (Godzilla LE 1.16). That ball's
+ * end came here as a practice turn's: the menu opened on the game's thread inside the reset and waited PRC_MENU_MS
+ * with the flippers off, the game stopped. So the gesture is watched for (prc_reset_held): a ball's end within
+ * PRC_RESET_MS of it, or the gesture on the menu, ends the practice game with no menu, and the game out of play after
+ * it ends it too (no game_over, no player 0 to say so). */
+#define PRC_RESET_MS 10000u
 enum { PRC_IDLE, PRC_QUEUED, PRC_RUNNING, PRC_ENDED };
 static struct {
     int on, mode, state, owed, menu_ok, end_ok, menu;
     unsigned round, ev_seen, ends, overs;
-    unsigned long at, quiet;
+    unsigned long at, quiet, reset_at;
 } prc;
 
 static void prc_off(const char *why);
@@ -39516,16 +39524,48 @@ static void prc_off(const char *why)
 {
     if (!prc.on) return;
     prc.on = 0;
+    if (prc.reset_at) {                      /* PAD-2021: the game's reset - nothing of ours lands after it */
+        startm.pending = 0;
+        if (prc.state == PRC_ENDED) chg_end_owed = 0;
+    }
+    prc.reset_at = 0;
     prc.state = PRC_IDLE;
     prc.owed = 0;
     chg_balls_set(1u);
     say("practice mode: the practice game is over (%s)", why);
 }
 
+static int prc_sw(unsigned id);              /* below */
+/* PAD-2021: Start held with the left flipper now (the game's own reset) - the card's buttons, else MODE SELECT's left */
+static int prc_reset_held(void)
+{
+    unsigned st = in_id[PM_BTN_START], l = in_id[PM_BTN_LEFT] ? in_id[PM_BTN_LEFT] : msel.left;
+    return st && l && prc_sw(st) && prc_sw(l);
+}
+
+/* PAD-2021: 1 once the gesture seen at *at* (pm_ms() | 1, 0 none) is PRC_RESET_MS old and the game played on. Signed:
+ * *at* is a millisecond ahead of an even *now*, and unsigned that read as long ago (tests lift it verbatim) */
+static int prc_reset_lapsed(unsigned long now, unsigned long at)
+{
+    return at && (long)(now - at) > (long)PRC_RESET_MS;
+}
+
+/* PAD-2021: the gesture seen now, or within PRC_RESET_MS (said once a gesture) */
+static int prc_reset_seen(void)
+{
+    if (prc_reset_held()) {
+        if (!prc.reset_at) say("practice mode: Start + left flipper held - the game's own reset");
+        prc.reset_at = pm_ms() | 1;
+    }
+    if (prc_reset_lapsed(pm_ms(), prc.reset_at)) prc.reset_at = 0;
+    return prc.reset_at != 0;
+}
+
 static void prc_begin(int i, const char *how)
 {
     if (i < 0 || i >= msel.n) return;
     prc.on = 1;
+    prc.reset_at = 0;
     prc.overs = prc_overs();
     prc.mode = i;
     prc.round = 1;
@@ -39558,6 +39598,10 @@ static void prc_tick(void)
     if (!prc.on) return;
     if (!pm_player()) { prc_off("the game ended"); return; }
     if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
+    if (prc_reset_seen() && !pm_in_game()) {   /* PAD-2021: no game_over and the player byte kept: the reset's end */
+        prc_off("the game was reset with Start + left flipper");
+        return;
+    }
     if (prc.owed) {
         unsigned now = prc_ball_starts();
         int started = pm_event("ball_start") >= 0 ? now != prc.ev_seen
@@ -39646,6 +39690,7 @@ static int prc_menu(int *mode)
         sleep1(1);
         if (off) fl_hold(1);                 /* again each tick, as the end-of-ball hold */
         if (!pm_player()) { how = "the game was gone"; at = 2; level = 0; break; }
+        if (prc_reset_held()) { how = "for the game's reset (Start + left flipper)"; at = 2; level = 0; break; }
         if (pm_ms() - t0 >= PRC_MENU_MS) { how = "left alone"; at = 2; level = 0; break; }
         l = prc_sw(msel.left);
         rr = prc_sw(msel.right);
@@ -39681,6 +39726,10 @@ static void prc_ball_end(void)
     unsigned p = pm_player(), players = prc_players(), ball = prc_ball();
     int mode = prc.mode, how;
     if (!prc.on || !p) return;
+    if (prc_reset_seen()) {                  /* PAD-2021: the reset's own end of ball - no turn, no menu */
+        prc_off("the game was reset with Start + left flipper - no practice menu, the game ends as the reset does");
+        return;
+    }
     prc.state = PRC_IDLE;
     startm.pending = 0;                      /* a start not made yet is not for the next ball */
     if (p < players) {
@@ -39699,6 +39748,10 @@ static void prc_ball_end(void)
     prc.menu = 1;
     how = prc_menu(&mode);
     prc.menu = 0;
+    if (how == 2 && prc_reset_seen()) {      /* PAD-2021: the reset asked for on the menu */
+        prc_off("the game was reset with Start + left flipper on the practice menu");
+        return;
+    }
     if (how == 2) {
         chg_balls_set(ball);
         say("practice mode: START MENU - round %u is the last, the game ends to the start menu", prc.round);

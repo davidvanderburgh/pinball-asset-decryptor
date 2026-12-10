@@ -351,3 +351,45 @@ def test_round_4_the_row_is_off_and_on_stored_0_and_1():
            for k, off in (("default", OFF_DEFAULT), ("min", OFF_MIN), ("max", OFF_MAX))}
     assert got == {"default": 1, "min": 0, "max": 1}                  # On to start, Off 0
 
+
+
+def test_pad2021_a_reset_with_start_and_the_left_flipper_ends_the_practice_game():
+    """PAD-2021 (DoomWalrus666: Biollante Battle picked in Practice Mode, "he used Start + Left Flipper to reset the
+    game and the screen/game froze entirely"). The reset leaves the game with no game_over and the player byte still 1,
+    so the practice game outlived it; and a ball's end in the reset opened the practice menu on the game's thread, which
+    waits minutes with the flippers off. The gesture now ends the practice game: no menu, nothing queued after it."""
+    src = _rt()
+    held = _lift(src, "static int prc_reset_held(")
+    assert "in_id[PM_BTN_START]" in held and "in_id[PM_BTN_LEFT]" in held and "msel.left" in held
+    assert "prc_sw(st) && prc_sw(l)" in held
+    turn = _lift(src, "static void prc_ball_end(")
+    # the reset's own end of ball: off before any turn or menu
+    assert turn.index("if (prc_reset_seen()) {") < turn.index("prc.state = PRC_IDLE;") < turn.index("prc_menu(&mode)")
+    assert re.search(r"if \(how == 2 && prc_reset_seen\(\)\) \{[^\n]*\n\s*prc_off\(", turn)
+    menu = _lift(src, "static int prc_menu(")
+    assert re.search(r"if \(prc_reset_held\(\)\) \{[^}]*at = 2; level = 0; break; \}", menu)
+    tick = _lift(src, "static void prc_tick(")
+    assert "if (prc_reset_seen() && !pm_in_game()) {" in tick       # out of play after it: no game_over to say so
+    assert tick.index("if (prc.menu) return;") < tick.index("prc_reset_seen()") < tick.index("if (prc.owed) {")
+    off = _lift(src, "static void prc_off(")
+    assert "startm.pending = 0;" in off and "chg_end_owed = 0;" in off and "prc.reset_at = 0;" in off
+    assert "prc.reset_at = 0;" in _lift(src, "static void prc_begin(")
+
+
+@needs_cc
+def test_pad2021_the_reset_window_lapses_after_10_s_and_never_at_once(tmp_path):
+    """The first emulator run said the gesture again every tick: reset_at is pm_ms() | 1, a millisecond ahead of an
+    even now, and the unsigned difference read that as long lapsed."""
+    lapsed = _lift(_rt(), "static int prc_reset_lapsed(")
+    code = "#include <stdio.h>\n#define PRC_RESET_MS 10000u\n" + lapsed + r"""
+int main(void)
+{
+    printf("%d %d %d %d %d\n", prc_reset_lapsed(235014, 235015), prc_reset_lapsed(235015, 235015),
+           prc_reset_lapsed(245015, 235015), prc_reset_lapsed(245016, 235015), prc_reset_lapsed(999, 0));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "0 0 0 1 0"

@@ -86,6 +86,40 @@ def _asset(release, name):
     return None
 
 
+def bash_exe(environ=None, isfile=os.path.isfile, windows=None):
+    """The bash to run attach_release_asset.sh with.
+
+    PAD-2026: on Windows a bare "bash" is found by CreateProcess, which looks
+    in System32 BEFORE the PATH, so it ran C:\\Windows\\System32\\bash.exe, the
+    WSL launcher, which fails at once on a runner with no Linux installed.
+    Every Windows mirror since PAD-1760 failed that way in about a second,
+    and the README's Windows link went dead. So on Windows this is Git Bash:
+    the first bash.exe on the PATH outside the Windows folder, else the one
+    beside git, else Git's usual install folder.
+    """
+    env = os.environ if environ is None else environ
+    if env.get("ATTACH_BASH"):
+        return env["ATTACH_BASH"]
+    if not (os.name == "nt" if windows is None else windows):
+        return "bash"
+    windir = (env.get("SystemRoot") or env.get("WINDIR") or r"C:\Windows").lower().rstrip("\\")
+    candidates = []
+    for d in (env.get("PATH") or "").split(";"):          # a Windows PATH
+        d = d.strip().strip('"')
+        low = d.lower()
+        if not d or low == windir or low.startswith(windir + "\\") or "windowsapps" in low:
+            continue
+        candidates.append(d.rstrip("\\/") + "\\bash.exe")
+    for root in (env.get("ProgramFiles"), env.get("ProgramW6432"), r"C:\Program Files"):
+        if root:
+            candidates.append(root.rstrip("\\/") + "\\Git\\bin\\bash.exe")
+    for c in candidates:
+        if isfile(c):
+            return c
+    raise RuntimeError("no Git Bash found to run attach_release_asset.sh "
+                       "(System32's bash.exe is WSL, not Git Bash)")
+
+
 class GH:
     """The GitHub calls, through the gh CLI (tests swap in a fake)."""
 
@@ -94,10 +128,14 @@ class GH:
         self.env = dict(os.environ, GH_REPO=repo)
 
     def _run(self, args, check=True):
-        p = subprocess.run(args, env=self.env, capture_output=True, text=True)
+        p = subprocess.run(args, env=self.env, capture_output=True, text=True,
+                           errors="replace")
         if check and p.returncode:
+            # the attach script reports on stdout (::warning:: lines), so a
+            # failure with only stderr said nothing (PAD-2026)
+            said = "\n".join(s.strip() for s in (p.stdout or "", p.stderr or "") if s.strip())
             raise RuntimeError("%s failed (%d): %s" % (" ".join(args[:3]), p.returncode,
-                                                         p.stderr.strip()))
+                                                         said[-1500:] or "no output"))
         return p
 
     def release(self, tag):
@@ -114,7 +152,9 @@ class GH:
 
     def upload(self, tag, path):
         # bounded, retried, and keeps a fully uploaded copy (see that script)
-        self._run(["bash", os.path.join(HERE, "attach_release_asset.sh"), tag, path])
+        # forward slashes: the script's `basename` must see the file's name
+        script = os.path.join(HERE, "attach_release_asset.sh").replace("\\", "/")
+        self._run([bash_exe(), script, tag, path.replace("\\", "/")])
 
     def download(self, tag, name, dest):
         self._run(["gh", "release", "download", tag, "--pattern", name, "--dir", dest,

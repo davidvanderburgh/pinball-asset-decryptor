@@ -2496,7 +2496,8 @@ def film_frames(src, w, h, frames, ffmpeg, fit=False, fps=DRAWN_FILM_FPS):
               % (w, h, w, h, fps))
     else:
         vf = "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,fps=%d" % (w, h, w, h, fps)
-    folder = tempfile.mkdtemp(prefix="pad_coopfilm_")
+    from ...core import pad_temp
+    folder = pad_temp.mkdtemp(prefix="pad_coopfilm_")
     try:
         cmd = [ffmpeg, "-v", "error", "-y", "-i", src, "-vf", vf, "-frames:v", str(int(frames)),
                os.path.join(folder, "f%05d.png")]

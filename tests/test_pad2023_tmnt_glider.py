@@ -48,7 +48,7 @@ def test_the_glider_servo_reaches_the_table_as_its_position():
     m = _map()
     vm = pc.VpxMap(None)
     vm.load(str(MAP))
-    assert vm.raw_lamp_rewrite[990] == (9, 0)
+    assert vm.raw_coil_rewrite[990] == (9, 0) and 990 not in vm.raw_lamp_rewrite
     # 9/0 is not also an on/off lamp: its level never drops to 0
     assert pc.lamp_number(9, 0) not in vm.lamp_groups
     calls = shadow.lamp_calls(m)
@@ -90,3 +90,37 @@ def test_ramp_balls_reach_the_glider_and_close_its_opto():
     assert "Sub PadGliderTimer_Timer" in x and "Controller.Switch(1091) = on91" in x
     assert "GameTime - padGliderT0 < 3000" in x
     assert "If padGliderDir <> 0 Then padGliderHeld.RemoveAll" in x
+
+
+def test_the_servo_level_is_read_from_the_coil_drive_bytes(tmp_path):
+    """The rig puts the servo position (150/190/230) in the coil drive
+    level bytes, not the LED bytes: raw_coil_rewrite reads it there and
+    hands it to the table as Lamp(990) and through ChangedLamps."""
+    import json, threading
+    pc = pytest.importorskip("padcontroller")
+    coilmap = pc.coilmap
+    mapping = tmp_path / "coil.vpxmap.json"
+    mapping.write_text(json.dumps({"raw_coil_rewrite": {"_": "why", "990": [9, 0]}}), encoding="utf-8")
+    vm = pc.VpxMap(None)
+    vm.load(str(mapping))
+    assert vm.raw_coil_rewrite == {990: (9, 0)}
+    b = pc.Bridge.__new__(pc.Bridge)
+    b.map, b.lamp_state, b.lamp_pending, b.lock = vm, {}, set(), threading.Lock()
+    data = bytearray(coilmap.PADLED_READ)
+    data[20 + 9 * 96 + 0] = 0                       # the LED byte stays dark
+    for level in (230, 190, 150):
+        data[coilmap.LVL_OFF + 9 * coilmap.COIL_N + 0] = level
+        b._poll_lamps(bytes(data))
+        assert dict(b.changed_lamps() or [])[990] == level
+        assert b.lamp(990) == level and type(b.lamp(990)) is int
+    b._poll_lamps(bytes(data))
+    assert not b.changed_lamps()
+
+
+@pytest.mark.parametrize("entry", [{"1990": [9, 0]}, {"990": [9]}, {"990": [9, 16]}])
+def test_raw_coil_rewrite_refuses_an_entry_it_cannot_read(tmp_path, entry):
+    pc = pytest.importorskip("padcontroller")
+    mapping = tmp_path / "bad.vpxmap.json"
+    mapping.write_text(json.dumps({"raw_coil_rewrite": entry}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        pc.VpxMap(None).load(str(mapping))

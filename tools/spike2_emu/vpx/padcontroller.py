@@ -536,6 +536,7 @@ class VpxMap:
         self.solenoids = {}                 # number -> (node, index)
         self.lamp_groups = {}               # number -> [(node, index), ...]
         self.raw_lamp_rewrite = {}          # legacy number -> one LED read as its raw level
+        self.raw_coil_rewrite = {}          # number -> (node, coil): the coil's drive level (PAD-2023)
         self.led_lamps = True               # every LED also as 1000 + node * 100 + index
         self.rgb_groups = set()             # numbers whose LEDs are an insert's R, G, B
         self.rgb_order = {}                 # number -> "BGR" etc. when not listed R, G, B (PAD-1097)
@@ -602,6 +603,18 @@ class VpxMap:
                                  "or a list of them, got %r" % (k, v))
             self.raw_lamp_rewrite[int(k)] = ((int(v[0]), int(v[1])) if pair(v)
                                              else tuple((int(a), int(b)) for a, b in v))
+        # PAD-2023: a coil the game drives as a position, not on/off (TMNT
+        # LE's GLIDER DIVERTER SERVO: 150 left, 190 centre, 230 right): the
+        # number reads that coil's drive level, 0..255, like a raw lamp
+        self.raw_coil_rewrite = {}
+        for k, v in m.get("raw_coil_rewrite", {}).items():
+            if k == "_":
+                continue
+            if not (0 < int(k) < 1000 and isinstance(v, list) and len(v) == 2
+                    and all(isinstance(x, int) and 0 <= x < 16 for x in v)):
+                raise ValueError("raw_coil_rewrite %r: want a number 1-999 -> [node, coil], got %r"
+                                 % (k, v))
+            self.raw_coil_rewrite[int(k)] = (v[0], v[1])
         for k, v in m.get("solenoids", {}).items():
             if k != "_":
                 self.solenoids[int(k)] = tuple(v["coil"])
@@ -609,7 +622,7 @@ class VpxMap:
             table = m.get(sect, {}) if isinstance(sect, str) else sect
             for name, v in table.items():
                 if name == "_" or not isinstance(v, dict) or "raw" in v:
-                    continue    # `raw`: the call reads its raw_lamp_rewrite level (PAD-2023)
+                    continue    # `raw`: the call reads a raw_lamp_rewrite or raw_coil_rewrite level (PAD-2023)
                 leds = [tuple(x) for x in v["leds"]]
                 self.lamp_groups[lamp_number(*leds[0])] = leds
                 # an insert's R, G and B LEDs; or ONE LED that is all three
@@ -3957,6 +3970,9 @@ class Bridge:
         # mapped groups, then every LED any table might name directly
         for n, leds in self.map.raw_lamp_rewrite.items():
             self._lamp_set(n, max(self._led_level(data, nd, ix) for nd, ix in raw_leds(leds)))
+        if len(data) >= coilmap.PADLED_READ:
+            for n, (nd, ix) in self.map.raw_coil_rewrite.items():
+                self._lamp_set(n, data[coilmap.LVL_OFF + nd * coilmap.COIL_N + ix])
         for n, leds in self.map.lamp_groups.items():
             levels = [self._led_level(data, nd, ix) for nd, ix in leds]
             if max(levels) < LAMP_ON:
@@ -4140,7 +4156,7 @@ class Bridge:
     def lamp(self, n):
         n = int(n or 0)
         with self.lock:
-            if n in self.map.raw_lamp_rewrite:     # the level itself, 0..255
+            if n in self.map.raw_lamp_rewrite or n in self.map.raw_coil_rewrite:   # the level, 0..255
                 return int(self.lamp_state.get(n, 0))
             return bool(self.lamp_state.get(n, 0))
 

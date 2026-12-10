@@ -1029,8 +1029,8 @@ def lamp_calls(m):
     for name, v in m.get("lamp_calls", {}).items():
         if name == "_" or not isinstance(v, dict):
             continue
-        # PAD-2023: `raw` is a raw_lamp_rewrite number: the sub gets that
-        # channel's level, 0..255 (TMNT LE's glider servo, a position)
+        # PAD-2023: `raw` is a raw_lamp_rewrite or raw_coil_rewrite number: the sub
+        # gets that level, 0..255 (TMNT LE's glider servo, a position)
         num = v["raw"] if "raw" in v else lamp_number(*v["leds"][0])
         out.setdefault(num, []).append(v)
     return out

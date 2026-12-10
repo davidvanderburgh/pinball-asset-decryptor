@@ -1381,8 +1381,8 @@
    "name": "KRANG BODY FLASH"
   }
  },
- "raw_lamp_rewrite": {
-  "_": "the glider servo's position, 0..255, for PadGlider",
+ "raw_coil_rewrite": {
+  "_": "the glider servo's drive level, 0..255 (150 left, 190 centre, 230 right), for PadGlider",
   "990": [
    9,
    0

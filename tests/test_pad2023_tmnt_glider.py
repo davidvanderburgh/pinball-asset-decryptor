@@ -54,7 +54,8 @@ def test_the_glider_servo_reaches_the_table_as_its_position():
     calls = shadow.lamp_calls(m)
     assert [c["call"] for c in calls[990]] == ["PadGlider"]
     vbs = m["extra_vbs"]
-    assert "Sub PadGlider(a, v)" in vbs and "SetDiverter -1" in vbs and "SetDiverter 1" in vbs
+    assert "Sub PadGlider(a, v)" in vbs and "SetDiverter padGliderDir" in vbs
+    assert "padGliderDir = 1" in vbs and "padGliderDir = -1" in vbs and "padGliderDir = 0" in vbs
 
 
 def test_gi_is_not_the_servo_or_the_up_post():
@@ -75,3 +76,17 @@ def test_inserts_and_signs_brighter():
     inserts = [v for k, v in f.items() if k[:1] in "Ll" and k[1:].isdigit()
                and k not in ("L160", "L162", "L182", "L183")]
     assert inserts and all(v["BWTH"] >= 150 for v in inserts)
+
+
+def test_ramp_balls_reach_the_glider_and_close_its_opto():
+    """The table's invisible Wall026 caught every wire-ramp ball short of the
+    glider; with it gone a timer closes GLIDER LOCK OPTO 91 while a ball rides
+    the glider and holds it while the servo sits centred (3 s at most)."""
+    m = _map()
+    assert m["item_fields"]["Wall026"] == {"CLDW": 0}
+    assert m["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
+    assert "PadTestTimer" not in m["retrofit_timers"]
+    x = m["extra_vbs"]
+    assert "Sub PadGliderTimer_Timer" in x and "Controller.Switch(1091) = on91" in x
+    assert "GameTime - padGliderT0 < 3000" in x
+    assert "If padGliderDir <> 0 Then padGliderHeld.RemoveAll" in x

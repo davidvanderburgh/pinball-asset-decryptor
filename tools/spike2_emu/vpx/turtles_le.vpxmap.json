@@ -1058,7 +1058,7 @@
     "Flasherlit001": 1863
   },
   "gi_leds": {
-    "_": "the GI strings: the table's SolGi (GI off when Enabled) follows these, lit when any is",
+    "_": "the GI strings: the table's SolGi (GI off when Enabled) follows these, lit when any is (PAD-2023: not 9/0 and 9/1, the glider servo and the up post, whose levels never drop to 0)",
     "leds": [
       [
         8,
@@ -1071,14 +1071,6 @@
       [
         8,
         2
-      ],
-      [
-        9,
-        0
-      ],
-      [
-        9,
-        1
       ],
       [
         9,

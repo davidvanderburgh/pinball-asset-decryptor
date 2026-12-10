@@ -1,0 +1,126 @@
+"""PAD-2023: Msaint30's "Teenage Mutant Ninja Turtles with Glider" VPX table
+(an original-rules mash-up, no ROM) on the TMNT LE game, a map of its own
+beside Bigus's TMNT table: turtles_le_glider.shadow.json, patched by
+vpxshadow.py. The glider follows the LE's GLIDER DIVERTER SERVO 9/0, a
+position (LE 1.59 on the rig: 150 left, 190 centre, 230 right)."""
+import json
+import pathlib
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+VPX = ROOT / "tools" / "spike2_emu" / "vpx"
+sys.path.insert(0, str(VPX))
+MAP = VPX / "turtles_le_glider.shadow.json"
+
+
+def _map():
+    return json.loads(MAP.read_text(encoding="utf-8"))
+
+
+def test_the_glider_map_is_the_le_game_and_its_own_table():
+    padvpx = pytest.importorskip("padvpx")
+    m = _map()
+    assert m["model"] == "LE" and m["game"] == "turtles_le"
+    info = padvpx.maps()["turtles_le_glider"]
+    assert info["kind"] == "shadow" and info["game"] == "turtles_le" and info["listed"]
+    # Bigus's table keeps its own map: neither map's words are in the other's table
+    old = json.loads((VPX / "turtles_le.vpxmap.json").read_text(encoding="utf-8"))
+    assert not set(w.lower() for w in old["detect"]) & set(w.lower() for w in m["detect"])
+    assert "GliderSteerDir" in m["detect"]
+
+
+def test_every_switch_and_coil_once():
+    m = _map()
+    ids = [v["id"] for k, v in m["switches"].items() if k != "_"]
+    assert len(ids) == len(set(ids)) == 30
+    coils = [tuple(v["coil"]) for k, v in m["solenoids"].items() if k != "_"]
+    assert len(coils) == len(set(coils))
+    sols = {k: v for k, v in m["solenoids"].items() if k != "_"}
+    assert sols["10"]["coil"] == [9, 0] and sols["10"]["callback"] is None
+    assert m["plunger"]["auto_plunger"] is True       # DR2 fires at full strength
+
+
+def test_the_glider_servo_reaches_the_table_as_its_position():
+    pc = pytest.importorskip("padcontroller")
+    shadow = pytest.importorskip("vpxshadow")
+    m = _map()
+    vm = pc.VpxMap(None)
+    vm.load(str(MAP))
+    assert vm.raw_coil_rewrite[990] == (9, 0) and 990 not in vm.raw_lamp_rewrite
+    # 9/0 is not also an on/off lamp: its level never drops to 0
+    assert pc.lamp_number(9, 0) not in vm.lamp_groups
+    calls = shadow.lamp_calls(m)
+    assert [c["call"] for c in calls[990]] == ["PadGlider"]
+    vbs = m["extra_vbs"]
+    assert "Sub PadGlider(a, v)" in vbs and "SetDiverter padGliderDir" in vbs
+    assert "padGliderDir = 1" in vbs and "padGliderDir = -1" in vbs and "padGliderDir = 0" in vbs
+
+
+def test_gi_is_not_the_servo_or_the_up_post():
+    m = _map()
+    gi = [tuple(l) for v in m["lamp_calls"].values() if isinstance(v, dict) and v.get("call") == "PadGi"
+          for l in v["leds"]]
+    assert (9, 0) not in gi and (9, 1) not in gi and (8, 0) in gi
+    old = json.loads((VPX / "turtles_le.vpxmap.json").read_text(encoding="utf-8"))
+    assert [9, 0] not in old["gi_leds"]["leds"] and [9, 1] not in old["gi_leds"]["leds"]
+
+
+def test_inserts_and_signs_brighter():
+    m = _map()
+    f = m["item_fields"]
+    signs = [k for k in f if k.startswith(("Flasher_Training", "Flasher_Glider", "Light_FlasherTraining"))
+             or k in ("L182", "L183")]
+    assert signs and all(f[k]["BWTH"] >= 60 for k in signs)      # the table's were 8-10
+    inserts = [v for k, v in f.items() if k[:1] in "Ll" and k[1:].isdigit()
+               and k not in ("L160", "L162", "L182", "L183")]
+    assert inserts and all(v["BWTH"] >= 150 for v in inserts)
+
+
+def test_ramp_balls_reach_the_glider_and_close_its_opto():
+    """The table's invisible Wall026 caught every wire-ramp ball short of the
+    glider; with it gone a timer closes GLIDER LOCK OPTO 91 while a ball rides
+    the glider and holds it while the servo sits centred (3 s at most)."""
+    m = _map()
+    assert m["item_fields"]["Wall026"] == {"CLDW": 0}
+    assert m["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
+    assert "PadTestTimer" not in m["retrofit_timers"]
+    x = m["extra_vbs"]
+    assert "Sub PadGliderTimer_Timer" in x and "Controller.Switch(1091) = on91" in x
+    assert "GameTime - padGliderT0 < 3000" in x
+    assert "If padGliderDir <> 0 Then padGliderHeld.RemoveAll" in x
+
+
+def test_the_servo_level_is_read_from_the_coil_drive_bytes(tmp_path):
+    """The rig puts the servo position (150/190/230) in the coil drive
+    level bytes, not the LED bytes: raw_coil_rewrite reads it there and
+    hands it to the table as Lamp(990) and through ChangedLamps."""
+    import json, threading
+    pc = pytest.importorskip("padcontroller")
+    coilmap = pc.coilmap
+    mapping = tmp_path / "coil.vpxmap.json"
+    mapping.write_text(json.dumps({"raw_coil_rewrite": {"_": "why", "990": [9, 0]}}), encoding="utf-8")
+    vm = pc.VpxMap(None)
+    vm.load(str(mapping))
+    assert vm.raw_coil_rewrite == {990: (9, 0)}
+    b = pc.Bridge.__new__(pc.Bridge)
+    b.map, b.lamp_state, b.lamp_pending, b.lock = vm, {}, set(), threading.Lock()
+    data = bytearray(coilmap.PADLED_READ)
+    data[20 + 9 * 96 + 0] = 0                       # the LED byte stays dark
+    for level in (230, 190, 150):
+        data[coilmap.LVL_OFF + 9 * coilmap.COIL_N + 0] = level
+        b._poll_lamps(bytes(data))
+        assert dict(b.changed_lamps() or [])[990] == level
+        assert b.lamp(990) == level and type(b.lamp(990)) is int
+    b._poll_lamps(bytes(data))
+    assert not b.changed_lamps()
+
+
+@pytest.mark.parametrize("entry", [{"1990": [9, 0]}, {"990": [9]}, {"990": [9, 16]}])
+def test_raw_coil_rewrite_refuses_an_entry_it_cannot_read(tmp_path, entry):
+    pc = pytest.importorskip("padcontroller")
+    mapping = tmp_path / "bad.vpxmap.json"
+    mapping.write_text(json.dumps({"raw_coil_rewrite": entry}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        pc.VpxMap(None).load(str(mapping))

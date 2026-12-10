@@ -1,0 +1,1844 @@
+{
+ "_": "PAD-2023: the TMNT table with a glider (Mike's build of Bigus's mash-up with the original rules removed from play), on the TMNT LE's code. The van, LAIR lane, pizza magnet and disc work as on PAD's other TMNT LE table (patch_turtles_le), ported to this table's objects",
+ "game": "turtles_le",
+ "title": "turtles_le_glider",
+ "model": "LE",
+ "detect": [
+  "TMNT_Stern_2020",
+  "GliderSteerDir"
+ ],
+ "output": "Teenage Mutant Ninja Turtles with Glider (PAD).vpx",
+ "table": {
+  "name": "Teenage Mutant Ninja Turtles with Glider",
+  "by": "Msaint30 (from Bigus / Cheese3075's mash-up)",
+  "where": "Google Drive",
+  "url": "https://drive.google.com/drive/folders/17p9HrFV7oylfsAd0utpbHML8y8a1g2EO"
+ },
+ "solenoid_max": 48,
+ "game_on": {
+  "number": 40,
+  "coils": [
+   [
+    8,
+    5
+   ],
+   [
+    8,
+    0
+   ]
+  ]
+ },
+ "cabinet": {
+  "start": 1036,
+  "launch": 1034,
+  "launch_key": "LockBarKey",
+  "tilt": 1038,
+  "slam": 1045,
+  "left_flipper": 1066,
+  "right_flipper": 1065,
+  "up_left_flipper": 1068,
+  "coin": 1039,
+  "coin_door_interlock": 1033
+ },
+ "keys_skip_orig": [
+  "StartGameKey",
+  "AddCreditKey",
+  "AddCreditKey2",
+  "LockBarKey",
+  "13",
+  "28",
+  "46",
+  "207",
+  "19",
+  "21",
+  "64",
+  "20",
+  "35",
+  "72"
+ ],
+ "flippers": {
+  "sLLFlipper": "PadLFlip",
+  "sLRFlipper": "PadRFlip",
+  "sULFlipper": "PadULFlip"
+ },
+ "switches": {
+  "_": "object -> the LE's Spike 2 switch id. The van's kickers and the LAIR lane are PAD's lock code (extra_vbs), not plain switches",
+  "sw1": {
+   "id": 58,
+   "event": "hit",
+   "name": "LEFT OUTLANE"
+  },
+  "sw2": {
+   "id": 59,
+   "event": "hit",
+   "name": "LEFT RETURN LANE-LEFT"
+  },
+  "sw3": {
+   "id": 62,
+   "event": "hit",
+   "name": "LEFT RETURN LANE-RIGHT"
+  },
+  "sw5": {
+   "id": 60,
+   "event": "hit",
+   "name": "RIGHT RETURN LANE"
+  },
+  "sw6": {
+   "id": 61,
+   "event": "hit",
+   "name": "RIGHT OUTLANE"
+  },
+  "LeftSlingShot": {
+   "id": 71,
+   "event": "slingshot",
+   "name": "LEFT SLINGSHOT"
+  },
+  "RightSlingShot": {
+   "id": 70,
+   "event": "slingshot",
+   "name": "RIGHT SLINGSHOT"
+  },
+  "SW14": {
+   "id": 67,
+   "event": "hit",
+   "name": "SKILL SHOT"
+  },
+  "sw28": {
+   "id": 63,
+   "event": "hit",
+   "name": "APRIL TARGET"
+  },
+  "sw31": {
+   "id": 64,
+   "event": "hit",
+   "name": "APRIL TARGET"
+  },
+  "sw36": {
+   "id": 48,
+   "event": "hit",
+   "name": "TARGET 48"
+  },
+  "sw37": {
+   "id": 49,
+   "event": "hit",
+   "name": "TARGET 49"
+  },
+  "sw39": {
+   "id": 95,
+   "event": "hit",
+   "name": "TARGET 95"
+  },
+  "sw40": {
+   "id": 80,
+   "event": "hit",
+   "name": "TARGET 80"
+  },
+  "sw41": {
+   "id": 46,
+   "event": "hit",
+   "name": "TARGET 46"
+  },
+  "sw43": {
+   "id": 56,
+   "event": "spin",
+   "name": "SPINNER"
+  },
+  "sw57": {
+   "id": 84,
+   "event": "hit",
+   "name": "VAN ENTER OPTO"
+  },
+  "sw50": {
+   "id": 88,
+   "event": "hit",
+   "name": "LEFT RAMP ENTER"
+  },
+  "SW51": {
+   "id": 89,
+   "event": "hit",
+   "name": "LEFT RAMP EXIT"
+  },
+  "sw53": {
+   "id": 90,
+   "event": "hit",
+   "name": "CENTER RAMP EXIT"
+  },
+  "sw55": {
+   "id": 47,
+   "event": "hit",
+   "name": "RIGHT RAMP ENTER"
+  },
+  "sw56": {
+   "id": 83,
+   "event": "hit",
+   "name": "RAMP RIGHT EXIT"
+  },
+  "sw62": {
+   "id": 81,
+   "event": "hit",
+   "name": "LEFT ORBIT"
+  },
+  "sw63": {
+   "id": 82,
+   "event": "hit",
+   "name": "RIGHT ORBIT"
+  },
+  "sw64": {
+   "id": 87,
+   "event": "hit",
+   "name": "TOP LANE"
+  },
+  "sw66": {
+   "id": 85,
+   "event": "hit",
+   "name": "TOP LANE"
+  },
+  "sw67": {
+   "id": 86,
+   "event": "hit",
+   "name": "TOP LANE"
+  },
+  "SW69002": {
+   "id": 92,
+   "event": "hit",
+   "name": "LEFT POP"
+  },
+  "SW70002": {
+   "id": 93,
+   "event": "hit",
+   "name": "RIGHT POP"
+  },
+  "SW71002": {
+   "id": 94,
+   "event": "hit",
+   "name": "BOTTOM POP"
+  }
+ },
+ "plunger": {
+  "lane_trigger": "sw22",
+  "lane_switch": 69,
+  "autoplunge": "DR2",
+  "auto_plunger": true
+ },
+ "trough": {
+  "release": "DR1",
+  "drain": "SW21",
+  "switches": [
+   78,
+   77,
+   76,
+   75,
+   74,
+   73,
+   79
+  ],
+  "balls": 6,
+  "kick": [
+   90,
+   7
+  ]
+ },
+ "solenoids": {
+  "_": "Spike 2 coil [node, index] -> the number the table script sees it as. The flippers keep core.vbs's 46 / 48 / 36",
+  "1": {
+   "coil": [
+    8,
+    1
+   ],
+   "name": "TROUGH",
+   "callback": "bsTrough.SolOut"
+  },
+  "2": {
+   "coil": [
+    8,
+    4
+   ],
+   "name": "AUTO PLUNGER",
+   "callback": "PadAutoPlunge"
+  },
+  "3": {
+   "coil": [
+    8,
+    7
+   ],
+   "name": "LOWER LOCK",
+   "callback": "PadVanOut"
+  },
+  "4": {
+   "coil": [
+    8,
+    8
+   ],
+   "name": "UPPER LOCK",
+   "callback": "PadVanDrop"
+  },
+  "5": {
+   "coil": [
+    9,
+    7
+   ],
+   "name": "VAN DOOR",
+   "callback": "PadVanDoor"
+  },
+  "6": {
+   "coil": [
+    9,
+    8
+   ],
+   "name": "VAN DIVERTER",
+   "callback": "PadVanDiverter"
+  },
+  "7": {
+   "coil": [
+    9,
+    5
+   ],
+   "name": "KRANG",
+   "callback": "PadKrang"
+  },
+  "8": {
+   "coil": [
+    9,
+    6
+   ],
+   "name": "PIZZA MAGNET",
+   "callback": "PadPizzaMagnet"
+  },
+  "9": {
+   "coil": [
+    9,
+    1
+   ],
+   "name": "UP POST",
+   "callback": "PadUpPost"
+  },
+  "10": {
+   "coil": [
+    9,
+    0
+   ],
+   "name": "GLIDER DIVERTER SERVO",
+   "callback": null
+  },
+  "36": {
+   "coil": [
+    8,
+    6
+   ],
+   "name": "UPPER LEFT FLIPPER",
+   "callback": null
+  },
+  "46": {
+   "coil": [
+    8,
+    0
+   ],
+   "name": "RIGHT FLIPPER",
+   "callback": null
+  },
+  "48": {
+   "coil": [
+    8,
+    5
+   ],
+   "name": "LEFT FLIPPER",
+   "callback": null
+  }
+ },
+ "pup_stub": true,
+ "neuter": [
+  "incoming.DestroyBall",
+  "DR2.Fire",
+  "k.DestroyBall",
+  "ballObj.DestroyBall",
+  "SW58.CreateBall",
+  "DimensionXHold.DestroyBall",
+  "DimensionXHold.CreateBall",
+  "= k.CreateBall",
+  "TroughKicker(i).CreateBall",
+  "b.DestroyBall",
+  "SW21.DestroyBall",
+  "ActiveBall.DestroyBall",
+  "SW21.CreateBall",
+  "Kicker1.DestroyBall",
+  "Kicker2.CreateBall",
+  "DR1.Kick"
+ ],
+ "replaced_subs": [
+  "SW46_Hit",
+  "SW47_Hit",
+  "SW48_Hit",
+  "sw29_Hit",
+  "sw30_Hit",
+  "DR15_Hit",
+  "PizzaAreaTrigger_Hit",
+  "SW58_Hit"
+ ],
+ "quiet_subs": [
+  "DR16_Hit",
+  "StartAttractLights",
+  "StartAttractFlashers",
+  "AttractLightTimer_Timer",
+  "AttractFlasherTimer_Timer",
+  "SetFlasherState",
+  "GameFlash",
+  "UpdateShotFlashers",
+  "BallSaveAutoLaunchTimer_Timer"
+ ],
+ "retrofit_items": {
+  "PadLairPost": {
+   "kind": "Kicker",
+   "clone": "SW46",
+   "at": [
+    60,
+    1427
+   ],
+   "name": "the LAIR lane's post (LOWER LOCK 1): the old LE table's PadLairPost, 50 below the lane's switch, moved with the playfield"
+  }
+ },
+ "retrofit_timers": {
+  "PadGliderTimer": {
+   "clone": "PulseTimer",
+   "interval_ms": 20
+  },
+  "PadVanTimer": {
+   "clone": "PulseTimer",
+   "interval_ms": 100
+  }
+ },
+ "lamps": {
+  "_": "table light -> the LE's LEDs [node, index] (an RGB insert's three: rgb). Matched by place to the old TMNT map's inserts (this playfield is the same art, 212 units lower) and by name for the flashers",
+  "L62": {
+   "leds": [
+    [
+     8,
+     40
+    ],
+    [
+     8,
+     41
+    ],
+    [
+     8,
+     42
+    ]
+   ],
+   "rgb": true,
+   "name": "APRIL"
+  },
+  "flasher168": {
+   "leds": [
+    [
+     8,
+     40
+    ],
+    [
+     8,
+     41
+    ],
+    [
+     8,
+     42
+    ]
+   ],
+   "rgb": true,
+   "name": "APRIL HURRY UP (shares the APRIL insert)"
+  },
+  "L39": {
+   "leds": [
+    [
+     9,
+     8
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     9,
+     10
+    ]
+   ],
+   "rgb": true,
+   "name": "SPLINTER"
+  },
+  "L52": {
+   "leds": [
+    [
+     9,
+     11
+    ]
+   ],
+   "name": "JACKPOT"
+  },
+  "L51": {
+   "leds": [
+    [
+     9,
+     12
+    ]
+   ],
+   "name": "TRAINING"
+  },
+  "L48": {
+   "leds": [
+    [
+     9,
+     13
+    ],
+    [
+     9,
+     14
+    ],
+    [
+     9,
+     15
+    ]
+   ],
+   "rgb": true,
+   "name": "LEONARDO"
+  },
+  "L34": {
+   "leds": [
+    [
+     8,
+     18
+    ]
+   ],
+   "name": "EPISODE 1"
+  },
+  "L32": {
+   "leds": [
+    [
+     8,
+     8
+    ]
+   ],
+   "name": "EPISODE 2"
+  },
+  "L29": {
+   "leds": [
+    [
+     8,
+     17
+    ]
+   ],
+   "name": "EPISODE 3"
+  },
+  "L28": {
+   "leds": [
+    [
+     8,
+     16
+    ]
+   ],
+   "name": "EPISODE 4"
+  },
+  "L35": {
+   "leds": [
+    [
+     9,
+     53
+    ]
+   ],
+   "name": "EPISODE 5"
+  },
+  "L33": {
+   "leds": [
+    [
+     8,
+     10
+    ]
+   ],
+   "name": "EPISODE 6"
+  },
+  "L31": {
+   "leds": [
+    [
+     8,
+     20
+    ]
+   ],
+   "name": "EPISODE 7"
+  },
+  "L30": {
+   "leds": [
+    [
+     8,
+     19
+    ]
+   ],
+   "name": "EPISODE 8"
+  },
+  "L25": {
+   "leds": [
+    [
+     8,
+     14
+    ]
+   ],
+   "name": "SHOOT AGAIN"
+  },
+  "L11": {
+   "leds": [
+    [
+     8,
+     3
+    ]
+   ],
+   "name": "LEFT OUTLANE"
+  },
+  "L12": {
+   "leds": [
+    [
+     8,
+     4
+    ],
+    [
+     8,
+     5
+    ],
+    [
+     8,
+     6
+    ]
+   ],
+   "rgb": true,
+   "name": "LEFT RETURN LANE LEFT"
+  },
+  "L15": {
+   "leds": [
+    [
+     9,
+     20
+    ]
+   ],
+   "name": "LEFT RETURN LANE RIGHT"
+  },
+  "L16": {
+   "leds": [
+    [
+     8,
+     55
+    ],
+    [
+     8,
+     56
+    ],
+    [
+     8,
+     57
+    ]
+   ],
+   "rgb": true,
+   "name": "RIGHT RETURN LANE"
+  },
+  "L19": {
+   "leds": [
+    [
+     8,
+     58
+    ]
+   ],
+   "name": "RIGHT OUTLANE"
+  },
+  "L112": {
+   "leds": [
+    [
+     8,
+     24
+    ]
+   ],
+   "name": "FOOT COMBO"
+  },
+  "L111": {
+   "leds": [
+    [
+     8,
+     32
+    ]
+   ],
+   "name": "FOOT COMBO"
+  },
+  "L58": {
+   "leds": [
+    [
+     8,
+     33
+    ]
+   ],
+   "name": "FOOT COMBO"
+  },
+  "L125": {
+   "leds": [
+    [
+     9,
+     43
+    ]
+   ],
+   "name": "FOOT COMBO 2 LOOP"
+  },
+  "L55": {
+   "leds": [
+    [
+     8,
+     21
+    ],
+    [
+     8,
+     22
+    ],
+    [
+     8,
+     23
+    ]
+   ],
+   "rgb": true,
+   "name": "SHREDDER"
+  },
+  "L91": {
+   "leds": [
+    [
+     9,
+     22
+    ],
+    [
+     9,
+     23
+    ],
+    [
+     9,
+     24
+    ]
+   ],
+   "rgb": true,
+   "name": "RAPHAEL"
+  },
+  "L108": {
+   "leds": [
+    [
+     8,
+     29
+    ],
+    [
+     8,
+     30
+    ],
+    [
+     8,
+     31
+    ]
+   ],
+   "rgb": true,
+   "name": "DONATELLO"
+  },
+  "L165": {
+   "leds": [
+    [
+     9,
+     30
+    ]
+   ],
+   "name": "LEFT RAMP FLASH"
+  },
+  "Flash_L165": {
+   "leds": [
+    [
+     9,
+     30
+    ]
+   ],
+   "name": "LEFT RAMP FLASH"
+  },
+  "L42": {
+   "leds": [
+    [
+     9,
+     16
+    ]
+   ],
+   "name": "LAIR 1"
+  },
+  "L43": {
+   "leds": [
+    [
+     9,
+     17
+    ]
+   ],
+   "name": "LAIR 2"
+  },
+  "L44": {
+   "leds": [
+    [
+     9,
+     18
+    ]
+   ],
+   "name": "LAIR 3"
+  },
+  "L45": {
+   "leds": [
+    [
+     9,
+     19
+    ]
+   ],
+   "name": "LAIR 4"
+  },
+  "L87": {
+   "leds": [
+    [
+     9,
+     21
+    ]
+   ],
+   "name": "LAIR SHOT"
+  },
+  "L88": {
+   "leds": [
+    [
+     9,
+     25
+    ]
+   ],
+   "name": "LAIR SHOT"
+  },
+  "L140": {
+   "leds": [
+    [
+     9,
+     38
+    ]
+   ],
+   "name": "TOP LANE LEFT"
+  },
+  "L141": {
+   "leds": [
+    [
+     9,
+     39
+    ]
+   ],
+   "name": "TOP LANE RIGHT"
+  },
+  "L65": {
+   "leds": [
+    [
+     8,
+     47
+    ]
+   ],
+   "name": "APRIL A"
+  },
+  "L66": {
+   "leds": [
+    [
+     8,
+     46
+    ]
+   ],
+   "name": "APRIL P"
+  },
+  "L67": {
+   "leds": [
+    [
+     8,
+     45
+    ]
+   ],
+   "name": "APRIL R"
+  },
+  "L68": {
+   "leds": [
+    [
+     8,
+     44
+    ]
+   ],
+   "name": "APRIL I"
+  },
+  "L69": {
+   "leds": [
+    [
+     8,
+     43
+    ]
+   ],
+   "name": "APRIL L"
+  },
+  "L119": {
+   "leds": [
+    [
+     8,
+     27
+    ]
+   ],
+   "name": "ADD TIME"
+  },
+  "L105": {
+   "leds": [
+    [
+     9,
+     29
+    ]
+   ],
+   "name": "2X PLAYFIELD"
+  },
+  "L126": {
+   "leds": [
+    [
+     9,
+     44
+    ],
+    [
+     9,
+     45
+    ],
+    [
+     9,
+     46
+    ]
+   ],
+   "rgb": true,
+   "name": "MONDO JACKPOT"
+  },
+  "L122": {
+   "leds": [
+    [
+     9,
+     40
+    ],
+    [
+     9,
+     41
+    ],
+    [
+     9,
+     42
+    ]
+   ],
+   "rgb": true,
+   "name": "KRANG"
+  },
+  "L131": {
+   "leds": [
+    [
+     8,
+     48
+    ],
+    [
+     8,
+     49
+    ],
+    [
+     8,
+     50
+    ]
+   ],
+   "rgb": true,
+   "name": "ROCKSTEADY"
+  },
+  "L134": {
+   "leds": [
+    [
+     8,
+     51
+    ]
+   ],
+   "name": "RIGHT ORBIT"
+  },
+  "L135": {
+   "leds": [
+    [
+     8,
+     52
+    ],
+    [
+     8,
+     53
+    ],
+    [
+     8,
+     54
+    ]
+   ],
+   "rgb": true,
+   "name": "RIGHT ORBIT ARROW"
+  },
+  "L78": {
+   "leds": [
+    [
+     9,
+     55
+    ],
+    [
+     9,
+     56
+    ],
+    [
+     9,
+     57
+    ]
+   ],
+   "rgb": true,
+   "name": "BEBOP"
+  },
+  "L81": {
+   "leds": [
+    [
+     9,
+     58
+    ]
+   ],
+   "name": "LEFT ORBIT"
+  },
+  "L82": {
+   "leds": [
+    [
+     9,
+     59
+    ],
+    [
+     9,
+     60
+    ],
+    [
+     9,
+     61
+    ]
+   ],
+   "rgb": true,
+   "name": "LEFT ORBIT ARROW"
+  },
+  "L59": {
+   "leds": [
+    [
+     8,
+     25
+    ]
+   ],
+   "name": "TURTLE POWER MULTIBALL"
+  },
+  "L176": {
+   "leds": [
+    [
+     8,
+     28
+    ]
+   ],
+   "name": "COWABUNGA DUDE FLASH"
+  },
+  "flasher176": {
+   "leds": [
+    [
+     8,
+     28
+    ]
+   ],
+   "name": "COWABUNGA DUDE FLASH"
+  },
+  "L101": {
+   "leds": [
+    [
+     9,
+     36
+    ]
+   ],
+   "name": "NINJA PIZZA PARLOR"
+  },
+  "L96": {
+   "leds": [
+    [
+     9,
+     32
+    ],
+    [
+     9,
+     33
+    ],
+    [
+     9,
+     34
+    ]
+   ],
+   "rgb": true,
+   "name": "MICHELANGELO"
+  },
+  "L22": {
+   "leds": [
+    [
+     8,
+     11
+    ],
+    [
+     8,
+     12
+    ],
+    [
+     8,
+     13
+    ]
+   ],
+   "rgb": true,
+   "name": "TEAM UP"
+  },
+  "L99": {
+   "leds": [
+    [
+     9,
+     35
+    ]
+   ],
+   "name": "EXTRA BALL"
+  },
+  "L113": {
+   "leds": [
+    [
+     8,
+     34
+    ],
+    [
+     8,
+     35
+    ],
+    [
+     8,
+     36
+    ]
+   ],
+   "rgb": true,
+   "name": "WEAPON"
+  },
+  "L36": {
+   "leds": [
+    [
+     9,
+     54
+    ]
+   ],
+   "name": "FINAL BATTLE"
+  },
+  "L102": {
+   "leds": [
+    [
+     9,
+     26
+    ],
+    [
+     9,
+     27
+    ],
+    [
+     9,
+     28
+    ]
+   ],
+   "rgb": true,
+   "name": "START EPISODE"
+  },
+  "L100": {
+   "leds": [
+    [
+     9,
+     6
+    ]
+   ],
+   "name": "PIZZA TOPPING"
+  },
+  "L118": {
+   "leds": [
+    [
+     8,
+     26
+    ]
+   ],
+   "name": "PIZZA SLICE"
+  },
+  "L160": {
+   "leds": [
+    [
+     9,
+     3
+    ]
+   ],
+   "name": "LEFT POP"
+  },
+  "flasher161": {
+   "leds": [
+    [
+     9,
+     4
+    ]
+   ],
+   "name": "RIGHT POP"
+  },
+  "L162": {
+   "leds": [
+    [
+     9,
+     5
+    ]
+   ],
+   "name": "BOTTOM POP"
+  },
+  "L161": {
+   "leds": [
+    [
+     9,
+     7
+    ]
+   ],
+   "name": "POP FLASH"
+  },
+  "L163": {
+   "leds": [
+    [
+     9,
+     7
+    ]
+   ],
+   "name": "POP FLASH"
+  },
+  "Flasher177": {
+   "leds": [
+    [
+     8,
+     7
+    ]
+   ],
+   "name": "LAIR FLASH"
+  },
+  "L177": {
+   "leds": [
+    [
+     8,
+     7
+    ]
+   ],
+   "name": "LAIR FLASH"
+  },
+  "Flasher_TrainingL": {
+   "leds": [
+    [
+     9,
+     49
+    ]
+   ],
+   "name": "LEFT RAMP TRAINING (left sign)"
+  },
+  "Light_FlasherTrainingL": {
+   "leds": [
+    [
+     9,
+     49
+    ]
+   ],
+   "name": "LEFT RAMP TRAINING (left sign)"
+  },
+  "L182": {
+   "leds": [
+    [
+     9,
+     49
+    ]
+   ],
+   "name": "LEFT RAMP TRAINING (left sign)"
+  },
+  "Flasher_GliderL": {
+   "leds": [
+    [
+     9,
+     50
+    ]
+   ],
+   "name": "LEFT RAMP GLIDER (left sign)"
+  },
+  "L183": {
+   "leds": [
+    [
+     9,
+     50
+    ]
+   ],
+   "name": "LEFT RAMP GLIDER (left sign)"
+  },
+  "Flasher_TrainingR": {
+   "leds": [
+    [
+     9,
+     62
+    ]
+   ],
+   "name": "RIGHT RAMP TRAINING (right sign)"
+  },
+  "Flasher_GliderR": {
+   "leds": [
+    [
+     9,
+     63
+    ]
+   ],
+   "name": "RIGHT RAMP GLIDER (right sign)"
+  },
+  "flasher174": {
+   "leds": [
+    [
+     8,
+     37
+    ]
+   ],
+   "name": "PIZZA FLASH LEFT"
+  },
+  "flasher175": {
+   "leds": [
+    [
+     8,
+     38
+    ]
+   ],
+   "name": "PIZZA FLASH RIGHT"
+  },
+  "Light_FlasherSlingL": {
+   "leds": [
+    [
+     8,
+     9
+    ]
+   ],
+   "name": "LEFT SLING FLASH"
+  },
+  "Light_FlasherSlingR": {
+   "leds": [
+    [
+     8,
+     15
+    ]
+   ],
+   "name": "RIGHT SLING FLASH"
+  },
+  "Light_FlasherMidL": {
+   "leds": [
+    [
+     9,
+     47
+    ]
+   ],
+   "name": "UPPER FLIPPER FLASH"
+  },
+  "Light_FlasherMidL2": {
+   "leds": [
+    [
+     9,
+     47
+    ]
+   ],
+   "name": "UPPER FLIPPER FLASH"
+  },
+  "Light_FlasherMidR": {
+   "leds": [
+    [
+     8,
+     63
+    ]
+   ],
+   "name": "RIGHT SPINNER FLASH"
+  },
+  "Light_FlasherMidR2": {
+   "leds": [
+    [
+     8,
+     63
+    ]
+   ],
+   "name": "RIGHT SPINNER FLASH"
+  },
+  "Light_FlasherParlour": {
+   "leds": [
+    [
+     9,
+     37
+    ]
+   ],
+   "name": "VAN FLASH"
+  },
+  "Light_VanGlow": {
+   "leds": [
+    [
+     9,
+     37
+    ]
+   ],
+   "name": "VAN FLASH"
+  },
+  "flasher180": {
+   "leds": [
+    [
+     9,
+     48
+    ]
+   ],
+   "name": "KRANG BODY FLASH"
+  }
+ },
+ "raw_coil_rewrite": {
+  "_": "the glider servo's drive level, 0..255 (150 left, 190 centre, 230 right), for PadGlider",
+  "990": [
+   9,
+   0
+  ]
+ },
+ "lamp_calls": {
+  "PadGi": {
+   "leds": [
+    [
+     8,
+     0
+    ],
+    [
+     8,
+     1
+    ],
+    [
+     8,
+     2
+    ]
+   ],
+   "call": "PadGi",
+   "arg": 0,
+   "name": "GI (node 8 strings): the table's GI is lit while any GI LED is"
+  },
+  "PadGi9": {
+   "leds": [
+    [
+     9,
+     2
+    ]
+   ],
+   "call": "PadGi",
+   "arg": 1,
+   "name": "GI (node 9 string; 9/0 and 9/1 are the glider servo and the up post)"
+  },
+  "PadGlider": {
+   "leds": [
+    [
+     9,
+     0
+    ]
+   ],
+   "raw": 990,
+   "call": "PadGlider",
+   "arg": 0,
+   "name": "GLIDER DIVERTER SERVO: its position (150 left, 190 centre, 230 right, LE 1.59 rig) swings the glider"
+  },
+  "PadDiscCW": {
+   "leds": [
+    [
+     9,
+     51
+    ]
+   ],
+   "call": "PadDisc",
+   "arg": 0,
+   "name": "SPIN DISC CW: the pizza disc turns"
+  },
+  "PadDiscCCW": {
+   "leds": [
+    [
+     9,
+     52
+    ]
+   ],
+   "call": "PadDisc",
+   "arg": 1,
+   "name": "SPIN DISC CCW: the pizza disc turns the other way"
+  },
+  "PadDomeSlingL": {
+   "leds": [
+    [
+     8,
+     9
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "SlingL",
+   "name": "LEFT SLING FLASH: its flasher picture and dome glow"
+  },
+  "PadDomeSlingR": {
+   "leds": [
+    [
+     8,
+     15
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "SlingR",
+   "name": "RIGHT SLING FLASH: its flasher picture and dome glow"
+  },
+  "PadDomeMidL": {
+   "leds": [
+    [
+     9,
+     47
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "MidL",
+   "name": "UPPER FLIPPER FLASH: its flasher picture and dome glow"
+  },
+  "PadDomeMidR": {
+   "leds": [
+    [
+     8,
+     63
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "MidR",
+   "name": "RIGHT SPINNER FLASH: its flasher picture and dome glow"
+  },
+  "PadDomeParlour": {
+   "leds": [
+    [
+     9,
+     37
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "Parlour",
+   "name": "VAN FLASH: its flasher picture and dome glow"
+  },
+  "PadDomeTrainingL": {
+   "leds": [
+    [
+     9,
+     49
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "TrainingL",
+   "name": "LEFT RAMP TRAINING: its flasher picture and dome glow"
+  },
+  "PadDomeGliderL": {
+   "leds": [
+    [
+     9,
+     50
+    ]
+   ],
+   "call": "PadDome",
+   "arg": "GliderL",
+   "name": "LEFT RAMP GLIDER: its flasher picture and dome glow"
+  }
+ },
+ "full_colour": true,
+ "dark": [
+  "L4"
+ ],
+ "item_fields": {
+  "_": "PAD-2023: the inserts brighter (Mike: make sure inserts are bright), the ramp signs' lights far brighter than the table's 8-10, which barely showed",
+  "PinMameTimer": {
+   "TMON": 1,
+   "TMIN": 1
+  },
+  "L62": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L39": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L52": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L51": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L48": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L34": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L32": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L29": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L28": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L35": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L33": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L31": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L30": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L25": {
+   "BWTH": 240,
+   "FAPO": 2.0
+  },
+  "L11": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L12": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L15": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L16": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L19": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L112": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L111": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L58": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L125": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L55": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L91": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L108": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L165": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L42": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L43": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L44": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L45": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L87": {
+   "BWTH": 480,
+   "FAPO": 2.0
+  },
+  "L88": {
+   "BWTH": 480,
+   "FAPO": 2.0
+  },
+  "L140": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L141": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L65": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L66": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L67": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L68": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L69": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L119": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L105": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L126": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L122": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L131": {
+   "BWTH": 320,
+   "FAPO": 2.0
+  },
+  "L134": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L135": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L78": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L81": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L82": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L59": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L176": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L101": {
+   "BWTH": 192,
+   "FAPO": 2.0
+  },
+  "L96": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L22": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L99": {
+   "BWTH": 192,
+   "FAPO": 2.0
+  },
+  "L113": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L36": {
+   "BWTH": 150.0,
+   "FAPO": 2.0
+  },
+  "L102": {
+   "BWTH": 192,
+   "FAPO": 2.0
+  },
+  "L100": {
+   "BWTH": 192,
+   "FAPO": 2.0
+  },
+  "L118": {
+   "BWTH": 192,
+   "FAPO": 2.0
+  },
+  "L160": {
+   "BWTH": 60.0
+  },
+  "L162": {
+   "BWTH": 60.0
+  },
+  "L161": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L163": {
+   "BWTH": 160,
+   "FAPO": 2.0
+  },
+  "L177": {
+   "BWTH": 240,
+   "FAPO": 2.0
+  },
+  "Flasher_TrainingL": {
+   "BWTH": 60.0
+  },
+  "Light_FlasherTrainingL": {
+   "BWTH": 60.0
+  },
+  "L182": {
+   "BWTH": 60.0
+  },
+  "Flasher_GliderL": {
+   "BWTH": 60.0
+  },
+  "L183": {
+   "BWTH": 60.0
+  },
+  "Flasher_TrainingR": {
+   "BWTH": 60.0
+  },
+  "Flasher_GliderR": {
+   "BWTH": 60.0
+  },
+  "Wall026": {
+   "CLDW": 0
+  }
+ },
+ "after_init": [
+  "PadGliderInit"
+ ],
+ "orig_hits": false,
+ "orig_keep": [
+  "LeftSlingShot",
+  "RightSlingShot",
+  "SW69002",
+  "SW70002",
+  "SW71002",
+  "sw43"
+ ],
+ "extra_vbs": "'---- PAD (PAD-2023): the TMNT LE's mechs on this table\nDim bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, padLairHeld, padVanComeT, padVanFallT, padLairArmT\nDim padGiLit(1), padGiOn, padDiscLit(1), padDiscOn\npadVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False : padLairHeld = False\npadVanComeT = 0 : padVanFallT = 0 : padLairArmT = 0 : padGiOn = -1 : padDiscOn = 0\n\nSub PadGliderInit\n\tSet bsVan = New cvpmBallStack\n\tbsVan.InitSw 0, 1050, 1051, 0, 0, 0, 0, 0     ' LOWER LOCK 1, 2\n\tbsVan.InitKick SW46, 90, 7                    ' out of the van as the table lets its balls go\n\tbsVan.KickZ = 0\n\tOn Error Resume Next\n\tDR15.Enabled = False                          ' the pizza's centre: the machine's magnet holds balls, not a kicker\n\tDimensionXHold.Enabled = False\n\tPadLairPost.Enabled = False\n\tStopAttractLights\n\tStopAttractFlashers\n\tOn Error GoTo 0\nEnd Sub\n\n' the machine's flippers: the table's own flip, with its flipper physics and sounds\nSub PadLFlip(e)\n\tIf e Then\n\t\tLF.Fire : FlipperActivate LeftFlipper, LFPress : RandomSoundFlipperUpLeft LeftFlipper\n\tElse\n\t\tLeftFlipper.RotateToStart : FlipperDeactivate LeftFlipper, LFPress : RandomSoundFlipperDownLeft LeftFlipper\n\tEnd If\nEnd Sub\nSub PadRFlip(e)\n\tIf e Then\n\t\tRF.Fire : FlipperActivate RightFlipper, RFPress : RandomSoundFlipperUpRight RightFlipper\n\tElse\n\t\tRightFlipper.RotateToStart : FlipperDeactivate RightFlipper, RFPress : RandomSoundFlipperDownRight RightFlipper\n\tEnd If\nEnd Sub\nSub PadULFlip(e)\n\tIf e Then LeftFlipper1.RotateToEnd Else LeftFlipper1.RotateToStart\nEnd Sub\n\n' GI: the table's GI is lit while any of the machine's GI LEDs is (SolGi True puts it out)\nSub PadGi(k, v)\n\tDim lit\n\tpadGiLit(k) = v\n\tlit = 0\n\tIf padGiLit(0) <> 0 Or padGiLit(1) <> 0 Then lit = 1\n\tIf lit = padGiOn Then Exit Sub\n\tpadGiOn = lit\n\tSolGi (lit = 0)\nEnd Sub\n\n' the ramp signs' and the other flashers' pictures and dome glow, each on its LED\nSub PadDome(k, v)\n\tDim lit, glow\n\tlit = (v <> 0)\n\tglow = 0 : If lit Then glow = 10\n\tOn Error Resume Next\n\tSelect Case k\n\t\tCase \"SlingL\" : Flasher_SlingL.Visible = lit : Prim_L178.BlendDisableLighting = glow\n\t\tCase \"SlingR\" : Flasher_SlingR.Visible = lit : Prim_L179.BlendDisableLighting = glow\n\t\tCase \"MidL\" : Flasher_MidL.Visible = lit : Prim_L172.BlendDisableLighting = glow\n\t\tCase \"MidR\" : Flasher_MidR.Visible = lit : Prim_L173.BlendDisableLighting = glow\n\t\tCase \"Parlour\" : Flasher_Parlour.Visible = lit : Prim_L170.BlendDisableLighting = glow\n\t\tCase \"TrainingL\" : Prim_L182.BlendDisableLighting = glow\n\t\tCase \"GliderL\" : Prim_L183.BlendDisableLighting = glow\n\tEnd Select\nEnd Sub\n\n' the pizza disc: SPIN DISC CW / CCW turn it\nSub PadDisc(k, v)\n\tDim lit\n\tpadDiscLit(k) = v\n\tlit = 0\n\tIf padDiscLit(0) <> 0 Or padDiscLit(1) <> 0 Then lit = 1\n\tIf lit <> padDiscOn Then\n\t\tpadDiscOn = lit\n\t\tSolPizzaSpin (lit = 1)\n\tEnd If\n\tIf lit = 1 Then\n\t\tIf padDiscLit(1) <> 0 Then PizzaSpinDirection = -1 Else PizzaSpinDirection = 1\n\t\tstepAngle = PIZZA_NORMAL_STEP * PizzaSpinDirection\n\t\tPizzaNextReverseMs = 0                    ' the machine turns it round, not the table\n\tEnd If\nEnd Sub\n\n' PIZZA MAGNET: the table's own magnet pull on the disc, while the coil is on\nSub PizzaAreaTrigger_Hit : End Sub\nSub DR15_Hit : DR15.Kick 90, 2 : End Sub\nSub PadPizzaMagnet(Enabled)\n\tMagnetActive = Enabled\n\tIf Enabled Then\n\t\tPizzaPhysicsTimer.Interval = 10\n\t\tPizzaPhysicsTimer.Enabled = True\n\tEnd If\nEnd Sub\n\n' KRANG: the coil shakes the table's Krang\nSub PadKrang(Enabled)\n\tIf Enabled Then KrangHitShake\nEnd Sub\n\n' VAN DOOR: the van's door opens on the coil and closes again by itself, as the table's does\nSub PadVanDoor(Enabled)\n\tIf Enabled Then OpenVanDoor\nEnd Sub\n\n' ---- the van lock, as on PAD's other TMNT LE table: a ball shot in rests in the\n' upper section (UPPER LOCK 1-3) on the UPPER LOCK post; with the post down the\n' balls roll on to LOWER LOCK 1-2 (bsVan), which the LOWER LOCK coil lets out\nSub SW46_Hit : PadVanIn SW46 : End Sub\nSub SW47_Hit : PadVanIn SW47 : End Sub\nSub SW48_Hit : PadVanIn SW48 : End Sub\n\nSub PadVanIn(aKicker)\n\tpizzavanshake\n\tIf padVanUp + padVanComing < 3 Then\n\t\taKicker.DestroyBall\n\t\tpadVanComing = padVanComing + 1\n\t\tpadVanComeT = GameTime\n\t\tPadVanRollIn padVanUp + padVanComing\n\tElse\n\t\taKicker.Kick 90, 7        ' the upper section is full: it comes back out\n\tEnd If\nEnd Sub\n\n' a ball shot in crosses the free switches above its place, one at a time\nSub PadVanRollIn(place)\n\tSelect Case place\n\tCase 1\n\t\tvpmTimer.AddTimer 0, \"Controller.Switch(1054) = 1 '\"\n\t\tvpmTimer.AddTimer 40, \"Controller.Switch(1054) = 0 '\"\n\t\tvpmTimer.AddTimer 80, \"Controller.Switch(1053) = 1 '\"\n\t\tvpmTimer.AddTimer 120, \"Controller.Switch(1053) = 0 '\"\n\t\tvpmTimer.AddTimer 200, \"PadVanRest '\"\n\tCase 2\n\t\tvpmTimer.AddTimer 0, \"Controller.Switch(1054) = 1 '\"\n\t\tvpmTimer.AddTimer 40, \"Controller.Switch(1054) = 0 '\"\n\t\tvpmTimer.AddTimer 120, \"PadVanRest '\"\n\tCase 3\n\t\tvpmTimer.AddTimer 40, \"PadVanRest '\"\n\tEnd Select\nEnd Sub\n\nSub PadVanRest\n\tIf padVanComing <= 0 Then Exit Sub\n\tpadVanComing = padVanComing - 1\n\tpadVanUp = padVanUp + 1\n\tPadVanUpperSw\n\tPadVanFlow\nEnd Sub\n\nSub PadVanUpperSw\n\tController.Switch(1052) = (padVanUp >= 1)\n\tController.Switch(1053) = (padVanUp >= 2)\n\tController.Switch(1054) = (padVanUp >= 3)\nEnd Sub\n\n' UPPER LOCK: the post under the upper section; held down, the balls roll on to LOWER LOCK\nSub PadVanDrop(Enabled)\n\tpadVanPost = Enabled\n\tPadVanFlow\nEnd Sub\n\nSub PadVanFlow\n\tPadVanHeal\n\tIf padVanPost And padVanUp > 0 And bsVan.Balls + padVanFalling < 2 Then\n\t\tpadVanUp = padVanUp - 1\n\t\tPadVanUpperSw\n\t\tpadVanFalling = padVanFalling + 1\n\t\tpadVanFallT = GameTime\n\t\tvpmTimer.AddTimer 240, \"PadVanLand '\"\n\tEnd If\nEnd Sub\n\nSub PadVanLand\n\tIf padVanFalling <= 0 Then Exit Sub\n\tpadVanFalling = padVanFalling - 1\n\tbsVan.Balls = bsVan.Balls + 1\n\tbsVan.Update\n\tPadVanFlow\nEnd Sub\n\n' core.vbs keeps 50 timers at most and drops the rest: a lost step is taken here\nSub PadVanHeal\n\tIf padVanComing > 0 And GameTime - padVanComeT > 1000 Then\n\t\tpadVanComeT = GameTime\n\t\tPadVanRest\n\tEnd If\n\tIf padVanFalling > 0 And GameTime - padVanFallT > 1000 Then\n\t\tpadVanFallT = GameTime\n\t\tPadVanLand\n\tEnd If\n\tIf PadLairPost.Enabled And Not padLairHeld And GameTime - padLairArmT > 3000 Then PadLairPost.Enabled = False\nEnd Sub\nSub PadVanTimer_Timer : PadVanHeal : PadVanFlow : End Sub\n\n' LOWER LOCK: the van gives back one ball; the LAIR ball first, when one is held\nSub PadVanOut(Enabled)\n\tIf Not Enabled Then Exit Sub\n\tPadVanHeal\n\tIf padLairHeld Then\n\t\tPadLairOut\n\tElse\n\t\tIf bsVan.Balls > 0 Then pizzavanshake\n\t\tbsVan.ExitSol_On\n\tEnd If\n\tPadVanFlow\nEnd Sub\n\n' the LAIR lane: a ball rolling down it (in under the upper flipper) arms the post below its switch\nSub sw29_Hit\n\tIf ActiveBall.VelY > 0 And Not padLairHeld And bsVan.Balls + padVanFalling < 2 Then\n\t\tPadLairPost.Enabled = True\n\t\tpadLairArmT = GameTime\n\t\tvpmTimer.AddTimer 2000, \"PadLairDisarm '\"\n\tEnd If\nEnd Sub\nSub sw30_Hit : End Sub\nSub PadLairDisarm\n\tIf Not padLairHeld Then PadLairPost.Enabled = False\nEnd Sub\nSub PadLairPost_Hit\n\tIf padLairHeld Or bsVan.Balls + padVanFalling >= 2 Then\n\t\tPadLairPost.Kick 180, 3\n\t\tPadLairPost.Enabled = False\n\t\tExit Sub\n\tEnd If\n\tpadLairHeld = True\n\tbsVan.Balls = bsVan.Balls + 1\n\tbsVan.Update\nEnd Sub\nSub PadLairOut\n\tpadLairHeld = False\n\tbsVan.Balls = bsVan.Balls - 1\n\tbsVan.Update\n\tPadLairPost.Kick 180, 3\n\tPadLairPost.Enabled = False\nEnd Sub\n\n' GLIDER LOCK OPTO 91: closed while a ball rides the glider. The wire ramps\n' (RampL003, RampR003) drop ramp shots onto its deck (RampM001); the servo then\n' tips it off to the left or right inlane return. The LE code only lets the\n' action button steer while 91 is closed.\n' While the servo sits centred the ball waits where the wire meets the glider,\n' as the machine's glider holds it until the game tips it (3 s at most, so a\n' ball never sticks).\nDim padGlider91, padGliderDir, padGliderT0, padGliderHeld\npadGlider91 = False : padGliderDir = 0 : padGliderT0 = 0\nSet padGliderHeld = CreateObject(\"Scripting.Dictionary\")\nSub PadGliderTimer_Timer\n\tDim b, on91, k, p : on91 = False\n\tFor Each b In GetBalls\n\t\tIf b.Z > 110 And b.X > 360 And b.X < 540 And b.Y > 690 And b.Y < 1085 Then\n\t\t\ton91 = True\n\t\t\tIf padGliderDir = 0 And b.Y < 800 Then\n\t\t\t\tk = CStr(b.ID)\n\t\t\t\tIf padGliderHeld.Count = 0 Then padGliderT0 = GameTime\n\t\t\t\tIf GameTime - padGliderT0 < 3000 Then\n\t\t\t\t\tIf Not padGliderHeld.Exists(k) Then padGliderHeld.Add k, Array(b.X, b.Y, b.Z)\n\t\t\t\t\tp = padGliderHeld(k) : b.X = p(0) : b.Y = p(1) : b.Z = p(2)\n\t\t\t\t\tb.VelX = 0 : b.VelY = 0 : b.VelZ = 0\n\t\t\t\tEnd If\n\t\t\tEnd If\n\t\tEnd If\n\tNext\n\tIf Not on91 Then padGliderHeld.RemoveAll\n\tIf on91 <> padGlider91 Then padGlider91 = on91 : Controller.Switch(1091) = on91\nEnd Sub\n' The table has no van diverter or up post to move: its van takes balls from the\n' van lane as it is, and UP POST never fired in a game on the rig.\nSub PadVanDiverter(Enabled) : End Sub\nSub PadUpPost(Enabled) : End Sub\n' GLIDER DIVERTER SERVO 9/0 is a position (LE 1.59 on the rig): 190 centred,\n' 150 pointing left, 230 pointing right; 175 and 207 are brief in-between\n' moves. SetDiverter is the table's own: 1 left, -1 right, 0 centred.\nSub PadGlider(a, v)\n\tIf v < 170 Then\n\t\tpadGliderDir = 1\n\tElseIf v > 210 Then\n\t\tpadGliderDir = -1\n\tElse\n\t\tpadGliderDir = 0\n\tEnd If\n\tSetDiverter padGliderDir\n\tIf padGliderDir <> 0 Then padGliderHeld.RemoveAll\nEnd Sub\nSub SW58_Hit : End Sub\n"
+}

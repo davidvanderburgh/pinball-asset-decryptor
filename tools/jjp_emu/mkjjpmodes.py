@@ -415,7 +415,7 @@ KEYS = collections.OrderedDict([
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16}
 #: title.cfg keys given on several lines (PAD-1515)
-TITLE_REPEATABLE = ("screen_move", "screen_hide")
+TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
 START_EVENTS = collections.OrderedDict([
     ("ball_start", "HookBallStart_"), ("first_ball", "HookFirstBall_"), ("last_ball", "HookLastBall_"),
@@ -456,6 +456,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("screen_move", "screen_move"), ("screen_hide", "screen_hide"),
     # PAD-1987: where the game's score bar is: its top (% of the screen) and the part that marks it
     ("hud_bar", "hud_bar"),
+    # PAD-2019: a stock CUSTOM CODE row's default, or "off the card" (the Service menu tab's ticks)
+    ("stock_setting", "stock_setting"),
 ])
 #: how many screen_move + screen_hide lines the runtime takes (jjpmodes.c GS_MOVES)
 MAX_SCREEN_LINES = 64
@@ -590,9 +592,42 @@ def parse_setting(v):
     return None, {"key": key, "label": label, "values": names, "default": d, "help": help_, "numeric": bool(m)}
 
 
+#: PAD-2019: the rows the runtime adds to CUSTOM CODE for the stock game (jjpmodes.c cc_stock, word for
+#: word): key, label, values, default, help (the runtime adds "<default> by default.")
+STOCK_SETTINGS = (
+    ("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off", "Timers and hurry-ups wait for the plunge."),
+)
+STOCK_OFF = "off the card"
+
+
+def stock_help(help_, default):
+    """A stock row's help line as the machine shows it."""
+    return "%s %s by default." % (help_, default)
+
+
+def parse_stock_setting(v):
+    """title.cfg `stock_setting = <key> | <default>` or `<key> | off the card` -> (problem or None,
+    (key, default or None when off the card))."""
+    f = [x.strip() for x in v.split("|")]
+    if len(f) != 2 or not all(f):
+        return "must be <key> | <default>, or <key> | %s" % STOCK_OFF, None
+    row = next((r for r in STOCK_SETTINGS if r[0] == f[0]), None)
+    if row is None:
+        return "%s is not a stock row (%s)" % (f[0], ", ".join(r[0] for r in STOCK_SETTINGS)), None
+    if f[1].lower() == STOCK_OFF:
+        return None, (f[0], None)
+    names = [x.strip() for x in row[2].split(",")]
+    hit = [n for n in names if n.lower() == f[1].lower()]
+    if not hit:
+        return "default %s is not one of %s" % (f[1], row[2]), None
+    return None, (f[0], hit[0])
+
+
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
+    if kind == "stock_setting":
+        return parse_stock_setting(v)[0]
     if kind == "setting":
         return parse_setting(v)[0]
     if kind == "hud_bar":         # PAD-1987: <top 50-99> <the game's part drawn only with the bar>
@@ -941,6 +976,8 @@ def check_modes(mode_dir, port=None):
                 p = check_value(kind, v, port)
                 if p:
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
+                if k == "stock_setting":                # PAD-2019: a line a stock row, checked above
+                    continue
                 if k in TITLE_REPEATABLE:               # PAD-1515: a line each, up to the runtime's count
                     screen.append(v)
                     if len(screen) == MAX_SCREEN_LINES + 1:

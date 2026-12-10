@@ -63,23 +63,28 @@ def test_setting_is_a_mode_key_the_runtime_reads_and_may_repeat():
     assert '!strcmp(k, "setting")' in kv
 
 
-def _stock_rows():
+def _stock_calls():
+    """The runtime's cc_stock_row(key, label, values, default, help) calls in cc_stock, as tuples."""
     src = _src("jjpmodes.c")
     body = src[src.index("static void cc_stock(void)"):]
     body = body[:body.index("\n}")]
-    return [mm.parse_setting("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', call)))
-            for call in re.findall(r"cc_declare\(\"\",(.*?)\);", body, re.S)]
+    return [tuple(re.findall(r'"((?:[^"\\]|\\.)*)"', call)) for call in re.findall(r"cc_stock_row\((.*?)\);", body, re.S)]
+
+
+def test_the_stock_rows_are_the_checkers_word_for_word():
+    assert _stock_calls() == list(mm.STOCK_SETTINGS)
 
 
 def test_the_stock_rows_fit_the_menu_and_start_off():
-    rows = _stock_rows()
-    assert rows, "no stock rows found in cc_stock"
-    for problem, row in rows:
-        assert problem is None, problem
-        assert len(row["help"]) <= 63 and len(row["label"]) <= 32
-        assert row["default"] == 0 and row["values"][0] == "Off", row      # the stock game as shipped
-    lane = [r for _, r in rows if r["key"] == "lanepause"][0]
-    assert "Off by default" in lane["help"]
+    assert mm.STOCK_SETTINGS
+    for key, label, vals, default, help_ in mm.STOCK_SETTINGS:
+        for d in [v.strip() for v in vals.split(",")]:          # whatever default the card picks
+            problem, row = mm.parse_setting(" | ".join((key, label, vals, d, mm.stock_help(help_, d))))
+            assert problem is None, problem
+            assert len(row["help"]) <= 63 and len(row["label"]) <= 32
+        assert default == "Off" and vals.split(",")[0] == "Off"     # the stock game as shipped
+    lane = [r for r in mm.STOCK_SETTINGS if r[0] == "lanepause"][0]
+    assert mm.stock_help(lane[4], lane[3]).endswith("Off by default.")
 
 
 def test_the_runtime_limits_match_the_checker():

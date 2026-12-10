@@ -371,6 +371,7 @@ static int gs_nfiles;
 static const char *gs_file_of(const void *b);
 static int load_code(pm_t *m);
 static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
+static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
 static volatile int cc_modes_loaded;
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
 static int vm_playing(const pm_t *m);
@@ -978,6 +979,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "game")) snprintf(game_name, sizeof game_name, "%s", v);
     else if (!strcmp(k, "input_trace")) { }                   /* PAD-1805: read by jjp_trace.c's own thread */
     else if (!strcmp(k, "version")) { }                       /* PAD-1997: the stick's own (version.txt) */
+    else if (!strcmp(k, "stock_setting")) {                   /* PAD-2019: a stock row's default, or left off */
+        if (strcmp(m->file, "title.cfg")) lg("%s: stock_setting belongs in title.cfg (ignored)", m->file);
+        else cc_stock_cfg(v);
+    }
     else if (!strcmp(k, "setting")) {                         /* PAD-2019: a row of its own under CUSTOM CODE */
         if (!strcmp(m->file, "title.cfg")) lg("title.cfg: setting belongs in a .mode file (ignored)");
         else cc_declare(m->file, v);
@@ -7991,12 +7996,55 @@ static void cc_hook_timers(void)
     cc_timer_hooked = 1;
 }
 
-/* The stock game's rows: only where the game has what each one changes. */
+/* title.cfg "stock_setting = <key> | <default>" (one of its values), or "<key> | off the card":
+ * what the Service menu tab ticked.  No line: the row is on the card with its own default. */
+#define CC_STOCK_CFG 8
+static struct { char key[24]; char def[24]; int off; } cc_scfg[CC_STOCK_CFG];
+static int ncc_scfg;
+static void cc_stock_cfg(const char *v)
+{
+    char b[96]; snprintf(b, sizeof b, "%s", v);
+    char *bar = strchr(b, '|');
+    if (!bar) { lg("title.cfg: stock_setting %s: want <key> | <default> or <key> | off the card", v); return; }
+    *bar = 0;
+    char *k = trim(b), *d = trim(bar + 1);
+    int i = 0;
+    while (i < ncc_scfg && strcmp(cc_scfg[i].key, k)) i++;
+    if (i == ncc_scfg) { if (ncc_scfg >= CC_STOCK_CFG) return; ncc_scfg++; }
+    snprintf(cc_scfg[i].key, sizeof cc_scfg[i].key, "%s", k);
+    cc_scfg[i].off = !strcasecmp(d, "off the card");
+    snprintf(cc_scfg[i].def, sizeof cc_scfg[i].def, "%s", cc_scfg[i].off ? "" : d);
+}
+
+/* One stock row, as title.cfg says: left off, or with the default it names (the help says which). */
+static void cc_stock_row(const char *key, const char *label, const char *vals, const char *def, const char *help)
+{
+    for (int i = 0; i < ncc_scfg; i++) if (!strcmp(cc_scfg[i].key, key)) {
+        if (cc_scfg[i].off) { lg("custom code: %s left off the card (title.cfg)", key); return; }
+        if (*cc_scfg[i].def) def = cc_scfg[i].def;
+    }
+    char spelt[24] = "";                       /* the default as the values spell it ("on" -> "On") */
+    for (const char *p = vals; *p; ) {
+        const char *c = strchr(p, ',');
+        size_t n = c ? (size_t)(c - p) : strlen(p);
+        while (n && *p == ' ') { p++; n--; }
+        while (n && p[n - 1] == ' ') n--;
+        if (n && n < sizeof spelt && strlen(def) == n && !strncasecmp(p, def, n)) { memcpy(spelt, p, n); spelt[n] = 0; }
+        p = c ? c + 1 : p + strlen(p);
+    }
+    if (*spelt) def = spelt;
+    char line[256];
+    snprintf(line, sizeof line, "%s | %s | %s | %s | %s %s by default.", key, label, vals, def, help, def);
+    cc_declare("", line);
+}
+
+/* The stock game's rows: only where the game has what each one changes.  The Service menu tab
+ * (plugins/jjp/service_menu.py STOCK_ROWS) lists the same rows, word for word. */
 static void cc_stock(void)
 {
     if (cc_timer_hooked)
-        cc_declare("", "lanepause | Pause Timers in Shooter Lane | Off, On | Off | "
-                       "Timers and hurry-ups wait for the plunge. Off by default.");
+        cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
+                     "Timers and hurry-ups wait for the plunge.");
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */

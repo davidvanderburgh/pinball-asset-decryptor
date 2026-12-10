@@ -41,6 +41,7 @@ export const WHAT = {
   multiboot: "Put it on one card with other games behind a boot menu.",
   defaults: "Change the game's factory settings.",
   modes: "Make your own modes.",
+  jjpmenu: "Add your own rows to the game's settings menu.",
   audio: "Replace sounds, music and call-outs.",
   video: "Replace videos.",
   images: "Replace pictures.",

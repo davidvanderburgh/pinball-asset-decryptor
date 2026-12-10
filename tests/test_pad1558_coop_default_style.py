@@ -40,7 +40,7 @@ int main(void)
 
 
 def test_the_default_is_the_cards_for_co_op_and_teams_and_never_the_games_own(tmp_path):
-    code = MAIN.replace("@FN@", R._lift(_src(), "static int sty_default_for(unsigned kind, unsigned dflt)"))
+    code = MAIN.replace("@FN@", R._lift(_src(), "static int sty_default_for(unsigned kind, unsigned dflt)\n{"))   # its body, not the prototype above
     out = R._host_run(tmp_path, code, flags=("-no-pie",)).strip()
     co_op, two_v_two, two_v_one, three_v_one, standard, challenge, _ = out.split("|")
     # no line (0) and an unknown value (4): NORMAL, as before

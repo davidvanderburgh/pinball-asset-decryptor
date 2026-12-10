@@ -9,6 +9,9 @@ Ticked on the Service menu tab, the card gets a PRACTICE MODE row in the game's 
     0 Off   the start menu is the game's own
     1 On    the start menu's PRACTICE entry also steps through the game's own modes (the default)
 
+PAD-2004 round 4: an Off / On row the way the game's own are (stored 0 and 1, shown Off and On). It was a numbered row
+stored 1 and 2, so the machine showed a bare number and Off (1) still read as On.
+
 The Write puts :data:`CFG_NAME` beside the mode runtime (:func:`cfg_text`): where the row keeps its value, ``only``
 when the card has no modes and no co-op, and one ``mode`` line per mode the card's port can start
 (:func:`.game_mode_start.modes`, the Emulate tab's list). Picked, the game plays a whole Standard game and the game's own
@@ -23,13 +26,13 @@ message table, where that line is; the cfg's ``left``, ``right`` and ``action`` 
 """
 
 KEY = "mode_select"
-#: Off / On, stored 0 / 1
+#: Off / On, stored 0 / 1 (an Off/On row: ``onoff``)
 MENU_NAMES = ("Off", "On")
 MENU_VALUES = len(MENU_NAMES)
 #: menu_settings counts a default from 1: 2 is On
 MENU_DEFAULT = 2
 #: the help line on the machine (63 characters at most)
-MENU_HELP = "Off: normal games. On: practice any mode, no Insider scores."
+MENU_HELP = "On: Practice in the Start Menu, no Insider. Off: no Practice."
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
@@ -38,8 +41,9 @@ WHERE = ("Adds Practice Mode: start any of the game's modes at once and play it,
          "Fighters, pick the mode under PRACTICE on the start menu. On other games, the top line names a mode while "
          "the first ball waits in the shooter lane: step with the flippers, then launch the ball to start it. "
          "When the mode ends, the flippers go off and the ball drains. With more players, each one plays the mode "
-         "once. Then a menu offers the same mode again, a new mode, or the start menu. Scores are not sent to "
-         "Insider Connected while it is On. Off: the game plays as usual.")
+         "once. Then a menu offers the same mode again, a new mode, or the start menu. Normal games can still be "
+         "played while it is On, but no scores are sent to Insider Connected. Off: the start menu has no Practice "
+         "entry and the game plays as usual.")
 
 
 def menu_fits(port_text):

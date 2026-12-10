@@ -1152,6 +1152,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
                           "by_mode": self._coop_by_mode(project, chars),                        # PAD-1637
                           "bonus": bool(chars.get("bonus")),                                     # PAD-1123
                           "picked_max": _CP.PICKED_MAX_SECONDS, "still_s": _CP.PICKED_STILL_SECONDS,
+                          # PAD-2015: Spike 3 draws the cards over its whole display, and its videos as short loops
+                          "drawn": bool(prof is not None and getattr(prof, "arch", "") == "a64"),
+                          "film_s": _CP.DRAWN_FILM_SECONDS,
                           "videos": "" if prof is None or _CP.can_video(prof) else (
                               "%s cannot play a video behind its pick screen yet: a character's video is kept, and "
                               "its picture shows." % prof.label),

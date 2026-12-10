@@ -17,6 +17,10 @@ mode.log must say MODE SELECT armed, the pick, and the game's own start of that 
 last player's end of ball the menu on the BALL line is driven: REPLAY (both flippers), then NEW MODE and the next mode,
 then START MENU, and the game must end. --players 2 adds a second player at the start (Start again, on either title).
 
+--arrival (round 4, DoomWalrus666: "when you scroll over to practice, it says challenges and then the text flips to
+practice"): each step until the cursor reaches the entry runs at 0.05x with 12 screenshots back to back (b<step>_NN.png),
+so the frame it arrives on is caught; its caption must read PRACTICE from the first frame.
+
 Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started, the practice menus).
 """
 import json
@@ -35,6 +39,9 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    endmode) touch "$ROOT/dump/practice.end" && chmod 666 "$ROOT/dump/practice.end" && echo asked ;;\n'
     '    start)   python3 plunge.py start ;;\n'
+    '    burst)   python3 padspeed.py 0.05 >/dev/null; python3 swpoke.py 60 2500 & '
+    'for i in 01 02 03 04 05 06 07 08 09 10 11 12; do bash glshot.sh "$2/b${3}_$i.png"; done; wait; '
+    'python3 padspeed.py 1 >/dev/null ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2004 mode-select proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw"
@@ -141,8 +148,12 @@ def main():
         time.sleep(2)
         rig.shot("2_menu.png")
         shown, target = None, None
+        arrival = "--arrival" in sys.argv                    # round 4: every step to the entry filmed at 0.05x
         for k in range(60):
-            rig("press", 60, 150)
+            if arrival and not shown:
+                rig("burst", P.win_to_wsl(out), "%02d" % (k + 1))
+            else:
+                rig("press", 60, 150)
             time.sleep(1.2)
             for ln2 in rig.new_lines():
                 keep.append(ln2)

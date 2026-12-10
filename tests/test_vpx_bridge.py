@@ -2728,6 +2728,141 @@ def test_shadow_flipper_flag_held_for_the_tables_own_flip():
     assert "PadFlipOn" not in plain
 
 
+NFOZZY_TRIBUTE = MINI_TRIBUTE.replace(
+    "Sub Table1_KeyDown(ByVal keycode)\n"
+    "    If keycode = LeftFlipperKey And bGameInPlay Then SolLFlipper 1\n"
+    "End Sub\n"
+    "Sub Table1_KeyUp(ByVal keycode) : End Sub\n",
+    "Dim LFPress, RFPress\n"
+    "Sub Table1_KeyDown(ByVal keycode)\n"
+    "    If keycode = LeftFlipperKey Then FlipperActivate LeftFlipper, LFPress : SolLFlipper True\n"
+    "    If keycode = RightFlipperKey Then FlipperActivate RightFlipper, RFPress : SolRFlipper True\n"
+    "End Sub\n"
+    "Sub Table1_KeyUp(ByVal keycode)\n"
+    "    If keycode = LeftFlipperKey Then FlipperDeActivate LeftFlipper, LFPress : SolLFlipper False\n"
+    "    If keycode = RightFlipperKey Then FlipperDeActivate RightFlipper, RFPress : SolRFlipper False\n"
+    "End Sub\n"
+    "Sub FlipperActivate(Flipper, FlipperPress) : FlipperPress = 1 : End Sub\n"
+    "Sub FlipperDeactivate(Flipper, FlipperPress) : FlipperPress = 0 : End Sub\n")
+
+
+def test_shadow_arms_nfozzy_from_the_machines_flipper_coils():
+    # an nFozzy table arms its flipper tricks in its key handler, which the
+    # flipper keys never reach once the machine flips: the coils arm them
+    vs = pytest.importorskip("vpxshadow")
+    assert "FlipperActivate LeftFlipper, LFPress" in NFOZZY_TRIBUTE
+    out, rep = vs.patch(NFOZZY_TRIBUTE, json.loads(json.dumps(MINI_SHADOW)))
+    for const, bat, press, sub in (("sLLFlipper", "LeftFlipper", "LFPress", "SolLFlipper"),
+                                   ("sLRFlipper", "RightFlipper", "RFPress", "SolRFlipper")):
+        assert ("Sub PadNfz_%s(e)\n\tIf CBool(e) Then\n\t\tIf %s <> 1 Then FlipperActivate %s, %s\n"
+                "\tElse\n\t\tIf %s = 1 Then FlipperDeActivate %s, %s\n\tEnd If\n\t%s e\nEnd Sub"
+                % (const, press, bat, press, press, bat, press, sub)) in out
+        assert 'SolCallback(%s) = "PadNfz_%s"' % (const, const) in out
+    assert any("nFozzy" in r for r in rep)
+    assert out.count("End Sub") == len(re.findall(r"(?im)^\s*(?:public |private )?sub\s", out))
+    # under the game flag's wrapper and the DOF one (Batman 66 has both)
+    m = json.loads(json.dumps(MINI_SHADOW))
+    m["flipper_flag"] = "bGameInPlay"
+    m["flipper_dof"] = {"sLLFlipper": 101}
+    out, _ = vs.patch(NFOZZY_TRIBUTE, m)
+    assert "Sub PadFlipOn_sLLFlipper(e)\n\tDim was : was = bGameInPlay\n\tbGameInPlay = True\n\tPadNfz_sLLFlipper e\n" in out
+    assert "Sub PadFlip_sLLFlipper(e)\n\tPadFlipOn_sLLFlipper e\n" in out
+
+
+def test_shadow_leaves_nfozzy_alone_where_it_is_armed_or_absent():
+    vs = pytest.importorskip("vpxshadow")
+    # no nFozzy: nothing
+    plain, rep = vs.patch(MINI_TRIBUTE, json.loads(json.dumps(MINI_SHADOW)))
+    assert "PadNfz" not in plain and not any("nFozzy" in r for r in rep)
+    # the map's own arming sub (PAD-1610's PadLFlip): not armed twice
+    m = json.loads(json.dumps(MINI_SHADOW))
+    m["flippers"] = {"sLLFlipper": "PadLFlip", "sLRFlipper": "SolRFlipper"}
+    m["extra_vbs"] = ("Sub PadLFlip(e)\n\tIf CBool(e) Then FlipperActivate LeftFlipper, LFPress "
+                      "Else FlipperDeActivate LeftFlipper, LFPress\n\tSolLFlipper e\nEnd Sub\n")
+    out, _ = vs.patch(NFOZZY_TRIBUTE, m)
+    assert "Sub PadNfz_sLLFlipper" not in out and "Sub PadNfz_sLRFlipper" in out
+    # a flipper sub that arms itself (Jurassic Park, Rush) or sets its flag (Star Wars TFC)
+    t = NFOZZY_TRIBUTE.replace("Sub SolLFlipper(Enabled) : LeftFlipper.RotateToEnd : End Sub",
+                               "Sub SolLFlipper(Enabled) : FlipperActivate LeftFlipper, LFPress : LeftFlipper.RotateToEnd : End Sub")
+    t = t.replace("Sub SolRFlipper(Enabled) : RightFlipper.RotateToEnd : End Sub",
+                  "Sub SolRFlipper(Enabled) : RFPress = 1 : RightFlipper.RotateToEnd : End Sub")
+    out, _ = vs.patch(t, json.loads(json.dumps(MINI_SHADOW)))
+    assert "PadNfz" not in out
+    # a commented-out call arms nothing, and the map can turn it off
+    t = NFOZZY_TRIBUTE.replace("Then FlipperActivate", "Then 'FlipperActivate")
+    out, rep = vs.patch(t, json.loads(json.dumps(MINI_SHADOW)))
+    assert "PadNfz" not in out and any("never calls it" in r for r in rep)
+    m = json.loads(json.dumps(MINI_SHADOW))
+    m["nfozzy_arm"] = False
+    assert "PadNfz" not in vs.patch(NFOZZY_TRIBUTE, m)[0]
+
+
+def test_shadow_finds_nfozzys_bat_through_its_polarity_object_or_key():
+    # VPW tables flip with `LF.Fire` (nFozzy's FlipperPolarity, `LF.Object =
+    # LeftFlipper`), not LeftFlipper.Fire: the bat is found through it, or
+    # from the key the table's handler arms it under
+    vs = pytest.importorskip("vpxshadow")
+    t = NFOZZY_TRIBUTE.replace("Sub SolLFlipper(Enabled) : LeftFlipper.RotateToEnd : End Sub",
+                               "Sub SolLFlipper(Enabled) : LF.Fire : End Sub\nLF.Object = LeftFlipper")
+    t = t.replace("Sub SolRFlipper(Enabled) : RightFlipper.RotateToEnd : End Sub",
+                  "Sub SolRFlipper(Enabled) : RF.Fire : End Sub")
+    out, rep = vs.patch(t, json.loads(json.dumps(MINI_SHADOW)))
+    assert "If LFPress <> 1 Then FlipperActivate LeftFlipper, LFPress" in out      # LF.Object
+    assert "If RFPress <> 1 Then FlipperActivate RightFlipper, RFPress" in out     # the key's
+    assert not any(r.startswith("WARNING: nFozzy") for r in rep)
+    # newer nFozzy names it with SetObjects
+    t2 = t.replace("LF.Object = LeftFlipper", 'LF.SetObjects "LF", LeftFlipper, TriggerLF')
+    out, _ = vs.patch(t2, json.loads(json.dumps(MINI_SHADOW)))
+    assert "If LFPress <> 1 Then FlipperActivate LeftFlipper, LFPress" in out
+    # a table that sets its press flag in its key handler (Hook), under a key
+    # handler of its own name (Tommy_KeyDown), with a key of its own between
+    t3 = (t.replace("Sub Table1_KeyDown(ByVal keycode)", "Sub Hook_KeyDown(ByVal keycode)")
+          .replace("Then FlipperActivate LeftFlipper, LFPress : SolLFlipper True",
+                   "Then LFPress = 1 : SolLFlipper True\n    If keycode = KeyUpperLeft Then Beep")
+          .replace("Then FlipperActivate RightFlipper, RFPress : SolRFlipper True",
+                   "Then RFPress = 1 : SolRFlipper True"))
+    out, _ = vs.patch(t3, json.loads(json.dumps(MINI_SHADOW)))
+    assert "Sub PadNfz_sLLFlipper(e)\n\tIf CBool(e) Then\n\t\tLFPress = 1\n\tElse\n\t\tLFPress = 0\n" in out
+    assert "\t\tRFPress = 1\n" in out
+    # the map names them outright
+    m = json.loads(json.dumps(MINI_SHADOW))
+    m["nfozzy_arm"] = {"sLLFlipper": [["LeftFlipper", "LFPress"]]}
+    out, _ = vs.patch(t, m)
+    assert "Sub PadNfz_sLLFlipper" in out and "Sub PadNfz_sLRFlipper" not in out
+
+
+def test_bats_moved_reads_code_not_comments():
+    """PAD-2018: a bat named only in a comment is not moved (Rollercoaster
+    Tycoon VPW's `RightFlipper1.RotateToEnd 'rightflipper.rotatetoend`), and a
+    ' inside a string does not start a comment."""
+    vs = pytest.importorskip("vpxshadow")
+    lines = ["Sub SolURFlipper(e)",
+             "\tRightFlipper1.RotateToEnd 'rightflipper.rotatetoend",
+             "\tPlaySound \"it's\" : UpperFlip.Fire",
+             "End Sub"]
+    assert vs.bats_moved(lines, "SolURFlipper") == {"rightflipper1", "upperflip"}
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the bridge's VBScript under cscript")
+def test_nfozzy_arming_follows_the_coils_edges(tmp_path):
+    # the wrapper, run: the flag is set once on the press and cleared once on
+    # the release, however often the coil's level comes again
+    vs = pytest.importorskip("vpxshadow")
+    out, _ = vs.patch(NFOZZY_TRIBUTE, json.loads(json.dumps(MINI_SHADOW)))
+    body = re.search(r"Sub PadNfz_sLLFlipper\(e\).*?End Sub", out, re.S).group(0)
+    vbs = ("Dim LFPress, acts, deacts, flips\nacts = 0 : deacts = 0 : flips = 0\n"
+           "Sub FlipperActivate(f, p) : p = 1 : acts = acts + 1 : End Sub\n"
+           "Sub FlipperDeActivate(f, p) : p = 0 : deacts = deacts + 1 : End Sub\n"
+           "Sub SolLFlipper(e) : flips = flips + 1 : End Sub\nDim LeftFlipper\n" + body + "\n"
+           "PadNfz_sLLFlipper 0\nPadNfz_sLLFlipper 1\nPadNfz_sLLFlipper 255\nPadNfz_sLLFlipper 0\n"
+           "PadNfz_sLLFlipper 0\nWScript.Echo acts & \" \" & deacts & \" \" & flips & \" \" & LFPress\n")
+    f = tmp_path / "nfz.vbs"
+    f.write_text(vbs)
+    r = subprocess.run(["cscript", "//nologo", str(f)], capture_output=True, text=True)
+    assert r.stdout.split() == ["1", "1", "5", "0"], r.stdout + r.stderr
+
+
 def test_batman_map_holds_its_game_flag_for_flips():
     vs = pytest.importorskip("vpxshadow")
     m = json.load(open(os.path.join(VPX, "batman.shadow.json"), encoding="utf-8"))

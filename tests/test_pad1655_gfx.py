@@ -145,6 +145,12 @@ int pm_snprintf(char *o, unsigned long c, const char *f, ...) { va_list ap; int 
 unsigned long pm_ms(void) { return fake_ms; }
 long pm_read_file(const char *p, char *b, unsigned long c) { (void)p; (void)b; (void)c; return -1; }
 static int maps_has(unsigned long a, unsigned long l, unsigned how) { (void)a; (void)l; (void)how; return 0; }
+/* PAD-2015: the co-op cards' drawing in the section owns its pictures as this mode, and names films with these */
+static int str_eq(const char *a, const char *b)
+{ if (!a || !b) return 0; while (*a && *a == *b) { a++; b++; } return *a == *b; }
+static const struct pm_mode drawn_owner = { "co-op cards", 0, 0, 0, 0, 0 };
+static void str_copy(char *dst, unsigned cap, const char *src, unsigned n)
+{ unsigned i; for (i = 0; i < n && i + 1 < cap && src[i]; i++) dst[i] = src[i]; dst[i] = 0; }
 @SECTION@
 
 /* ---- a fake GL: the state a real one keeps, every draw recorded ---- */

@@ -156,10 +156,37 @@ HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offe
            "2 VS 1 and 3 VS 1. In CO-OP PLAY, 2-4 players take turns on one game and share one score, and each Start "
            "in the first ball adds a teammate. In any game, holding the right flipper button while pressing Start adds "
            "a teammate. With the Default Style set to Enhanced, each teammate picks a character at their first ball")
-#: what a Spike 3 card's co-op leaves out, said once on the Write
-A64_LEFT_OUT = ("on a Spike 3 game each player picks a character on the game's top line, with no picture cards. "
+#: what a Spike 3 card's co-op leaves out, said once on the Write. PAD-2015: the cards are drawn over the game's display
+#: (:func:`drawn_lines`); a video behind a card has no place to play on Spike 3 (no backdrop surface)
+A64_LEFT_OUT = ("each player picks a character on a picture card, and the winners' award cards show at the game's end. "
                 "A character gives a longer ball save, an Action button ball save or an added ball. "
-                "The co-op videos are not added yet")
+                "A character's own video plays in its card's window, and the awards ceremony video plays behind the "
+                "award cards. Each loops up to its first 6 seconds (less with many characters), at a lower picture quality "
+                "than on Spike 2. "
+                "The End of Ball Bonus video is left out")
+#: PAD-2015: a Spike 3 card's co-op cards, one picture set beside mode.so that the runtime draws itself (coop.cfg's
+#: ``screens @coop.padgfx``), and the size its words' font is packed at
+DRAWN_SET = "coop.padgfx"
+DRAWN_FONT_PX = 48
+
+
+def drawn_lines(screens):
+    """PAD-2015: coop.cfg's ``drawn`` lines for *screens* (:func:`pick_screens` / :func:`award_screens`' dicts), in
+    the order they draw: name, its top left on the 1360x768 glass and its words' place (tenths of a pixel), the
+    words' scale and its own (thousandths; words 0 when it has no words line). The runtime centres the words across
+    the picture with their middle at the words' y, as :func:`.scene_write.screen` lays out a grafted screen's. A screen
+    with ``store`` < 1 has its picture kept that much smaller in the set (its places are still the full card's)."""
+    out = []
+    for s in screens:
+        h = int(s["art_rgba"].shape[0] / float(s.get("store") or 1.0) + 0.5)
+        wx, wy = s.get("words_at") if s.get("words_at") is not None else (20.0, h + 50.0)
+        ws = float(s.get("words_scale", 1.0)) if s.get("words_name") else 0.0
+        out.append("drawn %s %d %d %d %d %d %d" % (s["name"], round(float(s.get("x", 360.0)) * 10),
+                                                   round(float(s.get("y", 200.0)) * 10), round(float(wx) * 10),
+                                                   round(float(wy) * 10), round(ws * 1000),
+                                                   round(float(s.get("scale", 1.0)) * 1000))
+                   + (" %d" % round(float(s["store"]) * 1000) if s.get("store") and s["store"] < 1 else ""))
+    return out
 
 
 class CoopError(ValueError):
@@ -2392,8 +2419,12 @@ def save_video(project, index, source=None):
 
 
 def can_video(prof):
-    """Whether *prof*'s port has the backdrop a character's video plays in (its ``backdrop_draw``)."""
+    """Whether *prof*'s port has the backdrop a character's video plays in (its ``backdrop_draw``). PAD-2015: a Spike 3
+    game always can: its cards are drawn by the runtime, and a video is drawn as frames in the card's window
+    (:func:`film_frames`)."""
     from . import mode_project as MP
+    if prof is not None and getattr(prof, "arch", "arm") == "a64":
+        return True
     if prof is None or not getattr(prof, "port", None):
         return False
     try:
@@ -2426,6 +2457,89 @@ def window_clip(src, out, w, h, ffmpeg, max_seconds=None):
     if r.returncode != 0:
         raise CoopError("ffmpeg could not make the clip of %s: %s" % (src, (r.stderr or "").strip()[-300:]))
     return out
+
+
+# ---- PAD-2015: a Spike 3 card's co-op videos, drawn as frames ------------------------------------------------------
+# Spike 3 has no backdrop to play a clip behind the drawn cards, and its own clips fill only part of the glass. So a
+# character's video and the ceremony video go into the cards' picture set as FILMS: a few seconds of frames, laid out
+# on one sheet, that the runtime draws in turn under the cards (coop.cfg `drawn_film`, pad_mode_runtime.c "drawn
+# screens"). A film loops its first DRAWN_FILM_SECONDS, at a smaller size than the glass shows it.
+#: a character's film (1-based) and the ceremony's, as pictures in the set
+DRAWN_FILM = "PadCoopFilm%d"
+DRAWN_CER_FILM = "PadCoopCerFilm"
+#: frames a second, and the seconds a film loops
+DRAWN_FILM_FPS = 10
+DRAWN_FILM_SECONDS = 6
+#: a character's frame, as a share of its window's size on the 1360x768 stage
+DRAWN_FILM_SCALE = 0.6
+#: the ceremony's frame (it is stretched over the whole stage)
+DRAWN_CER_FRAME = (384, 216)
+#: the side of a film's sheet (Spike 3's GPU takes 4096)
+DRAWN_SHEET_SIDE = 4096
+#: the whole picture set at most (bytes): the runtime's GFX_FILE_MAX. The cards come first; the films share what they
+#: leave (every film the same length, from 1 s up to DRAWN_FILM_SECONDS), and when even 1 s of film does not fit the
+#: cards are stored smaller and drawn back up to their size
+DRAWN_SET_MAX = 96 << 20
+#: room kept in it for the font and the set's headers
+DRAWN_SET_ROOM = 2 << 20
+
+
+def film_frames(src, w, h, frames, ffmpeg, fit=False, fps=DRAWN_FILM_FPS):
+    """Up to *frames* frames of *src* from its start, w x h RGBA PIL images at *fps*: cropped to fill (never
+    stretched), or with *fit* the whole picture fitted in, black round it (as :func:`intro_clip`)."""
+    import os
+    import shutil
+    import tempfile
+    from PIL import Image
+    if fit:
+        vf = ("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,fps=%d"
+              % (w, h, w, h, fps))
+    else:
+        vf = "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,fps=%d" % (w, h, w, h, fps)
+    from ...core import pad_temp
+    folder = pad_temp.mkdtemp(prefix="pad_coopfilm_")
+    try:
+        cmd = [ffmpeg, "-v", "error", "-y", "-i", src, "-vf", vf, "-frames:v", str(int(frames)),
+               os.path.join(folder, "f%05d.png")]
+        r = _ffmpeg_run(cmd, "the frames of %s" % os.path.basename(src))
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".png"))
+        if r.returncode != 0 or not names:
+            raise CoopError("ffmpeg could not read the frames of %s: %s"
+                            % (src, (r.stderr or "").strip()[-300:] or "no frames"))
+        out = []
+        for n in names:
+            with Image.open(os.path.join(folder, n)) as im:
+                out.append(im.convert("RGBA"))
+        return out
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def film_sheet(frames, side=DRAWN_SHEET_SIDE):
+    """*frames* (same size) laid out left to right, top to bottom on one picture: ``(PIL image, frames on it, columns)``;
+    the frames that do not fit on a *side* x *side* sheet are left off."""
+    from PIL import Image
+    fw, fh = frames[0].size
+    cols = max(1, min(len(frames), side // fw))
+    n = min(len(frames), cols * max(1, side // fh))
+    rows = (n + cols - 1) // cols
+    sheet = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 255))
+    for i in range(n):
+        sheet.paste(frames[i], ((i % cols) * fw, (i // cols) * fh))
+    return sheet, n, cols
+
+
+def film_line(name, box, frame, frames, cols, fps=DRAWN_FILM_FPS):
+    """coop.cfg's ``drawn_film`` line: the sheet's name, the box it is drawn in on the 1360x768 stage (x, y, w, h in
+    tenths of a pixel), one frame's size on the sheet, the frames, the sheet's columns and the frames a second."""
+    x, y, w, h = box
+    return "drawn_film %s %d %d %d %d %d %d %d %d %d" % (name, round(x * 10), round(y * 10), round(w * 10),
+                                                         round(h * 10), frame[0], frame[1], frames, cols, fps)
+
+
+def film_window():
+    """A character's film's box on the stage: its pick card's window (x, y, w, h)."""
+    return (float(CARD_AT[0] + PORTRAIT[0]), float(CARD_AT[1] + PORTRAIT[1]), float(PORTRAIT[2]), float(PORTRAIT[3]))
 
 
 def clip_entries(project, characters=None):

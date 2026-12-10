@@ -13772,13 +13772,14 @@ class _ModeSelectMenu(_MusicModeMenu):
 
     def wanted(self):
         from . import mode_select as _MSel
-        return self.KEY, self.count, self.names, {"default": _MSel.MENU_DEFAULT, "help_text": _MSel.MENU_HELP}
+        return self.KEY, self.count, self.names, {"default": _MSel.MENU_DEFAULT, "help_text": _MSel.MENU_HELP,
+                                                  "onoff": True}   # PAD-2004 round 4: stored 0 / 1, shown Off / On
 
     def done(self):
         self.ok = True
         self.log("Practice mode: PRACTICE MODE is in the operator menu (%s), On by default. On: the start menu can begin "
-                 "any of the game's modes, and scores are not sent to Insider Connected. Off: the start menu is the "
-                 "game's own." % self.setting.where, "info")
+                 "any of the game's modes, and scores are not sent to Insider Connected. Off: the start menu has no "
+                 "Practice entry." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:

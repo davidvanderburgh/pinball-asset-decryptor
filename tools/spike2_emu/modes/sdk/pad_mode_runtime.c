@@ -18519,6 +18519,24 @@ static unsigned frame_cursor_was;            /* PAD-1369: the cursor at the last
 static unsigned frame_caption_msg;           /* PAD-1369: the caption message we lettered CHALLENGE (0: none) */
 static const char *frame_caption_word;       /* PAD-2004: the words it has now (CHALLENGE, or PRACTICE) */
 
+/* PAD-2004: letter the entry's caption message *cmsg* for the item it shows (*stock*: one of the game's own modes
+ * PRACTICE MODE put there, PRACTICE; a pack's challenge, the game's CHALLENGE), or put the game's words back (*back*) */
+static void frame_caption(long cmsg, int stock, int back, int arriving)
+{
+    long cap = pm_port_value("challenge_menu_caption", 0);
+    const char *w = back ? 0 : stock ? "PRACTICE" : cap > 0 ? message_text((unsigned)cap) : 0;
+    if (cmsg <= 0) return;
+    if (!w && frame_caption_msg) {
+        pm_message_restore(frame_caption_msg);
+        frame_caption_msg = 0;
+        frame_caption_word = 0;
+    } else if (w && w != frame_caption_word && pm_message_set((unsigned)cmsg, w)) {
+        frame_caption_msg = (unsigned)cmsg;
+        frame_caption_word = w;
+        say("challenge menu: the entry's caption reads %s%s", w, arriving ? " (on the frame the cursor arrives)" : "");
+    }
+}
+
 static void challenge_menu_frame(pm_reg *r)
 {
     unsigned char *sp = FULL_SP(r);
@@ -18635,19 +18653,7 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0) pm_message_set((unsigned)msg, name);
         /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
          * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
-        if (cmsg > 0) {
-            int stock = item < 0 ? own_challenge[own[-1 - item]].stock : own_challenge[own[item]].stock;
-            long cap = pm_port_value("challenge_menu_caption", 0);
-            const char *w = leaving ? 0 : stock ? "PRACTICE" : cap > 0 ? message_text((unsigned)cap) : 0;
-            if (!w && frame_caption_msg) {
-                pm_message_restore(frame_caption_msg);
-                frame_caption_msg = 0;
-                frame_caption_word = 0;
-            } else if (w && w != frame_caption_word && pm_message_set((unsigned)cmsg, w)) {
-                frame_caption_msg = (unsigned)cmsg;
-                frame_caption_word = w;
-            }
-        }
+        frame_caption(cmsg, item < 0 ? own_challenge[own[-1 - item]].stock : own_challenge[own[item]].stock, leaving, 0);
         if (!frame_on || frame_sub != prev_sub || frame_folder != prev_folder || frame_resay)
             say("challenge menu: MODE CHALLENGE shows %s%s (%d of %d%s%s)", name,
                 item < 0 ? ", a folder - Action opens it" : "", frame_sub + 1, m, frame_folder >= 0 ? " in " : "",
@@ -18689,6 +18695,10 @@ static void challenge_menu_frame(pm_reg *r)
          * or that frame shows the game's own words (King of the Monsters) a moment before the mode's */
         frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;
         if (frame_moving) frame_shows_folder = top[frame_sub] < 0 ? -1 - top[frame_sub] : -1;   /* its hint line too */
+        /* PAD-2004 round 4 (DoomWalrus666: "when you scroll over to practice, it says challenges and then the text
+         * flips to practice"): the caption goes up on the arrival frame too, with the name */
+        if (frame_moving)
+            frame_caption(cmsg, own_challenge[own[top[frame_sub] < 0 ? -1 - top[frame_sub] : top[frame_sub]]].stock, 0, 1);
         if (frame_moving && msg > 0)
             pm_message_set((unsigned)msg, top[frame_sub] < 0 ? own_challenge[own[-1 - top[frame_sub]]].folder
                                                              : own_challenge[own[top[frame_sub]]].name);

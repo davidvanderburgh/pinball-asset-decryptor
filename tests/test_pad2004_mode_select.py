@@ -68,7 +68,7 @@ def test_unticked_to_start_and_wanted_once_ticked(project):
     assert not [w for w in SM.wanted(path) if w[0] == MSel.KEY]
     SM.save(path, {"on": [MSel.KEY]})
     got = [w for w in SM.wanted(path) if w[0] == MSel.KEY]
-    assert got == [(MSel.KEY, 2, ["Off", "On"], {"default": 2, "help_text": MSel.MENU_HELP})]
+    assert got == [(MSel.KEY, 2, ["Off", "On"], {"default": 2, "help_text": MSel.MENU_HELP, "onoff": True})]
     assert MSel.KEY in SM.ENGINE_ORDER
 
 
@@ -262,7 +262,7 @@ def test_round_2_help_names_off_and_on_plainly():
     """DoomWalrus666 asked for helper text on the row: what Off and On do, inside the machine's 63 characters."""
     from pinball_decryptor.plugins.stern import mode_select as MSel
     assert len(MSel.MENU_HELP) <= 63
-    assert MSel.MENU_HELP.startswith("Off: ") and " On: " in MSel.MENU_HELP
+    assert MSel.MENU_HELP.startswith("On: ") and " Off: " in MSel.MENU_HELP
     assert "PRACTICE" in MSel.WHERE and "each one plays the mode once" in MSel.WHERE
     assert "On by default" in MSel.WHERE and "MODE CHALLENGE" not in MSel.WHERE
 
@@ -270,8 +270,9 @@ def test_round_2_help_names_off_and_on_plainly():
 def test_round_2_the_start_menu_letters_practice():
     """The start menu's category over the game's own modes reads PRACTICE, a pack's challenges keep CHALLENGE."""
     frame = _lift(_rt(), "static void challenge_menu_frame(")
-    assert 'stock ? "PRACTICE"' in frame
-    assert "cap > 0 ? message_text((unsigned)cap) : 0" in frame        # Godzilla names no CHALLENGE message of its own
+    caption = _lift(_rt(), "static void frame_caption(")
+    assert 'stock ? "PRACTICE"' in caption and "frame_caption(cmsg, " in frame
+    assert "cap > 0 ? message_text((unsigned)cap) : 0" in caption      # Godzilla names no CHALLENGE message of its own
     for name in ("godzilla_pro-1.16.port", "godzilla_le-1.16.port"):
         assert re.search(r"^value challenge_menu_frame_caption_msg 1921\b", _port(name), re.M)
 
@@ -317,3 +318,36 @@ def test_round_2_the_practice_game():
     # Deadpool's line holds 16: a REPLAY too long for it shows "REPLAY" and the mode's name by turns
     assert "ball_line_len(w) > ball_line_cap()" in _lift(src, "static int prc_menu_long(")
     assert "prc_menu_long(level, at) && pm_ms() - swap >= PRC_SWAP_MS" in menu
+
+
+def test_round_4_practice_is_lettered_on_the_frame_the_cursor_arrives():
+    """DoomWalrus666 (v1.764.1 video): scrolling onto the entry showed CHALLENGE for one frame, then PRACTICE. The
+    arrival frame puts the caption up with the mode's name, before the game draws it."""
+    frame = _lift(_rt(), "static void challenge_menu_frame(")
+    arrive = frame[frame.index("frame_moving = arriving && "):]
+    arrive = arrive[:arrive.index("else if (msg > 0) pm_message_restore")]
+    assert "if (frame_moving)\n            frame_caption(cmsg, " in arrive
+    assert arrive.index("frame_caption(cmsg, ") < arrive.index("pm_message_set((unsigned)msg")
+
+
+def test_round_4_the_row_is_off_and_on_stored_0_and_1():
+    """DoomWalrus666: the row showed a bare 1 and the help named Off and On. It is an Off/On row like the game's own
+    now (stored 0 and 1), so the machine shows Off / On and Off (0) is Off to the runtime (any other value is On)."""
+    import struct
+    from pinball_decryptor.plugins.stern import menu_settings as MS
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, OFF_DEFAULT, OFF_MAX, OFF_MIN
+    from tests.test_boot_flip_row import LE116, _program
+    assert MSel.MENU_HELP == "On: Practice in the Start Menu, no Insider. Off: no Practice."
+    t = AdjustmentTable(_program(LE116))
+    row = (MSel.KEY, MSel.MENU_VALUES, list(MSel.MENU_NAMES),
+           {"default": MSel.MENU_DEFAULT, "help_text": MSel.MENU_HELP, "onoff": True})
+    settings, w, _c, refused = MS.plan_many(t, [row])
+    assert not refused, refused
+    s = next(s for s in settings if s.key == MSel.KEY)
+    assert (s.low, s.values, s.default, s.kind) == (0, 2, 1, MS.onoff_kind(t)) and s.help == MSel.MENU_HELP
+    desc = t._off(t.table_va + s.id * t.elem)
+    got = {k: struct.unpack("<i", dict(w)[desc + off])[0]
+           for k, off in (("default", OFF_DEFAULT), ("min", OFF_MIN), ("max", OFF_MAX))}
+    assert got == {"default": 1, "min": 0, "max": 1}                  # On to start, Off 0
+

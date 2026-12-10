@@ -847,6 +847,9 @@ class ProjectsMixin:
         data = staged_changes.load(target)
         data, n_slots, _n_files = relink.apply_plan(data, res["found"])
         staged_changes.save(target, data)
+        # PAD-2022: a moved file is still the one the last Write encoded
+        from ..core import source_alias
+        source_alias.remember(res["found"])
         line = relink.summary_line(res, n_slots)
         history_log.record(target, [line])
         self.window.append_log(line, "success")
@@ -887,8 +890,10 @@ class ProjectsMixin:
                 "font changes), so there is nothing to export.\n\n%s" % target)
             return None
         self._export = {"target": target, "plan": None}
-        dest = os.path.join(os.path.dirname(target),
-                            os.path.basename(target.rstrip("\\/")) + " files")
+        # PAD-2022: a project exported before starts at that export's folder,
+        # so exporting again updates it
+        dest = rx.last_export_folder(staged_changes.load(target)) or os.path.join(
+            os.path.dirname(target), os.path.basename(target.rstrip("\\/")) + " files")
         self.set(export=None)
         self._export_refresh(dest)
         return self.get("export")
@@ -920,11 +925,21 @@ class ProjectsMixin:
                 % (files, rx.RECORD_NAME, (", " + ", ".join(rest)) if rest else ""))
         status = ""
         if dest:
-            n_copy = sum(1 for f in res["files"] if f["state"] in ("copy", "rename"))
+            n_copy = sum(1 for f in res["files"] if f["state"] in rx._COPIES)
             status = "%d file(s) to copy (%s)%s." % (
                 n_copy, human_size(res["bytes"]),
                 ", %d already there" % (len(res["files"]) - n_copy)
                 if len(res["files"]) > n_copy else "")
+            if res.get("update"):
+                # PAD-2022: say what exporting into an earlier export does
+                status = ("This folder has an earlier export. Export updates it: "
+                          "it copies only new and changed files and rewrites %s. "
+                          "Clips and sounds the last Write encoded are not encoded "
+                          "again. %s" % (rx.RECORD_NAME, status))
+                if res.get("unused"):
+                    status += ("  %d older file(s) in the folder are not used by "
+                               "the project any more. They are left as they are."
+                               % len(res["unused"]))
         else:
             status = "Pick the folder to export them into."
         if res["gone"]:

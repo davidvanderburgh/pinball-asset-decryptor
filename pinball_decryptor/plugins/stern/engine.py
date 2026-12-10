@@ -37,6 +37,7 @@ from collections import namedtuple
 # output goes wherever the user pointed it, so both routinely pass Windows'
 # 260-character limit — with an error that reads as "file not found" (a tester's
 # build failed until he shortened the path).  _lp() opts each call out of it.
+from ...core.source_alias import origin as _src_origin  # PAD-2022: an exported copy is the file it was copied from
 from ...core.longpath import ext as _lp
 from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
 from ...core import pad_temp
@@ -15979,7 +15980,7 @@ def _coop_intro_wav(assets_dir, log):
         # slot conversion's cache key holds this file's own time - a WAV rewritten between them was asked for under a
         # key never made (emulator build: FileNotFoundError on the conversion)
         out = os.path.join(folder, "coop_intro_%s.wav" % hashlib.md5(
-            ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+            ("%s|%d|%d" % (_src_origin(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
         os.makedirs(folder, exist_ok=True)
         if os.path.isfile(out) and os.path.getsize(out) > 44:
             return out
@@ -16022,7 +16023,7 @@ def _coop_ceremony_wav(assets_dir, log):
     try:
         st = os.stat(src)
         out = os.path.join(folder, "coop_ceremony_%s.wav" % hashlib.md5(
-            ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+            ("%s|%d|%d" % (_src_origin(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
         os.makedirs(folder, exist_ok=True)
         if os.path.isfile(out) and os.path.getsize(out) > 44:
             return out
@@ -16066,7 +16067,7 @@ def _coop_select_wav(assets_dir, log):
     try:
         st = os.stat(src)
         out = os.path.join(folder, "coop_select_%s.wav" % hashlib.md5(
-            ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+            ("%s|%d|%d" % (_src_origin(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
         os.makedirs(folder, exist_ok=True)
         if os.path.isfile(out) and os.path.getsize(out) > 44:
             return out
@@ -16122,7 +16123,7 @@ def _coop_mode_wavs(assets_dir, log):
         try:
             st = os.stat(src)
             name = "coopmm_%s_m%d_%s.wav" % (kind, int(m), hashlib.md5(
-                ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+                ("%s|%d|%d" % (_src_origin(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
             path = os.path.join(folder, name)
             keep.add(name)
             os.makedirs(folder, exist_ok=True)
@@ -16174,7 +16175,7 @@ def _coop_picked_wavs(assets_dir, log):
         try:
             st = os.stat(src)
             name = "coop_pick%d_%s.wav" % (n, hashlib.md5(
-                ("%s|%d|%d" % (os.path.abspath(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
+                ("%s|%d|%d" % (_src_origin(src), st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:12])
             path = os.path.join(folder, name)
             keep.add(name)
             os.makedirs(folder, exist_ok=True)

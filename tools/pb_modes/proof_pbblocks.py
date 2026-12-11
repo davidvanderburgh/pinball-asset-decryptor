@@ -53,11 +53,17 @@ def strip_of(port):
     return st[0] if st else None
 
 
+# the shots that start one of a game's own modes in the emulator, for a game with no skill shot (ABBA's are all
+# multiballs; rounds of these start Super Trouper's, found on the rig)
+STARTERS = {"super_trooper_mb": ["song_scoop", "waterloo_scoop", "super_trouper_target", "sos_hold_target",
+                                 "captive_target"]}
+
+
 def programs(port):
     """(BLK's program, TWO's program, the names they use) for *port*"""
     (a, b, c, d), lamps, _skill = picks(port)
     gm = sorted(port.get("game_mode_addr") or {})
-    played = next((g for g in gm if re.match(r"skill", g)), gm[0] if gm else "")
+    played = next((g for g in gm if re.match(r"skill", g)), next((g for g in gm if g in STARTERS), gm[0] if gm else ""))
     coil = next(k for k in port["coil_ids"] if re.search(r"knock|kick|eject|vuk|popper|flash", k, re.I)) \
         if any(re.search(r"knock|kick|eject|vuk|popper|flash", k, re.I) for k in port["coil_ids"]) else list(port["coil_ids"])[3]
     hold = port["coil_holds"][0]
@@ -183,6 +189,9 @@ def main(label, out, with_media=True):
     ids = port["switch_ids"]
     print("SW_A=%d SW_B=%d SW_C=%d SW_D=%d HOLD=%d" % (ids[nm["A"]], ids[nm["B"]], ids[nm["C"]], ids[nm["D"]],
                                                         port["coil_ids"][nm["hold"]]))
+    starts = STARTERS.get(nm["played"], [])
+    if starts and all(k in ids for k in starts):
+        print("PLAYED='%s'" % " ".join(str(ids[k]) for k in starts))
     print("# %s" % json.dumps(nm))
     return 0
 

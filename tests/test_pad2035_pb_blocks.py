@@ -111,6 +111,15 @@ def test_the_check_says_what_a_pb_game_cannot_do():
     assert B.problems(_prog({"op": "score", "points": {"k": "num", "v": 5}}), names, port) == []
 
 
+@pytest.mark.parametrize("label", ["abba-1.41", "abba-1.45"])
+def test_abba_proof_watches_a_multiball_it_can_start(label, tmp_path, capsys):
+    """ABBA has no skill shot: the played hat watches Super Trouper's multiball, which the proof's shots start"""
+    port = PM.load_port(label)
+    assert P.programs(port)[2]["played"] == "super_trooper_mb"
+    assert P.main(label, str(tmp_path), with_media=False) == 0
+    assert "PLAYED='65 46 70 55 52'" in capsys.readouterr().out
+
+
 def test_a_mode_its_blocks_start_needs_no_start_shot():
     blk, two, _nm = P.programs(PM.load_port("queen-2.1G"))
     assert B.starts_itself(blk) and B.starts_itself(two)

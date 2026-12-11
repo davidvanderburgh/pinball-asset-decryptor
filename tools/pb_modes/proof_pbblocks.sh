@@ -1,10 +1,10 @@
 #!/bin/bash
-# proof_pbblocks.sh <vm dir> <out dir> <upd> SW_A SW_B SW_C SW_D HOLD - PAD-2035's two Blocks modes (proof_pbblocks.py)
+# proof_pbblocks.sh <vm dir> <out dir> <upd> SW_A SW_B SW_C SW_D HOLD [PLAYED] - PAD-2035's two Blocks modes (proof_pbblocks.py)
 # played on an Alien, ABBA or Queen in the emulator (tools/pbio_emu), or a Predator on the FAST one (tools/pb_emu),
 # hidden and muted. Run as root in PAD-Runtime with PAD_SLOT / PAD_LABEL set. Each step shoots the main LCD and dumps
 # the board's state; padvm.log's mode lines are printed at the end.
 set -u
-VMD=$1; OUT=$2; UPD=$3; A=$4; B=$5; C=$6; D=$7; HOLD=$8
+VMD=$1; OUT=$2; UPD=$3; A=$4; B=$5; C=$6; D=$7; HOLD=$8; PLAYED=${9:-}
 case "$(basename "$UPD")" in
     pbpp_*) FAST=1; T=$(cd "$(dirname "$0")/../pb_emu" && pwd); . "$T/pbpath.sh"; R=$PB_RIG ;;
     *) FAST=0; T=$(cd "$(dirname "$0")/../pbio_emu" && pwd); . "$T/pbiopath.sh"; R=$PBIO_RIG ;;
@@ -94,6 +94,17 @@ for _ in $(seq 1 20); do
     ctl drain >/dev/null; sleep 3
 done
 shot 8_ball_end
+if [ -n "$PLAYED" ] && ! grep -q "BLK.*: the game's .* started" "$LOG"; then
+    say "no skill shot here: the shots $PLAYED start one of the game's own modes (the played hat)"
+    for _ in $(seq 1 30); do ctl state | grep -qE "\"shooter\": (1|true)" && break; sleep 1; done
+    ctl plunge >/dev/null; sleep 4
+    for _ in $(seq 1 8); do
+        grep -q "BLK.*: the game's .* started" "$LOG" && break
+        for s in $PLAYED; do tap "$s" 1.2; done
+    done
+    waitlog "BLK.*: the game's .* started" 5
+    shot 9_played; state 9_played
+fi
 echo "--- padvm.log"
 grep "modes:" "$LOG" | tail -120
 cp "$LOG" "$OUT/padvm.log"

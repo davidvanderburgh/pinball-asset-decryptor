@@ -125,7 +125,8 @@ Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST) on 2026-12-11. Each step showed
 lit at a shot then started by it, all seven conditions both ways, words, screen text, counters, award, panel,
 own sound, music and clip, a timer running out, a combo, add and set time, N s left, scoring, the mode ending
 itself, multiball (2 balls in play), the hold coil held 1 s, a game sound, a drain, the ball's end and the
-game's skill shot (the played hat; ABBA's game modes are all multiballs, so it has none to show there). The
+game's skill shot starting (the played hat). ABBA has no skill shot: there the proof's last stage hits both scoops
+and the Super Trouper, SOS and captive targets until the game's own Super Trouper multiball starts, and the hat fires. The
 lamps turned the mode's green and faded to red.
 
 Two bugs the rig found are fixed: the dry walk read the player up before the game's places were set (pinprog

@@ -32,7 +32,7 @@ MENU_VALUES = len(MENU_NAMES)
 #: menu_settings counts a default from 1: 2 is On
 MENU_DEFAULT = 2
 #: the help line on the machine (63 characters at most)
-MENU_HELP = "On: Practice in the Start Menu, no Insider. Off: no Practice."
+MENU_HELP = "On: Practice on. Insider off only in Practice. Off: no Practice"
 #: beside the mode runtime on the card (/usr/local/padmode), read by the runtime
 CFG_NAME = "modeselect.cfg"
 #: the Service menu tab's words for the row
@@ -83,6 +83,48 @@ def ball_line_of(game_elf):
 def fits(port_text):
     """PRACTICE MODE can offer the game's modes on this card: its start menu, or its BALL line."""
     return menu_fits(port_text) or ball_line_fits(port_text)
+
+
+def _word_pairs(edits):
+    """``[(original, replacement)]`` from the project's text edits (``{path: [(original, replacement)]}``): each edited
+    line, and each run of words a line's edit changed ("GODZILLA VS TITANOSAURUS" to "GODZILLA VS DESTOROYAH" also
+    gives TITANOSAURUS to DESTOROYAH). Longest original first."""
+    import difflib
+    import re
+    out = {}
+
+    def keep(o, r):
+        o, r = " ".join(o), " ".join(r)
+        if len(o) >= 3 and r and o.lower() != r.lower() and re.search("[A-Za-z]", o):
+            out.setdefault(o.lower(), r)
+
+    for rows in (edits or {}).values():
+        for o, r in rows or ():
+            ow, rw = str(o or "").split(), str(r or "").split()
+            keep(ow, rw)
+            sm = difflib.SequenceMatcher(None, [w.lower() for w in ow], [w.lower() for w in rw], autojunk=False)
+            for op, i1, i2, j1, j2 in sm.get_opcodes():
+                if op == "replace":
+                    keep(ow[i1:i2], rw[j1:j2])
+    return sorted(out.items(), key=lambda kv: -len(kv[0]))
+
+
+def follow_text(label, edits):
+    """PAD-2004 round 5 (DoomWalrus666: "the mode names in the selection on the start menu do not match the text
+    replacements of my project"): *label* (a port's name for a mode, "Battle vs Titanosaurus") with the project's
+    text edits applied, whole words and case-blind: "Battle vs Destoroyah" once TITANOSAURUS reads DESTOROYAH. A
+    replacement in capitals put in a word that was not keeps the label's own look."""
+    import re
+    pairs = _word_pairs(edits)
+    if not pairs or not label:
+        return label
+    rep = dict(pairs)
+    pat = re.compile(r"(?<![A-Za-z0-9])(%s)(?![A-Za-z0-9])" % "|".join(re.escape(o) for o, _ in pairs), re.I)
+
+    def sub(m):
+        r = rep[" ".join(m.group(1).split()).lower()]
+        return r.title() if r.isupper() and not m.group(1).isupper() else r
+    return pat.sub(sub, label)
 
 
 def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None):

@@ -11174,7 +11174,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
                 if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
                     msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on),
-                                                game_elf=bytes(reader.read_file_bytes(fw_node)))
+                                                game_elf=bytes(reader.read_file_bytes(fw_node)),
+                                                text_edits=text_edits)
                 mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
@@ -13786,8 +13787,8 @@ class _ModeSelectMenu(_MusicModeMenu):
     def done(self):
         self.ok = True
         self.log("Practice mode: PRACTICE MODE is in the operator menu (%s), On by default. On: the start menu can begin "
-                 "any of the game's modes, and scores are not sent to Insider Connected. Off: the start menu has no "
-                 "Practice entry." % self.setting.where, "info")
+                 "any of the game's modes, and a practice game sends nothing to Insider Connected. "
+                 "Off: the start menu has no Practice entry." % self.setting.where, "info")
 
     def fail(self, why):
         if self.why or self.ok:
@@ -14061,10 +14062,11 @@ def _shared_settings_cfg(menu_job, work, log):
     return path
 
 
-def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
+def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None):
     """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
     and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op) and
-    the buttons of the BALL line's pick (read from *game_elf*, the game program)."""
+    the buttons of the BALL line's pick (read from *game_elf*, the game program). The modes' names follow the
+    project's *text_edits* (:func:`.mode_select.follow_text`)."""
     from . import mode_select as _MSel
     from . import game_mode_start as _GMS
     modes = []
@@ -14086,6 +14088,14 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None):
         except OSError:
             text = ""
         modes = _GMS.modes(text)
+        renamed = []
+        for m in modes:                                 # PAD-2004 round 5: the names the project gave them
+            label = _MSel.follow_text(m["label"], text_edits)
+            if label != m["label"]:
+                renamed.append("%s reads %s" % (m["label"], label))
+                m["label"] = label
+        if renamed:
+            menu.log("Practice mode: mode names follow your text: %s." % "; ".join(renamed), "info")
         if modes and game_elf and not _MSel.fits(text):
             ball_line = _MSel.ball_line_of(game_elf)
         if not modes:

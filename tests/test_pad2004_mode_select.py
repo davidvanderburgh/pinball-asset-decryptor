@@ -238,8 +238,9 @@ int main(void)
 {
     char r[8]; unsigned n = 0; const char *name = 0; int ok;
     printf("on %d %d %d\n", msel_on_in(0, 0), msel_on_in(1, 0), msel_on_in(1, 1));
-    printf("ins %d %d %d %d %d\n", msel_insider_in(0, 0, 1), msel_insider_in(1, 0, 1), msel_insider_in(1, 1, 1),
-           msel_insider_in(1, 1, 0), msel_insider_in(1, 0, 0));
+    printf("ins %d %d %d %d %d\n", msel_insider_in(0, 0, 1, 1), msel_insider_in(1, 0, 1, 1),
+           msel_insider_in(1, 1, 1, 1), msel_insider_in(1, 1, 0, 1), msel_insider_in(1, 0, 0, 1));
+    printf("std %d %d %d\n", msel_insider_in(1, 1, 1, 0), msel_insider_in(1, 0, 1, 0), msel_insider_in(0, 1, 1, 0));
     ok = msel_line("rule 12\tBattle vs Ebirah", r, sizeof r, &n, &name);
     printf("line %d %s %u [%s]\n", ok, r, n, name);
     printf("bad %d %d\n", msel_line("rule x\tFoo", r, sizeof r, &n, &name), msel_line("rule 3", r, sizeof r, &n, &name));
@@ -253,9 +254,11 @@ int main(void)
     out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.splitlines()
     assert out[0] == "on 1 0 1"                      # no row: On; a row: its value
     assert out[1] == "ins -1 1 1 0 -1"               # On holds back; Off alone: the game's own; Off with modes: the card's
-    assert out[2] == "line 1 rule 12 [Battle vs Ebirah]"
-    assert out[3] == "bad 0 0"
-    assert out[4] == "step 1 0 3 1 0"                # round the list: PICK A MODE, the modes, back to PICK A MODE
+    # PAD-2004 round 5: a game that is not a practice game is the game's own (alone) or the card's (with modes)
+    assert out[2] == "std 0 -1 -1"
+    assert out[3] == "line 1 rule 12 [Battle vs Ebirah]"
+    assert out[4] == "bad 0 0"
+    assert out[5] == "step 1 0 3 1 0"                # round the list: PICK A MODE, the modes, back to PICK A MODE
 
 
 def test_round_2_help_names_off_and_on_plainly():
@@ -325,9 +328,28 @@ def test_round_4_practice_is_lettered_on_the_frame_the_cursor_arrives():
     arrival frame puts the caption up with the mode's name, before the game draws it."""
     frame = _lift(_rt(), "static void challenge_menu_frame(")
     arrive = frame[frame.index("frame_moving = arriving && "):]
-    arrive = arrive[:arrive.index("else if (msg > 0) pm_message_restore")]
+    rest = arrive[arrive.index("        else {\n            if (msg > 0) pm_message_restore"):]
+    arrive = arrive[:arrive.index("        else {\n            if (msg > 0) pm_message_restore")]
     assert "if (frame_moving)\n            frame_caption(cmsg, " in arrive
     assert arrive.index("frame_caption(cmsg, ") < arrive.index("pm_message_set((unsigned)msg")
+    # round 5 (DoomWalrus666 photo: King of the Monsters under a PRACTICE heading): an arrival made ready that did not
+    # happen puts the game's own heading back with its name
+    assert "if (frame_caption_msg) frame_caption(cmsg, 0, 1, 0);" in rest[:rest.index("}")]
+
+
+def test_round_5_mode_names_follow_the_projects_text():
+    """DoomWalrus666: "the mode names in the selection on the start menu do not match the text replacements of my
+    project" (Battle vs Titanosaurus where his card reads DESTOROYAH)."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    edits = {"game": [("GODZILLA VS TITANOSAURUS", "GODZILLA VS DESTOROYAH")], "hud.radium": [("MECHAGODZILLA", "KIRYU")]}
+    assert MSel.follow_text("Battle vs Titanosaurus", edits) == "Battle vs Destoroyah"   # a word the line's edit changed
+    assert MSel.follow_text("Battle vs Mechagodzilla", edits) == "Battle vs Kiryu"
+    assert MSel.follow_text("Battle vs Mechagodzilla", {"g": [("MECHA", "X")]}) == "Battle vs Mechagodzilla"  # words only
+    assert MSel.follow_text("Monster Zero", edits) == "Monster Zero"
+    assert MSel.follow_text("Battle vs Ebirah", {}) == "Battle vs Ebirah"
+    assert MSel.follow_text("Battle vs Ebirah", {"g": [("EBIRAH", "EBIRAH")]}) == "Battle vs Ebirah"
+    eng = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "plugins", "stern", "engine.py"), encoding="utf-8").read()
+    assert "text_edits=text_edits)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
 
 
 def test_round_4_the_row_is_off_and_on_stored_0_and_1():
@@ -338,7 +360,7 @@ def test_round_4_the_row_is_off_and_on_stored_0_and_1():
     from pinball_decryptor.plugins.stern import mode_select as MSel
     from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, OFF_DEFAULT, OFF_MAX, OFF_MIN
     from tests.test_boot_flip_row import LE116, _program
-    assert MSel.MENU_HELP == "On: Practice in the Start Menu, no Insider. Off: no Practice."
+    assert MSel.MENU_HELP == "On: Practice on. Insider off only in Practice. Off: no Practice"
     t = AdjustmentTable(_program(LE116))
     row = (MSel.KEY, MSel.MENU_VALUES, list(MSel.MENU_NAMES),
            {"default": MSel.MENU_DEFAULT, "help_text": MSel.MENU_HELP, "onoff": True})

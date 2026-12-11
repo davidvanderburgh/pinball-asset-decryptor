@@ -18712,8 +18712,13 @@ static void challenge_menu_frame(pm_reg *r)
         /* PAD-1715 (David: on "VIDEO MODES" Action started King of the Monsters): an arrival made ready above that
          * did not happen (the press went elsewhere) left the mode's name on the shared message, so the game's own
          * challenge entry read VIDEO MODES and Action there started the game's challenge. Off our entry, with no
-         * arrival this frame, the game's own words go back (a no-op when they are there already) */
-        else if (msg > 0) pm_message_restore((unsigned)msg);
+         * arrival this frame, the game's own words go back (a no-op when they are there already). PAD-2004 round 5
+         * (DoomWalrus666: "sometimes the King of the Monsters challenge heading says Practice instead of Challenge"):
+         * the caption the arrival lettered PRACTICE too */
+        else {
+            if (msg > 0) pm_message_restore((unsigned)msg);
+            if (frame_caption_msg) frame_caption(cmsg, 0, 1, 0);
+        }
     }
     frame_on = on;
     frame_ours_g = ours_at;                               /* PAD-1715: challenge_frame_keeps */
@@ -32611,6 +32616,7 @@ static int coop_game_now(void)
 /* PAD-1443: the gate holds back now - a card with modes always; a co-op card with the row while it is not Off; a co-op
  * card without it while this game is one of ours (a teammate joining mid-game holds the rest of it back) */
 static int msel_insider(void);           /* PAD-2004 (below): -1 not MODE SELECT's say, else 1 hold / 0 not */
+static void msel_session_start(void);    /* PAD-2004 round 5 (below): a game's session begins */
 static int insider_holding_now(void)
 {
     int ms = msel_insider();
@@ -32630,6 +32636,7 @@ static void on_agent_header(pm_reg *r)
     const char *s = (const char *)(unsigned long)r[1];
     if (s && s[0] == '/') str_copy(insider_endpoint, sizeof insider_endpoint, s, INSIDER_ENDPOINT_MAX - 1);
     else insider_endpoint[0] = 0;
+    if (str_starts(insider_endpoint, INSIDER_SESSION_START)) msel_session_start();   /* PAD-2004 round 5 */
     if (insider_per_game && str_starts(insider_endpoint, INSIDER_SESSION_START)) {   /* PAD-1443: a game begins */
         insider_game_held = coop_game_now();
         say("insider: a game's session begins - %s", insider_game_held
@@ -39206,18 +39213,38 @@ static int msel_shows(void)
     return msel.armed && msel_on_in(msel.at != 0, msel.at ? *(volatile const unsigned *)(unsigned long)msel.at : 0u);
 }
 
-/* the Insider gate's say (tests lift it verbatim): -1 none (not armed, or Off on a card with modes - the card's own
- * gate decides), 1 hold back (On), 0 the game's own (Off on a card of MODE SELECT alone) */
-static int msel_insider_in(int armed, int only, int on)
+/* the Insider gate's say (tests lift it verbatim): -1 none (not armed, or not a practice game on a card with modes -
+ * the card's own gate decides), 1 hold back (On, and this game is a practice game), 0 the game's own (any other game
+ * on a card of PRACTICE MODE alone). PAD-2004 round 5 (DoomWalrus666: "users could misunderstand and think that
+ * Practice On disables Insider Connected on all of their game modes"): only a practice game stays off it */
+static int msel_insider_in(int armed, int only, int on, int practice)
 {
     if (!armed) return -1;
-    if (on) return 1;
+    if (on && practice) return 1;
     return only ? 0 : -1;
+}
+
+static int msel_game_held;               /* this game began as a practice game, or became one */
+/* a practice game now, or its Start coming (the start menu's cursor on one of the game's own modes) */
+static int msel_practice_now(void)
+{
+    return prc_on() || (!pm_in_game() && own_pending >= 0 && own_challenge[own_pending].stock);
+}
+
+static void msel_session_start(void)
+{
+    msel_game_held = msel.armed && msel_practice_now();
+    if (msel.armed) say("practice mode: a game's session begins - %s", msel_game_held
+        ? "a practice game: it stays off Insider Connected" : "not a practice game: Insider Connected as ever");
 }
 
 static int msel_insider(void)
 {
-    return msel_insider_in(msel.armed, msel.only, msel_shows());
+    if (!msel_game_held && prc_on()) {
+        msel_game_held = 1;
+        say("practice mode: this game became a practice game - the rest of it stays off Insider Connected");
+    }
+    return msel_insider_in(msel.armed, msel.only, msel_shows(), msel_game_held || msel_practice_now());
 }
 
 static int msel_take(unsigned slot)              /* never called: a stock pick goes to msel_picked */
@@ -39811,6 +39838,7 @@ static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
 static int msel_shows(void) { return 0; }
 static void msel_picked(int k) { (void)k; }
 static int msel_insider(void) { return -1; }
+static void msel_session_start(void) {}
 static void msel_arm(void) {}
 static int msel_wanted(void) { return 0; }
 static int prc_on(void) { return 0; }

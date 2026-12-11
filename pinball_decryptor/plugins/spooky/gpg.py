@@ -20,7 +20,7 @@ import struct
 import subprocess
 import tempfile
 
-from ...core.prereqs import find_host_gpg as _find_gpg
+from ...core.host_gpg import find_host_gpg as _find_gpg
 from .games import GPG_PASSPHRASES
 
 

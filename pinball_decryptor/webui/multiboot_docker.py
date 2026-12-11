@@ -218,7 +218,9 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   # plugin's own detection and GPG layers (PAD-980)
                   "pinball_decryptor/plugins/spooky/formats.py",
                   "pinball_decryptor/plugins/spooky/games.py",
-                  "pinball_decryptor/plugins/spooky/gpg.py")
+                  "pinball_decryptor/plugins/spooky/gpg.py",
+                  # gpg.py looks gpg up with this stdlib-only finder (PAD-2033)
+                  "pinball_decryptor/core/host_gpg.py")
 
 #: Copied without these - build scratch that is large, useless in the
 #: container, and in __pycache__'s case actively wrong (host .pyc files).

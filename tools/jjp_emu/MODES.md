@@ -128,6 +128,7 @@ lamp_blink = 4
 | `music` | none | a music file of the mode's own (`.ogg`, `.wav`...), or one of the game's own sounds (`se_*`, PAD-1948: music the game loads and never plays, as Godfather's `se_BG_WizardMode_KissTheRing`): the game's music while the mode runs, the game's own music back after. It plays from the start to the very end: through the mode's own multiball (only another of the game's modes or multiballs, as `game_modes` says, takes it away), the end the code asks for, and a total screen `jm_linger` keeps up (PAD-1971) |
 | `game_sounds` | all | which of the game's own sounds are heard while the mode runs (PAD-1971): `all`, `none`, or the channels heard of `fx`, `speech`, `fanfare`. The others are refused when the game plays them, and those already playing fade out (0.3 s) as the mode starts. The mode's own sounds and music always play, and the game's music is `music`'s. Its code changes it with `jm_game_sounds` |
 | `music_duck` | game | How far the music dips while a callout or fanfare plays (PAD-1982). `game`: the game's own dip (on Godfather every fanfare and narrator line drops the music to 15% for the whole line, so it pumps). `light`: a small dip, about 3 dB. `none`: the music stays level. A number 0-100 is the share of the music kept at the game's deepest dip. Its code changes it with `jm_music_duck`. The log says, at each mode's end, how long and how deep the music was dipped |
+| `music_files` | none | music files of the mode folder its code switches to with `jm_music("boss.wav")` (PAD-2040), space separated, as `sound_files` |
 | `sound_files` | none | sound files of the mode folder its code plays (PAD-1948), space separated, up to 48: `jm_sound("hit.wav")` plays one, on `sound_channel` as the other files of the mode's own |
 | `picture` | none | a picture of the mode's own (`.png`, `.jpg`), drawn while the mode runs |
 | `picture_at` | 0 0 100 100 | where: `x y w h` in percent of the screen; the picture keeps its shape, centred in that box |
@@ -771,6 +772,9 @@ JM_REGISTER({ .api = JM_API, .start = start, .shot = shot, .scored = scored });
 | `end(why)` | it is over: `time`, `completion`, `its code`, `ball end`... |
 | `idle(sw)` | any switch in a game while it is NOT running: `jm_start()` starts it (no start rule needed) |
 | `game_mode(name, cls, started)` | API 2 (PAD-1512): one of the game's modes or multiballs started (1) or ended (0) in a game, whether it runs or not; `jm_start()` starts it |
+| `always()` | API 14 (PAD-2040): about ten times a second while a ball is in play, whether it runs or not (timers kept with `jm_now()`) |
+| `ball(what)` | API 14: `"game"` a new game is on, `"drain"` a ball drained (the last one too), `"end"` the player's ball is over (before it ends the mode); whether it runs or not |
+| `button(which)` | API 14: `"left"`, `"right"` or `"action"` pressed, while it runs and has taken the buttons with `jm_buttons(1)` |
 
 Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_set_seconds`, `jm_add_seconds`, `jm_ms`, `jm_end`, `jm_start`, `jm_running`,
@@ -778,12 +782,23 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_balls()` (API 10, PAD-2010: the balls in play now, 0 outside a game; e.g. pay a shot 1.1x a ball over one),
 `jm_score_weapon(points)` and `jm_weapon_mult()` (API 11, PAD-2012: see Godfather's weapon below),
 `jm_setting("key")` (API 12, PAD-2019: one of the mode's rows in the operator menu, "Operator settings" above),
+`jm_now()`, `jm_can_start()`, `jm_flippers(0|1)` (dead flippers while it runs, as a tilt makes them),
+`jm_buttons(0|1)` (the flipper and Action buttons come to `button()`; the game gets no Action) and
+`jm_music("boss.wav")` (one of its `music_files` as the music from now on; `""` its own again) (API 14, PAD-2040),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
+
+**The Blocks catalogue (PAD-2040).** The Blocks editor offers a JJP mode what Spike 2's offers and a JJP
+game can do: timers and menus (with their own panels), combos of switches, When any switch is hit, When the
+ball ends, When a ball drains, When its video mode is over, a lit mode (Light the mode at a switch), the
+flippers off and on, every ball held, words, HUD lines, counters and awards on the stage, light shows along a
+row of numbered lamps (`jm_strip_fx`), its own sounds, music and clips, the game's sounds off and on, and the
+music dip. Each compiles to the calls above (`plugins/jjp/block_modes.py`); a program using none of them
+compiles to the same C++ as before.
 
 **Light shows (API 7, PAD-1973).** The runtime puts a mode's lamps about 125
 times a second, so fades and effects run smoothly without the code doing

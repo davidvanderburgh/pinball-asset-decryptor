@@ -396,7 +396,7 @@ KEYS = collections.OrderedDict([
     # PAD-1508: Spike 2's rules, carried over (MODES.md "Spike 2's rules")
     ("shot_points", "shot_points"), ("points_ladder", ("fixed", "rising")), ("end_shots", "switches"),
     ("penalty", "penalty"), ("start_max", "int"), ("cooldown", "int"), ("start_also", "start_also"),
-    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_files", "sound_files"), ("sound_shot_every", "int"),
+    ("start_needs", "needs"), ("sound_at", "sound_at"), ("sound_files", "sound_files"), ("music_files", "sound_files"), ("sound_shot_every", "int"),
     ("lamp_pattern", ("solid", "blink", "pulse", "chase")),
     # PAD-1508 run 2: a mode in a game mode's place; a mode inside another (Spooky only)
     ("in_place_of", "in_place"), ("inside", "no_inside"),
@@ -1029,9 +1029,10 @@ def check_modes(mode_dir, port=None):
             if v and (k in ("music", "picture", "video", "progress_picture") or is_sound_file(v)) and media_kind(v) \
                     and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
                 problems.append("%s: %s = %s, but there is no %s in the mode folder" % (fn, k, v, v))
-        for v in (m.get("sound_files") or "").replace(",", " ").split():
-            if is_sound_file(v) and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
-                problems.append("%s: sound_files names %s, but there is no %s in the mode folder" % (fn, v, v))
+        for key in ("sound_files", "music_files"):     # PAD-2040: music_files, its code's other music (jm_music)
+            for v in (m.get(key) or "").replace(",", " ").split():
+                if is_sound_file(v) and "/" not in v and not os.path.isfile(os.path.join(mode_dir, v)):
+                    problems.append("%s: %s names %s, but there is no %s in the mode folder" % (fn, key, v, v))
         code = m.get("code", "")
         if code and CODE_NAME.match(code):
             problems.extend(code_problems(mode_dir, fn, code, port, shot_switches))
@@ -1133,7 +1134,8 @@ def code_starts_itself(mode_dir, code):
     """A mode whose C++ registers idle() or game_mode() (PAD-1512) starts itself (jm_start), so needs
     no start rule. With no source here (a built .so alone), it is taken at its word."""
     src = code_source(mode_dir, code)
-    return src is None or re.search(r"\.(idle|game_mode)\s*=", src) is not None
+    return src is None or re.search(r"\.(idle|game_mode)\s*=", src) is not None or (   # PAD-2040: or always()/ball() that start it
+        re.search(r"\.(always|ball)\s*=", src) is not None and "jm_start(" in src)
 
 
 def code_names(src):

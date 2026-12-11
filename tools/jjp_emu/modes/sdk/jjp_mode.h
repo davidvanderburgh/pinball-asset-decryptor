@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 13       /* 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 14       /* 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -65,6 +65,13 @@ struct jm_mode {
      *   JM_REGISTER({ .api = JM_API, .start = start, .settings = rows });
      * The operator's choice is kept on the machine; jm_setting reads it. */
     const char *const *settings;
+    /* API 14 (PAD-2040): the Blocks editor's whole catalogue.  A library built for 13 or less has none of these. */
+    void (*always)(void);                 /* ten times a second (as the frames allow) while a ball is in play, whether
+                                             this mode runs or not: timers, combos, a lit start's lamp */
+    void (*ball)(const char *what);       /* "game": a new game is on; "drain": a ball drained (the last one too);
+                                             "end": the ball is over (before it ends the mode); whether it runs or not */
+    void (*button)(const char *which);    /* while it holds the buttons (jm_buttons): "left", "right" (a flipper
+                                             button pressed) or "action" (the Action button: the game never sees it) */
 };
 
 /* -- points and time -------------------------------------------------------- */
@@ -126,6 +133,16 @@ void jm_strip_off(int strip);           /* its lamps back to the game */
 int jm_player(void);                    /* the player up, 1-8 (0: no game) */
 int jm_played(const char *name);        /* the player up has played that game mode or multiball (global or class) this game */
 int jm_all_played(void);                /* how many of this mode's start_all modes the player up has played toward its next start */
+/* -- API 14 (PAD-2040) ------------------------------------------------------- */
+long jm_now(void);                      /* a clock in ms that runs all game, running or not (timers in always()) */
+int jm_can_start(void);                 /* 1: a start now would start it (a game is on, it is not running, nothing in its way) */
+int jm_flippers(int on);                /* 0: the flippers go dead while it runs (as a tilt makes them); 1: back.  Its end
+                                           puts them back.  0 = this game cannot (no jjpe_flippers_active) */
+int jm_buttons(int take);               /* 1: while it runs, the flipper buttons and the Action button are its own: each press
+                                           comes to button(), and the game sees no Action (no launch) - a menu.  The flippers
+                                           still flip.  0: the game's again; its end gives them back.  0 = no buttons to read */
+int jm_music(const char *file);         /* its music from now on: one of its music_files ("boss.wav"), "" = its own music
+                                           again.  0 = not one of its music_files, or the game's music is not ours here */
 /* -- the music under callouts (API 8, PAD-1982) ------------------------------- */
 int jm_music_duck(int keep_pct);        /* how much of the music a callout keeps from now on: 0 = the game's own dip
                                            (Godfather drops it to 15% for every fanfare and line), 70 = a light dip,

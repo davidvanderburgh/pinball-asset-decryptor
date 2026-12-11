@@ -71,7 +71,7 @@ FORM_GROUPS = (
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),     # PAD-1353
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "start_also", "start_max",
-                            "cooldown", "start_needs", "sound_at", "sound_files", "sound_shot_every", "lamp_pattern",
+                            "cooldown", "start_needs", "sound_at", "sound_files", "music_files", "sound_shot_every", "lamp_pattern",
                             "in_place_of")),
     # PAD-1512: a wizard mode (every one of the game's modes played) and a game type picked in attract
     ("Wizard mode and game type", ("start_all", "start_all_count", "progress", "progress_picture", "progress_at", "progress_seconds",
@@ -174,7 +174,7 @@ LABELS = {
     "end_shots": "Shots that end it", "penalty": "Shots that take points (one a line: switches points)",
     "start_also": "Also needed to start (one a line: switches [hits])", "start_max": "Starts at most, a game",
     "cooldown": "Seconds before it can start again", "start_needs": "Only after my mode (name [ball|game])",
-    "sound_at": "Sounds at seconds left (one a line: seconds sound)", "sound_files": "Sound files its code plays (files of ours)", "sound_shot_every": "Shot sound every Nth shot",
+    "sound_at": "Sounds at seconds left (one a line: seconds sound)", "sound_files": "Sound files its code plays (files of ours)", "music_files": "Music its code can switch to (files of ours)", "sound_shot_every": "Shot sound every Nth shot",
     "lamp_pattern": "Lamp pattern",
     "in_place_of": "Starts in place of the game's mode", "inside": "Runs inside my mode (name)",
     # PAD-1512
@@ -515,6 +515,16 @@ def save_blocks(label, fn, program):
     code = code_of(label, fn)
     BM.save(code_path(label, fn, BM.SUFFIX), program)
     v = read_mode(label, fn)
+    sounds, beds = BM.media_used(program)          # PAD-2040: the runtime makes only the files its .mode names
+    more = {}
+    for key, files in (("sound_files", sounds), ("music_files", beds)):
+        have = (v.get(key) or "").replace(",", " ").split()
+        add = [f for f in files if f not in have]
+        if add:
+            more[key] = " ".join(have + add)
+    if more:
+        v.update(more)
+        write_mode(label, fn, v)
     with open(code_path(label, fn) + ".tmp", "w", encoding="utf-8", newline="\n") as f:
         f.write(BM.to_cpp(program, v.get("name") or fn[:-5], code))
     os.replace(code_path(label, fn) + ".tmp", code_path(label, fn))
@@ -530,9 +540,30 @@ def blocks_to_cpp(label, fn):
 def blocks_names(port, folder):
     """What the Blocks editor offers for this title: its switches, lamps, sounds and coils, and
     the game's own modes and multiballs (PAD-1512)."""
-    return {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": names_for(port, "lamps"),
+    lamps = names_for(port, "lamps")
+    return {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
-            "played": names_for(port, "played")}
+            "played": names_for(port, "played"),
+            # PAD-2040: its own files (Play a sound / clip / music blocks) and the lamp rows a light show runs on
+            "own_sounds": media_files(folder, "sound_file"),
+            "own_clips": media_files(folder, "video_file") + media_files(folder, "picture_file"),
+            "strips": lamp_strips(lamps)}
+
+
+def lamp_strips(lamps):
+    """PAD-2040: the rows of numbered lamps a light show can run along ("lp_l_rail_01".."lp_l_rail_62" is one):
+    [{"lamps": "lp_l_rail_%02d", "first": 1, "last": 62, "label": "lp_l_rail_ (1-62)"}], three lamps or more."""
+    rows = {}
+    for n in lamps or ():
+        m = re.match(r"^(.*?[^0-9])([0-9]+)$", str(n))
+        if m:
+            rows.setdefault((m.group(1), len(m.group(2))), []).append(int(m.group(2)))
+    out = []
+    for (pre, width), nums in sorted(rows.items()):
+        if len(nums) >= 3:
+            out.append({"lamps": "%s%%0%dd" % (pre.replace("%", ""), width), "first": min(nums), "last": max(nums),
+                        "label": "%s (%d-%d)" % (pre, min(nums), max(nums))})
+    return out
 
 
 def code_stale(label):

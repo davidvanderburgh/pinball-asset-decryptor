@@ -17,7 +17,7 @@
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
          call, mediaUrl } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { useModeProgram, useEd, Palette, Variables, Script, ProgramBar } from "./modes_blocks.js";
+import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LayoutEditor } from "./modes_layout.js";
 
@@ -583,6 +583,8 @@ function JjpBlocks({ j }) {
       <${Palette} ed=${ed} />
       <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
         <${Variables} prog=${pg.prog} ed=${ed} />
+        <${Timers} prog=${pg.prog} ed=${ed} />
+        <${Menus} prog=${pg.prog} ed=${ed} />
         ${(b.problems || []).map((t) => html`<${Note} kind="warn" key=${t}>${t}<//>`)}
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}

@@ -23,6 +23,8 @@
   "lamp_set": "3b01f",
   "leff_colors": "190be0",
   "leff_modes": "18fe20",
+  "leff_start": "3b8a4",
+  "leff_stop": "3b729",
   "live_balls": "191e05",
   "music_off": "82d51",
   "music_on": "82d70",
@@ -2438,5 +2440,835 @@
    "d5980"
   ]
  },
- "keys_not_here": []
+ "keys_not_here": [],
+ "lamp_xy": {
+  "AMM_O": [
+   191,
+   300
+  ],
+  "AM_M_O": [
+   175,
+   300
+  ],
+  "APRON_LIGHT_LEFT_1": [
+   54,
+   396
+  ],
+  "APRON_LIGHT_LEFT_10": [
+   73,
+   396
+  ],
+  "APRON_LIGHT_LEFT_2": [
+   54,
+   396
+  ],
+  "APRON_LIGHT_LEFT_3": [
+   58,
+   396
+  ],
+  "APRON_LIGHT_LEFT_4": [
+   58,
+   396
+  ],
+  "APRON_LIGHT_LEFT_5": [
+   63,
+   396
+  ],
+  "APRON_LIGHT_LEFT_6": [
+   63,
+   396
+  ],
+  "APRON_LIGHT_LEFT_7": [
+   68,
+   396
+  ],
+  "APRON_LIGHT_LEFT_8": [
+   68,
+   396
+  ],
+  "APRON_LIGHT_LEFT_9": [
+   73,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_1": [
+   149,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_10": [
+   168,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_2": [
+   149,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_3": [
+   154,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_4": [
+   154,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_5": [
+   159,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_6": [
+   159,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_7": [
+   164,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_8": [
+   164,
+   396
+  ],
+  "APRON_LIGHT_RIGHT_9": [
+   168,
+   396
+  ],
+  "A_MMO": [
+   38,
+   300
+  ],
+  "A_M_MO": [
+   55,
+   300
+  ],
+  "BALL_SAVE_LEFT": [
+   37,
+   348
+  ],
+  "BALL_SAVE_RIGHT": [
+   193,
+   348
+  ],
+  "BIG_JUNGLE_ENCOUNTER_1": [
+   118,
+   226
+  ],
+  "BIG_JUNGLE_ENCOUNTER_2": [
+   144,
+   202
+  ],
+  "BIG_JUNGLE_ENCOUNTER_3": [
+   144,
+   172
+  ],
+  "BLAIN": [
+   50,
+   200
+  ],
+  "BLEED_AGAIN": [
+   116,
+   384
+  ],
+  "BUMPER_LEFT_1": [
+   26,
+   207
+  ],
+  "BUMPER_LEFT_2": [
+   26,
+   207
+  ],
+  "BUMPER_LEFT_3": [
+   26,
+   207
+  ],
+  "BUMPER_LEFT_4": [
+   26,
+   207
+  ],
+  "BUMPER_LEFT_5": [
+   26,
+   207
+  ],
+  "BUMPER_RIGHT_1": [
+   69,
+   182
+  ],
+  "BUMPER_RIGHT_2": [
+   69,
+   182
+  ],
+  "BUMPER_RIGHT_3": [
+   69,
+   182
+  ],
+  "BUMPER_RIGHT_4": [
+   69,
+   182
+  ],
+  "BUMPER_RIGHT_5": [
+   69,
+   182
+  ],
+  "CAMP_ATTACK_MB": [
+   102,
+   304
+  ],
+  "CAMP_FLASHER_1": [
+   13,
+   185
+  ],
+  "CAMP_SPOTLIGHT_BACK": [
+   23,
+   143
+  ],
+  "CHANGE_WEAPON": [
+   54,
+   212
+  ],
+  "COLLECT": [
+   87,
+   249
+  ],
+  "DILLON": [
+   98,
+   128
+  ],
+  "EL_CAZADOR_TROFEO": [
+   116,
+   346
+  ],
+  "EXTRA_BALL_LAMP": [
+   149,
+   125
+  ],
+  "FIRST_AID_ARROW_LEFT": [
+   41,
+   249
+  ],
+  "FIRST_AID_ARROW_RIGHT": [
+   50,
+   245
+  ],
+  "FIRST_AID_KIT_LEFT": [
+   34,
+   236
+  ],
+  "FIRST_AID_KIT_RIGHT": [
+   44,
+   232
+  ],
+  "FLASHER_TOP_LEFT_CORNER": [
+   14,
+   27
+  ],
+  "FLASHER_TOP_RIGHT_CORNER": [
+   210,
+   24
+  ],
+  "GET_TO_THE_CHOPPA_MB": [
+   128,
+   303
+  ],
+  "GI_LEFT_LANE_1": [
+   54,
+   350
+  ],
+  "GI_LEFT_LANE_2": [
+   72,
+   364
+  ],
+  "GI_LEFT_ORBIT_1": [
+   49,
+   139
+  ],
+  "GI_LEFT_ORBIT_2": [
+   41,
+   134
+  ],
+  "GI_LEFT_SIDE_1": [
+   26,
+   271
+  ],
+  "GI_LEFT_SIDE_2": [
+   23,
+   254
+  ],
+  "GI_LEFT_SIDE_3": [
+   15,
+   250
+  ],
+  "GI_LEFT_SIDE_4": [
+   21,
+   242
+  ],
+  "GI_LEFT_SIDE_5": [
+   12,
+   234
+  ],
+  "GI_LEFT_SIDE_TOP_1": [
+   13,
+   128
+  ],
+  "GI_LEFT_SIDE_TOP_2": [
+   16,
+   27
+  ],
+  "GI_LEFT_SIDE_TOP_3": [
+   34,
+   60
+  ],
+  "GI_LEFT_SIDE_TOP_4": [
+   45,
+   47
+  ],
+  "GI_LEFT_SIDE_TOP_5": [
+   63,
+   45
+  ],
+  "GI_LEFT_SIDE_TOP_6": [
+   96,
+   38
+  ],
+  "GI_LEFT_SLING_1": [
+   76,
+   340
+  ],
+  "GI_LEFT_SLING_2": [
+   64,
+   327
+  ],
+  "GI_LEFT_SLING_3": [
+   66,
+   310
+  ],
+  "GI_RIGHT_LANE_1": [
+   176,
+   350
+  ],
+  "GI_RIGHT_LANE_2": [
+   158,
+   363
+  ],
+  "GI_RIGHT_ORBIT_1": [
+   211,
+   135
+  ],
+  "GI_RIGHT_ORBIT_2": [
+   209,
+   149
+  ],
+  "GI_RIGHT_SIDE_1": [
+   213,
+   230
+  ],
+  "GI_RIGHT_SIDE_2": [
+   213,
+   216
+  ],
+  "GI_RIGHT_SLING_1": [
+   156,
+   341
+  ],
+  "GI_RIGHT_SLING_2": [
+   167,
+   328
+  ],
+  "GI_RIGHT_SLING_3": [
+   166,
+   311
+  ],
+  "GREEN_BERETS": [
+   103,
+   330
+  ],
+  "GUN_DROP_TARGET_BOTTOM": [
+   100,
+   194
+  ],
+  "GUN_DROP_TARGET_MIDDLE": [
+   102,
+   183
+  ],
+  "GUN_DROP_TARGET_TOP": [
+   104,
+   172
+  ],
+  "HAWKINS": [
+   178,
+   226
+  ],
+  "HELICOPTER_LOCK": [
+   163,
+   152
+  ],
+  "HOSTAGE": [
+   193,
+   134
+  ],
+  "HUNTER_AND_PREY": [
+   140,
+   316
+  ],
+  "ITEM_BADGE": [
+   131,
+   287
+  ],
+  "ITEM_BINOCULARS": [
+   88,
+   295
+  ],
+  "ITEM_KNIFE": [
+   100,
+   286
+  ],
+  "ITEM_MAP": [
+   115,
+   284
+  ],
+  "ITEM_TORCH": [
+   143,
+   294
+  ],
+  "JUNGLE_BLAST_MB": [
+   115,
+   300
+  ],
+  "JUNGLE_ENCOUNTER": [
+   145,
+   134
+  ],
+  "JUNGLE_ENCOUNTER_1": [
+   129,
+   253
+  ],
+  "JUNGLE_ENCOUNTER_10": [
+   130,
+   176
+  ],
+  "JUNGLE_ENCOUNTER_2": [
+   114,
+   244
+  ],
+  "JUNGLE_ENCOUNTER_3": [
+   127,
+   237
+  ],
+  "JUNGLE_ENCOUNTER_4": [
+   113,
+   207
+  ],
+  "JUNGLE_ENCOUNTER_5": [
+   126,
+   213
+  ],
+  "JUNGLE_ENCOUNTER_6": [
+   139,
+   218
+  ],
+  "JUNGLE_ENCOUNTER_7": [
+   129,
+   198
+  ],
+  "JUNGLE_ENCOUNTER_8": [
+   121,
+   187
+  ],
+  "JUNGLE_ENCOUNTER_9": [
+   138,
+   187
+  ],
+  "LAUNCH": [
+   288,
+   564
+  ],
+  "LAUNCH_LANE_ARROW_1": [
+   209,
+   345
+  ],
+  "LAUNCH_LANE_ARROW_2": [
+   209,
+   328
+  ],
+  "LAUNCH_LANE_ARROW_3": [
+   209,
+   311
+  ],
+  "LAUNCH_LANE_ARROW_4": [
+   209,
+   293
+  ],
+  "LAUNCH_LANE_FLASHER": [
+   210,
+   271
+  ],
+  "LEFT_CRYPT_ARROW_1": [
+   69,
+   77
+  ],
+  "LEFT_LOCK": [
+   70,
+   140
+  ],
+  "MAC": [
+   84,
+   239
+  ],
+  "MINIGUN_FLASHER_1": [
+   18,
+   315
+  ],
+  "MINIGUN_FLASHER_2": [
+   18,
+   297
+  ],
+  "MINIGUN_FLASHER_3": [
+   18,
+   269
+  ],
+  "MODE_ARROW_JUNGLE": [
+   153,
+   112
+  ],
+  "MODE_ARROW_LEFT_ORBIT": [
+   49,
+   124
+  ],
+  "MODE_ARROW_LEFT_RAMP": [
+   84,
+   120
+  ],
+  "MODE_ARROW_LEFT_REVERSO": [
+   45,
+   185
+  ],
+  "MODE_ARROW_RIGHT_ORBIT": [
+   199,
+   119
+  ],
+  "MODE_ARROW_RIGHT_RAMP": [
+   170,
+   130
+  ],
+  "MODE_ARROW_RIGHT_REVERSO": [
+   187,
+   213
+  ],
+  "PONCHO": [
+   62,
+   135
+  ],
+  "PREDATOR_INSERT_1": [
+   113,
+   119
+  ],
+  "PREDATOR_INSERT_2": [
+   115,
+   117
+  ],
+  "PREDATOR_INSERT_3": [
+   116,
+   115
+  ],
+  "PREDATOR_INSERT_4": [
+   115,
+   113
+  ],
+  "PREDATOR_INSERT_5": [
+   113,
+   110
+  ],
+  "PREDATOR_INSERT_6": [
+   111,
+   112
+  ],
+  "PREDATOR_INSERT_7": [
+   106,
+   116
+  ],
+  "PREDATOR_INSERT_8": [
+   108,
+   114
+  ],
+  "PREDATOR_INSERT_9": [
+   110,
+   119
+  ],
+  "PREDATOR_SIGHT_LEFT_1": [
+   79,
+   86
+  ],
+  "PREDATOR_SIGHT_LEFT_2": [
+   87,
+   88
+  ],
+  "PREDATOR_SIGHT_LEFT_3": [
+   82,
+   93
+  ],
+  "PREDATOR_SIGHT_RIGHT_1": [
+   134,
+   91
+  ],
+  "PREDATOR_SIGHT_RIGHT_2": [
+   140,
+   86
+  ],
+  "PREDATOR_SIGHT_RIGHT_3": [
+   141,
+   94
+  ],
+  "RIGHT_CRYPT_ARROW_1": [
+   144,
+   73
+  ],
+  "RIGHT_LOCK": [
+   189,
+   144
+  ],
+  "RIGHT_REVERSO_SPECIAL": [
+   172,
+   236
+  ],
+  "RIGHT_STANDUP_TARGET": [
+   189,
+   225
+  ],
+  "SCORPION_TAIL_1": [
+   110,
+   143
+  ],
+  "SCORPION_TAIL_2": [
+   107,
+   134
+  ],
+  "SCORPION_TAIL_3": [
+   116,
+   132
+  ],
+  "SECRET": [
+   78,
+   224
+  ],
+  "SECRET_TARGET_LIGHT": [
+   56,
+   157
+  ],
+  "SETTING_TRAPS": [
+   116,
+   316
+  ],
+  "SPARE_2": [
+   149,
+   576
+  ],
+  "SPOTLIGHT_LEFT": [
+   22,
+   139
+  ],
+  "SPOTLIGHT_PREDATOR_BELOW": [
+   159,
+   61
+  ],
+  "SPOTLIGHT_PREDATOR_LEFT": [
+   58,
+   46
+  ],
+  "SPOTLIGHT_PREDATOR_RIGHT": [
+   159,
+   61
+  ],
+  "SPOTLIGHT_RIGHT_SIDE": [
+   209,
+   156
+  ],
+  "START_MISSION": [
+   166,
+   142
+  ],
+  "THE_ASSIGNMENT": [
+   92,
+   316
+  ],
+  "THE_HOSTAGE": [
+   128,
+   330
+  ],
+  "TOP_DROP_CENTER": [
+   113,
+   96
+  ],
+  "TOP_DROP_LEFT": [
+   102,
+   96
+  ],
+  "TOP_DROP_RIGHT": [
+   123,
+   96
+  ]
+ },
+ "game_shows": {
+  "amode": 1,
+  "tilt_warning": 2,
+  "no_lights": 3,
+  "ball_save": 4,
+  "predator_thermal_vision": 5,
+  "game_over": 6,
+  "toggle_this_quick": 7,
+  "toggle_this_twice": 8,
+  "scoop_eject_warning": 13,
+  "helicopter_eject": 14,
+  "device_eject_warning": 15,
+  "launch_lane": 16,
+  "minigun_firing": 17,
+  "skillshot_selection": 19,
+  "skillshot": 20,
+  "predator_skillshot": 28,
+  "bonus_weapons": 29,
+  "bonus_crew": 30,
+  "bonus_jungle_map": 31,
+  "bonus_attacks_survived": 32,
+  "bonus_items_collected": 33,
+  "bonus_missions_played": 34,
+  "bonus_total": 35,
+  "flash_this_once": 36,
+  "bumper_hit": 38,
+  "spinner_shot": 40,
+  "orbit_travel": 43,
+  "predator_pulse_0": 50,
+  "predator_pulse_1": 51,
+  "predator_pulse_2": 52,
+  "predator_pulse_3": 53,
+  "predator_pulse_4": 54,
+  "predator_pulse_5": 55,
+  "predator_pulse_6": 56,
+  "predator_on": 57,
+  "the_assignment_start": 58,
+  "the_assignment_running": 59,
+  "the_assignment_disembark": 60,
+  "setting_traps_start": 61,
+  "setting_traps_running": 62,
+  "setting_traps_camp_shot": 63,
+  "setting_traps_target_shot": 64,
+  "setting_traps_win": 67,
+  "green_berets_start": 68,
+  "green_berets_win": 69,
+  "green_berets_running": 70,
+  "green_berets_reverso_shot": 71,
+  "green_berets_scoop_shot": 73,
+  "the_hostage_intro": 74,
+  "the_hostage_escape_running": 75,
+  "the_hostage_catch_running": 76,
+  "the_hostage_catch_shot": 77,
+  "the_hostage_escape_shot": 78,
+  "hp_start": 79,
+  "hp_running": 80,
+  "hp_shot": 81,
+  "hp_win": 82,
+  "jungle_encounter_start": 83,
+  "jungle_encounter_start_small": 84,
+  "jungle_encounter_left_ramp_on": 85,
+  "jungle_encounter_left_ramp_chase": 86,
+  "jungle_encounter_left_ramp_final_shot": 87,
+  "jungle_encounter_under_ramp_final_shot": 88,
+  "choppa_start": 89,
+  "choppa_phase_1_running": 90,
+  "choppa_phase_2_running": 91,
+  "choppa_phase_1_jackpot": 92,
+  "choppa_phase_1_super_jackpot": 93,
+  "choppa_phase_2_jackpot": 94,
+  "choppa_phase_2_super_jackpot": 95,
+  "choppa_chase": 96,
+  "jb_start": 98,
+  "jb_minigun_firing": 99,
+  "jb_jackpot": 103,
+  "jb_blain_jackpot": 104,
+  "jb_super_jackpot": 105,
+  "camp_attack_qualify_progress": 106,
+  "camp_attack_chase": 107,
+  "camp_attack_start": 109,
+  "camp_attack_jackpot": 110,
+  "camp_attack_super_jackpot": 112,
+  "camp_attack_mega_jackpot": 113,
+  "hunter_running": 117,
+  "hunter_lit_chase": 118,
+  "hunter_thermal_vision_start": 119,
+  "hunter_thermal_vision": 120,
+  "hunter_revive": 121,
+  "trophy_qualified": 122,
+  "trophy_start": 123,
+  "trophy_jackpot": 125,
+  "trophy_item_jackpot": 126,
+  "trophy_super_jackpot": 127,
+  "trophy_super_jackpot_ready": 128,
+  "trophy_jackpot_boost": 138,
+  "apron_display_demo": 139,
+  "first_encounter_running": 140,
+  "attack_start": 141,
+  "attack_found": 142,
+  "predator_win": 143,
+  "if_it_bleeds_running": 144,
+  "trofeo_running": 148,
+  "predator_locate_2x_progress": 152,
+  "predator_locate_1x_progress": 153,
+  "predator_hit": 154,
+  "predator_fought_off": 155,
+  "predator_ambush": 156,
+  "crew_killed": 157,
+  "mystery_award": 163,
+  "super_close_call_shot_indicator": 165,
+  "super_close_call_won": 166,
+  "scorpion_shot_indicator": 167,
+  "scorpion_won": 168,
+  "multiway_shot": 169,
+  "ramp_frenzy_start": 170,
+  "ramp_frenzy_running": 171,
+  "ramp_frenzy_chase": 172,
+  "ramp_frenzy_shot": 173,
+  "ramp_frenzy_final_shot": 175,
+  "ramp_frenzy_won": 176,
+  "jungle_mania_chase": 179,
+  "jungle_mania_super_jackpot_chase": 182,
+  "jungle_mania_jackpot_boost": 184,
+  "mc_lit_chase": 185,
+  "mc_running": 186,
+  "mc_start": 187,
+  "mc_cashout_chase": 188,
+  "mc_ta_jackpot": 200,
+  "mc_ta_super_jackpot": 201,
+  "mc_st_jackpot": 202,
+  "mc_st_super_jackpot": 203,
+  "mc_ho_jackpot": 204,
+  "mc_ho_super_jackpot": 205,
+  "mc_gb_jackpot": 206,
+  "mc_gb_super_jackpot": 207,
+  "mc_hp_jackpot": 208,
+  "mc_hp_super_jackpot": 209,
+  "ambush_shot": 210,
+  "extra_ball": 211,
+  "playfield_gunfire": 212,
+  "odd_even": 213,
+  "up_to_down": 214,
+  "down_to_up": 215,
+  "right_orbit_magnet_active": 216,
+  "fc_lit_heartbeat": 230,
+  "fc_phase_1a": 232,
+  "fc_phase_1b": 233,
+  "fc_phase_1c": 234,
+  "fc_phase_2a": 235,
+  "fc_phase_2b": 236,
+  "fc_phase_2c": 237,
+  "fc_phase_3": 238,
+  "fc_phase_4": 239,
+  "fc_start": 240,
+  "fc_won": 241,
+  "fc_lost": 242,
+  "fc_area_clearance": 243,
+  "fc_all_areas_cleared": 244,
+  "fc_phase2_jackpot": 245,
+  "fc_phase2_super_jackpot": 246,
+  "fc_phase3_super_jackpot": 247,
+  "fc_phase3_intro": 248,
+  "fc_phase3_timeout": 249,
+  "fc_phase3_complete": 250,
+  "fc_victory_lap_intro": 251,
+  "light_show_1": 252,
+  "light_show_2": 253
+ }
 }

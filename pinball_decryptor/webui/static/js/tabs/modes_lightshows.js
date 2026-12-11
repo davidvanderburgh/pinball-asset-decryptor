@@ -300,13 +300,14 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 
 // ------------------------------------------------------------------ the picture, playing the show
 const fieldCache = {};
-function usePlayfield(slug) {
-  const [pf, setPf] = useState(fieldCache[slug] || null);
+function usePlayfield(slug, rpc) {
+  const key = (rpc || "") + "|" + slug;
+  const [pf, setPf] = useState(fieldCache[key] || null);
   useEffect(() => {
     let live = true;
-    loadPlayfield(slug).then((r) => { fieldCache[slug] = r; if (live) setPf(r); });
+    loadPlayfield(slug, false, rpc).then((r) => { fieldCache[key] = r; if (live) setPf(r); });
     return () => { live = false; };
-  }, [slug]);
+  }, [key]);
   return pf;
 }
 
@@ -505,7 +506,7 @@ export function LightShowsView({ c, pg }) {
   const [stepSel, setStepSel] = useState(0);
   const [loop, setLoop] = useState(true);
   const [picking, setPicking] = useState(false);
-  const pf = usePlayfield(c.slug);
+  const pf = usePlayfield(c.slug, c.playfield_rpc);   // PAD-2036: a Pinball Brothers game's own
   const [look, setLookState] = useState(null);
   const [lens, setLens] = useState(null);
   const [marked, setMarked] = useState(null);
@@ -614,8 +615,8 @@ export function LightShowsView({ c, pg }) {
       </div>
       <input type="range" class="ls-scrub" min="0" max=${total || 1} value=${Math.round(player.t)} disabled=${!total} ...${tip(TIP.scrub)}
         onInput=${(e) => { player.pause(); player.seek(Number(e.target.value)); }} />
-      ${pf ? html`<${InsertLook} look=${curLook} setLook=${setLook} />` : null}
-      ${pf ? html`<${CvdPreview} cvd=${curCvd} setCvd=${setCvd} />` : null}
+      ${pf && !pf.plain ? html`<${InsertLook} look=${curLook} setLook=${setLook} />` : null}
+      ${pf && !pf.plain ? html`<${CvdPreview} cvd=${curCvd} setCvd=${setCvd} />` : null}
     </div>
     <div class="ls-side">
       ${show ? html`

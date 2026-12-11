@@ -23,6 +23,8 @@
   "lamp_set": "412a95",
   "leff_colors": "4aada0",
   "leff_modes": "4a9920",
+  "leff_start": "41322c",
+  "leff_stop": "4130e4",
   "live_balls": "4ab919",
   "music_off": "44160b",
   "music_on": "44162a",
@@ -2045,5 +2047,781 @@
    "456d80"
   ]
  },
- "keys_not_here": []
+ "keys_not_here": [],
+ "lamp_xy": {
+  "ABBA_A1_LOWER_1": [
+   151,
+   442
+  ],
+  "ABBA_A1_LOWER_2": [
+   153,
+   449
+  ],
+  "ABBA_A1_MAIN": [
+   148,
+   429
+  ],
+  "ABBA_A2_LOWER_1": [
+   204,
+   442
+  ],
+  "ABBA_A2_LOWER_2": [
+   202,
+   449
+  ],
+  "ABBA_A2_MAIN": [
+   209,
+   430
+  ],
+  "ABBA_B1_LOWER_1": [
+   169,
+   439
+  ],
+  "ABBA_B1_LOWER_2": [
+   168,
+   447
+  ],
+  "ABBA_B1_MAIN": [
+   168,
+   426
+  ],
+  "ABBA_B2_LOWER_1": [
+   186,
+   439
+  ],
+  "ABBA_B2_LOWER_2": [
+   185,
+   446
+  ],
+  "ABBA_B2_MAIN": [
+   188,
+   427
+  ],
+  "ARRIVAL": [
+   198,
+   463
+  ],
+  "BONUS_LEFT": [
+   166,
+   143
+  ],
+  "BONUS_RIGHT": [
+   210,
+   143
+  ],
+  "CAPTIVE_BALL_TRIANGLE": [
+   260,
+   370
+  ],
+  "CENTRE_LIGHTNING": [
+   188,
+   206
+  ],
+  "CENTRE_LOCK": [
+   188,
+   184
+  ],
+  "CHANCE_GREEN": [
+   146,
+   178
+  ],
+  "CHANCE_RED": [
+   139,
+   183
+  ],
+  "CHANCE_STANDUP_1": [
+   125,
+   185
+  ],
+  "CHANCE_STANDUP_2": [
+   132,
+   176
+  ],
+  "CHANCE_STANDUP_3": [
+   143,
+   170
+  ],
+  "CHANCE_YELLOW": [
+   133,
+   191
+  ],
+  "DANCING_QUEEN_1": [
+   160,
+   313
+  ],
+  "DANCING_QUEEN_10": [
+   211,
+   367
+  ],
+  "DANCING_QUEEN_160": [
+   240,
+   419
+  ],
+  "DANCING_QUEEN_2": [
+   153,
+   322
+  ],
+  "DANCING_QUEEN_20": [
+   221,
+   374
+  ],
+  "DANCING_QUEEN_3": [
+   152,
+   332
+  ],
+  "DANCING_QUEEN_4": [
+   154,
+   342
+  ],
+  "DANCING_QUEEN_40": [
+   230,
+   387
+  ],
+  "DANCING_QUEEN_5": [
+   161,
+   350
+  ],
+  "DANCING_QUEEN_6": [
+   170,
+   356
+  ],
+  "DANCING_QUEEN_7": [
+   181,
+   358
+  ],
+  "DANCING_QUEEN_8": [
+   191,
+   359
+  ],
+  "DANCING_QUEEN_80": [
+   234,
+   401
+  ],
+  "DANCING_QUEEN_9": [
+   202,
+   361
+  ],
+  "DANCING_QUEEN_HOLD": [
+   198,
+   306
+  ],
+  "DANCING_QUEEN_HOLD_STANDUP": [
+   207,
+   301
+  ],
+  "DISCO_BALL_LEFT": [
+   182,
+   104
+  ],
+  "DISCO_BALL_RIGHT": [
+   180,
+   81
+  ],
+  "DRESS_STANDUP": [
+   283,
+   297
+  ],
+  "FLASHER_RAMP": [
+   41,
+   162
+  ],
+  "FLASHER_SONG_SCOOP": [
+   77,
+   127
+  ],
+  "GI_1_LEFT": [
+   90,
+   420
+  ],
+  "GI_1_LEFT_INLANE": [
+   113,
+   496
+  ],
+  "GI_1_LEFT_RAMP": [
+   89,
+   316
+  ],
+  "GI_1_LEFT_SLINGSHOT": [
+   121,
+   461
+  ],
+  "GI_1_RIGHT_INLANE": [
+   244,
+   496
+  ],
+  "GI_1_RIGHT_SLINGSHOT": [
+   236,
+   460
+  ],
+  "GI_1_SHOOTER_LANE": [
+   275,
+   493
+  ],
+  "GI_2_LEFT_INLANE": [
+   127,
+   506
+  ],
+  "GI_2_LEFT_RAMP": [
+   92,
+   285
+  ],
+  "GI_2_LEFT_SLINGSHOT": [
+   129,
+   480
+  ],
+  "GI_2_RIGHT_INLANE": [
+   230,
+   506
+  ],
+  "GI_2_RIGHT_SLINGSHOT": [
+   228,
+   481
+  ],
+  "GI_2_SHOOTER_LANE": [
+   276,
+   469
+  ],
+  "GI_3_SHOOTER_LANE": [
+   276,
+   441
+  ],
+  "GI_4_SHOOTER_LANE": [
+   276,
+   417
+  ],
+  "GI_HOLD": [
+   218,
+   293
+  ],
+  "GI_HOTEL": [
+   286,
+   386
+  ],
+  "GI_LEFT_TOP_1": [
+   125,
+   147
+  ],
+  "GI_LEFT_TOP_2": [
+   105,
+   162
+  ],
+  "GI_LEFT_TOP_3": [
+   89,
+   188
+  ],
+  "GI_RIGHT_1": [
+   288,
+   265
+  ],
+  "GI_RIGHT_RAMP_1": [
+   259,
+   252
+  ],
+  "GI_RIGHT_RAMP_2": [
+   245,
+   261
+  ],
+  "GI_RIGHT_RAMP_3": [
+   259,
+   272
+  ],
+  "GI_RIGHT_TOP_1": [
+   288,
+   189
+  ],
+  "GI_RIGHT_TOP_2": [
+   285,
+   164
+  ],
+  "GI_RIGHT_TOP_3": [
+   259,
+   140
+  ],
+  "GI_RIGHT_TOP_4": [
+   246,
+   203
+  ],
+  "GI_ROLLOVER_1": [
+   153,
+   156
+  ],
+  "GI_ROLLOVER_2": [
+   173,
+   166
+  ],
+  "GI_ROLLOVER_3": [
+   203,
+   167
+  ],
+  "GI_ROLLOVER_4": [
+   226,
+   167
+  ],
+  "GI_STAR_POST_1_LEFT": [
+   96,
+   425
+  ],
+  "GI_STAR_POST_1_LEFT_RAMP": [
+   106,
+   221
+  ],
+  "GI_STAR_POST_1_LEFT_SLINGSHOT": [
+   121,
+   447
+  ],
+  "GI_STAR_POST_1_RIGHT_SLINGSHOT": [
+   236,
+   448
+  ],
+  "GI_STAR_POST_1_SHOOTER_LANE": [
+   267,
+   411
+  ],
+  "GI_STAR_POST_1_TOP_RIGHT": [
+   253,
+   207
+  ],
+  "GI_STAR_POST_2_LEFT_RAMP": [
+   136,
+   233
+  ],
+  "GI_STAR_POST_2_LEFT_SLINGSHOT": [
+   121,
+   476
+  ],
+  "GI_STAR_POST_2_RIGHT_SLINGSHOT": [
+   236,
+   475
+  ],
+  "GI_STAR_POST_2_SHOOTER_LANE": [
+   272,
+   402
+  ],
+  "GI_STAR_POST_2_TOP_RIGHT": [
+   242,
+   187
+  ],
+  "GI_STAR_POST_3_LEFT_RAMP": [
+   107,
+   243
+  ],
+  "GI_STAR_POST_3_LEFT_SLINGSHOT": [
+   136,
+   485
+  ],
+  "GI_STAR_POST_3_RIGHT_SLINGSHOT": [
+   221,
+   487
+  ],
+  "GI_STAR_POST_3_SHOOTER_LANE": [
+   265,
+   422
+  ],
+  "HELI_E": [
+   148,
+   283
+  ],
+  "HELI_H": [
+   119,
+   288
+  ],
+  "HELI_I": [
+   243,
+   327
+  ],
+  "HELI_L": [
+   215,
+   321
+  ],
+  "HELI_STANDUP_E": [
+   146,
+   272
+  ],
+  "HELI_STANDUP_H": [
+   115,
+   278
+  ],
+  "HELI_STANDUP_I": [
+   247,
+   316
+  ],
+  "HELI_STANDUP_L": [
+   217,
+   308
+  ],
+  "HOTEL": [
+   263,
+   391
+  ],
+  "HOTEL_STANDUP": [
+   283,
+   369
+  ],
+  "LEFT_ORBIT_ARROW": [
+   111,
+   301
+  ],
+  "LEFT_ORBIT_CIRCLE": [
+   106,
+   284
+  ],
+  "LEFT_ORBIT_TRIANGLE": [
+   119,
+   320
+  ],
+  "LEFT_RAMP_ARROW": [
+   135,
+   290
+  ],
+  "LEFT_RAMP_TRIANGLE": [
+   139,
+   309
+  ],
+  "MAGNET_FLASHER_1": [
+   32,
+   67
+  ],
+  "MAGNET_FLASHER_2": [
+   12,
+   93
+  ],
+  "MODE_DANCING_QUEEN": [
+   192,
+   504
+  ],
+  "MODE_MAMMA_MIA": [
+   178,
+   495
+  ],
+  "MODE_MONEY": [
+   192,
+   487
+  ],
+  "MODE_RING_RING": [
+   164,
+   487
+  ],
+  "MODE_SOS": [
+   164,
+   503
+  ],
+  "MODE_VOYAGE": [
+   178,
+   479
+  ],
+  "NOTES_DROP_BOTTOM": [
+   117,
+   384
+  ],
+  "NOTES_DROP_MIDDLE": [
+   118,
+   371
+  ],
+  "NOTES_DROP_TOP": [
+   121,
+   361
+  ],
+  "PF_2X": [
+   178,
+   517
+  ],
+  "PF_3X": [
+   178,
+   507
+  ],
+  "POP_BUMPER_A1_1": [
+   120,
+   209
+  ],
+  "POP_BUMPER_A1_2": [
+   120,
+   209
+  ],
+  "POP_BUMPER_A1_3": [
+   120,
+   209
+  ],
+  "POP_BUMPER_A1_4": [
+   120,
+   209
+  ],
+  "POP_BUMPER_A1_5": [
+   120,
+   209
+  ],
+  "POP_BUMPER_A2_1": [
+   211,
+   193
+  ],
+  "POP_BUMPER_A2_2": [
+   211,
+   193
+  ],
+  "POP_BUMPER_A2_3": [
+   211,
+   193
+  ],
+  "POP_BUMPER_A2_4": [
+   211,
+   193
+  ],
+  "POP_BUMPER_A2_5": [
+   211,
+   193
+  ],
+  "POP_BUMPER_B1_1": [
+   165,
+   193
+  ],
+  "POP_BUMPER_B1_2": [
+   165,
+   193
+  ],
+  "POP_BUMPER_B1_3": [
+   165,
+   193
+  ],
+  "POP_BUMPER_B1_4": [
+   165,
+   193
+  ],
+  "POP_BUMPER_B1_5": [
+   165,
+   193
+  ],
+  "POP_BUMPER_B2_1": [
+   238,
+   228
+  ],
+  "POP_BUMPER_B2_2": [
+   238,
+   228
+  ],
+  "POP_BUMPER_B2_3": [
+   238,
+   228
+  ],
+  "POP_BUMPER_B2_4": [
+   238,
+   228
+  ],
+  "POP_BUMPER_B2_5": [
+   238,
+   228
+  ],
+  "RIGHT_INNER_ARROW_1": [
+   227,
+   260
+  ],
+  "RIGHT_INNER_ARROW_2": [
+   251,
+   241
+  ],
+  "RIGHT_INNER_ARROW_3": [
+   265,
+   219
+  ],
+  "RIGHT_INNER_ARROW_4": [
+   259,
+   194
+  ],
+  "RIGHT_INNER_ARROW_5": [
+   242,
+   173
+  ],
+  "RIGHT_INNER_TARGET": [
+   232,
+   164
+  ],
+  "RIGHT_INNER_TRIANGLE": [
+   203,
+   282
+  ],
+  "RIGHT_ORBIT_ARROW": [
+   249,
+   340
+  ],
+  "RIGHT_ORBIT_CIRCLE": [
+   256,
+   323
+  ],
+  "RIGHT_ORBIT_LIGHTNING": [
+   273,
+   271
+  ],
+  "RIGHT_ORBIT_TRIANGLE": [
+   241,
+   357
+  ],
+  "RIGHT_RAMP_ARROW": [
+   227,
+   328
+  ],
+  "RIGHT_RAMP_TRIANGLE": [
+   221,
+   348
+  ],
+  "SCOOP_BALL": [
+   168,
+   296
+  ],
+  "SCOOP_GIFT": [
+   167,
+   269
+  ],
+  "SCOOP_TRIANGLE": [
+   167,
+   253
+  ],
+  "SCOOP_VINYL": [
+   168,
+   282
+  ],
+  "SHOOTER_FLASHER_AUX": [
+   180,
+   327
+  ],
+  "SHOOT_AGAIN": [
+   177,
+   533
+  ],
+  "SOS_LEFT": [
+   92,
+   447
+  ],
+  "SOS_RIGHT": [
+   266,
+   446
+  ],
+  "STUGAN_KEY_BOTTOM": [
+   199,
+   252
+  ],
+  "STUGAN_KEY_MIDDLE": [
+   196,
+   240
+  ],
+  "STUGAN_KEY_TOP": [
+   192,
+   228
+  ],
+  "SUPER_TROUPER": [
+   178,
+   461
+  ],
+  "TOUR_AUSTRALIA": [
+   178,
+   404
+  ],
+  "TOUR_EUROPE": [
+   154,
+   390
+  ],
+  "TOUR_JAPAN": [
+   203,
+   388
+  ],
+  "TOUR_NORDIC": [
+   178,
+   379
+  ],
+  "TOUR_O": [
+   110,
+   450
+  ],
+  "TOUR_R": [
+   266,
+   464
+  ],
+  "TOUR_SWEDEN": [
+   150,
+   368
+  ],
+  "TOUR_T": [
+   92,
+   465
+  ],
+  "TOUR_U": [
+   248,
+   451
+  ],
+  "TOUR_USA": [
+   136,
+   409
+  ],
+  "TV": [
+   101,
+   404
+  ],
+  "WATERLOO": [
+   159,
+   463
+  ]
+ },
+ "game_shows": {
+  "amode": 1,
+  "abba_tilt_warning": 2,
+  "no_lights": 3,
+  "ball_save": 4,
+  "abba_tilt_danger_zone": 5,
+  "chance_yellow_hit": 6,
+  "chance_red_hit": 7,
+  "chance_green_hit": 8,
+  "bonus_count_down": 9,
+  "left_to_right": 10,
+  "right_to_left": 11,
+  "up_to_down": 12,
+  "down_to_up": 13,
+  "circle_out": 14,
+  "wipe_left": 15,
+  "wipe_right": 16,
+  "left_down_right_up": 17,
+  "left_up_right_down": 18,
+  "h_scroll": 19,
+  "v_scroll": 20,
+  "angle_top_to_left": 21,
+  "degree_45_top_to_bottom_1": 22,
+  "double_wedge": 23,
+  "scoop_chase": 24,
+  "right_orbit_chase": 25,
+  "inner_orbit_chase": 26,
+  "voyage_inner_orbit_chase": 27,
+  "odd_even": 28,
+  "high_score": 29,
+  "jet_hit": 30,
+  "spelled": 34,
+  "f_go_right": 39,
+  "f_go_left": 40,
+  "mode_money_gi_yellow_cycle": 41,
+  "mode_start": 42,
+  "f_mc_lit": 43,
+  "left_ramp_chase": 44,
+  "mc_gi": 45,
+  "heli_lock": 46,
+  "heli_multiball": 47,
+  "hotel_hit": 48,
+  "hold_hit": 49,
+  "spinner_hit": 50,
+  "tour_hit": 51,
+  "captive_ball_hit": 52,
+  "lamp_stress_test": 53,
+  "ball_plunge": 54,
+  "disco_flasher_hit": 55,
+  "bumper_anim": 56,
+  "challenge_progress": 57,
+  "mode_start_money": 58,
+  "mode_start_ring": 59,
+  "mode_start_sos": 60,
+  "mode_start_dq": 61,
+  "mode_start_mia": 62,
+  "mode_start_voyage": 63,
+  "mb_waterloo_intro": 64,
+  "mb_super_trouper_intro": 65,
+  "mb_arrival_wipe_right": 66,
+  "mb_arrival_wipe_left": 67,
+  "mb_final_challenge_intro": 69,
+  "mb_final_challenge_scoop_chase": 70,
+  "mb_final_challenge_end": 71,
+  "up_to_down_final_challenge": 72
+ }
 }

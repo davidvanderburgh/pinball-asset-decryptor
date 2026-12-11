@@ -38,7 +38,7 @@ def test_every_pb_title_offers_the_whole_palette(label):
     """Every PB port has the game's places every block needs, so each game gets the full catalogue."""
     cat = B.catalogue(PM.load_port(label))
     assert cat == {"hats": list(B.HATS), "ops": list(B.OPS), "values": list(B.VALUES), "conds": list(B.CONDS)}
-    assert len(B.HATS) == 12 and len(B.OPS) == 33
+    assert len(B.HATS) == 13 and len(B.OPS) == 39                         # PAD-2036: menus, shows, gauge, progress
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -60,7 +60,7 @@ def test_the_runtime_knows_the_same_words():
 
 def test_the_preload_carries_the_interpreter():
     h = _read("tools", "padvm", "pbmodes.h")
-    assert '#include "pbblocks.h"' in h and "0x504d4433u" in h        # "PMD3": the shared page grew its lines
+    assert '#include "pbblocks.h"' in h and "0x504d4434u" in h        # "PMD4": PAD-2036's gauge and menu
     assert "pbblocks.h" in _read("tools", "padvm", "build.py")
 
 
@@ -84,8 +84,10 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
                 for v in J._values({k: x for k, x in b.items() if k not in ("then", "else")}):
                     used["values" if v.get("k") in B.VALUES else "conds"].add(v.get("k"))
             J._walk(s["do"], st, [])
-    assert used["hats"] == set(B.HATS) and used["ops"] == set(B.OPS)
-    assert used["values"] == set(B.VALUES) and used["conds"] == set(B.CONDS)
+    # PAD-2036's blocks are played by its own proof (tests/test_pad2036_pb_shows_menus.py)
+    new = {"menu_pick", "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close"}
+    assert used["hats"] == set(B.HATS) - new and used["ops"] == set(B.OPS) - new
+    assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS)
     text = __import__("mkpbmodes").cfg_text(modes, port)
     bs = [ln for ln in text.splitlines() if ln.startswith("bs ")]
     assert len(bs) == len(blk["scripts"]) + len(two["scripts"])

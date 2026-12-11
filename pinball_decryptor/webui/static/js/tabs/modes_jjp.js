@@ -19,6 +19,7 @@ import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Ch
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
+import { LightShowsView } from "./modes_lightshows.js";
 import { LayoutEditor } from "./modes_layout.js";
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
@@ -343,10 +344,11 @@ const PB_KINDS = [
     pitch: "Snap rules together on this game's switches, lamps and sounds: when a switch is hit, score it; if a count gets high enough, end it.",
     level: 2, levelWords: "No coding",
     can: ["Rules of your own: variables, timers, If … else, every N seconds",
-          "The game's sounds, lamps and coils, light shows, and words on the screen",
+          "The game's sounds, lamps and coils, its light shows and your own, and words on the screen",
+          "A gauge, a number on the panel, and menus picked with the flippers",
           "Its own start: a lit switch hit before it runs",
           "Every setting of the form as well"],
-    cant: ["Flippers, held balls and menus: these games don't let a mode change them"],
+    cant: ["Flipper and ball-hold blocks: a mode can't switch the flippers off or hold a ball, except while one of its menus is open"],
     workIn: "The game plays the blocks as they are: nothing to build." },
   JJP_KINDS.find((k) => k.key === "form"),
 ];
@@ -533,8 +535,23 @@ const PAGES = {
   video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
 };
 
-// PAD-2035: a Pinball Brothers blocks mode: its game reads the blocks themselves, there is no C++ to show
-const PB_PAGES = PAGES.blocks.filter(([k]) => k !== "cpp");
+// PAD-2035: a Pinball Brothers blocks mode: its game reads the blocks themselves, there is no C++ to show.
+// PAD-2036: and its own light shows, on a game whose lamps have places on the playfield
+const PB_SHOWS = ["shows", "Light shows", "The mode's own light shows: made step by step from a ready-made one or blank, played on the playfield, run by name from any rule."];
+const pbPages = (j) => {
+  const p = PAGES.blocks.filter(([k]) => k !== "cpp");
+  return ((j.blocks || {}).choices || {}).light ? [p[0], PB_SHOWS, ...p.slice(1)] : p;
+};
+
+// PAD-2036: the Light shows page: the Spike 2 editor, over this game's lamps
+function JjpShows({ j }) {
+  const b = j.blocks || {};
+  const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: R("blocks_save") });
+  return html`<div class="stack jjpm-blocks">
+    <${ProgramBar} pg=${pg} saved="Saved, then checked" />
+    <${LightShowsView} c=${{ slug: j.open, blocks: b, playfield_rpc: "modes.pb_blocks_playfield" }} pg=${pg} />
+  </div>`;
+}
 
 // PAD-1674: a video mode's page: what it is, how it plays on this cabinet, the way to its editor
 function JjpVideo({ j }) {
@@ -565,7 +582,7 @@ function JjpVideo({ j }) {
 
 function Editor({ j, have }) {
   const f = j.form || {};
-  const pages = (NS === "pb" && j.kind === "blocks" ? PB_PAGES : PAGES[j.kind]) || null;
+  const pages = (NS === "pb" && j.kind === "blocks" ? pbPages(j) : PAGES[j.kind]) || null;
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
   if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
@@ -582,6 +599,7 @@ function Editor({ j, have }) {
       ${page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
         : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
         : j.kind === "blocks" && page === "blocks" ? html`<${JjpBlocks} j=${j} key=${j.open} />`
+        : j.kind === "blocks" && page === "shows" ? html`<${JjpShows} j=${j} key=${j.open} />`
         : j.kind === "blocks" ? html`<${BlocksCpp} j=${j} />`
         : html`<${CEditor} c=${{ slug: j.open }} key=${j.open} textRpc="modes.jjp_code_text" saveRpc="modes.jjp_code_save"
             file=${(f.code || "mode") + ".cpp"} />`}

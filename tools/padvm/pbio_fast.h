@@ -68,6 +68,7 @@ static int fast_one(int fd, char *b, size_t L)
                 if (sw == C.hold && !act) end_why = 2;
                 if (owned(sw)) { if (act) n_held_back++; b[0] = '/'; }
             }
+            if (pm_menu_hides(sw)) b[0] = '/';
         }
     } else if (L == 4 && !memcmp(b, "TL:P", 4) && ours_pending > 0) {
         ours_pending--;

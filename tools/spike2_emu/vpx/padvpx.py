@@ -2,7 +2,7 @@
 """padvpx.py - the Visual Pinball kit: patch a table, register the controller,
 name the card a title boots, start or stop a run by hand.
 
-    padvpx patch "<table.vpx>" [--out DIR] [--card IMAGE] [--title TITLE]
+    padvpx patch "<table.vpx>" [--out DIR] [--card IMAGE] [--title TITLE] [--prefer TITLE]
         Recognise the table (each map carries the words that identify it:
         drhotwing's Rush, JP's Foo Fighters, marty02's Godzilla) and write
         "<name> (PAD).vpx" beside it (or into DIR), re-signed, with the
@@ -10,7 +10,10 @@ name the card a title boots, start or stop a run by hand.
         title boots when Visual Pinball opens the table and no run is up.
         A table more than one title's map fits (JP's Foo Fighters: Pro or
         LE) takes --title, else the title of --card, else the first with
-        a card known, else its preferred map (the Pro).
+        a card known, else its preferred map (the Pro). --prefer is
+        --title when that map fits the table, and ignored when it does not
+        (the app's row buttons: the row's own title, or the table the
+        chosen file turns out to be).
     The app's Visual Pinball tab is the same kit with
     buttons: vpxsetup.py is its half here.
     padvpx setup "<table.vpx>" <image.raw>
@@ -174,8 +177,12 @@ def recognise(table_path, title=None, card=None):
     return choose(fitting(table_path), title, card)
 
 
-def patch(table_path, outdir=None, card=None, title=None):
+def patch(table_path, outdir=None, card=None, title=None, prefer=None):
     fits = fitting(table_path)
+    # PAD-2027: a row's Patch (again) on the TMNT LE with Glider row made the
+    # Pro table from the shared download; the row's title wins when it fits
+    if not title and prefer in dict(fits):
+        title = prefer
     if title and title not in dict(fits):
         print("the map for %s does not fit this table; it fits: %s"
               % (title, ", ".join(t for t, _ in fits) or "none"))
@@ -768,7 +775,7 @@ def main(argv):
         return 2
     cmd, rest = argv[0], argv[1:]
     if cmd == "patch":
-        outdir = card = title = None
+        outdir = card = title = prefer = None
         args = []
         i = 0
         while i < len(rest):
@@ -781,13 +788,16 @@ def main(argv):
             elif rest[i] == "--title" and i + 1 < len(rest):
                 title = rest[i + 1]
                 i += 2
+            elif rest[i] == "--prefer" and i + 1 < len(rest):
+                prefer = rest[i + 1]
+                i += 2
             else:
                 args.append(rest[i])
                 i += 1
         if len(args) != 1:
             print(__doc__)
             return 2
-        return patch(args[0], outdir, card, title)
+        return patch(args[0], outdir, card, title, prefer)
     if cmd == "card":
         if len(rest) == 2:
             padlaunch.remember_card(rest[0], os.path.abspath(rest[1]))

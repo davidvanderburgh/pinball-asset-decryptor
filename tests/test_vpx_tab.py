@@ -895,7 +895,8 @@ def test_patch_takes_the_download_the_folder_holds_without_asking(tab, monkeypat
     tab.answers[("padvpx.py", "patch")] = {"result": "ok", "_text": 'open "C:/VP/tables/Rush LE 2.0.2 (PAD).vpx"'}
     assert tab.patch("Rush LE 2.0.2 (PAD).vpx")
     _wait(tab)
-    assert ("padvpx.py", ["patch", r"C:\VP\tables\Rush LE 2.0.2.vpx", "--out", r"C:\VP\tables"]) in tab.calls
+    assert ("padvpx.py", ["patch", r"C:\VP\tables\Rush LE 2.0.2.vpx", "--out", r"C:\VP\tables",
+                          "--prefer", "rush_le"]) in tab.calls
 
 
 def test_a_download_deleted_since_the_page_read_the_folder_is_asked_for(tab, monkeypatch):
@@ -1114,3 +1115,20 @@ def test_register_says_what_went_wrong_not_only_was_it_declined():
     assert f("", "Registered: PAD.Controller\nexit 0\n") == (
         "the register finished, but Windows still does not show the controller: Registered: PAD.Controller")
     assert "declined" not in f("", "exit 0\n")
+
+
+def test_a_rows_patch_asks_for_that_rows_table(tab, monkeypatch):
+    """PAD-2027: a download several tables fit (TMNT Pro, LE, LE with Glider)
+    is patched as the row's own table, not the kit's first pick."""
+    _godzilla(tab, monkeypatch)
+    src = r"D:\Downloads\TMNT v2.86d.vpx"
+    monkeypatch.setattr(V.os.path, "isfile", lambda p: p == src)
+    tab.set(tables=[{"name": "Teenage Mutant Ninja Turtles LE with Glider", "title": "turtles_le_glider",
+                     "output": "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx",
+                     "patched": True, "source": src}])
+    tab.answers[("padvpx.py", "patch")] = {
+        "_text": r'open "C:\VP\tables\Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx" in Visual Pinball'}
+    assert tab.patch("Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx")
+    _wait(tab)
+    assert ("padvpx.py", ["patch", os.path.normpath(src), "--out", r"C:\VP\tables",
+                          "--prefer", "turtles_le_glider"]) in tab.calls

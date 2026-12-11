@@ -881,7 +881,12 @@ class VpxTab(TabService):
 
         def work():
             self._say("patching %s ..." % os.path.basename(path))
-            got = self._kit("padvpx.py", ["patch", path, "--out", out], timeout=600)
+            # PAD-2027: the row's own table when the download fits more than
+            # one (TMNT Pro, LE, LE with Glider), not the kit's first pick
+            args = ["patch", path, "--out", out]
+            if want and want.get("title"):
+                args += ["--prefer", want["title"]]
+            got = self._kit("padvpx.py", args, timeout=600)
             text = got.get("_text") or ""
             for ln in text.splitlines():
                 if ln.strip():

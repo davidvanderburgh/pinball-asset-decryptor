@@ -271,6 +271,10 @@ class Emulator:
             self.after(0.1, self.trough_eject)
         elif drv in self.profile.get("launch_drivers", []):
             self.after(0.1, self.plunge)
+        # PAD-2037: a hole's kick sends its ball out.
+        for sw in self.profile.get("kickouts", {}).get(str(drv), []):
+            if self.switches.get(sw):
+                self.after(0.05, self.set_switch, sw, 0, "kicked out")
         # A drop-target bank reset stands its targets back up.
         for sw in self.profile.get("drop_resets", {}).get(str(drv), []):
             self.after(0.05, self.set_switch, sw, 0, "reset")

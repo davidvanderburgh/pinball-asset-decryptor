@@ -136,6 +136,10 @@ static void fast_out(char *b, size_t n)
                     if (ok2) {
                         game_ctl[d] = ctl;
                         if (playing && fast_blocked(d) && e - c1 - 1 >= 2) { c1[1] = '0'; c1[2] = '2'; n_game_tl++; }
+                        /* PAD-2037: a custom mode's play holds the ball in a hole: the game's kicks of it kept back */
+                        else if (playing && play_mode >= 0 && d == play_kick && ctl == 1 && e - c1 - 1 >= 2) {
+                            c1[1] = '0'; c1[2] = '2'; n_game_tl++;
+                        }
                     }
                 }
             }

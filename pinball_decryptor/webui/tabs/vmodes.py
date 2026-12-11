@@ -92,6 +92,9 @@ class VideoModesTab(VmMachineMixin, TabService):
         if kind == "spooky":
             from ...plugins.spooky import custom_modes as CM
             from ...plugins.spooky import video_modes as VM
+        elif kind == "pb":                    # PAD-2037: a Pinball Brothers title's video modes
+            from ...plugins.pb import custom_modes as CM
+            from ...plugins.pb import video_modes as VM
         else:
             from ...plugins.jjp import custom_modes as CM
             from ...plugins.jjp import video_modes as VM
@@ -115,6 +118,11 @@ class VideoModesTab(VmMachineMixin, TabService):
         rows), packed for the Spooky machine, compiled with the cabinet's button words."""
         self._use_place("spooky", label)
 
+    def use_pb(self, label):
+        """PAD-2037: the editor on a Pinball Brothers title's video modes (the PB Modes page's New video mode and its
+        video rows): each started by one of the title's custom modes, built into the same update."""
+        self._use_place("pb", label)
+
     def _use_place(self, kind, label):
         _CM, VM = self._place_mods(kind)
         pl = VM.place(label)
@@ -122,8 +130,9 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._place = pl
             self._slug = ""
             self._doc = None
-        self.set(place=pl, machine="spooky" if kind == "spooky" else "jjp", report=None, written="")
+        self.set(place=pl, machine=kind if kind in ("spooky", "pb") else "jjp", report=None, written="")
         self._publish_machines()
+        self._rail_again()
 
     def use_stern(self):
         """Back on the Stern project (the Stern Modes tab's video modes)."""
@@ -133,6 +142,16 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._doc = None
             self.set(place=None, machine=self._home_machine() or "spike2", report=None, written="")
             self._publish_machines()
+            self._rail_again()
+
+    def rail_needs(self):
+        # PAD-2037: a game's own mode folder (JJP, Spooky, Pinball Brothers) needs no project open
+        return "none" if self._place else None
+
+    def _rail_again(self):
+        win = getattr(self, "window", None)
+        if win is not None and hasattr(win, "refresh_rail"):
+            win.refresh_rail()
 
     def _words(self):
         if not self._place:
@@ -168,6 +187,9 @@ class VideoModesTab(VmMachineMixin, TabService):
         mfr = getattr(self.window, "current_mfr", None)
         if mfr is None and self._place is not None:
             return                    # no maker picked: the title a Modes page handed over stays (PAD-1675)
+        if mfr is not None and getattr(mfr.capabilities, "pb_modes", False):
+            self._follow_pb()
+            return
         spooky = mfr is not None and getattr(mfr.capabilities, "spooky_modes", False)
         if mfr is None or not (getattr(mfr.capabilities, "jjp_modes", False) or spooky):
             self.use_stern()
@@ -187,6 +209,21 @@ class VideoModesTab(VmMachineMixin, TabService):
             self._place = None
             self._slug, self._doc = "", None
             self.set(place=None, report=None, written="")
+
+    def _follow_pb(self):
+        """PAD-2037: on a Pinball Brothers update the tab stays on the title the PB Modes page handed over while that
+        title's update is selected; else it is the project's stand-alone video modes, as before."""
+        pl = self._place or {}
+        if pl.get("kind") == "pb":
+            from ...plugins.pb import custom_modes as PM
+            v = getattr(self.window, "extract_input_var", None)
+            try:
+                card = (v.get() if v is not None else "").strip()
+            except Exception:                               # noqa: BLE001
+                card = ""
+            if card and PM.label_for_card(card) == pl.get("label"):
+                return
+        self.use_stern()
 
     def _spooky_why(self):
         """PAD-1675: why the tab is empty on this Spooky update: which titles take video modes, or why this one cannot."""
@@ -1218,7 +1255,8 @@ class VideoModesTab(VmMachineMixin, TabService):
         """The machines to offer: a title's own (a place), else the manufacturer's, else all (PAD-1761: no picking
         Spike 3 or Jersey Jack while on a Stern Spike 2 project)."""
         if self._place is not None:
-            return tuple(k for k in B.ORDER if k == ("spooky" if self._place.get("kind") == "spooky" else "jjp"))
+            kind = self._place.get("kind")
+            return tuple(k for k in B.ORDER if k == (kind if kind in ("spooky", "pb") else "jjp"))
         home = self._home_machine()
         return (home,) if home in B.MACHINES else tuple(B.ORDER)
 

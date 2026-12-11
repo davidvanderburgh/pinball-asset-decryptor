@@ -133,8 +133,8 @@ TITLES = {
         "shooter": 59,
         "eject": [1],           # TROUGH RELEASE
         "launch": [0],          # AUTO LAUNCH
-        # LEFT VUK (sw 27) coil 19, RIGHT VUK (sw 10) coil 5
-        "kickouts": {19: [27], 5: [10]},
+        # LEFT VUK (sw 27) coil 19, RIGHT VUK (sw 10) coil 10 (the game's own kicks; 5 is UPPER RIGHT FLIPPER)
+        "kickouts": {19: [27], 10: [10]},
         "rest": [],
         # LEFT BUTTON, RIGHT BUTTON
         "eos": {77: 54, 78: 55},

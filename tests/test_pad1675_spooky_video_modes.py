@@ -167,7 +167,8 @@ def test_every_unity_title_names_its_cabinets_three_buttons():
 def test_which_titles_play_a_video_mode_and_why_the_others_do_not():
     mk = SM.mk()
     assert mk.VIDEO_RUNTIMES == {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78",
-                                           "ultraman"), "proc": ("proc",), "godot": ("godot",)}
+                                           "ultraman"), "proc": ("proc",), "godot": ("godot",),
+                               "freewpc": ("freewpc",)}                     # PAD-2037: Pinball Brothers
     for label in UNITY_TITLES:
         assert SV.can_play(label) == (True, ""), label
     assert SV.can_play(SCOOBY) == (True, "")

@@ -56,6 +56,7 @@ typedef struct {
     volatile uint32_t presses[NSW];        /* how many times each went made */
     char why[96], stop_why[96];
     volatile int32_t over;                 /* vidprog: won or lost, its total up (`outcome`, `score` set): PAD-1849 */
+    char slug[100];                        /* pinprog: the video mode asked for (PAD-2037: one of several) */
 } shared_t;
 static shared_t *S;
 
@@ -87,6 +88,11 @@ static volatile int game_coils = -1;       /* the game's last 0x14 */
 static volatile int acks_owed;             /* ACKs to our own frames, still to take out */
 static volatile int playing;
 static volatile int end_why, end_sw;
+static int play_kick = -1;                 /* PAD-2037: the coil (FAST driver) that kicks the held ball out, -1 none */
+static int play_hold = -1;                 /* the switch the ball is held on through the play, -1 none */
+static int play_mode = -1;                 /* PAD-2037: the custom mode that started it, -1 the game itself */
+static volatile int vm_done_mode = -1, vm_done_result;   /* a custom mode's play over: its mode to end (pm_tick) */
+static volatile long vm_done_pts;
 static uint32_t seen_done, seen_start;
 static volatile int n_held_back, n_game_coils;
 static double both_since;
@@ -118,18 +124,30 @@ static void coils(int on)
     say("%s: the coils %s (0x14 %d)", C.slug, on ? "back as the game had them" : "off for the play", f[2]);
 }
 
-static void rules_begin(const char *why)
+/* a play of the video mode `slug` (NULL: the one loaded), the ball held on `hold`, for custom mode `mode` (-1 none):
+ * 0, or -1 when it did not start */
+static int rules_begin_as(const char *why, const char *slug, int hold, int mode)
 {
-    if (playing || !S) return;
+    if (playing || !S) return -1;
+    if (slug && load_slug(slug, 0)) return -1;
+    play_hold = hold;
+    play_mode = mode;
     end_why = 0;
     n_held_back = n_game_coils = 0;
     playing = 1;
     coils(0);
     snprintf(S->why, sizeof S->why, "%s", why);
+    snprintf(S->slug, sizeof S->slug, "%s", C.slug);
     seen_done = S->done_seq;
     S->over = 0;
     S->start_seq++;
-    say("%s: asked the screen to play it (%s)", C.slug, why);
+    say("%s: asked the screen to play it (%s)%s", C.slug, why, hold >= 0 ? "" : ", no ball held");
+    return 0;
+}
+
+static void rules_begin(const char *why)
+{
+    rules_begin_as(why, NULL, C.hold, -1);
 }
 
 /* ---- paying into the game's score: its own FreeWPC call, found in its own symbol table ----
@@ -232,14 +250,24 @@ static void rules_finish(const char *why, int from_outside)
         snprintf(S->stop_why, sizeof S->stop_why, "%s", why);
         S->stop_seq++;
     }
-    if (S && (!from_outside || S->over) && S->outcome >= 0) {   /* an end during the total pays what it shows */                  /* the engine's own end, won or lost: it pays */
-        long pts = (long)S->score * C.pay_scale;
+    long pts = 0;
+    if (S && (!from_outside || S->over) && S->outcome >= 0) {   /* the engine's own end, won or lost (or its total up) */
+        pts = (long)S->score * C.pay_scale;
         if (pts < C.pay_floor) pts = C.pay_floor;
-        if (C.fast) pay_owed = pts;                     /* the board's own OS thread: paid in a game task (pth_nap) */
-        else pay(pts);
+        if (play_mode < 0) {                            /* a custom mode's play: the mode pays it as its own (pm_tick) */
+            if (C.fast) pay_owed = pts;                 /* the board's own OS thread: paid in a game task (pth_nap) */
+            else pay(pts);
+        }
     }
     say("%s: the play is over for the rules (%s); %d presses of its buttons kept from the game, %d of the game's "
         "coil commands turned off", C.slug, why, n_held_back, C.fast ? n_game_tl : n_game_coils);
+    if (play_mode >= 0) {                               /* PAD-2037: its custom mode ends with it, won or lost */
+        vm_done_pts = pts;
+        vm_done_result = S && S->outcome == 1 && (!from_outside || S->over) ? 1 : 2;
+        vm_done_mode = play_mode;
+        play_mode = -1;
+    }
+    if (strcmp(C.slug, C_default)) load_slug(C_default, 0);    /* the game's own start is the default's again */
 }
 
 /* the rules' side of a play: start, the screen's end, the ends from outside */
@@ -263,7 +291,12 @@ static void rules_tick(void)
     }
     if (S->done_seq != seen_done) { seen_done = S->done_seq; rules_finish(S->outcome == 1 ? "won" : "lost", 0); return; }
     if (end_why == 1) { char w[64]; snprintf(w, sizeof w, "switch %d (an end switch) went active", end_sw); rules_finish(w, 1); }
-    else if (end_why == 2) rules_finish("the ball left the shooter lane", 1);
+    else if (end_why == 2) {
+        char w[64];
+        if (play_hold == C.hold) snprintf(w, sizeof w, "the ball left the shooter lane");
+        else snprintf(w, sizeof w, "the ball left switch %d", play_hold);
+        rules_finish(w, 1);
+    }
 }
 
 /* a whole board frame at f (n bytes): 1 when it is to be taken out of the stream */
@@ -278,7 +311,7 @@ static int board_frame(uint8_t *f, int n)
         }
         if (playing) {
             if (on && is_end(sw)) { end_why = 1; end_sw = sw; }
-            if (sw == C.hold && !on) end_why = 2;
+            if (sw == play_hold && !on) end_why = 2;
             if (owned(sw)) { if (on) n_held_back++; f[3] = 0; }       /* the rules see it as it was: open */
         }
         return 0;
@@ -403,6 +436,13 @@ static void game_out(uint8_t *b, size_t n)
         if (op == 0x14 && h != 0xA0 && len >= 3) {
             game_coils = b[i + 2];
             if (playing) { b[i + 2] = 0; n_game_coils++; }
+        }
+        else if (playing && play_mode >= 0 && play_hold >= 0 && h != 0xA0) {
+            /* PAD-2037: a custom mode's play holds the ball in a hole whose kick the game fires at once (on the
+             * board a pulse may not wait for the master): its pulses kept to a setting, its starts made stops,
+             * until the play ends; the game kicks again then, or the mode does */
+            if (op == 0x4E && len >= 9 && b[i + 8]) { b[i + 8] = 0; n_game_coils++; }
+            else if (op == 0x4A && len >= 3) { b[i + 1] = 0x4B; n_game_coils++; }
         }
         i += len;
     }
@@ -559,6 +599,10 @@ static void screen_tick(void)
         seen_start_v = S->start_seq;
         seen_stop_v = S->stop_seq;
         if (P.on) play_end("a new play was asked for", NULL);
+        if (S->slug[0] && load_slug(S->slug, 1)) {           /* PAD-2037: the one its custom mode named */
+            S->outcome = -1; S->done_seq++;
+            return;
+        }
         last_presses[0] = S->presses[C.sw_left]; last_presses[1] = S->presses[C.sw_right];
         last_presses[2] = S->presses[C.sw_action];          /* presses before the play are not its taps */
         if (play_begin(S->why)) { S->outcome = -1; S->done_seq++; }

@@ -153,6 +153,10 @@ class Capabilities:
     # Spooky's Unity titles by PAD's runtime (tools/spooky_emu/modes), built into the
     # title's update.  Its own flag, as jjp_modes.  See webui/modes_spooky.py.
     spooky_modes: bool = False
+    # PAD-2032: the Modes tab on a Pinball Brothers game - the same mode files, run inside
+    # the game's own programs by the video modes' preload (tools/padvm/pbmodes.h), built
+    # into a small update of PAD's.  Its own flag, as jjp_modes.  See webui/modes_pb.py.
+    pb_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
     # spoken text (non-speech samples are skipped via VAD).  Used by

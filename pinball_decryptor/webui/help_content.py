@@ -4790,6 +4790,46 @@ def _spooky_modes_games():
             "modes.") if names else ""
 
 
+def _pb_modes_games():
+    """The Pinball Brothers games and versions custom modes run on, read off their port reports now."""
+    from ..plugins.pb import custom_modes as PM
+    names = [t["name"] for t in PM.titles()]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            "update's. Select another update to make modes for another game.") if names else ""
+
+
+#: PAD-2032: the Modes tab on a Pinball Brothers game (webui/modes_pb.py) - the Spooky page's form
+PB_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Pinball Brothers game. A mode runs inside the game. The game's own "
+        "switches start it, and its shots score through the game's own scoring. The game's own sounds, lamps "
+        "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes go on as they were.",
+    ]),
+    ("Which games", lambda: _pb_modes_games()),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one. Every switch, sound, lamp and coil is picked from "
+        "the game's own list, so nothing can be misspelt.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+        "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game tilts.",
+        "**Starts** can begin a mode when a ball starts, on the first ball, or on the ball's first playfield "
+        "switch. It can also start at a score, or on switches hit in order, and run at most once a ball or a "
+        "game. **Lamps** flash while the mode runs and go back after. A **Coil** fires at the start, on each "
+        "shot, or when the mode is completed.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Trying and building", [
+        "**Try it** starts the stock update in the Emulate PB tab with your modes in it. Start a game there and "
+        "make a mode's start shots.",
+        "**Build** writes a small update with your modes. On Alien, ABBA and Queen, copy it to the top folder "
+        "of a USB stick and power the machine up with the stick in. On Predator, put it on the update stick "
+        "beside the stock update it follows. The modes play only in the game program of the stock update you "
+        "picked. A video mode made for the same game can go on too: both play.",
+    ]),
+]
+
+
 #: PAD-1417: the Modes tab on a Spooky game (webui/modes_spooky.py) - the JJP editor's form
 SPOOKY_MODES_HELP = [
     ("What it's for", [
@@ -4872,6 +4912,8 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(JJP_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "spooky_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(SPOOKY_MODES_HELP)
+    if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(PB_MODES_HELP)
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

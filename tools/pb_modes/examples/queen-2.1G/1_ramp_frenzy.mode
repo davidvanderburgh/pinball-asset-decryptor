@@ -1,0 +1,14 @@
+# Ramp Frenzy - a starter mode: two left ramps start it, both ramps score it
+name = Ramp Frenzy
+title = RAMP FRENZY
+start = left_ramp_made
+start_count = 2
+shots = left_ramp_made right_ramp_made
+points = 500000
+seconds = 30
+complete = 4
+complete_points = 5000000
+sound_start = SFX_07_ramp
+sound_shot = SFX_12_ramp
+sound_complete = SFX_EOB_Bonus_6_Wheel
+lamps = LEFT_RAMP_ARROW RIGHT_RAMP_ARROW

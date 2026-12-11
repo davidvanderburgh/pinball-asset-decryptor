@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+"""mkpbmodes.py - custom rule modes for Pinball Brothers games (PAD-2032; docs/plans/pb_custom_modes.md).
+
+The mode files are the JJP / Spooky ones (tools/jjp_emu/MODES.md), checked by Spooky's checker
+(tools/spooky_emu/modes/mkspkmodes.py) against a port report of the game's own program, engine
+``freewpc``. The runtime is the PB video-mode preload (tools/padvm/padvm_pbio.c with pbmodes.h): a mode folder
+becomes one plain-number file, ``padmodes.cfg``, beside it in the update's ``pad/vm``.
+
+  port <pinprog> <label> <title> <game> <version> [--ref <pinprog with symbols>] [--fast]
+        read the program's own tables (switch, lamp and coil names, its sounds by file name) and where its calls and
+        values are: from its symbols, or, for a stripped program (Alien 4.1.2), from the same code in a build that
+        kept them -> ports/<label>.json
+  check <mode dir> <label>     what is wrong with a mode folder
+  cfg <mode dir> <label> <out dir>   write <out dir>/padmodes.cfg
+"""
+import importlib.util
+import json
+import os
+import re
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+PORTS = os.path.join(HERE, "ports")
+EXAMPLES = os.path.join(HERE, "examples")
+ENGINE = "freewpc"
+CFG = "padmodes.cfg"
+
+_MS = []
+
+
+def ms():
+    """Spooky's checker (mkspkmodes), loaded once."""
+    if not _MS:
+        spec = importlib.util.spec_from_file_location("pad_mkspkmodes", os.path.join(TOOLS, "spooky_emu", "modes",
+                                                                                     "mkspkmodes.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _MS.append(mod)
+    return _MS[0]
+
+
+#: the keys the PB runtime does not run (pbmodes.h); the checker adds the Spike 2 rule keys, video_mode, penalty,
+#: in_place_of and start_hold itself
+KEYS_NOT_HERE = ["font_title", "font_value", "font_timer", "start_after", "lamp_color", "lamp_blink", "multiball",
+                 "multiball_on", "add_ball", "ball_save", "coil_hold", "coil_hold_on", "sound_channel", "music",
+                 "picture", "picture_at", "video", "video_at", "video_loop", "inside"]
+START_EVENTS = ["ball_start", "first_ball", "valid_playfield"]
+EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4}
+#: what the runtime calls and reads (pbmodes.h's `addr` names -> the game's own symbols)
+FUNCS = {"score": "score_long_unmultiplied", "sound": "sound_send", "sol": "sol_request_async",
+         "lamp_set": "lamp_set_mode"}
+VARS = {"in_game": "in_game", "in_tilt": "in_tilt", "in_bonus": "in_bonus", "player_up": "player_up",
+        "ball_up": "ball_up", "valid_playfield": "valid_playfield", "scores": "scores"}
+
+
+class Refused(Exception):
+    pass
+
+
+def fnv64(b):
+    h = 14695981039346656037
+    for c in b:
+        h ^= c
+        h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def text_id(data):
+    """(size, fnv) of the program's code, strings and tables (its .text, .rodata and .data, in that order), or None.
+    The emulator gives the program another loader path (patchelf), which changes the file but none of these, so the
+    runtime also knows its program by them."""
+    import struct
+    if data[:4] != b"\x7fELF" or data[4] != 2:
+        return None
+    shoff, = struct.unpack_from("<Q", data, 0x28)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
+    if not shoff or shstrndx >= shnum:
+        return None
+    sh = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
+    strs = sh[shstrndx][4]
+    got = {}
+    for name, _t, _f, _a, off, size, *_ in sh:
+        got.setdefault(data[strs + name:data.index(b"\0", strs + name)], data[off:off + size])
+    if any(n not in got for n in TEXT_ID_SECTIONS):
+        return None
+    body = b"".join(got[n] for n in TEXT_ID_SECTIONS)
+    return len(body), fnv64(body)
+
+
+TEXT_ID_SECTIONS = (b".text", b".rodata", b".data")
+
+
+# ============================================================================ reading a program
+class Prog:
+    def __init__(self, data):
+        from elftools.elf.elffile import ELFFile
+        import io
+        self.data = data
+        self.elf = ELFFile(io.BytesIO(data))
+        self.pie = self.elf["e_type"] == "ET_DYN"
+        self.sym = {}
+        st = self.elf.get_section_by_name(".symtab")
+        if st is not None:
+            for s in st.iter_symbols():
+                if s.name and s["st_value"]:
+                    self.sym[s.name] = (s["st_value"], s["st_size"])
+        self.segs = [(seg["p_vaddr"], seg["p_offset"], seg["p_filesz"]) for seg in self.elf.iter_segments()
+                     if seg["p_type"] == "PT_LOAD"]
+        tx = self.elf.get_section_by_name(".text")
+        self.text, self.text_at = tx.data(), tx["sh_addr"]
+
+    def off(self, va):
+        for v, o, n in self.segs:
+            if v <= va < v + n:
+                return o + va - v
+        return None
+
+    def read(self, va, n):
+        o = self.off(va)
+        return None if o is None else self.data[o:o + n]
+
+    def q(self, va):
+        b = self.read(va, 8)
+        return struct.unpack("<Q", b)[0] if b and len(b) == 8 else 0
+
+    def cstr(self, va):
+        o = self.off(va) if va else None
+        if o is None:
+            return ""
+        e = self.data.find(b"\0", o)
+        return self.data[o:e].decode("latin-1")
+
+    def code(self, va, n):
+        return self.text[va - self.text_at:va - self.text_at + n]
+
+
+def _insns(prog, va, n):
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    md.detail = True
+    return list(md.disasm(prog.code(va, n), va))
+
+
+def _ref(i):
+    """The address an instruction's memory operand names: RIP-relative in a position-independent program."""
+    from capstone.x86 import X86_OP_MEM, X86_REG_RIP
+    for op in i.operands:
+        if op.type == X86_OP_MEM:
+            if op.mem.base == X86_REG_RIP:
+                return i.address + i.size + op.mem.disp
+            return op.mem.disp & 0xFFFFFFFF
+    return None
+
+
+# ---------------------------------------------------------------------------- a stripped program, by a reference build
+# A stripped program (Alien 4.1.2) is built by a newer compiler than the build that kept its symbols (4.1.1), so its
+# code bytes differ: nothing is found by byte patterns. Each address is found instead by a fact both builds share -
+# a table of the same strings, the same free-timer number, the same shape of a tiny function, the same data layout -
+# and each finder refuses unless exactly one place fits.
+def _funcs(prog):
+    """[(address, size)] of the program's functions, from its .eh_frame (kept when the symbols are stripped)."""
+    if not hasattr(prog, "_funcs"):
+        out = set()
+        if prog.elf.get_section_by_name(".eh_frame") is not None:
+            for e in prog.elf.get_dwarf_info().EH_CFI_entries():
+                if hasattr(e, "cie") and "initial_location" in e.header:
+                    va, n = e.header["initial_location"], e.header["address_range"]
+                    if prog.text_at <= va < prog.text_at + len(prog.text):
+                        out.add((va, n))
+        prog._funcs = sorted(out)
+    return prog._funcs
+
+
+def _xrefs(prog):
+    """({callee: [caller function]}, {address: [(function, instruction)]}) of every function's code."""
+    if not hasattr(prog, "_xrefs"):
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+        from capstone.x86 import X86_OP_IMM
+        md = Cs(CS_ARCH_X86, CS_MODE_64)
+        md.detail = True
+        calls, refs = {}, {}
+        for va, n in _funcs(prog):
+            for i in md.disasm(prog.code(va, n), va):
+                x = _ref(i)
+                if x:
+                    refs.setdefault(x, []).append((va, i.address))
+                for op in i.operands:
+                    if op.type == X86_OP_IMM:
+                        v = op.imm & 0xFFFFFFFFFFFFFFFF
+                        if i.mnemonic in ("call", "jmp"):
+                            calls.setdefault(v, []).append(va)
+                        elif v >= 0x400000:
+                            refs.setdefault(v, []).append((va, i.address))
+        prog._xrefs = (calls, refs)
+    return prog._xrefs
+
+
+def _size(prog, va):
+    for v, n in _funcs(prog):
+        if v == va:
+            return n
+    raise Refused("0x%x is not the start of a function" % va)
+
+
+def _va(prog, off):
+    for v, o, n in prog.segs:
+        if o <= off < o + n:
+            return v + off - o
+    return None
+
+
+def _string_vas(prog, s):
+    out = []
+    if s:
+        for m in re.finditer(re.escape(b"\0" + s.encode("latin-1") + b"\0"), prog.data):
+            v = _va(prog, m.start() + 1)
+            if v:
+                out.append(v)
+    return out
+
+
+def _pointers_to(prog, va):
+    return [x for x in (_va(prog, m.start()) for m in re.finditer(re.escape(struct.pack("<Q", va)), prog.data)) if x]
+
+
+def _table_by_strings(ref, tgt, ref_va, count, stride, what):
+    """The address in *tgt* of a table of string pointers (every *stride* bytes) like *ref*'s at *ref_va*: each name
+    *tgt* holds once, pointed to once, votes for where entry 0 is; most of them must agree."""
+    votes, asked = {}, 0
+    for k in range(count):
+        nm = ref.cstr(ref.q(ref_va + stride * k))
+        vs = _string_vas(tgt, nm)
+        if len(vs) != 1:
+            continue
+        ps = _pointers_to(tgt, vs[0])
+        if len(ps) != 1:
+            continue
+        asked += 1
+        votes[ps[0] - stride * k] = votes.get(ps[0] - stride * k, 0) + 1
+    if not votes:
+        raise Refused("%s: none of its names is in the stripped program" % what)
+    best = max(votes, key=votes.get)
+    if votes[best] * 4 < asked * 3:
+        raise Refused("%s: its names in the stripped program do not agree where the table is" % what)
+    if not _xrefs(tgt)[1].get(best):
+        raise Refused("%s: no code of the stripped program uses the table at 0x%x" % (what, best))
+    return best
+
+
+def _audio_lookup(ref, tgt):
+    """(audio_lookup, entry size) of *tgt*: the one function using the sound table (found by its file names) that
+    starts by comparing the sound number with the last one (cmp edi, <last>), as the reference's does."""
+    rl = ref.sym["audio_lookup"][0]
+    rt, rc = _sound_table(ref, rl)
+    entry = ref.sym["audio_object_table"][1] // rc
+    table = _table_by_strings(ref, tgt, rt, rc, entry, "audio_object_table")
+    hits = set()
+    for f, _ in _xrefs(tgt)[1].get(table, []):
+        ins = _insns(tgt, f, 16)
+        if ins and ins[0].mnemonic == "cmp" and ins[0].op_str.startswith("edi,"):
+            hits.add(f)
+    if len(hits) != 1:
+        raise Refused("audio_lookup: %d functions of the stripped program look like it" % len(hits))
+    lookup = hits.pop()
+    if _sound_table(tgt, lookup)[0] != table:
+        raise Refused("audio_lookup: it does not index the sound table")
+    return lookup, entry
+
+
+def _after_call(prog, va, n, callee):
+    """The instruction after *va*'s call of *callee*."""
+    ins = _insns(prog, va, n)
+    for k, i in enumerate(ins[:-1]):
+        if i.mnemonic == "call" and i.operands[0].imm == callee:
+            return ins[k + 1]
+    return None
+
+
+def _sound_send(ref, tgt, lookup):
+    """sound_send of *tgt*: the one caller of audio_lookup that tests the found entry's type as the reference's does
+    (cmp dword [rax + 0x1c], 1: music)."""
+    want = _after_call(ref, *ref.sym["sound_send"], ref.sym["audio_lookup"][0])
+    if want is None or want.mnemonic != "cmp":
+        raise Refused("sound_send: the reference's does not test the sound it looks up")
+    hits = set()
+    for f in set(_xrefs(tgt)[0].get(lookup, [])):
+        i = _after_call(tgt, f, _size(tgt, f), lookup)
+        if i is not None and i.mnemonic == want.mnemonic and i.op_str == want.op_str:
+            hits.add(f)
+    if len(hits) != 1:
+        raise Refused("sound_send: %d callers of audio_lookup test the sound as it does" % len(hits))
+    return hits.pop()
+
+
+def _by_own_number(ref, tgt, name, sections=(".freetimer", ".flag", ".globalflag")):
+    """*name* of *tgt*: the one function using the same free timer (or flag) number that only *name* uses in the
+    reference; the numbers are addresses in sections both builds lay out the same."""
+    secs = {}
+    for p in (ref, tgt):
+        for sn in sections:
+            sec = p.elf.get_section_by_name(sn)
+            if sec is not None:
+                secs.setdefault(sn, []).append((sec["sh_addr"], sec["sh_size"]))
+    va = ref.sym[name][0]
+    rrefs = _xrefs(ref)[1]
+    for sn, both in secs.items():
+        if len(both) != 2 or both[0] != both[1]:
+            continue
+        lo, size = both[0]
+        for x, uses in sorted(rrefs.items()):
+            if lo <= x < lo + size and set(f for f, _ in uses) == {va}:
+                hits = set(f for f, _ in _xrefs(tgt)[1].get(x, []))
+                if len(hits) == 1:
+                    return hits.pop()
+    raise Refused("%s: no number of its own is used by one function of the stripped program" % name)
+
+
+def _shape(prog, va, n):
+    """A function's instructions with every address left out."""
+    return tuple(re.sub(r"0x[0-9a-f]{5,}", "X", "%s %s" % (i.mnemonic, i.op_str)) for i in _insns(prog, va, n))
+
+
+def _by_shape(ref, tgt, name):
+    """*name* of *tgt*, a tiny function (lamp_set_mode: store a lamp's mode in its table): of the functions of the
+    same shape in both programs, the one whose table is in the same place in the order of their tables."""
+    va, n = ref.sym[name]
+    want = _shape(ref, va, n)
+
+    def same(p):
+        out = []
+        for v, size in _funcs(p):
+            if size <= 2 * n and _shape(p, v, size) == want:
+                data = [x for x in (_ref(i) for i in _insns(p, v, size)) if x]
+                out.append((data[0] if data else 0, v))
+        return sorted(out)
+    r, t = same(ref), same(tgt)
+    if len(r) != len(t) or len(set(d for d, _ in t)) != len(t):
+        raise Refused("%s: %d functions of its shape in the reference, %d in the stripped program" % (
+            name, len(r), len(t)))
+    return t[[v for _, v in r].index(va)][1]
+
+
+def _uses(prog, va):
+    """(functions using the byte at *va*, instructions writing it, the values written)."""
+    uses = _xrefs(prog)[1].get(va, [])
+    writes, values = 0, set()
+    for _, a in uses:
+        i = _insns(prog, a, 16)[0]
+        if i.mnemonic == "mov" and i.op_str.startswith(("byte ptr", "word ptr", "dword ptr", "qword ptr")):
+            writes += 1
+            values.add(i.op_str.split(",")[-1].strip())
+    return len(set(f for f, _ in uses)), writes, values
+
+
+def _beside(ref, tgt, name, anchor, anchor_va):
+    """A variable of *tgt* where the reference keeps it beside *anchor* (in_tilt: in_game - 2), checked: about as
+    many functions use it and write it, with the same values, as in the reference (the newer compiler inlines
+    some, so not exactly as many)."""
+    d = ref.sym[name][0] - ref.sym[anchor][0]
+    if abs(d) > 16:
+        raise Refused("%s is not beside %s in the reference" % (name, anchor))
+    va = anchor_va + d
+    (rf, rw, rv), (tf, tw, tv) = _uses(ref, ref.sym[name][0]), _uses(tgt, va)
+    if rv != tv or abs(tw - rw) > max(1, rw // 4) or not (0.7 * rf <= tf <= 1.4 * rf):
+        raise Refused("%s: at 0x%x the stripped program uses it in %d functions, %d writes of %s; the reference "
+                      "%d, %d of %s" % (name, va, tf, tw, sorted(tv), rf, rw, sorted(rv)))
+    return va
+
+
+def _score_sigs():
+    path = os.path.join(os.path.dirname(TOOLS), "pinball_decryptor", "plugins", "pb", "score_sigs.py")
+    spec = importlib.util.spec_from_file_location("pad_pb_score_sigs", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _names(prog, table_va, count):
+    out = []
+    for k in range(count):
+        out.append(prog.cstr(prog.q(table_va + 8 * k)).strip())
+    return out
+
+
+def _sound_table(prog, lookup_va):
+    """(table address, entries, entry size) from audio_lookup's own code: cmp edi, <last>; ... [rdx + table]."""
+    ins = _insns(prog, lookup_va, 80)
+    last = next(i.operands[1].imm for i in ins if i.mnemonic == "cmp" and len(i.operands) == 2
+                and i.operands[1].type == 2)
+    table = next(_ref(i) for i in ins if i.mnemonic in ("lea", "mov") and i.disp_size == 4
+                 and _ref(i) and _ref(i) > 0x1000)
+    return table, last + 1
+
+
+def _sounds(prog, table, count, entry):
+    out, seen = {}, {}
+    for k in range(count):
+        p = prog.cstr(prog.q(table + entry * k))
+        if not p:
+            continue
+        stem = os.path.splitext(os.path.basename(p))[0]
+        stem = re.sub(r"[^A-Za-z0-9_\-]+", "_", stem).strip("_") or "sound"
+        seen[stem] = seen.get(stem, 0) + 1
+        name = stem if seen[stem] == 1 else "%s_%d" % (stem, seen[stem])
+        out[name] = k
+    return out
+
+
+def token(name):
+    return "_".join((name or "").split())
+
+
+def _table(names, lower=False):
+    """[(token, id)] of a name table, empty and placeholder names left out, repeats numbered."""
+    out, seen = [], {}
+    for k, nm in enumerate(names):
+        if not nm or nm.upper() in ("NOT USED", "UNUSED", "SPARE") or nm.startswith("#"):
+            continue
+        t = re.sub(r"[^A-Za-z0-9_]+", "_", token(nm)).strip("_") or "x%d" % k
+        t = t.lower() if lower else t.upper()
+        seen[t] = seen.get(t, 0) + 1
+        out.append((t if seen[t] == 1 else "%s_%d" % (t, seen[t]), k))
+    return out
+
+
+def make_port(data, label, title, game, version, ref=None, fast=False, update_name=None):
+    prog = Prog(data)
+    have = prog.sym if "score_long_unmultiplied" in prog.sym else None
+    r = Prog(ref) if ref is not None else None
+    if have is None and (r is None or "score_long_unmultiplied" not in r.sym):
+        raise Refused("%s is stripped: give --ref, a build of the same game that kept its symbols" % label)
+    addr = {}
+    if have:
+        for k, s in list(FUNCS.items()) + list(VARS.items()):
+            if s not in have:
+                raise Refused("%s: no %s in its symbols" % (label, s))
+            addr[k] = have[s][0]
+        lookup = have["audio_lookup"][0]
+        bps = have["scores"][1] // 4
+        tabs = {n: (have[n][0], have[n][1] // 8) for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
+        set_mode = have["lamp_set_mode"]
+        src = prog
+    else:
+        # score call, in_game, player_up, scores: PAD's score signatures (plugins/pb/score_sigs.py, PAD-1677)
+        got = _score_sigs().find(data)
+        if not got:
+            raise Refused("%s: the score signatures do not find the score call in it" % label)
+        addr["score"] = got["score_long_unmultiplied"]
+        for k in ("in_game", "player_up", "scores"):
+            addr[k] = got[k]
+        bps = got["bps"]
+        if bps != r.sym["scores"][1] // 4:
+            raise Refused("%s: %d bytes a score, the reference %d" % (label, bps, r.sym["scores"][1] // 4))
+        lookup, entry = _audio_lookup(r, prog)
+        addr["sound"] = _sound_send(r, prog, lookup)
+        addr["sol"] = _by_own_number(r, prog, "sol_request_async")
+        addr["lamp_set"] = _by_shape(r, prog, "lamp_set_mode")
+        for k, anchor in (("in_tilt", "in_game"), ("in_bonus", "in_game"), ("ball_up", "player_up"),
+                          ("valid_playfield", "player_up")):
+            addr[k] = _beside(r, prog, VARS[k], VARS[anchor], addr[anchor])
+        tabs = {n: (_table_by_strings(r, prog, r.sym[n][0], r.sym[n][1] // 8, 8, n), r.sym[n][1] // 8)
+                for n in ("names_of_switches", "names_of_lamps", "names_of_drives")}
+        set_mode = (addr["lamp_set"], _size(prog, addr["lamp_set"]))
+        src = prog
+    # the lamps' modes: lamp_set_mode stores into them (mov dword [lamp_modes + rdi*4], esi; PIE: lea first)
+    lm = [x for x in (_ref(i) for i in _insns(src, *set_mode)) if x]
+    if not lm:
+        raise Refused("%s: lamp_set_mode writes no lamp table" % label)
+    addr["lamp_modes"] = lm[0]
+    table, count = _sound_table(src, lookup)
+    if have:
+        entry = have["audio_object_table"][1] // count
+    sounds = _sounds(src, table, count, entry)
+    sw = _table(_names(src, *tabs["names_of_switches"]), lower=True)
+    lamps = _table(_names(src, *tabs["names_of_lamps"]))
+    coils = _table(_names(src, *tabs["names_of_drives"]))
+    fonts = sorted(set(m.decode() for m in re.findall(rb"fonts/([A-Za-z0-9_\-]+\.ttf)", data)))
+    port = {
+        "title": title, "game": game, "version": version, "engine": ENGINE, "proto": "fast" if fast else "io",
+        "made_by": "read from the game program's own tables and symbols by tools/pb_modes/mkpbmodes.py (PAD-2032)"
+                   + ("; a stripped program: its calls and values found by what it shares with a build that kept its "
+                      "symbols, and by PAD's score signatures" if not have else ""),
+        "update_ext": ".upd", "update_name": update_name or "",
+        "prog_size": len(data), "prog_fnv": "%016x" % fnv64(data), "bps": bps,
+        "text_id": "%d %016x" % text_id(data) if text_id(data) else "",
+        "addr": {k: "%x" % v for k, v in sorted(addr.items())},
+        "points_scale": 1, "points_round": 0,
+        "points_note": "score_long_unmultiplied adds the points to the player up as they are (no multiplier), with "
+                       "the game's own award effects",
+        "switches": [t for t, _ in sw], "switch_ids": dict(sw),
+        "lamps": [t for t, _ in lamps], "lamp_ids": dict(lamps),
+        "coils": [t for t, _ in coils], "coil_ids": dict(coils), "coil_holds": [],
+        "sounds": sorted(sounds), "sound_ids": sounds,
+        "fonts": fonts, "start_events": START_EVENTS, "game_modes": [],
+        "keys_not_here": KEYS_NOT_HERE,
+    }
+    return port
+
+
+# ============================================================================ checking and building
+def ports():
+    out = {}
+    for fn in sorted(os.listdir(PORTS)) if os.path.isdir(PORTS) else ():
+        if fn.endswith(".json"):
+            with open(os.path.join(PORTS, fn), encoding="utf-8") as f:
+                out[fn[:-5]] = json.load(f)
+    return out
+
+
+def load_port(path_or_label):
+    p = path_or_label if os.path.isfile(path_or_label) else os.path.join(PORTS, path_or_label + ".json")
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def check(mode_dir, port):
+    """-> (modes, problems): Spooky's checker, then what is PB's own."""
+    M = ms()
+    try:
+        modes, problems = M.check_modes(mode_dir, port)
+    except M.Refused as e:
+        raise Refused(str(e))
+    for m in modes:
+        for k in ("coil_start", "coil_shot", "coil_complete"):
+            w = (m.get(k) or "").split()
+            if len(w) > 1:
+                problems.append("%s: %s %s: %s fires a coil as the game built it, so a time cannot be given; "
+                                "write the coil's name alone" % (m["file"], k, m[k], port.get("title", "this game")))
+    return modes, problems
+
+
+def _ids(v, table, lower):
+    out = []
+    for w in re.split(r"[ ,\t]+", v or ""):
+        if w:
+            k = w.lower() if lower else w.upper()
+            got = {(n.lower() if lower else n.upper()): i for n, i in table.items()}
+            if k in got:
+                out.append(str(got[k]))
+    return out
+
+
+def _whole(v, default):
+    v = (v or "").replace(",", "").replace("_", "").strip()
+    return int(v) if re.match(r"^-?\d+$", v) else default
+
+
+def cfg_text(modes, port, font=None):
+    """padmodes.cfg (pbmodes.h reads it) for checked *modes*."""
+    a = port["addr"]
+    out = ["# PAD custom modes (PAD-2032): %s %s, %d mode%s" % (port["title"], port["version"], len(modes),
+                                                                 "" if len(modes) == 1 else "s"),
+           "prog %d %s" % (port["prog_size"], port["prog_fnv"]),
+           *(["text %s" % port["text_id"]] if port.get("text_id") else []),
+           "proto %s" % port.get("proto", "io"), "bps %d" % port["bps"]]
+    out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
+    fonts = port.get("fonts") or []
+    f = font or ("AvenirBlack.ttf" if "AvenirBlack.ttf" in fonts else (fonts[0] if fonts else ""))
+    if f:
+        out.append("font fonts/%s" % f)
+    snd = port.get("sound_ids") or {}
+    for m in modes:
+        out.append("mode")
+        out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        start = _ids(m.get("start"), port["switch_ids"], True)
+        if start:
+            out.append("start %s" % " ".join(start))
+        out.append("start_count %d" % max(1, _whole(m.get("start_count"), 1)))
+        out.append("start_reset %s" % (m.get("start_count_reset") or "game"))
+        out.append("start_once %s" % (m.get("start_once") or "no"))
+        ev = sum(EV_BITS.get(w, 0) for w in re.split(r"[ ,\t]+", m.get("start_on") or "") if w)
+        if ev:
+            out.append("start_on %d" % ev)
+        if _whole(m.get("start_score"), 0) > 0:
+            out.append("start_score %d" % _whole(m.get("start_score"), 0))
+        combo = _ids(m.get("start_combo"), port["switch_ids"], True)
+        if len(combo) >= 2:
+            out.append("combo %s" % " ".join(combo))
+            out.append("combo_ms %d" % (1000 * _whole(m.get("combo_seconds"), 5)))
+        shots = _ids(m.get("shots"), port["switch_ids"], True) or start
+        if shots:
+            out.append("shots %s" % " ".join(shots))
+        out.append("points %d" % _whole(m.get("points"), 1000000))
+        out.append("seconds %d" % _whole(m.get("seconds"), 20))
+        out.append("complete %d" % _whole(m.get("complete"), 0))
+        out.append("complete_points %d" % _whole(m.get("complete_points"), 0))
+        for k, c in (("sound_start", "snd_start"), ("sound_shot", "snd_shot"), ("sound_complete", "snd_complete"),
+                     ("sound_end", "snd_end")):
+            if m.get(k) in snd:
+                out.append("%s %d" % (c, snd[m[k]]))
+        lamps = _ids(m.get("lamps"), port["lamp_ids"], False)
+        if lamps:
+            out.append("lamps %s" % " ".join(lamps[:24]))
+        for k in ("coil_start", "coil_shot", "coil_complete"):
+            c = _ids((m.get(k) or "").split()[0] if m.get(k) else "", port["coil_ids"], False)
+            if c:
+                out.append("%s %s" % (k, c[0]))
+        out.append("panel %d" % {"middle": 0, "bottom": 1, "top": 2, "none": 3}.get(m.get("panel") or "middle", 0))
+        for k, c in (("title_color", "color_title"), ("value_color", "color_value"), ("timer_color", "color_timer"),
+                     ("panel_color", "color_panel")):
+            h = (m.get(k) or "").strip().lstrip("#")
+            if h:
+                out.append("%s %s" % (c, h if len(h) == 8 else h + "ff"))
+    return "\n".join(out) + "\n"
+
+
+def build_cfg(mode_dir, port, out_dir):
+    """Check *mode_dir* and write <out_dir>/padmodes.cfg; Refused with the problems when it is not right."""
+    modes, problems = check(mode_dir, port)
+    if problems:
+        raise Refused("\n".join(problems))
+    os.makedirs(out_dir, exist_ok=True)
+    p = os.path.join(out_dir, CFG)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(cfg_text(modes, port))
+    return p, modes
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    if not a:
+        print(__doc__)
+        return 2
+    cmd = a.pop(0)
+    try:
+        if cmd == "port":
+            ref = None
+            if "--ref" in a:
+                i = a.index("--ref")
+                with open(a[i + 1], "rb") as f:
+                    ref = f.read()
+                del a[i:i + 2]
+            fast = "--fast" in a
+            a = [x for x in a if x != "--fast"]
+            prog, label, title, game, version = a[:5]
+            with open(prog, "rb") as f:
+                data = f.read()
+            port = make_port(data, label, title, game, version, ref=ref, fast=fast,
+                             update_name=a[5] if len(a) > 5 else None)
+            os.makedirs(PORTS, exist_ok=True)
+            with open(os.path.join(PORTS, label + ".json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(port, f, indent=1)
+                f.write("\n")
+            print("%s: %d switches, %d lamps, %d coils, %d sounds, fonts %s" % (
+                label, len(port["switches"]), len(port["lamps"]), len(port["coils"]), len(port["sounds"]),
+                ", ".join(port["fonts"]) or "-"))
+        elif cmd == "check":
+            modes, problems = check(a[0], load_port(a[1]))
+            for p in problems:
+                print(p)
+            print("%d mode%s, %d problem%s" % (len(modes), "" if len(modes) == 1 else "s", len(problems),
+                                               "" if len(problems) == 1 else "s"))
+            return 1 if problems else 0
+        elif cmd == "cfg":
+            p, modes = build_cfg(a[0], load_port(a[1]), a[2])
+            print("wrote %s (%d modes)" % (p, len(modes)))
+        else:
+            print(__doc__)
+            return 2
+    except Refused as e:
+        print(str(e))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

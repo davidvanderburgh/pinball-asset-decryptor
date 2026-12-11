@@ -1,0 +1,13 @@
+# Orbit Rush - a starter mode: the left orbit starts it, both orbits score until time runs out
+name = Orbit Rush
+title = ORBIT RUSH
+start = left_orbit_top
+shots = left_orbit_top right_orbit_top
+points = 250000
+seconds = 20
+sound_start = SFX_04_left_orbit
+sound_shot = SFX_10_central_saucer_target
+sound_end = SFX_EOB_Bonus_1_Records
+lamps = LEFT_ORBIT_ARROW RIGHT_ORBIT_ARROW
+coil_start = BEACON_TOPPER
+panel = top

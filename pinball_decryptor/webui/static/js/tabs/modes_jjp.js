@@ -797,15 +797,15 @@ function SpookyBuildCard({ j }) {
   const c = j.check || {};
   const lines = b.lines || [];
   return html`<section class="card jjpm-build">
-    <div class="hd"><span class="h2">Build the update</span><span class="muted small">the stock update again, with the mode runtime and these modes in it, under the same name</span></div>
+    <div class="hd"><span class="h2">Build the update</span><span class="muted small">${j.build_head || "the stock update again, with the mode runtime and these modes in it, under the same name"}</span></div>
     <div class="bd">
-      <div class="jjpm-row"><span class="jjpm-lbl">Stock update</span><div class="jjpm-in"><${PathField} ns="modes" k="spk_stock" value=${b.iso}
-        placeholder="the game's update as Spooky ships it" onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
-      <div class="jjpm-row"><span class="jjpm-lbl">New update</span><div class="jjpm-in"><${PathField} ns="modes" k="spk_out" value=${b.out}
+      <div class="jjpm-row"><span class="jjpm-lbl">Stock update</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_stock"} value=${b.iso}
+        placeholder=${"the game's update as " + (j.maker || "Spooky") + " ships it"} onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
+      <div class="jjpm-row"><span class="jjpm-lbl">New update</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
         onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
       <div class="row" style="gap:8px;margin-top:8px">
         <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso}
-          title=${!c.ok ? "Fix what the check found first" : "Copies the stock update with the modes added: a minute or two"}
+          title=${!c.ok ? "Fix what the check found first" : j.build_tip || "Copies the stock update with the modes added: a minute or two"}
           onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
         ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
         ${b.done && b.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
@@ -832,8 +832,18 @@ function SpookyTryCard({ j }) {
 }
 
 export function SpookyModes({ s }) {
-  NS = "spk";
-  const j = s.spk || {};
+  return html`<${MakerModes} s=${s} ns="spk" />`;
+}
+
+// PAD-2032: the same page on a Pinball Brothers game (webui/modes_pb.py)
+export function PbModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="pb" />`;
+}
+
+function MakerModes({ s, ns }) {
+  NS = ns;
+  const j = s[ns] || {};
+  const maker = j.maker || "Spooky";
   const titles = j.titles || [];
   const have = new Set(((j.sounds || {}).have) || []);
   const runs = titles.filter((t) => t.can_run).map((t) => t.name);
@@ -841,11 +851,11 @@ export function SpookyModes({ s }) {
   const scale = j.points_scale > 1 ? ` The game multiplies its own awards by ${j.points_scale} inside; the points set here are what the player gets.` : "";
   return html`<div class="page modes-page jjpm-page">
     <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
-      <p>Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes go on as they were.${scale}</p></div>
+      <p>${j.intro || "Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes go on as they were."}${scale}</p></div>
       ${j.label ? html`<div class="actions"><span class="jjpm-game" ...${tip({ head: "The selected update's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
     </div>
-    ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in tools/spooky_emu/modes/ports.<//>` : null}
-    ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No update selected">Select the Spooky game's update to make modes for: its game is the one these modes are for.
+    ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in ${j.ports_dir || "tools/spooky_emu/modes/ports"}.<//>` : null}
+    ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No update selected">Select the ${maker} game's update to make modes for: its game is the one these modes are for.
       <div style="margin-top:10px"><${Button} size="sm" kind="primary" icon="sd" onClick=${selectCard}>Select card<//></div><//>` : null}
     ${titles.length && j.card && !j.label ? html`<${Note} kind="warn">${j.card_name} isn't a game custom modes know. Modes are made for: ${runs.join(", ")}.
       <div style="margin-top:8px"><${Button} size="xs" icon="sd" onClick=${selectCard}>Select another update<//></div><//>` : null}

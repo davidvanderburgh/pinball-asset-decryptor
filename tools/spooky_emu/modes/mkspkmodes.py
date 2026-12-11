@@ -296,6 +296,34 @@ def keys_not_here(port):
     return out
 
 
+def _pb_not_here(k, t):
+    """Why a Pinball Brothers game's modes (tools/padvm/pbmodes.h) cannot do *k*."""
+    if k == "video_mode":
+        return ("video_mode is not on %s's custom modes: a video mode is made on its own and goes on the "
+                "same update" % t)
+    if k.startswith("font_"):
+        return "%s is not on %s: the mode's panel uses one of the game's own fonts" % (k, t)
+    if k == "start_after":
+        return ("start_after is not on %s: a mode cannot see the game's own modes start or end; start, "
+                "start_on, start_score or start_combo can start it" % t)
+    if k in ("start_hold", "in_place_of"):
+        return "%s is not on %s: a mode runs alongside the game's own modes" % (k, t)
+    if k in ("lamp_color", "lamp_blink"):
+        return "%s is not on %s: a mode flashes its lamps the game's own way, in their own colours" % (k, t)
+    if k in ("multiball", "multiball_on", "add_ball", "ball_save"):
+        return "%s is not on %s yet: a mode cannot serve or save balls there" % (k, t)
+    if k in ("coil_hold", "coil_hold_on"):
+        return "%s is not on %s: a mode can only pulse a coil (coil_start, coil_shot, coil_complete)" % (k, t)
+    if k in ("sound_channel", "music", "picture", "picture_at", "video", "video_at", "video_loop"):
+        return ("%s is not on %s: a mode plays the game's own sounds by name, with no files of its own"
+                % (k, t))
+    if k == "inside":
+        return "inside is not on %s: its modes run one at a time" % t
+    if k == "penalty":
+        return "penalty is not on %s: a mode can only add points" % t
+    return "%s is not on %s yet" % (k, t)
+
+
 def _not_here(k, port, v=""):
     """Why the title's runtime cannot do *k* (= *v*), or None."""
     if k not in keys_not_here(port):
@@ -303,6 +331,8 @@ def _not_here(k, port, v=""):
     if k == "start_hold" and (v or "").strip().lower() != "yes":
         return None                               # "no" is every title's
     t = port.get("title", "this game")
+    if engine(port) == "freewpc":                 # PAD-2032: Pinball Brothers (tools/padvm/pbmodes.h)
+        return _pb_not_here(k, t)
     if k == "video_mode":
         if engine(port) == "pinheck":
             return ("video_mode is not on %s: its screen is a dot-matrix display run by a chip of its own, which "

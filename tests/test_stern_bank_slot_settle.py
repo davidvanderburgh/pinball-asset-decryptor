@@ -153,3 +153,27 @@ def test_cancel_stops_a_bank_that_is_still_encoding(monkeypatch):
     tasks = [("g", "i", 1, c, "sc", [(0, "w")], {}) for c in (5, 13)]
     assert E._run_bank_encode(tasks, lambda *a, **k: None, None, cancel) is None
     assert _Pool.terminated
+
+
+def test_a_single_bank_runs_where_cancel_can_stop_it(monkeypatch):
+    """A Write that replaces one song is one bank: it used to encode in the
+    app's own process, where Cancel waited for the whole song."""
+    from pinball_decryptor.plugins.stern.spike2 import parallel
+    monkeypatch.setattr(E, "_FORCE_SERIAL_ENCODE", False)
+    monkeypatch.setattr(E, "_BANK_CANCEL_POLL_S", 0.01)
+    monkeypatch.setattr(parallel, "emulators_that_fit", lambda per, want: 1)
+    monkeypatch.setattr(mp, "get_context", lambda method: _Ctx)
+
+    def in_process(*a, **k):
+        raise AssertionError("encoded in the app's own process")
+    monkeypatch.setattr(E, "_derive_encode_bank", in_process)
+    _Pool.terminated = False
+    asks = []
+
+    def cancel():
+        asks.append(1)
+        return len(asks) > 3
+
+    tasks = [("g", "i", 1, 17, "sc", [(0, "w")], {})]
+    assert E._run_bank_encode(tasks, lambda *a, **k: None, None, cancel) is None
+    assert _Pool.terminated

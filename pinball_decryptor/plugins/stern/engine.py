@@ -28337,8 +28337,12 @@ def _run_bank_encode(tasks, log, progress, cancel):
         # computer has the memory for, as the extract's bank decode
         from .spike2.parallel import emulator_commit, emulators_that_fit
         nworkers = emulators_that_fit(2 * emulator_commit(tasks[0][1]), nworkers)
-    if (not _FORCE_SERIAL_ENCODE and nworkers > 1 and len(tasks) > 1
-            and not cancel()):
+    # Even one bank, or one process when memory allows no more, runs in the
+    # pool: the encode itself has no Cancel check, and a worker process is
+    # what Cancel can stop mid-song (a one-song Write took minutes to cancel
+    # in-process).  Spawning it costs a second or two against a multi-minute
+    # bank.
+    if not _FORCE_SERIAL_ENCODE and tasks and not cancel():
         try:
             import multiprocessing as mp
             log("Re-encoding %d music bank(s) across %d process(es)..."

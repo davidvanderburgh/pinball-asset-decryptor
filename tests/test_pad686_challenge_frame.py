@@ -178,5 +178,6 @@ def test_the_game_entry_never_keeps_a_mode_name():
     this frame, the game's own words go back."""
     menu = _lift(_rt(), "static void challenge_menu_frame(")
     arrive = menu.index("if (frame_moving && msg > 0)")
-    back = menu.index("else if (msg > 0) pm_message_restore((unsigned)msg);", arrive)
+    back = menu.index("else {", arrive)               # PAD-2004 round 5: a block, the caption put back too
+    assert menu.index("if (msg > 0) pm_message_restore((unsigned)msg);", back) < menu.index("}", back)
     assert back > arrive

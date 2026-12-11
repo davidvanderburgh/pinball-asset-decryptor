@@ -281,6 +281,7 @@ static void chg_end_ball_now(const char *from) {}
 @SWITCHES@
 @DISPATCH@
 static void coop_bonus_end(void) {}                  /* PAD-1028's, not under test here */
+static void prc_bonus_seen(void) {}                  /* PAD-2004's practice menu, not under test here */
 static void on_team_dispatch(unsigned *r) {}         /* PAD-1052's, not under test here */
 static void on_acc_ball_end(unsigned *r) {}          /* PAD-1607's, not under test here */
 int main(void)

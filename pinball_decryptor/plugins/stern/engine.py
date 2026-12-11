@@ -26047,6 +26047,18 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             "again: this build's banks take their place." % (
                 len(retired), ", ".join(n for _c2, (n, _s) in sorted(retired.items())),
                 sum(s2 for _n, s2 in retired.values()) // 10**6), "info")
+    # Each new bank also needs a category id (1-99) the card does not use: not in image.bin's
+    # list and not a bank file already in the game's directory (the banks placed below take
+    # theirs from SB.next_category_ids). On the Heisei 2.3.3C card (Simon) bank files an earlier
+    # Write left, which this build does not take back, held ids the list room did not count: 71
+    # banks were planned and the build died "no category id is free for a new sound bank".
+    _taken = {int(i) for i in ids} | {int(c) for c in map(SB.category_of, on_card)
+                                      if c is not None}
+    _free_ids = sum(1 for c in range(SB.MIN_CATEGORY, SB.MAX_CATEGORY + 1) if c not in _taken)
+    # PR #83 review: when the ids run out first, the refusal below says so, not "image.bin can
+    # name only N more" (the header could name more; the card has no more ids to give them)
+    _ids_bind = _free_ids < _room_moved
+    _room, _room_moved = min(_room, _free_ids), min(_room_moved, _free_ids)
     stride = SB.fragment_stride(head)
     # PAD-1005: a game that ships sound banks of its own (Deadpool 16, Metallica 24, D&D 29) plays
     # from them beside ours: its biggest takes one of the sound channels' places, and what is left
@@ -26338,15 +26350,44 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                     "name beside its fragment table: the table moves to image.bin's end, so the "
                     "list can name up to %d." % (len(units), want_n, _room, _room_moved), "info")
             else:
-                n_best = len(got[2]) + len(got[1]) if limit < share else want_n
-                _room = _room_moved
-                raise SoundRoomError(
-                    "The music modes' files and the longer sounds need %d sound banks on this card, "
-                    "and image.bin can name only %d more. Each bank can be at most %d MB here (the "
-                    "game holds image.bin, %d MB, and one bank for each of its %d sound channels in "
-                    "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
-                    "random or in turn, or shorter ones."
-                    % (n_best, _room, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
+                # Both ways at once: banks made bigger AND the table moved. Simon (DragonRR), on a
+                # Heisei 2.3.3C card PAD wrote itself, extracted and written back with no change:
+                # refused as "need 54 sound banks ... can name only 71 more". Each way alone was
+                # tried (bigger banks against the room beside the table; the moved table at the
+                # first size) and never the two together, which fits: the slice grows as little
+                # as it takes for the banks to fit the moved table's list. A long sound left too
+                # little room by the bigger banks is refused below, by name (PAD-880).
+                both = None
+                at2 = limit
+                while at2 < share:
+                    at2 = min(share, at2 + 1_000_000)
+                    cut2 = _cut(at2)
+                    if len(cut2[2]) + len(cut2[1]) <= _room_moved:
+                        both = (at2, cut2)
+                        break
+                if both is not None:
+                    at2, (small, longs, bank_units) = both
+                    log("%d sounds go into sound banks, more than image.bin's header can name "
+                        "beside its fragment table even with bigger banks: the banks are made up "
+                        "to %d MB rather than %d MB, so the sounds share %d of them, and the table "
+                        "moves to image.bin's end, so the list can name up to %d."
+                        % (len(units), at2 // 10**6, limit // 10**6,
+                           len(bank_units) + len(longs), _room_moved), "info")
+                    limit = at2
+                else:
+                    n_best = len(got[2]) + len(got[1]) if limit < share else want_n
+                    _room = _room_moved
+                    room_words = (
+                        "the card has only %d bank ids free (each bank needs an id from 1 to 99 "
+                        "that image.bin's list and the bank files already on the card do not use)"
+                        % _room if _ids_bind else "image.bin can name only %d more" % _room)
+                    raise SoundRoomError(
+                        "The music modes' files and the longer sounds need %d sound banks on this card, "
+                        "and %s. Each bank can be at most %d MB here (the "
+                        "game holds image.bin, %d MB, and one bank for each of its %d sound channels in "
+                        "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
+                        "random or in turn, or shorter ones."
+                        % (n_best, room_words, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
     def _bank_words(g):
         """The sounds of bank *g* a user can shorten, one line of the refusal (PAD-880)."""
         names = [os.path.basename(str(audio_edits[e.idx]))

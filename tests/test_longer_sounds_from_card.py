@@ -77,3 +77,28 @@ def test_the_card_s_own_sounds_keep_their_loudness_until_replaced(tmp_path):
     # a sound the user replaces after the extract is theirs again
     (proj / "audio" / "idx0200.wav").write_bytes(b"the user's own")
     assert sorted(E._card_own_sounds(str(proj), edits)) == [100]
+
+
+def test_on_a_card_grown_before_every_bankable_sound_goes_into_a_bank(monkeypatch, tmp_path):
+    """PR #85 review: with image.bin grown by an earlier build, a replacement that stays in
+    image.bin is trimmed, so the planner banks every one a bank can hold even when image.bin
+    has room (a card with no music modes, whose banked sounds fit image.bin after all)."""
+    from pinball_decryptor.plugins.stern import bank_build as BB
+    from pinball_decryptor.plugins.stern.spike2 import masterdir as MD
+    from tests.test_pad606_game_sounds_in_banks import _Reader, _image, _rec
+    img = _image(tmp_path)
+    params = [{"idx": i, "chan": 2, "length": 100, "findkey": bytes([i]) * 8} for i in (1, 2)]
+    grows = {1: (100, 400), 2: (100, 50)}
+    audio_edits = {i: "C:/proj/audio/idx%04d.wav" % i for i in grows}
+    monkeypatch.delenv(BB.BANK_CAP_ENV, raising=False)
+    monkeypatch.setattr(E, "_read_stock_directory",
+                        lambda gr, im: MD.Directory(b"".join(_rec(i) for i in range(3)), 3,
+                                                    0x9000, 0))
+
+    def plan(**kw):
+        return E._plan_sound_banks(
+            "game", str(img), params, dict(audio_edits), dict(grows), dict(grows), [],
+            _Reader(), None, None, lambda *a, **k: None, game_sids={1: 501, 2: 502}, **kw)[0]
+    assert plan() is None                               # room in image.bin: it would grow
+    banked = plan(bank_all=True)
+    assert sorted(banked.grows) == [1, 2]

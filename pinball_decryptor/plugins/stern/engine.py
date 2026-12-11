@@ -3306,8 +3306,10 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                 from .spike2.category import read_category_id
                 # (_PAD_GAME_FILES: the user's longer game sounds it holds, any bank)
                 if game_dir and params:
+                    # (only the bank's table is read, not the whole bank)
                     with open(op, "rb") as _f:
-                        _sids = _SB.read_sid_map(_f.read())
+                        _sids = _SB.read_sid_map_at(
+                            lambda o, n: (_f.seek(o), _f.read(n))[1], os.path.getsize(op))
                     if _sids:
                         game_banks[op] = _sids
                 if (pad_banks or {}).get(read_category_id(op)) and pad_dir:
@@ -3335,8 +3337,8 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
             _game_sounds_from_banks(gr_path, img_path, params, game_banks, game_dir, log,
                                     cancel)
         except Exception as e:  # noqa: BLE001 - the project then keeps the stock sounds
-            log("The longer sounds in the sound banks an earlier Write added could not be "
-                "read back (%s): the project has the game's own sounds there." % e, "warning")
+            log("The replaced game sounds in the sound banks an earlier Write added could not "
+                "be read back (%s): the project has the game's own sounds there." % e, "warning")
     if not sc_paths:
         return 0
     log("Extracting %d per-category music bank(s) — the licensed songs / extra "
@@ -3405,8 +3407,8 @@ def _game_sounds_from_banks(gr_path, img_path, params, banks, out_dir, log, canc
     got = {f: i for f, i in want.items() if os.path.isfile(os.path.join(out_dir, f))}
     with open(os.path.join(out_dir, GAME_BANK_INDEX), "w", encoding="utf-8") as f:
         json.dump(got, f, indent=1, sort_keys=True)
-    log("Decoded %d of the game's sounds this card plays longer versions of, out of %d sound "
-        "bank(s) an earlier Write added." % (len(got), len(banks)), "info")
+    log("Decoded %d of the game's sounds this card replaces, out of %d sound bank(s) an "
+        "earlier Write added." % (len(got), len(banks)), "info")
     return len(got)
 
 
@@ -3451,8 +3453,8 @@ def longer_sounds_from_card(assets_dir, log=None):
         with open(os.path.join(assets_dir, CARD_SOUNDS_FILE), "w", encoding="utf-8") as f:
             json.dump(own, f, indent=1, sort_keys=True)
     if n:
-        log("%d of the game's sounds this card plays longer versions of are back in the Audio "
-            "tab as replacements (the card's own, from the sound banks an earlier Write added)."
+        log("%d of the game's sounds this card replaces are back in the Audio tab as "
+            "replacements (the card's own, from the sound banks an earlier Write added)."
             % n, "info")
     return n
 
@@ -10037,7 +10039,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     mode_list or code_list or sound_mode_used or _clips_on
                                     or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on
                                     or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
-                                    else None))
+                                    else None),
+                                # (PR #85: image.bin grown before, so a bank or a trim)
+                                bank_all=bool(_bank_only))
                             break
                         except SoundRoomError as _room:
                             # PAD-1378: a file for a song of the game's own sound banks
@@ -26425,7 +26429,7 @@ def _sm_turn_hosts(used, banked=()):
 def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows, used,
                       reader, img_node, space_chk, log, game_sids=None, game_why=None,
                       sm_frags=None, game_seqs=None, sm_seqs=None, sm_hold=(),
-                      retire_touched=None):
+                      retire_touched=None, bank_all=False):
     """Decide which of the modes' own sounds leave ``image.bin`` for a sound
     bank of their own (PAD-595), and take them out of *grows* and
     *audio_edits*.  Returns ``(plan or None, audio_edits, grows)``.
@@ -26460,7 +26464,10 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     the card (a shared card built with music modes, written again with them) whose game sounds
     are all among them holds nothing this card still plays once this build is on it, so it
     is RETIRED: its name and its place in image.bin's list are this build's to use again,
-    and a retired bank no new one takes is emptied (``plan.retired``)."""
+    and a retired bank no new one takes is emptied (``plan.retired``).
+    *bank_all* (PR #85): ``image.bin`` was grown by an earlier build and may not grow again
+    (:func:`_grown_source_gate`), so every bankable sound goes into a bank even when
+    ``image.bin`` has room: kept there, it would only be trimmed."""
     from . import bank_build as BB
     from .spike2 import masterdir as MD
     from .spike2 import soundbank as SB
@@ -26492,7 +26499,7 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # holds image.bin in memory for good and a bank only while it plays: a Heisei card with
     # its music modes in image.bin (2,020 MB, stock 1,650) left its city map video short of
     # room on some first balls, and capped how many songs a card could carry.
-    forced = not spilled
+    forced = not spilled and not bank_all
     # (PAD-1797: nor the attract items' sounds, which play only in attract)
     acl = {int(u["idx"]) for u in used or () if u.get("aclip")} & set(grows)
     if forced and not (set(sm_frags) | set(mseq_of) | acl) - set(sm_hold):

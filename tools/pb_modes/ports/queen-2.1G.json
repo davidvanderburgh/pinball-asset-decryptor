@@ -26,6 +26,7 @@
   "leff_start": "413270",
   "leff_stop": "413128",
   "live_balls": "8bb091",
+  "mb_start": "403f94",
   "music_off": "43e1de",
   "music_on": "43e1fd",
   "player_up": "8b3aad",
@@ -36,6 +37,7 @@
   "sol_general": "40a51e",
   "sol_stop": "40a6bd",
   "sound": "43e332",
+  "tm_begin": "4043d0",
   "tm_running": "404490",
   "valid_playfield": "8b3aae"
  },
@@ -2574,6 +2576,39 @@
    "460a00"
   ]
  },
+ "place_calls": [
+  "4154b1",
+  "42a384",
+  "42c833",
+  "42dc94",
+  "431099",
+  "4314e2",
+  "431a0c",
+  "431a82",
+  "432379",
+  "432f4b",
+  "433276",
+  "433844",
+  "43b0bf",
+  "43cb3b",
+  "43cb6d"
+ ],
+ "place_modes": [
+  "championmb",
+  "combo",
+  "encore",
+  "frenzy",
+  "hunter",
+  "redmb",
+  "roadie",
+  "skill_shot",
+  "stage_set",
+  "super_pops",
+  "super_skill_shot",
+  "super_spinner",
+  "wembley",
+  "wembley_timed_super_jackpot"
+ ],
  "keys_not_here": [],
  "lamp_xy": {
   "AUDIENCE_JACKPOT": [

@@ -28,6 +28,7 @@
 #define PM_LAMPS 24
 #define PM_AFTER 16
 #define PM_GM 48
+#define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
 #define PM_MAGIC 0x504d4434u             /* "PMD4": PAD-2036 added the gauge and the menu (PMD3: PAD-2035's lines, clip) */
 
@@ -39,6 +40,8 @@ typedef struct {
     long start_score;
     int combo[PM_SW], ncombo, combo_ms;
     int after[PM_AFTER], nafter;                                  /* PM.gm indexes: the game's modes it starts after */
+    int place[PM_AFTER], nplace;                                  /* PAD-2038: ... it starts in the place of */
+    int pass_g;                                                   /* PAD-2038: the game's mode (g + 1) to start at its end */
     int shots[PM_SW], nshots;
     long points, complete_points;
     int seconds, complete;
@@ -103,7 +106,8 @@ typedef struct {
     struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[36], item[12][32]; } menu;
 } pm_shared_t;
 
-typedef struct { int kind; uintptr_t ops; int was; } pm_gm_t;     /* kind 't' timed mode, 'm' multiball */
+typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
+                                                                          claimed: a mode starts in its place */
 
 static struct {
     int on, fast, bps, files;
@@ -131,6 +135,10 @@ static struct {
     volatile uint32_t *lamp_colors;
     volatile uint32_t *leff_modes, *leff_colors;                  /* a lamp a show owns lights from these */
     void (*leff_start)(unsigned), (*leff_stop)(unsigned);
+    /* PAD-2038: the game's own starts of a timed mode and a multiball, and its calls to them */
+    void (*tm_begin)(void *), (*mb_start)(void *);
+    uintptr_t calls[PM_CALLS];
+    int ncalls, hooked;
     /* the game as last seen */
     int last_in_game, last_tilt, last_bonus, last_up, last_ball, last_pf;
     unsigned order;
@@ -138,6 +146,18 @@ static struct {
     double shown_until;
     pm_shared_t *sh;
 } PM = {.music_of = -1, .our_ch = -1};
+static int pm_busy;                                               /* pm_tick is running */
+
+/* the game's mode kind (t, m) at x: its PM.gm index, added when new; -1 none */
+static int pm_gm_add(char kind, unsigned long x)
+{
+    if (kind != 't' && kind != 'm') return -1;
+    int g = 0;
+    while (g < PM.ngm && !(PM.gm[g].kind == kind && PM.gm[g].ops == x)) g++;
+    if (g == PM.ngm) { if (PM.ngm >= PM_GM) return -1; PM.gm[PM.ngm].kind = kind; PM.gm[PM.ngm++].ops = x; }
+    return g;
+}
+static void pm_place_hook(void);
 
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v);
 static void pb_loaded(pm_mode_t *m);
@@ -230,7 +250,7 @@ static void pm_init(void)
                                   "ball_up", "valid_playfield", "scores", "lamp_modes",
                                   "ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general",
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors",
-                                  "leff_start", "leff_stop", NULL};
+                                  "leff_start", "leff_stop", "tm_begin", "mb_start", NULL};  /* PAD-2038: the last two */
     enum { PM_NEEDED = 12 };
     char *ln = NULL;                                              /* a Blocks mode's lines are long */
     size_t lcap = 0;
@@ -252,6 +272,10 @@ static void pm_init(void)
             unsigned long x;
             if (sscanf(v, "%39s %lx", nm, &x) == 2)
                 for (int i = 0; names[i]; i++) if (!strcmp(nm, names[i])) a[i] = x;
+        } else if (!strcmp(k, "calls")) {                         /* PAD-2038: calls <hex>... */
+            int off2 = 0;
+            unsigned long x;
+            while (PM.ncalls < PM_CALLS && sscanf(v, "%lx%n", &x, &off2) == 1) { PM.calls[PM.ncalls++] = x; v += off2; }
         } else if (!strcmp(k, "mode")) {
             if (PM.n >= PM_MAX) { m = NULL; continue; }
             m = &PM.m[PM.n++];
@@ -273,14 +297,14 @@ static void pm_init(void)
         else if (!strcmp(k, "start_score")) m->start_score = atol(v);
         else if (!strcmp(k, "combo")) m->ncombo = pm_list(v, m->combo, PM_SW);
         else if (!strcmp(k, "combo_ms")) m->combo_ms = atoi(v);
-        else if (!strcmp(k, "after")) {
+        else if (!strcmp(k, "after") || !strcmp(k, "place")) {   /* after|place t|m <hex> */
             char kind = 0;
             unsigned long x = 0;
-            if (sscanf(v, "%c %lx", &kind, &x) != 2 || (kind != 't' && kind != 'm') || m->nafter >= PM_AFTER) continue;
-            int g = 0;
-            while (g < PM.ngm && !(PM.gm[g].kind == kind && PM.gm[g].ops == x)) g++;
-            if (g == PM.ngm) { if (PM.ngm >= PM_GM) continue; PM.gm[PM.ngm].kind = kind; PM.gm[PM.ngm++].ops = x; }
-            m->after[m->nafter++] = g;
+            int pl = k[0] == 'p', g;
+            if (sscanf(v, "%c %lx", &kind, &x) != 2 || (pl ? m->nplace : m->nafter) >= PM_AFTER
+                || (g = pm_gm_add(kind, x)) < 0) continue;
+            if (pl) { m->place[m->nplace++] = g; PM.gm[g].claimed = 1; }
+            else m->after[m->nafter++] = g;
         }
         else if (!strcmp(k, "shots")) m->nshots = pm_list(v, m->shots, PM_SW);
         else if (!strcmp(k, "points")) m->points = atol(v);
@@ -421,11 +445,15 @@ static void pm_init(void)
     PM.leff_colors = (volatile uint32_t *)AT(23);
     PM.leff_start = (void (*)(unsigned))AT(24);                   /* PAD-2036: the game's own light shows */
     PM.leff_stop = (void (*)(unsigned))AT(25);
+    PM.tm_begin = (void (*)(void *))AT(26);                       /* PAD-2038: the game's own mode starts */
+    PM.mb_start = (void (*)(void *))AT(27);
 #undef AT
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
+    for (int c = 0; c < PM.ncalls; c++) PM.calls[c] += bias;
     pm_shared_map();
     for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
+    pm_place_hook();
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
         PM.ball_set ? "" : "; an older cfg: no balls, ball save, holds, music or lamp colours");
 }
@@ -811,6 +839,16 @@ static void pm_end(int i, int result, const char *why)
             PM.shown_until = now + 2.5;
         }
     }
+    if (m->pass_g) {                                              /* PAD-2038: Let the game's mode run, after ours */
+        int g = m->pass_g - 1;
+        m->pass_g = 0;
+        void (*real)(void *) = PM.gm[g].kind == 't' ? PM.tm_begin : PM.mb_start;
+        if (result != 3 && real && *PM.in_game && !*PM.in_tilt) {
+            say("modes: %s ended: the game's %s %lx starts now", m->title, PM.gm[g].kind == 't' ? "mode" : "multiball",
+                (unsigned long)PM.gm[g].ops);
+            real((void *)PM.gm[g].ops);
+        }
+    }
 }
 
 static void pm_end_all(int result, const char *why)
@@ -945,9 +983,8 @@ static int pm_gm_running(int g)
 /* every FreeWPC task's sleep: the game between two of its tasks */
 static void pm_tick(void)
 {
-    static int busy;
-    if (!PM.on || role != 1 || busy) return;
-    busy = 1;
+    if (!PM.on || role != 1 || pm_busy) return;
+    pm_busy = 1;
     if (vm_done_mode >= 0) {                                       /* PAD-2037: a mode's video mode is over */
         int i = vm_done_mode, won = vm_done_result == 1;
         long pts = vm_done_pts;
@@ -977,6 +1014,7 @@ static void pm_tick(void)
         else if (up != PM.last_up || bu != PM.last_ball) pm_end_all(3, "the next ball");
     }
     int new_ball = g && up >= 1 && up <= 4 && (up != PM.last_up || bu != PM.last_ball || !PM.last_in_game);
+    if (new_ball) say("modes: ball %d of player %d", bu, up);
     if (new_ball)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1052,7 +1090,127 @@ static void pm_tick(void)
         if (PM.sh && (PM.sh->mode != shown || PM.sh->secs != (m->clock ? (int)(m->t_end - now + 0.999) : -1))) pm_panel(shown);
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
-    busy = 0;
+    pm_busy = 0;
+}
+
+/* ------------------------------------------------------------------------------------------ PAD-2038: in the place of */
+/* The game starts each of its timed modes with timed_mode_begin(ops) and each multiball with mb_mode_start(ops); the
+   cfg lists every call the game makes to them (5-byte call or tail jump, checked by mkpbmodes.py). When a mode of
+   ours claims one of the game's modes, each call is pointed at a small jump to pm_tm_hook / pm_mb_hook below: they
+   start ours instead (and skip the game's start), or call the game's own start as it was. */
+static int pm_in_place;
+
+/* the game starts its mode g: -> 1 ours took its place (the game's start is skipped), 0 the game's goes ahead */
+static int pm_place_take(int g)
+{
+    if (!*PM.in_game || *PM.in_tilt) return 0;
+    int up = *PM.player_up;
+    if (up < 1 || up > 4) return 0;
+    int take = 0;
+    char why[80];
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        if (m->b || !pm_has(m->place, m->nplace, g)) continue;
+        if (m->on) { take = 1; continue; }                         /* ours already runs: the game's waits it out */
+        if (pm_eligible(i) && pm_may(m, up)) {
+            snprintf(why, sizeof why, "in the place of the game's %s %lx", PM.gm[g].kind == 't' ? "mode" : "multiball",
+                     (unsigned long)PM.gm[g].ops);
+            pm_start(i, why);
+            take = 1;
+        }
+    }
+    int b = pb_place(g);                                           /* Blocks modes' place scripts: -1 none */
+    if (b == 1) take = 1;
+    return take;
+}
+
+static void pm_place_call(char kind, void *ops)
+{
+    void (*real)(void *) = kind == 't' ? PM.tm_begin : PM.mb_start;
+    int g = 0;
+    while (g < PM.ngm && !(PM.gm[g].kind == kind && PM.gm[g].ops == (uintptr_t)ops)) g++;
+    if (g == PM.ngm || !PM.gm[g].claimed || !PM.on || role != 1 || pm_in_place) { real(ops); return; }
+    pm_in_place = 1;
+    pm_tick();                                                     /* the ball and player as they are now */
+    int take = pm_place_take(g);
+    pm_in_place = 0;
+    if (take) say("modes: the game's %s %lx: ours runs in its place", kind == 't' ? "mode" : "multiball",
+                  (unsigned long)PM.gm[g].ops);
+    else real(ops);
+}
+
+static void pm_tm_hook(void *ops) { pm_place_call('t', ops); }
+static void pm_mb_hook(void *ops) { pm_place_call('m', ops); }
+
+static void pm_place_hook(void)
+{
+    int any = 0;
+    for (int g = 0; g < PM.ngm; g++) any |= PM.gm[g].claimed;
+    if (!any || PM.hooked) return;
+    if (!PM.ncalls || (!PM.tm_begin && !PM.mb_start)) {
+        say("modes: the file has no places for the game's mode starts: no mode can start in the place of one");
+        return;
+    }
+    uintptr_t lo = PM.calls[0], hi = PM.calls[0];
+    for (int c = 0; c < PM.ncalls; c++) { if (PM.calls[c] < lo) lo = PM.calls[c]; if (PM.calls[c] > hi) hi = PM.calls[c]; }
+    /* each call must be what the cfg says: a call or jump to one of the two starts */
+    for (int c = 0; c < PM.ncalls; c++) {
+        const uint8_t *p = (const uint8_t *)PM.calls[c];
+        int32_t rel;
+        memcpy(&rel, p + 1, 4);
+        uintptr_t to = PM.calls[c] + 5 + (intptr_t)rel;
+        if ((p[0] != 0xe8 && p[0] != 0xe9) || (to != (uintptr_t)PM.tm_begin && to != (uintptr_t)PM.mb_start)) {
+            say("modes: the game's call at %lx is not a mode start: no mode can start in the place of one",
+                (unsigned long)PM.calls[c]);
+            return;
+        }
+    }
+    /* two jumps within reach of a rel32 from every call: mov r11, hook; jmp r11 */
+    long pg = sysconf(_SC_PAGESIZE);
+    uint8_t *t = MAP_FAILED;
+    for (uintptr_t d = 1u << 20; d < (1u << 30) && t == MAP_FAILED; d += 1u << 20)
+        for (int side = 0; side < 2 && t == MAP_FAILED; side++) {
+            uintptr_t want = side ? ((hi + d) & ~(uintptr_t)(pg - 1)) : ((lo - d) & ~(uintptr_t)(pg - 1));
+            if (!side && lo < d + (1u << 16)) continue;
+            void *got = mmap((void *)want, (size_t)pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (got == MAP_FAILED) continue;
+            intptr_t far1 = (intptr_t)got - (intptr_t)lo, far2 = (intptr_t)got + 32 - (intptr_t)hi;
+            if (far1 > INT32_MAX - 64 || far1 < INT32_MIN + 64 || far2 > INT32_MAX - 64 || far2 < INT32_MIN + 64) {
+                munmap(got, (size_t)pg);
+                continue;
+            }
+            t = got;
+        }
+    if (t == MAP_FAILED) { say("modes: no room near the game's code for its mode starts: no mode in place of one"); return; }
+    void *hooks[2] = {(void *)pm_tm_hook, (void *)pm_mb_hook};
+    for (int h = 0; h < 2; h++) {
+        uint8_t *j = t + 16 * h;
+        uint64_t a = (uint64_t)(uintptr_t)hooks[h];
+        j[0] = 0x49; j[1] = 0xbb; memcpy(j + 2, &a, 8);             /* movabs r11, hook */
+        j[10] = 0x41; j[11] = 0xff; j[12] = 0xe3;                   /* jmp r11 */
+    }
+    if (mprotect(t, (size_t)pg, PROT_READ | PROT_EXEC)) { say("modes: mprotect: %s", strerror(errno)); return; }
+    uintptr_t p0 = lo & ~(uintptr_t)(pg - 1), p1 = (hi + 5 + pg - 1) & ~(uintptr_t)(pg - 1);
+    if (mprotect((void *)p0, p1 - p0, PROT_READ | PROT_WRITE | PROT_EXEC)) {
+        say("modes: the game's code cannot be changed (%s): no mode can start in the place of one", strerror(errno));
+        return;
+    }
+    for (int c = 0; c < PM.ncalls; c++) {
+        uint8_t *p = (uint8_t *)PM.calls[c];
+        int32_t rel;
+        memcpy(&rel, p + 1, 4);
+        uintptr_t to = PM.calls[c] + 5 + (intptr_t)rel;
+        uint8_t *j = t + (to == (uintptr_t)PM.tm_begin ? 0 : 16);
+        rel = (int32_t)((intptr_t)j - (intptr_t)(PM.calls[c] + 5));
+        memcpy(p + 1, &rel, 4);
+    }
+    mprotect((void *)p0, p1 - p0, PROT_READ | PROT_EXEC);
+    __builtin___clear_cache((char *)p0, (char *)p1);
+    PM.hooked = 1;
+    int n = 0;
+    for (int g = 0; g < PM.ngm; g++) n += PM.gm[g].claimed;
+    say("modes: %d of the game's calls to its mode starts go through PAD: %d of its modes can be "
+        "replaced by ours", PM.ncalls, n);
 }
 
 /* ------------------------------------------------------------------------------------------ vidprog: the screen */

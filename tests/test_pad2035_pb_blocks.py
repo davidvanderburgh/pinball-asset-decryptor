@@ -38,7 +38,7 @@ def test_every_pb_title_offers_the_whole_palette(label):
     """Every PB port has the game's places every block needs, so each game gets the full catalogue."""
     cat = B.catalogue(PM.load_port(label))
     assert cat == {"hats": list(B.HATS), "ops": list(B.OPS), "values": list(B.VALUES), "conds": list(B.CONDS)}
-    assert len(B.HATS) == 13 and len(B.OPS) == 39                         # PAD-2036: menus, shows, gauge, progress
+    assert len(B.HATS) == 14 and len(B.OPS) == 40                         # PAD-2036: menus, shows; PAD-2038: place
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -84,9 +84,11 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
                 for v in J._values({k: x for k, x in b.items() if k not in ("then", "else")}):
                     used["values" if v.get("k") in B.VALUES else "conds"].add(v.get("k"))
             J._walk(s["do"], st, [])
-    # PAD-2036's blocks are played by its own proof (tests/test_pad2036_pb_shows_menus.py)
+    # PAD-2036's blocks are played by its own proof (tests/test_pad2036_pb_shows_menus.py), and the game_mode hat
+    # and place_pass by PAD-2038's place proof (proof_pbmodes_place.py)
     new = {"menu_pick", "show", "game_show", "hud_gauge", "hud_progress", "menu_open", "menu_close"}
-    assert used["hats"] == set(B.HATS) - new and used["ops"] == set(B.OPS) - new
+    place = {"game_mode", "place_pass"}
+    assert used["hats"] == set(B.HATS) - new - place and used["ops"] == set(B.OPS) - new - place
     assert used["values"] == set(B.VALUES) - new and used["conds"] == set(B.CONDS)
     text = __import__("mkpbmodes").cfg_text(modes, port)
     bs = [ln for ln in text.splitlines() if ln.startswith("bs ")]

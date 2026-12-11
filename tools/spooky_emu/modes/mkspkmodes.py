@@ -296,7 +296,8 @@ def keys_not_here(port):
         out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
     if port is not None and engine(port) not in PENALTY_ENGINES:
         out.add("penalty")
-    if port is not None and engine(port) not in IN_PLACE_ENGINES:
+    if port is not None and engine(port) not in IN_PLACE_ENGINES \
+            and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
     if port is not None and port.get("framework") not in START_HOLD_FRAMEWORKS:
         out.add("start_hold")
@@ -305,8 +306,11 @@ def keys_not_here(port):
 
 def _pb_not_here(k, t):
     """Why a Pinball Brothers game's modes (tools/padvm/pbmodes.h) cannot do *k*."""
-    if k in ("start_hold", "in_place_of"):
+    if k == "start_hold":
         return "%s is not on %s: a mode runs alongside the game's own modes" % (k, t)
+    if k == "in_place_of":
+        return ("in_place_of is not on %s: its program's starts of its own modes were not found, so a mode cannot "
+                "start in the place of one" % t)
     if k == "penalty":
         return "penalty is not on %s: a mode can only add points" % t
     return "%s is not on %s yet" % (k, t)

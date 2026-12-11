@@ -157,3 +157,50 @@ Proof: `tools/pb_modes/proof_pb2036.py <port> <out>` writes the mode SHO; `proof
 muted. Passed on Queen 2.1G, Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST) on 2026-12-11. Both drawn shows
 changed the lamps, the game's show started and stopped, the gauge filled, the panel showed 1,234,567 and then 222,
 the held menu moved and picked "Time", and the quick menu ran out and picked its default.
+
+## In the place of the game's own modes (PAD-2038)
+
+As on Spike 2, a PB mode can start instead of one of the game's own modes. The form has "Starts in place of the
+game's mode" (`in_place_of`). Blocks have the hat "When the game starts one of its modes" (`game_mode`) and the
+statement "Let the game's mode run" (`place_pass`). The semantics are Spike 2's:
+
+- The hat runs when the game is about to start that mode. The game's mode does not start.
+- With Start the mode in the script, ours runs in its place.
+- Let the game's mode run: if the script started nothing, the game's mode starts at once. If it started ours, the
+  game's mode starts when ours ends, unless the ball ended first.
+
+### How
+
+FreeWPC starts every timed mode through `timed_mode_begin(ops)` and every multiball through `mb_mode_start(ops)`.
+`mkpbmodes._mode_starts` finds both by what they do:
+
+- `timed_mode_begin`: the one routine the timed modes' objects are passed to that calls through a pointer.
+- `mb_mode_start`: the one routine the multiballs' objects are passed to that reads `ops->[0x30]` and `ops->[0x18]`.
+
+It then finds every 5-byte call or tail jump to them. Where a build kept the symbol, the find is checked against it.
+The port records the two addresses (`addr.tm_begin`, `addr.mb_start`), the call sites (`place_calls`) and the modes
+they start (`place_modes`). Alien 4.1.2 loads the mode a few instructions before the call, past a store or a stack
+fix-up, so the finder looks back past instructions that neither touch rdi nor branch.
+
+| Build | Call sites | Modes that can be replaced |
+|---|---|---|
+| Queen 2.1G | 15 | all 14 |
+| ABBA 1.41 / 1.45 | 16 | all 5 (multiballs) |
+| Alien 4.1 / 4.1.1 / 4.1.2 | 14 / 14 / 15 | all 8 |
+| Predator 1.0 / 1.0.1 | 17 | all 10 |
+
+padmodes.cfg gets a `calls` line, `place t|m <ops>` per form mode and `bs place t|m:<ops>` per hat. At start the
+preload checks each site is still a call to a start. It puts two thunks (`movabs r11, hook; jmp r11`) on a page
+within 2 GB of the code and points each site's rel32 at them. A start of a mode nobody claimed goes straight on to
+the game's routine. Blocks programs are saved and loaded through PB's own copy of the blocks module, which knows the
+new hat; the shared JJP one would drop it.
+
+### Proof
+
+`tools/pb_modes/proof_pbmodes_place.py <port> <out>` writes two folders. `form` has a mode in the place of the
+game's skill shot (ABBA: the Super Trouper multiball). `blocks` has a mode whose script counts the starts: the
+first lets the game's mode run, the second starts ours and lets the game's run after it, and the third starts ours
+in its place. `proof_pbmodes_place.sh` plays each on a rig slot, hidden and muted, one ball per start. Passed on
+2026-12-11 on Queen 2.1G, Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST). padvm.log showed, in order: the
+game's own mode running on ball 1, ours then "the game's ... starts now" on ball 2, and "ours runs in its place"
+with the game's mode never running on ball 3. The form mode ran in its place on every ball.

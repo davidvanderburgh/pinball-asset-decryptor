@@ -31,7 +31,7 @@ MAX_MODES = 24
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points")),
-    ("Starts", ("start_on", "start_after", "inside", "start_score", "start_combo", "combo_seconds",
+    ("Starts", ("start_on", "start_after", "in_place_of", "inside", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once")),
     ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
     ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
@@ -247,14 +247,20 @@ def mode_kind(label, fn):
     return "video" if SM.read_cfg(os.path.join(title_dir(label), SM._safe(fn))).get("video_mode") else "form"
 
 
+def _bm():
+    """PB's own copy of the blocks module: it knows PB's extra blocks (PAD-2038's game-mode hat), which the shared
+    one would drop on load and save."""
+    return mk().pb().jb()
+
+
 def read_blocks(label, fn):
-    return BM.load(blocks_path(label, fn))
+    return _bm().load(blocks_path(label, fn))
 
 
 def save_blocks(label, fn, program):
     if mode_kind(label, fn) != "blocks":
         raise ValueError("%s is not made of blocks" % fn)
-    BM.save(blocks_path(label, fn), program)
+    _bm().save(blocks_path(label, fn), program)
 
 
 def blocks_names(port, folder):
@@ -276,7 +282,9 @@ def blocks_names(port, folder):
             "played": sorted(port.get("game_mode_addr") or ()),
             "own_sounds": SM.names_for(port, "sound_file", folder),
             "own_clips": SM.names_for(port, "video_file", folder) + SM.names_for(port, "picture_file", folder),
-            "strips": lamp_strips(lamps), "has": mk().pb().catalogue(port)}
+            "strips": lamp_strips(lamps), "has": mk().pb().catalogue(port),
+            # PAD-2038: the game's modes a mode may run in the place of (When the game starts one of its modes)
+            "places": [{"id": i, "name": n} for i, n in enumerate(mk().pb().places(port))]}
 
 
 def read_mode(label, fn):
@@ -374,6 +382,9 @@ def key_kind(key):
 
 
 def form_groups(port=None):
+    """The form's groups; in_place_of only where the game's own mode starts were found (PAD-2038)."""
+    if port is not None and not mk().pb().places(port):
+        return tuple((g, tuple(k for k in ks if k != "in_place_of")) for g, ks in FORM_GROUPS)
     return FORM_GROUPS
 
 
@@ -392,6 +403,8 @@ def names_for(port, kind, folder=None):
         return [ms().token(n) for n in port.get("coils") or ()]
     if kind == "events":
         return list(port.get("start_events") or ())
+    if kind == "in_place":                            # PAD-2038: the game's modes a mode may take the place of
+        return mk().pb().places(port)
     if kind in ("font", "coil_hold", "after", "sound_or_file", "sound_file", "picture_file", "video_file"):
         return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []

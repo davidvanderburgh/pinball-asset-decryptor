@@ -26,6 +26,7 @@
   "leff_start": "41322c",
   "leff_stop": "4130e4",
   "live_balls": "4ab919",
+  "mb_start": "403fc4",
   "music_off": "441608",
   "music_on": "441627",
   "player_up": "4a3e2d",
@@ -36,6 +37,7 @@
   "sol_general": "40a09b",
   "sol_stop": "40a26c",
   "sound": "44175c",
+  "tm_begin": "404400",
   "tm_running": "4044c0",
   "valid_playfield": "4a3e2e"
  },
@@ -2047,6 +2049,31 @@
    "456da0"
   ]
  },
+ "place_calls": [
+  "414fea",
+  "42b3f2",
+  "42bdf6",
+  "42c375",
+  "42cdaa",
+  "42d277",
+  "42d703",
+  "42dee6",
+  "42e5e5",
+  "4343ff",
+  "43540a",
+  "436391",
+  "43f376",
+  "43f72d",
+  "43fb77",
+  "440222"
+ ],
+ "place_modes": [
+  "final_challenge_mb",
+  "helicopter_mb",
+  "stugan_mb",
+  "super_trooper_mb",
+  "voyage_mb"
+ ],
  "keys_not_here": [],
  "lamp_xy": {
   "ABBA_A1_LOWER_1": [

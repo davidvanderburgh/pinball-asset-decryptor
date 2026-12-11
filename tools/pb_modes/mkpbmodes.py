@@ -606,6 +606,85 @@ def _game_modes_by_ref(ref, prog):
     return out
 
 
+#: PAD-2038: the game's two mode starts (pbmodes.h's addr names -> the game's own symbols, checked where it kept them)
+START_FUNCS = {"tm_begin": "timed_mode_begin", "mb_start": "mb_mode_start"}
+
+
+def _passed_to(prog, objs):
+    """{callee: {object}}: the calls and tail jumps whose first argument (edi/rdi) is one of *objs*, loaded by the
+    instruction just before or a few before it, past ones that neither touch rdi nor branch (Alien 4.1.2 puts a store
+    or a stack fix-up in between)."""
+    out = {}
+    for va, n in _funcs(prog):
+        ins = _insns(prog, va, n)
+        for k, b in enumerate(ins):
+            if b.mnemonic not in ("call", "jmp"):
+                continue
+            a = None
+            for j in range(k - 1, max(k - 4, -1), -1):
+                c = ins[j]
+                if re.search(r"\b[er]?di[l]?\b", c.op_str) or c.mnemonic.startswith(("j", "call", "ret")):
+                    a = c
+                    break
+            if a is None or a.mnemonic not in ("mov", "lea") or not re.match(r"[er]di, ", a.op_str):
+                continue
+            x = _ref(a) if a.mnemonic == "lea" else None
+            if x is None:
+                try:
+                    x = int(a.op_str.split(", ")[1], 16)
+                except ValueError:
+                    continue
+            if x in objs:
+                try:
+                    out.setdefault(int(b.op_str, 16), set()).add(x)
+                except ValueError:
+                    pass
+    return out
+
+
+def _is_tm_begin(prog, va):
+    """timed_mode_begin: it calls the mode's init through the object (call qword ptr [reg])."""
+    return any(i.mnemonic == "call" and re.fullmatch(r"qword ptr \[r[a-z0-9]+\]", i.op_str)
+               for i in _insns(prog, va, _size(prog, va)))
+
+
+def _is_mb_start(prog, va):
+    """mb_mode_start: it reads the state (mov rax, [rdi+0x30]), goes on only when it is 0 (cmp [rax], 0; Alien
+    4.1.2: mov eax, [rax]; test eax, eax) and starts the mode's task with its id (mov rsi, [reg+0x18])."""
+    s = ["%s %s" % (i.mnemonic, i.op_str) for i in _insns(prog, va, _size(prog, va))]
+    return (any(x == "mov rax, qword ptr [rdi + 0x30]" for x in s)
+            and any(x == "cmp dword ptr [rax], 0" or re.fullmatch(r"mov e[a-z]+, dword ptr \[rax\]", x) for x in s)
+            and any(re.fullmatch(r"mov rsi, qword ptr \[r[a-z0-9]+ \+ 0x18\]", x) for x in s))
+
+
+def _mode_starts(prog, gm, ball_save_mode):
+    """PAD-2038: where the game starts its own timed modes and multiballs, so a mode can start in the place of one:
+    -> ({tm_begin, mb_start}: address, [every 5-byte call or tail jump to them], [the game's modes they start]).
+    Each start is the one routine its modes' objects are passed to that does what it does; one that is not found
+    for sure is left out (its modes cannot be replaced), never guessed."""
+    found, sites, place = {}, [], set()
+    for k, kind, test, extra in (("tm_begin", "timed", _is_tm_begin, {ball_save_mode}),
+                                 ("mb_start", "mb", _is_mb_start, set())):
+        objs = {va: n for n, (kd, va) in gm.items() if kd == kind}
+        callees = _passed_to(prog, set(objs) | extra)
+        got = [c for c in callees if test(prog, c)]
+        if len(got) != 1:
+            continue
+        s = START_FUNCS[k]
+        if s in prog.sym and prog.sym[s][0] != got[0]:
+            raise Refused("%s: found at 0x%x, its symbol says 0x%x" % (s, got[0], prog.sym[s][0]))
+        at = []
+        for va, n in _funcs(prog):
+            at += [i.address for i in _insns(prog, va, n)
+                   if i.mnemonic in ("call", "jmp") and i.size == 5 and i.op_str == hex(got[0])]
+        if not at:
+            continue
+        found[k] = got[0]
+        sites += at
+        place.update(objs[x] for x in callees[got[0]] if x in objs)
+    return found, sorted(set(sites)), sorted(place)
+
+
 #: coils a mode may hold on (coil_hold), by a whole word of their name: magnets, posts, diverters, gates, the shaker
 #: and the topper; never a flipper, sling, pop bumper, kicker, trough, eject or drop-target reset, which burn when held
 HOLD_COILS = re.compile(r"(^|_)(MAGNET|POST|DIVERTOR|DIVERTER|GATE|SHAKER_MOTOR|TOPPER)(_|$)")
@@ -874,6 +953,8 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
     _leff_calls(prog, r, addr)
     places = lamp_places(prog, r, dict(lamps))
     shows = game_shows(prog, r)
+    starts, place_calls, place_modes = _mode_starts(prog, gm, addr["ball_save_mode"])
+    addr.update(starts)
     fonts = _vid_fonts(vid) or sorted(set(m.decode() for m in re.findall(rb"fonts/([A-Za-z0-9_\-]+\.ttf)", data)))
     port = {
         "title": title, "game": game, "version": version, "engine": ENGINE, "proto": "fast" if fast else "io",
@@ -894,6 +975,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
         "sounds": sorted(sounds), "sound_ids": sounds,
         "fonts": fonts, "start_events": START_EVENTS,
         "game_modes": sorted(gm), "game_mode_addr": {n: [k, "%x" % va] for n, (k, va) in sorted(gm.items())},
+        "place_calls": ["%x" % x for x in place_calls], "place_modes": place_modes,
         "keys_not_here": KEYS_NOT_HERE,
         "lamp_xy": places, "game_shows": shows,
     }
@@ -923,8 +1005,13 @@ def check(mode_dir, port):
         modes, problems = M.check_modes(mode_dir, port)
     except M.Refused as e:
         raise Refused(str(e))
+    place = set(port.get("place_modes") or ()) if port.get("place_calls") else set()
     for m in modes:
         blocks_check(mode_dir, port, m, problems)
+        for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):       # PAD-2038
+            if w and w not in place:
+                problems.append("%s: in_place_of %s: %s does not start %s through the calls a mode can take over"
+                                % (m["file"], w, port.get("title", "this game"), w))
         for k in ("coil_start", "coil_shot", "coil_complete"):
             w = (m.get(k) or "").split()
             if len(w) > 1:
@@ -1069,6 +1156,8 @@ def cfg_text(modes, port, font=None):
            *(["text %s" % port["text_id"]] if port.get("text_id") else []),
            "proto %s" % port.get("proto", "io"), "bps %d" % port["bps"]]
     out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
+    if port.get("place_calls"):                     # PAD-2038: the game's calls to its mode starts
+        out.append("calls %s" % " ".join(port["place_calls"]))
     if font:
         out.append("font fonts/%s" % font)
     snd = port.get("sound_ids") or {}
@@ -1093,6 +1182,10 @@ def cfg_text(modes, port, font=None):
         for w in (sorted(gm) if "any" in after else after):
             if w in gm:
                 out.append("after %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1]))
+        place = set(port.get("place_modes") or ())      # PAD-2038: in_place_of
+        for w in re.split(r"[ ,\t]+", m.get("in_place_of") or ""):
+            if w in gm and w in place:
+                out.append("place %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1]))
         if _whole(m.get("start_score"), 0) > 0:
             out.append("start_score %d" % _whole(m.get("start_score"), 0))
         combo = _ids(m.get("start_combo"), port["switch_ids"], True)

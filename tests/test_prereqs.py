@@ -7,6 +7,7 @@ with an 8 s timeout, and under load the spawn/exec blew past it.  Fix: for a
 simple presence probe, resolve via shutil.which (a pure PATH scan, no
 subprocess) first, and only execute when the tool isn't on PATH.
 """
+import os
 import shutil
 import subprocess
 import types
@@ -65,6 +66,42 @@ def test_check_prerequisite_ffmpeg_present(monkeypatch):
     res = check_prerequisite(p)
     assert res.ok is True
     assert res.name == "ffmpeg"
+
+
+def test_gpg_probe_prefers_native_install_to_path(monkeypatch, tmp_path):
+    from pinball_decryptor.plugins.spooky import gpg
+
+    monkeypatch.setattr(prereqs.sys, "platform", "win32")
+    monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path))
+    native = tmp_path / "GnuPG" / "bin" / "gpg.exe"
+    native.parent.mkdir(parents=True)
+    native.touch()
+    monkeypatch.setattr(prereqs.shutil, "which",
+                        lambda *a, **k: r"C:\Git\usr\bin\gpg.exe")
+
+    assert gpg._find_gpg() == str(native)
+    assert prereqs._probe_host("gpg --version") == (True, f"gpg found at {native}")
+
+
+def test_gpg_probe_uses_saved_windows_path_when_process_path_is_stale(
+        monkeypatch, tmp_path):
+    monkeypatch.setattr(prereqs.sys, "platform", "win32")
+    for folder in ("ProgramFiles(x86)", "ProgramW6432", "ProgramFiles", "LOCALAPPDATA"):
+        monkeypatch.setenv(folder, str(tmp_path))
+    tools_dir = tmp_path / "custom"
+    native = str(tools_dir / "gpg.exe")
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(prereqs, "_windows_saved_path", lambda: str(tools_dir))
+    monkeypatch.setattr(prereqs.shutil, "which",
+                        lambda name, path=None: native if path == str(tools_dir) else None)
+
+    probe = Prerequisite(name="gpg", where="host", probe="gpg --version",
+                         reason="Spooky packages")
+    assert check_prerequisite(probe).message == f"gpg found at {native}"
+    assert not os.environ["PATH"]
+
+    monkeypatch.setattr(prereqs, "_windows_saved_path", lambda: "")
+    assert not check_prerequisite(probe).ok
 
 
 # ---------------------------------------------------------------------------

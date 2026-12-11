@@ -789,12 +789,54 @@ def check(mode_dir, port):
     except M.Refused as e:
         raise Refused(str(e))
     for m in modes:
+        blocks_check(mode_dir, port, m, problems)
         for k in ("coil_start", "coil_shot", "coil_complete"):
             w = (m.get(k) or "").split()
             if len(w) > 1:
                 problems.append("%s: %s %s: %s fires a coil as the game built it, so a time cannot be given; "
                                 "write the coil's name alone" % (m["file"], k, m[k], port.get("title", "this game")))
     return modes, problems
+
+
+_PB = []
+HERE_PB = os.path.dirname(os.path.abspath(__file__))
+
+
+def pb():
+    """PAD-2035: the blocks program of a mode (pbblocks.py), loaded once."""
+    if not _PB:
+        spec = importlib.util.spec_from_file_location("pad_pbblocks", os.path.join(HERE_PB, "pbblocks.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PB.append(mod)
+    return _PB[0]
+
+
+def blocks_path(mode_dir, fn):
+    """PAD-2035: the blocks program beside a .mode file (``1_spin.mode`` -> ``1_spin.blocks.json``)."""
+    return os.path.join(mode_dir, os.path.splitext(fn)[0] + pb().SUFFIX)
+
+
+def blocks_check(mode_dir, port, m, problems):
+    """PAD-2035: a mode made of blocks gets its program (``m["_blocks"]``) and its checks; one that starts itself
+    needs no start rule of its settings."""
+    p = blocks_path(mode_dir, m.get("file") or "")
+    if not m.get("file") or not os.path.isfile(p):
+        return
+    B = pb()
+    J = B.jb()
+    try:
+        prog = J.load(p)
+    except (OSError, ValueError) as e:
+        problems.append("%s: its blocks cannot be read (%s)" % (os.path.basename(p), e))
+        return
+    m["_blocks"] = prog
+    if B.starts_itself(prog):
+        problems[:] = [x for x in problems if not x.startswith("%s: no start rule" % m["file"])]
+    names = {"switches": sorted(port.get("switch_ids") or ()), "lamps": sorted(port.get("lamp_ids") or ()),
+             "sound": sorted(port.get("sound_ids") or ()), "coil_pulse": sorted(port.get("coil_ids") or ()),
+             "files": sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))}
+    problems += ["%s: %s" % (m["file"], x) for x in B.problems(prog, names, port)]
 
 
 def _ids(v, table, lower):
@@ -864,6 +906,9 @@ def media_files(modes):
         for k in ms().MEDIA_KEYS:
             v = (m.get(k) or "").strip()
             if v and media_kind(v) and v not in out:
+                out.append(v)
+        for v in pb().files_used(m["_blocks"]) if m.get("_blocks") else ():
+            if v not in out:
                 out.append(v)
     return out
 
@@ -992,6 +1037,9 @@ def cfg_text(modes, port, font=None):
             h = (m.get(k) or "").strip().lstrip("#")
             if h:
                 out.append("%s %s" % (c, h if len(h) == 8 else h + "ff"))
+        if m.get("_blocks"):
+            prog = m["_blocks"]
+            out += pb().cfg_lines(prog, port, pb().files_used(prog))
     return "\n".join(out) + "\n"
 
 

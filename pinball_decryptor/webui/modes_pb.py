@@ -102,8 +102,9 @@ class PbModesMixin:
             st["modes"] = modes
             st["open"] = self._pb_file
             st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
+            st["kind"] = PM.mode_kind(self._pb_label, self._pb_file) if self._pb_file else "form"
+            st["blocks"] = self._pb_blocks_state(port) if st["kind"] == "blocks" else None
             # PAD-2037: a video mode's row has its own page; New video mode where the title can play one
-            st["kind"] = "video" if st["form"].get("video_mode") else "form"
             from ..plugins.pb import video_modes as PV
             st["video_ok"], st["video_why"] = PV.can_play(self._pb_label)
             st["video_place"] = PV.place(self._pb_label)
@@ -121,6 +122,16 @@ class PbModesMixin:
             st["points_round"] = 0
             st["game_name"] = port.get("title") or ""
         self.set(pb=st)
+
+    def _pb_blocks_state(self, port):
+        """PAD-2035: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
+        folder = PM.title_dir(self._pb_label)
+        prog = PM.read_blocks(self._pb_label, self._pb_file)
+        choices = PM.blocks_names(port, folder)
+        names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
+                 "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        return {"program": prog, "choices": choices, "cpp": "",
+                "problems": PM.mk().pb().problems(prog, names, port), "code": self._pb_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-2037)
     @rpc
@@ -235,9 +246,21 @@ class PbModesMixin:
 
     @rpc
     def pb_new(self, name="New Mode", how="form"):
-        self._pb_file = PM.new_mode(self._pb_need(), (name or "New Mode").strip() or "New Mode")
+        """A new mode (PAD-2035: made with blocks or with the form)."""
+        self._pb_file = PM.new_mode(self._pb_need(), (name or "New Mode").strip() or "New Mode", how or "form")
         self.pb_refresh()
         return self._pb_file
+
+    @rpc
+    def pb_blocks_save(self, fn, program):
+        """PAD-2035: the Blocks editor's whole program (after each change), saved. *fn* is the mode it was made for:
+        one opened since is left alone. The game's runtime plays it as it is: there is nothing to build."""
+        label = self._pb_need()
+        if os.path.basename(fn or "") != self._pb_file:
+            return
+        PM.save_blocks(label, self._pb_file, program or {})
+        port = PM.load_port(label) or {}
+        self._pb_publish(blocks=self._pb_blocks_state(port), check=self._pb_check_state())
 
     @rpc
     def pb_duplicate(self):

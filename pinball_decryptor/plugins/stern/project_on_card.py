@@ -209,6 +209,14 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             bundle = prepared.bundle
             man = PB.read_manifest(bundle)
         else:
+            # PAD-1939: a project that cannot fit is not bundled to find out (8 minutes for 19 GB)
+            free = _free_bytes(output)
+            try:
+                floor = PB.size_floor(assets_dir, replaced=replaced_rels(assets_dir))
+            except Exception:                           # noqa: BLE001 - bundled and measured instead
+                floor = 0
+            if floor + HEADROOM > free:
+                return _too_big(output, assets_dir, work, rec, log, cancel, floor, free, "at least ")
             try:
                 man = PB.assemble(assets_dir, bundle, replaced=replaced_rels(assets_dir), log=log)
             except PB.BundleError as e:
@@ -218,15 +226,7 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
         project_bytes = PB.bundle_size(bundle)
         free = _free_bytes(output)
         if project_bytes + HEADROOM > free:
-            log("The whole project did not fit on the card: it needs %s and the card has %s free (%s of it kept for "
-                "the game's own updates). The card carries the project's settings instead: an Extract of it puts "
-                "them back on the card's own files, without your original files. For the whole project, build for "
-                "a bigger SD card or keep more free room."
-                % (PB._size_words(project_bytes), PB._size_words(free), PB._size_words(HEADROOM)), "warning")
-            note = _put_settings(output, assets_dir, os.path.join(work, "settings"), rec, log, cancel)
-            if note:
-                note += " (the whole project, %s, did not fit)" % PB._size_words(project_bytes)
-            return note
+            return _too_big(output, assets_dir, work, rec, log, cancel, project_bytes, free)
         undo_dir = os.path.join(work, "undo")
         try:
             undo, undo_bytes = undo_entries(output, rec, undo_dir, log)
@@ -258,6 +258,19 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
         return note
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _too_big(output, assets_dir, work, rec, log, cancel, need, free, least=""):
+    """The whole project (*need* bytes, *least*: "at least ") does not fit the *free* room: the settings go on."""
+    log("The whole project did not fit on the card: it needs %s%s and the card has %s free (%s of it kept for "
+        "the game's own updates). The card carries the project's settings instead: an Extract of it puts "
+        "them back on the card's own files, without your original files. For the whole project, build for "
+        "a bigger SD card or keep more free room."
+        % (least, PB._size_words(need), PB._size_words(free), PB._size_words(HEADROOM)), "warning")
+    note = _put_settings(output, assets_dir, os.path.join(work, "settings"), rec, log, cancel)
+    if note:
+        note += " (the whole project, %s%s, did not fit)" % (least, PB._size_words(need))
+    return note
 
 
 def clear_from_card(output, log=None):

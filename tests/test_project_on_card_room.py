@@ -138,3 +138,47 @@ def test_a_fit_that_cannot_keep_the_room_tells_the_projects_part_apart(monkeypat
     said.clear()
     CS.fit_image(str(img), log=lambda m, *a: said.append(m))
     assert "the 1 GB asked to be kept free" in said[0], said
+
+
+# ---- PAD-1939: a project too big for the card is not bundled to find out ------------------
+def test_a_project_far_too_big_is_never_bundled(monkeypatch, tmp_path):
+    # DoomWalrus666's Godzilla: 19 GB bundled, 8 minutes, for a card with 971 MB free
+    _card(monkeypatch, free=971 * 2 ** 20)
+    monkeypatch.setattr(PB, "size_floor", lambda project, replaced=(): 19 * 2 ** 30)
+    monkeypatch.setattr(PB, "assemble", lambda *a, **k: pytest.fail("bundled"))
+    monkeypatch.setattr(POC, "_put_settings", lambda *a: "its settings (80 KB)")
+    said = []
+    note = POC.put_on_card("card.raw", str(tmp_path), log=lambda t, lvl="info": said.append((lvl, t)), lvl="full")
+    assert note.startswith("its settings (80 KB)") and "at least 19456 MB" in note
+    assert any(lvl == "warning" and "needs at least 19456 MB" in t for lvl, t in said)
+
+
+def test_a_project_whose_floor_fits_is_bundled_and_measured(monkeypatch, tmp_path):
+    wrote = _card(monkeypatch, free=50 * 10 ** 9)
+    monkeypatch.setattr(PB, "size_floor", lambda project, replaced=(): 10 ** 6)
+    monkeypatch.setattr(PB, "assemble", _fake_assemble(4096))
+    note = POC.put_on_card("card.raw", str(tmp_path), lvl="full")
+    assert note.startswith("the project (") and wrote
+
+
+def test_the_floor_is_never_more_than_the_bundle(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "videos").mkdir(parents=True)
+    (proj / "sounds").mkdir()
+    (proj / "notes.txt").write_text("hello")
+    (proj / "data.bin").write_bytes(os.urandom(300000))
+    (proj / "copy.bin").write_bytes((proj / "data.bin").read_bytes())       # one piece in the bundle
+    (proj / "videos" / "a.mp4").write_bytes(os.urandom(3 * 2 ** 20))
+    (proj / "sounds" / "s.wav").write_bytes(b"RIFF" + os.urandom(5000))
+    floor = PB.size_floor(str(proj))
+    PB.assemble(str(proj), str(tmp_path / "bundle"))
+    real = PB.bundle_size(str(tmp_path / "bundle"))
+    assert 2 * 2 ** 20 + 300000 <= floor <= real
+
+
+def test_only_a_fit_bundles_the_project_before_the_build():
+    import inspect
+    from pinball_decryptor.plugins.stern import pipeline
+    src = inspect.getsource(pipeline)
+    i = src.index("project_on_card.prepare(")
+    assert "fit_requested()" in src[i - 600:i]

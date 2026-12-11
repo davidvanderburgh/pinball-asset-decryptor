@@ -1809,7 +1809,8 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
             progress(k, len(got), "Making the co-op characters' videos (%d of %d)..." % (k + 1, len(got)))
         made = os.path.join(folder, "%s.mp4" % name)
         try:
-            CP.window_clip(src, made, w, h, ffmpeg)
+            _coop_kept(project, made, [src], ("window", w, h, ffmpeg),
+                       lambda: CP.window_clip(src, made, w, h, ffmpeg))
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
         try:
@@ -1887,7 +1888,7 @@ def coop_intro_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     os.makedirs(folder, exist_ok=True)
     made = os.path.join(folder, "%s.mp4" % CP.INTRO_CLIP)
     try:
-        CP.intro_clip(src, made, w, h, ffmpeg)
+        _coop_kept(project, made, [src], ("intro", w, h, ffmpeg), lambda: CP.intro_clip(src, made, w, h, ffmpeg))
     except CP.CoopError as e:
         raise ModeWriteError(str(e)) from None
     info = detect_video_info(made)
@@ -1935,7 +1936,7 @@ def coop_ceremony_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     os.makedirs(folder, exist_ok=True)
     made = os.path.join(folder, "%s.mp4" % CP.CEREMONY_CLIP)
     try:
-        CP.intro_clip(src, made, w, h, ffmpeg)
+        _coop_kept(project, made, [src], ("intro", w, h, ffmpeg), lambda: CP.intro_clip(src, made, w, h, ffmpeg))
     except CP.CoopError as e:
         raise ModeWriteError(str(e)) from None
     info = detect_video_info(made)
@@ -1948,6 +1949,62 @@ def coop_ceremony_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     result.lines.append("co-op awards: %s (%.1f s, looped) plays behind the award cards"
                         % (os.path.basename(src), float(getattr(info, "duration", 0) or 0) if info else 0.0))
     return CP.CEREMONY_CLIP, "Normal"
+
+
+#: PAD-1939: where each co-op clip a build made is kept, in the project, so a build with nothing new for it takes the
+#: one made before instead of running ffmpeg again (DoomWalrus666: a build with one changed video took as long as ever)
+COOP_KEPT_DIR = (".write_cache", "coop_clips")
+
+
+def _coop_kept(project, made, inputs, params, make):
+    """PAD-1939: *make()* writes the clip *made*, unless the project keeps one made from the same *inputs* (files,
+    by their bytes), *params* and clip-making code, which is copied to *made* instead. What *make* writes is then kept
+    for the next build. Without a project, or with ``PAD_STERN_AUDIO_CACHE=0``, it just makes it."""
+    import hashlib
+    import json
+    import shutil
+    if not project or os.environ.get("PAD_STERN_AUDIO_CACHE", "").strip() == "0":
+        make()
+        return made
+    from . import coop_play as CP
+    from . import mode_assets as MA
+    h = hashlib.md5(b"coop-kept 1 ")
+    for mod in (CP, MA):
+        try:
+            with open(mod.__file__, "rb") as f:
+                h.update(hashlib.sha1(f.read()).digest())
+        except OSError:
+            make()
+            return made
+    h.update(repr(params).encode("utf-8", "replace"))
+    for path in inputs:
+        h.update(b"\0")
+        if path and os.path.isfile(path):
+            fh = hashlib.md5()
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    fh.update(block)
+            h.update(fh.digest())
+    key = h.hexdigest()
+    folder = os.path.join(project, *COOP_KEPT_DIR)
+    name = os.path.basename(made)
+    kept, note = os.path.join(folder, name), os.path.join(folder, name + ".json")
+    try:
+        with open(note, encoding="utf-8") as f:
+            if json.load(f).get("key") == key and os.path.isfile(kept):
+                shutil.copyfile(kept, made)
+                return made
+    except (OSError, ValueError, AttributeError):
+        pass
+    make()
+    try:
+        os.makedirs(folder, exist_ok=True)
+        shutil.copyfile(made, kept)
+        with open(note, "w", encoding="utf-8") as f:
+            json.dump({"key": key}, f)
+    except OSError:
+        pass
+    return made
 
 
 def _coop_bank(result, stock_bank, what):
@@ -2011,7 +2068,8 @@ def coop_picked_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
             secs = max(CP.PICKED_STILL_SECONDS, min(CP.media_seconds(snd, ffmpeg) if snd else 0.0,
                                                     CP.PICKED_MAX_SECONDS))
         try:
-            CP.picked_clip(src, made, w, h, ffmpeg, seconds=secs)
+            _coop_kept(project, made, [src], ("picked", w, h, ffmpeg, secs),
+                       lambda: CP.picked_clip(src, made, w, h, ffmpeg, seconds=secs))
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
         info = detect_video_info(made)
@@ -2086,9 +2144,12 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
         who = chars["list"][i]["name"]
         box = CP.bonus_box(transform, w, h, CP.bonus_strip(who))     # round 4: portrait bottom-right, name on its foot
         try:
-            CP.bonus_clip(src, made, box, ffmpeg, picture=pic, video=vid, size=(w, h), seconds=seconds,
-                          colour=chars["list"][i].get("colour") or theme["accent"], name=who,
-                          theme=chars.get("theme"), project=project)
+            colour = chars["list"][i].get("colour") or theme["accent"]
+            _coop_kept(project, made, [src, pic, vid, CP.backdrop_path(project, chars.get("theme"))],
+                       ("bonus", box, ffmpeg, w, h, seconds, colour, who, repr(chars.get("theme"))),
+                       lambda: CP.bonus_clip(src, made, box, ffmpeg, picture=pic, video=vid, size=(w, h),
+                                             seconds=seconds, colour=colour, name=who, theme=chars.get("theme"),
+                                             project=project))
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
         try:

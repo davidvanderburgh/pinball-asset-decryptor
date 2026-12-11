@@ -779,9 +779,12 @@ class SternWritePipeline(BasePipeline):
         _without_hidden_data(self.assets_dir, self._log)
         # Simon (2026-12-07): "Nathan sets 1GB - connected?" - the project the card carries is bundled now, before the
         # build, so a build made as small as it can be keeps room for it (project_on_card.prepare)
+        # PAD-1939: only then: any other build bundles it after, where a project too big for the card is not bundled
         prepared = None
         from . import project_on_card
-        if not _is_multi_image(self.original_path) and project_on_card.wanted(self.assets_dir):
+        from .card_size import fit_requested
+        if (fit_requested() and not _is_multi_image(self.original_path)
+                and project_on_card.wanted(self.assets_dir)):
             self.plan.step("project_prepare")
             prepared = project_on_card.prepare(self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
             self._prepared = prepared

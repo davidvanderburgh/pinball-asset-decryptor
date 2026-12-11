@@ -1330,7 +1330,9 @@ def clip_seconds(path):
 
 def _stage(project, rel, info, src, out, cancel=None):
     """``src`` made into slot ``rel``'s format (as its replacement would be: the project's colour profile, never cut
-    to the slot's length) at ``out``."""
+    to the slot's length) at ``out``. PAD-1939: kept from the build before when nothing it is made from changed
+    (:data:`STAGED_NAME`): every build converted the whole of every clip again, 8 minutes of a Godzilla build with a
+    flipper code set of 14 long clips."""
     from ...core import video_slots as VS
     from ...core import staged_originals
     pristine = staged_originals.snapshot_path(project, rel) or os.path.join(project, *rel.split("/"))
@@ -1342,12 +1344,62 @@ def _stage(project, rel, info, src, out, cancel=None):
         colour = None
     target = VS.VideoSlot(rel_path="%s#attract" % rel, abs_path=out, ext=ext, info=info,
                           size=os.path.getsize(pristine), probed=True)
+    rate = VS._clip_bitrate(pristine)
+    recipe = VS.StagedCache.recipe(target, src, pristine, attract=1, rate=round(rate or 0),
+                                   colour=colour.key() if colour is not None else "")
+    kept = _staged_kept(project)
+    key = os.path.basename(out)
+    if recipe and _staged_fresh(kept.get(key), recipe, out):
+        return out
     ok, detail = VS.stage_replacement(target, src, trim_to_length=False, no_conversion=False, cancel_cb=cancel,
-                                      match_bitrate=VS._clip_bitrate(pristine),
-                                      **({"colour": colour} if colour is not None else {}))
+                                      match_bitrate=rate, **({"colour": colour} if colour is not None else {}))
     if not ok:
+        kept.pop(key, None)
+        _staged_save(project, kept)
         raise AttractError("%s could not be made into the game's clip format: %s" % (os.path.basename(src), detail))
+    try:
+        st = os.stat(out)
+        kept[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+    except OSError:
+        kept.pop(key, None)
+    _staged_save(project, kept)
     return out
+
+
+#: PAD-1939: what each ``item<k>`` clip in :data:`CACHE_DIR` was made from (:meth:`.video_slots.StagedCache.recipe`)
+STAGED_NAME = "staged.json"
+
+
+def _staged_kept(project):
+    import json
+    try:
+        with open(os.path.join(project, CACHE_DIR, STAGED_NAME), encoding="utf-8") as f:
+            data = json.load(f)
+        return dict(data.get("items") or {}) if isinstance(data, dict) and data.get("v") == 1 else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _staged_fresh(entry, recipe, out):
+    if not isinstance(entry, dict) or entry.get("recipe") != recipe:
+        return False
+    try:
+        st = os.stat(out)
+    except OSError:
+        return False
+    return st.st_size == entry.get("size") and st.st_mtime_ns == entry.get("mtime_ns")
+
+
+def _staged_save(project, kept):
+    import json
+    path = os.path.join(project, CACHE_DIR, STAGED_NAME)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"v": 1, "items": kept}, f, sort_keys=True)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 
 
 @dataclass

@@ -215,3 +215,290 @@ def test_the_chain_body_cache_is_keyed_on_the_chain_fingerprint(tmp_path):
     assert c.base_key == E._audio_cache_base_key(str(gr), b"ident",
                                                  E._audio_chain_fingerprint())
     assert c.base_key != E._audio_cache_base_key(str(gr), b"ident")
+
+
+# ---- the spike2 codec counts by the part of it the chain reaches -------------------------
+def _code_part(here):
+    from pinball_decryptor.core.code_digest import reached_code_digests
+    from pinball_decryptor.plugins.stern import bank_build
+    return E._audio_chain_code_part(E, bank_build, str(here), reached_code_digests, types)
+
+
+def _spike2_copy(tmp_path):
+    import os
+    import shutil
+    src = os.path.join(os.path.dirname(E.__file__), "spike2")
+    shutil.copytree(src, str(tmp_path / "spike2"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.pyd"))
+    return tmp_path
+
+
+def _append(path, text):
+    with open(str(path), "a", encoding="utf-8") as f:
+        f.write("\n\n" + text)
+
+
+def test_an_extract_only_edit_leaves_the_chain_key_alone(tmp_path):
+    # v1.736.1 changed nothing but Extract's progress in spike2/category.py, and
+    # a Godzilla project encoded its 50 banks of modes' music again: 56 minutes
+    here = _spike2_copy(tmp_path)
+    before = _code_part(here)
+    _append(here / "spike2" / "category.py",
+            "def extract_category_audio_parallel(*a, progress_bytes=None, **k):\n"
+            "    return 'reports its progress another way'\n")
+    assert _code_part(here) == before
+
+
+def test_codec_code_the_chain_runs_moves_the_chain_key(tmp_path):
+    here = _spike2_copy(tmp_path)
+    before = _code_part(here)
+    _append(here / "spike2" / "codec.py",
+            "def decode_word(*a, **k):\n    return 'decoded another way'\n")
+    assert _code_part(here) != before
+
+
+def test_a_new_module_constant_of_the_codec_moves_the_chain_key(tmp_path):
+    here = _spike2_copy(tmp_path)
+    before = _code_part(here)
+    _append(here / "spike2" / "codec.py", "SOMETHING_NEW = 3\n")
+    assert _code_part(here) != before
+
+
+def test_cache_plumbing_leaves_the_chain_key_alone(monkeypatch):
+    chain, _ = _fresh()
+    _swap(monkeypatch, E, "_audio_cache_base_key",
+          "def _audio_cache_base_key(*a, **k):\n    return 'keyed another way'\n")
+    _swap(monkeypatch, E, "_chain_result_cache",
+          "def _chain_result_cache(*a, **k):\n    return None\n")
+    monkeypatch.setattr(E._ChainBodyCache, "prune", lambda self: None)
+    assert _fresh()[0] == chain
+    E._chain_print[:] = []
+    E._encoder_print[:] = []
+
+
+def test_the_carried_key_rebuilds_the_released_rule():
+    # the code part of v1.736.1 to v1.779.0's key, kept for code that encodes the same
+    import hashlib
+    for tail_sha, (files, bank, me) in E._CHAIN_KEY_CARRIED.items():
+        assert len(tail_sha) == 40 and len(bank) == 32 and len(me) == 32
+        assert [r for r, _ in files] == [r for r in E._AUDIO_ENCODER_MODULES
+                                         if r.startswith("spike2/")]
+    E._chain_print[:] = []
+    key, carried = E._audio_chain_fingerprints()
+    E._chain_print[:] = []
+    assert key.startswith("chain-")
+    assert carried is None or (carried.startswith("chain-") and carried != key)
+
+
+def _carried_body_cache(tmp_path, monkeypatch):
+    gr = tmp_path / "game_real"
+    gr.write_bytes(b"\x7fELF" + b"\0" * 64)
+    monkeypatch.setattr(E, "_chain_print", [("chain-new", "chain-old")])
+    return E._ChainBodyCache(str(tmp_path), str(gr), b"ident")
+
+
+def test_the_body_cache_takes_an_entry_kept_under_the_carried_key(tmp_path, monkeypatch):
+    import os
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"RIFF" + b"\1" * 40)
+    c = _carried_body_cache(tmp_path, monkeypatch)
+    assert c.carried_base and c.carried_base != c.base_key
+    k = c.key("bank3", {"rate": 1}, b"\0" * 8, str(wav), 1.5, True)
+    assert k.carried and k.carried != k
+    # what the released app kept: the same entry under its own key
+    old = E._ChainBodyCache.__new__(E._ChainBodyCache)
+    old.dir, old.used, old.hits = c.dir, set(), 0
+    old.put(k.carried, 12, b"encoded")
+    assert c.get(k) == (12, b"encoded")
+    assert os.path.exists(os.path.join(c.dir, k + ".bin"))
+    assert not os.path.exists(os.path.join(c.dir, k.carried + ".bin"))
+    c.prune()
+    assert c.get(k) == (12, b"encoded")
+
+
+def test_the_result_cache_takes_an_entry_kept_under_the_carried_key(tmp_path, monkeypatch):
+    body = _carried_body_cache(tmp_path, monkeypatch)
+    c = E._chain_result_cache(body, "banks")
+    assert c.carried_base == body.carried_base
+    k = c.key("bank", 1, "abc")
+    kept = tmp_path / "kept.bin"
+    kept.write_bytes(b"bank bytes")
+    old = E._ChainResultCache(str(tmp_path / ".write_cache"), body.carried_base, "banks")
+    assert old.key("bank", 1, "abc") == k.carried
+    old.put(k.carried, {"n": 3}, str(kept))
+    out = tmp_path / "out.bin"
+    assert c.get(k, str(out)) == {"n": 3}
+    assert out.read_bytes() == b"bank bytes"
+    c.prune()
+    assert E._chain_result_cache(body, "banks").get(c.key("bank", 1, "abc")) == {"n": 3}
+
+
+def test_without_a_carried_key_nothing_else_is_looked_for(tmp_path, monkeypatch):
+    gr = tmp_path / "game_real"
+    gr.write_bytes(b"\x7fELF" + b"\0" * 64)
+    monkeypatch.setattr(E, "_chain_print", [("chain-new", None)])
+    c = E._ChainBodyCache(str(tmp_path), str(gr), b"ident")
+    assert c.carried_base is None
+    assert c.key("image", {}, b"", str(gr)).carried is None
+
+
+# ---- the music mode loudness check is kept per file --------------------------------------
+def _room_rig(tmp_path, monkeypatch):
+    import numpy as np
+    from pinball_decryptor.plugins.stern.spike2 import emulator as EM
+    gr = tmp_path / "game_real"
+    gr.write_bytes(b"\x7fELF" + b"\0" * 64)
+    img = tmp_path / "image.bin"
+    img.write_bytes(b"\1" * 4096)
+    wavs = {}
+    for host in (5, 6):
+        w = tmp_path / ("m%d.wav" % host)
+        w.write_bytes(b"RIFF" + bytes([host]) * 64)
+        wavs[host] = str(w)
+    boots, measured = [], []
+
+    class FakeEmu:
+        def __init__(self, *a):
+            boots.append(a)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(EM, "Spike2Emu", FakeEmu)
+    monkeypatch.setattr(E, "_match_loudness_enabled", lambda: True)
+    monkeypatch.setattr(E, "_port_moves_voices", lambda prof, elf: True)
+
+    def measure(emu, byidx, p, ref, wav, loop, total, np):
+        measured.append(wav)
+        return 4.0
+    monkeypatch.setattr(E, "_mode_room_db", measure)
+    params = [{"idx": 5, "chan": 1}, {"idx": 6, "chan": 2}]
+    used = [{"host": 5, "slot": 5, "mode": 1}, {"host": 6, "slot": 6, "mode": 2}]
+    logs = []
+
+    def run():
+        return E._mode_room_steps(str(gr), str(img), params, used, wavs, {}, {1: 0, 2: 0}, set(),
+                                  object(), np, lambda m, *a: logs.append(m), assets_dir=str(tmp_path))
+    return run, boots, measured, wavs
+
+
+def test_the_music_mode_room_is_measured_once_and_kept(tmp_path, monkeypatch):
+    run, boots, measured, wavs = _room_rig(tmp_path, monkeypatch)
+    first = run()
+    assert first and len(measured) == 2 and len(boots) == 1
+    assert (tmp_path / ".write_cache" / "mode_room.json").exists()
+    del measured[:], boots[:]
+    assert run() == first
+    assert measured == [] and boots == []                # nothing measured, no emulator booted
+
+
+def test_a_changed_music_mode_file_is_measured_again(tmp_path, monkeypatch):
+    import os
+    import time
+    run, boots, measured, wavs = _room_rig(tmp_path, monkeypatch)
+    run()
+    del measured[:], boots[:]
+    with open(wavs[6], "ab") as f:
+        f.write(b"more")
+    t = time.time() + 5
+    os.utime(wavs[6], (t, t))
+    run()
+    assert measured == [wavs[6]] and len(boots) == 1
+
+
+def test_the_room_cache_stays_out_when_the_audio_caches_are_off(tmp_path, monkeypatch):
+    run, boots, measured, wavs = _room_rig(tmp_path, monkeypatch)
+    monkeypatch.setenv("PAD_STERN_AUDIO_CACHE", "0")
+    run()
+    run()
+    assert len(measured) == 4
+    assert not (tmp_path / ".write_cache" / "mode_room.json").exists()
+
+
+# ---- attract item clips are converted once, not every build ------------------------------
+def _attract_rig(tmp_path, monkeypatch):
+    from pinball_decryptor.core import video_slots as VS
+    from pinball_decryptor.plugins.stern import attract_items as AI
+    proj = tmp_path / "proj"
+    (proj / "video").mkdir(parents=True)
+    (proj / "video" / "attract.mp4").write_bytes(b"\0" * 4096)
+    src = tmp_path / "making-of.mp4"
+    src.write_bytes(b"\1" * 8192)
+    made = []
+
+    def stage(target, rep, **k):
+        made.append(rep)
+        with open(target.abs_path, "wb") as f:
+            f.write(b"\2" * 2048)
+        return True, ""
+    monkeypatch.setattr(VS, "stage_replacement", stage)
+    monkeypatch.setattr(VS, "_clip_bitrate", lambda p: 2500000)
+    out = proj / AI.CACHE_DIR / "item1.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def run():
+        return AI._stage(str(proj), "video/attract.mp4", None, str(src), str(out))
+    return run, made, src, out
+
+
+def test_an_attract_clip_is_converted_once(tmp_path, monkeypatch):
+    run, made, src, out = _attract_rig(tmp_path, monkeypatch)
+    assert run() == str(out) and len(made) == 1
+    assert run() == str(out) and len(made) == 1          # the next build keeps it
+
+
+def test_a_changed_attract_clip_is_converted_again(tmp_path, monkeypatch):
+    import os
+    import time
+    run, made, src, out = _attract_rig(tmp_path, monkeypatch)
+    run()
+    src.write_bytes(b"\3" * 9000)
+    t = time.time() + 5
+    os.utime(str(src), (t, t))
+    run()
+    assert len(made) == 2
+    out.write_bytes(b"something else")                   # the made file touched: made again
+    run()
+    assert len(made) == 3
+
+
+# ---- the co-op clips are kept between builds --------------------------------------------------------------------------
+
+def _coop_make(made, calls, tag=b"clip"):
+    def make():
+        calls.append(made)
+        with open(made, "wb") as f:
+            f.write(tag)
+    return make
+
+
+def test_a_coop_clip_is_made_once_and_then_kept(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    monkeypatch.delenv("PAD_STERN_AUDIO_CACHE", raising=False)
+    project, scratch = tmp_path / "proj", tmp_path / "scratch"
+    project.mkdir(), scratch.mkdir()
+    src = project / "intro.mp4"
+    src.write_bytes(b"video one")
+    made, calls = str(scratch / "PadCoopIntro.mp4"), []
+    MW._coop_kept(str(project), made, [str(src)], ("intro", 1360, 768, "ffmpeg"), _coop_make(made, calls, b"A"))
+    os.remove(made)
+    MW._coop_kept(str(project), made, [str(src)], ("intro", 1360, 768, "ffmpeg"), _coop_make(made, calls, b"B"))
+    assert len(calls) == 1 and open(made, "rb").read() == b"A"
+    src.write_bytes(b"video two")                                       # a new video: made again
+    MW._coop_kept(str(project), made, [str(src)], ("intro", 1360, 768, "ffmpeg"), _coop_make(made, calls, b"C"))
+    assert len(calls) == 2 and open(made, "rb").read() == b"C"
+    MW._coop_kept(str(project), made, [str(src)], ("intro", 1280, 720, "ffmpeg"), _coop_make(made, calls, b"D"))
+    assert len(calls) == 3                                              # another frame size: made again
+
+
+def test_a_coop_clip_is_not_kept_without_a_project_or_with_the_cache_off(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    project = tmp_path / "proj"
+    project.mkdir()
+    made, calls = str(tmp_path / "PadCoopClip1.mp4"), []
+    for _ in range(2):
+        MW._coop_kept("", made, [], ("window",), _coop_make(made, calls))
+    monkeypatch.setenv("PAD_STERN_AUDIO_CACHE", "0")
+    for _ in range(2):
+        MW._coop_kept(str(project), made, [], ("window",), _coop_make(made, calls))
+    assert len(calls) == 4 and not (project / ".write_cache").exists()

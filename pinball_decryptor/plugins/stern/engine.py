@@ -9941,7 +9941,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             gr_path, img_path, params, sound_mode_used + _own_mode_entries(sound_mode_used, _own1),
                             {**(getattr(bank_plan, "wavs", None) or {}), **audio_edits},
                             _sm_gains(slot_gains, sound_mode_used, _gain_db, own=_own1), _gain_rows, _loop_idx,
-                            sound_modes_prof, np, log)
+                            sound_modes_prof, np, log, assets_dir=assets_dir)
                     # A grown bank the last build derived, encoded and
                     # verified from these same sounds is replayed
                     # (_GrownBankCache).  Its key is taken HERE, before the
@@ -14485,12 +14485,14 @@ def _clean_room_db(a, orig, rng, np, gain_db):
     return float(20.0 * np.log10(ceiling / peak)) if 0 < peak < ceiling else 0.0
 
 
-def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log):
+def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, prof, np, log, assets_dir=None):
     """PAD-1909: ``{host: steps}``: the room to turn up (1/3 dB steps, :func:`.music_gain.room_steps`) each music mode
     file with a loudness row (*rows* ``{mode: default dB}``) is built with: its clean headroom at the gain it is built
     at (*gains*, :func:`_sm_gains` without room) as the encoder fits it (:func:`_clean_room_db`), against the same
     loudness reference. None at all when the card's port cannot move voices (:func:`_port_moves_voices`) or loudness
-    matching is off; a file that cannot be measured gets none."""
+    matching is off; a file that cannot be measured gets none. PAD-1939: each file's headroom is kept in the project
+    (:class:`_RoomCache`, *assets_dir*), and the emulator only boots for a file measured afresh: measuring 107 files
+    took 18 minutes of every build of a Godzilla project."""
     from . import music_gain as _MG
     from . import sound_modes as _SMo
     want = [u for u in used or () if _SMo.gain_mode_of(u.get("mode") or 0) in (rows or {})
@@ -14504,11 +14506,14 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
     from .spike2.emulator import Spike2Emu
     byidx = {p["idx"]: p for p in params}
     out = {}
-    try:
-        emu = Spike2Emu(gr_path, img_path)
-    except Exception as e:
-        log("Music mode loudness: no room to turn the modes up (%s)." % e, "info")
-        return {}
+    cache = _RoomCache.open(assets_dir, gr_path, img_path)
+    emus = []
+
+    def emu():
+        if not emus:
+            emus.append(Spike2Emu(gr_path, img_path))
+        return emus[0]
+
     try:
         for u in want:
             host = int(u["host"])
@@ -14516,30 +14521,34 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
             if p is None or host in out:
                 continue
             try:
-                stereo = p.get("chan") == 2
-                rng = _STEREO_RANGE if stereo else _MONO_RANGE
-                a = _load_wav(wavs[host], stereo, np)
-                lpf = _lowpass_loop if host in (loops or ()) else _lowpass
-                lp = _declick_lowpass_hz()
-                a = (np.stack([lpf(a[:, 0], lp, np), lpf(a[:, 1], lp, np)], axis=1) if stereo
-                     else lpf(a, lp, np))
                 ref = _ref_value(u.get("level_ref", u["slot"]))
-                orig = _level_ref_render(emu, byidx, p, ref, np, wav=wavs[host])
-                if orig is _LEVEL_REF_UNSET:
-                    orig = _stock_render(emu, p, np, stereo=stereo)
                 total = gains.get(host)
                 total = _slot_gain_db(0) if total is None else total
-                clean = _clean_room_db(np.asarray(a, np.int64), orig, rng, np, total)
+                loop = host in (loops or ())
+                key = cache.key(byidx, p, ref, wavs[host], loop, total) if cache else None
+                clean = cache.get(key) if key else None
+                if clean is None:
+                    try:
+                        e = emu()
+                    except Exception as ex:
+                        log("Music mode loudness: no room to turn the modes up (%s)." % ex, "info")
+                        return {}
+                    clean = _mode_room_db(e, byidx, p, ref, wavs[host], loop, total, np)
+                    if key:
+                        cache.put(key, clean)
                 out[host] = _MG.room_steps(clean, total, rows[_SMo.gain_mode_of(u["mode"])])
             except Exception as e:
                 log("Music mode loudness: %s has no room to turn up (%s)." % (
                     os.path.basename(str(wavs[host])), e), "info")
                 out[host] = 0
+        if cache:
+            cache.save()
     finally:
-        try:
-            emu.close()
-        except Exception:
-            pass
+        for e in emus:
+            try:
+                e.close()
+            except Exception:
+                pass
     got = {h: n for h, n in out.items() if n}
     if got:
         log("Music mode loudness: %d of %d file(s) can be turned up past their row's starting level, by up to %.1f "
@@ -14549,6 +14558,94 @@ def _mode_room_steps(gr_path, img_path, params, used, wavs, gains, rows, loops, 
             "as loud as they can go without distorting. Turning them down still works. A lower starting level leaves "
             "room to turn them up." % (len(out) - len(got)), "info")
     return got
+
+
+def _mode_room_db(emu, byidx, p, ref, wav, loop, total, np):
+    """PAD-1909: the clean headroom (dB, :func:`_clean_room_db`) of the music mode file *wav* built into the record *p*
+    at *total* dB, low-passed as the encoder does (*loop*: it loops), against the level reference *ref*."""
+    stereo = p.get("chan") == 2
+    rng = _STEREO_RANGE if stereo else _MONO_RANGE
+    a = _load_wav(wav, stereo, np)
+    lpf = _lowpass_loop if loop else _lowpass
+    lp = _declick_lowpass_hz()
+    a = (np.stack([lpf(a[:, 0], lp, np), lpf(a[:, 1], lp, np)], axis=1) if stereo
+         else lpf(a, lp, np))
+    orig = _level_ref_render(emu, byidx, p, ref, np, wav=wav)
+    if orig is _LEVEL_REF_UNSET:
+        orig = _stock_render(emu, p, np, stereo=stereo)
+    return _clean_room_db(np.asarray(a, np.int64), orig, rng, np, total)
+
+
+class _RoomCache:
+    """PAD-1939: each music mode file's clean headroom (:func:`_mode_room_db`), kept in the project
+    (``<assets>/.write_cache/mode_room.json``) under an md5 of all it is a function of: the card (its game program and
+    sound image), the chain encode's code and that of the measure, the record, the level reference (its record, or
+    its WAV's md5), the file's md5, whether it loops, the gain it is built at, and the cutoff and headroom settings.
+    The measure renders a reference for every file on the emulator, 18 minutes of every build for a Godzilla project
+    with 107 music mode files.  Only what a build used is kept."""
+
+    _REV = 1
+    _FILE = os.path.join(".write_cache", "mode_room.json")
+
+    @classmethod
+    def open(cls, assets_dir, gr_path, img_path):
+        """The cache for this build, or None (no project folder, the audio caches turned off, or no card)."""
+        if not assets_dir or os.environ.get("PAD_STERN_AUDIO_CACHE") == "0":
+            return None
+        try:
+            return cls(assets_dir, _audio_cache_base_key(gr_path, _image_identity(img_path),
+                                                         _audio_chain_fingerprint()))
+        except Exception:                               # noqa: BLE001
+            return None
+
+    def __init__(self, assets_dir, base_key):
+        import json
+        self.path = os.path.join(assets_dir, self._FILE)
+        h = hashlib.md5(base_key.encode())
+        h.update(b"room%d " % self._REV)
+        h.update(_code_closure_digest(sys.modules[__name__], ("_mode_room_db",),
+                                      skip=_AUDIO_CACHE_PLUMBING).encode())
+        h.update(repr((_declick_lowpass_hz(), os.environ.get("PAD_STERN_HEADROOM"))).encode())
+        self.base = h
+        try:
+            with open(_lp(self.path), "r", encoding="utf-8") as f:
+                kept = json.load(f)
+            self.kept = {k: float(v) for k, v in kept.items()} if isinstance(kept, dict) else {}
+        except Exception:                               # noqa: BLE001
+            self.kept = {}
+        self.now = {}
+
+    def key(self, byidx, p, ref, wav, loop, total):
+        h = self.base.copy()
+        h.update(repr(sorted(p.items())).encode())
+        q = byidx.get(ref) if isinstance(ref, int) else None
+        h.update(repr((ref if q is None else sorted(q.items()), bool(loop), float(total))).encode())
+        if _wav_ref(ref):
+            h.update(_ChainBodyCache._file_md5(_wav_ref(ref)).encode())
+        h.update(_ChainBodyCache._file_md5(wav).encode())
+        return h.hexdigest()
+
+    def get(self, key):
+        v = self.kept.get(key)
+        if v is not None:
+            self.now[key] = v
+        return v
+
+    def put(self, key, value):
+        self.now[key] = float(value)
+
+    def save(self):
+        import json
+        if self.now == self.kept:
+            return
+        try:
+            os.makedirs(_lp(os.path.dirname(self.path)), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(_lp(tmp), "w", encoding="utf-8") as f:
+                json.dump(self.now, f, sort_keys=True)
+            os.replace(_lp(tmp), _lp(self.path))
+        except OSError:
+            pass
 
 
 def _sm_gains(gains, used, mode_db=None, room=None, own=()):
@@ -20791,18 +20888,19 @@ def _source_code_digest(data):
     return source_code_digest(data)
 
 
-def _code_closure_digest(module, roots, reached=None):
+def _code_closure_digest(module, roots, reached=None, skip=()):
     """An md5 over the code of the functions *roots* of *module* and of every
     function, class (its methods) and plain constant of *module* they name,
     followed name by name.  The bytecode, names and constants are digested,
     never line numbers, comments or docstrings (PAD-1939), so an edit
     elsewhere in the module, or to the words about the code, leaves it alone
     and an edit to anything the roots reach changes it.  *reached*, a set,
-    gets every name the digested code names (its globals and attributes)."""
+    gets every name the digested code names (its globals and attributes).
+    The names in *skip* are never followed."""
     import types
     h = hashlib.md5()
     g = vars(module)
-    done = set()
+    done = set(skip)
     todo = list(roots)
 
     def code(co, doc=None):
@@ -20917,10 +21015,10 @@ _chain_print = []
 def _audio_chain_fingerprint():
     """What the chain caches' kept results are a function of in this app's own
     code (PAD-1939): the codec (the ``spike2`` modules of
-    :data:`_AUDIO_ENCODER_MODULES`), the chain walk, encode and check
-    (:data:`_BANK_ENCODE_ROOTS` of ``bank_build``, :data:`_AUDIO_CHAIN_ROOTS`
-    of this module, and all they reach), and the Python, numpy and unicorn
-    they run on.
+    :data:`_AUDIO_ENCODER_MODULES`, as far as the chain's code reaches into
+    them), the chain walk, encode and check (:data:`_BANK_ENCODE_ROOTS` of
+    ``bank_build``, :data:`_AUDIO_CHAIN_ROOTS` of this module, and all they
+    reach), and the Python, numpy and unicorn they run on.
 
     Narrower than :func:`_audio_encoder_fingerprint` on purpose.  A chain
     cache's key holds every input of what it keeps (the staged bank's or
@@ -20930,38 +21028,146 @@ def _audio_chain_fingerprint():
     the same inputs encode to.  Under the whole fingerprint, every music-mode
     change to that code had a Godzilla project with 46 banks of modes' music
     encode them all again after the update: 47 minutes, where the same build
-    took 27 s.  The whole fingerprint stands in when any of it cannot be
-    read.  Worked out once a run."""
+    took 27 s.  The ``spike2`` modules count by the part of them that code
+    names (:func:`.code_digest.reached_code_digests`): v1.736.1 changed only
+    an Extract function of ``spike2/category.py`` and the same project
+    encoded its 50 banks again, 56 minutes.  The whole fingerprint stands in
+    when any of it cannot be read.  Worked out once a run."""
+    return _audio_chain_fingerprints()[0]
+
+
+def _audio_chain_fingerprints():
+    """``(key, carried)``: :func:`_audio_chain_fingerprint`, and the key an
+    earlier rule gave the same encode code (:data:`_CHAIN_KEY_CARRIED`), or
+    None.  A chain cache entry kept under *carried* was made by code that
+    encodes the same as this, so the caches take it too: a change to how the
+    key is worked out costs no project a re-encode."""
     if _chain_print:
         return _chain_print[0]
     try:
+        import types
         import numpy
         import unicorn
         from . import bank_build
-        h = hashlib.md5(b"audio-chain %d " % _AUDIO_CHAIN_REV)
-        h.update(repr((sys.version_info[:2], numpy.__version__,
-                       getattr(unicorn, "__version__", ""))).encode())
-        here = os.path.dirname(os.path.abspath(__file__))
-        from ...core.code_digest import file_code_digest
-        for rel in _AUDIO_ENCODER_MODULES:
-            if rel.startswith("spike2/"):
-                h.update(rel.encode() + b"\0" + hashlib.sha1(
-                    file_code_digest(os.path.join(here, *rel.split("/")))).digest())
-        reached = set()
-        h.update(_code_closure_digest(bank_build, _BANK_ENCODE_ROOTS, reached).encode())
-        import types
-        me = sys.modules[__name__]
-        g = vars(me)
-        named = {n for n in reached if not n.startswith("__")
-                 and isinstance(g.get(n), (types.FunctionType, type))
-                 and getattr(g[n], "__module__", None) == __name__}
-        h.update(_code_closure_digest(
-            me, sorted(set(_AUDIO_CHAIN_ROOTS) | named)).encode())
-        out = "chain-" + h.hexdigest()
+        from ...core.code_digest import reached_code_digests
+        head = hashlib.md5(b"audio-chain %d " % _AUDIO_CHAIN_REV)
+        head.update(repr((sys.version_info[:2], numpy.__version__,
+                          getattr(unicorn, "__version__", ""))).encode())
+        tail = _audio_chain_code_part(sys.modules[__name__], bank_build,
+                                      os.path.dirname(os.path.abspath(__file__)),
+                                      reached_code_digests, types)
+        h = head.copy()
+        h.update(tail)
+        carried = None
+        old = _CHAIN_KEY_CARRIED.get(hashlib.sha1(tail).hexdigest())
+        if old is not None:
+            files, bank_digest, me_digest = old
+            c = head.copy()
+            for rel, digest in files:
+                c.update(rel.encode() + b"\0" + bytes.fromhex(digest))
+            c.update(bank_digest.encode() + me_digest.encode())
+            carried = "chain-" + c.hexdigest()
+        out = ("chain-" + h.hexdigest(), carried)
     except Exception:                                   # noqa: BLE001
-        out = _audio_encoder_fingerprint()
+        out = (_audio_encoder_fingerprint(), None)
     _chain_print.append(out)
     return out
+
+
+def _audio_chain_code_part(me, bank_build, here, reached_code_digests, types):
+    """The bytes of :func:`_audio_chain_fingerprint` that come from this app's
+    code (all of it but the rev and the Python, numpy and unicorn versions)."""
+    rels = [r for r in _AUDIO_ENCODER_MODULES if r.startswith("spike2/")]
+    reached = set()
+    bank_digest = _code_closure_digest(bank_build, _BANK_ENCODE_ROOTS, reached)
+    g = vars(me)
+    named = {n for n in reached if not n.startswith("__")
+             and isinstance(g.get(n), (types.FunctionType, type))
+             and getattr(g[n], "__module__", None) == me.__name__}
+    mine = set()
+    me_digest = _code_closure_digest(me, sorted(set(_AUDIO_CHAIN_ROOTS) | named),
+                                     mine, skip=_AUDIO_CACHE_PLUMBING)
+    sources = {}
+    for rel in rels:
+        with open(os.path.join(here, *rel.split("/")), "rb") as f:
+            sources[rel] = f.read()
+    parts = reached_code_digests(sources, reached | mine)
+    return (b"".join(rel.encode() + b"\1" + hashlib.sha1(parts[rel]).digest()
+                     for rel in rels)
+            + bank_digest.encode() + me_digest.encode())
+
+
+#: The names of this module that key, keep and find the audio caches'
+#: results, never what they encode.  The chain key leaves them out: each cache
+#: puts its own revision in its keys and checks its own header, and an edit to
+#: them (as PAD-1939's own did) must not have every project encode again.
+_AUDIO_CACHE_PLUMBING = frozenset((
+    "_AudioBodyCache", "_ChainBodyCache", "_ChainResultCache",
+    "_chain_result_cache", "_audio_cache_base_key", "_audio_chain_fingerprint",
+    "_audio_chain_fingerprints", "_audio_chain_code_part",
+    "_audio_encoder_fingerprint", "_code_closure_digest",
+    "_code_docstring_index", "_const_repr", "_source_code_digest",
+    "_image_identity", "_scan_md5"))
+
+#: ``{sha1 of the chain key's code part: the code part of the key an earlier
+#: rule gave the same code}``: (``spike2`` files and their whole-code sha1s,
+#: the ``bank_build`` digest, this module's digest).  v1.736.1 to v1.779.0
+#: keyed the chain caches with the ``spike2`` modules whole and the cache
+#: code in; their key for the codec of this release is carried over, so the
+#: music-mode banks encoded under it are kept (PAD-1939).
+_CHAIN_KEY_CARRIED = {
+    # v1.736.1 to v1.779.0 on the app's own Python 3.12 (its numpy 2.5.3 and
+    # unicorn 2.1.4: chain-c4efd7c3da9c8a009618088534a42562)
+    "4ebd36a80a3bc2dbaf446681c79c3580b4ad4f33": (
+        (
+            ("spike2/__init__.py",
+             "47e6fa4a0f33a0744fd6f6043115b51f4510f5e4"),
+            ("spike2/category.py",
+             "b4620c591f919a792a603cf5a0d2b5f8e2fe329a"),
+            ("spike2/codec.py",
+             "221423fa9f3edf71afe6f64c87131db03c37b9d9"),
+            ("spike2/elf.py",
+             "621b74e96930d56350b4853b79cb15695dfa7755"),
+            ("spike2/emulator.py",
+             "081e9122cdd81cff7354b97ec27bf3ee70a9c633"),
+            ("spike2/locate.py",
+             "d6e08653ba28685a078dabdfce7d2afe23ffcea2"),
+            ("spike2/masterdir.py",
+             "bfd899d2465a61b4cb632f104c755f97352da603"),
+            ("spike2/parallel.py",
+             "4da14828a7e1d1570f1a4ac8ada08dd3cfb6fff0"),
+            ("spike2/rbtree.py",
+             "22f77338b4ff54d1a06e4dd02424aadaba8f144e"),
+            ("spike2/soundbank.py",
+             "6100468a76c19210b8ad3404ee095936fcc46111"),
+        ),
+        "d0e7a1bb469005d534b1ff5d8cffee29", "43410f1841f5dc80103688d93007fa55"),
+    # the same on Python 3.14 (a developer's machine)
+    "8fc9c18a78fc7330263018a6600d475f3ba19526": (
+        (
+            ("spike2/__init__.py",
+             "8ca90d6bc8542215a82eb91c31c5a0ed442d7a2a"),
+            ("spike2/category.py",
+             "26ef13d452b8838ecffc3ebdb322cd95e6f38918"),
+            ("spike2/codec.py",
+             "232467ecd80577677051648c98a2800867738a6b"),
+            ("spike2/elf.py",
+             "ee2b9bd2edfccdccc53d1822baeebeef582acf66"),
+            ("spike2/emulator.py",
+             "0aa755fb209934b36e8689ae1b7d1393d0fc37c0"),
+            ("spike2/locate.py",
+             "b602762b8b8fb949684ef8b7597c977d452865fd"),
+            ("spike2/masterdir.py",
+             "1293a52336cca8659b642ed78640e2f90f080aff"),
+            ("spike2/parallel.py",
+             "3e5823ec317e3cf67eb7e9d0324acbefb7e5b860"),
+            ("spike2/rbtree.py",
+             "f0f9be924f74a0a9991938fb55b8fb986c4c7eef"),
+            ("spike2/soundbank.py",
+             "f5c2bbd9f423d21effba48961f6a7131fe55a7f9"),
+        ),
+        "1eb7aad85a7ee8a4e785385a11ec8ec6", "d69ce2a7178151310f58b210d9122b25"),
+}
 
 
 def _audio_cache_base_key(gr_path, img_ident, fingerprint=None):
@@ -21313,6 +21519,38 @@ def _grown_cache_sounds(assets_dir, audio_edits, grows, gains, loop_idx, own_use
     return tuple(sorted(out))
 
 
+class _CacheKey(str):
+    """A chain cache's key, with :attr:`carried`: the key the same entry had
+    under the carried fingerprint (:func:`_audio_chain_fingerprints`), or
+    None."""
+    carried = None
+
+
+def _carried_key(base_key, carried_base, rest):
+    """The :class:`_CacheKey` md5 of *base_key* then *rest*, carrying the one
+    of *carried_base* then *rest*."""
+    k = _CacheKey(hashlib.md5(base_key.encode() + rest).hexdigest())
+    if carried_base:
+        k.carried = hashlib.md5(carried_base.encode() + rest).hexdigest()
+    return k
+
+
+def _take_carried(folder, key, exts):
+    """When *folder* keeps nothing under *key* but an entry under its carried
+    key, rename that entry's files (*exts*, the one that marks it whole last)
+    to *key*: the entry is then this build's, and kept by its prune."""
+    old = getattr(key, "carried", None)
+    if not old or os.path.exists(_lp(os.path.join(folder, key + exts[-1]))):
+        return
+    try:
+        for ext in exts:
+            src = os.path.join(folder, old + ext)
+            if os.path.exists(_lp(src)):
+                os.replace(_lp(src), _lp(os.path.join(folder, key + ext)))
+    except OSError:
+        pass
+
+
 class _ChainBodyCache:
     """Each record a chain encode made, under ``<assets>/.write_cache/chain``
     (PAD-599).
@@ -21342,8 +21580,10 @@ class _ChainBodyCache:
         os.makedirs(self.dir, exist_ok=True)
         # PAD-1939: keyed on the chain encode's own code, never the build's
         # planning and layout (its key holds every input that code shapes)
-        self.base_key = _audio_cache_base_key(gr_path, stock_ident,
-                                              _audio_chain_fingerprint())
+        fp, carried = _audio_chain_fingerprints()
+        self.base_key = _audio_cache_base_key(gr_path, stock_ident, fp)
+        self.carried_base = (_audio_cache_base_key(gr_path, stock_ident, carried)
+                             if carried else None)
         self.used = set()
         self.hits = 0
 
@@ -21384,20 +21624,20 @@ class _ChainBodyCache:
         row the encode is handed) whose staged bytes are *window*; *where*
         names the chain (``"image"`` or the bank), *ref* the row whose render
         is the level reference, if any."""
-        h = hashlib.md5()
-        h.update(self.base_key.encode())
-        h.update(b"chain%d derive%d " % (self._REV, _DERIVE_REV))
-        h.update(repr(where).encode())
-        h.update(repr(sorted(row.items())).encode())
-        h.update(hashlib.md5(bytes(window)).digest())
-        h.update(self._file_md5(wav_path).encode())
-        h.update(repr((gain_db, bool(loop))).encode())
-        h.update(repr(sorted(ref.items()) if ref else None).encode())
-        return h.hexdigest()
+        rest = b"".join((
+            b"chain%d derive%d " % (self._REV, _DERIVE_REV),
+            repr(where).encode(),
+            repr(sorted(row.items())).encode(),
+            hashlib.md5(bytes(window)).digest(),
+            self._file_md5(wav_path).encode(),
+            repr((gain_db, bool(loop))).encode(),
+            repr(sorted(ref.items()) if ref else None).encode()))
+        return _carried_key(self.base_key, self.carried_base, rest)
 
     def get(self, key):
         """``(write_off, body)`` kept under *key*, or ``None``."""
         path = os.path.join(self.dir, key + ".bin")
+        _take_carried(self.dir, key, (".bin",))
         try:
             with open(_lp(path), "rb") as f:
                 if f.read(len(self._MAGIC)) != self._MAGIC:
@@ -21477,10 +21717,11 @@ class _ChainResultCache:
     _MAGIC = b"PADCR1\n"
     _REV = 1
 
-    def __init__(self, root, base_key, sub):
+    def __init__(self, root, base_key, sub, carried_base=None):
         self.dir = os.path.join(root, sub)
         os.makedirs(_lp(self.dir), exist_ok=True)
         self.base_key = base_key
+        self.carried_base = carried_base
         self.used = set()
         self.hits = 0
 
@@ -21489,19 +21730,16 @@ class _ChainResultCache:
     def key(self, *parts):
         """The key of a chain encode made of *parts* (reprs of everything it
         is a function of besides the card and encoder)."""
-        h = hashlib.md5()
-        h.update(self.base_key.encode())
-        h.update(b"result%d derive%d " % (self._REV, _DERIVE_REV))
-        for p in parts:
-            h.update(repr(p).encode())
-            h.update(b"\0")
-        return h.hexdigest()
+        rest = b"result%d derive%d " % (self._REV, _DERIVE_REV) + b"".join(
+            repr(p).encode() + b"\0" for p in parts)
+        return _carried_key(self.base_key, self.carried_base, rest)
 
     def get(self, key, file_to=None):
         """The value kept under *key*, or ``None``.  *file_to*: the kept file
         is copied there, and the entry is a miss unless the copy's md5 is the
         one kept with it."""
         path = os.path.join(self.dir, key + ".pkl")
+        _take_carried(self.dir, key, (".file", ".pkl"))
         try:
             with open(_lp(path), "rb") as f:
                 if f.read(len(self._MAGIC)) != self._MAGIC:
@@ -21569,7 +21807,8 @@ def _chain_result_cache(body_cache, sub):
     if body_cache is None or not getattr(body_cache, "dir", None):
         return None
     try:
-        return _ChainResultCache(os.path.dirname(body_cache.dir), body_cache.base_key, sub)
+        return _ChainResultCache(os.path.dirname(body_cache.dir), body_cache.base_key, sub,
+                                 getattr(body_cache, "carried_base", None))
     except Exception:                                   # noqa: BLE001
         return None
 

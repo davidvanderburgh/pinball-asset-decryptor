@@ -85,13 +85,38 @@ def assemble(project, out_dir, replaced=(), log=None):
     """Make the bundle of *project* in *out_dir* (made empty first). *replaced*: the project rels a Write stages from
     a picked file (not carried: the picked file is). Returns the manifest (also written as
     ``out_dir/manifest.json``). Raises :class:`BundleError` when personal details would go into it."""
-    from . import checksums, hidden_data
     log = log or (lambda *a, **k: None)
     project = os.path.abspath(project)
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
     pieces = _Pieces(out_dir)
+    files, outside = _walk(project, pieces, replaced)
+    from .. import __version__
+    manifest = {"format": FORMAT, "app": __version__, "made": time.strftime("%Y-%m-%d"),
+                "files": files, "outside": outside.entries, "undo": None}
+    _write_json(os.path.join(out_dir, MANIFEST), manifest)
+    why = privacy_problems(out_dir)
+    if why:
+        raise BundleError("The project was not put on the card: %s" % why)
+    log("Project for the card: %d file(s) of the project and %d picked file(s), %s."
+        % (len(files), len(outside.entries), _size_words(pieces.total)), "info")
+    return manifest
+
+
+def size_floor(project, replaced=()):
+    """PAD-1939: the least room :func:`assemble`'s bundle of *project* can take, worked out without copying, hashing
+    or converting a file: a sound stored as FLAC counts nothing, any other picture, clip or sound 1 MB less than its
+    size (the hidden data a clean copy leaves out), and files of the same size once (they may be one piece).
+    Bundling a Godzilla project of 19 GB to find it did not fit a card with 1 GB free took 8 minutes of a build."""
+    pieces = _Measure()
+    _walk(os.path.abspath(project), pieces, replaced)
+    return pieces.total
+
+
+def _walk(project, pieces, replaced):
+    """The project's files and the picked files its settings name, into *pieces*: ``(entries, outside)``."""
+    from . import checksums, hidden_data
     replaced = {r.replace("\\", "/") for r in replaced}
     try:
         baseline = checksums.read_checksums(project) or {}
@@ -124,16 +149,7 @@ def assemble(project, out_dir, replaced=(), log=None):
         else:
             entry = pieces.add_file(path, rel)
         files.append(entry)
-    from .. import __version__
-    manifest = {"format": FORMAT, "app": __version__, "made": time.strftime("%Y-%m-%d"),
-                "files": files, "outside": outside.entries, "undo": None}
-    _write_json(os.path.join(out_dir, MANIFEST), manifest)
-    why = privacy_problems(out_dir)
-    if why:
-        raise BundleError("The project was not put on the card: %s" % why)
-    log("Project for the card: %d file(s) of the project and %d picked file(s), %s."
-        % (len(files), len(outside.entries), _size_words(pieces.total)), "info")
-    return manifest
+    return files, outside
 
 
 def _project_files(project):
@@ -206,6 +222,41 @@ class _Pieces:
             return entry
         finally:
             shutil.rmtree(tmpd, ignore_errors=True)
+
+
+#: What a clean copy of a picture, clip or sound may leave out at most, for :func:`size_floor`.
+MEDIA_SLACK = 1 << 20
+
+
+class _Measure:
+    """:class:`_Pieces` for :func:`size_floor`: nothing stored, the least room each piece takes summed."""
+
+    def __init__(self):
+        self.total = 0
+        self._sizes = set()
+
+    def _count(self, n):
+        if n > 0 and n not in self._sizes:
+            self._sizes.add(n)
+            self.total += n
+
+    def _entry(self, path, rel, n):
+        return {"rel": rel, "size": n,
+                "piece": hashlib.sha256(os.path.normcase(os.path.abspath(path)).encode("utf-8")).hexdigest()}
+
+    def add_bytes(self, data, rel):
+        self._count(len(data))
+        return {"rel": rel, "piece": "", "size": len(data)}
+
+    def add_file(self, path, rel):
+        n = os.path.getsize(path)
+        self._count(n)
+        return self._entry(path, rel, n)
+
+    def add_media(self, path, rel):
+        n = os.path.getsize(path)
+        self._count(0 if os.path.splitext(path)[1].lower() in FLAC_EXTS else n - MEDIA_SLACK)
+        return self._entry(path, rel, n)
 
 
 class _Outside:

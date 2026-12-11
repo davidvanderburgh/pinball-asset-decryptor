@@ -105,7 +105,7 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
                ("videomodes.cfg", 0o100644), ("history.cfg", 0o100644),
-               ("modeselect.cfg", 0o100644))
+               ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
 #: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the
@@ -122,6 +122,9 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: HISTORY"); a whole install too (a row of its own needs nothing else).
 #: PAD-2004: modeselect.cfg, the service menu's MODE SELECT row and the game's modes its start menu lists
 #: (pad_mode_runtime.c "MODE SELECT"); a whole install too.
+#: PAD-2059: practice.padgfx, the font set the practice menu is drawn with (mode_select.GFX_NAME, pm_gfx_load beside
+#: mode.so) - never alone: it comes with modeselect.cfg. PAD-2004 shipped it unlisted, so every Write with PRACTICE
+#: MODE was refused here and its card carried no mode runtime at all.
 #: the extra file that is enough for an install without a mode (PAD-446)
 CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)
@@ -357,7 +360,8 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         # the directory holds exactly what was asked for, so a stale port cannot
         # outlive the object it was measured for.
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present)
+                 if n.endswith(ASSET_SUFFIXES) and n not in dict(ALL_FILES)]   # PAD-2059: rm each name once
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         cmds.append("rm " + mk.dq(mon_path))
         cmds += ["write %s %s" % (mk.dq(p), mk.dq(MODE_DIR + "/" + n)) for (p, n, _m) in staged]
@@ -423,7 +427,8 @@ def remove(card, workdir=None):
     stage = tempfile.mkdtemp(prefix="mode_remove.", dir=workdir)
     try:
         cmds = ["rm " + mk.dq(MODE_DIR + "/" + n) for (n, _m) in ALL_FILES if n in present]
-        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if n.endswith(ASSET_SUFFIXES)]
+        cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present)
+                 if n.endswith(ASSET_SUFFIXES) and n not in dict(ALL_FILES)]   # PAD-2059: rm each name once
         cmds += ["rm " + mk.dq(MODE_DIR + "/" + n) for n in sorted(present) if scene_name_ok(n)]
         if present or mk.debugfs_exists(ref, MODE_DIR):
             cmds.append("rmdir " + mk.dq(MODE_DIR))

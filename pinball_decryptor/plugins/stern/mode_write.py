@@ -2988,6 +2988,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, MSel.CFG_NAME)
             shutil.copyfile(result.modeselect_file, dst)
             extras.append(dst)
+            gfx = os.path.join(os.path.dirname(result.modeselect_file), MSel.GFX_NAME)
+            if os.path.isfile(gfx):                    # round 6: the practice menu's font set
+                dst = os.path.join(out_dir, MSel.GFX_NAME)
+                shutil.copyfile(gfx, dst)
+                extras.append(dst)
         if getattr(result, "scenes_file", ""):         # image sets: scenes.cfg and the variants' scene files
             from . import scene_variants as SV
             dst = os.path.join(out_dir, SV.CFG_NAME)

@@ -20995,15 +20995,21 @@ def _audio_encoder_fingerprint():
         h.update(repr((sys.version_info[:2], numpy.__version__,
                        getattr(unicorn, "__version__", ""))).encode())
         here = os.path.dirname(os.path.abspath(__file__))
+        files = b""
         for rel in _AUDIO_ENCODER_MODULES:
             with open(os.path.join(here, *rel.split("/")), "rb") as f:
                 # PAD-1939: their code, not their bytes: a reworded docstring in
                 # spike2/category.py (v1.711) had every project encode every sound
                 # again, 50 minutes for a Godzilla with music modes
-                h.update(rel.encode() + b"\0"
-                         + hashlib.sha1(_source_code_digest(f.read())).digest())
-        h.update(_code_closure_digest(sys.modules[__name__],
-                                      _AUDIO_ENCODER_ROOTS).encode())
+                files += (rel.encode() + b"\0"
+                          + hashlib.sha1(_source_code_digest(f.read())).digest())
+        # PAD-2056: the caches' own code is left out, as the chain key leaves it
+        # out: PAD-1939's edits to it (v1.781.2) had every project encode every
+        # replaced sound again, 56 minutes for a Godzilla where one sound changed
+        mine = _code_closure_digest(sys.modules[__name__], _AUDIO_ENCODER_ROOTS,
+                                    skip=_AUDIO_CACHE_PLUMBING)
+        old = _ENCODER_KEY_CARRIED.get(hashlib.sha1(files + mine.encode()).hexdigest())
+        h.update(files + (old or mine).encode())
         out = "enc-" + h.hexdigest()
     except Exception:                                   # noqa: BLE001
         from ... import __version__
@@ -21127,7 +21133,23 @@ _AUDIO_CACHE_PLUMBING = frozenset((
     "_audio_chain_fingerprints", "_audio_chain_code_part",
     "_audio_encoder_fingerprint", "_code_closure_digest",
     "_code_docstring_index", "_const_repr", "_source_code_digest",
-    "_image_identity", "_scan_md5"))
+    "_image_identity", "_scan_md5", "_CacheKey", "_carried_key",
+    "_take_carried", "_CHAIN_KEY_CARRIED", "_ENCODER_KEY_CARRIED",
+    "_AUDIO_CACHE_PLUMBING"))
+
+#: ``{sha1 of the encoder key's code part: this module's closure digest under
+#: the rule before}``: v1.781.2 to the release before this rule keyed the
+#: per-sound caches with the cache code in; their key for the encoder of
+#: this release is carried over, so no project encodes its sounds again for
+#: the change of rule (PAD-2056).
+_ENCODER_KEY_CARRIED = {
+    # on the app's own Python 3.12 (numpy 2.5.3, unicorn 2.1.4: enc-4e83a6...)
+    "d49a97621ce2dbd511137bc83917c3985997d753":
+        "6827bf937c3850bcb8ab2072e307258b",
+    # on Python 3.14 (numpy 2.4.6, unicorn 2.1.4: enc-0aef20...)
+    "e7533714e78bbd28fb2781eca32ad289b3d9b384":
+        "009b2beb966e9d08824ba77167d7e547",
+}
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
 #: rule gave the same code}``: (``spike2`` files and their whole-code sha1s,

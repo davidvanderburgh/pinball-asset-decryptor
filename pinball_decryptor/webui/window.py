@@ -603,7 +603,8 @@ class WebWindow:
         mfr = mfr if mfr is not None else self.current_mfr
         if mfr is None or not (getattr(mfr.capabilities, "modes", False)
                                or getattr(mfr.capabilities, "jjp_modes", False)
-                               or getattr(mfr.capabilities, "spooky_modes", False)):
+                               or getattr(mfr.capabilities, "spooky_modes", False)
+                               or getattr(mfr.capabilities, "pb_modes", False)):
             return False
         from ..core import preview
         return preview.enabled("modes")

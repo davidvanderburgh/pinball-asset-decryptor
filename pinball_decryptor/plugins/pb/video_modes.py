@@ -130,7 +130,9 @@ def _has_symbols(blob):
 
 #: the first line of the /etc/pinball.conf a PAD update writes (the machine's own holds only ``gamedir=``)
 CONF_MARK = "# PAD video mode (PAD-1677)"
-_SKIP = ("padvm.log", "padvm.shared", ".start", ".replay", ".inputs", ".holds", ".go")
+#: custom rule modes (PAD-2032, tools/pb_modes/mkpbmodes.py): the same runtime reads them from the same folder
+MODES_CFG = "padmodes.cfg"
+_SKIP = ("padvm.log", "padvm.shared", "padmodes.shared", ".start", ".replay", ".inputs", ".holds", ".go")
 
 
 def conf_text(title):
@@ -163,8 +165,8 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
     if not (name.startswith("pb") and name.endswith(".upd")):
         raise ValueError("%s: the machine only installs pb*.upd" % name)
     names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
-    if not any(n.endswith(".vmcfg") for n in names):
-        raise ValueError("%s holds no .vmcfg: not a video mode the app built" % vm_dir)
+    if not any(n.endswith(".vmcfg") or n == MODES_CFG for n in names):   # PAD-2032: custom modes alone do
+        raise ValueError("%s holds no video mode or custom modes the app built" % vm_dir)
     runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
     pad = "game/%s/pad/" % _titles_module().TITLES[title]["dir"]
     now = int(time.time())
@@ -242,8 +244,8 @@ def write_fast_update(vm_dir, src, out, runtime=None):
     import tarfile
     import time
     names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
-    if not any(n.endswith(".vmcfg") for n in names):
-        raise ValueError("%s holds no .vmcfg: not a video mode the app built" % vm_dir)
+    if not any(n.endswith(".vmcfg") or n == MODES_CFG for n in names):   # PAD-2032: custom modes alone do
+        raise ValueError("%s holds no video mode or custom modes the app built" % vm_dir)
     progs = programs_of(src)
     runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
     now = int(time.time())

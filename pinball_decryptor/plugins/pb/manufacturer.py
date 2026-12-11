@@ -34,6 +34,8 @@ class PBManufacturer(Manufacturer):
         # emulated FAST Neuron (tools/pb_emu); Alien, ABBA and Queen on PB's
         # own emulated I/O board (tools/pbio_emu, PAD-315, PAD-326).
         emulate_pb=True,
+        # PAD-2032: custom modes on every PB title (tools/pb_modes)
+        pb_modes=True,
     )
     text_can_grow = False
     # PAD-1734: a line both programs hold (ADJUSTMENTS, TESTS, the champion

@@ -1,0 +1,349 @@
+"""The Modes tab on a Pinball Brothers game (PAD-2032): custom modes for Alien, ABBA, Queen and Predator.
+
+The Spooky editor's model (webui/modes_spooky.py) for PB: no project, a title's modes are one folder of
+``key = value`` files that PAD's runtime (``tools/padvm/padvm_pbio.so``, rules in ``pbmodes.h``) plays inside the
+retail game. ``PbModesMixin``, the ``pb`` key of the ``modes`` state:
+
+* the title is the selected update's (plugins/pb/custom_modes.label_for_card);
+* the title's modes, each the JJP form with the keys the PB runtime runs (custom_modes.FORM_GROUPS), every name
+  picked from the port report, the checker after every edit;
+* Build: a small update of PAD's with the runtime and the modes (in-process on a worker);
+* Try it: the stock update in the Emulate PB tab with the modes (run_game.sh's PADVM_DIR).
+
+The page is the JJP page's (static/js/tabs/modes_jjp.js, ``PbModes``) with its calls on ``modes.pb_*``.
+"""
+import os
+import threading
+import time
+
+from ..plugins.pb import custom_modes as PM
+from .tabs.base import rpc
+
+#: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
+SETTINGS_KEY = "pb_modes"
+
+
+class PbModesMixin:
+    _pb_label = ""
+    _pb_file = ""
+    _pb_build = None
+    _pb_running = False
+
+    # ------------------------------------------------------------------ gate
+    def _pb_on(self):
+        mfr = getattr(self.window, "current_mfr", None)
+        return bool(mfr is not None and getattr(mfr.capabilities, "pb_modes", False))
+
+    def _pb_card(self):
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            return (v.get() if v is not None else "").strip()
+        except Exception:                                   # noqa: BLE001
+            return ""
+
+    def _pb_hook_card(self):
+        v = getattr(self.window, "extract_input_var", None)
+        if v is None or v is getattr(self, "_pb_card_hooked", None):
+            return
+        self._pb_card_hooked = v
+
+        def changed(*_a):
+            if self._pb_on() and getattr(self, "_visible", False):
+                self._post(self.pb_refresh)
+        v.trace_add("write", changed)
+
+    def _pb_settings(self):
+        s = getattr(self.app, "_settings", None)
+        if not isinstance(s, dict):
+            s = self.__dict__.setdefault("_pb_local_settings", {})
+            return s.setdefault(SETTINGS_KEY, {})
+        d = s.get(SETTINGS_KEY)
+        if not isinstance(d, dict):
+            d = s[SETTINGS_KEY] = {}
+        return d
+
+    def _pb_remember(self, kind, value):
+        self._pb_settings().setdefault(kind, {})[self._pb_label] = value
+
+    def _pb_recall(self, kind):
+        return (self._pb_settings().get(kind) or {}).get(self._pb_label, "")
+
+    def _pb_need(self):
+        if not self._pb_label:
+            raise ValueError("select a Pinball Brothers game's update first")
+        return self._pb_label
+
+    # ------------------------------------------------------------------ state
+    def pb_refresh(self):
+        titles = PM.titles()
+        self._pb_hook_card()
+        card = self._pb_card()
+        label = PM.label_for_card(card)
+        if label != self._pb_label:
+            self._pb_label, self._pb_file, self._pb_build = label, "", None
+        port = (PM.load_port(self._pb_label) or {}) if self._pb_label else {}
+        st = {"on": True, "ns": "pb", "maker": "Pinball Brothers", "titles": titles, "label": self._pb_label,
+              "max": PM.MAX_MODES, "card": card, "card_name": os.path.basename(card),
+              "ports_dir": "tools/pb_modes/ports",
+              "intro": "Custom modes that run inside a Pinball Brothers game. Its own switches start them, its own "
+                       "scoring pays them, and its own sounds, lamps and coils go with them. A panel over the "
+                       "game's screen shows the mode. The game's own modes go on as they were.",
+              "build_head": "a small update with the mode runtime and these modes, installed after the stock one",
+              "build_tip": "Writes the small update: it takes a second or two",
+              "groups": [{"title": g, "keys": list(ks)} for g, ks in PM.form_groups(port) if ks],
+              "title_keys": list(PM.title_form(port)), "fields": self._pb_fields()}
+        if self._pb_label:
+            title = next((t for t in titles if t["label"] == self._pb_label), None)
+            st["title"] = title
+            st["can_run"] = bool(title and title["can_run"])
+            modes = PM.list_modes(self._pb_label)
+            if self._pb_file not in [m["file"] for m in modes]:
+                self._pb_file = modes[0]["file"] if modes else ""
+            st["modes"] = modes
+            st["open"] = self._pb_file
+            st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
+            st["kind"] = "form"
+            st["video_ok"], st["video_why"] = False, ""
+            st["title_cfg"] = dict(PM.read_title(self._pb_label))
+            st["folder"] = PM.title_dir(self._pb_label)
+            st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "lamps",
+                                                                           "coil_pulse", "events")}
+            st["check"] = self._pb_check_state()
+            st["sounds"] = self._pb_sounds_state(port)
+            st["build"] = self._pb_build_state()
+            st["points_scale"] = 1
+            st["points_round"] = 0
+            st["game_name"] = port.get("title") or ""
+        self.set(pb=st)
+
+    def _pb_fields(self):
+        out = {}
+        keys = [k for _g, ks in PM.FORM_GROUPS for k in ks] + list(PM.TITLE_FORM)
+        for k in keys:
+            kind = PM.key_kind(k)
+            choices = list(kind) if isinstance(kind, tuple) else []
+            out[k] = {"label": PM.LABELS.get(k, k), "kind": "choice" if choices else kind,
+                      "choices": choices, "default": PM.DEFAULTS.get(k, "")}
+        return out
+
+    def _pb_check_state(self):
+        try:
+            modes, problems = PM.check(self._pb_label)
+        except Exception as e:                              # noqa: BLE001
+            return {"ok": False, "problems": [str(e)], "n": 0}
+        return {"ok": not problems, "problems": problems, "n": len(modes), "when": time.strftime("%H:%M:%S")}
+
+    def _pb_sounds_state(self, port):
+        folder = self._pb_recall("sounds")
+        idx = PM.SM.sound_index(folder) if folder else {}
+        have = [n for n in port.get("sounds") or () if PM.sound_file(idx, n, port)] if idx else []
+        return {"folder": folder or "", "have": have, "total": len(port.get("sounds") or ())}
+
+    def _pb_out_folder(self):
+        v = getattr(self.window, "write_output_var", None)
+        cands = []
+        try:
+            cands.append(v.get().strip() if v is not None else "")
+        except Exception:                                   # noqa: BLE001
+            pass
+        cands += [os.path.join(os.path.expanduser("~"), "Documents"), os.path.expanduser("~")]
+        for d in cands:
+            n = (d or "").replace("\\", "/").lower()
+            if d and os.path.isdir(d) and not n.startswith("d:/pinball/images"):
+                return d
+        return os.path.expanduser("~")
+
+    def _pb_build_state(self):
+        card = self._pb_card()
+        if PM.label_for_card(card) != self._pb_label:
+            card = ""
+        stock = self._pb_recall("stock") or card or PM.find_stock(self._pb_label, PM.stock_folders(self._pb_card()))
+        out = self._pb_recall("out") or PM.default_out(self._pb_label, stock, self._pb_out_folder())
+        b = dict(self._pb_build or {})
+        b.update({"iso": stock, "out": out, "running": self._pb_running, "busy": self._pb_running,
+                  "install_note": PM.install_note(self._pb_label)})
+        return b
+
+    def _pb_publish(self, **parts):
+        st = dict(self.get("pb") or {})
+        st.update(parts)
+        self.set(pb=st)
+
+    # ------------------------------------------------------------------ rpcs
+    @rpc
+    def pb_open(self, fn):
+        self._pb_file = os.path.basename(fn or "")
+        self.pb_refresh()
+
+    @rpc
+    def pb_new(self, name="New Mode", how="form"):
+        self._pb_file = PM.new_mode(self._pb_need(), (name or "New Mode").strip() or "New Mode")
+        self.pb_refresh()
+        return self._pb_file
+
+    @rpc
+    def pb_duplicate(self):
+        if self._pb_file:
+            self._pb_file = PM.duplicate_mode(self._pb_need(), self._pb_file)
+        self.pb_refresh()
+
+    @rpc
+    def pb_delete(self):
+        if not self._pb_file:
+            return
+        from . import compat
+        name = PM.read_mode(self._pb_label, self._pb_file).get("name") or self._pb_file
+        if not compat.messagebox.askyesno("Delete mode", "Delete the mode \"%s\"?" % name):
+            return
+        PM.delete_mode(self._pb_label, self._pb_file)
+        self._pb_file = ""
+        self.pb_refresh()
+
+    @rpc
+    def pb_set(self, key, value):
+        """One field of the open mode (saved at once), or of title.cfg (``title:<key>``)."""
+        label = self._pb_need()
+        value = "" if value is None else str(value).strip()
+        if key.startswith("title:"):
+            vals = PM.read_title(label)
+            vals[key[6:]] = value
+            PM.write_title(label, vals)
+        else:
+            if not self._pb_file:
+                raise ValueError("no mode open")
+            if key not in PM.ms().KEYS:
+                raise ValueError("unknown key %s" % key)
+            vals = PM.read_mode(label, self._pb_file)
+            vals[key] = value
+            PM.write_mode(label, self._pb_file, vals)
+        self._pb_publish(form=dict(PM.read_mode(label, self._pb_file)) if self._pb_file else {},
+                         title_cfg=dict(PM.read_title(label)), modes=PM.list_modes(label),
+                         check=self._pb_check_state())
+
+    @rpc
+    def pb_check(self):
+        self._pb_publish(check=self._pb_check_state())
+
+    @rpc(loop=False)
+    def pb_sound_path(self, name):
+        folder = self._pb_recall("sounds")
+        return PM.sound_file(PM.SM.sound_index(folder), name) if folder else ""
+
+    @rpc
+    def pb_sounds_browse(self):
+        d = self.window.ask_folder("pb_modes_sounds", "Pick this game's extract folder (its sounds)")
+        if d:
+            self.pb_set_sounds(d)
+
+    @rpc
+    def pb_set_sounds(self, folder):
+        self._pb_need()
+        self._pb_remember("sounds", folder or "")
+        self._pb_publish(sounds=self._pb_sounds_state(PM.load_port(self._pb_label) or {}))
+
+    @rpc
+    def pb_set_iso(self, path):
+        self._pb_need()
+        self._pb_remember("stock", (path or "").strip())
+        self._pb_publish(build=self._pb_build_state())
+
+    @rpc
+    def pb_iso_browse(self):
+        p = self.window.ask_open("pb_modes_stock", "Pick the game's stock update",
+                                 filetypes=[("Pinball Brothers updates", "*.upd")])
+        if p:
+            self.pb_set_iso(p)
+
+    @rpc
+    def pb_set_out(self, path):
+        self._pb_need()
+        self._pb_remember("out", (path or "").strip())
+        self._pb_publish(build=self._pb_build_state())
+
+    @rpc
+    def pb_out_browse(self):
+        b = self._pb_build_state()
+        name = os.path.basename(b.get("out") or "") or PM.IO_OUT_NAME
+        p = self.window.ask_save("pb_modes_out", "Where the update with your modes goes", initialfile=name)
+        if p:
+            self.pb_set_out(p)
+
+    @rpc
+    def pb_reveal(self, what="folder"):
+        from .shellx_common import reveal
+        if what == "out":
+            reveal(os.path.dirname(self._pb_build_state().get("out") or ""))
+        else:
+            reveal(PM.title_dir(self._pb_need()))
+
+    # ------------------------------------------------------------------ build
+    @rpc
+    def pb_build(self):
+        label = self._pb_need()
+        if self._pb_running:
+            raise ValueError("a build is running")
+        b = self._pb_build_state()
+        stock, out = b.get("iso") or "", b.get("out") or ""
+        if not stock or not os.path.isfile(stock):
+            raise ValueError("Pick the stock update of %s first" % PM.display_name(label))
+        if not out:
+            raise ValueError("Say where the new update goes first")
+        if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
+            raise ValueError("The new update cannot replace the stock one")
+        modes, problems = PM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        self._pb_running = True
+        self._pb_build = {"lines": [], "done": False, "ok": False, "msg": "Starting the build...",
+                          "started": time.time(), "modes": len(modes), "pct": 0}
+        self._pb_publish(build=self._pb_build_state())
+        threading.Thread(target=self._pb_build_worker, args=(label, stock, out), daemon=True,
+                         name="pb-modes-build").start()
+
+    def _pb_build_worker(self, label, stock, out):
+        lines = self._pb_build["lines"]
+        ok, msg = False, ""
+        try:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            PM.build(label, stock, out, log=lines.append)
+            ok, msg = True, "Built %s (%d KB)." % (os.path.basename(out), os.path.getsize(out) // 1024)
+        except Exception as e:                              # noqa: BLE001 - the card says why
+            msg = "The build stopped: %s" % e
+        self.ctx.loop.post(self._pb_build_end, ok, msg)
+
+    def _pb_build_end(self, ok, msg):
+        self._pb_running = False
+        b = self._pb_build = dict(self._pb_build or {})
+        b.update({"lines": list(b.get("lines") or [])[-14:], "done": True, "ok": ok, "msg": msg,
+                  "secs": int(time.time() - b.get("started", time.time()))})
+        self.log("Pinball Brothers modes: " + msg, "info" if ok else "error")
+        self._pb_publish(build=self._pb_build_state())
+
+    @rpc
+    def pb_build_cancel(self):
+        pass                                                # a build takes a second or two
+
+    # ------------------------------------------------------------------ Try it
+    def _pb_try_base(self):
+        env = os.environ.get(PM.TRY_ENV)
+        if env:
+            return env
+        from ..core import config
+        return os.path.join(os.path.dirname(config.SETTINGS_FILE), "pb_modes_try")
+
+    @rpc
+    def pb_try(self):
+        """The stock update in the Emulate PB tab with these modes in it -> True when the start was handed over."""
+        label = self._pb_need()
+        stock = self._pb_build_state().get("iso") or ""
+        if not stock or not os.path.isfile(stock):
+            raise ValueError("Pick the stock update of %s first (under Build)" % PM.display_name(label))
+        _modes, problems = PM.check(label)
+        if problems:
+            raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
+        vm = PM.stage_try(label, self._pb_try_base())
+        emu = self.window.service("emulate_pb")
+        if emu is None or not hasattr(emu, "launch_file"):
+            raise ValueError("the Emulate PB tab is not in this app")
+        self.window.select_tab("emulate_pb")
+        return bool(emu.launch_file(stock, vm_dir=vm))

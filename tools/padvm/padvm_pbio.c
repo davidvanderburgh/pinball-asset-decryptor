@@ -94,6 +94,11 @@ static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame split over reads */
 #include "pbio_fast.h"
 #include "padvm_health.h"
+/* PAD-2032: custom rule modes (pbmodes.h, included with the screen's half below) */
+static void pm_edge(int sw, int on);
+static void pm_fast_line(const char *s);
+static void pm_tick(void);
+static int pm_io(void);
 
 static void our_frame(const uint8_t *f, size_t n)
 {
@@ -266,6 +271,7 @@ static int board_frame(uint8_t *f, int n)
 {
     if (n == 4 && f[0] == 0x54 && f[1] == 0x31 && f[2] < NSW) {
         int sw = f[2], on = f[3] ? 1 : 0;
+        if (!(playing && owned(sw))) pm_edge(sw, on);       /* PAD-2032: the modes see what the rules see */
         if (S) {
             if (on && !S->lv[sw]) S->presses[sw]++;
             S->lv[sw] = (uint8_t)on;
@@ -319,7 +325,7 @@ HOOK ssize_t read(int fd, void *buf, size_t n)
         ssize_t r = real_read(fd, buf, n);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok) return r;
+        if (!C.ok && !pm_io()) return r;
         size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -339,6 +345,7 @@ HOOK char *fgets(char *s, int n, FILE *f)
         int fd = fileno(f);
         if (fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, s, (long)strlen(s));
+        pm_fast_line(s);                                 /* PAD-2032: the modes see every switch line */
         if (!C.ok || !C.fast) return r;
         int keep = fast_fgets_line(fd, s);
         rules_tick();
@@ -361,6 +368,7 @@ HOOK int pth_nap(pad_pth_time_t t)
     /* a FAST board pushes a line only when a switch changes (a ball resting in the shooter lane: none), so its
      * play is ticked here too, as the game's own tasks run */
     if (role == 1 && C.ok && C.fast) rules_tick();
+    pm_tick();                                           /* PAD-2032: the custom modes, between two game tasks */
     return next(t);
 }
 
@@ -373,7 +381,7 @@ HOOK ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)
         ssize_t r = next(fd, buf, n, buflen);
         if (role != 1 || r <= 0 || fd < 0 || fd >= MAXFD || !is_port[fd]) return r;
         ph_any_in(fd, buf, r);                           /* PAD-1796: the health counts, video mode or not */
-        if (!C.ok) return r;
+        if (!C.ok && !pm_io()) return r;
         size_t k = C.fast ? fast_in(fd, (char *)buf, (size_t)r, n) : board_in(fd, (uint8_t *)buf, (size_t)r);
         rules_tick();
         if (k > 0) return (ssize_t)k;
@@ -510,6 +518,7 @@ static struct {
     void (*RenderPresent)(SDL_Renderer *);
 } sdl;
 static int sdl_ok;
+#include "pbmodes.h"
 static SDL_Renderer *main_r;               /* the main screen's renderer: the largest */
 static int main_area;
 static SDL_Texture *tex;
@@ -614,17 +623,18 @@ static void draw_over(SDL_Renderer *r)
 HOOK void SDL_RenderPresent(SDL_Renderer *r)
 {
     if (!sdl.RenderPresent) sdl.RenderPresent = (void (*)(SDL_Renderer *))dlsym(RTLD_NEXT, "SDL_RenderPresent");
-    if (role == 2 && C.ok && S) {
+    if (role == 2 && ((C.ok && S) || PM.on)) {
         int W = 0, H = 0;
         if (!sdl_ok) sdl_ok = sdl_bind();
         if (sdl_ok > 0) {
             sdl.GetRendererOutputSize(r, &W, &H);
             if (W * H > main_area || !main_r) { main_r = r; main_area = W * H; }
-            if (r == main_r) {
+            if (r == main_r && C.ok && S) {
                 screen_tick();
                 if (P.on) draw_over(r);
                 else have_frame = 0;
             }
+            if (r == main_r && PM.on) pm_draw(r);        /* PAD-2032: the running custom mode's panel */
         }
     }
     sdl.RenderPresent(r);
@@ -650,4 +660,5 @@ __attribute__((constructor)) static void padvm_init(void)
     if (C.ok) map_shared();
     if (C.ok && role == 2) { seen_start_v = S->start_seq; seen_stop_v = S->stop_seq; }
     if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }
+    if (strcmp(base, "apiav") && strcmp(base, "apiav.pad")) pm_init();   /* PAD-2032: padmodes.cfg */
 }

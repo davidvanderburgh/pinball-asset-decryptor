@@ -459,9 +459,10 @@ def bank_key(cache, gr_path, img_path, job, params, loops, gains, level_refs):
         for idx in sorted(job.wavs):
             wav = job.wavs[idx]
             ref = level_refs.get(idx)
-            from .engine import _wav_ref
-            # a level reference naming a song's own WAV is that file's bytes
-            ref = ("wav", cache.file_md5(_wav_ref(ref))) if _wav_ref(ref) else repr(ref)
+            from .engine import _ref_key
+            # a level reference naming a song's own WAV is that file's bytes (PAD-2063:
+            # with its kind, an as-is file apart from a level-matched one)
+            ref = _ref_key(ref, cache.file_md5)
             sounds.append((idx, cache.file_md5(wav), idx in loops, (gains or {}).get(idx),
                            ref))
         return cache.key("bank", job.cat, cache.file_md5(job.path), img[1], stock[1],

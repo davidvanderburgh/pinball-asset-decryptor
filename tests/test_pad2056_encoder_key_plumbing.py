@@ -99,6 +99,8 @@ def test_a_carried_entry_gives_the_released_key(monkeypatch):
 def test_the_carried_entries_are_well_formed():
     for tail, old in E._ENCODER_KEY_CARRIED.items():
         assert len(tail) == 40 and int(tail, 16) >= 0
+        if isinstance(old, dict):
+            continue                    # PAD-2063: a release before (test_pad2063_*)
         assert len(old) == 32 and int(old, 16) >= 0
     assert "_ENCODER_KEY_CARRIED" in E._AUDIO_CACHE_PLUMBING
 

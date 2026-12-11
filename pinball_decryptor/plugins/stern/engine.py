@@ -14711,6 +14711,19 @@ def _asis_ref(ref):
     return isinstance(ref, str) and ref.startswith(_LEVEL_ASIS)
 
 
+def _ref_key(ref, file_md5):
+    """A level reference as a cache key holds it: a file reference by its kind and the
+    md5 of its file (*file_md5*, path to md5), anything else by its repr.  PAD-2063: a
+    :data:`_LEVEL_WAV` reference keeps the ``("wav", md5)`` it always had, and an
+    :data:`_LEVEL_ASIS` one is ``("asis", md5)``: the same file encoded as it is and
+    matched to its own loudness are two encodes, never one kept entry."""
+    if _asis_ref(ref):
+        return ("asis", file_md5(_wav_ref(ref)))
+    if _wav_ref(ref):
+        return ("wav", file_md5(_wav_ref(ref)))
+    return repr(ref)
+
+
 def _chain_level_refs(mode_refs, used):
     """The chain encode's ``{idx: ref_idx}``: the modes' music beds' (*mode_refs*) and each
     music mode / in-turn / attract flipper file's (*used*, :func:`_sm_level_refs`), the
@@ -21281,27 +21294,53 @@ def _audio_encoder_fingerprint():
         h.update(repr((sys.version_info[:2], numpy.__version__,
                        getattr(unicorn, "__version__", ""))).encode())
         here = os.path.dirname(os.path.abspath(__file__))
-        files = b""
+        digests = {}
         for rel in _AUDIO_ENCODER_MODULES:
             with open(os.path.join(here, *rel.split("/")), "rb") as f:
                 # PAD-1939: their code, not their bytes: a reworded docstring in
                 # spike2/category.py (v1.711) had every project encode every sound
                 # again, 50 minutes for a Godzilla with music modes
-                files += (rel.encode() + b"\0"
-                          + hashlib.sha1(_source_code_digest(f.read())).digest())
+                digests[rel] = hashlib.sha1(_source_code_digest(f.read())).digest()
         # PAD-2056: the caches' own code is left out, as the chain key leaves it
         # out: PAD-1939's edits to it (v1.781.2) had every project encode every
         # replaced sound again, 56 minutes for a Godzilla where one sound changed
         mine = _code_closure_digest(sys.modules[__name__], _AUDIO_ENCODER_ROOTS,
                                     skip=_AUDIO_CACHE_PLUMBING)
-        old = _ENCODER_KEY_CARRIED.get(hashlib.sha1(files + mine.encode()).hexdigest())
-        h.update(files + (old or mine).encode())
+        h.update(_encoder_code_carried(digests, mine))
         out = "enc-" + h.hexdigest()
     except Exception:                                   # noqa: BLE001
         from ... import __version__
         out = "app-" + __version__
     _encoder_print.append(out)
     return out
+
+
+def _encoder_code(digests, mine):
+    """The code bytes of :func:`_audio_encoder_fingerprint`: each module of
+    :data:`_AUDIO_ENCODER_MODULES` and its code's sha1 (*digests*), then this
+    module's closure digest *mine*."""
+    return (b"".join(rel.encode() + b"\0" + digests[rel] for rel in _AUDIO_ENCODER_MODULES)
+            + mine.encode())
+
+
+def _encoder_code_carried(digests, mine):
+    """:func:`_encoder_code`, or that of the released code this code is carried
+    to (:data:`_ENCODER_KEY_CARRIED`), entry after entry: a release whose edits
+    encode every kept sound as before keys its caches as the release before it
+    did, and so on back (PAD-2063)."""
+    digests = dict(digests)
+    for _ in range(32):
+        old = _ENCODER_KEY_CARRIED.get(hashlib.sha1(_encoder_code(digests, mine)).hexdigest())
+        if old is None:
+            break
+        if isinstance(old, str):
+            # PAD-2056: the closure digest under the rule before; that rule's key
+            # is the last one
+            mine = old
+            break
+        digests.update({r: bytes.fromhex(d) for r, d in old.get("files", {}).items()})
+        mine = old.get("mine", mine)
+    return _encoder_code(digests, mine)
 
 
 #: Bump when what the chain caches keep changes in a way
@@ -21349,11 +21388,13 @@ def _audio_chain_fingerprint():
 
 
 def _audio_chain_fingerprints():
-    """``(key, carried)``: :func:`_audio_chain_fingerprint`, and the key an
-    earlier rule gave the same encode code (:data:`_CHAIN_KEY_CARRIED`), or
-    None.  A chain cache entry kept under *carried* was made by code that
-    encodes the same as this, so the caches take it too: a change to how the
-    key is worked out costs no project a re-encode."""
+    """``(key, carried)``: :func:`_audio_chain_fingerprint`, and the keys
+    earlier releases gave code that encodes the same (:data:`_CHAIN_KEY_CARRIED`,
+    entry after entry, the newest first), or None.  A chain cache entry kept
+    under one of *carried* was made by code that encodes the same as this, so
+    the caches take it too: a change to how the key is worked out, or an edit
+    that leaves every kept encode as it was (PAD-2063), costs no project a
+    re-encode."""
     if _chain_print:
         return _chain_print[0]
     try:
@@ -21365,21 +21406,33 @@ def _audio_chain_fingerprints():
         head = hashlib.md5(b"audio-chain %d " % _AUDIO_CHAIN_REV)
         head.update(repr((sys.version_info[:2], numpy.__version__,
                           getattr(unicorn, "__version__", ""))).encode())
-        tail = _audio_chain_code_part(sys.modules[__name__], bank_build,
-                                      os.path.dirname(os.path.abspath(__file__)),
-                                      reached_code_digests, types)
+        files, bank_digest, me_digest = _audio_chain_code_parts(
+            sys.modules[__name__], bank_build, os.path.dirname(os.path.abspath(__file__)),
+            reached_code_digests, types)
         h = head.copy()
-        h.update(tail)
-        carried = None
-        old = _CHAIN_KEY_CARRIED.get(hashlib.sha1(tail).hexdigest())
-        if old is not None:
-            files, bank_digest, me_digest = old
+        h.update(_chain_code(files, bank_digest, me_digest))
+        carried = []
+        for _ in range(32):
+            old = _CHAIN_KEY_CARRIED.get(
+                hashlib.sha1(_chain_code(files, bank_digest, me_digest)).hexdigest())
+            if old is None:
+                break
             c = head.copy()
-            for rel, digest in files:
-                c.update(rel.encode() + b"\0" + bytes.fromhex(digest))
-            c.update(bank_digest.encode() + me_digest.encode())
-            carried = "chain-" + c.hexdigest()
-        out = ("chain-" + h.hexdigest(), carried)
+            if isinstance(old, tuple):
+                # PAD-1939: the parts under the rule before; that rule's key is the last
+                ofiles, obank, ome = old
+                for rel, digest in ofiles:
+                    c.update(rel.encode() + b"\0" + bytes.fromhex(digest))
+                c.update(obank.encode() + ome.encode())
+                carried.append("chain-" + c.hexdigest())
+                break
+            # PAD-2063: a release before under this rule, its parts that differ
+            files = {**files, **{r: bytes.fromhex(d) for r, d in old.get("files", {}).items()}}
+            bank_digest = old.get("bank", bank_digest)
+            me_digest = old.get("me", me_digest)
+            c.update(_chain_code(files, bank_digest, me_digest))
+            carried.append("chain-" + c.hexdigest())
+        out = ("chain-" + h.hexdigest(), tuple(carried) or None)
     except Exception:                                   # noqa: BLE001
         out = (_audio_encoder_fingerprint(), None)
     _chain_print.append(out)
@@ -21389,6 +21442,20 @@ def _audio_chain_fingerprints():
 def _audio_chain_code_part(me, bank_build, here, reached_code_digests, types):
     """The bytes of :func:`_audio_chain_fingerprint` that come from this app's
     code (all of it but the rev and the Python, numpy and unicorn versions)."""
+    return _chain_code(*_audio_chain_code_parts(me, bank_build, here, reached_code_digests,
+                                                types))
+
+
+def _chain_code(files, bank_digest, me_digest):
+    """:func:`_audio_chain_code_part` of its parts: ``{spike2 module: sha1 of the
+    code the chain reaches in it}``, the ``bank_build`` and this module's digests."""
+    return (b"".join(rel.encode() + b"\1" + files[rel] for rel in _AUDIO_ENCODER_MODULES
+                     if rel.startswith("spike2/"))
+            + bank_digest.encode() + me_digest.encode())
+
+
+def _audio_chain_code_parts(me, bank_build, here, reached_code_digests, types):
+    """``(files, bank_digest, me_digest)``, the parts of :func:`_chain_code`."""
     rels = [r for r in _AUDIO_ENCODER_MODULES if r.startswith("spike2/")]
     reached = set()
     bank_digest = _code_closure_digest(bank_build, _BANK_ENCODE_ROOTS, reached)
@@ -21404,9 +21471,8 @@ def _audio_chain_code_part(me, bank_build, here, reached_code_digests, types):
         with open(os.path.join(here, *rel.split("/")), "rb") as f:
             sources[rel] = f.read()
     parts = reached_code_digests(sources, reached | mine)
-    return (b"".join(rel.encode() + b"\1" + hashlib.sha1(parts[rel]).digest()
-                     for rel in rels)
-            + bank_digest.encode() + me_digest.encode())
+    return ({rel: hashlib.sha1(parts[rel]).digest() for rel in rels}, bank_digest,
+            me_digest)
 
 
 #: The names of this module that key, keep and find the audio caches'
@@ -21421,7 +21487,11 @@ _AUDIO_CACHE_PLUMBING = frozenset((
     "_code_docstring_index", "_const_repr", "_source_code_digest",
     "_image_identity", "_scan_md5", "_CacheKey", "_carried_key",
     "_take_carried", "_CHAIN_KEY_CARRIED", "_ENCODER_KEY_CARRIED",
-    "_AUDIO_CACHE_PLUMBING"))
+    "_AUDIO_CACHE_PLUMBING",
+    # PAD-2063: the carried keys followed entry after entry, and a level
+    # reference's part of a key
+    "_encoder_code", "_encoder_code_carried", "_chain_code",
+    "_audio_chain_code_parts", "_ref_key", "_key_part"))
 
 #: ``{sha1 of the encoder key's code part: this module's closure digest under
 #: the rule before}``: v1.781.2 to the release before this rule keyed the
@@ -21435,6 +21505,18 @@ _ENCODER_KEY_CARRIED = {
     # on Python 3.14 (numpy 2.4.6, unicorn 2.1.4: enc-0aef20...)
     "e7533714e78bbd28fb2781eca32ad289b3d9b384":
         "009b2beb966e9d08824ba77167d7e547",
+    # PAD-2063: this release to v1.781.7-v1.781.9 (a dict: the parts of that code
+    # that differ, its key looked up again here), whose edits (a level reference
+    # for a sound encoded as it is, and its key apart from a WAV one) encode every
+    # kept sound as before.  On the app's own Python 3.12 (enc-a28f05...), then
+    # 3.14.  v1.781.2 to v1.781.6's key (enc-4e83a6...) is not carried: a per-sound
+    # cache has one key, and the newest is the one projects built on today.
+    "4a3cff80bfa094a5e8f16820b30d116362e2f9a5":
+        {"files": {"bank_build.py": "f9646aa0796f0c6c6198e77071494fc46ad945e1"},
+         "mine": "5a9b1108ad4227f216ffb2fdc4e520c2"},
+    "ca7c0b03d152a5a0a901edd30a79adce143a7936":
+        {"files": {"bank_build.py": "4142fef6d5d9bad250ed8dfcdcaef75de92442a7"},
+         "mine": "3603738d1ac7d4da361e99008cce3cde"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -21495,6 +21577,21 @@ _CHAIN_KEY_CARRIED = {
              "f5c2bbd9f423d21effba48961f6a7131fe55a7f9"),
         ),
         "1eb7aad85a7ee8a4e785385a11ec8ec6", "d69ce2a7178151310f58b210d9122b25"),
+    # PAD-2063: a dict is a release before under this rule, the parts of its code
+    # that differ (its key is looked up here again, so one entry leads to the next
+    # and the bank caches take an entry kept under any of them).  This release to
+    # v1.781.7-v1.781.9 (chain-44e3b1... on the app's Python 3.12), then those to
+    # v1.781.2-v1.781.6 (chain-138d05...), whose own entry above leads on to
+    # v1.736.1-v1.780: the edits between (a sound encoded as it is, and its key apart
+    # from a WAV one) encode every kept bank as before.  Python 3.12, then 3.14.
+    "88067199905978eb77423c5288ffdfec60bf0660":
+        {"bank": "ef57c36cd621edfb3a56fcc04eb98471", "me": "18550c2650fc5a5a09bf322be123cf39"},
+    "97787cc5cdaea1ea9879fd18943247a9f12bda36":
+        {"bank": "d0e7a1bb469005d534b1ff5d8cffee29", "me": "0a357f911ca3a30706a4599311c19b8a"},
+    "5f8d8e3fc871c5e3bdf5731b418a2358bfe41a11":
+        {"bank": "f39a8946282e0f7daf8cc02471f6041f", "me": "f40ecc7a5af65a88882b997e026fcb4a"},
+    "66c172f42dd2b56597b06bb68404eddebaa07950":
+        {"bank": "1eb7aad85a7ee8a4e785385a11ec8ec6", "me": "fea414709751c3fdb324cef3002be544"},
 }
 
 
@@ -21609,7 +21706,9 @@ class _AudioBodyCache:
             # matches its slot's loudness, not its host's)
             ref = self.refs[idx]
             if _wav_ref(ref):                           # PAD-1378: a bank song's own WAV
-                h.update(b"refwav" + (_scan_md5(self.assets_dir, _wav_ref(ref)) or "").encode())
+                # PAD-2063: an as-is file is another encode than a level-matched one
+                h.update((b"refasis" if _asis_ref(ref) else b"refwav")
+                         + (_scan_md5(self.assets_dir, _wav_ref(ref)) or "").encode())
             else:
                 h.update(b"ref%d" % ref)
                 h.update(self._fp_param(self.byidx.get(ref)))
@@ -21849,34 +21948,53 @@ def _grown_cache_sounds(assets_dir, audio_edits, grows, gains, loop_idx, own_use
 
 class _CacheKey(str):
     """A chain cache's key, with :attr:`carried`: the key the same entry had
-    under the carried fingerprint (:func:`_audio_chain_fingerprints`), or
-    None."""
+    under the newest carried fingerprint (:func:`_audio_chain_fingerprints`), or
+    None, and :attr:`carried_all`, its keys under every carried fingerprint."""
     carried = None
+    carried_all = ()
 
 
 def _carried_key(base_key, carried_base, rest):
     """The :class:`_CacheKey` md5 of *base_key* then *rest*, carrying the one
-    of *carried_base* then *rest*."""
+    of *carried_base* (one, or several, the newest first) then *rest*."""
     k = _CacheKey(hashlib.md5(base_key.encode() + rest).hexdigest())
     if carried_base:
-        k.carried = hashlib.md5(carried_base.encode() + rest).hexdigest()
+        bases = (carried_base,) if isinstance(carried_base, str) else tuple(carried_base)
+        k.carried_all = tuple(hashlib.md5(b.encode() + rest).hexdigest() for b in bases)
+        k.carried = k.carried_all[0]
     return k
+
+
+def _key_part(part, n=None):
+    """*part* of a key as it goes into the key: a :class:`_CacheKey` as its plain
+    string, or with *n*, as it was under the n-th carried fingerprint."""
+    if isinstance(part, _CacheKey):
+        if n is not None and n < len(part.carried_all):
+            return str(part.carried_all[n])
+        return str(part)
+    return part
 
 
 def _take_carried(folder, key, exts):
     """When *folder* keeps nothing under *key* but an entry under its carried
     key, rename that entry's files (*exts*, the one that marks it whole last)
     to *key*: the entry is then this build's, and kept by its prune."""
-    old = getattr(key, "carried", None)
-    if not old or os.path.exists(_lp(os.path.join(folder, key + exts[-1]))):
+    olds = getattr(key, "carried_all", None) or tuple(
+        k for k in (getattr(key, "carried", None),) if k)
+    if not olds or os.path.exists(_lp(os.path.join(folder, key + exts[-1]))):
         return
-    try:
-        for ext in exts:
-            src = os.path.join(folder, old + ext)
-            if os.path.exists(_lp(src)):
-                os.replace(_lp(src), _lp(os.path.join(folder, key + ext)))
-    except OSError:
-        pass
+    for old in olds:
+        # PAD-2063: the newest carried key that keeps the entry whole
+        if not os.path.exists(_lp(os.path.join(folder, old + exts[-1]))):
+            continue
+        try:
+            for ext in exts:
+                src = os.path.join(folder, old + ext)
+                if os.path.exists(_lp(src)):
+                    os.replace(_lp(src), _lp(os.path.join(folder, key + ext)))
+        except OSError:
+            pass
+        return
 
 
 class _ChainBodyCache:
@@ -21910,8 +22028,12 @@ class _ChainBodyCache:
         # planning and layout (its key holds every input that code shapes)
         fp, carried = _audio_chain_fingerprints()
         self.base_key = _audio_cache_base_key(gr_path, stock_ident, fp)
-        self.carried_base = (_audio_cache_base_key(gr_path, stock_ident, carried)
-                             if carried else None)
+        if isinstance(carried, str):
+            carried = (carried,)
+        self.carried_base = None
+        if carried:
+            bases = tuple(_audio_cache_base_key(gr_path, stock_ident, c) for c in carried)
+            self.carried_base = bases[0] if len(bases) == 1 else bases
         self.used = set()
         self.hits = 0
 
@@ -22058,9 +22180,19 @@ class _ChainResultCache:
     def key(self, *parts):
         """The key of a chain encode made of *parts* (reprs of everything it
         is a function of besides the card and encoder)."""
-        rest = b"result%d derive%d " % (self._REV, _DERIVE_REV) + b"".join(
-            repr(p).encode() + b"\0" for p in parts)
-        return _carried_key(self.base_key, self.carried_base, rest)
+        head = b"result%d derive%d " % (self._REV, _DERIVE_REV)
+        k = _CacheKey(hashlib.md5(self.base_key.encode() + head + b"".join(
+            repr(_key_part(p)).encode() + b"\0" for p in parts)).hexdigest())
+        bases = self.carried_base
+        if bases:
+            # PAD-2063: a part that is itself one of this cache's keys (the stock rows'
+            # key) is taken as it was under the same carried fingerprint
+            bases = (bases,) if isinstance(bases, str) else tuple(bases)
+            k.carried_all = tuple(hashlib.md5(b.encode() + head + b"".join(
+                repr(_key_part(p, n)).encode() + b"\0" for p in parts)).hexdigest()
+                for n, b in enumerate(bases))
+            k.carried = k.carried_all[0]
+        return k
 
     def get(self, key, file_to=None):
         """The value kept under *key*, or ``None``.  *file_to*: the kept file
@@ -24697,7 +24829,7 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
     if rcache is not None:
         try:
             def _ref(r):
-                return ("wav", rcache.file_md5(_wav_ref(r))) if _wav_ref(r) else repr(r)
+                return _ref_key(r, rcache.file_md5)
             rkey = rcache.key(
                 "image", rcache.file_md5(staged),
                 rcache.key(*sorted(repr(sorted(p.items())) for p in params)),

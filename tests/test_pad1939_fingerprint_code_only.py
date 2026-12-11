@@ -279,15 +279,20 @@ def test_cache_plumbing_leaves_the_chain_key_alone(monkeypatch):
 def test_the_carried_key_rebuilds_the_released_rule():
     # the code part of v1.736.1 to v1.779.0's key, kept for code that encodes the same
     import hashlib
-    for tail_sha, (files, bank, me) in E._CHAIN_KEY_CARRIED.items():
-        assert len(tail_sha) == 40 and len(bank) == 32 and len(me) == 32
+    for tail_sha, old in E._CHAIN_KEY_CARRIED.items():
+        assert len(tail_sha) == 40
+        if not isinstance(old, tuple):
+            continue                    # PAD-2063: a release before under this rule
+        files, bank, me = old
+        assert len(bank) == 32 and len(me) == 32
         assert [r for r, _ in files] == [r for r in E._AUDIO_ENCODER_MODULES
                                          if r.startswith("spike2/")]
     E._chain_print[:] = []
     key, carried = E._audio_chain_fingerprints()
     E._chain_print[:] = []
     assert key.startswith("chain-")
-    assert carried is None or (carried.startswith("chain-") and carried != key)
+    assert carried is None or (all(c.startswith("chain-") for c in carried)
+                               and key not in carried)
 
 
 def _carried_body_cache(tmp_path, monkeypatch):

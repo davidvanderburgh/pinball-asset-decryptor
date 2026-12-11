@@ -29,6 +29,18 @@ coils and the panel title. Spike 2's has timers, menus, combos, light shows, the
 and the `music_files` key. A program using none of the new blocks compiles to the same C++ as before
 (checked against main for the starter program and an older program).
 
+## What the GNR rig run found
+
+- "When any switch is hit" heard nothing but the switches a program named: the runtime
+  wraps only those. Code with such a script now carries `JM_HEARS_EVERY_SWITCH`, and the
+  runtime then wraps every switch of the game's `switch_table` (one walk of the symbols;
+  MAX_SW is 384). On GNR that adds 18: the cabinet buttons. The other playfield switches
+  (slings, trough, optos) have no dispatch, so no mode code can hear them; the tooltip says so.
+- The installer waited a minute for every wrapped switch to get a dispatch; the swept
+  ones are left out of that wait.
+- `ball("game")` fired again at ball 2 (the state leaves play between balls). It now
+  fires once, after the game's own game-start hook.
+
 ## Proof
 
 Tests: `tests/test_pad2040_jjp_full_block_catalogue.py`. In a game: the JJP emulator, hidden and muted.

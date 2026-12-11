@@ -435,13 +435,13 @@ def _ident(name, i):
 
 HELPERS = {
     # a text line of the stage, placed and coloured (percent of the screen)
-    "line": """static void jb_line(int line, const char *t, float x, float y, float w, float h, unsigned rgb)
+    "line": """__attribute__((unused)) static void jb_line(int line, const char *t, float x, float y, float w, float h, unsigned rgb)
 {
     jm_text_at(line, x, y, w, h);
     jm_text_look(line, "", rgb);
     jm_text(line, t);
 }
-static const char *jb_num(long long v)
+__attribute__((unused)) static const char *jb_num(long long v)
 {
     static char b[4][32];
     static int k;
@@ -456,7 +456,7 @@ static const char *jb_num(long long v)
     o[j] = 0;
     return o;
 }
-static void jb_say(int line, const char *text, long long v, int has, float x, float y, float w, float h, unsigned rgb)
+__attribute__((unused)) static void jb_say(int line, const char *text, long long v, int has, float x, float y, float w, float h, unsigned rgb)
 {
     char b[96];
     if (has) snprintf(b, sizeof b, "%s%s%s", text, *text ? " " : "", jb_num(v));
@@ -464,7 +464,7 @@ static void jb_say(int line, const char *text, long long v, int has, float x, fl
     jb_line(line, b, x, y, w, h, rgb);
 }""",
     "award": """static long jb_award_until;
-static void jb_award(const char *text, long long v, int has, const char *sub, int ms)
+__attribute__((unused)) static void jb_award(const char *text, long long v, int has, const char *sub, int ms)
 {
     jb_say(%d, text, v, has, 10, 30, 80, 18, 0xffd000);
     jb_line(%d, sub, 15, 50, 70, 7, 0xffffff);
@@ -474,14 +474,14 @@ static void jb_award(const char *text, long long v, int has, const char *sub, in
 static const char *jb_lit_shot = "", *jb_lit_lamp = "";
 static unsigned jb_lit_rgb;
 static int jb_lit_blink;
-static void jb_light(const char *shot, const char *lamp, unsigned rgb, int blink)
+__attribute__((unused)) static void jb_light(const char *shot, const char *lamp, unsigned rgb, int blink)
 {
     if (jm_running()) { jm_log("Light the mode: it is running already"); return; }
     jb_lit = true; jb_lit_shot = shot; jb_lit_lamp = lamp; jb_lit_rgb = rgb; jb_lit_blink = blink;
     jb_lit_on = jm_lamp(lamp, rgb, blink) != 0;
     jm_log("lit to start at %s (%s)", shot, lamp);
 }
-static void jb_unlight(void)
+__attribute__((unused)) static void jb_unlight(void)
 {
     if (jb_lit && jb_lit_on && !jm_running()) jm_lamp_off(jb_lit_lamp);
     jb_lit = jb_lit_on = false;
@@ -1006,6 +1006,8 @@ def to_cpp(program, name="", code=""):
             "    else if (jm_is(which, \"right\")) jb_msel = (jb_msel + 1) % n;",
             "    else if (jm_is(which, \"action\")) { jb_menu_pick(); return; }",
             "    jb_menu_show();"], ".button = button")
+    if by.get("switch"):                                # PAD-2040: "when any switch is hit" hears them all
+        L.append("JM_HEARS_EVERY_SWITCH;")
     L.append("JM_REGISTER({ .api = JM_API%s });" % "".join(", " + r for r in regs))
     text = "\n".join(L) + "\n"
     if ("#include <string.h>" not in text) and "memset(" in text:

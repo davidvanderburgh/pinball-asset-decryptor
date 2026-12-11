@@ -217,4 +217,9 @@ JM_C_BEGIN __attribute__((weak, visibility("hidden"))) void *__dso_handle = &__d
 #define JM_REGISTER(...) static const struct jm_mode jm_mode_this_ = __VA_ARGS__; \
     JM_C_BEGIN __attribute__((visibility("default"), used)) const struct jm_mode *jm_mode_def = &jm_mode_this_; JM_C_END \
     static_assert(1, "")
+/* JM_HEARS_EVERY_SWITCH; once, at file scope (API 14, PAD-2040): its shot() and idle() hear
+ * every switch of the game, not only the ones its code names.  Without it a switch the code
+ * never names in a string ("switch_x") is not passed to it. */
+#define JM_HEARS_EVERY_SWITCH \
+    __attribute__((used)) static const char jm_every_switch_[] = "\0jm:every_switch"
 #endif

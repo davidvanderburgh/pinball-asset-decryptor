@@ -192,7 +192,7 @@ static unsigned long long (*score_up)(unsigned long long, int);
 #define MAX_STRIP_LAMPS 160
 #define TICK_MS_DEFAULT 100   /* tick(): ten times a second until jm_tick_rate */
 #define HOLD_MAX_S 60     /* PAD-1971: a held ball goes on after this, whatever the code says */
-#define MAX_SW    96
+#define MAX_SW    384      /* PAD-2040: every switch of a game, for code that hears them all (GNR has 297) */
 #define POLICY_PAUSE 0
 #define POLICY_END 1
 #define POLICY_IGNORE 2
@@ -368,7 +368,7 @@ typedef struct {
     int flip_off;                        /* jm_flippers(0) */
     int nbed; struct { char name[96]; void *se; } bed[MAX_BEDS];   /* music_files, for jm_music */
     void *music0; int music_swapped;     /* its own music, while jm_music has another on */
-    int in_game14;                       /* a game was on at its last frame (ball("game") at the next one) */
+    int game_due14;                      /* the game's start hook fired: ball("game") at the first frame in play */
 } pm_t;
 
 static pm_t pms[MAX_MODES];
@@ -393,7 +393,7 @@ static void vm_make_sounds(void), vm_watch(void);
 static int vm_last_sw = -1; static long vm_last_sw_at;
 static int vmp_on_any(void);
 
-typedef struct { char name[96]; void *obj; void *orig; } wsw_t;
+typedef struct { char name[96]; void *obj; void *orig; char every; } wsw_t;   /* every: added only for code that hears every switch (PAD-2040) */
 static wsw_t wsw[MAX_SW];
 static int nwsw;
 
@@ -4697,6 +4697,7 @@ static int hk_game_start(void *a)
         pm_t *m = &pms[k];
         m->count = 0; m->score_done = 0; m->runs_game = 0; m->runs_ball = 0; m->pending = NULL; m->combo_pos = 0;
         m->ended_at = 0;
+        m->game_due14 = 1;                    /* PAD-2040: its code's ball("game") */
         for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
     }
     last_ball_done = -1;
@@ -4804,6 +4805,7 @@ static pm_t *code_cur;
 /* The game's names its code uses: its switches must be wrapped and its coils
  * resolved at install, like the ones a .mode file names, so they are read off
  * the library's own string literals (a C++ "switch_x" is one in .rodata). */
+static int every_switch_add(void);
 static void code_names(pm_t *m, const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -4812,9 +4814,10 @@ static void code_names(pm_t *m, const char *path)
     size_t n = fread(buf, 1, sizeof buf - 1, f);
     fclose(f);
     buf[n] = 0;
-    int nsw = 0, nco = 0;
+    int nsw = 0, nco = 0, every = 0;
     for (size_t i = 0; i + 6 < n; i++) {
         if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
+        if (!strcmp(buf + i, "jm:every_switch")) { every = 1; continue; }   /* JM_HEARS_EVERY_SWITCH (PAD-2040) */
         int is_sw = !strncmp(buf + i, "switch_", 7) || !strncmp(buf + i, "dswitch_", 8), is_co = !strncmp(buf + i, "coil_", 5);
         if (!is_sw && !is_co) continue;
         size_t L = 0;
@@ -4826,6 +4829,11 @@ static void code_names(pm_t *m, const char *path)
         else if (coil_index(buf + i) >= 0) nco++;
     }
     if (nsw || nco) lg("%s: its code uses %d switch(es) and %d coil(s) of the game's", m->file, nsw, nco);
+    if (every) {
+        int got = every_switch_add();
+        if (got < 0) lg("%s: its code hears every switch, but this game has no switch_table: only the ones it names", m->file);
+        else lg("%s: its code hears every switch: %d of the game's (%d wrapped in all)", m->file, got, nwsw);
+    }
 }
 
 static int load_code(pm_t *m)
@@ -6037,7 +6045,7 @@ JMAPI int jm_all_played(void)
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
-    vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
+    if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     pthread_mutex_lock(&mu);
@@ -6171,8 +6179,14 @@ static void on_switch(int si)
 #define W(b, k) static void w##b##_##k(unsigned a)     { if (!gt_swallow((b) * 8 + (k), a) && !code_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
+W8(12) W8(13) W8(14) W8(15) W8(16) W8(17) W8(18) W8(19) W8(20) W8(21) W8(22) W8(23)
+W8(24) W8(25) W8(26) W8(27) W8(28) W8(29) W8(30) W8(31) W8(32) W8(33) W8(34) W8(35)
+W8(36) W8(37) W8(38) W8(39) W8(40) W8(41) W8(42) W8(43) W8(44) W8(45) W8(46) W8(47)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
-static swd_t wrappers[MAX_SW] = { R8(0), R8(1), R8(2), R8(3), R8(4), R8(5), R8(6), R8(7), R8(8), R8(9), R8(10), R8(11) };
+static swd_t wrappers[MAX_SW] = { R8(0), R8(1), R8(2), R8(3), R8(4), R8(5), R8(6), R8(7), R8(8), R8(9), R8(10), R8(11),
+    R8(12), R8(13), R8(14), R8(15), R8(16), R8(17), R8(18), R8(19), R8(20), R8(21), R8(22), R8(23),
+    R8(24), R8(25), R8(26), R8(27), R8(28), R8(29), R8(30), R8(31), R8(32), R8(33), R8(34), R8(35),
+    R8(36), R8(37), R8(38), R8(39), R8(40), R8(41), R8(42), R8(43), R8(44), R8(45), R8(46), R8(47) };
 _Static_assert(sizeof wrappers / sizeof *wrappers == MAX_SW, "one wrapper per shot slot");
 
 /* ---- per frame: pause / end rules, lamps, screen --------------------------- */
@@ -7638,6 +7652,31 @@ static int (*b14_l)(void), (*b14_r)(void);
 static void (*b14_flip)(int);
 static int api14(pm_t *m) { return m->cm && m->cm->api >= 14; }
 
+/* PAD-2040: code with a "when any switch is hit" script (JM_HEARS_EVERY_SWITCH) hears
+ * every switch of the game's switch_table, not only the ones it names: each is wrapped
+ * like a named one.  Returns how many it added, -1 with no switch_table. */
+static void **ev_table; static int ev_n, ev_got, ev_full;
+static void ev_one(const char *name, uintptr_t addr, size_t size)
+{
+    (void)size;
+    if (ev_full || (strncmp(name, "switch_", 7) && strncmp(name, "dswitch_", 8))) return;
+    int in = 0;
+    for (int k = 0; k < ev_n && !in; k++) in = (uintptr_t)ev_table[k] == addr;
+    if (!in) return;                          /* a switch_ name that is not one of the table's Switches */
+    if (nwsw >= MAX_SW) { lg("every switch: over %d, the rest not heard", MAX_SW); ev_full = 1; return; }
+    int had = nwsw, si = sw_index(name);
+    if (si >= had) { wsw[si].every = 1; ev_got++; }
+}
+static int every_switch_add(void)               /* one walk of the game's symbols: a dladdr a switch took a minute on GNR */
+{
+    void **t = sym("switch_table");
+    const ElfW(Sym) *es = NULL; Dl_info di;
+    if (!t || !dladdr1(t, &di, (void **)&es, RTLD_DL_SYMENT) || !es || !es->st_size) return -1;
+    ev_table = t; ev_n = (int)(es->st_size / sizeof(void *)); ev_got = 0; ev_full = 0;
+    walk_dynsym(ev_one);
+    return ev_got;
+}
+
 static void code14_install(void)
 {
     int n = 0;
@@ -7673,8 +7712,8 @@ static void code14_frame(int ig)
             lg("\"%s\" code: ball(drain) - %d ball(s) in play, was %d", m->name, b, m->last_balls);
             CODE_CALL(m, ball, "drain");
         }
-        if (ig && !m->in_game14 && m->cm->ball) { lg("\"%s\" code: ball(game) - a new game", m->name); CODE_CALL(m, ball, "game"); }
-        m->in_game14 = ig;
+        if (ig && m->game_due14 && m->cm->ball) { lg("\"%s\" code: ball(game) - a new game", m->name); CODE_CALL(m, ball, "game"); }
+        if (ig) m->game_due14 = 0;            /* not at each ball: between balls the state leaves play too */
         if (ig) m->last_balls = b;
         if (!ig) continue;
         if (m->cm->always && t - m->always_at >= 100) { m->always_at = t; CODE_CALL(m, always); }
@@ -8344,7 +8383,8 @@ static void *installer(void *arg)
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
         int ok = 1;
-        for (int i = 0; i < nwsw; i++) if (!*(void **)((char *)wsw[i].obj + 0x10)) { ok = 0; break; }
+        for (int i = 0; i < nwsw; i++)          /* not the every-switch ones (PAD-2040): many never get a dispatch */
+            if (!wsw[i].every && !*(void **)((char *)wsw[i].obj + 0x10)) { ok = 0; break; }
         if (ok) break;
         usleep(100000);
     }
@@ -8426,19 +8466,34 @@ static void *installer(void *arg)
         }
     code14_install();                         /* PAD-2040: after hb's Action, before the wrapping */
     vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
-    int hooked = 0;
+    int hooked = 0, every_on = 0, every_off = 0;
+    char every_skip[200] = "", every_names[700] = "";
     for (int i = 0; i < nwsw; i++) {
         void **slot = (void **)((char *)wsw[i].obj + 0x10);
         void *orig = *slot;
-        if (!orig) { lg("switch %s has no dispatch; not a shot on this title", wsw[i].name); continue; }
+        if (!orig) { if (!wsw[i].every) lg("switch %s has no dispatch; not a shot on this title", wsw[i].name); continue; }
         Dl_info di; const char *on = "?";
         if (dladdr(orig, &di) && di.dli_sname) on = di.dli_sname;
         const char *label = *(char **)((char *)wsw[i].obj + 8);
+        if (wsw[i].every) {                   /* PAD-2040: only a shot's own kind of dispatch, swd_<name>(unsigned) */
+            size_t L = strlen(on);
+            if (L < 8 || strncmp(on, "_Z", 2) || !strstr(on, "swd_") || on[L - 1] != 'j' || on[L - 2] == 'v') {
+                if (every_off++ < 4) snprintf(every_skip + strlen(every_skip), sizeof every_skip - strlen(every_skip), " %s (%s)", wsw[i].name, on);
+                continue;
+            }
+            every_on++;
+            snprintf(every_names + strlen(every_names), sizeof every_names - strlen(every_names), " %s", wsw[i].name);
+        }
         wsw[i].orig = orig;
         __atomic_store_n(slot, (void *)wrappers[i], __ATOMIC_SEQ_CST);
-        lg("shot %s \"%s\": dispatch %p (%s) wrapped", wsw[i].name, label ? label : "?", orig, on);
+        if (!wsw[i].every) lg("shot %s \"%s\": dispatch %p (%s) wrapped", wsw[i].name, label ? label : "?", orig, on);
         hooked++;
     }
+    if (every_on || every_off)
+        lg("every switch: %d more wrapped for code that hears them all (the rest have no dispatch: the game never hands them on):%s",
+           every_on, every_names);
+    if (every_off)
+        lg("every switch: %d left alone, their dispatch not a shot's:%s%s", every_off, every_skip, every_off > 4 ? " ..." : "");
     attract_state = last_state = state_get();
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,

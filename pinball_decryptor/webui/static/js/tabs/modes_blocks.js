@@ -188,7 +188,7 @@ const JJP_VALUE_WORDS = { hits: "hits of a switch since it started", scored: "sc
   setting: "a setting of the mode", video_result: "how its video mode went" };
 // PAD-2040: the words the JJP blocks show in their tips, said for a JJP game
 const JTIP = {
-  switchHat: "Runs each time any switch is hit. It runs with the switch's name in the log.",
+  switchHat: "Runs each time the game passes on a switch hit: its shots and the cabinet buttons. Slings, the trough and other switches the game handles itself don't count.",
   ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
   drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
   videoDone: "Runs when its video mode is over. Its result values tell how it went.",

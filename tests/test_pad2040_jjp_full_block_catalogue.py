@@ -170,9 +170,25 @@ def test_runtime_has_api_14_hooks():
                   "int jm_buttons(int take);", "int jm_music(const char *file);"):
         assert proto in h, proto
     c = _read("tools", "jjp_emu", "jjpmodes.c")
-    assert 'CODE_CALL(m, ball, "game")' in c and "in_game14" in c
+    assert 'CODE_CALL(m, ball, "game")' in c and "m->game_due14 = 1;" in c   # at the game's start, not each ball
     for fn in ("jm_now", "jm_can_start", "jm_flippers", "jm_buttons", "jm_music"):
         assert re.search(r"\b%s\b" % fn, c), fn
+
+
+
+def test_any_switch_script_hears_every_switch():
+    """The GNR proof found it: the runtime wraps only the switches a mode names, so
+    "when any switch is hit" never heard a sling.  Such code now carries a marker the
+    runtime reads, and every switch of the game's switch_table is wrapped for it."""
+    hat = {"vars": [], "scripts": [{"hat": {"kind": "switch", "when": "idle"}, "do": [{"op": "log", "text": "x"}]}]}
+    assert "JM_HEARS_EVERY_SWITCH;" in BM.to_cpp(hat, "N", "c")
+    plain = {"vars": [], "scripts": [{"hat": {"kind": "shot", "shot": "switch_a"}, "do": [{"op": "log", "text": "x"}]}]}
+    assert "JM_HEARS_EVERY_SWITCH" not in BM.to_cpp(plain, "N", "c")
+    h = _read("tools", "jjp_emu", "modes", "sdk", "jjp_mode.h")
+    assert '"\\0jm:every_switch"' in h          # starts after a NUL, as the name reader needs
+    c = _read("tools", "jjp_emu", "jjpmodes.c")
+    assert '!strcmp(buf + i, "jm:every_switch")' in c and "every_switch_add()" in c
+    assert re.search(r"#define MAX_SW\s+384\b", c) and "W8(47)" in c and "R8(47)" in c
 
 
 def _mk():

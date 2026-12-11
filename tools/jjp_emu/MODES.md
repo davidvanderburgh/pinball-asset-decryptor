@@ -785,6 +785,7 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_now()`, `jm_can_start()`, `jm_flippers(0|1)` (dead flippers while it runs, as a tilt makes them),
 `jm_buttons(0|1)` (the flipper and Action buttons come to `button()`; the game gets no Action) and
 `jm_music("boss.wav")` (one of its `music_files` as the music from now on; `""` its own again) (API 14, PAD-2040),
+`JM_HEARS_EVERY_SWITCH;` (once, at file scope: its `shot()` and `idle()` hear every switch of the game, not only the ones its code names; a Blocks "when any switch is hit" script writes it) (PAD-2040),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)

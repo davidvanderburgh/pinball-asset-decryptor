@@ -721,7 +721,10 @@ def build_name_map(emu, params, log=None):
         return {}
 
 
-def _build_name_map(emu, params, log=None):
+def _build_name_map(emu, params, log=None, sid_map=None):
+    # (*sid_map* ``{bank sid: game sid}``: a card an earlier Write of this app put sounds in
+    # sound banks of its own on has its menu's lists, the game's request lists, naming the
+    # banks' sids; each is named by the game sid it stands in for. PR #85 review)
     key0_to_idx = {p["key0"]: p["idx"]
                    for p in params if p.get("key0") is not None}
     if not key0_to_idx:
@@ -738,6 +741,7 @@ def _build_name_map(emu, params, log=None):
                       for p in params}
     entries = []
     for sid, name in names:
+        sid = (sid_map or {}).get(sid, sid)
         desc = _try_resolve(emu, resolver, out, sid)
         if desc is None:
             continue

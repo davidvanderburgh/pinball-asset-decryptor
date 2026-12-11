@@ -2654,7 +2654,7 @@ def _resolver_emu(emu, game_real_path, image_path):
         return emu
 
 
-def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
+def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log, sid_map=None):
     """``{idx: "SE FX <NAME>"}`` for the sounds the game's Sound Test menu names.
 
     Mines the menu name table from the firmware, follows the menu's own
@@ -2672,6 +2672,11 @@ def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
     import json
     fp = _fingerprint(game_real_path, image_path)
     cache = _sfx_names_cache_path(fp)
+    if sid_map:
+        # (the card's banks, which the card's image.bin and game program do not show)
+        import zlib
+        cache = cache[:-len(".json")] + ".banks%08x.json" % zlib.crc32(
+            repr(sorted(sid_map.items())).encode())
     if os.path.exists(cache):
         try:
             return {int(k): v for k, v in json.load(open(cache)).items()}
@@ -2681,7 +2686,8 @@ def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
         from .spike2 import sfx_names as _sfxn
         # the module's own entry swallows errors into {}: called underneath it so
         # a failure is told apart from a card the names really don't fit
-        name_map = _sfxn._build_name_map(emu, params, log)
+        name_map = (_sfxn._build_name_map(emu, params, log, sid_map=sid_map)
+                    if sid_map else _sfxn._build_name_map(emu, params, log))
     except Exception as e:
         # PAD-633: not kept. The empty map used to be cached per card, so one
         # failed try left every later extract of that card unnamed, silently.
@@ -3090,8 +3096,14 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         # Best-effort + cached; {} for titles without the menu.
         _step("names")
         name_emu = _resolver_emu(emu, gr_path, img_path)
+        # (PR #85 review: a sound an earlier Write put in a bank keeps its Sound Test name)
+        try:
+            from . import bank_build as _BBn
+            _bank_sids = _BBn.card_sid_map(reader)
+        except Exception:  # noqa: BLE001 - named as a card with no banks
+            _bank_sids = {}
         sfx_name_map = _load_or_build_sfx_names(
-            name_emu, gr_path, img_path, params, log)
+            name_emu, gr_path, img_path, params, log, sid_map=_bank_sids)
         # Even with auto-apply off, the menu NAME LIST itself is verified data
         # (name<->displayed-number matches the machine's menu): ship it as a
         # sidecar so users can play a number in the machine's Sound Test and

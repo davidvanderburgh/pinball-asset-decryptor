@@ -484,3 +484,46 @@ def test_a_card_of_clip_variants_only_needs_no_mode_file(tmp_path):
     assert set(mi.inspect(card)["files"]) == {"mode.so", "mode.cfg", "game.port"}
     assert sorted(mi.remove(card)) == ["game.port", "mode.cfg", "mode.so"]
     assert not mk.debugfs_exists(ref, mi.MODE_DIR)
+
+
+def test_the_practice_menus_font_set_goes_on_with_mode_select(tmp_path):
+    """PAD-2059: a Write with PRACTICE MODE brings practice.padgfx (the practice menu's font set, beside
+    modeselect.cfg). The installer refused it as "not a file the mode runtime reads", so the card got no runtime:
+    no random clips, co-op, handicaps or menu rows, and no .p2.md5. The file set of DoomWalrus666's Godzilla Pro
+    Write goes on whole, a second install over it writes each file once, and a removal takes it off."""
+    import mkmulticard as mk
+    import mode_install as mi
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, root)
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+
+    card = _mkcard(tmp_path)
+    so, _cfg = _payload(tmp_path)
+    port = tmp_path / "game.port"
+    port.write_text("game godzilla_pro\nversion 1.16\n")
+    gfx = tmp_path / MSel.GFX_NAME
+    if not MSel.write_font(str(gfx)):
+        gfx.write_bytes(b"PADGFX\0\0" + bytes(64))
+    extras = []
+    for name in ("clips.cfg", "sounds.cfg", "settings.cfg", "padmenu.cfg", "modeselect.cfg", MSel.GFX_NAME,
+                 "attract.cfg", "coop.cfg", "handicap.cfg"):
+        p = tmp_path / name
+        if not p.exists():
+            p.write_text("only\n")
+        extras.append(str(p))
+    names = mi.install(card, so, None, str(port), extras=extras)
+    assert MSel.GFX_NAME in names and "modeselect.cfg" in names
+    ref, _off = mi._ref(card)
+    assert mk.debugfs_cat(ref, mi.MODE_DIR + "/" + MSel.GFX_NAME) == gfx.read_bytes()
+    assert mk.debugfs_stat(ref, mi.MODE_DIR + "/" + MSel.GFX_NAME)["mode"] == 0o644
+    assert mk.e2fsck(ref)[0] == 0
+    # again over it: the old copy is removed once (debugfs calls a second rm of it an error) and the new one written
+    assert mi.install(card, so, None, str(port), extras=extras) == names
+    assert mk.e2fsck(ref)[0] == 0
+    # a Write without PRACTICE MODE takes the set off again
+    mi.install(card, so, None, str(port), extras=[e for e in extras if not e.endswith(("modeselect.cfg", ".padgfx"))])
+    assert MSel.GFX_NAME not in mi.inspect(card)["files"]
+    mi.install(card, so, None, str(port), extras=extras)
+    assert MSel.GFX_NAME in mi.remove(card)
+    assert not mk.debugfs_exists(ref, mi.MODE_DIR)

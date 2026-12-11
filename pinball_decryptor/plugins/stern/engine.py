@@ -16672,6 +16672,28 @@ def _attract_entries(cfg):
     return out
 
 
+#: PAD-2059: each thing the system partition's program carries, in the words a failed install names it by
+_P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes", "music modes"),
+               ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
+               ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
+               ("handicap", "handicaps"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
+               ("records", "high score records"), ("service_menu", "service menu settings"))
+
+
+def _p2_lost_words(modes, who):
+    """PAD-2059: what a card whose system-partition install failed is left without, every feature of it in one
+    phrase ("random clips, co-op play and service menu settings"). It used to name only *who*, the first one, so a
+    refused install that took co-op, handicaps and the menu rows with it said "no random clips" (and a feature it had
+    no word for said "no music modes")."""
+    words = [w for k, w in _P2_CARRIES if modes.get(k)]
+    if who == "Attract flipper sounds" and words == ["music modes"]:
+        words = ["sounds for the flipper buttons in attract"]
+    if not words:
+        words = [{"Modes": "modes", "Sounds in turn": "sounds in turn",
+                  "Attract flipper sounds": "sounds for the flipper buttons in attract"}.get(who, who.lower())]
+    return words[0] if len(words) == 1 else "%s and %s" % (", ".join(words[:-1]), words[-1])
+
+
 def _install_modes(output_path, modes, landed, planned, log):
     """Item 149: put the modes' runtime on the built card's system partition
     and say, file by file, what the modes added.  Only once every whole-file
@@ -16742,12 +16764,7 @@ def _install_modes(output_path, modes, landed, planned, log):
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
                if who in ("Picture settings", "Service menu settings") else "program that picks them",
-               {"Modes": "modes", "Random clips": "random clips",
-                "Picture settings": "picture settings",
-                "Attract flipper sounds": "sounds for the flipper buttons in attract",
-                "Attract items": "attract items",
-                "Service menu settings": "service menu settings",
-                }.get(who, "music modes"), e),
+               _p2_lost_words(modes, who), e),
             "error")
         return None, False
     for rel in modes.get("added") or ():

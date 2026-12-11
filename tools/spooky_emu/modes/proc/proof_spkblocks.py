@@ -5,7 +5,8 @@ Two modes made of blocks that between them use every hat, block, value and condi
 rigrun.sh then plays SWITCHES on the rig, hidden and muted, and check() reads the mode log for EXPECT.
 
     python proof_spkblocks.py <port label> <out dir>      -> <out>/modes, <out>/pad (the rig's overlay)
-    python proof_spkblocks.py --check <padmodes.log>      -> exit 0 when every line of EXPECT is there
+    python proof_spkblocks.py --check <log> [<port label>]  -> exit 0 when every line of EXPECT is there
+    (Unity titles too: their switches by role, spots(); RIGSW the numbers rigrun.sh takes)
 """
 import io
 import math
@@ -56,13 +57,90 @@ def cond_log(name, c):
     return {"op": "if", "cond": c, "then": [log("%s? yes" % name)], "else": [log("%s? no" % name)]}
 
 
+def _k(name):
+    return "".join(c for c in str(name).lower() if c.isalnum())
+
+
+def spots(port):
+    """{A, B, C, D, ramps}: the switches the proof plays on *port*, by their roles (Rick and Morty's names there)."""
+    sws = list(port.get("switches") or ())
+    used = []
+
+    def pick(*want):
+        for w in want:
+            for x in sws:
+                if x not in used and (_k(x) == w if not w.endswith("*") else w[:-1] in _k(x)):
+                    used.append(x)
+                    return x
+        return None
+    got = {"A": pick("leftinlane", "leftinlane*", "inlane*", "leftspinner"),
+           "B": pick("rightinlane", "rightinlane*", "inlane*", "rightspinner"),
+           "C": pick("leftorbit", "leftouterorbit", "leftorbit*", "orbit*"),
+           "D": pick("spinner", "spinner*", "rightorbit*", "target*")}
+    got["ramps"] = [x for x in sws if "ramp" in _k(x) and x not in used and ("make" in _k(x) or "exit" in _k(x))][:2] \
+        or [x for x in sws if "ramp" in _k(x) and x not in used][:2]
+    return got
+
+
+def switches(port):
+    """SWITCHES with *port*'s own switches in the roles."""
+    sp = spots(port)
+    names = {A: sp["A"], B: sp["B"], C: sp["C"], D: sp["D"], "leftRampMake": sp["ramps"][0]}
+    return " ".join(names.get(w, w) for w in SWITCHES.split())
+
+
+def rig_switches(port):
+    """switches(port) as Unity's rigrun.sh takes them: numbers, drain, and a 2.5 s wait per wait."""
+    ids = port.get("switch_ids") or {}
+    out = []
+    for w in switches(port).split():
+        if w.startswith("wait:"):
+            out += ["wait"] * max(1, int(round(float(w[5:]) / 2.5)))
+        elif w == "drain":
+            out.append(w)
+        else:
+            out.append(str(ids[w]))
+    return " ".join(out)
+
+
+def game_mode_blocks(port):
+    """The game's modes can be told running on *port* (its palette offers the played and stock blocks)."""
+    sys.path.insert(0, MODES)
+    import spkblocks
+    return "played" in spkblocks.catalogue(port)["hats"]
+
+
+_GM_LINES = ("BLK says: stock? ", "the game's Skillshot", "BLK says: BLK: the game's Skillshot started")
+
+
+def expect(port):
+    """EXPECT, the game's mode its played block waits for being *port*'s (none where its modes cannot be told)."""
+    played, b = picks(port)[4], spots(port)["B"]
+    gm = port is None or game_mode_blocks(port)
+    return tuple(e.replace("Skillshot", played).replace(B, b) for e in EXPECT if gm or e not in _GM_LINES)
+
+
 def strip_of(port):
     lamps = set(port.get("lamps") or ())
     for stem in ("antigravityMeter", "loopbackSlot", "leftShipSlot"):
         got = sorted(int(x[len(stem):]) for x in lamps if x.startswith(stem) and x[len(stem):].isdigit())
         if len(got) >= 3:
             return {"lamps": stem + "%d", "first": got[0], "last": got[-1]}
+    stems = {}
+    for x in sorted(lamps):                   # any numbered row of lamps (SCOOBY SNACK 1..5)
+        t = x.rstrip("0123456789")
+        if t != x and t.strip():
+            stems.setdefault(t, []).append(int(x[len(t):]))
+    for t, got in sorted(stems.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        got = sorted(got)
+        if len(got) >= 3 and got == list(range(got[0], got[-1] + 1)):
+            return {"lamps": tok(t + "%d"), "first": got[0], "last": got[-1]}
     return None
+
+
+def tok(name):
+    """A lamp or coil as a mode writes it: one word (Scooby-Doo's "SCOOBY SNACK 4" is SCOOBY_SNACK_4)."""
+    return "_".join(str(name).split())
 
 
 def picks(port):
@@ -77,19 +155,23 @@ def picks(port):
     sounds = list(port.get("sounds") or ())
     snd = next((s for s in sounds if not s.startswith(("adjust", "service"))), sounds[0])
     gm = list(port.get("game_modes") or ())
-    played = "Skillshot" if "Skillshot" in gm else gm[-1]
-    return want, pulse, hold, snd, played
+    played = "Skillshot" if "Skillshot" in gm else next((g for g in gm if _k(g).startswith("skillshot")), gm[-1] if gm else "")
+    return [tok(x) for x in want], tok(pulse), tok(hold), snd, played
 
 
 def programs(port):
     """(BLK's program, TWO's program, the names they use) for *port*."""
     (l0, l1), coil, hold, snd, played = picks(port)
+    sp = spots(port)
+    A, B, C, D = sp["A"], sp["B"], sp["C"], sp["D"]
     strip = strip_of(port)
     shows = ([{"op": "light_show", "strip": 0, "lamps": strip["lamps"], "first": strip["first"], "last": strip["last"],
                "fx": "chase", "color": "#ffd000", "color2": "#000000", "ms": 1000, "size": 3}] if strip else [])
     every_cond = [cond_log("running", {"k": "running"}), cond_log("lit", {"k": "lit"}),
-                  cond_log("can_start", {"k": "can_start"}), cond_log("stock", {"k": "stock"}),
-                  cond_log("played", {"k": "played", "mode": played}),
+                  cond_log("can_start", {"k": "can_start"})]
+    if game_mode_blocks(port):
+        every_cond += [cond_log("stock", {"k": "stock"}), cond_log("played", {"k": "played", "mode": played})]
+    every_cond += [
                   cond_log("and", {"k": "and", "a": {"k": "running"}, "b": {"k": "not", "a": {"k": "lit"}}}),
                   cond_log("or", {"k": "or", "a": {"k": "lit"}, "b": {"k": "cmp", "op": ">", "a": {"k": "player"}, "b": n(0)}})]
     blk = {
@@ -145,8 +227,8 @@ def programs(port):
                 {"op": "jjp_lamp_off", "lamp": l1}, {"op": "unlight_mode"}, {"op": "music", "bed": ""}]},
             {"hat": {"kind": "ball_end"}, "do": [log("BLK: the ball ended"), {"op": "timer_stop", "timer": "warm"}]},
             {"hat": {"kind": "drain"}, "do": [log("BLK: a drain")]},
-            {"hat": {"kind": "played", "mode": played, "when": "started"}, "do": [log("BLK: the game's %s started" % played)]},
-        ]}
+        ] + ([{"hat": {"kind": "played", "mode": played, "when": "started"},
+                "do": [log("BLK: the game's %s started" % played)]}] if game_mode_blocks(port) else [])}
     two = {
         "vars": [], "timers": [],
         "scripts": [
@@ -193,8 +275,9 @@ def write_modes(port, md):
     with io.open(os.path.join(md, "title.cfg"), "w", newline="") as f:
         f.write(u"game = %s\n" % game)
     with io.open(os.path.join(md, "1_blk.mode"), "w", newline="") as f:
-        f.write(u"name = BLK\nshots = leftRampMake rightRampMake\npoints = 100000\nseconds = 30\n"
-                u"complete = 0\ncomplete_points = 0\nsound_channel = fx\n")
+        f.write(u"name = BLK\nshots = %s\npoints = 100000\nseconds = 30\n"
+                u"complete = 0\ncomplete_points = 0\n%s" % (" ".join(spots(port)["ramps"]),
+                                                          u"sound_channel = fx\n" if port.get("engine") == "proc" else u""))
     with io.open(os.path.join(md, "2_two.mode"), "w", newline="") as f:
         f.write(u"name = TWO\npoints = 100000\nseconds = 0\ncomplete = 0\ncomplete_points = 0\n")
     for fn, prog in (("1_blk.blocks.json", blk), ("2_two.blocks.json", two)):
@@ -219,23 +302,26 @@ def main(label, out):
     mk.stage(md, pad, port)
     print("MODES=%s" % md)
     print("PAD=%s" % pad)
-    print("SWITCHES='%s'" % SWITCHES)
+    print("SWITCHES='%s'" % switches(port))
+    if port.get("switch_ids"):
+        print("RIGSW='%s'" % rig_switches(port))
     return 0
 
 
-def check(log_path):
+def check(log_path, label=None):
     with io.open(log_path, encoding="utf-8", errors="replace") as f:
         text = f.read()
-    missing = [e for e in EXPECT if e not in text]
+    want = expect(_mk().load_port(label)) if label else EXPECT
+    missing = [e for e in want if e not in text]
     for e in missing:
         print("MISSING %s" % e)
-    print("%d of %d expected lines there" % (len(EXPECT) - len(missing), len(EXPECT)))
+    print("%d of %d expected lines there" % (len(want) - len(missing), len(want)))
     return 1 if missing else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--check":
-        sys.exit(check(sys.argv[2]))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--check":
+        sys.exit(check(*sys.argv[2:]))
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     sys.exit(main(sys.argv[1], sys.argv[2]))

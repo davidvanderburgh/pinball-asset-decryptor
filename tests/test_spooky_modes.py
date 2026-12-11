@@ -205,8 +205,10 @@ def test_a_title_folder_is_seeded_and_edited(folder):
     assert SM.read_mode(LABEL, dup)["name"] == "Ghost Chase copy"
     SM.delete_mode(LABEL, dup)
     assert dup not in SM.mode_files(LABEL)
-    with pytest.raises(ValueError):
-        SM.new_mode(LABEL, "x", how="blocks")
+    fb = SM.new_mode(LABEL, "Blocky", how="blocks")    # Unity plays blocks (PAD-2039)
+    assert fb in SM.mode_files(LABEL)
+    SM.delete_mode(LABEL, fb)
+    assert fb not in SM.mode_files(LABEL)
     assert SM.check(LABEL)[1] == []
 
 

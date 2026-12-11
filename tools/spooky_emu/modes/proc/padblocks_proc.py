@@ -658,13 +658,12 @@ class Player(object):
             self.hat(m, "ballend")
 
     def ball_start(self):
-        """A ball starts: the game's modes running now are where its played blocks count from."""
+        """A ball starts. The game's modes count from the game's start (none running), so one the
+        game starts with the ball, a moment before this, still counts as started."""
         self.ball_done = False
         self.last_balls = -1
-        names = set()
-        for m in self.modes:
-            names.update(m["blocks"].names["bgm"])
-        self.gm_running = (set(self.host.game_modes()) & names) if names else None
+        if self.gm_running is None and any(m["blocks"].names["bgm"] for m in self.modes):
+            self.gm_running = set()
 
     def game_start(self):
         self.played.clear()

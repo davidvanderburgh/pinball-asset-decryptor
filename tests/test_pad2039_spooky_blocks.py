@@ -1,11 +1,15 @@
 """PAD-2039: modes made of blocks on Spooky games. The compiler (tools/spooky_emu/modes/spkblocks.py), the check and
 the build (mkspkmodes.py), the app's new/duplicate/delete, the editor's strings, and the P-ROC runtime's interpreter
 (padblocks_proc.py inside padmodes_proc.py) playing the emulator proof's two modes (proof_spkblocks.py) on a stand-in
-game. The same modes are proven on the rig with rigrun.sh (docs/plans/spooky_modes.md, PAD-2039).
+game; the Unity runtime's (PadBlocks.cs) playing them on its stand-in (BlocksStandIn.cs) on mono. The same modes
+are proven on the rig with rigrun.sh (docs/plans/spooky_modes.md, PAD-2039).
 """
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
+import sys
 import types
 
 import pytest
@@ -39,18 +43,25 @@ def _read(*p):
 
 
 # ============================================================================ the compiler
-def test_the_proc_games_play_blocks_and_the_others_do_not_yet(mk):
+UNITY = ("scooby_doo-2025.12.01.09", "beetlejuice-2026.09.15.11", "evil_dead-2026.07.15", "halloween_78-1.18.1",
+         "ultraman-1.18", "texas_chainsaw-1.00")
+
+
+def test_the_proc_and_unity_games_play_blocks_and_the_others_do_not_yet(mk):
     S = mk.spk()
-    for label in (RM, AC):
+    for label in (RM, AC) + UNITY:
         port = mk.load_port(label)
         assert S.plays_blocks(port)
         cat = S.catalogue(port)
-        assert "combo" in cat["hats"] and "light_show" in cat["ops"] and "stock" in cat["conds"]
+        assert "combo" in cat["hats"] and "light_show" in cat["ops"]
+        # Evil Dead's game keeps no running state for its own modes: no "a game mode runs" / played blocks there
+        gm = port.get("framework") != "evil_dead"
+        assert ("stock" in cat["conds"]) == gm and ("played" in cat["hats"]) == gm, label
         assert not set(cat["ops"]) & {"menu_open", "menu_close", "flippers", "hud_gauge", "clip"}
-    unity = {"engine": "unity", "title": "a Unity game"}
-    assert not S.plays_blocks(unity)
-    assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, unity) == [
-        "a Unity game's runtime does not play modes made of blocks yet."]
+    other = {"engine": "pinheck", "title": "a pinHeck game"}
+    assert not S.plays_blocks(other)
+    assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, other) == [
+        "a pinHeck game's runtime does not play modes made of blocks yet."]
 
 
 def test_the_interpreter_reads_the_words_pb_writes(mk):
@@ -331,3 +342,70 @@ def test_the_interpreter_is_python2(mk):
         src = open(os.path.join(MODES, "proc", f), encoding="utf-8").read()
         assert not re.search(r"(?<![\"'])\bf[\"']", src) and "nonlocal" not in src and ":=" not in src, f
         assert "print(" not in src or f == "proof_spkblocks.py"
+
+
+# ============================================================================ the Unity runtime (PadBlocks.cs)
+def _mono():
+    """A way to run a shell line with mcs and mono -> (run(line) -> CompletedProcess, path(windows path) -> its
+    path there), or None: here (Linux), or WSL's Ubuntu on Windows."""
+    if sys.platform != "win32":
+        if shutil.which("mcs") and shutil.which("mono"):
+            return (lambda line: subprocess.run(["bash", "-c", line], capture_output=True, text=True, timeout=300),
+                    lambda p: p)
+        return None
+    if not shutil.which("wsl"):
+        return None
+
+    def path(p):
+        p = os.path.abspath(p).replace("\\", "/")
+        return "/mnt/%s%s" % (p[0].lower(), p[2:])
+
+    def run(line):
+        return subprocess.run(["wsl", "-d", "Ubuntu", "-u", "root", "--", "bash", "-c", line], capture_output=True,
+                              text=True, timeout=300, env=dict(os.environ, MSYS_NO_PATHCONV="1"))
+    try:
+        if run("command -v mcs && command -v mono").returncode != 0:
+            return None
+    except Exception:
+        return None
+    return run, path
+
+
+@pytest.fixture(scope="module")
+def standin(tmp_path_factory):
+    """PadBlocks.cs and BlocksStandIn.cs built with mcs -> (run, path, the exe)."""
+    m = _mono()
+    if m is None:
+        pytest.skip("no mcs and mono here (WSL Ubuntu: apt install mono-mcs mono-runtime)")
+    run, path = m
+    exe = tmp_path_factory.mktemp("standin") / "standin.exe"
+    u = os.path.join(MODES, "unity")
+    got = run("mcs -nologo -out:'%s' '%s' '%s'" % (path(str(exe)), path(os.path.join(u, "PadBlocks.cs")),
+                                                    path(os.path.join(u, "BlocksStandIn.cs"))))
+    assert got.returncode == 0, got.stdout + got.stderr
+    return run, path, exe
+
+
+@pytest.mark.parametrize("label", UNITY)
+def test_the_unity_runtime_plays_the_proof(standin, mk, proof, tmp_path, label):
+    run, path, exe = standin
+    port = mk.load_port(label)
+    assert proof.main(label, str(tmp_path)) == 0
+    played = proof.picks(port)[4]
+    sws = " ".join("'%s'" % w for w in proof.switches(port).split())
+    got = run("mono '%s' '%s' '%s' %s" % (path(str(exe)), path(str(tmp_path / "pad" / "modes")), played, sws))
+    assert got.returncode == 0, got.stderr
+    text = got.stdout
+    missing = [e for e in proof.expect(port) if e not in text]
+    assert missing == [], missing
+    assert "a block failed" not in text and "a block this runtime does not play" not in text
+    assert text.strip().splitlines()[-1].startswith("END lamps 0 running 0 score ")    # all handed back
+
+
+def test_the_unity_build_compiles_the_interpreter():
+    sh = _read("tools", "spooky_emu", "modes", "unity", "build.sh")
+    assert '"$HERE/PadBlocks.cs"' in sh
+    cs = _read("tools", "spooky_emu", "modes", "unity", "PadModes.cs")
+    for hook in ("Blocks.GameStart()", "Blocks.BallStart()", "Blocks.BallEnd()", "Blocks.Switch(", "Blocks.Started(m)",
+                 "Blocks.AnyShot(m)", "Blocks.Ended(m)", "Blocks.Tick()"):
+        assert hook in cs, hook

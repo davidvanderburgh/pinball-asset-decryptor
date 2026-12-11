@@ -60,9 +60,13 @@ _PROC = {
                "combo_steps", "op"),
     "conds": ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played"),
 }
-ENGINE_HAS = {"proc": _PROC}
+#: Unity: PadBlocks.cs, the same words and moments as the P-ROC interpreter (PAD-2039)
+ENGINE_HAS = {"proc": _PROC, "unity": _PROC}
 #: the runtimes that play blocks at all (New mode offers Blocks there)
 ENGINES = tuple(ENGINE_HAS)
+#: frameworks whose game keeps no running state for its own modes: Evil Dead's stay in its list all game and none
+#: sets modeStarted (measured on the rig, PAD-2039), so "a game mode runs" and the played hats cannot be told there
+NO_GAME_MODE_STATE = frozenset(("evil_dead",))
 #: the interpreters' limits (each runtime keeps the same)
 VARS_MAX, SCRIPTS_MAX, FILES_MAX, NAMES_MAX, CODE_MAX = 32, 64, 16, 128, 16384
 
@@ -84,7 +88,7 @@ def catalogue(port):
         return {"hats": [], "ops": [], "values": [], "conds": []}
     out = {k: list(v) for k, v in has.items()}
     port = port or {}
-    if not port.get("game_modes"):
+    if not port.get("game_modes") or port.get("framework") in NO_GAME_MODE_STATE:
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
     if not port.get("coils") and not port.get("coil_holds"):

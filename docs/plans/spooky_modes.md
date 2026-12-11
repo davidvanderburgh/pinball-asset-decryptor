@@ -807,7 +807,7 @@ program on its card).
 The Godot runtime records each game's switches and puts them on the machine's USB stick (`pad_logs/`); the
 Emulate Spooky tab replays them on a rig. `spooky_replay_pad1806.md`.
 
-## PAD-2039: code blocks (P-ROC first)
+## PAD-2039: code blocks (P-ROC and Unity)
 
 A Spooky mode can now be built with Blocks as well as the form. The program is
 saved as `<mode>.blocks.json` in the JJP/PB format, and the Modes tab uses the
@@ -816,11 +816,17 @@ same block editor (`modes_blocks.js`) as Spike 2, JJP and PB.
 - `tools/spooky_emu/modes/spkblocks.py` checks and compiles a program to a
   `.blk` file. It reuses PB's word lines (`tools/pb_modes/pbblocks.py`), so the
   runtime reads the same words as PB's. The catalogue is per engine
-  (`ENGINE_HAS`); only `proc` is filled in so far. `mkspkmodes` refuses blocks on
-  the other engines.
+  (`ENGINE_HAS`); `proc` and `unity` are filled in so far. `mkspkmodes` refuses
+  blocks on the other engines.
 - `tools/spooky_emu/modes/proc/padblocks_proc.py` (Python 2/3) interprets the
   `.blk` inside the P-ROC game, beside `padmodes_proc.py`, which hands it the
   switches, ball/game events and its tick. It is always shipped in pad/.
+- `tools/spooky_emu/modes/unity/PadBlocks.cs` is the same interpreter in C#
+  (no UnityEngine in it), built into PadModes.dll by `build.sh`. PadModes.cs
+  hands it the moments and does the game's side (lamps, coils, balls, sounds,
+  the panel). The panel shows the blocks' text lines under its box.
+  `BlocksStandIn.cs` is a stand-in game: `mono` plays the proof's story on it,
+  so the tests run every Unity title's proof without a rig.
 - Offered: every hat, If/else, variables (kept or reset), timers, combos,
   scoring, award, balls/multiball/ball save, coil pulse/hold, lamps (colour,
   blink, fade) and light shows, game and file sounds, music, words and screen
@@ -831,8 +837,10 @@ same block editor (`modes_blocks.js`) as Spike 2, JJP and PB.
   skill shot and the like are left out. At ball start on Rick and Morty it read
   yes in one rig run and no in the next, so the proof accepts either answer.
   When it is yes, the log names the running mode.
-- Played hats compare the game's running modes against those running when the
-  ball started, so a mode that comes up later (Skillshot) counts as started.
+- Played hats count the game's modes from the game's start (none running), so
+  a mode the game starts together with the ball still counts as started.
+  Scooby-Doo starts SKILLSHOT a moment before the ball-start moment reaches the
+  runtime: counting from the ball's start missed it.
 
 Proof: `python tools/spooky_emu/modes/proc/proof_spkblocks.py
 rick_and_morty-2022.09.02 C:/tmp/PAD-2039/proof` writes two modes that use the
@@ -840,4 +848,17 @@ whole catalogue and stages pad/. Then in Ubuntu as root run `rigrun.sh <pkg>
 <out> --pad <proof>/pad --switches '<SWITCHES it printed>'`, and check with
 `proof_spkblocks.py --check <out>/padmodes.log`. On Rick and Morty 2022.09.02
 all 38 expected lines were there, with no game errors.
-Still to do: the Godot, Unity and pinHeck interpreters.
+
+Unity: the same proof with `unity/rigrun.sh <update> <out> --pad <proof>/pad
+--switches '<RIGSW it printed>'` (switch numbers), checked against
+`<out>/padunity.log` with the port label. PadModes.dll is rebuilt per title with
+`build.sh` against the title's Managed/ (`prebuilt/<title>/`). Results: all 38
+lines on Scooby-Doo 2025.12.01.09, Beetlejuice 2026.09.15.11, Halloween 78
+1.18.1, Ultraman 1.18 and Texas Chainsaw 1.00, with no block failing.
+- Evil Dead keeps no running state for its own modes: all 34 stay in its list
+  for the whole game and none sets `modeStarted` (logged on the rig through a
+  ball and its skill shot). So its palette leaves out "a game mode runs" and the
+  played hats (`spkblocks.NO_GAME_MODE_STATE`). The proof leaves those 3 lines
+  out there, and its other 35 were all there.
+
+Still to do: the Godot and pinHeck interpreters.

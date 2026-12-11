@@ -4,6 +4,7 @@
 # mono-mcs; PAD-Runtime has gcc only).  PadModes.dll is compiled against the title's own Managed/
 # assemblies (it subclasses its Mode): the core (PadModes.cs) and the framework's glue:
 #
+#   (with PadBlocks.cs, the blocks interpreter, PAD-2039)
 #   scooby   Scooby-Doo (the default)        glue_scooby.cs
 #   bj       Beetlejuice                     glue_bj.cs
 #   pc       Halloween, Ultraman             glue_pc.cs
@@ -44,5 +45,5 @@ for d in "$MAN"/*.dll; do
 done
 rm -f "$OUT/PadModes.dll"
 mcs -nologo -target:library -nostdlib -noconfig $DEF -r:"$MAN/mscorlib.dll" $refs \
-    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadVideo.cs" "$HERE/$GLUE" 2>&1 | grep -v 'warning CS' || true
+    -out:"$OUT/PadModes.dll" "$HERE/PadModes.cs" "$HERE/PadBlocks.cs" "$HERE/PadVideo.cs" "$HERE/$GLUE" 2>&1 | grep -v 'warning CS' || true
 ls -l "$OUT/padunity.so" "$OUT/padunity_dllmap.so" "$OUT/PadModes.dll"

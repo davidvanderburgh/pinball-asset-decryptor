@@ -44,7 +44,7 @@ static const char *const PB_W[] = {
     "lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
     "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
-    "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f", NULL};
+    "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f", "place", "pass", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -53,7 +53,9 @@ enum {
     PBW_SHOW, PBW_SHOWOFF, PBW_SETHITS, PBW_TSTART, PBW_TSTOP, PBW_WORDS, PBW_HUD, PBW_CTR, PBW_AWARD, PBW_PANEL,
     PBW_SND, PBW_MUSIC, PBW_CLIP,
     PBW_N, PBW_V, PBW_H, PBW_SC, PBW_TOT, PBW_SL, PBW_B, PBW_P, PBW_TL, PBW_CC, PBW_CS, PBW_O,
-    PBW_CMP, PBW_AND, PBW_OR, PBW_NOT, PBW_RUN, PBW_CAN, PBW_LIT, PBW_STOCK, PBW_PL, PBW_F, PBW_COUNT};
+    PBW_CMP, PBW_AND, PBW_OR, PBW_NOT, PBW_RUN, PBW_CAN, PBW_LIT, PBW_STOCK, PBW_PL, PBW_F,
+    PBW_PLACE, PBW_PASS,                                          /* PAD-2038: last, so the others keep their numbers */
+    PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
 
@@ -113,6 +115,7 @@ typedef struct pb_prog {
 
 static struct {
     int live, up, depth, last_live, ball_done, clip_of;
+    int pass;                                                     /* PAD-2038: a place script let the game's mode run */
     unsigned char played[4][PM_GM];
 } PB = {.clip_of = -1};
 
@@ -125,13 +128,8 @@ static int pb_up(void)
 
 static int pb_gm_ref(const char *t)
 {
-    char kind = t[0];
-    unsigned long x = strtoul(t + 2, NULL, 16);
-    if ((kind != 't' && kind != 'm') || t[1] != ':') return -1;
-    int g = 0;
-    while (g < PM.ngm && !(PM.gm[g].kind == kind && PM.gm[g].ops == x)) g++;
-    if (g == PM.ngm) { if (PM.ngm >= PM_GM) return -1; PM.gm[PM.ngm].kind = kind; PM.gm[PM.ngm++].ops = x; }
-    return g;
+    if (t[1] != ':') return -1;
+    return pm_gm_add(t[0], strtoul(t + 2, NULL, 16));
 }
 
 /* a text word: ' and the text, percent-encoded -> its place in the string pool */
@@ -220,6 +218,10 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         switch (s->hat) {
         case PBW_SHOT: case PBW_PLAYED: s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); break;
         case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: s->a0 = (int)pb_tok(&x); break;
+        case PBW_PLACE:                                           /* PAD-2038: place t:<hex> */
+            s->a0 = (int)pb_tok(&x);
+            if (s->a0 >= 0 && s->a0 < PM.ngm) PM.gm[s->a0].claimed = 1; else x.bad = 1;
+            break;
         case PBW_COMBO: {
             if (b->ncb >= PB_COMBOS) { x.bad = 1; break; }
             pb_combo_t *c = &b->cb[b->ncb];
@@ -513,6 +515,7 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
+    case PBW_PASS: if (ex) PB.pass = 1; return;                   /* PAD-2038: let the game's mode run */
     case PBW_ADDT: { long long v = pb_val(x); if (ex && m->on && m->clock) { m->t_end += (double)v; if (v > 0) memset(b->left_done, 0, sizeof b->left_done); pm_panel(pm_newest()); } return; }
     case PBW_SETT: case PBW_SETL: {
         long long v = pb_val(x);
@@ -802,6 +805,30 @@ static void pb_switch(int sw, int up, const int *ran)
             pm_start(i, "its lit switch");
         }
     }
+}
+
+/* PAD-2038: the game starts its own mode g: the scripts in its place run; -> -1 there are none, 1 they take its
+   place (with Let the game's mode run in a script that started its mode: the game's starts when that one ends), 0
+   one of them let the game's mode run now */
+static int pb_place(int g)
+{
+    int ran = 0, started = -1;
+    PB.pass = 0;
+    for (int i = 0; i < PM.n; i++) {
+        pb_t *b = PM.m[i].b;
+        if (!b) continue;
+        for (int s = 0; s < b->ns; s++)
+            if (b->s[s].hat == PBW_PLACE && b->s[s].a0 == g) {
+                int was = PM.m[i].on;
+                pb_run(i, s);
+                ran = 1;
+                if (!was && PM.m[i].on) started = i;
+            }
+    }
+    if (!ran) return -1;
+    if (!PB.pass) return 1;
+    if (started >= 0) { PM.m[started].pass_g = g + 1; return 1; }  /* the game's mode starts when ours ends */
+    return 0;
 }
 
 /* the game's own mode g started (on 1) or ended */

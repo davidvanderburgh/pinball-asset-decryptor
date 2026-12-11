@@ -24,6 +24,7 @@
   "leff_colors": "4c21c0",
   "leff_modes": "4c0e60",
   "live_balls": "4c2be1",
+  "mb_start": "403f4c",
   "music_off": "446165",
   "music_on": "446184",
   "player_up": "4bddf7",
@@ -34,6 +35,7 @@
   "sol_general": "40a67e",
   "sol_stop": "40a8be",
   "sound": "4462b7",
+  "tm_begin": "4043ac",
   "tm_running": "404469",
   "valid_playfield": "4bddf8"
  },
@@ -3391,5 +3393,31 @@
    "4920a0"
   ]
  },
+ "place_calls": [
+  "4151b6",
+  "42d2f2",
+  "42d319",
+  "42dc1f",
+  "42f1a5",
+  "4305b1",
+  "4331de",
+  "433760",
+  "433e03",
+  "4341d2",
+  "435710",
+  "4363bc",
+  "436eff",
+  "443d17"
+ ],
+ "place_modes": [
+  "all_out_war",
+  "ambush",
+  "double_scoring",
+  "hypersleep_mb",
+  "newt",
+  "pops_super_eggs_orbit",
+  "sentry_mb",
+  "skill"
+ ],
  "keys_not_here": []
 }

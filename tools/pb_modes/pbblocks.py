@@ -39,31 +39,51 @@ def jb():
         spec = importlib.util.spec_from_file_location("pad_jjp_block_modes", p)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        _extend(mod)
         _JB.append(mod)
     return _JB[0]
 
 
+def _extend(J):
+    """PAD-2038: PB's own copy of the Jersey Jack blocks also has Spike 2's When the game starts one of its modes
+    (``game_mode``, the mode runs in that mode's place) and Let the game's mode run (``place_pass``)."""
+    J.HATS = tuple(J.HATS) + ("game_mode",)
+    J.OPS = tuple(J.OPS) + ("place_pass",)
+    J.IDLE_HATS = tuple(J.IDLE_HATS) + ("game_mode",)
+    words, stmts = J.hat_words, J.stmt_words
+    J.hat_words = lambda h: ("when the game starts its %s (in its place)" % (place_name(h) or "(no mode)")
+                             if h.get("kind") == "game_mode" else words(h))
+    J.stmt_words = lambda b: "Let the game's mode run" if b.get("op") == "place_pass" else stmts(b)
+
+
+def place_name(h):
+    """A game-mode hat's mode: its name, as the editor saved it."""
+    return str((h or {}).get("name") or "").strip()
+
+
 #: what PB plays (pbblocks.h)
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
-        "drain", "timer_done", "combo")
+        "drain", "timer_done", "combo", "game_mode")
 OPS = ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
        "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text", "hud_counter",
        "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off", "light_show",
-       "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music", "clip")
+       "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music", "clip", "place_pass")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
           "combo_steps", "op")
 CONDS = ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played")
 #: the game's places (the port's addr) a block needs; a game without one is offered no such block
 NEEDS = {"drain": ("live_balls",), "multiball": ("ball_set", "live_balls"), "ball_save": ("save_add",),
          "balls": ("live_balls",), "music": ("music_off", "music_on"), "jjp_lamp_fade": ("lamp_colors",),
-         "stock": ("tm_running",), "played": ("tm_running",)}
+         "stock": ("tm_running",), "played": ("tm_running",),
+         "game_mode": ("place",), "place_pass": ("place",)}     # PAD-2038: "place" = the game's mode starts found
 #: the words of padmodes.cfg's block lines, in pbblocks.h's PB_W order (a test holds the two the same)
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
          "startm", "endm", "addt", "sett", "setl", "mb", "save", "score", "set", "chg", "if", "gsnd", "lamp",
          "lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
          "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
          "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
-         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f")
+         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
+         "place", "pass")                             # PAD-2038: last, so the others keep their numbers
 ARITH = ("+", "-", "*", "/")
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -74,9 +94,20 @@ TEXT_MAX = 60
 HOLD_MS = (100, 5000)
 
 
+def places(port):
+    """PAD-2038: the game's own modes a mode may run in the place of (its starts and the calls to them were found)."""
+    port = port or {}
+    gm = port.get("game_mode_addr") or {}
+    if not port.get("place_calls"):
+        return []
+    return [n for n in port.get("place_modes") or () if n in gm]
+
+
 def catalogue(port):
     """{hats, ops, values, conds}: the blocks this game's palette offers (the game has the places they need)."""
     have = set((port or {}).get("addr") or ())
+    if places(port):
+        have.add("place")
     ok = lambda k: all(a in have for a in NEEDS.get(k, ()))         # noqa: E731
     out = {"hats": [h for h in HATS if ok(h)], "ops": [o for o in OPS if ok(o)],
            "values": [v for v in VALUES if ok(v)], "conds": [c for c in CONDS if ok(c)]}
@@ -187,6 +218,7 @@ def problems(program, names, port, files=None):
     title = (port or {}).get("title", "this game")
     out = [p for p in J.problems(prog, names) if "a block this game cannot run" not in p]
     nm = _Names(port)
+    placed = set()
     if len(prog["vars"]) > VARS_MAX:
         out.append("A mode has up to %d variables." % VARS_MAX)
     if len(prog["scripts"]) > SCRIPTS_MAX:
@@ -200,6 +232,14 @@ def problems(program, names, port, files=None):
             out.append("%s: %s cannot run this script" % (where, title))
         if h["kind"] == "played" and str(h.get("mode") or "").strip() and nm.game_mode(h.get("mode")) is None:
             out.append("%s: %s is not one of %s's own modes" % (where, h.get("mode"), title))
+        if h["kind"] == "game_mode" and "game_mode" in cat["hats"]:
+            n = place_of(h, port)
+            if not n:
+                out.append("%s: none of the game's modes is picked." % where)
+            elif n in placed:
+                out.append("%s: another script already runs in the place of the game's %s. Use one script for "
+                           "each of the game's modes." % (where, n))
+            placed.add(n)
 
         def stmt(b, _path, where=where):
             op = b.get("op")
@@ -228,6 +268,7 @@ def problems(program, names, port, files=None):
                 elif k == "played" and str(v.get("mode") or "").strip() and nm.game_mode(v.get("mode")) is None:
                     out.append("%s: %s is not one of %s's own modes" % (where, v.get("mode"), title))
         J._walk(s["do"], stmt, [])
+    out += place_problems(prog)
     try:
         if len(" ".join(cfg_lines(prog, port, files_used(prog)))) // 2 > CODE_MAX:
             out.append("The program is too big for the game's runtime: split it into two modes.")
@@ -250,6 +291,7 @@ def text(s):
 
 class _Cfg:
     def __init__(self, prog, port, files):
+        self.port = port
         J = jb()
         self.J = J
         self.prog = prog
@@ -328,6 +370,8 @@ class _Cfg:
             return "startm"
         if op == "end_mode":
             return "endm"
+        if op == "place_pass":
+            return "pass"
         if op == "add_time":
             return "addt %s" % self.val(b.get("seconds"))
         if op == "set_time":
@@ -432,6 +476,9 @@ class _Cfg:
         if k == "played":
             g = nm.game_mode(h.get("mode"))
             return "played %s %d" % (g, 1 if h.get("when") == "ended" else 0) if g else None
+        if k == "game_mode":                            # PAD-2038: place t|m:<hex>
+            n = place_of(h, self.port)
+            return "place %s" % nm.game_mode(n) if n else None
         if k == "ball_end":
             return "ballend"
         if k == "drain":
@@ -451,6 +498,44 @@ class _Cfg:
             ms = max(100, int(float(h.get("seconds")) * 1000)) if J._pos_num(h.get("seconds")) else 3000
             return "combo %d %d %d %d %s" % (self.combos.index(h), ms, w, len(steps), " ".join(parts))
         return None
+
+
+def place_of(h, port):
+    """PAD-2038: the game's mode a game-mode hat runs in the place of: by its name, else its number in the list."""
+    ps = places(port)
+    n = place_name(h)
+    if n in ps:
+        return n
+    try:
+        i = int(h.get("mode"))
+    except (TypeError, ValueError):
+        return None
+    return ps[i] if 0 <= i < len(ps) and not n else None
+
+
+def place_problems(prog):
+    """PAD-2038: Spike 2's checks of a mode in the place of one of the game's own (block_modes.py, PAD-710/2005)."""
+    out = []
+    walk = lambda s: _ops(s.get("do") or [])          # noqa: E731
+    places_ = any(s["hat"].get("kind") == "game_mode" for s in prog["scripts"])
+    if any(s["hat"].get("kind") == "game_mode" and not any(op in ("start_mode", "place_pass") for op in walk(s))
+           for s in prog["scripts"]):
+        out.append("A When the game starts one of its modes script with no Start the mode in it starts nothing, and "
+                   "the game's mode does not run either. Add Let the game's mode run to play the game's own mode "
+                   "instead.")
+    if not places_ and any("place_pass" in walk(s) for s in prog["scripts"]):
+        out.append("Let the game's mode run does nothing here. It only works in a mode with a When the game starts "
+                   "one of its modes script.")
+    return out
+
+
+def _ops(lst):
+    """Every statement's op in *lst*, inside Ifs too."""
+    out = []
+    for b in lst or []:
+        out.append((b or {}).get("op"))
+        out += _ops((b or {}).get("then")) + _ops((b or {}).get("else"))
+    return out
 
 
 def cfg_lines(program, port, files):

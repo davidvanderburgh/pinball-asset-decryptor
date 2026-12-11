@@ -38,7 +38,7 @@ def test_every_pb_title_offers_the_whole_palette(label):
     """Every PB port has the game's places every block needs, so each game gets the full catalogue."""
     cat = B.catalogue(PM.load_port(label))
     assert cat == {"hats": list(B.HATS), "ops": list(B.OPS), "values": list(B.VALUES), "conds": list(B.CONDS)}
-    assert len(B.HATS) == 12 and len(B.OPS) == 33
+    assert len(B.HATS) == 13 and len(B.OPS) == 34
 
 
 def test_a_game_without_a_place_is_not_offered_its_blocks():
@@ -84,7 +84,8 @@ def test_the_proof_program_checks_and_reaches_padmodes_cfg(label, tmp_path):
                 for v in J._values({k: x for k, x in b.items() if k not in ("then", "else")}):
                     used["values" if v.get("k") in B.VALUES else "conds"].add(v.get("k"))
             J._walk(s["do"], st, [])
-    assert used["hats"] == set(B.HATS) and used["ops"] == set(B.OPS)
+    # the game_mode hat and place_pass are PAD-2038's place proof's (proof_pbmodes_place.py)
+    assert used["hats"] == set(B.HATS) - {"game_mode"} and used["ops"] == set(B.OPS) - {"place_pass"}
     assert used["values"] == set(B.VALUES) and used["conds"] == set(B.CONDS)
     text = __import__("mkpbmodes").cfg_text(modes, port)
     bs = [ln for ln in text.splitlines() if ln.startswith("bs ")]

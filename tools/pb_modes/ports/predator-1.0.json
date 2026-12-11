@@ -24,6 +24,7 @@
   "leff_colors": "190be0",
   "leff_modes": "18fe20",
   "live_balls": "191e05",
+  "mb_start": "2a18a",
   "music_off": "82d51",
   "music_on": "82d70",
   "player_up": "1061bd",
@@ -34,6 +35,7 @@
   "sol_general": "3272a",
   "sol_stop": "329fa",
   "sound": "82ec4",
+  "tm_begin": "2a6c8",
   "tm_running": "2a7b1",
   "valid_playfield": "1061c0"
  },
@@ -2438,5 +2440,36 @@
    "d5980"
   ]
  },
+ "place_calls": [
+  "3d8b2",
+  "4f356",
+  "4f387",
+  "5a5fb",
+  "5b5ca",
+  "5c324",
+  "5ce5e",
+  "5d7e8",
+  "5e347",
+  "5eef2",
+  "64858",
+  "6524f",
+  "65c5b",
+  "66ed3",
+  "66eec",
+  "68de2",
+  "699a8"
+ ],
+ "place_modes": [
+  "camp_attack_mb",
+  "choppa_mb",
+  "fc_mb",
+  "hunter_mb",
+  "jb_mb",
+  "jungle_mania_mb",
+  "mc_mb",
+  "skillshot",
+  "super_skillshot",
+  "trophy_mb"
+ ],
  "keys_not_here": []
 }

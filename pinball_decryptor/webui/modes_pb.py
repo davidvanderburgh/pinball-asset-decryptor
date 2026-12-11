@@ -87,7 +87,8 @@ class PbModesMixin:
               "ports_dir": "tools/pb_modes/ports",
               "intro": "Custom modes that run inside a Pinball Brothers game. Its own switches start them, its own "
                        "scoring pays them, and its own sounds, lamps and coils go with them. A panel over the "
-                       "game's screen shows the mode. The game's own modes go on as they were.",
+                       "game's screen shows the mode. The game's own modes go on as they were, unless a mode "
+                       "starts in the place of one.",
               "build_head": "a small update with the mode runtime and these modes, installed after the stock one",
               "build_tip": "Writes the small update: it takes a second or two",
               "groups": [{"title": g, "keys": list(ks)} for g, ks in PM.form_groups(port) if ks],
@@ -113,7 +114,8 @@ class PbModesMixin:
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
                                                                            "coil_pulse", "coil_hold", "events",
-                                                                           "after", "sound_or_file", "sound_file",
+                                                                           "after", "in_place", "sound_or_file",
+                                                                           "sound_file",
                                                                            "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
             st["sounds"] = self._pb_sounds_state(port)

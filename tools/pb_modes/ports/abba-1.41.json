@@ -9,20 +9,32 @@
  "update_name": "pbap141.upd",
  "prog_size": 4830808,
  "prog_fnv": "2631807dbd0dc825",
- "text_id": "521817 a3607740eeb84686",
  "bps": 5,
+ "text_id": "521817 a3607740eeb84686",
  "addr": {
+  "ball_save_mode": "49bc20",
+  "ball_set": "4185e8",
   "ball_up": "4a3e2c",
   "in_bonus": "4a1985",
   "in_game": "4a1986",
   "in_tilt": "4a1984",
+  "lamp_colors": "4aa6c0",
   "lamp_modes": "4a9fe0",
   "lamp_set": "412a95",
+  "leff_colors": "4aada0",
+  "leff_modes": "4a9920",
+  "live_balls": "4ab919",
+  "music_off": "44160b",
+  "music_on": "44162a",
   "player_up": "4a3e2d",
+  "save_add": "415014",
   "score": "40714f",
   "scores": "4a1630",
   "sol": "413605",
+  "sol_general": "40a09b",
+  "sol_stop": "40a26c",
   "sound": "44175f",
+  "tm_running": "4044c0",
   "valid_playfield": "4a3e2e"
  },
  "points_scale": 1,
@@ -658,7 +670,11 @@
   "MAGNET": 20,
   "NOTES_DROP_RESET": 21
  },
- "coil_holds": [],
+ "coil_holds": [
+  "RIGHT_GATE",
+  "LEFT_GATE",
+  "MAGNET"
+ ],
  "sounds": [
   "ABBA_Chiquitita_30fps_MU_Loop",
   "ABBA_Chiquitita_FM_MU_Loop",
@@ -1987,33 +2003,47 @@
   "GOLD_VO_CALLOUT_WM_LIT_03": 679,
   "GOLD_VO_CALLOUT_WM_LIT_04": 680
  },
- "fonts": [],
+ "fonts": [
+  "BC.ttf",
+  "BoringSansBold.ttf",
+  "Danger.ttf",
+  "UbuntuMono-B.ttf",
+  "VCR_OSD_MONO_1.001.ttf",
+  "bonus.ttf"
+ ],
  "start_events": [
   "ball_start",
   "first_ball",
   "valid_playfield"
  ],
- "game_modes": [],
- "keys_not_here": [
-  "font_title",
-  "font_value",
-  "font_timer",
-  "start_after",
-  "lamp_color",
-  "lamp_blink",
-  "multiball",
-  "multiball_on",
-  "add_ball",
-  "ball_save",
-  "coil_hold",
-  "coil_hold_on",
-  "sound_channel",
-  "music",
-  "picture",
-  "picture_at",
-  "video",
-  "video_at",
-  "video_loop",
-  "inside"
- ]
+ "game_modes": [
+  "final_challenge_mb",
+  "helicopter_mb",
+  "stugan_mb",
+  "super_trooper_mb",
+  "voyage_mb"
+ ],
+ "game_mode_addr": {
+  "final_challenge_mb": [
+   "mb",
+   "456e20"
+  ],
+  "helicopter_mb": [
+   "mb",
+   "455cc0"
+  ],
+  "stugan_mb": [
+   "mb",
+   "455c00"
+  ],
+  "super_trooper_mb": [
+   "mb",
+   "455d60"
+  ],
+  "voyage_mb": [
+   "mb",
+   "456d80"
+  ]
+ },
+ "keys_not_here": []
 }

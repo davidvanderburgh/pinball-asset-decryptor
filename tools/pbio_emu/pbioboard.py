@@ -399,6 +399,8 @@ class Board:
                           "fired": _keyed(self.coil_fired),
                           "held": sorted(self.coil_held),
                           "configured": len(self.coil_config),
+                          # PAD-2034: each coil's last request [pull %, pull ms, hold %, hold ms]
+                          "config": _keyed(self.coil_config),
                           "last": self.coil_last[-5:]},
                 "gpio": sorted(self.gpio), "servos": _keyed(self.servos),
                 "tongue": round(self.tongue["pos"]) if self.tongue else None,

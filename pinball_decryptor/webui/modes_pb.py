@@ -106,8 +106,10 @@ class PbModesMixin:
             st["video_ok"], st["video_why"] = False, ""
             st["title_cfg"] = dict(PM.read_title(self._pb_label))
             st["folder"] = PM.title_dir(self._pb_label)
-            st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "lamps",
-                                                                           "coil_pulse", "events")}
+            st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
+                                                                           "coil_pulse", "coil_hold", "events",
+                                                                           "after", "sound_or_file", "sound_file",
+                                                                           "picture_file", "video_file")}
             st["check"] = self._pb_check_state()
             st["sounds"] = self._pb_sounds_state(port)
             st["build"] = self._pb_build_state()

@@ -9,20 +9,32 @@
  "update_name": "pbpp_predator_game_1_0.upd",
  "prog_size": 3905336,
  "prog_fnv": "75b33472f48bfab9",
- "text_id": "584701 6bef148a40c14547",
  "bps": 5,
+ "text_id": "584701 6bef148a40c14547",
  "addr": {
+  "ball_save_mode": "fe040",
+  "ball_set": "3fd89",
   "ball_up": "1061bc",
   "in_bonus": "104d85",
   "in_game": "104d86",
   "in_tilt": "104d84",
+  "lamp_colors": "1912c0",
   "lamp_modes": "190500",
   "lamp_set": "3b01f",
+  "leff_colors": "190be0",
+  "leff_modes": "18fe20",
+  "live_balls": "191e05",
+  "music_off": "82d51",
+  "music_on": "82d70",
   "player_up": "1061bd",
+  "save_add": "3d8df",
   "score": "2e8fe",
   "scores": "104b90",
   "sol": "3bc4c",
+  "sol_general": "3272a",
+  "sol_stop": "329fa",
   "sound": "82ec4",
+  "tm_running": "2a7b1",
   "valid_playfield": "1061c0"
  },
  "points_scale": 1,
@@ -926,7 +938,16 @@
   "MAGNET_LOCK": 38,
   "MAGNET_ORBIT": 39
  },
- "coil_holds": [],
+ "coil_holds": [
+  "INLANE_UP_POST",
+  "MINIGUN_LOADER_UP_POST",
+  "UNDER_RAMP_UP_POST",
+  "RAMP_DIVERTER",
+  "LEFT_ORBIT_UP_POST",
+  "HELICOPTER_UP_POST",
+  "MAGNET_LOCK",
+  "MAGNET_ORBIT"
+ ],
  "sounds": [
   "Anna_el_diablo_cazador",
   "Anna_hottest_years",
@@ -2349,33 +2370,73 @@
   "FB_VICTORY_BG_LOOP_MU_3033ms": 720,
   "FB_VICTORY_INTRO_MU": 721
  },
- "fonts": [],
+ "fonts": [
+  "Invisible Killer.ttf",
+  "PredatorMovie-zEyw.ttf",
+  "UbuntuMono-B.ttf",
+  "bonus.ttf",
+  "led.ttf",
+  "veteran typewriter.ttf",
+  "yautja.ttf"
+ ],
  "start_events": [
   "ball_start",
   "first_ball",
   "valid_playfield"
  ],
- "game_modes": [],
- "keys_not_here": [
-  "font_title",
-  "font_value",
-  "font_timer",
-  "start_after",
-  "lamp_color",
-  "lamp_blink",
-  "multiball",
-  "multiball_on",
-  "add_ball",
-  "ball_save",
-  "coil_hold",
-  "coil_hold_on",
-  "sound_channel",
-  "music",
-  "picture",
-  "picture_at",
-  "video",
-  "video_at",
-  "video_loop",
-  "inside"
- ]
+ "game_modes": [
+  "camp_attack_mb",
+  "choppa_mb",
+  "fc_mb",
+  "hunter_mb",
+  "jb_mb",
+  "jungle_mania_mb",
+  "mc_mb",
+  "skillshot",
+  "super_skillshot",
+  "trophy_mb"
+ ],
+ "game_mode_addr": {
+  "camp_attack_mb": [
+   "mb",
+   "d5900"
+  ],
+  "choppa_mb": [
+   "mb",
+   "d5880"
+  ],
+  "fc_mb": [
+   "mb",
+   "d5c40"
+  ],
+  "hunter_mb": [
+   "mb",
+   "d5940"
+  ],
+  "jb_mb": [
+   "mb",
+   "d58c0"
+  ],
+  "jungle_mania_mb": [
+   "mb",
+   "d59c0"
+  ],
+  "mc_mb": [
+   "mb",
+   "d5a00"
+  ],
+  "skillshot": [
+   "timed",
+   "f8260"
+  ],
+  "super_skillshot": [
+   "timed",
+   "f81c0"
+  ],
+  "trophy_mb": [
+   "mb",
+   "d5980"
+  ]
+ },
+ "keys_not_here": []
 }

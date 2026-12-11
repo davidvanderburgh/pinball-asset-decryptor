@@ -9,20 +9,32 @@
  "update_name": "pbap411.upd",
  "prog_size": 5617072,
  "prog_fnv": "f1f310e7e3fe0547",
- "text_id": "629001 5dd7848c4df86e45",
  "bps": 5,
+ "text_id": "629001 5dd7848c4df86e45",
  "addr": {
+  "ball_save_mode": "4b4ee0",
+  "ball_set": "4189ce",
   "ball_up": "4bddf6",
   "in_bonus": "4bba65",
   "in_game": "4bba66",
   "in_tilt": "4bba64",
+  "lamp_colors": "4c1b40",
   "lamp_modes": "4c14c0",
   "lamp_set": "412f59",
+  "leff_colors": "4c21c0",
+  "leff_modes": "4c0e60",
+  "live_balls": "4c2be1",
+  "music_off": "446165",
+  "music_on": "446184",
   "player_up": "4bddf7",
+  "save_add": "4151e1",
   "score": "406e26",
   "scores": "4bb950",
   "sol": "413931",
+  "sol_general": "40a67e",
+  "sol_stop": "40a8be",
   "sound": "4462b7",
+  "tm_running": "404469",
   "valid_playfield": "4bddf8"
  },
  "points_scale": 1,
@@ -696,7 +708,15 @@
   "SHAKER_MOTOR": 24,
   "BEACON_TOPPER": 25
  },
- "coil_holds": [],
+ "coil_holds": [
+  "RIGHT_MAGNET",
+  "RIGHT_POST",
+  "LEFT_POST",
+  "CENTRE_MAGNET",
+  "LOCK_POST",
+  "SHAKER_MOTOR",
+  "BEACON_TOPPER"
+ ],
  "sounds": [
   "BG_APC",
   "BG_AcidBurnLoop",
@@ -3315,33 +3335,61 @@
   "vsMystery_Award_1_7": 1308,
   "vsMystery_Award_1_8": 1309
  },
- "fonts": [],
+ "fonts": [
+  "BC.ttf",
+  "Danger.ttf",
+  "UbuntuMono-B.ttf",
+  "VCR_OSD_MONO_1.001.ttf",
+  "bonus.ttf"
+ ],
  "start_events": [
   "ball_start",
   "first_ball",
   "valid_playfield"
  ],
- "game_modes": [],
- "keys_not_here": [
-  "font_title",
-  "font_value",
-  "font_timer",
-  "start_after",
-  "lamp_color",
-  "lamp_blink",
-  "multiball",
-  "multiball_on",
-  "add_ball",
-  "ball_save",
-  "coil_hold",
-  "coil_hold_on",
-  "sound_channel",
-  "music",
-  "picture",
-  "picture_at",
-  "video",
-  "video_at",
-  "video_loop",
-  "inside"
- ]
+ "game_modes": [
+  "all_out_war",
+  "ambush",
+  "double_scoring",
+  "hypersleep_mb",
+  "newt",
+  "pops_super_eggs_orbit",
+  "sentry_mb",
+  "skill"
+ ],
+ "game_mode_addr": {
+  "all_out_war": [
+   "mb",
+   "45f800"
+  ],
+  "ambush": [
+   "mb",
+   "45f6a0"
+  ],
+  "double_scoring": [
+   "timed",
+   "45f540"
+  ],
+  "hypersleep_mb": [
+   "mb",
+   "45f600"
+  ],
+  "newt": [
+   "mb",
+   "45e780"
+  ],
+  "pops_super_eggs_orbit": [
+   "timed",
+   "45e060"
+  ],
+  "sentry_mb": [
+   "mb",
+   "45f780"
+  ],
+  "skill": [
+   "timed",
+   "4920a0"
+  ]
+ },
+ "keys_not_here": []
 }

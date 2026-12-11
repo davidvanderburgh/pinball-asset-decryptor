@@ -88,6 +88,7 @@ class Emulator:
         self.opto = set(int(n) for n in profile.get("optos", []))
         self.drivers = {}           # DL: config lines by driver hex
         self.pulses = []            # recent TL: actions
+        self.fired = {}             # each driver's last TL: (time, action, the DL: it fired with)
         self.leds = {}              # (board, index) -> (r, g, b)
         self.exp_sel = None         # EA: address
         self.status = {"net_id": False, "configured": False, "nodes": 0,
@@ -282,8 +283,10 @@ class Emulator:
             return
         if cmd == "TL":
             parts = arg.split(",")
-            self.pulses.append((round(time.monotonic() - self.t0, 3), arg))
+            self.pulses.append((round(time.monotonic() - self.t0, 3), arg,
+                                self.drivers.get(parts[0].upper(), self.drivers.get(parts[0], ""))))  # the DL: it fired with
             del self.pulses[:-200]
+            self.fired[parts[0].upper()] = self.pulses[-1]
             try:
                 drv, mode = int(parts[0], 16), parts[1] if len(parts) > 1 else ""
             except ValueError:
@@ -391,7 +394,9 @@ class Emulator:
                       "shooter": bool(self.shooter is not None
                                       and self.switches.get(self.shooter))},
             "drivers_configured": len(self.drivers),
+            "drivers": dict(self.drivers),  # PAD-2034: each driver's last DL: config (a held coil's hold power)
             "pulses": self.pulses[-20:],
+            "fired": dict(self.fired),
             "leds_lit": sum(1 for v in self.leds.values() if any(v)),
             "leds_known": len(self.leds),
             "status": self.status,

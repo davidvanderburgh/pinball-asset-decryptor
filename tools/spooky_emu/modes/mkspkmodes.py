@@ -176,11 +176,13 @@ REPEATABLE = dict(MJ.REPEATABLE, penalty=8)
 #: what each engine's runtime plays from a file of the mode's own: Unity's AudioClip loader and
 #: VideoPlayer on Linux (VP8 webm only), Godot 4.1 (PCM wav: it has no Ogg loader for a file;
 #: Theora ogv),
-#: SkeletonGame's pygame mixer and its ffmpeg movie layer (H.264 mp4)
+#: SkeletonGame's pygame mixer and its ffmpeg movie layer (H.264 mp4); Pinball Brothers' (PAD-2034): the game's own
+#: SDL2_mixer (Ogg, wav), SDL2_image and its GStreamer (H.264 mp4)
 MEDIA = {
     "unity": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("webm",)},
     "godot": {"sound_file": ("wav",), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("ogv",)},
     "proc": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("mp4",)},
+    "freewpc": {"sound_file": ("ogg", "wav"), "picture_file": ("png", "jpg", "jpeg"), "video_file": ("mp4",)},
 }
 MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video")
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
@@ -301,24 +303,8 @@ def _pb_not_here(k, t):
     if k == "video_mode":
         return ("video_mode is not on %s's custom modes: a video mode is made on its own and goes on the "
                 "same update" % t)
-    if k.startswith("font_"):
-        return "%s is not on %s: the mode's panel uses one of the game's own fonts" % (k, t)
-    if k == "start_after":
-        return ("start_after is not on %s: a mode cannot see the game's own modes start or end; start, "
-                "start_on, start_score or start_combo can start it" % t)
     if k in ("start_hold", "in_place_of"):
         return "%s is not on %s: a mode runs alongside the game's own modes" % (k, t)
-    if k in ("lamp_color", "lamp_blink"):
-        return "%s is not on %s: a mode flashes its lamps the game's own way, in their own colours" % (k, t)
-    if k in ("multiball", "multiball_on", "add_ball", "ball_save"):
-        return "%s is not on %s yet: a mode cannot serve or save balls there" % (k, t)
-    if k in ("coil_hold", "coil_hold_on"):
-        return "%s is not on %s: a mode can only pulse a coil (coil_start, coil_shot, coil_complete)" % (k, t)
-    if k in ("sound_channel", "music", "picture", "picture_at", "video", "video_at", "video_loop"):
-        return ("%s is not on %s: a mode plays the game's own sounds by name, with no files of its own"
-                % (k, t))
-    if k == "inside":
-        return "inside is not on %s: its modes run one at a time" % t
     if k == "penalty":
         return "penalty is not on %s: a mode can only add points" % t
     return "%s is not on %s yet" % (k, t)

@@ -6,10 +6,11 @@ The mode files are the JJP / Spooky ones (tools/jjp_emu/MODES.md), checked by Sp
 ``freewpc``. The runtime is the PB video-mode preload (tools/padvm/padvm_pbio.c with pbmodes.h): a mode folder
 becomes one plain-number file, ``padmodes.cfg``, beside it in the update's ``pad/vm``.
 
-  port <pinprog> <label> <title> <game> <version> [--ref <pinprog with symbols>] [--fast]
-        read the program's own tables (switch, lamp and coil names, its sounds by file name) and where its calls and
-        values are: from its symbols, or, for a stripped program (Alien 4.1.2), from the same code in a build that
-        kept them -> ports/<label>.json
+  port <pinprog> <label> <title> <game> <version> [<update name>] [--ref <pinprog with symbols>] [--fast]
+       [--vid <vidprog>]
+        read the program's own tables (switch, lamp and coil names, its sounds by file name, its own timed modes and
+        multiballs) and where its calls and values are: from its symbols, or, for a stripped program (Alien 4.1.2),
+        from the same code in a build that kept them; the fonts from its video program -> ports/<label>.json
   check <mode dir> <label>     what is wrong with a mode folder
   cfg <mode dir> <label> <out dir>   write <out dir>/padmodes.cfg
 """
@@ -17,6 +18,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import struct
 import sys
 
@@ -43,9 +45,7 @@ def ms():
 
 #: the keys the PB runtime does not run (pbmodes.h); the checker adds the Spike 2 rule keys, video_mode, penalty,
 #: in_place_of and start_hold itself
-KEYS_NOT_HERE = ["font_title", "font_value", "font_timer", "start_after", "lamp_color", "lamp_blink", "multiball",
-                 "multiball_on", "add_ball", "ball_save", "coil_hold", "coil_hold_on", "sound_channel", "music",
-                 "picture", "picture_at", "video", "video_at", "video_loop", "inside"]
+KEYS_NOT_HERE = []
 START_EVENTS = ["ball_start", "first_ball", "valid_playfield"]
 EV_BITS = {"ball_start": 1, "first_ball": 2, "valid_playfield": 4}
 #: what the runtime calls and reads (pbmodes.h's `addr` names -> the game's own symbols)
@@ -53,6 +53,11 @@ FUNCS = {"score": "score_long_unmultiplied", "sound": "sound_send", "sol": "sol_
          "lamp_set": "lamp_set_mode"}
 VARS = {"in_game": "in_game", "in_tilt": "in_tilt", "in_bonus": "in_bonus", "player_up": "player_up",
         "ball_up": "ball_up", "valid_playfield": "valid_playfield", "scores": "scores"}
+#: PAD-2034: the balls, ball save, coil holds, music and lamp colours (pbmodes.h's names -> the game's symbols)
+MORE = {"ball_set": "set_ball_count", "save_add": "ballsave_add_time", "tm_running": "timed_mode_running_p",
+        "ball_save_mode": "ball_save_mode", "live_balls": "live_balls", "sol_general": "pinio_sol_start_general",
+        "sol_stop": "pinio_sol_stop", "music_off": "music_disable", "music_on": "music_enable",
+        "lamp_colors": "lamp_color_data", "leff_modes": "leff_modes", "leff_colors": "leff_color_data"}
 
 
 class Refused(Exception):
@@ -369,6 +374,258 @@ def _beside(ref, tgt, name, anchor, anchor_va):
     return va
 
 
+# ---------------------------------------------------------------------------- PAD-2034: balls, coil holds, music
+# These are found the same way in every build, by what the call does (a build that kept its symbols checks the
+# finder: make_port refuses when the two disagree).
+def _outside_calls(ins, va, n):
+    """The functions *ins* (a function at *va*, *n* bytes) calls or jumps to."""
+    from capstone.x86 import X86_OP_IMM
+    return [i.operands[0].imm for i in ins if i.mnemonic in ("call", "jmp") and i.operands
+            and i.operands[0].type == X86_OP_IMM and not va <= i.operands[0].imm < va + n]
+
+
+def _arg1(i):
+    """The address an instruction puts in the first argument: mov edi, <imm>, or lea rdi, [rip + x]."""
+    from capstone.x86 import X86_OP_REG, X86_OP_IMM
+    if len(i.operands) == 2 and i.operands[0].type == X86_OP_REG and i.reg_name(i.operands[0].reg) in ("edi", "rdi"):
+        if i.mnemonic == "mov" and i.operands[1].type == X86_OP_IMM and i.operands[1].imm >= 0x1000:
+            return i.operands[1].imm
+        if i.mnemonic == "lea":
+            return _ref(i)
+    return None
+
+
+def _one(hits, what):
+    if len(hits) != 1:
+        raise Refused("%s: %d places in the program fit" % (what, len(hits)))
+    return next(iter(hits))
+
+
+def _ballsave(prog, in_tilt):
+    """ballsave_add_time: returns in a tilt (cmp byte [in_tilt], 0 first), then reads live_balls and hands the ball
+    save's timed mode to timed_mode_running_p, then to the call adding the time -> (ballsave_add_time,
+    ball_save_mode, live_balls, timed_mode_running_p)."""
+    hits = set()
+    for f in set(f for f, _ in _xrefs(prog)[1].get(in_tilt, [])):
+        n = _size(prog, f)
+        if n > 160:
+            continue
+        ins = _insns(prog, f, n)
+        if not any(i.mnemonic == "cmp" and _ref(i) == in_tilt for i in ins[:3]):
+            continue
+        loads = [(k, _arg1(i)) for k, i in enumerate(ins) if _arg1(i)]
+        if len(loads) < 2 or len(set(x for _, x in loads)) != 1:
+            continue
+        reads = [_ref(i) for i in ins if i.mnemonic == "movzx" and "byte ptr" in i.op_str and _ref(i)
+                 and _ref(i) != in_tilt]
+        after = _outside_calls(ins[loads[0][0]:], f, n)
+        if reads and after:
+            hits.add((f, loads[0][1], reads[0], after[0], tuple(_outside_calls(ins, f, n))))
+    # ballsave_start fits too: ballsave_add_time is the one calling it
+    callers = set(h for h in hits if any(o[0] in h[4] for o in hits if o is not h))
+    return _one(callers or hits, "ballsave_add_time")[:4]
+
+
+def _ball_set(prog, live):
+    """set_ball_count: the function logging "need to unlock %d more balls" (Queen, ABBA, Predator); else (Alien) the
+    one that tiny functions adding to live_balls hand on to (add_ball_count) and that reads live_balls first."""
+    if _string_vas(prog, "need to unlock %d more balls\n"):
+        return _by_log(prog, "need to unlock %d more balls\n", "set_ball_count")
+    hits = set()
+    for f in set(f for f, _ in _xrefs(prog)[1].get(live, [])):
+        n = _size(prog, f)
+        if n > 48:
+            continue
+        ins = _insns(prog, f, n)
+        out = _outside_calls(ins, f, n)
+        if len(out) != 1 or not any(i.mnemonic == "add" for i in ins):
+            continue
+        try:
+            first = _insns(prog, out[0], min(_size(prog, out[0]), 32))
+        except Refused:
+            continue
+        if any(_ref(i) == live for i in first[:4]):
+            hits.add(out[0])
+    return _one(hits, "set_ball_count")
+
+
+def _music_switch(prog):
+    """(music_disable, music_enable): the tiny pair that set and clear bit 1 of the music flags (or byte [x], 2 after
+    stopping the music; and byte [x], 0xfd before starting it again)."""
+    off, on = {}, {}
+    for f, n in _funcs(prog):
+        if n > 48:
+            continue
+        ins = _insns(prog, f, n)
+        calls = len(_outside_calls(ins, f, n))
+        for i in ins:
+            if i.op_str.startswith("byte ptr") and _ref(i):
+                if i.mnemonic == "or" and i.op_str.endswith(", 2") and calls == 2:
+                    off.setdefault(_ref(i), set()).add(f)
+                if i.mnemonic == "and" and i.op_str.endswith(", 0xfd") and calls == 1:
+                    on.setdefault(_ref(i), set()).add(f)
+    pairs = set((min(off[x]), min(on[x])) for x in off if x in on and len(off[x]) == 1 and len(on[x]) == 1)
+    return _one(pairs, "music_disable and music_enable")
+
+
+def _sol_general(prog):
+    """pinio_sol_start_general: what pinio_sol_start_duty hands on to. That is a tiny function giving its coil, power
+    and time on with no hold (ecx = r8d = 0) to one call. Predator has a second such pair (pinio_sol_temp_config, called
+    from one place only); pinio_sol_start_general is the one the game calls from many places."""
+    hits = set()
+    for c, cn in _funcs(prog):
+        if cn > 48:
+            continue
+        ins = _insns(prog, c, cn)
+        zero = set(i.op_str.split(",")[0] for i in ins if (i.mnemonic == "mov" and i.op_str.endswith(", 0"))
+                   or (i.mnemonic == "xor" and i.op_str.split(", ")[0] == i.op_str.split(", ")[-1]))
+        out = _outside_calls(ins, c, cn)
+        if {"ecx", "r8d"} <= zero and len(out) == 1:
+            hits.add(out[0])
+    calls = _xrefs(prog)[0]
+    used = {h: len(set(calls.get(h, []))) for h in hits}
+    hits = {h for h in hits if used[h] >= 3} or hits
+    return _one(hits, "pinio_sol_start_general")
+
+
+def _by_log(prog, text, what):
+    """The one function using the log line *text* (pinio_sol_stop's "pinio_sol_stop: Coil:%d")."""
+    hits = set()
+    for va in _string_vas(prog, text):
+        hits.update(f for f, _ in _xrefs(prog)[1].get(va, []))
+    return _one(hits, what)
+
+
+def _lamp_colors(prog, ref):
+    """lamp_color_data: the table lamp_color stores a lamp's colour in (mov dword [table + rdi*4], esi)."""
+    if "lamp_color_data" in prog.sym:
+        return prog.sym["lamp_color_data"][0]
+    lc = _by_shape(ref, prog, "lamp_color")
+    t = [x for x in (_ref(i) for i in _insns(prog, lc, _size(prog, lc))) if x]
+    if not t:
+        raise Refused("lamp_color writes no table")
+    return t[0]
+
+
+def _leff_tables(prog, lamp_modes, lamp_colors):
+    """leff_modes, leff_color_data: where a lamp one of the game's shows holds takes its mode and colour from. The
+    lamps' LED update reads both pairs, each by lamp (mov r32, [table + lamp*4]); the show's colour goes into the
+    register the lamp's own colour does, and the one table left is the show's modes."""
+    from capstone.x86 import X86_OP_MEM, X86_REG_RIP
+    xr = _xrefs(prog)[1]
+    found = []
+    for f in sorted(set(f for f, _ in xr.get(lamp_modes, [])) & set(f for f, _ in xr.get(lamp_colors, []))):
+        regs, loads = {}, []
+        for i in _insns(prog, f, _size(prog, f)):
+            ops = i.operands
+            if i.mnemonic == "lea" and ops[1].type == X86_OP_MEM and ops[1].mem.base == X86_REG_RIP:
+                regs[ops[0].reg] = _ref(i)
+            elif i.mnemonic == "mov" and len(ops) == 2 and ops[1].type == X86_OP_MEM and ops[1].mem.scale == 4:
+                m = ops[1].mem
+                t = m.disp & 0xFFFFFFFF if not m.base else regs.get(m.base) if not m.disp else None
+                if t:
+                    loads.append((ops[0].reg, t))
+        others = set(t for _, t in loads) - {lamp_modes, lamp_colors}
+        colour_regs = set(r for r, t in loads if t == lamp_colors)
+        colour = set(t for r, t in loads if t in others and r in colour_regs)
+        if len(others) == 2 and len(colour) == 1:
+            found.append(((others - colour).pop(), colour.pop()))
+    if len(found) != 1:
+        raise Refused("the lamps' LED update: %d candidates" % len(found))
+    return found[0]
+
+
+#: the game's own modes a mode may start after: FreeWPC's timed modes (struct timed_mode_ops) and multiballs
+#: (struct mb_mode_ops), by kind -> (bytes of the object in a build of that size, where its pointers are, where
+#: its numbers are)
+GAME_MODE_KINDS = {
+    "timed": {144: ((0, 8, 16, 24, 32, 40, 48, 56, 64, 72), ((80, 8), (96, 12), (112, 2), (128, 1)), (136,)),
+              152: ((0, 8, 16, 24, 32, 40, 48, 56, 64, 72), ((80, 8), (96, 16), (112, 2), (128, 1)), (136,))},
+    "mb": {56: ((0, 24), ((8, 12), (32, 12)), (48,)), 64: ((0, 24), ((8, 12), (32, 16)), (48,))},
+}
+
+
+def _mode_name(sym):
+    return re.sub(r"_mode$", "", sym)
+
+
+def _game_modes_syms(prog):
+    """{name: (kind, address)} of a build that kept its symbols: the objects the size of its ball save's timed mode,
+    and of its multiballs' (56 bytes; 64 where the timed ones are 152, Predator)."""
+    tsize = prog.sym["ball_save_mode"][1]
+    msize = 64 if tsize == 152 else 56
+    out = {}
+    for s, (va, n) in sorted(prog.sym.items()):
+        if s == "ball_save_mode" or not s.endswith(("_mode", "_mb")) or "leff" in s or s.startswith("lamplist"):
+            continue                    # Predator's lamplist_apply_leff_mode is a lamp effect's, not a game mode
+        kind = "timed" if n == tsize else "mb" if n == msize else None
+        if kind:
+            out[_mode_name(s)] = (kind, va)
+    return out
+
+
+def _game_mode_shape_ok(prog, va, kind, size):
+    """True when the object at *va* has code pointers where a mode's callbacks are and a data pointer to its timer
+    or state (a build that does not move its objects: not PIE)."""
+    ptrs, _nums, data = GAME_MODE_KINDS[kind][size]
+    lo, hi = prog.text_at, prog.text_at + len(prog.text)
+    code = [prog.q(va + o) for o in ptrs]
+    if not code[0] or not all(c == 0 or lo <= c < hi for c in code):
+        return False
+    return all(prog.q(va + o) >= 0x1000 and not lo <= prog.q(va + o) < hi for o in data)
+
+
+def _game_modes_by_ref(ref, prog):
+    """{name: (kind, address)} of a stripped build: every object the code uses that is laid out as one of the
+    reference's modes, each matched to the reference's mode whose numbers (show numbers, music, priority, task ids,
+    timers) it shares most."""
+    want = _game_modes_syms(ref)
+    tsize = ref.sym["ball_save_mode"][1]
+    sizes = {"timed": tsize, "mb": 64 if tsize == 152 else 56}
+
+    def nums(p, va, kind):
+        return [p.read(va + o, n) for o, n in GAME_MODE_KINDS[kind][sizes[kind]][1]]
+    cands = {"timed": [], "mb": []}
+    for x in sorted(_xrefs(prog)[1]):
+        if prog.off(x) is None or prog.text_at <= x < prog.text_at + len(prog.text):
+            continue
+        for kind in cands:
+            if _game_mode_shape_ok(prog, x, kind, sizes[kind]):
+                cands[kind].append(x)
+    out, taken = {}, set()
+    for name, (kind, rva) in sorted(want.items()):
+        rn = nums(ref, rva, kind)
+        scored = sorted(((sum(a == b for a, b in zip(rn, nums(prog, c, kind))), c) for c in cands[kind]
+                         if c not in taken), reverse=True)
+        if not scored or scored[0][0] < len(rn) - 1 or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+            continue                                    # not found for sure: left out, never guessed
+        out[name] = (kind, scored[0][1])
+        taken.add(scored[0][1])
+    return out
+
+
+#: coils a mode may hold on (coil_hold), by a whole word of their name: magnets, posts, diverters, gates, the shaker
+#: and the topper; never a flipper, sling, pop bumper, kicker, trough, eject or drop-target reset, which burn when held
+HOLD_COILS = re.compile(r"(^|_)(MAGNET|POST|DIVERTOR|DIVERTER|GATE|SHAKER_MOTOR|TOPPER)(_|$)")
+
+
+def _more(prog, ref, addr):
+    """PAD-2034: the places of the balls, ball save, coil holds, music and lamp colours (into *addr*); each found by
+    what it does, checked against the symbols where the build kept them."""
+    save, bsm, live, running = _ballsave(prog, addr["in_tilt"])
+    off, on = _music_switch(prog)
+    got = {"save_add": save, "ball_save_mode": bsm, "live_balls": live, "tm_running": running,
+           "ball_set": _ball_set(prog, live), "music_off": off, "music_on": on,
+           "sol_stop": _by_log(prog, "pinio_sol_stop: Coil:%d\n", "pinio_sol_stop"),
+           "sol_general": _sol_general(prog),
+           "lamp_colors": _lamp_colors(prog, ref)}
+    got["leff_modes"], got["leff_colors"] = _leff_tables(prog, addr["lamp_modes"], got["lamp_colors"])
+    for k, s in MORE.items():
+        if s in prog.sym and prog.sym[s][0] != got[k]:
+            raise Refused("%s: found at 0x%x, its symbol says 0x%x" % (s, got[k], prog.sym[s][0]))
+    addr.update(got)
+
+
 def _score_sigs():
     path = os.path.join(os.path.dirname(TOOLS), "pinball_decryptor", "plugins", "pb", "score_sigs.py")
     spec = importlib.util.spec_from_file_location("pad_pb_score_sigs", path)
@@ -425,7 +682,12 @@ def _table(names, lower=False):
     return out
 
 
-def make_port(data, label, title, game, version, ref=None, fast=False, update_name=None):
+def _vid_fonts(vid):
+    """The fonts the video program loads by name ("fonts/<file>.ttf", some with spaces in them)."""
+    return sorted(set(m.decode() for m in re.findall(rb"fonts/([^/\0\n\"]{1,60}?\.ttf)", vid or b"")))
+
+
+def make_port(data, label, title, game, version, ref=None, fast=False, update_name=None, vid=None):
     prog = Prog(data)
     have = prog.sym if "score_long_unmultiplied" in prog.sym else None
     r = Prog(ref) if ref is not None else None
@@ -476,7 +738,9 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
     sw = _table(_names(src, *tabs["names_of_switches"]), lower=True)
     lamps = _table(_names(src, *tabs["names_of_lamps"]))
     coils = _table(_names(src, *tabs["names_of_drives"]))
-    fonts = sorted(set(m.decode() for m in re.findall(rb"fonts/([A-Za-z0-9_\-]+\.ttf)", data)))
+    _more(prog, r, addr)
+    gm = _game_modes_syms(prog) if have else _game_modes_by_ref(r, prog)
+    fonts = _vid_fonts(vid) or sorted(set(m.decode() for m in re.findall(rb"fonts/([A-Za-z0-9_\-]+\.ttf)", data)))
     port = {
         "title": title, "game": game, "version": version, "engine": ENGINE, "proto": "fast" if fast else "io",
         "made_by": "read from the game program's own tables and symbols by tools/pb_modes/mkpbmodes.py (PAD-2032)"
@@ -491,9 +755,11 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
                        "the game's own award effects",
         "switches": [t for t, _ in sw], "switch_ids": dict(sw),
         "lamps": [t for t, _ in lamps], "lamp_ids": dict(lamps),
-        "coils": [t for t, _ in coils], "coil_ids": dict(coils), "coil_holds": [],
+        "coils": [t for t, _ in coils], "coil_ids": dict(coils),
+        "coil_holds": [t for t, _ in coils if HOLD_COILS.search(t)],
         "sounds": sorted(sounds), "sound_ids": sounds,
-        "fonts": fonts, "start_events": START_EVENTS, "game_modes": [],
+        "fonts": fonts, "start_events": START_EVENTS,
+        "game_modes": sorted(gm), "game_mode_addr": {n: [k, "%x" % va] for n, (k, va) in sorted(gm.items())},
         "keys_not_here": KEYS_NOT_HERE,
     }
     return port
@@ -547,6 +813,49 @@ def _whole(v, default):
     return int(v) if re.match(r"^-?\d+$", v) else default
 
 
+#: sound_channel -> pbmodes.h's: whose volume a mode's own sound file plays at (the game's fanfare, effects, speech
+#: or music)
+SOUND_CHANNELS = {"fanfare": 0, "fx": 1, "speech": 2, "music": 3}
+#: a mode's media files go into the update's pad/vm beside padmodes.cfg under this prefix
+MEDIA_PREFIX = "modes_"
+
+
+def media_kind(v):
+    """sound_file / picture_file / video_file for a file name of a mode's own, else None."""
+    ext = v.rsplit(".", 1)[1].lower() if "." in v and "/" not in v and "\\" not in v else ""
+    for kind, exts in ms().MEDIA[ENGINE].items():
+        if ext in exts:
+            return kind
+    return None
+
+
+def media_name(v):
+    return MEDIA_PREFIX + v
+
+
+def media_files(modes):
+    """[file name in the mode folder] of every sound, music, picture and video file the modes play."""
+    out = []
+    for m in modes:
+        for k in ms().MEDIA_KEYS:
+            v = (m.get(k) or "").strip()
+            if v and media_kind(v) and v not in out:
+                out.append(v)
+    return out
+
+
+def blink_mode(per_second):
+    """lamp_blink (flashes a second, 0 = lit solid) -> the game's own lamp mode (lamp_set_mode: 1 on, 2 slow,
+    3 medium, 4 fast, 5 faster)."""
+    return 1 if per_second <= 0 else 2 if per_second == 1 else 3 if per_second == 2 else 4 if per_second <= 5 else 5
+
+
+def lamp_rgb(h):
+    """rrggbb -> the game's own lamp colour (lamp_color_data: 0x00RRGGBB, each 0-15)."""
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return sum(((v * 15 + 127) // 255) << sh for v, sh in ((r, 16), (g, 8), (b, 0)))
+
+
 def cfg_text(modes, port, font=None):
     """padmodes.cfg (pbmodes.h reads it) for checked *modes*."""
     a = port["addr"]
@@ -556,14 +865,17 @@ def cfg_text(modes, port, font=None):
            *(["text %s" % port["text_id"]] if port.get("text_id") else []),
            "proto %s" % port.get("proto", "io"), "bps %d" % port["bps"]]
     out += ["addr %s %s" % (k, a[k]) for k in sorted(a)]
-    fonts = port.get("fonts") or []
-    f = font or ("AvenirBlack.ttf" if "AvenirBlack.ttf" in fonts else (fonts[0] if fonts else ""))
-    if f:
-        out.append("font fonts/%s" % f)
+    if font:
+        out.append("font fonts/%s" % font)
     snd = port.get("sound_ids") or {}
+    gm = port.get("game_mode_addr") or {}
+    index = {m.get("name"): k for k, m in enumerate(modes)}
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        parent = (m.get("inside") or "").strip()
+        if parent in index and parent != m.get("name"):
+            out.append("inside %d" % index[parent])
         start = _ids(m.get("start"), port["switch_ids"], True)
         if start:
             out.append("start %s" % " ".join(start))
@@ -573,6 +885,10 @@ def cfg_text(modes, port, font=None):
         ev = sum(EV_BITS.get(w, 0) for w in re.split(r"[ ,\t]+", m.get("start_on") or "") if w)
         if ev:
             out.append("start_on %d" % ev)
+        after = [w for w in re.split(r"[ ,\t]+", m.get("start_after") or "") if w]
+        for w in (sorted(gm) if "any" in after else after):
+            if w in gm:
+                out.append("after %s %s" % ("t" if gm[w][0] == "timed" else "m", gm[w][1]))
         if _whole(m.get("start_score"), 0) > 0:
             out.append("start_score %d" % _whole(m.get("start_score"), 0))
         combo = _ids(m.get("start_combo"), port["switch_ids"], True)
@@ -588,11 +904,56 @@ def cfg_text(modes, port, font=None):
         out.append("complete_points %d" % _whole(m.get("complete_points"), 0))
         for k, c in (("sound_start", "snd_start"), ("sound_shot", "snd_shot"), ("sound_complete", "snd_complete"),
                      ("sound_end", "snd_end")):
-            if m.get(k) in snd:
-                out.append("%s %d" % (c, snd[m[k]]))
+            v = (m.get(k) or "").strip()
+            if v in snd:
+                out.append("%s %d" % (c, snd[v]))
+            elif media_kind(v) == "sound_file":
+                out.append("%s_file %s" % (c, media_name(v)))
+        if (m.get("sound_channel") or "fanfare") != "fanfare":
+            out.append("sound_channel %d" % SOUND_CHANNELS.get(m["sound_channel"], 0))
+        for k in ("music", "picture", "video"):
+            v = (m.get(k) or "").strip()
+            if v:
+                out.append("%s %s" % (k, media_name(v)))
+        for k in ("picture_at", "video_at"):
+            w = [_whole(x, -1) for x in (m.get(k) or "").split()]
+            if len(w) == 4 and all(0 <= x <= 100 for x in w):
+                out.append("%s %s" % (k, " ".join(str(x) for x in w)))
+        if m.get("video") and (m.get("video_loop") or "yes") == "no":
+            out.append("video_loop 0")
+        for k in ("font_title", "font_value", "font_timer"):
+            if (m.get(k) or "").strip():
+                out.append("%s %s" % (k, m[k].strip()))
         lamps = _ids(m.get("lamps"), port["lamp_ids"], False)
         if lamps:
             out.append("lamps %s" % " ".join(lamps[:24]))
+            out.append("lamp_mode %d" % blink_mode(_whole(m.get("lamp_blink"), 4)))
+            rgb = (m.get("lamp_color") or "").strip().lstrip("#")
+            if re.match(r"^[0-9A-Fa-f]{6}$", rgb):
+                out.append("lamp_rgb %x" % lamp_rgb(rgb))
+        mb = (m.get("multiball") or "").split()
+        if mb:
+            out.append("multiball %d %d" % (_whole(mb[0], 2), _whole(mb[1], 10) if len(mb) > 1 else 10))
+            on = _ids(m.get("multiball_on"), port["switch_ids"], True)
+            if on:
+                out.append("multiball_on %s" % " ".join(on))
+        ab = (m.get("add_ball") or "").split()
+        if ab:
+            times = _whole(ab[-1], 0) if re.match(r"^\d+$", ab[-1]) else 1
+            sw = _ids(" ".join(ab[:-1] if re.match(r"^\d+$", ab[-1]) else ab), port["switch_ids"], True)
+            if sw:
+                out.append("add_ball %d %s" % (times, " ".join(sw)))
+        if _whole(m.get("ball_save"), 0) > 0:
+            out.append("ball_save %d" % _whole(m.get("ball_save"), 0))
+        hw = (m.get("coil_hold") or "").split()
+        hold = _ids(hw[0], {c: port["coil_ids"][c] for c in port.get("coil_holds") or ()}, False) if hw else []
+        if hold and len(hw) >= 2:
+            out.append("hold %s %d %d" % (hold[0], _whole(hw[1], 1000), _whole(hw[2], 8) if len(hw) > 2 else 8))
+            on = (m.get("coil_hold_on") or "shots").strip()
+            if on == "start":
+                out.append("hold_on 1")
+            elif on != "shots":
+                out.append("hold_on 2 %s" % " ".join(_ids(on, port["switch_ids"], True)))
         for k in ("coil_start", "coil_shot", "coil_complete"):
             c = _ids((m.get(k) or "").split()[0] if m.get(k) else "", port["coil_ids"], False)
             if c:
@@ -612,6 +973,8 @@ def build_cfg(mode_dir, port, out_dir):
     if problems:
         raise Refused("\n".join(problems))
     os.makedirs(out_dir, exist_ok=True)
+    for v in media_files(modes):
+        shutil.copyfile(os.path.join(mode_dir, v), os.path.join(out_dir, media_name(v)))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))
@@ -632,13 +995,19 @@ def main(argv=None):
                 with open(a[i + 1], "rb") as f:
                     ref = f.read()
                 del a[i:i + 2]
+            vid = None
+            if "--vid" in a:
+                i = a.index("--vid")
+                with open(a[i + 1], "rb") as f:
+                    vid = f.read()
+                del a[i:i + 2]
             fast = "--fast" in a
             a = [x for x in a if x != "--fast"]
             prog, label, title, game, version = a[:5]
             with open(prog, "rb") as f:
                 data = f.read()
             port = make_port(data, label, title, game, version, ref=ref, fast=fast,
-                             update_name=a[5] if len(a) > 5 else None)
+                             update_name=a[5] if len(a) > 5 else None, vid=vid)
             os.makedirs(PORTS, exist_ok=True)
             with open(os.path.join(PORTS, label + ".json"), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(port, f, indent=1)

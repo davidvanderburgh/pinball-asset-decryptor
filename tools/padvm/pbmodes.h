@@ -1,5 +1,5 @@
-/* pbmodes.h - custom rule modes inside a Pinball Brothers game (PAD-2032): the JJP / Spooky `.mode` files, run by
- * padvm_pbio.c's preload in both of the machine's programs. docs/plans/pb_custom_modes.md has the whole design.
+/* pbmodes.h - custom rule modes inside a Pinball Brothers game (PAD-2032, PAD-2034): the JJP / Spooky `.mode` files,
+ * run by padvm_pbio.c's preload in both of the machine's programs. docs/plans/pb_custom_modes.md has the whole design.
  *
  *   THE MODES. $PADVM_DIR/padmodes.cfg, written by the app (tools/pb_modes/mkpbmodes.py) from a mode folder and the
  *   title's port report: plain numbers - switch, lamp, coil and sound numbers, and where the game keeps the calls and
@@ -8,36 +8,67 @@
  *   IN PINPROG: THE RULES. Every switch change the board reports (the I/O boards' 0x54 0x31 <sw> <0|1> frame, or a
  *   FAST Neuron's -L:/L: line) goes into a small queue; every FreeWPC task sleeps through pth_nap, and there, between
  *   two of the game's own tasks, the queue is played through the modes. A mode is started by its start switches,
- *   events, score or combo, scores its shots through the game's own score_long_unmultiplied (BCD, no multipliers),
+ *   events, score, combo or the end of one of the game's own modes (start_after: its timed modes and multiballs, read
+ *   from their own objects), scores its shots through the game's own score_long_unmultiplied (BCD, no multipliers),
  *   plays the game's own sounds with sound_send, fires coils with sol_request_async (the call that does not sleep)
- *   and flashes lamps with lamp_set_mode(lamp, 4), giving each lamp its own mode back at the end. A mode ends on
- *   time, on completion, at the end of the ball (the bonus, a tilt, the next player or ball) and at game over.
- *   IN VIDPROG: THE PANEL. The running mode's title, points and seconds left are in a second shared file
- *   ($PADVM_DIR/padmodes.shared); each SDL_RenderPresent of the main screen draws them in a box with the game's own
- *   SDL2_ttf and one of its own fonts (fonts/<file>.ttf, beside vidprog).
+ *   and flashes lamps with lamp_set_mode, in a colour of its own (lamp_color_data), giving each lamp its own mode and
+ *   colour back at the end. PAD-2034: its balls come from the game's own set_ball_count (a multiball, add_ball) and
+ *   ballsave_add_time (ball_save, the multiball's save); a coil is held with pinio_sol_start_general's hold and let
+ *   go with pinio_sol_stop; its own sound files play on a mixer channel added past the game's (SDL2_mixer), its music
+ *   in the game's music's place (music_disable while it plays, music_enable after). A mode `inside` another runs
+ *   beside it and ends with it. A mode ends on time, on completion, with one ball left after its multiball, at the
+ *   end of the ball (the bonus, a tilt, the next player or ball) and at game over.
+ *   IN VIDPROG: THE SCREEN. The newest running mode's title, points and seconds left are in a second shared file
+ *   ($PADVM_DIR/padmodes.shared); each SDL_RenderPresent of the main screen draws every running mode's video (the
+ *   game's own GStreamer) and picture (SDL2_image), then the panel in a box with the game's own SDL2_ttf and one of
+ *   its own fonts (fonts/<file>.ttf, beside vidprog), or the mode's font_title / font_value / font_timer.
  */
 #define PM_MAX 24
 #define PM_SW 16
 #define PM_LAMPS 24
-#define PM_MAGIC 0x504d4431u             /* "PMD1" */
+#define PM_AFTER 16
+#define PM_GM 48
+#define PM_PATH 160
+#define PM_MAGIC 0x504d4432u             /* "PMD2" */
 
 typedef struct {
     char title[48];
+    int inside;                                                   /* the mode it runs inside, -1 none */
     int start[PM_SW], nstart, start_count, reset_ball, once;      /* once: 0 no, 1 a ball, 2 a game */
     int start_on;                                                 /* PM_EV_* bits */
     long start_score;
     int combo[PM_SW], ncombo, combo_ms;
+    int after[PM_AFTER], nafter;                                  /* PM.gm indexes: the game's modes it starts after */
     int shots[PM_SW], nshots;
     long points, complete_points;
     int seconds, complete;
     int snd[4];                                                   /* start, shot, complete, end: -1 none */
-    int lamps[PM_LAMPS], nlamps;
+    char snd_file[4][PM_PATH];                                    /* or a sound file of its own */
+    int snd_ch;                                                   /* 0 fanfare, 1 fx, 2 speech, 3 music */
+    char music[PM_PATH], picture[PM_PATH], video[PM_PATH];
+    int pic_at[4], vid_at[4], video_loop;                         /* x y w h, percent of the screen */
+    char font[3][PM_PATH];                                        /* title, value, timer: "" the panel's */
+    int lamps[PM_LAMPS], nlamps, lamp_mode, has_rgb;
+    uint32_t rgb;                                                 /* the game's 0x00RRGGBB, 0-15 each */
     int coil[3];                                                  /* start, shot, complete: -1 none */
+    int mb_balls, mb_save, mb_on[PM_SW], nmb_on;
+    int ab_times, ab[PM_SW], nab;
+    int ball_save;
+    int hold_coil, hold_ms, hold_power, hold_on, hold_sw[PM_SW], nhold_sw;  /* hold_on: 0 shots, 1 start, 2 switches */
     int panel;                                                    /* 0 middle, 1 bottom, 2 top, 3 none */
     uint32_t col[4];                                              /* title, value, timer, box: RRGGBBAA, 0 default */
     /* the state, per player up (1-4 -> 0-3) */
     int count[4], done_ball[4], done_game[4], score_seen[4], combo_pos[4];
     double combo_at[4];
+    /* while it runs */
+    int on, hits, clock, mb_phase, ab_used;                       /* mb_phase: 0 none, 1 waiting for multiball_on, 2 served */
+    long total;
+    unsigned order;
+    double t_end, mb_at, one_since, save_end, hold_end, save_t0;
+    int save_pre, save_ours;                                      /* the game's ball save before ours, and what we added */
+    int saved[PM_LAMPS];
+    uint32_t saved_rgb[PM_LAMPS], saved_leff[PM_LAMPS], saved_leff_rgb[PM_LAMPS];
+    void *chunk[4];
 } pm_mode_t;
 
 enum { PM_EV_BALL = 1, PM_EV_FIRST = 2, PM_EV_PLAYFIELD = 4 };
@@ -51,13 +82,20 @@ typedef struct {
     volatile int64_t value;
     char title[48];
     uint32_t col[4];
+    volatile int32_t mode;                 /* the mode the panel shows */
+    volatile uint32_t running;             /* a bit a running mode */
+    volatile uint32_t runs[PM_MAX];        /* each mode's starts: a new one starts its video again */
 } pm_shared_t;
 
+typedef struct { int kind; uintptr_t ops; int was; } pm_gm_t;     /* kind 't' timed mode, 'm' multiball */
+
 static struct {
-    int on, fast, bps;
+    int on, fast, bps, files;
     pm_mode_t m[PM_MAX];
     int n;
-    char font[200];
+    char font[200], dir[512];
+    pm_gm_t gm[PM_GM];
+    int ngm;
     /* the game's own, at this program's places */
     void (*score)(const uint8_t *);
     void (*sound)(unsigned);
@@ -65,14 +103,24 @@ static struct {
     void (*lamp_set)(unsigned, unsigned);
     volatile uint8_t *in_game, *in_tilt, *in_bonus, *player_up, *ball_up, *valid_playfield, *scores;
     volatile uint32_t *lamp_modes;
-    /* the running mode */
-    int run, hits, saved[PM_LAMPS];
-    long total;
-    double t_end, shown_until;
+    /* PAD-2034, each 0 when the cfg has no place for it (that key then does nothing, and says so) */
+    void (*ball_set)(unsigned);
+    void (*save_add)(unsigned);
+    unsigned char (*tm_running)(void *);
+    uint8_t *ball_save_mode;
+    volatile uint8_t *live_balls;
+    int (*sol_general)(unsigned, unsigned, unsigned, unsigned, unsigned);
+    int (*sol_stop)(unsigned);
+    void (*music_off)(void), (*music_on)(void);
+    volatile uint32_t *lamp_colors;
+    volatile uint32_t *leff_modes, *leff_colors;                  /* a lamp a show owns lights from these */
     /* the game as last seen */
     int last_in_game, last_tilt, last_bonus, last_up, last_ball, last_pf;
+    unsigned order;
+    int music_of, our_ch;                  /* the mode whose music plays (-1 the game's); our mixer channel */
+    double shown_until;
     pm_shared_t *sh;
-} PM = {.run = -1};
+} PM = {.music_of = -1, .our_ch = -1};
 
 static volatile uint16_t pm_q[512];
 static volatile unsigned pm_qh, pm_qt;
@@ -124,6 +172,23 @@ static void pm_shared_map(void)
     if (PM.sh->magic != PM_MAGIC || role == 1) { memset(PM.sh, 0, sizeof *PM.sh); PM.sh->magic = PM_MAGIC; }
 }
 
+/* a file of the mode's own: beside padmodes.cfg */
+static void pm_file(char *out, const char *v)
+{
+    snprintf(out, PM_PATH, "%s", v);
+}
+
+static void pm_path(char *out, size_t n, const char *name)
+{
+    snprintf(out, n, "%s/%s", PM.dir, name);
+}
+
+static void pm_box(int *at, const char *v)
+{
+    int b[4];
+    if (sscanf(v, "%d %d %d %d", &b[0], &b[1], &b[2], &b[3]) == 4) memcpy(at, b, sizeof b);
+}
+
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
 static void pm_init(void)
 {
@@ -134,12 +199,17 @@ static void pm_init(void)
     FILE *f = fopen(p, "r");
     if (!f) return;
     if (!C.dir[0]) snprintf(C.dir, sizeof C.dir, "%s", d);
+    snprintf(PM.dir, sizeof PM.dir, "%s", d);
     unsigned long size = 0;
     unsigned long long hash = 0, thash = 0;
     unsigned long tsize = 0;
-    unsigned long a[16] = {0};
+    unsigned long a[32] = {0};
+    /* the first 12 every mode needs; the rest (PAD-2034) only the keys that use them */
     static const char *names[] = {"score", "sound", "sol", "lamp_set", "in_game", "in_tilt", "in_bonus", "player_up",
-                                  "ball_up", "valid_playfield", "scores", "lamp_modes", NULL};
+                                  "ball_up", "valid_playfield", "scores", "lamp_modes",
+                                  "ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general",
+                                  "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors", NULL};
+    enum { PM_NEEDED = 12 };
     char ln[600];
     pm_mode_t *m = NULL;
     while (fgets(ln, sizeof ln, f)) {
@@ -163,11 +233,14 @@ static void pm_init(void)
             if (PM.n >= PM_MAX) { m = NULL; continue; }
             m = &PM.m[PM.n++];
             memset(m, 0, sizeof *m);
+            m->inside = -1;
             m->start_count = 1; m->combo_ms = 5000; m->points = 0; m->seconds = 20;
-            for (int i = 0; i < 4; i++) m->snd[i] = -1;
+            m->lamp_mode = 4; m->video_loop = 1; m->hold_coil = -1; m->hold_power = 8;
+            for (int i = 0; i < 4; i++) { m->snd[i] = -1; m->pic_at[i] = m->vid_at[i] = i < 2 ? 0 : 100; }
             for (int i = 0; i < 3; i++) m->coil[i] = -1;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
+        else if (!strcmp(k, "inside")) m->inside = atoi(v);
         else if (!strcmp(k, "start")) m->nstart = pm_list(v, m->start, PM_SW);
         else if (!strcmp(k, "start_count")) m->start_count = atoi(v) > 0 ? atoi(v) : 1;
         else if (!strcmp(k, "start_reset")) m->reset_ball = !strcmp(v, "ball");
@@ -176,6 +249,15 @@ static void pm_init(void)
         else if (!strcmp(k, "start_score")) m->start_score = atol(v);
         else if (!strcmp(k, "combo")) m->ncombo = pm_list(v, m->combo, PM_SW);
         else if (!strcmp(k, "combo_ms")) m->combo_ms = atoi(v);
+        else if (!strcmp(k, "after")) {
+            char kind = 0;
+            unsigned long x = 0;
+            if (sscanf(v, "%c %lx", &kind, &x) != 2 || (kind != 't' && kind != 'm') || m->nafter >= PM_AFTER) continue;
+            int g = 0;
+            while (g < PM.ngm && !(PM.gm[g].kind == kind && PM.gm[g].ops == x)) g++;
+            if (g == PM.ngm) { if (PM.ngm >= PM_GM) continue; PM.gm[PM.ngm].kind = kind; PM.gm[PM.ngm++].ops = x; }
+            m->after[m->nafter++] = g;
+        }
         else if (!strcmp(k, "shots")) m->nshots = pm_list(v, m->shots, PM_SW);
         else if (!strcmp(k, "points")) m->points = atol(v);
         else if (!strcmp(k, "seconds")) m->seconds = atoi(v);
@@ -185,7 +267,37 @@ static void pm_init(void)
         else if (!strcmp(k, "snd_shot")) m->snd[PM_SND_SHOT] = atoi(v);
         else if (!strcmp(k, "snd_complete")) m->snd[PM_SND_COMPLETE] = atoi(v);
         else if (!strcmp(k, "snd_end")) m->snd[PM_SND_END] = atoi(v);
+        else if (!strcmp(k, "snd_start_file")) { pm_file(m->snd_file[PM_SND_START], v); PM.files = 1; }
+        else if (!strcmp(k, "snd_shot_file")) { pm_file(m->snd_file[PM_SND_SHOT], v); PM.files = 1; }
+        else if (!strcmp(k, "snd_complete_file")) { pm_file(m->snd_file[PM_SND_COMPLETE], v); PM.files = 1; }
+        else if (!strcmp(k, "snd_end_file")) { pm_file(m->snd_file[PM_SND_END], v); PM.files = 1; }
+        else if (!strcmp(k, "sound_channel")) m->snd_ch = atoi(v);
+        else if (!strcmp(k, "music")) pm_file(m->music, v);
+        else if (!strcmp(k, "picture")) pm_file(m->picture, v);
+        else if (!strcmp(k, "video")) pm_file(m->video, v);
+        else if (!strcmp(k, "picture_at")) pm_box(m->pic_at, v);
+        else if (!strcmp(k, "video_at")) pm_box(m->vid_at, v);
+        else if (!strcmp(k, "video_loop")) m->video_loop = atoi(v);
+        else if (!strcmp(k, "font_title")) pm_file(m->font[0], v);
+        else if (!strcmp(k, "font_value")) pm_file(m->font[1], v);
+        else if (!strcmp(k, "font_timer")) pm_file(m->font[2], v);
         else if (!strcmp(k, "lamps")) m->nlamps = pm_list(v, m->lamps, PM_LAMPS);
+        else if (!strcmp(k, "lamp_mode")) m->lamp_mode = atoi(v);
+        else if (!strcmp(k, "lamp_rgb")) { m->rgb = pm_hex(v); m->has_rgb = 1; }
+        else if (!strcmp(k, "multiball")) sscanf(v, "%d %d", &m->mb_balls, &m->mb_save);
+        else if (!strcmp(k, "multiball_on")) m->nmb_on = pm_list(v, m->mb_on, PM_SW);
+        else if (!strcmp(k, "add_ball")) {
+            int w[PM_SW + 1];
+            int n = pm_list(v, w, PM_SW + 1);
+            if (n >= 2) { m->ab_times = w[0]; m->nab = n - 1; memcpy(m->ab, w + 1, sizeof(int) * (n - 1)); }
+        }
+        else if (!strcmp(k, "ball_save")) m->ball_save = atoi(v);
+        else if (!strcmp(k, "hold")) sscanf(v, "%d %d %d", &m->hold_coil, &m->hold_ms, &m->hold_power);
+        else if (!strcmp(k, "hold_on")) {
+            int w[PM_SW + 1];
+            int n = pm_list(v, w, PM_SW + 1);
+            if (n >= 1) { m->hold_on = w[0]; m->nhold_sw = n - 1; memcpy(m->hold_sw, w + 1, sizeof(int) * (n - 1)); }
+        }
         else if (!strcmp(k, "coil_start")) m->coil[0] = atoi(v);
         else if (!strcmp(k, "coil_shot")) m->coil[1] = atoi(v);
         else if (!strcmp(k, "coil_complete")) m->coil[2] = atoi(v);
@@ -197,6 +309,12 @@ static void pm_init(void)
     }
     fclose(f);
     if (!PM.n) { say("modes: %s has no modes", p); return; }
+    for (int i = 0; i < PM.n; i++) {                              /* a mode inside itself, or one not there: none */
+        int in = PM.m[i].inside;
+        if (in < 0 || in >= PM.n || in == i) PM.m[i].inside = -1;
+        for (int k = 0, j = PM.m[i].inside; j >= 0; j = PM.m[j].inside)
+            if (++k > PM.n) { PM.m[i].inside = -1; break; }        /* a ring of modes inside each other */
+    }
     if (role == 2) { pm_shared_map(); PM.on = PM.sh != NULL; return; }
     /* pinprog: this program, and no other, is the one the places were read from */
     uint8_t *b = NULL;
@@ -242,24 +360,40 @@ static void pm_init(void)
             "no modes", n, h, size, hash);
         return;
     }
-    for (int i = 0; names[i]; i++)
+    for (int i = 0; i < PM_NEEDED; i++)
         if (!a[i]) { say("modes: the file has no place for %s: no modes", names[i]); return; }
     if (PM.bps < 4 || PM.bps > 8) { say("modes: bps %d: no modes", PM.bps); return; }
-    PM.score = (void (*)(const uint8_t *))(a[0] + bias);
-    PM.sound = (void (*)(unsigned))(a[1] + bias);
-    PM.sol = (void (*)(unsigned))(a[2] + bias);
-    PM.lamp_set = (void (*)(unsigned, unsigned))(a[3] + bias);
-    PM.in_game = (volatile uint8_t *)(a[4] + bias);
-    PM.in_tilt = (volatile uint8_t *)(a[5] + bias);
-    PM.in_bonus = (volatile uint8_t *)(a[6] + bias);
-    PM.player_up = (volatile uint8_t *)(a[7] + bias);
-    PM.ball_up = (volatile uint8_t *)(a[8] + bias);
-    PM.valid_playfield = (volatile uint8_t *)(a[9] + bias);
-    PM.scores = (volatile uint8_t *)(a[10] + bias);
-    PM.lamp_modes = (volatile uint32_t *)(a[11] + bias);
+#define AT(i) (a[i] ? a[i] + bias : 0)
+    PM.score = (void (*)(const uint8_t *))AT(0);
+    PM.sound = (void (*)(unsigned))AT(1);
+    PM.sol = (void (*)(unsigned))AT(2);
+    PM.lamp_set = (void (*)(unsigned, unsigned))AT(3);
+    PM.in_game = (volatile uint8_t *)AT(4);
+    PM.in_tilt = (volatile uint8_t *)AT(5);
+    PM.in_bonus = (volatile uint8_t *)AT(6);
+    PM.player_up = (volatile uint8_t *)AT(7);
+    PM.ball_up = (volatile uint8_t *)AT(8);
+    PM.valid_playfield = (volatile uint8_t *)AT(9);
+    PM.scores = (volatile uint8_t *)AT(10);
+    PM.lamp_modes = (volatile uint32_t *)AT(11);
+    PM.ball_set = (void (*)(unsigned))AT(12);
+    PM.save_add = (void (*)(unsigned))AT(13);
+    PM.tm_running = (unsigned char (*)(void *))AT(14);
+    PM.ball_save_mode = (uint8_t *)AT(15);
+    PM.live_balls = (volatile uint8_t *)AT(16);
+    PM.sol_general = (int (*)(unsigned, unsigned, unsigned, unsigned, unsigned))AT(17);
+    PM.sol_stop = (int (*)(unsigned))AT(18);
+    PM.music_off = (void (*)(void))AT(19);
+    PM.music_on = (void (*)(void))AT(20);
+    PM.lamp_colors = (volatile uint32_t *)AT(21);
+    PM.leff_modes = (volatile uint32_t *)AT(22);
+    PM.leff_colors = (volatile uint32_t *)AT(23);
+#undef AT
+    for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
     pm_shared_map();
     PM.on = 1;
-    say("modes: %d mode%s for this game (%s board)", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O");
+    say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
+        PM.ball_set ? "" : "; an older cfg: no balls, ball save, holds, music or lamp colours");
 }
 
 /* ------------------------------------------------------------------------------------------ pinprog: the rules */
@@ -285,11 +419,103 @@ static void pm_pay(long pts)
     say("modes: scored %ld: player %d %ld -> %ld", pts, up, before, up >= 1 && up <= 4 ? pm_player_score(up) : -1);
 }
 
-static void pm_sound(int code)
+/* the game's own SDL2_mixer, for a mode's own sound files and music */
+static struct {
+    int ok;
+    void *(*LoadMUS)(const char *);
+    int (*PlayMusic)(void *, int);
+    int (*HaltMusic)(void);
+    void (*FreeMusic)(void *);
+    int (*VolumeMusic)(int);
+    void *(*RWFromFile)(const char *, const char *);
+    void *(*LoadWAV_RW)(void *, int);
+    int (*PlayChannelTimed)(int, void *, int, int);
+    int (*Volume)(int, int);
+    const char *(*GetError)(void);
+} mx;
+static int (*pm_real_alloc)(int);
+static void *pm_mus;
+
+static int pm_mix(void)
 {
-    if (code < 0) return;
-    PM.sound((unsigned)code);
-    say("modes: sound %d", code);
+    if (mx.ok) return mx.ok > 0;
+#define X(f, n) if (!(*(void **)&mx.f = dlsym(RTLD_DEFAULT, n))) { say("modes: no sound files or music (no %s)", n); mx.ok = -1; return 0; }
+    X(LoadMUS, "Mix_LoadMUS") X(PlayMusic, "Mix_PlayMusic") X(HaltMusic, "Mix_HaltMusic") X(FreeMusic, "Mix_FreeMusic")
+    X(VolumeMusic, "Mix_VolumeMusic") X(RWFromFile, "SDL_RWFromFile") X(LoadWAV_RW, "Mix_LoadWAV_RW")
+    X(PlayChannelTimed, "Mix_PlayChannelTimed") X(Volume, "Mix_Volume") X(GetError, "SDL_GetError")
+#undef X
+    if (!pm_real_alloc) *(void **)&pm_real_alloc = dlsym(RTLD_NEXT, "Mix_AllocateChannels");
+    mx.ok = pm_real_alloc ? 1 : -1;
+    return mx.ok > 0;
+}
+
+/* our channel: one past the game's (Mix_AllocateChannels below keeps it there when the game sets its own count) */
+static int pm_channel(void)
+{
+    if (PM.our_ch < 0 && pm_real_alloc) {
+        int n = pm_real_alloc(-1);
+        if (pm_real_alloc(n + 1) > n) PM.our_ch = n;
+        say("modes: the modes' sound files play on mixer channel %d, past the game's %d", PM.our_ch, n);
+    }
+    return PM.our_ch;
+}
+
+HOOK int Mix_AllocateChannels(int n)
+{
+    if (!pm_real_alloc) *(void **)&pm_real_alloc = dlsym(RTLD_NEXT, "Mix_AllocateChannels");
+    if (!pm_real_alloc) return 0;
+    if (role != 1 || !PM.files) return pm_real_alloc(n);
+    if (n < 0) {                                                  /* the game asks how many: its own */
+        int k = pm_real_alloc(-1);
+        return PM.our_ch >= 0 && k > PM.our_ch ? PM.our_ch : k;
+    }
+    int k = pm_real_alloc(n + 1);
+    PM.our_ch = k > n ? n : -1;
+    return k > n ? n : k;
+}
+
+static void (*pm_game_finished)(int);
+static void pm_finished(int ch)
+{
+    if (PM.our_ch >= 0 && ch == PM.our_ch) return;               /* ours: never the game's business */
+    if (pm_game_finished) pm_game_finished(ch);
+}
+
+HOOK void Mix_ChannelFinished(void (*cb)(int))
+{
+    static void (*next)(void (*)(int));
+    if (!next) *(void **)&next = dlsym(RTLD_NEXT, "Mix_ChannelFinished");
+    if (!next) return;
+    if (role != 1 || !PM.files) { next(cb); return; }
+    pm_game_finished = cb;
+    next(cb ? pm_finished : NULL);
+}
+
+static void pm_sound_file(pm_mode_t *m, int which)
+{
+    if (!pm_mix()) return;
+    int ch = pm_channel();
+    if (ch < 0) { say("modes: no mixer channel for %s", m->snd_file[which]); return; }
+    if (!m->chunk[which]) {
+        char p[700];
+        pm_path(p, sizeof p, m->snd_file[which]);
+        void *rw = mx.RWFromFile(p, "rb");
+        m->chunk[which] = rw ? mx.LoadWAV_RW(rw, 1) : NULL;
+        if (!m->chunk[which]) { say("modes: cannot load %s (%s)", p, mx.GetError()); return; }
+    }
+    /* at the volume of the game's channel it is like: speech 1, effects and fanfares 2, or the music */
+    int vol = m->snd_ch == 3 ? mx.VolumeMusic(-1) : mx.Volume(m->snd_ch == 2 ? 1 : 2, -1);
+    mx.Volume(ch, vol);
+    int got = mx.PlayChannelTimed(ch, m->chunk[which], 0, -1);
+    say("modes: sound file %s playing on channel %d (asked %d), volume %d", m->snd_file[which], got, ch, vol);
+}
+
+static void pm_snd(pm_mode_t *m, int which)
+{
+    if (m->snd[which] >= 0) {
+        PM.sound((unsigned)m->snd[which]);
+        say("modes: sound %d", m->snd[which]);
+    } else if (m->snd_file[which][0]) pm_sound_file(m, which);
 }
 
 static void pm_coil(int sol)
@@ -299,53 +525,229 @@ static void pm_coil(int sol)
     say("modes: coil %d", sol);
 }
 
-static void pm_panel(void)
+/* music of the mode's own, looped, in the game's music's place */
+static void pm_music_play(int i)
 {
-    if (!PM.sh) return;
-    pm_mode_t *m = &PM.m[PM.run];
+    pm_mode_t *m = &PM.m[i];
+    if (!PM.music_off || !PM.music_on) { say("modes: no music (the cfg has no place for the game's music switch)"); return; }
+    if (!pm_mix()) return;
+    char p[700];
+    pm_path(p, sizeof p, m->music);
+    void *mus = mx.LoadMUS(p);
+    if (!mus) { say("modes: cannot load the music %s (%s)", p, mx.GetError()); return; }
+    if (PM.music_of < 0) PM.music_off();                          /* the game's own music stops, and stays stopped */
+    mx.HaltMusic();                                               /* a fade the game began would hold ours back */
+    if (pm_mus) mx.FreeMusic(pm_mus);
+    pm_mus = mus;
+    int rc = mx.PlayMusic(mus, -1);
+    PM.music_of = i;
+    say("modes: music %s %s", m->music, rc == 0 ? "playing, looped" : mx.GetError());
+}
+
+/* the newest running mode with music of its own plays it, else the game's own music comes back */
+static void pm_music_next(void)
+{
+    int best = -1;
+    for (int j = 0; j < PM.n; j++)
+        if (PM.m[j].on && PM.m[j].music[0] && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
+    if (best >= 0) { pm_music_play(best); return; }
+    if (PM.music_of < 0) return;
+    mx.HaltMusic();
+    if (pm_mus) { mx.FreeMusic(pm_mus); pm_mus = NULL; }
+    PM.music_of = -1;
+    PM.music_on();
+    say("modes: the game's own music back");
+}
+
+static void pm_hold(int i)
+{
+    pm_mode_t *m = &PM.m[i];
+    if (m->hold_coil < 0) return;
+    if (!PM.sol_general) { say("modes: no coil hold (the cfg has no place for it)"); return; }
+    int ms = m->hold_ms < 100 ? 100 : m->hold_ms > 5000 ? 5000 : m->hold_ms;
+    int duty = m->hold_power * 100 / 32;                           /* power of 32 -> the game's per cent */
+    if (duty < 3) duty = 3;
+    if (duty > 50) duty = 50;
+    /* a short pull as the game's own magnets and posts start (60 % for 40 ms), then the hold; the game lowers a long
+       hold's duty itself */
+    PM.sol_general((unsigned)m->hold_coil, duty > 60 ? (unsigned)duty : 60, 40, (unsigned)duty, (unsigned)(ms - 40));
+    m->hold_end = now_s() + ms / 1000.0;
+    say("modes: coil %d held %d ms at %d %%", m->hold_coil, ms, duty);
+}
+
+static int pm_newest(void)
+{
+    int best = -1;
+    for (int j = 0; j < PM.n; j++)
+        if (PM.m[j].on && (best < 0 || PM.m[j].order > PM.m[best].order)) best = j;
+    return best;
+}
+
+static uint32_t pm_running(void)
+{
+    uint32_t r = 0;
+    for (int j = 0; j < PM.n; j++) if (PM.m[j].on) r |= 1u << j;
+    return r;
+}
+
+static void pm_panel(int i)
+{
+    if (!PM.sh || i < 0) return;
+    pm_mode_t *m = &PM.m[i];
     snprintf(PM.sh->title, sizeof PM.sh->title, "%s", m->title);
     memcpy(PM.sh->col, m->col, sizeof m->col);
     PM.sh->panel = m->panel;
-    PM.sh->value = PM.total;
-    PM.sh->secs = m->seconds > 0 ? (int)(PM.t_end - now_s() + 0.999) : -1;
-    if (PM.sh->secs < 0 && m->seconds > 0) PM.sh->secs = 0;
+    PM.sh->value = m->total;
+    PM.sh->secs = m->clock ? (int)(m->t_end - now_s() + 0.999) : -1;
+    if (PM.sh->secs < 0 && m->clock) PM.sh->secs = 0;
+    PM.sh->mode = i;
+    PM.sh->running = pm_running();
     PM.sh->on = 1;
     PM.sh->seq++;
+}
+
+/* A lamp one of the game's shows (leffs) holds lights from the show's mode and colour, not the lamp's own: the
+ * mode's lamp goes there too while it runs, so it shows whoever holds it (the show's are put back at its end). */
+static void pm_lamp_over_show(const pm_mode_t *m, int l)
+{
+    if (!PM.leff_modes || !PM.leff_colors) return;
+    PM.leff_modes[l] = (uint32_t)m->lamp_mode;
+    PM.leff_colors[l] = m->has_rgb ? m->rgb : (PM.lamp_colors ? PM.lamp_colors[l] : PM.leff_colors[l]);
+}
+
+/* The game's ball save timer (its timed mode's seconds), or NULL when it is not running. */
+static uint8_t *pm_save_timer(void)
+{
+    if (!PM.tm_running || !PM.ball_save_mode || !PM.tm_running(PM.ball_save_mode)) return NULL;
+    return *(uint8_t **)(PM.ball_save_mode + 0x88);
+}
+
+static void pm_save_add(pm_mode_t *m, int secs)
+{
+    if (!PM.save_add) return;
+    if (!m->save_ours) {
+        uint8_t *t = pm_save_timer();
+        m->save_pre = t ? *t : 0;
+        m->save_t0 = now_s();
+    }
+    m->save_ours += secs;
+    PM.save_add((unsigned)secs);
+    if (now_s() + secs > m->save_end) m->save_end = now_s() + secs;
+}
+
+static void pm_serve(int i)
+{
+    pm_mode_t *m = &PM.m[i];
+    if (!PM.ball_set || !PM.live_balls) { say("modes: no multiball (the cfg has no place for the game's balls)"); m->mb_phase = 0; return; }
+    int live = *PM.live_balls;
+    if (live < m->mb_balls) PM.ball_set((unsigned)m->mb_balls);
+    if (m->mb_save > 0) pm_save_add(m, m->mb_save);
+    m->mb_phase = 2;
+    m->mb_at = now_s();
+    m->one_since = 0;
+    if (m->nmb_on) m->clock = 0;                                   /* the time was to hit it: the balls are out */
+    say("modes: %s multiball: %d balls in play, %d asked for, ball save %d s", m->title, live, m->mb_balls, m->mb_save);
 }
 
 static void pm_start(int i, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
     int up = *PM.player_up;
-    PM.run = i; PM.hits = 0; PM.total = 0;
-    PM.t_end = now_s() + m->seconds;
+    double now = now_s();
+    m->on = 1; m->hits = 0; m->total = 0; m->ab_used = 0; m->mb_phase = 0;
+    m->order = ++PM.order;
+    m->t_end = now + m->seconds;
+    m->clock = m->seconds > 0;
+    m->save_end = m->hold_end = 0;
+    m->save_ours = 0;
     if (up >= 1 && up <= 4) { m->done_ball[up - 1] = 1; m->done_game[up - 1] = 1; }
-    say("modes: %s started (%s)", m->title, why);
-    pm_sound(m->snd[PM_SND_START]);
+    say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
+    pm_snd(m, PM_SND_START);
     pm_coil(m->coil[0]);
     for (int k = 0; k < m->nlamps; k++) {
-        PM.saved[k] = (int)PM.lamp_modes[m->lamps[k]];
-        PM.lamp_set((unsigned)m->lamps[k], 4);
+
+        m->saved[k] = (int)PM.lamp_modes[m->lamps[k]];
+        if (PM.lamp_colors) m->saved_rgb[k] = PM.lamp_colors[m->lamps[k]];
+        if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[m->lamps[k]] = m->rgb;
+        PM.lamp_set((unsigned)m->lamps[k], (unsigned)m->lamp_mode);
+        if (PM.leff_modes && PM.leff_colors) {
+            m->saved_leff[k] = PM.leff_modes[m->lamps[k]];
+            m->saved_leff_rgb[k] = PM.leff_colors[m->lamps[k]];
+        }
+        pm_lamp_over_show(m, m->lamps[k]);
     }
-    pm_panel();
+    if (m->music[0]) pm_music_play(i);
+    if (m->ball_save > 0) {
+        if (PM.save_add) {
+            pm_save_add(m, m->ball_save);
+            say("modes: ball save %d s", m->ball_save);
+        } else say("modes: no ball save (the cfg has no place for it)");
+    }
+    if (m->mb_balls >= 2) {
+        if (m->nmb_on) m->mb_phase = 1;
+        else pm_serve(i);
+    }
+    if (m->hold_on == 1) pm_hold(i);
+    if (PM.sh) PM.sh->runs[i]++;
+    pm_panel(i);
 }
 
-static void pm_end(int result, const char *why)
+static void pm_end(int i, int result, const char *why)
 {
-    if (PM.run < 0) return;
-    pm_mode_t *m = &PM.m[PM.run];
-    for (int k = 0; k < m->nlamps; k++) PM.lamp_set((unsigned)m->lamps[k], (unsigned)PM.saved[k]);
-    if (result == 2) pm_sound(m->snd[PM_SND_END]);
-    say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, PM.hits, PM.hits == 1 ? "" : "s", PM.total);
-    if (PM.sh) {
-        PM.sh->result = result;
-        PM.sh->value = PM.total;
-        PM.sh->secs = -1;
-        PM.sh->on = result == 3 ? 0 : 2;
-        PM.sh->seq++;
+    pm_mode_t *m = &PM.m[i];
+    if (!m->on) return;
+    for (int j = 0; j < PM.n; j++)                                /* the modes inside it end first */
+        if (PM.m[j].on && PM.m[j].inside == i) pm_end(j, 3, "the mode it runs inside ended");
+    m->on = 0;
+    double now = now_s();
+    for (int k = 0; k < m->nlamps; k++) {
+        if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[m->lamps[k]] = m->saved_rgb[k];
+        PM.lamp_set((unsigned)m->lamps[k], (unsigned)m->saved[k]);
+        if (PM.leff_modes && PM.leff_colors) {
+            PM.leff_modes[m->lamps[k]] = m->saved_leff[k];
+            PM.leff_colors[m->lamps[k]] = m->saved_leff_rgb[k];
+        }
     }
-    PM.shown_until = now_s() + 2.5;
-    PM.run = -1;
+    if (m->hold_coil >= 0 && now < m->hold_end && PM.sol_stop) {
+        PM.sol_stop((unsigned)m->hold_coil);
+        say("modes: coil %d let go", m->hold_coil);
+    }
+    /* our ball save ends with us, unless the game raised it past ours (its own runs on) */
+    /* our ball save ends with us: the game's timer goes back to what it had of its own (its timer stands still at
+     * times, so it is not counted against the clock), unless the game raised it past all of that */
+    if (m->save_ours && PM.tm_running && PM.ball_save_mode) {
+        uint8_t *t = pm_save_timer();
+        int own = m->save_pre - (int)(now - m->save_t0);
+        if (own < 0) own = 0;
+        if (!t) say("modes: the game's ball save had already ended");
+        else if (*t <= m->save_pre + m->save_ours + 1) {
+            *t = (uint8_t)(own < *t ? own : *t);
+            say("modes: the ball save ends with the mode%s", own ? " (the game's own runs on)" : "");
+        } else say("modes: the game's own ball save runs on (the game raised it to %d s)", *t);
+    }
+    if (result == 2) pm_snd(m, PM_SND_END);
+    if (PM.music_of == i) pm_music_next();
+    say("modes: %s over (%s): %d shot%s, %ld points", m->title, why, m->hits, m->hits == 1 ? "" : "s", m->total);
+    if (PM.sh) {
+        int next = pm_newest();
+        if (next >= 0) pm_panel(next);
+        else {
+            PM.sh->result = result;
+            PM.sh->value = m->total;
+            PM.sh->secs = -1;
+            PM.sh->running = 0;
+            PM.sh->on = result == 3 ? 0 : 2;
+            PM.sh->seq++;
+            PM.shown_until = now + 2.5;
+        }
+    }
+}
+
+static void pm_end_all(int result, const char *why)
+{
+    for (int i = 0; i < PM.n; i++)
+        if (PM.m[i].on && PM.m[i].inside < 0) pm_end(i, result, why);
+    for (int i = 0; i < PM.n; i++) if (PM.m[i].on) pm_end(i, result, why);
 }
 
 static int pm_has(const int *l, int n, int sw)
@@ -354,26 +756,55 @@ static int pm_has(const int *l, int n, int sw)
     return 0;
 }
 
-static void pm_shot(int sw)
+/* mode i may start now: not running, and its own mode runs (a top mode: no other top mode runs) */
+static int pm_eligible(int i)
 {
-    pm_mode_t *m = &PM.m[PM.run];
+    pm_mode_t *m = &PM.m[i];
+    if (m->on) return 0;
+    if (m->inside >= 0) return PM.m[m->inside].on;
+    for (int j = 0; j < PM.n; j++) if (PM.m[j].on && PM.m[j].inside < 0) return 0;
+    return 1;
+}
+
+static void pm_shot(int i, int sw)
+{
+    pm_mode_t *m = &PM.m[i];
     const int *l = m->nshots ? m->shots : m->start;
     int n = m->nshots ? m->nshots : m->nstart;
     if (!pm_has(l, n, sw)) return;
-    PM.hits++;
-    PM.total += m->points;
+    m->hits++;
+    m->total += m->points;
     pm_pay(m->points);
-    if (m->complete > 0 && PM.hits >= m->complete) {
-        PM.total += m->complete_points;
+    if (m->complete > 0 && m->hits >= m->complete) {
+        m->total += m->complete_points;
         pm_pay(m->complete_points);
-        pm_sound(m->snd[PM_SND_COMPLETE]);
+        pm_snd(m, PM_SND_COMPLETE);
         pm_coil(m->coil[2]);
-        pm_end(1, "complete");
+        pm_end(i, 1, "complete");
         return;
     }
-    pm_sound(m->snd[PM_SND_SHOT]);
+    pm_snd(m, PM_SND_SHOT);
     pm_coil(m->coil[1]);
-    pm_panel();
+    if (m->hold_on == 0) pm_hold(i);
+    pm_panel(pm_newest());
+}
+
+/* a switch while mode i runs: its multiball's switch, a ball added, a hold, a shot */
+static void pm_running_switch(int i, int sw)
+{
+    pm_mode_t *m = &PM.m[i];
+    if (m->mb_phase == 1 && pm_has(m->mb_on, m->nmb_on, sw)) pm_serve(i);
+    if (m->nab && m->ab_used < m->ab_times && pm_has(m->ab, m->nab, sw)) {
+        if (PM.ball_set && PM.live_balls) {
+            int live = *PM.live_balls;
+            m->ab_used++;
+            PM.ball_set((unsigned)(live + 1));
+            pm_save_add(m, 2);
+            say("modes: %s adds a ball (%d of %d): %d in play", m->title, m->ab_used, m->ab_times, live);
+        } else say("modes: no add_ball (the cfg has no place for the game's balls)");
+    }
+    if (m->hold_on == 2 && pm_has(m->hold_sw, m->nhold_sw, sw)) pm_hold(i);
+    pm_shot(i, sw);
 }
 
 static int pm_may(pm_mode_t *m, int up)
@@ -387,7 +818,7 @@ static int pm_may(pm_mode_t *m, int up)
 static void pm_fire(int i, int up, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
-    if (!pm_may(m, up)) return;
+    if (!pm_eligible(i) || !pm_may(m, up)) return;
     if (++m->count[up - 1] < m->start_count) { say("modes: %s %d of %d (%s)", m->title, m->count[up - 1], m->start_count, why); return; }
     m->count[up - 1] = 0;
     pm_start(i, why);
@@ -395,10 +826,13 @@ static void pm_fire(int i, int up, const char *why)
 
 static void pm_switch(int sw, int up)
 {
-    if (PM.run >= 0) { pm_shot(sw); return; }
+    int could[PM_MAX], ran[PM_MAX];
+    for (int i = 0; i < PM.n; i++) { could[i] = pm_eligible(i); ran[i] = PM.m[i].on; }
+    for (int i = 0; i < PM.n; i++) if (ran[i] && PM.m[i].on) pm_running_switch(i, sw);
     char why[48];
-    for (int i = 0; i < PM.n && PM.run < 0; i++) {
+    for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
+        if (!could[i] || !pm_eligible(i)) continue;
         if (pm_has(m->start, m->nstart, sw)) { snprintf(why, sizeof why, "switch %d", sw); pm_fire(i, up, why); continue; }
         if (m->ncombo >= 2) {
             int p = m->combo_pos[up - 1];
@@ -415,9 +849,18 @@ static void pm_switch(int sw, int up)
 
 static void pm_event(int ev, int up)
 {
-    for (int i = 0; i < PM.n && PM.run < 0; i++)
+    for (int i = 0; i < PM.n; i++)
         if (PM.m[i].start_on & ev)
             pm_fire(i, up, ev == PM_EV_BALL ? "ball_start" : ev == PM_EV_FIRST ? "first_ball" : "valid_playfield");
+}
+
+/* one of the game's own modes runs: a timed mode (timed_mode_running_p) or a multiball (its state, not inactive) */
+static int pm_gm_running(int g)
+{
+    pm_gm_t *x = &PM.gm[g];
+    if (x->kind == 't') return PM.tm_running ? PM.tm_running((void *)x->ops) != 0 : 0;
+    int *st = *(int **)(x->ops + 0x30);
+    return st && (*st & 0xff) != 0;
 }
 
 /* every FreeWPC task's sleep: the game between two of its tasks */
@@ -434,11 +877,11 @@ static void pm_tick(void)
             memset(m->done_ball, 0, sizeof m->done_ball); memset(m->score_seen, 0, sizeof m->score_seen);
             memset(m->combo_pos, 0, sizeof m->combo_pos);
         }
-    if (PM.run >= 0) {
-        if (!g) pm_end(3, "the game is over");
-        else if (t && !PM.last_tilt) pm_end(3, "a tilt");
-        else if (bo && !PM.last_bonus) pm_end(3, "the ball ended");
-        else if (up != PM.last_up || bu != PM.last_ball) pm_end(3, "the next ball");
+    if (pm_running()) {
+        if (!g) pm_end_all(3, "the game is over");
+        else if (t && !PM.last_tilt) pm_end_all(3, "a tilt");
+        else if (bo && !PM.last_bonus) pm_end_all(3, "the ball ended");
+        else if (up != PM.last_up || bu != PM.last_ball) pm_end_all(3, "the next ball");
     }
     int new_ball = g && up >= 1 && up <= 4 && (up != PM.last_up || bu != PM.last_ball || !PM.last_in_game);
     if (new_ball)
@@ -451,30 +894,70 @@ static void pm_tick(void)
     int live = g && !t && !bo && up >= 1 && up <= 4;
     if (live && new_ball) { pm_event(PM_EV_BALL, up); if (bu == 1) pm_event(PM_EV_FIRST, up); }
     if (live && pf && !PM.last_pf) pm_event(PM_EV_PLAYFIELD, up);
+    for (int k = 0; k < PM.ngm; k++) {                             /* start_after: one of the game's modes ended */
+        int r = pm_gm_running(k);
+        if (r != PM.gm[k].was)
+            say("modes: the game's own %s at %lx %s", PM.gm[k].kind == 't' ? "timed mode" : "multiball",
+                (unsigned long)PM.gm[k].ops, r ? "runs" : "ended");
+        if (live && PM.gm[k].was && !r)
+            for (int i = 0; i < PM.n; i++)
+                if (pm_has(PM.m[i].after, PM.m[i].nafter, k)) pm_fire(i, up, "a game mode ended");
+        PM.gm[k].was = r;
+    }
     while (pm_qt != pm_qh) {
         int sw = pm_q[pm_qt & 511];
         pm_qt++;
         if (live) pm_switch(sw, up);
     }
-    if (live && PM.run < 0)
-        for (int i = 0; i < PM.n && PM.run < 0; i++) {
+    if (live)
+        for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
-            if (m->start_score > 0 && !m->score_seen[up - 1] && pm_player_score(up) >= m->start_score) {
+            if (m->start_score > 0 && pm_eligible(i) && !m->score_seen[up - 1] && pm_player_score(up) >= m->start_score) {
                 m->score_seen[up - 1] = 1;
                 pm_fire(i, up, "start_score");
             }
         }
-    if (PM.run >= 0) {
-        pm_mode_t *m = &PM.m[PM.run];
-        double now = now_s();
-        if (m->seconds > 0 && now >= PM.t_end) pm_end(2, "time");
-        else if (PM.sh && PM.sh->secs != (m->seconds > 0 ? (int)(PM.t_end - now + 0.999) : -1)) pm_panel();
-    } else if (PM.sh && PM.sh->on == 2 && now_s() >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
+    double now = now_s();
+    for (int i = 0; i < PM.n; i++) {
+        pm_mode_t *m = &PM.m[i];
+        if (!m->on) continue;
+        for (int k = 0; k < m->nlamps; k++) {                      /* the game's own lamp code and shows paint over */
+            int l = m->lamps[k];                                   /* our lamps: ours again, mode and colour */
+            if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[l] = m->rgb;
+            if (PM.lamp_modes[l] != (uint32_t)m->lamp_mode) PM.lamp_set((unsigned)l, (unsigned)m->lamp_mode);
+            pm_lamp_over_show(m, l);
+        }
+        if (m->mb_phase == 2 && PM.live_balls && now >= m->mb_at + m->mb_save + 3) {
+            if (*PM.live_balls > 1) m->one_since = 0;
+            else if (!m->one_since) m->one_since = now;
+            else if (now - m->one_since >= 2) { pm_end(i, 2, "one ball left"); continue; }
+        }
+        if (m->clock && now >= m->t_end) pm_end(i, 2, "time");
+    }
+    static double dbg_at;
+    static int dbg = -1;
+    if (dbg < 0) {
+        char dp[700];
+        pm_path(dp, sizeof dp, "padmodes.debug");
+        dbg = access(dp, F_OK) == 0;
+    }
+    if (dbg && now >= dbg_at) {                                    /* padmodes.debug beside the cfg: our lamps, as the game holds them */
+        dbg_at = now + 1;
+        for (int i = 0; i < PM.n; i++)
+            for (int k = 0; PM.m[i].on && k < PM.m[i].nlamps; k++)
+                say("modes: debug %s lamp %d mode %u colour %06x", PM.m[i].title, PM.m[i].lamps[k],
+                    (unsigned)PM.lamp_modes[PM.m[i].lamps[k]], PM.lamp_colors ? (unsigned)PM.lamp_colors[PM.m[i].lamps[k]] : 0u);
+    }
+    int shown = pm_newest();
+    if (shown >= 0) {
+        pm_mode_t *m = &PM.m[shown];
+        if (PM.sh && (PM.sh->mode != shown || PM.sh->secs != (m->clock ? (int)(m->t_end - now + 0.999) : -1))) pm_panel(shown);
+    } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     busy = 0;
 }
 
-/* ------------------------------------------------------------------------------------------- vidprog: the panel */
+/* ------------------------------------------------------------------------------------------ vidprog: the screen */
 typedef struct { uint8_t r, g, b, a; } pm_color_t;
 typedef struct { uint32_t flags; void *format; int w, h; } pm_surface_t;     /* SDL_Surface's first members */
 static struct {
@@ -544,6 +1027,20 @@ static void pm_fonts(int H)
     say("modes: the panel's font %s (%d px high screen)%s", path[0] ? path : "-", H, pt_font[0] ? "" : ": none opened, no panel");
 }
 
+/* a mode's own font (font_title, font_value, font_timer): one of the game's, opened once a size */
+static void *pm_mode_font(const char *name, int px, void *dflt)
+{
+    static struct { char name[PM_PATH]; int px; void *f; } cache[24];
+    static int n;
+    if (!name[0]) return dflt;
+    for (int i = 0; i < n; i++) if (cache[i].px == px && !strcmp(cache[i].name, name)) return cache[i].f ? cache[i].f : dflt;
+    char path[300];
+    void *f = pm_font_at(path, sizeof path, name) ? pt.OpenFont(path, px > 8 ? px : 8) : NULL;
+    say("modes: font %s at %d px: %s", name, px, f ? path : "not found, the panel's own");
+    if (n < 24) { snprintf(cache[n].name, sizeof cache[n].name, "%s", name); cache[n].px = px; cache[n++].f = f; }
+    return f ? f : dflt;
+}
+
 static pm_color_t pm_col(uint32_t c, uint32_t dflt)
 {
     if (!c) c = dflt;
@@ -578,9 +1075,146 @@ static void pm_commas(char *out, size_t cap, long v)
     out[k] = 0;
 }
 
+/* a picture or video frame of w x h fitted in the box at[] (percent of W x H), keeping its shape, centred */
+static rect_t pm_fit(const int *at, int W, int H, int w, int h)
+{
+    rect_t b = {W * at[0] / 100, H * at[1] / 100, W * at[2] / 100, H * at[3] / 100};
+    if (w <= 0 || h <= 0 || b.w <= 0 || b.h <= 0) return b;
+    int fw = b.w, fh = (int)((long)b.w * h / w);
+    if (fh > b.h) { fh = b.h; fw = (int)((long)b.h * w / h); }
+    rect_t d = {b.x + (b.w - fw) / 2, b.y + (b.h - fh) / 2, fw, fh};
+    return d;
+}
+
+/* pictures: SDL2_image, loaded once */
+static struct { SDL_Texture *t; int w, h, tried; } pm_pic[PM_MAX];
+
+static void pm_picture(SDL_Renderer *r, int i, int W, int H)
+{
+    static pm_surface_t *(*img_load)(const char *);
+    pm_mode_t *m = &PM.m[i];
+    if (!pm_pic[i].tried) {
+        pm_pic[i].tried = 1;
+        if (!img_load) *(void **)&img_load = dlsym(RTLD_DEFAULT, "IMG_Load");
+        char p[700];
+        pm_path(p, sizeof p, m->picture);
+        pm_surface_t *s = img_load ? img_load(p) : NULL;
+        if (s) {
+            pm_pic[i].t = pt.FromSurface(r, s);
+            pm_pic[i].w = s->w; pm_pic[i].h = s->h;
+            pt.FreeSurface(s);
+        }
+        say("modes: picture %s: %s (%dx%d)", m->picture, pm_pic[i].t ? "loaded" : img_load ? "cannot load it" : "no IMG_Load",
+            pm_pic[i].w, pm_pic[i].h);
+    }
+    if (!pm_pic[i].t) return;
+    rect_t d = pm_fit(m->pic_at, W, H, pm_pic[i].w, pm_pic[i].h);
+    sdl.RenderCopy(r, pm_pic[i].t, NULL, &d);
+}
+
+/* videos: the game's own GStreamer (filesrc ! decodebin ! RGBA appsink), a frame pulled each time the screen is drawn */
+static struct {
+    int ok;
+    void (*init)(int *, char ***);
+    void *(*parse)(const char *, void **);
+    void *(*by_name)(void *, const char *);
+    int (*set_state)(void *, int);
+    void (*unref)(void *);
+    void *(*pull)(void *, uint64_t);
+    int (*is_eos)(void *);
+    void *(*sample_buffer)(void *);
+    void *(*sample_caps)(void *);
+    void *(*caps_structure)(void *, unsigned);
+    int (*get_int)(void *, const char *, int *);
+    int (*map)(void *, void *, int);
+    void (*unmap)(void *, void *);
+    void (*mini_unref)(void *);
+    int (*seek)(void *, int, int, int64_t);
+} gs;
+static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX];
+
+static int pm_gst(void)
+{
+    if (gs.ok) return gs.ok > 0;
+#define G(f, n) if (!(*(void **)&gs.f = dlsym(RTLD_DEFAULT, n))) { say("modes: no video (no %s)", n); gs.ok = -1; return 0; }
+    G(init, "gst_init") G(parse, "gst_parse_launch") G(by_name, "gst_bin_get_by_name") G(set_state, "gst_element_set_state")
+    G(unref, "gst_object_unref") G(pull, "gst_app_sink_try_pull_sample") G(is_eos, "gst_app_sink_is_eos")
+    G(sample_buffer, "gst_sample_get_buffer") G(sample_caps, "gst_sample_get_caps") G(caps_structure, "gst_caps_get_structure")
+    G(get_int, "gst_structure_get_int") G(map, "gst_buffer_map") G(unmap, "gst_buffer_unmap")
+    G(mini_unref, "gst_mini_object_unref") G(seek, "gst_element_seek_simple")
+#undef G
+    gs.init(NULL, NULL);
+    gs.ok = 1;
+    return 1;
+}
+
+static void pm_video_stop(int i)
+{
+    if (pm_vid[i].pipe) {
+        gs.set_state(pm_vid[i].pipe, 1);                           /* GST_STATE_NULL */
+        if (pm_vid[i].sink) gs.unref(pm_vid[i].sink);
+        gs.unref(pm_vid[i].pipe);
+    }
+    if (pm_vid[i].t) sdl.DestroyTexture(pm_vid[i].t);
+    memset(&pm_vid[i], 0, sizeof pm_vid[i]);
+}
+
+static void pm_video(SDL_Renderer *r, int i, int W, int H)
+{
+    pm_mode_t *m = &PM.m[i];
+    if (!pm_gst()) return;
+    if (pm_vid[i].pipe && pm_vid[i].runs != PM.sh->runs[i]) pm_video_stop(i);   /* started again: from the start */
+    if (!pm_vid[i].pipe) {
+        char p[700], desc[1000];
+        pm_path(p, sizeof p, m->video);
+        snprintf(desc, sizeof desc, "filesrc location=\"%s\" ! decodebin ! videoconvert ! video/x-raw,format=RGBA ! "
+                 "appsink name=padmodesink max-buffers=2 drop=true sync=true", p);
+        void *err = NULL;
+        pm_vid[i].pipe = gs.parse(desc, &err);
+        pm_vid[i].runs = PM.sh->runs[i];
+        if (!pm_vid[i].pipe) { say("modes: video %s: cannot play it", m->video); pm_vid[i].pipe = NULL; return; }
+        pm_vid[i].sink = gs.by_name(pm_vid[i].pipe, "padmodesink");
+        gs.set_state(pm_vid[i].pipe, 4);                           /* GST_STATE_PLAYING */
+        say("modes: video %s", m->video);
+    }
+    if (!pm_vid[i].sink) return;
+    void *s = gs.pull(pm_vid[i].sink, 0);
+    if (s) {
+        void *buf = gs.sample_buffer(s), *caps = gs.sample_caps(s);
+        int w = 0, h = 0;
+        void *st = caps ? gs.caps_structure(caps, 0) : NULL;
+        if (st) { gs.get_int(st, "width", &w); gs.get_int(st, "height", &h); }
+        if (w > 0 && h > 0 && (!pm_vid[i].t || w != pm_vid[i].w || h != pm_vid[i].h)) {
+            if (pm_vid[i].t) sdl.DestroyTexture(pm_vid[i].t);
+            pm_vid[i].t = sdl.CreateTexture(r, 0x16762004u /* ABGR8888: R G B A bytes */, SDL_TEXTUREACCESS_STREAMING, w, h);
+            pm_vid[i].w = w; pm_vid[i].h = h;
+        }
+        uint8_t info[128];                                         /* GstMapInfo: data at 16, size at 24 */
+        if (buf && pm_vid[i].t && gs.map(buf, info, 1)) {
+            const void *data = *(void **)(info + 16);
+            sdl.UpdateTexture(pm_vid[i].t, NULL, data, w * 4);
+            gs.unmap(buf, info);
+        }
+        gs.mini_unref(s);
+    } else if (gs.is_eos(pm_vid[i].sink) && m->video_loop)
+        gs.seek(pm_vid[i].pipe, 3 /* GST_FORMAT_TIME */, 1 | 4 /* FLUSH | KEY_UNIT */, 0);
+    if (pm_vid[i].t) {
+        rect_t d = pm_fit(m->vid_at, W, H, pm_vid[i].w, pm_vid[i].h);
+        sdl.RenderCopy(r, pm_vid[i].t, NULL, &d);
+    }
+}
+
 static void pm_draw(SDL_Renderer *r)
 {
-    if (!PM.sh || !PM.sh->on || PM.sh->panel == 3) return;
+    if (!PM.sh) return;
+    uint32_t run = PM.sh->running;
+    if (PM.sh->on != 1) run = 0;
+    for (int i = 0; i < PM.n; i++)                                 /* a video of a mode no longer running: stopped */
+        if (pm_vid[i].pipe && !(run & (1u << i))) pm_video_stop(i);
+    int media = 0;
+    for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && (PM.m[i].picture[0] || PM.m[i].video[0])) media = 1;
+    int panel = PM.sh->on && PM.sh->panel != 3;
+    if (!media && !panel) return;
     if (!pt_ok) pt_ok = pm_text_bind();
     if (pt_ok < 0) return;
     int W = 0, H = 0;
@@ -589,17 +1223,7 @@ static void pm_draw(SDL_Renderer *r)
     else sdl.GetRendererOutputSize(r, &W, &H);
     if (W <= 0 || H <= 0) return;
     if (pt_h != H) pm_fonts(H);
-    if (!pt_font[0]) return;
-    char title[64], value[48], timer[24] = "";
-    snprintf(title, sizeof title, "%s", PM.sh->title);
-    pm_commas(value, sizeof value, (long)PM.sh->value);
-    if (PM.sh->on == 2)
-        snprintf(timer, sizeof timer, "%s", PM.sh->result == 1 ? "COMPLETE" : "OVER");
-    else if (PM.sh->secs >= 0)
-        snprintf(timer, sizeof timer, "%d", (int)PM.sh->secs);
-    int bh = H * 30 / 100, bw = W * 60 / 100;
-    int by = PM.sh->panel == 2 ? H / 20 : PM.sh->panel == 1 ? H - bh - H / 20 : (H - bh) / 2;
-    rect_t box = {(W - bw) / 2, by, bw, bh}, vp, clip;
+    rect_t vp, clip;
     float sx = 1, sy = 1;
     int clipped = sdl.RenderIsClipEnabled ? sdl.RenderIsClipEnabled(r) : 0, blend = 0;
     uint8_t c0, c1, c2, c3;
@@ -611,16 +1235,34 @@ static void pm_draw(SDL_Renderer *r)
     sdl.RenderSetScale(r, 1.0f, 1.0f);
     sdl.RenderSetViewport(r, NULL);
     sdl.RenderSetClipRect(r, NULL);
-    pm_color_t bc = pm_col(PM.sh->col[3], 0x000000c0u);
-    pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
-    pt.SetDrawColor(r, bc.r, bc.g, bc.b, bc.a);
-    pt.FillRect(r, &box);
-    int y = by + bh / 12, h = 0;
-    pm_line(r, pt_font[0], title, pm_col(PM.sh->col[0], 0xffd040ffu), W / 2, y, &h);
-    y += h;
-    pm_line(r, pt_font[1], value, pm_col(PM.sh->col[1], 0xffffffffu), W / 2, y, &h);
-    y += h;
-    pm_line(r, pt_font[2], timer, pm_col(PM.sh->col[2], 0x80e0ffffu), W / 2, y, &h);
+    for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && PM.m[i].video[0]) pm_video(r, i, W, H);    /* video under */
+    for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && PM.m[i].picture[0]) pm_picture(r, i, W, H);
+    int mi = PM.sh->mode >= 0 && PM.sh->mode < PM.n ? PM.sh->mode : -1;
+    if (panel && pt_font[0]) {
+        char title[64], value[48], timer[24] = "";
+        snprintf(title, sizeof title, "%s", PM.sh->title);
+        pm_commas(value, sizeof value, (long)PM.sh->value);
+        if (PM.sh->on == 2)
+            snprintf(timer, sizeof timer, "%s", PM.sh->result == 1 ? "COMPLETE" : "OVER");
+        else if (PM.sh->secs >= 0)
+            snprintf(timer, sizeof timer, "%d", (int)PM.sh->secs);
+        int sz[3] = {H / 14, H / 9, H / 18};
+        void *f[3];
+        for (int k = 0; k < 3; k++) f[k] = mi >= 0 ? pm_mode_font(PM.m[mi].font[k], sz[k], pt_font[k]) : pt_font[k];
+        int bh = H * 30 / 100, bw = W * 60 / 100;
+        int by = PM.sh->panel == 2 ? H / 20 : PM.sh->panel == 1 ? H - bh - H / 20 : (H - bh) / 2;
+        rect_t box = {(W - bw) / 2, by, bw, bh};
+        pm_color_t bc = pm_col(PM.sh->col[3], 0x000000c0u);
+        pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
+        pt.SetDrawColor(r, bc.r, bc.g, bc.b, bc.a);
+        pt.FillRect(r, &box);
+        int y = by + bh / 12, h = 0;
+        pm_line(r, f[0], title, pm_col(PM.sh->col[0], 0xffd040ffu), W / 2, y, &h);
+        y += h;
+        pm_line(r, f[1], value, pm_col(PM.sh->col[1], 0xffffffffu), W / 2, y, &h);
+        y += h;
+        pm_line(r, f[2], timer, pm_col(PM.sh->col[2], 0x80e0ffffu), W / 2, y, &h);
+    }
     pt.SetDrawColor(r, c0, c1, c2, c3);
     pt.SetDrawBlend(r, blend);
     sdl.RenderSetScale(r, sx, sy);

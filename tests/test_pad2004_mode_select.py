@@ -444,3 +444,23 @@ def test_round6_the_menu_waits_in_the_player_change_after_the_bonus():
     arm = _lift(src, "static void prc_arm(")
     assert "if (prc.menu_ok && !coop_change_game && fn(\"coop_player_change\"))" in arm
     assert "!(coop_change_game ? coop_change_game" in src           # co-op shares the one wrap
+
+
+def test_a_failed_runtime_install_names_everything_the_card_is_left_without():
+    """PAD-2059: the error named only the first feature ("carries no random clips") when co-op, handicaps and the
+    menu rows went with it, and fell back to "music modes" for a feature it had no word for."""
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    path = os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py")
+    spec = importlib.util.spec_from_file_location("mode_install_pad2059", path)
+    mi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mi)
+    assert ("practice.padgfx", 0o100644) in mi.EXTRA_FILES and MSel.GFX_NAME == "practice.padgfx"
+    assert "practice.padgfx" not in mi.STANDALONE_FILES               # it only ever comes with modeselect.cfg
+    modes = {"variants": [1], "music_modes": ["x"], "coop": 1, "handicap": 1, "service_menu": 1}
+    assert E._p2_lost_words(modes, "Random clips") == ("random clips, music modes, co-op play, handicaps and "
+                                                       "service menu settings")
+    assert E._p2_lost_words({"coop": 1}, "Co-op play") == "co-op play"
+    assert E._p2_lost_words({"music_modes": ["a in attract"]}, "Attract flipper sounds") == \
+        "sounds for the flipper buttons in attract"
+    assert E._p2_lost_words({"names": ["m"]}, "Modes") == "modes"

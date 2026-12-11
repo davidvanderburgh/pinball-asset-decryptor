@@ -105,7 +105,7 @@ def _bd_struct(src):
 def test_the_loop_plays_again_whenever_the_bank_surface_is_idle(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_bd_struct(src)] + [_lift(src, s) for s in (
-        "static void bd_release(const char *why)", "static void bd2_play(void *surf)", "static void bd2_tick(void)\n{",
+        "static void bd_release(const char *why)", "static int sv_call(void *surf, void *name)", "static void bd2_play(void *surf)", "static void bd2_tick(void)\n{",
         "int pm_backdrop(const char *name)", "int pm_backdrop_once(const char *name)", "int pm_backdrop_showing(void)")]
     out = _host_run(tmp_path, PRELUDE + "\n".join(parts) + MAIN, flags=("-no-pie", "-fno-pie")).splitlines()
     if not out:
@@ -192,7 +192,7 @@ def test_a_loop_of_the_games_gets_one_pass_then_the_backdrop_comes_back(tmp_path
     before, the backdrop waited behind it for good unless the port named it in `text backdrop_idle`"""
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_bd_struct(src)] + [_lift(src, s) for s in (
-        "static void bd_release(const char *why)", "static void bd2_play(void *surf)", "static void bd2_tick(void)\n{",
+        "static void bd_release(const char *why)", "static int sv_call(void *surf, void *name)", "static void bd2_play(void *surf)", "static void bd2_tick(void)\n{",
         "int pm_backdrop(const char *name)", "int pm_backdrop_once(const char *name)", "int pm_backdrop_showing(void)")]
     out = _host_run(tmp_path, PRELUDE + "\n".join(parts) + GLOOP_MAIN, flags=("-no-pie", "-fno-pie")).splitlines()
     if not out:

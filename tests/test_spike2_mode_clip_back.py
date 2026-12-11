@@ -201,7 +201,7 @@ def test_a_modes_clip_comes_back_where_it_would_be_after_the_games(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_ck_struct(src)] + [_lift(src, s) for s in (
         "static long long ck_ms(const char *which, void *surf)", "static int ck_mode_runs(void)",
-        "static void ck_drop(const char *why)", "static int clip2_start(void *surf, const char *name)",
+        "static void ck_drop(const char *why)", "static int sv_call(void *surf, void *name)", "static int clip2_start(void *surf, const char *name)",
         "static void ck_seen(pm_reg *r)", "static void ck_play_seen(pm_reg *r)", "static void ck_tick(void)\n{", "int pm_clip(const char *name)")]
     out = _host_run(tmp_path, PRELUDE + "\n".join(parts) + MAIN, flags=("-no-pie", "-fno-pie")).splitlines()
     if not out:
@@ -347,7 +347,7 @@ def test_a_port_without_the_length_still_puts_the_clip_back(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_ck_struct(src)] + [_lift(src, s) for s in (
         "static long long ck_ms(const char *which, void *surf)", "static int ck_mode_runs(void)",
-        "static void ck_drop(const char *why)", "static int clip2_start(void *surf, const char *name)",
+        "static void ck_drop(const char *why)", "static int sv_call(void *surf, void *name)", "static int clip2_start(void *surf, const char *name)",
         "static void ck_seen(pm_reg *r)", "static void ck_play_seen(pm_reg *r)", "static void ck_tick(void)\n{",
         "int pm_clip(const char *name)")]
     out = _host_run(tmp_path, PRELUDE + "\n".join(parts) + NODUR_MAIN, flags=("-no-pie", "-fno-pie")).splitlines()
@@ -420,7 +420,7 @@ def test_the_games_main_play_video_comes_back_when_ours_ends(tmp_path):
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_ck_struct(src)] + [_lift(src, s) for s in (
         "static long long ck_ms(const char *which, void *surf)", "static int ck_mode_runs(void)",
-        "static void ck_drop(const char *why)", "static int clip2_start(void *surf, const char *name)",
+        "static void ck_drop(const char *why)", "static int sv_call(void *surf, void *name)", "static int clip2_start(void *surf, const char *name)",
         "static void ck_seen(pm_reg *r)", "static void ck_play_seen(pm_reg *r)", "static void ck_tick(void)\n{",
         "int pm_clip(const char *name)")]
     idle = _lift(src, "static void ck_idle_tick(void)\n{")
@@ -526,7 +526,7 @@ def test_a_clip_under_a_display_effect_of_the_games_stays_until_it_ends(tmp_path
     src = RUNTIME.read_text(encoding="utf-8")
     parts = [_ck_struct(src)] + [_lift(src, s) for s in (
         "static long long ck_ms(const char *which, void *surf)", "static int ck_mode_runs(void)",
-        "static void ck_drop(const char *why)", "static int clip2_start(void *surf, const char *name)",
+        "static void ck_drop(const char *why)", "static int sv_call(void *surf, void *name)", "static int clip2_start(void *surf, const char *name)",
         "static void ck_seen(pm_reg *r)", "static void ck_play_seen(pm_reg *r)", "static void ck_tick(void)\n{",
         "int pm_clip(const char *name)")]
     out = _host_run(tmp_path, PRELUDE + "\n".join(parts) + SPIN_MAIN, flags=("-no-pie", "-fno-pie")).splitlines()

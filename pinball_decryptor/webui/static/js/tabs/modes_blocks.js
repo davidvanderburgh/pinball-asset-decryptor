@@ -198,7 +198,7 @@ const JTIP = {
   lightMode: "Lights a lamp at a switch for the player up. Hitting that switch starts the mode, and the lamp goes back to the game. Use it before the mode runs.",
   unlightMode: "Puts out the lamp a Light the mode block lit, and hitting its switch no longer starts the mode.",
   lightsOff: "Hands every lamp and light show this mode lit back to the game.",
-  lampFade: "Fades the lamp from the colour it shows now to this one. Black fades it out.",
+  lampFade: "Fades the lamp from the color it shows now to this one. Black fades it out.",
   lightShow: "Runs a pattern along a row of the game's lamps (numbered lamps in a row). Each show number is one pattern at a time: a new one replaces it.",
   lightShowOff: "Stops that show number and hands its lamps back to the game.",
   flippers: "Off: the flippers go dead while the mode runs, as a tilt makes them. On: back. They come back by themselves when it ends.",
@@ -221,7 +221,7 @@ const JTIP = {
   lampFitted: "That lamp is on this machine (a Collector's Edition topper is not on a Limited Edition).",
   videoPlaying: "Its video mode is on the screen now.",
 };
-const JJP_FX = [["chase", "a chase"], ["wave", "a wave"], ["fill", "all in one colour"], ["rise", "filling up"],
+const JJP_FX = [["chase", "a chase"], ["wave", "a wave"], ["fill", "all in one color"], ["rise", "filling up"],
   ["drain", "emptying"], ["breathe", "breathing"], ["dark", "dark"]];
 const JJP_SHOWS = Array.from({ length: 8 }, (_, i) => [String(i), "show " + (i + 1)]);
 const JJP_BLINK = [["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]];
@@ -1032,7 +1032,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "unlight_mode": return html`<span class="bk-w" ...${tip(JTIP.unlightMode)}>Put out the mode's light</span>`;
     case "lights_off": return html`<span class="bk-w" ...${tip(JTIP.lightsOff)}>Hand back every lamp it lit</span>`;
     case "jjp_lamp_fade": return html`<span class="bk-w" ...${tip(JTIP.lampFade)}>Fade</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
-      <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The colour it ends on. Black fades it out.")} />
+      <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The color it ends on. Black fades it out.")} />
       <span class="bk-w">over</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
     case "light_show": {
       const strips = ch.strips || [];
@@ -1043,8 +1043,8 @@ function jjpStmtBody(b, path, ed, set) {
       return html`<span class="bk-w" ...${tip(JTIP.lightShow)}>Run</span><${Pick} value=${String(b.strip ?? 0)} options=${JJP_SHOWS} width=${80} onChange=${(v) => set("strip", Number(v))} />
         <span class="bk-w">as</span><${Pick} value=${b.fx || "chase"} options=${JJP_FX} width=${140} onChange=${(v) => set("fx", v)} />
         <span class="bk-w">on</span><${Pick} value=${String(at_)} options=${opts} width=${200} onChange=${pick} />
-        <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />
-        <input type="color" class="bk-color" value=${b.color2 || "#000000"} onInput=${(e) => set("color2", e.target.value)} ...${tip("Its second colour, between (black: dark)")} />
+        <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
+        <input type="color" class="bk-color" value=${b.color2 || "#000000"} onInput=${(e) => set("color2", e.target.value)} ...${tip("Its second color, between (black: dark)")} />
         <span class="bk-w">every</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms,</span>
         <${Num} value=${b.size} width=${40} title="How many lamps the chase or wave lights at once" onChange=${(v) => set("size", v)} /><span class="bk-w">lamps wide</span>`;
     }
@@ -1056,7 +1056,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "score_weapon": return html`<span class="bk-w" ...${tip(JTIP.scoreWeapon)}>Score, times the weapon,</span><${Slot} kind="num" value=${b.points} path=${[...path, "points"]} ed=${ed} />`;
     case "words": return html`<span class="bk-w" ...${tip(JTIP.words)}>Show</span><${Text} value=${b.text} max=${40} width=${130} onChange=${(v) => set("text", v)} placeholder="(take away)" />
       <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />
-      <input type="color" class="bk-color" value=${b.color || "#ffffff"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />`;
+      <input type="color" class="bk-color" value=${b.color || "#ffffff"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />`;
     case "hud_text": return html`<span class="bk-w" ...${tip(JTIP.hudText)}>Show as its</span><${Pick} value=${b.which || "line"} options=${WHICH} onChange=${(v) => set("which", v)} />
       <${Text} value=${b.text} max=${40} width=${160} onChange=${(v) => set("text", v)} placeholder="SHOOT THE LIT SHOT" />
       <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;

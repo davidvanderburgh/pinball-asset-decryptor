@@ -62,7 +62,7 @@ def names(slug, out_dir):
     return sorted(n for n in have if pat.match(n))
 
 
-def write(folder, doc, out_dir, slug, machine, buttons, extra=(), stamp_dir=None, log=None):
+def write(folder, doc, out_dir, slug, machine, buttons, extra=(), stamp_dir=None, log=None, words=None):
     """Write ``slug``'s machine files into ``out_dir``.
 
     ``folder`` is the mode's own folder (its art), ``doc`` its loaded document, ``machine`` a key of
@@ -81,7 +81,7 @@ def write(folder, doc, out_dir, slug, machine, buttons, extra=(), stamp_dir=None
         font_files, metrics = F.sheets(folder, doc, os.path.join(stamp_dir, "fonts"))
     except Exception:                                        # noqa: BLE001 - as the player: the stand-in grid instead
         font_files, metrics = {}, {}
-    comp = C.compile_doc(doc, folder, fonts=metrics)
+    comp = C.compile_doc(doc, folder, fonts=metrics, words=words)   # the cabinet's words (START for Action)
     if not comp.ok:
         raise MachineFilesError("video mode %s cannot go on the machine: %s" % (slug, "; ".join(comp.problems[:6])))
     try:

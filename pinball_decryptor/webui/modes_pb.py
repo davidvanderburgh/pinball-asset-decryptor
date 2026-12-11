@@ -102,8 +102,12 @@ class PbModesMixin:
             st["modes"] = modes
             st["open"] = self._pb_file
             st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
-            st["kind"] = "form"
-            st["video_ok"], st["video_why"] = False, ""
+            # PAD-2037: a video mode's row has its own page; New video mode where the title can play one
+            st["kind"] = "video" if st["form"].get("video_mode") else "form"
+            from ..plugins.pb import video_modes as PV
+            st["video_ok"], st["video_why"] = PV.can_play(self._pb_label)
+            st["video_place"] = PV.place(self._pb_label)
+            st["video"] = self._pb_video_state() if st["kind"] == "video" else None
             st["title_cfg"] = dict(PM.read_title(self._pb_label))
             st["folder"] = PM.title_dir(self._pb_label)
             st["names"] = {k: PM.names_for(port, k, st["folder"]) for k in ("switches", "sound", "font", "lamps",
@@ -117,6 +121,58 @@ class PbModesMixin:
             st["points_round"] = 0
             st["game_name"] = port.get("title") or ""
         self.set(pb=st)
+
+    # ------------------------------------------------------------------ video modes (PAD-2037)
+    @rpc
+    def pb_new_video_mode(self, name="My video mode", kind=None):
+        """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
+        modes editor."""
+        from ..plugins.pb import video_modes as PV
+        label = self._pb_need()
+        slug, fn = PV.new_video_mode(label, (name or "").strip() or "My video mode", kind or None)
+        self._pb_file = fn
+        self.pb_refresh()
+        self._pb_open_editor(label, slug)
+        return fn
+
+    @rpc
+    def pb_open_video(self):
+        """The open mode's video mode, in the Video modes editor."""
+        label = self._pb_need()
+        slug = PM.read_mode(label, self._pb_file).get("video_mode", "") if self._pb_file else ""
+        if not slug:
+            raise ValueError("This mode plays no video mode")
+        return self._pb_open_editor(label, slug)
+
+    def _pb_open_editor(self, label, slug):
+        vm = self.window.service("vmodes")
+        if vm is None:
+            return False
+        vm.use_pb(label)
+        vm.refresh()
+        vm.select(slug)
+        self.window.select_tab("vmodes")
+        return True
+
+    def _pb_video_state(self):
+        """The open video mode: its document's title and phases, how it was last built, the cabinet's buttons."""
+        import json
+        from ..plugins.pb import video_modes as PV
+        label = self._pb_label
+        slug = PM.read_mode(label, self._pb_file).get("video_mode", "")
+        out = {"slug": slug, "title": slug, "phases": 0, "built": None, "place": PV.place(label), "broken": ""}
+        try:
+            from ..core.video_mode import document as D
+            doc = D.load(PV.doc_path(label, slug))
+            out.update(title=doc.get("title") or slug, phases=len(doc.get("phases") or []))
+        except Exception as e:                              # noqa: BLE001 - said on the page
+            out["broken"] = str(e)[:300]
+        try:
+            with open(os.path.join(PV.doc_dir(label, slug), PV.STAMP_DIR, "build.json"), encoding="utf-8") as f:
+                out["built"] = json.load(f)
+        except (OSError, ValueError):
+            pass
+        return out
 
     def _pb_fields(self):
         out = {}

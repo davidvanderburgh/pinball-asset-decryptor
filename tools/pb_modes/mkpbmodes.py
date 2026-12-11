@@ -808,6 +808,30 @@ def _ids(v, table, lower):
     return out
 
 
+def _kick_coil(name, coils):
+    """The coil that kicks a ball out of the hole switch *name* (its own name, or it with KICKER / EJECT ...), or
+    None: Queen left_vuk -> LEFT_VUK, Alien scoop -> SCOOP_KICKER."""
+    up = name.upper()
+    if up in coils:
+        return coils[up]
+    for c in sorted(coils):
+        if c.startswith(up + "_") and not any(w in c for w in ("DIVERT", "POST", "LOCK", "GATE")):
+            return coils[c]
+    return None
+
+
+def _kicks(start, port):
+    """PAD-2037: ``(switch id, coil id)`` for each start switch of a video mode that is a hole with a kick coil."""
+    names = {n.lower(): i for n, i in port["switch_ids"].items()}
+    out = []
+    for w in re.split(r"[ ,\t]+", start or ""):
+        w = w.lower()
+        c = _kick_coil(w, port.get("coil_ids") or {}) if w in names else None
+        if c is not None:
+            out.append((names[w], c))
+    return out
+
+
 def _whole(v, default):
     v = (v or "").replace(",", "").replace("_", "").strip()
     return int(v) if re.match(r"^-?\d+$", v) else default
@@ -959,6 +983,10 @@ def cfg_text(modes, port, font=None):
             if c:
                 out.append("%s %s" % (k, c[0]))
         out.append("panel %d" % {"middle": 0, "bottom": 1, "top": 2, "none": 3}.get(m.get("panel") or "middle", 0))
+        if m.get("video_mode"):                          # PAD-2037: its video mode plays as it starts
+            out.append("vmode %s" % m["video_mode"])
+            for sw, coil in _kicks(m.get("start"), port):    # the hole a play held the ball in, kicked out after
+                out.append("vkick %s %s" % (sw, coil))
         for k, c in (("title_color", "color_title"), ("value_color", "color_value"), ("timer_color", "color_timer"),
                      ("panel_color", "color_panel")):
             h = (m.get(k) or "").strip().lstrip("#")
@@ -975,6 +1003,9 @@ def build_cfg(mode_dir, port, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     for v in media_files(modes):
         shutil.copyfile(os.path.join(mode_dir, v), os.path.join(out_dir, media_name(v)))
+    for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
+        for n in ms().video_files(mode_dir, slug):
+            shutil.copyfile(os.path.join(mode_dir, n), os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))

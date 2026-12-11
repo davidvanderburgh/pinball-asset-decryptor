@@ -23,7 +23,7 @@ boards) and Predator (FAST board).
 
 `tools/pb_modes/mkpbmodes.py port` finds the addresses in a stripped
 `pinprog` by strings, table shapes and the call patterns of a known build
-(`--ref`), and writes `tools/pb_modes/ports/<label>/port.json`. Every shipped
+(`--ref`), and writes `tools/pb_modes/ports/<label>.json`. Every shipped
 build has one: Queen 2.1G, ABBA 1.41/1.45, Alien 4.1/4.1.1/4.1.2, Predator
 1.0/1.0.1. A build is matched by its program size and hash, so a mode can
 never run on a program it wasn't made for. The port also holds `text_id`, a
@@ -52,7 +52,7 @@ hold, start_after …) are refused by the checker with a PB-worded line.
 `tools/pb_modes/proof_pbmodes.sh <vm dir> <out dir>` plays the Queen example
 modes on a rig slot: start, shots, completion, a timeout, and a tilt.
 
-Proven on the rig (2026-12-11), each with a mode started by an orbit, scored
+Proven on the rig (2026-12-11), each with a mode started by its shots, scored
 (the game's own score rising by the mode's points), completed with its bonus,
 and ended by a tilt, the panel drawn in the game's own font: Queen 2.1G,
 Alien 4.1.2 (the stripped program), ABBA 1.45 and Predator 1.0.1 (FAST).

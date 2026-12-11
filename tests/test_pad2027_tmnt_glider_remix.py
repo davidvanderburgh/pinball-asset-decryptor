@@ -29,6 +29,10 @@ def _load(p):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def ptl_feed_mark():
+    return pytest.importorskip("patch_turtles_le").FEED_MARK
+
+
 def test_the_glider_map_is_the_le_map_plus_the_glider():
     g, le = _load(GLIDER), _load(LE)
     assert g["title"] == "turtles_le_glider" and g["game"] == "turtles_le" == le["title"]
@@ -38,10 +42,11 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert "listed" not in g                          # the LE map is unlisted, this one is not
     assert g["raw_coil_rewrite"]["990"] == [9, 0]
     assert g["glider"]["servo"] == 990 and g["glider"]["opto"] == 91
-    lt = le["retrofit_timers"]
-    assert {k: v for k, v in g["retrofit_timers"].items() if k != "PadGliderTimer"} == lt
+    assert g["retrofit_timers"] == le["retrofit_timers"]
     assert g["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
-    assert g["repatch"][1:] == le["repatch"] and g["repatch"][0]["absent"].startswith("' PAD: the glider")
+    # PAD-2027 round 2: both tables need Patch again for the van feeding the glider
+    assert g["repatch"][0] == le["repatch"][0] and g["repatch"][0]["absent"] == ptl_feed_mark()
+    assert g["repatch"][2:] == le["repatch"][1:] and g["repatch"][1]["absent"].startswith("' PAD: the glider")
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of
     # the older glider table (PAD-2023's, made on the Pro)
@@ -68,9 +73,10 @@ def _glider_vbs():
 
 def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     vbs, ptl = _glider_vbs()
-    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][0]["absent"] == ptl.GLIDER_MARK
+    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][1]["absent"] == ptl.GLIDER_MARK
     assert "lvl = LampState(990)" in vbs
-    assert "If lvl > 0 And lvl <= 170 Then" in vbs and "ElseIf lvl >= 210 Then" in vbs
+    # the rig: 190 centred (attract), 213 at game start; the sides are 150 and 230
+    assert "If lvl > 0 And lvl <= 158 Then" in vbs and "ElseIf lvl >= 222 Then" in vbs
     assert "Controller.Switch(1091) = on91" in vbs
     # his own GL_Timer caught and steered the ball by itself: the machine does now
     assert "GL_Timer.Enabled = False" in vbs and "GL_SetDiverter dir" in vbs
@@ -79,7 +85,11 @@ def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     assert "GL_primGlider.RotY = 4 : GL_primGlider2.RotY = 4" in vbs
     assert "If padGliderOn = 1 Then PadGliderSteer 0" in vbs
     # a held ball stays held while the servo is centred, wherever it settled
-    assert "padGliderHeld.Exists(k)" in vbs and "GameTime - padGliderT0 < 3000" in vbs
+    assert "padGliderHeld.Exists(k)" in vbs
+    # held for as long as the game keeps the servo centred; 3 s only with no servo level
+    assert "If padGliderLvl > 0 Or GameTime - padGliderT0 < 3000 Then" in vbs
+    # a ball the van just fed it is held wherever it lands on the deck
+    assert "Or GameTime - padGliderFeedT < 3000)" in vbs
     # a table without his glider: the timer switches itself off
     assert "If padGliderOn = 0 Then PadGliderTimer.Enabled = False" in vbs
 
@@ -92,6 +102,50 @@ def test_the_glider_code_compiles_under_windows_vbscript(tmp_path):
     # quit before anything runs: only the compile is checked
     p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim LampState(3000), PadGliderTimer, GL_Timer, GL_Diverter, GL_primGlider, GL_primGlider2\r\n"
                    "Function GetBalls : GetBalls = Array() : End Function\r\n"
+                   "Sub GL_SetDiverter(d) : End Sub\r\nDim Controller, GameTime\r\n"
+                   + vbs.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n").encode("latin-1"))
+    r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "error" not in (r.stdout + r.stderr).lower(), r.stdout + r.stderr
+
+
+def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
+    # PAD-2027: in attract the LE game sends balls through the van until one rests
+    # on the glider (91 closed), and only then takes Start. The van's LOWER LOCK
+    # kicked every ball onto the playfield, so the game never started.
+    ptl = pytest.importorskip("patch_turtles_le")
+    g = _load(GLIDER)
+    feed = "\n".join(ptl.glider_feed_subs(g["glider"]))
+    assert ptl.FEED_MARK in feed
+    assert "Kicker2.CreateBall : Kicker2.Kick 190, 7" in feed       # his portal's drop onto the deck
+    assert "PadGliderWants = Not padGlider91" in feed
+    van = "\n".join(ptl.pad_subs(g))
+    assert "If bsVan.Balls > 0 And PadGliderWants Then" in van and "PadGliderFeed" in van
+
+
+def test_the_plain_le_has_a_glider_out_of_sight():
+    ptl = pytest.importorskip("patch_turtles_le")
+    le = _load(LE)
+    assert le["repatch"][0]["absent"] == ptl.FEED_MARK
+    assert le["raw_coil_rewrite"]["990"] == [9, 0] and "deck" not in le["glider"]
+    feed = "\n".join(ptl.glider_feed_subs(le["glider"]))
+    assert "Controller.Switch(1091) = 1" in feed and "Controller.Switch(1091) = 0" in feed
+    assert "If lvl > 0 And (lvl <= 158 Or lvl >= 222) Then" in feed
+    assert "sw41.CreateBall : sw41.Kick 190, 7" in feed
+    assert "PadGliderWants" in "\n".join(ptl.pad_subs(le))
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="compiles the feed VBScript under cscript")
+@pytest.mark.parametrize("which", ["glider", "le"])
+def test_the_feed_code_compiles_under_windows_vbscript(tmp_path, which):
+    ptl = pytest.importorskip("patch_turtles_le")
+    m = _load(GLIDER if which == "glider" else LE)
+    vbs = "\n".join(ptl.glider_feed_subs(m["glider"]))
+    if which == "glider":
+        vbs = "\n".join(ptl.glider_subs(m["glider"])) + "\n" + vbs
+    p = tmp_path / "feed.vbs"
+    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim LampState(3000), PadGliderTimer, GL_Timer, GL_Diverter, GL_primGlider, GL_primGlider2\r\n"
+                   "Dim Kicker2, sw41\r\nFunction GetBalls : GetBalls = Array() : End Function\r\n"
                    "Sub GL_SetDiverter(d) : End Sub\r\nDim Controller, GameTime\r\n"
                    + vbs.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n").encode("latin-1"))
     r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)

@@ -1209,6 +1209,11 @@
  },
  "repatch": [
   {
+   "absent": "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start",
+   "why": "the game never starts: balls keep shooting out and Start does nothing",
+   "since": "PAD-2027: the van lets its ball out onto the glider, so the game takes a Start"
+  },
+  {
    "absent": "' PAD: the glider follows the machine's servo, centre too, and reports its ball on GLIDER LOCK OPTO",
    "why": "the glider steers by itself, or turns left instead of centring while it holds a ball",
    "since": "PAD-2027: the glider follows the TMNT LE's code"
@@ -1284,7 +1289,7 @@
   ]
  },
  "glider": {
-  "_": "Msaint30's glider deck (GL_RampM001, above the wire forms): a ball on it closes GLIDER LOCK OPTO 91. The servo's level (TMNT LE 1.59 on the rig): 150 left, 190 centred, 230 right, 175/207 passing moves",
+  "_": "Msaint30's glider deck (GL_RampM001, above the wire forms): a ball on it closes GLIDER LOCK OPTO 91. The servo's level (TMNT LE 1.59 on the rig): 150 left, 190 centred, 230 right, 175/207 passing moves. PAD-2027 (reopened, rig): in attract the game parks the van's ball here with the servo at 190 for good, and at Start moves it to 213 with the ball still on: 213 holds, so a side starts at 222 (and 158 on the left)",
   "servo": 990,
   "opto": 91,
   "deck": {
@@ -1305,7 +1310,15 @@
    "angle": 4,
    "model": 4
   },
-  "left_at_most": 170,
-  "right_at_least": 210
+  "left_at_most": 158,
+  "right_at_least": 222,
+  "feed": {
+   "_": "where the van's ball comes out for the glider: Msaint30's portal exit (his KickerX_Timer), which drops it onto the glider's ramp",
+   "kicker": "Kicker2",
+   "kick": [
+    190,
+    7
+   ]
+  }
  }
 }

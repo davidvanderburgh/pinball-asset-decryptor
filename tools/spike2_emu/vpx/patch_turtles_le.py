@@ -137,6 +137,63 @@ def gen_lamp_lines(m):
 
 #: PAD-2027: a glider table patched before the machine steered its glider gets Patch again
 GLIDER_MARK = "' PAD: the glider follows the machine's servo, centre too, and reports its ball on GLIDER LOCK OPTO"
+#: PAD-2027 (reopened): a table patched before the van fed the glider gets Patch again; without it the
+#: TMNT LE never takes a Start (see glider_feed_subs)
+FEED_MARK = "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start"
+#: how long the van's ball takes to reach the glider; a LOWER LOCK inside it sends the next ball out of the van
+GLIDER_FEED_MS = 1000
+
+
+def glider_feed_subs(g):
+    """PAD-2027 (reopened): the TMNT LE's van lets its balls out onto the glider. In
+    attract the game shoots balls into the van and out again, over and over, and
+    ignores Start until one rests on the glider (GLIDER LOCK OPTO closed); then it
+    holds the glider centred (servo 190) and stops (rig, turtles_le 1.59; PAD-654).
+    The table's van let every ball out of the van kicker onto the playfield, so
+    the glider never got one: balls kept coming out and Start did nothing.
+    PadGliderWants says whether the glider can take the van's ball; PadGliderFeed
+    sends it there. A table with Msaint30's glider (`deck`) gets the ball from the
+    map's `feed` kicker (his portal's exit onto the glider's ramp); a table with
+    no glider keeps it out of sight on GLIDER LOCK OPTO until the game turns the
+    servo fully to a side, then lets it out of the van kicker as before."""
+    opto = 1000 + g["opto"]
+    head = ["", FEED_MARK]
+    if "deck" in g:
+        f = g["feed"]
+        return head + [
+            "Function PadGliderWants",
+            "\tPadGliderWants = Not padGlider91 And GameTime - padGliderFeedT > %d" % (3 * GLIDER_FEED_MS),
+            "End Function",
+            "Sub PadGliderFeed",
+            "\tpadGliderFeedT = GameTime",
+            "\tOn Error Resume Next",
+            "\t%s.CreateBall : %s.Kick %d, %d" % (f["kicker"], f["kicker"], f["kick"][0], f["kick"][1]),
+            "\tIf Err.Number <> 0 Then sw41.CreateBall : sw41.Kick 190, 7        ' no such kicker: out of the van",
+            "\tOn Error GoTo 0",
+            "End Sub",
+        ]
+    return head + [
+        "' This table has no glider: its ball waits out of sight while GLIDER LOCK OPTO",
+        "' is closed, and leaves by the van kicker once the game turns the servo fully",
+        "' to the left (%d and below) or right (%d and above)." % (g["left_at_most"], g["right_at_least"]),
+        "Dim padGliderBall, padGliderFeedT : padGliderBall = 0 : padGliderFeedT = 0",
+        "Function PadGliderWants : PadGliderWants = (padGliderBall = 0) : End Function",
+        "Sub PadGliderFeed : padGliderBall = 1 : padGliderFeedT = GameTime : End Sub",
+        "Sub PadGliderTimer_Timer",
+        "\tDim lvl",
+        "\tIf padGliderBall = 1 And GameTime - padGliderFeedT >= %d Then" % GLIDER_FEED_MS,
+        "\t\tpadGliderBall = 2",
+        "\t\tController.Switch(%d) = 1" % opto,
+        "\tElseIf padGliderBall = 2 Then",
+        "\t\tlvl = LampState(%d)" % g["servo"],
+        "\t\tIf lvl > 0 And (lvl <= %d Or lvl >= %d) Then" % (g["left_at_most"], g["right_at_least"]),
+        "\t\t\tpadGliderBall = 0",
+        "\t\t\tController.Switch(%d) = 0" % opto,
+        "\t\t\tsw41.CreateBall : sw41.Kick 190, 7",
+        "\t\tEnd If",
+        "\tEnd If",
+        "End Sub",
+    ]
 
 
 def glider_subs(g):
@@ -160,9 +217,11 @@ def glider_subs(g):
         "' GLIDER DIVERTER SERVO (its drive level: %d and below points left, %d and above"
         % (g["left_at_most"], g["right_at_least"]),
         "' right, centred between). While it is centred the ball waits at the top of the",
-        "' deck, %d ms at most, then rolls off to the left as the table's own glider let it."
+        "' deck for as long as the game keeps it so (in attract it parks a ball there for",
+        "' good); with no servo level from the game, %d ms at most, then it rolls off left."
         % g["hold_ms"],
-        "Dim padGliderOn, padGlider91, padGliderLvl, padGliderDir, padGliderT0, padGliderHeld",
+        "Dim padGliderOn, padGlider91, padGliderLvl, padGliderDir, padGliderT0, padGliderHeld, padGliderFeedT",
+        "padGliderFeedT = -100000        ' when the van last sent the glider a ball (PAD-2027)",
         "padGliderOn = -1 : padGlider91 = False : padGliderLvl = -1 : padGliderDir = 0 : padGliderT0 = 0",
         "Set padGliderHeld = CreateObject(\"Scripting.Dictionary\")",
         "Sub PadGliderStart",
@@ -210,8 +269,9 @@ def glider_subs(g):
         "\t\t\ton91 = True",
         "\t\t\tIf Not padGlider91 And padGliderHeld.Count = 0 Then padGliderT0 = GameTime",
         "\t\t\tk = CStr(b.ID)",
-        "\t\t\tIf padGliderDir = 0 And (b.Y < %d Or padGliderHeld.Exists(k)) Then" % g["hold_above_y"],
-        "\t\t\t\tIf GameTime - padGliderT0 < %d Then" % g["hold_ms"],
+        "\t\t\tIf padGliderDir = 0 And (b.Y < %d Or padGliderHeld.Exists(k) Or GameTime - padGliderFeedT < %d) Then"
+        % (g["hold_above_y"], 3 * GLIDER_FEED_MS),
+        "\t\t\t\tIf padGliderLvl > 0 Or GameTime - padGliderT0 < %d Then" % g["hold_ms"],
         "\t\t\t\t\tIf Not padGliderHeld.Exists(k) Then padGliderHeld.Add k, Array(b.X, b.Y, b.Z)",
         "\t\t\t\t\tp = padGliderHeld(k)",
         "\t\t\t\t\tb.X = p(0) : b.Y = p(1) : b.Z = p(2)",
@@ -545,7 +605,17 @@ def pad_subs(m):
         "\t\t\tpizzavanshake",
         "\t\t\tpizzavan.blenddisablelighting = 0.1",
         "\t\tEnd If",
+    ] + ([
+        "\t\tIf bsVan.Balls > 0 And PadGliderWants Then        ' onto the glider (PAD-2027)",
+        "\t\t\tbsVan.Balls = bsVan.Balls - 1",
+        "\t\t\tbsVan.Update",
+        "\t\t\tPadGliderFeed",
+        "\t\tElse",
+        "\t\t\tbsVan.ExitSol_On",
+        "\t\tEnd If",
+    ] if m.get("glider") else [
         "\t\tbsVan.ExitSol_On",
+    ]) + [
         "\t\tPadVanFlow",
         "\tEnd If",
         "End Sub",
@@ -1066,10 +1136,15 @@ def patch_script(src, m):
 
     text = "\n".join(out)
     text += "\n".join(pad_subs(m))
-    if m.get("glider"):
-        text += "\n" + "\n".join(glider_subs(m["glider"]))
+    g = m.get("glider")
+    if g and "deck" in g:
+        text += "\n" + "\n".join(glider_subs(g))
         rep.append("glider: steered by the servo (lamp %d), deck reports opto %d"
-                   % (m["glider"]["servo"], m["glider"]["opto"]))
+                   % (g["servo"], g["opto"]))
+    if g:
+        text += "\n" + "\n".join(glider_feed_subs(g))
+        rep.append("glider: the van lets its ball out onto it (%s)"
+                   % ("by %s" % g["feed"]["kicker"] if "deck" in g else "out of sight, opto %d" % g["opto"]))
     text, how = exit_sub(text)
     rep.append("on close: %s" % how)
     rep.append("switch edges dropped (no Stern switch): %d; edges added: %d" % (dropped, edges))

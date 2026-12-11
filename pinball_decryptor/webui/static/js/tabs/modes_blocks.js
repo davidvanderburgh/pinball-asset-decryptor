@@ -180,7 +180,13 @@ const num = (v) => ({ k: "num", v });
 // its rules: When a switch is hit (while it runs, or before, to start it), a scoring shot, every N seconds, N
 // seconds left; and blocks that score, keep the clock, play the game's sounds, light its lamps, fire its coils and
 // write the panel's title. ch.kit === "jjp" picks these everywhere below.
-const isJjp = (ch) => (ch || {}).kit === "jjp";
+// PAD-2035: a Pinball Brothers game (kit "pb") uses the same blocks; ch.has lists those its game can run.
+const isJjp = (ch) => (ch || {}).kit === "jjp" || (ch || {}).kit === "pb";
+const isPb = (ch) => (ch || {}).kit === "pb";
+const keepHas = (ch, key, list, name) => {
+  const has = ((ch || {}).has || {})[key];
+  return has ? list.filter((x) => has.includes(name(x))) : list;
+};
 const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"], ["any", "at any time"]];
 const JJP_RESETS = [["mode", "each time it starts"], ["kept", "kept between runs"]];
 const JJP_VALUE_WORDS = { hits: "hits of a switch since it started", scored: "scoring shots made",
@@ -198,7 +204,7 @@ const JTIP = {
   lightMode: "Lights a lamp at a switch for the player up. Hitting that switch starts the mode, and the lamp goes back to the game. Use it before the mode runs.",
   unlightMode: "Puts out the lamp a Light the mode block lit, and hitting its switch no longer starts the mode.",
   lightsOff: "Hands every lamp and light show this mode lit back to the game.",
-  lampFade: "Fades the lamp from the colour it shows now to this one. Black fades it out.",
+  lampFade: "Fades the lamp from the color it shows now to this one. Black fades it out.",
   lightShow: "Runs a pattern along a row of the game's lamps (numbered lamps in a row). Each show number is one pattern at a time: a new one replaces it.",
   lightShowOff: "Stops that show number and hands its lamps back to the game.",
   flippers: "Off: the flippers go dead while the mode runs, as a tilt makes them. On: back. They come back by themselves when it ends.",
@@ -221,11 +227,18 @@ const JTIP = {
   lampFitted: "That lamp is on this machine (a Collector's Edition topper is not on a Limited Edition).",
   videoPlaying: "Its video mode is on the screen now.",
 };
-const JJP_FX = [["chase", "a chase"], ["wave", "a wave"], ["fill", "all in one colour"], ["rise", "filling up"],
+const JJP_FX = [["chase", "a chase"], ["wave", "a wave"], ["fill", "all in one color"], ["rise", "filling up"],
   ["drain", "emptying"], ["breathe", "breathing"], ["dark", "dark"]];
 const JJP_SHOWS = Array.from({ length: 8 }, (_, i) => [String(i), "show " + (i + 1)]);
 const JJP_BLINK = [["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]];
 const JJP_CLIP_WHERE = [["full", "over the whole screen"], ["once", "behind the game's screen, once"], ["loop", "behind the game's screen, looping"]];
+const PB_CLIP_WHERE = [["full", "over the whole screen, once"], ["loop", "over the whole screen, looping"]];
+// PAD-2035: the tips that read differently on a Pinball Brothers game
+const PBTIP = {
+  switchHat: "Runs each time any switch is hit while a ball is in play.",
+  clip: "Plays one of the mode's own video files over the whole screen, once or looping. Nothing takes it away.",
+};
+const jtip = (ch, k) => (isPb(ch) && PBTIP[k]) || JTIP[k];
 const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], ["paid", "the points it paid"]];
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
@@ -277,7 +290,7 @@ function jjpStmts(ch, vars, prog = {}) {
 }
 
 export function hatTemplates(ch, timers, menus = []) {
-  if (isJjp(ch)) return jjpHats(ch, timers, menus);
+  if (isJjp(ch)) return keepHas(ch, "hats", jjpHats(ch, timers, menus), (h) => h.kind);
   const shot = (ch.shots || [])[0] || "";
   const ev = ((ch.events || [])[0] || {}).name || "";
   return [
@@ -324,7 +337,9 @@ function litShot(ch) {
 }
 
 export function stmtTemplates(ch, vars, prog = {}) {
-  if (isJjp(ch)) return jjpStmts(ch, vars, prog);
+  if (isJjp(ch)) {
+    return jjpStmts(ch, vars, prog).map(([g, l]) => [g, keepHas(ch, "ops", l, (b) => b.op)]).filter(([, l]) => l.length);
+  }
   const shot = (ch.shots || [])[0] || "";
   const v = (vars[0] || {}).name || "";
   const t = ((prog.timers || [])[0] || {}).name || "";
@@ -373,12 +388,12 @@ export function stmtTemplates(ch, vars, prog = {}) {
 }
 
 function valueTemplates(ch, vars, timers, prog = {}) {
-  if (isJjp(ch)) return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" },
+  if (isJjp(ch)) return keepHas(ch, "values", [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "balls" }, { k: "player" },   // PAD-2040
     { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" }, { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },
     { k: "menu_pick", menu: ((prog.menus || [])[0] || {}).name || "" }, { k: "video_result", what: "won" }, { k: "weapon_mult" },
     ...((ch.settings || []).length ? [{ k: "setting", key: ch.settings[0] }] : []),
-    { k: "op", op: "+", a: null, b: null }];
+    { k: "op", op: "+", a: null, b: null }], (v) => v.k);
   return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" }, { k: "mode_hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
     { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },          // PAD-708
@@ -395,9 +410,9 @@ function comboNames(prog) {
     .map((h) => h.name.trim()))];
 }
 
-const condTemplates = (ch) => isJjp(ch) ? [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
+const condTemplates = (ch) => isJjp(ch) ? keepHas(ch, "conds", [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },   // PAD-2040
-  { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }] : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
+  { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }], (c) => c.k) : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
   { k: "shields_away" }];
 
@@ -939,7 +954,7 @@ export function HatBody({ h, path, ed }) {
   if (isJjp(ed.ch)) {
     const jwhen = html`<${Pick} value=${h.when === "idle" || h.when === "any" ? h.when : "running"} options=${JJP_WHEN} onChange=${(v) => set("when", v)} />`;
     if (h.kind === "shot") return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is hit</span>${jwhen}`;
-    if (h.kind === "switch") return html`<span class="bk-w b" ...${tip(JTIP.switchHat)}>When any switch is hit</span>${jwhen}`;   // PAD-2040
+    if (h.kind === "switch") return html`<span class="bk-w b" ...${tip(jtip(ed.ch, "switchHat"))}>When any switch is hit</span>${jwhen}`;   // PAD-2040
     if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
     if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
     if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
@@ -1032,7 +1047,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "unlight_mode": return html`<span class="bk-w" ...${tip(JTIP.unlightMode)}>Put out the mode's light</span>`;
     case "lights_off": return html`<span class="bk-w" ...${tip(JTIP.lightsOff)}>Hand back every lamp it lit</span>`;
     case "jjp_lamp_fade": return html`<span class="bk-w" ...${tip(JTIP.lampFade)}>Fade</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
-      <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The colour it ends on. Black fades it out.")} />
+      <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The color it ends on. Black fades it out.")} />
       <span class="bk-w">over</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
     case "light_show": {
       const strips = ch.strips || [];
@@ -1043,8 +1058,8 @@ function jjpStmtBody(b, path, ed, set) {
       return html`<span class="bk-w" ...${tip(JTIP.lightShow)}>Run</span><${Pick} value=${String(b.strip ?? 0)} options=${JJP_SHOWS} width=${80} onChange=${(v) => set("strip", Number(v))} />
         <span class="bk-w">as</span><${Pick} value=${b.fx || "chase"} options=${JJP_FX} width=${140} onChange=${(v) => set("fx", v)} />
         <span class="bk-w">on</span><${Pick} value=${String(at_)} options=${opts} width=${200} onChange=${pick} />
-        <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />
-        <input type="color" class="bk-color" value=${b.color2 || "#000000"} onInput=${(e) => set("color2", e.target.value)} ...${tip("Its second colour, between (black: dark)")} />
+        <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
+        <input type="color" class="bk-color" value=${b.color2 || "#000000"} onInput=${(e) => set("color2", e.target.value)} ...${tip("Its second color, between (black: dark)")} />
         <span class="bk-w">every</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms,</span>
         <${Num} value=${b.size} width=${40} title="How many lamps the chase or wave lights at once" onChange=${(v) => set("size", v)} /><span class="bk-w">lamps wide</span>`;
     }
@@ -1056,7 +1071,7 @@ function jjpStmtBody(b, path, ed, set) {
     case "score_weapon": return html`<span class="bk-w" ...${tip(JTIP.scoreWeapon)}>Score, times the weapon,</span><${Slot} kind="num" value=${b.points} path=${[...path, "points"]} ed=${ed} />`;
     case "words": return html`<span class="bk-w" ...${tip(JTIP.words)}>Show</span><${Text} value=${b.text} max=${40} width=${130} onChange=${(v) => set("text", v)} placeholder="(take away)" />
       <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />
-      <input type="color" class="bk-color" value=${b.color || "#ffffff"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />`;
+      <input type="color" class="bk-color" value=${b.color || "#ffffff"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />`;
     case "hud_text": return html`<span class="bk-w" ...${tip(JTIP.hudText)}>Show as its</span><${Pick} value=${b.which || "line"} options=${WHICH} onChange=${(v) => set("which", v)} />
       <${Text} value=${b.text} max=${40} width=${160} onChange=${(v) => set("text", v)} placeholder="SHOOT THE LIT SHOT" />
       <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;
@@ -1068,8 +1083,8 @@ function jjpStmtBody(b, path, ed, set) {
     case "music_duck": return html`<span class="bk-w" ...${tip(JTIP.musicDuck)}>Callouts keep</span><${Num} value=${b.keep} width=${48} onChange=${(v) => set("keep", v)} /><span class="bk-w">% of the music</span>`;
     case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${ch.own_sounds || []} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
     case "music": return html`<span class="bk-w" ...${tip(JTIP.music)}>Play as the music</span><${Pick} value=${b.bed || ""} options=${[["", "its own music"], ...(ch.own_sounds || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("bed", v)} />`;
-    case "clip": return html`<span class="bk-w" ...${tip(JTIP.clip)}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...(ch.own_clips || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
-      <${Pick} value=${b.where || "full"} options=${JJP_CLIP_WHERE} width=${220} onChange=${(v) => set("where", v)} />`;
+    case "clip": return html`<span class="bk-w" ...${tip(jtip(ch, "clip"))}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...(ch.own_clips || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
+      <${Pick} value=${isPb(ch) && b.where === "once" ? "full" : b.where || "full"} options=${isPb(ch) ? PB_CLIP_WHERE : JJP_CLIP_WHERE} width=${220} onChange=${(v) => set("where", v)} />`;
     default: return null;
   }
 }
@@ -1312,7 +1327,7 @@ export function Variables({ prog, ed }) {
 }
 
 // PAD-1404: its menus - a name the blocks pick it by, its title, its items (one per line), the one it opens on,
-// its seconds, how the ball waits, its colour
+// its seconds, how the ball waits, its color
 const MENU_HOLDS = [{ value: "lane", label: "in the shooter lane" }, { value: "scoop", label: "in the scoop" },
   { value: "none", label: "not held" }];
 export function Menus({ prog, ed }) {

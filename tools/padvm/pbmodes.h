@@ -29,7 +29,7 @@
 #define PM_AFTER 16
 #define PM_GM 48
 #define PM_PATH 160
-#define PM_MAGIC 0x504d4432u             /* "PMD2" */
+#define PM_MAGIC 0x504d4433u             /* "PMD3": PAD-2035 added the blocks' lines and clip */
 
 typedef struct {
     char title[48];
@@ -69,6 +69,7 @@ typedef struct {
     int saved[PM_LAMPS];
     uint32_t saved_rgb[PM_LAMPS], saved_leff[PM_LAMPS], saved_leff_rgb[PM_LAMPS];
     void *chunk[4];
+    struct pb_prog *b;                                            /* a Blocks mode's program (pbblocks.h), else 0 */
 } pm_mode_t;
 
 enum { PM_EV_BALL = 1, PM_EV_FIRST = 2, PM_EV_PLAYFIELD = 4 };
@@ -85,6 +86,11 @@ typedef struct {
     volatile int32_t mode;                 /* the mode the panel shows */
     volatile uint32_t running;             /* a bit a running mode */
     volatile uint32_t runs[PM_MAX];        /* each mode's starts: a new one starts its video again */
+    /* PAD-2035, a Blocks mode's: words (0), screen text (1), counters (2-4), an award and its line under (5, 6) */
+    struct { char s[64]; uint32_t rgb; volatile int32_t mode; } line[8];     /* mode: the mode's index + 1, 0 none */
+    char clip[PM_PATH];                    /* a clip over the whole screen */
+    volatile int32_t clip_on, clip_loop;
+    volatile uint32_t clip_seq;            /* moves on each start of one: it plays again from its start */
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was; } pm_gm_t;     /* kind 't' timed mode, 'm' multiball */
@@ -121,6 +127,9 @@ static struct {
     double shown_until;
     pm_shared_t *sh;
 } PM = {.music_of = -1, .our_ch = -1};
+
+static int pb_cfg(pm_mode_t *m, const char *k, const char *v);
+static void pb_loaded(pm_mode_t *m);
 
 static volatile uint16_t pm_q[512];
 static volatile unsigned pm_qh, pm_qt;
@@ -210,9 +219,10 @@ static void pm_init(void)
                                   "ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general",
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors", NULL};
     enum { PM_NEEDED = 12 };
-    char ln[600];
+    char *ln = NULL;                                              /* a Blocks mode's lines are long */
+    size_t lcap = 0;
     pm_mode_t *m = NULL;
-    while (fgets(ln, sizeof ln, f)) {
+    while (getline(&ln, &lcap, f) > 0) {
         char *nl = strpbrk(ln, "\r\n");
         if (nl) *nl = 0;
         char k[40] = "";
@@ -306,7 +316,9 @@ static void pm_init(void)
         else if (!strcmp(k, "color_value")) m->col[1] = pm_hex(v);
         else if (!strcmp(k, "color_timer")) m->col[2] = pm_hex(v);
         else if (!strcmp(k, "color_panel")) m->col[3] = pm_hex(v);
+        else if (m) pb_cfg(m, k, v);
     }
+    free(ln);
     fclose(f);
     if (!PM.n) { say("modes: %s has no modes", p); return; }
     for (int i = 0; i < PM.n; i++) {                              /* a mode inside itself, or one not there: none */
@@ -391,6 +403,7 @@ static void pm_init(void)
 #undef AT
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
     pm_shared_map();
+    for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
         PM.ball_set ? "" : "; an older cfg: no balls, ball save, holds, music or lamp colours");
@@ -649,6 +662,8 @@ static void pm_serve(int i)
     say("modes: %s multiball: %d balls in play, %d asked for, ball save %d s", m->title, live, m->mb_balls, m->mb_save);
 }
 
+#include "pbblocks.h"
+
 static void pm_start(int i, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
@@ -660,6 +675,7 @@ static void pm_start(int i, const char *why)
     m->clock = m->seconds > 0;
     m->save_end = m->hold_end = 0;
     m->save_ours = 0;
+    pb_reset_run(i);
     if (up >= 1 && up <= 4) { m->done_ball[up - 1] = 1; m->done_game[up - 1] = 1; }
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
     pm_snd(m, PM_SND_START);
@@ -690,6 +706,7 @@ static void pm_start(int i, const char *why)
     if (m->hold_on == 1) pm_hold(i);
     if (PM.sh) PM.sh->runs[i]++;
     pm_panel(i);
+    pb_started(i);
 }
 
 static void pm_end(int i, int result, const char *why)
@@ -708,6 +725,7 @@ static void pm_end(int i, int result, const char *why)
             PM.leff_colors[m->lamps[k]] = m->saved_leff_rgb[k];
         }
     }
+    pb_ended(i);
     if (m->hold_coil >= 0 && now < m->hold_end && PM.sol_stop) {
         PM.sol_stop((unsigned)m->hold_coil);
         say("modes: coil %d let go", m->hold_coil);
@@ -775,6 +793,8 @@ static void pm_shot(int i, int sw)
     m->hits++;
     m->total += m->points;
     pm_pay(m->points);
+    pb_anyshot(i);
+    if (!m->on) return;                                           /* its blocks ended it */
     if (m->complete > 0 && m->hits >= m->complete) {
         m->total += m->complete_points;
         pm_pay(m->complete_points);
@@ -845,6 +865,7 @@ static void pm_switch(int sw, int up)
             m->combo_pos[up - 1] = p;
         }
     }
+    pb_switch(sw, up, ran);
 }
 
 static void pm_event(int ev, int up)
@@ -899,6 +920,7 @@ static void pm_tick(void)
         if (r != PM.gm[k].was)
             say("modes: the game's own %s at %lx %s", PM.gm[k].kind == 't' ? "timed mode" : "multiball",
                 (unsigned long)PM.gm[k].ops, r ? "runs" : "ended");
+        if (r != PM.gm[k].was && g) pb_gm(k, r, up);
         if (live && PM.gm[k].was && !r)
             for (int i = 0; i < PM.n; i++)
                 if (pm_has(PM.m[i].after, PM.m[i].nafter, k)) pm_fire(i, up, "a game mode ended");
@@ -909,6 +931,9 @@ static void pm_tick(void)
         pm_qt++;
         if (live) pm_switch(sw, up);
     }
+    pb_tick(g, live, up, g && !PM.last_in_game, (g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus)
+            || (PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))))
+            || (!g && PM.last_in_game), new_ball);   /* a ball up before: not the game's first ball coming up */
     if (live)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1003,6 +1028,7 @@ static int pm_font_at(char *path, size_t n, const char *name)
     return 0;
 }
 
+static char pt_path[300];                                         /* the panel's font: a Blocks mode's lines too */
 static void pm_fonts(int H)
 {
     char path[300] = "";
@@ -1021,6 +1047,7 @@ static void pm_fonts(int H)
         if (dd) closedir(dd);
         if (best[0]) { snprintf(path, sizeof path, "%s%s", PM_FONT_DIRS[d], best); got = 1; }
     }
+    snprintf(pt_path, sizeof pt_path, "%s", path);
     int sz[3] = {H / 14, H / 9, H / 18};
     for (int i = 0; i < 3; i++) pt_font[i] = path[0] ? pt.OpenFont(path, sz[i] > 8 ? sz[i] : 8) : NULL;
     pt_h = H;
@@ -1131,7 +1158,7 @@ static struct {
     void (*mini_unref)(void *);
     int (*seek)(void *, int, int, int64_t);
 } gs;
-static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX];
+static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX + 1];   /* + a Blocks clip */
 
 static int pm_gst(void)
 {
@@ -1159,23 +1186,23 @@ static void pm_video_stop(int i)
     memset(&pm_vid[i], 0, sizeof pm_vid[i]);
 }
 
-static void pm_video(SDL_Renderer *r, int i, int W, int H)
+/* slot i: mode i's video, or (PM_MAX) a Blocks mode's clip over the screen; runs moves: from its start again */
+static void pm_video(SDL_Renderer *r, int i, const char *file, const int *at, int loop, uint32_t runs, int W, int H)
 {
-    pm_mode_t *m = &PM.m[i];
     if (!pm_gst()) return;
-    if (pm_vid[i].pipe && pm_vid[i].runs != PM.sh->runs[i]) pm_video_stop(i);   /* started again: from the start */
+    if (pm_vid[i].pipe && pm_vid[i].runs != runs) pm_video_stop(i);   /* started again: from the start */
     if (!pm_vid[i].pipe) {
         char p[700], desc[1000];
-        pm_path(p, sizeof p, m->video);
+        pm_path(p, sizeof p, file);
         snprintf(desc, sizeof desc, "filesrc location=\"%s\" ! decodebin ! videoconvert ! video/x-raw,format=RGBA ! "
                  "appsink name=padmodesink max-buffers=2 drop=true sync=true", p);
         void *err = NULL;
         pm_vid[i].pipe = gs.parse(desc, &err);
-        pm_vid[i].runs = PM.sh->runs[i];
-        if (!pm_vid[i].pipe) { say("modes: video %s: cannot play it", m->video); pm_vid[i].pipe = NULL; return; }
+        pm_vid[i].runs = runs;
+        if (!pm_vid[i].pipe) { say("modes: video %s: cannot play it", file); pm_vid[i].pipe = NULL; return; }
         pm_vid[i].sink = gs.by_name(pm_vid[i].pipe, "padmodesink");
         gs.set_state(pm_vid[i].pipe, 4);                           /* GST_STATE_PLAYING */
-        say("modes: video %s", m->video);
+        say("modes: video %s", file);
     }
     if (!pm_vid[i].sink) return;
     void *s = gs.pull(pm_vid[i].sink, 0);
@@ -1196,11 +1223,45 @@ static void pm_video(SDL_Renderer *r, int i, int W, int H)
             gs.unmap(buf, info);
         }
         gs.mini_unref(s);
-    } else if (gs.is_eos(pm_vid[i].sink) && m->video_loop)
+    } else if (gs.is_eos(pm_vid[i].sink) && loop)
         gs.seek(pm_vid[i].pipe, 3 /* GST_FORMAT_TIME */, 1 | 4 /* FLUSH | KEY_UNIT */, 0);
     if (pm_vid[i].t) {
-        rect_t d = pm_fit(m->vid_at, W, H, pm_vid[i].w, pm_vid[i].h);
+        rect_t d = pm_fit(at, W, H, pm_vid[i].w, pm_vid[i].h);
         sdl.RenderCopy(r, pm_vid[i].t, NULL, &d);
+    }
+}
+
+/* a Blocks mode's clip over the whole screen, then its words, screen text, counters and award (pbblocks.h) */
+static void *pm_line_font(int px)
+{
+    static struct { int px; void *f; } cache[12];
+    static int n;
+    if (px < 8) px = 8;
+    for (int i = 0; i < n; i++) if (cache[i].px == px) return cache[i].f;
+    void *f = pt_path[0] ? pt.OpenFont(pt_path, px) : NULL;
+    if (n < 12) { cache[n].px = px; cache[n++].f = f; }
+    return f;
+}
+
+static void pm_block_lines(SDL_Renderer *r, int W, int H)
+{
+    static const int box[8][4] = {{5, 61, 90, 13}, {5, 86, 90, 6}, {62, 4, 34, 6}, {62, 11, 34, 6}, {62, 18, 34, 6},
+                                  {10, 30, 80, 18}, {15, 50, 70, 7}, {0, 0, 0, 0}};
+    if (PM.sh->clip_on && PM.sh->clip[0]) {
+        static const int full[4] = {0, 0, 100, 100};
+        char f[PM_PATH];
+        snprintf(f, sizeof f, "%s", PM.sh->clip);
+        pm_video(r, PM_MAX, f, full, PM.sh->clip_loop, PM.sh->clip_seq, W, H);
+    }
+    for (int k = 0; k < 7; k++) {
+        if (!PM.sh->line[k].mode || !PM.sh->line[k].s[0]) continue;
+        char s[64];
+        snprintf(s, sizeof s, "%s", PM.sh->line[k].s);
+        int bh = H * box[k][3] / 100, h = 0;
+        void *f = pm_line_font(bh * 4 / 5);
+        uint32_t c = PM.sh->line[k].rgb;
+        pm_line(r, f, s, pm_col((c << 8) | 0xffu, 0xffffffffu), W * (box[k][0] * 2 + box[k][2]) / 200,
+                H * box[k][1] / 100 + bh / 10, &h);
     }
 }
 
@@ -1213,8 +1274,11 @@ static void pm_draw(SDL_Renderer *r)
         if (pm_vid[i].pipe && !(run & (1u << i))) pm_video_stop(i);
     int media = 0;
     for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && (PM.m[i].picture[0] || PM.m[i].video[0])) media = 1;
+    if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
+    int lines = PM.sh->clip_on;
+    for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
     int panel = PM.sh->on && PM.sh->panel != 3;
-    if (!media && !panel) return;
+    if (!media && !panel && !lines) return;
     if (!pt_ok) pt_ok = pm_text_bind();
     if (pt_ok < 0) return;
     int W = 0, H = 0;
@@ -1235,7 +1299,9 @@ static void pm_draw(SDL_Renderer *r)
     sdl.RenderSetScale(r, 1.0f, 1.0f);
     sdl.RenderSetViewport(r, NULL);
     sdl.RenderSetClipRect(r, NULL);
-    for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && PM.m[i].video[0]) pm_video(r, i, W, H);    /* video under */
+    for (int i = 0; i < PM.n; i++)                                 /* video under */
+        if ((run & (1u << i)) && PM.m[i].video[0])
+            pm_video(r, i, PM.m[i].video, PM.m[i].vid_at, PM.m[i].video_loop, PM.sh->runs[i], W, H);
     for (int i = 0; i < PM.n; i++) if ((run & (1u << i)) && PM.m[i].picture[0]) pm_picture(r, i, W, H);
     int mi = PM.sh->mode >= 0 && PM.sh->mode < PM.n ? PM.sh->mode : -1;
     if (panel && pt_font[0]) {
@@ -1263,6 +1329,7 @@ static void pm_draw(SDL_Renderer *r)
         y += h;
         pm_line(r, f[2], timer, pm_col(PM.sh->col[2], 0x80e0ffffu), W / 2, y, &h);
     }
+    if (lines) pm_block_lines(r, W, H);
     pt.SetDrawColor(r, c0, c1, c2, c3);
     pt.SetDrawBlend(r, blend);
     sdl.RenderSetScale(r, sx, sy);

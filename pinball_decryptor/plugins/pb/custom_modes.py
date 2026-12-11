@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 
+from ..jjp import block_modes as BM
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
@@ -223,9 +224,48 @@ def list_modes(label):
     out = []
     for fn in mode_files(label):
         v = SM.read_cfg(os.path.join(d, fn))
+        kind = mode_kind(label, fn)
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": ms().start_text(v), "kind": "form", "code": ""})
+                    "starts": ms().start_text(v), "kind": kind, "code": fn[:-5] if kind == "blocks" else ""})
     return out
+
+
+# ---------------------------------------------------------------------------- PAD-2035: modes made of blocks
+#: how a new mode is made: with blocks (the game's runtime plays the program) or with the form
+HOWS = ("blocks", "form")
+
+
+def blocks_path(label, fn):
+    """A mode's blocks program, beside its .mode file (``1_spin.mode`` -> ``1_spin.blocks.json``)."""
+    return os.path.join(title_dir(label), SM._safe(fn)[:-5] + BM.SUFFIX)
+
+
+def mode_kind(label, fn):
+    return "blocks" if os.path.isfile(blocks_path(label, fn)) else "form"
+
+
+def read_blocks(label, fn):
+    return BM.load(blocks_path(label, fn))
+
+
+def save_blocks(label, fn, program):
+    if mode_kind(label, fn) != "blocks":
+        raise ValueError("%s is not made of blocks" % fn)
+    BM.save(blocks_path(label, fn), program)
+
+
+def blocks_names(port, folder):
+    """What the Blocks editor offers on this game: its switches, lamps, sounds and coils, its own modes, the mode
+    folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
+    from ..jjp.custom_modes import lamp_strips
+    lamps = names_for(port, "lamps")
+    return {"kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
+            "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
+            "holds": [ms().token(c) for c in port.get("coil_holds") or ()],
+            "played": sorted(port.get("game_mode_addr") or ()),
+            "own_sounds": SM.names_for(port, "sound_file", folder),
+            "own_clips": SM.names_for(port, "video_file", folder) + SM.names_for(port, "picture_file", folder),
+            "strips": lamp_strips(lamps), "has": mk().pb().catalogue(port)}
 
 
 def read_mode(label, fn):
@@ -263,14 +303,17 @@ def _next_file(label, name):
 
 def new_mode(label, name="New Mode", how="form"):
     import collections
-    if how != "form":
-        raise ValueError("on a Pinball Brothers game a mode is made with the form")
+    if how not in HOWS:
+        raise ValueError("on a Pinball Brothers game a mode is made with blocks or with the form, not %r" % how)
     if len(mode_files(label)) >= MAX_MODES:
         raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
     v = collections.OrderedDict([("name", name), ("title", name.upper()), ("start", ""), ("shots", ""),
                                  ("points", "1000000"), ("seconds", "20"), ("complete", "5"),
                                  ("complete_points", "5000000")])
     fn = _next_file(label, name)
+    if how == "blocks":
+        v["complete"], v["complete_points"] = "0", "0"      # its blocks decide when it is done
+        BM.save(blocks_path(label, fn), BM.starter({}, name))
     write_mode(label, fn, v)
     return fn
 
@@ -281,12 +324,16 @@ def duplicate_mode(label, fn):
     v = read_mode(label, fn)
     v["name"] = (v.get("name") or fn[:-5]) + " copy"
     new = _next_file(label, v["name"])
+    if mode_kind(label, fn) == "blocks":
+        shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
     write_mode(label, new, v)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), SM._safe(fn)))
+    if os.path.isfile(blocks_path(label, fn)):
+        os.unlink(blocks_path(label, fn))
 
 
 def check(label):

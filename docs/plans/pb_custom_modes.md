@@ -83,3 +83,50 @@ plays every Spooky key on a rig slot. It passed on Queen 2.1G, Alien 4.1.2,
 ABBA 1.45 and Predator 1.0.1 (2026-12-11). On FAST it shows the hold coil
 fired with its long-pulse config. The FAST emulator's state lists each
 driver's last firing (`fired`).
+
+## Blocks (PAD-2035)
+
+A PB mode can be made of blocks, as on Spike 2 and JJP: the Modes tab's New mode asks "from blocks or with the
+form". The editor is the JJP one (`modes_blocks.js` with kit `pb`); the palette shows only what the game can run
+(`blocks_names(...)["has"]`, from `tools/pb_modes/pbblocks.py` `catalogue()`).
+
+Nothing is compiled. The program is saved beside the mode (`1_spin.blocks.json`); Build writes it into
+padmodes.cfg as plain lines (`bvars`, `btimers`, `bfile`, `bstock`, one `bs <hat> <body>` a script), and the
+preload's interpreter (`tools/padvm/pbblocks.h`, included by `pbmodes.h`) plays them. Every build of every PB
+title is covered by the same preload; `PB_W` in pbblocks.h is `pbblocks.WORDS` (a test pins it).
+
+Each script is read once while padmodes.cfg loads (a dry walk): one that cannot be read is left out and the log
+says so. That walk runs before the game's places are known, so it never reads game memory.
+
+### Audit: Spike 2's and JJP's catalogue against what a PB game can do
+
+| Block | PB | How |
+|---|---|---|
+| When it starts / ends, a scoring shot, any scoring shot, any switch, every N s, N s left | yes | pm_start / pm_end / pm_shot / pm_switch / pm_tick hooks |
+| When the ball ends, a ball drains | yes | the game's ball and player up; `live_balls` dropping |
+| When a game mode starts / ends, game mode played, a game mode running | yes | the game's timed-mode table (`tm_running`, `game_mode_addr`) |
+| Timers, ms left, When a timer runs out | yes | the runtime's clock |
+| Combos, combos in a row, steps made | yes | switch steps with a time limit |
+| Light the mode at a shot, put out, lit, could start now | yes | a lamp held for the player up; its switch starts the mode |
+| Start / end the mode, add / set time, score, variables, if, set hits | yes | the runtime |
+| Multiball, ball save | yes | `ball_set`, `save_add` |
+| Lamps, fade, lights off, light show (dark, fill, chase, wave, rise, drain, breathe) | yes | `lamp_set` with the game's colour tables |
+| Game sounds, coils (fire, or hold 100-5000 ms on a hold coil) | yes | `sound`, `sol` / `sol_general` |
+| Words, screen text, counters 1-3, award, title, panel on / off | yes | lines the video program draws over the game (shared page `PMD3`) |
+| Its own sound, music, clip over the screen | yes | the video program's mixer and video player |
+| Flippers off / on, hold a ball, menus, music dip, game sounds off | no | PB games give a mode no hook for them |
+| Weapon multiplier, a setting, lamp fitted, all played, video mode result | no | JJP-only calls |
+
+### Proof
+
+`tools/pb_modes/proof_pbblocks.py <port> <out>` writes two modes that between them use every hat, block, value
+and condition PB offers; `proof_pbblocks.sh` plays them on a rig slot, hidden and muted. Passed on Queen 2.1G,
+Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST) on 2026-12-11. Each step showed in padvm.log and on the screen:
+lit at a shot then started by it, all seven conditions both ways, words, screen text, counters, award, panel,
+own sound, music and clip, a timer running out, a combo, add and set time, N s left, scoring, the mode ending
+itself, multiball (2 balls in play), the hold coil held 1 s, a game sound, a drain, the ball's end and the
+game's skill shot (the played hat; ABBA's game modes are all multiballs, so it has none to show there). The
+lamps turned the mode's green and faded to red.
+
+Two bugs the rig found are fixed: the dry walk read the player up before the game's places were set (pinprog
+crashed at start), and the ball-end hat fired as the game's first ball came up.

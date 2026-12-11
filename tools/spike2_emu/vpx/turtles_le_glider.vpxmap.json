@@ -8,9 +8,9 @@
  ],
  "patcher": "patch_turtles_le.py",
  "model": "LE",
- "output": "Teenage Mutant Ninja Turtles with Glider (PAD).vpx",
+ "output": "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx",
  "table": {
-  "name": "Teenage Mutant Ninja Turtles with Glider",
+  "name": "Teenage Mutant Ninja Turtles LE with Glider",
   "by": "Msaint30, on Bigus / Cheese3075's mash-up",
   "where": "Google Drive",
   "url": "https://drive.google.com/drive/folders/17p9HrFV7oylfsAd0utpbHML8y8a1g2EO",
@@ -1209,8 +1209,8 @@
  },
  "repatch": [
   {
-   "absent": "' PAD: the glider follows the machine's servo and reports its ball on GLIDER LOCK OPTO",
-   "why": "the glider steers by itself and the LE's code never sees a ball on it",
+   "absent": "' PAD: the glider follows the machine's servo, centre too, and reports its ball on GLIDER LOCK OPTO",
+   "why": "the glider steers by itself, or turns left instead of centring while it holds a ball",
    "since": "PAD-2027: the glider follows the TMNT LE's code"
   },
   {
@@ -1300,6 +1300,11 @@
   },
   "hold_above_y": 588,
   "hold_ms": 3000,
+  "centre": {
+   "_": "Msaint30's centred glider (his first table's GL_SetDiverter 0): his new table's GL_SetDiverter turns only left or right, so PAD centres it itself",
+   "angle": 4,
+   "model": 4
+  },
   "left_at_most": 170,
   "right_at_least": 210
  }

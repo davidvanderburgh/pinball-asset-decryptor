@@ -43,7 +43,10 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert g["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
     assert g["repatch"][1:] == le["repatch"] and g["repatch"][0]["absent"].startswith("' PAD: the glider")
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
-    assert g["output"] == "Teenage Mutant Ninja Turtles with Glider (PAD).vpx"
+    # Msaint30: his table is the LE with Glider, and must not take the name of
+    # the older glider table (PAD-2023's, made on the Pro)
+    assert g["output"] == "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx"
+    assert g["table"]["name"] == "Teenage Mutant Ninja Turtles LE with Glider"
 
 
 def test_the_glider_map_is_listed_and_loads_raw_coil_rewrite():
@@ -71,6 +74,10 @@ def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     assert "Controller.Switch(1091) = on91" in vbs
     # his own GL_Timer caught and steered the ball by itself: the machine does now
     assert "GL_Timer.Enabled = False" in vbs and "GL_SetDiverter dir" in vbs
+    # his newer GL_SetDiverter has only left and right: a centred servo centres it here
+    assert "GL_Diverter.StartAngle = 4 : GL_Diverter.EndAngle = 4" in vbs
+    assert "GL_primGlider.RotY = 4 : GL_primGlider2.RotY = 4" in vbs
+    assert "If padGliderOn = 1 Then PadGliderSteer 0" in vbs
     # a held ball stays held while the servo is centred, wherever it settled
     assert "padGliderHeld.Exists(k)" in vbs and "GameTime - padGliderT0 < 3000" in vbs
     # a table without his glider: the timer switches itself off
@@ -83,7 +90,7 @@ def test_the_glider_code_compiles_under_windows_vbscript(tmp_path):
     vbs, _ = _glider_vbs()
     p = tmp_path / "glider.vbs"
     # quit before anything runs: only the compile is checked
-    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim LampState(3000), PadGliderTimer, GL_Timer\r\n"
+    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim LampState(3000), PadGliderTimer, GL_Timer, GL_Diverter, GL_primGlider, GL_primGlider2\r\n"
                    "Function GetBalls : GetBalls = Array() : End Function\r\n"
                    "Sub GL_SetDiverter(d) : End Sub\r\nDim Controller, GameTime\r\n"
                    + vbs.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n").encode("latin-1"))
@@ -118,7 +125,7 @@ def test_the_glider_title_waits_for_the_authors_table(monkeypatch, tmp_path, cap
     monkeypatch.setattr(padvpx, "subprocess", None)       # nothing may run
     assert padvpx.patch(str(src), title="turtles_le_glider") == 2
     out = capsys.readouterr().out
-    assert "Teenage Mutant Ninja Turtles with Glider (PAD).vpx" in out and "drive.google.com" in out
+    assert "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx" in out and "drive.google.com" in out
 
 
 def test_a_shared_pad_table_is_read_for_its_patch_again_marks(tmp_path):

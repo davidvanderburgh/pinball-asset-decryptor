@@ -19401,6 +19401,10 @@ static void on_acc_ball_end(pm_reg *r);
 
 static int coop_bonus_id;                   /* PAD-1028 round 3, the co-op section */
 static void coop_bonus_end(void);
+static int prc_bonus_id = -1;               /* PAD-2004 round 6: `event bonus_end` for the practice menu's loop */
+static void prc_bonus_seen(void);
+static int prc_held;                        /* PAD-2004 round 6: the practice menu owed in the player change */
+static unsigned prc_change(unsigned, unsigned, unsigned, unsigned);
 
 static void on_team_dispatch(pm_reg *r);       /* PAD-1052, the co-op section */
 static void rnd_event(int id);                   /* PAD-1825: the game's seed at its game_start, the end of this file */
@@ -19419,6 +19423,7 @@ static void on_event_dispatch(pm_reg *r)
         else on_ball_end(r);
     }
     if (coop_bonus_id >= 0 && r[0] == (unsigned)coop_bonus_id) coop_bonus_end();   /* PAD-1028: the cards on its screen */
+    if (prc_bonus_id >= 0 && r[0] == (unsigned)prc_bonus_id) prc_bonus_seen();   /* PAD-2004 round 6 */
     on_team_dispatch(r);                         /* PAD-1052: ball 1 of the start menu's TEAM PLAY */
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
      * threads too, and John Wick 1.02's logic stopped for good when the ball was ended from one of those */
@@ -28409,6 +28414,7 @@ static unsigned coop_std_change(unsigned r0, unsigned r1, unsigned r2, unsigned 
 static unsigned coop_change_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
     unsigned n = coop_teammates(), before, down, ret, next, players;
+    if (prc_held) return prc_change(r0, r1, r2, r3);           /* PAD-2004 round 6: the practice menu */
     if (!n) return coop_change_game(r0, r1, r2, r3);
     if (coop.standard) return coop_std_change(r0, r1, r2, r3);   /* PAD-1224 */
     if (coop.teams) return coop_team_change(r0, r1, r2, r3);   /* PAD-1042 */
@@ -29084,8 +29090,9 @@ static void coop_arm(void)
     coop_players_byte = (volatile unsigned char *)(unsigned long)data("coop_players");
     if (!(coop_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_add_player"),
                                                                                         (void *)coop_add_wrap))
-        || !(coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(
-                 fn("coop_player_change"), (void *)coop_change_wrap))) {
+        || !(coop_change_game ? coop_change_game        /* PAD-2004 round 6: practice mode wrapped it already */
+             : (coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(
+                 fn("coop_player_change"), (void *)coop_change_wrap)))) {
         say("co-op: off - the player change or add player could not be wrapped");
         return;
     }
@@ -39180,6 +39187,8 @@ static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/
 static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
 #endif
 static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
+static pm_addr prc_reset_fn;                /* PAD-2004 round 6: `reset`, the game's own reset (no match, no game over) */
+static char prc_gfx_file[64];               /* `gfx`, the practice menu's font set beside mode.so */
 
 /* PR #80 review: a modeselect.cfg naming modes wants the whole arming, as co-op, attract items and records do - a
  * card of MODE SELECT with no modes of ours that also carries a cfg of its own saying "only" (the service menu's
@@ -39306,6 +39315,12 @@ static void msel_arm(void)
                 msel.at = ok && msel.at ? setting_addr(msel.at) : 0;
             } else if (str_eq(p, "only")) {
                 msel.only = 1;
+            } else if (str_starts(p, "reset ")) {
+                p += 6;
+                prc_reset_fn = (pm_addr)number(&p, &ok);
+                if (!ok || !maps_has(prc_reset_fn, 4, MAP_R)) prc_reset_fn = 0;
+            } else if (str_starts(p, "gfx ")) {
+                str_copy(prc_gfx_file, sizeof prc_gfx_file, p + 4, sizeof prc_gfx_file);
             } else if (str_starts(p, "left ") || str_starts(p, "right ") || str_starts(p, "action ")) {
                 unsigned *to = p[0] == 'l' ? &msel.left : p[0] == 'r' ? &msel.right : &msel.action;
                 p += p[0] == 'a' ? 7 : p[0] == 'r' ? 6 : 5;
@@ -39705,6 +39720,7 @@ static int prc_sw(unsigned id)
     return sw_level((long)id) > 0;
 }
 
+static void prc_draw(int level, int at);    /* PAD-2004 round 6: below */
 /* the menu's line: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes */
 #define PRC_SWAP_MS 1500u
 static int prc_swap;                         /* REPLAY too long for the line: 0 "REPLAY", 1 the mode's name */
@@ -39727,6 +39743,7 @@ static void prc_menu_say(int level, int at)
         str_copy(w, sizeof w, "REPLAY", 7);
     }
     ball_line_borrow(MSEL_MSG_ID, w);
+    prc_draw(level, at);
 }
 
 /* on the game thread at the last player's end of ball: 0 replay, 1 a new mode (*mode), 2 the start menu */
@@ -39772,6 +39789,176 @@ static int prc_menu(int *mode)
     return at == 0 ? 0 : 2;
 }
 
+/* ---- PAD-2004 round 6: the practice menu, full screen, after the last player's bonus ------------------------------
+ * DoomWalrus666 on v1.765.1: the menu on the top line was too small to read, the ball's outro clip froze with the menu
+ * hidden behind it, and "each player: the mode ends, then the outro, then the bonus; after the last player the menu".
+ * The menu had held the game at the ball's end event, before the game's own outro and bonus. Now the last player's
+ * ball ends as the game's own (outro, bonus), and the menu waits in the game's player change after it (prc_change,
+ * from the change's wrap): drawn over the whole glass (pm_gfx, the `gfx` font set beside mode.so), the game's HUD kept
+ * off (the co-op ceremony's scene vetoes, nothing let through but the video player), the bonus's own loop playing
+ * behind it (the backdrop, its clip seen at `event bonus_end`). START MENU (and the left alone menu) end the game with
+ * the game's own reset (`reset`: Start held with the left flipper's, no match, no high scores, no game over), run from
+ * a process of ours while the ball's end waits. A build with no font set keeps the BALL line, one with no reset ends
+ * the game as its own. */
+#define PRC_RESET_WAIT_MS 8000u
+static int prc_gfx_set, prc_gfx_fnt, prc_gfx_warm, prc_scr, prc_bd;
+static char prc_bonus_clip[96], prc_bonus_crop[32];
+
+/* the bus's bonus_end in a practice game: the loop the game's bonus plays, for behind the menu */
+static void prc_bonus_seen(void)
+{
+    if (!prc.on || !gbg.name[0] || str_starts(gbg.name, "PadCoopBonus")) return;
+    str_copy(prc_bonus_clip, sizeof prc_bonus_clip, gbg.name, sizeof gbg.name);
+    str_copy(prc_bonus_crop, sizeof prc_bonus_crop, gbg.crop, sizeof gbg.crop);
+}
+
+/* the font set read ahead, while the game plays (a set read at the menu would stop the game while it reads) */
+static void prc_gfx_ahead(void)
+{
+    const struct pm_mode *was = current;
+    if (!prc_gfx_file[0] || prc_gfx_warm) return;
+    prc_gfx_warm = 1;
+    current = &drawn_owner;
+    pm_gfx_preload(prc_gfx_file);
+    current = was;
+}
+
+static void prc_item(const char *w, float y, int on, float size)
+{
+    float wd = pm_gfx_text_width(prc_gfx_fnt, w, size);
+    if (wd > 1240.0f) { size = size * 1240.0f / wd; wd = 1240.0f; }
+    if (on) pm_gfx_box(680.0f - wd / 2 - 36.0f, y - 12.0f, wd + 72.0f, size + 24.0f, 0x1c46c8u, 0.92f, 0);
+    pm_gfx_text(prc_gfx_fnt, w, 680.0f, y, size, PM_ALIGN_CENTER, on ? 0xffffffu : 0x9aa2b4u, 1.0f, 0);
+}
+
+/* the menu drawn: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes around the pick */
+static void prc_draw(int level, int at)
+{
+    const struct pm_mode *was = current;
+    char w[64];
+    int k, rows, first;
+    if (!prc_scr) return;
+    current = &drawn_owner;
+    if (pm_gfx_begin()) {
+        pm_gfx_box(0, 0, 1360.0f, 768.0f, 0x000000u, 0.55f, 0);
+        pm_gfx_text(prc_gfx_fnt, "PRACTICE", 680.0f, 60.0f, 96.0f, PM_ALIGN_CENTER, 0xffc828u, 1.0f, 0);
+        if (!level) {
+            for (k = 0; k < 3; k++) {
+                if (k == 0) pm_snprintf(w, sizeof w, "REPLAY %s", msel_mode[prc.mode].name);
+                else str_copy(w, sizeof w, k == 1 ? "NEW MODE" : "START MENU", 11);
+                prc_item(w, 250.0f + 120.0f * (float)k, k == at, 64.0f);
+            }
+        } else {
+            pm_gfx_text(prc_gfx_fnt, "NEW MODE", 680.0f, 180.0f, 46.0f, PM_ALIGN_CENTER, 0xd0d4e0u, 1.0f, 0);
+            rows = msel.n < 5 ? msel.n : 5;
+            first = at - rows / 2;
+            if (first > msel.n - rows) first = msel.n - rows;
+            if (first < 0) first = 0;
+            for (k = 0; k < rows; k++) prc_item(msel_mode[first + k].name, 260.0f + 84.0f * (float)k, first + k == at, 54.0f);
+        }
+        pm_gfx_text(prc_gfx_fnt, msel.action ? "FLIPPERS: CHOOSE     ACTION: SELECT"
+                    : "FLIPPERS: CHOOSE     BOTH FLIPPERS: SELECT", 680.0f, 690.0f, 34.0f, PM_ALIGN_CENTER, 0xb8bccau,
+                    1.0f, 0);
+        pm_gfx_end();
+    }
+    current = was;
+}
+
+/* the menu's screen up (1) or taken down (0): the drawn menu, the HUD off, the bonus's loop behind */
+static void prc_screen(int on)
+{
+    const struct pm_mode *was = current;
+    if (!on) {
+        if (!prc_scr) return;
+        current = &drawn_owner;
+        pm_gfx_clear();
+        current = was;
+        if (prc_bd) coop_cards_backdrop(0);
+        coop_cer_on = 0;
+        prc_scr = prc_bd = 0;
+        say("practice mode: the menu's screen is down - %u scene show(s) were kept off the glass, the HUD back",
+            coop_cer_vetoes);
+        return;
+    }
+    if (prc_gfx_file[0] && !prc_gfx_set) {
+        current = &drawn_owner;
+        prc_gfx_set = pm_gfx_load(prc_gfx_file);
+        prc_gfx_fnt = prc_gfx_set ? pm_gfx_font(prc_gfx_set, 0) : 0;
+        current = was;
+    }
+    if (!prc_gfx_fnt) {
+        say("practice mode: the menu stays on the BALL line - %s", prc_gfx_file[0] ? "its font set could not be loaded"
+            : "this card has no font set for it");
+        return;
+    }
+    prc_scr = 1;
+    coop_cer_keep = coop_cer_keep_player = 0;
+    coop_cer_gone_n = coop_cer_vetoes = 0;
+    coop_cer_on = (can & PM_CAN_BACKDROP) != 0;
+    if (prc_bonus_clip[0] && (can & PM_CAN_BACKDROP)) {
+        str_copy(coop_bonus_crop, sizeof coop_bonus_crop, prc_bonus_crop, sizeof prc_bonus_crop);
+        prc_bd = coop_cards_backdrop(prc_bonus_clip);
+    }
+    say("practice mode: the menu's screen is up - drawn full screen, %s, %s", coop_cer_on ? "the HUD off the glass"
+        : "the HUD stays (no scene show on this port)", prc_bd ? "the bonus's loop behind it" : prc_bonus_clip[0]
+        ? "the bonus's loop could not play behind it" : "no bonus loop was seen");
+}
+
+/* START MENU: the game's own reset, from a process of ours */
+static void prc_reset_proc(void)
+{
+    say("practice mode: the game's reset runs");
+    ((void (*)(void))(unsigned long)prc_reset_fn)();
+    say("practice mode: the game's reset returned - player %u", pm_player());
+}
+
+/* in the player change, the game ended to the start menu: by its reset (ours, or the player's own); the ball's end
+ * waits for it, as the reset ends that process. Left running, the game ends as its own */
+static unsigned prc_to_start(unsigned ball, int by_player, unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
+    unsigned id = (unsigned)pm_port_value("show_proc", 0) & 0xffffu;
+    unsigned long t0;
+    int ok = by_player;
+    proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
+    prc_off(by_player ? "the game was reset with Start + left flipper on the practice menu"
+            : "START MENU on the practice menu");
+    if (!ok && prc_reset_fn && id && mk) ok = mk(id + 50u, prc_reset_proc, 0) != 0;
+    if (ok) {
+        say("practice mode: the ball's end waits for the game's reset (no match, no high scores, no game over)");
+        for (t0 = pm_ms(); pm_ms() - t0 < PRC_RESET_WAIT_MS; ) sleep1(1);
+        say("practice mode: the game's reset left the ball's end running after %lu ms (player %u) - the game ends "
+            "as its own", pm_ms() - t0, pm_player());
+    } else
+        say("practice mode: %s - the game ends as its own", prc_reset_fn ? "the reset's process could not start"
+            : "this card has no reset for the game");
+    chg_balls_set(ball);
+    return coop_change_game(r0, r1, r2, r3);
+}
+
+/* the game's player change after the last player's bonus: the menu, then the next round from player 1 or the end */
+static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    unsigned ball = prc_ball(), players = prc_players();
+    int mode = prc.mode, how;
+    prc_held = 0;
+    if (!prc.on || !pm_player()) return coop_change_game(r0, r1, r2, r3);
+    say("practice mode: every player has played %s - the menu, after the bonus", msel_mode[prc.mode].name);
+    prc_screen(1);
+    prc.menu = 1;
+    how = prc_menu(&mode);
+    prc.menu = 0;
+    prc_screen(0);
+    if (how == 2) return prc_to_start(ball, prc_reset_seen(), r0, r1, r2, r3);
+    prc.mode = mode;
+    prc.round++;
+    prc.owed = 1;
+    prc.ends = stock_ball_ends;
+    chg_balls_set(ball + 1u);
+    say("practice mode: round %u - %s for %u player(s), from player 1", prc.round, msel_mode[prc.mode].name, players);
+    return coop_change_game(r0, r1, r2, r3);
+}
+
 /* from on_ball_end, on the game thread: the next player's turn, or after the last one the menu */
 static void prc_ball_end(void)
 {
@@ -39785,10 +39972,19 @@ static void prc_ball_end(void)
     prc.state = PRC_IDLE;
     startm.pending = 0;                      /* a start not made yet is not for the next ball */
     if (p < players) {
+        prc_gfx_ahead();
         prc.owed = 1;
         prc.ends = stock_ball_ends;
         chg_balls_set(ball + 1u);
         say("practice mode: player %u's turn is over - player %u plays %s next", p, p + 1u, msel_mode[prc.mode].name);
+        return;
+    }
+    prc_gfx_ahead();
+    if (prc.menu_ok && coop_change_game) {   /* round 6: the menu after the game's own outro and bonus */
+        prc_held = 1;
+        chg_balls_set(ball);
+        say("practice mode: every player has played %s - the outro and the bonus, then the menu",
+            msel_mode[prc.mode].name);
         return;
     }
     if (!prc.menu_ok) {
@@ -39824,6 +40020,14 @@ static void prc_arm(void)
     msel_live = 1;
     prc.end_ok = fn("challenge_end_ball") != 0;
     prc.menu_ok = chg_balls_hooked() && fn("proc_sleep") && coop_ball_msg >= 0 && msel.left && msel.right;
+    prc_bonus_id = pm_event("bonus_end");
+    if (prc.menu_ok && !coop_change_game && fn("coop_player_change"))   /* round 6: co-op's wrap, or ours */
+        coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
+                                                                                        (void *)coop_change_wrap);
+    say("practice mode: the menu %s; %s; %s", coop_change_game ? "waits in the game's player change, after the bonus"
+        : "waits at the ball's end (no player change to wait in)", prc_gfx_file[0] ? "drawn full screen"
+        : "on the BALL line (no font set)", prc_reset_fn ? "START MENU is the game's own reset"
+        : "START MENU ends the game as its own (no reset)");
     say("practice mode: a pick is a practice game - its end %s, each player's turn, then %s", prc.end_ok
         ? "ends the ball (challenge_end_ball)" : "leaves the ball in play (no challenge_end_ball)", prc.menu_ok
         ? "the menu on the BALL line" : !chg_balls_hooked() ? "the game as long as its own (no balls getter: no menu)"
@@ -39843,6 +40047,12 @@ static void msel_arm(void) {}
 static int msel_wanted(void) { return 0; }
 static int prc_on(void) { return 0; }
 static void prc_ball_end(void) {}
+static void prc_bonus_seen(void) {}
+static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    prc_held = 0;
+    return coop_change_game(r0, r1, r2, r3);
+}
 #endif
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The

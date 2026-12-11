@@ -41,9 +41,10 @@ WHERE = ("Adds Practice Mode: start any of the game's modes at once and play it,
          "Fighters, pick the mode under PRACTICE on the start menu. On other games, the top line names a mode while "
          "the first ball waits in the shooter lane: step with the flippers, then launch the ball to start it. "
          "When the mode ends, the flippers go off and the ball drains. With more players, each one plays the mode "
-         "once. Then a menu offers the same mode again, a new mode, or the start menu. Normal games can still be "
-         "played while it is On, but no scores are sent to Insider Connected. Off: the start menu has no Practice "
-         "entry and the game plays as usual.")
+         "once. After the last player's bonus, a full-screen menu offers the same mode again, a new mode, or the "
+         "start menu. The flippers choose and Action selects. Going back to the start menu plays no match and no "
+         "game over. Practice games send no scores to Insider Connected. Normal games still do. Off: the start "
+         "menu has no Practice entry and the game plays as usual.")
 
 
 def menu_fits(port_text):
@@ -127,12 +128,74 @@ def follow_text(label, edits):
     return pat.sub(sub, label)
 
 
-def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None):
+GFX_NAME = "practice.padgfx"          # PAD-2004 round 6: the practice menu's font set, beside mode.so
+GFX_FONT_PX = 96
+
+
+def reset_of(game_elf):
+    """PAD-2004 round 6: the address of the game's own reset (Start held with the left flipper: the game ends to its
+    attract with no match, no high scores and no game over) in the Spike 2 program *game_elf* (bytes), or None. The
+    framework's reset reads its mode word, leaves when bit 16 is set, and later stores 24 in it beside a
+    ``mov r1, #512``::
+
+        push {.., lr} ; movw/movt rB, <mode word> ; ldrh rT, [rB] ; and rT, rT, #16 ; ...
+        mov r1, #512 ; mov rN, #24 ; strh rN, [rB]
+
+    (Godzilla LE 1.16: 0x2a80b0). None unless exactly one function reads so."""
+    from .portchallenge import Elf
+    from .portcoop import _movw_movt, PUSH_LR_MASK, PUSH_LR
+    try:
+        e = Elf(bytes(game_elf))
+        w, base = e.words, e.text_va
+    except Exception:                                   # noqa: BLE001 - not a program this reader knows: no reset
+        return None
+    hits = []
+    for k in range(len(w) - 44):
+        if w[k] & PUSH_LR_MASK != PUSH_LR:
+            continue
+        pairs = _movw_movt(w, k + 1, k + 4)
+        if not pairs:
+            continue
+        j, rb, _mask = pairs[0]
+        x = w[j + 1]
+        if x & 0xFFF00FFF != 0xE1D000B0 or ((x >> 16) & 0xF) != rb:      # ldrh rT, [rB]
+            continue
+        rt = (x >> 12) & 0xF
+        if w[j + 2] != 0xE2000010 | rt << 16 | rt << 12:                  # and rT, rT, #16
+            continue
+        seg = list(w[j + 3:j + 40])
+        for q in range(len(seg) - 1):
+            if seg[q] & 0xFFFF0FFF == 0xE3A00018 \
+                    and seg[q + 1] == 0xE1C000B0 | rb << 16 | ((seg[q] >> 12) & 0xF) << 12 \
+                    and 0xE3A01C02 in seg[max(0, q - 3):q + 3]:          # mov rN, #24 ; strh rN, [rB] ; mov r1, #512
+                hits.append(base + 4 * k)
+                break
+    return hits[0] if len(hits) == 1 else None
+
+
+def write_font(path):
+    """PAD-2004 round 6: the practice menu's font set (white letters) at *path*; True when written. A machine with
+    none of the usual bold faces uses Pillow's own."""
+    from . import gfx_set
+    from . import video_mode_build as VMB
+    import os
+    for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
+        try:
+            font = gfx_set.ttf_font(face, GFX_FONT_PX, name="practice")
+        except Exception:                               # noqa: BLE001 - a face that does not load: the next
+            continue
+        gfx_set.write(path, [], fonts=[font])
+        return True
+    return False
+
+
+def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None, reset=None, gfx=None):
     """``modeselect.cfg``: the row's value word *live* (the game's address of the value, or the runtime's shared word
     on the MORE SETTINGS rows), ``only`` for a card of nothing else, the BALL line pick's *buttons* (the left and right
     flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, the *ball_line*
     ``(table, line)`` of :func:`ball_line_of` as ``table`` and ``ball`` (a port with no table), then each of *modes*
-    (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``."""
+    (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``. PAD-2004 round 6: *reset*, the game's
+    own reset (:func:`reset_of`), as ``reset``, and *gfx*, the practice menu's font set's file name, as ``gfx``."""
     lines = ["row\t0x%08x" % (int(live) & 0xffffffff)]
     if only:
         lines.append("only")
@@ -145,6 +208,10 @@ def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None):
     if ball_line:
         lines.append("table 0x%08x" % int(ball_line[0]))
         lines.append("ball %d" % int(ball_line[1]))
+    if reset:
+        lines.append("reset 0x%08x" % int(reset))
+    if gfx:
+        lines.append("gfx %s" % gfx)
     for m in modes:
         name = " ".join(str(m.get("label", "")).split())[:39]
         if name and m.get("route") and str(m.get("n", "")).isdigit():

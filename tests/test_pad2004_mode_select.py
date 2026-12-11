@@ -119,7 +119,7 @@ def test_a_short_menu_picks_on_the_ball_line(tmp_path, monkeypatch):
     path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "deadpool_pro-1.16.port"), game_elf=b"x")
     lines = open(path, encoding="utf-8").read().splitlines()
     assert lines[1:4] == ["left 11", "right 12", "action 34"]
-    assert "picked on the top line while the first ball waits" in said[-1]
+    assert any("picked on the top line while the first ball waits" in x for x in said)
     assert MSel.cfg_text(1, (), False, [11, 12, None]).splitlines()[1:] == ["left 11", "right 12"]
     assert MSel.cfg_text(1, (), False, []).splitlines() == ["row\t0x00000001"]
 
@@ -142,7 +142,7 @@ def test_an_older_build_with_no_table_in_its_port_reads_it_off_the_program(tmp_p
     path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "venom_le-1.07.port"), game_elf=b"x")
     lines = open(path, encoding="utf-8").read().splitlines()
     assert lines[1:6] == ["left 11", "right 12", "action 34", "table 0x006b07b4", "ball 1255"]
-    assert "picked on the top line while the first ball waits" in said[-1]
+    assert any("picked on the top line while the first ball waits" in x for x in said)
     # a port that places the table keeps the port's: no table line
     path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "deadpool_pro-1.16.port"), game_elf=b"x")
     assert not [ln for ln in open(path, encoding="utf-8").read().splitlines() if ln.startswith(("table", "ball"))]
@@ -415,3 +415,32 @@ int main(void)
     subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
     out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "0 0 0 1 0"
+
+
+def test_round6_cfg_names_the_reset_and_the_font_set():
+    """Round 6 (DoomWalrus666 on v1.765.1: the top-line menu too small, the outro frozen over it, match and game over
+    after it): modeselect.cfg names the game's own reset and the full-screen menu's font set."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    lines = MSel.cfg_text(1, (), False, [], None, 0x2A80B0, MSel.GFX_NAME).splitlines()
+    assert lines == ["row\t0x00000001", "reset 0x002a80b0", "gfx practice.padgfx"]
+    assert MSel.cfg_text(1, (), False, []).splitlines() == ["row\t0x00000001"]
+    assert MSel.reset_of(b"not a program") is None
+
+
+def test_round6_the_menu_waits_in_the_player_change_after_the_bonus():
+    src = _rt()
+    wrap = _lift(src, "static unsigned coop_change_wrap(")
+    assert wrap.index("if (prc_held) return prc_change(r0, r1, r2, r3);") < wrap.index("if (!n) return")
+    turn = _lift(src, "static void prc_ball_end(")
+    assert turn.index("prc_held = 1;") < turn.index("prc_menu(&mode)")       # the BALL line only with no change
+    change = _lift(src, "static unsigned prc_change(")
+    assert change.index("prc_screen(1);") < change.index("prc_menu(&mode)") < change.index("prc_screen(0);")
+    assert "return prc_to_start(ball, prc_reset_seen(), r0, r1, r2, r3);" in change
+    assert "chg_balls_set(ball + 1u);" in change and change.rstrip().endswith("return coop_change_game(r0, r1, r2, r3);\n}")
+    start = _lift(src, "static unsigned prc_to_start(")
+    assert "mk(id + 50u, prc_reset_proc, 0)" in start               # the game's reset, from a process of ours
+    screen = _lift(src, "static void prc_screen(")
+    assert "coop_cer_keep = coop_cer_keep_player = 0;" in screen and "coop_cards_backdrop(prc_bonus_clip)" in screen
+    arm = _lift(src, "static void prc_arm(")
+    assert "if (prc.menu_ok && !coop_change_game && fn(\"coop_player_change\"))" in arm
+    assert "!(coop_change_game ? coop_change_game" in src           # co-op shares the one wrap

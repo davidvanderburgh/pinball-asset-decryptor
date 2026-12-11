@@ -14112,8 +14112,19 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
                      "on this card.", "warning")
     os.makedirs(_lp(work), exist_ok=True)
     path = os.path.join(work, _MSel.CFG_NAME)
+    reset = gfx = None
+    if modes and game_elf:                              # round 6: the full-screen menu and START MENU's reset
+        reset = _MSel.reset_of(game_elf)
+        try:
+            if _MSel.write_font(_lp(os.path.join(work, _MSel.GFX_NAME))):
+                gfx = _MSel.GFX_NAME
+        except Exception:                               # noqa: BLE001 - no font: the menu stays on the BALL line
+            gfx = None
+        if not reset:
+            menu.log("Practice mode: PAD could not find this game's own reset, so START MENU on the practice menu ends "
+                     "the game the usual way.", "warning")
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line))
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx))
     return path
 
 

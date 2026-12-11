@@ -220,6 +220,8 @@ def chain_encode(gr_path, img_path, bank_path, cat, params, places, edits, np, l
         emu_e.boot()
         emu_d.boot()
         def render(idx, q):
+            if E._asis_ref(q):
+                return E._AS_IS                     # (engine._LEVEL_ASIS: encoded as it is)
             if E._wav_ref(q):
                 # PAD-1378: a song of the game's own sound banks, off the project's copy
                 return E._self_level_render(E._wav_ref(q), byidx[idx], np)

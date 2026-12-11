@@ -2654,7 +2654,7 @@ def _resolver_emu(emu, game_real_path, image_path):
         return emu
 
 
-def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
+def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log, sid_map=None):
     """``{idx: "SE FX <NAME>"}`` for the sounds the game's Sound Test menu names.
 
     Mines the menu name table from the firmware, follows the menu's own
@@ -2672,6 +2672,11 @@ def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
     import json
     fp = _fingerprint(game_real_path, image_path)
     cache = _sfx_names_cache_path(fp)
+    if sid_map:
+        # (the card's banks, which the card's image.bin and game program do not show)
+        import zlib
+        cache = cache[:-len(".json")] + ".banks%08x.json" % zlib.crc32(
+            repr(sorted(sid_map.items())).encode())
     if os.path.exists(cache):
         try:
             return {int(k): v for k, v in json.load(open(cache)).items()}
@@ -2681,7 +2686,8 @@ def _load_or_build_sfx_names(emu, game_real_path, image_path, params, log):
         from .spike2 import sfx_names as _sfxn
         # the module's own entry swallows errors into {}: called underneath it so
         # a failure is told apart from a card the names really don't fit
-        name_map = _sfxn._build_name_map(emu, params, log)
+        name_map = (_sfxn._build_name_map(emu, params, log, sid_map=sid_map)
+                    if sid_map else _sfxn._build_name_map(emu, params, log))
     except Exception as e:
         # PAD-633: not kept. The empty map used to be cached per card, so one
         # failed try left every later extract of that card unnamed, silently.
@@ -2712,7 +2718,7 @@ def _requests_cache_path(fp):
 
 
 def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
-                          log):
+                          log, sid_map=None):
     """Write ``sound_requests.tsv`` at the assets root: every sound REQUEST the
     game code can ask for, the ``idx`` records its sound ids resolve to, the
     records it plays as later parts, and its Sound Test name
@@ -2723,7 +2729,11 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
     is still booted (the Sound Test names' chain); cached per card next to the
     params, so a re-extract is instant. Best-effort: no request table, no
     resolver or any failure writes nothing and the extract carries on.
-    ``PINBALL_SOUND_REQUESTS=0`` turns it off."""
+    ``PINBALL_SOUND_REQUESTS=0`` turns it off.
+
+    *sid_map* {bank sid: game sid}: on a card an earlier Write put sounds in
+    banks, the request lists name the banks' sids; each is read as the game
+    sid it stands in for, so those sounds keep their requests (PR #85 review)."""
     if os.environ.get("PINBALL_SOUND_REQUESTS") == "0":
         return 0
     import json
@@ -2738,6 +2748,12 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
         if not count:
             return 0
         cache = _requests_cache_path(_fingerprint(game_real_path, image_path))
+        menu_lists = lists      # (the menu's lists name the banks' sids too)
+        if sid_map:
+            lists = [[sid_map.get(s, s) for s in sids] for sids in lists]
+            import zlib
+            cache = cache[:-len(".json")] + ".banks%08x.json" % zlib.crc32(
+                repr(sorted(sid_map.items())).encode())
         idx_of = None
         also = {}
         if os.path.exists(cache):
@@ -2764,7 +2780,7 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
                 except Exception:
                     pass
         _cs.write_requests(os.path.join(output_dir, _cs.REQUESTS_TSV), lists,
-                           idx_of, _cs.menu_names(fw, lists),
+                           idx_of, _cs.menu_names(fw, menu_lists),
                            also=also if idx_of else None)
         if log:
             log("Mapped %d of the game's %d sound requests to their sounds (%s)."
@@ -3090,8 +3106,14 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         # Best-effort + cached; {} for titles without the menu.
         _step("names")
         name_emu = _resolver_emu(emu, gr_path, img_path)
+        # (PR #85 review: a sound an earlier Write put in a bank keeps its Sound Test name)
+        try:
+            from . import bank_build as _BBn
+            _bank_sids = _BBn.card_sid_map(reader)
+        except Exception:  # noqa: BLE001 - named as a card with no banks
+            _bank_sids = {}
         sfx_name_map = _load_or_build_sfx_names(
-            name_emu, gr_path, img_path, params, log)
+            name_emu, gr_path, img_path, params, log, sid_map=_bank_sids)
         # Even with auto-apply off, the menu NAME LIST itself is verified data
         # (name<->displayed-number matches the machine's menu): ship it as a
         # sidecar so users can play a number in the machine's Sound Test and
@@ -3100,7 +3122,8 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         _write_sound_test_names(gr_path, output_dir, log)
         # Which sounds each request plays, for the Video tab's "sounds this
         # clip's code plays" (clip_sounds); the resolver needs this emu.
-        _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log)
+        _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
+                              sid_map=_bank_sids)
         if name_emu is not emu:
             name_emu.close()
         name_emu = None
@@ -3188,7 +3211,8 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 pad_banks=(pad_banks if pad_banks is not None else
                            _card_bank_records(image_path, partitions, open_disk)),
                 pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES),
-                step=step if planned else None)
+                step=step if planned else None,
+                game_dir=os.path.join(output_dir, *_PAD_GAME_FILES), params=params)
         return ok
     finally:
         if emu is not None:
@@ -3202,6 +3226,49 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
 #: bring back; it removes the folder once it has (it is inside "Music mode files", which
 #: holds no asset of the card's)
 _PAD_BANK_FILES = (MUSIC_MODE_FILES_DIR, ".from_card")
+
+#: Simon (DragonRR), 2026-12-11: a Write keeps the user's longer replacements of the game's own
+#: sounds in sound banks of its own (PAD-606), and an extract left those banks alone: the project
+#: held the game's stock sound wherever the card plays the user's longer one, with nothing to say so
+#: (about 100 sounds on a Heisei 2.3.3C card, 50 in one bank). The extract decodes each one that a
+#: single sound id of the game's plays (:func:`_game_sounds_from_banks`, named by
+#: :data:`GAME_BANK_INDEX`), and :func:`longer_sounds_from_card` puts it over its sound in ``audio/``
+#: as a replacement once the baseline is made, so the project matches the card and a Write builds
+#: it into a sound bank again (:func:`_grown_source_gate`: a banked sound on a card an earlier build
+#: grew).
+_PAD_GAME_FILES = (MUSIC_MODE_FILES_DIR, ".card_sounds")
+#: ``{decoded file name: game idx}`` in :data:`_PAD_GAME_FILES`
+GAME_BANK_INDEX = "sounds.json"
+#: ``{rel: md5}`` in the project: the sounds :func:`longer_sounds_from_card` put back, as the card
+#: plays them. One still that file is the card's own sound, carried over, and keeps its own
+#: loudness on a Write (:func:`_card_own_sounds`): matched to the game's stock sound as a
+#: replacement is, a Heisei card's 120 were made about twice as loud and clipped.
+CARD_SOUNDS_FILE = ".card_sounds.json"
+
+
+def _card_own_sounds(assets_dir, audio_edits):
+    """``{idx: absolute wav}``: the replacements of *audio_edits* that are still the card's own
+    sound an extract put back (:data:`CARD_SOUNDS_FILE`, by their bytes)."""
+    import hashlib
+    import json
+    try:
+        with open(_lp(os.path.join(assets_dir, CARD_SOUNDS_FILE)), encoding="utf-8") as f:
+            own = {str(k).replace("\\", "/"): str(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    out = {}
+    for idx, wav in (audio_edits or {}).items():
+        path = _asset_path(assets_dir, wav)
+        rel = os.path.relpath(path, assets_dir).replace("\\", "/")
+        if rel not in own:
+            continue
+        try:
+            with open(_lp(path), "rb") as f:
+                if hashlib.md5(f.read()).hexdigest() == own[rel]:
+                    out[int(idx)] = path
+        except OSError:
+            continue
+    return out
 
 
 def _card_bank_records(image_path, partitions, open_disk):
@@ -3222,7 +3289,7 @@ def _card_bank_records(image_path, partitions, open_disk):
 
 def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                             progress, cancel, pad_banks=None, pad_dir=None,
-                            step=None):
+                            step=None, game_dir=None, params=None):
     """Extract the card's ``image-scNN.bin`` banks to ``work`` and decode each to
     WAV under ``audio/`` (named ``music_catNN_idx.wav`` so the existing
     AcoustID auto-naming can title the songs; a song the game's Sound Test
@@ -3247,7 +3314,7 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
             progress(done_bytes, max(total_bytes, 1),
                      "%s: bank %d of %d" % (what, done, total))
         return cb
-    sc_paths, pad_paths = [], []
+    sc_paths, pad_paths, game_banks = [], [], {}
     for path, _ino, node in reader.iter_regular_files(min_size=1):
         if cancel():
             break
@@ -3260,8 +3327,18 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                 # PAD-595: a bank this app built for the modes' own sounds;
                 # its records are the modes' calls and music, not songs
                 from .spike2.category import read_category_id
+                # (_PAD_GAME_FILES: the user's longer game sounds it holds, any bank)
+                if game_dir and params:
+                    # (only the bank's table is read, not the whole bank)
+                    with open(op, "rb") as _f:
+                        _sids = _SB.read_sid_map_at(
+                            lambda o, n: (_f.seek(o), _f.read(n))[1], os.path.getsize(op))
+                    if _sids:
+                        game_banks[op] = _sids
                 if (pad_banks or {}).get(read_category_id(op)) and pad_dir:
                     pad_paths.append(op)
+                    continue
+                if op in game_banks:
                     continue
                 log("%s is a sound bank this app added for the modes' own sounds; "
                     "it holds no songs and is left alone." % base, "info")
@@ -3278,6 +3355,13 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
             progress_bytes=_banks_prog("Music mode files") if step else None)
         log("Decoded %d music mode file(s) out of %d sound bank(s) this app added, for "
             "the music modes to come back." % (n, len(pad_paths)), "info")
+    if game_banks and not cancel():
+        try:
+            _game_sounds_from_banks(gr_path, img_path, params, game_banks, game_dir, log,
+                                    cancel)
+        except Exception as e:  # noqa: BLE001 - the project then keeps the stock sounds
+            log("The replaced game sounds in the sound banks an earlier Write added could not "
+                "be read back (%s): the project has the game's own sounds there." % e, "warning")
     if not sc_paths:
         return 0
     log("Extracting %d per-category music bank(s) — the licensed songs / extra "
@@ -3297,6 +3381,104 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
         names=os.environ.get("PINBALL_SFX_NAMES") != "0",
         progress_bytes=_banks_prog("Songs") if step else None)
     log("Decoded %d per-category music sound(s)." % n, "success")
+    return n
+
+
+def _sid_sounds(params, sites, mask):
+    """``{game sid: {idx, ...}}``: the sounds each sid of the game's plays, by the stock key its
+    descriptor names (:func:`_play_key`, as :func:`.bank_build.game_sound_sids` finds a sound's
+    sid)."""
+    by_key = {}
+    for s in sites:
+        by_key.setdefault(_play_key(s.payload, s.sid, mask), set()).add(int(s.sid))
+    out = {}
+    for p in params or ():
+        key = p.get("findkey")
+        for sid in by_key.get(bytes(key), ()) if key else ():
+            out.setdefault(sid, set()).add(int(p["idx"]))
+    return out
+
+
+def _game_sounds_from_banks(gr_path, img_path, params, banks, out_dir, log, cancel=None):
+    """:data:`_PAD_GAME_FILES`: decode the user's longer game sounds out of *banks* (``{bank
+    path: {fragment: game sid}}``, :func:`.spike2.soundbank.read_sid_map`) into *out_dir*, and
+    name each one's sound in :data:`GAME_BANK_INDEX`. A fragment is taken when it is the only one
+    of its sid in the bank (not one of a song's parts, PAD-779) and that sid plays exactly one of
+    the game's sounds. Returns how many."""
+    import json
+    from .spike2.category import extract_category_audio_parallel, read_category_id
+    sites = _descriptor_sites(gr_path, img_path, log)
+    sid_idx = _sid_sounds(params, sites, _desc_key_mask(params, sites))
+    only, want = {}, {}
+    for path, sids in banks.items():
+        cat = read_category_id(path)
+        if cat is None:
+            continue
+        frags = {}
+        for k, sid in sids.items():
+            frags.setdefault(int(sid), []).append(int(k))
+        for sid, ks in frags.items():
+            idxs = sid_idx.get(sid) or set()
+            if len(ks) == 1 and len(idxs) == 1:
+                only.setdefault(cat, set()).add(ks[0])
+                want["music_cat%02d_%04d.wav" % (cat, ks[0])] = next(iter(idxs))
+    if not want:
+        return 0
+    os.makedirs(out_dir, exist_ok=True)
+    extract_category_audio_parallel(gr_path, img_path, sorted(banks), out_dir, log=log,
+                                    cancel=cancel, only=only)
+    got = {f: i for f, i in want.items() if os.path.isfile(os.path.join(out_dir, f))}
+    with open(os.path.join(out_dir, GAME_BANK_INDEX), "w", encoding="utf-8") as f:
+        json.dump(got, f, indent=1, sort_keys=True)
+    log("Decoded %d of the game's sounds this card replaces, out of %d sound bank(s) an "
+        "earlier Write added." % (len(got), len(banks)), "info")
+    return len(got)
+
+
+def longer_sounds_from_card(assets_dir, log=None):
+    """:data:`_PAD_GAME_FILES`: put each longer game sound the extract decoded out of an
+    earlier Write's banks over its sound in ``audio/``, as a replacement (the stock file kept in
+    ``.orig/``, :mod:`...core.staged_originals`), then remove the folder. Run once the baseline
+    is made, so a Write sees them as changed. Returns how many came back."""
+    import json
+    from ...core import staged_originals as _SO
+    log = log or (lambda *a, **k: None)
+    src_dir = os.path.join(assets_dir, *_PAD_GAME_FILES)
+    try:
+        with open(os.path.join(src_dir, GAME_BANK_INDEX), encoding="utf-8") as f:
+            index = {str(k): int(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+    audio_dir = os.path.join(assets_dir, "audio")
+    try:
+        names = os.listdir(audio_dir)
+    except OSError:
+        names = []
+    by_idx = {}
+    for name in names:
+        m = re.match(r"idx(\d{4})(?:\D|$)", name)
+        if m and name.lower().endswith(".wav"):
+            by_idx.setdefault(int(m.group(1)), []).append(name)
+    import hashlib
+    n, own = 0, {}
+    for fname, idx in sorted(index.items(), key=lambda kv: kv[1]):
+        src = os.path.join(src_dir, fname)
+        hits = by_idx.get(idx) or []
+        if len(hits) != 1 or not os.path.isfile(src):
+            continue
+        _SO.snapshot(assets_dir, "audio/" + hits[0], None)
+        shutil.copyfile(src, os.path.join(audio_dir, hits[0]))
+        with open(src, "rb") as f:
+            own["audio/" + hits[0]] = hashlib.md5(f.read()).hexdigest()
+        n += 1
+    shutil.rmtree(src_dir, ignore_errors=True)
+    if own:
+        with open(os.path.join(assets_dir, CARD_SOUNDS_FILE), "w", encoding="utf-8") as f:
+            json.dump(own, f, indent=1, sort_keys=True)
+    if n:
+        log("%d of the game's sounds this card replaces are back in the Audio tab as "
+            "replacements (the card's own, from the sound banks an earlier Write added)."
+            % n, "info")
     return n
 
 
@@ -9594,19 +9776,40 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     if _shorts and sound_modes:
                         _shorts = _shorter_kept_for_turns(
                             _shorts, sound_modes, log)
+                    # (the longer replacements that may only go into a sound bank:
+                    # _grown_source_gate closed, below)
+                    _bank_only, _bank_only_why = {}, ""
                     if _grows or _shorts:
                         _gok, _gwhy = _audio_grow_gate(dest_is_device, gr_path)
                         if _gok:
                             _gok, _gwhy = _grown_source_gate(params)
+                            if not _gok and (_grows or _shorts):
+                                # Simon (DragonRR), 2026-12-11: image.bin cannot grow a
+                                # second time (_grown_source_gate), but a sound bank is not
+                                # image.bin: a longer replacement the game plays by one sound
+                                # id of its own goes into a bank on such a card too, and the
+                                # one that cannot is trimmed as before (_bank_only, after the
+                                # bank plan). A Heisei 2.3.3C card's ~100 longer sounds,
+                                # extracted and written back, were all cut to stock length.
+                                # A shorter one goes the same way: the earlier Write that put
+                                # it in a bank took its stock body out of image.bin (PAD-880),
+                                # so padded in place it was written over its neighbours (27
+                                # overlapping patches on that card).
+                                _bank_only = dict(_grows)
+                                _bank_only.update(_shorts)
+                                _bank_only_why = _gwhy
+                                grows = dict(_bank_only)
+                                _fits = {i: w for i, w in _fits.items()
+                                         if i not in _shorts}
                         if _gok:
                             grows = dict(_grows)
                             grows.update(_shorts)
                             _fits = {i: w for i, w in _fits.items()
                                      if i not in _shorts}
                         else:
-                            if _grows:
+                            if _grows and not _bank_only:
                                 log(*_trimmed_notice(_grows, _gwhy))
-                            if _shorts:
+                            if _shorts and not _bank_only:
                                 log(*_padded_notice(_shorts, _gwhy))
                     desc_sites = []
                     if grows:
@@ -9647,6 +9850,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         if not desc_sites:
                             desc_sites = _card_descriptor_sites(
                                 gr_path, img_path, log, card_key=_sites_key)
+                    # (CARD_SOUNDS_FILE: the card's own sounds an extract put back keep
+                    # their own loudness, as _carried do)
+                    _card_own = _card_own_sounds(assets_dir, audio_edits)
+                    for _i in _card_own:
+                        slot_gains.setdefault(_i, 0.0)
                     if mode_sound:
                         # Item 149: a mode's own end sound is a FORCED grow of
                         # the record its time-up request plays, so the re-point,
@@ -9854,7 +10062,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     mode_list or code_list or sound_mode_used or _clips_on
                                     or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on
                                     or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
-                                    else None))
+                                    else None),
+                                # (PR #85: image.bin grown before, so a bank or a trim)
+                                bank_all=bool(_bank_only))
                             break
                         except SoundRoomError as _room:
                             # PAD-1378: a file for a song of the game's own sound banks
@@ -9880,6 +10090,21 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                        if i not in bank_plan.grows}
                         _sm_grows = {i: g for i, g in _sm_grows.items()
                                      if i not in bank_plan.grows}
+                    if _bank_only:
+                        # (Simon, 2026-12-11: the longer replacements a bank took go on
+                        # whole; the rest are trimmed, image.bin never grown again)
+                        _left = {i: g for i, g in _bank_only.items() if i in _user_grows}
+                        if _left:
+                            _user_grows = {i: g for i, g in _user_grows.items()
+                                           if i not in _left}
+                            grows = {i: g for i, g in grows.items() if i not in _left}
+                            log(*_trimmed_notice(_left, _bank_only_why + ", and no sound "
+                                                 "bank can hold these"))
+                        if len(_bank_only) > len(_left):
+                            log("%d replacement(s) of a different length go into sound banks "
+                                "at their own length: image.bin was grown by an earlier build, "
+                                "which a sound bank does not touch." % (
+                                    len(_bank_only) - len(_left)), "info")
                     if _user_grows:
                         # The bank's budget: the game's 2 GB, and the room on
                         # the games partition beside the full-size videos,
@@ -10124,7 +10349,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             gains=_sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                             cache_img_ident=stock_ident,
                             level_refs={**_sm_level_refs(sound_mode_used),
-                                        **{i: _LEVEL_SELF for i in _carried}})
+                                        **{i: _LEVEL_SELF for i in _carried},
+                                        **{i: _LEVEL_ASIS + w for i, w in _card_own.items()}})
                     if audio_patches is None:
                         return None, None, None, None, None
                     bank_beds = {}
@@ -10159,7 +10385,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             _sm_gains(slot_gains, sound_mode_used, _gain_db, _room, own=_own1),
                             os.path.join(grow_work, "banks"), np, log,
                             _span(progress, 40, 45), cancel,
-                            body_cache=chain_cache, carried=_carried)
+                            body_cache=chain_cache, carried=_carried, as_is=_card_own)
                         if cancel():
                             return None, None, None, None, None
                         _stage_done(log, "building %d sound bank(s) for the sounds "
@@ -10174,7 +10400,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                     gr_path, img_path, params, desc_sites,
                                     _loop_idx, log, used=mode_own_used),
                                     sound_mode_used),
-                                    **{i: _LEVEL_SELF for i in _carried}},
+                                    **{i: _LEVEL_SELF for i in _carried},
+                                    **{i: _LEVEL_ASIS + w for i, w in _card_own.items()}},
                                 progress=_span(progress, 45, 75),
                                 cancel=cancel, body_cache=chain_cache,
                                 stock=_stock_params)
@@ -14420,6 +14647,14 @@ def _sm_level_refs(used):
 #: music mode's file for a song of the game's own sound banks matches that song's loudness, off
 #: the project's copy of it (no record of ``image.bin`` holds it)
 _LEVEL_WAV = "wav:"
+#: A ``level_ref`` that says: encode this file AS IT IS (no band-limit, level fit or edge
+#: fades), ``asis:<path>``. Simon (DragonRR), 2026-12-11: the card's own sounds an extract put
+#: back (CARD_SOUNDS_FILE) are already what the card plays; matched even to their own loudness,
+#: 8 deliberately near-silent ones of a Heisei card came out 58 times louder (the fit falls back
+#: to peak-normalizing a reference the loudness meter cannot hear) and 11 more lost their peaks.
+_LEVEL_ASIS = "asis:"
+#: ``orig`` of :func:`_encode_mono` / :func:`_encode_stereo` for an :data:`_LEVEL_ASIS` file
+_AS_IS = object()
 
 
 def _ref_value(ref):
@@ -14429,8 +14664,17 @@ def _ref_value(ref):
 
 
 def _wav_ref(ref):
-    """The WAV path of a :data:`_LEVEL_WAV` reference, else None."""
-    return ref[len(_LEVEL_WAV):] if isinstance(ref, str) and ref.startswith(_LEVEL_WAV) else None
+    """The WAV path of a :data:`_LEVEL_WAV` (or :data:`_LEVEL_ASIS`) reference, else None."""
+    if isinstance(ref, str):
+        for pre in (_LEVEL_WAV, _LEVEL_ASIS):
+            if ref.startswith(pre):
+                return ref[len(pre):]
+    return None
+
+
+def _asis_ref(ref):
+    """True for an :data:`_LEVEL_ASIS` reference."""
+    return isinstance(ref, str) and ref.startswith(_LEVEL_ASIS)
 
 
 def _chain_level_refs(mode_refs, used):
@@ -19497,6 +19741,8 @@ def _level_ref_render(emu, byidx, p, ref, np, wav=None):
     (PAD-855)."""
     if ref == _LEVEL_SELF:
         return _self_level_render(wav, p, np) if wav else _LEVEL_REF_UNSET
+    if _asis_ref(ref):
+        return _AS_IS
     if _wav_ref(ref):                                   # PAD-1378: a bank song's own WAV
         return _self_level_render(_wav_ref(ref), p, np)
     q = byidx.get(ref) if ref is not None else None
@@ -20707,16 +20953,19 @@ def _encode_mono(emu, gr, p, wav_path, np, pred=None, log=None, gain_db=None,
     from .spike2.emulator import bands_of, emitted_length
     n = emitted_length(p["length"])
     fade_ms, headroom = _declick_params()
-    if loop:
+    if loop or orig is _AS_IS:
         fade_ms = 0.0
     s = _load_wav(wav_path, False, np)
-    # Band-limit to stock callout bandwidth BEFORE the level fit so the gain
-    # targets the audible (post-filter) signal, not HF we're about to remove.
-    s = (_lowpass_loop if loop else _lowpass)(s, _declick_lowpass_hz(), np)
-    s = _fit_level(np.asarray(s, np.int64),
-                   _stock_render(emu, p, np, stereo=False)
-                   if orig is _LEVEL_REF_UNSET else orig,
-                   _MONO_RANGE, np, headroom, gain_db=gain_db)
+    if orig is _AS_IS:                                  # (_LEVEL_ASIS: as the card plays it)
+        s = np.asarray(s, np.int64)
+    else:
+        # Band-limit to stock callout bandwidth BEFORE the level fit so the gain
+        # targets the audible (post-filter) signal, not HF we're about to remove.
+        s = (_lowpass_loop if loop else _lowpass)(s, _declick_lowpass_hz(), np)
+        s = _fit_level(np.asarray(s, np.int64),
+                       _stock_render(emu, p, np, stereo=False)
+                       if orig is _LEVEL_REF_UNSET else orig,
+                       _MONO_RANGE, np, headroom, gain_db=gain_db)
     s = np.clip(s, -_MONO_RANGE, _MONO_RANGE)
     # a multi-band record: one fitted target per variant, back to back
     tgt = np.concatenate([_fit(v, n, np, fade_ms=fade_ms)
@@ -20742,16 +20991,19 @@ def _encode_stereo(emu, sr, p, wav_path, np, pred=None, log=None,
     from .spike2.emulator import bands_of, emitted_length
     n = emitted_length(p["length"])
     fade_ms, headroom = _declick_params()
-    if loop:
+    if loop or orig is _AS_IS:
         fade_ms = 0.0                 # see _encode_mono: a looping record
     lp = _declick_lowpass_hz()
     lpf = _lowpass_loop if loop else _lowpass
     a = _load_wav(wav_path, True, np)
-    # Band-limit each channel before the level fit (see _encode_mono).
-    a = np.stack([lpf(a[:, 0], lp, np), lpf(a[:, 1], lp, np)], axis=1)
-    a = _fit_level(a, _stock_render(emu, p, np, stereo=True)
-                   if orig is _LEVEL_REF_UNSET else orig,
-                   _STEREO_RANGE, np, headroom, gain_db=gain_db)
+    if orig is _AS_IS:                                  # (_LEVEL_ASIS: as the card plays it)
+        a = np.asarray(a, np.int64)
+    else:
+        # Band-limit each channel before the level fit (see _encode_mono).
+        a = np.stack([lpf(a[:, 0], lp, np), lpf(a[:, 1], lp, np)], axis=1)
+        a = _fit_level(a, _stock_render(emu, p, np, stereo=True)
+                       if orig is _LEVEL_REF_UNSET else orig,
+                       _STEREO_RANGE, np, headroom, gain_db=gain_db)
     a = np.clip(a, -_STEREO_RANGE, _STEREO_RANGE)
     # a multi-band record: one fitted target per variant, back to back
     pieces = _band_pieces(a, n, bands_of(p), np)
@@ -24462,6 +24714,7 @@ def _chain_encode_appended(gr_path, staged, params, edits, np, log, loops=(),
                 or (not isinstance(ref, str) and byidx.get(ref) is not None)},
              **own_stock},
             lambda idx, q: (_self_level_render(own[idx], byidx[idx], np) if q == _LEVEL_SELF
+                            else _AS_IS if _asis_ref(q)
                             else _self_level_render(_wav_ref(q), byidx[idx], np) if _wav_ref(q)
                             else _stock_render(emu_e, q, np,
                                                stereo=byidx[idx].get("chan") == 2)))
@@ -26221,7 +26474,7 @@ def _sm_turn_hosts(used, banked=()):
 def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows, used,
                       reader, img_node, space_chk, log, game_sids=None, game_why=None,
                       sm_frags=None, game_seqs=None, sm_seqs=None, sm_hold=(),
-                      retire_touched=None):
+                      retire_touched=None, bank_all=False):
     """Decide which of the modes' own sounds leave ``image.bin`` for a sound
     bank of their own (PAD-595), and take them out of *grows* and
     *audio_edits*.  Returns ``(plan or None, audio_edits, grows)``.
@@ -26256,7 +26509,10 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     the card (a shared card built with music modes, written again with them) whose game sounds
     are all among them holds nothing this card still plays once this build is on it, so it
     is RETIRED: its name and its place in image.bin's list are this build's to use again,
-    and a retired bank no new one takes is emptied (``plan.retired``)."""
+    and a retired bank no new one takes is emptied (``plan.retired``).
+    *bank_all* (PR #85): ``image.bin`` was grown by an earlier build and may not grow again
+    (:func:`_grown_source_gate`), so every bankable sound goes into a bank even when
+    ``image.bin`` has room: kept there, it would only be trimmed."""
     from . import bank_build as BB
     from .spike2 import masterdir as MD
     from .spike2 import soundbank as SB
@@ -26288,7 +26544,7 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     # holds image.bin in memory for good and a bank only while it plays: a Heisei card with
     # its music modes in image.bin (2,020 MB, stock 1,650) left its city map video short of
     # room on some first balls, and capped how many songs a card could carry.
-    forced = not spilled
+    forced = not spilled and not bank_all
     # (PAD-1797: nor the attract items' sounds, which play only in attract)
     acl = {int(u["idx"]) for u in used or () if u.get("aclip")} & set(grows)
     if forced and not (set(sm_frags) | set(mseq_of) | acl) - set(sm_hold):
@@ -27329,7 +27585,7 @@ def _bank_level_refs(jobs, byidx, refs, gains, copies):
 
 def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, gains,
                        work, np, log, progress=None, cancel=None, body_cache=None,
-                       carried=None):
+                       carried=None, as_is=None):
     """Stage, encode and verify every bank of *plan* (PAD-595), write each
     one's play tables (a sid of the bank's category per sound, its descriptor
     a copy of the carrier's naming the bank record), name the banks in
@@ -27359,6 +27615,9 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     # PAD-1833: every other sound of a bank is matched to its own stock record
     # (bank_build.own_level_refs), never to the bank's scaffold
     refs.update({i: _LEVEL_WAV + w for i, w in (carried or {}).items()
+                 if i in plan.wavs and i not in refs})
+    # (_LEVEL_ASIS: the card's own sounds an extract put back go on as they are)
+    refs.update({i: _LEVEL_ASIS + w for i, w in (as_is or {}).items()
                  if i in plan.wavs and i not in refs})
     sm_alias_n, seq_alias_n = {}, {}
     emu = Spike2Emu(gr_path, img_path)

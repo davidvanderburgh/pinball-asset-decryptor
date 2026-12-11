@@ -181,8 +181,8 @@ const num = (v) => ({ k: "num", v });
 // seconds left; and blocks that score, keep the clock, play the game's sounds, light its lamps, fire its coils and
 // write the panel's title. ch.kit === "jjp" picks these everywhere below.
 // PAD-2035: a Pinball Brothers game (kit "pb") uses the same blocks; ch.has lists those its game can run.
-const isJjp = (ch) => (ch || {}).kit === "jjp" || (ch || {}).kit === "pb";
-const isPb = (ch) => (ch || {}).kit === "pb";
+const isJjp = (ch) => ["jjp", "pb", "spk"].includes((ch || {}).kit);
+const isPb = (ch) => ["pb", "spk"].includes((ch || {}).kit);     // PAD-2039: a Spooky game's ("spk") too
 const keepHas = (ch, key, list, name) => {
   const has = ((ch || {}).has || {})[key];
   return has ? list.filter((x) => has.includes(name(x))) : list;

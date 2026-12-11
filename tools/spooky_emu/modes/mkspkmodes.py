@@ -533,7 +533,9 @@ def check_modes(mode_dir, port=None):
         m["file"] = fn
         problems.extend(MJ.spike2_rule_problems(fn, m, mode_dir))
         m.setdefault("name", fn[:-5])
-        if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes":
+        blocks_check(mode_dir, port, m, problems)      # PAD-2039
+        if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
+                and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo): "
                             "the mode would never start" % fn)
         if m.get("start_combo") and len(MJ._names(m["start_combo"])) < 2:
@@ -587,6 +589,52 @@ def check_modes(mode_dir, port=None):
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
     return modes, problems
+
+
+# ============================================================================ PAD-2039: modes made of blocks
+_SPK = []
+
+
+def spk():
+    """spkblocks.py (the blocks compiler and checks) as a module."""
+    if not _SPK:
+        spec = importlib.util.spec_from_file_location("pad_spkblocks", os.path.join(HERE, "spkblocks.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _SPK.append(mod)
+    return _SPK[0]
+
+
+def blocks_path(mode_dir, fn):
+    """The blocks program beside a .mode file (``1_spin.mode`` -> ``1_spin.blocks.json``)."""
+    return os.path.join(mode_dir, os.path.splitext(fn)[0] + ".blocks.json")
+
+
+def blocks_names(port, mode_dir=None):
+    """The names a program may use on this game, as the Jersey Jack checks take them."""
+    files = None
+    if mode_dir and os.path.isdir(mode_dir):
+        files = sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))
+    port = port or {}
+    return {"switches": list(port.get("switches") or ()), "lamps": [token(n) for n in port.get("lamps") or ()],
+            "sound": list(port.get("sounds") or ()),
+            "coil_pulse": [token(n) for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())],
+            "files": files}
+
+
+def blocks_check(mode_dir, port, m, problems):
+    """A mode made of blocks gets its program (``m["_blocks"]``) and its checks."""
+    p = blocks_path(mode_dir, m.get("file") or "")
+    if not m.get("file") or not os.path.isfile(p):
+        return
+    B = spk()
+    try:
+        prog = B.jb().load(p)
+    except (OSError, ValueError) as e:
+        problems.append("%s: its blocks cannot be read (%s)" % (os.path.basename(p), e))
+        return
+    m["_blocks"] = prog
+    problems.extend("%s: %s" % (m["file"], x) for x in B.problems(prog, blocks_names(port, mode_dir), port))
 
 
 def _unknown(k):
@@ -659,10 +707,13 @@ def pad_files(mode_dir, port):
                ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
         if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
+        if any(m.get("_blocks") for m in modes):       # PAD-2039: the blocks interpreter, loaded beside a .blk
+            out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),
                ("padvideo_proc.py", os.path.join(PROC, "padvideo_proc.py"), 0o644),     # PAD-1675
+               ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
                ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755)]
@@ -674,6 +725,13 @@ def pad_files(mode_dir, port):
         out.append(("libpadvm.so", LIBPADVM, 0o755))
     for m in modes:
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
+        if m.get("_blocks"):                           # PAD-2039: its program as the runtime reads it
+            out.append(("modes/" + m["file"][:-5] + spk().BLK,
+                        spk().blk_text(m["_blocks"], port).encode("utf-8"), 0o644))
+            for n in spk().files_used(m["_blocks"]):
+                if n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
+                    sent.add(n)
+                    out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
         if m.get("video_mode"):
             for n in video_files(mode_dir, m["video_mode"]):
                 if n not in sent:
@@ -746,6 +804,9 @@ def build_prg(stock, mode_dir, port):
 
 
 def build_prg_of(prg, modes, port):
+    for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
+        if m.get("_blocks"):
+            m["_blk"] = spk().blk_text(m["_blocks"], port)
     try:
         return ph().build_prg(ph().stock_of(prg), modes, port)
     except ph().Refused as e:

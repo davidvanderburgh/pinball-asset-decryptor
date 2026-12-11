@@ -109,7 +109,10 @@ class SpookyModesMixin:
                 st["open"] = self._spk_file
                 st["form"] = dict(SM.read_mode(self._spk_label, self._spk_file)) if self._spk_file else {}
                 # PAD-1675: a video mode's row has its own page; New video mode only where the runtime plays one
-                st["kind"] = "video" if st["form"].get("video_mode") else "form"
+                st["kind"] = SM.mode_kind(self._spk_label, self._spk_file) if self._spk_file else "form"
+                # PAD-2039: New mode offers blocks where the title's runtime plays them
+                st["blocks_ok"] = SM.plays_blocks(self._spk_label)
+                st["blocks"] = self._spk_blocks_state(port) if st["kind"] == "blocks" else None
                 from ..plugins.spooky import video_modes as SV
                 st["video_ok"], st["video_why"] = SV.can_play(self._spk_label)
                 st["video_place"] = SV.place(self._spk_label)
@@ -126,6 +129,15 @@ class SpookyModesMixin:
                 st["points_round"] = port.get("points_round") or 0
                 st["game_name"] = port.get("title") or ""
         self.set(spk=st)
+
+    def _spk_blocks_state(self, port):
+        """PAD-2039: the open blocks mode: its program, what the editor offers on this game, what is wrong with it."""
+        folder = SM.title_dir(self._spk_label)
+        prog = SM.read_blocks(self._spk_label, self._spk_file)
+        choices = SM.blocks_names(port, folder)
+        return {"program": prog, "choices": choices, "cpp": "",
+                "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port),
+                "code": self._spk_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-1675)
     @rpc
@@ -263,9 +275,21 @@ class SpookyModesMixin:
 
     @rpc
     def spk_new(self, name="New Mode", how="form"):
-        self._spk_file = SM.new_mode(self._spk_need(), (name or "New Mode").strip() or "New Mode")
+        """A new mode (PAD-2039: made with blocks or with the form)."""
+        self._spk_file = SM.new_mode(self._spk_need(), (name or "New Mode").strip() or "New Mode", how or "form")
         self.spk_refresh()
         return self._spk_file
+
+    @rpc
+    def spk_blocks_save(self, fn, program):
+        """PAD-2039: the Blocks editor's whole program (after each change), saved. *fn* is the mode it was made for:
+        one opened since is left alone. Build writes it for the game's runtime."""
+        label = self._spk_need()
+        if os.path.basename(fn or "") != self._spk_file:
+            return
+        SM.save_blocks(label, self._spk_file, program or {})
+        port = SM.load_port(label) or {}
+        self._spk_publish(blocks=self._spk_blocks_state(port), check=self._spk_check_state())
 
     @rpc
     def spk_duplicate(self):

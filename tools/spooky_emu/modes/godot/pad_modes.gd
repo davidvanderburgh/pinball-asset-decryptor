@@ -58,6 +58,12 @@ var rules_at := 0.0
 var trace_lamps := false   # PAD-1508 proof runs: what a lamp_pattern puts, in the log
 var video = null           # PAD-1675: the video mode playing (pad_video.gd), if one is
 var PadVideo = null
+var PadBlocks = null       # PAD-2039: modes made of blocks (pad_blocks.gd), loaded when a mode has a .blk
+var blocks = null          # its player over every blocks mode
+var b_lit := {}            # LED -> our colour (0xRRGGBB) a block put there: set again four times a second
+var b_lit_at := 0.0
+var b_held := []           # [[mode, coil, name, until]]: the coils blocks hold
+var lines_label: RichTextLabel = null
 # the priority of our LED commands: above the game's shows and modes (5 .. ~400), below its system
 # modes (9500+) and the service menu (9750)
 const LED_PRI := 1000
@@ -115,6 +121,7 @@ func _ready() -> void:
 # ------------------------------------------------------------------ the mode files
 func load_modes() -> void:
 	all = []
+	blocks = null
 	if not DirAccess.dir_exists_absolute(dir):
 		plog("no mode folder %s: no custom modes" % dir)
 		return
@@ -148,6 +155,9 @@ func load_modes() -> void:
 		_start_rules(fn, m, cfg)
 		_spike2_rules(fn, m, cfg)
 		_lamps_coils_balls(fn, m, cfg)
+		m["title0"] = m["title"]     # PAD-2039: a run of a blocks mode starts with its own title and music
+		m["music0"] = m["music"]
+		_load_blocks(fn, m)
 		if cfg.get("video_mode", "") != "":     # PAD-1675: a video mode (pad_video.gd)
 			if PadVideo == null:
 				PadVideo = load(here.path_join("pad_video.gd"))
@@ -184,6 +194,31 @@ func load_modes() -> void:
 		if m["needs_mode"] == null:
 			plog("%s: start_needs %s: no other mode of ours has that name; it can never start" % [m["file"], m["needs"]])
 	plog("%d custom mode(s) from %s" % [all.size(), dir])
+	if PadBlocks != null:
+		blocks = PadBlocks.new()
+		blocks.setup(self, all)
+		if blocks.modes.is_empty():
+			blocks = null
+
+
+# PAD-2039: a mode made of blocks: its program, <mode>.blk beside the .mode file (pad_blocks.gd reads it)
+func _load_blocks(fn: String, m: Dictionary) -> void:
+	m["blocks"] = null
+	var blk := fn.get_basename() + ".blk"
+	if not FileAccess.file_exists(dir.path_join(blk)):
+		return
+	if PadBlocks == null:
+		PadBlocks = load(here.path_join("pad_blocks.gd"))
+	if PadBlocks == null:
+		plog("%s: FAIL - its blocks %s cannot be read: pad_blocks.gd is missing" % [fn, blk])
+		return
+	var b: Dictionary = PadBlocks.parse(FileAccess.get_file_as_string(dir.path_join(blk)), m["name"])
+	if b["err"] != "":
+		plog("%s: FAIL - its blocks %s cannot be read: %s" % [fn, blk, b["err"]])
+		return
+	m["blocks"] = b
+	plog("%s: blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)" % [fn, b["scripts"].size(),
+		b["kept"].size(), b["ntimers"], b["files"].size()])
 
 
 # PAD-1424: JJP's start rules (MODES.md "Start rules from the game's hook lists")
@@ -579,11 +614,15 @@ func _on_game_started() -> void:
 		m["ended_at"] = 0.0
 		for a in m["start_also"]:
 			a["got"] = 0
+	if blocks != null:
+		blocks.game_start()
 	plog("game_started: start counts reset")
 
 
 func _on_ball_started(shoot_again) -> void:
 	ball_live = true
+	if blocks != null:
+		blocks.ball_start()
 	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [Game.ball, Game.balls_per_game,
 		Game.current_player_index + 1, shoot_again])
 	valid_seen = false
@@ -618,6 +657,8 @@ func _on_tilt(tilted, _times) -> void:
 
 
 func _stop_all(why: String) -> void:
+	if ball_live and blocks != null:      # PAD-2039: once a ball (ball_ending, then ball_ended)
+		blocks.ball_end()
 	ball_live = false
 	for m in all:
 		_stop(m, why)
@@ -649,6 +690,10 @@ func _on_switch(sw) -> void:
 	if not valid_seen and _is_playfield(Switches.items[sw].name):
 		valid_seen = true
 		_event("valid_playfield")
+	var ran := {}      # PAD-2039: which modes ran before the switch
+	if blocks != null:
+		for m in all:
+			ran[m["file"]] = m["running"]
 	for m in all:
 		if m["running"]:
 			_running_switch(m, sw)
@@ -664,6 +709,8 @@ func _on_switch(sw) -> void:
 			_fire(m, "start switch %s hit" % Switches.items[sw].name, true)
 		elif also and not m["running"] and m["hits"] >= m["start_count"]:
 			_fire(m, "start_also met on %s" % Switches.items[sw].name, true, false)
+	if blocks != null:      # PAD-2039: shot, switch and combo blocks, the lit switch
+		blocks.switch(Switches.items[sw].name, ran)
 
 
 # ------------------------------------------------------------------ start rules (PAD-1424)
@@ -1005,6 +1052,9 @@ func _balls_tick(m: Dictionary, now: float) -> void:
 
 
 func _start(m: Dictionary) -> void:
+	if m["blocks"] != null:      # PAD-2039: a run starts with its own title and music
+		m["title"] = m["title0"]
+		m["music"] = m["music0"]
 	m["hits"] = 0
 	m["combo_at"] = 0
 	m["ran_ball"] = true
@@ -1041,6 +1091,8 @@ func _start(m: Dictionary) -> void:
 			video = p
 		else:
 			p.free()
+	if m["blocks"] != null and blocks != null:
+		blocks.started(m)
 	draw()
 
 
@@ -1064,6 +1116,10 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 	m["total"] += got
 	plog("%s: shot %d%s on %s: %d points (player score %s)" % [m["name"], m["made"],
 		(" of %d" % m["complete"]) if m["complete"] > 0 else "", Switches.items[sw].name, got, _score()])
+	if m["blocks"] != null and blocks != null:      # PAD-2039
+		blocks.any_shot(m)
+		if not m["running"]:
+			return
 	if m["shot_every"] == 0 or m["made"] % m["shot_every"] == 0:
 		_sound(m, "sound_shot")
 	_coil(m, "coil_shot")
@@ -1096,6 +1152,9 @@ func _stop(m: Dictionary, why: String) -> void:
 	if why != "":
 		plog("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
 		_sound(m, "sound_end")
+	if m["blocks"] != null and blocks != null:      # PAD-2039: its end blocks, then what it took goes back
+		blocks.ended(m)
+		_b_release(m)
 	_lamps_off(m)
 	_music(m, false)
 	_media(m, false)
@@ -1151,6 +1210,9 @@ func _process(delta: float) -> void:
 		_watch_voices()
 	if not all.is_empty():
 		_rules()
+	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
+		_b_tick()
+		blocks.tick()
 	if all.is_empty() or Game.timers_paused:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
@@ -1252,7 +1314,8 @@ func _make_panel() -> void:
 
 
 func draw() -> void:
-	if shown == null or not shown["running"] or shown["cfg"].get("panel", "middle") == "none":
+	if shown == null or not shown["running"] or shown["cfg"].get("panel", "middle") == "none" \
+			or (shown["blocks"] != null and not shown["blocks"]["panel_on"]):     # PAD-2039: blocks can hide it
 		if panel != null:
 			panel.visible = false
 		return
@@ -1274,11 +1337,45 @@ func draw() -> void:
 	_style(labels["value"], cfg.get("font_value", ""), cfg.get("value_color", "ffdc00"), w, h, 0.42, 0.36)
 	_style(labels["timer"], cfg.get("font_timer", ""), cfg.get("timer_color", "ffffff"), w, h, 0.76, 0.24)
 	labels["title"].text = shown["title"]
-	labels["value"].text = commas(shown["total"])
+	var prog = shown["blocks"]["prog"] if shown["blocks"] != null else null      # PAD-2039: a number of its blocks'
+	labels["value"].text = commas(prog if prog != null else shown["total"])
 	_fit(labels["title"])
 	_fit(labels["value"])
 	labels["timer"].set_meta("secs", -2)
 	_timer(shown)
+	_draw_lines(cfg, view, w, h)
+
+
+# PAD-2039: a blocks mode's text lines (words, screen text, counters, award) under the panel; over it at the bottom
+func _draw_lines(cfg: Dictionary, view: Vector2, w: float, h: float) -> void:
+	var got: Array = PadBlocks.screen_lines(shown) if PadBlocks != null else []
+	if got.is_empty():
+		if lines_label != null:
+			lines_label.visible = false
+		return
+	if lines_label == null:
+		lines_label = RichTextLabel.new()
+		lines_label.name = "lines"
+		lines_label.bbcode_enabled = true
+		lines_label.scroll_active = false
+		lines_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lines_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(lines_label)
+	lines_label.visible = true
+	var lh := view.y * 0.22
+	var below: bool = cfg.get("panel", "middle") != "bottom"
+	lines_label.position = Vector2(box.position.x, box.position.y + h + view.y * 0.01 if below else box.position.y - lh - view.y * 0.01)
+	lines_label.size = Vector2(w, lh)
+	var f := font(cfg.get("font_value", ""))
+	if f != null:
+		lines_label.add_theme_font_override("normal_font", f)
+	lines_label.add_theme_font_size_override("normal_font_size", int(view.y * 0.034))
+	lines_label.add_theme_constant_override("outline_size", maxi(2, int(view.y * 0.006)))
+	lines_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	var out := PackedStringArray()
+	for l in got:
+		out.append("[color=#%06x]%s[/color]" % [int(l[1]) & 0xffffff, str(l[0]).replace("[", "[lb]")])
+	lines_label.text = "[center]" + "\n".join(out) + "[/center]"
 
 
 func _style(l: Label, fname: String, rgba: String, w: float, h: float, y0: float, frac: float) -> void:
@@ -1308,6 +1405,146 @@ func _timer(m: Dictionary) -> void:
 		return
 	l.set_meta("secs", secs)
 	l.text = "" if secs < 0 else str(secs)
+
+
+# ------------------------------------------------------------------ PAD-2039: what a mode made of blocks asks of the game
+# (pad_blocks.gd's host, as padblocks_proc.py's Host and PadModes.cs's BlocksHost)
+func b_now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+func b_log(msg: String) -> void:
+	plog(msg)
+
+
+func b_playing() -> bool:
+	return playing()
+
+
+func b_in_game() -> bool:
+	return playing()
+
+
+func b_can_start(m: Dictionary) -> bool:
+	return playing() and _blocked(m) == ""
+
+
+func b_start(m: Dictionary, why: String) -> void:
+	plog("%s: started by %s" % [m["name"], why])
+	_start(m)
+
+
+func b_stop(m: Dictionary, why: String) -> void:
+	_stop(m, why)
+
+
+func b_award(points: int) -> int:
+	return _award(points)
+
+
+func b_balls() -> int:
+	return _balls_in_play()
+
+
+func b_player() -> int:
+	return Game.current_player_index + 1
+
+
+func b_multiball(m: Dictionary, balls: int, save: int) -> void:
+	var have := maxi(1, _balls_in_play())
+	var got := (": " + _add_balls(balls - have)) if balls > have else ""
+	plog("%s: multiball, %d balls asked for (%d in play), ball save %d s%s" % [m["name"], balls, have, save, got])
+	if save > 0:
+		_save(m, save)
+
+
+func b_ball_save(m: Dictionary, secs: int) -> void:
+	_save(m, secs)
+
+
+func b_game_sound(m: Dictionary, name: String) -> void:
+	_sound(m, "blocks", name)
+
+
+func b_file_sound(m: Dictionary, name: String) -> void:
+	_sound_file(m, "blocks", name)
+
+
+# "": back to the mode's own music
+func b_music(m: Dictionary, name: String) -> void:
+	if m["music_player"] != null:
+		_music(m, false)
+	m["music"] = name if name != "" else m["music0"]
+	if m["music"] != "":
+		_music(m, true)
+
+
+# ms 0: a pulse; else held (only the port's hold-safe coils reach here held) and let go after ms
+func b_coil(m: Dictionary, name: String, ms: int) -> void:
+	var c := _const_of(Coils, name.replace(" ", "_"))
+	if c < 0:
+		plog("%s: coil %s is not one of this game's coils" % [m["name"], name])
+		return
+	if ms > 0:
+		ms = clampi(ms, 100, 5000)
+		Coils.dangerous_hold(c, 25)
+		b_held.append([m, c, name, b_now() + ms / 1000.0])
+		plog("%s: coil %s held %d ms (Coils.dangerous_hold 25%%, released by us)" % [m["name"], name, ms])
+		return
+	Coils.pulse(c)
+	plog("%s: coil %s pulsed (Coils.pulse)" % [m["name"], name])
+
+
+# our colour (0xRRGGBB) on a lamp at LED_PRI, or -1: handed back
+func b_paint(name, rgb: int) -> void:
+	if name == null:
+		return
+	var n := _const_of(Leds, str(name).replace(" ", "_"))
+	if n < 0:
+		return
+	if rgb < 0:
+		b_lit.erase(n)
+		Leds.disable(n, LED_PRI, true)
+		return
+	b_lit[n] = rgb
+	Leds.enable(n, LED_PRI, Warden.OPCODE_SET_LED, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], 0, false)
+
+
+func b_game_modes() -> Array:
+	return _running_modes()
+
+
+func b_redraw() -> void:
+	draw()
+
+
+# held coils let go on time; the lit lamps set again four times a second (the game clears its LED commands at
+# each ball start and tilt)
+func _b_tick() -> void:
+	var now := b_now()
+	for i in range(b_held.size() - 1, -1, -1):
+		if now >= b_held[i][3]:
+			_b_let_go(i)
+	if now - b_lit_at < 0.25:
+		return
+	b_lit_at = now
+	for n in b_lit:
+		var rgb: int = b_lit[n]
+		Leds.enable(n, LED_PRI, Warden.OPCODE_SET_LED, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], 0, false)
+
+
+# the mode ends: the coils its blocks hold let go
+func _b_release(m: Dictionary) -> void:
+	for i in range(b_held.size() - 1, -1, -1):
+		if is_same(b_held[i][0], m):
+			_b_let_go(i)
+
+
+func _b_let_go(i: int) -> void:
+	var h: Array = b_held[i]
+	b_held.remove_at(i)
+	Coils.release_hold(h[1])
+	plog("%s: let go of %s" % [h[0]["name"], h[2]])
 
 
 static func commas(n: int) -> String:

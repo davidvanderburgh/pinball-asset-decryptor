@@ -97,7 +97,7 @@ public static class Loader {
 }
 
 // One custom mode: its keys and where it is.
-public class CMode {
+public class CMode : IBMode {
     public string File, Name, Title;
     public Dictionary<string, string> K = new Dictionary<string, string>();
     public List<int> Start = new List<int>(), Shots = new List<int>(), Combo = new List<int>();
@@ -145,6 +145,20 @@ public class CMode {
         string v;
         return K.TryGetValue(k, out v) && v.Length > 0 ? v : dflt;
     }
+
+    // PAD-2039: a mode made of blocks (PadBlocks.cs): its program, and the title and music a run starts with
+    public BProgram Blk;
+    public string Title0 = "", Music0 = "";
+    public BProgram Blocks { get { return Blk; } }
+    public string BName { get { return Name; } }
+    public string BFile { get { return File; } }
+    public bool BRunning { get { return Running; } }
+    public int BSeconds { get { return Seconds; } }
+    public double BLeft { get { return EndsAt > 0 ? Math.Max(0.0, EndsAt - Time.unscaledTime) : 0.0; } }
+    public void BSetLeft(double secs) { EndsAt = Time.unscaledTime + (float)Math.Max(0.0, secs); }
+    public long BMade { get { return Made; } }
+    public long BTotal { get { return Total; } set { Total = value; } }
+    public string BTitle { get { return Title; } set { Title = value; } }
 }
 
 // start_also: one line's switches, the hits it wants and has (PAD-1508)
@@ -221,6 +235,17 @@ public class PadRuntime {
                 Loader.Log(PadVideo.Prepare(this, m));
                 m.Cooldown = Math.Max(m.Cooldown, 5);              // the ball is still on its start switch when it ends
             }
+            m.Title0 = m.Title; m.Music0 = m.Get("music", "");
+            string blk = Path.Combine(Dir, m.File.Substring(0, m.File.Length - 5) + ".blk");
+            if (System.IO.File.Exists(blk)) {                    // PAD-2039: a mode made of blocks (PadBlocks.cs)
+                try {
+                    m.Blk = new BProgram(System.IO.File.ReadAllText(blk), m.Name);
+                    Loader.Log(m.File + ": blocks, " + m.Blk.Scripts.Count + " script(s), " + m.Blk.Kept.Count +
+                        " variable(s), " + m.Blk.NTimers + " timer(s), " + m.Blk.Files.Count + " file(s)");
+                } catch (Exception e) {
+                    Loader.Log(m.File + ": FAIL - its blocks " + Path.GetFileName(blk) + " cannot be read: " + e.Message);
+                }
+            }
             All.Add(m);
             if (m.StartOn.Count + m.StartAfter.Count + m.Combo.Count > 0 || m.StartScore > 0)
                 Loader.Log("mode " + m.File + " start rules: on " + string.Join(" ", m.StartOn.ToArray()) +
@@ -243,6 +268,96 @@ public class PadRuntime {
             if (m.NeedsMode == null) Loader.Log(m.File + ": start_needs " + m.Needs + ": no other mode of ours has that name; it can never start");
         }
         Loader.Log(All.Count + " custom mode(s) from " + Dir + "; points scale " + Scale);
+        bhost = new BlocksHost(this);
+        Blocks = new BPlayer(bhost, All.Cast<IBMode>());
+    }
+
+    // ------------------------------------------------------------------ PAD-2039: modes made of blocks
+    public BPlayer Blocks;
+    BlocksHost bhost;
+    bool HasBlocks { get { return Blocks != null && Blocks.Modes.Count > 0; } }
+
+    // What a mode made of blocks asks of the game, as the P-ROC runtime's host does it (padblocks_proc.py).
+    class BlocksHost : IBlocksHost {
+        readonly PadRuntime r;
+        class HeldCoil { public CMode M; public string Coil; public float Until; }
+        readonly List<HeldCoil> held = new List<HeldCoil>();
+        readonly Dictionary<string, int> lit = new Dictionary<string, int>();
+        float litAt;
+
+        public BlocksHost(PadRuntime r) { this.r = r; }
+        public double Now() { return Time.unscaledTime; }
+        public void Log(string s) { Loader.Log(s); }
+        public bool Playing() { return r.Playing(); }
+        public bool InGame() { return r.Playing(); }
+        public bool CanStart(IBMode m) { return r.Playing() && r.Blocked((CMode)m) == null; }
+        public void Start(IBMode m, string why) { Loader.Log(m.BName + ": started by " + why); r.StartMode((CMode)m); }
+        public void Stop(IBMode m, string why) { r.Stop((CMode)m, why); }
+        public long Award(long points) { return r.Score(points); }
+        public int Balls() { return Glue.BallsInPlay(); }
+        public int Player() { return Glue.Player() + 1; }
+
+        public void Multiball(IBMode bm, int balls, int save) {
+            var m = (CMode)bm;
+            int have = Math.Max(1, Glue.BallsInPlay());
+            string got = balls > have ? ": " + Glue.AddBalls(balls - have) : "";
+            Loader.Log(m.Name + ": multiball, " + balls + " balls asked for (" + have + " in play), ball save " + save + " s" + got);
+            if (save > 0) r.Save(m, save, Math.Max(2, balls));
+        }
+
+        public void BallSave(IBMode m, int secs) { r.Save((CMode)m, secs, 1); }
+        public void GameSound(IBMode m, string name) { r.Sound((CMode)m, "blocks", name); }
+        public void FileSound(IBMode m, string name) { Files.PlaySound(r, (CMode)m, "blocks", name); }
+
+        public void Music(IBMode bm, string name) {
+            var m = (CMode)bm;
+            if (m.MusicOn) Files.Music(r, m, false);
+            m.K["music"] = name ?? m.Music0;
+            if (m.Get("music", "").Length > 0) Files.Music(r, m, true);
+        }
+
+        public void Coil(IBMode bm, string name, int ms) {
+            var m = (CMode)bm;
+            if (ms > 0) {                         // the checks let only the port's hold-safe coils be held
+                ms = Math.Max(100, Math.Min(5000, ms));
+                string how = Glue.CoilHold(name, 8);
+                if (how == null) { Loader.Log(m.Name + ": coil " + name + " is not one of this game's coils"); return; }
+                held.Add(new HeldCoil { M = m, Coil = name, Until = Time.unscaledTime + ms / 1000f });
+                Loader.Log(m.Name + ": coil " + name + " held " + ms + " ms (" + how + ")");
+                return;
+            }
+            string p = Glue.CoilPulse(name, 0);
+            Loader.Log(m.Name + ": coil " + name + (p == null ? " is not one of this game's coils" : " pulsed (" + p + ")"));
+        }
+
+        // a held coil's time up, or its mode's end: let go
+        public void Release(CMode m) {
+            foreach (var h in held.Where(x => m == null ? x.Until <= Time.unscaledTime : x.M == m).ToList()) {
+                held.Remove(h);
+                Glue.CoilRelease(h.Coil);
+                Loader.Log(h.M.Name + ": let go of " + h.Coil);
+            }
+        }
+
+        // our colour on a lamp (the game's lightshows clear the layer: set again four times a second), or handed back
+        public void Paint(string lamp, int rgb) {
+            if (rgb < 0) { lit.Remove(lamp); Glue.LampRelease(lamp); return; }
+            lit[lamp] = rgb;
+            Glue.LampSet(lamp, Rgb(rgb));
+        }
+
+        static Color32 Rgb(int v) { return new Color32((byte)(v >> 16), (byte)(v >> 8), (byte)v, 255); }
+
+        public void Tick() {
+            Release(null);
+            float now = Time.unscaledTime;
+            if (now - litAt < 0.25f) return;
+            litAt = now;
+            foreach (var kv in lit) Glue.LampSet(kv.Key, Rgb(kv.Value));
+        }
+
+        public ICollection<string> GameModes() { return new HashSet<string>(Glue.RunningModes()); }
+        public void Redraw() { r.Draw(); }
     }
 
     static string[] Lines(CMode m, string key) {
@@ -401,6 +516,7 @@ public class PadRuntime {
             foreach (var a in m.StartAlso) a.Got = 0;
         }
         extraSeen = -1;
+        if (HasBlocks) Blocks.GameStart();
         Loader.Log("new_game_started: start counts reset");
     }
 
@@ -417,6 +533,7 @@ public class PadRuntime {
             m.RanThisBall = false; m.ComboAt = 0;
             if (m.ResetEachBall) { m.Hits = 0; foreach (var a in m.StartAlso) a.Got = 0; }
         }
+        if (HasBlocks) Blocks.BallStart();
         if (Challenge != null && !Challenge.Running) {
             Loader.Log(Challenge.Name + ": the challenge game's ball - it starts now");
             StartMode(Challenge);
@@ -553,12 +670,14 @@ public class PadRuntime {
 
     public void OnBallEnd(string why) {
         if (ballLive && Trace.On != null) Trace.On.BallEnd();
+        if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
         foreach (var m in All) Stop(m, why);
     }
 
     public void OnGameEnd() {
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
+        if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
         foreach (var m in All) Stop(m, "the game ended");
         if (Challenge != null) Loader.Log("challenge game of " + Challenge.Name + " over");
@@ -588,6 +707,7 @@ public class PadRuntime {
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         float now = Time.unscaledTime;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
+        var ran = HasBlocks ? new HashSet<IBMode>(All.Where(x => x.Running).Cast<IBMode>()) : null;
         foreach (var m in All) {
             if (m.Running) {
                 RunningSwitch(m, sw);
@@ -601,6 +721,7 @@ public class PadRuntime {
             if (!m.Running && m.Start.Contains(sw)) Fire(m, "start switch " + Glue.SwitchName(sw) + " hit", true);
             else if (also && !m.Running && m.Hits >= m.StartCount) Fire(m, "start_also met on " + Glue.SwitchName(sw), true, false);
         }
+        if (ran != null) Blocks.Switch(Glue.SwitchName(sw), ran);     // PAD-2039: shot, switch and combo blocks, the lit switch
     }
 
     void StartMode(CMode m) {
@@ -614,6 +735,7 @@ public class PadRuntime {
         m.Made = 0;
         m.Total = 0;
         m.EndsAt = m.Seconds > 0 ? Time.unscaledTime + m.Seconds : 0f;
+        if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
         Sound(m, "sound_start");
         m.StartedAt = Time.unscaledTime;
@@ -625,6 +747,7 @@ public class PadRuntime {
         if (m.MbBalls > 0 && m.MbOn.Count == 0) Multiball(m);
         shown = m;
         if (m.Video != null) PadVideo.Begin(this, m);            // PAD-1675
+        if (m.Blk != null && HasBlocks) Blocks.Started(m);
         Draw();
     }
 
@@ -649,6 +772,8 @@ public class PadRuntime {
         Coil(m, "coil_shot");
         if (m.HoldWhen == "shots") Hold(m);
         shown = m;
+        if (m.Blk != null && HasBlocks) Blocks.AnyShot(m);
+        if (!m.Running) return;
         if (m.Complete > 0 && m.Made >= m.Complete) {
             long bonus = m.CompletePoints > 0 ? Score(m.CompletePoints) : 0;
             m.Total += bonus;
@@ -671,6 +796,10 @@ public class PadRuntime {
         if (why != null) {
             Loader.Log(m.Name + ": ended (" + why + "), " + m.Made + " shot(s), total " + m.Total);
             Sound(m, "sound_end");
+        }
+        if (m.Blk != null && HasBlocks) {        // PAD-2039: its end blocks, then what it took goes back
+            try { Blocks.Ended(m); } catch (Exception e) { Loader.Log(m.Name + ": blocks: " + e.Message); }
+            bhost.Release(m);
         }
         try {
             Files.Music(this, m, false);
@@ -706,6 +835,9 @@ public class PadRuntime {
             if (m.EndsAt > 0 && now >= m.EndsAt) { Stop(m, "time ran out"); continue; }
             try { BallsTick(m, now); LampsTick(m, now); } catch (Exception e) { Loader.Log(m.Name + ": " + e.Message); }
             if (m.Held && now >= m.HeldUntil) Unhold(m);
+        }
+        if (HasBlocks) {
+            try { bhost.Tick(); Blocks.Tick(); } catch (Exception e) { Loader.Log("blocks: " + e); }
         }
         if (shown != null && shown.Running && panel != null) panel.Timer(shown);
         // a queued callout: the game's queue sets voice_channel.clip and plays it when the channel is free
@@ -835,7 +967,7 @@ public class PadRuntime {
     // ------------------------------------------------------------------ the panel
     void Draw() {
         try {
-            if (shown == null || !shown.Running || shown.Get("panel", "middle") == "none") {
+            if (shown == null || !shown.Running || shown.Get("panel", "middle") == "none" || !BPlayer.PanelOn(shown)) {
                 if (panel != null) panel.Show(false);
                 return;
             }
@@ -1041,7 +1173,7 @@ public struct Sw {
 public class Panel {
     GameObject root, box;
     Image back;
-    TMPro.TextMeshProUGUI title, value, timer;
+    TMPro.TextMeshProUGUI title, value, timer, lines;
     string place;
     int lastSecs = -1;
 
@@ -1060,6 +1192,8 @@ public class Panel {
         title = Text("title", 0.55f, 1.0f);
         value = Text("value", 0.22f, 0.58f);
         timer = Text("timer", 0.0f, 0.24f);
+        lines = Text("lines", -0.9f, -0.04f);      // PAD-2039: a blocks mode's text lines, under the panel
+        lines.enableWordWrapping = true;
     }
 
     TMPro.TextMeshProUGUI Text(string n, float y0, float y1) {
@@ -1090,13 +1224,19 @@ public class Panel {
             rt.anchorMin = new Vector2(0.22f, y0);
             rt.anchorMax = new Vector2(0.78f, y0 + 0.27f);
             rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var lr = lines.GetComponent<RectTransform>();      // under the panel; over it at the bottom
+            lr.anchorMin = new Vector2(0.04f, p == "bottom" ? 1.04f : -0.9f);
+            lr.anchorMax = new Vector2(0.96f, p == "bottom" ? 1.9f : -0.04f);
         }
         back.color = Colour(m.Get("panel_color", "000000b0"));
         Style(title, m.Get("font_title", ""), m.Get("title_color", "ffffff"));
         Style(value, m.Get("font_value", ""), m.Get("value_color", "ffdc00"));
         Style(timer, m.Get("font_timer", ""), m.Get("timer_color", "ffffff"));
         title.text = m.Title;
-        value.text = m.Total.ToString("N0", CultureInfo.InvariantCulture);
+        var prog = BPlayer.Prog(m);
+        value.text = (prog ?? m.Total).ToString("N0", CultureInfo.InvariantCulture);
+        lines.text = string.Join("\n", BPlayer.ScreenLines(m).Select(kv =>
+            "<color=#" + (kv.Value & 0xffffff).ToString("x6") + "><noparse>" + kv.Key + "</noparse></color>").ToArray());
         lastSecs = -1;
         Timer(m);
     }

@@ -1,0 +1,247 @@
+# BlocksStandIn.gd - pad_blocks.gd on a stand-in game, for the tests (PAD-2039): no Looney Tunes, no game, a clock
+# of its own (unity/BlocksStandIn.cs in GDScript). Run headless by Godot 4.1 or later, in a folder with a
+# project.godot (an empty one does):
+#
+#   godot --headless --path <folder> --script <this file> -- <pad_blocks.gd> <mode folder> <game mode> <switch> ...
+#
+# plays proof_spkblocks.py's story (a game, a ball, the game's mode starting, then the switches: a name is a hit,
+# "drain" a ball draining, "wait:N" N seconds) with the runtime's moments as pad_modes.gd calls them, and prints
+# the mode log, then what was left: "END lamps <n> running <n> score <n>".
+extends SceneTree
+
+var modes := []
+var P = null
+var now := 1000.0
+var ball_live := false
+var in_play := 1
+var score := 0
+var game_modes_on := []
+var lamps := {}
+var held := []      # [[coil, until]]
+
+
+# ------------------------------------------------------------------ the host pad_blocks.gd calls
+func b_now() -> float:
+	return now
+
+
+func b_log(msg: String) -> void:
+	print(msg)
+
+
+func b_playing() -> bool:
+	return ball_live
+
+
+func b_in_game() -> bool:
+	return ball_live
+
+
+func b_can_start(m: Dictionary) -> bool:
+	return ball_live
+
+
+func b_start(m: Dictionary, why: String) -> void:
+	b_log("%s: started by %s" % [m["name"], why])
+	start_mode(m)
+
+
+func b_stop(m: Dictionary, why: String) -> void:
+	stop_mode(m, why)
+
+
+func b_award(points: int) -> int:
+	score += points
+	return points
+
+
+func b_balls() -> int:
+	return in_play
+
+
+func b_player() -> int:
+	return 1
+
+
+func b_multiball(m: Dictionary, balls: int, save: int) -> void:
+	var have := maxi(1, in_play)
+	if balls > have:
+		in_play = balls
+	b_log("%s: multiball, %d balls asked for (%d in play), ball save %d s" % [m["name"], balls, have, save])
+
+
+func b_ball_save(m: Dictionary, secs: int) -> void:
+	b_log("%s: ball save %d s" % [m["name"], secs])
+
+
+func b_game_sound(m: Dictionary, name: String) -> void:
+	b_log("%s: blocks %s played" % [m["name"], name])
+
+
+func b_file_sound(m: Dictionary, name: String) -> void:
+	b_log("%s: blocks %s (a file of the mode's own) playing" % [m["name"], name])
+
+
+func b_music(m: Dictionary, name: String) -> void:
+	m["music"] = name if name != "" else m["music0"]
+	b_log("%s: music %s" % [m["name"], name if name != "" else "(its own)"])
+
+
+func b_coil(m: Dictionary, name: String, ms: int) -> void:
+	if ms > 0:
+		held.append([name, now + ms / 1000.0])
+		b_log("%s: coil %s held %d ms" % [m["name"], name, ms])
+	else:
+		b_log("%s: coil %s pulsed" % [m["name"], name])
+
+
+func b_paint(name, rgb: int) -> void:
+	if rgb < 0:
+		lamps.erase(name)
+	else:
+		lamps[name] = rgb
+
+
+func b_game_modes() -> Array:
+	return game_modes_on
+
+
+func b_redraw() -> void:
+	pass
+
+
+# ------------------------------------------------------------------ the stand-in game
+func start_mode(m: Dictionary) -> void:
+	if m["running"]:
+		return
+	m["running"] = true
+	m["made"] = 0
+	m["total"] = 0
+	m["left"] = float(m["seconds"])
+	m["title"] = m["title0"]
+	m["music"] = m["music0"]
+	b_log("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
+	if m["blocks"] != null:
+		P.started(m)
+
+
+func stop_mode(m: Dictionary, why: String) -> void:
+	if not m["running"]:
+		return
+	m["running"] = false
+	b_log("%s: ended (%s), %d shot(s), total %d" % [m["name"], why, m["made"], m["total"]])
+	if m["blocks"] != null:
+		P.ended(m)
+
+
+func switch(name: String) -> void:
+	if not ball_live:
+		return
+	var ran := {}
+	for m in modes:
+		ran[m["file"]] = m["running"]
+	for m in modes:
+		if m["running"] and name in m["shots"]:
+			m["made"] += 1
+			m["total"] += b_award(m["points"])
+			b_log("%s: shot %d on %s" % [m["name"], m["made"], name])
+			if m["blocks"] != null:
+				P.any_shot(m)
+	P.switch(name, ran)
+
+
+func frame(dt: float) -> void:
+	for m in modes:
+		if m["running"] and m["seconds"] > 0:
+			m["left"] -= dt
+			if m["left"] <= 0.0:
+				stop_mode(m, "time ran out")
+	for h in held.duplicate():
+		if h[1] <= now:
+			held.erase(h)
+			b_log("let go of %s" % h[0])
+	P.tick()
+
+
+func wait(secs: float) -> void:
+	var end := now + secs
+	while now < end:
+		now += 0.05
+		frame(0.05)
+
+
+func ball_end() -> void:
+	P.ball_end()
+	ball_live = false
+	for m in modes:
+		stop_mode(m, "the ball ended")
+
+
+func read_mode(path: String) -> Dictionary:
+	var k := {}
+	for ln in FileAccess.get_file_as_string(path).split("\n"):
+		var i := ln.find("=")
+		if i > 0:
+			k[ln.substr(0, i).strip_edges()] = ln.substr(i + 1).strip_edges()
+	var m := {"file": path.get_file(), "running": false, "made": 0, "total": 0, "left": 0.0, "music": "",
+		"music0": "", "blocks": null}
+	m["name"] = k.get("name", m["file"])
+	m["title"] = k.get("title", m["name"])
+	m["title0"] = m["title"]
+	m["seconds"] = int(k.get("seconds", "20"))
+	m["points"] = int(k.get("points", "1000000"))
+	var shots := []
+	for w in String(k.get("shots", "")).split(" ", false):
+		shots.append(w)
+	m["shots"] = shots
+	return m
+
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() < 3:
+		printerr("usage: -- <pad_blocks.gd> <mode folder> <game mode> <switch> ...")
+		quit(2)
+		return
+	var PadBlocks = load(args[0])
+	var folder: String = args[1]
+	var files := []
+	for fn in DirAccess.get_files_at(folder):
+		if fn.ends_with(".mode"):
+			files.append(fn)
+	files.sort()
+	for fn in files:
+		var m := read_mode(folder.path_join(fn))
+		var blk: String = folder.path_join(fn.get_basename() + ".blk")
+		if FileAccess.file_exists(blk):
+			m["blocks"] = PadBlocks.parse(FileAccess.get_file_as_string(blk), m["name"])
+			if m["blocks"]["err"] != "":
+				print("%s: FAIL - its blocks %s cannot be read: %s" % [m["name"], blk.get_file(), m["blocks"]["err"]])
+				m["blocks"] = null
+		modes.append(m)
+	P = PadBlocks.new()
+	P.setup(self, modes)
+	P.game_start()
+	ball_live = true
+	P.ball_start()
+	wait(0.5)
+	game_modes_on.append(args[2])      # the game's own mode starts once the ball is in play
+	wait(0.5)
+	for w in args.slice(3):
+		if w.begins_with("wait:"):
+			wait(float(w.substr(5)))
+			continue
+		if w == "drain":
+			in_play -= 1
+			if in_play <= 0:
+				wait(0.2)
+				ball_end()
+		else:
+			switch(w)
+		wait(2.5)
+	var on := 0
+	for m in modes:
+		if m["running"]:
+			on += 1
+	print("END lamps %d running %d score %d" % [lamps.size(), on, score])
+	quit(0)

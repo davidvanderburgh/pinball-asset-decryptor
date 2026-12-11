@@ -352,6 +352,19 @@ const PB_KINDS = [
     workIn: "The game plays the blocks as they are: nothing to build." },
   JJP_KINDS.find((k) => k.key === "form"),
 ];
+// PAD-2039: a Spooky game's: Build writes the blocks into the update with the other modes
+const SPK_KINDS = [
+  { key: "blocks", icon: "blocks", title: "Blocks", badge: "Recommended", badgeKind: "ok",
+    pitch: "Snap rules together on this game's switches, lamps and sounds: when a switch is hit, score it; if a count gets high enough, end it.",
+    level: 2, levelWords: "No coding",
+    can: ["Rules of your own: variables, timers, If … else, every N seconds",
+          "The game's sounds, lamps and coils, light shows along its rows of lamps, and words on the screen",
+          "Its own start: a lit switch hit before it runs",
+          "Every setting of the form as well"],
+    cant: ["Flipper and ball-hold blocks, menus and the gauge"],
+    workIn: "Build puts the blocks in the update with the other modes." },
+  JJP_KINDS.find((k) => k.key === "form"),
+];
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
@@ -369,7 +382,7 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
   const full = (j.modes || []).length >= (j.max || 24);
   const offOf = () => (full ? "A game takes 24 custom modes: delete one first." : "");
   const how = {
-    blocks: NS === "pb" ? ["It starts as a small working mode: a bonus that grows with each scoring shot. Pick its start and scoring shots on its Settings page.",
+    blocks: NS === "pb" || NS === "spk" ? ["It starts as a small working mode: a bonus that grows with each scoring shot. Pick its start and scoring shots on its Settings page.",
              "Drag blocks from the left into its rules: when something happens, do this.",
              "Its Settings page is the form: start, scoring shots, seconds, sounds, lamps, the panel."]
       : ["It starts as a small working mode: the form's start and scoring shots, and a bonus that grows with each shot.",
@@ -463,7 +476,7 @@ function ModeList({ j, onNew }) {
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
       ${!modes.length ? html`<div class="small muted">No modes yet.</div>` : null}
       <div class="row wrap" style="gap:6px;margin-top:10px">
-        <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : j.ns === "spk" ? "Make a new mode" : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
+        <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : j.ns === "spk" ? (j.blocks_ok ? "Make a new mode: from blocks or with the form" : "Make a new mode") : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
       </div>
@@ -582,7 +595,7 @@ function JjpVideo({ j }) {
 
 function Editor({ j, have }) {
   const f = j.form || {};
-  const pages = (NS === "pb" && j.kind === "blocks" ? pbPages(j) : PAGES[j.kind]) || null;
+  const pages = ((NS === "pb" || NS === "spk") && j.kind === "blocks" ? pbPages(j) : PAGES[j.kind]) || null;
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
   if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
@@ -590,7 +603,7 @@ function Editor({ j, have }) {
     <div class="hd"><span class="h2">${f.name || j.open}</span>${KIND_PILL[j.kind]
       ? html`<span class=${cx("pill", KIND_PILL[j.kind][2])} title=${KIND_PILL[j.kind][1]}>${KIND_PILL[j.kind][0]}</span>` : null}
       <span class="muted small mono">${j.open}${f.code ? " + " + f.code + (j.kind === "blocks" ? ".blocks.json" : ".cpp") : ""}</span>
-      ${j.kind !== "form" && j.kind !== "video" && NS !== "pb" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
+      ${j.kind !== "form" && j.kind !== "video" && NS !== "pb" && NS !== "spk" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
         onClick=${() => call(R("open_api"))}>C++ API<//>` : null}</div>
     ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
@@ -617,7 +630,7 @@ function JjpBlocks({ j }) {
     onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
   };
   return html`<div class="stack jjpm-blocks">
-    <${ProgramBar} pg=${pg} saved=${NS === "pb" ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
+    <${ProgramBar} pg=${pg} saved=${NS === "pb" || NS === "spk" ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
     <div class="bk-editor">
       <${Palette} ed=${ed} />
       <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
@@ -905,7 +918,7 @@ function MakerModes({ s, ns }) {
     ${j.can_run ? html`
       <${SoundsRow} j=${j} />
       <div class="jjpm-body">
-        <${ModeList} j=${j} onNew=${() => (ns === "pb" ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
+        <${ModeList} j=${j} onNew=${() => (ns === "pb" || (ns === "spk" && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
         <div class="jjpm-main">
           <${Editor} j=${j} have=${have} />
           <${TitleSettings} j=${j} have=${have} />
@@ -914,6 +927,6 @@ function MakerModes({ s, ns }) {
           <${SpookyBuildCard} j=${j} />
         </div>
       </div>` : null}
-    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
+    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "spk" ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
   </div>`;
 }

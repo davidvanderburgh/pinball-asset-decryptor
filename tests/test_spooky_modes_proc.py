@@ -348,6 +348,7 @@ def test_health_counts_ride_along_with_the_runtime(mk, port, tmp_path, monkeypat
     pad.mkdir()
     shutil.copy(os.path.join(MODES, "proc", "padmodes_proc.py"), str(pad))
     shutil.copy(os.path.join(MODES, "proc", "padvideo_proc.py"), str(pad))
+    shutil.copy(os.path.join(MODES, "proc", "padblocks_proc.py"), str(pad))
     (pad / "padvm_proc.py").write_text(
         "import os\nopen(os.path.join(os.environ['PADVM_DIR'], 'ran'), 'w').write(__name__)\n")
     monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "l.log"))

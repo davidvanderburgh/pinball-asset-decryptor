@@ -34,6 +34,10 @@ HEAD_MAGIC = 0x48444150         # "PADH"
 PANELS = {"none": 0, "middle": 1, "bottom": 2, "top": 3}
 SOUND_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end")
 MODE_SIZE = 352
+#: PAD-2039: modes made of blocks, their .blk texts after struct pad_data (padblocks.c's struct phb)
+BLOCKS_MAGIC = 0x31424850       # "PHB1"
+BLK_FILE = 24
+BLOCKS_MAX = 32768
 #: start_on words -> padheck.c's EV_ bits (every one the runtime reads off the game, PAD-1469)
 EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8, "ball_saved": 16,
           "extra_ball": 32, "multiball_end": 64}
@@ -294,7 +298,9 @@ def pack_data(modes, port, off=False):
     """struct pad_data: magic, count, off, the title, the names, the modes (padheck.c)."""
     if len(modes) > MAX_MODES:
         raise Refused("%d modes: the runtime takes %d" % (len(modes), MAX_MODES))
-    names = b"".join(os.path.splitext(m.get("file", "mode"))[0].encode("ascii", "replace")[:NAME_MAX - 1].ljust(NAME_MAX, b"\0")
+    # a blocks mode's log lines carry its name, as on the other Spooky runtimes (PAD-2039)
+    names = b"".join(((m.get("name") or "").strip() if m.get("_blk") and (m.get("name") or "").strip() else
+                      os.path.splitext(m.get("file", "mode"))[0]).encode("ascii", "replace")[:NAME_MAX - 1].ljust(NAME_MAX, b"\0")
                      for m in modes)
     names = names.ljust(MAX_MODES * NAME_MAX, b"\0")
     names_of = [(m.get("name") or os.path.splitext(m.get("file", ""))[0]).strip().lower() for m in modes]
@@ -314,6 +320,70 @@ def pack_data(modes, port, off=False):
     return struct.pack("<IBB", DATA_MAGIC, len(modes), 1 if off else 0) + title_head(port) + names + body
 
 
+def _untext(tok):
+    """A .blk text word ('<text>, %XX one byte) -> the text."""
+    s, out, i = tok[1:], bytearray(), 0
+    while i < len(s):
+        if s[i] == "%" and i + 3 <= len(s):
+            try:
+                out.append(int(s[i + 1:i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        out += s[i].encode("utf-8")
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def _lamp_number(name):
+    n = name.lower().rsplit("_", 1)[-1]
+    return int(n) if name.lower().startswith("lamp_") and n.isdigit() and int(n) < 64 else -1
+
+
+def _coil_number(port, name):
+    try:
+        return coil_of(port, name)[0]
+    except Refused:
+        return -1
+
+
+def blk_numbers(text, port):
+    """A mode's .blk text with the game's numbers for the names it uses (bswn, blampn, bcoiln: padblocks.c reads
+    them in the order of bsw, blamp, bcoil; -1 a name that is not the game's)."""
+    ids = (port or {}).get("switch_ids") or {}
+    look = {"bsw": ("bswn", lambda n: ids.get(n, -1)), "blamp": ("blampn", _lamp_number),
+            "bcoil": ("bcoiln", lambda n: _coil_number(port, n))}
+    extra = []
+    for line in text.splitlines():
+        w = line.split()
+        if w and w[0] in look:
+            word, fn = look[w[0]]
+            extra.append("%s %s" % (word, " ".join(str(fn(_untext(x))) for x in w[1:])))
+    return text + "".join(x + "\n" for x in extra)
+
+
+def pack_blocks(modes, port):
+    """The section after struct pad_data (struct phb, padblocks.c): magic, each mode's .blk text's place, its
+    .mode file name, then the texts. Empty when no mode is made of blocks."""
+    if not any(m.get("_blk") for m in modes):
+        return b""
+    head = 4 + 4 * MAX_MODES + BLK_FILE * MAX_MODES
+    offs, files, texts = [], b"", b""
+    for i in range(MAX_MODES):
+        m = modes[i] if i < len(modes) else {}
+        if m.get("_blk"):
+            offs.append(head + len(texts))
+            texts += blk_numbers(m["_blk"], port).encode("ascii", "replace") + b"\0"
+        else:
+            offs.append(0)
+        files += (m.get("file") or "").encode("ascii", "replace")[:BLK_FILE - 1].ljust(BLK_FILE, b"\0")
+    if len(texts) > BLOCKS_MAX:
+        raise Refused("the modes' blocks take %d bytes: the game's runtime takes up to %d" % (len(texts), BLOCKS_MAX))
+    out = struct.pack("<I%dI" % MAX_MODES, BLOCKS_MAGIC, *offs) + files + texts
+    return out + b"\0" * (-len(out) % 4)
+
+
 def build_prg(stock, modes, port, off=False):
     """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused."""
     stem = port.get("prg") or ""
@@ -322,7 +392,7 @@ def build_prg(stock, modes, port, off=False):
     except H.Refused as e:
         raise Refused(str(e))
     rt, head = runtime(stem)
-    data = pack_data(modes, port, off)
+    data = pack_data(modes, port, off) + pack_blocks(modes, port)
     base = t["free_flash"] - H.FLASH
     end = head["data"] - H.FLASH + len(data)
     if base < len(stock) or end > H.FLASH_SIZE:

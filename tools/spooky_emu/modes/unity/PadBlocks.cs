@@ -1,0 +1,776 @@
+// PadBlocks.cs - modes made of blocks on Spooky's Unity titles (PAD-2039), the C# twin of
+// tools/spooky_emu/modes/proc/padblocks_proc.py: the same .blk lines (spkblocks.py, PB's words),
+// the same moments and the same log lines, so one proof (proof_spkblocks.py) reads both.
+//
+// It touches neither Unity nor the game: a mode is an IBMode (PadModes.cs's CMode) and the game is
+// an IBlocksHost (PadModes.cs's BlocksHost over the Glue), so the tests build it with mcs against a
+// stand-in game and play the proof's switches on mono.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+namespace PadModes {
+
+public interface IBMode {
+    string BName { get; }
+    string BFile { get; }
+    bool BRunning { get; }
+    int BSeconds { get; }               // 0: until the ball ends
+    double BLeft { get; }               // seconds left (timed modes)
+    void BSetLeft(double secs);         // and timed from now on
+    long BMade { get; }
+    long BTotal { get; set; }
+    string BTitle { get; set; }
+    BProgram Blocks { get; }
+}
+
+public interface IBlocksHost {
+    double Now();
+    void Log(string s);
+    bool Playing();                     // a ball in play, a player up
+    bool InGame();
+    bool CanStart(IBMode m);
+    void Start(IBMode m, string why);
+    void Stop(IBMode m, string why);
+    long Award(long points);            // -> what the player's score went up by
+    int Balls();                        // balls in play
+    int Player();                       // 1-based
+    void Multiball(IBMode m, int balls, int save);
+    void BallSave(IBMode m, int secs);
+    void GameSound(IBMode m, string name);
+    void FileSound(IBMode m, string name);
+    void Music(IBMode m, string name);  // null: the mode's own music again
+    void Coil(IBMode m, string name, int ms);
+    void Paint(string lamp, int rgb);   // 0xRRGGBB, or -1: handed back to the game
+    ICollection<string> GameModes();    // the game's modes running now
+    void Redraw();
+}
+
+public class BadProgram : Exception { public BadProgram(string s) : base(s) { } }
+
+public class BVal { public string W; public long N; public int Op; public BVal A, B; }
+public class BCond { public string W; public int Op; public long N; public BVal A, B; public BCond X, Y; }
+public class BStmt {
+    public string W;
+    public long[] I = new long[0];
+    public string T, T2;
+    public bool Has;
+    public BVal V;
+    public BCond C;
+    public List<BStmt> Then, Else;
+    public List<int> Ids;
+}
+public class BHat { public string W; public int[] I = new int[0]; public List<List<int>> Steps; }
+public class BScript { public BHat Hat; public List<BStmt> Body; }
+
+public class BHeld { public string Owner; public bool Run; public int Rgb = -1, Blink; public double[] Fade; }
+public class BShow { public int Fx, C1, C2, Ms, Size; public List<int> Ids; public double T0; public bool Run; }
+
+// One mode's blocks: what its .blk says and where it is.
+public class BProgram {
+    public const int WhenRunning = 0, WhenIdle = 1, WhenAny = 2;
+    public string Name;
+    public List<bool> Kept = new List<bool>();
+    public int NTimers;
+    public List<string> Files = new List<string>();
+    public List<int> Stock = new List<int>();
+    public Dictionary<string, List<string>> Names = new Dictionary<string, List<string>> {
+        { "bsw", new List<string>() }, { "blamp", new List<string>() }, { "bcoil", new List<string>() },
+        { "bsnd", new List<string>() }, { "bgm", new List<string>() } };
+    public List<BScript> Scripts = new List<BScript>();
+    public int NCombos;
+    // state
+    public long[] Var;
+    public double[] TEnd;
+    public int[] CStep;
+    public double[] CAt;
+    public int Chain;
+    public int[] Lit;                                   // switch, lamp, rgb, blink; null: not lit
+    public Dictionary<int, BShow> Shows = new Dictionary<int, BShow>();
+    public Dictionary<int, BHeld> Held = new Dictionary<int, BHeld>();
+    public Dictionary<int, int> Painted = new Dictionary<int, int>();
+    public Dictionary<int, long> Hits = new Dictionary<int, long>();
+    public Dictionary<int, double> EveryNext = new Dictionary<int, double>();
+    public HashSet<int> LeftDone = new HashSet<int>();
+    public SortedDictionary<int, KeyValuePair<string, int>> Lines = new SortedDictionary<int, KeyValuePair<string, int>>();
+    public double AwardUntil;
+    public long? Prog;
+    public bool PanelOn = true, Ending;
+    public int Depth;
+
+    public static readonly string[] WORDS = {
+        "start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
+        "startm", "endm", "addt", "sett", "setl", "mb", "save", "score", "set", "chg", "if", "gsnd", "lamp",
+        "lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
+        "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
+        "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
+        "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
+        "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass" };
+
+    public BProgram(string text, string name) {
+        Name = name;
+        var lines = text.Replace("\r", "").Split('\n');
+        for (int n = 0; n < lines.Length; n++) {
+            var toks = lines[n].Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (toks.Length == 0 || toks[0].StartsWith("#")) continue;
+            var x = new Toks(toks, 1);
+            try {
+                string k = toks[0];
+                if (k == "bvars") { Kept = toks.Skip(1).Select(w => w == "1").ToList(); }
+                else if (k == "btimers") NTimers = x.Int();
+                else if (k == "bfile") Files.Add(x.Text());
+                else if (Names.ContainsKey(k)) Names[k] = toks.Skip(1).Select(Untext).ToList();
+                else if (k == "bstock") Stock = toks.Skip(1).Select(w => int.Parse(w, CultureInfo.InvariantCulture)).ToList();
+                else if (k == "bs") {
+                    var hat = ReadHat(x);
+                    var body = Body(x);
+                    if (x.I != toks.Length) throw new BadProgram((toks.Length - x.I) + " words left over");
+                    Scripts.Add(new BScript { Hat = hat, Body = body });
+                } else throw new BadProgram("an unknown line " + k);
+            } catch (BadProgram e) { throw new BadProgram("line " + (n + 1) + ": " + e.Message); }
+            catch (FormatException) { throw new BadProgram("line " + (n + 1) + ": not a number"); }
+        }
+        NCombos = 1 + Scripts.Where(s => s.Hat.W == "combo").Select(s => s.Hat.I[0]).DefaultIfEmpty(-1).Max();
+        ClearGame();
+    }
+
+    // A new game: every variable 0, nothing lit, no timer, nothing held.
+    public void ClearGame() {
+        Var = new long[Kept.Count];
+        TEnd = new double[NTimers];
+        CStep = new int[NCombos]; CAt = new double[NCombos]; Chain = 0;
+        Lit = null;
+        Shows.Clear(); Held.Clear(); Painted.Clear(); Hits.Clear(); EveryNext.Clear(); LeftDone.Clear(); Lines.Clear();
+        AwardUntil = 0; Prog = null; PanelOn = true; Ending = false; Depth = 0;
+    }
+
+    public string NameOf(string table, long i) {
+        var l = Names[table];
+        return i >= 0 && i < l.Count ? l[(int)i] : null;
+    }
+
+    // ------------------------------------------------------------------ reading
+    public static string Untext(string tok) {
+        if (!tok.StartsWith("'")) throw new BadProgram("not a text: " + tok);
+        string s = tok.Substring(1);
+        var raw = new List<byte>();
+        for (int i = 0; i < s.Length; ) {
+            int v;
+            if (s[i] == '%' && i + 3 <= s.Length &&
+                int.TryParse(s.Substring(i + 1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v)) {
+                raw.Add((byte)v); i += 3; continue;
+            }
+            raw.AddRange(Encoding.UTF8.GetBytes(s[i].ToString()));
+            i++;
+        }
+        return Encoding.UTF8.GetString(raw.ToArray());
+    }
+
+    class Toks {
+        public string[] T; public int I;
+        public Toks(string[] t, int i) { T = t; I = i; }
+        public string Word() { if (I >= T.Length) throw new BadProgram("the line ends too soon"); return T[I++]; }
+        public int Int() {
+            string w = Word(); long v;
+            if (!long.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) throw new BadProgram("not a number: " + w);
+            return (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, v));
+        }
+        public long Long() {
+            string w = Word(); long v;
+            if (!long.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) throw new BadProgram("not a number: " + w);
+            return v;
+        }
+        public string Text() { return Untext(Word()); }
+    }
+
+    static BVal Val(Toks x) {
+        string w = x.Word();
+        if (w == "n") return new BVal { W = w, N = x.Long() };
+        if (w == "v" || w == "h" || w == "tl" || w == "cs" || w == "pk") return new BVal { W = w, N = x.Int() };
+        if (w == "sc" || w == "tot" || w == "sl" || w == "b" || w == "p" || w == "cc") return new BVal { W = w };
+        if (w == "o") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BVal { W = w, Op = op, A = a, B = b }; }
+        throw new BadProgram("not a value: " + w);
+    }
+
+    static BCond Cond(Toks x) {
+        string w = x.Word();
+        if (w == "cmp") { int op = x.Int(); var a = Val(x); var b = Val(x); return new BCond { W = w, Op = op, A = a, B = b }; }
+        if (w == "and" || w == "or") { var a = Cond(x); var b = Cond(x); return new BCond { W = w, X = a, Y = b }; }
+        if (w == "not") return new BCond { W = w, X = Cond(x) };
+        if (w == "run" || w == "can" || w == "lit" || w == "stock" || w == "f") return new BCond { W = w };
+        if (w == "pl") return new BCond { W = w, N = x.Int() };
+        throw new BadProgram("not a condition: " + w);
+    }
+
+    static BStmt Stmt(Toks x) {
+        string w = x.Word();
+        var s = new BStmt { W = w };
+        switch (w) {
+            case "startm": case "endm": case "unlight": case "alloff": case "pass": return s;
+            case "addt": case "sett": case "setl": case "score": case "prog": s.V = Val(x); return s;
+            case "mb": case "coil": s.I = new long[] { x.Int(), x.Int() }; return s;
+            case "tstop": case "showoff": case "save": case "gsnd": case "lampoff": case "panel": case "snd": case "music":
+                s.I = new long[] { x.Int() }; return s;
+            case "set": case "chg": case "sethits": case "tstart": s.I = new long[] { x.Int() }; s.V = Val(x); return s;
+            case "if": s.C = Cond(x); s.Then = Body(x); s.Else = Body(x); return s;
+            case "lamp": case "fade": s.I = new long[] { x.Int(), x.Int(), x.Int() }; return s;
+            case "light": s.I = new long[] { x.Int(), x.Int(), x.Int(), x.Int() }; return s;
+            case "title": case "hud": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); return s;
+            case "words": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.I = new long[] { x.Int() }; return s;
+            case "log": s.T = x.Text(); return s;
+            case "ctr": s.I = new long[] { x.Int() }; s.T = x.Text(); s.V = Val(x); return s;
+            case "award": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.T2 = x.Text(); s.I = new long[] { x.Int() }; return s;
+            case "show": {
+                var v = new long[7];
+                for (int i = 0; i < 7; i++) v[i] = x.Int();
+                s.I = v.Take(6).ToArray();
+                s.Ids = new List<int>();
+                for (long i = 0; i < v[6]; i++) s.Ids.Add(x.Int());
+                return s;
+            }
+        }
+        throw new BadProgram("a block this runtime does not play: " + w);
+    }
+
+    static List<BStmt> Body(Toks x) {
+        int n = x.Int();
+        if (n < 0 || n > 4096) throw new BadProgram("a body of " + n + " blocks");
+        var l = new List<BStmt>();
+        for (int i = 0; i < n; i++) l.Add(Stmt(x));
+        return l;
+    }
+
+    static BHat ReadHat(Toks x) {
+        string w = x.Word();
+        if (w == "start" || w == "end" || w == "anyshot" || w == "ballend" || w == "drain") return new BHat { W = w };
+        if (w == "switch" || w == "every" || w == "left" || w == "timer") return new BHat { W = w, I = new[] { x.Int() } };
+        if (w == "shot" || w == "played") return new BHat { W = w, I = new[] { x.Int(), x.Int() } };
+        if (w == "combo") {
+            int c = x.Int(), ms = x.Int(), when = x.Int(), n = x.Int();
+            var steps = new List<List<int>>();
+            for (int i = 0; i < n; i++) {
+                int k = x.Int();
+                var st = new List<int>();
+                for (int j = 0; j < k; j++) st.Add(x.Int());
+                steps.Add(st);
+            }
+            return new BHat { W = w, I = new[] { c, ms, when }, Steps = steps };
+        }
+        throw new BadProgram("a When block this runtime does not play: " + w);
+    }
+}
+
+// Every blocks mode of the folder, played over the host.
+public class BPlayer {
+    public const string OwnLamp = "lamp", OwnLit = "lit";
+    public const int Shows = 8, LineWords = 0, LineHud = 1, LineAward = 5, LineAwardSub = 6;
+    readonly IBlocksHost h;
+    public List<IBMode> Modes;
+    readonly HashSet<string> played = new HashSet<string>();    // "<player>|<game mode>"
+    HashSet<string> gmRunning;
+    int lastBalls = -1;
+    bool ballDone;
+    double polled, paintedAt = -1;
+
+    public BPlayer(IBlocksHost host, IEnumerable<IBMode> modes) {
+        h = host;
+        Modes = modes.Where(m => m.Blocks != null).ToList();
+    }
+
+    static string ShowOwner(long s) { return "show" + s; }
+
+    public static string Commas(long v) { return v.ToString("N0", CultureInfo.InvariantCulture); }
+
+    public static string WithNumber(string text, bool has, long v) {
+        if (!has) return text;
+        return text.Length > 0 ? text + " " + Commas(v) : Commas(v);
+    }
+
+    static double Tri(double t) { t -= Math.Floor(t); return 1.0 - Math.Abs(2.0 * t - 1.0); }
+
+    public static int Mix(int a, int b, double f) {
+        f = Math.Max(0.0, Math.Min(1.0, f));
+        int o = 0;
+        foreach (int sh in new[] { 16, 8, 0 }) {
+            int ca = (a >> sh) & 255, cb = (b >> sh) & 255;
+            o |= ((int)(ca + (cb - ca) * f) & 255) << sh;
+        }
+        return o;
+    }
+
+    static bool When(int when, bool ran) {
+        return when == BProgram.WhenAny || (when == BProgram.WhenRunning && ran) || (when == BProgram.WhenIdle && !ran);
+    }
+
+    // ------------------------------------------------------------------ a walk
+    void Run(IBMode m, List<BStmt> body) {
+        var b = m.Blocks;
+        if (b.Depth > 8) { h.Log(m.BName + ": blocks run inside each other too deep: left"); return; }
+        b.Depth++;
+        try { foreach (var s in body) Stmt(m, s); }
+        catch (Exception e) { h.Log(m.BName + ": a block failed: " + e.Message); }
+        finally { b.Depth--; }
+    }
+
+    void Hat(IBMode m, string kind) {
+        foreach (var s in m.Blocks.Scripts.ToList()) if (s.Hat.W == kind) Run(m, s.Body);
+    }
+
+    long Val(IBMode m, BVal v) {
+        var b = m.Blocks;
+        switch (v.W) {
+            case "n": return v.N;
+            case "v": return v.N >= 0 && v.N < b.Var.Length ? b.Var[v.N] : 0;
+            case "h": { long x; return b.Hits.TryGetValue((int)v.N, out x) ? x : 0; }
+            case "sc": return m.BMade;
+            case "tot": return m.BTotal;
+            case "sl": return !m.BRunning || m.BSeconds <= 0 ? 0 : Math.Max(0, (long)Math.Ceiling(m.BLeft - 1e-6));
+            case "b": return Math.Max(1, h.Balls());
+            case "p": return h.Player();
+            case "tl": {
+                long k = v.N;
+                if (k < 0 || k >= b.TEnd.Length || b.TEnd[k] == 0) return 0;
+                return Math.Max(0, (long)((b.TEnd[k] - h.Now()) * 1000));
+            }
+            case "cc": return b.Chain;
+            case "cs": return v.N >= 0 && v.N < b.CStep.Length ? b.CStep[v.N] : 0;
+            case "o": {
+                long a = Val(m, v.A), c = Val(m, v.B);
+                switch (v.Op) {
+                    case 0: return a + c;
+                    case 1: return a - c;
+                    case 2: return a * c;
+                    case 3: return c != 0 ? (long)((double)a / c) : 0;
+                }
+                return 0;
+            }
+        }
+        return 0;
+    }
+
+    bool Cond(IBMode m, BCond c) {
+        var b = m.Blocks;
+        switch (c.W) {
+            case "cmp": {
+                long a = Val(m, c.A), d = Val(m, c.B);
+                switch (c.Op) {
+                    case 0: return a < d;
+                    case 1: return a <= d;
+                    case 2: return a == d;
+                    case 3: return a != d;
+                    case 4: return a >= d;
+                    case 5: return a > d;
+                }
+                return false;
+            }
+            case "and": { bool x = Cond(m, c.X), y = Cond(m, c.Y); return x && y; }
+            case "or": { bool x = Cond(m, c.X), y = Cond(m, c.Y); return x || y; }
+            case "not": return !Cond(m, c.X);
+            case "run": return m.BRunning;
+            case "can": return !m.BRunning && h.CanStart(m);
+            case "lit": return b.Lit != null;
+            case "stock": {
+                var on = h.GameModes();
+                var hit = b.Stock.Select(g => b.NameOf("bgm", g)).Where(n => n != null && on.Contains(n))
+                    .OrderBy(n => n, StringComparer.Ordinal).ToList();
+                if (hit.Count > 0) h.Log(m.BName + ": the game's " + string.Join(", ", hit.ToArray()) + " running");
+                return hit.Count > 0;
+            }
+            case "pl": return played.Contains(h.Player() + "|" + b.NameOf("bgm", c.N));
+        }
+        return false;
+    }
+
+    void Line(IBMode m, int k, string text, int rgb = 0xffffff) {
+        var b = m.Blocks;
+        if (!string.IsNullOrEmpty(text)) b.Lines[k] = new KeyValuePair<string, int>(text, rgb);
+        else b.Lines.Remove(k);
+        h.Redraw();
+    }
+
+    void Stmt(IBMode m, BStmt s) {
+        var b = m.Blocks;
+        double now = h.Now();
+        switch (s.W) {
+            case "startm":
+                if (!m.BRunning && !b.Ending && h.Playing() && h.CanStart(m)) h.Start(m, "its blocks");
+                break;
+            case "endm":
+                if (m.BRunning) h.Stop(m, "its blocks");
+                break;
+            case "addt": {
+                long v = Val(m, s.V);
+                if (m.BRunning && m.BSeconds > 0) {
+                    m.BSetLeft(Math.Max(0.0, m.BLeft + v));
+                    if (v > 0) b.LeftDone.Clear();
+                    h.Log(m.BName + ": " + (v >= 0 ? "+" : "") + v + " s, " + (long)m.BLeft + " left");
+                    h.Redraw();
+                }
+                break;
+            }
+            case "sett": case "setl": {
+                long v = Val(m, s.V);
+                if (m.BRunning && (s.W == "sett" || m.BSeconds <= 0 || m.BLeft < v)) {
+                    m.BSetLeft(Math.Max(0, v));
+                    b.LeftDone.Clear();
+                    h.Log(m.BName + ": " + v + " s left");
+                    h.Redraw();
+                }
+                break;
+            }
+            case "mb": h.Multiball(m, (int)s.I[0], (int)s.I[1]); break;
+            case "save": if (s.I[0] > 0) h.BallSave(m, (int)s.I[0]); break;
+            case "score": {
+                long v = Val(m, s.V);
+                if (v > 0) {
+                    long got = h.Award(v);
+                    if (m.BRunning) m.BTotal += got;
+                    h.Log(m.BName + ": its blocks scored " + got);
+                    h.Redraw();
+                }
+                break;
+            }
+            case "set": case "chg": {
+                long v = Val(m, s.V);
+                long i = s.I[0];
+                if (i >= 0 && i < b.Var.Length) b.Var[i] = s.W == "set" ? v : b.Var[i] + v;
+                break;
+            }
+            case "if": Run(m, Cond(m, s.C) ? s.Then : s.Else); break;
+            case "gsnd": { var n = b.NameOf("bsnd", s.I[0]); if (n != null) h.GameSound(m, n); break; }
+            case "snd": if (s.I[0] >= 0 && s.I[0] < b.Files.Count) h.FileSound(m, b.Files[(int)s.I[0]]); break;
+            case "music":
+                if (m.BRunning) h.Music(m, s.I[0] >= 0 && s.I[0] < b.Files.Count ? b.Files[(int)s.I[0]] : null);
+                break;
+            case "lamp": Take(m, (int)s.I[0], OwnLamp, (int)s.I[1], (int)s.I[2]); break;
+            case "lampoff": Give(m, (int)s.I[0], null, false); break;
+            case "fade": {
+                var held = Take(m, (int)s.I[0], OwnLamp);
+                if (held != null) {
+                    held.Fade = new double[] { held.Rgb >= 0 ? held.Rgb : 0, s.I[1], now, now + Math.Max(1, s.I[2]) / 1000.0 };
+                    held.Blink = 0;
+                }
+                break;
+            }
+            case "light": {
+                int sw = (int)s.I[0], lamp = (int)s.I[1];
+                if (b.Lit != null && b.Lit[1] != lamp) Give(m, -1, OwnLit, false);
+                b.Lit = new[] { sw, lamp, (int)s.I[2], (int)s.I[3] };
+                if (!m.BRunning) Take(m, lamp, OwnLit, (int)s.I[2], (int)s.I[3], false);
+                h.Log(m.BName + " lit to start at " + b.NameOf("bsw", sw) + " (lamp " + b.NameOf("blamp", lamp) + ")");
+                break;
+            }
+            case "unlight":
+                if (b.Lit != null) { b.Lit = null; Give(m, -1, OwnLit, false); h.Log(m.BName + " no longer lit"); }
+                break;
+            case "alloff":
+                b.Shows.Clear();
+                foreach (var k in b.Held.Where(kv => kv.Value.Owner != OwnLit).Select(kv => kv.Key).ToList()) Give(m, k, null, false);
+                h.Log(m.BName + ": lights off");
+                break;
+            case "show": {
+                long sh = s.I[0];
+                if (sh >= 0 && sh < Shows) {
+                    string own = ShowOwner(sh);
+                    Give(m, -1, own, false);
+                    var got = s.Ids.Where(i => Take(m, i, own, 0, 0) != null).ToList();
+                    b.Shows[(int)sh] = new BShow { Fx = (int)s.I[1], C1 = (int)s.I[2], C2 = (int)s.I[3], Ms = (int)Math.Max(50, s.I[4]),
+                        Size = (int)Math.Max(1, s.I[5]), Ids = got, T0 = now, Run = m.BRunning };
+                    h.Log(m.BName + ": light show " + (sh + 1) + ", effect " + s.I[1] + " on " + got.Count + " lamps");
+                }
+                break;
+            }
+            case "showoff":
+                if (b.Shows.Remove((int)s.I[0])) Give(m, -1, ShowOwner(s.I[0]), false);
+                break;
+            case "sethits": b.Hits[(int)s.I[0]] = Val(m, s.V); break;
+            case "tstart": {
+                long ms = Val(m, s.V);
+                if (s.I[0] >= 0 && s.I[0] < b.TEnd.Length) b.TEnd[s.I[0]] = now + Math.Max(1, ms) / 1000.0;
+                break;
+            }
+            case "tstop": if (s.I[0] >= 0 && s.I[0] < b.TEnd.Length) b.TEnd[s.I[0]] = 0; break;
+            case "title": m.BTitle = WithNumber(s.T, s.Has, Val(m, s.V)); h.Redraw(); break;
+            case "words": {
+                string t = WithNumber(s.T, s.Has, Val(m, s.V));
+                Line(m, LineWords, t, (int)s.I[0]);
+                h.Log(m.BName + ": words \"" + t + "\"");
+                break;
+            }
+            case "hud": {
+                string t = WithNumber(s.T, s.Has, Val(m, s.V));
+                Line(m, LineHud, t);
+                h.Log(m.BName + ": screen text \"" + t + "\"");
+                break;
+            }
+            case "ctr":
+                if (s.I[0] >= 1 && s.I[0] <= 3) Line(m, 1 + (int)s.I[0], WithNumber(s.T, true, Val(m, s.V)));
+                break;
+            case "award": {
+                string t = WithNumber(s.T, s.Has, Val(m, s.V));
+                Line(m, LineAward, t, 0xffd000);
+                Line(m, LineAwardSub, s.T2);
+                b.AwardUntil = now + s.I[0] / 1000.0;
+                h.Log(m.BName + ": award \"" + t + "\" \"" + s.T2 + "\" for " + s.I[0] + " ms");
+                break;
+            }
+            case "panel":
+                b.PanelOn = s.I[0] != 0;
+                h.Log(m.BName + ": the panel " + (b.PanelOn ? "shown" : "hidden"));
+                h.Redraw();
+                break;
+            case "prog":
+                b.Prog = Val(m, s.V);
+                h.Log(m.BName + ": the panel shows " + b.Prog);
+                h.Redraw();
+                break;
+            case "coil": { var n = b.NameOf("bcoil", s.I[0]); if (n != null) h.Coil(m, n, (int)s.I[1]); break; }
+            case "log": h.Log(m.BName + " says: " + s.T); break;
+        }
+    }
+
+    // ------------------------------------------------------------------ lamps
+    BHeld Take(IBMode m, int lamp, string owner, int rgb = -1, int blink = 0, bool? run = null) {
+        var b = m.Blocks;
+        if (b.NameOf("blamp", lamp) == null) return null;
+        BHeld held;
+        if (!b.Held.TryGetValue(lamp, out held)) b.Held[lamp] = held = new BHeld();
+        held.Owner = owner; held.Run = run ?? m.BRunning; held.Fade = null;
+        if (rgb >= 0) { held.Rgb = rgb; held.Blink = blink; }
+        PaintOne(m, lamp, held, h.Now());
+        return held;
+    }
+
+    void Give(IBMode m, int lamp, string owner, bool runOnly) {
+        var b = m.Blocks;
+        foreach (var k in b.Held.Keys.ToList()) {
+            var v = b.Held[k];
+            if ((lamp >= 0 && k != lamp) || (owner != null && v.Owner != owner) || (runOnly && !v.Run)) continue;
+            b.Held.Remove(k);
+            if (b.Painted.Remove(k)) h.Paint(b.NameOf("blamp", k), -1);
+        }
+    }
+
+    void PaintOne(IBMode m, int k, BHeld v, double now) {
+        var b = m.Blocks;
+        int rgb = v.Rgb >= 0 ? v.Rgb : 0;
+        var f = v.Fade;
+        if (f != null) {
+            rgb = Mix((int)f[0], (int)f[1], f[3] > f[2] ? (now - f[2]) / (f[3] - f[2]) : 1.0);
+            if (now >= f[3]) { v.Fade = null; v.Rgb = rgb = (int)f[1]; }
+        }
+        if (v.Blink != 0 && ((long)(now * v.Blink * 2)) % 2 != 0) rgb = 0;
+        int was;
+        if (!b.Painted.TryGetValue(k, out was) || was != rgb) {
+            b.Painted[k] = rgb;
+            h.Paint(b.NameOf("blamp", k), rgb);
+        }
+    }
+
+    void PaintShows(IBMode m, double now) {
+        var b = m.Blocks;
+        foreach (var kv in b.Shows) {
+            var w = kv.Value;
+            double t = (now - w.T0) * 1000.0 / w.Ms;
+            t -= Math.Floor(t);
+            int n = w.Ids.Count, cnt = (int)(t * (n + 1));
+            for (int k = 0; k < n; k++) {
+                int c = w.C2;
+                switch (w.Fx) {
+                    case 0: c = 0; break;
+                    case 1: c = w.C1; break;
+                    case 2: { int head = (int)(t * n); if ((((head - k) % n) + n) % n < w.Size) c = w.C1; break; }
+                    case 3: c = Mix(w.C2, w.C1, Tri(t - (double)k / n)); break;
+                    case 4: c = k < cnt ? w.C1 : w.C2; break;
+                    case 5: c = k < n - cnt ? w.C1 : w.C2; break;
+                    case 6: c = Mix(w.C2, w.C1, Tri(t)); break;
+                }
+                BHeld held;
+                if (b.Held.TryGetValue(w.Ids[k], out held) && held.Owner == ShowOwner(kv.Key)) { held.Rgb = c; held.Blink = 0; }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the runtime's moments
+    // The mode starts: what was its last run starts again, then its start scripts.
+    public void Started(IBMode m) {
+        var b = m.Blocks;
+        double now = h.Now();
+        for (int i = 0; i < b.Var.Length; i++) if (!b.Kept[i]) b.Var[i] = 0;
+        b.Hits.Clear(); b.LeftDone.Clear(); b.EveryNext.Clear();
+        for (int i = 0; i < b.Scripts.Count; i++)
+            if (b.Scripts[i].Hat.W == "every") b.EveryNext[i] = now + b.Scripts[i].Hat.I[0] / 1000.0;
+        b.Prog = null; b.PanelOn = true;
+        if (b.Lit != null) { b.Lit = null; Give(m, -1, OwnLit, false); }
+        Hat(m, "start");
+    }
+
+    // The mode ends: its end scripts, then what it took while it ran goes back.
+    public void Ended(IBMode m) {
+        var b = m.Blocks;
+        b.Ending = true;
+        try { Hat(m, "end"); } finally { b.Ending = false; }
+        foreach (var s in b.Shows.Where(kv => kv.Value.Run).Select(kv => kv.Key).ToList()) b.Shows.Remove(s);
+        Give(m, -1, null, true);
+        b.Lines.Clear();
+        b.AwardUntil = 0; b.Prog = null; b.PanelOn = true;
+    }
+
+    public void AnyShot(IBMode m) { if (m.BRunning) Hat(m, "anyshot"); }
+
+    // A switch made while a ball is in play; ran: the modes that ran before the switch.
+    public void Switch(string name, ICollection<IBMode> ran) {
+        double now = h.Now();
+        foreach (var m in Modes) {
+            var b = m.Blocks;
+            bool was = ran.Contains(m);
+            int sw = b.Names["bsw"].IndexOf(name);
+            if (was && sw >= 0) { long x; b.Hits.TryGetValue(sw, out x); b.Hits[sw] = x + 1; }
+            foreach (var sc in b.Scripts.ToList()) {
+                var hh = sc.Hat;
+                if (hh.W == "shot" && hh.I[0] == sw && sw >= 0 && When(hh.I[1], was)) Run(m, sc.Body);
+                else if (hh.W == "switch" && When(hh.I[0], was)) Run(m, sc.Body);
+                else if (hh.W == "combo" && When(hh.I[2], was) && sw >= 0) {
+                    int c = hh.I[0], p = b.CStep[c];
+                    if (p < hh.Steps.Count && hh.Steps[p].Contains(sw)) p++;
+                    else if (hh.Steps[0].Contains(sw)) p = 1;
+                    else continue;
+                    b.CAt[c] = now;
+                    if (p >= hh.Steps.Count) {
+                        b.CStep[c] = 0;
+                        b.Chain++;
+                        h.Log(m.BName + ": combo " + (c + 1) + " made (chain " + b.Chain + ")");
+                        Run(m, sc.Body);
+                    } else b.CStep[c] = p;
+                }
+            }
+            if (b.Lit != null && !m.BRunning && sw == b.Lit[0] && h.Playing() && h.CanStart(m)) {
+                h.Log(m.BName + ": its lit switch " + name + ": start");
+                h.Start(m, "its lit switch");
+            }
+        }
+    }
+
+    public void BallEnd() {
+        if (ballDone) return;
+        ballDone = true;
+        foreach (var m in Modes) {
+            var b = m.Blocks;
+            b.CStep = new int[b.CStep.Length];
+            b.Chain = 0;
+            Hat(m, "ballend");
+        }
+    }
+
+    HashSet<string> GmNames() {
+        var names = new HashSet<string>();
+        foreach (var m in Modes) names.UnionWith(m.Blocks.Names["bgm"]);
+        return names;
+    }
+
+    // A ball starts. The game's modes count from the game's start (none running), so one the game
+    // starts with the ball, a moment before this, still counts as started.
+    public void BallStart() {
+        ballDone = false;
+        lastBalls = -1;
+        if (gmRunning == null && GmNames().Count > 0) gmRunning = new HashSet<string>();
+    }
+
+    public void GameStart() {
+        played.Clear();
+        gmRunning = null;
+        ballDone = false;
+        foreach (var m in Modes) {
+            var b = m.Blocks;
+            foreach (var k in b.Painted.Keys.ToList()) h.Paint(b.NameOf("blamp", k), -1);
+            b.ClearGame();
+        }
+    }
+
+    public void Tick() {
+        double now = h.Now();
+        if (now - paintedAt < 0.02) return;
+        paintedAt = now;
+        bool inGame = h.InGame();
+        int balls = h.Balls();
+        if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) Hat(m, "drain");
+        lastBalls = balls;
+        if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
+        foreach (var m in Modes) {
+            var b = m.Blocks;
+            for (int k = 0; k < b.TEnd.Length; k++) {
+                if (b.TEnd[k] != 0 && now >= b.TEnd[k]) {
+                    b.TEnd[k] = 0;
+                    h.Log(m.BName + ": timer " + (k + 1) + " ran out");
+                    foreach (var sc in b.Scripts.ToList()) if (sc.Hat.W == "timer" && sc.Hat.I[0] == k) Run(m, sc.Body);
+                }
+            }
+            foreach (var sc in b.Scripts)
+                if (sc.Hat.W == "combo" && b.CStep[sc.Hat.I[0]] != 0 && (now - b.CAt[sc.Hat.I[0]]) * 1000.0 > sc.Hat.I[1]) {
+                    b.CStep[sc.Hat.I[0]] = 0; b.Chain = 0;
+                }
+            if (m.BRunning) {
+                for (int i = 0; i < b.Scripts.Count; i++) {
+                    if (!m.BRunning) break;
+                    var hh = b.Scripts[i].Hat;
+                    double nx;
+                    if (!b.EveryNext.TryGetValue(i, out nx)) nx = now;
+                    if (hh.W == "every" && hh.I[0] > 0 && now >= nx) {
+                        double nxt = nx + hh.I[0] / 1000.0;
+                        b.EveryNext[i] = nxt >= now ? nxt : now + hh.I[0] / 1000.0;
+                        Run(m, b.Scripts[i].Body);
+                    } else if (hh.W == "left" && m.BSeconds > 0 && !b.LeftDone.Contains(i) && m.BLeft <= hh.I[0]) {
+                        b.LeftDone.Add(i);
+                        Run(m, b.Scripts[i].Body);
+                    }
+                }
+            }
+            if (b.AwardUntil != 0 && now >= b.AwardUntil) {
+                b.AwardUntil = 0;
+                b.Lines.Remove(LineAward); b.Lines.Remove(LineAwardSub);
+                h.Redraw();
+            }
+            if (b.Lit != null && !m.BRunning && inGame && !b.Held.ContainsKey(b.Lit[1]))
+                Take(m, b.Lit[1], OwnLit, b.Lit[2], b.Lit[3], false);
+            PaintShows(m, now);
+            foreach (var kv in b.Held.ToList()) PaintOne(m, kv.Key, kv.Value, now);
+        }
+    }
+
+    void PollGameModes() {
+        var names = GmNames();
+        if (names.Count == 0) return;
+        var on = new HashSet<string>(h.GameModes().Where(names.Contains));
+        if (gmRunning != null) {
+            int up = h.Player();
+            foreach (var n in on.Where(x => !gmRunning.Contains(x)).OrderBy(x => x, StringComparer.Ordinal).ToList()) {
+                played.Add(up + "|" + n);
+                h.Log("the game's " + n + " started");
+                PlayedHat(n, 0);
+            }
+            foreach (var n in gmRunning.Where(x => !on.Contains(x)).OrderBy(x => x, StringComparer.Ordinal).ToList()) {
+                h.Log("the game's " + n + " ended");
+                PlayedHat(n, 1);
+            }
+        }
+        gmRunning = on;
+    }
+
+    void PlayedHat(string name, int ended) {
+        foreach (var m in Modes)
+            foreach (var sc in m.Blocks.Scripts.ToList())
+                if (sc.Hat.W == "played" && m.Blocks.NameOf("bgm", sc.Hat.I[0]) == name && sc.Hat.I[1] == ended) Run(m, sc.Body);
+    }
+
+    // What the panel shows of a mode's blocks: the panel on, the number in place of its total (null: the
+    // total), and the text lines by row.
+    public static bool PanelOn(IBMode m) { return m.Blocks == null || m.Blocks.PanelOn; }
+    public static long? Prog(IBMode m) { return m.Blocks == null ? null : m.Blocks.Prog; }
+    public static List<KeyValuePair<string, int>> ScreenLines(IBMode m) {
+        return m.Blocks == null ? new List<KeyValuePair<string, int>>() : m.Blocks.Lines.Values.ToList();
+    }
+}
+
+}

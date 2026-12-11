@@ -135,3 +135,42 @@ def test_a_shared_pad_table_is_read_for_its_patch_again_marks(tmp_path):
     assert g["repatch"][0]["why"] in vset.missed_fixes(str(tmp_path), g["output"], g["repatch"])
     # no script beside it and no readable table: nothing to say
     assert vset.patched_script(str(tmp_path), "Missing (PAD).vpx") == ""
+
+
+def test_a_rows_patch_makes_that_rows_table_not_the_pro(monkeypatch, tmp_path, capsys):
+    """Msaint30, v1.772.1: Patch again on the LE with Glider row ran on Bigus's
+    download, which the Pro, LE and glider maps all fit, and wrote over his
+    Pro table. The row's title (--prefer) now wins when its map fits; a
+    title that does not fit the chosen file leaves the kit's own pick."""
+    padvpx = pytest.importorskip("padvpx")
+    fits = [(t, padvpx.maps()[t]) for t in ("turtles_pro", "turtles_le", "turtles_le_glider")]
+    src = tmp_path / "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d.vpx"
+    src.write_bytes(b"")
+    monkeypatch.setattr(padvpx, "fitting", lambda p: fits)
+    monkeypatch.setattr(padvpx.padlaunch, "model_for", lambda out: None)
+    made = []
+
+    class Stop(Exception):
+        pass
+
+    def cmd(info, table, work):
+        made.append(info["output"])
+        raise Stop
+    monkeypatch.setattr(padvpx, "patch_cmd", cmd)
+    # the glider row, with no glider table in the folder yet: the glider's
+    # own message, never the Pro patch
+    assert padvpx.patch(str(src), str(tmp_path), prefer="turtles_le_glider") == 2
+    assert made == [] and "LE with Glider (PAD).vpx" in capsys.readouterr().out
+    for prefer, out in (("turtles_le", padvpx.maps()["turtles_le"]["output"]),
+                        ("jaws_le", padvpx.maps()["turtles_pro"]["output"]),
+                        (None, padvpx.maps()["turtles_pro"]["output"])):
+        made.clear()
+        with pytest.raises(Stop):
+            padvpx.patch(str(src), str(tmp_path), prefer=prefer)
+        assert made == [out], prefer
+    (tmp_path / "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx").write_bytes(b"")
+    monkeypatch.setattr(padvpx, "patch_of_this", lambda out, fits: True)
+    made.clear()
+    with pytest.raises(Stop):
+        padvpx.patch(str(src), str(tmp_path), prefer="turtles_le_glider")
+    assert made == ["Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx"]

@@ -604,7 +604,7 @@ function JjpBlocks({ j }) {
       <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
         <${Variables} prog=${pg.prog} ed=${ed} />
         <${Timers} prog=${pg.prog} ed=${ed} />
-        <${Menus} prog=${pg.prog} ed=${ed} />
+        ${(((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open") ? html`<${Menus} prog=${pg.prog} ed=${ed} />` : null}
         ${(b.problems || []).map((t) => html`<${Note} kind="warn" key=${t}>${t}<//>`)}
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}

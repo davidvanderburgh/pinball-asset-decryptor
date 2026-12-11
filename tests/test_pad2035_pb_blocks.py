@@ -159,3 +159,5 @@ def test_the_editor_offers_blocks_on_pb():
     assert "PB_KINDS" in jjp and 'R("blocks_save")' in jjp
     assert 'kit === "pb"' in blocks or "kit === 'pb'" in blocks
     assert "Make a new mode: from blocks or with the form" in jjp
+    # a game whose palette has no menus (PB) is not offered the Menus row
+    assert '.includes("menu_open") ? html`<${Menus}' in jjp

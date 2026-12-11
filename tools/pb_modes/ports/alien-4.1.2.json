@@ -23,6 +23,8 @@
   "lamp_set": "414d10",
   "leff_colors": "4c92e0",
   "leff_modes": "4c7f80",
+  "leff_start": "4151f0",
+  "leff_stop": "415180",
   "live_balls": "4c9d01",
   "music_off": "44d230",
   "music_on": "44d280",
@@ -3391,5 +3393,698 @@
    "498e20"
   ]
  },
- "keys_not_here": []
+ "keys_not_here": [],
+ "lamp_xy": {
+  "AGAIN": [
+   222,
+   505
+  ],
+  "AIRLOCK": [
+   135,
+   162
+  ],
+  "ALL_OUT_WAR": [
+   153,
+   462
+  ],
+  "AMBUSH_MB": [
+   153,
+   432
+  ],
+  "APC_1": [
+   235,
+   326
+  ],
+  "APC_2": [
+   236,
+   341
+  ],
+  "APC_3": [
+   238,
+   359
+  ],
+  "AUX_OUTPUT_1": [
+   177,
+   579
+  ],
+  "AUX_OUTPUT_2": [
+   190,
+   579
+  ],
+  "AUX_OUTPUT_3": [
+   203,
+   579
+  ],
+  "AUX_OUTPUT_4": [
+   216,
+   579
+  ],
+  "AUX_OUTPUT_5": [
+   229,
+   579
+  ],
+  "AUX_OUTPUT_6": [
+   242,
+   579
+  ],
+  "AUX_OUTPUT_7": [
+   255,
+   579
+  ],
+  "AUX_OUTPUT_8": [
+   268,
+   579
+  ],
+  "BONUS_2X": [
+   152,
+   305
+  ],
+  "BONUS_4X": [
+   138,
+   304
+  ],
+  "BONUS_6X": [
+   167,
+   305
+  ],
+  "BOTTOM_JET_1": [
+   216,
+   125
+  ],
+  "BOTTOM_JET_2": [
+   228,
+   136
+  ],
+  "BOTTOM_JET_3": [
+   216,
+   144
+  ],
+  "BOTTOM_JET_4": [
+   206,
+   135
+  ],
+  "BOTTOM_JET_5": [
+   217,
+   135
+  ],
+  "CENTRE_RAMP_ARROW": [
+   118,
+   207
+  ],
+  "CENTRE_TARGET_ARROW": [
+   164,
+   197
+  ],
+  "CENTRE_TARGET_SYMBOL": [
+   164,
+   133
+  ],
+  "CHESTBURSTER_TARGET": [
+   257,
+   111
+  ],
+  "DESTRUCT": [
+   130,
+   467
+  ],
+  "DOUBLE_SCORING": [
+   152,
+   280
+  ],
+  "EXTRA_BALL": [
+   159,
+   235
+  ],
+  "FRONT_LED_STRIP": [
+   288,
+   579
+  ],
+  "GI_APC_BOTTOM": [
+   268,
+   376
+  ],
+  "GI_APC_MIDDLE": [
+   261,
+   350
+  ],
+  "GI_APC_TOP": [
+   260,
+   326
+  ],
+  "GI_LANE_GUIDE_LEFT": [
+   202,
+   48
+  ],
+  "GI_LANE_GUIDE_MIDDLE": [
+   227,
+   53
+  ],
+  "GI_LEFT_EJECT": [
+   12,
+   203
+  ],
+  "GI_LEFT_FLIPPER_HIGH": [
+   75,
+   484
+  ],
+  "GI_LEFT_FLIPPER_LOW": [
+   90,
+   495
+  ],
+  "GI_LEFT_ORBIT_LOWER": [
+   45,
+   203
+  ],
+  "GI_LEFT_POP": [
+   187,
+   55
+  ],
+  "GI_LEFT_RAMP": [
+   33,
+   171
+  ],
+  "GI_LEFT_SLING_BOTTOM": [
+   97,
+   456
+  ],
+  "GI_LEFT_SLING_MIDDLE": [
+   92,
+   444
+  ],
+  "GI_LEFT_SLING_TOP": [
+   88,
+   431
+  ],
+  "GI_L__ORBIT_CTR": [
+   56,
+   28
+  ],
+  "GI_L__ORBIT_TOP": [
+   28,
+   26
+  ],
+  "GI_MIDDLE_ORBIT_LOW_RIGHT": [
+   89,
+   159
+  ],
+  "GI_MIDDLE_ORBIT_MIDDLE_RIGHT": [
+   66,
+   116
+  ],
+  "GI_MIDDLE_ORBIT_UPPER_RIGHT": [
+   68,
+   68
+  ],
+  "GI_MID__ORBIT_CTR": [
+   114,
+   45
+  ],
+  "GI_RECHARGE": [
+   86,
+   207
+  ],
+  "GI_REVIVE_LEFT": [
+   15,
+   440
+  ],
+  "GI_REVIVE_RIGHT": [
+   49,
+   440
+  ],
+  "GI_RIGHT_FLIPPER_HIGH": [
+   230,
+   484
+  ],
+  "GI_RIGHT_FLIPPER_LOW": [
+   215,
+   496
+  ],
+  "GI_RIGHT_ORBIT_LEFT": [
+   286,
+   53
+  ],
+  "GI_RIGHT_ORBIT_TOP": [
+   251,
+   21
+  ],
+  "GI_RIGHT_POP_1": [
+   254,
+   60
+  ],
+  "GI_RIGHT_POP_2": [
+   266,
+   67
+  ],
+  "GI_RIGHT_SLING_BOTTOM": [
+   209,
+   456
+  ],
+  "GI_RIGHT_SLING_MIDDLE": [
+   214,
+   444
+  ],
+  "GI_RIGHT_SLING_TOP": [
+   219,
+   431
+  ],
+  "GI_RIGHT_UPPER_FLIPPER_LOW": [
+   250,
+   213
+  ],
+  "GI_R__FLIP__TOP": [
+   267,
+   169
+  ],
+  "GI_R__ORBIT_LOW": [
+   272,
+   130
+  ],
+  "GI_SAUCER": [
+   41,
+   279
+  ],
+  "GI_SCOOP_LEFT": [
+   94,
+   99
+  ],
+  "GI_UPPER_RIGHT_FLIPPER_HIGH": [
+   284,
+   227
+  ],
+  "GI_U_L__FLIP__HI": [
+   13,
+   281
+  ],
+  "GI_U_L__FLIP__LOW": [
+   32,
+   339
+  ],
+  "GI_WEAPON_5": [
+   284,
+   272
+  ],
+  "GI_WEAPON_TARGET_4": [
+   230,
+   159
+  ],
+  "GUN_LEFT_METER_1": [
+   136,
+   336
+  ],
+  "GUN_LEFT_METER_2": [
+   136,
+   349
+  ],
+  "GUN_LEFT_METER_3": [
+   136,
+   362
+  ],
+  "GUN_LEFT_METER_4": [
+   136,
+   375
+  ],
+  "GUN_LEFT_METER_5": [
+   136,
+   388
+  ],
+  "GUN_RIGHT_METER_1": [
+   162,
+   336
+  ],
+  "GUN_RIGHT_METER_2": [
+   162,
+   349
+  ],
+  "GUN_RIGHT_METER_3": [
+   162,
+   362
+  ],
+  "GUN_RIGHT_METER_4": [
+   162,
+   375
+  ],
+  "GUN_RIGHT_METER_5": [
+   162,
+   388
+  ],
+  "HOST": [
+   212,
+   240
+  ],
+  "HYPERSLEEP_MB": [
+   153,
+   403
+  ],
+  "LEFT_EJECT_SYMBOL": [
+   51,
+   322
+  ],
+  "LEFT_JET_1": [
+   200,
+   78
+  ],
+  "LEFT_JET_2": [
+   210,
+   84
+  ],
+  "LEFT_JET_3": [
+   197,
+   91
+  ],
+  "LEFT_JET_4": [
+   190,
+   85
+  ],
+  "LEFT_JET_5": [
+   205,
+   93
+  ],
+  "LEFT_LOOP_SYMBOL": [
+   133,
+   193
+  ],
+  "LEFT_MODE_1": [
+   111,
+   410
+  ],
+  "LEFT_MODE_2": [
+   115,
+   422
+  ],
+  "LEFT_MODE_3": [
+   120,
+   439
+  ],
+  "LEFT_MODE_4": [
+   126,
+   452
+  ],
+  "LEFT_ORBIT_ARROW": [
+   67,
+   288
+  ],
+  "LEFT_ORBIT_SYMBOL": [
+   78,
+   308
+  ],
+  "LEFT_RAMP_ARROW": [
+   95,
+   273
+  ],
+  "LEFT_RAMP_DROP": [
+   107,
+   303
+  ],
+  "LEFT_XENOMORPH_TARGET": [
+   157,
+   114
+  ],
+  "LOADER_BATTLE": [
+   176,
+   467
+  ],
+  "LOCK_LIT": [
+   140,
+   221
+  ],
+  "MOTHER": [
+   64,
+   341
+  ],
+  "RECHARGE": [
+   116,
+   244
+  ],
+  "RECHARGE_TARGET": [
+   100,
+   231
+  ],
+  "REVIVE_LEFT": [
+   21,
+   468
+  ],
+  "REVIVE_RIGHT": [
+   43,
+   467
+  ],
+  "RIGHT_JET_1": [
+   254,
+   83
+  ],
+  "RIGHT_JET_2": [
+   263,
+   93
+  ],
+  "RIGHT_JET_3": [
+   255,
+   100
+  ],
+  "RIGHT_JET_4": [
+   245,
+   92
+  ],
+  "RIGHT_JET_5": [
+   253,
+   93
+  ],
+  "RIGHT_LANE_SYMBOL": [
+   229,
+   222
+  ],
+  "RIGHT_MODE_1": [
+   196,
+   411
+  ],
+  "RIGHT_MODE_2": [
+   191,
+   425
+  ],
+  "RIGHT_MODE_3": [
+   187,
+   438
+  ],
+  "RIGHT_MODE_4": [
+   181,
+   451
+  ],
+  "RIGHT_ORBIT_ARROW": [
+   268,
+   219
+  ],
+  "RIGHT_ORBIT_SYMBOL": [
+   261,
+   243
+  ],
+  "RIGHT_RAMP_ARROW": [
+   204,
+   207
+  ],
+  "RIGHT_RAMP_DROP": [
+   198,
+   235
+  ],
+  "RIGHT_XENOMORPH_TARGET": [
+   172,
+   115
+  ],
+  "SAVE_NEWT_MB": [
+   154,
+   447
+  ],
+  "SCREAM": [
+   85,
+   505
+  ],
+  "SENTRY_BLAST_LEFT": [
+   109,
+   343
+  ],
+  "SENTRY_BLAST_RIGHT": [
+   188,
+   343
+  ],
+  "SENTRY_GUNS_MB": [
+   153,
+   420
+  ],
+  "SIDE_LOOP_SYMBOL": [
+   253,
+   302
+  ],
+  "SPECIAL": [
+   255,
+   484
+  ],
+  "SUPER": [
+   90,
+   137
+  ],
+  "TOP_LANE_1": [
+   215,
+   34
+  ],
+  "TOP_LANE_2": [
+   240,
+   40
+  ],
+  "VENT_1": [
+   42,
+   305
+  ],
+  "VENT_2": [
+   222,
+   310
+  ],
+  "VENT_3": [
+   116,
+   176
+  ],
+  "WEAPON_1": [
+   111,
+   325
+  ],
+  "WEAPON_1_INSERT": [
+   108,
+   141
+  ],
+  "WEAPON_1_TARGET": [
+   108,
+   128
+  ],
+  "WEAPON_2": [
+   129,
+   325
+  ],
+  "WEAPON_2_INSERT": [
+   137,
+   135
+  ],
+  "WEAPON_2_TARGET": [
+   137,
+   122
+  ],
+  "WEAPON_3": [
+   153,
+   325
+  ],
+  "WEAPON_3_INSERT": [
+   190,
+   202
+  ],
+  "WEAPON_3_TARGET": [
+   190,
+   189
+  ],
+  "WEAPON_4": [
+   174,
+   325
+  ],
+  "WEAPON_4_INSERT": [
+   218,
+   206
+  ],
+  "WEAPON_4_TARGET": [
+   218,
+   193
+  ],
+  "WEAPON_5": [
+   196,
+   325
+  ],
+  "WEAPON_5_INSERT": [
+   263,
+   273
+  ],
+  "WEAPON_5_TARGET": [
+   250,
+   273
+  ],
+  "WEYLAND": [
+   70,
+   393
+  ],
+  "YUTANI": [
+   236,
+   394
+  ]
+ },
+ "game_shows": {
+  "amode": 1,
+  "alien_tilt_warning": 2,
+  "no_lights": 3,
+  "alien_ball_save": 4,
+  "lamp_test": 5,
+  "toggle_this_quick": 6,
+  "weapon_used": 9,
+  "half_brightness": 13,
+  "bonus": 14,
+  "jet_hit": 15,
+  "jet_torch": 18,
+  "jet_explode": 21,
+  "combo": 24,
+  "movie_select": 30,
+  "skill_shot": 31,
+  "mother": 32,
+  "acid_mode_good_shot": 33,
+  "tunnel_mode_shot": 34,
+  "nest_mode_start": 35,
+  "ambush_mb_prestart": 36,
+  "ambush_mb_start": 37,
+  "hypersleep_mb_start": 38,
+  "sentry_mb_start": 39,
+  "save_newt_mb_start": 40,
+  "gi_color_config": 41,
+  "self_destruct_phase_2_boom": 45,
+  "self_destruct_phase_3_gi": 46,
+  "self_destruct_shot": 47,
+  "loader_battle_phase_2_tumble": 48,
+  "loader_battle_phase_2_gi": 49,
+  "loader_battle_phase_3_gi": 50,
+  "loader_battle_phase_3_purge": 51,
+  "loader_battle_phase_3_shot": 52,
+  "loader_battle_shot": 53,
+  "wizard_mode": 54,
+  "all_out_war_qualified": 55,
+  "all_out_war_running": 56,
+  "all_out_war_attack": 57,
+  "all_out_war_repel": 58,
+  "red_splash": 59,
+  "hypersleep_mb_jackpot": 60,
+  "hypersleep_mb_super_jackpot": 61,
+  "hypersleep_drops": 62,
+  "sentry_mb_spinner": 63,
+  "sentry_mb_gun_blast": 65,
+  "sentry_mb_jackpot": 67,
+  "sentry_mb_super_jackpot": 68,
+  "save_newt_mb_phase_1_shot": 69,
+  "save_newt_mb_phase_1_abduction": 70,
+  "save_newt_mb_phase_2_found": 71,
+  "save_newt_mb_phase_3_jackpot": 72,
+  "ambush_mb_jackpot": 73,
+  "ambush_mb_super_jackpot": 77,
+  "ball_locked": 78,
+  "ball_launch": 79,
+  "game_over": 80,
+  "high_score": 81,
+  "device_eject_warning": 82,
+  "radial_spin_dark": 83,
+  "radial_spin_bright": 84,
+  "radial_alternate": 85,
+  "radial_spin2_dark": 86,
+  "radial_spin2_bright": 87,
+  "lifecycle": 93,
+  "flash_fade_inout": 97,
+  "double_scoring": 98,
+  "double_scoring_lowpri": 99,
+  "vent_3_super_lit": 100,
+  "weapon_use_1": 101,
+  "weapon_use_2": 102,
+  "weapon_use_3": 103,
+  "weapon_use_4": 104,
+  "weapon_use_5": 105,
+  "extra_ball": 120,
+  "special": 121,
+  "topper_test": 122,
+  "hypersleep_release": 123
+ }
 }

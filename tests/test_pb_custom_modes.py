@@ -57,15 +57,90 @@ def test_the_example_modes_pass_the_check(mk, queen):
 
 def test_the_check_says_why_in_pb_words(tmp_path, mk, queen):
     (tmp_path / "title.cfg").write_text("game = queen\n")
-    (tmp_path / "1_x.mode").write_text("name = X\nstart = left_orbit_top\nmusic = a.ogg\nmultiball = 2\n"
-                                       "points_ladder = 1 2\ncoil_start = BEACON_TOPPER 200\n")
+    (tmp_path / "1_x.mode").write_text("name = X\nstart = left_orbit_top\ncoil_hold = RIGHT_ORBIT_POST 900\n"
+                                       "points_ladder = 1 2\ncoil_start = BEACON_TOPPER 200\n"
+                                       "multiball_on = code\n")
     _modes, problems = mk.check(str(tmp_path), queen)
     text = "\n".join(problems)
-    assert "music is not on Queen: a mode plays the game's own sounds by name" in text
-    assert "multiball is not on Queen yet" in text
     assert "points_ladder is not on Queen yet" in text
     assert "write the coil's name alone" in text
+    assert "coil_hold is off on this title until title.cfg says coil_holds = on" in text
+    assert "multiball_on" in text                       # a switch's name, or nothing: no "code" on a PB game
     assert "DMD" not in text and "Spike 2" not in text
+
+
+#: PAD-2034: the 20 keys the PB runtime learned (Spooky's MODES.md)
+NEW_KEYS = ("multiball", "multiball_on", "add_ball", "ball_save", "coil_hold", "coil_hold_on", "lamp_color",
+            "lamp_blink", "sound_channel", "music", "picture", "picture_at", "video", "video_at", "video_loop",
+            "start_after", "inside", "font_title", "font_value", "font_timer")
+
+
+@pytest.mark.parametrize("label", PM.labels())
+def test_every_port_runs_all_twenty_keys(label, mk):
+    p = PM.load_port(label)
+    assert p["keys_not_here"] == []
+    for k in ("ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general", "sol_stop",
+              "music_off", "music_on", "lamp_colors"):
+        assert int(p["addr"][k], 16) > 0, k
+    assert p["coil_holds"] and set(p["coil_holds"]) <= set(p["coils"])
+    assert p["game_modes"] and set(p["game_modes"]) == set(p["game_mode_addr"])
+    assert all(kind in ("timed", "mb") for kind, _a in p["game_mode_addr"].values())
+    assert p["fonts"] and all(f.lower().endswith(".ttf") for f in p["fonts"])
+    shown = {k for _g, ks in PM.FORM_GROUPS for k in ks}
+    assert set(NEW_KEYS) <= shown
+
+
+def test_the_twenty_keys_reach_padmodes_cfg(tmp_path, mk, queen):
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "title.cfg").write_text("game = queen\ncoil_holds = on\nlamp_color = ff8000\nlamp_blink = 2\n")
+    for f in ("tune.ogg", "hit.wav", "pic.png", "clip.mp4"):
+        (d / f).write_bytes(b"x")
+    (d / "1_big.mode").write_text(
+        "name = big\ntitle = BIG\nstart = right_ramp_made\nshots = captive_ball\nseconds = 30\n"
+        "multiball = 3 8\nmultiball_on = right_orbit_top\nadd_ball = left_orbit_top 2\nball_save = 10\n"
+        "coil_hold = RIGHT_ORBIT_POST 1500 10\ncoil_hold_on = start\nlamps = SHOOT_AGAIN INSTRUMENT_1\n"
+        "music = tune.ogg\nsound_start = hit.wav\nsound_channel = speech\npicture = pic.png\n"
+        "picture_at = 10 10 30 30\nvideo = clip.mp4\nvideo_at = 50 0 50 50\nvideo_loop = no\n"
+        "font_title = AvenirBlack.ttf\nfont_value = AvenirBlack.ttf\nfont_timer = AvenirBlack.ttf\n")
+    (d / "2_inner.mode").write_text("name = inner\ninside = big\nstart = left_ramp_made\nstart_after = championmb\n"
+                                    "lamps = SHOOT_AGAIN\nlamp_color = 00ff00\nlamp_blink = 0\n")
+    out = tmp_path / "out"
+    p, modes = mk.build_cfg(str(d), queen, str(out))
+    text = open(p, encoding="utf-8").read()
+    sw, co = queen["switch_ids"], queen["coil_ids"]
+    for line in ("multiball 3 8", "multiball_on %d" % sw["right_orbit_top"], "add_ball 2 %d" % sw["left_orbit_top"],
+                 "ball_save 10", "hold %d 1500 10" % co["RIGHT_ORBIT_POST"], "hold_on 1", "lamp_mode 3",
+                 "lamp_rgb f0800", "lamp_mode 1", "lamp_rgb f00", "sound_channel 2", "snd_start_file modes_hit.wav",
+                 "music modes_tune.ogg", "picture modes_pic.png", "picture_at 10 10 30 30", "video modes_clip.mp4",
+                 "video_at 50 0 50 50", "video_loop 0", "font_title AvenirBlack.ttf", "font_timer AvenirBlack.ttf",
+                 "inside 0", "after m %s" % queen["game_mode_addr"]["championmb"][1]):
+        assert "\n%s\n" % line in text, line
+    for f in ("tune.ogg", "hit.wav", "pic.png", "clip.mp4"):         # the media go beside the cfg, into pad/vm
+        assert (out / ("modes_" + f)).is_file()
+
+
+def test_start_after_any_is_every_game_mode(tmp_path, mk, queen):
+    (tmp_path / "title.cfg").write_text("game = queen\n")
+    (tmp_path / "1_a.mode").write_text("name = a\nstart_after = any\n")
+    modes, problems = mk.check(str(tmp_path), queen)
+    assert problems == []
+    assert mk.cfg_text(modes, queen).count("\nafter ") == len(queen["game_modes"])
+
+
+def test_lamp_blink_and_colour_in_the_games_own_terms(mk):
+    assert [mk.blink_mode(n) for n in (0, 1, 2, 4, 10)] == [1, 2, 3, 4, 5]
+    assert mk.lamp_rgb("ff8000") == 0xf0800 and mk.lamp_rgb("000000") == 0
+
+
+def test_the_runtime_runs_the_twenty_keys():
+    h = open(os.path.join(ROOT, "tools", "padvm", "pbmodes.h"), encoding="utf-8").read()
+    for k in ("\"inside\"", "\"after\"", "\"multiball\"", "\"multiball_on\"", "\"add_ball\"", "\"ball_save\"",
+              "\"hold\"", "\"hold_on\"", "\"lamp_mode\"", "\"lamp_rgb\"", "\"sound_channel\"", "\"music\"",
+              "\"picture\"", "\"video\"", "\"picture_at\"", "\"video_at\"", "\"video_loop\"", "\"font_title\"",
+              "\"font_value\"", "\"font_timer\""):
+        assert "!strcmp(k, %s)" % k in h, k
+    assert "HOOK int Mix_AllocateChannels" in h and "gst_app_sink_try_pull_sample" in h and "IMG_Load" in h
 
 
 def test_padmodes_cfg_names_the_games_own_ids(tmp_path, mk, queen):
@@ -227,7 +302,7 @@ def test_the_tab_opens_the_selected_updates_title(tmp_path, monkeypatch, modes_h
     assert st["build"]["out"].endswith(os.path.join("PAD modes", "pbpad_modes.upd"))
     assert "left_ramp_made" in st["names"]["switches"]
     groups = [g["title"] for g in st["groups"]]
-    assert groups == ["Mode", "Starts", "Sounds", "Lamps", "Screen", "Coils"]
+    assert groups == ["Mode", "Starts", "Sounds", "Picture and video", "Lamps", "Screen", "Balls", "Coils"]
     t.pb_set("points", "750000")
     assert t.state["pb"]["form"]["points"] == "750000"
     with pytest.raises(ValueError):

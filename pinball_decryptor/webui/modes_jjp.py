@@ -189,7 +189,13 @@ class JjpModesMixin:
         except OSError:
             cpp = ""
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
-                 "coil_pulse": choices["coils"]}
+                 "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        try:                                    # PAD-2040: its own operator-menu rows, for a Setting value
+            rows = CM.read_mode(self._jjp_label, self._jjp_file).get("setting") or ""
+        except OSError:
+            rows = ""
+        rows = rows if isinstance(rows, list) else str(rows).splitlines()
+        choices["settings"] = [r.split("|")[0].strip() for r in rows if r.split("|")[0].strip()]
         return {"program": prog, "choices": choices, "cpp": cpp,
                 "problems": CM.BM.problems(prog, names), "code": CM.code_of(self._jjp_label, self._jjp_file)}
 

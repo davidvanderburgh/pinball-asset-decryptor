@@ -181,33 +181,103 @@ const num = (v) => ({ k: "num", v });
 // seconds left; and blocks that score, keep the clock, play the game's sounds, light its lamps, fire its coils and
 // write the panel's title. ch.kit === "jjp" picks these everywhere below.
 const isJjp = (ch) => (ch || {}).kit === "jjp";
-const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"]];
+const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"], ["any", "at any time"]];
 const JJP_RESETS = [["mode", "each time it starts"], ["kept", "kept between runs"]];
 const JJP_VALUE_WORDS = { hits: "hits of a switch since it started", scored: "scoring shots made",
-  all_played: "the player's start_all modes played" };
+  all_played: "the player's start_all modes played", weapon_mult: "the weapon multiplier",
+  setting: "a setting of the mode", video_result: "how its video mode went" };
+// PAD-2040: the words the JJP blocks show in their tips, said for a JJP game
+const JTIP = {
+  switchHat: "Runs each time the game passes on a switch hit: its shots and the cabinet buttons. Slings, the trough and other switches the game handles itself don't count.",
+  ballEnd: "Runs when the player's ball is over, after the last ball drains, whether the mode runs or not.",
+  drain: "Runs each time a ball drains, in multiball too, whether the mode runs or not.",
+  videoDone: "Runs when its video mode is over. Its result values tell how it went.",
+  menus: "A list the player picks from with the flipper buttons: left moves up, right moves down, Action takes the one highlighted. When its seconds run out it takes the one highlighted. The mode's clock waits while it is open.",
+  menuHold: "Held: no ball moves while the menu is open, so a ball in the shooter lane waits for the pick.",
+  comboStep: "A step of the combo: the switch to hit.",
+  lightMode: "Lights a lamp at a switch for the player up. Hitting that switch starts the mode, and the lamp goes back to the game. Use it before the mode runs.",
+  unlightMode: "Puts out the lamp a Light the mode block lit, and hitting its switch no longer starts the mode.",
+  lightsOff: "Hands every lamp and light show this mode lit back to the game.",
+  lampFade: "Fades the lamp from the colour it shows now to this one. Black fades it out.",
+  lightShow: "Runs a pattern along a row of the game's lamps (numbered lamps in a row). Each show number is one pattern at a time: a new one replaces it.",
+  lightShowOff: "Stops that show number and hands its lamps back to the game.",
+  flippers: "Off: the flippers go dead while the mode runs, as a tilt makes them. On: back. They come back by themselves when it ends.",
+  holdBall: "Hold: no ball moves (kicks and the launch wait). Let go: they move again. Its end lets go by itself.",
+  setHits: "Sets the hits since it started of a switch, for the value hits of a switch.",
+  scoreWeapon: "Scores the points times the game's weapon multiplier (Godfather's 1x to 10x).",
+  words: "Big words in the middle of the screen while it runs. Empty words take them away.",
+  hudText: "The mode's line under its title on the screen, or its title.",
+  hudCounter: "A number with a label down the screen's right side: up to 3 of them.",
+  panel: "Shows or hides the mode's own panel (its title, points and clock).",
+  gameSounds: "None: the game's own sounds go quiet while the mode runs, its own still play. All: they come back. Its end brings them back.",
+  musicDuck: "How much of the music stays when a callout plays. 0: the game's own dip. 100: no dip. Its end puts it back.",
+  clip: "Plays one of the mode's own video or picture files: over the whole screen once, or behind the game's screen once or looping. No file takes it away.",
+  sound: "Plays one of the mode's own sound files.",
+  music: "Plays one of the mode's own sound files as the music from now on, looping. The mode's own music goes back to its first file.",
+  weaponMult: "The game's weapon multiplier now (1 when the game has none).",
+  setting: "The value of one of the mode's own settings rows (a number, or the place of the choice: 0 = the first).",
+  videoResult: "How its video mode went the last time: 1 if won, its own score, or the points it paid.",
+  played: "The player up has played that mode or multiball of the game this game.",
+  lampFitted: "That lamp is on this machine (a Collector's Edition topper is not on a Limited Edition).",
+  videoPlaying: "Its video mode is on the screen now.",
+};
+const JJP_FX = [["chase", "a chase"], ["wave", "a wave"], ["fill", "all in one colour"], ["rise", "filling up"],
+  ["drain", "emptying"], ["breathe", "breathing"], ["dark", "dark"]];
+const JJP_SHOWS = Array.from({ length: 8 }, (_, i) => [String(i), "show " + (i + 1)]);
+const JJP_BLINK = [["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]];
+const JJP_CLIP_WHERE = [["full", "over the whole screen"], ["once", "behind the game's screen, once"], ["loop", "behind the game's screen, looping"]];
+const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], ["paid", "the points it paid"]];
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
-function jjpHats(ch) {
+function jjpHats(ch, timers = [], menus = []) {
   const sw = (ch.shots || [])[0] || "";
   return [{ kind: "mode_start" }, { kind: "mode_end" }, { kind: "shot", shot: sw, when: "running" },
-    { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
-    { kind: "played", mode: (ch.played || [])[0] || "", when: "started" }];
+    { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "switch", when: "running" },   // PAD-2040
+    { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
+    { kind: "played", mode: (ch.played || [])[0] || "", when: "started" },
+    { kind: "ball_end" }, { kind: "drain" },                                                 // PAD-2040
+    { kind: "timer_done", timer: (timers[0] || {}).name || "" },
+    { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
+    { kind: "combo", shots: [sw, (ch.shots || [])[1] || sw], seconds: 3, when: "running" },
+    { kind: "video_done" }];
 }
-function jjpStmts(ch, vars) {
+function jjpStmts(ch, vars, prog = {}) {
   const v = (vars[0] || {}).name || "";
+  const sw = (ch.shots || [])[0] || "";
+  const lamp = (ch.lamps || [])[0] || "";
+  const t = ((prog.timers || [])[0] || {}).name || "";
+  const m = ((prog.menus || [])[0] || {}).name || "";
+  const st = (ch.strips || [])[0] || { lamps: "", first: 0, last: 0 };
   return [
-    ["Mode", [{ op: "start_mode" }, { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
+    ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: sw, lamp, color: "#ffd000", blink: 2 }, { op: "unlight_mode" },
+      { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
       { op: "set_time", seconds: num(15), at_least: true }, { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 }]],
-    ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "set", var: v, value: num(0) }, { op: "change", var: v, by: num(1) }]],
+    ["Balls and flippers", [{ op: "flippers", to: "off" }, { op: "flippers", to: "on" },
+      { op: "hold_ball", to: "on" }, { op: "hold_ball", to: "off" }]],
+    ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "score_weapon", points: num(1000000) },
+      { op: "set", var: v, value: num(0) }, { op: "change", var: v, by: num(1) }, { op: "set_hits", shot: sw, value: num(0) }]],
+    ["Timers", [{ op: "timer_start", timer: t, ms: num(5000) }, { op: "timer_stop", timer: t }]],
+    ["Menus", [{ op: "menu_open", menu: m }, { op: "menu_close", menu: m }]],
     ["Control", [{ op: "if", cond: null, then: [], else: null }, { op: "if", cond: null, then: [], else: [] }]],
-    ["The game's sounds, lamps and coils", [{ op: "jjp_sound", sound: (ch.sounds || [])[0] || "" },
-      { op: "jjp_lamp", lamp: (ch.lamps || [])[0] || "", color: "#ffd000", blink: 4 }, { op: "jjp_lamp_off", lamp: (ch.lamps || [])[0] || "" },
-      { op: "jjp_coil", coil: (ch.coils || [])[0] || "", ms: 0 }, { op: "jjp_title", text: "JACKPOT", value: null }, { op: "log", text: "" }]],
+    ["Screen", [{ op: "words", text: "JACKPOT", value: null, color: "#ffffff" },
+      { op: "hud_text", which: "line", text: "SHOOT THE LIT SHOT", value: null },
+      { op: "hud_counter", counter: 1, label: "HITS", value: num(0) },
+      { op: "hud_award", text: "JACKPOT", value: null, sub: "", seconds: 2 },
+      { op: "jjp_title", text: "JACKPOT", value: null }, { op: "panel", show: "off" }]],
+    ["Lights", [{ op: "jjp_lamp", lamp, color: "#ffd000", blink: 4 }, { op: "jjp_lamp_fade", lamp, color: "#000000", ms: 500 },
+      { op: "jjp_lamp_off", lamp }, { op: "lights_off" },
+      ...((ch.strips || []).length ? [{ op: "light_show", strip: 0, lamps: st.lamps, first: st.first, last: st.last, fx: "chase",
+        color: "#ffd000", color2: "#000000", ms: 1000, size: 3 }, { op: "light_show_off", strip: 0 }] : [])]],
+    ["The game's sounds and coils", [{ op: "jjp_sound", sound: (ch.sounds || [])[0] || "" },
+      { op: "game_sounds", which: "none" }, { op: "game_sounds", which: "all" }, { op: "music_duck", keep: 70 },
+      { op: "jjp_coil", coil: (ch.coils || [])[0] || "", ms: 0 }, { op: "log", text: "" }]],
+    ["Its own sounds and clips", [{ op: "sound", sound: (ch.own_sounds || [])[0] || "" },
+      { op: "music", bed: (ch.own_sounds || [])[0] || "" }, { op: "clip", clip: (ch.own_clips || [])[0] || "", where: "full" }]],
   ];
 }
 
 export function hatTemplates(ch, timers, menus = []) {
-  if (isJjp(ch)) return jjpHats(ch);
+  if (isJjp(ch)) return jjpHats(ch, timers, menus);
   const shot = (ch.shots || [])[0] || "";
   const ev = ((ch.events || [])[0] || {}).name || "";
   return [
@@ -254,7 +324,7 @@ function litShot(ch) {
 }
 
 export function stmtTemplates(ch, vars, prog = {}) {
-  if (isJjp(ch)) return jjpStmts(ch, vars);
+  if (isJjp(ch)) return jjpStmts(ch, vars, prog);
   const shot = (ch.shots || [])[0] || "";
   const v = (vars[0] || {}).name || "";
   const t = ((prog.timers || [])[0] || {}).name || "";
@@ -304,7 +374,11 @@ export function stmtTemplates(ch, vars, prog = {}) {
 
 function valueTemplates(ch, vars, timers, prog = {}) {
   if (isJjp(ch)) return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" },
-    { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "balls" }, { k: "op", op: "+", a: null, b: null }];
+    { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "all_played" }, { k: "balls" }, { k: "player" },   // PAD-2040
+    { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" }, { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },
+    { k: "menu_pick", menu: ((prog.menus || [])[0] || {}).name || "" }, { k: "video_result", what: "won" }, { k: "weapon_mult" },
+    ...((ch.settings || []).length ? [{ k: "setting", key: ch.settings[0] }] : []),
+    { k: "op", op: "+", a: null, b: null }];
   return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" }, { k: "mode_hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
     { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },          // PAD-708
@@ -322,7 +396,8 @@ function comboNames(prog) {
 }
 
 const condTemplates = (ch) => isJjp(ch) ? [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
-  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }] : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
+  { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },   // PAD-2040
+  { k: "played", mode: (ch.played || [])[0] || "" }, { k: "lamp_fitted", lamp: (ch.lamps || [])[0] || "" }, { k: "video_playing" }] : [{ k: "cmp", op: ">=", a: null, b: null }, { k: "and", a: null, b: null },
   { k: "or", a: null, b: null }, { k: "not", a: null }, { k: "running" }, { k: "can_start" }, { k: "lit" }, { k: "stock" },
   { k: "shields_away" }];
 
@@ -333,14 +408,17 @@ const VALUE_WORDS = { num: "a number", var: "a variable", hits: "hits of a shot 
   video_result: "how a video mode went" };
 const COND_WORDS = { cmp: "compare two values", and: "both", or: "either", not: "not", running: "the mode is running",
   can_start: "the mode could start now", lit: "the mode is lit", stock: "a game mode of its own runs",
-  shields_away: "the shield targets face away" };
+  shields_away: "the shield targets face away", played: "the player has played a game mode",
+  lamp_fitted: "a lamp is on this machine", video_playing: "its video mode is playing" };
 export const STMT_CLASS = { start_mode: "mode", place_pass: "mode", light_mode: "mode", unlight_mode: "mode", set_hits: "var", online_add: "var", end_mode: "mode", add_time: "mode", set_time: "mode", multiball: "mode", ball_save: "mode", drain_to_one: "mode", game_wizard: "mode", score: "score",
   set: "var", change: "var", if: "flow", callout: "show", words: "show", fade: "show", light_shot: "show", lights_off: "show", gi: "show", show: "show", game_show: "show", log: "show",
   clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
   shake: "mech", shake_game: "mech", spare_drive: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
   menu_open: "show", menu_close: "show", video_play: "mode",
-  jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show" };
+  jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
+  jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
+  game_sounds: "show", music_duck: "show" };
 const WHICH = [["title", "title"], ["line", "instruction line"]];
 const COUNTERS = [[1, "counter 1"], [2, "counter 2"], [3, "counter 3"]];
 const GAUGES = [["diamond", "diamonds"], ["segment", "a bar of segments"], ["spike", "spikes"],
@@ -482,9 +560,12 @@ function Val({ e, path, ed }) {
     case "mode_hits": return html`<span class="bk-w" ...${tip(TIP.modeHits)}>hits since it started of</span><${ShotPick} value=${e.shot} ed=${ed} onChange=${(v) => set("shot", v)} />`;
     case "timer_left": return html`<span class="bk-w" ...${tip(TIP.timerLeft)}>ms left on</span><${TimerPick} value=${e.timer} ed=${ed} onChange=${(v) => set("timer", v)} />`;
     case "menu_pick": return html`<span class="bk-w" ...${tip(TIP.menuPick)}>the item picked from</span><${MenuPick} value=${e.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
-    case "video_result": return html`<${Pick} value=${e.what || "phases_won"} options=${VIDEO_WHAT} width=${150} onChange=${(v) => set("what", v)} />
+    case "video_result": if (isJjp(ed.ch)) return html`<span class="bk-w" ...${tip(JTIP.videoResult)}>its video mode:</span><${Pick} value=${e.what || "won"} options=${JJP_VIDEO_WHAT} width=${150} onChange=${(v) => set("what", v)} />`;
+      return html`<${Pick} value=${e.what || "phases_won"} options=${VIDEO_WHAT} width=${150} onChange=${(v) => set("what", v)} />
       ${e.what === "phase_won" ? html`<${Pick} value=${String(e.phase || 1)} options=${Array.from({ length: 8 }, (_, i) => [String(i + 1), String(i + 1)])} width=${54} onChange=${(v) => set("phase", Number(v))} />` : null}
       <span class="bk-w" ...${tip(TIP.videoResult)}>of the last play of</span><${VideoPick} value=${e.video} ed=${ed} onChange=${(v) => set("video", v)} />`;
+    case "setting": return html`<span class="bk-w" ...${tip(JTIP.setting)}>the setting</span><${Pick} value=${e.key} options=${ed.ch.settings || []} missing="(not a row of the mode)" onChange=${(v) => set("key", v)} />`;
+    case "weapon_mult": return html`<span class="bk-w" ...${tip(JTIP.weaponMult)}>the weapon multiplier</span>`;
     case "combo_steps": return html`<span class="bk-w" ...${tip(TIP.comboSteps)}>shots made of</span><${Pick} value=${e.combo} options=${comboNames(ed.prog)} missing="(no combo has that name)" onChange=${(v) => set("combo", v)} />`;
     case "op": return html`<span class="bk-w">(</span><${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
       <${Pick} value=${e.op} options=${OPS} width=${54} onChange=${(v) => set("op", v)} />
@@ -501,6 +582,9 @@ function Cond({ e, path, ed }) {
     case "and": case "or": return html`<${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />
       <span class="bk-w b">${e.k}</span><${Slot} kind="bool" value=${e.b} path=${[...path, "b"]} ed=${ed} />`;
     case "not": return html`<span class="bk-w b">not</span><${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />`;
+    case "played": return html`<span class="bk-w" ...${tip(JTIP.played)}>the player has played</span><${Pick} value=${e.mode} options=${ed.ch.played || []} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "mode"], v)} />`;
+    case "lamp_fitted": return html`<${Pick} value=${e.lamp} options=${ed.ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "lamp"], v)} /><span class="bk-w" ...${tip(JTIP.lampFitted)}>is on this machine</span>`;
+    case "video_playing": return html`<span class="bk-w" ...${tip(JTIP.videoPlaying)}>its video mode is playing</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${COND_WORDS[e.k] || e.k}</span>`;
   }
 }
@@ -831,7 +915,7 @@ const COMBO_ALTS_MAX = 4;
 function ComboSteps({ h, path, ed }) {
   const steps = Array.isArray(h.shots) ? h.shots : [];
   const shots = (ed.ch.shots || []).map((n) => [n, n]);
-  const opts = [["lit", "a lit shot"], ["*", "any shot"], ...shots];
+  const opts = isJjp(ed.ch) ? shots : [["lit", "a lit shot"], ["*", "any shot"], ...shots];   // PAD-2040: JJP steps are switches
   const setSteps = (list) => ed.set([...path, "shots"], list);
   const setStep = (i, v) => setSteps(steps.map((y, j) => (j === i ? v : y)));
   const named = (x) => x !== "lit" && x !== "*";
@@ -846,15 +930,23 @@ function ComboSteps({ h, path, ed }) {
       : html`<${Pick} value=${x} options=${opts} title=${TIP.comboStep} onChange=${(v) => setStep(i, v)} />`}${orButton(x, i)}${steps.length > 2
       ? html`<${X} title="Take this shot out of the combo" onClick=${() => setSteps(steps.filter((_y, j) => j !== i))} />` : null}`)}
     ${steps.length < COMBO_STEPS_MAX ? html`<button type="button" class="bk-x" aria-label="A shot more" ...${tip("A shot more, after the last: an ordered combo")}
-      onClick=${(e) => { e.stopPropagation(); const last = steps[steps.length - 1]; setSteps([...steps, Array.isArray(last) ? last[0] : last || "lit"]); }}>+</button>` : null}`;
+      onClick=${(e) => { e.stopPropagation(); const last = steps[steps.length - 1]; setSteps([...steps, Array.isArray(last) ? last[0] : last || (isJjp(ed.ch) ? (ed.ch.shots || [])[0] || "" : "lit")]); }}>+</button>` : null}`;
 }
 
 export function HatBody({ h, path, ed }) {
   const set = (k, v) => ed.set([...path, k], v);
   const when = html`<${Pick} value=${h.when || "any"} options=${WHEN} onChange=${(v) => set("when", v)} />`;
   if (isJjp(ed.ch)) {
-    if (h.kind === "shot") return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is hit</span>
-      <${Pick} value=${h.when === "idle" ? "idle" : "running"} options=${JJP_WHEN} onChange=${(v) => set("when", v)} />`;
+    const jwhen = html`<${Pick} value=${h.when === "idle" || h.when === "any" ? h.when : "running"} options=${JJP_WHEN} onChange=${(v) => set("when", v)} />`;
+    if (h.kind === "shot") return html`<span class="bk-w b">When</span><${ShotPick} value=${h.shot} ed=${ed} onChange=${(v) => set("shot", v)} /><span class="bk-w b">is hit</span>${jwhen}`;
+    if (h.kind === "switch") return html`<span class="bk-w b" ...${tip(JTIP.switchHat)}>When any switch is hit</span>${jwhen}`;   // PAD-2040
+    if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
+    if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
+    if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
+    if (h.kind === "menu_pick") return html`<span class="bk-w b" ...${tip(JTIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
+    if (h.kind === "combo") return html`<span class="bk-w b" ...${tip(TIP.combo)}>When</span><${ComboSteps} h=${h} path=${path} ed=${ed} />
+      <span class="bk-w b">${(h.shots || []).length > 2 ? "each within" : "within"}</span><${Secs} value=${h.seconds} title="Seconds from one switch to the next (0.5 to 60)" onChange=${(v) => set("seconds", v)} /><span class="bk-w b">s</span>${jwhen}
+      <span class="bk-w" ...${tip(TIP.comboName)}>called</span><${Text} value=${h.name} max=${24} width=${110} placeholder="(no name)" title=${TIP.comboName} onChange=${(v) => set("name", v)} />`;
     if (h.kind === "any_shot") return html`<span class="bk-w b" ...${tip("After the form scored one of its scoring shots (its Settings)")}>When a scoring shot is made</span>`;
     if (h.kind === "played") return html`<span class="bk-w b" ...${tip("In a game, whether this mode runs or not: one of the game's own modes or multiballs (PAD-1512). Start the mode works here.")}>When the game</span>
       <${Pick} value=${h.when === "ended" ? "ended" : "started"} options=${JJP_PLAYED} onChange=${(v) => set("when", v)} />
@@ -932,6 +1024,52 @@ function jjpStmtBody(b, path, ed, set) {
       <span class="bk-w">for</span><${Num} value=${b.ms} width=${48} title="ms (0: the coil's own pulse)" onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
     case "jjp_title": return html`<span class="bk-w">Title the panel</span><${Text} value=${b.text} max=${40} onChange=${(v) => set("text", v)} placeholder="JACKPOT" />
       <span class="bk-w">and</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;
+    // PAD-2040: the rest of the Spike 2 catalogue, as a JJP game does it
+    case "light_mode": return html`<span class="bk-w" ...${tip(JTIP.lightMode)}>Light the mode at</span><${ShotPick} value=${b.shot} ed=${ed} onChange=${(v) => set("shot", v)} />
+      <span class="bk-w">with</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
+      <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
+      <${Pick} value=${String(b.blink ?? 2)} options=${JJP_BLINK} onChange=${(v) => set("blink", Number(v))} />`;
+    case "unlight_mode": return html`<span class="bk-w" ...${tip(JTIP.unlightMode)}>Put out the mode's light</span>`;
+    case "lights_off": return html`<span class="bk-w" ...${tip(JTIP.lightsOff)}>Hand back every lamp it lit</span>`;
+    case "jjp_lamp_fade": return html`<span class="bk-w" ...${tip(JTIP.lampFade)}>Fade</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
+      <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The colour it ends on. Black fades it out.")} />
+      <span class="bk-w">over</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
+    case "light_show": {
+      const strips = ch.strips || [];
+      const at_ = strips.findIndex((s) => s.lamps === b.lamps && Number(s.first) === Number(b.first) && Number(s.last) === Number(b.last));
+      const opts = strips.map((s, i) => [String(i), s.label || s.lamps]);
+      if (at_ < 0) opts.unshift(["-1", (b.lamps || "no lamps") + " (not on this game)"]);
+      const pick = (v) => { const s = strips[Number(v)]; if (s) ed.edit((d) => { const t = at(d, path); t.lamps = s.lamps; t.first = s.first; t.last = s.last; }); };
+      return html`<span class="bk-w" ...${tip(JTIP.lightShow)}>Run</span><${Pick} value=${String(b.strip ?? 0)} options=${JJP_SHOWS} width=${80} onChange=${(v) => set("strip", Number(v))} />
+        <span class="bk-w">as</span><${Pick} value=${b.fx || "chase"} options=${JJP_FX} width=${140} onChange=${(v) => set("fx", v)} />
+        <span class="bk-w">on</span><${Pick} value=${String(at_)} options=${opts} width=${200} onChange=${pick} />
+        <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />
+        <input type="color" class="bk-color" value=${b.color2 || "#000000"} onInput=${(e) => set("color2", e.target.value)} ...${tip("Its second colour, between (black: dark)")} />
+        <span class="bk-w">every</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms,</span>
+        <${Num} value=${b.size} width=${40} title="How many lamps the chase or wave lights at once" onChange=${(v) => set("size", v)} /><span class="bk-w">lamps wide</span>`;
+    }
+    case "light_show_off": return html`<span class="bk-w" ...${tip(JTIP.lightShowOff)}>Stop</span><${Pick} value=${String(b.strip ?? 0)} options=${JJP_SHOWS} width=${80} onChange=${(v) => set("strip", Number(v))} />`;
+    case "flippers": return html`<span class="bk-w" ...${tip(JTIP.flippers)}>Flippers</span><${Pick} value=${b.to || "off"} options=${FLIPPERS_TO} onChange=${(v) => set("to", v)} />`;
+    case "hold_ball": return html`<span class="bk-w" ...${tip(JTIP.holdBall)}>Every ball:</span><${Pick} value=${b.to === "off" ? "off" : "on"} options=${[["on", "hold"], ["off", "let go"]]} onChange=${(v) => set("to", v)} />`;
+    case "set_hits": return html`<span class="bk-w" ...${tip(JTIP.setHits)}>Set the hits of</span><${ShotPick} value=${b.shot} ed=${ed} onChange=${(v) => set("shot", v)} />
+      <span class="bk-w">to</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} />`;
+    case "score_weapon": return html`<span class="bk-w" ...${tip(JTIP.scoreWeapon)}>Score, times the weapon,</span><${Slot} kind="num" value=${b.points} path=${[...path, "points"]} ed=${ed} />`;
+    case "words": return html`<span class="bk-w" ...${tip(JTIP.words)}>Show</span><${Text} value=${b.text} max=${40} width=${130} onChange=${(v) => set("text", v)} placeholder="(take away)" />
+      <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />
+      <input type="color" class="bk-color" value=${b.color || "#ffffff"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its colour")} />`;
+    case "hud_text": return html`<span class="bk-w" ...${tip(JTIP.hudText)}>Show as its</span><${Pick} value=${b.which || "line"} options=${WHICH} onChange=${(v) => set("which", v)} />
+      <${Text} value=${b.text} max=${40} width=${160} onChange=${(v) => set("text", v)} placeholder="SHOOT THE LIT SHOT" />
+      <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;
+    case "hud_counter": return html`<span class="bk-w" ...${tip(JTIP.hudCounter)}>Set</span><${Pick} value=${b.counter || 1} options=${COUNTERS} onChange=${(v) => set("counter", Number(v))} />
+      <span class="bk-w">to</span><${Text} value=${b.label} max=${24} width=${90} onChange=${(v) => set("label", v)} placeholder="HITS" />
+      <${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} />`;
+    case "panel": return html`<span class="bk-w" ...${tip(JTIP.panel)}>Its panel:</span><${Pick} value=${b.show === "on" ? "on" : "off"} options=${[["off", "hidden"], ["on", "shown"]]} onChange=${(v) => set("show", v)} />`;
+    case "game_sounds": return html`<span class="bk-w" ...${tip(JTIP.gameSounds)}>The game's own sounds:</span><${Pick} value=${b.which === "all" ? "all" : "none"} options=${[["none", "none"], ["all", "all"]]} onChange=${(v) => set("which", v)} />`;
+    case "music_duck": return html`<span class="bk-w" ...${tip(JTIP.musicDuck)}>Callouts keep</span><${Num} value=${b.keep} width=${48} onChange=${(v) => set("keep", v)} /><span class="bk-w">% of the music</span>`;
+    case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${ch.own_sounds || []} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
+    case "music": return html`<span class="bk-w" ...${tip(JTIP.music)}>Play as the music</span><${Pick} value=${b.bed || ""} options=${[["", "its own music"], ...(ch.own_sounds || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("bed", v)} />`;
+    case "clip": return html`<span class="bk-w" ...${tip(JTIP.clip)}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...(ch.own_clips || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
+      <${Pick} value=${b.where || "full"} options=${JJP_CLIP_WHERE} width=${220} onChange=${(v) => set("where", v)} />`;
     default: return null;
   }
 }
@@ -966,6 +1104,11 @@ export function hatLabel(h) {
 function jjpHatLabel(h) {
   if (h.kind === "shot") return h.when === "idle" ? "When a switch is hit (before it runs)" : "When a switch is hit";
   if (h.kind === "any_shot") return "When a scoring shot is made";
+  if (h.kind === "switch") return "When any switch is hit";                        // PAD-2040
+  if (h.kind === "ball_end") return "When the ball ends";
+  if (h.kind === "drain") return "When a ball drains";
+  if (h.kind === "combo") return "When a switch follows a switch (a combo)";
+  if (h.kind === "video_done") return "When its video mode is over";
   return hatLabel(h);
 }
 
@@ -983,6 +1126,9 @@ export function stmtLabel(b) {
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
     video_play: "Play a video mode",
     jjp_sound: "Play a game sound", jjp_lamp: "Light a lamp", jjp_lamp_off: "Hand back a lamp", jjp_coil: "Fire a coil", jjp_title: "Title the panel",
+    jjp_lamp_fade: "Fade a lamp", light_show: "Run a light show", light_show_off: "Stop a light show", hold_ball: b.to === "off" ? "Let the balls go" : "Hold every ball",
+    score_weapon: "Score with the weapon", panel: b.show === "on" ? "Show its panel" : "Hide its panel",
+    game_sounds: b.which === "all" ? "Game sounds back" : "Quiet the game's sounds", music_duck: "Music under callouts",
     if: b.else ? "If … else" : "If" }[b.op] || b.op;
 }
 
@@ -1169,7 +1315,7 @@ export function Variables({ prog, ed }) {
 // its seconds, how the ball waits, its colour
 const MENU_HOLDS = [{ value: "lane", label: "in the shooter lane" }, { value: "scoop", label: "in the scoop" },
   { value: "none", label: "not held" }];
-function Menus({ prog, ed }) {
+export function Menus({ prog, ed }) {
   const ms = prog.menus || [];
   const add = () => ed.edit((d) => {
     let n = 1;
@@ -1178,7 +1324,7 @@ function Menus({ prog, ed }) {
       default: 1, seconds: 10, hold: "lane", color: "#ffb000" }];
   });
   return html`<div class="bk-vars bk-menus">
-    <span class="lbl" ...${tip(TIP.menus)}>Menus</span>
+    <span class="lbl" ...${tip(isJjp(ed.ch) ? JTIP.menus : TIP.menus)}>Menus</span>
     ${ed.ch.info_line === false && ms.length ? html`<span class="bk-w small" ...${tip(TIP.menusOff)}>(not shown on this card's game)</span>` : null}
     ${ms.map((m, i) => html`<div class="bk bk-hud bk-hudset" key=${i}>
       <div class="bk-line">
@@ -1199,14 +1345,15 @@ function Menus({ prog, ed }) {
           onChange=${(v) => ed.set(["menus", i, "default"], parseInt(v, 10) || 1)} />
         <span class="bk-w">for</span><${Num} value=${m.seconds} width=${48} onChange=${(v) => ed.set(["menus", i, "seconds"], v)} />
         <span class="bk-w">s, the ball</span>
-        <${Pick} value=${m.hold || "lane"} options=${MENU_HOLDS} title=${TIP.menuHold} onChange=${(v) => ed.set(["menus", i, "hold"], v)} />
+        ${isJjp(ed.ch) ? html`<${Pick} value=${m.hold === "none" ? "none" : "lane"} options=${[["lane", "held"], ["none", "not held"]]} title=${JTIP.menuHold} onChange=${(v) => ed.set(["menus", i, "hold"], v)} />`
+          : html`<${Pick} value=${m.hold || "lane"} options=${MENU_HOLDS} title=${TIP.menuHold} onChange=${(v) => ed.set(["menus", i, "hold"], v)} />`}
       </div>
     </div>`)}
     ${ms.length < 2 ? html`<${Button} size="sm" kind="ghost" icon="plus" onClick=${add}>Menu<//>` : null}
   </div>`;
 }
 
-function Timers({ prog, ed }) {
+export function Timers({ prog, ed }) {
   const timers = prog.timers || [];
   const add = () => {
     let n = 1;

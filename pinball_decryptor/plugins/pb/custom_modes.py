@@ -24,20 +24,27 @@ import sys
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
-#: the keys a PB mode runs (mkpbmodes.KEYS_NOT_HERE and Spike 2's rules are refused by the checker, so never shown)
+#: the keys a PB mode runs (Spike 2's rules but `inside` are refused by the checker, so never shown); PAD-2034 added
+#: start_after, inside, the mode's own sounds, music, pictures and videos, its fonts, lamp colour and blink, balls and
+#: coil holds
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
               "complete_points")),
-    ("Starts", ("start_on", "start_score", "start_combo", "combo_seconds", "start_count_reset", "start_once")),
-    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end")),
-    ("Lamps", ("lamps",)),
-    ("Screen", ("panel", "title_color", "value_color", "timer_color", "panel_color")),
-    ("Coils", ("coil_start", "coil_shot", "coil_complete")),
+    ("Starts", ("start_on", "start_after", "inside", "start_score", "start_combo", "combo_seconds",
+                "start_count_reset", "start_once")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end", "sound_channel", "music")),
+    ("Picture and video", ("picture", "picture_at", "video", "video_at", "video_loop")),
+    ("Lamps", ("lamps", "lamp_color", "lamp_blink")),
+    ("Screen", ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
+                "panel_color")),
+    ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
+    ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
 )
-TITLE_FORM = ("panel", "title_color", "value_color", "timer_color", "panel_color")
-#: what an empty key means on a PB game (pbmodes.h)
+TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
+              "panel_color", "lamp_color", "lamp_blink", "coil_holds")
+#: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
-                panel_color="000000c0")
+                panel_color="000000c0", lamp_color="")
 LABELS = SM.LABELS
 LIBRARY = r"D:\Pinball\images\Pinball Brothers"
 #: the update Build writes on an Alien, ABBA or Queen (the machine installs any pb*.upd on its stick)
@@ -313,6 +320,8 @@ def names_for(port, kind, folder=None):
         return [ms().token(n) for n in port.get("coils") or ()]
     if kind == "events":
         return list(port.get("start_events") or ())
+    if kind in ("font", "coil_hold", "after", "sound_or_file", "sound_file", "picture_file", "video_file"):
+        return SM.names_for(port, kind, folder)       # PAD-2034: the port's fonts, hold coils, game modes; media files
     return []
 
 

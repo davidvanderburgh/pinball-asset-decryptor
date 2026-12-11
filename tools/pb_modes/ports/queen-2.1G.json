@@ -9,20 +9,32 @@
  "update_name": "pbq0210G.upd",
  "prog_size": 9074128,
  "prog_fnv": "d89a28496cba6c29",
- "text_id": "4782761 c7565e2dba6daf52",
  "bps": 5,
+ "text_id": "4782761 c7565e2dba6daf52",
  "addr": {
+  "ball_save_mode": "4b1de0",
+  "ball_set": "418b06",
   "ball_up": "8b3aac",
   "in_bonus": "8b1625",
   "in_game": "8b1626",
   "in_tilt": "8b1624",
+  "lamp_colors": "8b9f00",
   "lamp_modes": "8b9880",
   "lamp_set": "412ade",
+  "leff_colors": "8ba580",
+  "leff_modes": "8b9220",
+  "live_balls": "8bb091",
+  "music_off": "43e1de",
+  "music_on": "43e1fd",
   "player_up": "8b3aad",
+  "save_add": "4154db",
   "score": "407118",
   "scores": "8b13d0",
   "sol": "41363d",
+  "sol_general": "40a51e",
+  "sol_stop": "40a6bd",
   "sound": "43e332",
+  "tm_running": "404490",
   "valid_playfield": "8b3aae"
  },
  "points_scale": 1,
@@ -882,7 +894,17 @@
   "BACKPANEL_MAGNET": 27,
   "WEMBLEY_LOCK_DIVERTOR": 28
  },
- "coil_holds": [],
+ "coil_holds": [
+  "RIGHT_ORBIT_POST",
+  "RIGHT_VUK_DIVERTOR",
+  "KICKBACK_POST",
+  "LEFT_RAMP_DIVERTOR",
+  "BEACON_TOPPER",
+  "SHAKER_MOTOR",
+  "LEFT_ORBIT_POST",
+  "BACKPANEL_MAGNET",
+  "WEMBLEY_LOCK_DIVERTOR"
+ ],
  "sounds": [
   "A_Kind_Of_Magic_10",
   "A_Kind_Of_Magic_10_2",
@@ -2463,33 +2485,92 @@
   "FF_6_SongCompletionBonus_5th": 801,
   "VO_OOM_Live_Forever": 802
  },
- "fonts": [],
+ "fonts": [
+  "AvenirBlack.ttf",
+  "AvenirBlackOblique.ttf",
+  "BorisBlackBloxx.ttf",
+  "Cinzel-Bold.ttf",
+  "UbuntuMono-B.ttf",
+  "bonus.ttf"
+ ],
  "start_events": [
   "ball_start",
   "first_ball",
   "valid_playfield"
  ],
- "game_modes": [],
- "keys_not_here": [
-  "font_title",
-  "font_value",
-  "font_timer",
-  "start_after",
-  "lamp_color",
-  "lamp_blink",
-  "multiball",
-  "multiball_on",
-  "add_ball",
-  "ball_save",
-  "coil_hold",
-  "coil_hold_on",
-  "sound_channel",
-  "music",
-  "picture",
-  "picture_at",
-  "video",
-  "video_at",
-  "video_loop",
-  "inside"
- ]
+ "game_modes": [
+  "championmb",
+  "combo",
+  "encore",
+  "frenzy",
+  "hunter",
+  "redmb",
+  "roadie",
+  "skill_shot",
+  "stage_set",
+  "super_pops",
+  "super_skill_shot",
+  "super_spinner",
+  "wembley",
+  "wembley_timed_super_jackpot"
+ ],
+ "game_mode_addr": {
+  "championmb": [
+   "mb",
+   "460d60"
+  ],
+  "combo": [
+   "timed",
+   "458b20"
+  ],
+  "encore": [
+   "mb",
+   "460880"
+  ],
+  "frenzy": [
+   "timed",
+   "4596a0"
+  ],
+  "hunter": [
+   "mb",
+   "460c20"
+  ],
+  "redmb": [
+   "mb",
+   "460be0"
+  ],
+  "roadie": [
+   "mb",
+   "460920"
+  ],
+  "skill_shot": [
+   "timed",
+   "4904e0"
+  ],
+  "stage_set": [
+   "mb",
+   "460c60"
+  ],
+  "super_pops": [
+   "timed",
+   "48fce0"
+  ],
+  "super_skill_shot": [
+   "timed",
+   "490440"
+  ],
+  "super_spinner": [
+   "timed",
+   "459440"
+  ],
+  "wembley": [
+   "mb",
+   "4609c0"
+  ],
+  "wembley_timed_super_jackpot": [
+   "timed",
+   "460a00"
+  ]
+ },
+ "keys_not_here": []
 }

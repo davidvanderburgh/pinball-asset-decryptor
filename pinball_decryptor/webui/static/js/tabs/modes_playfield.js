@@ -34,11 +34,13 @@ const TIP = {
 
 // The picture and its inserts, read once per mode while the page is open (the Playfield tab reads it again)
 const fieldCache = new Map();
-export function loadPlayfield(slug, fresh = false) {
-  if (fresh || !fieldCache.has(slug)) {
-    fieldCache.set(slug, Promise.resolve(call("modes.blocks_playfield")).then((r) => r || {}, () => ({})));
+// PAD-2036: rpc, the call that reads it (a Pinball Brothers game's: its lamps' places, no picture)
+export function loadPlayfield(slug, fresh = false, rpc = "modes.blocks_playfield") {
+  const key = rpc + "|" + slug;
+  if (fresh || !fieldCache.has(key)) {
+    fieldCache.set(key, Promise.resolve(call(rpc)).then((r) => r || {}, () => ({})));
   }
-  return fieldCache.get(slug);
+  return fieldCache.get(key);
 }
 function usePlayfield(slug, fresh) {
   const [pf, setPf] = useState(null);

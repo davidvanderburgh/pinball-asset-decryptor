@@ -763,9 +763,10 @@ function StmtBody({ b, path, ed }) {
         missing="(not on this game)" onChange=${(v) => set("what", v)} />`;
     case "game_show": {
       // PAD-418: by the port's name, grouped by its kind for it
-      const groups = { flashy: "Flashy (a start)", subdued: "Subdued (an end)", accent: "Accent (a moment)" };
+      // PAD-2036: a Pinball Brothers game's shows have no kind or length: one group, by name
+      const groups = { flashy: "Flashy (a start)", subdued: "Subdued (an end)", accent: "Accent (a moment)", game: "The game's light shows" };
       const opts = Object.keys(groups).flatMap((k) => (ed.ch.game_shows || []).filter((x) => x.kind === k)
-        .map((x) => ({ value: x.name, label: `${x.name} (${x.secs} s)`, group: groups[k] })))
+        .map((x) => ({ value: x.name, label: x.secs ? `${x.name} (${x.secs} s)` : x.name, group: groups[k] })))
         // PAD-1476: and the shows the game's own modes start, by the game's number, under the mode
         .concat((ed.ch.mode_shows || []).map((x) => ({ value: x.value, label: `${x.label}${x.checked === false ? " (not checked on this game)" : ""}`, group: `From ${x.group}` })));
       return html`<span class="bk-w" ...${tip(TIP.gameShow)}>Play the game's light show</span><${GameShowPick} value=${b.name}

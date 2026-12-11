@@ -81,7 +81,7 @@ def test_on_writes_the_one_file_and_off_puts_the_card_back(card, tmp_path):
     shutil.copyfile(card, out)
     before, tail = sha(card), out.read_bytes()[(1 << 20) + (24 << 20):]
     assert W.inspect_image(str(card)) == {'supported': True, 'reason': '', 'enabled': False, 'band5': False,
-                                          'band5_supported': True, 'band5_reason': '', 'stern_module': True,
+                                          'band5_supported': True, 'band5_reason': '', 'stern_module': True, 'band5_current': False,
                                           'partition': (2, 0x83, 1 << 20, 24 << 20)}
     said = []
     note = W.apply_to_build(str(card), str(out), {'enabled': True}, log=lambda t, k: said.append(t))
@@ -226,6 +226,10 @@ def test_5ghz_puts_the_newer_driver_and_helper_on_and_off_puts_sterns_back(card,
     assert helper['mode'] == 0o100755 and init['mode'] == 0o100755 and not helper['uid'] and not init['gid']
     assert helper['data'].startswith(b'#!/bin/sh\n') and b'\r' not in helper['data'] and b'\r' not in init['data']
     assert b'wpa_cli -i $IF roam' in helper['data'] and b'pad-wifi-band' in init['data']
+    for dest, src in W.RTL_FILES:                                      # PAD-2055: the AC600 / AX900 drivers
+        got = node(out, dest)
+        assert got['mode'] == (0o100755 if dest.endswith('switch') else 0o100644) and not got['uid']
+        assert hashlib.sha256(got['data']).hexdigest() == W.RTL.FILES[src][2]
     with open(out, 'rb') as f:
         r = Ext4Reader(f, 1 << 20, 24 << 20)
         assert r.read_symlink(W.ssh_card._node(r, W.LINK)) == W.LINK_TARGET
@@ -238,12 +242,23 @@ def test_5ghz_puts_the_newer_driver_and_helper_on_and_off_puts_sterns_back(card,
     W.apply_to_build(str(card), str(out), {'enabled': True, 'band5': False})
     assert node(out, W.MODULE)['data'] == STERN_KO
     assert node(out, W.HELPER) is None and node(out, W.INIT) is None and node(out, W.LINK) is None
+    assert all(node(out, d) is None for d in W.BAND_PATHS) and node(out, W.RTL_DIR) is None
     info = W.inspect_image(str(out))
     assert info['enabled'] and not info['band5'] and info['stern_module']
     # both on, then everything off in one go
     W.apply_to_build(str(card), str(out), both)
     assert W.apply_to_build(str(card), str(out), {'enabled': False, 'band5': False}) == "Wi-Fi start-up: as Stern ships it."
     assert node(out, W.MODULE)['data'] == STERN_KO and node(out, W.OVERRIDE) is None and node(out, W.LINK) is None
+    assert node(out, W.RTL_DIR) is None
+    # PAD-2055: a card given 5 GHz before the AC600 / AX900 drivers came with it reads as on, and is written again
+    W.apply_to_build(str(card), str(out), both)
+    W.ssh_card.rewrite_partition(str(out), *W.inspect_image(str(out))['partition'][2:], lambda part, work: (
+        W._command(W.create_executor(), 'debugfs', '-w', '-R', 'rm ' + W.RTL_FILES[1][0],
+                   W.create_executor().to_exec_path(str(part)))), None, what='Wi-Fi')
+    info = W.inspect_image(str(out))
+    assert info['band5'] and not info['band5_current']
+    W.apply_to_build(str(card), str(out), both)
+    assert W.inspect_image(str(out))['band5_current'] and node(out, W.RTL_FILES[1][0]) is not None
     # band5 without the start-up choice is not a state: it reads as off
     assert W._wanted({'enabled': False, 'band5': True}) == (False, False)
 
@@ -308,7 +323,15 @@ def test_the_bundled_driver_is_the_one_committed_and_the_scripts_parse():
     assert data[:4] == b'\x7fELF' and W.VERMAGIC in data and b'version=' + W.NEW_VERSION.encode() in data
     assert b'usb:v0BDApB812' in data                             # the AC1200 adapter
     payload = W.band_payload()
-    assert set(payload) == {W.MODULE, W.HELPER, W.INIT}
+    assert set(payload) == {W.MODULE, W.HELPER, W.INIT} | {d for d, _s in W.RTL_FILES}
+    # PAD-2055: the AC600 and AX900 drivers are the Bluetooth plugin's own, checked by the same hashes
+    from pinball_decryptor.core import bluetooth_rtl as RTL
+    rtl = RTL.files()
+    for dest, src in W.RTL_FILES:
+        assert payload[dest] == rtl[src]
+    init = payload[W.INIT][0]
+    assert b'insmod $D/8851bu.ko' in init and b'insmod $D/8821cu.ko' in init and b'D=' + W.RTL_DIR.encode() in init
+    assert init.index(b'8851bu.ko') < init.index(b'"$HELPER" >/dev/null')
     for old, new in W.MENU_TEXT:
         assert len(new) < len(old) and '2.4' in old and 'GHz' not in new and old.replace('2.4GHz ', '') == new
     readme = (W.RESOURCES / 'README.md').read_text(encoding='utf-8')

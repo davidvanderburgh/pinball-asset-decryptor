@@ -245,7 +245,7 @@ def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
     files that differ from what the machine has.  Raises ExtrasError for a machine that cannot take it."""
     puts, links, removes = {}, {}, []
     rc, out = _sh(machine, 'uname -r; for f in %s; do [ -e "$f" ] || [ -L "$f" ] && echo "have $f"; done'
-                  % ' '.join(_q(p) for p in (wifi_card.OVERRIDE, wifi_card.HELPER, wifi_card.INIT, wifi_card.LINK,
+                  % ' '.join(_q(p) for p in (wifi_card.OVERRIDE, wifi_card.LINK) + wifi_card.BAND_PATHS + (
                                               wifi_card.HOOK, remote_buttons.SO, remote_buttons.MONITOR,
                                               remote_buttons.MODE_SO, remote_buttons.MENU_SO,
                                               remote_buttons.REC_SO) + remote_buttons.rec_owners()), 40)
@@ -273,7 +273,7 @@ def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
                 if not stern_module:
                     raise ExtrasError(wifi_card.NO_STERN_DRIVER)
                 puts[wifi_card.MODULE] = (stern_module, 0o644)
-            removes += [p for p in (wifi_card.LINK, wifi_card.HELPER, wifi_card.INIT) if p in have]
+            removes += [p for p in (wifi_card.LINK,) + wifi_card.BAND_PATHS if p in have]
     if buttons is not None:
         on = bool(buttons.get('enabled'))
         script = _read(machine, remote_buttons.MONITOR)
@@ -342,6 +342,8 @@ def to_machine(machine, *, wifi=None, buttons=None, stern_module=None, log=None,
         steps += ['rm -f %s' % _q(p) for p in removes]
         if wifi is not None and not wifi.get('enabled'):
             steps.append('rmdir %s 2>/dev/null; true' % _q(wifi_card.DIR))
+        if wifi is not None and not (wifi.get('enabled') and wifi.get('band5')):
+            steps.append('rmdir %s 2>/dev/null; true' % _q(wifi_card.RTL_DIR))
         rc, out = _sh(machine, ' && '.join(steps) + ' && sync && echo PAD_PUT', 120)
         if 'PAD_PUT' not in out:
             raise ExtrasError('The machine did not take the change: %s' % out.strip()[-200:])

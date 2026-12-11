@@ -12,7 +12,7 @@ does.  The card's own start-up hook, ``/etc/network/if-pre-up.d/wpa-supplicant``
 such file.  This writes that one file with ``nl80211,wext``: nl80211 first, wext still there for an adapter whose
 driver cannot do nl80211.  No script is edited.
 
-**5 GHz** (``band5``, needs the first).  Stern's driver for the AC1200 adapter (RTL8822BU; ``8812bu.ko``, Realtek
+**5 GHz** (``band5``, needs the first; PAD-2055 added the AC600 and AX900 drivers, ``RTL_FILES``).  Stern's driver for the AC1200 adapter (RTL8822BU; ``8812bu.ko``, Realtek
 v5.3.1 of April 2018) associates on 5 GHz and is dropped at once by a current access point (reason 34, frames not
 acknowledged), whatever its parameters.  Realtek's v5.8.7.1 (November 2019) holds the link.  This puts that driver
 at the path Stern's start-up script already loads (``/usr/local/spike/8812bu.ko``), and adds a small helper that,
@@ -30,12 +30,13 @@ came from; resources/wifi/README.md says where the source is and how it was buil
 
 import hashlib
 import os
+import posixpath
 import shutil
 import stat
 import struct
 from pathlib import Path
 
-from . import card_extras, ssh_card
+from . import bluetooth_rtl as RTL, card_extras, ssh_card
 from .card_extras import ExtrasError
 from .executor import create_executor
 from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
@@ -68,7 +69,17 @@ LINK = '/etc/rc5.d/S31padwifi'
 LINK_TARGET = '../init.d/padwifi'
 #: (card path, bundled file, mode) for the 5 GHz choice's own files, besides the driver
 BAND_FILES = ((HELPER, 'pad-wifi-band', 0o755), (INIT, 'padwifi', 0o755))
-BAND_DIRS = ('/usr', '/usr/local', '/usr/local/bin', '/usr/local/spike', '/etc', '/etc/init.d', '/etc/rc5.d')
+#: PAD-2055: the AC600 (RTL8821CU) and AX900 (RTL8851BU, TP-Link Archer TX10UB Nano) sticks' Wi-Fi drivers, which
+#: before came only with the Bluetooth headphones plugin (bluetooth_rtl.py).  The 5 GHz choice puts its own copies
+#: here, with the switch for a stick that arrives as its driver disc; padwifi's start loads them unless the
+#: plugin's S30padbt already has, so these sticks reach 5 GHz without the plugin.
+RTL_DIR = '/usr/local/padwifi'
+RTL_FILES = ((RTL_DIR + '/8821cu.ko', RTL.WIFI_MODULE), (RTL_DIR + '/8851bu.ko', RTL.WIFI6_MODULE),
+             (RTL_DIR + '/pad-usb-switch', RTL.SWITCH))
+#: every file the 5 GHz choice adds (the driver it replaces, MODULE, aside)
+BAND_PATHS = tuple(d for d, _n, _m in BAND_FILES) + tuple(d for d, _s in RTL_FILES)
+BAND_DIRS = ('/usr', '/usr/local', '/usr/local/bin', '/usr/local/spike', RTL_DIR, '/etc', '/etc/init.d',
+             '/etc/rc5.d')
 
 #: David (PAD-1467): "be more technically specific about the settings we are changing so that users can have
 #: confidence in what this option does".  The Network tab shows these rows as they are: (what, value, in code type)
@@ -90,11 +101,14 @@ BAND_DETAILS = (
     ('Driver as shipped', 'Realtek rtl88x2bu ' + OLD_VERSION + ' (April 2018)', True),
     ('Driver with this option', 'Realtek rtl88x2bu ' + NEW_VERSION + ' (November 2019), unmodified GPL source, '
      'built for kernel ' + KERNEL, True),
-    ('Files added', HELPER + ', ' + INIT + ', ' + LINK, True),
+    ('Files added', HELPER + ', ' + INIT + ', ' + LINK + ', ' + ', '.join(d for d, _s in RTL_FILES), True),
     ('What the added files do', 'A short shell script, started with the machine. Once the machine has joined '
      'your network on 2.4 GHz, it asks wpa_supplicant to move to the same network\'s 5 GHz access point '
      '(wpa_cli roam) when one is in reach. If the move fails the machine stays on 2.4 GHz, and after three '
      'failed moves the script stops asking until the next start.', False),
+    ('Drivers for other adapters', 'Realtek\'s drivers for AC600 adapters (RTL8821CU, 8821cu.ko) and AX900 '
+     'Wi-Fi 6 adapters (RTL8851BU, 8851bu.ko, such as TP-Link\'s Archer TX10UB Nano), which the machine does not '
+     'have. They load at start-up, so these adapters can join on 5 GHz too.', False),
     ('Menu wording', 'The game\'s network menus stop saying "2.4GHz" (for one, "Find 2.4GHz WiFi Network" '
      'becomes "Find WiFi Network"). The words are changed in the game program; nothing else in it is.', False),
     ('Not changed', "Stern's start-up script, the other adapters' drivers (8192eu.ko, 8188eu.ko), "
@@ -134,12 +148,13 @@ ADAPTERS = (
      '867 Mbit/s on 5 GHz, 300 Mbit/s on 2.4 GHz',
      'Both boxes: joins at the first try, then moves to 5 GHz. This is the adapter the figures above were '
      'measured with.'),
-    ('AC600 Wi-Fi + Bluetooth adapters: Realtek RTL8821CU (driver 8821cu.ko, put on with the Bluetooth headphones '
-     'plugin)', '2.4 GHz and 5 GHz', '433 Mbit/s on 5 GHz, 150 Mbit/s on 2.4 GHz',
-     'First box: start-up through nl80211. Second box: the helper moves it to 5 GHz (the newer AC1200 driver it '
-     'also adds is not this adapter\'s). Its Bluetooth half works too.'),
-    ('AX900 Wi-Fi 6 + Bluetooth adapters: Realtek RTL8851BU (driver 8851bu.ko, put on with the Bluetooth '
-     'headphones plugin)', '2.4 GHz and 5 GHz', '600 Mbit/s on 5 GHz, 286 Mbit/s on 2.4 GHz',
+    ('AC600 Wi-Fi + Bluetooth adapters: Realtek RTL8821CU (driver 8821cu.ko, put on by the second box or the '
+     'Bluetooth headphones plugin)', '2.4 GHz and 5 GHz', '433 Mbit/s on 5 GHz, 150 Mbit/s on 2.4 GHz',
+     'First box: start-up through nl80211. Second box: adds the driver, then the machine moves to 5 GHz. Its '
+     'Bluetooth half needs the Bluetooth headphones plugin.'),
+    ('AX900 Wi-Fi 6 + Bluetooth adapters, such as TP-Link\'s Archer TX10UB Nano: Realtek RTL8851BU (driver '
+     '8851bu.ko, put on by the second box or the Bluetooth headphones plugin)', '2.4 GHz and 5 GHz',
+     '600 Mbit/s on 5 GHz, 286 Mbit/s on 2.4 GHz',
      'The same as the row above.'),
 )
 #: PAD-1685 (a user asked for one stick doing both).  The Bluetooth plugin's own Spike 2 btusb.ko cannot start a
@@ -152,7 +167,7 @@ COMBO_NOTE = ('A stick that is Wi-Fi and Bluetooth in one does both on a Spike 2
 ADAPTER_NOTE = ('These are the kinds of USB Wi-Fi adapter a Spike 2 machine has drivers for. An adapter with a '
                 '2.4 GHz-only chip cannot join 5 GHz whatever is on the card; for 5 GHz the machine needs an AC1200 '
                 '(RTL8822BU), AC600 (RTL8821CU) or AX900 (RTL8851BU) adapter. The first two rows were not tried on a machine. '
-                + COMBO_NOTE)
+                + COMBO_NOTE + ' For Wi-Fi alone, the 5 GHz box adds the same AC600 and AX900 drivers.')
 #: the game program's own network-menu wording, and what it becomes with the 5 GHz choice on (each shorter, so it is
 #: written in place; plugins/stern/engine.py adds these to a build's program text)
 MENU_TEXT = (
@@ -220,6 +235,12 @@ def band_payload():
     out = {MODULE: (new_module_bytes(), 0o644)}
     for dest, name, mode in BAND_FILES:
         out[dest] = ((RESOURCES / name).read_bytes().replace(b'\r\n', b'\n'), mode)
+    try:
+        rtl = RTL.files()
+    except RTL.MissingFile as e:
+        raise ExtrasError(str(e)) from None
+    for dest, src in RTL_FILES:
+        out[dest] = rtl[src]
     return out
 
 
@@ -274,6 +295,9 @@ def inspect_root(reader):
     info['band5'] = bool(_is_ours(module) and link is not None and stat.S_IFMT(link['mode']) == stat.S_IFLNK
                          and reader.read_symlink(link) == LINK_TARGET
                          and all(ssh_card._node(reader, dest) is not None for dest, _n, _m in BAND_FILES))
+    # PAD-2055: a card given the 5 GHz choice before the AC600 / AX900 drivers came with it still reads as on, but
+    # is written again so it gets them
+    info['band5_current'] = bool(info['band5'] and all(ssh_card._node(reader, d) is not None for d, _s in RTL_FILES))
     return info
 
 
@@ -366,7 +390,7 @@ def _command(ex, program, *args):
 def _band_left(reader):
     """True when any of the 5 GHz choice's own files is on the filesystem behind *reader*."""
     return (ssh_card._node(reader, LINK) is not None
-            or any(ssh_card._node(reader, dest) is not None for dest, _n, _m in BAND_FILES))
+            or any(ssh_card._node(reader, dest) is not None for dest in BAND_PATHS + (RTL_DIR,)))
 
 
 def _verify(reader, on, band, payload, stern):
@@ -462,9 +486,16 @@ def prepare_rootfs(part, work, config, stern_module=None, cancel=None):
                     raise ExtrasError(NO_STERN_DRIVER)
                 put(r, MODULE, stage('stern.ko', stern_module), 0o644)
                 stern = stern_module
-            for dest in (LINK,) + tuple(d for d, _n, _m in BAND_FILES):
+            for dest in (LINK,) + BAND_PATHS:
                 if ssh_card._node(r, dest) is not None:
                     commands.append('rm %s' % dest)
+            rtl_dir = ssh_card._node(r, RTL_DIR)
+            if rtl_dir is not None:
+                if stat.S_IFMT(rtl_dir['mode']) != stat.S_IFDIR:
+                    raise ExtrasError('A Wi-Fi destination folder on the card is a link or special file.')
+                rest = {name for name, _, _ in r._iter_dir(rtl_dir)} - {'.', '..'}
+                if rest <= {posixpath.basename(d) for d, _s in RTL_FILES}:
+                    commands.append('rmdir %s' % RTL_DIR)       # the folder was ours
     script = work / 'debugfs.commands'
     script.write_text('\n'.join(commands) + '\n')
     if commands:
@@ -477,8 +508,8 @@ def prepare_rootfs(part, work, config, stern_module=None, cancel=None):
 def note(on, band):
     """The build summary's line for a Wi-Fi state."""
     if band:
-        return ('Wi-Fi: joins with the nl80211 driver interface; adapter driver rtl88x2bu %s, moves to 5 GHz '
-                'when in reach.' % NEW_VERSION)
+        return ('Wi-Fi: joins with the nl80211 driver interface; adapter driver rtl88x2bu %s, plus the AC600 and '
+                'AX900 adapter drivers; moves to 5 GHz when in reach.' % NEW_VERSION)
     return ('Wi-Fi start-up: the machine joins with the nl80211 driver.' if on
             else 'Wi-Fi start-up: as Stern ships it.')
 
@@ -504,7 +535,8 @@ def apply_to_build(original, output, config, log=None, cancel=None):
     if band and not dest['band5_supported']:
         raise ExtrasError(dest['band5_reason'])
     text = note(on, band)
-    if dest['enabled'] == on and dest['band5'] == band and (band or dest['stern_module']):
+    if (dest['enabled'] == on and dest['band5'] == band and (dest.get('band5_current') if band
+                                                             else dest['stern_module'])):
         if log and on:
             log(text, 'info')
         return text if on else ''

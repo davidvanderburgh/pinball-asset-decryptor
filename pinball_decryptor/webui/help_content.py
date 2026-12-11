@@ -1709,19 +1709,26 @@ HELP_CONTENT = {
             "seconds after `wpa_supplicant` started, on three starts of three.",
         ]),
         ("5 GHz", [
-            "**Also use the newer adapter driver** is for a machine with an AC1200 USB Wi-Fi adapter "
-            "(Realtek RTL8822BU). The driver the machine ships for it, a 2018 build, joins a current router's "
-            "5 GHz signal and is dropped the same moment, so the machine only ever works on 2.4 GHz. A 2019 build "
-            "of the same Realtek driver holds a 5 GHz connection.",
+            "**Also use the newer adapter drivers** lets a machine with an AC1200, AC600 or AX900 USB Wi-Fi "
+            "adapter join your network on 5 GHz.",
+            "- **AC1200** (Realtek RTL8822BU): the driver the machine ships for it, a 2018 build, joins a current "
+            "router's 5 GHz signal and is dropped the same moment, so the machine only ever works on 2.4 GHz. A "
+            "2019 build of the same Realtek driver holds a 5 GHz connection.\n"
+            "- **AC600** (Realtek RTL8821CU) and **AX900** Wi-Fi 6 (Realtek RTL8851BU, such as TP-Link's Archer "
+            "TX10UB Nano): the machine has no driver for these at all. This adds Realtek's drivers for them. "
+            "They come with the Bluetooth headphones plugin too, so with the plugin on you get them either way.",
             "Exactly what goes on the card:\n\n"
             "| | |\n"
             "|---|---|\n"
             "| File replaced | `/usr/local/spike/8812bu.ko`: Realtek rtl88x2bu v5.3.1 (April 2018) becomes "
             "v5.8.7.1 (November 2019), built from Realtek's unmodified open-source code for the card's own kernel |\n"
             "| Files added | `/usr/local/bin/pad-wifi-band`, `/etc/init.d/padwifi` and its start-up link "
-            "`/etc/rc5.d/S31padwifi` |\n"
-            "| What they do | once the machine has joined on 2.4 GHz, a short script asks `wpa_supplicant` to move "
-            "to the same network's 5 GHz access point (`wpa_cli roam`) when one is in reach |\n"
+            "`/etc/rc5.d/S31padwifi`; in `/usr/local/padwifi`, `8821cu.ko` and `8851bu.ko` (the AC600 and AX900 "
+            "drivers) and `pad-usb-switch` |\n"
+            "| What they do | at start-up the AC600 and AX900 drivers are loaded, and a stick that arrives as its "
+            "driver disc is switched to the stick. Once the machine has joined on 2.4 GHz, a short script asks "
+            "`wpa_supplicant` to move to the same network's 5 GHz access point (`wpa_cli roam`) when one is in "
+            "reach |\n"
             "| Menu wording | the game's network menus stop saying \"2.4GHz\" |\n\n"
             "- It needs **Use the reliable Wi-Fi start-up**, and goes off with it.\n"
             "- Nothing is forced. If the move to 5 GHz fails, the machine stays on 2.4 GHz; after three failed "
@@ -1730,7 +1737,8 @@ HELP_CONTENT = {
             "and keeps its own driver.\n"
             "- Unticking it and writing the card puts Stern's driver back, from the original card image, and "
             "takes the added files off.\n"
-            "- A machine with a different Wi-Fi adapter is not affected: its adapter uses another driver.",
+            "- A machine with a 2.4 GHz-only adapter (N150 or N300) stays on 2.4 GHz: its chip has no 5 GHz "
+            "radio.",
             "Measured on a Godzilla LE with an eero router: the shipped driver was dropped on 12 tries of 12 to "
             "join 5 GHz; the newer one joined and held, 80 MHz wide. The driver's source and how it was built are "
             "in the app's `resources/wifi` folder.",

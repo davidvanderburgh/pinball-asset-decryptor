@@ -397,8 +397,8 @@ function WifiStartup({ n }) {
       ${now ? html`<tr><th scope="row">The card you picked has</th><td class="mono">${now}</td></tr>` : null}
     </tbody></table>`;
   return html`<${Card} cls="net-opt" title="Wi-Fi">
-    <p class="net-does">Makes the machine join your Wi-Fi at the first try, and on 5 GHz if it has an AC1200
-      adapter.</p>
+    <p class="net-does">Makes the machine join your Wi-Fi at the first try, and on 5 GHz if it has an AC1200,
+      AC600 or AX900 adapter.</p>
     ${!n.wifi_supported ? html`<${Note}>${n.wifi_reason}<//>` : null}
     ${n.wifi_hint ? html`<span class="small muted">${n.wifi_hint}</span>` : null}
     <div class="net-pick">
@@ -411,11 +411,11 @@ function WifiStartup({ n }) {
     <div class="net-pick">
       ${n.wifi_supported && !n.wifi_band5_supported && n.wifi_band5_reason
         ? html`<${Note}>${n.wifi_band5_reason}<//>` : null}
-      <${Check} label="Also use the newer adapter driver, so the machine can join on 5 GHz" checked=${band}
+      <${Check} label="Also use the newer adapter drivers, so the machine can join on 5 GHz" checked=${band}
         disabled=${bandLocked} wrap
         onChange=${(on) => { setBand(on); call("network.configure_wifi", enabled, n.project, on); }} />
-      <span class="small muted">For AC1200 (RTL8822BU) adapters only. Send to machine runs several times faster.
-        Needs the box above.</span>
+      <span class="small muted">For AC1200, AC600 and AX900 adapters, such as TP-Link's Archer TX10UB Nano. Send to
+        machine runs several times faster. Needs the box above.</span>
     </div>
     ${n.wifi_compare ? html`<div class="lbl">What each option gets you</div>
       <table class="net-fields net-wifi-compare">
@@ -450,8 +450,10 @@ function WifiStartup({ n }) {
       <span class="small muted">The driver the machine ships for its AC1200 adapter (Realtek RTL8822BU, a 2018
         build) is dropped by a current router the moment it joins on 5 GHz. A newer build of the same Realtek
         driver holds it; the machine then moves to your network's 5 GHz signal when it is in reach, and stays on
-        2.4 GHz when it is not. The driver is Realtek's own open-source code, unmodified; its source and how it
-        was built are in the app's <span class="mono">resources/wifi</span> folder.</span>
+        2.4 GHz when it is not. It also adds Realtek's drivers for AC600 and AX900 adapters, which the machine
+        does not have, so those can join on 5 GHz too. The drivers are Realtek's own open-source code; their
+        source and how they were built are in the app's <span class="mono">resources/wifi</span> and${" "}
+        <span class="mono">resources/bluetooth_rtl</span> folders.</span>
       ${details(n.wifi_band_details, n.wifi_band_now)}
     <//>
     <${Ways} n=${n} panel="wifi" />

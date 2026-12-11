@@ -1,0 +1,331 @@
+"""Blocks modes on a Spooky game (PAD-2039): the Jersey Jack blocks program, played by PAD's Spooky runtimes.
+
+The approach is PB's (tools/pb_modes/pbblocks.py, PAD-2035): a mode made of blocks is a ``.mode`` file (its settings:
+start, scoring shots, seconds, sounds, lamps, screen) and beside it ``<the same name>.blocks.json``, the program the
+Modes tab's Blocks editor makes (the format of ``pinball_decryptor/plugins/jjp/block_modes.py``). Nothing is compiled
+on the user's PC: Build writes the program as compact lines into ``pad/modes/<mode>.blk`` beside its ``.mode``, and
+the runtime's interpreter plays them inside the game. The lines are PB's (pbblocks.WORDS, the same words and the same
+order), with two differences, because Spooky's runtimes name things where PB's numbers them:
+
+    bsw <text> ...       the switches the program names, in order: a switch in a line is its place in this list
+    blamp <text> ...     the lamps (LEDs) likewise
+    bcoil <text> ...     the coils
+    bsnd <text> ...      the game's own sounds
+    bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
+    bfile <text>         one per file of the mode's own it plays, beside the .blk in pad/modes
+
+and a lamp's colour is 0xRRGGBB, 8 bits a channel, with its flashes a second (0 steady) where PB has its lamp mode.
+A text is ``'`` and the text, with space, %, ' and \\ percent-encoded (pbblocks.text).
+
+Which blocks a game's palette offers is its runtime's (``ENGINE_HAS``): a runtime is offered blocks once its
+interpreter plays them, and only those it plays.
+"""
+import importlib.util
+import os
+import re
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))     # tools/spooky_emu/modes -> the repo
+SUFFIX = ".blocks.json"
+BLK = ".blk"
+
+_PB = []
+
+
+def pb():
+    """PB's blocks module (its compiler, checks and line words), loaded once by its path."""
+    if not _PB:
+        p = os.path.join(REPO, "tools", "pb_modes", "pbblocks.py")
+        spec = importlib.util.spec_from_file_location("pad_pbblocks_for_spooky", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PB.append(mod)
+    return _PB[0]
+
+
+def jb():
+    return pb().jb()
+
+
+#: what each runtime's interpreter plays. P-ROC: padblocks_proc.py (PAD-2039).
+_PROC = {
+    "hats": ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
+             "drain", "timer_done", "combo"),
+    "ops": ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
+            "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
+            "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
+            "lights_off", "light_show", "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music",
+            "hud_progress"),
+    "values": ("num", "var", "hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "combo_chain",
+               "combo_steps", "op"),
+    "conds": ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played"),
+}
+ENGINE_HAS = {"proc": _PROC}
+#: the runtimes that play blocks at all (New mode offers Blocks there)
+ENGINES = tuple(ENGINE_HAS)
+#: the interpreters' limits (each runtime keeps the same)
+VARS_MAX, SCRIPTS_MAX, FILES_MAX, NAMES_MAX, CODE_MAX = 32, 64, 16, 128, 16384
+
+
+def _engine(port):
+    return str((port or {}).get("engine") or "unity")
+
+
+def plays_blocks(port):
+    """The game's runtime plays modes made of blocks."""
+    return _engine(port) in ENGINE_HAS
+
+
+def catalogue(port):
+    """{hats, ops, values, conds}: the blocks this game's palette offers (its runtime plays them, the game has what
+    they need)."""
+    has = ENGINE_HAS.get(_engine(port))
+    if not has:
+        return {"hats": [], "ops": [], "values": [], "conds": []}
+    out = {k: list(v) for k, v in has.items()}
+    port = port or {}
+    if not port.get("game_modes"):
+        out["hats"] = [h for h in out["hats"] if h != "played"]
+        out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+    if not port.get("coils") and not port.get("coil_holds"):
+        out["ops"] = [o for o in out["ops"] if o != "jjp_coil"]
+    if not port.get("lamps"):
+        out["ops"] = [o for o in out["ops"] if o not in ("jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off",
+                                                        "light_show", "light_show_off", "light_mode",
+                                                        "unlight_mode")]
+        out["conds"] = [c for c in out["conds"] if c != "lit"]
+    return out
+
+
+# ============================================================================ names -> places in the name tables
+def _key(name):
+    return "_".join(str(name or "").split()).lower()
+
+
+class _Names(object):
+    """The port's names, each kind a table filled in the order the program uses them (a line holds the place)."""
+
+    def __init__(self, port):
+        port = port or {}
+        self.port = port
+        self.known = {
+            "sw": {_key(n): n for n in port.get("switches") or ()},
+            "lamp": {_key(n): n for n in port.get("lamps") or ()},
+            "coil": {_key(n): n for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())},
+            "snd": {_key(n): n for n in port.get("sounds") or ()},
+            "gm": {_key(n): n for n in port.get("game_modes") or ()},
+        }
+        self.holds = {_key(c) for c in port.get("coil_holds") or ()}
+        self.used = {k: [] for k in self.known}
+
+    def _at(self, kind, name):
+        n = self.known[kind].get(_key(name))
+        if n is None:
+            return None
+        lst = self.used[kind]
+        if n not in lst:
+            lst.append(n)
+        return lst.index(n)
+
+    def switch(self, n):
+        return self._at("sw", n)
+
+    def lamp_id(self, n):
+        return self._at("lamp", n)
+
+    def coil_id(self, n):
+        return self._at("coil", n)
+
+    def sound(self, n):
+        return self._at("snd", n)
+
+    def game_mode(self, n):
+        i = self._at("gm", str(n or "").strip())
+        return None if i is None else "%d" % i
+
+    def lines(self):
+        t = pb().text
+        word = {"sw": "bsw", "lamp": "blamp", "coil": "bcoil", "snd": "bsnd", "gm": "bgm"}
+        return ["%s %s" % (word[k], " ".join(t(n) for n in self.used[k])) for k in ("sw", "lamp", "coil", "snd", "gm")
+                if self.used[k]]
+
+
+def lamp_rgb(c):
+    """#rrggbb -> 0xRRGGBB (8 bits a channel)."""
+    return jb()._rgb(c)
+
+
+def strip_lamps(b, names):
+    """A light show's lamps: its pattern ("TOUR_%d", first to last) or one lamp's name -> their places."""
+    pat = str(b.get("lamps") or "")
+    J = jb()
+    if "%" not in pat:
+        i = names.lamp_id(pat)
+        return [i] if i is not None else []
+    out = []
+    first, last = J._int(b.get("first"), 0), J._int(b.get("last"), 0)
+    for n in range(first, min(last, first + 200) + 1):
+        try:
+            i = names.lamp_id(pat % n)
+        except (TypeError, ValueError):
+            return []
+        if i is not None and i not in out:
+            out.append(i)
+    return out[:pb().STRIP_LAMPS]
+
+
+def _cfg_class():
+    P = pb()
+
+    class _Cfg(P._Cfg):
+        """PB's compiler with Spooky's names and colours."""
+
+        def __init__(self, prog, port, files):
+            P._Cfg.__init__(self, prog, port, files)
+            self.nm = _Names(port)
+
+        def stmt(self, b):
+            J, nm, op = self.J, self.nm, (b or {}).get("op")
+            if op in ("jjp_lamp", "light_mode", "jjp_lamp_fade"):
+                lamp = nm.lamp_id(b.get("lamp"))
+                if lamp is None:
+                    return ""
+                if op == "jjp_lamp_fade":
+                    return "fade %d %d %d" % (lamp, lamp_rgb(b.get("color")), max(0, J._int(b.get("ms"), 500)))
+                blink = max(0, min(10, J._int(b.get("blink"), 2 if op == "light_mode" else 0)))
+                rgb = lamp_rgb(b.get("color") or ("#ffd000" if op == "light_mode" else ""))
+                if op == "jjp_lamp":
+                    return "lamp %d %d %d" % (lamp, rgb, blink)
+                sw = nm.switch(b.get("shot"))
+                return "light %d %d %d %d" % (sw, lamp, rgb, blink) if sw is not None else ""
+            if op == "light_show":
+                ids = strip_lamps(b, nm)
+                return "show %d %d %d %d %d %d %d%s" % (
+                    max(0, min(P.SHOWS - 1, J._int(b.get("strip"), 0))), J.FX.get(b.get("fx"), 2),
+                    lamp_rgb(b.get("color")), lamp_rgb(b.get("color2") or "#000000"),
+                    max(50, J._int(b.get("ms"), 1000)), max(1, J._int(b.get("size"), 3)), len(ids),
+                    "".join(" %d" % i for i in ids))
+            if op == "jjp_sound":
+                s = nm.sound(b.get("sound"))
+                return "gsnd %d" % s if s is not None else ""
+            return P._Cfg.stmt(self, b)
+
+    return _Cfg
+
+
+def files_used(program):
+    return pb().files_used(program)
+
+
+def starts_itself(program):
+    return pb().starts_itself(program)
+
+
+#: the game's modes that are machinery, not features: always running, or every ball (by class name)
+_NOT_FEATURE = re.compile(
+    r"(?i)(controller|control|monitor|util|attract|trough|tilt|broadcast|^base|coin|replay|debug|display|light|^gi"
+    r"|speaker|sfx|audio|score|menu|bonus|match|ballsave|ballsearch|selector|popup|subcast|facts|highscore|^eob"
+    r"|launcher|^sling|^spinner|lanesave|playfield|shaker|knocker|co-?op|^ship$|^portal$|antigravity|meeseeksbox"
+    r"|flipper|droptarget|orbit|combo|topper|tcp|status|skillshot|mystery)")
+
+
+def stock_modes(port):
+    """The game's own feature modes (its adventures, multiballs, hurry-ups): "a game mode of its own runs"."""
+    return [g for g in (port or {}).get("game_modes") or () if not _NOT_FEATURE.search(g)]
+
+
+def blk_lines(program, port):
+    """The program -> the lines of its mode's .blk (its own files go beside it in pad/modes, by their own names)."""
+    P, J = pb(), jb()
+    prog = J.normalize(program)
+    files = files_used(prog)[:FILES_MAX]
+    g = _cfg_class()(prog, port, files)
+    scripts = []
+    for s in prog["scripts"][:SCRIPTS_MAX]:
+        h = g.hat(s["hat"])
+        if h:
+            scripts.append("bs %s %s" % (h, g.body(s["do"])))
+    out = ["# PAD-2039 blocks, read by the runtime's interpreter (tools/spooky_emu/modes/spkblocks.py)"]
+    if prog["vars"]:
+        out.append("bvars %s" % " ".join("1" if v["reset"] == "kept" else "0" for v in prog["vars"][:VARS_MAX]))
+    if prog.get("timers"):
+        out.append("btimers %d" % min(J.MAX_TIMERS, len(prog["timers"])))
+    out += ["bfile %s" % P.text(f) for f in files]
+    if g.stock:                       # "a game mode of its own runs": the game's feature modes
+        ids = [g.nm.game_mode(n) for n in stock_modes(port)]
+        out.append("bstock %s" % " ".join(i for i in ids if i is not None))
+    out += g.nm.lines()
+    return out + scripts
+
+
+def blk_text(program, port):
+    return "\n".join(blk_lines(program, port)) + "\n"
+
+
+def problems(program, names, port):
+    """What stops this program playing on the game as it says: the Jersey Jack checks, then the runtime's."""
+    P, J = pb(), jb()
+    prog = J.normalize(program)
+    cat = catalogue(port)
+    title = (port or {}).get("title", "this game")
+    if not plays_blocks(port):
+        return ["%s's runtime does not play modes made of blocks yet." % title]
+    out = [p for p in J.problems(prog, names) if "a block this game cannot run" not in p]
+    nm = _Names(port)
+    if len(prog["vars"]) > VARS_MAX:
+        out.append("A mode has up to %d variables." % VARS_MAX)
+    if len(prog["scripts"]) > SCRIPTS_MAX:
+        out.append("A mode has up to %d scripts." % SCRIPTS_MAX)
+    if len(files_used(prog)) > FILES_MAX:
+        out.append("A mode's blocks play up to %d files of its own." % FILES_MAX)
+    for si, s in enumerate(prog["scripts"]):
+        h = s["hat"]
+        where = "Script %d (%s)" % (si + 1, J.hat_words(h))
+        if h["kind"] not in cat["hats"]:
+            out.append("%s: %s cannot run this script" % (where, title))
+        if h["kind"] == "played" and str(h.get("mode") or "").strip() and nm.game_mode(h.get("mode")) is None:
+            out.append("%s: %s is not one of %s's own modes" % (where, h.get("mode"), title))
+
+        def stmt(b, _path, where=where):
+            op = b.get("op")
+            if op not in cat["ops"]:
+                out.append("%s: a block %s cannot run (%s)" % (where, title, J.stmt_words(b) if op in J.OPS else op))
+                return
+            if op == "jjp_coil" and J._int(b.get("ms"), 0) > 0:
+                c = _key(b.get("coil"))
+                if c and c not in nm.holds:
+                    out.append("%s: %s can only fire %s, not hold it: set its time to 0" % (where, title, b.get("coil")))
+                elif not P.HOLD_MS[0] <= J._int(b.get("ms"), 0) <= P.HOLD_MS[1]:
+                    out.append("%s: a coil is held %d to %d ms" % (where, P.HOLD_MS[0], P.HOLD_MS[1]))
+            if op == "light_show":
+                if J._int(b.get("strip"), 0) not in range(P.SHOWS):
+                    out.append("%s: the light show number is 1 to %d" % (where, P.SHOWS))
+                elif b.get("lamps") and not strip_lamps(b, nm):
+                    out.append("%s: the light show's lamps are not on %s" % (where, title))
+            if op == "hud_progress" and not isinstance(b.get("value"), dict):
+                out.append("%s: Show on the panel has an empty slot" % where)
+            if op == "hud_counter" and not 1 <= J._int(b.get("counter"), 1) <= 3:
+                out.append("%s: a counter is number 1, 2 or 3" % where)
+            for v in J._values({k: v for k, v in b.items() if k not in ("then", "else")}):
+                k = v.get("k")
+                if k in J.VALUES and k not in cat["values"]:
+                    out.append("%s: %s has no value %s" % (where, title, k.replace("_", " ")))
+                elif k in J.CONDS and k not in cat["conds"]:
+                    out.append("%s: %s cannot tell %s" % (where, title, k.replace("_", " ")))
+                elif k == "played" and str(v.get("mode") or "").strip() and nm.game_mode(v.get("mode")) is None:
+                    out.append("%s: %s is not one of %s's own modes" % (where, v.get("mode"), title))
+        J._walk(s["do"], stmt, [])
+    try:
+        lines = blk_lines(prog, port)
+        if sum(len(x) for x in lines) > CODE_MAX:
+            out.append("The program is too big for the game's runtime: split it into two modes.")
+        if any(len(x.split()) - 1 > NAMES_MAX for x in lines if x.split()[0] in ("bsw", "blamp", "bcoil", "bsnd")):
+            out.append("A mode's blocks name up to %d switches, lamps, coils or sounds of each kind." % NAMES_MAX)
+    except Exception:                                    # noqa: BLE001 - the problems above say why
+        pass
+    seen, uniq = set(), []
+    for p in out:
+        if p not in seen:
+            seen.add(p)
+            uniq.append(p)
+    return uniq

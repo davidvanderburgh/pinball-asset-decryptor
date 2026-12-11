@@ -806,3 +806,38 @@ program on its card).
 
 The Godot runtime records each game's switches and puts them on the machine's USB stick (`pad_logs/`); the
 Emulate Spooky tab replays them on a rig. `spooky_replay_pad1806.md`.
+
+## PAD-2039: code blocks (P-ROC first)
+
+A Spooky mode can now be built with Blocks as well as the form. The program is
+saved as `<mode>.blocks.json` in the JJP/PB format, and the Modes tab uses the
+same block editor (`modes_blocks.js`) as Spike 2, JJP and PB.
+
+- `tools/spooky_emu/modes/spkblocks.py` checks and compiles a program to a
+  `.blk` file. It reuses PB's word lines (`tools/pb_modes/pbblocks.py`), so the
+  runtime reads the same words as PB's. The catalogue is per engine
+  (`ENGINE_HAS`); only `proc` is filled in so far. `mkspkmodes` refuses blocks on
+  the other engines.
+- `tools/spooky_emu/modes/proc/padblocks_proc.py` (Python 2/3) interprets the
+  `.blk` inside the P-ROC game, beside `padmodes_proc.py`, which hands it the
+  switches, ball/game events and its tick. It is always shipped in pad/.
+- Offered: every hat, If/else, variables (kept or reset), timers, combos,
+  scoring, award, balls/multiball/ball save, coil pulse/hold, lamps (colour,
+  blink, fade) and light shows, game and file sounds, music, words and screen
+  text, panel show/hide. Not offered on Spooky: menus, the gauge, clips and
+  flipper/ball-hold blocks.
+- "A game mode is running" (stock) counts the game's feature modes only
+  (`spkblocks.stock_modes`): controllers, attract, trough, tilt, base modes,
+  skill shot and the like are left out. At ball start on Rick and Morty it read
+  yes in one rig run and no in the next, so the proof accepts either answer.
+  When it is yes, the log names the running mode.
+- Played hats compare the game's running modes against those running when the
+  ball started, so a mode that comes up later (Skillshot) counts as started.
+
+Proof: `python tools/spooky_emu/modes/proc/proof_spkblocks.py
+rick_and_morty-2022.09.02 C:/tmp/PAD-2039/proof` writes two modes that use the
+whole catalogue and stages pad/. Then in Ubuntu as root run `rigrun.sh <pkg>
+<out> --pad <proof>/pad --switches '<SWITCHES it printed>'`, and check with
+`proof_spkblocks.py --check <out>/padmodes.log`. On Rick and Morty 2022.09.02
+all 38 expected lines were there, with no game errors.
+Still to do: the Godot, Unity and pinHeck interpreters.

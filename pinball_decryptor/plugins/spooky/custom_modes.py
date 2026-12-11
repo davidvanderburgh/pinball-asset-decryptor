@@ -334,9 +334,55 @@ def list_modes(label):
     out = []
     for fn in mode_files(label):
         v = read_cfg(os.path.join(d, fn))
+        kind = mode_kind(label, fn)
         out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
-                    "starts": mk().start_text(v), "kind": "video" if v.get("video_mode") else "form", "code": ""})
+                    "starts": mk().start_text(v), "kind": kind, "code": fn[:-5] if kind == "blocks" else ""})
     return out
+
+
+# ---------------------------------------------------------------------------- PAD-2039: modes made of blocks
+#: how a new mode is made: with blocks (the game's runtime plays the program) or with the form
+HOWS = ("blocks", "form")
+
+
+def blocks_path(label, fn):
+    """A mode's blocks program, beside its .mode file (``1_spin.mode`` -> ``1_spin.blocks.json``)."""
+    return mk().blocks_path(title_dir(label), _safe(fn))
+
+
+def mode_kind(label, fn):
+    """blocks (PAD-2039), video (PAD-1675: it plays one of the title's video modes) or form"""
+    if os.path.isfile(blocks_path(label, fn)):
+        return "blocks"
+    return "video" if read_cfg(os.path.join(title_dir(label), _safe(fn))).get("video_mode") else "form"
+
+
+def plays_blocks(label):
+    """The title's runtime plays modes made of blocks (New mode offers them)."""
+    return mk().spk().plays_blocks(load_port(label) or {})
+
+
+def read_blocks(label, fn):
+    return mk().spk().jb().load(blocks_path(label, fn))
+
+
+def save_blocks(label, fn, program):
+    if mode_kind(label, fn) != "blocks":
+        raise ValueError("%s is not made of blocks" % fn)
+    mk().spk().jb().save(blocks_path(label, fn), program)
+
+
+def blocks_names(port, folder):
+    """What the Blocks editor offers on this game: its switches, lamps, sounds and coils, its own modes, the mode
+    folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
+    from ..jjp.custom_modes import lamp_strips
+    lamps = names_for(port, "lamps")
+    return {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
+            "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
+            "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
+            "own_sounds": names_for(port, "sound_file", folder),
+            "own_clips": names_for(port, "video_file", folder) + names_for(port, "picture_file", folder),
+            "strips": lamp_strips(lamps), "has": mk().spk().catalogue(port), "places": []}
 
 
 def _safe(fn):
@@ -386,8 +432,8 @@ def _next_file(label, name):
 
 def new_mode(label, name="New Mode", how="form"):
     """A new mode with the title's starter picks (its port report's ``defaults``) -> its file."""
-    if how != "form":
-        raise ValueError("on a Spooky game a mode is made with the form")
+    if how not in HOWS or (how == "blocks" and not plays_blocks(label)):
+        raise ValueError("on this game a mode is made with the form")
     if len(mode_files(label)) >= MAX_MODES:
         raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
     d = (load_port(label) or {}).get("defaults") or {}
@@ -398,6 +444,10 @@ def new_mode(label, name="New Mode", how="form"):
         if d.get(k):
             v[k] = d[k]
     fn = _next_file(label, name)
+    if how == "blocks":
+        v["complete"], v["complete_points"] = "0", "0"      # its blocks decide when it is done
+        J = mk().spk().jb()
+        J.save(blocks_path(label, fn), J.starter({}, name))
     write_mode(label, fn, v)
     return fn
 
@@ -408,12 +458,16 @@ def duplicate_mode(label, fn):
     v = read_mode(label, fn)
     v["name"] = (v.get("name") or fn[:-5]) + " copy"
     new = _next_file(label, v["name"])
+    if mode_kind(label, fn) == "blocks":
+        shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
     write_mode(label, new, v)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
+    if os.path.isfile(blocks_path(label, fn)):
+        os.unlink(blocks_path(label, fn))
 
 
 def refresh_video(label):

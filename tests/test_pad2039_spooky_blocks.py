@@ -1,0 +1,333 @@
+"""PAD-2039: modes made of blocks on Spooky games. The compiler (tools/spooky_emu/modes/spkblocks.py), the check and
+the build (mkspkmodes.py), the app's new/duplicate/delete, the editor's strings, and the P-ROC runtime's interpreter
+(padblocks_proc.py inside padmodes_proc.py) playing the emulator proof's two modes (proof_spkblocks.py) on a stand-in
+game. The same modes are proven on the rig with rigrun.sh (docs/plans/spooky_modes.md, PAD-2039).
+"""
+import importlib.util
+import json
+import os
+import types
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODES = os.path.join(ROOT, "tools", "spooky_emu", "modes")
+RM = "rick_and_morty-2022.09.02"
+AC = "alice_cooper-1.1.0.5"
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def mk():
+    return _load("pad_mkspkmodes_t2039", os.path.join(MODES, "mkspkmodes.py"))
+
+
+@pytest.fixture(scope="module")
+def proof():
+    return _load("pad_proof_spkblocks_t2039", os.path.join(MODES, "proc", "proof_spkblocks.py"))
+
+
+def _read(*p):
+    with open(os.path.join(ROOT, *p), encoding="utf-8") as f:
+        return f.read()
+
+
+# ============================================================================ the compiler
+def test_the_proc_games_play_blocks_and_the_others_do_not_yet(mk):
+    S = mk.spk()
+    for label in (RM, AC):
+        port = mk.load_port(label)
+        assert S.plays_blocks(port)
+        cat = S.catalogue(port)
+        assert "combo" in cat["hats"] and "light_show" in cat["ops"] and "stock" in cat["conds"]
+        assert not set(cat["ops"]) & {"menu_open", "menu_close", "flippers", "hud_gauge", "clip"}
+    unity = {"engine": "unity", "title": "a Unity game"}
+    assert not S.plays_blocks(unity)
+    assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, unity) == [
+        "a Unity game's runtime does not play modes made of blocks yet."]
+
+
+def test_the_interpreter_reads_the_words_pb_writes(mk):
+    """padblocks_proc.WORDS is PB's list (the compiler is PB's, with Spooky's names): one meaning a word."""
+    pbk = _load("pad_padblocks_proc_t2039a", os.path.join(MODES, "proc", "padblocks_proc.py"))
+    assert list(pbk.WORDS) == list(mk.spk().pb().WORDS)
+
+
+def test_stock_is_the_games_feature_modes(mk):
+    S = mk.spk()
+    rm = S.stock_modes(mk.load_port(RM))
+    assert "AdventurePickleRick" in rm and "MeeseeksMania" in rm
+    assert not {"BaseGameMode", "Skillshot", "TiltController", "Ship", "BallSave"} & set(rm)
+    ac = S.stock_modes(mk.load_port(AC))
+    assert "aliceMode" in ac and "SkillshotMode" not in ac and "tcpclient" not in ac
+
+
+def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
+    S, J = mk.spk(), mk.spk().jb()
+    port = mk.load_port(RM)
+    cat = S.catalogue(port)
+    used = {"hats": set(), "ops": set(), "values": set(), "conds": set()}
+    blk, two, _nm = proof.programs(port)
+    for prog in (blk, two):
+        for s in prog["scripts"]:
+            used["hats"].add(s["hat"]["kind"])
+
+            def st(b, _p):
+                used["ops"].add(b["op"])
+                for v in J._values({k: x for k, x in b.items() if k not in ("then", "else")}):
+                    used["values" if v.get("k") in cat["values"] else "conds"].add(v.get("k"))
+            J._walk(s["do"], st, [])
+    for k in used:
+        assert used[k] == set(cat[k]), k
+
+
+def test_the_proof_modes_check_clean_and_stage_the_interpreter(mk, proof, tmp_path):
+    port = mk.load_port(RM)
+    assert proof.main(RM, str(tmp_path)) == 0
+    pad = tmp_path / "pad"
+    assert (pad / "padblocks_proc.py").is_file() and (pad / "modes" / "1_blk.blk").is_file()
+    assert (pad / "modes" / "hit.wav").is_file() and (pad / "modes" / "tune.wav").is_file()
+    blk = (pad / "modes" / "1_blk.blk").read_text()
+    assert blk.count("\nbs ") == len(proof.programs(port)[0]["scripts"])
+    assert "\nbstock " in blk and "\nbsw 'leftInlane 'rightInlane 'leftOrbit\n" in blk
+
+
+def test_a_problem_in_the_blocks_stops_the_build(mk, proof, tmp_path):
+    port = mk.load_port(RM)
+    proof.write_modes(port, str(tmp_path))
+    bad = {"vars": [], "timers": [], "scripts": [{"hat": {"kind": "shot", "shot": "noSuchSwitch", "when": "running"},
+                                                  "do": [{"op": "score", "points": {"k": "num", "v": 5}}]}]}
+    (tmp_path / "2_two.blocks.json").write_text(json.dumps(bad))
+    _modes, problems = mk.check_modes(str(tmp_path), port)
+    assert problems and all(p.startswith("2_two.mode: ") for p in problems)
+
+
+def test_a_mode_its_blocks_start_needs_no_start_switch(mk, proof, tmp_path):
+    port = mk.load_port(RM)
+    _modes, problems = proof.write_modes(port, str(tmp_path))
+    assert problems == []
+    (tmp_path / "2_two.blocks.json").write_text(json.dumps({"vars": [], "timers": [], "scripts": [
+        {"hat": {"kind": "mode_start"}, "do": [{"op": "score", "points": {"k": "num", "v": 5}}]}]}))
+    _modes, problems = mk.check_modes(str(tmp_path), port)
+    assert any("2_two.mode" in p and "start" in p for p in problems)
+
+
+# ============================================================================ the app
+@pytest.fixture
+def sm(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_SPOOKY_MODES_DIR", str(tmp_path / "spooky_modes"))
+    from pinball_decryptor.plugins.spooky import custom_modes
+    return custom_modes
+
+
+def test_new_duplicate_and_delete_carry_the_blocks(sm):
+    assert sm.plays_blocks(RM)
+    fn = sm.new_mode(RM, "Spin", "blocks")
+    assert sm.mode_kind(RM, fn) == "blocks" and sm.read_blocks(RM, fn)["scripts"]
+    dup = sm.duplicate_mode(RM, fn)
+    assert sm.mode_kind(RM, dup) == "blocks"
+    assert sm.read_blocks(RM, dup) == sm.read_blocks(RM, fn)
+    sm.delete_mode(RM, fn)
+    assert not os.path.exists(sm.blocks_path(RM, fn))
+    assert sm.mode_kind(RM, sm.new_mode(RM, "Plain")) == "form"
+
+
+def test_the_names_the_editor_offers(sm):
+    nm = sm.blocks_names(sm.mk().load_port(RM), "")
+    assert nm["kit"] == "spk" and "leftInlane" in nm["shots"] and "knocker" in nm["coils"]
+    assert "garageFlasher" in nm["holds"] and "Skillshot" in nm["played"]
+    assert any(s.get("lamps") == "antigravityMeter%d" for s in nm["strips"]) or nm["strips"]
+
+
+def test_the_tab_offers_blocks_on_spooky():
+    js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js")
+    assert "SPK_KINDS" in js and "blocks_ok" in js
+    blocks = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
+    assert '"spk"' in blocks
+    py = _read("pinball_decryptor", "webui", "modes_spooky.py")
+    assert "def spk_blocks_save" in py
+
+
+# ============================================================================ the runtime on a stand-in game
+class _Sw(object):
+    def __init__(self, name, number=0):
+        self.name, self.number = name, number
+
+
+class _Item(object):
+    def __init__(self, name, calls):
+        self.name, self.calls = name, calls
+
+    def pulse(self, ms=None):
+        self.calls.append(("pulse", self.name, ms))
+
+    def patter(self, on_time, off_time, original_on_time=0, now=True):
+        self.calls.append(("patter", self.name, on_time, off_time))
+
+    def disable(self):
+        self.calls.append(("disable", self.name))
+
+
+class _LEDs(object):
+    def __init__(self):
+        self.on = {}
+
+    def enable(self, name, priority, color):
+        self.on[name] = color
+
+    def disable(self, name, priority):
+        self.on.pop(name, None)
+
+    def run_script(self, *a, **k):
+        pass
+
+    def stop_script(self, *a, **k):
+        pass
+
+
+class _Player(object):
+    score = 0
+
+
+class _Mode(object):
+    Game = 2
+
+    def __init__(self, game, priority, mode_type=3):
+        self.game, self.priority, self.mode_type = game, priority, mode_type
+        self.handlers = []
+
+    def add_switch_handler(self, name, event_type, delay, handler):
+        self.handlers.append((name, event_type, handler))
+
+    def mode_tick(self):
+        return None
+
+
+class Skillshot(object):
+    pass
+
+
+class _Game(object):
+    def __init__(self, port):
+        self.switches = [_Sw(n, i) for i, n in enumerate(port["switches"])]
+        self.calls = []
+        self.leds = [_Item(n, self.calls) for n in port["lamps"]]
+        self.LEDs = _LEDs()
+        self.coils = [_Item(n, self.calls) for n in port["coils"]]
+        self.player = _Player()
+        self.game_tilted = False
+        self.modes = []
+        self.ball = 1
+        self.played = []
+        self.trough = types.SimpleNamespace(num_balls_in_play=1)
+        self.ball_save = types.SimpleNamespace(start=lambda *a, **k: self.calls.append(("ball_save",) + a),
+                                               disable=lambda *a, **k: None)
+
+        def add_balls(n):
+            self.trough.num_balls_in_play += n
+            return n
+        self.trough.add_balls = add_balls
+        self.sound = types.SimpleNamespace(
+            sounds={n: {"is_voice": False} for n in port["sounds"]}, music={},
+            play_voice=lambda k: self.played.append(("voice", k)), play=lambda k: self.played.append(("sfx", k)),
+            register_sound=lambda k, p, is_voice=False: self.sound.sounds.__setitem__(k, {"is_voice": is_voice}),
+            register_music=lambda k, p: self.sound.music.__setitem__(k, p),
+            play_music=lambda k, loops=-1: self.played.append(("music", k)),
+            stop_music=lambda: self.played.append(("music", None)))
+
+    def current_player(self):
+        return self.player
+
+    def score(self, points):
+        self.player.score += points
+        return points
+
+
+@pytest.fixture
+def played(mk, proof, tmp_path, monkeypatch):
+    """The proof's switches on the runtime with the proof's modes -> (runtime, game, the mode log)."""
+    port = mk.load_port(RM)
+    assert proof.main(RM, str(tmp_path)) == 0
+    logf = tmp_path / "padmodes.log"
+    monkeypatch.setenv("PAD_MODES_LOG", str(logf))
+    pm = _load("pad_padmodes_proc_t2039", str(tmp_path / "pad" / "padmodes_proc.py"))
+    clock = [1000.0]
+    monkeypatch.setattr(pm.time, "time", lambda: clock[0])
+    game = _Game(port)
+    modes, title = pm.load_modes(game, str(tmp_path / "pad" / "modes"))
+    assert [m["blocks"] is not None for m in modes] == [True, True]
+    monkeypatch.setattr(pm, "panel_layer", lambda g, m, secs, scr=None: ("panel", m["title"], secs, scr))
+    r = pm._runtime_class(_Mode)(game, modes, title)
+
+    def wait(secs):
+        end = clock[0] + secs
+        while clock[0] < end:
+            clock[0] += 0.05
+            r.mode_tick()
+    r.evt_game_starting()
+    r.evt_ball_starting()
+    wait(0.5)
+    game.modes.append(Skillshot())            # the game's skill shot starts once the ball is in play
+    wait(0.5)
+    shots = {}
+    for w in proof.SWITCHES.split():
+        if w.startswith("wait:"):
+            wait(float(w[5:]))
+            continue
+        if w == "drain":
+            game.trough.num_balls_in_play -= 1
+            if game.trough.num_balls_in_play <= 0:
+                wait(0.2)
+                r.evt_ball_ending()
+        else:
+            r.pad_switch(_Sw(w))
+        shots.setdefault(w, (r.layer, dict(game.LEDs.on)))
+        wait(2.5)
+    return r, game, logf.read_text(), shots
+
+
+def test_the_proof_plays_on_the_runtime(played, proof, tmp_path):
+    _r, _game, text, _shots = played
+    missing = [e for e in proof.EXPECT if e not in text]
+    assert missing == [], missing
+
+
+def test_what_the_blocks_did_to_the_game(played):
+    r, game, text, shots = played
+    blk, two = r.pad_modes
+    assert not blk["running"] and not two["running"]
+    assert ("pulse", "knocker", None) in game.calls
+    assert ("patter", "garageFlasher", 8, 24) in game.calls and ("disable", "garageFlasher") in game.calls
+    assert ("sfx", "pad_sound_hit.wav") in game.played and ("music", "pad_music_tune.wav") in game.played
+    assert game.player.score >= 100000 + 2000
+    assert shots["leftInlane"][1].get("leftInlaneCircle") in ("ffd000", "000000")   # lit to start, blinking
+    started = shots["rightInlane"]
+    assert started[1].get("leftRampTriangle") == "00ff40" and "leftInlaneCircle" not in started[1]
+    title, scr = started[0][1], started[0][3]
+    assert title == "BLK 1" and scr[0] is True and scr[2][0] == ("BLOCKS 1", 0x40c0ff)
+    assert scr[2][1][0] == "SHOOT A OR C" and scr[2][3][0] == "BALLS 1"
+    assert any(k.startswith("antigravityMeter") for k in started[1])
+    assert game.LEDs.on == {}                 # everything handed back at the end
+    assert "a block failed" not in text
+
+
+def test_a_new_game_forgets_the_last(played):
+    r, game, text, _shots = played
+    blk = r.pad_modes[0]["blocks"]
+    blk.var[1] = 7
+    r.evt_game_starting()
+    assert blk.var == [0, 0, 0] and blk.lit is None and blk.shows == {}
+
+
+def test_the_interpreter_is_python2(mk):
+    import re
+    for f in ("padblocks_proc.py", "proof_spkblocks.py"):
+        src = open(os.path.join(MODES, "proc", f), encoding="utf-8").read()
+        assert not re.search(r"(?<![\"'])\bf[\"']", src) and "nonlocal" not in src and ":=" not in src, f
+        assert "print(" not in src or f == "proof_spkblocks.py"

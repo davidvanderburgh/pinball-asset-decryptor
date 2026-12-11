@@ -1,0 +1,883 @@
+"""PAD-2039: modes made of blocks on a P-ROC Spooky game (Rick and Morty, Alice Cooper), Python 2.7.
+
+Build (mkspkmodes.py) writes a blocks mode's program as ``pad/modes/<mode>.blk`` beside its ``.mode`` file, in the
+lines tools/spooky_emu/modes/spkblocks.py describes (PB's words, tools/pb_modes/pbblocks.py, with the game's switches,
+lamps, coils, sounds and modes by name). padmodes_proc.py loads one Program a mode and calls it at the game's
+moments; the Program reaches the game only through its host (``Host``, over the runtime), so the tests drive it with a
+stand-in game.
+"""
+import math
+import time
+
+WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
+         "startm", "endm", "addt", "sett", "setl", "mb", "save", "score", "set", "chg", "if", "gsnd", "lamp",
+         "lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
+         "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
+         "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
+         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
+         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass")
+WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
+OWN_LAMP, OWN_LIT, OWN_SHOW = "lamp", "lit", "show"
+SHOWS = 8
+#: the screen's text lines (as PB's): words, the line under the title, 3 counters, an award and its second line
+LINE_WORDS, LINE_HUD, LINE_AWARD, LINE_AWARD_SUB = 0, 1, 5, 6
+
+
+class BadProgram(ValueError):
+    pass
+
+
+def untext(tok):
+    """A text word (``'`` and the text, percent-encoded UTF-8) -> the text."""
+    if not tok.startswith("'"):
+        raise BadProgram("not a text: %r" % tok)
+    s, raw, i = tok[1:], bytearray(), 0
+    while i < len(s):
+        if s[i] == "%" and i + 3 <= len(s):
+            try:
+                raw.append(int(s[i + 1:i + 3], 16))
+                i += 3
+                continue
+            except ValueError:
+                pass
+        raw.extend(s[i].encode("utf-8") if ord(s[i]) > 127 else bytearray([ord(s[i])]))
+        i += 1
+    out = bytes(raw)
+    return out if str is bytes else out.decode("utf-8", "replace")
+
+
+def commas(v):
+    return "{:,}".format(int(v))
+
+
+def with_number(text, has, v):
+    """PB's pb_num: the text, and the value after it when the block has one."""
+    if not has:
+        return text
+    return "%s %s" % (text, commas(v)) if text else commas(v)
+
+
+def tri(t):
+    t -= math.floor(t)
+    return 1.0 - abs(2.0 * t - 1.0)
+
+
+def mix(a, b, f):
+    f = max(0.0, min(1.0, f))
+    out = 0
+    for sh in (16, 8, 0):
+        ca, cb = (a >> sh) & 255, (b >> sh) & 255
+        out |= (int(ca + (cb - ca) * f) & 255) << sh
+    return out
+
+
+# ============================================================================ reading
+class _Toks(object):
+    def __init__(self, toks):
+        self.t, self.i = toks, 0
+
+    def word(self):
+        if self.i >= len(self.t):
+            raise BadProgram("the line ends too soon")
+        w = self.t[self.i]
+        self.i += 1
+        return w
+
+    def int(self):
+        w = self.word()
+        try:
+            return int(w)
+        except ValueError:
+            raise BadProgram("not a number: %r" % w)
+
+    def text(self):
+        return untext(self.word())
+
+
+def _val(x):
+    w = x.word()
+    if w == "n":
+        return ("n", x.int())
+    if w in ("v", "h", "tl", "cs", "pk"):
+        return (w, x.int())
+    if w in ("sc", "tot", "sl", "b", "p", "cc"):
+        return (w,)
+    if w == "o":
+        return ("o", x.int(), _val(x), _val(x))
+    raise BadProgram("not a value: %r" % w)
+
+
+def _cond(x):
+    w = x.word()
+    if w == "cmp":
+        return ("cmp", x.int(), _val(x), _val(x))
+    if w in ("and", "or"):
+        return (w, _cond(x), _cond(x))
+    if w == "not":
+        return ("not", _cond(x))
+    if w in ("run", "can", "lit", "stock", "f"):
+        return (w,)
+    if w == "pl":
+        return ("pl", x.int())
+    raise BadProgram("not a condition: %r" % w)
+
+
+def _has(x):
+    has = x.int()
+    return has, _val(x)
+
+
+def _stmt(x):
+    w = x.word()
+    if w in ("startm", "endm", "unlight", "alloff", "pass"):
+        return (w,)
+    if w in ("addt", "sett", "setl", "score", "prog"):
+        return (w, _val(x))
+    if w in ("mb", "coil", "tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music"):
+        n = 2 if w in ("mb", "coil") else 1
+        return (w,) + tuple(x.int() for _ in range(n))
+    if w in ("set", "chg", "sethits", "tstart"):
+        return (w, x.int(), _val(x))
+    if w == "if":
+        return ("if", _cond(x), _body(x), _body(x))
+    if w == "lamp":
+        return ("lamp", x.int(), x.int(), x.int())
+    if w == "light":
+        return ("light", x.int(), x.int(), x.int(), x.int())
+    if w == "fade":
+        return ("fade", x.int(), x.int(), x.int())
+    if w in ("title", "hud"):
+        t = x.text()
+        has, v = _has(x)
+        return (w, t, has, v)
+    if w == "words":
+        t = x.text()
+        has, v = _has(x)
+        return ("words", t, has, v, x.int())
+    if w == "log":
+        return ("log", x.text())
+    if w == "ctr":
+        return ("ctr", x.int(), x.text(), _val(x))
+    if w == "award":
+        t = x.text()
+        has, v = _has(x)
+        return ("award", t, has, v, x.text(), x.int())
+    if w == "show":
+        s, fx, c1, c2, ms, size, n = [x.int() for _ in range(7)]
+        return ("show", s, fx, c1, c2, ms, size, [x.int() for _ in range(n)])
+    raise BadProgram("a block this runtime does not play: %r" % w)
+
+
+def _body(x):
+    n = x.int()
+    if n < 0 or n > 4096:
+        raise BadProgram("a body of %d blocks" % n)
+    return [_stmt(x) for _ in range(n)]
+
+
+def _hat(x):
+    w = x.word()
+    if w in ("start", "end", "anyshot", "ballend", "drain"):
+        return (w,)
+    if w in ("switch", "every", "left", "timer"):
+        return (w, x.int())
+    if w in ("shot", "played"):
+        return (w, x.int(), x.int())
+    if w == "combo":
+        c, ms, when, n = x.int(), x.int(), x.int(), x.int()
+        steps = []
+        for _ in range(n):
+            k = x.int()
+            steps.append([x.int() for _ in range(k)])
+        return ("combo", c, ms, when, steps)
+    raise BadProgram("a When block this runtime does not play: %r" % w)
+
+
+# ============================================================================ the program
+class Program(object):
+    """One mode's blocks: what it says (from its .blk) and where it is."""
+
+    def __init__(self, text, name="mode"):
+        self.name = name
+        self.kept, self.ntimers, self.files, self.stock = [], 0, [], []
+        self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}
+        self.scripts = []
+        for n, line in enumerate(text.splitlines()):
+            toks = line.split()
+            if not toks or toks[0].startswith("#"):
+                continue
+            x = _Toks(toks[1:])
+            try:
+                if toks[0] == "bvars":
+                    self.kept = [w == "1" for w in toks[1:]]
+                elif toks[0] == "btimers":
+                    self.ntimers = x.int()
+                elif toks[0] == "bfile":
+                    self.files.append(x.text())
+                elif toks[0] in self.names:
+                    self.names[toks[0]] = [untext(w) for w in toks[1:]]
+                elif toks[0] == "bstock":
+                    self.stock = [int(w) for w in toks[1:]]
+                elif toks[0] == "bs":
+                    hat = _hat(x)
+                    body = _body(x)
+                    if x.i != len(x.t):
+                        raise BadProgram("%d words left over" % (len(x.t) - x.i))
+                    self.scripts.append((hat, body))
+                else:
+                    raise BadProgram("an unknown line %r" % toks[0])
+            except BadProgram as e:
+                raise BadProgram("line %d: %s" % (n + 1, e))
+        self.ncombos = 1 + max([h[1] for h, _b in self.scripts if h[0] == "combo"] or [-1])
+        self.clear_game()
+
+    # ------------------------------------------------------------ state
+    def clear_game(self):
+        """A new game: every variable 0, nothing lit, no timer, nothing held."""
+        self.var = [0] * len(self.kept)
+        self.t_end = [0.0] * self.ntimers
+        self.cstep, self.cat, self.chain = [0] * self.ncombos, [0.0] * self.ncombos, 0
+        self.lit = None                       # (switch, lamp, rgb, blink)
+        self.shows = {}                       # s -> {fx, c1, c2, ms, size, ids, t0, run}
+        self.held = {}                        # lamp -> {owner, run, rgb, blink, fade}
+        self.painted = {}
+        self.hits = {}
+        self.every_next = {}
+        self.left_done = set()
+        self.lines = {}
+        self.award_until = 0.0
+        self.prog = None
+        self.panel_on = True
+        self.ending = False
+        self.depth = 0
+
+    def name_of(self, table, i):
+        lst = self.names[table]
+        return lst[i] if 0 <= i < len(lst) else None
+
+    def switch_names(self):
+        return list(self.names["bsw"])
+
+    def any_switch(self):
+        return any(h[0] == "switch" for h, _b in self.scripts)
+
+
+# ============================================================================ playing it
+class Player(object):
+    """Every blocks mode of the folder, played over the host (the runtime)."""
+
+    def __init__(self, host, modes):
+        self.host = host
+        self.modes = [m for m in modes if m.get("blocks") is not None]
+        self.played = {}                      # (player, game mode name) -> True
+        self.gm_running = None
+        self.last_balls = -1
+        self.ball_done = False
+        self.polled = 0.0
+        self.painted_at = 0.0
+
+    # ------------------------------------------------------------ a walk
+    def run(self, m, body):
+        b = m["blocks"]
+        if b.depth > 8:
+            self.host.log("%s: blocks run inside each other too deep: left" % m["name"])
+            return
+        b.depth += 1
+        try:
+            for s in body:
+                self.stmt(m, s)
+        except Exception as e:                # noqa: BLE001 - one bad block never stops the game
+            self.host.log("%s: a block failed: %r" % (m["name"], e))
+        finally:
+            b.depth -= 1
+
+    def hat(self, m, kind):
+        for h, body in m["blocks"].scripts:
+            if h[0] == kind:
+                self.run(m, body)
+
+    def val(self, m, v):
+        b, w = m["blocks"], v[0]
+        if w == "n":
+            return v[1]
+        if w == "v":
+            return b.var[v[1]] if 0 <= v[1] < len(b.var) else 0
+        if w == "h":
+            return b.hits.get(v[1], 0)
+        if w == "sc":
+            return m.get("made", 0)
+        if w == "tot":
+            return m.get("total", 0)
+        if w == "sl":
+            if not m["running"] or m["seconds"] <= 0:
+                return 0
+            return max(0, int(math.ceil(m["left"] - 1e-6)))
+        if w == "b":
+            return max(1, self.host.balls())
+        if w == "p":
+            return self.host.player()
+        if w == "tl":
+            k = v[1]
+            if not 0 <= k < len(b.t_end) or not b.t_end[k]:
+                return 0
+            return max(0, int((b.t_end[k] - time.time()) * 1000))
+        if w == "cc":
+            return b.chain
+        if w == "cs":
+            return b.cstep[v[1]] if 0 <= v[1] < len(b.cstep) else 0
+        if w == "o":
+            a, c = self.val(m, v[2]), self.val(m, v[3])
+            return (a + c, a - c, a * c, int(float(a) / c) if c else 0)[v[1]] if 0 <= v[1] < 4 else 0
+        return 0
+
+    def cond(self, m, c):
+        b, w = m["blocks"], c[0]
+        if w == "cmp":
+            a, d = self.val(m, c[2]), self.val(m, c[3])
+            return (a < d, a <= d, a == d, a != d, a >= d, a > d)[c[1]] if 0 <= c[1] < 6 else False
+        if w == "and":
+            x, y = self.cond(m, c[1]), self.cond(m, c[2])
+            return x and y
+        if w == "or":
+            x, y = self.cond(m, c[1]), self.cond(m, c[2])
+            return x or y
+        if w == "not":
+            return not self.cond(m, c[1])
+        if w == "run":
+            return bool(m["running"])
+        if w == "can":
+            return not m["running"] and self.host.can_start(m)
+        if w == "lit":
+            return b.lit is not None
+        if w == "stock":
+            on = self.host.game_modes()
+            hit = sorted(n for n in (b.name_of("bgm", g) for g in b.stock) if n in on)
+            if hit:
+                self.host.log("%s: the game's %s running" % (m["name"], ", ".join(hit)))
+            return bool(hit)
+        if w == "pl":
+            return bool(self.played.get((self.host.player(), b.name_of("bgm", c[1]))))
+        return False
+
+    def line(self, m, k, text, rgb=0xffffff):
+        b = m["blocks"]
+        if text:
+            b.lines[k] = (text, rgb)
+        else:
+            b.lines.pop(k, None)
+        self.host.redraw()
+
+    def stmt(self, m, s):
+        b, h, w = m["blocks"], self.host, s[0]
+        now = time.time()
+        if w == "startm":
+            if not m["running"] and not b.ending and h.playing() and h.can_start(m):
+                h.start(m, "its blocks")
+        elif w == "endm":
+            if m["running"]:
+                h.stop(m, "its blocks")
+        elif w == "addt":
+            v = self.val(m, s[1])
+            if m["running"] and m["seconds"] > 0:
+                m["left"] = max(0.0, m["left"] + v)
+                if v > 0:
+                    b.left_done.clear()
+                h.log("%s: %+d s, %d left" % (m["name"], v, int(m["left"])))
+                h.redraw()
+        elif w in ("sett", "setl"):
+            v = self.val(m, s[1])
+            if m["running"] and (w == "sett" or m["seconds"] <= 0 or m["left"] < v):
+                m["left"] = float(max(0, v))
+                m["seconds"] = max(m["seconds"], 1)
+                b.left_done.clear()
+                h.log("%s: %d s left" % (m["name"], v))
+                h.redraw()
+        elif w == "mb":
+            h.multiball(m, s[1], s[2])
+        elif w == "save":
+            if s[1] > 0:
+                h.ball_save(m, s[1])
+        elif w == "score":
+            v = self.val(m, s[1])
+            if v > 0:
+                got = h.award(v)
+                if m["running"]:
+                    m["total"] += got
+                h.log("%s: its blocks scored %d" % (m["name"], got))
+                h.redraw()
+        elif w in ("set", "chg"):
+            v = self.val(m, s[2])
+            if 0 <= s[1] < len(b.var):
+                b.var[s[1]] = v if w == "set" else b.var[s[1]] + v
+        elif w == "if":
+            self.run(m, s[2] if self.cond(m, s[1]) else s[3])
+        elif w == "gsnd":
+            n = b.name_of("bsnd", s[1])
+            if n:
+                h.game_sound(m, n)
+        elif w == "snd":
+            if 0 <= s[1] < len(b.files):
+                h.file_sound(m, b.files[s[1]])
+        elif w == "music":
+            if m["running"]:
+                h.music(m, b.files[s[1]] if 0 <= s[1] < len(b.files) else None)
+        elif w == "lamp":
+            self.take(m, s[1], OWN_LAMP, rgb=s[2], blink=s[3])
+        elif w == "lampoff":
+            self.give(m, lamp=s[1])
+        elif w == "fade":
+            held = self.take(m, s[1], OWN_LAMP)
+            if held is not None:
+                held["fade"] = (held["rgb"] if held.get("rgb") is not None else 0, s[2], now,
+                                now + max(1, s[3]) / 1000.0)
+                held["blink"] = 0
+        elif w == "light":
+            sw, lamp, rgb, blink = s[1:]
+            if b.lit is not None and b.lit[1] != lamp:
+                self.give(m, owner=OWN_LIT)
+            b.lit = (sw, lamp, rgb, blink)
+            if not m["running"]:
+                self.take(m, lamp, OWN_LIT, rgb=rgb, blink=blink, run=False)
+            h.log("%s lit to start at %s (lamp %s)" % (m["name"], b.name_of("bsw", sw), b.name_of("blamp", lamp)))
+        elif w == "unlight":
+            if b.lit is not None:
+                b.lit = None
+                self.give(m, owner=OWN_LIT)
+                h.log("%s no longer lit" % m["name"])
+        elif w == "alloff":
+            b.shows.clear()
+            for k in [k for k, v in b.held.items() if v["owner"] != OWN_LIT]:
+                self.give(m, lamp=k)
+            h.log("%s: lights off" % m["name"])
+        elif w == "show":
+            sh, fx, c1, c2, ms, size, ids = s[1:]
+            if 0 <= sh < SHOWS:
+                self.give(m, owner=(OWN_SHOW, sh))
+                got = [i for i in ids if self.take(m, i, (OWN_SHOW, sh), rgb=0) is not None]
+                b.shows[sh] = {"fx": fx, "c1": c1, "c2": c2, "ms": max(50, ms), "size": max(1, size), "ids": got,
+                               "t0": now, "run": bool(m["running"])}
+                h.log("%s: light show %d, effect %d on %d lamps" % (m["name"], sh + 1, fx, len(got)))
+        elif w == "showoff":
+            if s[1] in b.shows:
+                del b.shows[s[1]]
+                self.give(m, owner=(OWN_SHOW, s[1]))
+        elif w == "sethits":
+            b.hits[s[1]] = self.val(m, s[2])
+        elif w == "tstart":
+            ms = self.val(m, s[2])
+            if 0 <= s[1] < len(b.t_end):
+                b.t_end[s[1]] = now + max(1, ms) / 1000.0
+        elif w == "tstop":
+            if 0 <= s[1] < len(b.t_end):
+                b.t_end[s[1]] = 0.0
+        elif w == "title":
+            m["title"] = with_number(s[1], s[2], self.val(m, s[3]))
+            h.redraw()
+        elif w == "words":
+            t = with_number(s[1], s[2], self.val(m, s[3]))
+            self.line(m, LINE_WORDS, t, s[4])
+            h.log('%s: words "%s"' % (m["name"], t))
+        elif w == "hud":
+            t = with_number(s[1], s[2], self.val(m, s[3]))
+            self.line(m, LINE_HUD, t)
+            h.log('%s: screen text "%s"' % (m["name"], t))
+        elif w == "ctr":
+            if 1 <= s[1] <= 3:
+                self.line(m, 1 + s[1], with_number(s[2], 1, self.val(m, s[3])))
+        elif w == "award":
+            t = with_number(s[1], s[2], self.val(m, s[3]))
+            self.line(m, LINE_AWARD, t, 0xffd000)
+            self.line(m, LINE_AWARD_SUB, s[4])
+            b.award_until = now + s[5] / 1000.0
+            h.log('%s: award "%s" "%s" for %d ms' % (m["name"], t, s[4], s[5]))
+        elif w == "panel":
+            b.panel_on = bool(s[1])
+            h.log("%s: the panel %s" % (m["name"], "shown" if s[1] else "hidden"))
+            h.redraw()
+        elif w == "prog":
+            b.prog = self.val(m, s[1])
+            h.log("%s: the panel shows %d" % (m["name"], b.prog))
+            h.redraw()
+        elif w == "coil":
+            n = b.name_of("bcoil", s[1])
+            if n:
+                h.coil(m, n, s[2])
+        elif w == "log":
+            h.log("%s says: %s" % (m["name"], s[1]))
+
+    # ------------------------------------------------------------ lamps
+    def take(self, m, lamp, owner, rgb=None, blink=0, run=None):
+        b = m["blocks"]
+        name = b.name_of("blamp", lamp)
+        if name is None:
+            return None
+        held = b.held.setdefault(lamp, {"rgb": None})
+        held.update(owner=owner, run=bool(m["running"]) if run is None else run, fade=None)
+        if rgb is not None:
+            held["rgb"], held["blink"] = rgb, blink
+        held.setdefault("blink", 0)
+        self.paint_one(m, lamp, held, time.time())
+        return held
+
+    def give(self, m, lamp=None, owner=None, run_only=False):
+        b = m["blocks"]
+        for k in list(b.held):
+            v = b.held[k]
+            if (lamp is not None and k != lamp) or (owner is not None and v["owner"] != owner) or \
+                    (run_only and not v["run"]):
+                continue
+            del b.held[k]
+            if k in b.painted:
+                del b.painted[k]
+                self.host.paint(b.name_of("blamp", k), None)
+
+    def paint_one(self, m, k, v, now):
+        b = m["blocks"]
+        rgb = v.get("rgb") or 0
+        f = v.get("fade")
+        if f:
+            rgb = mix(f[0], f[1], (now - f[2]) / (f[3] - f[2]) if f[3] > f[2] else 1.0)
+            if now >= f[3]:
+                v["fade"], v["rgb"], rgb = None, f[1], f[1]
+        if v.get("blink") and int(now * v["blink"] * 2) % 2:
+            rgb = 0
+        if b.painted.get(k) != rgb:
+            b.painted[k] = rgb
+            self.host.paint(b.name_of("blamp", k), rgb)
+
+    def paint_shows(self, m, now):
+        b = m["blocks"]
+        for s, w in b.shows.items():
+            t = (now - w["t0"]) * 1000.0 / w["ms"]
+            t -= math.floor(t)
+            n = len(w["ids"])
+            cnt = int(t * (n + 1))
+            for k, lamp in enumerate(w["ids"]):
+                c, fx = w["c2"], w["fx"]
+                if fx == 0:
+                    c = 0
+                elif fx == 1:
+                    c = w["c1"]
+                elif fx == 2:
+                    head = int(t * n)
+                    if (head - k) % n < w["size"]:
+                        c = w["c1"]
+                elif fx == 3:
+                    c = mix(w["c2"], w["c1"], tri(t - float(k) / n))
+                elif fx == 4:
+                    c = w["c1"] if k < cnt else w["c2"]
+                elif fx == 5:
+                    c = w["c1"] if k < n - cnt else w["c2"]
+                elif fx == 6:
+                    c = mix(w["c2"], w["c1"], tri(t))
+                held = b.held.get(lamp)
+                if held is not None and held["owner"] == (OWN_SHOW, s):
+                    held["rgb"], held["blink"] = c, 0
+
+    # ------------------------------------------------------------ the runtime's moments
+    def started(self, m):
+        """The mode starts: what was its last run starts again, then its start scripts."""
+        b = m["blocks"]
+        now = time.time()
+        b.var = [v if b.kept[i] else 0 for i, v in enumerate(b.var)]
+        b.hits.clear()
+        b.left_done.clear()
+        b.every_next = dict((i, now + h[1] / 1000.0) for i, (h, _b) in enumerate(b.scripts) if h[0] == "every")
+        b.prog, b.panel_on = None, True
+        if b.lit is not None:
+            b.lit = None
+            self.give(m, owner=OWN_LIT)
+        self.hat(m, "start")
+
+    def ended(self, m):
+        """The mode ends: its end scripts, then what it took while it ran goes back."""
+        b = m["blocks"]
+        b.ending = True
+        try:
+            self.hat(m, "end")
+        finally:
+            b.ending = False
+        for s in [s for s, w in b.shows.items() if w["run"]]:
+            del b.shows[s]
+        self.give(m, run_only=True)
+        if b.lines:
+            b.lines.clear()
+        b.award_until, b.prog, b.panel_on = 0.0, None, True
+
+    def any_shot(self, m):
+        if m["running"]:
+            self.hat(m, "anyshot")
+
+    def switch(self, name, ran):
+        """A switch made while a ball is in play; *ran*: {mode file: it ran before the switch}."""
+        now = time.time()
+        for m in self.modes:
+            b = m["blocks"]
+            was = ran.get(m["file"], False)
+            try:
+                sw = b.names["bsw"].index(name)
+            except ValueError:
+                sw = -1
+            if was and sw >= 0:
+                b.hits[sw] = b.hits.get(sw, 0) + 1
+            for h, body in b.scripts:
+                if h[0] == "shot" and h[1] == sw and sw >= 0 and _when(h[2], was):
+                    self.run(m, body)
+                elif h[0] == "switch" and _when(h[1], was):
+                    self.run(m, body)
+                elif h[0] == "combo" and _when(h[3], was) and sw >= 0:
+                    c, steps = h[1], h[4]
+                    p = b.cstep[c]
+                    if p < len(steps) and sw in steps[p]:
+                        p += 1
+                    elif sw in steps[0]:
+                        p = 1
+                    else:
+                        continue
+                    b.cat[c] = now
+                    if p >= len(steps):
+                        b.cstep[c] = 0
+                        b.chain += 1
+                        self.host.log("%s: combo %d made (chain %d)" % (m["name"], c + 1, b.chain))
+                        self.run(m, body)
+                    else:
+                        b.cstep[c] = p
+            if b.lit is not None and not m["running"] and sw == b.lit[0] and self.host.playing() \
+                    and self.host.can_start(m):
+                self.host.log("%s: its lit switch %s: start" % (m["name"], name))
+                self.host.start(m, "its lit switch")
+
+    def ball_end(self):
+        if self.ball_done:
+            return
+        self.ball_done = True
+        for m in self.modes:
+            b = m["blocks"]
+            b.cstep = [0] * len(b.cstep)
+            b.chain = 0
+            self.hat(m, "ballend")
+
+    def ball_start(self):
+        """A ball starts: the game's modes running now are where its played blocks count from."""
+        self.ball_done = False
+        self.last_balls = -1
+        names = set()
+        for m in self.modes:
+            names.update(m["blocks"].names["bgm"])
+        self.gm_running = (set(self.host.game_modes()) & names) if names else None
+
+    def game_start(self):
+        self.played.clear()
+        self.gm_running = None
+        self.ball_done = False
+        for m in self.modes:
+            b = m["blocks"]
+            for k in list(b.painted):
+                self.host.paint(b.name_of("blamp", k), None)
+            b.clear_game()
+
+    def tick(self):
+        now = time.time()
+        if now - self.painted_at < 0.02:
+            return
+        self.painted_at = now
+        h = self.host
+        in_game = h.in_game()
+        balls = h.balls()
+        if in_game and 0 <= balls < self.last_balls:
+            for m in self.modes:
+                self.hat(m, "drain")
+        self.last_balls = balls
+        if in_game and now - self.polled >= 0.1:
+            self.polled = now
+            self.poll_game_modes()
+        for m in self.modes:
+            b = m["blocks"]
+            for k, end in enumerate(b.t_end):
+                if end and now >= end:
+                    b.t_end[k] = 0.0
+                    h.log("%s: timer %d ran out" % (m["name"], k + 1))
+                    for hh, body in b.scripts:
+                        if hh[0] == "timer" and hh[1] == k:
+                            self.run(m, body)
+            for hh, _body in b.scripts:
+                if hh[0] == "combo" and b.cstep[hh[1]] and (now - b.cat[hh[1]]) * 1000.0 > hh[2]:
+                    b.cstep[hh[1]], b.chain = 0, 0
+            if m["running"]:
+                for i, (hh, body) in enumerate(b.scripts):
+                    if not m["running"]:
+                        break
+                    if hh[0] == "every" and hh[1] > 0 and now >= b.every_next.get(i, now):
+                        nxt = b.every_next.get(i, now) + hh[1] / 1000.0
+                        b.every_next[i] = nxt if nxt >= now else now + hh[1] / 1000.0
+                        self.run(m, body)
+                    elif hh[0] == "left" and m["seconds"] > 0 and i not in b.left_done and m["left"] <= hh[1]:
+                        b.left_done.add(i)
+                        self.run(m, body)
+            if b.award_until and now >= b.award_until:
+                b.award_until = 0.0
+                b.lines.pop(LINE_AWARD, None)
+                b.lines.pop(LINE_AWARD_SUB, None)
+                h.redraw()
+            if b.lit is not None and not m["running"] and in_game and b.lit[1] not in b.held:
+                self.take(m, b.lit[1], OWN_LIT, rgb=b.lit[2], blink=b.lit[3], run=False)
+            self.paint_shows(m, now)
+            for k, v in list(b.held.items()):
+                self.paint_one(m, k, v, now)
+
+    def poll_game_modes(self):
+        names = set()
+        for m in self.modes:
+            names.update(m["blocks"].names["bgm"])
+        if not names:
+            return
+        on = set(self.host.game_modes()) & names
+        if self.gm_running is not None:
+            up = self.host.player()
+            for n in sorted(on - self.gm_running):
+                self.played[(up, n)] = True
+                self.host.log("the game's %s started" % n)
+                self.played_hat(n, 0)
+            for n in sorted(self.gm_running - on):
+                self.host.log("the game's %s ended" % n)
+                self.played_hat(n, 1)
+        self.gm_running = on
+
+    def played_hat(self, name, ended):
+        for m in self.modes:
+            b = m["blocks"]
+            for h, body in b.scripts:
+                if h[0] == "played" and b.name_of("bgm", h[1]) == name and h[2] == ended:
+                    self.run(m, body)
+
+    # ------------------------------------------------------------ the screen
+    def screen(self, m):
+        """What the panel shows of the mode's blocks: (panel on, the number in place of its total or None,
+        {line: (text, rgb)})."""
+        b = m.get("blocks")
+        if b is None:
+            return True, None, {}
+        return b.panel_on, b.prog, dict(b.lines)
+
+
+def _when(when, ran):
+    return when == WHEN_ANY or (when == WHEN_RUNNING and ran) or (when == WHEN_IDLE and not ran)
+
+
+def load(path, name="mode"):
+    with open(path) as f:
+        return Program(f.read(), name)
+
+
+# ============================================================================ the host over padmodes_proc's runtime
+class Host(object):
+    """What the blocks ask of the game, over PadRuntime (padmodes_proc.py) and its helpers *fn*."""
+
+    def __init__(self, rt, fn):
+        self.rt, self.fn = rt, fn
+
+    def log(self, msg):
+        self.fn["log"](msg)
+
+    def playing(self):
+        return self.rt.pad_playing()
+
+    def in_game(self):
+        g = self.rt.game
+        try:
+            return g.current_player() is not None and bool(getattr(self.rt, "ball_live", False))
+        except Exception:
+            return False
+
+    def can_start(self, m):
+        return self.rt.pad_playing() and not self.rt.pad_blocked(m)
+
+    def start(self, m, why):
+        self.log("%s: started by %s" % (m["name"], why))
+        self.rt.pad_start(m)
+
+    def stop(self, m, why):
+        self.rt.pad_stop(m, why)
+
+    def award(self, points):
+        return self.fn["award"](self.rt.game, points)
+
+    def balls(self):
+        return self.fn["balls"](self.rt.game)
+
+    def player(self):
+        return self.fn["player"](self.rt.game) + 1
+
+    def multiball(self, m, balls, save):
+        have = max(1, self.balls())
+        if balls > have:
+            self.rt.pad_add_balls(m, balls - have)
+        self.log("%s: multiball, %d balls asked for (%d in play), ball save %d s" % (m["name"], balls, have, save))
+        if save > 0:
+            self.rt.pad_ball_save(m, save, balls=max(2, balls))
+
+    def ball_save(self, m, secs):
+        self.rt.pad_ball_save(m, secs)
+
+    def game_sound(self, m, name):
+        self.rt.pad_sound(m, "blocks", name)
+
+    def file_sound(self, m, name):
+        self.rt.pad_sound_file(m, "blocks", name)
+
+    def music(self, m, name):
+        rt = self.rt
+        m.setdefault("music0", m.get("music"))
+        if m.get("music_on"):
+            rt.pad_music(m, False)
+        m["music"] = name or m.get("music0")
+        if m["music"]:
+            rt.pad_music(m, True)
+
+    def coil(self, m, name, ms):
+        rt = self.rt
+        c = rt._pad_coil_item(name)
+        if c is None:
+            self.log("%s: coil %s is not one of this game's coils" % (m["name"], name))
+            return
+        try:
+            if ms > 0:
+                ms = max(100, min(5000, ms))
+                c.patter(on_time=8, off_time=24, original_on_time=0, now=True)
+                m["held"] = (c, time.time() + ms / 1000.0)
+                self.log("%s: coil %s held %d ms" % (m["name"], c.name, ms))
+            else:
+                c.pulse()
+                self.log("%s: coil %s pulsed" % (m["name"], c.name))
+        except Exception as e:                # noqa: BLE001
+            self.log("%s: coil %s failed: %r" % (m["name"], name, e))
+
+    def paint(self, name, rgb):
+        """A lamp of the game's in our colour (0xRRGGBB), or handed back (None)."""
+        g = self.rt.game
+        item = self.fn["item"]
+        led = item(getattr(g, "leds", None), name)
+        try:
+            if led is not None and getattr(g, "LEDs", None) is not None:
+                ctl = g.LEDs
+                if rgb is None:
+                    ctl.disable(led.name, priority=self.fn["priority"])
+                else:
+                    ctl.enable(led.name, priority=self.fn["priority"], color="%06x" % rgb)
+                return
+            lamp = item(getattr(g, "lamps", None), name)
+            if lamp is not None:
+                if rgb:
+                    lamp.enable()
+                else:
+                    lamp.disable()
+                if rgb is None and hasattr(g, "update_lamps"):
+                    g.update_lamps()
+        except Exception as e:                # noqa: BLE001
+            self.log("lamp %s failed: %r" % (name, e))
+
+    def game_modes(self):
+        return set(self.fn["running"](self.rt.game, self.rt))
+
+    def redraw(self):
+        self.rt.panel_key = None

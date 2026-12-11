@@ -71,6 +71,21 @@ except (ImportError, ValueError):
             _spec = importlib.util.spec_from_file_location("padvideo_proc", _pv)
             PV = importlib.util.module_from_spec(_spec)
             _spec.loader.exec_module(PV)
+try:                                    # PAD-2039: modes made of blocks (padblocks_proc.py)
+    from . import padblocks_proc as PBK
+except (ImportError, ValueError):
+    try:
+        import padblocks_proc as PBK
+    except ImportError:
+        _pb = os.path.join(_HERE, "padblocks_proc.py")
+        if sys.version_info[0] < 3:
+            import imp
+            PBK = imp.load_source("padblocks_proc", _pb)
+        else:
+            import importlib.util
+            _spec = importlib.util.spec_from_file_location("padblocks_proc", _pb)
+            PBK = importlib.util.module_from_spec(_spec)
+            _spec.loader.exec_module(PBK)
 PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
@@ -274,6 +289,16 @@ def load_modes(game, d):
                 "%s: video mode %s (%s): %d picture sheet(s), %d sound(s), %d clip(s); buttons %s" % (
                     fn, v["slug"], v["title"], len(v["pics"]), len(v["sounds"]), len(v["clips"]),
                     " ".join(b or "-" for b in v["buttons"])))
+        m["title0"], m["music0"] = m["title"], m.get("music")
+        blk = os.path.join(d, fn[:-5] + ".blk")
+        if os.path.isfile(blk):              # PAD-2039: a mode made of blocks
+            try:
+                m["blocks"] = PBK.load(blk, m["name"])
+                b = m["blocks"]
+                log("%s: blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)" % (
+                    fn, len(b.scripts), len(b.kept), b.ntimers, len(b.files)))
+            except Exception as e:
+                log("%s: FAIL - its blocks %s cannot be read: %s" % (fn, os.path.basename(blk), e))
         out.append(m)
         log('mode %s "%s": start %s x%d, shots %s, %d points, %s, complete %d (+%d)' % (
             fn, m["name"], " ".join(m["start"]) or "-", m["start_count"], " ".join(m["shots"]) or "-",
@@ -535,11 +560,16 @@ def _runtime_class(base):
             self.extra_seen = -1
             self.rules_at = 0.0
             seen = []
-            want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes)
+            self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
+                                                     "player": _player_index, "item": _item, "priority": PRIORITY,
+                                                     "running": _running_modes}), modes)
+            want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
+                m["blocks"].any_switch() for m in self.blocks.modes)
             names = list(_switch_names(game).values()) if want_all else []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", [])
-                          + (m["hold_on"] if isinstance(m.get("hold_on"), list) else []) + names):
+                          + (m["hold_on"] if isinstance(m.get("hold_on"), list) else []) + names
+                          + (m["blocks"].switch_names() if m.get("blocks") is not None else [])):
                     if n not in seen:
                         seen.append(n)
                         self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
@@ -608,6 +638,7 @@ def _runtime_class(base):
                 m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0)
                 for a in m.get("start_also", ()):
                     a["got"] = 0
+            self.blocks.game_start()
             log("game starting: start counts reset")
 
         def evt_ball_starting(self):
@@ -620,6 +651,7 @@ def _runtime_class(base):
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
             self.extra_seen = -1
+            self.blocks.ball_start()
             for m in self.pad_modes:
                 m["ran_ball"], m["combo_at"] = False, 0
                 if m.get("reset_ball"):
@@ -644,10 +676,12 @@ def _runtime_class(base):
 
         def evt_ball_ending(self, args=None):
             self.pad_trace_ball()
+            self.blocks.ball_end()
             self.pad_stop_all("the ball ended")
 
         def evt_tilt_ball_ending(self):
             self.pad_trace_ball()
+            self.blocks.ball_end()
             self.pad_stop_all("the ball ended (tilt)")
 
         def pad_trace_ball(self):
@@ -694,6 +728,7 @@ def _runtime_class(base):
                     if not self.valid_seen and is_playfield(sw.name):
                         self.valid_seen = True
                         self.pad_event("valid_playfield")
+                    ran = dict((m["file"], m["running"]) for m in self.pad_modes)
                     for m in self.pad_modes:
                         if m["running"]:
                             self.pad_running_switch(m, sw.name)
@@ -710,6 +745,8 @@ def _runtime_class(base):
                             self.pad_fire(m, "start switch %s hit" % sw.name, switch=True)
                         elif also and not m["running"] and m["hits"] >= m["start_count"]:
                             self.pad_fire(m, "start_also met on %s" % sw.name, switch=True, count=False)
+                    if self.blocks.modes:            # PAD-2039: shot, switch and combo blocks, the lit switch
+                        self.blocks.switch(sw.name, ran)
             except Exception:
                 log("switch %s failed: %s" % (getattr(sw, "name", sw), traceback.format_exc()))
             return None             # SwitchContinue: the game's own modes still see the switch
@@ -862,6 +899,8 @@ def _runtime_class(base):
             for a in m.get("sound_at", ()):
                 a["done"] = False
             m["left"] = float(m["seconds"])
+            if m.get("blocks") is not None:        # PAD-2039: a run starts with its own title and music
+                m["title"], m["music"] = m["title0"], m["music0"]
             log("%s: STARTED (%s)" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"))
             self.pad_sound(m, "sound_start")
             m.update(mb_served=False, mb_at=0.0, one_since=0.0, added=0)
@@ -884,6 +923,8 @@ def _runtime_class(base):
                 except Exception:
                     log("%s: the video mode failed to start: %s" % (m["name"], traceback.format_exc()))
                     self.pad_video = None
+            if m.get("blocks") is not None:
+                self.blocks.started(m)
             self.pad_draw()
 
         # PAD-1675: what a video mode's play asks of the runtime
@@ -938,6 +979,10 @@ def _runtime_class(base):
             if m.get("hold_on") == "shots":
                 self.pad_hold(m)
             self.shown = m
+            if m.get("blocks") is not None:
+                self.blocks.any_shot(m)
+                if not m["running"]:
+                    return
             if m["complete"] > 0 and m["made"] >= m["complete"]:
                 bonus = pad_award(self.game, m["complete_points"]) if m["complete_points"] > 0 else 0
                 m["total"] += bonus
@@ -963,6 +1008,8 @@ def _runtime_class(base):
             if why:
                 log("%s: ended (%s), %d shot(s), total %d" % (m["name"], why, m["made"], m["total"]))
                 self.pad_sound(m, "sound_end")
+            if m.get("blocks") is not None:
+                self.blocks.ended(m)
             self.pad_lamps(m, False)
             self.pad_music(m, False)
             self.pad_media(m, False)
@@ -1000,9 +1047,13 @@ def _runtime_class(base):
                     if m["running"]:
                         self.pad_balls_tick(m, now)
                         self.pad_lamps_tick(m, now)
-                        held = m.get("held")
-                        if held and now >= held[1]:
-                            self.pad_unhold(m)
+                    held = m.get("held")
+                    if held and now >= held[1]:
+                        self.pad_unhold(m)
+                if self.blocks.modes:                 # PAD-2039
+                    self.blocks.tick()
+                    if self.panel_key is None and self.shown is not None and self.shown["running"]:
+                        self.pad_draw()
                 if self.shown is not None and self.shown["running"] and (
                         self.shown["seconds"] > 0 or unity_client(self.game) is not None):
                     self.pad_draw(timer_only=True)
@@ -1408,19 +1459,24 @@ def _runtime_class(base):
                     self.unity_sent = 0.0
                 return
             secs = int(max(0.0, m["left"]) + 0.999) if m["seconds"] > 0 else -1
-            key = (m["file"], m["title"], m["total"], secs)
+            scr = self.blocks.screen(m)
+            key = (m["file"], m["title"], m["total"], secs, scr[0], scr[1], sorted(scr[2].items()))
             tcp = unity_client(self.game)
             if tcp is not None:
                 now = time.time()
                 if key == self.panel_key and now - self.unity_sent < UNITY_REFRESH:
                     return
                 self.panel_key, self.unity_sent = key, now
-                unity_panel(tcp, m, secs)
+                if m.get("blocks") is None:
+                    unity_panel(tcp, m, secs)
+                else:
+                    unity_panel(tcp, m, secs, scr)
                 return
             if key == self.panel_key:
                 return
             self.panel_key = key
-            self.layer = self.pad_compose(m, panel_layer(self.game, m, secs))
+            self.layer = self.pad_compose(m, panel_layer(self.game, m, secs) if m.get("blocks") is None else
+                                          panel_layer(self.game, m, secs, scr))
 
         def pad_compose(self, m, panel):
             media = m.get("media_layers") or []
@@ -1771,26 +1827,55 @@ def _fit(font, text, width, size):
     return size, dm.font_get_size(text, font.name, size)
 
 
-def panel_layer(game, m, secs):
+def blocks_rows(m, secs, scr):
+    """The panel's rows: (key, text, colour), the title, its value and its time, then a blocks mode's text lines."""
+    on, prog, lines = scr if scr is not None else (True, None, {})
+    rows = []
+    if on:
+        rows = [("title", m["title"], "ffffff"), ("value", commas(m["total"] if prog is None else prog), "ffdc00"),
+                ("timer", "" if secs < 0 else str(secs), "ffffff")]
+    for k in sorted(lines):
+        text, rgb = lines[k]
+        rows.append(("line%d" % k, text, "%06x" % (rgb & 0xffffff)))
+    return rows
+
+
+def panel_layer(game, m, secs, scr=None):
     """The mode's panel: a box over the game's screen with its title, its total and its time
-    left, each row in the game's own HD fonts, shrunk to its row."""
+    left, each row in the game's own HD fonts, shrunk to its row; a blocks mode's text lines
+    (PAD-2039) go under them, and its panel may be hidden to leave only those lines."""
     from procgame import dmd
     cfg = m["cfg"]
     W, H = int(game.display_width), int(game.display_height)
-    w, h = int(W * 0.56), int(H * 0.27)
+    on = scr is None or scr[0]
+    extra = [r for r in blocks_rows(m, secs, scr) if r[0].startswith("line")]
+    if not on and not extra:
+        return None
+    w, h0 = int(W * 0.56), int(H * 0.27) if on else 0
+    lh = int(H * 0.075)
+    h = h0 + lh * len(extra)
     frame = dmd.Frame(w, h)
     frame.fill_rect(0, 0, w, h, colour(cfg.get("panel_color"), (0, 0, 0, 176)))
-    rows = (("title", m["title"], 0.0, 0.45, "ffffff"), ("value", commas(m["total"]), 0.42, 0.36, "ffdc00"),
-            ("timer", "" if secs < 0 else str(secs), 0.76, 0.24, "ffffff"))
+    rows = []
+    if on:
+        rows = [("title", m["title"], 0.0, 0.45, "ffffff"),
+                ("value", commas(m["total"] if scr is None or scr[1] is None else scr[1]), 0.42, 0.36, "ffdc00"),
+                ("timer", "" if secs < 0 else str(secs), 0.76, 0.24, "ffffff")]
     for k, text, y0, frac, col in rows:
         if not text:
             continue
         f = _font(game, cfg.get("font_" + k, ""))
         if f is None:
             continue
-        size, (tw, th) = _fit(f, text, int(w * 0.92), int(h * frac * 0.78))
+        size, (tw, th) = _fit(f, text, int(w * 0.92), int(h0 * frac * 0.78))
         c = colour(cfg.get(k + "_color"), colour(col))
-        f.draw(frame, text, int((w - tw) / 2), int(h * y0 + (h * frac - th) / 2), c[:3], None, font_size=size)
+        f.draw(frame, text, int((w - tw) / 2), int(h0 * y0 + (h0 * frac - th) / 2), c[:3], None, font_size=size)
+    for i, (k, text, col) in enumerate(extra):
+        f = _font(game, cfg.get("font_value", ""))
+        if f is None or not text:
+            continue
+        size, (tw, th) = _fit(f, text, int(w * 0.92), int(lh * 0.78))
+        f.draw(frame, text, int((w - tw) / 2), int(h0 + lh * i + (lh - th) / 2), colour(col)[:3], None, font_size=size)
     layer = dmd.FrameLayer(opaque=False, frame=frame)
     layer.set_target_position(int(W * 0.22), int(H * PLACES.get(cfg.get("panel", "middle"), 0.36)))
     return layer
@@ -1899,7 +1984,7 @@ def unity_client(game):
 
 def unity_names():
     out = []
-    for k, _s, _y in UNITY_ROWS:
+    for k in [k for k, _s, _y in UNITY_ROWS] + ["line%d" % i for i in range(7)]:
         out += ["pad_" + k, "pad_" + k + "_b"]
     return out
 
@@ -1909,14 +1994,19 @@ def unity_clear(tcp):
         tcp.remove_text(n)
 
 
-def unity_panel(tcp, m, secs):
-    """Send the mode's panel to the Unity player: its rows, each with its shadow."""
+def unity_panel(tcp, m, secs, scr=None):
+    """Send the mode's panel to the Unity player: its rows, each with its shadow, then a blocks
+    mode's text lines (PAD-2039)."""
     cfg = m["cfg"]
     y0 = UNITY_PLACES.get(cfg.get("panel", "middle"), UNITY_PLACES["middle"])
-    rows = {"title": (m["title"], "ffffff"), "value": (commas(m["total"]), "ffdc00"),
-            "timer": ("" if secs < 0 else str(secs), "ffffff")}
+    got = blocks_rows(m, secs, scr)
+    rows = dict((k, (t, c)) for k, t, c in got)
+    places = [r for r in UNITY_ROWS if r[0] in rows]
+    lines = [k for k, _t, _c in got if k.startswith("line")]
+    below = (UNITY_ROWS[-1][2] + 24) if places else 0
+    places += [(k, 6, below + 20 * i) for i, k in enumerate(lines)]
     unity_clear(tcp)
-    for k, size, dy in UNITY_ROWS:
+    for k, size, dy in places:
         text, col = rows[k]
         if not text:
             continue

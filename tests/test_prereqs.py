@@ -14,7 +14,7 @@ import types
 
 import pytest
 
-from pinball_decryptor.core import prereqs, wsl_disk
+from pinball_decryptor.core import host_gpg, prereqs, wsl_disk
 from pinball_decryptor.core.prereqs import Prerequisite, check_prerequisite
 
 
@@ -91,7 +91,7 @@ def test_gpg_probe_uses_saved_windows_path_when_process_path_is_stale(
     tools_dir = tmp_path / "custom"
     native = str(tools_dir / "gpg.exe")
     monkeypatch.setenv("PATH", "")
-    monkeypatch.setattr(prereqs, "_windows_saved_path", lambda: str(tools_dir))
+    monkeypatch.setattr(host_gpg, "_windows_saved_path", lambda: str(tools_dir))
     monkeypatch.setattr(prereqs.shutil, "which",
                         lambda name, path=None: native if path == str(tools_dir) else None)
 
@@ -100,7 +100,7 @@ def test_gpg_probe_uses_saved_windows_path_when_process_path_is_stale(
     assert check_prerequisite(probe).message == f"gpg found at {native}"
     assert not os.environ["PATH"]
 
-    monkeypatch.setattr(prereqs, "_windows_saved_path", lambda: "")
+    monkeypatch.setattr(host_gpg, "_windows_saved_path", lambda: "")
     assert not check_prerequisite(probe).ok
 
 

@@ -131,7 +131,7 @@ def bank_own_key(cache, job, params, loops, gains, level_refs):
     the build's own ``image.bin`` before it is used.  None when a file of it
     cannot be read."""
     try:
-        from .engine import _wav_ref
+        from .engine import _ref_key, _wav_ref
         byidx = {p["idx"]: p for p in params}
         sounds, rows = [], set()
         level_refs = BB.own_level_refs(level_refs, job.wavs, byidx)
@@ -141,7 +141,7 @@ def bank_own_key(cache, job, params, loops, gains, level_refs):
                 rows.add(repr(sorted(byidx[ref].items())))
             if byidx.get(idx) is not None:
                 rows.add(repr(sorted(byidx[idx].items())))
-            ref = ("wav", cache.file_md5(_wav_ref(ref))) if _wav_ref(ref) else repr(ref)
+            ref = _ref_key(ref, cache.file_md5)         # PAD-2063: as-is apart from wav
             sounds.append((idx, cache.file_md5(job.wavs[idx]), idx in loops,
                            (gains or {}).get(idx), ref))
         return cache.key("bank-own", cache.file_md5(job.path), sorted(rows),
@@ -179,8 +179,13 @@ def encode_banks(gr_path, img_path, jobs, params, np, log, loops=(), gains=None,
         note = cache.get(k)
         got = None
         if isinstance(note, dict):
-            if note.get("own") and note.get("own") == own[i]:
+            # PAD-2063: a note an earlier release kept names the bank's own key as it
+            # was then (one of own[i].carried_all); it is written again under today's
+            if note.get("own") and (note.get("own") == own[i] or note.get("own") in
+                                    getattr(own[i], "carried_all", ())):
                 got = cache.get(own[i], file_to=j.path)
+                if got is not None and note.get("own") != own[i]:
+                    cache.put(k, {"own": own[i]})
         if got is not None:
             out[i] = got
     kept = [i for i, r in enumerate(out) if r is not None]

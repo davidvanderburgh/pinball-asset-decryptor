@@ -160,8 +160,9 @@ def test_the_runtime_counts_before_any_video_mode_check():
 def test_the_pinball_brothers_runtime_counts_before_any_video_mode_check():
     src = open(os.path.join(REPO, "tools", "padvm", "padvm_pbio.c"), encoding="utf-8").read()
     assert '#include "padvm_health.h"' in src
-    assert len(re.findall(r"ph_any_in\(fd, buf, r\);[^\n]*\n\s*if \(!C\.ok\) return r;", src)) == 2   # read, __read_chk
-    assert "ph_any_in(fd, s, (long)strlen(s));\n        if (!C.ok || !C.fast) return r;" in src   # Predator's fgets
+    # PAD-2032: the custom modes read the board without a video mode too (pm_io), after the count
+    assert len(re.findall(r"ph_any_in\(fd, buf, r\);[^\n]*\n\s*if \(!C\.ok && !pm_io\(\)\) return r;", src)) == 2   # read, __read_chk
+    assert re.search(r"ph_any_in\(fd, s, \(long\)strlen\(s\)\);\n\s*pm_fast_line\(s\);[^\n]*\n\s*if \(!C\.ok \|\| !C\.fast\) return r;", src)   # Predator's fgets
     w = src.index("ph_any_out(fd, buf, n);")
     assert src.index("!C.ok || fd < 0", w) > w
     assert 'if (role == 1) ph_init(getenv("PADVM_DIR"));' in src

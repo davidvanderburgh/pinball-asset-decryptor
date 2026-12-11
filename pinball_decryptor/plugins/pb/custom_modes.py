@@ -1,0 +1,410 @@
+"""Pinball Brothers custom modes in the app (PAD-2032): the Tk-free half of the Modes tab on a PB game.
+
+The same mode files as on Jersey Jack and Spooky (``key = value``, tools/jjp_emu/MODES.md), run inside the retail
+game by PAD's runtime ``tools/padvm/padvm_pbio.so`` (its rules half is ``tools/padvm/pbmodes.h``): the preload the
+video modes already use (PAD-1677), in both of the machine's programs. In pinprog it watches the switches and calls the
+game's own scoring, sounds, coils and lamp flashing; in vidprog it draws the mode's panel over the main screen in one
+of the game's fonts. It reads ``padmodes.cfg`` (``tools/pb_modes/mkpbmodes.py``: the checker and the cfg writer) from
+the same ``pad/vm`` folder as a video mode, so both go on one machine side by side.
+
+* the titles: every port report in ``tools/pb_modes/ports`` (each read off one build of the game program);
+* the selected update's title (its game, and its version by the port's stock update name, else by the game program
+  inside it);
+* a mode folder per title in the app's settings folder (``pb_modes``), seeded from ``examples/<label>``;
+* reading and writing one mode as fields, the checker in-process (Spooky's module does the file work);
+* Build: a small update of PAD's (Alien, ABBA, Queen: ``pbpad_modes.upd``; Predator: the next delta after the stock
+  update) carrying the runtime and padmodes.cfg; Try it: the stock update in the Emulate PB tab with them.
+"""
+import hashlib
+import importlib.util
+import os
+import shutil
+import sys
+
+from ..spooky import custom_modes as SM
+
+MAX_MODES = 24
+#: the keys a PB mode runs (mkpbmodes.KEYS_NOT_HERE and Spike 2's rules are refused by the checker, so never shown)
+FORM_GROUPS = (
+    ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
+              "complete_points")),
+    ("Starts", ("start_on", "start_score", "start_combo", "combo_seconds", "start_count_reset", "start_once")),
+    ("Sounds", ("sound_start", "sound_shot", "sound_complete", "sound_end")),
+    ("Lamps", ("lamps",)),
+    ("Screen", ("panel", "title_color", "value_color", "timer_color", "panel_color")),
+    ("Coils", ("coil_start", "coil_shot", "coil_complete")),
+)
+TITLE_FORM = ("panel", "title_color", "value_color", "timer_color", "panel_color")
+#: what an empty key means on a PB game (pbmodes.h)
+DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
+                panel_color="000000c0")
+LABELS = SM.LABELS
+LIBRARY = r"D:\Pinball\images\Pinball Brothers"
+#: the update Build writes on an Alien, ABBA or Queen (the machine installs any pb*.upd on its stick)
+IO_OUT_NAME = "pbpad_modes.upd"
+TRY_ENV = "PAD_PB_MODES_TRY_DIR"
+
+
+# ============================================================================ where things are
+def tools_dir():
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                        "tools", "pb_modes")
+
+
+def ports_dir():
+    return os.path.join(tools_dir(), "ports")
+
+
+def examples_dir():
+    return os.path.join(tools_dir(), "examples")
+
+
+def modes_root():
+    env = os.environ.get("PAD_PB_MODES_DIR")
+    if env:
+        return env
+    from ...core import config
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), "pb_modes")
+
+
+_MK = None
+
+
+def mk():
+    """mkpbmodes.py as a module: the tab and the build never disagree about a mode file."""
+    global _MK
+    path = os.path.join(tools_dir(), "mkpbmodes.py")
+    if _MK is None or getattr(_MK, "__file__", None) != path:
+        spec = importlib.util.spec_from_file_location("pad_mkpbmodes", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _MK = mod
+    return _MK
+
+
+def ms():
+    """The shared checker (mkspkmodes): KEYS, TITLE_KEYS, start_text, token."""
+    return mk().ms()
+
+
+# ============================================================================ titles
+_PORTS = {}
+
+
+def load_port(label):
+    p = os.path.join(ports_dir(), (label or "") + ".json")
+    try:
+        st = os.stat(p).st_mtime
+    except OSError:
+        return None
+    hit = _PORTS.get(p)
+    if hit and hit[0] == st:
+        return hit[1]
+    import json
+    with open(p, encoding="utf-8") as f:
+        data = json.load(f)
+    _PORTS[p] = (st, data)
+    return data
+
+
+def labels():
+    d = ports_dir()
+    return sorted(fn[:-5] for fn in (os.listdir(d) if os.path.isdir(d) else ()) if fn.endswith(".json"))
+
+
+def display_name(label, port=None):
+    port = port or load_port(label) or {}
+    name = port.get("title") or label.split("-")[0].title()
+    ver = port.get("version") or ""
+    return "%s %s" % (name, ver) if ver else name
+
+
+def titles():
+    out = []
+    for label in labels():
+        try:
+            p = load_port(label)
+        except (OSError, ValueError):
+            continue
+        if not p:
+            continue
+        out.append({"label": label, "name": display_name(label, p), "game": p.get("game", ""), "can_run": True,
+                    "why": "", "counts": {k: len(p.get(k) or ()) for k in ("switches", "lamps", "sounds", "fonts")}})
+    out.sort(key=lambda t: t["name"].lower())
+    return out
+
+
+def is_fast(label):
+    return (load_port(label) or {}).get("proto") == "fast"
+
+
+def game_of(path):
+    try:
+        from .formats import detect_game
+        return detect_game(path) or ""
+    except Exception:                                       # noqa: BLE001
+        return ""
+
+
+def program_of(path, game=None):
+    """The game program (pinprog) an update carries, its bytes, or None."""
+    import tarfile
+    try:
+        with tarfile.open(path, "r:gz") as tf:
+            for m in tf:
+                n = m.name.lstrip("./")
+                if m.isfile() and (n == "opt/game/pinprog" or (n.startswith("game/") and n.endswith("/pinprog"))):
+                    return tf.extractfile(m).read()
+    except (tarfile.TarError, OSError, EOFError):
+        return None
+    return None
+
+
+_BY_PROG = {}
+
+
+def label_for_card(path):
+    """The port report the selected update is, or "": the port whose stock update has this name, else the one whose
+    game program the update carries (read once per file)."""
+    path = (path or "").strip()
+    if not path or not os.path.isfile(path) or not path.lower().endswith(".upd"):
+        return ""
+    base = os.path.basename(path)
+    for lb in labels():
+        if (load_port(lb) or {}).get("update_name") == base:
+            return lb
+    game = game_of(path)
+    cands = [lb for lb in labels() if (load_port(lb) or {}).get("game") == game] if game else labels()
+    if not cands:
+        return ""
+    key = (path, os.path.getsize(path), os.path.getmtime(path))
+    if key not in _BY_PROG:
+        prog = program_of(path)
+        _BY_PROG[key] = ""
+        if prog:
+            fnv = "%016x" % mk().fnv64(prog)
+            for lb in cands:
+                p = load_port(lb) or {}
+                if int(p.get("prog_size") or 0) == len(prog) and p.get("prog_fnv") == fnv:
+                    _BY_PROG[key] = lb
+                    break
+    return _BY_PROG[key]
+
+
+# ============================================================================ a title's folder
+def title_dir(label, seed=True):
+    d = os.path.join(modes_root(), label)
+    if seed and not os.path.isdir(d):
+        os.makedirs(d, exist_ok=True)
+        ex = os.path.join(examples_dir(), label)
+        if os.path.isdir(ex):
+            for fn in sorted(os.listdir(ex)):
+                if fn == "title.cfg" or fn.endswith(".mode"):
+                    shutil.copyfile(os.path.join(ex, fn), os.path.join(d, fn))
+        if not os.path.isfile(os.path.join(d, "title.cfg")):
+            SM.write_cfg(os.path.join(d, "title.cfg"), {"game": (load_port(label) or {}).get("game", "")},
+                         "%s - defaults for every mode in this folder" % label)
+    return d
+
+
+def mode_files(label):
+    return sorted(f for f in os.listdir(title_dir(label)) if f.endswith(".mode"))
+
+
+def list_modes(label):
+    d = title_dir(label)
+    out = []
+    for fn in mode_files(label):
+        v = SM.read_cfg(os.path.join(d, fn))
+        out.append({"file": fn, "name": v.get("name") or fn[:-5], "start": v.get("start", ""),
+                    "starts": ms().start_text(v), "kind": "form", "code": ""})
+    return out
+
+
+def read_mode(label, fn):
+    return SM.read_cfg(os.path.join(title_dir(label), SM._safe(fn)))
+
+
+def write_mode(label, fn, values):
+    SM.write_cfg(os.path.join(title_dir(label), SM._safe(fn)), values,
+                 "%s - made in the app's Modes tab" % (values.get("name") or fn))
+
+
+def read_title(label):
+    return SM.read_cfg(os.path.join(title_dir(label), "title.cfg"))
+
+
+def write_title(label, values):
+    import collections
+    values = collections.OrderedDict(values)
+    game = (load_port(label) or {}).get("game")
+    if game:
+        values["game"] = game
+    SM.write_cfg(os.path.join(title_dir(label), "title.cfg"), values,
+                 "%s - defaults for every mode in this folder" % label)
+
+
+def _next_file(label, name):
+    import re
+    used = mode_files(label)
+    nums = [int(m.group(1)) for m in (re.match(r"^(\d+)_", f) for f in used) if m]
+    n = (max(nums) + 1) if nums else 1
+    while "%d_%s.mode" % (n, SM._slug(name)) in used:
+        n += 1
+    return "%d_%s.mode" % (n, SM._slug(name))
+
+
+def new_mode(label, name="New Mode", how="form"):
+    import collections
+    if how != "form":
+        raise ValueError("on a Pinball Brothers game a mode is made with the form")
+    if len(mode_files(label)) >= MAX_MODES:
+        raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
+    v = collections.OrderedDict([("name", name), ("title", name.upper()), ("start", ""), ("shots", ""),
+                                 ("points", "1000000"), ("seconds", "20"), ("complete", "5"),
+                                 ("complete_points", "5000000")])
+    fn = _next_file(label, name)
+    write_mode(label, fn, v)
+    return fn
+
+
+def duplicate_mode(label, fn):
+    if len(mode_files(label)) >= MAX_MODES:
+        raise ValueError("a title takes %d modes; delete one first" % MAX_MODES)
+    v = read_mode(label, fn)
+    v["name"] = (v.get("name") or fn[:-5]) + " copy"
+    new = _next_file(label, v["name"])
+    write_mode(label, new, v)
+    return new
+
+
+def delete_mode(label, fn):
+    os.unlink(os.path.join(title_dir(label), SM._safe(fn)))
+
+
+def check(label):
+    try:
+        return mk().check(title_dir(label), load_port(label))
+    except mk().Refused as e:
+        return [], [str(e)]
+
+
+def key_kind(key):
+    m = ms()
+    return m.KEYS.get(key) or m.TITLE_KEYS.get(key)
+
+
+def form_groups(port=None):
+    return FORM_GROUPS
+
+
+def title_form(port=None):
+    return TITLE_FORM
+
+
+def names_for(port, kind, folder=None):
+    if kind == "switches":
+        return list(port.get("switches") or ())
+    if kind == "sound":
+        return list(port.get("sounds") or ())
+    if kind == "lamps":
+        return [ms().token(n) for n in port.get("lamps") or ()]
+    if kind == "coil_pulse":
+        return [ms().token(n) for n in port.get("coils") or ()]
+    if kind == "events":
+        return list(port.get("start_events") or ())
+    return []
+
+
+def sound_file(index, name, port=None):
+    """The extract's clip for sound *name* (the port's names are the clips' file stems; a repeat is numbered _2)."""
+    if not name or not index:
+        return ""
+    return index.get(name.lower(), "") or index.get(name.lower().rsplit("_", 1)[0], "")
+
+
+# ============================================================================ build and Try it
+def find_stock(label, folders):
+    name = (load_port(label) or {}).get("update_name") or ""
+    for d in folders:
+        p = os.path.join(d or "", name)
+        if name and d and os.path.isfile(p):
+            return p
+    return ""
+
+
+def out_name(label, stock):
+    if is_fast(label):
+        from . import video_modes as PV
+        return PV.fast_update_name(stock)
+    return IO_OUT_NAME
+
+
+def default_out(label, stock, folder):
+    if not stock:
+        return ""
+    try:
+        return os.path.join(folder, "PAD modes", out_name(label, stock))
+    except ValueError:
+        return ""
+
+
+def install_note(label):
+    t = (load_port(label) or {}).get("title") or "the game"
+    if is_fast(label):
+        return ("Put it on the machine's update stick beside the stock update it follows, the way %s's own updates "
+                "go on. The game starts with the modes from then on. A video mode made for this game can go on "
+                "too: both play." % t)
+    return ("Copy it to the top folder of a USB stick and power the machine up with the stick in: its updater "
+            "installs it. The modes play only in the game program of the stock update you picked. A video mode made "
+            "for this game can go on too: both play.")
+
+
+def stage(label, out_dir):
+    """padmodes.cfg (and nothing else) in *out_dir*, from the title's checked modes -> its path."""
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir)
+    p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir)
+    return p
+
+
+def stage_try(label, base):
+    """The Try it folder: what the emulator's run_game.sh takes as PADVM_DIR."""
+    d = os.path.join(base, label, "vm")
+    stage(label, d)
+    return d
+
+
+def build(label, stock, out, log=None):
+    """The update with the runtime and these modes, for *stock* (the title's update as PB ships it) -> *out*."""
+    from . import video_modes as PV
+    port = load_port(label) or {}
+    prog = program_of(stock)
+    if prog is None:
+        raise ValueError("%s carries no game program: pick the update that put %s's game program on the machine"
+                         % (os.path.basename(stock), display_name(label)))
+    if len(prog) != int(port.get("prog_size") or 0) or "%016x" % mk().fnv64(prog) != port.get("prog_fnv"):
+        raise ValueError("%s carries another build of the game program than %s's"
+                         % (os.path.basename(stock), display_name(label)))
+    from pinball_decryptor.core import pad_temp
+    work = pad_temp.mkdtemp(prefix="pad_pb_modes_")
+    try:
+        vm = os.path.join(work, "vm")
+        stage(label, vm)
+        if log:
+            log("Modes checked: padmodes.cfg written")
+        if is_fast(label):
+            PV.write_fast_update(vm, stock, out)
+        else:
+            title = port.get("game")
+            PV.write_update(vm, title, prog, out)
+        if log:
+            log("Wrote %s (pinprog md5 %s)" % (os.path.basename(out), hashlib.md5(prog).hexdigest()))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return out
+
+
+def stock_folders(card):
+    out = [os.path.dirname(card)] if card else []
+    return out + ([LIBRARY] if sys.platform == "win32" else [])

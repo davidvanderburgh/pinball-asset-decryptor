@@ -260,11 +260,13 @@ class EmulatePBTab(RigTabMixin, TabService):
                          name="pad-pb-switches").start()
         return True
 
-    def launch_file(self, path):
-        """Start the rig on *path*, exactly as the Start button."""
+    def launch_file(self, path, vm_dir=None):
+        """Start the rig on *path*, exactly as the Start button; *vm_dir* (PAD-2032: the Modes tab's Try it) is a
+        folder the game's runtime reads (``PADVM_DIR``: custom modes, a video mode), for this start only."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
+        self._vm_dir = vm_dir or ""
         self.pb_emulate_file_var.set(path)
         self._start_async()
         return True
@@ -642,6 +644,9 @@ class EmulatePBTab(RigTabMixin, TabService):
         # the rig board names the run by its title (PAD-296)
         env += (["PAD_TITLE=%s" % title] + rigslot.board_env()
                 + rigslot.quiet_env())
+        vm_dir, self._vm_dir = getattr(self, "_vm_dir", ""), ""
+        if vm_dir and os.path.isdir(vm_dir):            # PAD-2032: the Modes tab's Try it
+            env.append("PADVM_DIR=%s" % _rig.wsl_path(vm_dir))
 
         def work():
             try:

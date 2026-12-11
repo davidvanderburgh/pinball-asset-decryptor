@@ -28,7 +28,7 @@ ENGINE = ("fast", "pbio")
 def sources(name):
     if name not in ENGINE:
         return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_health.h")]
-    extra = [os.path.join(HERE, "pbio_fast.h")] if name == "pbio" else []
+    extra = [os.path.join(HERE, "pbio_fast.h"), os.path.join(HERE, "pbmodes.h")] if name == "pbio" else []
     if name in ("fast", "pbio"):
         extra.append(os.path.join(HERE, "padvm_health.h"))
     return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_play.h")] + extra + [

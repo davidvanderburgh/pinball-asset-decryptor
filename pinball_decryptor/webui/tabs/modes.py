@@ -48,6 +48,7 @@ from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
+from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from .base import TabService, rpc
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
@@ -250,7 +251,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -608,6 +609,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         if self._spk_on():
             self._post(self.spk_refresh)        # the sound folder may follow the project
             return
+        if self._pb_on():
+            return                              # PAD-2032: a PB title's modes need no project
         if self._jjp_on():
             self._post(self.jjp_refresh)        # the sound folder may follow the project
             return
@@ -636,9 +639,15 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
     # -- hooks ------------------------------------------------------------
     def rail_needs(self):
         # PAD-1350: a JJP title's modes need no project (they are the person's own folder)
-        return "none" if self._jjp_on() or self._spk_on() else None
+        return "none" if self._jjp_on() or self._spk_on() or self._pb_on() else None
 
     def on_manufacturer(self, mfr):
+        if self._pb_on():                       # PAD-2032
+            self.set(jjp={"on": False}, spk={"on": False})
+            if self._load_now():
+                self.pb_refresh()
+            return
+        self.set(pb={"on": False})
         if self._spk_on():
             self.set(jjp={"on": False})
             if self._load_now():
@@ -661,6 +670,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, TitleReadMixin, TryItMixin, Game
         (another tab or the person may have changed the modes folder); the open mode is
         reopened only when the project changed or it is gone, or the card the modes are for
         changed (PAD-434: a card saved into the same folder)."""
+        if self._pb_on():
+            self.pb_refresh()
+            return
         if self._spk_on():
             self.spk_refresh()
             return

@@ -1,0 +1,300 @@
+"""PAD-2032: custom rule modes on Pinball Brothers games (tools/pb_modes, tools/padvm/pbmodes.h, the Modes tab).
+
+Tk-free: the port reports, the checker's PB answers, padmodes.cfg, the update Build writes, the card -> title match
+and the tab's mixin on a stand-in window. The runtime itself is proven on the emulator (tools/pb_modes/proof_pbmodes.sh).
+"""
+import io
+import json
+import os
+import tarfile
+
+import pytest
+
+from pinball_decryptor.plugins.pb import custom_modes as PM
+from pinball_decryptor.plugins.pb import video_modes as PV
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXAMPLES = os.path.join(ROOT, "tools", "pb_modes", "examples", "queen-2.1G")
+
+
+@pytest.fixture
+def mk():
+    return PM.mk()
+
+
+@pytest.fixture
+def queen():
+    return PM.load_port("queen-2.1G")
+
+
+def test_every_title_and_version_has_a_port():
+    """Mode features go on every version of every PB title the library holds (Alien 4.1.2 is stripped: its port is
+    read with 4.1.1's help)."""
+    have = set(PM.labels())
+    for want in ("queen-2.1G", "abba-1.45", "abba-1.41", "alien-4.1.1", "alien-4.1", "predator-1.0.1",
+                 "predator-1.0"):
+        assert want in have
+
+
+@pytest.mark.parametrize("label", PM.labels())
+def test_a_port_holds_what_the_runtime_needs(label, mk):
+    p = PM.load_port(label)
+    assert p["engine"] == "freewpc" and p["proto"] in ("io", "fast")
+    for k in ("score", "sound", "sol", "lamp_set", "in_game", "in_tilt", "in_bonus", "player_up", "ball_up",
+              "valid_playfield", "scores", "lamp_modes"):
+        assert int(p["addr"][k], 16) > 0, k
+    assert p["prog_size"] > 0 and len(p["prog_fnv"]) == 16
+    assert len(p["switches"]) > 40 and len(p["lamps"]) > 100 and len(p["coils"]) > 10 and len(p["sounds"]) > 300
+    assert p["start_events"] == mk.START_EVENTS
+    # a switch name is one word, lower case (a mode line is a list of them)
+    assert all(n == n.lower() and " " not in n for n in p["switches"])
+
+
+def test_the_example_modes_pass_the_check(mk, queen):
+    modes, problems = mk.check(EXAMPLES, queen)
+    assert problems == [] and len(modes) == 2
+
+
+def test_the_check_says_why_in_pb_words(tmp_path, mk, queen):
+    (tmp_path / "title.cfg").write_text("game = queen\n")
+    (tmp_path / "1_x.mode").write_text("name = X\nstart = left_orbit_top\nmusic = a.ogg\nmultiball = 2\n"
+                                       "points_ladder = 1 2\ncoil_start = BEACON_TOPPER 200\n")
+    _modes, problems = mk.check(str(tmp_path), queen)
+    text = "\n".join(problems)
+    assert "music is not on Queen: a mode plays the game's own sounds by name" in text
+    assert "multiball is not on Queen yet" in text
+    assert "points_ladder is not on Queen yet" in text
+    assert "write the coil's name alone" in text
+    assert "DMD" not in text and "Spike 2" not in text
+
+
+def test_padmodes_cfg_names_the_games_own_ids(tmp_path, mk, queen):
+    p, modes = mk.build_cfg(EXAMPLES, queen, str(tmp_path))
+    text = open(p, encoding="utf-8").read()
+    assert "\nprog %d %s\n" % (queen["prog_size"], queen["prog_fnv"]) in text
+    for name in ("score", "sound", "sol", "lamp_set", "lamp_modes"):
+        assert "addr %s %s" % (name, queen["addr"][name]) in text
+    sw = queen["switch_ids"]
+    assert "start %d" % sw["left_ramp_made"] in text
+    assert "title RAMP FRENZY" in text
+
+
+def _stand_in(tmp_path, label, prog=b"\x7fELF stand-in game program"):
+    """A port of *label* re-pinned to a stand-in program, and a pb*.upd carrying it."""
+    port = dict(PM.load_port(label), prog_size=len(prog), prog_fnv="%016x" % PM.mk().fnv64(prog))
+    ports = tmp_path / "ports"
+    ports.mkdir(exist_ok=True)
+    (ports / (label + ".json")).write_text(json.dumps(port))
+    upd = tmp_path / port["update_name"]
+    with tarfile.open(upd, "w:gz") as tf:
+        where = "opt/game/pinprog" if port["proto"] == "fast" else "game/%s/pinprog" % port["game"]
+        for n, data in ((where, prog), (where.replace("pinprog", "vidprog"), b"vid")):
+            ti = tarfile.TarInfo(n)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    return str(ports), str(upd)
+
+
+@pytest.fixture
+def modes_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_PB_MODES_DIR", str(tmp_path / "home"))
+    return tmp_path / "home"
+
+
+def test_build_writes_a_small_update_with_the_runtime_and_modes(tmp_path, monkeypatch, modes_home):
+    ports, upd = _stand_in(tmp_path, "queen-2.1G")
+    monkeypatch.setattr(PM, "ports_dir", lambda: ports)
+    assert PM.label_for_card(upd) == "queen-2.1G"
+    out = str(tmp_path / "out" / PM.IO_OUT_NAME)
+    os.makedirs(os.path.dirname(out))
+    PM.build("queen-2.1G", upd, out)
+    with tarfile.open(out) as tf:
+        names = tf.getnames()
+        conf = tf.extractfile("etc/pinball.conf").read().decode()
+        cfg = tf.extractfile("game/queen/pad/vm/padmodes.cfg").read().decode()
+    assert "game/queen/pad/padvm_pbio.so" in names and "game/queen/pad/pinprog.md5" in names
+    assert "LD_PRELOAD=$gamedir/pad/padvm_pbio.so" in conf
+    assert "mode" in cfg and not any(n.endswith(".vmcfg") for n in names)
+
+
+def test_build_on_predator_is_the_next_delta(tmp_path, monkeypatch, modes_home):
+    ports, upd = _stand_in(tmp_path, "predator-1.0.1")
+    monkeypatch.setattr(PM, "ports_dir", lambda: ports)
+    (modes_home / "predator-1.0.1").mkdir(parents=True)
+    (modes_home / "predator-1.0.1" / "title.cfg").write_text("game = predator\n")
+    p = PM.load_port("predator-1.0.1")
+    (modes_home / "predator-1.0.1" / "1_a.mode").write_text("name = A\nstart = %s\nshots = %s\n"
+                                                           % (p["switches"][10], p["switches"][11]))
+    assert PM.check("predator-1.0.1")[1] == []
+    out = PM.default_out("predator-1.0.1", upd, str(tmp_path / "o"))
+    assert out.endswith("pbpp_predator_game_1_0_1_1.upd")
+    os.makedirs(os.path.dirname(out))
+    PM.build("predator-1.0.1", upd, out)
+    with tarfile.open(out) as tf:
+        names = tf.getnames()
+    assert "opt/game/pad/vm/padmodes.cfg" in names and "opt/game/pinprog.pad" in names
+
+
+def test_build_refuses_another_build_of_the_program(tmp_path, monkeypatch, modes_home):
+    ports, _upd = _stand_in(tmp_path, "queen-2.1G")
+    monkeypatch.setattr(PM, "ports_dir", lambda: ports)
+    (tmp_path / "x").mkdir()
+    _p2, other = _stand_in(tmp_path / "x", "queen-2.1G", prog=b"another program")
+    with pytest.raises(ValueError, match="another build"):
+        PM.build("queen-2.1G", other, str(tmp_path / "pbpad_modes.upd"))
+
+
+def test_the_update_writers_take_modes_without_a_video_mode(tmp_path):
+    vm = tmp_path / "vm"
+    vm.mkdir()
+    with pytest.raises(ValueError, match="no video mode or custom modes"):
+        PV.write_update(str(vm), "queen", b"prog", str(tmp_path / "pbpad_x.upd"))
+    (vm / PV.MODES_CFG).write_text("prog 1 0\n")
+    (vm / "padmodes.shared").write_bytes(b"\0" * 8)
+    names = PV.write_update(str(vm), "queen", b"prog", str(tmp_path / "pbpad_x.upd"))
+    assert "game/queen/pad/vm/padmodes.cfg" in names
+    assert not any(n.endswith("padmodes.shared") for n in names)
+
+
+def test_a_title_folder_is_seeded_from_the_examples(modes_home):
+    files = [m["file"] for m in PM.list_modes("queen-2.1G")]
+    assert files == ["1_ramp_frenzy.mode", "2_orbit_rush.mode"]
+    fn = PM.new_mode("queen-2.1G", "Jet Blast")
+    assert fn == "3_jet_blast.mode"
+    assert PM.read_mode("queen-2.1G", fn)["title"] == "JET BLAST"
+    PM.delete_mode("queen-2.1G", fn)
+    assert PM.read_title("queen-2.1G")["game"] == "queen"
+
+
+def test_the_form_shows_only_keys_the_runtime_runs(mk):
+    shown = {k for _g, ks in PM.FORM_GROUPS for k in ks} | set(PM.TITLE_FORM)
+    assert not shown & set(PM.ms().keys_not_here(PM.load_port("queen-2.1G")))
+    assert shown <= set(PM.ms().KEYS) | set(PM.ms().TITLE_KEYS)
+
+
+# ---------------------------------------------------------------------------- the tab
+class _Var:
+    def __init__(self, v=""):
+        self.v = v
+
+    def get(self):
+        return self.v
+
+    def trace_add(self, *_a):
+        pass
+
+
+class _Caps:
+    pb_modes = True
+
+
+class _Mfr:
+    capabilities = _Caps()
+
+
+class _Window:
+    def __init__(self, card):
+        self.current_mfr = _Mfr()
+        self.extract_input_var = _Var(card)
+        self.write_output_var = _Var("")
+
+
+def _tab(card):
+    from pinball_decryptor.webui.modes_pb import PbModesMixin
+
+    class Tab(PbModesMixin):
+        def __init__(self):
+            self.window, self.app, self.state = _Window(card), object(), {}
+
+        def set(self, **kw):
+            self.state.update(kw)
+
+        def get(self, k):
+            return self.state.get(k)
+    return Tab()
+
+
+def test_the_tab_opens_the_selected_updates_title(tmp_path, monkeypatch, modes_home):
+    ports, upd = _stand_in(tmp_path, "queen-2.1G")
+    monkeypatch.setattr(PM, "ports_dir", lambda: ports)
+    t = _tab(upd)
+    assert t._pb_on()
+    t.pb_refresh()
+    st = t.state["pb"]
+    assert st["ns"] == "pb" and st["label"] == "queen-2.1G" and st["can_run"]
+    assert [m["file"] for m in st["modes"]] == ["1_ramp_frenzy.mode", "2_orbit_rush.mode"]
+    assert st["check"]["ok"] and st["build"]["iso"] == upd
+    assert st["build"]["out"].endswith(os.path.join("PAD modes", "pbpad_modes.upd"))
+    assert "left_ramp_made" in st["names"]["switches"]
+    groups = [g["title"] for g in st["groups"]]
+    assert groups == ["Mode", "Starts", "Sounds", "Lamps", "Screen", "Coils"]
+    t.pb_set("points", "750000")
+    assert t.state["pb"]["form"]["points"] == "750000"
+    with pytest.raises(ValueError):
+        t.pb_set("no_such_key", "1")
+
+
+def test_an_unknown_update_names_no_title(tmp_path, modes_home):
+    other = tmp_path / "pbzz999.upd"
+    other.write_bytes(b"not an update")
+    t = _tab(str(other))
+    t.pb_refresh()
+    assert t.state["pb"]["label"] == "" and t.state["pb"]["card_name"] == "pbzz999.upd"
+
+
+def test_the_emulate_tab_passes_the_modes_folder():
+    src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "emulate_pb.py"), encoding="utf-8").read()
+    assert "def launch_file(self, path, vm_dir=None)" in src
+    assert '"PADVM_DIR=%s" % _rig.wsl_path(vm_dir)' in src
+
+
+def test_the_runtime_carries_the_modes_engine():
+    c = open(os.path.join(ROOT, "tools", "padvm", "padvm_pbio.c"), encoding="utf-8").read()
+    assert '#include "pbmodes.h"' in c and "pm_tick();" in c and "pm_edge(sw, on)" in c
+    b = open(os.path.join(ROOT, "tools", "padvm", "build.py"), encoding="utf-8").read()
+    assert "pbmodes.h" in b
+
+
+def _elf(sections, pad=b""):
+    """a minimal ELF64 file: *pad* (stands for what patchelf moves) then *sections* {name: bytes} and their table"""
+    import struct
+    names = b"\0" + b"".join(n + b"\0" for n in list(sections) + [b".shstrtab"])
+    body, offs = bytearray(b"\0" * 64 + pad), []
+    for n, d in sections.items():
+        offs.append((names.index(n + b"\0"), len(body), len(d)))
+        body += d
+    offs.append((names.index(b".shstrtab\0"), len(body), len(names)))
+    body += names
+    shoff = len(body)
+    body += b"\0" * 64
+    for name, off, size in offs:
+        body += struct.pack("<IIQQQQIIQQ", name, 1, 0, 0, off, size, 0, 0, 1, 0)
+    body[:4] = b"\x7fELF"
+    body[4] = 2
+    struct.pack_into("<Q", body, 0x28, shoff)
+    struct.pack_into("<HHH", body, 0x3A, 64, len(offs) + 1, len(offs))
+    return bytes(body)
+
+
+def test_the_program_is_also_known_by_its_code_strings_and_tables(mk):
+    """The emulator gives Predator's program another loader path (patchelf): the file changes, its .text, .rodata
+    and .data don't, and the runtime knows its program by those too."""
+    secs = {b".text": b"\x90" * 40, b".rodata": b"strings", b".data": b"tables"}
+    a, b = mk.text_id(_elf(secs)), mk.text_id(_elf(secs, pad=b"/lib64/ld-linux-x86-64.so.2"))
+    assert a == b == (len(b"\x90" * 40 + b"stringstables"), mk.fnv64(b"\x90" * 40 + b"stringstables"))
+    assert mk.text_id(_elf({**secs, b".text": b"\xc3" * 40})) != a          # other code: another program
+    assert mk.text_id(b"not an elf") is None
+
+
+@pytest.mark.parametrize("label", PM.labels())
+def test_every_port_and_its_cfg_carry_the_code_id(label, tmp_path, mk):
+    port = PM.load_port(label)
+    size, fnv = port["text_id"].split()
+    assert int(size) > 0 and len(fnv) == 16
+    assert ("text %s %s" % (size, fnv)) in mk.cfg_text([], port).splitlines()
+
+
+def test_the_runtime_hashes_the_same_sections(mk):
+    src = open(os.path.join(ROOT, "tools", "padvm", "pbmodes.h"), encoding="utf-8").read()
+    assert 'secs[] = {%s}' % ", ".join('"%s"' % n.decode() for n in mk.TEXT_ID_SECTIONS) in src
+    assert 'strcmp(k, "text")' in src

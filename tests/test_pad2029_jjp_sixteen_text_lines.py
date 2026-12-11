@@ -29,7 +29,7 @@ def test_the_stage_has_sixteen_lines_and_every_line_call_takes_them():
 
 def test_api_13_says_sixteen_and_older_modes_still_load():
     h = _read("modes", "sdk", "jjp_mode.h")
-    assert "#define JM_API 13 " in h and "13 (PAD-2029): 16 text lines (0-15)" in h
+    assert int(re.search(r"#define JM_API (\d+)", h).group(1)) >= 13 and "13 (PAD-2029): 16 text lines (0-15)" in h
     assert "16 text lines (0-15) are drawn over the layers" in h and "8 text lines" not in h
     src = _read("jjpmodes.c")
     assert "(*def)->api < 1 || (*def)->api > JM_API" in src

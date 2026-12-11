@@ -192,7 +192,7 @@ static unsigned long long (*score_up)(unsigned long long, int);
 #define MAX_STRIP_LAMPS 160
 #define TICK_MS_DEFAULT 100   /* tick(): ten times a second until jm_tick_rate */
 #define HOLD_MAX_S 60     /* PAD-1971: a held ball goes on after this, whatever the code says */
-#define MAX_SW    96
+#define MAX_SW    384      /* PAD-2040: every switch of a game, for code that hears them all (GNR has 297) */
 #define POLICY_PAUSE 0
 #define POLICY_END 1
 #define POLICY_IGNORE 2
@@ -215,6 +215,7 @@ static const struct { const char *word, *hook; } EVENTS[] = {
 #define MAX_ALSO 3              /* start_also lines */
 #define MAX_AT 8                /* sound_at lines */
 #define MAX_CFG_LINE 4096       /* a .mode / title.cfg line, with its newline */
+#define MAX_BEDS 4               /* music_files: more music of its own, jm_music (PAD-2040) */
 #define MAX_OWN 48              /* sound_files: sound files of the mode folder its code plays (PAD-1948) */
 #define LP_AUTO 0               /* lamp_pattern: blink at lamp_blink, solid when it is 0 (before PAD-1508) */
 #define LP_SOLID 1
@@ -360,11 +361,21 @@ typedef struct {
     unsigned ts_panel, ts_title_rgba, ts_line_rgba;
     struct { char ini[12]; long long score; int player; } ts[10];   /* player: its winner in the game that just ended */
     int vm_idx;                          /* PAD-1674: video_mode = <slug> -> vmodes[vm_idx - 1] (0: none) */
+    /* API 14 (PAD-2040) */
+    long always_at;                      /* ms clock of its code's last always() */
+    int last_balls;                      /* balls in play at the last frame: fewer is a drain */
+    int btn_take, btn_l_was, btn_r_was;  /* jm_buttons(1): the flipper buttons and Action are its code's */
+    int flip_off;                        /* jm_flippers(0) */
+    int nbed; struct { char name[96]; void *se; } bed[MAX_BEDS];   /* music_files, for jm_music */
+    void *music0; int music_swapped;     /* its own music, while jm_music has another on */
+    int game_due14;                      /* the game's start hook fired: ball("game") at the first frame in play */
 } pm_t;
 
 static pm_t pms[MAX_MODES];
 static int npm;
 static void code_started(pm_t *m), code_tick(pm_t *m), code_over(pm_t *m, const char *why);   /* PAD-1384 */
+static void code14_frame(int ig), code14_ball_end(void), code14_buttons(pm_t *m), code14_over(pm_t *m);   /* PAD-2040 */
+static int code_swallow(int si, unsigned a);
 static int gs_ours;                                   /* PAD-1515: below, "the game's own screen" */
 static void gs_parse(const char *k, const char *v);
 static int gs_nfiles;
@@ -382,7 +393,7 @@ static void vm_make_sounds(void), vm_watch(void);
 static int vm_last_sw = -1; static long vm_last_sw_at;
 static int vmp_on_any(void);
 
-typedef struct { char name[96]; void *obj; void *orig; } wsw_t;
+typedef struct { char name[96]; void *obj; void *orig; char every; } wsw_t;   /* every: added only for code that hears every switch (PAD-2040) */
 static wsw_t wsw[MAX_SW];
 static int nwsw;
 
@@ -878,6 +889,12 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         for (char *sv = NULL, *w = strtok_r(buf, " 	,", &sv); w; w = strtok_r(NULL, " 	,", &sv)) {
             if (m->nown >= MAX_OWN || !is_media_file(w, SOUND_EXTS)) { lg("%s: sound_files %s: not a sound file, or more than %d; skipped", m->file, w, MAX_OWN); continue; }
             snprintf(m->own[m->nown++].name, sizeof m->own[0].name, "%s", w);
+        }
+    }
+    else if (!strcmp(k, "music_files")) {            /* PAD-2040: more music of the mode folder, for its code's jm_music */
+        for (char *sv = NULL, *w = strtok_r(buf, " \t,", &sv); w; w = strtok_r(NULL, " \t,", &sv)) {
+            if (m->nbed >= MAX_BEDS || !is_media_file(w, SOUND_EXTS)) { lg("%s: music_files %s: not a sound file, or more than %d; skipped", m->file, w, MAX_BEDS); continue; }
+            snprintf(m->bed[m->nbed++].name, sizeof m->bed[0].name, "%s", w);
         }
     }
     else if (!strcmp(k, "sound_shot_every")) m->shot_every = (int)num(v);
@@ -2106,7 +2123,7 @@ static upd_node_t music_node = { -0x7fffffff, 0, &music_desc, NULL, NULL };
 static void install_music_node(void)
 {
     int need = 0;
-    for (int i = 0; i < npm; i++) need |= *pms[i].music_file != 0;
+    for (int i = 0; i < npm; i++) need |= *pms[i].music_file != 0 || pms[i].nbed;
     need |= vm_wants_music();          /* PAD-1674: a video mode's beds are the game's music while it plays */
     if (!need) return;
     void **list = sym("_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE");
@@ -2915,7 +2932,7 @@ static void *media_loader(void *arg)
     (void)arg;
     int want = 0;
     for (int i = 0; i < npm; i++) {
-        want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0) | (pms[i].nown != 0);
+        want |= pms[i].own_snd[0] | pms[i].own_snd[1] | pms[i].own_snd[2] | pms[i].own_snd[3] | (*pms[i].music_file != 0) | (pms[i].nown != 0) | (pms[i].nbed != 0);
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
     want |= vm_wants_music();
@@ -2954,6 +2971,8 @@ static void *media_loader(void *arg)
         for (int k = 0; k < m->nat; k++)
             if (m->at[k].own) m->at[k].se = make_own_sound(m, m->at[k].name, m->sound_kind, m->sound_like);
         for (int k = 0; k < m->nown; k++) m->own[k].se = make_own_sound(m, m->own[k].name, m->sound_kind, m->sound_like);
+        if (update_music_fn)                     /* PAD-2040: music_files, made as music */
+            for (int k = 0; k < m->nbed; k++) m->bed[k].se = make_own_sound(m, m->bed[k].name, 1, m->music_like);
     }
     vm_make_sounds();                     /* PAD-1674 */
     return NULL;
@@ -3723,6 +3742,7 @@ static void mode_tick(pm_t *m)
             }
     vm_tick(m);                           /* PAD-1674: a video mode's play steps here */
     code_tick(m);
+    code14_buttons(m);                    /* PAD-2040: a menu's flipper buttons */
     if (m->music && update_music_fn) {    /* our music on while the mode has the floor, the game's otherwise */
         int idx = (int)(m - pms);
         int want = music_wanted(m), have = music_claimed == idx + 1;
@@ -4677,6 +4697,7 @@ static int hk_game_start(void *a)
         pm_t *m = &pms[k];
         m->count = 0; m->score_done = 0; m->runs_game = 0; m->runs_ball = 0; m->pending = NULL; m->combo_pos = 0;
         m->ended_at = 0;
+        m->game_due14 = 1;                    /* PAD-2040: its code's ball("game") */
         for (int a = 0; a < m->nalso; a++) m->also[a].got = 0;
     }
     last_ball_done = -1;
@@ -4784,6 +4805,7 @@ static pm_t *code_cur;
 /* The game's names its code uses: its switches must be wrapped and its coils
  * resolved at install, like the ones a .mode file names, so they are read off
  * the library's own string literals (a C++ "switch_x" is one in .rodata). */
+static int every_switch_add(void);
 static void code_names(pm_t *m, const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -4792,9 +4814,10 @@ static void code_names(pm_t *m, const char *path)
     size_t n = fread(buf, 1, sizeof buf - 1, f);
     fclose(f);
     buf[n] = 0;
-    int nsw = 0, nco = 0;
+    int nsw = 0, nco = 0, every = 0;
     for (size_t i = 0; i + 6 < n; i++) {
         if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
+        if (!strcmp(buf + i, "jm:every_switch")) { every = 1; continue; }   /* JM_HEARS_EVERY_SWITCH (PAD-2040) */
         int is_sw = !strncmp(buf + i, "switch_", 7) || !strncmp(buf + i, "dswitch_", 8), is_co = !strncmp(buf + i, "coil_", 5);
         if (!is_sw && !is_co) continue;
         size_t L = 0;
@@ -4806,6 +4829,11 @@ static void code_names(pm_t *m, const char *path)
         else if (coil_index(buf + i) >= 0) nco++;
     }
     if (nsw || nco) lg("%s: its code uses %d switch(es) and %d coil(s) of the game's", m->file, nsw, nco);
+    if (every) {
+        int got = every_switch_add();
+        if (got < 0) lg("%s: its code hears every switch, but this game has no switch_table: only the ones it names", m->file);
+        else lg("%s: its code hears every switch: %d of the game's (%d wrapped in all)", m->file, got, nwsw);
+    }
 }
 
 static int load_code(pm_t *m)
@@ -4824,6 +4852,8 @@ static int load_code(pm_t *m)
     lg("%s: its code %s.so (API %d):%s%s%s%s%s%s%s", m->file, m->code, m->cm->api, m->cm->start ? " start" : "", m->cm->shot ? " shot" : "",
        m->cm->scored ? " scored" : "", m->cm->tick ? " tick" : "", m->cm->end ? " end" : "", m->cm->idle ? " idle" : "",
        m->cm->api >= 2 && m->cm->game_mode ? " game_mode" : "");
+    if (m->cm->api >= 14 && (m->cm->always || m->cm->ball || m->cm->button))   /* PAD-2040 */
+        lg("%s: its code (API 14):%s%s%s", m->file, m->cm->always ? " always" : "", m->cm->ball ? " ball" : "", m->cm->button ? " button" : "");
     return 1;
 }
 
@@ -4832,7 +4862,9 @@ static int load_code(pm_t *m)
 
 static void code_started(pm_t *m)
 {
+    if (our_lb) for (int l = 0; l < m->ncl; l++) lamp_give_back(m->cl[l].o);   /* PAD-2040: lamps its code lit while idle */
     m->ncl = 0; m->ctitle[0] = 0; m->started_at = m->code_tick_at = now_ms(); m->end_why = NULL;
+    m->btn_take = 0; m->flip_off = 0;
     m->tick_ms = TICK_MS_DEFAULT;
     memset(m->sw_hits, 0, sizeof m->sw_hits);
     if (m->nall && player_up) {   /* PAD-1512: a start the player up qualified for uses up their start_all modes */
@@ -6013,7 +6045,7 @@ JMAPI int jm_all_played(void)
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
-    vm_last_sw = si; vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
+    if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     pthread_mutex_lock(&mu);
@@ -6144,11 +6176,17 @@ static void on_switch(int si)
 
 /* One wrapper per wrapped switch: the dispatch is called with the proc's arg
  * only, so each needs its own function to know which switch it is. */
-#define W(b, k) static void w##b##_##k(unsigned a)     { if (!gt_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
+#define W(b, k) static void w##b##_##k(unsigned a)     { if (!gt_swallow((b) * 8 + (k), a) && !code_swallow((b) * 8 + (k), a) && !vm_swallow((b) * 8 + (k), a) && wsw[(b) * 8 + (k)].orig) ((swd_t)wsw[(b) * 8 + (k)].orig)(a); on_switch((b) * 8 + (k)); }
 #define W8(b) W(b, 0) W(b, 1) W(b, 2) W(b, 3) W(b, 4) W(b, 5) W(b, 6) W(b, 7)
 W8(0) W8(1) W8(2) W8(3) W8(4) W8(5) W8(6) W8(7) W8(8) W8(9) W8(10) W8(11)
+W8(12) W8(13) W8(14) W8(15) W8(16) W8(17) W8(18) W8(19) W8(20) W8(21) W8(22) W8(23)
+W8(24) W8(25) W8(26) W8(27) W8(28) W8(29) W8(30) W8(31) W8(32) W8(33) W8(34) W8(35)
+W8(36) W8(37) W8(38) W8(39) W8(40) W8(41) W8(42) W8(43) W8(44) W8(45) W8(46) W8(47)
 #define R8(b) w##b##_0, w##b##_1, w##b##_2, w##b##_3, w##b##_4, w##b##_5, w##b##_6, w##b##_7
-static swd_t wrappers[MAX_SW] = { R8(0), R8(1), R8(2), R8(3), R8(4), R8(5), R8(6), R8(7), R8(8), R8(9), R8(10), R8(11) };
+static swd_t wrappers[MAX_SW] = { R8(0), R8(1), R8(2), R8(3), R8(4), R8(5), R8(6), R8(7), R8(8), R8(9), R8(10), R8(11),
+    R8(12), R8(13), R8(14), R8(15), R8(16), R8(17), R8(18), R8(19), R8(20), R8(21), R8(22), R8(23),
+    R8(24), R8(25), R8(26), R8(27), R8(28), R8(29), R8(30), R8(31), R8(32), R8(33), R8(34), R8(35),
+    R8(36), R8(37), R8(38), R8(39), R8(40), R8(41), R8(42), R8(43), R8(44), R8(45), R8(46), R8(47) };
 _Static_assert(sizeof wrappers / sizeof *wrappers == MAX_SW, "one wrapper per shot slot");
 
 /* ---- per frame: pause / end rules, lamps, screen --------------------------- */
@@ -6161,6 +6199,7 @@ static void mode_over(pm_t *m)
     m->running_seen = 0; m->paused = 0; m->p_on = 0;
     m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
+    code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
     lamps_release(m);
     if (m->vid) { video_stop(m->vid); m->vid = NULL; }
     coil_release_mode(m, "mode end");
@@ -6216,6 +6255,7 @@ static void per_frame(void)
         if (!background_explicit) bg_snapshot_at = now_ms() + 2000;
     }
     if (!ig && was_ingame) {
+        code14_ball_end();                       /* PAD-2040: ball("drain"), ball("end"), before the modes end */
         for (int i = 0; i < npm; i++) {
             end_mode(&pms[i], "ball end");
             if (pms[i].pending && pms[i].nstart_at && !pms[i].at_hit)      /* PAD-1971: earned, it waits for its switch */
@@ -6226,6 +6266,7 @@ static void per_frame(void)
         lg("ball over");
     }
     was_ingame = ig;
+    code14_frame(ig);                            /* PAD-2040: always(), a drain, lamps lit while idle */
     if (!ig) {
         for (int i = 0; i < npm; i++) mode_over(&pms[i]);
         return;
@@ -7600,6 +7641,182 @@ static void gs_frame(void)
 #include "jjp_vmode.c"                    /* PAD-1674: video modes */
 #include "jjp_trace.c"                    /* PAD-1805: the input trace, for a replay */
 
+/* ---- API 14 (PAD-2040): the Blocks editor's whole catalogue -------------------------------------------------------
+ * always(): ten times a second while a ball is in play, the mode running or not (a timer's, a combo's, a lit start's
+ * lamp); from the frame hook, under mu, as game_mode() is.  ball(): "drain" when the balls in play drop (and the last
+ * one, at the ball's end), "end" at the ball's end, before the ball ends the modes.  A lamp its code lights while it is
+ * not running shows too (Light the mode at), till the code puts it out, the mode starts or the ball ends.
+ * jm_buttons(1): the flipper buttons, read from the mode's run proc (as a video mode reads them), and the Action
+ * button, taken in its dispatch (as a held ball takes its launch), come to button(): a menu. */
+static int (*b14_l)(void), (*b14_r)(void);
+static void (*b14_flip)(int);
+static int api14(pm_t *m) { return m->cm && m->cm->api >= 14; }
+
+/* PAD-2040: code with a "when any switch is hit" script (JM_HEARS_EVERY_SWITCH) hears
+ * every switch of the game's switch_table, not only the ones it names: each is wrapped
+ * like a named one.  Returns how many it added, -1 with no switch_table. */
+static void **ev_table; static int ev_n, ev_got, ev_full;
+static void ev_one(const char *name, uintptr_t addr, size_t size)
+{
+    (void)size;
+    if (ev_full || (strncmp(name, "switch_", 7) && strncmp(name, "dswitch_", 8))) return;
+    int in = 0;
+    for (int k = 0; k < ev_n && !in; k++) in = (uintptr_t)ev_table[k] == addr;
+    if (!in) return;                          /* a switch_ name that is not one of the table's Switches */
+    if (nwsw >= MAX_SW) { lg("every switch: over %d, the rest not heard", MAX_SW); ev_full = 1; return; }
+    int had = nwsw, si = sw_index(name);
+    if (si >= had) { wsw[si].every = 1; ev_got++; }
+}
+static int every_switch_add(void)               /* one walk of the game's symbols: a dladdr a switch took a minute on GNR */
+{
+    void **t = sym("switch_table");
+    const ElfW(Sym) *es = NULL; Dl_info di;
+    if (!t || !dladdr1(t, &di, (void **)&es, RTLD_DL_SYMENT) || !es || !es->st_size) return -1;
+    ev_table = t; ev_n = (int)(es->st_size / sizeof(void *)); ev_got = 0; ev_full = 0;
+    walk_dynsym(ev_one);
+    return ev_got;
+}
+
+static void code14_install(void)
+{
+    int n = 0;
+    for (int i = 0; i < npm; i++) n += api14(&pms[i]);
+    if (!n) return;
+    b14_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
+    b14_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
+    b14_flip = (void (*)(int))sym("_Z20jjpe_flippers_activeb");
+    lg("API 14: %d mode(s); flipper buttons %s, flippers %s, Action %s", n, b14_l && b14_r ? "readable" : "NOT readable",
+       b14_flip ? "switchable" : "NOT switchable", hb.act_si >= 0 ? wsw[hb.act_si].name : "none on this game");
+}
+
+static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
+{
+    if (!our_lb) return;
+    lb_activate(1);
+    for (int l = 0; l < m->ncl; l++) {
+        unsigned c = code_lamp_now(&m->cl[l], t);
+        long half = m->cl[l].blink > 0 ? 500L / m->cl[l].blink : 0;
+        int lit = half == 0 || ((t / half) & 1) == 0;
+        lamp_put(m->cl[l].o, lit ? (c >> 16) & 0xff : 0, lit ? (c >> 8) & 0xff : 0, lit ? c & 0xff : 0);
+    }
+}
+
+static void code14_frame(int ig)
+{
+    long t = now_ms();
+    int b = ig && balls_in_play ? balls_in_play() : 0;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!api14(m)) continue;
+        if (ig && b > 0 && m->last_balls > b && m->cm->ball) {
+            lg("\"%s\" code: ball(drain) - %d ball(s) in play, was %d", m->name, b, m->last_balls);
+            CODE_CALL(m, ball, "drain");
+        }
+        if (ig && m->game_due14 && m->cm->ball) { lg("\"%s\" code: ball(game) - a new game", m->name); CODE_CALL(m, ball, "game"); }
+        if (ig) m->game_due14 = 0;            /* not at each ball: between balls the state leaves play too */
+        if (ig) m->last_balls = b;
+        if (!ig) continue;
+        if (m->cm->always && t - m->always_at >= 100) { m->always_at = t; CODE_CALL(m, always); }
+        if (!running(m) && m->ncl) code14_lamps_idle(m, t);
+    }
+}
+
+static void code14_ball_end(void)
+{
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!api14(m)) continue;
+        if (m->cm->ball) {
+            lg("\"%s\" code: ball(drain), ball(end)%s", m->name, running(m) ? " - it was running" : "");
+            CODE_CALL(m, ball, "drain");
+            CODE_CALL(m, ball, "end");
+        }
+        m->last_balls = 0;
+        if (!running(m) && m->ncl) lamps_release(m);   /* lit while idle: the game's again till its code lights them */
+    }
+}
+
+static void code14_buttons(pm_t *m)               /* its run proc */
+{
+    if (!m->btn_take || !api14(m) || !m->cm->button || !b14_l || !b14_r || m->paused) return;
+    int l = b14_l() & 0xff, r = b14_r() & 0xff;
+    if (l && !m->btn_l_was) { lg("\"%s\" code: button(left)", m->name); CODE_CALL(m, button, "left"); }
+    if (r && !m->btn_r_was) { lg("\"%s\" code: button(right)", m->name); CODE_CALL(m, button, "right"); }
+    m->btn_l_was = l; m->btn_r_was = r;
+}
+
+static int code_swallow(int si, unsigned a)       /* the Action button's dispatch, while a mode holds the buttons */
+{
+    if (si < 0 || si != hb.act_si) return 0;
+    for (int i = 0; i < npm; i++) {
+        pm_t *m = &pms[i];
+        if (!m->btn_take || !running(m) || !api14(m) || !m->cm->button) continue;
+        lg("\"%s\" code: button(action) - %s is its own, not the game's (dispatch %u)", m->name, wsw[si].name, a);
+        pthread_mutex_lock(&mu);
+        CODE_CALL(m, button, "action");
+        pthread_mutex_unlock(&mu);
+        return 1;
+    }
+    return 0;
+}
+
+static void code14_over(pm_t *m)
+{
+    if (m->btn_take) { m->btn_take = 0; lg("\"%s\": the buttons are the game's again (its end)", m->name); }
+    if (m->flip_off) { m->flip_off = 0; if (b14_flip) b14_flip(1); lg("\"%s\": flippers back on (its end)", m->name); }
+    if (m->music_swapped) { m->music_swapped = 0; m->music = m->music0; }
+}
+
+JMAPI long jm_now(void) { return now_ms(); }
+JMAPI int jm_can_start(void)
+{
+    pm_t *m = jm("jm_can_start");
+    return m && in_game() && !running(m) && !start_blocked(m);
+}
+JMAPI int jm_flippers(int on)
+{
+    pm_t *m = jm("jm_flippers");
+    if (!m) return 0;
+    if (!b14_flip) { lg("\"%s\" code: jm_flippers: this game has no jjpe_flippers_active", m->name); return 0; }
+    on = on != 0;
+    if (!on && !running(m)) { lg("\"%s\" code: jm_flippers(0) only while it runs", m->name); return 0; }
+    if (m->flip_off == !on) return 1;
+    m->flip_off = !on;
+    b14_flip(on);
+    lg("\"%s\" code: flippers %s", m->name, on ? "back on" : "off");
+    return 1;
+}
+JMAPI int jm_buttons(int take)
+{
+    pm_t *m = jm("jm_buttons");
+    if (!m) return 0;
+    take = take != 0;
+    if (take && !running(m)) { lg("\"%s\" code: jm_buttons(1) only while it runs", m->name); return 0; }
+    if (m->btn_take != take) {
+        m->btn_take = take;
+        m->btn_l_was = m->btn_r_was = 1;          /* a button already down when it takes them is no press */
+        lg("\"%s\" code: the flipper buttons and %s are %s", m->name, hb.act_si >= 0 ? "Action" : "(no Action button)",
+           take ? "its own (a menu)" : "the game's again");
+    }
+    return b14_l && b14_r;
+}
+JMAPI int jm_music(const char *file)
+{
+    pm_t *m = jm("jm_music");
+    if (!m) return 0;
+    if (!update_music_fn) { lg("\"%s\" code: jm_music: the game's music is not ours on this title", m->name); return 0; }
+    void *se = NULL;
+    if (file && *file) {
+        for (int k = 0; k < m->nbed && !se; k++) if (!strcmp(m->bed[k].name, file)) se = m->bed[k].se;
+        if (!se) { lg("\"%s\" code: jm_music %s: not one of its music_files (or not made)", m->name, file); return 0; }
+    }
+    if (!m->music_swapped) { m->music0 = m->music; m->music_swapped = 1; }
+    m->music = se ? se : m->music0;
+    lg("\"%s\" code: music %s", m->name, se ? file : "its own again");
+    if (running(m)) music_reconsider("its code's jm_music");
+    return 1;
+}
+
 /* PAD-1987: from a game type's pick until its mode is on the screen, films and all, black is under
  * it: the game's own screen never shows for a frame at its start. */
 static void gt_black(void)
@@ -8166,7 +8383,8 @@ static void *installer(void *arg)
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
         int ok = 1;
-        for (int i = 0; i < nwsw; i++) if (!*(void **)((char *)wsw[i].obj + 0x10)) { ok = 0; break; }
+        for (int i = 0; i < nwsw; i++)          /* not the every-switch ones (PAD-2040): many never get a dispatch */
+            if (!wsw[i].every && !*(void **)((char *)wsw[i].obj + 0x10)) { ok = 0; break; }
         if (ok) break;
         usleep(100000);
     }
@@ -8246,20 +8464,36 @@ static void *installer(void *arg)
             if (hb.act_si < 0 && sym("dswitch_action_button")) hb.act_si = sw_index("dswitch_action_button");   /* wrapped below */
             break;
         }
+    code14_install();                         /* PAD-2040: after hb's Action, before the wrapping */
     vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
-    int hooked = 0;
+    int hooked = 0, every_on = 0, every_off = 0;
+    char every_skip[200] = "", every_names[700] = "";
     for (int i = 0; i < nwsw; i++) {
         void **slot = (void **)((char *)wsw[i].obj + 0x10);
         void *orig = *slot;
-        if (!orig) { lg("switch %s has no dispatch; not a shot on this title", wsw[i].name); continue; }
+        if (!orig) { if (!wsw[i].every) lg("switch %s has no dispatch; not a shot on this title", wsw[i].name); continue; }
         Dl_info di; const char *on = "?";
         if (dladdr(orig, &di) && di.dli_sname) on = di.dli_sname;
         const char *label = *(char **)((char *)wsw[i].obj + 8);
+        if (wsw[i].every) {                   /* PAD-2040: only a shot's own kind of dispatch, swd_<name>(unsigned) */
+            size_t L = strlen(on);
+            if (L < 8 || strncmp(on, "_Z", 2) || !strstr(on, "swd_") || on[L - 1] != 'j' || on[L - 2] == 'v') {
+                if (every_off++ < 4) snprintf(every_skip + strlen(every_skip), sizeof every_skip - strlen(every_skip), " %s (%s)", wsw[i].name, on);
+                continue;
+            }
+            every_on++;
+            snprintf(every_names + strlen(every_names), sizeof every_names - strlen(every_names), " %s", wsw[i].name);
+        }
         wsw[i].orig = orig;
         __atomic_store_n(slot, (void *)wrappers[i], __ATOMIC_SEQ_CST);
-        lg("shot %s \"%s\": dispatch %p (%s) wrapped", wsw[i].name, label ? label : "?", orig, on);
+        if (!wsw[i].every) lg("shot %s \"%s\": dispatch %p (%s) wrapped", wsw[i].name, label ? label : "?", orig, on);
         hooked++;
     }
+    if (every_on || every_off)
+        lg("every switch: %d more wrapped for code that hears them all (the rest have no dispatch: the game never hands them on):%s",
+           every_on, every_names);
+    if (every_off)
+        lg("every switch: %d left alone, their dispatch not a shot's:%s%s", every_off, every_skip, every_off > 4 ? " ..." : "");
     attract_state = last_state = state_get();
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,

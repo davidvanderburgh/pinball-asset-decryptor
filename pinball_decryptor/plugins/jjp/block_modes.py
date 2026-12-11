@@ -16,37 +16,103 @@ The program (the Stern program's shape, with JJP's own hats and blocks)::
 
     {"format": 1,
      "vars": [{"name": "bonus", "reset": "mode" | "kept"}],
+     "timers": [{"name": "hurry"}],                                   (PAD-2040, only when it has some)
+     "menus": [{"name", "title", "items", "default", "seconds", "hold", "color"}],   (PAD-2040)
      "scripts": [{"hat": {"kind": ...}, "do": [statement, ...]}]}
 
-hats: mode_start, mode_end, shot {shot: <switch>, when: running | idle}, any_shot (a scoring
+hats: mode_start, mode_end, shot {shot: <switch>, when: running | idle | any}, any_shot (a scoring
 shot the form scored), every {seconds}, seconds_left {seconds}, played {mode: <the game's mode or
 multiball, a global or class>, when: started | ended} (PAD-1512: the game's own, in a game,
 whether this mode runs or not).
-statements: start_mode (from a "while it is not running" script), end_mode, add_time {seconds},
+PAD-2040 (Spike 2's catalogue, as far as the JJP hooks reach; JM_API 14): switch {when} (any
+switch), ball_end, drain, timer_done {timer}, combo {name, shots: [switch or [switches]],
+seconds, when}, menu_pick {menu}, video_done (its video mode played to its end).
+statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
 color, blink}, jjp_lamp_off {lamp}, jjp_title {text, value}, jjp_coil {coil, ms}, log {text}.
+PAD-2040: light_mode {shot, lamp, color, blink}, unlight_mode, lights_off, jjp_lamp_fade {lamp,
+color, ms}, light_show {strip, lamps, first, last, fx, color, color2, ms, size}, light_show_off
+{strip}, flippers {to}, hold_ball {to}, set_hits {shot, value}, score_weapon {points},
+timer_start {timer, ms}, timer_stop {timer}, menu_open {menu}, menu_close {menu}, words {text,
+value, color}, hud_text {which, text, value}, hud_counter {counter, label, value}, hud_award
+{text, value, sub, seconds}, panel {show}, game_sounds {which}, music_duck {keep}, clip {clip,
+where}, sound {sound} (a file of its own), music {bed} (one of its own, "" = its own music).
 values: num {v}, var {name}, hits {shot} (a switch's hits this run), scored (the form's scoring
 shots made), total, secs_left, all_played (its start_all modes the player up has played, PAD-1512),
-balls (the balls in play now, PAD-2010), op {op, a, b}.  conditions: cmp {op, a, b}, and, or, not, running.
+balls (the balls in play now, PAD-2010), op {op, a, b}; PAD-2040: player, timer_left {timer} (ms),
+combo_chain, combo_steps {combo}, menu_pick {menu}, video_result {what}, weapon_mult, setting {key}.
+conditions: cmp {op, a, b}, and, or, not, running; PAD-2040: can_start, lit, stock, played {mode},
+lamp_fitted {lamp}, video_playing.
 """
 import json
 import os
 import re
 
 FORMAT = 1
-HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played")
+HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
+        # PAD-2040: Spike 2's, on the JJP runtime's API 14 (always, ball, button)
+        "switch", "ball_end", "drain", "timer_done", "combo", "menu_pick", "video_done")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
-       "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log")
-VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op")
-CONDS = ("cmp", "and", "or", "not", "running")
+       "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log",
+       # PAD-2040
+       "light_mode", "unlight_mode", "lights_off", "jjp_lamp_fade", "light_show", "light_show_off",
+       "flippers", "hold_ball", "set_hits", "score_weapon", "timer_start", "timer_stop",
+       "menu_open", "menu_close", "words", "hud_text", "hud_counter", "hud_award", "panel",
+       "game_sounds", "music_duck", "clip", "sound", "music")
+VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
+          "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
+          "weapon_mult", "setting")
+CONDS = ("cmp", "and", "or", "not", "running",
+         "can_start", "lit", "stock", "played", "lamp_fitted", "video_playing")
 RESETS = ("mode", "kept")
+WHEN = ("running", "idle", "any")
 ARITH = {"+": "+", "-": "-", "*": "*", "/": "/"}
 CMPS = {"<": "<", "<=": "<=", "=": "==", "!=": "!=", ">=": ">=", ">": ">"}
 SUFFIX = ".blocks.json"
 
+MAX_TIMERS = 8
+MENUS_MAX = 2
+MENU_ITEMS_MAX = 12
+MENU_TITLE_MAX = 32
+MENU_ITEM_MAX = 28
+MENU_SECONDS_MIN, MENU_SECONDS_MAX, MENU_SECONDS = 3, 60, 10
+MENU_COLOR = "#ffb000"
+MENU_HOLDS = ("lane", "scoop", "none")      # JJP: "lane" and "scoop" both hold every ball (jm_hold_ball)
+COMBOS_MAX = 8
+COMBO_STEPS_MAX = 6
+STRIPS = 16
+TEXT_MAX = 60
+#: light show effects (jjp_mode.h JM_FX_*)
+FX = {"dark": 0, "fill": 1, "chase": 2, "wave": 3, "rise": 4, "drain": 5, "breathe": 6}
+VIDEO_RESULTS = {"won": "(long long)jm_video_outcome()", "score": "jm_video_score()", "paid": "jm_video_paid()"}
+#: the stage's text lines the blocks use (16 lines, API 13): words, HUD, award, menu
+LINE_WORDS, LINE_HUD, LINE_COUNTER, LINE_AWARD, LINE_AWARD_SUB, LINE_MENU = 0, 1, 2, 5, 6, 10
+LAYER_FULL, LAYER_BEHIND = 11, 0
+FILE_RE = re.compile(r"^[^/\\:*?\"<>|]+\.[A-Za-z0-9]{2,5}$")
+#: scripts that run while the mode is not running, where Start the mode can start it
+IDLE_HATS = ("played", "timer_done", "ball_end", "drain")
+
 
 # ============================================================================ the program
+def _norm_menus(ms):
+    out = []
+    for m in (ms if isinstance(ms, list) else [])[:MENUS_MAX + 2]:
+        if not isinstance(m, dict):
+            continue
+        items = [str(i if i is not None else "").strip()[:MENU_ITEM_MAX]
+                 for i in (m.get("items") if isinstance(m.get("items"), list) else [])][:MENU_ITEMS_MAX + 4]
+        d = _int(m.get("default"), 1)
+        secs = _int(m.get("seconds"), MENU_SECONDS)
+        color = str(m.get("color") or MENU_COLOR)
+        out.append({"name": str(m.get("name") or "").strip()[:24], "title": str(m.get("title") or "").strip()[:MENU_TITLE_MAX],
+                    "items": items, "default": d if 1 <= d <= max(1, len(items)) else 1,
+                    "seconds": max(MENU_SECONDS_MIN, min(MENU_SECONDS_MAX, secs)),
+                    "hold": m.get("hold") if m.get("hold") in MENU_HOLDS else "lane",
+                    "color": color if re.match(r"^#[0-9a-fA-F]{6}$", color) else MENU_COLOR})
+    return out
+
+
 def normalize(program):
     """A program as the editor and to_cpp read it: every list there, unknown things dropped."""
     p = dict(program or {})
@@ -60,6 +126,13 @@ def normalize(program):
         seen.add(name.lower())
         vars_.append({"name": name, "reset": v.get("reset") if v.get("reset") in RESETS else "mode"})
     out["vars"] = vars_
+    timers = [{"name": str((t or {}).get("name") or "").strip()[:24]}
+              for t in (p.get("timers") if isinstance(p.get("timers"), list) else [])[:MAX_TIMERS + 2] if isinstance(t, dict)]
+    if timers:
+        out["timers"] = timers
+    menus = _norm_menus(p.get("menus"))
+    if menus:
+        out["menus"] = menus
     out["scripts"] = [{"hat": dict((s or {}).get("hat") or {}), "do": list((s or {}).get("do") or [])}
                       for s in p.get("scripts") or [] if ((s or {}).get("hat") or {}).get("kind") in HATS]
     return out
@@ -98,6 +171,22 @@ def save(path, program):
     os.replace(tmp, path)
 
 
+def media_used(program):
+    """PAD-2040: the files of its own its blocks play: (sound files, music beds), for the .mode's
+    sound_files and music_files (the runtime makes only those)."""
+    prog = normalize(program)
+    sounds, beds = [], []
+
+    def stmt(b, _path):
+        if b.get("op") == "sound" and FILE_RE.match(str(b.get("sound") or "")) and b["sound"] not in sounds:
+            sounds.append(b["sound"])
+        if b.get("op") == "music" and FILE_RE.match(str(b.get("bed") or "")) and b["bed"] not in beds:
+            beds.append(b["bed"])
+    for s in prog["scripts"]:
+        _walk(s["do"], stmt, [])
+    return sounds, beds
+
+
 # ============================================================================ checks
 def _walk(stmts, fn, path):
     for i, b in enumerate(stmts or []):
@@ -123,16 +212,58 @@ def _values(x):
             yield from _values(v)
 
 
+def combo_steps(hat):
+    """A combo's steps, each a list of the switches that make it."""
+    out = []
+    for x in (hat.get("shots") if isinstance(hat.get("shots"), list) else [])[:COMBO_STEPS_MAX + 2]:
+        alts = [str(a) for a in (x if isinstance(x, list) else [x]) if a]
+        out.append(alts)
+    return out
+
+
+def _idle_hat(h):
+    k = h.get("kind")
+    return k in IDLE_HATS or (k in ("shot", "switch", "combo") and h.get("when") in ("idle", "any"))
+
+
 def problems(program, names=None):
     """What stops the program making C++ that does what it says (empty: none).  *names*: the
-    title's {switches, lamps, sound, coil_pulse} lists, to check its picks against."""
+    title's {switches, lamps, sound, coil_pulse} lists, to check its picks against (and its
+    own ``files``, when known)."""
     prog = normalize(program)
     names = names or {}
     out = []
     var_names = {v["name"] for v in prog["vars"]}
+    timer_names = [t["name"].lower() for t in prog.get("timers") or []]
+    menu_names = [m["name"].lower() for m in prog.get("menus") or []]
+    combo_names = {str(s["hat"].get("name") or "").strip().lower() for s in prog["scripts"] if s["hat"]["kind"] == "combo"}
     known = {k: set(names.get(k) or ()) for k in ("switches", "lamps", "sound", "coil_pulse")}
+    files = set(names["files"]) if names.get("files") is not None else None
     if not prog["scripts"]:
         out.append("No scripts yet: start with a When block.")
+    if len(timer_names) > MAX_TIMERS:
+        out.append("A mode has up to %d timers." % MAX_TIMERS)
+    for t in timer_names:
+        if not t:
+            out.append("A timer has no name.")
+        elif timer_names.count(t) > 1:
+            out.append("Two timers are called %s." % t)
+    if len(menu_names) > MENUS_MAX:
+        out.append("A mode has up to %d menus." % MENUS_MAX)
+    for m in prog.get("menus") or []:
+        what = "Menu %s" % (m["name"] or "(no name)")
+        if not m["name"]:
+            out.append("A menu has no name.")
+        elif menu_names.count(m["name"].lower()) > 1:
+            out.append("Two menus are called %s." % m["name"])
+        if not m["title"]:
+            out.append("%s has no title." % what)
+        if len(m["items"]) < 2 or len(m["items"]) > MENU_ITEMS_MAX:
+            out.append("%s needs 2 to %d choices." % (what, MENU_ITEMS_MAX))
+        if any(not i for i in m["items"]):
+            out.append("%s has an empty choice." % what)
+    if len(combo_names) > COMBOS_MAX:
+        out.append("A mode has up to %d combos." % COMBOS_MAX)
 
     def name_ok(kind, v, what):
         if not v:
@@ -140,18 +271,47 @@ def problems(program, names=None):
         elif known.get(kind) and v not in known[kind]:
             out.append("%s: %s is not on this game" % (what, v))
 
+    def file_ok(v, what, kind):
+        if not v:
+            out.append("%s: no %s picked" % (what, kind))
+        elif not FILE_RE.match(v):
+            out.append("%s: %s is not a file name" % (what, v))
+        elif files is not None and v not in files:
+            out.append("%s: there is no %s in the mode folder" % (what, v))
+
+    def named(v, have, what, kind):
+        if not str(v or "").strip():
+            out.append("%s: no %s picked" % (what, kind))
+        elif str(v).strip().lower() not in have:
+            out.append("%s: this mode has no %s called %s" % (what, kind, v))
+
     for si, s in enumerate(prog["scripts"]):
         h = s["hat"]
         where = "Script %d (%s)" % (si + 1, hat_words(h))
         if h["kind"] == "shot":
             name_ok("switches", h.get("shot"), where)
+        if h["kind"] in ("shot", "switch", "combo") and h.get("when", "running") not in WHEN:
+            out.append("%s: it says neither while it runs nor while it is not running" % where)
         if h["kind"] in ("every", "seconds_left") and not _pos_num(h.get("seconds")):
             out.append("%s: the seconds must be a number above 0" % where)
         if h["kind"] == "played" and not str(h.get("mode") or "").strip():
             out.append("%s: no game mode picked" % where)
-        # it may start the mode where the mode is not running: a "while it is not running" switch,
-        # or one of the game's modes starting or ending (PAD-1512)
-        idle = (h["kind"] == "shot" and h.get("when") == "idle") or h["kind"] == "played"
+        if h["kind"] == "timer_done":
+            named(h.get("timer"), timer_names, where, "timer")
+        if h["kind"] == "menu_pick":
+            named(h.get("menu"), menu_names, where, "menu")
+        if h["kind"] == "combo":
+            steps = combo_steps(h)
+            if len(steps) < 2 or len(steps) > COMBO_STEPS_MAX:
+                out.append("%s: a combo has 2 to %d shots" % (where, COMBO_STEPS_MAX))
+            for alts in steps:
+                if not alts:
+                    out.append("%s: a combo step has no switch" % where)
+                for a in alts:
+                    name_ok("switches", a, where)
+            if not _pos_num(h.get("seconds")):
+                out.append("%s: the seconds must be a number above 0" % where)
+        idle = _idle_hat(h)
 
         def stmt(b, _path, where=where, idle=idle):
             op = b.get("op")
@@ -159,19 +319,38 @@ def problems(program, names=None):
                 out.append("%s: a block this game cannot run (%s)" % (where, op))
                 return
             if op == "start_mode" and not idle:
-                out.append("%s: Start the mode works only in a When a switch is hit while it is not running"
-                           " or a When the game starts or ends a mode script (it is already running here)" % where)
+                out.append("%s: Start the mode works only in a script that runs while it is not running"
+                           " (it is already running here)" % where)
             if op in ("set", "change") and b.get("var") not in var_names:
                 out.append("%s: %s names no variable of this mode" % (where, stmt_words(b)))
             if op == "jjp_sound":
                 name_ok("sound", b.get("sound"), where)
-            if op in ("jjp_lamp", "jjp_lamp_off"):
+            if op in ("jjp_lamp", "jjp_lamp_off", "jjp_lamp_fade", "light_mode"):
                 name_ok("lamps", b.get("lamp"), where)
+            if op in ("light_mode", "set_hits"):
+                name_ok("switches", b.get("shot"), where)
             if op == "jjp_coil":
                 name_ok("coil_pulse", b.get("coil"), where)
+            if op in ("timer_start", "timer_stop"):
+                named(b.get("timer"), timer_names, where, "timer")
+            if op in ("menu_open", "menu_close"):
+                named(b.get("menu"), menu_names, where, "menu")
+            if op == "light_show":
+                pat = str(b.get("lamps") or "")
+                if not pat:
+                    out.append("%s: no lamps picked for the light show" % where)
+                elif "%" in pat and not (0 <= _int(b.get("first"), -1) <= _int(b.get("last"), -1)):
+                    out.append("%s: the light show's first lamp comes after its last" % where)
+            if op == "sound":
+                file_ok(b.get("sound"), where, "sound file")
+            if op == "music" and b.get("bed"):
+                file_ok(b.get("bed"), where, "music file")
+            if op == "clip" and b.get("clip"):
+                file_ok(b.get("clip"), where, "clip")
             if op == "if" and not b.get("cond"):
                 out.append("%s: an If with an empty condition" % where)
-            slots = {"score": "points", "add_time": "seconds", "set_time": "seconds", "set": "value", "change": "by"}
+            slots = {"score": "points", "add_time": "seconds", "set_time": "seconds", "set": "value", "change": "by",
+                     "set_hits": "value", "score_weapon": "points", "timer_start": "ms", "hud_counter": "value"}
             if op in slots and not isinstance(b.get(slots[op]), dict):
                 out.append("%s: %s has an empty slot" % (where, stmt_words(b)))
             for v in _values({k: v for k, v in b.items() if k not in ("then", "else")}):
@@ -179,6 +358,18 @@ def problems(program, names=None):
                     out.append("%s: a value names the variable %r, which this mode does not have" % (where, v.get("name")))
                 if v.get("k") == "hits":
                     name_ok("switches", v.get("shot"), where)
+                if v.get("k") == "lamp_fitted":
+                    name_ok("lamps", v.get("lamp"), where)
+                if v.get("k") == "timer_left":
+                    named(v.get("timer"), timer_names, where, "timer")
+                if v.get("k") == "menu_pick":
+                    named(v.get("menu"), menu_names, where, "menu")
+                if v.get("k") == "combo_steps":
+                    named(v.get("combo"), combo_names, where, "combo")
+                if v.get("k") == "setting" and not str(v.get("key") or "").strip():
+                    out.append("%s: a setting value has no setting picked" % where)
+                if v.get("k") == "played" and not str(v.get("mode") or "").strip():
+                    out.append("%s: a played condition has no game mode picked" % where)
                 if v.get("k") in ("op", "cmp", "and", "or") and (not isinstance(v.get("a"), dict) or not isinstance(v.get("b"), dict)):
                     out.append("%s: a sum or a comparison has an empty slot" % where)
                 if v.get("k") == "not" and not isinstance(v.get("a"), dict):
@@ -203,19 +394,31 @@ def _pos_num(v):
         return False
 
 
+def _while(h):
+    return {"idle": " while it is not running", "any": ""}.get(h.get("when"), " while it runs")
+
+
 def hat_words(h):
     k = h.get("kind")
     return {"mode_start": "when the mode starts", "mode_end": "when the mode ends",
             "shot": "when %s is hit%s" % (h.get("shot") or "a switch",
-                                          " while it is not running" if h.get("when") == "idle" else ""),
+                                          " while it is not running" if h.get("when") == "idle" else
+                                          " at any time" if h.get("when") == "any" else ""),
             "any_shot": "when a scoring shot is made", "every": "every %s s" % h.get("seconds"),
             "seconds_left": "at %s s left" % h.get("seconds"),
-            "played": "when the game %s %s" % ("ends" if h.get("when") == "ended" else "starts", h.get("mode") or "a mode")}.get(k, k)
+            "played": "when the game %s %s" % ("ends" if h.get("when") == "ended" else "starts", h.get("mode") or "a mode"),
+            "switch": "when any switch is hit%s" % _while(h),
+            "ball_end": "when the ball ends", "drain": "when a ball drains",
+            "timer_done": "when timer %s runs out" % (h.get("timer") or "?"),
+            "combo": "when combo %s is made%s" % (h.get("name") or "?", _while(h)),
+            "menu_pick": "when a choice is picked from menu %s" % (h.get("menu") or "?"),
+            "video_done": "when its video mode is over"}.get(k, k)
 
 
 def stmt_words(b):
     return {"set": "Set a variable", "change": "Change a variable", "score": "Score", "add_time": "Add seconds",
-            "set_time": "Set the clock"}.get(b.get("op"), b.get("op"))
+            "set_time": "Set the clock", "set_hits": "Set a switch's hits", "score_weapon": "Score with the weapon",
+            "timer_start": "Start a timer", "hud_counter": "Show a counter"}.get(b.get("op"), b.get("op"))
 
 
 # ============================================================================ C++
@@ -230,10 +433,88 @@ def _ident(name, i):
     return "v%d_%s" % (i, base)
 
 
+HELPERS = {
+    # a text line of the stage, placed and coloured (percent of the screen)
+    "line": """__attribute__((unused)) static void jb_line(int line, const char *t, float x, float y, float w, float h, unsigned rgb)
+{
+    jm_text_at(line, x, y, w, h);
+    jm_text_look(line, "", rgb);
+    jm_text(line, t);
+}
+__attribute__((unused)) static const char *jb_num(long long v)
+{
+    static char b[4][32];
+    static int k;
+    char *o = b[k++ & 3], t[24];
+    snprintf(t, sizeof t, "%lld", v < 0 ? -v : v);
+    int n = (int)strlen(t), j = 0;
+    if (v < 0) o[j++] = '-';
+    for (int i = 0; i < n; i++) {
+        if (i && (n - i) % 3 == 0) o[j++] = ',';
+        o[j++] = t[i];
+    }
+    o[j] = 0;
+    return o;
+}
+__attribute__((unused)) static void jb_say(int line, const char *text, long long v, int has, float x, float y, float w, float h, unsigned rgb)
+{
+    char b[96];
+    if (has) snprintf(b, sizeof b, "%s%s%s", text, *text ? " " : "", jb_num(v));
+    else snprintf(b, sizeof b, "%s", text);
+    jb_line(line, b, x, y, w, h, rgb);
+}""",
+    "award": """static long jb_award_until;
+__attribute__((unused)) static void jb_award(const char *text, long long v, int has, const char *sub, int ms)
+{
+    jb_say(%d, text, v, has, 10, 30, 80, 18, 0xffd000);
+    jb_line(%d, sub, 15, 50, 70, 7, 0xffffff);
+    jb_award_until = jm_now() + ms;
+}""" % (LINE_AWARD, LINE_AWARD_SUB),
+    "light": """static bool jb_lit, jb_lit_on;
+static const char *jb_lit_shot = "", *jb_lit_lamp = "";
+static unsigned jb_lit_rgb;
+static int jb_lit_blink;
+__attribute__((unused)) static void jb_light(const char *shot, const char *lamp, unsigned rgb, int blink)
+{
+    if (jm_running()) { jm_log("Light the mode: it is running already"); return; }
+    jb_lit = true; jb_lit_shot = shot; jb_lit_lamp = lamp; jb_lit_rgb = rgb; jb_lit_blink = blink;
+    jb_lit_on = jm_lamp(lamp, rgb, blink) != 0;
+    jm_log("lit to start at %s (%s)", shot, lamp);
+}
+__attribute__((unused)) static void jb_unlight(void)
+{
+    if (jb_lit && jb_lit_on && !jm_running()) jm_lamp_off(jb_lit_lamp);
+    jb_lit = jb_lit_on = false;
+}""",
+}
+
+
 class _Gen:
     def __init__(self, prog):
         self.prog = prog
         self.var = {v["name"]: _ident(v["name"], i) for i, v in enumerate(prog["vars"])}
+        self.timers = {t["name"].lower(): i for i, t in enumerate(prog.get("timers") or []) if t["name"]}
+        self.menus = {m["name"].lower(): i for i, m in enumerate(prog.get("menus") or []) if m["name"]}
+        self.combos = [s["hat"] for s in prog["scripts"] if s["hat"]["kind"] == "combo"][:COMBOS_MAX]
+        self.combo_at = {}
+        for k, h in enumerate(self.combos):
+            self.combo_at.setdefault(str(h.get("name") or "").strip().lower(), k)
+        self.hoff, self.lamps = [], []
+        self.used = set()
+
+        def scan(b, _path):
+            if b.get("op") == "set_hits" and b.get("shot") and b["shot"] not in self.hoff:
+                self.hoff.append(b["shot"])
+            if b.get("op") in ("jjp_lamp", "jjp_lamp_fade", "light_mode") and b.get("lamp") and b["lamp"] not in self.lamps:
+                self.lamps.append(b["lamp"])
+        for s in prog["scripts"]:
+            _walk(s["do"], scan, [])
+
+    def timer(self, name):
+        return self.timers.get(str(name or "").strip().lower())
+
+    def menu(self, name):
+        return self.menus.get(str(name or "").strip().lower())
 
     def val(self, v):
         if not isinstance(v, dict):
@@ -248,6 +529,8 @@ class _Gen:
         if k == "var":
             return self.var.get(v.get("name"), "0LL")
         if k == "hits":
+            if v.get("shot") in self.hoff:                 # PAD-2040: Set a switch's hits moved it
+                return "((long long)jm_switch_hits(%s) + jb_hoff[%d])" % (_str(v.get("shot")), self.hoff.index(v["shot"]))
             return "(long long)jm_switch_hits(%s)" % _str(v.get("shot"))
         if k == "scored":
             return "(long long)jm_hits()"
@@ -259,6 +542,25 @@ class _Gen:
             return "(long long)jm_all_played()"
         if k == "balls":                                # PAD-2010
             return "(long long)jm_balls()"
+        if k == "player":                               # PAD-2040
+            return "(long long)jm_player()"
+        if k == "timer_left":
+            i = self.timer(v.get("timer"))
+            return "jb_tleft(%d)" % i if i is not None else "0LL"
+        if k == "combo_chain":
+            return "(long long)jb_chain" if self.combos else "0LL"
+        if k == "combo_steps":
+            i = self.combo_at.get(str(v.get("combo") or "").strip().lower())
+            return "(long long)jb_cstep[%d]" % i if i is not None else "0LL"
+        if k == "menu_pick":
+            i = self.menu(v.get("menu"))
+            return "(long long)jb_mgot[%d]" % i if i is not None else "0LL"
+        if k == "video_result":
+            return VIDEO_RESULTS.get(v.get("what"), "0LL")
+        if k == "weapon_mult":
+            return "(long long)(jm_weapon_mult() + 0.5f)"
+        if k == "setting":
+            return "jm_setting(%s)" % _str(v.get("key"))
         if k == "op":
             a, b, op = self.val(v.get("a")), self.val(v.get("b")), ARITH.get(v.get("op"), "+")
             if op == "/":
@@ -280,6 +582,20 @@ class _Gen:
             return "!%s" % self.cond(c.get("a"))
         if k == "running":
             return "(jm_running() != 0)"
+        if k == "can_start":                            # PAD-2040
+            return "(jm_can_start() != 0)"
+        if k == "lit":
+            self.used.add("light")
+            return "jb_lit"
+        if k == "stock":
+            self.used.add("stock")
+            return "(jb_stock > 0)"
+        if k == "played":
+            return "(jm_played(%s) != 0)" % _str(c.get("mode"))
+        if k == "lamp_fitted":
+            return "(jm_lamp_fitted(%s) != 0)" % _str(c.get("lamp"))
+        if k == "video_playing":
+            return "(jm_video_playing() != 0)"
         return "false"
 
     def stmts(self, lst, ind):
@@ -287,6 +603,13 @@ class _Gen:
         for b in lst or []:
             out.extend(self.stmt(b, ind))
         return out
+
+    def _say(self, b, line, place, rgb=0xFFFFFF):
+        value = b.get("value")
+        self.used.add("line")
+        return "jb_say(%d, %s, %s, %d, %s, 0x%06x);" % (
+            line, _str(str(b.get("text") or "")[:TEXT_MAX]), self.val(value) if isinstance(value, dict) else "0LL",
+            1 if isinstance(value, dict) else 0, place, rgb)
 
     def stmt(self, b, ind):
         t = "    " * ind
@@ -323,7 +646,7 @@ class _Gen:
             return [t + "jm_lamp(%s, 0x%06x, %d);" % (_str(b.get("lamp")), _rgb(b.get("color")), _int(b.get("blink"), 0))]
         if op == "jjp_lamp_off":
             return [t + "jm_lamp_off(%s);" % _str(b.get("lamp"))]
-        if op == "jjp_title":
+        if op == "jjp_title" or (op == "hud_text" and b.get("which") == "title"):
             if isinstance(b.get("value"), dict):
                 return [t + "{ static char jb_t[64]; snprintf(jb_t, sizeof jb_t, \"%%s %%lld\", %s, (long long)(%s)); jm_title(jb_t); }"
                         % (_str(b.get("text")), self.val(b.get("value")))]
@@ -332,7 +655,95 @@ class _Gen:
             return [t + "jm_coil(%s, %d);" % (_str(b.get("coil")), _int(b.get("ms"), 0))]
         if op == "log":
             return [t + "jm_log(\"%%s\", %s);" % _str(b.get("text"))]
+        # ---- PAD-2040: Spike 2's catalogue on JJP
+        if op == "light_mode":
+            self.used.add("light")
+            return [t + "jb_light(%s, %s, 0x%06x, %d);" % (_str(b.get("shot")), _str(b.get("lamp")),
+                                                            _rgb(b.get("color") or "#ffd000"), _int(b.get("blink"), 2))]
+        if op == "unlight_mode":
+            self.used.add("light")
+            return [t + "jb_unlight();"]
+        if op == "lights_off":
+            lines = [t + "jm_lamp_off(%s);" % _str(n) for n in self.lamps]
+            for s in range(STRIPS):
+                if any(x.get("op") == "light_show" and _int(x.get("strip"), 0) == s for x in self._all_stmts()):
+                    lines.append(t + "jm_strip_off(%d);" % s)
+            return lines or [t + "/* lights_off: it lights no lamps */"]
+        if op == "jjp_lamp_fade":
+            return [t + "jm_lamp_fade(%s, 0x%06x, %d);" % (_str(b.get("lamp")), _rgb(b.get("color")), max(0, _int(b.get("ms"), 500)))]
+        if op == "light_show":
+            s = max(0, min(STRIPS - 1, _int(b.get("strip"), 0)))
+            return [t + "if (jm_strip(%d, %s, %d, %d)) jm_strip_fx(%d, %d, 0x%06x, 0x%06x, %d, %d);" % (
+                s, _str(b.get("lamps")), _int(b.get("first"), 0), _int(b.get("last"), 0), s,
+                FX.get(b.get("fx"), 2), _rgb(b.get("color")), _rgb(b.get("color2") or "#000000"),
+                max(50, _int(b.get("ms"), 1000)), max(1, _int(b.get("size"), 3)))]
+        if op == "light_show_off":
+            return [t + "jm_strip_off(%d);" % max(0, min(STRIPS - 1, _int(b.get("strip"), 0)))]
+        if op == "flippers":
+            return [t + "jm_flippers(%d);" % (0 if b.get("to") == "off" else 1)]
+        if op == "hold_ball":
+            return [t + "jm_hold_ball(%d);" % (0 if b.get("to") == "off" else 1)]
+        if op == "set_hits" and b.get("shot") in self.hoff:
+            i = self.hoff.index(b["shot"])
+            return [t + "jb_hoff[%d] = (%s) - (long long)jm_switch_hits(%s);" % (i, self.val(b.get("value")), _str(b["shot"]))]
+        if op == "score_weapon":
+            return [t + "jm_score_weapon(%s);" % self.val(b.get("points"))]
+        if op in ("timer_start", "timer_stop"):
+            i = self.timer(b.get("timer"))
+            if i is None:
+                return [t + "/* %s: no such timer */" % op]
+            if op == "timer_stop":
+                return [t + "jb_t[%d] = 0;" % i]
+            return [t + "{ long long jb_ms = %s; jb_t[%d] = jm_now() + (long)(jb_ms > 0 ? jb_ms : 1); }" % (self.val(b.get("ms")), i)]
+        if op in ("menu_open", "menu_close"):
+            i = self.menu(b.get("menu"))
+            return [t + ("jb_%s(%d);" % (op, i) if i is not None else "/* %s: no such menu */" % op)]
+        if op == "words":
+            if not b.get("text") and not isinstance(b.get("value"), dict):
+                return [t + "jm_text(%d, \"\");" % LINE_WORDS]
+            return [t + self._say(b, LINE_WORDS, "5, 38, 90, 16", _rgb(b.get("color") or "#ffffff"))]
+        if op == "hud_text":
+            return [t + self._say(b, LINE_HUD, "5, 86, 90, 6")]
+        if op == "hud_counter":
+            k = max(1, min(3, _int(b.get("counter"), 1)))
+            self.used.add("line")
+            return [t + "jb_say(%d, %s, %s, 1, 62, %d, 34, 6, 0xffffff);" % (
+                LINE_COUNTER + k - 1, _str(str(b.get("label") or "")[:24]), self.val(b.get("value")), 4 + 7 * (k - 1))]
+        if op == "hud_award":
+            value = b.get("value")
+            self.used.update(("line", "award"))
+            return [t + "jb_award(%s, %s, %d, %s, %d);" % (
+                _str(str(b.get("text") or "")[:TEXT_MAX]), self.val(value) if isinstance(value, dict) else "0LL",
+                1 if isinstance(value, dict) else 0, _str(str(b.get("sub") or "")[:TEXT_MAX]),
+                1000 * max(1, min(10, _int(b.get("seconds"), 2))))]
+        if op == "panel":
+            return [t + "jm_panel(%d);" % (0 if b.get("show") == "off" else 1)]
+        if op == "game_sounds":
+            return [t + "jm_game_sounds(%s);" % _str("none" if b.get("which") == "none" else "all")]
+        if op == "music_duck":
+            return [t + "jm_music_duck(%d);" % max(0, min(100, _int(b.get("keep"), 0)))]
+        if op == "clip":
+            name = str(b.get("clip") or "")
+            where = b.get("where") if b.get("where") in ("full", "loop", "once") else "full"
+            layer = LAYER_FULL if where == "full" else LAYER_BEHIND
+            if not name:
+                return [t + "jm_layer_off(%d);" % layer]
+            if not FILE_RE.match(name):
+                return [t + "/* clip: not a file name */"]
+            return [t + "jm_layer(%d, %s, %s);" % (layer, _str(name), "JM_LOOP" if where == "loop" else "JM_ONCE")]
+        if op == "sound":
+            name = str(b.get("sound") or "")
+            return [t + ("jm_sound(%s);" % _str(name) if FILE_RE.match(name) else "/* sound: no file */")]
+        if op == "music":
+            name = str(b.get("bed") or "")
+            return [t + ("jm_music(%s);" % _str(name) if not name or FILE_RE.match(name) else "/* music: not a file */")]
         return [t + "/* %s: not on this game */" % re.sub(r"[^a-z_]", "", str(op))]
+
+    def _all_stmts(self):
+        out = []
+        for s in self.prog["scripts"]:
+            _walk(s["do"], lambda b, _p: out.append(b), [])
+        return out
 
 
 def _int(v, dflt):
@@ -347,6 +758,11 @@ def _rgb(c):
     return int(m.group(1), 16) if m else 0xffffff
 
 
+def _when_test(h, run):
+    w = h.get("when") if h.get("when") in WHEN else "running"
+    return w == "any" or (w == "running") == run
+
+
 def to_cpp(program, name="", code=""):
     """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order."""
     prog = normalize(program)
@@ -354,10 +770,22 @@ def to_cpp(program, name="", code=""):
     by = {}
     for i, s in enumerate(prog["scripts"]):
         by.setdefault(s["hat"]["kind"], []).append((i, s))
+    # a first pass over every script fills g.used (the helpers it needs) before any line is written
+    for s in prog["scripts"]:
+        g.stmts(s["do"], 1)
+    timers = prog.get("timers") or []
+    menus = prog.get("menus") or []
+    combos = g.combos
+    light = "light" in g.used or "light" in _cond_kinds(prog)
+    stock = "stock" in g.used
+
     L = ["// %s - made of blocks in the app's Modes tab (PAD-1384)." % (name or code or "A mode"),
          "// The app writes this file again from %s%s at every change: change the blocks, not this." % (code or "its", SUFFIX),
          "// Its settings (start, scoring shots, seconds, sounds, lamps, screen) are its .mode file.",
-         '#include "jjp_mode.h"', ""]
+         '#include "jjp_mode.h"']
+    if "line" in g.used or menus:
+        L += ["#include <stdio.h>", "#include <string.h>"]
+    L.append("")
     for v in prog["vars"]:
         L.append("static long long %s;   // %s (%s)" % (g.var[v["name"]], v["name"].replace("*/", ""),
                                                         "each time it starts" if v["reset"] == "mode" else "kept"))
@@ -369,65 +797,280 @@ def to_cpp(program, name="", code=""):
         L.append("static bool jb_left_%d;" % i)
     if any(v.get("k") == "op" and v.get("op") == "/" for s in prog["scripts"] for v in _values(s)):
         L += ["static long long jb_div(long long a, long long b) { return b ? a / b : 0; }"]
+    # ---- PAD-2040's state and helpers
+    if g.hoff:
+        L.append("static long long jb_hoff[%d];   // Set a switch's hits: %s" % (len(g.hoff), ", ".join(g.hoff).replace("*/", "")))
+    if timers:
+        L += ["static long jb_t[%d];   // its timers' ends (jm_now ms, 0: not running): %s"
+              % (len(timers), ", ".join(t["name"] for t in timers).replace("*/", "")),
+              "static __attribute__((unused)) long long jb_tleft(int i) { long d = jb_t[i] ? jb_t[i] - jm_now() : 0; return d > 0 ? d : 0; }"]
+    if combos:
+        L += ["static int jb_cstep[%d];   // a combo's shots made so far" % len(combos),
+              "static long jb_cat[%d];" % len(combos), "static int jb_chain;   // combos made in a row"]
+    if stock:
+        L.append("static int jb_stock;   // the game's own modes running now")
+    if "line" in g.used or menus:
+        L.append(HELPERS["line"])
+    if "award" in g.used:
+        L.append(HELPERS["award"])
+    if light:
+        L.append(HELPERS["light"])
+    if menus:
+        L += _menu_helpers(menus)
     L.append("")
     regs = []
 
-    def fn(sig, body, reg):
+    def fn(sig, lines, reg):
         L.append(sig)
         L.append("{")
-        L.extend(body)
+        L.extend(lines)
         L.append("}")
         L.append("")
-        regs.append(reg)
+        if reg:
+            regs.append(reg)
+
+    if menus:
+        lines = []
+        for i, s in by.get("menu_pick", []):
+            k = g.menu(s["hat"].get("menu"))
+            if k is not None:
+                lines += ["    if (i == %d) {   // script %d" % (k, i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+        fn("static void jb_menu_picked(int i)", ["    (void)i;"] + lines, None)
+    switchy = [(i, s) for i, s in by.get("switch", [])] + [(i, s) for i, s in by.get("combo", []) if s["hat"] in combos]
+    if switchy:
+        lines = []
+        for i, s in sorted(switchy, key=lambda x: x[0]):
+            h = s["hat"]
+            w = h.get("when") if h.get("when") in WHEN else "running"
+            gate = "" if w == "any" else ("run && " if w == "running" else "!run && ")
+            if h["kind"] == "switch":
+                lines += ["    if (%s1) {   // script %d: any switch" % (gate, i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+                continue
+            k = combos.index(h)
+            steps = combo_steps(h)[:COMBO_STEPS_MAX]
+            ms = max(100, int(float(h.get("seconds")) * 1000)) if _pos_num(h.get("seconds")) else 3000
+            lines += ["    if (%s1) {   // script %d: combo %s" % (gate, i + 1, str(h.get("name") or "").replace("*/", "")),
+                      "        int s = jb_cstep[%d];" % k,
+                      "        if (s && jm_now() - jb_cat[%d] > %d) s = 0;" % (k, ms)]
+            for n, alts in enumerate(steps):
+                test = " || ".join("jm_is(sw, %s)" % _str(a) for a in alts) or "0"
+                lines.append("        %sif (s == %d && (%s)) s = %d;" % ("else " if n else "", n, test, n + 1))
+            first = " || ".join("jm_is(sw, %s)" % _str(a) for a in (steps[0] if steps else [])) or "0"
+            lines += ["        else if (s && (%s)) s = 1;" % first,
+                      "        else s = -1;   // not its next shot: as it was",
+                      "        if (s >= 0) {",
+                      "            jb_cat[%d] = jm_now();" % k,
+                      "            jb_cstep[%d] = s;" % k,
+                      "            if (s == %d) {" % len(steps),
+                      "                jb_cstep[%d] = 0;" % k,
+                      "                jb_chain++;",
+                      "                jm_log(\"combo %%s made (%%d in a row)\", %s, jb_chain);" % _str(h.get("name"))]
+            lines += g.stmts(s["do"], 4) + ["            }", "        }", "    }"]
+        fn("static void jb_switch(const char *sw, int run)", ["    (void)sw; (void)run;"] + lines, None)
 
     start = ["    %s = 0;" % g.var[v["name"]] for v in prog["vars"] if v["reset"] == "mode"]
     start += ["    jb_every_%d = 0;" % i for i, _s in timed] + ["    jb_left_%d = false;" % i for i, _s in left]
+    start += ["    jb_hoff[%d] = 0;" % i for i in range(len(g.hoff))]
+    if light:
+        start.append("    jb_lit = jb_lit_on = false;   // started: no longer lit (the runtime has its lamp back)")
+    if menus:
+        start.append("    jb_mopen = -1;")
+    if "award" in g.used:
+        start.append("    jb_award_until = 0;")
     for i, s in by.get("mode_start", []):
         start += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
     if start:
         fn("static void start()", start, ".start = start")
     running = [(i, s) for i, s in by.get("shot", []) if s["hat"].get("when") != "idle"]
-    if running:
-        body = []
+    if running or switchy:
+        lines = []
         for i, s in running:
-            body += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
-            body += g.stmts(s["do"], 2) + ["    }"]
-        fn("static int shot(const char *sw)", body + ["    return JM_GO_ON;"], ".shot = shot")
+            lines += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
+            lines += g.stmts(s["do"], 2) + ["    }"]
+        if switchy:
+            lines.append("    jb_switch(sw, 1);")
+        fn("static int shot(const char *sw)", lines + ["    return JM_GO_ON;"], ".shot = shot")
     if by.get("any_shot"):
-        body = ["    (void)sw;"]
+        lines = ["    (void)sw;"]
         for i, s in by["any_shot"]:
-            body += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
-        fn("static void scored(const char *sw)", body, ".scored = scored")
-    if timed or left:
-        body = []
+            lines += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+        fn("static void scored(const char *sw)", lines, ".scored = scored")
+    if timed or left or menus or "award" in g.used:
+        lines = []
         for i, s in timed:
             ms = max(100, int(float(s["hat"].get("seconds") or 1) * 1000)) if _pos_num(s["hat"].get("seconds")) else 1000
-            body += ["    if (jm_ms() - jb_every_%d >= %d) {   // script %d: every %s s" % (i, ms, i + 1, s["hat"].get("seconds")),
-                     "        jb_every_%d += %d;" % (i, ms)] + g.stmts(s["do"], 2) + ["    }"]
+            lines += ["    if (jm_ms() - jb_every_%d >= %d) {   // script %d: every %s s" % (i, ms, i + 1, s["hat"].get("seconds")),
+                      "        jb_every_%d += %d;" % (i, ms)] + g.stmts(s["do"], 2) + ["    }"]
         for i, s in left:
             secs = _int(s["hat"].get("seconds"), 5)
-            body += ["    if (!jb_left_%d && jm_seconds_left() <= %d) {   // script %d" % (i, secs, i + 1),
-                     "        jb_left_%d = true;" % i] + g.stmts(s["do"], 2) + ["    }"]
-        fn("static void tick()", body, ".tick = tick")
-    if by.get("mode_end"):
-        body = ["    (void)why;"]
-        for i, s in by["mode_end"]:
-            body += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
-        fn("static void end(const char *why)", body, ".end = end")
-    idle = [(i, s) for i, s in by.get("shot", []) if s["hat"].get("when") == "idle"]
-    if idle:
-        body = []
+            lines += ["    if (!jb_left_%d && jm_seconds_left() <= %d) {   // script %d" % (i, secs, i + 1),
+                      "        jb_left_%d = true;" % i] + g.stmts(s["do"], 2) + ["    }"]
+        if menus:
+            lines += ["    if (jb_mopen >= 0) {   // a menu is open: the clock stands still, and it picks itself at its time",
+                      "        jm_set_seconds(jb_msecs);",
+                      "        if (jm_now() >= jb_mdead) jb_menu_pick();",
+                      "    }"]
+        if "award" in g.used:
+            lines += ["    if (jb_award_until && jm_now() >= jb_award_until) {",
+                      "        jb_award_until = 0;",
+                      "        jm_text(%d, \"\");" % LINE_AWARD,
+                      "        jm_text(%d, \"\");" % LINE_AWARD_SUB,
+                      "    }"]
+        fn("static void tick()", lines, ".tick = tick")
+    ends = by.get("mode_end", []) + by.get("video_done", [])
+    if ends or menus:
+        lines = ["    (void)why;"]
+        if menus:
+            lines.append("    jb_menu_shut();")
+        for i, s in by.get("video_done", []):
+            lines += ["    if (jm_video_outcome() >= 0) {   // script %d: its video mode played to its end" % (i + 1)]
+            lines += g.stmts(s["do"], 2) + ["    }"]
+        for i, s in by.get("mode_end", []):
+            lines += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+        fn("static void end(const char *why)", lines, ".end = end")
+    idle = [(i, s) for i, s in by.get("shot", []) if s["hat"].get("when") in ("idle", "any")]
+    if idle or light or switchy:
+        lines = []
         for i, s in idle:
-            body += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
-            body += g.stmts(s["do"], 2) + ["    }"]
-        fn("static void idle(const char *sw)", body, ".idle = idle")
-    if by.get("played"):                       # PAD-1512: the game's own modes and multiballs
-        body = []
-        for i, s in by["played"]:
+            lines += ["    if (jm_is(sw, %s)) {   // script %d" % (_str(s["hat"].get("shot")), i + 1)]
+            lines += g.stmts(s["do"], 2) + ["    }"]
+        if light:
+            lines += ["    if (jb_lit && jm_is(sw, jb_lit_shot)) {   // lit: its shot starts it",
+                      "        jm_log(\"%s hit while lit: start\", sw);",
+                      "        jm_start();",
+                      "    }"]
+        if switchy:
+            lines.append("    jb_switch(sw, 0);")
+        fn("static void idle(const char *sw)", lines, ".idle = idle")
+    if by.get("played") or stock:                       # PAD-1512: the game's own modes and multiballs
+        lines = []
+        if stock:
+            lines += ["    if (started) jb_stock++;", "    else if (jb_stock > 0) jb_stock--;"]
+        for i, s in by.get("played", []):
             m = _str(s["hat"].get("mode"))
-            body += ["    if (started == %d && (jm_is(name, %s) || jm_is(cls, %s))) {   // script %d"
-                     % (0 if s["hat"].get("when") == "ended" else 1, m, m, i + 1)]
-            body += g.stmts(s["do"], 2) + ["    }"]
-        fn("static void game_mode(const char *name, const char *cls, int started)", body, ".game_mode = game_mode")
+            lines += ["    if (started == %d && (jm_is(name, %s) || jm_is(cls, %s))) {   // script %d"
+                      % (0 if s["hat"].get("when") == "ended" else 1, m, m, i + 1)]
+            lines += g.stmts(s["do"], 2) + ["    }"]
+        if not by.get("played"):
+            lines.insert(0, "    (void)name; (void)cls;")
+        fn("static void game_mode(const char *name, const char *cls, int started)", lines, ".game_mode = game_mode")
+    # ---- API 14 (PAD-2040)
+    if timers or combos or light:
+        lines = []
+        for k, t in enumerate(timers):
+            lines += ["    if (jb_t[%d] && jm_now() >= jb_t[%d]) {   // timer %s ran out" % (k, k, t["name"].replace("*/", "")),
+                      "        jb_t[%d] = 0;" % k,
+                      "        jm_log(\"timer %%s ran out\", %s);" % _str(t["name"])]
+            for i, s in by.get("timer_done", []):
+                if g.timer(s["hat"].get("timer")) == k:
+                    lines += ["        // script %d" % (i + 1)] + g.stmts(s["do"], 2)
+            lines.append("    }")
+        for k, h in enumerate(combos):
+            ms = max(100, int(float(h.get("seconds")) * 1000)) if _pos_num(h.get("seconds")) else 3000
+            lines += ["    if (jb_cstep[%d] && jm_now() - jb_cat[%d] > %d) { jb_cstep[%d] = 0; jb_chain = 0; }   // too slow"
+                      % (k, k, ms, k)]
+        if light:
+            lines += ["    if (jb_lit && !jb_lit_on && !jm_running())   // lit again after a ball's end gave its lamp back",
+                      "        jb_lit_on = jm_lamp(jb_lit_lamp, jb_lit_rgb, jb_lit_blink) != 0;"]
+        fn("static void always()", lines, ".always = always")
+    balls = by.get("ball_end", []) + by.get("drain", [])
+    if balls or timers or combos or light or menus or stock:
+        lines = ["    if (jm_is(what, \"game\")) {   // a new game: nothing carried over from the last one"]
+        if timers:
+            lines.append("        memset(jb_t, 0, sizeof jb_t);")
+        if combos:
+            lines.append("        memset(jb_cstep, 0, sizeof jb_cstep); jb_chain = 0;")
+        if light:
+            lines.append("        jb_lit = jb_lit_on = false;")
+        if menus:
+            lines.append("        memset(jb_mgot, 0, sizeof jb_mgot);")
+        if stock:
+            lines.append("        jb_stock = 0;")
+        lines.append("    }")
+        for i, s in by.get("drain", []):
+            lines += ["    if (jm_is(what, \"drain\")) {   // script %d" % (i + 1)] + g.stmts(s["do"], 2) + ["    }"]
+        lines.append("    if (jm_is(what, \"end\")) {")
+        if combos:
+            lines.append("        memset(jb_cstep, 0, sizeof jb_cstep); jb_chain = 0;")
+        if light:
+            lines.append("        jb_lit_on = false;   // the ball's end gives its lamp back to the game; always() lights it again")
+        for i, s in by.get("ball_end", []):
+            lines += ["        // script %d" % (i + 1)] + g.stmts(s["do"], 2)
+        lines.append("    }")
+        fn("static void ball(const char *what)", lines, ".ball = ball")
+    if menus:
+        fn("static void button(const char *which)", [
+            "    if (jb_mopen < 0) return;",
+            "    int n = JB_M[jb_mopen].n;",
+            "    if (jm_is(which, \"left\")) jb_msel = (jb_msel + n - 1) % n;",
+            "    else if (jm_is(which, \"right\")) jb_msel = (jb_msel + 1) % n;",
+            "    else if (jm_is(which, \"action\")) { jb_menu_pick(); return; }",
+            "    jb_menu_show();"], ".button = button")
+    if by.get("switch"):                                # PAD-2040: "when any switch is hit" hears them all
+        L.append("JM_HEARS_EVERY_SWITCH;")
     L.append("JM_REGISTER({ .api = JM_API%s });" % "".join(", " + r for r in regs))
-    return "\n".join(L) + "\n"
+    text = "\n".join(L) + "\n"
+    if ("#include <string.h>" not in text) and "memset(" in text:
+        text = text.replace('#include "jjp_mode.h"\n', '#include "jjp_mode.h"\n#include <string.h>\n', 1)
+    return text
+
+
+def _cond_kinds(prog):
+    return {v.get("k") for s in prog["scripts"] for v in _values(s["do"])}
+
+
+def _menu_helpers(menus):
+    """A menu on the stage's text lines: its title, the choice shown (the flipper buttons step it), and how to pick."""
+    rows = []
+    for m in menus:
+        items = ", ".join(_str(i) for i in m["items"][:MENU_ITEMS_MAX]) or '""'
+        rows.append("    { %s, { %s }, %d, %d, %d, %d, 0x%06x },   // %s" % (
+            _str(m["title"]), items, max(1, min(MENU_ITEMS_MAX, len(m["items"]))), m["default"], m["seconds"],
+            0 if m["hold"] == "none" else 1, _rgb(m["color"]), m["name"].replace("*/", "")))
+    n = len(menus)
+    return [
+        "struct jb_menu_t { const char *title; const char *items[%d]; int n, dflt, secs, hold; unsigned rgb; };" % MENU_ITEMS_MAX,
+        "static const jb_menu_t JB_M[%d] = {" % n] + rows + ["};",
+        "static int jb_mopen = -1, jb_msel, jb_msecs, jb_mgot[%d];   // the open menu, its choice, the clock it froze, the picks" % n,
+        "static long jb_mdead;",
+        "static void jb_menu_picked(int i);",
+        "static void jb_menu_show(void)",
+        "{",
+        "    const jb_menu_t *m = &JB_M[jb_mopen];",
+        "    char b[64];",
+        "    snprintf(b, sizeof b, \"<  %s  >\", m->items[jb_msel] ? m->items[jb_msel] : \"\");",
+        "    jb_line(%d, m->title, 10, 28, 80, 8, m->rgb);" % LINE_MENU,
+        "    jb_line(%d, b, 5, 40, 90, 13, 0xffffff);" % (LINE_MENU + 1),
+        "    jb_line(%d, \"FLIPPERS TO CHOOSE - ACTION TO PICK\", 20, 57, 60, 4, m->rgb);" % (LINE_MENU + 2),
+        "}",
+        "static void jb_menu_shut(void)",
+        "{",
+        "    if (jb_mopen < 0) return;",
+        "    if (JB_M[jb_mopen].hold) jm_hold_ball(0);",
+        "    jm_buttons(0);",
+        "    jm_text(%d, \"\"); jm_text(%d, \"\"); jm_text(%d, \"\");" % (LINE_MENU, LINE_MENU + 1, LINE_MENU + 2),
+        "    jb_mopen = -1;",
+        "}",
+        "static __attribute__((unused)) void jb_menu_open(int i)",
+        "{",
+        "    if (!jm_running()) { jm_log(\"menu %s: only while it runs\", JB_M[i].title); return; }",
+        "    if (jb_mopen >= 0) return;",
+        "    jb_mopen = i;",
+        "    jb_msel = JB_M[i].dflt - 1;",
+        "    jb_msecs = jm_seconds_left();",
+        "    jb_mdead = jm_now() + JB_M[i].secs * 1000L;",
+        "    if (!jm_buttons(1)) jm_log(\"menu %s: this game's flipper buttons cannot be read; it picks itself\", JB_M[i].title);",
+        "    if (JB_M[i].hold) jm_hold_ball(1);",
+        "    jm_log(\"menu %s open\", JB_M[i].title);",
+        "    jb_menu_show();",
+        "}",
+        "static __attribute__((unused)) void jb_menu_close(int i) { if (jb_mopen == i) jb_menu_shut(); }",
+        "static void jb_menu_pick(void)",
+        "{",
+        "    int i = jb_mopen;",
+        "    if (i < 0) return;",
+        "    jb_mgot[i] = jb_msel + 1;",
+        "    jm_log(\"menu %s: picked %d (%s)\", JB_M[i].title, jb_mgot[i], JB_M[i].items[jb_msel]);",
+        "    jb_menu_shut();",
+        "    jb_menu_picked(i);",
+        "}"]

@@ -205,7 +205,7 @@ int main(void) {
 # ---- the ports --------------------------------------------------------------------------------------------------
 def test_every_spike3_port_carries_the_lines():
     ports = sorted(PORTS.glob("*.port"))
-    assert len(ports) == 9                                     # PAD-1504: Pokemon LE 0.87; PAD-1506: Pokemon Pro 0.87
+    assert len(ports) == 11                                    # PAD-1504/1506: Pokemon LE/Pro 0.87; PAD-2016: 0.88
     for path in ports:
         p = _port(path)
         assert all(n in p for n in NAMES + ("coil_table", "coil_count")), path.name

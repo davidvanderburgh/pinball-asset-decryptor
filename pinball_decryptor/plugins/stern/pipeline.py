@@ -556,6 +556,9 @@ class SternExtractPipeline(BasePipeline):
                            progress_cb=self._progress,
                            cancel=lambda: self._cancelled)
         self._check_cancel()
+        # (after the baseline: the user's longer game sounds an earlier Write put in sound banks
+        # come back as replacements - engine._PAD_GAME_FILES)
+        engine.longer_sounds_from_card(self.output_dir, self._log)
         self.plan.step("readback")
         _read_back(self.input_path, self.output_dir, flags, self._log)
         return _extract_summary(n, self.output_dir, flags)

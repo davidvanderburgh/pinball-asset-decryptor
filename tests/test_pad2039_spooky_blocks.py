@@ -47,6 +47,7 @@ def _read(*p):
 UNITY = ("scooby_doo-2025.12.01.09", "beetlejuice-2026.09.15.11", "evil_dead-2026.07.15", "halloween_78-1.18.1",
          "ultraman-1.18", "texas_chainsaw-1.00")
 LOONEY = ("legends_of_tera-2025.10.08", "legends_of_tera-2025.03.01")
+PINHECK = ("jetsons-V004", "dominos-V006", "rob_zombie-V026")
 
 
 def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk):
@@ -60,10 +61,42 @@ def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk
         gm = port.get("framework") != "evil_dead"
         assert ("stock" in cat["conds"]) == gm and ("played" in cat["hats"]) == gm, label
         assert not set(cat["ops"]) & {"menu_open", "menu_close", "flippers", "hud_gauge", "clip"}
-    other = {"engine": "pinheck", "title": "a pinHeck game"}
+    other = {"engine": "pinball2000", "title": "a game of no runtime here"}
     assert not S.plays_blocks(other)
     assert S.problems({"vars": [], "timers": [], "scripts": []}, {}, other) == [
-        "a pinHeck game's runtime does not play modes made of blocks yet."]
+        "a game of no runtime here's runtime does not play modes made of blocks yet."]
+
+
+def test_the_pinheck_games_play_blocks_but_no_files_of_the_modes_own(mk):
+    """pinHeck (padblocks.c) plays only the card's own sounds; its game keeps no feature modes of its own."""
+    S = mk.spk()
+    for label in PINHECK:
+        port = mk.load_port(label)
+        assert S.plays_blocks(port), label
+        cat = S.catalogue(port)
+        assert "combo" in cat["hats"] and "light_show" in cat["ops"] and "jjp_sound" in cat["ops"]
+        assert not {"sound", "music"} & set(cat["ops"]), label
+        assert "stock" not in cat["conds"] and "played" not in cat["hats"]
+        assert ("jjp_coil" in cat["ops"]) == bool(port.get("coils") or port.get("coil_holds")), label
+
+
+def test_the_pinheck_proof_keeps_to_each_games_blocks(mk, proof):
+    """proof_spkblocks on pinHeck: numbered switches, no blocks the game lacks, none of their lines expected."""
+    S = mk.spk()
+    for label in PINHECK:
+        port = mk.load_port(label)
+        cat = S.catalogue(port)
+        blk, two, _nm = proof.programs(port)
+        ops = set()
+        for prog in (blk, two):
+            assert S.problems(prog, mk.blocks_names(port), port) == [], label
+            for sc in prog["scripts"]:
+                S.jb()._walk(sc["do"], lambda b, _p: ops.add(b["op"]), [])
+        assert ops <= set(cat["ops"]) and not {"sound", "music"} & ops, label
+        want = proof.expect(port)
+        assert "a file of the mode's own" not in want and "BLK: its lit switch switch_21: start" in want
+        assert ("TWO: coil " in want) == ("jjp_coil" in cat["ops"]), label
+        assert proof.prove_at(port)[:2] == ["26:sw20", "27.5:sw21"] and "43.5:drain" in proof.prove_at(port)
 
 
 def test_the_interpreter_reads_the_words_pb_writes(mk):

@@ -275,6 +275,29 @@ static int len_of(const char *s, int max)
     return n;
 }
 
+/* modes made of blocks (PAD-2039): padblocks.c, #included after the mode logic */
+static void blk_started(int i);
+static void blk_ended(int i);
+static void blk_any_shot(int i);
+static void blk_switch(int sw, u32 ran, u32 now);
+static void blk_ball_end(void);
+static void blk_ball_start(void);
+static void blk_game_start(void);
+static void blk_tick(u32 now);
+static void blk_lamps(void);
+static void blk_load(void);
+static int blk_panel_on(int i);
+static int blk_prog(int i, int *v);
+static void blk_title(int i, const char **s, int *n);
+static int screen_line(char *out, const char *s);
+#ifdef TEXT_ABI_AMH
+static int blk_page(int i, u32 now, const char **a, const char **b2);
+#else
+static int blk_extras(int i, const char **s);
+static void blk_extra_lines(u8 mask);
+#endif
+static void blk_unextra(void);
+
 static void centred(int line, const char *s, int n)
 {
     char b[33];
@@ -322,6 +345,7 @@ static int first_line(int panel)
 
 static void undraw(void)
 {
+    blk_unextra();
     if (!R.drawn_lines)
         return;
     text_line_clear(R.drawn_lines - 1);
@@ -336,9 +360,17 @@ static void draw(u32 now)
 {
     int i = R.shown;
     const struct pad_mode *m;
-    char b[40], *p = b;
-    int line;
-    if (i == 0xFF || !R.m[i].running || D.mode[i].panel == PANEL_NONE) {
+    char b[40], *p = b, t1[TEXT_MAX + 1];
+    const char *title;
+    int line, tn, v;
+    u32 shown;
+#ifndef TEXT_ABI_AMH
+    const char *x[3];
+    char e[TEXT_MAX + 1];
+    int nx, xl, k;
+    u8 mask = 0;
+#endif
+    if (i == 0xFF || !R.m[i].running || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
         undraw();
         return;
     }
@@ -346,12 +378,25 @@ static void draw(u32 now)
     line = first_line(m->panel);
     if (R.drawn_lines && R.drawn_lines != line + 1)
         undraw();
+    title = m->title;
+    tn = len_of(m->title, 16);
+    blk_title(i, &title, &tn);                      /* a blocks mode's own title */
+    if (title != m->title) {
+        tn = screen_line(t1, title);
+        title = t1;
+    }
+    shown = R.m[i].total;
+    if (blk_prog(i, &v)) {                          /* what its blocks show in place of the total */
+        if (v < 0)
+            *p++ = '-';
+        shown = v < 0 ? 0u - (u32)v : (u32)v;
+    }
 #ifdef TEXT_ABI_AMH
-    p = put_num(p, R.m[i].total);                 /* 13 characters: "1000000 0:30" */
+    p = put_num(p, shown);                        /* 13 characters: "1000000 0:30" */
 #else
-    p = put_grouped(p, R.m[i].total);
+    p = put_grouped(p, shown);
 #endif
-    if (m->seconds) {
+    if (m->seconds || R.m[i].ends_at) {
         u32 left = R.m[i].ends_at > now ? (R.m[i].ends_at - now + 999) / 1000 : 0;
 #ifdef TEXT_ABI_AMH
         p = put_str(p, " ", 1);
@@ -364,12 +409,33 @@ static void draw(u32 now)
         *p++ = '0' + left % 10;
         *p = 0;
     }
+#ifdef TEXT_ABI_AMH
+    {
+        const char *pa, *pb;                        /* a blocks mode's award, or its lines in turn */
+        if (blk_page(i, now, &pa, &pb)) {
+            tn = screen_line(t1, pa);
+            title = t1;
+            p = b + screen_line(b, pb);
+        }
+    }
+#else
+    nx = blk_extras(i, x);                          /* a blocks mode's own lines, beside the panel */
+    xl = line + 4 <= 7 ? line + 2 : line - 3;
+#endif
     {
         /* send it again only when it changed, or once a second (the game may have hidden the
            text layer for one of its own screens meanwhile) */
         u32 key = (u32)i * 2654435761u, k;
         for (k = 0; b + k < p; k++)
             key = key * 31 + (u8)b[k];
+        if (title != m->title)
+            for (k = 0; title[k]; k++)
+                key = key * 31 + (u8)title[k];
+#ifndef TEXT_ABI_AMH
+        for (v = 0; v < nx; v++)
+            for (k = 0, key = key * 37 + 1; x[v][k]; k++)
+                key = key * 31 + (u8)x[v][k];
+#endif
         if (R.drawn_lines == line + 1 && key == R.drawn_key && now - R.drawn_ms < 1000)
             return;
         R.drawn_key = key;
@@ -381,11 +447,20 @@ static void draw(u32 now)
 #ifndef TEXT_ABI_AMH
     text_line_clear(line);              /* AMH's text replaces its line: no clear first */
 #endif
-    centred(line, m->title, len_of(m->title, 16));
+    centred(line, title, tn);
 #ifndef TEXT_ABI_AMH
     text_line_clear(line + 1);
 #endif
     centred(line + 1, b, (int)(p - b));
+#ifndef TEXT_ABI_AMH
+    for (k = 0; k < nx; k++) {
+        int n = screen_line(e, x[k]);
+        text_line_clear(xl + k);
+        centred(xl + k, e, n);
+        mask |= (u8)(1 << (xl + k));
+    }
+    blk_extra_lines(mask);
+#endif
     R.drawn_ms = now;
 }
 
@@ -587,20 +662,22 @@ static void save_at_least(u32 ms)
 /* serve balls through the game's own queue until want are in play, inside the mode's save */
 static void serve_tick(int i, u32 now)
 {
-    if (R.m[i].mb != 2)
-        return;
+    if (R.m[i].mb != 2 && R.m[i].mb != 3)
+        return;                                     /* 3: a blocks multiball (its own ball save) */
     if (R.inplay >= 2)
         R.m[i].came = 1;
     if (now < R.m[i].mb_until) {
-        save_at_least(R.m[i].mb_until - now);
-        if (R.our_save_until < R.m[i].mb_until)
-            R.our_save_until = R.m[i].mb_until;
+        if (R.m[i].mb == 2) {
+            save_at_least(R.m[i].mb_until - now);
+            if (R.our_save_until < R.m[i].mb_until)
+                R.our_save_until = R.m[i].mb_until;
+        }
         if (R.base != 0xFF && R.inplay + GAME_ball_queue < R.m[i].want && !GAME_load_timer) {
             GAME_ball_queue = GAME_ball_queue + 1;
             log2n(i, "a ball asked for, in play ", R.inplay, ", want ", R.m[i].want);
         }
     }
-    if (!D.mode[i].mb_balls)
+    if (!D.mode[i].mb_balls || R.m[i].mb == 3)
         return;                                     /* an add_ball alone: no one-ball-left end */
     if (!R.m[i].came && now >= R.m[i].mb_until + 20000) {
         stop(i, "the balls did not come)");
@@ -684,6 +761,7 @@ static void stop(int i, const char *why)
         log3(i, "total ", 1, R.m[i].total, 0);
         sound(i, 3);
     }
+    blk_ended(i);                                   /* its end blocks */
     if (R.shown == i) {
         int k;
         R.shown = 0xFF;
@@ -745,6 +823,7 @@ static void start(int i, u32 now)
         else
             serve(i, now);
     }
+    blk_started(i);                                 /* its start blocks */
     R.shown = i;
     draw(now);
 }
@@ -874,6 +953,11 @@ static void shot(int i, int sw, u32 now, u32 value)
     if (m->hold_mode == HOLD_ON_SHOTS)
         hold_on(i, now);
     R.shown = i;
+    blk_any_shot(i);                                /* its any-shot blocks (they may end it) */
+    if (!R.m[i].running) {
+        draw(now);
+        return;
+    }
     if (m->complete && R.m[i].made >= m->complete) {
         u32 bonus = m->complete_points ? award(m->complete_points) : 0;
         R.m[i].total += bonus;
@@ -912,6 +996,10 @@ static void combo(int i, int sw, u32 now)
 static void on_switch(int sw, u32 now)
 {
     int i, byte = sw >> 3, bit = 1 << (sw & 7);
+    u32 ran = 0;                                    /* the modes that ran before the switch */
+    for (i = 0; i < D.count; i++)
+        if (R.m[i].running)
+            ran |= 1u << i;
     if (!R.valid_done && R.base != 0xFF && sw != D.lane && !(D.trough[byte] & bit)) {
         R.valid_done = 1;                           /* the ball's first playfield switch */
         raise_ev(EV_VALID_PLAYFIELD, now);
@@ -947,6 +1035,7 @@ static void on_switch(int sw, u32 now)
                 count_up_as(i, "start_also met, switch ", (u32)sw, now, 1, 0);
         }
     }
+    blk_switch(sw, ran, now);                       /* the blocks' switch, shot and combo scripts */
 }
 
 /* a new ball: start counts (start_count_reset = ball) and start_once ball reset; its ball events
@@ -962,6 +1051,7 @@ static void new_ball(void)
     }
     R.valid_done = 0;
     R.base = 0xFF;
+    blk_ball_start();
     R.ev_pending = EV_BALL_START | (GAME_ball == 1 ? EV_FIRST_BALL : 0) |
                    (GAME_ball + 1 == GAME_ball_limit && !GAME_extra_balls ? EV_LAST_BALL : 0);
 }
@@ -984,15 +1074,20 @@ static void track(void)
         R.player = R.ball = 0xFF;
         R.prev_extra = GAME_extra_balls;
         log3(-1, "new game: start counts reset", 0, 0, 0);
+        blk_game_start();
     }
     if (!active && R.active) {
+        if (R.live)
+            blk_ball_end();
         R.live = 0;
         stop_all("the game ended)");
         log3(-1, "game over", 0, 0, 0);
     }
     if (active && (GAME_player != R.player || GAME_ball != R.ball)) {
-        if (R.live)
+        if (R.live) {
+            blk_ball_end();
             stop_all("the ball ended)");
+        }
         R.player = GAME_player;
         R.ball = GAME_ball;
         R.live = GAME_ball_active && !tilted;
@@ -1004,10 +1099,12 @@ static void track(void)
         new_ball();
     }
     if (R.live && tilted && !R.tilted) {
+        blk_ball_end();
         R.live = 0;
         stop_all("tilt)");
     }
     if (R.live && !GAME_ball_active) {
+        blk_ball_end();
         R.live = 0;
         stop_all("the ball ended)");
     }
@@ -1087,6 +1184,7 @@ static void lamps(u32 now)
                 lit++;
             }
     }
+    blk_lamps();                                    /* the lamps a blocks mode holds, over those */
 }
 
 static void init(u32 now)
@@ -1106,6 +1204,7 @@ static void init(u32 now)
     R.last_ms = now;
     log3(-1, "PAD modes runtime: modes ", 1, D.magic == DATA_MAGIC ? D.count : 0,
          D.magic == DATA_MAGIC && D.off ? " (turned off)" : 0);
+    blk_load();                                     /* the modes made of blocks: read once */
 }
 
 static void tick(void)
@@ -1149,6 +1248,7 @@ static void tick(void)
         else
             serve_tick(i, now);
     }
+    blk_tick(now);
     hold_tick(now);
     lamps(now);
     if (R.shown != 0xFF && R.m[R.shown].running && now - R.drawn_ms >= 100)
@@ -1156,6 +1256,8 @@ static void tick(void)
     else if (R.drawn_lines && (R.shown == 0xFF || !R.m[R.shown].running))
         draw(now);
 }
+
+#include "padblocks.c"
 
 /* every variable fits the RAM hooks.py gives the runtime (ram: 0x800 bytes) */
 typedef char pad_run_fits[sizeof(struct run) <= 0x800 ? 1 : -1];

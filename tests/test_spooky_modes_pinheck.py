@@ -138,7 +138,7 @@ class Game:
 def _game(ph, port, modes):
     from unicorn import UC_HOOK_MEM_WRITE
     rt, head = ph.runtime("JET_V004")
-    data = ph.pack_data(modes, port)
+    data = ph.pack_data(modes, port) + ph.pack_blocks(modes, port)     # PAD-2039: modes made of blocks
     tail = rt + b"\xFF" * (head["data"] - ph.H.HOOKS["JET_V004"]["free_flash"] - len(rt)) + data
     g = Game(ph, tail)
     g._uart = bytearray()
@@ -549,3 +549,55 @@ def test_unpack_takes_the_program_from_this_zip(tmp_path):
     assert open(unpack(str(a), cache)[0], "rb").read() == b"stock"
     assert open(unpack(str(b), cache)[0], "rb").read() == b"modes"
     assert open(unpack(str(a), cache)[0], "rb").read() == b"stock"
+
+
+# ============================================================================ PAD-2039: modes made of blocks
+def _blocks_mode(mk, port, prog, **kw):
+    m = dict(file="1_blk.mode", name="BLK", shots="switch_10", points="100", seconds="30", **kw)
+    m["_blk"] = mk.spk().blk_text(mk.spk().jb().normalize(prog), port)
+    return m
+
+
+def test_blocks_mode_starts_scores_lights_and_ends_through_the_game(ph, mk, port):
+    """padblocks.c in the shipped runtime: its hats at the game's moments, its blocks through the game's calls."""
+    t = ph.H.HOOKS["JET_V004"]
+    prog = {"vars": [{"name": "n", "reset": "mode"}], "timers": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": "switch_20", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "mode_start"}, "do": [
+            {"op": "log", "text": "hello"}, {"op": "jjp_lamp", "lamp": "lamp_5", "color": "#ffffff", "blink": 0},
+            {"op": "jjp_sound", "sound": "C01"}]},
+        {"hat": {"kind": "any_shot"}, "do": [
+            {"op": "change", "var": "n", "by": {"k": "num", "v": 1}},
+            {"op": "score", "points": {"k": "op", "op": "*", "a": {"k": "var", "name": "n"}, "b": {"k": "num", "v": 2000}}}]},
+        {"hat": {"kind": "shot", "shot": "switch_0", "when": "running"}, "do": [{"op": "end_mode"}]},
+        {"hat": {"kind": "mode_end"}, "do": [{"op": "log", "text": "bye"}, {"op": "jjp_lamp_off", "lamp": "lamp_5"}]}]}
+    g = _game(ph, port, [_blocks_mode(mk, port, prog)])
+    _ball(g)
+    assert "1_blk.mode: blocks, 5 script(s), 1 variable(s), 0 timer(s), 0 file(s)" in g.log
+    g.switch(10)
+    assert g.score == 0                                    # not running: no shot
+    g.switch(20)
+    assert "BLK: started by its blocks" in g.log and "BLK says: hello" in g.log
+    assert g.calls(1) == 1                                 # the card's own sound, by its name
+    g.tick(30)
+    assert g.get8(t["lamp_ram"] + 5) > 0
+    g.switch(10)
+    g.switch(10)
+    assert g.score == 2 * 100 + 2000 + 4000                # the mode's points and its blocks' 1 x, 2 x 2000
+    assert "BLK: its blocks scored 4000" in g.log
+    g.set8(t["lamp_ram"] + 5, 3)                          # the game's own value: the mode's lamp is over it
+    g.tick(30)
+    assert g.get8(t["lamp_ram"] + 5) == 8
+    g.switch(0)
+    assert "BLK: ended (its blocks)" in g.log and "BLK says: bye" in g.log
+    g.set8(t["lamp_ram"] + 5, 3)                          # handed back: the game's value stays
+    g.tick(30)
+    assert g.get8(t["lamp_ram"] + 5) == 3
+
+
+def test_a_blocks_text_the_runtime_cannot_read_is_refused_at_power_up(ph, mk, port):
+    m = dict(file="1_blk.mode", name="BLK", seconds="30", _blk="bscript 1\nnot a line\n")
+    g = _game(ph, port, [m])
+    g.tick(3)
+    assert "[pad] 1_blk.mode: FAIL - its blocks 1_blk.blk cannot be read: " in g.log
+    assert "PAD modes runtime" in g.log

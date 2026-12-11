@@ -62,7 +62,11 @@ _PROC = {
 }
 #: Unity: PadBlocks.cs; Godot (Looney Tunes): godot/pad_blocks.gd - the same words and moments as the P-ROC
 #: interpreter (PAD-2039)
-ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC}
+#: pinHeck (Jetsons, Domino's, Rob Zombie): pinheck/padblocks.c, in the game CPU's own flash.  It drops the two
+#: blocks that play a file of the mode's own (sound, music): a pinHeck game plays only the sounds on its card, by
+#: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
+_PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")))
+ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
 #: the runtimes that play blocks at all (New mode offers Blocks there)
 ENGINES = tuple(ENGINE_HAS)
 #: frameworks whose game keeps no running state for its own modes: Evil Dead's stay in its list all game and none

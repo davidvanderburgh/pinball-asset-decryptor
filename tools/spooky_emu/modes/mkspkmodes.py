@@ -804,6 +804,9 @@ def build_prg(stock, mode_dir, port):
 
 
 def build_prg_of(prg, modes, port):
+    for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
+        if m.get("_blocks"):
+            m["_blk"] = spk().blk_text(m["_blocks"], port)
     try:
         return ph().build_prg(ph().stock_of(prg), modes, port)
     except ph().Refused as e:

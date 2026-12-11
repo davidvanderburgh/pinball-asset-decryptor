@@ -6,6 +6,8 @@ rigrun.sh then plays SWITCHES on the rig, hidden and muted, and check() reads th
 
     python proof_spkblocks.py <port label> <out dir>      -> <out>/modes, <out>/pad (the rig's overlay)
     python proof_spkblocks.py --check <log> [<port label>]  -> exit 0 when every line of EXPECT is there
+    (pinHeck: <out>/pad/<PRG>.PRG, the modes PRG from the title's stock update (PAD_SPOOKY_IMAGES, default
+    D:/Pinball/images/Spooky), and AT, the pinheck/prove.py --at events that play SWITCHES)
     (Unity and Looney Tunes too: their switches by role, spots(); RIGSW the numbers unity/rigrun.sh takes; the
     Godot runtime's log is <out>/pad_modes.log)
 """
@@ -62,8 +64,16 @@ def _k(name):
     return "".join(c for c in str(name).lower() if c.isalnum())
 
 
+#: pinHeck's switches have numbers only: the ones its example modes use as shots (none a trough or shooter lane)
+PINHECK_SPOTS = {"A": "switch_20", "B": "switch_21", "C": "switch_22", "D": "switch_23", "ramps": ["switch_41"]}
+#: the stock updates the pinHeck proofs build from
+PINHECK_ZIPS = {"JET_V004": "Jetsons_Code.zip", "DOM_V006": "DOM_v6.zip", "RZO_V026": "rzupdate_V26.zip"}
+
+
 def spots(port):
     """{A, B, C, D, ramps}: the switches the proof plays on *port*, by their roles (Rick and Morty's names there)."""
+    if (port or {}).get("engine") == "pinheck":
+        return dict(PINHECK_SPOTS, ramps=list(PINHECK_SPOTS["ramps"]))
     sws = list(port.get("switches") or ())
     used = []
 
@@ -104,11 +114,24 @@ def rig_switches(port):
     return " ".join(out)
 
 
-def game_mode_blocks(port):
-    """The game's modes can be told running on *port* (its palette offers the played and stock blocks)."""
+def _cat(port):
     sys.path.insert(0, MODES)
     import spkblocks
-    return "played" in spkblocks.catalogue(port)["hats"]
+    return spkblocks.catalogue(port)
+
+
+def game_mode_blocks(port):
+    """The game's modes can be told running on *port* (its palette offers the played and stock blocks)."""
+    return "played" in _cat(port)["hats"]
+
+
+def _offered(port, op):
+    return port is None or op in _cat(port)["ops"]
+
+
+#: the lines a block the runtime does not offer would have written (pinHeck: no files of the mode's own;
+#: Rob Zombie: no coils a mode may fire)
+_OP_LINES = {"sound": ("a file of the mode's own",), "jjp_coil": ("coil ", "TWO: coil ", "held 1000 ms")}
 
 
 _GM_LINES = ("BLK says: stock? ", "the game's Skillshot", "BLK says: BLK: the game's Skillshot started")
@@ -118,7 +141,9 @@ def expect(port):
     """EXPECT, the game's mode its played block waits for being *port*'s (none where its modes cannot be told)."""
     played, b = picks(port)[4], spots(port)["B"]
     gm = port is None or game_mode_blocks(port)
-    return tuple(e.replace("Skillshot", played).replace(B, b) for e in EXPECT if gm or e not in _GM_LINES)
+    drop = {e for op, lines in _OP_LINES.items() if not _offered(port, op) for e in lines}
+    return tuple(e.replace("Skillshot", played).replace(B, b) for e in EXPECT
+                 if (gm or e not in _GM_LINES) and e not in drop)
 
 
 def strip_of(port):
@@ -151,9 +176,9 @@ def picks(port):
     coils = list(port.get("coils") or ())
     pulse = next((c for w in ("knocker", "garageflasher") for c in coils         # Looney Tunes: KNOCKER
                   if _k(c) == w and c not in (port.get("coil_holds") or ())),
-                 next((c for c in coils if c not in (port.get("coil_holds") or ())), coils[0]))
+                 next((c for c in coils if c not in (port.get("coil_holds") or ())), coils[0] if coils else ""))
     hold = next((c for c in ("garageFlasher", "portalFlasher") if c in (port.get("coil_holds") or ())),
-                (port.get("coil_holds") or coils)[0])
+                (port.get("coil_holds") or coils or [""])[0])
     sounds = list(port.get("sounds") or ())
     snd = next((s for s in sounds if not s.startswith(("adjust", "service"))), sounds[0])
     gm = list(port.get("game_modes") or ())
@@ -246,7 +271,41 @@ def programs(port):
         ]}
     names = {"A": A, "B": B, "C": C, "D": D, "lamps": [l0, l1], "coil": coil, "hold": hold, "sound": snd,
              "played": played, "strip": bool(strip)}
-    return blk, two, names
+    ops = _cat(port)["ops"]
+    return _only(blk, ops), _only(two, ops), names
+
+
+def _only(prog, ops):
+    """*prog* without the blocks the runtime does not offer (pinHeck's sound and music; a coil on Rob Zombie)."""
+    def keep(body):
+        out = []
+        for b in body:
+            if b.get("op") not in ops:
+                continue
+            b = dict(b)
+            for k in ("then", "else"):
+                if k in b:
+                    b[k] = keep(b[k])
+            out.append(b)
+        return out
+    return dict(prog, scripts=[dict(sc, do=keep(sc["do"])) for sc in prog["scripts"]])
+
+
+def prove_at(port):
+    """SWITCHES as pinheck/prove.py's --at events, from 26 s (the ball is served at 20-24 s): N:swK, N:drain."""
+    t, out = 26.0, []
+    for w in switches(port).split():
+        if w.startswith("wait:"):
+            t += float(w[5:])
+            continue
+        out.append("%g:%s" % (t, "drain" if w == "drain" else "sw%d" % int(w.rsplit("_", 1)[-1])))
+        t += 1.5
+    return out
+
+
+def pinheck_stock(port):
+    images = os.environ.get("PAD_SPOOKY_IMAGES", "D:/Pinball/images/Spooky")
+    return os.path.join(images, PINHECK_ZIPS.get(port.get("prg", ""), port.get("prg", "") + ".zip"))
 
 
 def _wav(path, secs, hz):
@@ -301,7 +360,16 @@ def main(label, out):
         return 1
     if os.path.isdir(pad):
         shutil.rmtree(pad)
-    mk.stage(md, pad, port)
+    if port.get("engine") == "pinheck":
+        stock = pinheck_stock(port)
+        if not os.path.isfile(stock):
+            print("PROBLEM the stock update %s is not on this machine" % stock)
+            return 1
+        print("PRG=%s" % mk.stage(md, pad, port, stock))
+        print("STOCK=%s" % stock)
+        print("AT='%s'" % " ".join("--at " + a for a in prove_at(port)))
+    else:
+        mk.stage(md, pad, port)
     print("MODES=%s" % md)
     print("PAD=%s" % pad)
     print("SWITCHES='%s'" % switches(port))

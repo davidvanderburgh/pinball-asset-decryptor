@@ -807,7 +807,7 @@ program on its card).
 The Godot runtime records each game's switches and puts them on the machine's USB stick (`pad_logs/`); the
 Emulate Spooky tab replays them on a rig. `spooky_replay_pad1806.md`.
 
-## PAD-2039: code blocks (P-ROC, Unity and Godot)
+## PAD-2039: code blocks (P-ROC, Unity, Godot and pinHeck)
 
 A Spooky mode can now be built with Blocks as well as the form. The program is
 saved as `<mode>.blocks.json` in the JJP/PB format, and the Modes tab uses the
@@ -816,8 +816,8 @@ same block editor (`modes_blocks.js`) as Spike 2, JJP and PB.
 - `tools/spooky_emu/modes/spkblocks.py` checks and compiles a program to a
   `.blk` file. It reuses PB's word lines (`tools/pb_modes/pbblocks.py`), so the
   runtime reads the same words as PB's. The catalogue is per engine
-  (`ENGINE_HAS`); `proc`, `unity` and `godot` are filled in so far. `mkspkmodes` refuses
-  blocks on the other engines.
+  (`ENGINE_HAS`): `proc`, `unity`, `godot` and `pinheck`. `mkspkmodes` refuses
+  blocks on any other engine.
 - `tools/spooky_emu/modes/proc/padblocks_proc.py` (Python 2/3) interprets the
   `.blk` inside the P-ROC game, beside `padmodes_proc.py`, which hands it the
   switches, ball/game events and its tick. It is always shipped in pad/.
@@ -879,4 +879,44 @@ builds. Rig proof: `proof_spkblocks.py legends_of_tera-2025.10.08 <proof>`, then
 <proof>/pad --switches '<RIGSW>'`, checked against `<out>/pad_modes.log`. On the rig both builds (2025.10.08 and
 2025.03.01) logged all 38 lines, with no script error.
 
-Still to do: the pinHeck interpreter.
+pinHeck (Jetsons, Domino's, Rob Zombie): `tools/spooky_emu/modes/pinheck/padblocks.c` is the same
+interpreter in C with no libc, `#include`d at the end of `padheck.c` (build.sh compiles one file). Its
+limits are the other runtimes' (32 variables, 64 scripts, 128 names, 16 KB of code). It reads each
+`.blk` once at power-up into 40 KB of RAM the games never write (0xA0012000..0xA001C000, found by
+watching a whole game). The last 256 bytes hold a pattern, checked every second with the stack's
+depth; if the game ever reached that RAM the log says so and the blocks stop.
+
+- The build (`pinheck.build_prg`) puts the `.blk` texts in the modes PRG's flash after `struct
+  pad_data`: a "PHB1" section with each mode's text and `.mode` file name (`pack_blocks`).
+  `pinheck.blk_numbers` appends the game's numbers for the names a program uses (`bswn`, `blampn`,
+  `bcoiln`), so the C side looks nothing up by name. `mkspkmodes.build_prg_of` sets each blocks
+  mode's text, so Try it, Build and Write all carry it. A blocks mode's log name is its `.mode`
+  `name`, as on the other runtimes.
+- padheck.c hands it the moments: mode start/end, every shot and switch, the ball's start and end
+  (once, at game end, ball change, tilt or ball_active off), a new game, its tick, and the lamp
+  pass. The panel draws the blocks' title, progress and time. Jetsons shows up to 3 text lines
+  under the panel; Domino's and Rob Zombie have two lines only, so their panel pages the award,
+  then the lines two at a time.
+- The blocks' multiball asks the game's ball queue for the balls (mb mode 3) and never ends a
+  multiball itself: the blocks do that with their drain hat.
+- Dropped on pinHeck (`spkblocks._PINHECK`): the file sound and music blocks. A pinHeck game plays
+  only the sounds on its card, by their three-letter names (the game-sound block does that), and
+  its modes are flashed into the game program with nothing beside them. "A game mode runs" and the
+  played hats are not offered (the port reports list no game modes), and Rob Zombie has no coils a
+  mode may fire, so it has no coil block.
+- Tests: `tests/test_spooky_modes_pinheck.py` runs the shipped Jetsons binary on Unicorn with a
+  blocks mode (start, scoring, lamp hand-back, a game sound, a `.blk` it cannot read);
+  `tests/test_pad2039_spooky_blocks.py` checks each title's palette and proof.
+
+Proof (the pinHeck emulator, headless and muted; no rig, no lock needed): `python
+tools/spooky_emu/modes/proc/proof_spkblocks.py jetsons-V004 C:/tmp/PAD-2039/jetsons-V004` builds
+the modes PRG from the stock update (`PAD_SPOOKY_IMAGES`, default D:/Pinball/images/Spooky) into
+`<out>/pad/` and prints `AT`, the `--at` events that play the story. Run `pinheck/prove.py <out>/pad/
+JET_V004.PRG --card <stock card> --name JET_V004.PRG --nvram <dir> --seconds 56 <AT>` (Domino's and
+Rob Zombie: boot twice for 20 s into the same `--nvram` dir first) and check with `proof_spkblocks.py
+--check <log> <port label>`. The lines of blocks a title lacks are left out of the check. Results:
+Jetsons V004 34 of 34, Domino's V006 34 of 34, Rob Zombie V026 31 of 31 (no coil lines), with no
+FAIL line. On all three the second ball came from the game's queue and the drains ended TWO, then
+the ball. Script: C:/tmp/PAD-2039/ph_prove.py.
+
+All four Spooky runtimes now play modes made of blocks.

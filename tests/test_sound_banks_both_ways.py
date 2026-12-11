@@ -47,3 +47,15 @@ def test_the_banks_fit_the_free_category_ids_too(monkeypatch, tmp_path):
     assert len(banks) <= 5
     assert sorted(e.idx for _c, g in banks for e in g) == list(range(1, 11))
     assert sorted(c for c, _g in banks) == sorted({c for c, _g in banks})
+
+
+def test_refusal_names_the_free_ids_when_they_run_out_first(monkeypatch, tmp_path):
+    # PR #83 review: the header could name 30, but only 4 ids are free and no two songs share a
+    # bank at 160 MB: the refusal names the ids, not "image.bin can name only 4 more"
+    monkeypatch.setattr(SB, "MAX_CATEGORY", 4)
+    monkeypatch.setattr(SB, "moved_table_room", lambda head: 30)
+    with pytest.raises(E.SoundRoomError) as got:
+        _plan(monkeypatch, tmp_path, 160 * MB, room=30)
+    msg = str(got.value)
+    assert "the card has only 4 bank ids free" in msg
+    assert "image.bin can name only" not in msg

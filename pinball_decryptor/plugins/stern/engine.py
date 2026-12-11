@@ -26055,6 +26055,9 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
     _taken = {int(i) for i in ids} | {int(c) for c in map(SB.category_of, on_card)
                                       if c is not None}
     _free_ids = sum(1 for c in range(SB.MIN_CATEGORY, SB.MAX_CATEGORY + 1) if c not in _taken)
+    # PR #83 review: when the ids run out first, the refusal below says so, not "image.bin can
+    # name only N more" (the header could name more; the card has no more ids to give them)
+    _ids_bind = _free_ids < _room_moved
     _room, _room_moved = min(_room, _free_ids), min(_room_moved, _free_ids)
     stride = SB.fragment_stride(head)
     # PAD-1005: a game that ships sound banks of its own (Deadpool 16, Metallica 24, D&D 29) plays
@@ -26374,13 +26377,17 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
                 else:
                     n_best = len(got[2]) + len(got[1]) if limit < share else want_n
                     _room = _room_moved
+                    room_words = (
+                        "the card has only %d bank ids free (each bank needs an id from 1 to 99 "
+                        "that image.bin's list and the bank files already on the card do not use)"
+                        % _room if _ids_bind else "image.bin can name only %d more" % _room)
                     raise SoundRoomError(
                         "The music modes' files and the longer sounds need %d sound banks on this card, "
-                        "and image.bin can name only %d more. Each bank can be at most %d MB here (the "
+                        "and %s. Each bank can be at most %d MB here (the "
                         "game holds image.bin, %d MB, and one bank for each of its %d sound channels in "
                         "memory at once), so the sounds cannot share fewer banks. Use fewer files at "
                         "random or in turn, or shorter ones."
-                        % (n_best, _room, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
+                        % (n_best, room_words, share // 10**6, mem_img // 10**6, SB.SOUND_CHANNELS))
     def _bank_words(g):
         """The sounds of bank *g* a user can shorten, one line of the refusal (PAD-880)."""
         names = [os.path.basename(str(audio_edits[e.idx]))

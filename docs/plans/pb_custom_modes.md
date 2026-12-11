@@ -42,10 +42,31 @@ not those, and the runtime accepts either match.
 - Emulate tab: `launch_file(path, vm_dir=)` passes `PADVM_DIR` to the rig.
 - Help: `PB_MODES_HELP` when the manufacturer has `pb_modes`.
 
-## Not here yet
+## The Spooky keys (PAD-2034)
 
-Keys the engine can't do on PB yet (video, lamp colours, multiball, coil
-hold, start_after …) are refused by the checker with a PB-worded line.
+PB runs every key Spooky does, on all four games. The checker refuses none
+of them now.
+
+- multiball, multiball_on, add_ball, ball_save: `set_ball_count` serves the
+  balls, and `ballsave_add_time` adds the save. When the mode ends, the
+  game's ball-save timer (its timed mode, seconds at +0x88) is cut back to
+  what the game had of its own before the mode added time, unless the game
+  raised it past that. The timer stands still at times, so it isn't counted
+  against the clock.
+- coil_hold, coil_hold_on: `sol_general` (pull %, pull ms, hold %, hold ms).
+  On FAST, a hold over 200 ms goes to the long-pulse driver (DL mode 70),
+  and the game puts its default config back afterwards.
+- lamp_color, lamp_blink: `lamp_set_mode` and `lamp_color_data`
+  (0x00RRGGBB, 0-15 a channel). A lamp held by a show takes the show's
+  tables (`leff_modes`, `leff_color_data`, found by `_leff_tables` beside
+  the lamp tables), so the mode writes those too while it runs. Some lamps
+  are painted by other game code and never show the colour: ABBA's
+  HOTEL_STANDUP (19) and Alien's 22 and 24.
+- sound_channel, music; picture, picture_at, video, video_at, video_loop;
+  font_title, font_value, font_timer: through the video program, as on
+  Spooky.
+- start_after, inside: start_after follows the game's own timed modes. ABBA's
+  game modes are all multiballs, so it fires there only after one.
 
 ## Proof
 
@@ -56,3 +77,9 @@ Proven on the rig (2026-12-11), each with a mode started by its shots, scored
 (the game's own score rising by the mode's points), completed with its bonus,
 and ended by a tilt, the panel drawn in the game's own font: Queen 2.1G,
 Alien 4.1.2 (the stripped program), ABBA 1.45 and Predator 1.0.1 (FAST).
+
+`tools/pb_modes/proof_pbmodes_keys.sh` (modes from `proof_pbmodes_keys.py`)
+plays every Spooky key on a rig slot. It passed on Queen 2.1G, Alien 4.1.2,
+ABBA 1.45 and Predator 1.0.1 (2026-12-11). On FAST it shows the hold coil
+fired with its long-pulse config. The FAST emulator's state lists each
+driver's last firing (`fired`).

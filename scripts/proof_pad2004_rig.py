@@ -417,15 +417,27 @@ def practice_flow(rig, result, keep, left, right):
             rig.shot("7_start_menu.png")
         rig("both", 300, left, right)
         if choice == "START":
-            time.sleep(25)                                # the game ends to attract; a new game shows it is over
+            after, t2 = [], time.time()                   # round 6: the game's own reset - no match, no game over
+            while time.time() - t2 < 25:                  # the game ends to attract; a new game shows it is over
+                for ln in rig.new_lines():
+                    keep.append(ln)
+                    if re.search(r"practice mode:|game_over|game over|match|in_game|reset", ln, re.I):
+                        after.append(ln.strip()[-200:])
+                        say("  ", ln.strip()[-160:])
+                time.sleep(1)
+                if time.time() - t2 > 6 and not result.get("after_shot"):
+                    result["after_shot"] = 1
+                    rig.shot("8_after_6s.png")
+            result["after_start_menu"] = after
+            result["reset_ran"] = any("the game's reset runs" in x for x in after)
+            result["ball_end_left_running"] = any("left the ball's end running" in x for x in after)
             rig.shot("8_after.png")
             rig("coin")
             say("start", rig("start").strip()[-80:])
-            ln = watch(r"practice game is over", 120)
-            result["game_over"] = ln
-            time.sleep(6)
+            time.sleep(10)
             rig.shot("9_next_game.png")
-            return 0 if ln else 1
+            result["game_over"] = [x for x in after if re.search(r"game_over|game over", x) and "no game over" not in x]
+            return 0 if result["reset_ran"] and not result["ball_end_left_running"] and not result["game_over"] else 1
         ln = watch(r"practice mode: round \d+ - ", 30)
         if not ln:
             return 1

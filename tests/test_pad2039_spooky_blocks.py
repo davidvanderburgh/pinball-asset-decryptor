@@ -1,7 +1,8 @@
 """PAD-2039: modes made of blocks on Spooky games. The compiler (tools/spooky_emu/modes/spkblocks.py), the check and
 the build (mkspkmodes.py), the app's new/duplicate/delete, the editor's strings, and the P-ROC runtime's interpreter
 (padblocks_proc.py inside padmodes_proc.py) playing the emulator proof's two modes (proof_spkblocks.py) on a stand-in
-game; the Unity runtime's (PadBlocks.cs) playing them on its stand-in (BlocksStandIn.cs) on mono. The same modes
+game; the Unity runtime's (PadBlocks.cs) playing them on its stand-in (BlocksStandIn.cs) on mono, and the Godot runtime's
+(pad_blocks.gd in pad_modes.gd, Looney Tunes) on its stand-in (godot/BlocksStandIn.gd) on Godot. The same modes
 are proven on the rig with rigrun.sh (docs/plans/spooky_modes.md, PAD-2039).
 """
 import importlib.util
@@ -45,11 +46,12 @@ def _read(*p):
 # ============================================================================ the compiler
 UNITY = ("scooby_doo-2025.12.01.09", "beetlejuice-2026.09.15.11", "evil_dead-2026.07.15", "halloween_78-1.18.1",
          "ultraman-1.18", "texas_chainsaw-1.00")
+LOONEY = ("legends_of_tera-2025.10.08", "legends_of_tera-2025.03.01")
 
 
-def test_the_proc_and_unity_games_play_blocks_and_the_others_do_not_yet(mk):
+def test_the_proc_unity_and_godot_games_play_blocks_and_the_others_do_not_yet(mk):
     S = mk.spk()
-    for label in (RM, AC) + UNITY:
+    for label in (RM, AC) + UNITY + LOONEY:
         port = mk.load_port(label)
         assert S.plays_blocks(port)
         cat = S.catalogue(port)
@@ -77,6 +79,10 @@ def test_stock_is_the_games_feature_modes(mk):
     assert not {"BaseGameMode", "Skillshot", "TiltController", "Ship", "BallSave"} & set(rm)
     ac = S.stock_modes(mk.load_port(AC))
     assert "aliceMode" in ac and "SkillshotMode" not in ac and "tcpclient" not in ac
+    lt = S.stock_modes(mk.load_port(LOONEY[0]))      # Looney Tunes: the type 3 modes, not the service menu's
+    assert "anvil_multiball" in lt and "tazmania" in lt
+    assert not {"trough", "skillshot", "settings_editor", "switch_test"} & set(lt)
+    assert not [m for m in lt if m.endswith("_tool")]
 
 
 def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
@@ -409,3 +415,123 @@ def test_the_unity_build_compiles_the_interpreter():
     for hook in ("Blocks.GameStart()", "Blocks.BallStart()", "Blocks.BallEnd()", "Blocks.Switch(", "Blocks.Started(m)",
                  "Blocks.AnyShot(m)", "Blocks.Ended(m)", "Blocks.Tick()"):
         assert hook in cs, hook
+
+
+# ============================================================================ the Godot runtime (pad_blocks.gd)
+GODOT_DIR = os.path.join(MODES, "godot")
+
+
+def _godot():
+    """A way to run Godot 4 headless -> (run(args) -> CompletedProcess, path(windows path) -> its path there), or
+    None: PAD_GODOT or godot on PATH here (Linux), or a Godot_v4* in WSL Ubuntu's /opt on Windows."""
+    if sys.platform != "win32":
+        exe = os.environ.get("PAD_GODOT") or shutil.which("godot") or shutil.which("godot4")
+        if not exe:
+            import glob
+            found = sorted(glob.glob("/opt/Godot_v4*_linux.x86_64"))
+            exe = found[-1] if found else None
+        if not exe:
+            return None
+        return (lambda args: subprocess.run([exe] + args, capture_output=True, text=True, timeout=300,
+                                            env=dict(os.environ, GODOT_SILENCE_ROOT_WARNING="1")),
+                lambda p: p)
+    if not shutil.which("wsl"):
+        return None
+
+    def path(p):
+        p = os.path.abspath(p).replace("\\", "/")
+        return "/mnt/%s%s" % (p[0].lower(), p[2:])
+
+    def wsl(line):
+        return subprocess.run(["wsl", "-d", "Ubuntu", "-u", "root", "--", "bash", "-c", line], capture_output=True,
+                              text=True, timeout=300, env=dict(os.environ, MSYS_NO_PATHCONV="1"))
+    try:
+        got = wsl("ls /opt/Godot_v4*_linux.x86_64 2>/dev/null | sort | tail -1")
+    except Exception:
+        return None
+    exe = got.stdout.strip()
+    if got.returncode != 0 or not exe:
+        return None
+    return (lambda args: wsl("GODOT_SILENCE_ROOT_WARNING=1 '%s' %s" % (exe, " ".join("'%s'" % a for a in args))),
+            path)
+
+
+@pytest.fixture(scope="module")
+def godot(tmp_path_factory):
+    g = _godot()
+    if g is None:
+        pytest.skip("no Godot 4 here (Linux: PAD_GODOT or godot on PATH; Windows: /opt/Godot_v4* in WSL Ubuntu)")
+    proj = tmp_path_factory.mktemp("gdproj")
+    (proj / "project.godot").write_text("")
+    return g, proj
+
+
+def _godot_story(godot, proof, mk, label, out):
+    (run, path), proj = godot
+    port = mk.load_port(label)
+    assert proof.main(label, str(out)) == 0
+    args = ["--headless", "--path", path(str(proj)), "--script", path(os.path.join(GODOT_DIR, "BlocksStandIn.gd")),
+            "--", path(os.path.join(GODOT_DIR, "pad_blocks.gd")), path(str(out / "pad" / "modes")),
+            proof.picks(port)[4]] + proof.switches(port).split()
+    got = run(args)
+    assert got.returncode == 0, got.stdout + got.stderr
+    assert "SCRIPT ERROR" not in got.stdout + got.stderr and "Parse Error" not in got.stdout + got.stderr
+    return port, [ln for ln in got.stdout.splitlines() if ln.strip() and not ln.startswith("Godot Engine")]
+
+
+@pytest.mark.parametrize("label", LOONEY)
+def test_the_godot_runtime_plays_the_proof(godot, mk, proof, tmp_path, label):
+    port, lines = _godot_story(godot, proof, mk, label, tmp_path)
+    text = "\n".join(lines)
+    missing = [e for e in proof.expect(port) if e not in text]
+    assert missing == [], missing
+    assert "a block this runtime does not play" not in text and "cannot be read" not in text
+    assert lines[-1].startswith("END lamps 0 running 0 score ")     # all handed back
+
+
+def test_the_godot_and_unity_interpreters_say_the_same(godot, standin, mk, proof, tmp_path):
+    """The same modes and story on both stand-ins: the same lines, word for word."""
+    label = LOONEY[0]
+    _port, lines = _godot_story(godot, proof, mk, label, tmp_path)
+    run, path, exe = standin
+    port = mk.load_port(label)
+    sws = " ".join("'%s'" % w for w in proof.switches(port).split())
+    got = run("mono '%s' '%s' '%s' %s" % (path(str(exe)), path(str(tmp_path / "pad" / "modes")), proof.picks(port)[4],
+                                          sws))
+    assert got.returncode == 0, got.stderr
+    assert lines == [ln for ln in got.stdout.splitlines() if ln.strip()]
+
+
+def test_the_godot_interpreter_reads_the_words_pb_writes(mk):
+    import re
+    gd = _read("tools", "spooky_emu", "modes", "godot", "pad_blocks.gd")
+    words = re.search(r"const WORDS := \[(.*?)\]", gd, re.S).group(1)
+    assert re.findall(r'"([^"]+)"', words) == list(mk.spk().pb().WORDS)
+    code = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', gd)          # no strings,
+    code = "\n".join(ln.split("#", 1)[0] for ln in code.splitlines())  # no comments:
+    assert not re.search(r"\bwhen\b", code)                     # "when" is a keyword from Godot 4.3
+
+
+def test_pad_modes_gd_calls_the_blocks():
+    gd = _read("tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
+    for hook in ("blocks.game_start()", "blocks.ball_start()", "blocks.ball_end()", "blocks.switch(",
+                 "blocks.started(m)", "blocks.any_shot(m)", "blocks.ended(m)", "blocks.tick()",
+                 'load(here.path_join("pad_blocks.gd"))', ": FAIL - its blocks",
+                 "blocks, %d script(s), %d variable(s), %d timer(s), %d file(s)"):
+        assert hook in gd, hook
+    for f in ("b_now", "b_log", "b_playing", "b_in_game", "b_can_start", "b_start", "b_stop", "b_award", "b_balls",
+              "b_player", "b_multiball", "b_ball_save", "b_game_sound", "b_file_sound", "b_music", "b_coil",
+              "b_paint", "b_game_modes", "b_redraw"):
+        assert "\nfunc %s(" % f in gd.replace("\r\n", "\n"), f
+    # the panel: hidden when the blocks say so, their progress in place of the total, their text lines
+    assert 'not shown["blocks"]["panel_on"]' in gd and "_draw_lines(" in gd
+
+
+@pytest.mark.parametrize("label", LOONEY)
+def test_the_godot_stage_ships_the_interpreter(mk, proof, tmp_path, label):
+    assert proof.main(label, str(tmp_path)) == 0
+    pad = tmp_path / "pad"
+    for f in ("pad_modes.gd", "pad_blocks.gd", "modes/1_blk.blk", "modes/2_two.blk", "modes/1_blk.mode"):
+        assert (pad / f).is_file(), f
+    blk = (pad / "modes" / "1_blk.blk").read_text()
+    assert "\nbcoil 'KNOCKER\n" in blk and "\nbsw 'inlane_right 'inlane_left 'marvin_orbit\n" in blk

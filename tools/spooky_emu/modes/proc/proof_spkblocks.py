@@ -1,4 +1,4 @@
-"""PAD-2039: the emulator proof of blocks modes on a Spooky P-ROC game (Rick and Morty, Alice Cooper).
+"""PAD-2039: the emulator proof of blocks modes on a Spooky game (P-ROC, Unity and Godot titles).
 
 Two modes made of blocks that between them use every hat, block, value and condition the P-ROC runtime offers
 (spkblocks.catalogue), written into a mode folder and staged as the Modes tab's Try it would (mkspkmodes.stage).
@@ -6,7 +6,8 @@ rigrun.sh then plays SWITCHES on the rig, hidden and muted, and check() reads th
 
     python proof_spkblocks.py <port label> <out dir>      -> <out>/modes, <out>/pad (the rig's overlay)
     python proof_spkblocks.py --check <log> [<port label>]  -> exit 0 when every line of EXPECT is there
-    (Unity titles too: their switches by role, spots(); RIGSW the numbers rigrun.sh takes)
+    (Unity and Looney Tunes too: their switches by role, spots(); RIGSW the numbers unity/rigrun.sh takes; the
+    Godot runtime's log is <out>/pad_modes.log)
 """
 import io
 import math
@@ -148,7 +149,8 @@ def picks(port):
     want = [x for x in ("leftInlaneCircle", "leftRampTriangle") if x in lamps]
     want += [x for x in lamps if x not in want][:2 - len(want)]
     coils = list(port.get("coils") or ())
-    pulse = next((c for c in ("knocker", "garageFlasher") if c in coils and c not in (port.get("coil_holds") or ())),
+    pulse = next((c for w in ("knocker", "garageflasher") for c in coils         # Looney Tunes: KNOCKER
+                  if _k(c) == w and c not in (port.get("coil_holds") or ())),
                  next((c for c in coils if c not in (port.get("coil_holds") or ())), coils[0]))
     hold = next((c for c in ("garageFlasher", "portalFlasher") if c in (port.get("coil_holds") or ())),
                 (port.get("coil_holds") or coils)[0])

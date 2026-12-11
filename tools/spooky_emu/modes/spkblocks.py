@@ -60,8 +60,9 @@ _PROC = {
                "combo_steps", "op"),
     "conds": ("cmp", "and", "or", "not", "running", "can_start", "lit", "stock", "played"),
 }
-#: Unity: PadBlocks.cs, the same words and moments as the P-ROC interpreter (PAD-2039)
-ENGINE_HAS = {"proc": _PROC, "unity": _PROC}
+#: Unity: PadBlocks.cs; Godot (Looney Tunes): godot/pad_blocks.gd - the same words and moments as the P-ROC
+#: interpreter (PAD-2039)
+ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC}
 #: the runtimes that play blocks at all (New mode offers Blocks there)
 ENGINES = tuple(ENGINE_HAS)
 #: frameworks whose game keeps no running state for its own modes: Evil Dead's stay in its list all game and none
@@ -235,7 +236,20 @@ _NOT_FEATURE = re.compile(
 
 def stock_modes(port):
     """The game's own feature modes (its adventures, multiballs, hurry-ups): "a game mode of its own runs"."""
-    return [g for g in (port or {}).get("game_modes") or () if not _NOT_FEATURE.search(g)]
+    port = port or {}
+    # Looney Tunes (Godot) reports each mode's [type, priority]: type 3 runs for a while (its features), 0 and 1
+    # the whole game (mech controllers, taz, anvil ...); 9500 and up are the service menu's, *_tool too
+    types = port.get("game_mode_types") if _engine(port) == "godot" else None
+    out = []
+    for g in port.get("game_modes") or ():
+        if _NOT_FEATURE.search(g):
+            continue
+        if types is not None:
+            t = types.get(g) or ()
+            if len(t) < 2 or t[0] != 3 or t[1] >= 9500 or g.endswith("_tool"):
+                continue
+        out.append(g)
+    return out
 
 
 def blk_lines(program, port):

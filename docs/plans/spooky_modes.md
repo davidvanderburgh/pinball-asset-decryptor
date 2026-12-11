@@ -807,7 +807,7 @@ program on its card).
 The Godot runtime records each game's switches and puts them on the machine's USB stick (`pad_logs/`); the
 Emulate Spooky tab replays them on a rig. `spooky_replay_pad1806.md`.
 
-## PAD-2039: code blocks (P-ROC and Unity)
+## PAD-2039: code blocks (P-ROC, Unity and Godot)
 
 A Spooky mode can now be built with Blocks as well as the form. The program is
 saved as `<mode>.blocks.json` in the JJP/PB format, and the Modes tab uses the
@@ -816,7 +816,7 @@ same block editor (`modes_blocks.js`) as Spike 2, JJP and PB.
 - `tools/spooky_emu/modes/spkblocks.py` checks and compiles a program to a
   `.blk` file. It reuses PB's word lines (`tools/pb_modes/pbblocks.py`), so the
   runtime reads the same words as PB's. The catalogue is per engine
-  (`ENGINE_HAS`); `proc` and `unity` are filled in so far. `mkspkmodes` refuses
+  (`ENGINE_HAS`); `proc`, `unity` and `godot` are filled in so far. `mkspkmodes` refuses
   blocks on the other engines.
 - `tools/spooky_emu/modes/proc/padblocks_proc.py` (Python 2/3) interprets the
   `.blk` inside the P-ROC game, beside `padmodes_proc.py`, which hands it the
@@ -861,4 +861,22 @@ lines on Scooby-Doo 2025.12.01.09, Beetlejuice 2026.09.15.11, Halloween 78
   played hats (`spkblocks.NO_GAME_MODE_STATE`). The proof leaves those 3 lines
   out there, and its other 35 were all there.
 
-Still to do: the Godot and pinHeck interpreters.
+Godot (Looney Tunes): `tools/spooky_emu/modes/godot/pad_blocks.gd` is the same
+interpreter in GDScript (Godot 4.1, no exceptions: it checks ranges itself).
+pad_modes.gd loads it only when a mode has a `.blk` (and mkspkmodes ships it to
+pad/ only then), hands it the moments and does the game's side through its `b_*`
+functions (LEDs at priority 1000, `Coils.pulse` / `dangerous_hold`, the trough's
+add_balls / ball save, the game's voice lines, the panel and its text lines).
+Looney knows its own running modes (`Modes.modes` against `Modes.all_modes`), so
+stock and played are offered; stock counts the type 3 modes below priority 9500,
+not the `_tool` ones. `godot/BlocksStandIn.gd` is the stand-in game:
+`godot --headless --script BlocksStandIn.gd -- pad_blocks.gd <modes> <game mode>
+<switch> ...` prints the same lines as the mono stand-in, word for word (a test
+compares them). With a stub project of the game's autoloads, the real
+pad_modes.gd + pad_blocks.gd on Godot 4.1.4 logged all 38 lines on both Looney
+builds. Rig proof: `proof_spkblocks.py legends_of_tera-2025.10.08 <proof>`, then
+`unity/rigrun.sh /mnt/d/Pinball/images/Spooky/2025.10.08.looney <out> --pad
+<proof>/pad --switches '<RIGSW>'`, checked against `<out>/pad_modes.log`. On the rig both builds (2025.10.08 and
+2025.03.01) logged all 38 lines, with no script error.
+
+Still to do: the pinHeck interpreter.

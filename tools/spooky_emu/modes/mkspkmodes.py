@@ -707,6 +707,8 @@ def pad_files(mode_dir, port):
                ("padvm.gdextension", os.path.join(GODOT, "prebuilt", "padvm.gdextension"), 0o644)]
         if any(m.get("video_mode") for m in modes):    # PAD-1675: the play
             out.append(("pad_video.gd", os.path.join(GODOT, "pad_video.gd"), 0o644))
+        if any(m.get("_blocks") for m in modes):       # PAD-2039: the blocks interpreter, loaded beside a .blk
+            out.append(("pad_blocks.gd", os.path.join(GODOT, "pad_blocks.gd"), 0o644))
     elif engine(port) == "proc":
         # a package: procgame's get_class imports pad.padmodes_proc from the game's folder
         out = [("__init__.py", b"", 0o644), ("padmodes_proc.py", rt[0], 0o644),

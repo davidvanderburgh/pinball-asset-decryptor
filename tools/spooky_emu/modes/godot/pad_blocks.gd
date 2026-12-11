@@ -1,0 +1,1023 @@
+# pad_blocks.gd - PAD-2039: modes made of blocks in Looney Tunes (Godot 4.1), the P-ROC interpreter
+# (tools/spooky_emu/modes/proc/padblocks_proc.py) and Unity's (unity/PadBlocks.cs) in GDScript.
+#
+# Build (mkspkmodes.py) writes a blocks mode's program as pad/modes/<mode>.blk beside its .mode file, in the lines
+# tools/spooky_emu/modes/spkblocks.py describes. pad_modes.gd loads this script only when a .blk is there:
+#
+#   var PadBlocks = load(here.path_join("pad_blocks.gd"))
+#   m["blocks"] = PadBlocks.parse(text, name)        # a Dictionary: the program and its state ("err" when unreadable)
+#   blocks = PadBlocks.new(); blocks.setup(self, all)
+#
+# and calls it at the game's moments (game_start, ball_start, ball_end, switch, started, ended, any_shot, tick). The
+# program reaches the game only through its host (pad_modes.gd's b_* functions: b_now, b_log, b_playing, b_in_game,
+# b_can_start, b_start, b_stop, b_award, b_balls, b_player, b_multiball, b_ball_save, b_game_sound, b_file_sound,
+# b_music, b_coil, b_paint, b_game_modes, b_redraw), so a stand-in game can drive it too. Same words, same moments and
+# the same log lines as the other two. GDScript has no exceptions: a value out of range reads 0 and a block that cannot
+# act does nothing, as the others do.
+extends RefCounted
+
+const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer",
+	"combo", "startm", "endm", "addt", "sett", "setl", "mb", "save", "score", "set", "chg", "if", "gsnd", "lamp",
+	"lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
+	"tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
+	"n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
+	"cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
+	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass"]
+const WHEN_RUNNING := 0
+const WHEN_IDLE := 1
+const WHEN_ANY := 2
+const OWN_LAMP := "lamp"
+const OWN_LIT := "lit"
+const SHOWS := 8
+# the screen's text lines (as PB's): words, the line under the title, 3 counters, an award and its second line
+const LINE_WORDS := 0
+const LINE_HUD := 1
+const LINE_AWARD := 5
+const LINE_AWARD_SUB := 6
+
+var host = null
+var modes := []
+var played := {}            # "player|game mode name" -> true
+var gm_running = null       # null, or {game mode name: true}
+var last_balls := -1
+var ball_done := false
+var polled := 0.0
+var painted_at := 0.0
+
+
+static func own_show(s: int) -> String:
+	return "show%d" % s
+
+
+# ============================================================================ text helpers
+# A text word (' and the text, percent-encoded UTF-8) -> the text; null when it is not one.
+static func untext(tok: String):
+	if not tok.begins_with("'"):
+		return null
+	var s := tok.substr(1)
+	var raw := PackedByteArray()
+	var i := 0
+	while i < s.length():
+		if s[i] == "%" and i + 3 <= s.length():
+			var hx := s.substr(i + 1, 2)
+			if hx.is_valid_hex_number(false):
+				raw.append(hx.hex_to_int())
+				i += 3
+				continue
+		raw.append_array(s[i].to_utf8_buffer())
+		i += 1
+	return raw.get_string_from_utf8()
+
+
+static func commas(v: int) -> String:
+	var s := str(absi(v))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if v < 0 else "") + s + out
+
+
+# PB's pb_num: the text, and the value after it when the block has one
+static func with_number(text: String, has: int, v: int) -> String:
+	if has == 0:
+		return text
+	return ("%s %s" % [text, commas(v)]) if text != "" else commas(v)
+
+
+static func tri(t: float) -> float:
+	t -= floor(t)
+	return 1.0 - absf(2.0 * t - 1.0)
+
+
+static func mix(a: int, b: int, f: float) -> int:
+	f = clampf(f, 0.0, 1.0)
+	var out := 0
+	for sh in [16, 8, 0]:
+		var ca: int = (a >> sh) & 255
+		var cb: int = (b >> sh) & 255
+		out |= (int(ca + (cb - ca) * f) & 255) << sh
+	return out
+
+
+static func signed(v: int) -> String:
+	return ("+%d" % v) if v >= 0 else ("%d" % v)
+
+
+# ============================================================================ reading
+# A reader over one line's words; the first fault stays in rd["err"] and every read after it gives nothing.
+static func _word(rd: Dictionary) -> String:
+	if rd["err"] != "":
+		return ""
+	var t: PackedStringArray = rd["t"]
+	if rd["i"] >= t.size():
+		rd["err"] = "the line ends too soon"
+		return ""
+	var w: String = t[rd["i"]]
+	rd["i"] += 1
+	return w
+
+
+static func _int(rd: Dictionary) -> int:
+	var w := _word(rd)
+	if rd["err"] != "":
+		return 0
+	if not w.is_valid_int():
+		rd["err"] = "not a number: '%s'" % w
+		return 0
+	return w.to_int()
+
+
+static func _text(rd: Dictionary) -> String:
+	var w := _word(rd)
+	if rd["err"] != "":
+		return ""
+	var t = untext(w)
+	if t == null:
+		rd["err"] = "not a text: '%s'" % w
+		return ""
+	return t
+
+
+static func _val(rd: Dictionary):
+	var w := _word(rd)
+	if rd["err"] != "":
+		return null
+	if w == "n":
+		return ["n", _int(rd)]
+	if w in ["v", "h", "tl", "cs", "pk"]:
+		return [w, _int(rd)]
+	if w in ["sc", "tot", "sl", "b", "p", "cc"]:
+		return [w]
+	if w == "o":
+		var op := _int(rd)
+		var a = _val(rd)
+		var c = _val(rd)
+		return ["o", op, a, c]
+	rd["err"] = "not a value: '%s'" % w
+	return null
+
+
+static func _cond(rd: Dictionary):
+	var w := _word(rd)
+	if rd["err"] != "":
+		return null
+	if w == "cmp":
+		var op := _int(rd)
+		var a = _val(rd)
+		var c = _val(rd)
+		return ["cmp", op, a, c]
+	if w in ["and", "or"]:
+		var x = _cond(rd)
+		var y = _cond(rd)
+		return [w, x, y]
+	if w == "not":
+		return ["not", _cond(rd)]
+	if w in ["run", "can", "lit", "stock", "f"]:
+		return [w]
+	if w == "pl":
+		return ["pl", _int(rd)]
+	rd["err"] = "not a condition: '%s'" % w
+	return null
+
+
+static func _stmt(rd: Dictionary):
+	var w := _word(rd)
+	if rd["err"] != "":
+		return null
+	if w in ["startm", "endm", "unlight", "alloff", "pass"]:
+		return [w]
+	if w in ["addt", "sett", "setl", "score", "prog"]:
+		return [w, _val(rd)]
+	if w in ["mb", "coil"]:
+		var a := _int(rd)
+		var c := _int(rd)
+		return [w, a, c]
+	if w in ["tstop", "showoff", "save", "gsnd", "lampoff", "panel", "snd", "music"]:
+		return [w, _int(rd)]
+	if w in ["set", "chg", "sethits", "tstart"]:
+		var k := _int(rd)
+		return [w, k, _val(rd)]
+	if w == "if":
+		var c = _cond(rd)
+		var yes = _body(rd)
+		var no = _body(rd)
+		return ["if", c, yes, no]
+	if w == "lamp":
+		var l := _int(rd)
+		var rgb := _int(rd)
+		return ["lamp", l, rgb, _int(rd)]
+	if w == "light":
+		var sw := _int(rd)
+		var l := _int(rd)
+		var rgb := _int(rd)
+		return ["light", sw, l, rgb, _int(rd)]
+	if w == "fade":
+		var l := _int(rd)
+		var rgb := _int(rd)
+		return ["fade", l, rgb, _int(rd)]
+	if w in ["title", "hud"]:
+		var t := _text(rd)
+		var has := _int(rd)
+		return [w, t, has, _val(rd)]
+	if w == "words":
+		var t := _text(rd)
+		var has := _int(rd)
+		var v = _val(rd)
+		return ["words", t, has, v, _int(rd)]
+	if w == "log":
+		return ["log", _text(rd)]
+	if w == "ctr":
+		var k := _int(rd)
+		var t := _text(rd)
+		return ["ctr", k, t, _val(rd)]
+	if w == "award":
+		var t := _text(rd)
+		var has := _int(rd)
+		var v = _val(rd)
+		var sub := _text(rd)
+		return ["award", t, has, v, sub, _int(rd)]
+	if w == "show":
+		var f := []
+		for _i in range(7):
+			f.append(_int(rd))
+		var ids := []
+		if rd["err"] == "":
+			if f[6] < 0 or f[6] > 4096:
+				rd["err"] = "a show of %d lamps" % f[6]
+				return null
+			for _i in range(f[6]):
+				ids.append(_int(rd))
+		return ["show", f[0], f[1], f[2], f[3], f[4], f[5], ids]
+	rd["err"] = "a block this runtime does not play: '%s'" % w
+	return null
+
+
+static func _body(rd: Dictionary) -> Array:
+	var n := _int(rd)
+	if rd["err"] != "":
+		return []
+	if n < 0 or n > 4096:
+		rd["err"] = "a body of %d blocks" % n
+		return []
+	var out := []
+	for _i in range(n):
+		var s = _stmt(rd)
+		if rd["err"] != "":
+			return []
+		out.append(s)
+	return out
+
+
+static func _hat(rd: Dictionary):
+	var w := _word(rd)
+	if rd["err"] != "":
+		return null
+	if w in ["start", "end", "anyshot", "ballend", "drain"]:
+		return [w]
+	if w in ["switch", "every", "left", "timer"]:
+		return [w, _int(rd)]
+	if w in ["shot", "played"]:
+		var a := _int(rd)
+		return [w, a, _int(rd)]
+	if w == "combo":
+		var c := _int(rd)
+		var ms := _int(rd)
+		var wh := _int(rd)
+		var n := _int(rd)
+		if rd["err"] != "":
+			return null
+		if n < 0 or n > 4096:
+			rd["err"] = "a combo of %d steps" % n
+			return null
+		var steps := []
+		for _i in range(n):
+			var k := _int(rd)
+			if rd["err"] != "" or k < 0 or k > 4096:
+				if rd["err"] == "":
+					rd["err"] = "a combo step of %d switches" % k
+				return null
+			var step := []
+			for _j in range(k):
+				step.append(_int(rd))
+			steps.append(step)
+		return ["combo", c, ms, wh, steps]
+	rd["err"] = "a When block this runtime does not play: '%s'" % w
+	return null
+
+
+# ============================================================================ the program
+# One mode's blocks: what its .blk says, and its state in the game. "err" is not "" when it cannot be read.
+static func parse(text: String, name: String = "mode") -> Dictionary:
+	var b := {"name": name, "err": "", "kept": [], "ntimers": 0, "files": [], "stock": [],
+		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}, "scripts": [], "ncombos": 0}
+	var n := 0
+	for line in text.replace("\t", " ").split("\n"):
+		n += 1
+		var toks := line.strip_edges().split(" ", false)
+		if toks.is_empty() or toks[0].begins_with("#"):
+			continue
+		var rest := toks.slice(1)
+		var rd := {"t": rest, "i": 0, "err": ""}
+		var head: String = toks[0]
+		if head == "bvars":
+			var kept := []
+			for w in rest:
+				kept.append(w == "1")
+			b["kept"] = kept
+		elif head == "btimers":
+			b["ntimers"] = maxi(0, _int(rd))
+		elif head == "bfile":
+			b["files"].append(_text(rd))
+		elif b["names"].has(head):
+			var lst := []
+			for w in rest:
+				var t = untext(w)
+				if t == null:
+					rd["err"] = "not a text: '%s'" % w
+					break
+				lst.append(t)
+			b["names"][head] = lst
+		elif head == "bstock":
+			var lst := []
+			for w in rest:
+				if not w.is_valid_int():
+					rd["err"] = "not a number: '%s'" % w
+					break
+				lst.append(w.to_int())
+			b["stock"] = lst
+		elif head == "bs":
+			var hat = _hat(rd)
+			var body := _body(rd) if rd["err"] == "" else []
+			if rd["err"] == "" and rd["i"] != rest.size():
+				rd["err"] = "%d words left over" % (rest.size() - rd["i"])
+			if rd["err"] == "":
+				b["scripts"].append([hat, body])
+		else:
+			rd["err"] = "an unknown line '%s'" % head
+		if rd["err"] != "":
+			b["err"] = "line %d: %s" % [n, rd["err"]]
+			return b
+	var nc := 0
+	for sc in b["scripts"]:
+		if sc[0][0] == "combo":
+			nc = maxi(nc, sc[0][1] + 1)
+	b["ncombos"] = nc
+	clear_game(b)
+	return b
+
+
+# A new game: every variable 0, nothing lit, no timer, nothing held.
+static func clear_game(b: Dictionary) -> void:
+	var v := []
+	v.resize(b["kept"].size())
+	v.fill(0)
+	b["var"] = v
+	var te := []
+	te.resize(b["ntimers"])
+	te.fill(0.0)
+	b["t_end"] = te
+	var cs := []
+	cs.resize(b["ncombos"])
+	cs.fill(0)
+	b["cstep"] = cs
+	var ca := []
+	ca.resize(b["ncombos"])
+	ca.fill(0.0)
+	b["cat"] = ca
+	b["chain"] = 0
+	b["lit"] = null                 # [switch, lamp, rgb, blink]
+	b["shows"] = {}                 # s -> {fx, c1, c2, ms, size, ids, t0, run}
+	b["held"] = {}                  # lamp -> {owner, run, rgb, blink, fade}
+	b["painted"] = {}
+	b["hits"] = {}
+	b["every_next"] = {}
+	b["left_done"] = {}
+	b["lines"] = {}
+	b["award_until"] = 0.0
+	b["prog"] = null
+	b["panel_on"] = true
+	b["ending"] = false
+	b["depth"] = 0
+
+
+static func name_of(b: Dictionary, table: String, i: int):
+	var lst: Array = b["names"][table]
+	return lst[i] if i >= 0 and i < lst.size() else null
+
+
+# ============================================================================ playing it
+# Every blocks mode of the folder (the modes whose "blocks" is a program), played over the host.
+func setup(h, all_modes: Array) -> void:
+	host = h
+	modes = []
+	for m in all_modes:
+		if m.get("blocks") != null:
+			modes.append(m)
+
+
+# ------------------------------------------------------------ a walk
+func run(m: Dictionary, body: Array) -> void:
+	var b: Dictionary = m["blocks"]
+	if b["depth"] > 8:
+		host.b_log("%s: blocks run inside each other too deep: left" % m["name"])
+		return
+	b["depth"] += 1
+	for s in body:
+		stmt(m, s)
+	b["depth"] -= 1
+
+
+func hat(m: Dictionary, kind: String) -> void:
+	for sc in m["blocks"]["scripts"]:
+		if sc[0][0] == kind:
+			run(m, sc[1])
+
+
+func val(m: Dictionary, v) -> int:
+	if v == null:
+		return 0
+	var b: Dictionary = m["blocks"]
+	var w: String = v[0]
+	if w == "n":
+		return v[1]
+	if w == "v":
+		return b["var"][v[1]] if v[1] >= 0 and v[1] < b["var"].size() else 0
+	if w == "h":
+		return b["hits"].get(v[1], 0)
+	if w == "sc":
+		return int(m.get("made", 0))
+	if w == "tot":
+		return int(m.get("total", 0))
+	if w == "sl":
+		if not m["running"] or m["seconds"] <= 0:
+			return 0
+		return maxi(0, int(ceil(float(m["left"]) - 1e-6)))
+	if w == "b":
+		return maxi(1, host.b_balls())
+	if w == "p":
+		return host.b_player()
+	if w == "tl":
+		var k: int = v[1]
+		if k < 0 or k >= b["t_end"].size() or b["t_end"][k] == 0.0:
+			return 0
+		return maxi(0, int((b["t_end"][k] - host.b_now()) * 1000.0))
+	if w == "cc":
+		return b["chain"]
+	if w == "cs":
+		return b["cstep"][v[1]] if v[1] >= 0 and v[1] < b["cstep"].size() else 0
+	if w == "o":
+		var a := val(m, v[2])
+		var c := val(m, v[3])
+		match int(v[1]):
+			0:
+				return a + c
+			1:
+				return a - c
+			2:
+				return a * c
+			3:
+				return int(float(a) / c) if c != 0 else 0
+		return 0
+	return 0
+
+
+func cond(m: Dictionary, c) -> bool:
+	if c == null:
+		return false
+	var b: Dictionary = m["blocks"]
+	var w: String = c[0]
+	if w == "cmp":
+		var a := val(m, c[2])
+		var d := val(m, c[3])
+		match int(c[1]):
+			0:
+				return a < d
+			1:
+				return a <= d
+			2:
+				return a == d
+			3:
+				return a != d
+			4:
+				return a >= d
+			5:
+				return a > d
+		return false
+	if w == "and":
+		var x := cond(m, c[1])
+		var y := cond(m, c[2])
+		return x and y
+	if w == "or":
+		var x := cond(m, c[1])
+		var y := cond(m, c[2])
+		return x or y
+	if w == "not":
+		return not cond(m, c[1])
+	if w == "run":
+		return bool(m["running"])
+	if w == "can":
+		return not m["running"] and host.b_can_start(m)
+	if w == "lit":
+		return b["lit"] != null
+	if w == "stock":
+		var on: Array = host.b_game_modes()
+		var hit := []
+		for g in b["stock"]:
+			var n = name_of(b, "bgm", g)
+			if n != null and n in on and not (n in hit):
+				hit.append(n)
+		hit.sort()
+		if not hit.is_empty():
+			host.b_log("%s: the game's %s running" % [m["name"], ", ".join(PackedStringArray(hit))])
+		return not hit.is_empty()
+	if w == "pl":
+		var n = name_of(b, "bgm", c[1])
+		return played.has("%d|%s" % [host.b_player(), n])
+	return false
+
+
+func line(m: Dictionary, k: int, text: String, rgb: int = 0xffffff) -> void:
+	var b: Dictionary = m["blocks"]
+	if text != "":
+		b["lines"][k] = [text, rgb]
+	else:
+		b["lines"].erase(k)
+	host.b_redraw()
+
+
+func stmt(m: Dictionary, s: Array) -> void:
+	var b: Dictionary = m["blocks"]
+	var h = host
+	var w: String = s[0]
+	var now: float = h.b_now()
+	if w == "startm":
+		if not m["running"] and not b["ending"] and h.b_playing() and h.b_can_start(m):
+			h.b_start(m, "its blocks")
+	elif w == "endm":
+		if m["running"]:
+			h.b_stop(m, "its blocks")
+	elif w == "addt":
+		var v := val(m, s[1])
+		if m["running"] and m["seconds"] > 0:
+			m["left"] = maxf(0.0, float(m["left"]) + v)
+			if v > 0:
+				b["left_done"].clear()
+			h.b_log("%s: %s s, %d left" % [m["name"], signed(v), int(m["left"])])
+			h.b_redraw()
+	elif w == "sett" or w == "setl":
+		var v := val(m, s[1])
+		if m["running"] and (w == "sett" or m["seconds"] <= 0 or float(m["left"]) < v):
+			m["left"] = float(maxi(0, v))
+			m["seconds"] = maxi(int(m["seconds"]), 1)
+			b["left_done"].clear()
+			h.b_log("%s: %d s left" % [m["name"], v])
+			h.b_redraw()
+	elif w == "mb":
+		h.b_multiball(m, s[1], s[2])
+	elif w == "save":
+		if s[1] > 0:
+			h.b_ball_save(m, s[1])
+	elif w == "score":
+		var v := val(m, s[1])
+		if v > 0:
+			var got: int = h.b_award(v)
+			if m["running"]:
+				m["total"] += got
+			h.b_log("%s: its blocks scored %d" % [m["name"], got])
+			h.b_redraw()
+	elif w == "set" or w == "chg":
+		var v := val(m, s[2])
+		if s[1] >= 0 and s[1] < b["var"].size():
+			b["var"][s[1]] = v if w == "set" else b["var"][s[1]] + v
+	elif w == "if":
+		run(m, s[2] if cond(m, s[1]) else s[3])
+	elif w == "gsnd":
+		var n = name_of(b, "bsnd", s[1])
+		if n != null and n != "":
+			h.b_game_sound(m, n)
+	elif w == "snd":
+		if s[1] >= 0 and s[1] < b["files"].size():
+			h.b_file_sound(m, b["files"][s[1]])
+	elif w == "music":
+		if m["running"]:
+			h.b_music(m, b["files"][s[1]] if s[1] >= 0 and s[1] < b["files"].size() else "")
+	elif w == "lamp":
+		take(m, s[1], OWN_LAMP, s[2], s[3])
+	elif w == "lampoff":
+		give(m, s[1])
+	elif w == "fade":
+		var held = take(m, s[1], OWN_LAMP)
+		if held != null:
+			held["fade"] = [held["rgb"] if held["rgb"] != null else 0, s[2], now, now + maxi(1, s[3]) / 1000.0]
+			held["blink"] = 0
+	elif w == "light":
+		var lamp: int = s[2]
+		if b["lit"] != null and b["lit"][1] != lamp:
+			give(m, -1, OWN_LIT)
+		b["lit"] = [s[1], lamp, s[3], s[4]]
+		if not m["running"]:
+			take(m, lamp, OWN_LIT, s[3], s[4], 0)
+		h.b_log("%s lit to start at %s (lamp %s)" % [m["name"], name_of(b, "bsw", s[1]), name_of(b, "blamp", lamp)])
+	elif w == "unlight":
+		if b["lit"] != null:
+			b["lit"] = null
+			give(m, -1, OWN_LIT)
+			h.b_log("%s no longer lit" % m["name"])
+	elif w == "alloff":
+		b["shows"].clear()
+		for k in b["held"].keys():
+			if b["held"].has(k) and b["held"][k]["owner"] != OWN_LIT:
+				give(m, k)
+		h.b_log("%s: lights off" % m["name"])
+	elif w == "show":
+		var sh: int = s[1]
+		if sh >= 0 and sh < SHOWS:
+			give(m, -1, own_show(sh))
+			var got := []
+			for i in s[7]:
+				if take(m, i, own_show(sh), 0) != null:
+					got.append(i)
+			b["shows"][sh] = {"fx": s[2], "c1": s[3], "c2": s[4], "ms": maxi(50, s[5]), "size": maxi(1, s[6]),
+				"ids": got, "t0": now, "run": bool(m["running"])}
+			h.b_log("%s: light show %d, effect %d on %d lamps" % [m["name"], sh + 1, s[2], got.size()])
+	elif w == "showoff":
+		if b["shows"].has(s[1]):
+			b["shows"].erase(s[1])
+			give(m, -1, own_show(s[1]))
+	elif w == "sethits":
+		b["hits"][s[1]] = val(m, s[2])
+	elif w == "tstart":
+		var ms := val(m, s[2])
+		if s[1] >= 0 and s[1] < b["t_end"].size():
+			b["t_end"][s[1]] = now + maxi(1, ms) / 1000.0
+	elif w == "tstop":
+		if s[1] >= 0 and s[1] < b["t_end"].size():
+			b["t_end"][s[1]] = 0.0
+	elif w == "title":
+		m["title"] = with_number(s[1], s[2], val(m, s[3]))
+		h.b_redraw()
+	elif w == "words":
+		var t := with_number(s[1], s[2], val(m, s[3]))
+		line(m, LINE_WORDS, t, s[4])
+		h.b_log("%s: words \"%s\"" % [m["name"], t])
+	elif w == "hud":
+		var t := with_number(s[1], s[2], val(m, s[3]))
+		line(m, LINE_HUD, t)
+		h.b_log("%s: screen text \"%s\"" % [m["name"], t])
+	elif w == "ctr":
+		if s[1] >= 1 and s[1] <= 3:
+			line(m, 1 + s[1], with_number(s[2], 1, val(m, s[3])))
+	elif w == "award":
+		var t := with_number(s[1], s[2], val(m, s[3]))
+		line(m, LINE_AWARD, t, 0xffd000)
+		line(m, LINE_AWARD_SUB, s[4])
+		b["award_until"] = now + s[5] / 1000.0
+		h.b_log("%s: award \"%s\" \"%s\" for %d ms" % [m["name"], t, s[4], s[5]])
+	elif w == "panel":
+		b["panel_on"] = s[1] != 0
+		h.b_log("%s: the panel %s" % [m["name"], "shown" if s[1] != 0 else "hidden"])
+		h.b_redraw()
+	elif w == "prog":
+		b["prog"] = val(m, s[1])
+		h.b_log("%s: the panel shows %d" % [m["name"], b["prog"]])
+		h.b_redraw()
+	elif w == "coil":
+		var n = name_of(b, "bcoil", s[1])
+		if n != null and n != "":
+			h.b_coil(m, n, s[2])
+	elif w == "log":
+		h.b_log("%s says: %s" % [m["name"], s[1]])
+
+
+# ------------------------------------------------------------ lamps
+# rgb -1: keep the colour it has; run -1: the mode's running decides
+func take(m: Dictionary, lamp: int, owner: String, rgb: int = -1, blink: int = 0, run: int = -1):
+	var b: Dictionary = m["blocks"]
+	if name_of(b, "blamp", lamp) == null:
+		return null
+	if not b["held"].has(lamp):
+		b["held"][lamp] = {"rgb": null}
+	var held: Dictionary = b["held"][lamp]
+	held["owner"] = owner
+	held["run"] = bool(m["running"]) if run < 0 else run != 0
+	held["fade"] = null
+	if rgb >= 0:
+		held["rgb"] = rgb
+		held["blink"] = blink
+	if not held.has("blink"):
+		held["blink"] = 0
+	paint_one(m, lamp, held, host.b_now())
+	return held
+
+
+# lamp -1: every lamp; owner "": any owner
+func give(m: Dictionary, lamp: int = -1, owner: String = "", run_only: bool = false) -> void:
+	var b: Dictionary = m["blocks"]
+	for k in b["held"].keys():
+		var v: Dictionary = b["held"][k]
+		if (lamp >= 0 and k != lamp) or (owner != "" and v["owner"] != owner) or (run_only and not v["run"]):
+			continue
+		b["held"].erase(k)
+		if b["painted"].has(k):
+			b["painted"].erase(k)
+			host.b_paint(name_of(b, "blamp", k), -1)
+
+
+func paint_one(m: Dictionary, k: int, v: Dictionary, now: float) -> void:
+	var b: Dictionary = m["blocks"]
+	var rgb: int = v["rgb"] if v.get("rgb") != null else 0
+	var f = v.get("fade")
+	if f != null:
+		rgb = mix(f[0], f[1], (now - f[2]) / (f[3] - f[2]) if f[3] > f[2] else 1.0)
+		if now >= f[3]:
+			v["fade"] = null
+			v["rgb"] = f[1]
+			rgb = f[1]
+	if v.get("blink", 0) != 0 and int(now * v["blink"] * 2) % 2 != 0:
+		rgb = 0
+	if b["painted"].get(k, -2) != rgb:
+		b["painted"][k] = rgb
+		host.b_paint(name_of(b, "blamp", k), rgb)
+
+
+func paint_shows(m: Dictionary, now: float) -> void:
+	var b: Dictionary = m["blocks"]
+	for s in b["shows"].keys():
+		var w: Dictionary = b["shows"][s]
+		var t: float = (now - w["t0"]) * 1000.0 / w["ms"]
+		t -= floor(t)
+		var ids: Array = w["ids"]
+		var n := ids.size()
+		var cnt := int(t * (n + 1))
+		for k in range(n):
+			var lamp: int = ids[k]
+			var c: int = w["c2"]
+			var fx: int = w["fx"]
+			if fx == 0:
+				c = 0
+			elif fx == 1:
+				c = w["c1"]
+			elif fx == 2:
+				var head := int(t * n)
+				if posmod(head - k, n) < w["size"]:
+					c = w["c1"]
+			elif fx == 3:
+				c = mix(w["c2"], w["c1"], tri(t - float(k) / n))
+			elif fx == 4:
+				c = w["c1"] if k < cnt else w["c2"]
+			elif fx == 5:
+				c = w["c1"] if k < n - cnt else w["c2"]
+			elif fx == 6:
+				c = mix(w["c2"], w["c1"], tri(t))
+			var held = b["held"].get(lamp)
+			if held != null and held["owner"] == own_show(s):
+				held["rgb"] = c
+				held["blink"] = 0
+
+
+# ------------------------------------------------------------ the runtime's moments
+# The mode starts: what was its last run starts again, then its start scripts.
+func started(m: Dictionary) -> void:
+	var b: Dictionary = m["blocks"]
+	var now: float = host.b_now()
+	for i in range(b["var"].size()):
+		if not b["kept"][i]:
+			b["var"][i] = 0
+	b["hits"].clear()
+	b["left_done"].clear()
+	b["every_next"] = {}
+	var i := 0
+	for sc in b["scripts"]:
+		if sc[0][0] == "every":
+			b["every_next"][i] = now + sc[0][1] / 1000.0
+		i += 1
+	b["prog"] = null
+	b["panel_on"] = true
+	if b["lit"] != null:
+		b["lit"] = null
+		give(m, -1, OWN_LIT)
+	hat(m, "start")
+
+
+# The mode ends: its end scripts, then what it took while it ran goes back.
+func ended(m: Dictionary) -> void:
+	var b: Dictionary = m["blocks"]
+	b["ending"] = true
+	hat(m, "end")
+	b["ending"] = false
+	for s in b["shows"].keys():
+		if b["shows"][s]["run"]:
+			b["shows"].erase(s)
+	give(m, -1, "", true)
+	b["lines"].clear()
+	b["award_until"] = 0.0
+	b["prog"] = null
+	b["panel_on"] = true
+
+
+func any_shot(m: Dictionary) -> void:
+	if m["running"]:
+		hat(m, "anyshot")
+
+
+static func _when(wh: int, ran: bool) -> bool:
+	return wh == WHEN_ANY or (wh == WHEN_RUNNING and ran) or (wh == WHEN_IDLE and not ran)
+
+
+# A switch made while a ball is in play; ran: {mode file: it ran before the switch}.
+func switch(name: String, ran: Dictionary) -> void:
+	var now: float = host.b_now()
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		var was: bool = ran.get(m["file"], false)
+		var sw: int = b["names"]["bsw"].find(name)
+		if was and sw >= 0:
+			b["hits"][sw] = b["hits"].get(sw, 0) + 1
+		for sc in b["scripts"]:
+			var hh: Array = sc[0]
+			if hh[0] == "shot" and hh[1] == sw and sw >= 0 and _when(hh[2], was):
+				run(m, sc[1])
+			elif hh[0] == "switch" and _when(hh[1], was):
+				run(m, sc[1])
+			elif hh[0] == "combo" and _when(hh[3], was) and sw >= 0:
+				var c: int = hh[1]
+				var steps: Array = hh[4]
+				if steps.is_empty():
+					continue
+				var p: int = b["cstep"][c]
+				if p < steps.size() and sw in steps[p]:
+					p += 1
+				elif sw in steps[0]:
+					p = 1
+				else:
+					continue
+				b["cat"][c] = now
+				if p >= steps.size():
+					b["cstep"][c] = 0
+					b["chain"] += 1
+					host.b_log("%s: combo %d made (chain %d)" % [m["name"], c + 1, b["chain"]])
+					run(m, sc[1])
+				else:
+					b["cstep"][c] = p
+		if b["lit"] != null and not m["running"] and sw == b["lit"][0] and host.b_playing() and host.b_can_start(m):
+			host.b_log("%s: its lit switch %s: start" % [m["name"], name])
+			host.b_start(m, "its lit switch")
+
+
+func ball_end() -> void:
+	if ball_done:
+		return
+	ball_done = true
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		b["cstep"].fill(0)
+		b["chain"] = 0
+		hat(m, "ballend")
+
+
+# A ball starts. The game's modes count from the game's start (none running), so one the game starts with the
+# ball, a moment before this, still counts as started.
+func ball_start() -> void:
+	ball_done = false
+	last_balls = -1
+	if gm_running == null:
+		for m in modes:
+			if not m["blocks"]["names"]["bgm"].is_empty():
+				gm_running = {}
+				break
+
+
+func game_start() -> void:
+	played.clear()
+	gm_running = null
+	ball_done = false
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		for k in b["painted"].keys():
+			host.b_paint(name_of(b, "blamp", k), -1)
+		clear_game(b)
+
+
+func tick() -> void:
+	var now: float = host.b_now()
+	if now - painted_at < 0.02:
+		return
+	painted_at = now
+	var h = host
+	var in_game: bool = h.b_in_game()
+	var balls: int = h.b_balls()
+	if in_game and balls >= 0 and balls < last_balls:
+		for m in modes:
+			hat(m, "drain")
+	last_balls = balls
+	if in_game and now - polled >= 0.1:
+		polled = now
+		poll_game_modes()
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		for k in range(b["t_end"].size()):
+			var end: float = b["t_end"][k]
+			if end != 0.0 and now >= end:
+				b["t_end"][k] = 0.0
+				h.b_log("%s: timer %d ran out" % [m["name"], k + 1])
+				for sc in b["scripts"]:
+					if sc[0][0] == "timer" and sc[0][1] == k:
+						run(m, sc[1])
+		for sc in b["scripts"]:
+			var hh: Array = sc[0]
+			if hh[0] == "combo" and b["cstep"][hh[1]] != 0 and (now - b["cat"][hh[1]]) * 1000.0 > hh[2]:
+				b["cstep"][hh[1]] = 0
+				b["chain"] = 0
+		if m["running"]:
+			var i := -1
+			for sc in b["scripts"]:
+				i += 1
+				if not m["running"]:
+					break
+				var hh: Array = sc[0]
+				if hh[0] == "every" and hh[1] > 0 and now >= b["every_next"].get(i, now):
+					var nxt: float = b["every_next"].get(i, now) + hh[1] / 1000.0
+					b["every_next"][i] = nxt if nxt >= now else now + hh[1] / 1000.0
+					run(m, sc[1])
+				elif hh[0] == "left" and m["seconds"] > 0 and not b["left_done"].has(i) and m["left"] <= hh[1]:
+					b["left_done"][i] = true
+					run(m, sc[1])
+		if b["award_until"] != 0.0 and now >= b["award_until"]:
+			b["award_until"] = 0.0
+			b["lines"].erase(LINE_AWARD)
+			b["lines"].erase(LINE_AWARD_SUB)
+			h.b_redraw()
+		if b["lit"] != null and not m["running"] and in_game and not b["held"].has(b["lit"][1]):
+			take(m, b["lit"][1], OWN_LIT, b["lit"][2], b["lit"][3], 0)
+		paint_shows(m, now)
+		for k in b["held"].keys():
+			if b["held"].has(k):
+				paint_one(m, k, b["held"][k], now)
+
+
+func poll_game_modes() -> void:
+	var names := {}
+	for m in modes:
+		for n in m["blocks"]["names"]["bgm"]:
+			names[n] = true
+	if names.is_empty():
+		return
+	var on := {}
+	for n in host.b_game_modes():
+		if names.has(n):
+			on[n] = true
+	if gm_running != null:
+		var up: int = host.b_player()
+		var ups := []
+		for n in on.keys():
+			if not gm_running.has(n):
+				ups.append(n)
+		ups.sort()
+		for n in ups:
+			played["%d|%s" % [up, n]] = true
+			host.b_log("the game's %s started" % n)
+			played_hat(n, 0)
+		var downs := []
+		for n in gm_running.keys():
+			if not on.has(n):
+				downs.append(n)
+		downs.sort()
+		for n in downs:
+			host.b_log("the game's %s ended" % n)
+			played_hat(n, 1)
+	gm_running = on
+
+
+func played_hat(name: String, which: int) -> void:
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		for sc in b["scripts"]:
+			if sc[0][0] == "played" and name_of(b, "bgm", sc[0][1]) == name and sc[0][2] == which:
+				run(m, sc[1])
+
+
+# ------------------------------------------------------------ the screen
+# What the panel shows of a mode's blocks
+static func panel_on(m: Dictionary) -> bool:
+	var b = m.get("blocks")
+	return b == null or b["panel_on"]
+
+
+# the number in place of its total, or null
+static func prog(m: Dictionary):
+	var b = m.get("blocks")
+	return null if b == null else b["prog"]
+
+
+# its text lines in order: [[text, rgb], ...]
+static func screen_lines(m: Dictionary) -> Array:
+	var b = m.get("blocks")
+	if b == null:
+		return []
+	var ks: Array = b["lines"].keys()
+	ks.sort()
+	var out := []
+	for k in ks:
+		out.append(b["lines"][k])
+	return out

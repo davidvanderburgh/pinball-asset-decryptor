@@ -112,9 +112,10 @@ says so. That walk runs before the game's places are known, so it never reads ga
 | Multiball, ball save | yes | `ball_set`, `save_add` |
 | Lamps, fade, lights off, light show (dark, fill, chase, wave, rise, drain, breathe) | yes | `lamp_set` with the game's colour tables |
 | Game sounds, coils (fire, or hold 100-5000 ms on a hold coil) | yes | `sound`, `sol` / `sol_general` |
-| Words, screen text, counters 1-3, award, title, panel on / off | yes | lines the video program draws over the game (shared page `PMD3`) |
+| Words, screen text, counters 1-3, award, title, panel on / off | yes | lines the video program draws over the game (shared page `PMD4`) |
+| Drawn light shows (Spike 2's, the mode's own), the game's light shows, gauge, panel number, menus | yes | PAD-2036, below |
 | Its own sound, music, clip over the screen | yes | the video program's mixer and video player |
-| Flippers off / on, hold a ball, menus, music dip, game sounds off | no | PB games give a mode no hook for them |
+| Flippers off / on, hold a ball, music dip, game sounds off | no | PB games give a mode no hook for them (a held menu hides the flippers only while it is open) |
 | Weapon multiplier, a setting, lamp fitted, all played, video mode result | no | JJP-only calls |
 
 ### Proof
@@ -131,6 +132,31 @@ lamps turned the mode's green and faded to red.
 
 Two bugs the rig found are fixed: the dry walk read the player up before the game's places were set (pinprog
 crashed at start), and the ball-end hat fired as the game's first ball came up.
+
+## Light shows, gauge, panel number and menus (PAD-2036)
+
+Spike 2's blocks that PB lacked after PAD-2035, now on every PB title:
+
+- **Drawn light shows** (`show`): Spike 2's ready-made shows (`SHOWS`), a block's own steps, or the mode's own named
+  shows (the Light shows page, Spike 2's `LightShowsView`). They need the lamps' places: each port's `lamp_xy`
+  (mkpbmodes `lamp_places`, on the editor's 300 x 600 picture). GI lamps (named GI) follow the step's GI setting.
+  Build writes `bxy` (places), `bgi` (GI lamps) and one `bfx` line a show with its steps; pbblocks.h's FX engine is
+  a port of Spike 2's `_SHOW_C`, painting the game's 4-bit colours. One drawn show at a time a mode; lamps the
+  mode's other blocks hold are repainted by them when it ends. A show that runs until the mode ends finishes its pass.
+- **The game's light shows** (`game_show`): the game's own leffs by name (port `game_shows`, addr `leff_start` /
+  `leff_stop`); those a mode started are stopped when it ends.
+- **Gauge** (`hud_gauge`, 1-12 pips up the right side) and **progress** (`hud_progress`, the panel's number in place
+  of the mode's total), drawn by the video program from the shared page (`PMD4`).
+- **Menus** (`menu_open`, `menu_close`, the hat and value `menu_pick`): picked with the left and right buttons and
+  Action (the launch button, else Start: `bbuttons`), one `bmenu` line each. Held (`lane` / `scoop`): the game
+  sees no flipper or Action presses and its coils are off until the menu closes. Not held (`none`): the flippers
+  still flip, only Action is hidden. Any open menu stops the mode's clock (JJP and Spike 2 do the same). On its
+  timeout the highlighted choice is picked. A held menu is not held while a video mode plays.
+
+Proof: `tools/pb_modes/proof_pb2036.py <port> <out>` writes the mode SHO; `proof_pb2036.sh` plays it hidden and
+muted. Passed on Queen 2.1G, Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST) on 2026-12-11. Both drawn shows
+changed the lamps, the game's show started and stopped, the gauge filled, the panel showed 1,234,567 and then 222,
+the held menu moved and picked "Time", and the quick menu ran out and picked its default.
 
 ## In the place of the game's own modes (PAD-2038)
 

@@ -282,9 +282,12 @@ function jjpStmts(ch, vars, prog = {}) {
       { op: "hud_text", which: "line", text: "SHOOT THE LIT SHOT", value: null },
       { op: "hud_counter", counter: 1, label: "HITS", value: num(0) },
       { op: "hud_award", text: "JACKPOT", value: null, sub: "", seconds: 2 },
-      { op: "jjp_title", text: "JACKPOT", value: null }, { op: "panel", show: "off" }]],
+      { op: "jjp_title", text: "JACKPOT", value: null }, { op: "panel", show: "off" },
+      { op: "hud_gauge", value: num(1) }, { op: "hud_progress", value: num(0) }]],   // PAD-2036: PB's
     ["Lights", [{ op: "jjp_lamp", lamp, color: "#ffd000", blink: 4 }, { op: "jjp_lamp_fade", lamp, color: "#000000", ms: 500 },
       { op: "jjp_lamp_off", lamp }, { op: "lights_off" },
+      // PAD-2036: Spike 2's drawn shows and the game's own, on PB
+      { op: "show", show: "burst" }, { op: "game_show", name: ((ch.game_shows || [])[0] || {}).name || "" },
       ...((ch.strips || []).length ? [{ op: "light_show", strip: 0, lamps: st.lamps, first: st.first, last: st.last, fx: "chase",
         color: "#ffd000", color2: "#000000", ms: 1000, size: 3 }, { op: "light_show_off", strip: 0 }] : [])]],
     ["The game's sounds and coils", [{ op: "jjp_sound", sound: (ch.sounds || [])[0] || "" },
@@ -769,9 +772,10 @@ function StmtBody({ b, path, ed }) {
         missing="(not on this game)" onChange=${(v) => set("what", v)} />`;
     case "game_show": {
       // PAD-418: by the port's name, grouped by its kind for it
-      const groups = { flashy: "Flashy (a start)", subdued: "Subdued (an end)", accent: "Accent (a moment)" };
+      // PAD-2036: a Pinball Brothers game's shows have no kind or length: one group, by name
+      const groups = { flashy: "Flashy (a start)", subdued: "Subdued (an end)", accent: "Accent (a moment)", game: "The game's light shows" };
       const opts = Object.keys(groups).flatMap((k) => (ed.ch.game_shows || []).filter((x) => x.kind === k)
-        .map((x) => ({ value: x.name, label: `${x.name} (${x.secs} s)`, group: groups[k] })))
+        .map((x) => ({ value: x.name, label: x.secs ? `${x.name} (${x.secs} s)` : x.name, group: groups[k] })))
         // PAD-1476: and the shows the game's own modes start, by the game's number, under the mode
         .concat((ed.ch.mode_shows || []).map((x) => ({ value: x.value, label: `${x.label}${x.checked === false ? " (not checked on this game)" : ""}`, group: `From ${x.group}` })));
       return html`<span class="bk-w" ...${tip(TIP.gameShow)}>Play the game's light show</span><${GameShowPick} value=${b.name}
@@ -1148,7 +1152,7 @@ export function stmtLabel(b) {
     spare_drive: "Drive a spare output", menu_open: "Open the menu", menu_close: "Close the menu",
     video_play: "Play a video mode",
     jjp_sound: "Play a game sound", jjp_lamp: "Light a lamp", jjp_lamp_off: "Hand back a lamp", jjp_coil: "Fire a coil", jjp_title: "Title the panel",
-    jjp_lamp_fade: "Fade a lamp", light_show: "Run a light show", light_show_off: "Stop a light show", hold_ball: b.to === "off" ? "Let the balls go" : "Hold every ball",
+    jjp_lamp_fade: "Fade a lamp", light_show: "Run a show along a lamp row", light_show_off: "Stop the lamp-row show", hold_ball: b.to === "off" ? "Let the balls go" : "Hold every ball",
     score_weapon: "Score with the weapon", panel: b.show === "on" ? "Show its panel" : "Hide its panel",
     game_sounds: b.which === "all" ? "Game sounds back" : "Quiet the game's sounds", music_duck: "Music under callouts",
     if: b.else ? "If … else" : "If" }[b.op] || b.op;

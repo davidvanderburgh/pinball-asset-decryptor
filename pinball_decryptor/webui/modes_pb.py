@@ -265,6 +265,17 @@ class PbModesMixin:
         self._pb_publish(blocks=self._pb_blocks_state(port), check=self._pb_check_state())
 
     @rpc
+    def pb_blocks_playfield(self):
+        """PAD-2036: the Light shows page's playfield: the game's lamps at their places (the port's ``lamp_xy``, on the
+        editor's 300 x 600 picture), all of them RGB; no picture of the playfield."""
+        port = (PM.load_port(self._pb_label) or {}) if self._pb_label else {}
+        xy = port.get("lamp_xy") or {}
+        return {"art": "", "w": 300, "h": 600, "plain": True, "game": "", "lens": {}, "look": "rgb", "cvd": "",
+                "why": "The game's lamps where they sit on the playfield, read from the game itself." if xy
+                else "This game's lamps have no places, so its light shows can't be drawn.",
+                "inserts": [{"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []}
+                            for n, p in sorted(xy.items())]}
+
     def pb_duplicate(self):
         if self._pb_file:
             self._pb_file = PM.duplicate_mode(self._pb_need(), self._pb_file)

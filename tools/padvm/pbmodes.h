@@ -30,7 +30,7 @@
 #define PM_GM 48
 #define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
-#define PM_MAGIC 0x504d4433u             /* "PMD3": PAD-2035 added the blocks' lines and clip */
+#define PM_MAGIC 0x504d4434u             /* "PMD4": PAD-2036 added the gauge and the menu (PMD3: PAD-2035's lines, clip) */
 
 typedef struct {
     char title[48];
@@ -76,6 +76,8 @@ typedef struct {
     uint32_t saved_rgb[PM_LAMPS], saved_leff[PM_LAMPS], saved_leff_rgb[PM_LAMPS];
     void *chunk[4];
     struct pb_prog *b;                                            /* a Blocks mode's program (pbblocks.h), else 0 */
+    int has_prog;                                                 /* PAD-2036: its blocks set the panel's number */
+    long long prog;
 } pm_mode_t;
 
 enum { PM_EV_BALL = 1, PM_EV_FIRST = 2, PM_EV_PLAYFIELD = 4 };
@@ -97,6 +99,11 @@ typedef struct {
     char clip[PM_PATH];                    /* a clip over the whole screen */
     volatile int32_t clip_on, clip_loop;
     volatile uint32_t clip_seq;            /* moves on each start of one: it plays again from its start */
+    /* PAD-2036: a Blocks mode's gauge of pips (gauge_mode: the mode's index + 1, 0 none) and its menu */
+    volatile int32_t gauge_mode, gauge_count;
+    volatile int64_t gauge_level;
+    uint32_t gauge_rgb;
+    struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[36], item[12][32]; } menu;
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -127,6 +134,7 @@ static struct {
     void (*music_off)(void), (*music_on)(void);
     volatile uint32_t *lamp_colors;
     volatile uint32_t *leff_modes, *leff_colors;                  /* a lamp a show owns lights from these */
+    void (*leff_start)(unsigned), (*leff_stop)(unsigned);
     /* PAD-2038: the game's own starts of a timed mode and a multiball, and its calls to them */
     void (*tm_begin)(void *), (*mb_start)(void *);
     uintptr_t calls[PM_CALLS];
@@ -242,7 +250,7 @@ static void pm_init(void)
                                   "ball_up", "valid_playfield", "scores", "lamp_modes",
                                   "ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general",
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors",
-                                  "tm_begin", "mb_start", NULL};             /* PAD-2038: the last two */
+                                  "leff_start", "leff_stop", "tm_begin", "mb_start", NULL};  /* PAD-2038: the last two */
     enum { PM_NEEDED = 12 };
     char *ln = NULL;                                              /* a Blocks mode's lines are long */
     size_t lcap = 0;
@@ -435,8 +443,10 @@ static void pm_init(void)
     PM.lamp_colors = (volatile uint32_t *)AT(21);
     PM.leff_modes = (volatile uint32_t *)AT(22);
     PM.leff_colors = (volatile uint32_t *)AT(23);
-    PM.tm_begin = (void (*)(void *))AT(24);
-    PM.mb_start = (void (*)(void *))AT(25);
+    PM.leff_start = (void (*)(unsigned))AT(24);                   /* PAD-2036: the game's own light shows */
+    PM.leff_stop = (void (*)(unsigned))AT(25);
+    PM.tm_begin = (void (*)(void *))AT(26);                       /* PAD-2038: the game's own mode starts */
+    PM.mb_start = (void (*)(void *))AT(27);
 #undef AT
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
     for (int c = 0; c < PM.ncalls; c++) PM.calls[c] += bias;
@@ -649,7 +659,7 @@ static void pm_panel(int i)
     snprintf(PM.sh->title, sizeof PM.sh->title, "%s", m->title);
     memcpy(PM.sh->col, m->col, sizeof m->col);
     PM.sh->panel = m->panel;
-    PM.sh->value = m->total;
+    PM.sh->value = m->has_prog ? m->prog : m->total;
     PM.sh->secs = m->clock ? (int)(m->t_end - now_s() + 0.999) : -1;
     if (PM.sh->secs < 0 && m->clock) PM.sh->secs = 0;
     PM.sh->mode = i;
@@ -1029,6 +1039,7 @@ static void pm_tick(void)
     while (pm_qt != pm_qh) {
         int sw = pm_q[pm_qt & 511];
         pm_qt++;
+        if (pb_menu_key(sw)) continue;                            /* PAD-2036: a menu's buttons are its own */
         if (live) pm_switch(sw, up);
     }
     pb_tick(g, live, up, g && !PM.last_in_game, (g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus)
@@ -1473,6 +1484,46 @@ static void pm_block_lines(SDL_Renderer *r, int W, int H)
         snprintf(f, sizeof f, "%s", PM.sh->clip);
         pm_video(r, PM_MAX, f, full, PM.sh->clip_loop, PM.sh->clip_seq, W, H);
     }
+    if (PM.sh->gauge_mode) {                                      /* PAD-2036: the gauge's pips, up the right side */
+        int n = PM.sh->gauge_count < 1 ? 1 : PM.sh->gauge_count > 12 ? 12 : PM.sh->gauge_count;
+        long long lv = PM.sh->gauge_level;
+        uint32_t c = PM.sh->gauge_rgb;
+        int pip = H / 22, gap = pip / 3, x = W - W / 30 - pip, y0 = H * 80 / 100;
+        pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
+        for (int k = 0; k < n; k++) {
+            rect_t p = {x, y0 - k * (pip + gap) - pip, pip, pip};
+            if (k < lv) pt.SetDrawColor(r, (c >> 16) & 255, (c >> 8) & 255, c & 255, 255);
+            else pt.SetDrawColor(r, 60, 60, 60, 200);
+            pt.FillRect(r, &p);
+        }
+    }
+    if (PM.sh->menu.on && PM.sh->menu.n > 0) {                   /* PAD-2036: a menu, its choice marked */
+        int n = PM.sh->menu.n > 12 ? 12 : PM.sh->menu.n, sel = PM.sh->menu.sel, h = 0;
+        uint32_t c = PM.sh->menu.rgb;
+        int row = H / 16, bw = W * 56 / 100, bh = row * (n + 2) + row / 2, bx = (W - bw) / 2, by = (H - bh) / 2;
+        void *ft = pm_line_font(row * 4 / 5), *fi = pm_line_font(row * 7 / 10), *fs = pm_line_font(row / 2);
+        rect_t box = {bx, by, bw, bh}, edge = {bx - 3, by - 3, bw + 6, bh + 6};
+        char s[40];
+        pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
+        pt.SetDrawColor(r, (c >> 16) & 255, (c >> 8) & 255, c & 255, 255);
+        pt.FillRect(r, &edge);
+        pt.SetDrawColor(r, 0, 0, 0, 235);
+        pt.FillRect(r, &box);
+        snprintf(s, sizeof s, "%s", PM.sh->menu.title);
+        pm_line(r, ft, s, pm_col((c << 8) | 0xffu, 0xffb000ffu), W / 2, by + row / 6, &h);
+        for (int k = 0; k < n; k++) {
+            int y = by + row * (k + 1) + row / 4;
+            if (k == sel) {
+                rect_t bar = {bx + row / 3, y, bw - row * 2 / 3, row};
+                pt.SetDrawColor(r, (c >> 16) & 255, (c >> 8) & 255, c & 255, 255);
+                pt.FillRect(r, &bar);
+            }
+            snprintf(s, sizeof s, "%s", PM.sh->menu.item[k]);
+            pm_line(r, fi, s, k == sel ? pm_col(0x000000ffu, 0) : pm_col(0xffffffffu, 0), W / 2, y + row / 10, &h);
+        }
+        snprintf(s, sizeof s, "%d", (int)PM.sh->menu.secs);
+        pm_line(r, fs, s, pm_col(0xc0c0c0ffu, 0), W / 2, by + bh - row * 3 / 4, &h);
+    }
     for (int k = 0; k < 7; k++) {
         if (!PM.sh->line[k].mode || !PM.sh->line[k].s[0]) continue;
         char s[64];
@@ -1497,6 +1548,7 @@ static void pm_draw(SDL_Renderer *r)
     if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
     int lines = PM.sh->clip_on;
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
+    if (PM.sh->gauge_mode || PM.sh->menu.on) lines = 1;
     int panel = PM.sh->on && PM.sh->panel != 3;
     if (!media && !panel && !lines) return;
     if (!pt_ok) pt_ok = pm_text_bind();

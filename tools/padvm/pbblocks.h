@@ -15,6 +15,9 @@
  *   A lamp a block lights is the mode's until it gives it back (lamp off, lights off, the mode's end for those lit while
  *   it ran, the game's end): its mode and colour are painted again every tick, as pbmodes.h does for a mode's lamps.
  *   The screen's words, counters and awards and a full-screen clip go to vidprog in padmodes.shared (pm_shared_t).
+ *   PAD-2036: Spike 2's drawn light shows (bfx tables painted over the lamps' places, bxy, its pattern maths as Spike 2's
+ *   _SHOW_C has it), the game's own light shows (its leff_start / leff_stop), the HUD's gauge, the panel's number and
+ *   menus (bmenu, driven by the bbuttons; a held menu hides the buttons from the game and turns its coils off).
  */
 #include <ctype.h>
 
@@ -31,6 +34,13 @@
 #define PB_STEPS 6
 #define PB_ALTS 8
 #define PB_LAMPS_MAX 1024
+#define PB_FXT 24                                                 /* PAD-2036: drawn shows' tables */
+#define PB_FXS 256                                                /* their steps, all told */
+#define PB_XY 320                                                 /* placed lamps */
+#define PB_GI 64
+#define PB_MENUS 2
+#define PB_MITEMS 12
+#define PB_LEFFS 8
 
 static void pm_start(int i, const char *why);
 static void pm_end(int i, int result, const char *why);
@@ -44,7 +54,8 @@ static const char *const PB_W[] = {
     "lampoff", "title", "coil", "log", "light", "unlight", "alloff", "fade", "show", "showoff", "sethits",
     "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
-    "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f", "place", "pass", NULL};
+    "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
+    "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -54,10 +65,20 @@ enum {
     PBW_SND, PBW_MUSIC, PBW_CLIP,
     PBW_N, PBW_V, PBW_H, PBW_SC, PBW_TOT, PBW_SL, PBW_B, PBW_P, PBW_TL, PBW_CC, PBW_CS, PBW_O,
     PBW_CMP, PBW_AND, PBW_OR, PBW_NOT, PBW_RUN, PBW_CAN, PBW_LIT, PBW_STOCK, PBW_PL, PBW_F,
+    PBW_PICK, PBW_FX, PBW_GSHOW, PBW_GAUGE, PBW_PROG, PBW_MOPEN, PBW_MCLOSE, PBW_PK,
     PBW_PLACE, PBW_PASS,                                          /* PAD-2038: last, so the others keep their numbers */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
+#define PB_OWN_FX (PB_OWN_SHOW + PB_SHOWS)                        /* PAD-2036: the drawn show's */
+
+/* PAD-2036: a drawn show's step (Spike 2's struct fx_step): its pattern, ms, two colours 0xRRGGBB (8 bits a channel), the
+ * place it centres on (x 0-300, y 0-600), its pace, the GI (0 the game's, 1 dark, 2 flashing), its blend in from the last */
+typedef struct { int fx, ms, x, y, rate, gi, blend; uint32_t a, b; } pb_step_t;
+enum { PB_FX_BURST, PB_FX_IMPLODE, PB_FX_SWEEP_UP, PB_FX_SWEEP_DOWN, PB_FX_SWEEP_LR, PB_FX_SWEEP_RL, PB_FX_SPIN,
+       PB_FX_RAINBOW, PB_FX_STROBE, PB_FX_SPARKLE, PB_FX_FIRE, PB_FX_PULSE, PB_FX_CHASE_RING, PB_FX_FADE_OUT, PB_FX_BOLTS,
+       PB_FX_SPIRAL_OUT, PB_FX_SPIRAL_IN, PB_FX_RIPPLE, PB_FX_BOUNCE, PB_FX_FADE_IN, PB_FX_SOLID, PB_FX_COUNT };
+enum { PB_GI_KEEP, PB_GI_DARK, PB_GI_FLASH };
 
 typedef struct {
     int l, owner, run;                                            /* run: taken while the mode ran (given back at its end) */
@@ -111,13 +132,27 @@ typedef struct pb_prog {
     int hold_coil;
     double hold_end, award_until;
     int ending;
+    /* PAD-2036 */
+    pb_step_t step[PB_FXS];
+    int nstep, fxt_first[PB_FXT], fxt_n[PB_FXT], fxt_rep[PB_FXT], nfxt;
+    int xy_l[PB_XY], xy_x[PB_XY], xy_y[PB_XY], nxy, gi_l[PB_GI], ngi;
+    struct { int on, t, step, left, forever; double t0, step_t0; const pb_step_t *prev; unsigned seed; } fx;
+    int leff[PB_LEFFS], nleff;
+    struct { int hold, def, secs, n; uint32_t rgb; char title[36], item[PB_MITEMS][32]; } menu[PB_MENUS];
+    int nmenu;
+    long long picked[PB_MENUS];
 } pb_t;
 
 static struct {
     int live, up, depth, last_live, ball_done, clip_of;
     int pass;                                                     /* PAD-2038: a place script let the game's mode run */
     unsigned char played[4][PM_GM];
-} PB = {.clip_of = -1};
+    /* PAD-2036: the buttons a menu is driven with, and the menu open (menu_i: its mode, -1 none) */
+    int btn[3];
+    volatile int menu_i, menu_held;
+    int menu_k, menu_sel, menu_secs;
+    double menu_dead, menu_last;
+} PB = {.clip_of = -1, .btn = {-1, -1, -1}, .menu_i = -1};
 
 /* ------------------------------------------------------------------------------------------ load */
 /* the player up, 0 before the game's places are known: a script's dry walk runs while the cfg is read */
@@ -168,7 +203,8 @@ static void pb_body(pb_x *x, int ex);
 /* a mode's line of the cfg: 1 if it was one of the blocks' */
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
-    if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")) return 0;
+    if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
+        && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -185,6 +221,54 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
     } else if (!strcmp(k, "bfile")) {
         if (b->nfiles < PB_FILES) pm_file(b->file[b->nfiles++], v);
         PM.files = 1;
+    } else if (!strcmp(k, "bxy")) {                               /* PAD-2036: id x y ... */
+        int l, x, y, off = 0;
+        while (b->nxy < PB_XY && sscanf(v, "%d %d %d%n", &l, &x, &y, &off) == 3) {
+            if (l >= 0 && l < PB_LAMPS_MAX) { b->xy_l[b->nxy] = l; b->xy_x[b->nxy] = x; b->xy_y[b->nxy++] = y; }
+            v += off;
+        }
+    } else if (!strcmp(k, "bgi")) {
+        int w[PB_GI];
+        b->ngi = pm_list(v, w, PB_GI);
+        for (int j = 0; j < b->ngi; j++) b->gi_l[j] = w[j];
+    } else if (!strcmp(k, "bfx")) {                               /* repeat n, then n steps of 9 numbers */
+        int rep, n, off = 0;
+        if (b->nfxt >= PB_FXT || sscanf(v, "%d %d%n", &rep, &n, &off) != 2) return 1;
+        v += off;
+        int first = b->nstep, got = 0;
+        for (int j = 0; j < n && b->nstep < PB_FXS; j++) {
+            pb_step_t *st = &b->step[b->nstep];
+            unsigned a, c;
+            if (sscanf(v, "%d %d %u %u %d %d %d %d %d%n", &st->fx, &st->ms, &a, &c, &st->x, &st->y, &st->rate, &st->gi,
+                       &st->blend, &off) != 9) break;
+            v += off;
+            st->a = a; st->b = c;
+            if (st->fx < 0 || st->fx >= PB_FX_COUNT) continue;
+            if (st->ms < 50) st->ms = 50;
+            b->nstep++, got++;
+        }
+        b->fxt_first[b->nfxt] = first; b->fxt_n[b->nfxt] = got; b->fxt_rep[b->nfxt++] = rep;
+    } else if (!strcmp(k, "bbuttons")) {
+        sscanf(v, "%d %d %d", &PB.btn[0], &PB.btn[1], &PB.btn[2]);
+    } else if (!strcmp(k, "bmenu")) {                             /* hold default seconds rgb n 'title 'item ... */
+        int hold, def, secs, n, off = 0;
+        unsigned rgb;
+        char t[256];
+        if (b->nmenu >= PB_MENUS || sscanf(v, "%d %d %d %u %d%n", &hold, &def, &secs, &rgb, &n, &off) != 5) return 1;
+        v += off;
+        typeof(b->menu[0]) *mn = &b->menu[b->nmenu];
+        mn->hold = hold; mn->secs = secs < 3 ? 3 : secs; mn->rgb = rgb; mn->n = 0;
+        for (int j = -1; j < n && sscanf(v, "%255s%n", t, &off) == 1; j++) {
+            v += off;
+            int at = b->nstr;
+            if (pb_text_tok(b, t) < 0) break;
+            if (j < 0) snprintf(mn->title, sizeof mn->title, "%s", b->str + at);
+            else if (mn->n < PB_MITEMS) snprintf(mn->item[mn->n++], sizeof mn->item[0], "%s", b->str + at);
+            b->nstr = at;                                         /* kept in the menu, not the pool */
+        }
+        if (mn->n < 1) snprintf(mn->item[mn->n++], sizeof mn->item[0], "OK");
+        mn->def = def >= 1 && def <= mn->n ? def : 1;
+        b->nmenu++;
     } else if (!strcmp(k, "bstock")) {
         char t[40];
         int off = 0;
@@ -217,7 +301,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         s->a0 = s->a1 = 0;
         switch (s->hat) {
         case PBW_SHOT: case PBW_PLAYED: s->a0 = (int)pb_tok(&x); s->a1 = (int)pb_tok(&x); break;
-        case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: s->a0 = (int)pb_tok(&x); break;
+        case PBW_SWITCH: case PBW_EVERY: case PBW_LEFT: case PBW_TIMER: case PBW_PICK: s->a0 = (int)pb_tok(&x); break;
         case PBW_PLACE:                                           /* PAD-2038: place t:<hex> */
             s->a0 = (int)pb_tok(&x);
             if (s->a0 >= 0 && s->a0 < PM.ngm) PM.gm[s->a0].claimed = 1; else x.bad = 1;
@@ -270,6 +354,9 @@ static void pb_loaded(pm_mode_t *m)
     say("modes: %s: blocks, %d script%s, %d variable%s, %d timer%s, %d file%s of its own", m->title, b->ns,
         b->ns == 1 ? "" : "s", b->nvars, b->nvars == 1 ? "" : "s", b->ntimers, b->ntimers == 1 ? "" : "s",
         b->nfiles, b->nfiles == 1 ? "" : "s");
+    if (b->nfxt || b->nmenu)
+        say("modes: %s: %d drawn light show%s (%d steps) over %d placed lamps, %d GI; %d menu%s", m->title, b->nfxt,
+            b->nfxt == 1 ? "" : "s", b->nstep, b->nxy, b->ngi, b->nmenu, b->nmenu == 1 ? "" : "s");
 }
 
 /* ------------------------------------------------------------------------------------------ lamps */
@@ -364,6 +451,317 @@ static void pb_show_paint(pb_t *b, int s, double now)
     }
 }
 
+/* ------------------------------------------------------------------------------------------ PAD-2036: drawn shows */
+/* Spike 2's patterns (plugins/stern/block_modes.py _SHOW_C), 8 bits a channel, over the lamps' places; painted 4 bits */
+#define PB_RGB(r, g, b) ((uint32_t)(((r) << 16) | ((g) << 8) | (b)))
+
+static uint32_t fx_mix(uint32_t a, uint32_t b, int f256)
+{
+    int k, out = 0;
+    if (f256 < 0) f256 = 0;
+    if (f256 > 256) f256 = 256;
+    for (k = 0; k < 3; k++) {
+        int ca = (int)((a >> (16 - 8 * k)) & 255u), cb = (int)((b >> (16 - 8 * k)) & 255u);
+        out |= ((ca + (cb - ca) * f256 / 256) & 255) << (16 - 8 * k);
+    }
+    return (uint32_t)out;
+}
+
+static uint32_t fx_scale(uint32_t c, int f256) { return fx_mix(0, c, f256); }
+
+static uint32_t fx_hue(int h)
+{
+    int s = ((h % 1536) + 1536) % 1536, i = s / 256, f = s % 256;
+    switch (i) {
+    case 0: return PB_RGB(255, f, 0);
+    case 1: return PB_RGB(255 - f, 255, 0);
+    case 2: return PB_RGB(0, 255, f);
+    case 3: return PB_RGB(0, 255 - f, 255);
+    case 4: return PB_RGB(f, 0, 255);
+    default: return PB_RGB(255, 0, 255 - f);
+    }
+}
+
+static unsigned fx_rand(pb_t *b)
+{
+    b->fx.seed = b->fx.seed * 1103515245u + 12345u;
+    return (b->fx.seed >> 16) & 0x7fffu;
+}
+
+static int fx_isqrt(int v)
+{
+    int r = 0, bit = 1 << 14;
+    if (v <= 0) return 0;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
+        bit >>= 2;
+    }
+    return r;
+}
+
+static int fx_angle(int dx, int dy)
+{
+    int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, a;
+    if (!ax && !ay) return 0;
+    a = ax >= ay ? (ay * 192) / (ax ? ax : 1) : 384 - (ax * 192) / (ay ? ay : 1);
+    if (dx < 0) a = 768 - a;
+    if (dy < 0) a = 1536 - a;
+    return a % 1536;
+}
+
+static uint32_t fx_colour(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
+{
+    int f = st->ms ? (int)((unsigned long)t * 256u / (unsigned)st->ms) : 256;
+    int dx = x - st->x, dy = y - st->y, d, r, w, v;
+    unsigned rate = st->rate > 0 ? (unsigned)st->rate : 100u;
+    switch (st->fx) {
+    case PB_FX_BURST:
+    case PB_FX_IMPLODE:
+        d = fx_isqrt(dx * dx + dy * dy);
+        r = st->fx == PB_FX_BURST ? f * 700 / 256 : (256 - f) * 700 / 256;
+        w = d - r;
+        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
+        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
+        return w <= 0 ? st->b : 0;
+    case PB_FX_SWEEP_UP:
+    case PB_FX_SWEEP_DOWN:
+        r = st->fx == PB_FX_SWEEP_UP ? 640 - f * 720 / 256 : f * 720 / 256 - 40;
+        w = st->fx == PB_FX_SWEEP_UP ? y - r : r - y;
+        if (w >= 0 && w < 50) return st->a;
+        if (w >= 50) return fx_mix(st->a, st->b, (w - 50) * 3);
+        return 0;
+    case PB_FX_SWEEP_LR:
+    case PB_FX_SWEEP_RL:
+        r = st->fx == PB_FX_SWEEP_LR ? f * 380 / 256 - 40 : 340 - f * 380 / 256;
+        w = st->fx == PB_FX_SWEEP_LR ? r - x : x - r;
+        if (w >= 0 && w < 30) return st->a;
+        if (w >= 30) return fx_mix(st->a, st->b, (w - 30) * 4);
+        return 0;
+    case PB_FX_SPIN:
+        v = (fx_angle(dx, dy) - (int)(t * 1536u / (rate * 8u))) % 1536;
+        if (v < 0) v += 1536;
+        return v < 160 ? st->a : v < 400 ? fx_mix(st->a, st->b, (v - 160) * 256 / 240) : st->b;
+    case PB_FX_RAINBOW:
+        return fx_hue(fx_angle(dx, dy) + (int)(t * 1536u / (rate * 10u)) + fx_isqrt(dx * dx + dy * dy) * 2);
+    case PB_FX_STROBE:
+        return (t / rate) % 2 ? st->b : st->a;
+    case PB_FX_SPARKLE:
+        return ((fx_rand(b) + (unsigned)idx * 7u) % 100u) < 18u ? st->a : st->b;
+    case PB_FX_FIRE:
+        v = (int)(fx_rand(b) % 90u);
+        w = (600 - y) * 256 / 600;
+        return fx_scale(fx_mix(st->b, st->a, w + v - 45), 150 + v);
+    case PB_FX_PULSE:
+        v = (int)((t % (rate * 2u)) * 512u / (rate * 2u));
+        v = v < 256 ? v : 512 - v;
+        return fx_mix(st->b, st->a, v);
+    case PB_FX_CHASE_RING:
+        v = (fx_angle(dx, dy) * 12 / 1536 + 12 - (int)((t / rate) % 12u)) % 12;
+        return v == 0 ? st->a : v == 1 ? fx_scale(st->a, 110) : st->b;
+    case PB_FX_FADE_OUT:
+        return fx_scale(st->a, 256 - f);
+    case PB_FX_BOLTS:
+        v = (int)((t / rate) % 5u);
+        r = 40 + v * 55 + (int)((unsigned)(y * 13 + v * 71) % 40u) - 20;
+        w = x - r;
+        if (w < 0) w = -w;
+        return w < 18 && (t % rate) < rate * 2 / 3 ? st->a : st->b;
+    case PB_FX_SPIRAL_OUT:
+    case PB_FX_SPIRAL_IN:
+        d = fx_isqrt(dx * dx + dy * dy) + fx_angle(dx, dy) * 140 / 1536;
+        r = st->fx == PB_FX_SPIRAL_OUT ? f * 840 / 256 : (256 - f) * 840 / 256;
+        w = d - r;
+        if (w > 0 && w < 60) return fx_scale(st->a, 256 - w * 4);
+        if (w <= 0 && w > -140) return fx_mix(st->a, st->b, -w * 256 / 140);
+        return w <= 0 ? st->b : 0;
+    case PB_FX_RIPPLE:
+        d = fx_isqrt(dx * dx + dy * dy);
+        v = ((d * 256 / 140 - (int)(t * 256u / rate)) % 256 + 256) % 256;
+        return fx_mix(st->a, st->b, v < 128 ? v * 2 : (256 - v) * 2);
+    case PB_FX_BOUNCE:
+        v = f < 128 ? f * 2 : (256 - f) * 2;
+        r = v * 380 / 256 - 40;
+        w = x - r;
+        if (w < 0) w = -w;
+        if (w < 30) return st->a;
+        return fx_mix(st->a, st->b, (w - 30) * 4);
+    case PB_FX_FADE_IN:
+        return fx_scale(st->a, f);
+    case PB_FX_SOLID:
+        return st->a;
+    }
+    return 0;
+}
+
+static uint32_t fx_blend(pb_t *b, const pb_step_t *st, int x, int y, int idx, unsigned t)
+{
+    uint32_t c = fx_colour(b, st, x, y, idx, t);
+    if (st->blend > 0 && t < (unsigned)st->blend)
+        c = fx_mix(b->fx.prev ? fx_colour(b, b->fx.prev, x, y, idx, (unsigned)b->fx.prev->ms) : 0u, c,
+                   (int)(t * 256u / (unsigned)st->blend));
+    return c;
+}
+
+static uint32_t fx_4bit(uint32_t c)                               /* 8 bits a channel -> the game's 0-15 */
+{
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8) out |= ((((c >> sh) & 255u) * 15u + 127u) / 255u) << sh;
+    return out;
+}
+
+static int pb_held_at(pb_t *b, int l)
+{
+    for (int k = 0; k < b->nheld; k++) if (b->held[k].l == l) return k;
+    return -1;
+}
+
+static void pb_fx_stop(pb_t *b)
+{
+    b->fx.on = 0;
+    pb_give(b, PB_OWN_FX, 0, -1);
+}
+
+/* a drawn show (table t) from its start: the placed lamps no block holds are taken (the game's state kept for after) */
+static void pb_fx_start(pm_mode_t *m, pb_t *b, int t, double now)
+{
+    if (t < 0 || t >= b->nfxt || b->fxt_n[t] < 1) return;
+    pb_fx_stop(b);
+    b->fx.on = 1;
+    b->fx.t = t;
+    b->fx.step = 0;
+    b->fx.prev = NULL;
+    b->fx.left = b->fxt_rep[t] > 0 ? b->fxt_rep[t] : 1;
+    b->fx.forever = b->fxt_rep[t] <= 0 && m->on;                  /* until the mode ends: only while it runs */
+    b->fx.t0 = b->fx.step_t0 = now;
+    b->fx.seed = (unsigned)(now * 1000.0) | 1u;
+    int took = 0;
+    for (int k = 0; k < b->nxy; k++)
+        if (pb_held_at(b, b->xy_l[k]) < 0 && pb_take(b, b->xy_l[k], PB_OWN_FX, 0)) took++;
+    say("modes: %s: drawn light show %d, %d step(s) over %d placed lamps (%d taken), %s", m->title, t + 1, b->fxt_n[t],
+        b->nxy, took, b->fx.forever ? "until the mode ends" : b->fx.left > 1 ? "more than once" : "once");
+}
+
+static void pb_fx_tick(pm_mode_t *m, pb_t *b, double now)
+{
+    if (!b->fx.on) return;
+    const pb_step_t *steps = &b->step[b->fxt_first[b->fx.t]];
+    int n = b->fxt_n[b->fx.t];
+    while (b->fx.step < n && (now - b->fx.step_t0) * 1000.0 >= steps[b->fx.step].ms) {
+        b->fx.step_t0 += steps[b->fx.step].ms / 1000.0;
+        b->fx.prev = &steps[b->fx.step];
+        b->fx.step++;
+        if (b->fx.step >= n && (b->fx.forever || b->fx.left > 1)) {
+            if (!b->fx.forever) b->fx.left--;
+            b->fx.step = 0;
+        }
+    }
+    if (b->fx.step >= n) {
+        pb_fx_stop(b);
+        say("modes: %s: drawn light show over, %.0f ms", m->title, (now - b->fx.t0) * 1000.0);
+        return;
+    }
+    const pb_step_t *st = &steps[b->fx.step];
+    unsigned t = (unsigned)((now - b->fx.step_t0) * 1000.0);
+    for (int k = 0; k < b->nxy; k++) {
+        uint32_t c = fx_4bit(fx_blend(b, st, b->xy_x[k], b->xy_y[k], k, t));
+        pb_paint(b->xy_l[k], c ? 1u : 0u, c);
+    }
+    for (int k = 0; k < b->ngi; k++) {
+        int l = b->gi_l[k], at = pb_held_at(b, l);
+        if (st->gi == PB_GI_KEEP) { if (at >= 0 && b->held[at].owner == PB_OWN_FX) pb_give_at(b, at); continue; }
+        if (at >= 0 && b->held[at].owner != PB_OWN_FX) continue;  /* a block's own lamp stays its */
+        if (at < 0 && !pb_take(b, l, PB_OWN_FX, 0)) continue;
+        int lit = st->gi == PB_GI_FLASH && !((t / (unsigned)(st->rate > 0 ? st->rate : 100)) % 2);
+        pb_paint(l, lit ? 1u : 0u, lit ? 0x0f0f0fu : 0u);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------ PAD-2036: menus */
+static void pb_run(int i, int s);
+
+static void pb_menu_share(void)
+{
+    if (!PM.sh) return;
+    if (PB.menu_i < 0) { PM.sh->menu.on = 0; PM.sh->seq++; return; }
+    pb_t *b = PM.m[PB.menu_i].b;
+    typeof(b->menu[0]) *mn = &b->menu[PB.menu_k];
+    snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s", mn->title);
+    for (int j = 0; j < mn->n && j < PB_MITEMS; j++) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", mn->item[j]);
+    PM.sh->menu.n = mn->n;
+    PM.sh->menu.sel = PB.menu_sel;
+    PM.sh->menu.rgb = mn->rgb;
+    PM.sh->menu.secs = PB.menu_secs;
+    PM.sh->menu.on = 1;
+    PM.sh->seq++;
+}
+
+static void pb_menu_open(int i, int k, double now)
+{
+    pb_t *b = PM.m[i].b;
+    if (k < 0 || k >= b->nmenu) return;
+    if (PB.menu_i >= 0) { say("modes: %s: menu %d not opened: another is open", PM.m[i].title, k + 1); return; }
+    if (PB.btn[0] < 0 || PB.btn[1] < 0 || PB.btn[2] < 0) { say("modes: %s: no buttons for a menu", PM.m[i].title); return; }
+    PB.menu_k = k;
+    PB.menu_sel = b->menu[k].def - 1;
+    PB.menu_dead = now + b->menu[k].secs;
+    PB.menu_secs = b->menu[k].secs;
+    PB.menu_last = now;
+    PB.menu_held = b->menu[k].hold != 2 && !playing;              /* not while a video mode has the coils */
+    PB.menu_i = i;
+    if (PB.menu_held) coils(0);
+    pb_menu_share();
+    say("modes: %s: menu %d \"%s\" open, %d choice(s), %s", PM.m[i].title, k + 1, b->menu[k].title, b->menu[k].n,
+        PB.menu_held ? "the ball held (the flippers and coils off)" : "the flippers still flip");
+}
+
+/* the open menu shut: pick 1 its choice picked (its When-picked scripts run), 0 closed with none */
+static void pb_menu_close(int pick)
+{
+    int i = PB.menu_i, k = PB.menu_k;
+    if (i < 0) return;
+    if (PB.menu_held) coils(1);
+    PB.menu_held = 0;
+    PB.menu_i = -1;
+    pb_menu_share();
+    pb_t *b = PM.m[i].b;
+    if (!pick) { say("modes: %s: menu %d closed", PM.m[i].title, k + 1); return; }
+    b->picked[k] = PB.menu_sel + 1;
+    say("modes: %s: menu %d: picked %lld \"%s\"", PM.m[i].title, k + 1, b->picked[k], b->menu[k].item[PB.menu_sel]);
+    for (int s = 0; s < b->ns; s++) if (b->s[s].hat == PBW_PICK && b->s[s].a0 == k) pb_run(i, s);
+}
+
+/* a button made while a menu is open: 1 when the menu took it */
+static int pb_menu_key(int sw)
+{
+    if (PB.menu_i < 0 || sw < 0) return 0;
+    int n = PM.m[PB.menu_i].b->menu[PB.menu_k].n;
+    if (sw == PB.btn[0]) PB.menu_sel = (PB.menu_sel + n - 1) % n;
+    else if (sw == PB.btn[1]) PB.menu_sel = (PB.menu_sel + 1) % n;
+    else if (sw == PB.btn[2]) { pb_menu_close(1); return 1; }
+    else return 0;
+    pb_menu_share();
+    return 1;
+}
+
+/* the board's thread: a button the game is not to see while a menu is open (Action always; the flippers when held) */
+static int pm_menu_hides(int sw)
+{
+    if (PB.menu_i < 0 || sw < 0) return 0;
+    return sw == PB.btn[2] || (PB.menu_held && (sw == PB.btn[0] || sw == PB.btn[1]));
+}
+
+static void pb_menu_tick(double now)
+{
+    if (PB.menu_i < 0) return;
+    pm_mode_t *m = &PM.m[PB.menu_i];
+    if (m->on && m->clock) m->t_end += now - PB.menu_last;     /* any open menu: the clock stands still (JJP, Spike 2) */
+    PB.menu_last = now;
+    int secs = (int)(PB.menu_dead - now + 0.999);
+    if (secs != PB.menu_secs) { PB.menu_secs = secs < 0 ? 0 : secs; pb_menu_share(); }
+    if (now >= PB.menu_dead) { say("modes: %s: the menu's time ran out", m->title); pb_menu_close(1); }
+}
+
 /* ------------------------------------------------------------------------------------------ the screen */
 static void pb_line(int k, int owner, const char *s, uint32_t rgb)
 {
@@ -447,6 +845,7 @@ static long long pb_val(pb_x *x)
     case PBW_N: return pb_tok(x);
     case PBW_V: k = pb_tok(x); return k >= 0 && k < b->nvars ? b->var[k] : 0;
     case PBW_H: k = pb_tok(x); return k >= 0 && k < 256 ? b->hits[k] : 0;
+    case PBW_PK: k = pb_tok(x); return k >= 0 && k < PB_MENUS ? b->picked[k] : 0;
     case PBW_SC: return m->hits;
     case PBW_TOT: return m->total;
     case PBW_SL: { if (!m->on || !m->clock) return 0; int s = (int)(m->t_end - now_s() + 0.999); return s < 0 ? 0 : s; }
@@ -591,6 +990,7 @@ static void pb_stmt(pb_x *x, int ex)
     case PBW_ALLOFF:
         if (!ex) return;
         for (int s = 0; s < PB_SHOWS; s++) b->show[s].on = 0;
+        b->fx.on = 0;
         for (int k = b->nheld - 1; k >= 0; k--) if (b->held[k].owner != PB_OWN_LIT) pb_give_at(b, k);
         say("modes: %s: lights off", m->title);
         return;
@@ -624,6 +1024,37 @@ static void pb_stmt(pb_x *x, int ex)
         if (ex && s >= 0 && s < PB_SHOWS) { b->show[s].on = 0; pb_give(b, PB_OWN_SHOW + s, 0, -1); }
         return;
     }
+    case PBW_FX: { int t = (int)pb_tok(x); if (ex) pb_fx_start(m, b, t, now); return; }
+    case PBW_GSHOW: {
+        long long id = pb_tok(x);
+        if (!ex || !PM.leff_start) return;
+        PM.leff_start((unsigned)id);
+        if (m->on && b->nleff < PB_LEFFS) b->leff[b->nleff++] = (int)id;
+        say("modes: %s: the game's light show %lld", m->title, id);
+        return;
+    }
+    case PBW_GAUGE: {
+        long long n = pb_tok(x), rgb = pb_tok(x), v = pb_val(x);
+        if (!ex || !PM.sh) return;
+        PM.sh->gauge_count = (int32_t)(n < 1 ? 1 : n > 12 ? 12 : n);
+        PM.sh->gauge_level = v < 0 ? 0 : v;
+        PM.sh->gauge_rgb = (uint32_t)rgb;
+        PM.sh->gauge_mode = i + 1;
+        PM.sh->seq++;
+        say("modes: %s: gauge %lld of %d", m->title, v, PM.sh->gauge_count);
+        return;
+    }
+    case PBW_PROG: {
+        long long v = pb_val(x);
+        if (!ex) return;
+        m->prog = v;
+        m->has_prog = 1;
+        if (PM.sh && PM.sh->mode == i) pm_panel(i);
+        say("modes: %s: the panel shows %lld", m->title, v);
+        return;
+    }
+    case PBW_MOPEN: { long long k = pb_tok(x); if (ex) pb_menu_open(i, (int)k, now); return; }
+    case PBW_MCLOSE: { long long k = pb_tok(x); if (ex && PB.menu_i == i && PB.menu_k == k) pb_menu_close(0); return; }
     case PBW_SETHITS: { long long sw = pb_tok(x), v = pb_val(x); if (ex && sw >= 0 && sw < 256) b->hits[sw] = (int)v; return; }
     case PBW_TSTART: {
         long long k = pb_tok(x), ms = pb_val(x);
@@ -723,6 +1154,9 @@ static void pb_reset_run(int i)
     memset(b->hits, 0, sizeof b->hits);
     memset(b->left_done, 0, sizeof b->left_done);
     for (int s = 0; s < b->ns; s++) b->every_next[s] = b->s[s].hat == PBW_EVERY ? now + b->s[s].a0 / 1000.0 : 0;
+    memset(b->picked, 0, sizeof b->picked);
+    b->nleff = 0;
+    m->has_prog = 0;
     snprintf(m->title, sizeof m->title, "%s", b->title0);
     snprintf(m->music, sizeof m->music, "%s", b->music0);
     m->panel = b->panel0;
@@ -745,6 +1179,13 @@ static void pb_ended(int i)
     b->ending = 0;
     for (int s = 0; s < PB_SHOWS; s++) if (b->show[s].on && b->show[s].run) { b->show[s].on = 0; pb_give(b, PB_OWN_SHOW + s, 0, -1); }
     pb_give(b, -1, 1, -1);
+    if (b->fx.on && b->fx.forever) { b->fx.forever = 0; b->fx.left = 1; }    /* it finishes the pass it is in */
+    for (int k = 0; k < b->nleff; k++) if (PM.leff_stop) PM.leff_stop((unsigned)b->leff[k]);
+    if (b->nleff) say("modes: %s: %d of the game's light shows stopped", m->title, b->nleff);
+    b->nleff = 0;
+    if (PB.menu_i == i) pb_menu_close(0);
+    if (PM.sh && PM.sh->gauge_mode == i + 1) { PM.sh->gauge_mode = 0; PM.sh->seq++; }
+    m->has_prog = 0;
     if (b->hold_coil >= 0 && now_s() < b->hold_end && PM.sol_stop) { PM.sol_stop((unsigned)b->hold_coil); say("modes: coil %d let go", b->hold_coil); }
     b->hold_coil = -1;
     if (PM.sh) {
@@ -847,6 +1288,8 @@ static void pb_gm(int g, int on, int up)
 static void pb_clear_game(void)
 {
     memset(PB.played, 0, sizeof PB.played);
+    pb_menu_close(0);
+    if (PM.sh && PM.sh->gauge_mode) { PM.sh->gauge_mode = 0; PM.sh->seq++; }
     for (int i = 0; i < PM.n; i++) {
         pb_t *b = PM.m[i].b;
         if (!b) continue;
@@ -856,6 +1299,7 @@ static void pb_clear_game(void)
         b->chain = 0;
         b->lit = 0;
         for (int s = 0; s < PB_SHOWS; s++) b->show[s].on = 0;
+        b->fx.on = 0;
         pb_give(b, -1, 0, -1);
         b->award_until = 0;
     }
@@ -928,11 +1372,14 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
         for (int s = 0; s < PB_SHOWS; s++) if (b->show[s].on) pb_show_paint(b, s, now);
         for (int k = 0; k < b->nheld; k++) {
             pb_held_t *h = &b->held[k];
+            if (h->owner == PB_OWN_FX) continue;                  /* the drawn show paints its own below */
             if (h->f1 > 0) {
                 h->rgb = pb_mix(h->f_from, h->f_to, h->f1 > h->f0 ? (now - h->f0) / (h->f1 - h->f0) : 1);
                 if (now >= h->f1) { h->f1 = 0; h->rgb = h->f_to; }
             }
             pb_paint(h->l, h->mode, h->rgb);
         }
+        pb_fx_tick(m, b, now);
     }
+    pb_menu_tick(now);
 }

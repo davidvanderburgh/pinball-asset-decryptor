@@ -265,10 +265,18 @@ def save_blocks(label, fn, program):
 
 def blocks_names(port, folder):
     """What the Blocks editor offers on this game: its switches, lamps, sounds and coils, its own modes, the mode
-    folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
+    folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``).
+    PAD-2036: ``light`` the drawn light shows' pieces (Spike 2's, on a game whose lamps have places), ``game_shows``
+    the game's own light shows by name."""
     from ..jjp.custom_modes import lamp_strips
     lamps = names_for(port, "lamps")
-    return {"kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
+    extra = {}
+    if port.get("lamp_xy"):
+        import importlib
+        extra["light"] = importlib.import_module("pinball_decryptor.plugins.stern.block_modes").show_choices()
+    if port.get("game_shows"):
+        extra["game_shows"] = [{"name": n, "kind": "game"} for n in sorted(port["game_shows"])]
+    return {**extra, "kit": "pb", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
             "holds": [ms().token(c) for c in port.get("coil_holds") or ()],
             "played": sorted(port.get("game_mode_addr") or ()),

@@ -11,6 +11,8 @@ becomes one plain-number file, ``padmodes.cfg``, beside it in the update's ``pad
         read the program's own tables (switch, lamp and coil names, its sounds by file name, its own timed modes and
         multiballs) and where its calls and values are: from its symbols, or, for a stripped program (Alien 4.1.2),
         from the same code in a build that kept them; the fonts from its video program -> ports/<label>.json
+  places <pinprog> <label> [--ref <pinprog with symbols>]
+        PAD-2036: add the lamps' places and the game's own light shows to a port made before them
   check <mode dir> <label>     what is wrong with a mode folder
   cfg <mode dir> <label> <out dir>   write <out dir>/padmodes.cfg
 """
@@ -705,6 +707,135 @@ def _more(prog, ref, addr):
     addr.update(got)
 
 
+#: PAD-2036: lamps the coordinate tables place off the playfield (the backbox's, a beacon, the buttons)
+OFF_FIELD = re.compile(r"BACKBOX|BACKBOARD|BEACON|TOPPER|SPEAKER|CABINET|_BUTTON|COIN_")
+PLACE_W, PLACE_H, PLACE_EDGE = 300, 600, 12      # the light-show editor's picture (Spike 2's): x across, y down
+
+
+def _coords(prog, ref):
+    """(xs, ys): every lamp's place as the game draws it (lamp_xcoord_table, lamp_ycoord_table, 16 bits a lamp); a
+    stripped program's found by the reference's first lamps (a build moves a lamp or two, not the first)."""
+    def tab(p, n):
+        va, size = p.sym[n]
+        return p.read(va, size)
+    if "lamp_xcoord_table" in prog.sym:
+        raw = tab(prog, "lamp_xcoord_table"), tab(prog, "lamp_ycoord_table")
+    elif ref is not None and "lamp_xcoord_table" in ref.sym:
+        raw = []
+        for n in ("lamp_xcoord_table", "lamp_ycoord_table"):
+            t = tab(ref, n)
+            if prog.data.count(t[:64]) != 1:
+                return [], []
+            o = prog.data.find(t[:64])
+            raw.append(prog.data[o:o + len(t)])
+    else:
+        return [], []
+    return [list(struct.unpack("<%dH" % (len(t) // 2), t)) for t in raw]
+
+
+def lamp_places(prog, ref, lamp_ids):
+    """PAD-2036: {lamp: [x, y]}: the playfield's lamps on the light-show editor's 300 x 600 picture (one scale, centred),
+    for the drawn light shows; lamps placed at 0 or off the playfield left out."""
+    xs, ys = _coords(prog, ref)
+    pts = {}
+    for name, i in lamp_ids.items():
+        if i < len(xs) and i < len(ys) and xs[i] and ys[i] and not OFF_FIELD.search(name):
+            pts[name] = (xs[i], ys[i])
+    if len(pts) < 4:
+        return {}
+    x0, x1 = min(x for x, _ in pts.values()), max(x for x, _ in pts.values())
+    y0, y1 = min(y for _, y in pts.values()), max(y for _, y in pts.values())
+    k = min((PLACE_W - 2 * PLACE_EDGE) / max(1, x1 - x0), (PLACE_H - 2 * PLACE_EDGE) / max(1, y1 - y0))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return {n: [int(round(PLACE_W / 2 + (x - cx) * k)), int(round(PLACE_H / 2 + (y - cy) * k))]
+            for n, (x, y) in sorted(pts.items())}
+
+
+def _leff_ok(prog, e):
+    """A leff_table entry: a small lamp-list word, a function in the code, its flag and priority bytes, and nothing
+    or a second lamp list's address."""
+    if len(e) < 32:
+        return False
+    head, fn, _flags, extra = struct.unpack("<QQQQ", e)
+    return (head < 0x10000 and prog.text_at <= fn < prog.text_at + len(prog.text) and e[18:24] == bytes(6)
+            and (extra == 0 or 0x400000 <= extra < 0x10000000))
+
+
+def _leff_entries(prog, ref):
+    """{id: name} of the game's own light shows, and (the leff_table address, its entries) in *prog*: FreeWPC's
+    leff_table, 32 bytes an entry (its lamp list, its function, its flags and priority), named by its function (amode_leff
+    -> amode). A stripped program's table is found by the reference's first entries with their function pointers left
+    open, and its entries named where they line up with the reference's (a build adds or drops a few)."""
+    def names(p, va, n):
+        by_va = {}
+        for name, (sva, _size) in p.sym.items():
+            by_va.setdefault(sva, name)
+        out = {}
+        for k in range(1, n):
+            fn = by_va.get(p.q(va + 32 * k + 8), "")
+            if fn.endswith("_leff"):
+                out[k] = fn[:-5]
+        return out
+    if "leff_table" in prog.sym:
+        va, size = prog.sym["leff_table"]
+        return names(prog, va, size // 32), va, size // 32
+    if ref is None or "leff_table" not in ref.sym:
+        raise Refused("no leff_table, and no reference build that names one")
+    rva, size = ref.sym["leff_table"]
+    rn = size // 32
+    want = ref.read(rva, size)
+    key = lambda e: e[0:8] + e[16:24]                                      # noqa: E731 - an entry without its addresses
+    pat = b"".join(re.escape(want[32 * k:32 * k + 8]) + b"(?s:.{8})" + re.escape(want[32 * k + 16:32 * k + 24]) + b"(?s:.{8})"
+                   for k in range(min(rn, 8)))
+    hits = [m.start() for m in re.finditer(pat, prog.data)]
+    if len(hits) != 1:
+        raise Refused("the reference's leff_table is %s in this program" % ("not" if not hits else "more than once"))
+    tva = _va(prog, hits[0])
+    tn = 0
+    while tn < 1024 and _leff_ok(prog, prog.read(tva + 32 * tn, 32) or b""):
+        tn += 1
+    import difflib
+    rk = [key(want[32 * k:32 * k + 32]) for k in range(rn)]
+    tk = [key(prog.read(tva + 32 * k, 32)) for k in range(tn)]
+    rnames = names(ref, rva, rn)
+    out = {}
+    for blk in difflib.SequenceMatcher(None, rk, tk, autojunk=False).get_matching_blocks():
+        for j in range(blk.size):
+            if blk.a + j in rnames:
+                out[blk.b + j] = rnames[blk.a + j]
+    return out, tva, tn
+
+
+def game_shows(prog, ref):
+    """PAD-2036: {name: leff id}: the game's own light shows (its leffs) by name; leff 0 (no show) left out."""
+    out = {}
+    for k, name in sorted(_leff_entries(prog, ref)[0].items()):
+        out.setdefault(name, k)
+    return out
+
+
+def _leff_calls(prog, ref, addr):
+    """PAD-2036: leff_start and leff_stop (a show by its id), checked against the symbols where the build kept them."""
+    if all(k in prog.sym for k in ("leff_start", "leff_stop")):
+        for k in ("leff_start", "leff_stop"):
+            addr[k] = prog.sym[k][0]
+        return
+    # a stripped program: the functions that read leff_table come in the same order as the reference's
+    _n, tva, tn = _leff_entries(prog, ref)
+    rva, rn = ref.sym["leff_table"][0], ref.sym["leff_table"][1] // 32
+
+    def users(p, va, n):
+        refs = _xrefs(p)[1]
+        return sorted(set(f for x, fs in refs.items() if va <= x < va + 32 * n for f, _ in fs))
+    r, t = users(ref, rva, rn), users(prog, tva, tn)
+    if len(r) != len(t):
+        raise Refused("leff_table: %d functions read it in the reference, %d in the stripped program" % (len(r), len(t)))
+    for k in ("leff_start", "leff_stop"):
+        addr[k] = t[r.index(ref.sym[k][0])]
+    if addr["leff_start"] not in _xrefs(prog)[0].get(addr["leff_stop"], []):    # leff_start stops the one it replaces
+        raise Refused("leff_start: the function in its place does not call leff_stop's")
+
+
 def _score_sigs():
     path = os.path.join(os.path.dirname(TOOLS), "pinball_decryptor", "plugins", "pb", "score_sigs.py")
     spec = importlib.util.spec_from_file_location("pad_pb_score_sigs", path)
@@ -819,6 +950,9 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
     coils = _table(_names(src, *tabs["names_of_drives"]))
     _more(prog, r, addr)
     gm = _game_modes_syms(prog) if have else _game_modes_by_ref(r, prog)
+    _leff_calls(prog, r, addr)
+    places = lamp_places(prog, r, dict(lamps))
+    shows = game_shows(prog, r)
     starts, place_calls, place_modes = _mode_starts(prog, gm, addr["ball_save_mode"])
     addr.update(starts)
     fonts = _vid_fonts(vid) or sorted(set(m.decode() for m in re.findall(rb"fonts/([A-Za-z0-9_\-]+\.ttf)", data)))
@@ -843,6 +977,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
         "game_modes": sorted(gm), "game_mode_addr": {n: [k, "%x" % va] for n, (k, va) in sorted(gm.items())},
         "place_calls": ["%x" % x for x in place_calls], "place_modes": place_modes,
         "keys_not_here": KEYS_NOT_HERE,
+        "lamp_xy": places, "game_shows": shows,
     }
     return port
 
@@ -1187,6 +1322,29 @@ def main(argv=None):
             print("%s: %d switches, %d lamps, %d coils, %d sounds, fonts %s" % (
                 label, len(port["switches"]), len(port["lamps"]), len(port["coils"]), len(port["sounds"]),
                 ", ".join(port["fonts"]) or "-"))
+        elif cmd == "places":                          # PAD-2036: a port made before it, its shows and places added
+            ref = None
+            if "--ref" in a:
+                i = a.index("--ref")
+                with open(a[i + 1], "rb") as f:
+                    ref = Prog(f.read())
+                del a[i:i + 2]
+            with open(a[0], "rb") as f:
+                data = f.read()
+            port = load_port(a[1])
+            if port.get("prog_fnv") != "%016x" % fnv64(data):
+                raise Refused("%s is not the program %s was made from" % (a[0], a[1]))
+            prog = Prog(data)
+            addr = {}
+            _leff_calls(prog, ref, addr)
+            port["addr"] = dict(sorted(dict(port["addr"], **{k: "%x" % v for k, v in addr.items()}).items()))
+            port["lamp_xy"] = lamp_places(prog, ref, port["lamp_ids"])
+            port["game_shows"] = game_shows(prog, ref)
+            with open(os.path.join(PORTS, a[1] + ".json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(port, f, indent=1)
+                f.write("\n")
+            print("%s: %d lamps placed, %d of the game's light shows, leff_start %s" % (
+                a[1], len(port["lamp_xy"]), len(port["game_shows"]), port["addr"]["leff_start"]))
         elif cmd == "check":
             modes, problems = check(a[0], load_port(a[1]))
             for p in problems:

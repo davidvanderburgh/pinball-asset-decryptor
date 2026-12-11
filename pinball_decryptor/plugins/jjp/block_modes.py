@@ -113,6 +113,19 @@ def _norm_menus(ms):
     return out
 
 
+def _norm_shows(shows):
+    """PAD-2036: the program's own light shows ([{name, steps, repeat}], Spike 2's): kept as they are, the checks of
+    the game that plays them say what is wrong with one."""
+    out = []
+    for s in (shows if isinstance(shows, list) else [])[:40]:
+        if not isinstance(s, dict):
+            continue
+        steps = [dict(st) for st in (s.get("steps") if isinstance(s.get("steps"), list) else []) if isinstance(st, dict)]
+        out.append({"name": str(s.get("name") or "").strip()[:24], "steps": steps[:64],
+                    "repeat": max(0, min(10, _int(s.get("repeat"), 1)))})
+    return out
+
+
 def normalize(program):
     """A program as the editor and to_cpp read it: every list there, unknown things dropped."""
     p = dict(program or {})
@@ -133,6 +146,9 @@ def normalize(program):
     menus = _norm_menus(p.get("menus"))
     if menus:
         out["menus"] = menus
+    shows = _norm_shows(p.get("shows"))                  # PAD-2036: a Pinball Brothers mode's drawn light shows
+    if shows:
+        out["shows"] = shows
     out["scripts"] = [{"hat": dict((s or {}).get("hat") or {}), "do": list((s or {}).get("do") or [])}
                       for s in p.get("scripts") or [] if ((s or {}).get("hat") or {}).get("kind") in HATS]
     return out

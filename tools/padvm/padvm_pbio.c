@@ -98,6 +98,7 @@ static volatile int n_held_back, n_game_coils;
 static double both_since;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
 static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame split over reads */
+static int pm_menu_hides(int sw);                    /* PAD-2036: a menu's buttons, hidden from the game */
 #include "pbio_fast.h"
 #include "padvm_health.h"
 /* PAD-2032: custom rule modes (pbmodes.h, included with the screen's half below) */
@@ -314,6 +315,7 @@ static int board_frame(uint8_t *f, int n)
             if (sw == play_hold && !on) end_why = 2;
             if (owned(sw)) { if (on) n_held_back++; f[3] = 0; }       /* the rules see it as it was: open */
         }
+        if (pm_menu_hides(sw)) f[3] = 0;
         return 0;
     }
     if (n == 2 && f[0] == 0x52 && f[1] <= 0x01 && acks_owed > 0) { acks_owed--; return 1; }

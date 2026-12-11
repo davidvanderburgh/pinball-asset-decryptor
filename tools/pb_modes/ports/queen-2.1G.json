@@ -23,6 +23,8 @@
   "lamp_set": "412ade",
   "leff_colors": "8ba580",
   "leff_modes": "8b9220",
+  "leff_start": "413270",
+  "leff_stop": "413128",
   "live_balls": "8bb091",
   "mb_start": "403f94",
   "music_off": "43e1de",
@@ -2607,5 +2609,870 @@
   "wembley",
   "wembley_timed_super_jackpot"
  ],
- "keys_not_here": []
+ "keys_not_here": [],
+ "lamp_xy": {
+  "AUDIENCE_JACKPOT": [
+   180,
+   227
+  ],
+  "AUTOGRAPH_HUNTER_MB_1": [
+   113,
+   452
+  ],
+  "AUTOGRAPH_HUNTER_MB_2": [
+   127,
+   450
+  ],
+  "AUTOGRAPH_HUNTER_MB_3": [
+   143,
+   451
+  ],
+  "AUTOGRAPH_HUNTER_MB_4": [
+   154,
+   452
+  ],
+  "BASS_A": [
+   108,
+   295
+  ],
+  "BASS_D": [
+   191,
+   268
+  ],
+  "BASS_E": [
+   72,
+   303
+  ],
+  "BASS_G": [
+   226,
+   293
+  ],
+  "BOTTOM_POP_BUMPER_1": [
+   87,
+   166
+  ],
+  "BOTTOM_POP_BUMPER_2": [
+   96,
+   183
+  ],
+  "BOTTOM_POP_BUMPER_3": [
+   96,
+   199
+  ],
+  "BOTTOM_POP_BUMPER_4": [
+   78,
+   198
+  ],
+  "BOTTOM_POP_BUMPER_5": [
+   78,
+   183
+  ],
+  "BREAK_FREE": [
+   12,
+   491
+  ],
+  "BRIAN_AUTOGRAPH": [
+   167,
+   439
+  ],
+  "BRIAN_BUST": [
+   176,
+   422
+  ],
+  "COLLECT_AUTOGRAPH": [
+   89,
+   296
+  ],
+  "COLLECT_INSTRUMENT": [
+   177,
+   244
+  ],
+  "COMBO_JACKPOT": [
+   243,
+   370
+  ],
+  "EH_OH_1": [
+   89,
+   459
+  ],
+  "EH_OH_2": [
+   96,
+   454
+  ],
+  "EH_OH_3": [
+   98,
+   463
+  ],
+  "EH_OH_JACKPOT": [
+   164,
+   302
+  ],
+  "ENCORE": [
+   255,
+   492
+  ],
+  "FREDDIE_AUTOGRAPH": [
+   122,
+   433
+  ],
+  "FREDDIE_BUST": [
+   120,
+   415
+  ],
+  "FRENZY_1": [
+   179,
+   460
+  ],
+  "FRENZY_2": [
+   174,
+   454
+  ],
+  "FRENZY_3": [
+   172,
+   462
+  ],
+  "GI_DRUMS_1": [
+   27,
+   146
+  ],
+  "GI_DRUMS_2": [
+   31,
+   113
+  ],
+  "GI_DRUMS_3": [
+   46,
+   93
+  ],
+  "GI_DRUMS_4": [
+   76,
+   96
+  ],
+  "GI_DRUMS_5": [
+   107,
+   96
+  ],
+  "GI_DRUMS_6": [
+   137,
+   92
+  ],
+  "GI_DRUMS_7": [
+   163,
+   133
+  ],
+  "GI_DRUMS_8": [
+   129,
+   209
+  ],
+  "GI_INLANE_LEFT_1": [
+   25,
+   480
+  ],
+  "GI_INLANE_LEFT_2": [
+   25,
+   495
+  ],
+  "GI_INLANE_LEFT_3": [
+   25,
+   511
+  ],
+  "GI_INLANE_LEFT_4": [
+   34,
+   521
+  ],
+  "GI_INLANE_LEFT_5": [
+   50,
+   530
+  ],
+  "GI_INLANE_LEFT_6": [
+   65,
+   539
+  ],
+  "GI_INLANE_RIGHT_1": [
+   242,
+   478
+  ],
+  "GI_INLANE_RIGHT_2": [
+   243,
+   495
+  ],
+  "GI_INLANE_RIGHT_3": [
+   242,
+   511
+  ],
+  "GI_INLANE_RIGHT_4": [
+   233,
+   521
+  ],
+  "GI_INLANE_RIGHT_5": [
+   217,
+   531
+  ],
+  "GI_INLANE_RIGHT_6": [
+   203,
+   540
+  ],
+  "GI_LAUNCH_1": [
+   268,
+   513
+  ],
+  "GI_LAUNCH_2": [
+   269,
+   491
+  ],
+  "GI_LAUNCH_3": [
+   268,
+   472
+  ],
+  "GI_LAUNCH_4": [
+   268,
+   450
+  ],
+  "GI_LEFT_ORBIT_1": [
+   40,
+   343
+  ],
+  "GI_LEFT_ORBIT_2": [
+   37,
+   326
+  ],
+  "GI_LEFT_ORBIT_3": [
+   33,
+   309
+  ],
+  "GI_MAGIC": [
+   156,
+   239
+  ],
+  "GI_RIGHT_1": [
+   285,
+   402
+  ],
+  "GI_RIGHT_2": [
+   285,
+   375
+  ],
+  "GI_RIGHT_ORBIT_1": [
+   254,
+   322
+  ],
+  "GI_RIGHT_ORBIT_2": [
+   264,
+   296
+  ],
+  "GI_RIGHT_ORBIT_3": [
+   283,
+   258
+  ],
+  "GI_RIGHT_ORBIT_4": [
+   287,
+   139
+  ],
+  "GI_RIGHT_ORBIT_5": [
+   244,
+   63
+  ],
+  "GI_RIGHT_RAMP_1": [
+   236,
+   259
+  ],
+  "GI_RIGHT_RAMP_2": [
+   243,
+   237
+  ],
+  "GI_SONG_1": [
+   65,
+   276
+  ],
+  "GI_SONG_2": [
+   62,
+   261
+  ],
+  "GI_SONG_3": [
+   58,
+   244
+  ],
+  "GI_SONG_4": [
+   57,
+   231
+  ],
+  "GI_SONG_5": [
+   56,
+   216
+  ],
+  "GI_SONG_6": [
+   73,
+   211
+  ],
+  "GI_SONG_7": [
+   104,
+   227
+  ],
+  "GI_SONG_8": [
+   104,
+   243
+  ],
+  "GI_SONG_9": [
+   99,
+   257
+  ],
+  "GI_STAR_POST_LAUNCH_1": [
+   252,
+   429
+  ],
+  "GI_STAR_POST_LAUNCH_2": [
+   253,
+   430
+  ],
+  "GI_STAR_POST_LAUNCH_3": [
+   254,
+   430
+  ],
+  "GI_STAR_POST_LEFT_A1": [
+   54,
+   464
+  ],
+  "GI_STAR_POST_LEFT_A2": [
+   54,
+   465
+  ],
+  "GI_STAR_POST_LEFT_A3": [
+   55,
+   465
+  ],
+  "GI_STAR_POST_LEFT_B1": [
+   54,
+   499
+  ],
+  "GI_STAR_POST_LEFT_B2": [
+   54,
+   500
+  ],
+  "GI_STAR_POST_LEFT_B3": [
+   55,
+   500
+  ],
+  "GI_STAR_POST_LEFT_C1": [
+   74,
+   510
+  ],
+  "GI_STAR_POST_LEFT_C2": [
+   74,
+   511
+  ],
+  "GI_STAR_POST_LEFT_C3": [
+   75,
+   511
+  ],
+  "GI_STAR_POST_MAGIC_1": [
+   196,
+   245
+  ],
+  "GI_STAR_POST_MAGIC_2": [
+   197,
+   246
+  ],
+  "GI_STAR_POST_MAGIC_3": [
+   198,
+   246
+  ],
+  "GI_STAR_POST_RIGHT_A1": [
+   213,
+   463
+  ],
+  "GI_STAR_POST_RIGHT_A2": [
+   213,
+   464
+  ],
+  "GI_STAR_POST_RIGHT_A3": [
+   214,
+   465
+  ],
+  "GI_STAR_POST_RIGHT_B1": [
+   213,
+   499
+  ],
+  "GI_STAR_POST_RIGHT_B2": [
+   214,
+   500
+  ],
+  "GI_STAR_POST_RIGHT_B3": [
+   215,
+   500
+  ],
+  "GI_STAR_POST_RIGHT_C1": [
+   193,
+   511
+  ],
+  "GI_STAR_POST_RIGHT_C2": [
+   193,
+   511
+  ],
+  "GI_STAR_POST_RIGHT_C3": [
+   194,
+   512
+  ],
+  "GUITAR_OPEN": [
+   218,
+   363
+  ],
+  "GUITAR_PICKUP_A1": [
+   239,
+   130
+  ],
+  "GUITAR_PICKUP_A2": [
+   244,
+   133
+  ],
+  "GUITAR_PICKUP_A3": [
+   250,
+   135
+  ],
+  "GUITAR_PICKUP_A4": [
+   255,
+   138
+  ],
+  "GUITAR_PICKUP_A5": [
+   261,
+   141
+  ],
+  "GUITAR_PICKUP_A6": [
+   266,
+   144
+  ],
+  "GUITAR_PICKUP_B1": [
+   233,
+   146
+  ],
+  "GUITAR_PICKUP_B2": [
+   238,
+   149
+  ],
+  "GUITAR_PICKUP_B3": [
+   243,
+   152
+  ],
+  "GUITAR_PICKUP_B4": [
+   249,
+   154
+  ],
+  "GUITAR_PICKUP_B5": [
+   254,
+   157
+  ],
+  "GUITAR_PICKUP_B6": [
+   260,
+   160
+  ],
+  "GUITAR_PICKUP_C1": [
+   226,
+   163
+  ],
+  "GUITAR_PICKUP_C2": [
+   232,
+   165
+  ],
+  "GUITAR_PICKUP_C3": [
+   237,
+   168
+  ],
+  "GUITAR_PICKUP_C4": [
+   243,
+   171
+  ],
+  "GUITAR_PICKUP_C5": [
+   248,
+   174
+  ],
+  "GUITAR_PICKUP_C6": [
+   288,
+   176
+  ],
+  "GUITAR_TARGET_HIGH": [
+   196,
+   153
+  ],
+  "GUITAR_TARGET_LOW": [
+   176,
+   176
+  ],
+  "GUITAR_TARGET_MIDDLE": [
+   183,
+   163
+  ],
+  "INSTRUMENT_1": [
+   100,
+   522
+  ],
+  "INSTRUMENT_2": [
+   123,
+   526
+  ],
+  "INSTRUMENT_3": [
+   146,
+   525
+  ],
+  "INSTRUMENT_4": [
+   168,
+   521
+  ],
+  "I_WANT_IT_ALL_1": [
+   135,
+   480
+  ],
+  "I_WANT_IT_ALL_2": [
+   142,
+   469
+  ],
+  "I_WANT_IT_ALL_3": [
+   149,
+   480
+  ],
+  "I_WANT_IT_ALL_4": [
+   141,
+   491
+  ],
+  "I_WANT_IT_ALL_5": [
+   125,
+   490
+  ],
+  "I_WANT_IT_ALL_6": [
+   119,
+   479
+  ],
+  "I_WANT_IT_ALL_7": [
+   127,
+   468
+  ],
+  "JOHN_AUTOGRAPH": [
+   100,
+   439
+  ],
+  "JOHN_BUST": [
+   93,
+   422
+  ],
+  "LEFT_INLANE_MULTIPLIER": [
+   38,
+   491
+  ],
+  "LEFT_ORBIT_ARROW": [
+   54,
+   306
+  ],
+  "LEFT_ORBIT_COMBO": [
+   62,
+   332
+  ],
+  "LEFT_ORBIT_TO_LANES": [
+   67,
+   346
+  ],
+  "LEFT_POP_BUMPER_1": [
+   55,
+   141
+  ],
+  "LEFT_POP_BUMPER_2": [
+   64,
+   133
+  ],
+  "LEFT_POP_BUMPER_3": [
+   65,
+   150
+  ],
+  "LEFT_POP_BUMPER_4": [
+   47,
+   149
+  ],
+  "LEFT_POP_BUMPER_5": [
+   46,
+   133
+  ],
+  "LEFT_RAMP_ARROW": [
+   129,
+   290
+  ],
+  "LEFT_RAMP_COMBO": [
+   128,
+   312
+  ],
+  "LEFT_RAMP_LOCK": [
+   128,
+   350
+  ],
+  "LEFT_RAMP_TO_LANES": [
+   128,
+   331
+  ],
+  "MAGIC": [
+   173,
+   263
+  ],
+  "MONITOR": [
+   99,
+   328
+  ],
+  "PIANO_BLACK_1": [
+   65,
+   410
+  ],
+  "PIANO_BLACK_2": [
+   68,
+   393
+  ],
+  "PIANO_BLACK_3": [
+   72,
+   376
+  ],
+  "PIANO_WHITE_1": [
+   87,
+   370
+  ],
+  "PIANO_WHITE_2": [
+   86,
+   387
+  ],
+  "PIANO_WHITE_3": [
+   83,
+   404
+  ],
+  "PIANO_WHITE_4": [
+   76,
+   420
+  ],
+  "QUEEN_E1": [
+   276,
+   319
+  ],
+  "QUEEN_E2": [
+   270,
+   332
+  ],
+  "QUEEN_N": [
+   263,
+   346
+  ],
+  "QUEEN_Q": [
+   283,
+   289
+  ],
+  "QUEEN_START_FRENZY": [
+   231,
+   386
+  ],
+  "QUEEN_U": [
+   280,
+   304
+  ],
+  "RED_SPECIAL_LOCK": [
+   213,
+   122
+  ],
+  "RED_SPECIAL_MB": [
+   174,
+   503
+  ],
+  "RIGHT_INLANE_MULTIPLIER": [
+   230,
+   491
+  ],
+  "RIGHT_ORBIT_ARROW": [
+   239,
+   307
+  ],
+  "RIGHT_ORBIT_COMBO": [
+   230,
+   330
+  ],
+  "RIGHT_ORBIT_TO_LANES": [
+   225,
+   346
+  ],
+  "RIGHT_POP_BUMPER_1": [
+   127,
+   145
+  ],
+  "RIGHT_POP_BUMPER_2": [
+   136,
+   139
+  ],
+  "RIGHT_POP_BUMPER_3": [
+   136,
+   154
+  ],
+  "RIGHT_POP_BUMPER_4": [
+   118,
+   154
+  ],
+  "RIGHT_POP_BUMPER_5": [
+   118,
+   139
+  ],
+  "RIGHT_RAMP_ARROW": [
+   205,
+   297
+  ],
+  "RIGHT_RAMP_COMBO": [
+   200,
+   322
+  ],
+  "RIGHT_RAMP_LOCK": [
+   192,
+   357
+  ],
+  "RIGHT_RAMP_TO_LANES": [
+   196,
+   338
+  ],
+  "ROGER_AUTOGRAPH": [
+   145,
+   433
+  ],
+  "ROGER_BUST": [
+   148,
+   415
+  ],
+  "SELECT_SONG": [
+   83,
+   271
+  ],
+  "SHOOT_AGAIN": [
+   134,
+   549
+  ],
+  "STAGE_SET_MB_1": [
+   115,
+   507
+  ],
+  "STAGE_SET_MB_2": [
+   125,
+   509
+  ],
+  "STAGE_SET_MB_3": [
+   143,
+   509
+  ],
+  "STAGE_SET_MB_4": [
+   156,
+   506
+  ],
+  "TARGET_BASS_A": [
+   103,
+   283
+  ],
+  "TARGET_BASS_D": [
+   196,
+   257
+  ],
+  "TARGET_BASS_E": [
+   68,
+   290
+  ],
+  "TARGET_BASS_G": [
+   230,
+   280
+  ],
+  "TARGET_GUITAR_TARGET_HIGH": [
+   189,
+   139
+  ],
+  "TARGET_GUITAR_TARGET_LOW": [
+   157,
+   170
+  ],
+  "TARGET_GUITAR_TARGET_MIDDLE": [
+   168,
+   153
+  ],
+  "TARGET_PIANO_BLACK_1": [
+   24,
+   402
+  ],
+  "TARGET_PIANO_BLACK_2": [
+   26,
+   386
+  ],
+  "TARGET_PIANO_BLACK_3": [
+   30,
+   370
+  ],
+  "TARGET_QUEEN": [
+   285,
+   274
+  ],
+  "TARGET_RED_SPECIAL_HEAD": [
+   272,
+   51
+  ],
+  "TOP_LANE_1": [
+   61,
+   78
+  ],
+  "TOP_LANE_2": [
+   91,
+   78
+  ],
+  "TOP_LANE_3": [
+   122,
+   78
+  ],
+  "TOUR_PASS_FLASHER": [
+   41,
+   264
+  ],
+  "WEMBLEY_MB": [
+   93,
+   502
+  ]
+ },
+ "game_shows": {
+  "amode": 1,
+  "queen_tilt_warning": 2,
+  "no_lights": 3,
+  "ball_save": 4,
+  "bonus": 5,
+  "flash_and_fade": 6,
+  "bonus_finale": 7,
+  "extra_ball": 8,
+  "high_score": 9,
+  "toggle_this_quick": 10,
+  "queen_tilt_danger_zone": 13,
+  "autograph_hunt_collected": 18,
+  "flash_this_once": 19,
+  "pop_bumper": 25,
+  "spinner": 26,
+  "championmb_ready": 27,
+  "championmb_jackpot": 28,
+  "combo": 29,
+  "combo_jackpot": 34,
+  "red_special_arrival": 36,
+  "guitar_pickups_target": 37,
+  "guitar_captive_ball_lit": 40,
+  "instrument_mini_jackpot": 41,
+  "multiball_total": 42,
+  "queen_frenzy": 44,
+  "wembley_jackpot": 45,
+  "implode_to_vuk": 46,
+  "song_running": 48,
+  "backbox_cycle": 49,
+  "song_shot_made": 50,
+  "flipper_beat_cue": 53,
+  "song_completion_bonus": 54,
+  "wembley_lock_lit": 55,
+  "wembley_lock_collected": 56,
+  "wembley_start_new": 57,
+  "wembley_running": 58,
+  "wembley_super_jackpot": 60,
+  "wembley_super_jackpot_lit": 61,
+  "redmb_start": 63,
+  "redmb_running": 64,
+  "guitar_jackpot": 65,
+  "guitar_vuk_warning": 70,
+  "left_vuk_ready": 71,
+  "stage_set_qualified": 72,
+  "stage_set_super": 73,
+  "song_preview": 74,
+  "explode_from_vuk": 88,
+  "poster": 90,
+  "one_vision_jackpot": 91
+ }
 }

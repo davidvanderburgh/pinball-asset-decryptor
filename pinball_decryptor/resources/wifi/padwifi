@@ -1,9 +1,18 @@
 #!/bin/sh
 # PAD Wi-Fi band helper start-up (PAD-1467): runs /usr/local/bin/pad-wifi-band in the background.
+# PAD-2055: first loads the drivers for AC600 (RTL8821CU) and AX900 (RTL8851BU, TP-Link Archer TX10UB Nano) sticks
+# from /usr/local/padwifi, unless the Bluetooth plugin's S30padbt has already, switching a stick that arrived as
+# its driver disc first.  Runs at S31, before the game (S95) brings Wi-Fi up.
 HELPER=/usr/local/bin/pad-wifi-band
 PIDFILE=/var/run/pad-wifi-band.pid
+D=/usr/local/padwifi
 case "$1" in
   start)
+    if [ "$(uname -r)" = 3.14.28_1.0.0_ga-wandboard+g08f5291 ]; then
+      [ -x $D/pad-usb-switch ] && $D/pad-usb-switch >/dev/null 2>&1
+      [ -d /sys/module/8821cu ] || { [ -f $D/8821cu.ko ] && insmod $D/8821cu.ko; }
+      [ -d /sys/module/8851bu ] || { [ -f $D/8851bu.ko ] && insmod $D/8851bu.ko; }
+    fi
     if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then exit 0; fi
     [ -x "$HELPER" ] || exit 0
     "$HELPER" >/dev/null 2>&1 &

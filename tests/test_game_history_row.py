@@ -61,7 +61,7 @@ def test_the_write_carries_it():
     from pinball_decryptor.plugins.stern import mode_write as MW
     src = inspect.getsource(E)
     assert "hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f)" in src
-    assert "online_menu, hist_menu, msel_menu, *extra_menus," in src
+    assert "online_menu, hist_menu, msel_menu, psave_menu, *extra_menus," in src
     assert "mode_plan.history_file = hist_cfg" in src
     assert 'history_file: str = ""' in inspect.getsource(MW)
     assert 'getattr(result, "history_file", "")' in inspect.getsource(MW)

@@ -21,6 +21,10 @@ then START MENU, and the game must end. --players 2 adds a second player at the 
 practice"): each step until the cursor reaches the entry runs at 0.05x with 12 screenshots back to back (b<step>_NN.png),
 so the frame it arrives on is caught; its caption must read PRACTICE from the first frame.
 
+--scoop (round 7, DoomWalrus666: REPLAY / NEW MODE "should both be treated like a brand new game", and "City Select should
+never be available ... during Practice"): after REPLAY and NEW MODE the next game is filmed (10_next_N.png: BALL 1, score
+0) and the scoop (switch 53) closed 1.5 s; mode.log must say the battle rule did not hear it (11_scoop_N.png).
+
 Saved in <out>: result.json, mode.log, frames (attract, menu, picked, started, the practice menus).
 """
 import json
@@ -91,7 +95,7 @@ def main():
     VMB.refresh(project, log=say)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
-    SM.save(project, {"on": ["mode_select"]})
+    SM.save(project, {"on": ["mode_select", "practice_save"], "values": {"practice_save": 4}})   # round 7: 15 s
     result["ticked"] = SM.MSEL_KEY in SM.on_keys(project)
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
@@ -184,6 +188,9 @@ def main():
             time.sleep(3)                                # ball 1 begun: Start again adds player 2, as in any game
             say("start (player 2)", rig("press", 36, 200).strip()[-120:])
         ln, _m = P.wait_line(rig, r"start a mode: .+ (started|not started)", 180, keep)
+        if not ln:                                       # it can come in with the pick's line, already read
+            log = rig("modelog")
+            ln = next((x for x in log.splitlines() if re.search(r"start a mode: .+ (started|not started)", x)), None)
         result["started"] = ln
         say("started:", ln)
         time.sleep(4)
@@ -356,6 +363,7 @@ def reset_flow(rig, result, keep):
 def practice_flow(rig, result, keep, left, right):
     """Round 2: the practice game to its menus - REPLAY, then NEW MODE (one step on), then START MENU (game over)."""
     seen = result.setdefault("practice", [])
+    pend = []
 
     def watch(pattern, secs, tap=0, end_after=0):
         t0, last_tap, last_end = time.time(), 0, time.time()
@@ -379,12 +387,16 @@ def practice_flow(rig, result, keep, left, right):
             if tap and time.time() - t0 < tap and time.time() - last_tap > 20:
                 rig("press", left, 100)                   # someone at the controls: the feeder keeps the ball up
                 last_tap = time.time()
-            for ln in rig.new_lines():
-                keep.append(ln)
+            fresh = rig.new_lines()
+            keep.extend(fresh)
+            lines = pend + list(fresh)                    # lines after an earlier match in its batch come first
+            del pend[:]
+            for i, ln in enumerate(lines):
                 if "practice mode:" in ln or "start a mode:" in ln or "challenge: the ball ended" in ln:
                     seen.append(ln.strip()[-200:])
                     say("  ", ln.strip()[-160:])
                     if re.search(pattern, ln):
+                        pend.extend(lines[i + 1:])
                         return ln
             time.sleep(1.5)
         return None
@@ -438,12 +450,21 @@ def practice_flow(rig, result, keep, left, right):
             rig.shot("9_next_game.png")
             result["game_over"] = [x for x in after if re.search(r"game_over|game over", x) and "no game over" not in x]
             return 0 if result["reset_ran"] and not result["ball_end_left_running"] and not result["game_over"] else 1
-        ln = watch(r"practice mode: round \d+ - ", 30)
+        ln = watch(r"practice mode: (round \d+ - |a new game begins)", 40)   # round 7: a new game, from ball 1
         if not ln:
             return 1
+        result.setdefault("next_round", []).append(ln.strip()[-200:])
         ln = watch(r"start a mode: .+ (started|not started)", 180)
         if not ln or " started (" not in ln:
             return 1
+        time.sleep(4)
+        rig.shot("10_next_%d.png" % n)                    # round 7: BALL 1, score 0
+        if "--scoop" in sys.argv:                         # round 7: no city select at the scoop in a practice game
+            say("  scoop", rig("press", 53, 1500).strip()[-60:])
+            hit = watch(r"did not hear the scoop", 15)
+            result.setdefault("scoop", []).append(hit.strip()[-160:] if hit else "")
+            time.sleep(3)
+            rig.shot("11_scoop_%d.png" % n)
         if not BALL:
             time.sleep(3)
             say("plunge", rig("plunge").strip()[-120:])

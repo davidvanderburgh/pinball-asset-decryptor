@@ -7272,6 +7272,7 @@ int pm_block_game_modes(int on)
  * then. Nothing of the handler is skipped and nothing else it sees changes; a battle lit before the mode
  * stays lit for after it. */
 static int lit_takes_scoop(void);            /* PAD-1822: the scoop section */
+static int prc_on(void);                     /* PAD-2004 round 7: a practice game (below) */
 
 /* PAD-1822 (from PAD-1801's rig proof: "the game's own scoop award (e.g. a lit battle) runs before ours; the video
  * mode then waits for the next scoop"): a video mode lit at the scoop (pm_scoop_lit) takes the next ball that lands
@@ -7300,10 +7301,33 @@ static int scoop_shot_ours(pm_reg *r)
     return 1;
 }
 
+/* PAD-2004 round 7 (DoomWalrus666: "City Select should never be available in any mode at any time during Practice. The
+ * scoop should only offer power-ups and allies during practice"): in a practice game the battle rule's shot handler,
+ * which opens the city / battle select screen from a lit scoop, is shown the shot without the scoop's bits (`value
+ * scoop_shot_lo` / `_hi`) unless a battle runs (its own shots there stay its own). The other rules (power-ups, allies)
+ * still hear the scoop. (tests lift it verbatim) */
+static int prc_scoop_strip(int practice, int battle_runs, unsigned lo, unsigned hi, unsigned r2, unsigned r3)
+{
+    return practice && battle_runs <= 0 && (lo | hi) && ((r2 & lo) || (r3 & hi));
+}
+
+static void prc_scoop_shot(pm_reg *r)
+{
+    static unsigned said;
+    unsigned lo = (unsigned)pm_port_value("scoop_shot_lo", 0), hi = (unsigned)pm_port_value("scoop_shot_hi", 0);
+    if (!(lo | hi) || !((unsigned)r[2] & lo || (unsigned)r[3] & hi) || !pm_in_game()) return;
+    if (!prc_scoop_strip(prc_on(), pm_stock_mode_running(PM_STOCK_BATTLE), lo, hi, (unsigned)r[2], (unsigned)r[3]))
+        return;
+    if (said++ < 20) say("practice mode: the battle rule did not hear the scoop - no city select in a practice game");
+    r[2] &= ~lo;
+    r[3] &= ~hi;
+}
+
 static void on_battle_shots(pm_reg *r)
 {
     unsigned lo = (unsigned)pm_port_value("block_battle_lo", 0), hi = (unsigned)pm_port_value("block_battle_hi", 0);
     scoop_shot_ours(r);                          /* PAD-1822 */
+    prc_scoop_shot(r);                           /* PAD-2004 round 7 */
     if (!block_live() || !pm_in_game()) return;
     if (!(r[2] & lo) && !(r[3] & hi)) return;
     if (block_battle_said++ < 20)
@@ -24289,6 +24313,10 @@ static const char *const TEAM_SHAPE_DOES[3] = { "4 PLAYERS, 2 PER TEAM", "3 PLAY
 
 /* a step is up on a menu still drawing (one gone without a frame since has none up) */
 static unsigned (*lb_start_game)(unsigned, unsigned, unsigned, unsigned, unsigned);   /* PAD-1316, below */
+/* PAD-2004 round 7: the words of the last game start (a player's Start), for the practice menu's REPLAY / NEW MODE,
+ * which begin a new game with them after the game's reset */
+static unsigned sg_a[5];
+static int sg_have;
 static int sty_menu_up(void)
 {
     return smn.open && smn.frame_ms && pm_ms() - smn.frame_ms < STY_MENU_GONE_MS;
@@ -28540,10 +28568,21 @@ static unsigned coop_start_game_wrap(unsigned r0, unsigned r1, unsigned r2, unsi
     sty_menu_begin();                                         /* PAD-1449 round 4: the menu's pick, no wait */
     lb.a[0] = r0; lb.a[1] = r1; lb.a[2] = r2; lb.a[3] = r3;
     lb.size = s0 & 0xff; lb.armed = 1; lb.added = 0; lb.done = 0;
+    sg_a[0] = r0; sg_a[1] = r1; sg_a[2] = r2; sg_a[3] = r3; sg_a[4] = s0; sg_have = 1;   /* PAD-2004 round 7 */
     if (lb.size > 1) say("co-op lobby: the game begins with %u players from the Insider lobby", lb.size);
     ret = lb_start_game(r0, r1, r2, r3, s0);
     lb.armed = 0; lb.added = 0;
     return ret;
+}
+
+/* the game start wrapped once (co-op's lobby and PRACTICE MODE both want it; a second wrap of one function fails) */
+static int sg_hook(void)
+{
+    if (lb_start_game) return 1;
+    if (!site("coop_start_game") || !fn("coop_start_game")) return 0;
+    lb_start_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned))hook_wrap(
+        fn("coop_start_game"), (void *)coop_start_game_wrap);
+    return lb_start_game != 0;
 }
 
 static unsigned coop_lobby_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
@@ -28580,8 +28619,7 @@ static void coop_lobby_arm(void)
         return;
     }
     lb_add_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)at;
-    if (!(lb_start_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned))hook_wrap(
-              fn("coop_start_game"), (void *)coop_start_game_wrap))) {
+    if (!sg_hook()) {
         say("co-op lobby: the game start could not be wrapped - with Insider players in the lobby, they join after "
             "ball 1's intro and pick");
         lb_add_game = 0;
@@ -39187,6 +39225,8 @@ static const char *const MSEL_CFGS[] = { "/games/pad/padmode/modeselect.cfg", "/
 static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/dump/modeselect.cfg" };
 #endif
 static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
+/* PAD-2004 round 7: PRACTICE BALL SAVE's word and the game's BALL SAVE TIME id (prc_save_tick, below) */
+static struct { pm_addr row; unsigned adj; int lane_was, given; } psv;
 static pm_addr prc_reset_fn;                /* PAD-2004 round 6: `reset`, the game's own reset (no match, no game over) */
 static char prc_gfx_file[64];               /* `gfx`, the practice menu's font set beside mode.so */
 
@@ -39319,6 +39359,15 @@ static void msel_arm(void)
                 p += 6;
                 prc_reset_fn = (pm_addr)number(&p, &ok);
                 if (!ok || !maps_has(prc_reset_fn, 4, MAP_R)) prc_reset_fn = 0;
+            } else if (str_starts(p, "save_row ")) {          /* round 7: PRACTICE BALL SAVE's word */
+                p += 9;
+                psv.row = (pm_addr)number(&p, &ok);
+                psv.row = ok && psv.row ? setting_addr(psv.row) : 0;
+                if (psv.row && !maps_has(psv.row, sizeof(unsigned), MAP_R)) psv.row = 0;
+            } else if (str_starts(p, "save_adj ")) {          /* round 7: the game's BALL SAVE TIME */
+                p += 9;
+                psv.adj = (unsigned)number(&p, &ok);
+                if (!ok) psv.adj = 0;
             } else if (str_starts(p, "gfx ")) {
                 str_copy(prc_gfx_file, sizeof prc_gfx_file, p + 4, sizeof prc_gfx_file);
             } else if (str_starts(p, "left ") || str_starts(p, "right ") || str_starts(p, "action ")) {
@@ -39356,6 +39405,9 @@ static void msel_arm(void)
         say("practice mode: the MODE SELECT row's word 0x%08" PMA " is not mapped - no row (the modes show)", msel.at);
         msel.at = 0;
     }
+    if (psv.row)                                /* round 7 */
+        say("practice mode: PRACTICE BALL SAVE row found - its seconds go on top of the game's BALL SAVE TIME (%s)",
+            psv.adj ? "adjustment found" : "not found: the row's seconds alone");
     if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
@@ -39576,8 +39628,47 @@ static unsigned prc_ball_starts(void)
     return ev >= 0 ? event_count(ev) : 0u;
 }
 
+/* PAD-2004 round 7 (DoomWalrus666: "an option to adjust the ball save time for practice mode ... a service menu row
+ * called Practice Ball Save ... how many seconds to add"): PRACTICE BALL SAVE (modeselect.cfg `save_row`, the row's
+ * stored index, mode_select.SAVE_SECONDS) - as each practice ball leaves the shooter lane, a ball save of the game's own
+ * BALL SAVE TIME (`save_adj`, the adjustment's id) plus the row's seconds. The framework keeps the longer of its save and
+ * the game's, so the seconds count on top of the game's own. Once a ball: a ball served back is not given another. */
+
+static unsigned prc_save_secs(unsigned idx)
+{
+    static const unsigned s[] = { 0, 5, 10, 15, 20, 30, 45, 60 };
+    return idx < sizeof s / sizeof s[0] ? s[idx] : 0;
+}
+
+static unsigned prc_save_total(unsigned own, unsigned add)
+{
+    if (!add) return 0;
+    if (own > 120) own = 120;
+    return own + add > 120 ? 120 : own + add;
+}
+
+static void prc_save_tick(void)
+{
+    unsigned add, own = 0, total;
+    if (!psv.row || prc.menu) return;
+    if (msel_lane() > 0) { psv.lane_was = 1; return; }
+    if (!psv.lane_was || psv.given || !pm_in_game()) return;
+    psv.lane_was = 0;
+    psv.given = 1;
+    add = prc_save_secs(*(volatile const unsigned *)(unsigned long)psv.row);
+    if (!add) return;
+    if (psv.adj && fn("adjustment"))
+        own = adj_game ? adj_chain(psv.adj) : ((unsigned (*)(unsigned))(unsigned long)fn("adjustment"))(psv.adj);
+    total = prc_save_total(own, add);
+    say("practice mode: PRACTICE BALL SAVE - the ball left the lane: a %u s ball save (the game's %u s and %u more)",
+        total, own, add);
+    if (!pm_ball_save(total)) say("practice mode: the game did not take the practice ball save");
+}
+
 static void prc_start_ball(void)
 {
+    psv.given = 0;                            /* round 7: this ball's PRACTICE BALL SAVE is still to come */
+    psv.lane_was = 0;
     startm_queue(msel_mode[prc.mode].route, msel_mode[prc.mode].n, MSEL_AFTER_MS);
     prc.state = PRC_QUEUED;
     prc.at = pm_ms();
@@ -39665,6 +39756,7 @@ static void prc_tick(void)
     if (!prc.on) return;
     if (!pm_player()) { prc_off("the game ended"); return; }
     if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
+    prc_save_tick();                           /* round 7: PRACTICE BALL SAVE at the ball's launch */
     if (prc_reset_seen() && !pm_in_game()) {   /* PAD-2021: no game_over and the player byte kept: the reset's end */
         prc_off("the game was reset with Start + left flipper");
         return;
@@ -39936,6 +40028,79 @@ static unsigned prc_to_start(unsigned ball, int by_player, unsigned r0, unsigned
     return coop_change_game(r0, r1, r2, r3);
 }
 
+/* PAD-2004 round 7 (DoomWalrus666: "Replay and New Mode should both be treated like a brand new game. No progress should
+ * be saved and all scoring should be reset ... It should say Ball 1 each time"): REPLAY and NEW MODE end the game with
+ * its own reset (as START MENU does: no match, no high scores, no game over), and a process of ours then begins a new
+ * one as the player's Start did - the game start with the words of the last one (sg_a), the mode the pick (own_pending,
+ * so its ball 1 starts it and the game stays off Insider Connected), then the players added back to as many as played.
+ * Score 0, ball 1, nothing of the last game's carried. A card with no reset, no game start or no Start seen yet plays
+ * the next round on in the same game, as before. */
+static struct { int k; unsigned players; } prf;
+
+/* the own challenge entry of practice mode i, else -1 */
+static int prc_own_of(int i)
+{
+    int k;
+    for (k = 0; k < N_OWN_CHALLENGE; k++)
+        if (own_challenge[k].stock == i + 1) return k;
+    return -1;
+}
+
+/* the Start button's add of a player: co-op's hooked call, else the call at `site coop_lobby_add` */
+static unsigned (*prc_add_fn(void))(unsigned, unsigned, unsigned, unsigned)
+{
+    pm_addr a = site("coop_lobby_add") ? fn("coop_lobby_add") : 0;
+    unsigned w;
+    if (lb_add_game) return lb_add_game;
+    if (!a || !maps_has(a, 4, MAP_R)) return 0;
+    w = *(const unsigned *)(unsigned long)a;
+    if ((w & 0xFF000000u) != 0xEB000000u) return 0;
+    return (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)bl_target((unsigned)a, w);
+}
+
+static void prc_fresh_proc(void)
+{
+    void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
+    unsigned (*add)(unsigned, unsigned, unsigned, unsigned) = prc_add_fn();
+    unsigned long t0;
+    unsigned tries;
+    say("practice mode: the game's reset runs (a new game follows)");
+    ((void (*)(void))(unsigned long)prc_reset_fn)();
+    say("practice mode: the game's reset returned - player %u", pm_player());
+    for (t0 = pm_ms(); (pm_in_game() || pm_player()) && pm_ms() - t0 < 3000ul; ) sleep1(1);
+    for (t0 = pm_ms(); pm_ms() - t0 < 500ul; ) sleep1(1);           /* attract settles, as before a player's Start */
+    frame_pick = 0;                                                /* not a stale menu pick (challenge_frame_stale) */
+    own_pending = prf.k;
+    say("practice mode: a new game begins on %s for %u player(s) - ball 1, score 0", own_challenge[prf.k].name,
+        prf.players);
+    lb_start_game(sg_a[0], sg_a[1], sg_a[2], sg_a[3], sg_a[4]);
+    for (tries = 0; add && prc_players() < prf.players && tries < 4u; tries++) add(sg_a[0], sg_a[1], sg_a[2], sg_a[3]);
+    say("practice mode: the new game has %u player(s)%s", prc_players(), add || prf.players < 2u ? ""
+        : " (this build has no add of a player)");
+}
+
+/* REPLAY / NEW MODE as a new game: 1 when the reset's process started (the ball's end waits for the reset) */
+static int prc_fresh(int mode, unsigned players)
+{
+    proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
+    unsigned id = (unsigned)pm_port_value("show_proc", 0) & 0xffffu;
+    int k = prc_own_of(mode);
+    if (k < 0 || !sg_have || !lb_start_game || !prc_reset_fn || !id || !mk) {
+        say("practice mode: %s plays on in this game (%s)", msel_mode[mode].name, k < 0 ? "not a start menu entry"
+            : !sg_have || !lb_start_game ? "no game start seen" : !prc_reset_fn ? "no reset for the game"
+            : "no process for it");
+        return 0;
+    }
+    prf.k = k;
+    prf.players = players;
+    prc_off("REPLAY / NEW MODE: a new game");
+    if (!mk(id + 51u, prc_fresh_proc, 0)) {
+        say("practice mode: the new game's process could not start - the game ends as its own");
+        return 0;
+    }
+    return 1;
+}
+
 /* the game's player change after the last player's bonus: the menu, then the next round from player 1 or the end */
 static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
@@ -39950,6 +40115,19 @@ static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     prc.menu = 0;
     prc_screen(0);
     if (how == 2) return prc_to_start(ball, prc_reset_seen(), r0, r1, r2, r3);
+    if (prc_fresh(mode, players)) {          /* round 7: a new game - the ball's end waits for the reset */
+        void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
+        unsigned long t0;
+        for (t0 = pm_ms(); pm_ms() - t0 < PRC_RESET_WAIT_MS; ) sleep1(1);
+        say("practice mode: the game's reset left the ball's end running after %lu ms - the game ends as its own",
+            pm_ms() - t0);
+        chg_balls_set(ball);
+        return coop_change_game(r0, r1, r2, r3);
+    }
+    if (!prc.on) {                           /* the new game could not begin: this one ends */
+        chg_balls_set(ball);
+        return coop_change_game(r0, r1, r2, r3);
+    }
     prc.mode = mode;
     prc.round++;
     prc.owed = 1;
@@ -40021,6 +40199,8 @@ static void prc_arm(void)
     prc.end_ok = fn("challenge_end_ball") != 0;
     prc.menu_ok = chg_balls_hooked() && fn("proc_sleep") && coop_ball_msg >= 0 && msel.left && msel.right;
     prc_bonus_id = pm_event("bonus_end");
+    if (prc.menu_ok && !sg_hook()) say("practice mode: the game start could not be wrapped - REPLAY and NEW MODE play on "
+                                       "in the same game");
     if (prc.menu_ok && !coop_change_game && fn("coop_player_change"))   /* round 6: co-op's wrap, or ours */
         coop_change_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))hook_wrap(fn("coop_player_change"),
                                                                                         (void *)coop_change_wrap);

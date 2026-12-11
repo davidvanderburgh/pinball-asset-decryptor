@@ -349,7 +349,7 @@ def test_round_5_mode_names_follow_the_projects_text():
     assert MSel.follow_text("Battle vs Ebirah", {}) == "Battle vs Ebirah"
     assert MSel.follow_text("Battle vs Ebirah", {"g": [("EBIRAH", "EBIRAH")]}) == "Battle vs Ebirah"
     eng = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "plugins", "stern", "engine.py"), encoding="utf-8").read()
-    assert "text_edits=text_edits)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
+    assert "text_edits=text_edits, save_menu=psave_menu)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
 
 
 def test_round_4_the_row_is_off_and_on_stored_0_and_1():
@@ -464,3 +464,107 @@ def test_a_failed_runtime_install_names_everything_the_card_is_left_without():
     assert E._p2_lost_words({"music_modes": ["a in attract"]}, "Attract flipper sounds") == \
         "sounds for the flipper buttons in attract"
     assert E._p2_lost_words({"names": ["m"]}, "Modes") == "modes"
+
+
+def test_round7_replay_and_new_mode_begin_a_new_game():
+    """Round 7 (DoomWalrus666 on v1.781.1: "Replay and New Mode should both be treated like a brand new game. No
+    progress should be saved and all scoring should be reset ... It should say Ball 1 each time"): the menu's REPLAY /
+    NEW MODE run the game's reset, then the game start with the words of the player's Start, the pick set first."""
+    src = _rt()
+    wrap = _lift(src, "static unsigned coop_start_game_wrap(")
+    assert "sg_a[4] = s0; sg_have = 1;" in wrap
+    hook = _lift(src, "static int sg_hook(void)")
+    assert "if (lb_start_game) return 1;" in hook and "hook_wrap(" in hook
+    assert "if (!sg_hook()) {" in _lift(src, "static void coop_lobby_arm(")   # one wrap, shared with co-op's lobby
+    assert "sg_hook()" in _lift(src, "static void prc_arm(")
+    proc = _lift(src, "static void prc_fresh_proc(")
+    assert proc.index("prc_reset_fn") < proc.index("frame_pick = 0;") < proc.index("own_pending = prf.k;") \
+        < proc.index("lb_start_game(sg_a[0]") < proc.index("prc_players() < prf.players")
+    fresh = _lift(src, "static int prc_fresh(")
+    assert "!sg_have || !lb_start_game || !prc_reset_fn" in fresh and "prc_off(" in fresh
+    change = _lift(src, "static unsigned prc_change(")
+    assert change.index("if (how == 2) return prc_to_start(") < change.index("if (prc_fresh(mode, players))") \
+        < change.index("prc.round++;")
+    assert "own_challenge[k].stock == i + 1" in _lift(src, "static int prc_own_of(")
+
+
+def test_round7_no_city_select_at_the_scoop_in_practice():
+    """Round 7 ("City Select should never be available in any mode at any time during Practice. The scoop should only
+    offer power-ups and allies"): the battle rule's shot handler does not hear the scoop in a practice game, unless
+    a battle runs."""
+    src = _rt()
+    assert "prc_scoop_shot(r);" in _lift(src, "static void on_battle_shots(")
+    shot = _lift(src, "static void prc_scoop_shot(")
+    assert "prc_scoop_strip(prc_on(), pm_stock_mode_running(PM_STOCK_BATTLE)" in shot
+
+
+@needs_cc
+def test_round7_the_scoop_strip_decides(tmp_path):
+    strip = _lift(_rt(), "static int prc_scoop_strip(")
+    code = "#include <stdio.h>\n" + strip + r"""
+int main(void)
+{
+    printf("%d %d %d %d %d %d\n", prc_scoop_strip(1, 0, 0, 0x20, 0, 0x20), prc_scoop_strip(0, 0, 0, 0x20, 0, 0x20),
+           prc_scoop_strip(1, 1, 0, 0x20, 0, 0x20), prc_scoop_strip(1, -1, 0, 0x20, 0, 0x20),
+           prc_scoop_strip(1, 0, 0, 0x20, 0x300000, 0), prc_scoop_strip(1, 0, 0, 0, 0, 0x20));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "1 0 0 1 0 0"
+
+
+def test_round7_practice_ball_save_row(project):
+    """Round 7 (DoomWalrus666: "a service menu row called Practice Ball Save. There should be a variety of options for
+    how many seconds to add, as well as the ability to set the starting value in PAD on the service menu tab")."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import menu_settings as MS
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    from pinball_decryptor.webui.tabs import svcmenu as SV
+    assert MSel.SAVE_SECONDS == (0, 5, 10, 15, 20, 30, 45, 60) and MSel.SAVE_NAMES[0] == "Off"
+    assert len(MSel.SAVE_HELP) <= 63 and MSel.SAVE_DEFAULT == 1                 # Off by default
+    assert MS.SETTINGS[MS.PRACTICE_SAVE][1:] == ("PRACTICE BALL SAVE", "Practice Ball Save", 16)
+    assert "Off by default" in MSel.SAVE_WHERE
+    assert SM.PSAVE_KEY == MSel.SAVE_KEY and SM.PSAVE_KEY in SM.TICK_KEYS and SM.PSAVE_KEY in SM.ENGINE_ORDER
+    path, _side = project
+    SM.save(path, {"on": [MSel.SAVE_KEY]})                                       # alone: not on the card
+    assert not [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
+    SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY], "values": {MSel.SAVE_KEY: 4}})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
+    assert got and got[0][1] == 8 and got[0][3]["from_zero"] and got[0][3]["default"] == 4   # the owner's start: 15 s
+    labels, start = SV._values_of(MSel.SAVE_KEY, SV._switched_off(MSel.SAVE_KEY, path))
+    assert labels == list(MSel.SAVE_NAMES) and start == 1
+    text = MSel.cfg_text(0x1000, save_row=0x2000, save_adj=17)
+    assert "save_row 0x00002000\nsave_adj 17\n" in text
+    assert "save_row" not in MSel.cfg_text(0x1000)
+
+
+def test_round7_the_runtime_adds_the_seconds_at_launch():
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    src = _rt()
+    secs = _lift(src, "static unsigned prc_save_secs(")
+    table = tuple(int(x) for x in re.search(r"s\[\] = \{([^}]*)\}", secs).group(1).split(","))
+    assert table == MSel.SAVE_SECONDS                                            # the row's index means the same
+    tick = _lift(src, "static void prc_save_tick(")
+    assert "psv.given = 1;" in tick and "pm_ball_save(total)" in tick and "adj_chain(psv.adj)" in tick
+    assert "psv.given = 0;" in _lift(src, "static void prc_start_ball(")       # once a practice ball
+    assert "prc_save_tick();" in _lift(src, "static void prc_tick(")
+    assert 'str_starts(p, "save_row ")' in src and 'str_starts(p, "save_adj ")' in src
+
+
+@needs_cc
+def test_round7_the_save_total(tmp_path):
+    code = "#include <stdio.h>\n" + _lift(_rt(), "static unsigned prc_save_total(") + r"""
+int main(void)
+{
+    printf("%u %u %u %u\n", prc_save_total(8, 15), prc_save_total(8, 0), prc_save_total(100, 60),
+           prc_save_total(0, 5));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "23 0 120 5"

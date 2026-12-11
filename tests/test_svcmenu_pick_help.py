@@ -41,6 +41,6 @@ def test_the_tab_numbers_them_as_the_engine_does():
             "alt_menus": ["alt_avail", "alt_style", "alt_pick"], "hand_menu": ["handicap"], "image_menu": ["image_set"],
             "saved_menu": ["saved_progress"], "video_menu": ["video_modes"], "cvd_menu": ["colour_blind"],
             "spk_menu": ["spoken_scores"], "flip_menu": ["boot_flip"], "show_menu": ["boot_show"],
-            "timer_menu": ["boot_timer"], "online_menu": ["online_coop"], "hist_menu": ["game_history"], "msel_menu": ["mode_select"],
+            "timer_menu": ["boot_timer"], "online_menu": ["online_coop"], "hist_menu": ["game_history"], "msel_menu": ["mode_select"], "psave_menu": ["practice_save"],
             "extra_menus": ["coop_awards", "coop_pick_time", "prolonged_comp"], "standin_menus": []}
     assert [k for n in names for k in keys[n]] == list(SM.ENGINE_ORDER)

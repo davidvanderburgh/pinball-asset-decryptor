@@ -10595,6 +10595,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
+        # PAD-2004 round 7: PRACTICE BALL SAVE, beside PRACTICE MODE only
+        psave_menu = (_PracticeSaveMenu(log) if msel_menu is not None and _SvM_f.PSAVE_KEY in _SvM_f.on_keys(assets_dir)
+                      else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
@@ -10605,7 +10608,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           *gain_menus,
                                                                           hand_menu, cvd_menu, spk_menu, saved_menu,
                                                                           video_menu, flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, msel_menu)
+                                                                          timer_menu, hist_menu, msel_menu, psave_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -10624,7 +10627,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -10688,7 +10691,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
-                msel_cfg = _mode_select_cfg(msel_menu, grow_work)
+                msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu)
             if saved_menu is not None and saved_menu.ok:
                 # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
                 saved_setting = saved_menu.setting.live
@@ -11175,7 +11178,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
                     msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on),
                                                 game_elf=bytes(reader.read_file_bytes(fw_node)),
-                                                text_edits=text_edits)
+                                                text_edits=text_edits, save_menu=psave_menu)
                 mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
@@ -13798,6 +13801,34 @@ class _ModeSelectMenu(_MusicModeMenu):
                  "practice mode." % self.why, "warning")
 
 
+class _PracticeSaveMenu(_MusicModeMenu):
+    """PAD-2004 round 7: PRACTICE BALL SAVE in the game's own service menu (:mod:`.mode_select`), ticked on the Service
+    menu tab beside PRACTICE MODE: seconds added to the game's own ball save at each practice ball. Off by default."""
+
+    KEY = "practice_save"
+
+    def __init__(self, log):
+        from . import mode_select as _MSel
+        super().__init__(_MSel.SAVE_VALUES, _MSel.SAVE_NAMES, log)
+
+    def wanted(self):
+        from . import mode_select as _MSel
+        return self.KEY, self.count, self.names, {"default": _MSel.SAVE_DEFAULT, "help_text": _MSel.SAVE_HELP,
+                                                  "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Practice mode: PRACTICE BALL SAVE is in the operator menu (%s), Off by default. It adds 5 to 60 "
+                 "seconds to the ball save of each practice ball." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice balls "
+                 "get the game's own ball save only." % self.why, "warning")
+
+
 class _GameHistoryMenu(_MusicModeMenu):
     """PAD-1790: GAME HISTORY Off / On / Clear in the game's own service menu (:mod:`.game_history`), ticked on the
     Service menu tab. Off, the machine records no more games; Clear deletes the ones it has and stops. On to start
@@ -14062,11 +14093,12 @@ def _shared_settings_cfg(menu_job, work, log):
     return path
 
 
-def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None):
+def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None, save_menu=None):
     """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
     and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op) and
     the buttons of the BALL line's pick (read from *game_elf*, the game program). The modes' names follow the
-    project's *text_edits* (:func:`.mode_select.follow_text`)."""
+    project's *text_edits* (:func:`.mode_select.follow_text`). Round 7: PRACTICE BALL SAVE's row (*save_menu*, when
+    it went on) and the game's BALL SAVE TIME it adds to."""
     from . import mode_select as _MSel
     from . import game_mode_start as _GMS
     modes = []
@@ -14124,7 +14156,9 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
             menu.log("Practice mode: PAD could not find this game's own reset, so START MENU on the practice menu ends "
                      "the game the usual way.", "warning")
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx))
+        save_row = save_menu.setting.live if save_menu is not None and save_menu.ok else None
+        save_adj = _MSel.save_adj_of(game_elf) if save_row and game_elf else None
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx, save_row, save_adj))
     return path
 
 

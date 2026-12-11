@@ -84,6 +84,7 @@ SETTINGS = (
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
+    ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "
@@ -228,7 +229,7 @@ class ServiceMenuTab(TabService):
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
             if (key == "coop_play" and not spike3
-                    or (key in SM.ALT_SUB_KEYS or key == SM.MSEL_KEY) and spike3):
+                    or (key in SM.ALT_SUB_KEYS or key in (SM.MSEL_KEY, SM.PSAVE_KEY)) and spike3):
                 continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
@@ -245,6 +246,10 @@ class ServiceMenuTab(TabService):
                 else:
                     note = OFF_NOTES[key]
                 row.update(can=True, on=on, note=note)
+            elif key == SM.PSAVE_KEY:                   # PAD-2004 round 7: goes on with Practice Mode only
+                on = key in ticked
+                row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
+                    "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
@@ -992,6 +997,8 @@ def _switched_off(key, project):
     try:
         if key in ("coop_awards", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
             return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
+        if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. 60
+            return E._PracticeSaveMenu(lambda *a, **k: None).wanted()
         if key == "coop_pick_time":
             from ...plugins.stern import coop_play as CP
             return E._ExtraRowMenu(key, CP.PICK_ROW_VALUES, "", CP.pick_row_default(project), {"from_zero": True},

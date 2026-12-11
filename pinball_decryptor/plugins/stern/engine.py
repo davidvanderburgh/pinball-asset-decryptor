@@ -2718,7 +2718,7 @@ def _requests_cache_path(fp):
 
 
 def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
-                          log):
+                          log, sid_map=None):
     """Write ``sound_requests.tsv`` at the assets root: every sound REQUEST the
     game code can ask for, the ``idx`` records its sound ids resolve to, the
     records it plays as later parts, and its Sound Test name
@@ -2729,7 +2729,11 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
     is still booted (the Sound Test names' chain); cached per card next to the
     params, so a re-extract is instant. Best-effort: no request table, no
     resolver or any failure writes nothing and the extract carries on.
-    ``PINBALL_SOUND_REQUESTS=0`` turns it off."""
+    ``PINBALL_SOUND_REQUESTS=0`` turns it off.
+
+    *sid_map* {bank sid: game sid}: on a card an earlier Write put sounds in
+    banks, the request lists name the banks' sids; each is read as the game
+    sid it stands in for, so those sounds keep their requests (PR #85 review)."""
     if os.environ.get("PINBALL_SOUND_REQUESTS") == "0":
         return 0
     import json
@@ -2744,6 +2748,12 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
         if not count:
             return 0
         cache = _requests_cache_path(_fingerprint(game_real_path, image_path))
+        menu_lists = lists      # (the menu's lists name the banks' sids too)
+        if sid_map:
+            lists = [[sid_map.get(s, s) for s in sids] for sids in lists]
+            import zlib
+            cache = cache[:-len(".json")] + ".banks%08x.json" % zlib.crc32(
+                repr(sorted(sid_map.items())).encode())
         idx_of = None
         also = {}
         if os.path.exists(cache):
@@ -2770,7 +2780,7 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
                 except Exception:
                     pass
         _cs.write_requests(os.path.join(output_dir, _cs.REQUESTS_TSV), lists,
-                           idx_of, _cs.menu_names(fw, lists),
+                           idx_of, _cs.menu_names(fw, menu_lists),
                            also=also if idx_of else None)
         if log:
             log("Mapped %d of the game's %d sound requests to their sounds (%s)."
@@ -3112,7 +3122,8 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         _write_sound_test_names(gr_path, output_dir, log)
         # Which sounds each request plays, for the Video tab's "sounds this
         # clip's code plays" (clip_sounds); the resolver needs this emu.
-        _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log)
+        _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
+                              sid_map=_bank_sids)
         if name_emu is not emu:
             name_emu.close()
         name_emu = None

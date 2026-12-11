@@ -140,33 +140,20 @@ static int is_end(int sw)
     return 0;
 }
 
-/* the first <slug>.vmcfg in $PADVM_DIR (one video mode a game today); `pack` 0: a program that only holds the ball */
-static void load_cfg(int pack)
+/* C.slug's .vmcfg (and its pack when `pack`): every field of the last one read cleared first. 0, or -1 when it is not
+ * there or not whole (C.ok then 0) */
+static int read_cfg(int pack)
 {
-    const char *d = getenv("PADVM_DIR");
-    if (!d || !*d) return;
-    snprintf(C.dir, sizeof C.dir, "%s", d);
-    char lp[700];
-    snprintf(lp, sizeof lp, "%s/padvm.log", C.dir);
-    logf_ = fopen(lp, "a");
-    DIR *dd = opendir(C.dir);
-    if (!dd) { say("no folder %s: no video mode", C.dir); return; }
-    struct dirent *e;
-    while ((e = readdir(dd))) {
-        size_t l = strlen(e->d_name);
-        if (l > 6 && l - 6 < sizeof C.slug && !strcmp(e->d_name + l - 6, ".vmcfg")) {
-            memcpy(C.slug, e->d_name, l - 6);
-            C.slug[l - 6] = 0;
-            break;
-        }
-    }
-    closedir(dd);
-    if (!C.slug[0]) { say("no .vmcfg in %s: no video mode", C.dir); return; }
     char p[700], line[400];
+    free(C.pack);
+    C.pack = NULL; C.pack_len = 0; C.ok = 0;
+    C.title[0] = 0; C.nhide = C.nends = C.nblock = C.npics = 0; C.fast = 0;
+    memset(C.scr, 0, sizeof C.scr); memset(C.scr_of, 0, sizeof C.scr_of);
+    memset(C.scoreat, 0, sizeof C.scoreat); C.scoreat_bps = 0; C.scoreat_size = 0; C.scoreat_hash = 0;
+    C.seed = 1; C.sw_left = C.sw_right = C.sw_action = C.hold = -1; C.start_ms = 1000; C.pay_scale = 1; C.pay_floor = 0;
     path_of(p, sizeof p, "vmcfg");
     FILE *f = fopen(p, "r");
-    if (!f) return;
-    C.seed = 1; C.sw_left = C.sw_right = C.sw_action = C.hold = -1; C.start_ms = 1000; C.pay_scale = 1;
+    if (!f) { say("%s: no %s", C.slug, p); return -1; }
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         int v[8];
@@ -205,13 +192,84 @@ static void load_cfg(int pack)
     fclose(f);
     if (pack) {
         path_of(p, sizeof p, "vmpack");
-        if (read_file(p, &C.pack, &C.pack_len)) { say("%s: no pack (%s)", C.slug, p); return; }
+        if (read_file(p, &C.pack, &C.pack_len)) { C.pack = NULL; C.pack_len = 0; say("%s: no pack (%s)", C.slug, p); return -1; }
     }
-    if (C.sw_left < 0 || C.sw_right < 0 || C.sw_action < 0) { say("%s: no buttons in its .vmcfg", C.slug); return; }
+    if (C.sw_left < 0 || C.sw_right < 0 || C.sw_action < 0) { say("%s: no buttons in its .vmcfg", C.slug); return -1; }
     C.ok = 1;
-    say("%s: %s ready (%u bytes of pack, %d picture sheets); buttons %d %d %d, ball held on switch %d, starts on both "
-        "flippers held %d ms", C.slug, C.title, C.pack_len, C.npics, C.sw_left, C.sw_right, C.sw_action, C.hold,
-        C.start_ms);
+    return 0;
+}
+
+/* a .vmcfg a rule mode starts (PAD-2037: `by mode`): never one a game starts on its own */
+static int by_mode(const char *dir, const char *name)
+{
+    char p[900], line[200];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "r");
+    if (!f) return 0;
+    int r = 0;
+    while (!r && fgets(line, sizeof line, f)) r = !strncmp(line, "by mode", 7);
+    fclose(f);
+    return r;
+}
+
+static char C_default[100];             /* the video mode loaded at the start: the one a play goes back to */
+
+/* the video mode in $PADVM_DIR a game starts on its own: its .vmcfg not `by mode` (the first by name), else the first
+ * of those its rule modes start (PAD-2037: several a game, each loaded by name as its mode starts it). `pack` 0: a
+ * program that only holds the ball */
+static void load_cfg(int pack)
+{
+    const char *d = getenv("PADVM_DIR");
+    if (!d || !*d) return;
+    snprintf(C.dir, sizeof C.dir, "%s", d);
+    char lp[700];
+    snprintf(lp, sizeof lp, "%s/padvm.log", C.dir);
+    logf_ = fopen(lp, "a");
+    DIR *dd = opendir(C.dir);
+    if (!dd) { say("no folder %s: no video mode", C.dir); return; }
+    struct dirent *e;
+    char own[100] = "", ruled[100] = "";
+    int n_ruled = 0;
+    while ((e = readdir(dd))) {
+        size_t l = strlen(e->d_name);
+        if (l > 6 && l - 6 < sizeof C.slug && !strcmp(e->d_name + l - 6, ".vmcfg")) {
+            char s[100];
+            memcpy(s, e->d_name, l - 6);
+            s[l - 6] = 0;
+            int bm = by_mode(C.dir, e->d_name);
+            char *pick = bm ? ruled : own;
+            n_ruled += bm;
+            if (!pick[0] || strcmp(s, pick) < 0) snprintf(pick, 100, "%s", s);
+        }
+    }
+    closedir(dd);
+    snprintf(C.slug, sizeof C.slug, "%s", own[0] ? own : ruled);
+    if (!C.slug[0]) { say("no .vmcfg in %s: no video mode", C.dir); return; }
+    snprintf(C_default, sizeof C_default, "%s", C.slug);
+    if (read_cfg(pack)) return;
+    if (own[0])
+        say("%s: %s ready (%u bytes of pack, %d picture sheets); buttons %d %d %d, ball held on switch %d, starts on "
+            "both flippers held %d ms", C.slug, C.title, C.pack_len, C.npics, C.sw_left, C.sw_right, C.sw_action,
+            C.hold, C.start_ms);
+    if (n_ruled)
+        say("%d video mode%s started by the custom modes; buttons %d %d %d", n_ruled, n_ruled == 1 ? "" : "s",
+            C.sw_left, C.sw_right, C.sw_action);
+    if (!own[0]) C.start_ms = 0;                         /* none of its own: only a rule mode starts one */
+}
+
+/* PAD-2037: the video mode `slug` in place of the one loaded (0), or the loaded one kept as it was (-1) */
+static int load_slug(const char *slug, int pack)
+{
+    if (!slug || !*slug || (!strcmp(slug, C.slug) && C.ok && (!pack || C.pack))) return 0;
+    if (strchr(slug, '/') || strlen(slug) >= sizeof C.slug) return -1;
+    char was[100];
+    snprintf(was, sizeof was, "%s", C.slug);
+    snprintf(C.slug, sizeof C.slug, "%s", slug);
+    if (!read_cfg(pack)) return 0;
+    say("%s: not loaded: back to %s", slug, was);
+    snprintf(C.slug, sizeof C.slug, "%s", was);
+    read_cfg(pack);
+    return -1;
 }
 
 /* <slug>.start naming a token not started on yet (checked at most twice a second) */

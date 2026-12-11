@@ -241,7 +241,10 @@ def blocks_path(label, fn):
 
 
 def mode_kind(label, fn):
-    return "blocks" if os.path.isfile(blocks_path(label, fn)) else "form"
+    """blocks (PAD-2035), video (PAD-2037: it plays one of the title's video modes) or form"""
+    if os.path.isfile(blocks_path(label, fn)):
+        return "blocks"
+    return "video" if SM.read_cfg(os.path.join(title_dir(label), SM._safe(fn))).get("video_mode") else "form"
 
 
 def read_blocks(label, fn):
@@ -336,11 +339,25 @@ def delete_mode(label, fn):
         os.unlink(blocks_path(label, fn))
 
 
-def check(label):
+def refresh_video(label):
+    """PAD-2037: every video mode of the title built where it changed -> the problems that stop one, or []."""
+    from . import video_modes as PV
+    if not PV.video_slugs(label):
+        return []
     try:
-        return mk().check(title_dir(label), load_port(label))
+        PV.refresh(label)
+    except PV.VideoModeError as e:
+        return [str(e)]
+    return []
+
+
+def check(label):
+    built = refresh_video(label)                     # PAD-2037: as the runtime will read the folder
+    try:
+        modes, problems = mk().check(title_dir(label), load_port(label))
     except mk().Refused as e:
-        return [], [str(e)]
+        return [], built + [str(e)]
+    return modes, built + problems
 
 
 def key_kind(key):
@@ -409,17 +426,21 @@ def install_note(label):
     t = (load_port(label) or {}).get("title") or "the game"
     if is_fast(label):
         return ("Put it on the machine's update stick beside the stock update it follows, the way %s's own updates "
-                "go on. The game starts with the modes from then on. A video mode made for this game can go on "
-                "too: both play." % t)
+                "go on. The game starts with the modes from then on. Video modes started by these modes are in "
+                "this update too." % t)
     return ("Copy it to the top folder of a USB stick and power the machine up with the stick in: its updater "
-            "installs it. The modes play only in the game program of the stock update you picked. A video mode made "
-            "for this game can go on too: both play.")
+            "installs it. The modes play only in the game program of the stock update you picked. Video modes "
+            "started by these modes are in this update too.")
 
 
 def stage(label, out_dir):
-    """padmodes.cfg (and nothing else) in *out_dir*, from the title's checked modes -> its path."""
+    """padmodes.cfg in *out_dir*, from the title's checked modes, with the media and video modes they name -> its
+    path."""
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
+    problems = refresh_video(label)                  # PAD-2037: built as they are now
+    if problems:
+        raise mk().Refused("\n".join(problems))
     p, _modes = mk().build_cfg(title_dir(label), load_port(label), out_dir)
     return p
 

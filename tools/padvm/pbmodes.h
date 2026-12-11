@@ -57,6 +57,9 @@ typedef struct {
     int hold_coil, hold_ms, hold_power, hold_on, hold_sw[PM_SW], nhold_sw;  /* hold_on: 0 shots, 1 start, 2 switches */
     int panel;                                                    /* 0 middle, 1 bottom, 2 top, 3 none */
     uint32_t col[4];                                              /* title, value, timer, box: RRGGBBAA, 0 default */
+    char vmode[100];                                              /* PAD-2037: the video mode it plays, "" none */
+    int vkick_sw[4], vkick_coil[4], nvkick;                       /* a hole's switch -> the coil that kicks it out */
+    int vhold;                                                    /* the switch its play held the ball on, -1 none */
     /* the state, per player up (1-4 -> 0-3) */
     int count[4], done_ball[4], done_game[4], score_seen[4], combo_pos[4];
     double combo_at[4];
@@ -132,6 +135,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v);
 static void pb_loaded(pm_mode_t *m);
 
 static volatile uint16_t pm_q[512];
+static int pm_firing_sw = -1;          /* the switch a start rule fired on, as it fires (-1 none) */
 static volatile unsigned pm_qh, pm_qt;
 
 /* a switch went made (on 1) or open: from the board's own read, any thread */
@@ -248,6 +252,7 @@ static void pm_init(void)
             m->lamp_mode = 4; m->video_loop = 1; m->hold_coil = -1; m->hold_power = 8;
             for (int i = 0; i < 4; i++) { m->snd[i] = -1; m->pic_at[i] = m->vid_at[i] = i < 2 ? 0 : 100; }
             for (int i = 0; i < 3; i++) m->coil[i] = -1;
+            m->vhold = -1;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
         else if (!strcmp(k, "inside")) m->inside = atoi(v);
@@ -312,6 +317,11 @@ static void pm_init(void)
         else if (!strcmp(k, "coil_shot")) m->coil[1] = atoi(v);
         else if (!strcmp(k, "coil_complete")) m->coil[2] = atoi(v);
         else if (!strcmp(k, "panel")) m->panel = atoi(v);
+        else if (!strcmp(k, "vmode")) snprintf(m->vmode, sizeof m->vmode, "%s", v);
+        else if (!strcmp(k, "vkick") && m->nvkick < 4) {
+            int a = -1, b = -1;
+            if (sscanf(v, "%d %d", &a, &b) == 2) { m->vkick_sw[m->nvkick] = a; m->vkick_coil[m->nvkick++] = b; }
+        }
         else if (!strcmp(k, "color_title")) m->col[0] = pm_hex(v);
         else if (!strcmp(k, "color_value")) m->col[1] = pm_hex(v);
         else if (!strcmp(k, "color_timer")) m->col[2] = pm_hex(v);
@@ -707,12 +717,43 @@ static void pm_start(int i, const char *why)
     if (PM.sh) PM.sh->runs[i]++;
     pm_panel(i);
     pb_started(i);
+    if (m->vmode[0]) {                                             /* PAD-2037: its video mode plays, the ball held */
+        int hs = pm_firing_sw >= 0 && S && S->lv[pm_firing_sw] ? pm_firing_sw : -1;
+        m->vhold = hs;
+        play_kick = -1;
+        for (int k = 0; k < m->nvkick; k++) if (m->vkick_sw[k] == hs) play_kick = m->vkick_coil[k];
+        if (playing) say("modes: %s: no video mode (one already plays)", m->title);
+        else if (rules_begin_as(why, m->vmode, hs, i)) say("modes: %s: its video mode %s did not start", m->title, m->vmode);
+    }
+}
+
+/* PAD-2037: the play over, the ball still in its hole: kicked out with the hole's own coil (the game's own kicks were
+ * held back through the play, and it may have stopped trying) */
+static void pm_vkick(pm_mode_t *m)
+{
+    int sw = m->vhold;
+    m->vhold = -1;
+    if (sw < 0 || !S || !S->lv[sw]) return;
+    for (int k = 0; k < m->nvkick; k++)
+        if (m->vkick_sw[k] == sw) {
+            say("modes: %s: the ball kicked out of switch %d", m->title, sw);
+            pm_coil(m->vkick_coil[k]);
+            return;
+        }
 }
 
 static void pm_end(int i, int result, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
     if (!m->on) return;
+    if (playing && play_mode == i) {                              /* PAD-2037: its video mode stops with it */
+        char w[96];
+        snprintf(w, sizeof w, "its custom mode ended: %s", why);
+        rules_finish(w, 1);
+        vm_done_mode = -1;                                        /* ended here: not again from pm_tick */
+        if (vm_done_pts > 0) { m->total += vm_done_pts; pm_pay(vm_done_pts); }   /* its total was up: it pays */
+        pm_vkick(m);
+    }
     for (int j = 0; j < PM.n; j++)                                /* the modes inside it end first */
         if (PM.m[j].on && PM.m[j].inside == i) pm_end(j, 3, "the mode it runs inside ended");
     m->on = 0;
@@ -853,7 +894,13 @@ static void pm_switch(int sw, int up)
     for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
         if (!could[i] || !pm_eligible(i)) continue;
-        if (pm_has(m->start, m->nstart, sw)) { snprintf(why, sizeof why, "switch %d", sw); pm_fire(i, up, why); continue; }
+        if (pm_has(m->start, m->nstart, sw)) {
+            snprintf(why, sizeof why, "switch %d", sw);
+            pm_firing_sw = sw;
+            pm_fire(i, up, why);
+            pm_firing_sw = -1;
+            continue;
+        }
         if (m->ncombo >= 2) {
             int p = m->combo_pos[up - 1];
             double now = now_s();
@@ -890,6 +937,20 @@ static void pm_tick(void)
     static int busy;
     if (!PM.on || role != 1 || busy) return;
     busy = 1;
+    if (vm_done_mode >= 0) {                                       /* PAD-2037: a mode's video mode is over */
+        int i = vm_done_mode, won = vm_done_result == 1;
+        long pts = vm_done_pts;
+        vm_done_mode = -1;
+        pm_mode_t *m = i < PM.n ? &PM.m[i] : NULL;
+        if (m && m->on) {
+            if (won) pts += m->complete_points;
+            m->total += pts;
+            pm_pay(pts);
+            if (won) { pm_snd(m, PM_SND_COMPLETE); pm_coil(m->coil[2]); }
+            pm_vkick(m);
+            pm_end(i, won ? 1 : 2, won ? "its video mode was won" : "its video mode was lost");
+        }
+    }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     if (g && !PM.last_in_game)                                     /* a new game: every count starts again */
         for (int i = 0; i < PM.n; i++) {

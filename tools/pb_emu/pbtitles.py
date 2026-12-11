@@ -36,6 +36,8 @@ TITLES = {
                     "exit": 0, "down": 1, "up": 2, "enter": 3},
         "trough_eject_driver": 0x11,        # TROUGH RELEASE
         "launch_drivers": [0x10],           # AUTO LAUNCH
+        # PAD-2037: a hole's kick driver -> its switch, opened when the driver pulses with a ball in it
+        "kickouts": {"22": [42]},           # SCOOP
         # bank reset driver -> the drop targets it stands back up
         "drop_resets": {"23": [45, 46, 47],     # LEFT BANK RESET
                         "24": [65],             # SINGLE DROP RESET

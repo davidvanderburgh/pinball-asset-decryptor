@@ -152,10 +152,15 @@ KEYS = collections.OrderedDict([
 #: it whose glue gives the play its buttons, the flippers and the ball hold (Unity: the runtime_dll folder). The plan's
 #: verdict table (docs/plans/video_mode_maker.md) says why the others do not.
 VIDEO_RUNTIMES = {"unity": ("scooby_doo", "beetlejuice", "evil_dead", "texas_chainsaw", "halloween_78", "ultraman"),
-                  "proc": ("proc",), "godot": ("godot",)}
+                  "proc": ("proc",), "godot": ("godot",),
+                  # PAD-2037: Pinball Brothers, its rules' modes (tools/padvm/pbmodes.h) start one in padvm_pbio.so
+                  "freewpc": ("freewpc",)}
 #: where the library is built (core/video_mode/engine/build.py host)
 LIBPADVM = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
                         "pinball_decryptor", "core", "video_mode", "engine", "prebuilt", "libpadvm.so")
+#: PAD-2037: a Pinball Brothers game's play is in its own runtime (the engine linked in)
+LIBPADVM_PB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "padvm",
+                           "padvm_pbio.so")
 #: PAD-1508: Spike 2's rules, and the engines whose runtime runs them so far
 SPIKE2_KEYS = ("shot_points", "points_ladder", "end_shots", "penalty", "start_max", "cooldown", "start_also",
                "start_needs", "sound_at", "sound_shot_every", "lamp_pattern")
@@ -300,9 +305,6 @@ def keys_not_here(port):
 
 def _pb_not_here(k, t):
     """Why a Pinball Brothers game's modes (tools/padvm/pbmodes.h) cannot do *k*."""
-    if k == "video_mode":
-        return ("video_mode is not on %s's custom modes: a video mode is made on its own and goes on the "
-                "same update" % t)
     if k in ("start_hold", "in_place_of"):
         return "%s is not on %s: a mode runs alongside the game's own modes" % (k, t)
     if k == "penalty":
@@ -562,7 +564,7 @@ def check_modes(mode_dir, port=None):
             if tp:
                 problems.append("%s: title %s" % (fn, tp))
         if m.get("video_mode"):                         # PAD-1675: what the runtime reads is there
-            problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"]))
+            problems.extend("%s: %s" % (fn, p) for p in video_problems(mode_dir, m["video_mode"], port))
         complete = _int(m.get("complete") or "0") or 0
         if complete > 0 and not m.get("shots"):
             problems.append("%s: complete = %s but no shots = (nothing can score it)" % (fn, m["complete"]))
@@ -626,7 +628,7 @@ def video_files(mode_dir, slug):
     return out
 
 
-def video_problems(mode_dir, slug):
+def video_problems(mode_dir, slug, port=None):
     """PAD-1675: why video mode *slug* cannot play from *mode_dir* (its files not built), or []."""
     if not os.path.isfile(os.path.join(mode_dir, slug + ".vmcfg")) or not os.path.isfile(os.path.join(mode_dir, slug + ".vmpack")):
         return ["video_mode %s is not built (the app builds it when it checks the modes; the Video modes tab makes "
@@ -634,8 +636,9 @@ def video_problems(mode_dir, slug):
     gone = [n for n in video_files(mode_dir, slug) if not os.path.isfile(os.path.join(mode_dir, n))]
     if gone:
         return ["video_mode %s: %s missing from the mode folder (build it again)" % (slug, ", ".join(gone[:4]))]
-    if not os.path.isfile(LIBPADVM):
-        return ["video_mode %s: the engine library is not built (%s)" % (slug, LIBPADVM)]
+    lib = LIBPADVM_PB if engine(port or {}) == "freewpc" else LIBPADVM
+    if not os.path.isfile(lib):
+        return ["video_mode %s: the engine library is not built (%s)" % (slug, lib)]
     return []
 
 

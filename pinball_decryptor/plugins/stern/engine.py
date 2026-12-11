@@ -20766,6 +20766,9 @@ def _encode_stereo(emu, sr, p, wav_path, np, pred=None, log=None,
 # --------------------------------------------------------------------------
 _FORCE_SERIAL_ENCODE = os.environ.get("PAD_STERN_SERIAL_ENCODE") == "1"
 
+#: Seconds the music-bank pool waits for a result before it checks Cancel again.
+_BANK_CANCEL_POLL_S = 1.0
+
 
 def _params_cache_current(params):
     """A cached params list written by today's derive: every row carries ``key0`` (the
@@ -28120,6 +28123,46 @@ def _encode_cat0_sounds(gr_path, img_path, params, audio_edits, np, log,
 _MUSIC_NAME_RE = re.compile(r"music_cat(\d+)_(\d+)", re.IGNORECASE)
 
 
+def _settle_bank_slots(emu, rows, edited):
+    """Pin the codec entry of every edited song's ``(scale, chan)`` before a
+    bank re-encode drives it.
+
+    :meth:`~.spike2.emulator.Spike2Emu._resolve_entry` caches an entry per key
+    only when a probe reads clear audio in the first 0.6 s.  A song whose stock
+    head does not (a quiet or noisy intro) lands in the weak map instead
+    (PAD-1551), and every later call re-runs that 0.6 s probe before it looks
+    there.  The stereo encoder
+    asks for the entry two or three times per 200-frame block, so a 3½-minute
+    song re-probed ~115,000 times at ~0.33 s each: about ten hours per song,
+    which looked like a hung Write.  On Foo Fighters LE, music_cat05, 13 and 17
+    stalled with any replacement (bank 17: 9.16 M frames, 6 probes per call),
+    while bank 3 (same key, a clear head) settled on its first probe.
+
+    The cat-0 encoders settle this up front with
+    :meth:`~.spike2.emulator.Spike2Emu.warm_slots_for_grown`, which also
+    promotes a weak entry once no stock sound of the key reads clearly.  A bank
+    is the same thing at a smaller scale: learn the key from the bank's own
+    unedited songs first; a key that only edited songs carry (most banks hold a
+    single song) is resolved from that song's stock body, as Extract decoded
+    it, and kept.  The entry is the one the encode already got on every call;
+    it just stops being probed again."""
+    edited = set(edited)
+    emu.warm_slots_for_grown(rows, edited=edited)
+    for r in rows:
+        if r["idx"] not in edited:
+            continue
+        key = (r["scale"], r["chan"])
+        if key in emu._slot_cache:
+            continue
+        try:
+            emu.recover_entry(r)
+        except Exception:
+            continue
+        weak = emu._weak_slots()
+        if key not in emu._slot_cache and key in weak:
+            emu._slot_cache[key] = weak.pop(key)
+
+
 def _derive_encode_bank(gr_path, img_path, rev, cid, sc_path, edits, np,
                         gains=None):
     """Re-encode one bank's edited songs on a FRESH CatEmu (deriving several
@@ -28141,6 +28184,7 @@ def _derive_encode_bank(gr_path, img_path, rev, cid, sc_path, edits, np,
         rows = emu._derive_cat(cid, rev) or []
         byidx = {r["idx"]: r for r in rows}
         emu.mm = emu._mm_cat          # body source = this bank
+        _settle_bank_slots(emu, rows, [idx for idx, _w in edits])
         gr = sr = None
         # Songs are packed back-to-back in the bank just like cat-0 sounds in
         # image.bin, so a delta<0 song's head frame is the previous song's
@@ -28304,7 +28348,17 @@ def _run_bank_encode(tasks, log, progress, cancel):
             # maxtasksperchild=1: a fresh process per bank reclaims the large
             # unicorn mappings and never inherits another bank's state.
             with ctx.Pool(nworkers, maxtasksperchild=1) as pool:
-                for res in pool.imap_unordered(_bank_encode_worker, tasks):
+                it = pool.imap_unordered(_bank_encode_worker, tasks)
+                while done < len(tasks):
+                    # Wait in short slices so Cancel stops a long bank now,
+                    # not when the slowest one finishes.
+                    try:
+                        res = it.next(timeout=_BANK_CANCEL_POLL_S)
+                    except mp.TimeoutError:
+                        if cancel():
+                            pool.terminate()
+                            return None
+                        continue
                     out.append(res)
                     done += 1
                     if progress:

@@ -39309,6 +39309,8 @@ static const char *const MSEL_CFGS[] = { "/usr/local/padmode/modeselect.cfg", "/
 static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, action; } msel;
 /* PAD-2004 round 7: PRACTICE BALL SAVE's word and the game's BALL SAVE TIME id (prc_save_tick, below) */
 static struct { pm_addr row; unsigned adj; int lane_was, given; } psv;
+/* PAD-2069: PRACTICE AUTO QUIT's word, and the last flipper press seen (pm_ms() | 1; prc_idle_tick, below) */
+static struct { pm_addr row; volatile unsigned long press; unsigned said; } pidle;
 static pm_addr prc_reset_fn;                /* PAD-2004 round 6: `reset`, the game's own reset (no match, no game over) */
 static char prc_gfx_file[64];               /* `gfx`, the practice menu's font set beside mode.so */
 
@@ -39446,6 +39448,11 @@ static void msel_arm(void)
                 psv.row = (pm_addr)number(&p, &ok);
                 psv.row = ok && psv.row ? setting_addr(psv.row) : 0;
                 if (psv.row && !maps_has(psv.row, sizeof(unsigned), MAP_R)) psv.row = 0;
+            } else if (str_starts(p, "idle_row ")) {          /* PAD-2069: PRACTICE AUTO QUIT's word */
+                p += 9;
+                pidle.row = (pm_addr)number(&p, &ok);
+                pidle.row = ok && pidle.row ? setting_addr(pidle.row) : 0;
+                if (pidle.row && !maps_has(pidle.row, sizeof(unsigned), MAP_R)) pidle.row = 0;
             } else if (str_starts(p, "save_adj ")) {          /* round 7: the game's BALL SAVE TIME */
                 p += 9;
                 psv.adj = (unsigned)number(&p, &ok);
@@ -39490,6 +39497,9 @@ static void msel_arm(void)
     if (psv.row)                                /* round 7 */
         say("practice mode: PRACTICE BALL SAVE row found - its seconds go on top of the game's BALL SAVE TIME (%s)",
             psv.adj ? "adjustment found" : "not found: the row's seconds alone");
+    if (pidle.row)                              /* PAD-2069 */
+        say("practice mode: PRACTICE AUTO QUIT row found - no flipper for its seconds ends a practice game to the "
+            "start menu (%s)", prc_reset_fn ? "the game's own reset" : "no reset: on the practice menu only");
     if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
@@ -39568,6 +39578,8 @@ static void msel_pick_close(const char *how)
 static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
 {
     unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    if ((level & 1u) == closed && id && (id == msel.left || id == msel.right))
+        pidle.press = pm_ms() | 1;               /* PAD-2069: a flipper pressed - PRACTICE AUTO QUIT's clock again */
     if (!mpk.open || (level & 1u) != closed) return;
     if (id == msel.left) mpk.walk--;
     else if (id == msel.right) mpk.walk++;
@@ -39716,10 +39728,11 @@ static unsigned prc_ball_starts(void)
  * BALL SAVE TIME (`save_adj`, the adjustment's id) plus the row's seconds. The framework keeps the longer of its save and
  * the game's, so the seconds count on top of the game's own. Once a ball: a ball served back is not given another. */
 
-static unsigned prc_save_secs(unsigned idx)
+/* PAD-2069: the row holds the seconds themselves (0 Off, 5 .. 60 in steps of 5: the machine shows seconds); it held an
+ * index into a list before (0 .. 7), which the machine showed as it was */
+static unsigned prc_save_secs(unsigned v)
 {
-    static const unsigned s[] = { 0, 5, 10, 15, 20, 30, 45, 60 };
-    return idx < sizeof s / sizeof s[0] ? s[idx] : 0;
+    return v > 60u ? 60u : v;
 }
 
 static unsigned prc_save_total(unsigned own, unsigned add)
@@ -39751,6 +39764,7 @@ static void prc_start_ball(void)
 {
     psv.given = 0;                            /* round 7: this ball's PRACTICE BALL SAVE is still to come */
     psv.lane_was = 0;
+    pidle.press = pm_ms() | 1;                /* PAD-2069: PRACTICE AUTO QUIT counts from each practice ball */
     startm_queue(msel_mode[prc.mode].route, msel_mode[prc.mode].n, MSEL_AFTER_MS);
     prc.state = PRC_QUEUED;
     prc.at = pm_ms();
@@ -39801,10 +39815,64 @@ static int prc_reset_seen(void)
     return prc.reset_at != 0;
 }
 
+/* ---- PAD-2069: PRACTICE AUTO QUIT ---------------------------------------------------------------------------------
+ * DoomWalrus666: "practice mode stops and resets to the start menu if the flippers have not been used for 15 seconds",
+ * and "Allow the author in pad to determine how many seconds". The row (modeselect.cfg `idle_row`) holds the seconds,
+ * 0 Off, up to PRC_IDLE_MAX_S. In a practice game the clock runs while a ball is in play and is started again by a
+ * flipper press (the switch drain's edge, msel_edge, or the button seen held at a tick), by each practice ball, and
+ * while the game is between balls or the mode's end drains the ball with the flippers off. Run out, the game's own
+ * reset runs from a process of ours, as START MENU on the practice menu: no match, no high scores, no game over, and
+ * the game is back in attract with its start menu. On the practice menu, left alone that long, the menu takes START
+ * MENU. A card with no reset leaves a ball in play to drain (said once). */
+#define PRC_IDLE_MAX_S 120u
+static void prc_reset_proc(void);            /* below: START MENU's reset */
+
+/* the row's seconds now (0 Off, or no row) */
+static unsigned prc_idle_secs(void)
+{
+    unsigned v = pidle.row ? *(volatile const unsigned *)(unsigned long)pidle.row : 0u;
+    return v > PRC_IDLE_MAX_S ? PRC_IDLE_MAX_S : v;
+}
+
+/* 1 once *secs* (0 never) have gone by since the press at *press* (pm_ms() | 1, 0 none). Signed, as prc_reset_lapsed:
+ * a press stamped a millisecond after an even *now* is not long ago (tests lift it verbatim) */
+static int prc_idle_due(unsigned long now, unsigned long press, unsigned secs)
+{
+    return secs && press && (long)(now - press) >= (long)((unsigned long)secs * 1000ul);
+}
+
+/* every practice tick: 1 when the practice game was ended here */
+static int prc_idle_tick(void)
+{
+    unsigned secs = prc_idle_secs(), id = (unsigned)pm_port_value("show_proc", 0) & 0xffffu;
+    unsigned long now = pm_ms();
+    proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
+    if (!secs) return 0;
+    if (!pidle.press || !pm_in_game() || prc.state == PRC_ENDED || prc_sw(msel.left) || prc_sw(msel.right)) {
+        pidle.press = now | 1;
+        return 0;
+    }
+    if (!prc_idle_due(now, pidle.press, secs)) return 0;
+    if (!prc_reset_fn || !id || !mk) {
+        if (!pidle.said++)
+            say("practice mode: PRACTICE AUTO QUIT - no flipper for %u s, but this card has no reset for the game: the "
+                "ball plays on to its drain", secs);
+        pidle.press = now | 1;
+        return 0;
+    }
+    say("practice mode: PRACTICE AUTO QUIT - no flipper for %u s: the game's reset, back to the start menu", secs);
+    prc.reset_at = now | 1;                  /* as PAD-2021's reset: nothing of ours lands after it */
+    prc_off("PRACTICE AUTO QUIT: no flipper pressed");
+    if (!mk(id + 50u, prc_reset_proc, 0))
+        say("practice mode: PRACTICE AUTO QUIT - the reset's process could not start: the game plays on");
+    return 1;
+}
+
 static void prc_begin(int i, const char *how)
 {
     if (i < 0 || i >= msel.n) return;
     prc.on = 1;
+    pidle.press = pm_ms() | 1;               /* PAD-2069 */
     prc.reset_at = 0;
     prc.overs = prc_overs();
     prc.mode = i;
@@ -39843,6 +39911,7 @@ static void prc_tick(void)
         prc_off("the game was reset with Start + left flipper");
         return;
     }
+    if (prc_idle_tick()) return;               /* PAD-2069: PRACTICE AUTO QUIT - nobody at the flippers */
     if (prc.owed) {
         unsigned now = prc_ball_starts();
         int started = pm_event("ball_start") >= 0 ? now != prc.ev_seen
@@ -39926,6 +39995,7 @@ static int prc_menu(int *mode)
     void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
     unsigned long t0 = pm_ms(), swap = t0;
     int level = 0, at = 0, m, lw = 1, rw = 1, aw = 1, l, rr, a, off, take;
+    unsigned long idle = t0 | 1;               /* PAD-2069: the last press on the menu */
     const char *how = "taken";
     off = fl_hold(1);
     prc_menu_say(level, at);
@@ -39938,6 +40008,10 @@ static int prc_menu(int *mode)
         l = prc_sw(msel.left);
         rr = prc_sw(msel.right);
         a = msel.action ? prc_sw(msel.action) : 0;
+        if (l || rr || a) idle = pm_ms() | 1;
+        if (prc_idle_due(pm_ms(), idle, prc_idle_secs())) {   /* PAD-2069: PRACTICE AUTO QUIT */
+            how = "left alone (PRACTICE AUTO QUIT)"; at = 2; level = 0; break;
+        }
         m = level ? msel.n : 3;
         take = (a && !aw) || (l && rr && !(lw && rw));
         if (l && !lw) at = (at + m - 1) % m;

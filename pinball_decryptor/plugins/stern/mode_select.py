@@ -48,19 +48,36 @@ WHERE = ("Adds Practice Mode: start any of the game's modes at once and play it,
          "menu has no Practice entry and the game plays as usual.")
 
 #: PAD-2004 round 7 (DoomWalrus666: "an option to adjust the ball save time for practice mode ... a service menu row
-#: called Practice Ball Save"): seconds added to the game's own BALL SAVE TIME at each practice ball, stored as the
-#: index into SAVE_SECONDS (the runtime's prc_save_secs keeps the same list). Off by default.
+#: called Practice Ball Save"): seconds added to the game's own BALL SAVE TIME at each practice ball. PAD-2069: stored
+#: as the seconds themselves, 0 (Off) to SAVE_MAX in steps of SAVE_STEP (menu_settings.STEPS), so the machine's row
+#: shows seconds; it showed the index into a list (0 to 7) before. The runtime reads the seconds (prc_save_tick).
 SAVE_KEY = "practice_save"
-SAVE_SECONDS = (0, 5, 10, 15, 20, 30, 45, 60)
-SAVE_NAMES = ("Off",) + tuple(str(n) for n in SAVE_SECONDS[1:])
-SAVE_VALUES = len(SAVE_SECONDS)
-SAVE_DEFAULT = 1
+SAVE_STEP = 5
+SAVE_MAX = 60
+SAVE_VALUES = SAVE_MAX // SAVE_STEP + 1
+SAVE_DEFAULT = 1                                        # the first value: 0, Off
 SAVE_HELP = "Seconds added to the ball save of each practice ball"
 #: the game's own ball save adjustment the seconds go on top of
 SAVE_ADJ = "AD_BALL_SAVE_TIME"
 SAVE_WHERE = ("Adds seconds to the ball save of each practice ball, on top of the game's own ball save time. Pick "
-              "Off, or 5 to 60 seconds. The value here is where the row starts on the machine. Off by default. It "
+              "0 (off) to 60 seconds. The value here is where the row starts on the machine. Off by default. It "
               "only works when Practice Mode is on the card too.")
+
+#: PAD-2069 (DoomWalrus666: "practice mode stops and resets to the start menu if the flippers have not been used for 15
+#: seconds", and "Allow the author in pad to determine how many seconds"): PRACTICE AUTO QUIT, the seconds with no
+#: flipper pressed after which a practice game ends to the start menu (the game's own reset, as START MENU on the
+#: practice menu), on the practice menu too. Stored as the seconds, 0 (Off) to IDLE_MAX in steps of IDLE_STEP; the
+#: Service menu tab picks where the row starts (15 s unless changed).
+IDLE_KEY = "practice_idle"
+IDLE_STEP = 5
+IDLE_MAX = 120
+IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
+IDLE_DEFAULT = 15 // IDLE_STEP + 1                      # 1 the first value (0): 15 s
+IDLE_HELP = "Seconds with no flipper before practice quits. 0 is off"
+IDLE_WHERE = ("Ends a practice game and goes back to the start menu when nobody presses a flipper for this many "
+              "seconds. It works on the practice menu too. Pick 0 (off) to 120 seconds. The value here is where the "
+              "row starts on the machine: 15 seconds unless you change it. It only works when Practice Mode is on "
+              "the card too.")
 
 
 def save_adj_of(game_elf):
@@ -215,14 +232,15 @@ def write_font(path):
 
 
 def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None, reset=None, gfx=None, save_row=None,
-             save_adj=None):
+             save_adj=None, idle_row=None):
     """``modeselect.cfg``: the row's value word *live* (the game's address of the value, or the runtime's shared word
     on the MORE SETTINGS rows), ``only`` for a card of nothing else, the BALL line pick's *buttons* (the left and right
     flipper buttons' switch ids, then Action's or None) as ``left``, ``right`` and ``action``, the *ball_line*
     ``(table, line)`` of :func:`ball_line_of` as ``table`` and ``ball`` (a port with no table), then each of *modes*
     (:func:`.game_mode_start.modes`' dicts) as ``mode <route> <n> TAB <name>``. PAD-2004 round 6: *reset*, the game's
     own reset (:func:`reset_of`), as ``reset``, and *gfx*, the practice menu's font set's file name, as ``gfx``. Round 7:
-    PRACTICE BALL SAVE's value word *save_row* as ``save_row``, the BALL SAVE TIME id *save_adj* as ``save_adj``."""
+    PRACTICE BALL SAVE's value word *save_row* as ``save_row``, the BALL SAVE TIME id *save_adj* as ``save_adj``.
+    PAD-2069: PRACTICE AUTO QUIT's value word *idle_row* as ``idle_row``."""
     lines = ["row\t0x%08x" % (int(live) & 0xffffffff)]
     if only:
         lines.append("only")
@@ -243,6 +261,8 @@ def cfg_text(live, modes=(), only=False, buttons=(), ball_line=None, reset=None,
         lines.append("save_row 0x%08x" % (int(save_row) & 0xffffffff))
         if save_adj is not None:
             lines.append("save_adj %d" % int(save_adj))
+    if idle_row:
+        lines.append("idle_row 0x%08x" % (int(idle_row) & 0xffffffff))
     for m in modes:
         name = " ".join(str(m.get("label", "")).split())[:39]
         if name and m.get("route") and str(m.get("n", "")).isdigit():

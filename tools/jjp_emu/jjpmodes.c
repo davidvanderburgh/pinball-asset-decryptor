@@ -3466,6 +3466,8 @@ static int saver_now(void) { return saver_time && saver_running && saver_running
 
 static void mb_kicks_mark(void);
 static void mb_check(pm_t *m);
+static void mbw_start(pm_t *m), mbw_tick(void);   /* PAD-2070: the multiball watched */
+static void ch_tick(void);                    /* PAD-2070: a challenge ball shows no balls left */
 
 static void serve_multiball(pm_t *m, const char *why)
 {
@@ -3475,6 +3477,7 @@ static void serve_multiball(pm_t *m, const char *why)
     mb_request(m->mb_balls, m->mb_save * 100);
     m->mb_served = 1; m->mb_checked = 0; m->mb_served_at = now_ms(); m->one_ball_since = 0; m->one_ball_logged = 0;
     saver_note(m, before);
+    mbw_start(m);
     lg("\"%s\" MULTIBALL on %s: %d ball(s) in play asked for (%d in play, %d accounted for), ball save %d s",
        m->name, why, m->mb_balls, bip, known, m->mb_save);
 }
@@ -3488,6 +3491,7 @@ static void add_a_ball(pm_t *m, const char *sw)
     mb_add(1, save * 100);
     m->adds++;
     saver_note(m, before);
+    mbw_start(m);
     lg("\"%s\" ADD A BALL on %s (%d of %d): %d in play, ball save %d s", m->name, sw, m->adds, m->add_max, bip, save);
 }
 
@@ -4679,6 +4683,8 @@ static void starts_tick(const char *via, int force)
     for (int k = 0; k < npm && update_music_fn; k++)
         if (pms[k].music && music_claimed == k + 1 && !running(&pms[k]) && !music_wanted(&pms[k]) && t - music_asked_at >= 300)
             music_reconsider(pms[k].linger_until ? "its total screen is over" : "mode over");
+    mbw_tick();                   /* PAD-2070: a ball left in the shooter lane in a mode's multiball */
+    ch_tick();                    /* PAD-2070: no balls left shown while a challenge ball plays */
     hb_tick();                    /* PAD-1971: a held ball: the ball search waits, and the hold's own limits */
     /* do one raised start, if the moment is free */
     if (ig && !any_ours_running())
@@ -5719,6 +5725,36 @@ static void played_game_start(void)
 }
 
 /* HookBallStart_ (mu held) */
+/* PAD-2070: a challenge ball is the player's only ball, so from its start the game shows none left.  Reserve balls
+ * play: the player's balls left go to 0 (and back to 0 if the game raises them while the ball plays); the game still
+ * ends at the ball's end as before (hk_ch_ball_end).  Ball number play: the ball number is taken as the last ball
+ * from the first player's challenge on, so the game shows the last ball and the next player's challenge is on it too. */
+static void ch_left_none(int p, int at_start)
+{
+    static int again;
+    if (at_start) again = 0;
+    int reserve = gf_reserve && (gf_reserve() & 0xff), bpg = gf_bpg ? gf_bpg() : 0;
+    if (at_start)
+        lg("challenge game: player %d's challenge ball starts (%d player(s)): %s play, ball %d of %d, %d ball(s) left", p,
+           gf_players ? gf_players() : -1, reserve ? "reserve balls" : "ball number", gf_ball ? *gf_ball : -1, bpg,
+           gf_left && p <= 4 ? gf_left[p - 1] : -1);
+    if (reserve) {
+        if (!gf_left || p < 1 || p > 4 || gf_left[p - 1] <= 0) return;
+        if (at_start || again++ < 3)
+            lg("challenge game: player %d's %d ball(s) left dropped %s: the challenge ball is the only one", p, gf_left[p - 1],
+               at_start ? "at its start" : "again (the game raised them)");
+        gf_left[p - 1] = 0;
+    } else if (at_start && gf_ball && bpg > 0 && *gf_ball < bpg) {
+        lg("challenge game: player %d's challenge: ball %d of %d taken as the last ball from its start", p, *gf_ball, bpg);
+        *gf_ball = bpg;
+    }
+}
+/* starts_tick (mu held) */
+static void ch_tick(void)
+{
+    if (ch_mode && ch_mode->game_over && ch_player && in_game() && player_now() == ch_player) ch_left_none(ch_player, 0);
+}
+
 static void played_ball_start(void)
 {
     int p = player_now();
@@ -5728,6 +5764,7 @@ static void played_ball_start(void)
     if (gt_pick >= 0 && !(gt_first & (1u << p))) {
         gt_first |= 1u << p;
         if (ch_mode) ch_player = p;                         /* PAD-1992: its total is player p's */
+        if (ch_mode && ch_mode->game_over) ch_left_none(p, 1);   /* PAD-2070 */
         static char why[64]; snprintf(why, sizeof why, "game type, player %d's first ball", p);
         raise_now(&pms[gt_pick], why);
         if (pms[gt_pick].pending && gt_cover_until < now_ms() + 1000) gt_cover_until = now_ms() + 1000;

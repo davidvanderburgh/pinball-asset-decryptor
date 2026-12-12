@@ -194,6 +194,9 @@ VAN_CATCH_S = 1.0                # from the van's lower lock to the glider
 #: PAD_BALL_VAN_CATCH=0 leaves the glider empty, to see what the game does with no ball there
 #: (PAD-2027: it still takes Start once all its balls are home)
 VAN_CATCH_ON = (os.environ.get("PAD_BALL_VAN_CATCH") or "1") != "0"
+#: PAD-2066: PAD_BALL_VAN_LOAD=0 sends attract's auto plunges onto the playfield instead of into the van, as a
+#: table whose van never takes them does, to see what the game does then (VAN DOOR, plunges, Start)
+VAN_LOAD_ON = (os.environ.get("PAD_BALL_VAN_LOAD") or "1") != "0"
 #: from the auto plunger to the van's mouth, and how long a ball covers its opto
 VAN_FLIGHT_S = 0.8
 VAN_ENTER_S = 0.15

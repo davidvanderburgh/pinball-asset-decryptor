@@ -537,7 +537,8 @@ class Feeder:
                 hplan = (self.hold.plan_load(mrg)
                          if self.hold and self.feed_at is not None
                          and now - self.feed_at <= ballmodel.HOLD_FEED_S else None)
-                vplan = self.van.plan_load(mrg) if self.van and not self.van_game else None
+                vplan = (self.van.plan_load(mrg) if self.van and not self.van_game
+                         and ballmodel.VAN_LOAD_ON else None)
                 if hplan and self.run_plan(m, hplan, "hold:"):
                     say("the launched ball went into the hold (%d there now)"
                         % self.hold.count(m[padsw.OFF_MRG:padsw.OFF_MRG + padsw.MAX_ID]))

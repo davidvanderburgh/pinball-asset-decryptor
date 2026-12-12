@@ -147,6 +147,9 @@ GLIDER_FEED_MS = 1000
 #: PAD-2027 (reopened again): a table patched before VAN DOOR opened the van to the plunger gets Patch
 #: again; without it the TMNT LE's attract balls never reach the van (see van_door_subs)
 DOOR_MARK = "' PAD: VAN DOOR opens the van to the plunger, as the machine's attract cycle needs"
+#: PAD-2066: a table patched before attract balls went into the van without waiting for VAN DOOR gets
+#: Patch again; without it the van never catches a ball and the attract plunges never stop
+ATTRACT_MARK = "' PAD: in attract every auto plunge goes into the van; in a game only while VAN DOOR is open"
 
 
 def van_door_subs(m):
@@ -162,7 +165,14 @@ def van_door_subs(m):
     DOOR fires, a ball going up past the map's shooter-lane `trigger` goes into the van's
     upper section as a shot ball does (PadVanIn). Moving the ball inside the Hit did
     not hold (headless VPX: it ran on round the orbit), so it is taken off the table
-    and counted in."""
+    and counted in.
+    PAD-2066: the game fires VAN DOOR only once its attract balls are reaching the van.
+    MEASURED on the rig (turtles_le 1.59, 2026-12-12) with every attract plunge kept
+    out of the van: no VAN DOOR in 330 s, just a plunge every 2 s. Its first attract
+    plunges come before any VAN DOOR, so on the table the van never took one and the
+    plunges never stopped. So in attract (the flippers dead: vpmFlips.FlippersEnabled,
+    the map's game_on solenoid) every ball going up the lane goes into the van, as the
+    rig's ball model has always sent them; in a game only while VAN DOOR is open."""
     d = m.get("van_door")
     if not d:
         return []
@@ -173,11 +183,22 @@ def van_door_subs(m):
         "Sub PadVanDoor(Enabled)",
         "\tIf Enabled Then padVanDoorT = GameTime",
         "End Sub",
-        "' a ball going up the shooter lane while the door is open goes into the van",
+        ATTRACT_MARK,
+        "' the flippers are live: a game is on (core.vbs follows the game_on solenoid)",
+        "Function PadGameOn",
+        "\tPadGameOn = True",
+        "\tOn Error Resume Next",
+        "\tPadGameOn = CBool(vpmFlips.FlippersEnabled)",
+        "\tOn Error GoTo 0",
+        "End Function",
+        "' a ball going up the shooter lane goes into the van: in attract always, in a game",
+        "' while the door is open",
         "Function PadVanDoorTakes",
         "\tPadVanDoorTakes = False",
-        "\tIf GameTime - padVanDoorT > %d Then Exit Function" % d["open_ms"],
         "\tIf ActiveBall.VelY >= 0 Then Exit Function",
+        "\tIf GameTime - padVanDoorT > %d Then" % d["open_ms"],
+        "\t\tIf PadGameOn Then Exit Function",
+        "\tEnd If",
         "\tIf padVanUp + padVanComing >= 3 Then Exit Function        ' the van is full",
         "\tActiveBall.DestroyBall",
         "\tvpmTimer.PulseSw 1084        ' VAN ENTER OPTO",

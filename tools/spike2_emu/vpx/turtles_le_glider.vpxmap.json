@@ -1207,11 +1207,16 @@
   ]
  },
  "van_door": {
-  "_": "PAD-2027: on the machine the game fires VAN DOOR before each attract set of three auto plunges, and each plunged ball goes into the van (rig, turtles_le 1.59). For open_ms after VAN DOOR, a ball going up past `trigger` goes into the van's upper section, as a shot ball does. Without it the attract balls ran round the playfield, the van never fed the glider and the attract van cycle never ended, so Start rarely took (the game takes Start only while all its balls are home)",
+  "_": "PAD-2027: on the machine the game fires VAN DOOR before each attract set of three auto plunges, and each plunged ball goes into the van (rig, turtles_le 1.59). For open_ms after VAN DOOR, a ball going up past `trigger` goes into the van's upper section, as a shot ball does. Without it the attract balls ran round the playfield, the van never fed the glider and the attract van cycle never ended, so Start rarely took (the game takes Start only while all its balls are home) PAD-2066: the game fires VAN DOOR only once its attract balls reach the van (rig: none in 330 s with them kept out), so in attract (flippers dead) every ball going up the lane goes into the van; the door window applies in a game.",
   "trigger": "PadUpperShooter",
   "open_ms": 14000
  },
  "repatch": [
+  {
+   "absent": "' PAD: in attract every auto plunge goes into the van; in a game only while VAN DOOR is open",
+   "why": "the van never catches a ball, so attract keeps shooting balls round the playfield and Start rarely takes",
+   "since": "PAD-2066: attract balls go into the van without waiting for VAN DOOR"
+  },
   {
    "absent": "' PAD: VAN DOOR opens the van to the plunger, as the machine's attract cycle needs",
    "why": "the game rarely starts: balls keep shooting out in attract and Start is ignored",

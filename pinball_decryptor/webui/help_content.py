@@ -2210,6 +2210,21 @@ HELP_CONTENT = {
             "disk is checked to be this install before a byte is written.",
         ]),
     ],
+    # Simon (2026-12-12): the machines on the network and what their cards hold
+    "Networked Machines": [
+        ("What it shows",
+         "The Stern Spike 2 machines on your network whose card lets this computer in. "
+         "Pick one to see:\n\n"
+         "- **Machine**: the game it runs and the kind of card in it.\n"
+         "- **SD card**: its size, its maker and each partition, with the space used.\n"
+         "- **Boot screen**: a mockup of the card's boot menu, with each game on it, "
+         "where it is kept and the space it takes. A card with one game has no menu.\n\n"
+         "Nothing on the machine is changed. It takes a few seconds to read."),
+        ("Finding a machine",
+         "**Scan** looks over your network. A machine shows here once its card has "
+         "remote access set up from this computer (Network tab). The light is green "
+         "when the machine answers now. **Read again** reads the picked machine again."),
+    ],
     # PAD-1279 (DragonRR): the test card, a tab of its own
     "Test Card": [
         ("What a test card is",

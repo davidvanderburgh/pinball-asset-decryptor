@@ -49,6 +49,9 @@ TABS = (
     # PAD-1040: the cabinet's expression light shows (Stern Spike 2)
     ("lights", "lights", "Expression Lights", "Expression lights", "Make", "lights"),
     ("write", "write", "Write", "Write", "Build", "write"),
+    # Simon (2026-12-12): "add a tab below Write: Networked Machines" - the machines on the owner's network, what
+    # each one's SD card holds and its boot menu, read over remote access
+    ("netmach", "netmach", "Networked Machines", "Networked machines", "Build", "online"),
     ("multiboot", "multiboot", "Multi-boot", "Multi-boot", "Build",
      "multiboot"),
     # PAD-1279: a small card that boots any Spike 2 machine into test pictures, videos,

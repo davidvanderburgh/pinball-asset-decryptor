@@ -199,6 +199,8 @@ func load_modes() -> void:
 		blocks.setup(self, all)
 		if blocks.modes.is_empty():
 			blocks = null
+	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
+		_place_install()
 
 
 # PAD-2039: a mode made of blocks: its program, <mode>.blk beside the .mode file (pad_blocks.gd reads it)
@@ -292,6 +294,12 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["pattern"] = str(cfg.get("lamp_pattern", "")).to_lower()
 	m["inside"] = str(cfg.get("inside", "")).strip_edges()
 	m["inside_mode"] = null
+	m["in_place"] = []      # PAD-2042: in_place_of, the game's modes it starts in place of
+	for part in str(cfg.get("in_place_of", "")).split(","):
+		if part.strip_edges() != "":
+			m["in_place"].append(place_key(part))
+		for w in part.split(" ", false):
+			m["in_place"].append(place_key(w))
 	m["runs_game"] = 0
 	m["ended_at"] = 0.0
 	if not (m["shot_points"].is_empty() and m["end_shots"].is_empty() and m["start_also"].is_empty() \
@@ -1773,3 +1781,88 @@ func _trace_to_stick() -> void:
 		str(Game.version)]
 	var pid := OS.create_process("/bin/sh", ["-c", sh])
 	plog("input trace: to the USB stick (%s), pid %d" % [dest, pid])
+
+# ------------------------------------------------------------ PAD-2042: in the place of the game's modes
+# Every mode the game starts goes through Modes.add(name) (its mode_controller.gd; add_by_type calls it too).
+# The Modes autoload gets a script of ours that extends the game's and looks at add first: a Blocks mode's
+# When the game starts one of its modes script runs, and the game's add goes ahead only if it let it run.
+const PLACE_SRC := """extends "%s"
+var pad_place = null
+func _init():
+	pass
+func add(_name):
+	if pad_place != null and pad_place.place_hold(_name):
+		return
+	super.add(_name)
+"""
+var place_letting := ""
+
+
+func _place_install() -> void:
+	var game = Modes.get_script()
+	if game == null or game.resource_path == "":
+		plog("in the place of the game's modes cannot work: the game's Modes has no script of its own")
+		return
+	if "pad_place" in Modes:                # installed by an earlier load of the modes
+		Modes.pad_place = self
+		return
+	var sub := GDScript.new()
+	sub.source_code = PLACE_SRC % game.resource_path
+	if sub.reload() != OK:
+		plog("in the place of the game's modes cannot work: %s cannot be extended" % game.resource_path)
+		return
+	var was_changed = Modes.changed
+	var was_modes: Array = Modes.modes
+	var was_all: Dictionary = Modes.all_modes
+	Modes.set_script(sub)
+	var made := 0
+	for k in Modes.all_modes:            # a script's _init ran again: the modes it made are not the game's
+		var n = Modes.all_modes[k]
+		if n != null and n != was_all.get(k) and is_instance_valid(n) and not n.is_inside_tree():
+			n.free()
+			made += 1
+	Modes.changed = was_changed
+	Modes.modes = was_modes
+	Modes.all_modes = was_all
+	Modes.pad_place = self
+	plog("in the place of the game's modes: %s add() is looked at first (%d mode(s) kept%s)"
+		% [game.resource_path, was_all.size(), (", %d made again and freed" % made) if made else ""])
+
+
+# Modes.add(name) by the game: true holds it off.
+func place_hold(name) -> bool:
+	if str(name) == place_letting:
+		return false
+	var key := str(name)
+	var k := place_key(key)
+	if place_trace:
+		plog("the game starts its %s%s" % [key, "" if playing() else " (no ball in play)"])
+	for m in all:      # a mode of ours whose in_place_of names it starts instead
+		if m["running"] or not (k in m["in_place"]):
+			continue
+		if not playing():
+			return false
+		var no := _blocked(m)
+		if no != "":
+			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
+			return false
+		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
+		_start(m)
+		return true
+	if blocks == null:
+		return false
+	return blocks.place(key, func(): _place_go(key))
+
+
+# a game mode's name as in_place_of and the game compare it (case and spaces aside)
+static func place_key(s) -> String:
+	return "_".join(str(s).to_lower().split(" ", false))
+
+
+var place_trace := OS.get_environment("PAD_PLACE_TRACE") == "1"
+
+
+func _place_go(key: String) -> void:
+	place_letting = key
+	Modes.add(key)
+	place_letting = ""

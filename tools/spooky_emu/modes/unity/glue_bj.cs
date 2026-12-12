@@ -72,6 +72,27 @@ public static class Glue {
         return true;
     }
 
+    // ---- PAD-2042: in the place of the game's modes.  Every start of one of the game's modes is a
+    // start_mode message (DataInt: the mode's id) put on the queue by Machine.append_message(Message).
+    static Detour placeDetour;
+    public static string Place(PadRuntime r) {
+        if (placeDetour == null)
+            placeDetour = new Detour(typeof(Machine).GetMethod("append_message", BindingFlags.Static | BindingFlags.Public, null, new[] { typeof(Message) }, null),
+                                     typeof(Glue).GetMethod("PlaceAppend", BindingFlags.Static | BindingFlags.NonPublic));
+        return placeDetour.Name + " is looked at first";
+    }
+    static void PlaceAppend(Message msg) {
+        try {
+            Mode m;
+            var b = Loader.Runtime;
+            if (msg.Event == Messages.Event.start_mode && b != null && Modes.modes.TryGetValue(msg.DataInt, out m) && m != null
+                && !m.active && m.mode != PadRuntime.ModeId
+                && b.PlaceHold(new[] { m.GetType().Name, m.title, m.name }, () => placeDetour.Call(() => Machine.append_message(msg))))
+                return;
+        } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); }
+        placeDetour.Call(() => Machine.append_message(msg));
+    }
+
     public static int ModeCount() { return Modes.modes.Count; }
     public static void Poll(PadRuntime r) { LaunchPoll(); }
 

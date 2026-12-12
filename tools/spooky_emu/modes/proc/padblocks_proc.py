@@ -278,6 +278,7 @@ class Player(object):
         self.ball_no = 0                      # PAD-2042: one more at each ball's end
         self.placing = None                   # PAD-2042: {"pass": bool} while a place script runs
         self.place_after = []                 # PAD-2042: (game mode, its add, our mode, ball_no) to start after ours
+        self.place_by = {}                    # PAD-2042: the game mode's name -> ours that runs in its place
 
     # ------------------------------------------------------------ a walk
     def run(self, m, body):
@@ -772,6 +773,10 @@ class Player(object):
                     mine.append((m, body))
         if not mine or not self.host.in_game():
             return False
+        now = self.place_by.get(name.lower())
+        if now is not None and (now["running"] or any(it[2] is now for it in self.place_after)):
+            self.host.log("the game's %s: held off again, %s runs in its place" % (name, now["name"]))
+            return True
         before = set(id(m) for m in self.modes if m["running"])
         self.placing = {"pass": False}
         try:
@@ -781,6 +786,8 @@ class Player(object):
         finally:
             self.placing = None
         started = [m for m in self.modes if m["running"] and id(m) not in before]
+        if started:
+            self.place_by[name.lower()] = started[0]
         log = self.host.log
         if passed and started:
             log("the game's %s starts when %s ends (let run)" % (name, started[0]["name"]))

@@ -8,6 +8,7 @@ Spooky: P-ROC titles (padblocks_proc.py over the game's mode queue), played here
 proof (tools/spooky_emu/modes/proc/proof_place.py) plays Rick and Morty.
 """
 import importlib.util
+import io
 import os
 import re
 import sys
@@ -115,18 +116,54 @@ def mk():
     return _load("pad_mkspkmodes_t2042", os.path.join(SPK, "mkspkmodes.py"))
 
 
+#: the titles whose runtime sees the game start its modes (one call each), and the ones that have none
+PLACE_YES = (RM, "scooby_doo-2025.12.01.09", "beetlejuice-2026.09.15.11", "texas_chainsaw-1.00",
+             "legends_of_tera-2025.10.08")
+PLACE_NO = ("halloween_78-1.18.1", "ultraman-1.18", "evil_dead-2026.07.15", "jetsons-V004")
+
+
 def test_spooky_offers_place_where_its_runtime_plays_it(spk, mk):
-    port = mk.load_port(RM)
-    cat = spk.catalogue(port)
-    assert "game_mode" in cat["hats"] and "place_pass" in cat["ops"]
-    for eng in ("unity", "godot", "pinheck"):
-        cat = spk.catalogue(dict(port, engine=eng))
-        assert "game_mode" not in cat["hats"] and "place_pass" not in cat["ops"], eng
-    assert "game_mode" not in spk.catalogue(dict(port, game_modes=[]))["hats"]
     from pinball_decryptor.plugins.spooky import custom_modes as SCM
+    for label in PLACE_YES:
+        port = mk.load_port(label)
+        cat = spk.catalogue(port)
+        assert "game_mode" in cat["hats"] and "place_pass" in cat["ops"], label
+        assert "in_place_of" not in mk.keys_not_here(port), label
+        assert len(SCM.blocks_names(port, None)["places"]) == len(port["game_modes"]), label
+    for label in PLACE_NO:
+        port = mk.load_port(label)
+        cat = spk.catalogue(port)
+        assert "game_mode" not in cat["hats"] and "place_pass" not in cat["ops"], label
+        assert "in_place_of" in mk.keys_not_here(port), label
+        assert SCM.blocks_names(port, None)["places"] == [], label
+    port = mk.load_port(RM)
+    assert "game_mode" not in spk.catalogue(dict(port, game_modes=[]))["hats"]
     names = SCM.blocks_names(port, None)
     assert {"id": port["game_modes"].index("Skillshot"), "name": "Skillshot"} in names["places"]
-    assert SCM.blocks_names(dict(port, engine="unity"), None)["places"] == []
+    why = mk._not_here("in_place_of", mk.load_port("halloween_78-1.18.1"))
+    assert "starts itself in its own code" in why
+
+
+def test_unity_and_godot_runtimes_hold_the_games_start(spk):
+    u = os.path.join(SPK, "unity")
+    rd = lambda *p: io.open(os.path.join(*p), encoding="utf-8").read()
+    core, blk = rd(u, "PadModes.cs"), rd(u, "PadBlocks.cs")
+    # the detour: the game's method jumps to ours; ours calls the game's with its bytes put back
+    assert "class Detour" in core and "jump[0] = 0x48; jump[1] = 0xB8;" in core
+    assert "public bool PlaceHold(string[] names, Action go)" in core and "m.InPlace" in core
+    assert '"in_place_of"' in core and "Glue.Place(this)" in core
+    assert "public bool Place(string[] names, Action go)" in blk and "held off again" in blk
+    for g, call in (("glue_scooby.cs", "append_message"), ("glue_bj.cs", "append_message"),
+                    ("glue_pc.cs", "add_mode")):
+        t = rd(u, g)
+        assert "PlaceHold(new[]" in t and call in t, g
+    assert "starts its modes in their own code" in rd(u, "glue_pc.cs")
+    assert "public static string Place(PadRuntime r)" in rd(u, "glue_ed.cs")
+    gd = rd(SPK, "godot", "pad_modes.gd")
+    assert "func place_hold(name) -> bool:" in gd and 'cfg.get("in_place_of"' in gd
+    assert "super.add(_name)" in gd and "set_script" in gd
+    gb = rd(SPK, "godot", "pad_blocks.gd")
+    assert "func place(" in gb and "held off again" in gb
 
 
 def test_spooky_place_lines_and_checks(spk, mk):

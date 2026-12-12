@@ -41,6 +41,11 @@ var played := {}            # "player|game mode name" -> true
 var gm_running = null       # null, or {game mode name: true}
 var last_balls := -1
 var ball_done := false
+var ball_no := 0              # PAD-2042: one more at each ball's end
+var placing := false          # PAD-2042: a When the game starts one of its modes script runs
+var place_pass := false
+var place_by := {}            # PAD-2042: the game mode's name -> ours that runs in its place
+var place_after := []         # PAD-2042: [{name, go: Callable, m, ball}] the game's modes to start after ours
 var polled := 0.0
 var painted_at := 0.0
 
@@ -275,7 +280,7 @@ static func _hat(rd: Dictionary):
 		return null
 	if w in ["start", "end", "anyshot", "ballend", "drain"]:
 		return [w]
-	if w in ["switch", "every", "left", "timer"]:
+	if w in ["switch", "every", "left", "timer", "place"]:
 		return [w, _int(rd)]
 	if w in ["shot", "played"]:
 		var a := _int(rd)
@@ -557,6 +562,11 @@ func stmt(m: Dictionary, s: Array) -> void:
 	elif w == "endm":
 		if m["running"]:
 			h.b_stop(m, "its blocks")
+	elif w == "pass":                   # PAD-2042: Let the game's mode run
+		if placing:
+			place_pass = true
+		else:
+			h.b_log("%s: Let the game's mode run outside a When the game starts one of its modes script: ignored" % m["name"])
 	elif w == "addt":
 		var v := val(m, s[1])
 		if m["running"] and m["seconds"] > 0:
@@ -869,6 +879,7 @@ func ball_end() -> void:
 	if ball_done:
 		return
 	ball_done = true
+	ball_no += 1
 	for m in modes:
 		var b: Dictionary = m["blocks"]
 		b["cstep"].fill(0)
@@ -914,6 +925,8 @@ func tick() -> void:
 	if in_game and now - polled >= 0.1:
 		polled = now
 		poll_game_modes()
+	if not place_after.is_empty():
+		place_tick(in_game)
 	for m in modes:
 		var b: Dictionary = m["blocks"]
 		for k in range(b["t_end"].size()):
@@ -1021,3 +1034,83 @@ static func screen_lines(m: Dictionary) -> Array:
 	for k in ks:
 		out.append(b["lines"][k])
 	return out
+
+# ------------------------------------------------------------ in the place of the game's modes (PAD-2042)
+func _mine(sc: Array, b: Dictionary, name: String) -> bool:
+	if sc[0][0] != "place":
+		return false
+	var n = name_of(b, "bgm", sc[0][1])
+	return n != null and str(n).to_lower() == name.to_lower()
+
+
+# Whether any mode has a When the game starts one of its modes script (for this game mode, if given).
+func claims(name: String = "") -> bool:
+	for m in modes:
+		for sc in m["blocks"]["scripts"]:
+			if sc[0][0] == "place" and (name == "" or _mine(sc, m["blocks"], name)):
+				return true
+	return false
+
+
+# The game is starting its mode name; the scripts that take its place run first.  True: the game's start is
+# held off (go starts it later, if a script let it run).
+func place(name: String, go: Callable) -> bool:
+	var mine := []
+	for m in modes:
+		for sc in m["blocks"]["scripts"]:
+			if _mine(sc, m["blocks"], name):
+				mine.append([m, sc[1]])
+	if mine.is_empty() or not host.b_in_game() or placing:
+		return false
+	var key := name.to_lower()
+	if place_by.has(key):        # the game starts it again while ours runs in its place (or waits to): held off
+		var now = place_by[key]
+		var waits := false
+		for a in place_after:
+			if is_same(a["m"], now):
+				waits = true
+		if now["running"] or waits:
+			host.b_log("the game's %s: held off again, %s runs in its place" % [name, now["name"]])
+			return true
+	var before := {}
+	for m in modes:
+		if m["running"]:
+			before[m["name"]] = true
+	placing = true
+	place_pass = false
+	for it in mine:
+		run(it[0], it[1])
+	var passed := place_pass
+	placing = false
+	place_pass = false
+	var started := []
+	for m in modes:
+		if m["running"] and not before.has(m["name"]):
+			started.append(m)
+	if not started.is_empty():
+		place_by[key] = started[0]
+	if passed and not started.is_empty():
+		host.b_log("the game's %s starts when %s ends (let run)" % [name, started[0]["name"]])
+		place_after.append({"name": name, "go": go, "m": started[0], "ball": ball_no})
+		return true
+	if passed:
+		host.b_log("the game's %s: let run now" % name)
+		return false
+	if not started.is_empty():
+		host.b_log("the game's %s: not started, %s runs in its place" % [name, started[0]["name"]])
+	else:
+		host.b_log("the game's %s: not started (its place script started nothing and did not let it run)" % name)
+	return true
+
+
+func place_tick(in_game: bool) -> void:
+	var keep := []
+	for a in place_after:
+		if a["m"]["running"]:
+			keep.append(a)
+		elif not in_game or a["ball"] != ball_no:
+			host.b_log("the game's %s: not started after %s - the ball ended first" % [a["name"], a["m"]["name"]])
+		else:
+			host.b_log("the game's %s starts after %s (let run)" % [a["name"], a["m"]["name"]])
+			a["go"].call()
+	place_after = keep

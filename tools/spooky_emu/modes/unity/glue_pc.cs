@@ -188,6 +188,30 @@ public static class Glue {
     }
 #endif
 
+#if TCM
+    // ---- PAD-2042: in the place of the game's modes.  Texas Chainsaw's game modes (the doors, the chases,
+    // the hook lock ...) are made when they start and join through pinballController.add_mode.
+    static Detour placeDetour;
+    public static string Place(PadRuntime r) {
+        if (placeDetour == null)
+            placeDetour = new Detour(typeof(pinballController).GetMethod("add_mode", new[] { typeof(Mode), typeof(bool) }),
+                                     typeof(Glue).GetMethod("PlaceAdd", BindingFlags.Static | BindingFlags.NonPublic));
+        return placeDetour.Name + " is looked at first";
+    }
+    static void PlaceAdd(pinballController self, Mode m, bool menuMode) {
+        try {
+            var b = Loader.Runtime;
+            if (b != null && m != null && m != hook && !menuMode && self._modes != null && !self._modes.Contains(m)
+                && b.PlaceHold(new[] { m.GetType().Name, m.Name }, () => placeDetour.Call(() => self.add_mode(m, menuMode))))
+                return;
+        } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); }
+        placeDetour.Call(() => self.add_mode(m, menuMode));
+    }
+#else
+    // Halloween and Ultraman start their modes in each mode's own code (a flag of its own): no one call to hold
+    public static string Place(PadRuntime r) { throw new Exception("this game starts its modes in their own code"); }
+#endif
+
     public static int ModeCount() { return G._modes.Count; }
 
     public static void Poll(PadRuntime r) {

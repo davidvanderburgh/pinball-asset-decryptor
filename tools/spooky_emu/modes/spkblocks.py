@@ -73,9 +73,19 @@ ENGINES = tuple(ENGINE_HAS)
 #: sets modeStarted (measured on the rig, PAD-2039), so "a game mode runs" and the played hats cannot be told there
 NO_GAME_MODE_STATE = frozenset(("evil_dead",))
 #: PAD-2042: the runtimes that hold off one of the game's own modes for a mode's When the game starts one of its
-#: modes script (and Let the game's mode run).  P-ROC: every mode the game starts goes through its mode queue's
-#: add(), which padmodes_proc.py looks at first.
-PLACE_ENGINES = frozenset(("proc",))
+#: modes script (and Let the game's mode run), and for a mode's in_place_of.  Each looks at the one call the game
+#: starts its modes with: P-ROC its mode queue's add() (padmodes_proc.py); Godot (Looney Tunes) its mode
+#: controller's add() (pad_modes.gd); Unity Scooby-Doo's and Beetlejuice's Machine.append_message start_mode and
+#: Texas Chainsaw's pinballController.add_mode (detoured, unity/PadModes.cs).
+PLACE_ENGINES = frozenset(("proc", "godot", "unity"))
+#: the Unity frameworks with no such call: Halloween's and Ultraman's modes start themselves (a flag of their own);
+#: Evil Dead's are all made at the game's start
+PLACE_NOT_FRAMEWORKS = frozenset(("pinballController", "evil_dead"))
+
+
+def place_ok(port):
+    """The game's runtime can take the place of one of its own modes (PAD-2042)."""
+    return _engine(port) in PLACE_ENGINES and (port or {}).get("framework") not in PLACE_NOT_FRAMEWORKS
 #: the interpreters' limits (each runtime keeps the same)
 VARS_MAX, SCRIPTS_MAX, FILES_MAX, NAMES_MAX, CODE_MAX = 32, 64, 16, 128, 16384
 
@@ -100,7 +110,7 @@ def catalogue(port):
     if not port.get("game_modes") or port.get("framework") in NO_GAME_MODE_STATE:
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
-    if not port.get("game_modes") or _engine(port) not in PLACE_ENGINES:
+    if not port.get("game_modes") or not place_ok(port):
         out["hats"] = [h for h in out["hats"] if h != "game_mode"]
         out["ops"] = [o for o in out["ops"] if o != "place_pass"]
     if not port.get("coils") and not port.get("coil_holds"):

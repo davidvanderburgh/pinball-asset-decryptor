@@ -245,7 +245,7 @@ public class BProgram {
     static BHat ReadHat(Toks x) {
         string w = x.Word();
         if (w == "start" || w == "end" || w == "anyshot" || w == "ballend" || w == "drain") return new BHat { W = w };
-        if (w == "switch" || w == "every" || w == "left" || w == "timer") return new BHat { W = w, I = new[] { x.Int() } };
+        if (w == "switch" || w == "every" || w == "left" || w == "timer" || w == "place") return new BHat { W = w, I = new[] { x.Int() } };
         if (w == "shot" || w == "played") return new BHat { W = w, I = new[] { x.Int(), x.Int() } };
         if (w == "combo") {
             int c = x.Int(), ms = x.Int(), when = x.Int(), n = x.Int();
@@ -399,6 +399,10 @@ public class BPlayer {
                 break;
             case "endm":
                 if (m.BRunning) h.Stop(m, "its blocks");
+                break;
+            case "pass":                        // PAD-2042: Let the game's mode run
+                if (placing) placePass = true;
+                else h.Log(m.BName + ": Let the game's mode run outside a When the game starts one of its modes script: ignored");
                 break;
             case "addt": {
                 long v = Val(m, s.V);
@@ -656,6 +660,7 @@ public class BPlayer {
     public void BallEnd() {
         if (ballDone) return;
         ballDone = true;
+        ballNo++;
         foreach (var m in Modes) {
             var b = m.Blocks;
             b.CStep = new int[b.CStep.Length];
@@ -689,6 +694,73 @@ public class BPlayer {
         }
     }
 
+    // ------------------------------------------------------------------ in the place of the game's modes (PAD-2042)
+    // The glue holds one of the game's mode starts off and asks here first (Place); go starts it after all.
+    bool placing, placePass;
+    int ballNo;                          // one more at each ball's end
+    class After { public string Name; public Action Go; public IBMode M; public int Ball; }
+    readonly List<After> placeAfter = new List<After>();
+    readonly Dictionary<string, IBMode> placeBy = new Dictionary<string, IBMode>();   // ours in a game mode's place
+
+    bool Mine(BScript sc, BProgram b, IEnumerable<string> names) {
+        if (sc.Hat.W != "place") return false;
+        string n = b.NameOf("bgm", sc.Hat.I[0]);
+        return n != null && names.Any(x => x != null && string.Equals(x, n, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Whether any mode has a When the game starts one of its modes script (for these names, if given).
+    public bool Claims(params string[] names) {
+        foreach (var m in Modes)
+            foreach (var sc in m.Blocks.Scripts)
+                if (sc.Hat.W == "place" && (names.Length == 0 || Mine(sc, m.Blocks, names))) return true;
+        return false;
+    }
+
+    // The game is starting its mode (names: its class and its own name); the scripts that take its
+    // place run first.  True: the game's start is held off (go starts it later, if a script let it run).
+    public bool Place(string[] names, Action go) {
+        string name = names[0];
+        var mine = new List<KeyValuePair<IBMode, BScript>>();
+        foreach (var m in Modes)
+            foreach (var sc in m.Blocks.Scripts)
+                if (Mine(sc, m.Blocks, names)) mine.Add(new KeyValuePair<IBMode, BScript>(m, sc));
+        if (mine.Count == 0 || !h.InGame() || placing) return false;
+        IBMode now;          // the game starts it again while ours runs in its place (or waits to): held off
+        if (placeBy.TryGetValue(name.ToLowerInvariant(), out now) && (now.BRunning || placeAfter.Any(a => a.M == now))) {
+            h.Log("the game's " + name + ": held off again, " + now.BName + " runs in its place");
+            return true;
+        }
+        var before = new HashSet<IBMode>(Modes.Where(m => m.BRunning));
+        bool passed;
+        placing = true; placePass = false;
+        try { foreach (var kv in mine) Run(kv.Key, kv.Value.Body); passed = placePass; }
+        finally { placing = false; placePass = false; }
+        var started = Modes.Where(m => m.BRunning && !before.Contains(m)).ToList();
+        if (started.Count > 0) placeBy[name.ToLowerInvariant()] = started[0];
+        if (passed && started.Count > 0) {
+            h.Log("the game's " + name + " starts when " + started[0].BName + " ends (let run)");
+            placeAfter.Add(new After { Name = name, Go = go, M = started[0], Ball = ballNo });
+            return true;
+        }
+        if (passed) { h.Log("the game's " + name + ": let run now"); return false; }
+        if (started.Count > 0) h.Log("the game's " + name + ": not started, " + started[0].BName + " runs in its place");
+        else h.Log("the game's " + name + ": not started (its place script started nothing and did not let it run)");
+        return true;
+    }
+
+    void PlaceTick(bool inGame) {
+        foreach (var a in placeAfter.ToList()) {
+            if (a.M.BRunning) continue;
+            placeAfter.Remove(a);
+            if (!inGame || a.Ball != ballNo) {
+                h.Log("the game's " + a.Name + ": not started after " + a.M.BName + " - the ball ended first");
+                continue;
+            }
+            h.Log("the game's " + a.Name + " starts after " + a.M.BName + " (let run)");
+            try { a.Go(); } catch (Exception e) { h.Log("the game's " + a.Name + " did not start: " + e.Message); }
+        }
+    }
+
     public void Tick() {
         double now = h.Now();
         if (now - paintedAt < 0.02) return;
@@ -698,6 +770,7 @@ public class BPlayer {
         if (inGame && balls >= 0 && balls < lastBalls) foreach (var m in Modes) Hat(m, "drain");
         lastBalls = balls;
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
+        if (placeAfter.Count > 0) PlaceTick(inGame);
         foreach (var m in Modes) {
             var b = m.Blocks;
             for (int k = 0; k < b.TEnd.Length; k++) {

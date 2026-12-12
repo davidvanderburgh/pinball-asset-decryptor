@@ -62,6 +62,9 @@ public static class Glue {
         return true;
     }
 
+    // PAD-2042: Evil Dead starts a mode as it is made (its constructor): no one call to hold
+    public static string Place(PadRuntime r) { throw new Exception("this game starts its modes in their own code"); }
+
     public static int ModeCount() { return G.modes.Count; }
 
     static int savesSeen;

@@ -40,6 +40,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -47,6 +50,40 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 
 namespace PadModes {
+
+// PAD-2042: one of the game's own methods sent to a static method of ours with the same arguments
+// (the instance first), so a mode of ours can hold the game's start of one of its modes off.  Mono
+// compiles both to x86-64; the game's code starts with a jump to ours (movabs rax, ours; jmp rax).
+// Ours calls the game's own through Call: the jump is out while it runs.  One thread (Unity's main).
+public sealed class Detour {
+    [DllImport("libc.so.6")] static extern int mprotect(IntPtr addr, UIntPtr len, int prot);
+    readonly IntPtr at;
+    readonly byte[] orig = new byte[12], jump = new byte[12];
+    public readonly string Name;
+
+    public Detour(MethodBase game, MethodBase ours) {
+        Name = game.DeclaringType.Name + "." + game.Name;
+        RuntimeHelpers.PrepareMethod(game.MethodHandle);
+        RuntimeHelpers.PrepareMethod(ours.MethodHandle);
+        at = game.MethodHandle.GetFunctionPointer();
+        IntPtr to = ours.MethodHandle.GetFunctionPointer();
+        if (at == IntPtr.Zero || to == IntPtr.Zero) throw new Exception(Name + ": no code");
+        Marshal.Copy(at, orig, 0, 12);
+        jump[0] = 0x48; jump[1] = 0xB8;
+        BitConverter.GetBytes(to.ToInt64()).CopyTo(jump, 2);
+        jump[10] = 0xFF; jump[11] = 0xE0;
+        long page = at.ToInt64() & ~4095L;
+        if (mprotect(new IntPtr(page), new UIntPtr((ulong)(at.ToInt64() + 12 - page)), 7) != 0)
+            throw new Exception(Name + ": its code cannot be written");
+        Marshal.Copy(jump, 0, at, 12);
+    }
+
+    // the game's own method, run as it was
+    public void Call(Action a) {
+        Marshal.Copy(orig, 0, at, 12);
+        try { a(); } finally { Marshal.Copy(jump, 0, at, 12); }
+    }
+}
 
 public static class Loader {
     public const string Version = "2";
@@ -114,6 +151,7 @@ public class CMode : IBMode {
     public int Hits, Made, ComboAt;
     public long Total;
     public bool Running, RanThisBall, RanThisGame;
+    public HashSet<string> InPlace = new HashSet<string>();   // in_place_of (PAD-2042): the game's modes it starts in place of
     public float EndsAt, ComboTime;
     public HashSet<int> ScoreFired = new HashSet<int>();
     // lamps, coils, balls (PAD-1424)
@@ -270,6 +308,10 @@ public class PadRuntime {
         Loader.Log(All.Count + " custom mode(s) from " + Dir + "; points scale " + Scale);
         bhost = new BlocksHost(this);
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
+        if (PlaceWanted()) {             // PAD-2042: a mode takes the place of one of the game's own
+            try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
+            catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
+        }
     }
 
     // ------------------------------------------------------------------ PAD-2039: modes made of blocks
@@ -401,6 +443,11 @@ public class PadRuntime {
         m.ShotEvery = Math.Max(0, Int(m.Get("sound_shot_every", "0")));
         m.Pattern = m.Get("lamp_pattern", "").ToLowerInvariant();
         m.Inside = m.Get("inside", "").Trim();
+        foreach (var part in m.Get("in_place_of", "").Split(',')) {
+            if (part.Trim().Length > 0) m.InPlace.Add(PlaceKey(part));
+            foreach (var w in Words(part)) m.InPlace.Add(PlaceKey(w));
+        }
+        if (m.InPlace.Count > 0) Loader.Log(m.File + ": in place of the game's " + m.Get("in_place_of", "").Trim());
         if (m.ShotPoints.Count + m.EndShots.Count + m.StartAlso.Count + m.SoundAt.Count + m.StartMax + m.Cooldown + m.ShotEvery > 0
             || m.Rising || m.Needs.Length > 0 || m.Pattern.Length > 0)
             Loader.Log("mode " + m.File + " Spike 2 rules: " + m.ShotPoints.Count + " shot_points, ladder " + (m.Rising ? "rising" : "fixed") +
@@ -548,6 +595,36 @@ public class PadRuntime {
     float mbSince, rulesAt;
     HashSet<string> lastRunning;
     int extraSeen = -1;
+
+    // PAD-2042: a game mode's name as in_place_of and the game compare it (case and spaces aside)
+    public static string PlaceKey(string s) {
+        return string.Join("_", (s ?? "").ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    // The game is starting one of its modes (names: its class, its own name).  A mode of ours whose
+    // in_place_of names it starts instead; then the blocks' When the game starts one of its modes
+    // scripts.  True: the game's start is held off (go starts it later, if a script let it run).
+    static readonly bool placeTrace = Environment.GetEnvironmentVariable("PAD_PLACE_TRACE") == "1";
+    public bool PlaceHold(string[] names, Action go) {
+        var keys = names.Where(x => x != null).Select(PlaceKey).ToList();
+        if (placeTrace) Loader.Log("the game starts its " + string.Join(" / ", names.Where(x => x != null).ToArray()) + (Playing() ? "" : " (no ball in play)"));
+        foreach (var m in All) {
+            if (m.InPlace.Count == 0 || m.Running || !keys.Any(k => m.InPlace.Contains(k))) continue;
+            if (!Playing()) return false;
+            string no = Blocked(m);
+            if (no != null) {
+                Loader.Log(m.Name + ": the game's " + names[0] + " started as it always does - ours not started (" + no + ")");
+                return false;
+            }
+            Loader.Log(m.Name + ": the game's " + names[0] + " held off - ours starts in its place");
+            StartMode(m);
+            return true;
+        }
+        return Blocks != null && Blocks.Place(names, go);
+    }
+
+    // Whether anything looks at the game's mode starts first (in_place_of, or a place script)
+    public bool PlaceWanted() { return All.Any(m => m.InPlace.Count > 0) || (Blocks != null && Blocks.Claims()); }
 
     // Why m may not start (or count toward a start) now, or null: start_once, and Spike 2's
     // start_max, cooldown and start_needs (PAD-1508).

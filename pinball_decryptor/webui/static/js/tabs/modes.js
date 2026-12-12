@@ -63,6 +63,7 @@ const T = {
   ballSave: "For this many seconds after the balls are served, a drained ball is served back.",
   startSave: "When the mode starts, the game's own ball saver is on for this many seconds: a ball that drains in that time is served back, and the ball does not end. A multiball uses its own ball save instead.",
   coilWait: "The mode's seconds stand still while this holds, and its clock starts when it lets go. Hold the ball at a post as the mode starts (James Bond's right return up post when the mode starts at the Right ramp, as the game's own mini-wizards do) and the start clip plays with the ball held, then the ball is let go and the clock starts. Not when the mode starts as a challenge: that ball starts in the shooter lane, so it does not hold and the clock runs.",
+  toys: "Moves this toy the way the game itself does: as the mode starts, or on every hit of a shot while it runs. When the mode ends, the ball drains or the game tilts, the game puts the toy back where it wants it.",
   coils: "Holds this mechanism the same way as the magnet: one command at the power the game itself uses for it, for this long (0.1 to 5 seconds; a post the game keeps up itself as long as the game's own longest hold there), then it is let go. As the mode starts, or on every hit of a shot while it runs. The same limits as the magnet: one hold at a time, 3 seconds between holds, at most 6 a minute, never while the game is using it, and let go when the mode or the ball ends or the game tilts.",
   online: "Online co-op (the Network tab): numbers this mode adds to the game's online counts, sent with each game's report to the campaign's server - a campaign that counts one of these names (like rescued) takes its regions as every machine's add up. Won is its end shot made, or its clock run out when it has none. A name is letters, digits and _ - . (no spaces). With online co-op off nothing is counted.",
   shaker: "Shakes the cabinet's shaker motor: as the mode starts, on every hit of a shot while it runs, or as it ends (that one runs out after the mode). A shake is one of the game's own (on Godzilla its jackpot shake, its multiball start...; on the other games the one it plays most of each length) or one of the mode's own at a strength the game itself shakes at (some games have one only), never longer than the game's own longest at that strength (shown beside the time). It goes the way the game shakes, so the operator's Shaker Motor setting always applies: switched off (or no shaker fitted), nothing shakes. The limits are the app's and cannot be changed: one shake at a time (a longer one takes over, a shorter one is skipped, as in the game), never over one of the game's own, the motor running at most 30 seconds a minute (the game's own shakes count too); it runs out when the mode ends and stops when the ball or the game ends.",
@@ -717,7 +718,25 @@ function ModePage({ s, f, off, dis, rs, lim }) {
           <div style="padding-left:26px">
             <${Check} label="Its clock waits until it lets go" checked=${f["coil_wait_" + i]} disabled=${coilsOff || !f["coil_on_" + i]} title=${T.coilWait} ns="modes" k=${"f:coil_wait_" + i} />
           </div>
-        </div>`) : html`<div class="small muted">This game has no other mechanism a mode can hold.</div>`}
+        </div>`) : null}
+        ${(prof.mode_toys || []).slice(0, 1).map((t) => {
+          const moves = (t.actions || []).map((a) => ({ value: a, label: a }));
+          const toyShots = withValue([{ value: "", label: "(choose a shot)", disabled: true }, ...shots.map((x) => ({ value: x, label: x }))], f.toy_shot);
+          return html`<div key=${"toy:" + t.name}>
+          <div class="row wrap">
+            <${Check} label=${`Move the ${t.label}`} checked=${f.toy_on_start} disabled=${coilsOff} title=${T.toys} ns="modes" k="f:toy_on_start" />
+            <${Select} value=${f.toy_move_start} options=${withValue(moves, f.toy_move_start)} ns="modes" k="f:toy_move_start" disabled=${coilsOff || !f.toy_on_start} width=${90} title=${T.toys} />
+            <span class="dim nw">as it starts</span>
+          </div>
+          <div class="row wrap">
+            <${Check} label=${`Move the ${t.label}`} checked=${f.toy_on_shot} disabled=${coilsOff} title=${T.toys} ns="modes" k="f:toy_on_shot" />
+            <${Select} value=${f.toy_move_shot} options=${withValue(moves, f.toy_move_shot)} ns="modes" k="f:toy_move_shot" disabled=${coilsOff || !f.toy_on_shot} width=${90} title=${T.toys} />
+            <span class="dim nw">on every hit of</span>
+            <${Select} value=${f.toy_shot || ""} options=${toyShots} ns="modes" k="f:toy_shot" disabled=${coilsOff || !f.toy_on_shot} width=${170} title=${T.toys} />
+          </div>
+          ${!coilsOff ? html`<div class="small muted">The game puts it back when the mode ends.</div>` : null}
+        </div>`; })}
+        ${(prof.held_coils || []).length || (prof.mode_toys || []).length ? null : html`<div class="small muted">This game has no other mechanism a mode can hold.</div>`}
       <//>`}
       ${hide.shield ? null : html`<${Sec} title="Shield targets" reason=${rs.shield}>
         <${Check} label="Turn the shield targets toward the player while it runs" checked=${f.shield} disabled=${shieldOff} title=${T.shield} ns="modes" k="f:shield" />

@@ -31,6 +31,13 @@ CHANGED = {
     "challenge_menu_frame_name_msg": 1918, "challenge_menu_caption": 1924, "coop_ball_msg": 1258, "attract_count": 64,
 }
 TITLES = ("pokemon_le", "pokemon_pro")
+#: PAD-2074 gave 0.88 (the latest build) the Pikachu post, the Meowth balloon and the shaker; 0.87 stays as it was
+ADDED = ("shake", "drive_left", "meowth_balloon_", "pikachu_post_", "coil_rec_size", "magnet_proc")
+ADDED_PARTS = ("coils", "shaker")
+
+
+def _ours(names):
+    return {k for k in names if not (isinstance(k, str) and k.startswith(ADDED))}
 
 
 def _port(name):
@@ -41,7 +48,7 @@ def _port(name):
 def test_every_line_of_the_proven_port_is_carried(title):
     old, new = _port(title + "-0.87"), _port(title + "-0.88")
     for kind in ("site", "data", "value", "scene", "switch", "lamp", "cablamp", "event"):
-        assert set(old[kind]) == set(new[kind]), kind
+        assert set(old[kind]) == _ours(new[kind]), kind
     for k, v in old["value"].items():
         assert new["value"][k] == CHANGED.get(k, v), k
     for kind in ("switch", "lamp", "cablamp", "event", "scene"):
@@ -61,7 +68,7 @@ def test_the_head_names_the_program(title):
 def test_the_app_offers_on_0_88_what_it_offers_on_0_87(title):
     a = MP.profile_from_port(str(PORTS / (title + "-0.87.port")))
     b = MP.profile_from_port(str(PORTS / (title + "-0.88.port")))
-    assert sorted(dict(a.cannot)) == sorted(dict(b.cannot))
+    assert sorted(set(dict(a.cannot)) - set(ADDED_PARTS)) == sorted(dict(b.cannot))
     for part in ("ball_save", "multiball", "challenge", "clip"):
         assert b.can(part), dict(b.cannot).get(part)
     assert PC.port_ready(_port(title + "-0.88"))

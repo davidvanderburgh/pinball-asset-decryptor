@@ -377,7 +377,7 @@ def test_bad_shake_lines_are_logged_and_ignored(harness_shaker, tmp_path):
 def test_the_proven_builds_can_and_the_rest_say_why():
     assert MP.profile("godzilla_le_1_16").can("shaker")
     for key in sorted(MP.SHAKER_PROVEN):                       # PAD-474: the 20 latest builds with a shaker too
-        assert MP.profile(key.replace("-", "_").replace(".", "_")).can("shaker"), key
+        assert MP.profile(key.replace("-", "_").replace(".", "_").replace("/", "_")).can("shaker"), key
     assert "has not found how Godzilla Pro 1.15 shakes its cabinet" in MP.profile("godzilla_pro_1_15").why_not("shaker")
     assert "shaker" in MP.PARTS
 

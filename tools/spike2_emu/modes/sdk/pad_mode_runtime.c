@@ -1270,6 +1270,10 @@ static volatile int og_self;
 static void og_shot_seen(void);
 static void og_event(unsigned id);
 static void layer_disp_ended(const struct pm_mode *m);   /* PAD-1401: the display section */
+static void toy_put_back(const char *why);   /* PAD-2074: the toys section */
+static void toy_tick(void);
+static volatile int toy_owed_n;             /* PAD-2074: moves owed to the game's next bus call */
+static void toy_owed_run(int from_bus);
 static void layers_end_lets_go(void)
 {
     if (any_ours()) return;                  /* another of ours still runs: what it holds stays */
@@ -1279,6 +1283,7 @@ static void layers_end_lets_go(void)
     building_let_go("the mode ended");
     shield_let_go("the mode ended");
     shake_mode_ended();
+    toy_put_back("the mode ended");          /* PAD-2074 */
 }
 static void show_owner_ended(const struct pm_mode *m);   /* PAD-1476, with the game's shows below */
 void pm_end(void)
@@ -12917,6 +12922,7 @@ static void on_tick(pm_reg *r)
     if (chg_end_owed && pm_ms() - chg_end_owed_ms > 1000) chg_end_ball_now("the tick");   /* PAD-663: no bus call came */
     shield_tick();                            /* PAD-392: kept, or a put-back owed */
     shake_tick();                             /* PAD-414: a game shake's later steps, and the stop at an end */
+    toy_tick();                               /* PAD-2074: owed moves no bus call took; put back on a tilt */
     roster_deferred_tick();
     roster_late_tick();                       /* PAD-707: a battle's end after its mode's finish */
     more_tick();                              /* PAD-707: the new monsters on the selection screen */
@@ -13101,6 +13107,7 @@ static void on_ball_end(pm_reg *r)
     building_let_go("the ball ended");        /* PAD-393 */
     shield_let_go("the ball ended");          /* PAD-392 */
     shake_let_go("the ball ended");           /* PAD-414 */
+    toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
@@ -19452,6 +19459,7 @@ static void on_event_dispatch(pm_reg *r)
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
      * threads too, and John Wick 1.02's logic stopped for good when the ball was ended from one of those */
     if (chg_end_owed && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) chg_end_ball_now("the game's bus call");
+    if (toy_owed_n && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) toy_owed_run(1);   /* PAD-2074 */
     /* PAD-619: a new game forgets the last one's - not a pick from this very ball's start (Batman 66 1.13 dispatches
      * the ball's start before the game's) */
     if (challenge_game_id >= 0 && r[0] == (unsigned)challenge_game_id && pm_ms() - challenge_ours_ms > 2000)
@@ -20289,14 +20297,250 @@ static int toy_known_action(const char *name, const char *action)
 
 int pm_toy_known(const char *name, const char *action) { return toy_known_action(name, action); }
 
+/* PAD-2074: an ordinary mode may move a toy too, where the port says so (`value <name>_modes 1`: Pokemon 0.88's Meowth
+ * balloon, which the game itself drives back to where its rules want it). On Spike 3 the toy's command is a 64-bit
+ * PIE's: the class is the whole relocated pointer, the command may take the target (`value <name>_<move>_arg`: the
+ * balloon's MEOWTH DOWN / MEOWTH UP switch, the object being the game's own static one) instead of the object, and it
+ * must run inside one of the game's processes (`value <name>_from_process 1`: from the tick there is none, so the
+ * game refuses and files an error), so it is made at the start of the game's next bus call on its logic thread,
+ * PAD-663's way, and dropped when none comes within 2 s. A toy whose port names `value <name>_proc <id>` (an id the
+ * game never uses) is moved from a game process of ours instead, started with `site proc_create`: the game's bus call
+ * runs outside its processes, and Pokemon's motor takes its moves only from one of them. A toy a mode moved is put back when the mode ends, the ball
+ * ends or tilts: the game's own settle (`value <name>_settle <vtable slot>`: Pokemon's motor's run, which drives
+ * the balloon to where the game wants it), else it is left where it is for the game to move. */
+#define TOY_OWED_MAX 4
+#define TOY_OWED_MS  2000ul
+static struct toy_owed { pm_addr f, arg; unsigned long at; unsigned proc; char what[40]; } toy_owed[TOY_OWED_MAX];
+static volatile int toy_owed_n;
+static char toy_moved[4][24];              /* toys a mode moved, to put back */
+static int toy_moved_n;
+
+static int toy_class_ok(pm_addr obj, long cls)
+{
+    if (!obj || cls < 0) return 0;
+#if defined(__aarch64__)
+    return maps_has(obj, 8, MAP_R) && *(const pm_addr *)(unsigned long)obj == (pm_addr)cls + (pm_addr)game_base;
+#else
+    return maps_has(obj, 4, MAP_R) && *(const unsigned *)(unsigned long)obj == (unsigned)cls;
+#endif
+}
+
+/* PAD-2074: who holds a toy the game refused to move - `value <name>_holder` (the object's word naming the game process
+ * that holds it) and `data <name>_current` (the game's word pointing at its running process, whose first half-word is
+ * its id); said only when the port names both */
+static void toy_holder(const char *what)
+{
+    char name[24], key[48];
+    unsigned i, held, me = 0;
+    pm_addr obj, cur, proc;
+    long off;
+    for (i = 0; what[i] && what[i] != ' ' && i < sizeof name - 1; i++) name[i] = what[i];
+    name[i] = 0;
+    pm_snprintf(key, sizeof key, "%s_holder", name);
+    off = pm_port_value(key, 0);
+    pm_snprintf(key, sizeof key, "%s_obj", name);
+    obj = data(key);
+    pm_snprintf(key, sizeof key, "%s_current", name);
+    cur = data(key);
+    if (!off || !obj || !cur || !maps_has(obj + off, 2, MAP_R) || !maps_has(cur, sizeof(pm_addr), MAP_R)) return;
+    held = *(const unsigned short *)(unsigned long)(obj + off);
+    proc = *(const pm_addr *)(unsigned long)cur;
+    if (proc && maps_has(proc, 2, MAP_R)) me = *(const unsigned short *)(unsigned long)proc;
+    say("toy: %s - held by the game's process %u; this call ran as process %u%s", name, held, me,
+        me ? "" : " (none: the game moves it only from one of its processes)");
+}
+
+static void toy_call(pm_addr f, pm_addr arg, const char *what, const char *from)
+{
+    unsigned long r = ((unsigned long (*)(pm_addr))(unsigned long)f)(arg);
+    say("toy: %s, the game's own command (0x%08" PMA ") from %s - it answered %lu", what, f, from, r & 0xffu);
+    if (!(r & 0xffu)) toy_holder(what);
+}
+
+static void toy_proc_body(void);
+
+/* 1 when the move was queued (and, by a process, that process started) */
+static int toy_owe(pm_addr f, pm_addr arg, const char *what, unsigned proc)
+{
+    int n = toy_owed_n;
+    proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
+    if (proc && !mk) proc = 0;
+    if (n >= TOY_OWED_MAX) {
+        say("toy: %s - dropped (%d moves already wait for the game)", what, n);
+        return 0;
+    }
+    toy_owed[n].f = f;
+    toy_owed[n].arg = arg;
+    toy_owed[n].at = pm_ms();
+    toy_owed[n].proc = proc;
+    pm_snprintf(toy_owed[n].what, sizeof toy_owed[n].what, "%s", what);
+    __sync_synchronize();
+    toy_owed_n = n + 1;
+    if (proc && !mk(proc, toy_proc_body, 0))
+        say("toy: %s - the game would not start its process %u (dropped in 2 s if it does not run)", what, proc);
+    return 1;
+}
+
+/* the owed moves: from = 1, the game's bus call on its logic thread (on_event_dispatch: the moves without a process);
+ * 2, our toy process's body (the moves with one); 0, the tick, which drops what waited over 2 s */
+static void toy_owed_run(int from)
+{
+    static volatile int busy;
+    int i, k = 0, n = toy_owed_n;
+    char by[40];
+    if (!n || !__sync_bool_compare_and_swap(&busy, 0, 1)) return;
+    for (i = 0; i < n; i++) {
+        struct toy_owed *o = &toy_owed[i];
+        if (from && (from == 2) == (o->proc != 0)) {
+            if (o->proc) pm_snprintf(by, sizeof by, "the game's process %u", o->proc);
+            else pm_snprintf(by, sizeof by, "the game's bus call");
+            toy_call(o->f, o->arg, o->what, by);
+        } else if (!from && pm_ms() - o->at > TOY_OWED_MS) {
+            say("toy: %s - dropped (the game did not make it within 2 s)", o->what);
+        } else if (k != i) {
+            toy_owed[k++] = *o;
+        } else {
+            k++;
+        }
+    }
+    toy_owed_n = k;
+    busy = 0;
+}
+
+static void toy_proc_body(void) { toy_owed_run(2); }
+
+/* the process a toy's moves are made from (`value <name>_proc`), 0: the game's bus call */
+static unsigned toy_proc_of(const char *name)
+{
+    char key[48];
+    pm_snprintf(key, sizeof key, "%s_proc", name);
+    return (unsigned)pm_port_value(key, 0) & 0xffffu;
+}
+
+/* PAD-2074: a toy the mode holds where it put it (`value <name>_hold 1`, with `site <name>_take` and `site
+ * <name>_target`: Pokemon's motor take(obj, 0) and drive-to(obj, switch)). The game ties a taken motor to the process
+ * that took it and, when that process ends, frees it and drives the toy back to where its own rules want it. So our
+ * toy process takes it, drives it on each move, and lives until the mode ends, the ball ends or tilts, or the game
+ * ends: then it returns and the game's own hook puts the toy back. One held toy at a time. */
+static struct {
+    char name[24], what[40];
+    pm_addr obj;
+    unsigned proc;
+    const char *why;
+    volatile unsigned arg;
+    volatile int pending, keep, alive;
+} th;
+
+static void toy_hold_body(void)
+{
+    char key[48];
+    pm_addr take, target;
+    unsigned long r;
+    th.alive = 1;
+    pm_snprintf(key, sizeof key, "%s_take", th.name);
+    take = fn(key);
+    pm_snprintf(key, sizeof key, "%s_target", th.name);
+    target = fn(key);
+    if (!take || !target || !(((unsigned long (*)(pm_addr, unsigned))(unsigned long)take)(th.obj, 0u) & 0xffu)) {
+        say("toy: %s - no move: a process of the game's has it", th.what);
+        th.keep = th.pending = 0;
+        th.alive = 0;
+        return;
+    }
+    while (th.keep && pm_in_game()) {
+        if (th.pending) {
+            th.pending = 0;
+            r = ((unsigned long (*)(pm_addr, unsigned))(unsigned long)target)(th.obj, th.arg);
+            say("toy: %s, the game's own drive (0x%08" PMA ") from the game's process %u, which holds it there - it "
+                "answered %lu", th.what, target, th.proc, r & 0xffu);
+        }
+        ((void (*)(unsigned))(unsigned long)fn("proc_sleep"))(1);
+    }
+    say("toy: %s - let go (%s): the game drives it back to where it wants it", th.name,
+        th.keep ? "the game ended" : th.why ? th.why : "asked to");
+    th.keep = 0;
+    th.alive = 0;
+}
+
+static int toy_hold_move(const char *name, pm_addr obj, pm_addr arg, const char *what, unsigned proc)
+{
+    proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
+    if (!mk || !fn("proc_sleep")) return 0;
+    if (th.alive && !str_eq(th.name, name)) {
+        say("toy: %s - refused (the %s is held already)", what, th.name);
+        return 0;
+    }
+    pm_snprintf(th.name, sizeof th.name, "%s", name);
+    pm_snprintf(th.what, sizeof th.what, "%s", what);
+    th.obj = obj;
+    th.proc = proc;
+    th.arg = (unsigned)arg;
+    th.why = 0;
+    __sync_synchronize();
+    th.pending = 1;
+    th.keep = 1;
+    if (!th.alive && !mk(proc, toy_hold_body, 0)) {
+        th.keep = th.pending = 0;
+        say("toy: %s - the game would not start its process %u", what, proc);
+        return 0;
+    }
+    return 1;
+}
+
+static void toy_moved_note(const char *name)
+{
+    int i;
+    for (i = 0; i < toy_moved_n; i++) if (str_eq(toy_moved[i], name)) return;
+    if (toy_moved_n < 4) pm_snprintf(toy_moved[toy_moved_n++], sizeof toy_moved[0], "%s", name);
+}
+
+/* PAD-2074: what a mode moved goes back as the game has it - its own settle, made as its moves are */
+static void toy_put_back(const char *why)
+{
+    char key[48], what[40];
+    int i;
+    for (i = 0; i < toy_moved_n; i++) {
+        const char *n = toy_moved[i];
+        long slot, cls;
+        pm_addr obj, vt, f;
+        if (th.keep && str_eq(th.name, n)) {      /* a held toy: its process returns, the game puts it back */
+            th.why = why;
+            th.keep = 0;
+            continue;
+        }
+        pm_snprintf(key, sizeof key, "%s_settle", n);
+        slot = pm_port_value(key, -1);
+        pm_snprintf(key, sizeof key, "%s_obj", n);
+        obj = data(key);
+        pm_snprintf(key, sizeof key, "%s_vtable", n);
+        cls = pm_port_value(key, -1);
+        if (slot < 0 || !toy_class_ok(obj, cls)) {
+            say("toy: %s - %s, left where it is for the game to move", n, why);
+            continue;
+        }
+        vt = *(const pm_addr *)(unsigned long)obj;
+        f = maps_has(vt + (pm_addr)slot, sizeof(pm_addr), MAP_R) ? *(const pm_addr *)(unsigned long)(vt + (pm_addr)slot) : 0;
+        if (!f) continue;
+        pm_snprintf(what, sizeof what, "%s back (%s)", n, why);
+        pm_snprintf(key, sizeof key, "%s_from_process", n);
+        if (pm_port_value(key, 0)) toy_owe(f, obj, what, toy_proc_of(n));
+        else toy_call(f, obj, what, "the runtime");
+    }
+    toy_moved_n = 0;
+}
+
 int pm_toy(const char *name, const char *action)
 {
     const char *who = current && current->name ? current->name : "a mode", *why = 0;
-    char key[48];
-    pm_addr obj = 0;
+    char key[48], what[40];
+    pm_addr obj = 0, arg;
     unsigned long now = pm_ms();
+    int modes;
+    pm_snprintf(key, sizeof key, "%s_modes", name ? name : "");
+    modes = pm_port_value(key, 0) != 0;
     if (!toy_known_action(name, action)) why = "this game has no such toy or move";
-    else if (!og_has_it()) why = "only the mode that has the whole game (pm_own_game) may";
+    else if (!og_has_it() && !(modes && any_ours()))
+        why = modes ? "no mode of ours is running" : "only the mode that has the whole game (pm_own_game) may";
     else if (!pm_in_game()) why = "no game in play";
     else if (og.tilted || ball_tilted()) why = "the ball is tilted";
     else if (toy_last && now - toy_last < TOY_GAP_MS) why = "too soon after the last move (1 s apart)";
@@ -20304,19 +20548,49 @@ int pm_toy(const char *name, const char *action)
         pm_snprintf(key, sizeof key, "%s_obj", name);
         obj = data(key);
         pm_snprintf(key, sizeof key, "%s_vtable", name);
-        if (!obj || !maps_has(obj, 4, MAP_R)
-            || *(const unsigned *)(unsigned long)obj != (unsigned)pm_port_value(key, -1))
+        if (!toy_class_ok(obj, pm_port_value(key, -1)))
             why = "the toy's object is not built or not the toy's class";
     }
     if (why) {
         say("toy: %s asked %s %s - refused (%s)", who, name ? name : "?", action ? action : "?", why);
         return 0;
     }
+    pm_snprintf(key, sizeof key, "%s_%s_arg", name, action);
+    arg = (pm_addr)pm_port_value(key, (long)obj);
     pm_snprintf(key, sizeof key, "%s_%s", name, action);
-    ((void (*)(pm_addr))(unsigned long)fn(key))(obj);
+    pm_snprintf(what, sizeof what, "%s %s", name, action);
     toy_last = now | 1;
+    if (modes) toy_moved_note(name);
+    {
+        char hk[48];
+        unsigned proc = toy_proc_of(name);
+        pm_snprintf(hk, sizeof hk, "%s_hold", name);
+        if (pm_port_value(hk, 0) && proc) {
+            if (!toy_hold_move(name, obj, arg, what, proc)) return 0;
+            say("toy: %s - %s, made by the game's process %u, which holds it there", who, what, proc);
+            return 1;
+        }
+    }
+    {
+        char pk[48];
+        pm_snprintf(pk, sizeof pk, "%s_from_process", name);
+        if (pm_port_value(pk, 0)) {
+            unsigned proc = toy_proc_of(name);
+            if (!toy_owe(fn(key), arg, what, proc)) return 0;
+            if (proc) say("toy: %s - %s, made by the game's process %u", who, what, proc);
+            else say("toy: %s - %s, made at the game's next bus call", who, what);
+            return 1;
+        }
+    }
+    ((void (*)(pm_addr))(unsigned long)fn(key))(arg);
     say("toy: %s - %s %s, the game's own command (0x%08" PMA ")", who, name, action, fn(key));
     return 1;
+}
+
+static void toy_tick(void)
+{
+    if (toy_owed_n) toy_owed_run(0);
+    if (toy_moved_n && (og.tilted || ball_tilted())) toy_put_back("the ball tilted");
 }
 
 /* ---- PAD-1406: the game's kickbacks, for the mode that has the whole game (pm_kickback) ------------------------------

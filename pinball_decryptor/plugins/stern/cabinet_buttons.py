@@ -85,14 +85,14 @@ def offered(game):
     return [s for s in BUTTON_SHOTS if not (no_action and "action" in s[2])]
 
 
-def with_button_shots(shots, game, arch="arm", reserved=0):
+def with_button_shots(shots, game, arch="arm", reserved=0, proven=False):
     """``(shots + button shots, button shot names)``: *shots* (``[(name, mask)]``: the port's shots and switch
     shots) with each button shot :func:`offered` for *game* that is not a shot already (Godzilla's ports name the
     Action and flipper buttons' presses as `switch` lines, PAD-228), on the highest bits none of *shots* uses (bit 0
-    is the game's "a playfield switch was hit"). A Spike 3 port (*arch* ``a64``) gets none: its edges carry the
-    switch shots (PAD-1322), but a button shot was never run there."""
+    is the game's "a playfield switch was hit"). A Spike 3 port (*arch* ``a64``) gets them only when *proven* (PAD-2074:
+    its edge point feeds the buttons as Spike 2's does, run on Pokemon 0.88); the others get none."""
     shots = list(shots)
-    if arch == "a64":
+    if arch == "a64" and not proven:
         return tuple(shots), ()
     used = 1 | int(reserved)
     for _n, m in shots:

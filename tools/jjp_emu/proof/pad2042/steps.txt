@@ -19,13 +19,13 @@ note 2nd: ours runs in its place, the game's after it
 press switch_target_bank_1
 wait "PLACE" starting: in place of the game's cl_mode 10
 wait the game's cl_mode starts when "PLACE" ends 5
-wait after ours .let run. - went ahead 20
+wait after ours .let run. - went ahead 75
 press switch_target_l_loop
 sleep 3
 note 3rd: ours only
 press switch_target_bank_1
 wait the game's cl_mode: not started, ours runs in its place 10
-wait "PLACE" over 20
+wait "PLACE" over 75
 sleep 3
 note 4th: ours, then the ball drains before it ends: the game's does not start
 press switch_target_bank_1

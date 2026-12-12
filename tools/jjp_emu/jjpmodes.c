@@ -1695,6 +1695,7 @@ static struct place_ev { void *self; hvt_t *h; int re; char name[96], cls[96]; }
 static volatile int nplace_q;
 static struct { void *self; long at; int by; } place_last[16];    /* a start asked again: held while ours runs, or 1 s */
 static int place_in_cb, place_pass_asked, ball_serial;
+static void *place_letting;      /* the game's mode we start now (let run): its own nested start/restart goes through */
 
 static int place_claims(pm_t *m, const char *k1, const char *k2)
 {
@@ -1710,7 +1711,7 @@ static int place_hold(void *self, hvt_t *h, const char *what)
     snprintf(k2, sizeof k2, " %s ", class_name(h->vt));
     int claimed = 0;
     for (int i = 0; i < npm && !claimed; i++) claimed = place_claims(&pms[i], k1, k2);
-    if (!claimed) return 0;
+    if (!claimed || self == place_letting) return 0;
     long t = now_ms();
     for (int i = 0; i < nplace_q; i++) if (place_q[i].self == self) return 1;
     for (int i = 0; i < 16; i++)
@@ -4921,7 +4922,10 @@ static int load_code(pm_t *m)
 static void place_game_start(void *self, hvt_t *h, int re, const char *why)
 {
     uintptr_t f = re && h->orig_re ? h->orig_re : h->orig;
+    void *was = place_letting;
+    place_letting = self;
     int r = ((int (*)(void *))f)(self) & 0xff;
+    place_letting = was;
     lg("game %s %s (%s) start: %s - %s", h->mb ? "multiball" : "mode", object_name(self), class_name(h->vt), why,
        r ? "went ahead" : "declined by the game");
 }

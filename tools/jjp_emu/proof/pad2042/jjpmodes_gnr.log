@@ -1,0 +1,112 @@
+[jjpmodes 4770.761] custom code: game_timers_paused is not the code it was read from; no shooter-lane pause
+[jjpmodes 4770.761] loaded into pid 569607
+[jjpmodes 4770.779] PAD JJP mode SDK 3, modes from /tmp/padmodes/modes
+[jjpmodes 4770.779] title defaults from /tmp/padmodes/modes/title.cfg
+[jjpmodes 4770.779] the game's score bar: below 70.5% of the screen, up while atlas_playerup_score is drawn (Guns N' Roses' own)
+[jjpmodes 4770.780] 1_place.mode: its code place.so (API 15): start
+[jjpmodes 4770.780] 1_place.mode: its code (API 15): place, in place of the game's AFDMode 
+[jjpmodes 4770.780] mode 0 "PLACE" (1_place.mode): 0 start shot(s) x1, 0 scoring, 1000000 a shot, 15 s, complete 0 (+0), 0 lamp(s), game modes=hold (multiballs too)
+[jjpmodes 4771.652] al_flip_display interposed (first frame)
+[jjpmodes 4773.780] Mode vtable: start 0x10 end 0x20 set_time 0x28 is_running 0x48 timer_paused 0x38 score 0x88 tick 0xa8 start_choreo 0xb0 total_choreo 0xb8
+[jjpmodes 4773.780] engine: Mode objects
+[jjpmodes 4773.781] game modes: 33 Mode classes, 33 live modes
+[jjpmodes 4773.782] hold: start gate on 33 Mode class(es) (start 0x10, restart 0x18) and 9 MultiballRule class(es) (start 0x88, restart 0x90)
+[jjpmodes 4773.782] hold: award gate on 8 of the game's award function(s), shut while a mode of ours holds the game: itf_button_award_func song_mode_button_award_func dd_button_award_func tdtw_button_award_func song_start_button_award_func gnr_lane_button_award_func ModeManager::award tfc_button_award_func
+[jjpmodes 4773.795] played: watching 33 game mode(s) and 7 multiball(s): double_talkin_jive_mode(SongMode_DoubleTalkinJive) chinese_democracy_mode(SongMode_ChineseDemocracy) uyi1_album_mode(UYI1Mode) rocket_queen_mode(SongMode_RocketQueen) coma_song_mode(SongMode_Coma) you_could_be_mine_mode(SongMode_YouCouldBeMine) mr_brownstone_mode(SongMode_MrBrownstone) november_rain_mode(SongMode_NovemberRain) uyi2_album_mode(UYI2Mode) civil_war_mode(SongMode_CivilWar) rock_meter(RockMeter) paradise_city_mode(SongMode_ParadiseCity) out_ta_get_me_mode(SongMode_OutTaGetMe) this_i_love_mode(SongMode_ThisILove) nightrain_mode(SongMode_Nightrain) its_so_easy_mode(SongMode_ItsSoEasy) patience_mode(SongMode_Patience) no_sympathy_for_the_devil(NoSympathyForTheDevil) better_mode(SongMode_Better) dont_cry_mode(SongMode_DontCry) song_mode(SongMode) estranged_mode(SongMode_Estranged) welcome_to_the_jungle_mode(SongMode_WelcomeToTheJungle) afd_album_mode(AFDMode) coma_mode(ComaMode) slash_solo(SlashSolo) tour_mode1(TourMode) tour_mode2(TourMode) tour_mode3(TourMode) cd_album_mode(CDMode) live_and_let_die_mode(SongMode_LiveAndLetDie) my_michelle_mode(SongMode_MyMichelle) sweet_child_o_mine_mode(SongMode_SweetChildOMine) tiu_mb(AmpConcertBoosterMultiball) ttl_mb(LightsConcertBoosterMultiball) tour_multiball(TourMultiball) itf_mb(PyroConcertBoosterMultiball) msn_mb(CrowdConcertBoosterMultiball) coma_mb(ComaMultiball) song_mb(SongMultiball)
+[jjpmodes 4773.795] hooks: pad game start on HookGameStart_ (after the game's 19)
+[jjpmodes 4773.795] hooks: pad ball start on HookBallStart_ (after the game's 30)
+[jjpmodes 4773.795] hooks: pad tick on HookLampRender_ (after the game's 25)
+[jjpmodes 4773.795] hooks: pad tick on HookUpdate_ (after the game's 1)
+[jjpmodes 4773.795] hooks: pad tick on HookSwitchDispatchStart_ (after the game's 6)
+[jjpmodes 4773.795] start rules: 5 hook(s) in, 3 tick hook(s)
+[jjpmodes 4773.795] TEST hook: switch_target_jam starts game mode AFDMode (0xf66940)
+[jjpmodes 4773.800] input trace: every switch edge of every game to /jjpe/temp/pad_input_trace.log (297 switches, GunsNRoses 03.03)
+[jjpmodes 4773.813] health: counts to /jjpe/temp/pad_health.log, crash records to /jjpe/temp/pad_crash.log (297 switches, 89 coils)
+[jjpmodes 4774.006] ball places: 7, 7 kick gate(s), ball search pause yes; the kickers: system_trough_jam (switch_trough_jam, coil_vuk_trough), default_system_trough (switch_trough_1, coil_vuk_trough), vuk_upf (switch_vuk_upf, coil_vuk_upf), vuk_center_scoop (switch_vuk_center_scoop, coil_vuk_center_scoop), system_autoplunger (switch_shooter_lane, coil_autolaunch), lockup_guitar (switch_lockup_guitar_left_bot, coil_lock_up_release_left), coma_lockup (switch_coma_lockup, coil_coma_down_post)
+[jjpmodes 4774.006] API 14: 1 mode(s); flipper buttons readable, flippers switchable, Action dswitch_action_button
+[jjpmodes 4774.007] shot switch_target_jam "Jam Target": dispatch 0x5fd8a0 (_Z14swd_target_jamj) wrapped
+[jjpmodes 4774.007] shot switch_target_coma "Light Coma Standup": dispatch 0x5fe1b0 (_Z15swd_target_comaj) wrapped
+[jjpmodes 4774.007] shot dswitch_action_button "Action Button": dispatch 0x5fd310 (_Z17swd_action_buttonj) wrapped
+[jjpmodes 4774.007] installed: 1 mode(s), 0 changed game mode file(s), 3 shot switch(es), ball-in-play state 5 (now 2)
+[jjpmodes 4774.020] lamps: a LampBuffer is composited while its byte +0x2c is set (read off render_all)
+[jjpmodes 4774.020] lamps: our LampBuffer 0x3cb6a3d0 at priority 0x7fff
+[jjpmodes 4774.020] video: the game's FFmpeg ok (libavformat 58.76)
+[jjpmodes 4791.707] start rules: ticking on the game's proc thread (first via HookLampRender_)
+[jjpmodes 4792.106] game state 2 -> 4
+[jjpmodes 4801.709] input trace: attract is state 4
+[jjpmodes 4825.679] game start: start counts, score marks and runs reset
+[jjpmodes 4825.681] input trace: game 1 recorded from its start (297 switches) to /jjpe/temp/pad_input_trace.log
+[jjpmodes 4825.703] game state 4 -> 5
+[jjpmodes 4825.703] ball in play
+[jjpmodes 4825.703] balls in play: 0
+[jjpmodes 4825.738] balls in play: 1
+[jjpmodes 4832.899] TEST: starting game mode AFDMode
+[jjpmodes 4832.899] HELD OFF the game's mode afd_album_mode (AFDMode) start: a mode's code decides what runs in its place
+[jjpmodes 4832.899] TEST: AFDMode's start said 0; running now 0
+[jjpmodes 4832.899] "PLACE" code: place(afd_album_mode, AFDMode)
+[jjpmodes 4832.899] "PLACE" code: the game starts Candy Lane
+[jjpmodes 4832.899] "PLACE" code: let the game's mode run
+[jjpmodes 4832.899] game mode afd_album_mode (AFDMode) restart: declined by the game
+[jjpmodes 4832.902] game mode afd_album_mode (AFDMode) start: let run now - went ahead
+[jjpmodes 4832.988] game modes running: [afd_album_mode]
+[jjpmodes 4833.245] game mode afd_album_mode (AFDMode) started (player 1)
+[jjpmodes 4833.909] TEST: ending game mode AFDMode
+[jjpmodes 4833.909] game mode afd_album_mode (AFDMode) ended (player 1)
+[jjpmodes 4833.987] game modes running: []
+[jjpmodes 4837.933] TEST: starting game mode AFDMode
+[jjpmodes 4837.934] HELD OFF the game's mode afd_album_mode (AFDMode) start: a mode's code decides what runs in its place
+[jjpmodes 4837.934] TEST: AFDMode's start said 0; running now 0
+[jjpmodes 4837.934] "PLACE" code: place(afd_album_mode, AFDMode)
+[jjpmodes 4837.934] "PLACE" code: the game starts Candy Lane
+[jjpmodes 4837.934] "PLACE" start raised: its code
+[jjpmodes 4837.934] "PLACE" code: let the game's mode run
+[jjpmodes 4837.934] "PLACE" starting: in place of the game's afd_album_mode
+[jjpmodes 4837.934] "PLACE": start choreo
+[jjpmodes 4837.934] "PLACE" STARTED for 15 s
+[jjpmodes 4837.934] "PLACE" code scored 1000 (mode total 1000)
+[jjpmodes 4837.934] the game's afd_album_mode starts when "PLACE" ends (let run)
+[jjpmodes 4837.988] hold: 8 of the game's award function(s) shut: "PLACE" holds the game off
+[jjpmodes 4837.988] screen: allegro ok, game text ok
+[jjpmodes 4858.039] "PLACE": total choreo (mode total 1000)
+[jjpmodes 4858.049] game mode afd_album_mode (AFDMode) restart: declined by the game
+[jjpmodes 4858.052] game mode afd_album_mode (AFDMode) start: after ours (let run) - went ahead
+[jjpmodes 4858.052] hold: the game's award functions open again (8 restored, 0 call(s) refused while shut)
+[jjpmodes 4858.081] "PLACE" over: 0 hits, mode total 1000
+[jjpmodes 4858.095] game mode afd_album_mode (AFDMode) started (player 1)
+[jjpmodes 4858.478] TEST: ending game mode AFDMode
+[jjpmodes 4858.478] game mode afd_album_mode (AFDMode) ended (player 1)
+[jjpmodes 4862.289] TEST: starting game mode AFDMode
+[jjpmodes 4862.289] HELD OFF the game's mode afd_album_mode (AFDMode) start: a mode's code decides what runs in its place
+[jjpmodes 4862.289] TEST: AFDMode's start said 0; running now 0
+[jjpmodes 4862.289] "PLACE" code: place(afd_album_mode, AFDMode)
+[jjpmodes 4862.289] "PLACE" code: the game starts Candy Lane
+[jjpmodes 4862.289] "PLACE" start raised: its code
+[jjpmodes 4862.289] "PLACE" starting: in place of the game's afd_album_mode
+[jjpmodes 4862.289] "PLACE": start choreo
+[jjpmodes 4862.289] "PLACE" STARTED for 15 s
+[jjpmodes 4862.289] "PLACE" code scored 1000 (mode total 1000)
+[jjpmodes 4862.289] the game's afd_album_mode: not started, ours runs in its place
+[jjpmodes 4862.289] hold: 8 of the game's award function(s) shut: "PLACE" holds the game off
+[jjpmodes 4863.489] "PLACE": total choreo (mode total 1000)
+[jjpmodes 4863.489] hold: the game's award functions open again (8 restored, 0 call(s) refused while shut)
+[jjpmodes 4863.491] "PLACE" over: 0 hits, mode total 1000
+[jjpmodes 4866.309] TEST: starting game mode AFDMode
+[jjpmodes 4866.309] HELD OFF the game's mode afd_album_mode (AFDMode) start: a mode's code decides what runs in its place
+[jjpmodes 4866.309] TEST: AFDMode's start said 0; running now 0
+[jjpmodes 4866.309] "PLACE" code: place(afd_album_mode, AFDMode)
+[jjpmodes 4866.309] "PLACE" code: the game starts Candy Lane
+[jjpmodes 4866.309] "PLACE" start raised: its code
+[jjpmodes 4866.309] "PLACE" code: let the game's mode run
+[jjpmodes 4866.309] "PLACE" starting: in place of the game's afd_album_mode
+[jjpmodes 4866.309] "PLACE": start choreo
+[jjpmodes 4866.309] "PLACE" STARTED for 15 s
+[jjpmodes 4866.309] "PLACE" code scored 1000 (mode total 1000)
+[jjpmodes 4866.309] the game's afd_album_mode starts when "PLACE" ends (let run)
+[jjpmodes 4866.309] hold: 8 of the game's award function(s) shut: "PLACE" holds the game off
+[jjpmodes 4871.364] game state 5 -> 8
+[jjpmodes 4871.364] "PLACE": total choreo (mode total 1000)
+[jjpmodes 4871.364] "PLACE" ENDED by ball end
+[jjpmodes 4871.364] ball over
+[jjpmodes 4871.364] "PLACE" over: 0 hits, mode total 1000
+[jjpmodes 4871.384] the game's afd_album_mode: not started after "PLACE" - the ball ended first
+[jjpmodes 4871.384] hold: the game's award functions open again (8 restored, 0 call(s) refused while shut)

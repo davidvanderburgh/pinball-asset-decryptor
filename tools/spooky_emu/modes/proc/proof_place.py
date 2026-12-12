@@ -21,7 +21,12 @@ LABEL = "rick_and_morty-2022.09.02"
 GM = "Skillshot"
 
 #: after rigrun.sh's coin, start and launch: ball 1 drains, ball 2 lasts past PLACE's 6 s, ball 3 drains at once
-SWITCHES = "wait:3 drain wait:5 launchBall wait:12 drain wait:5 launchBall wait:1 drain wait:6"
+#: each ball: launch, then two drains 8 s apart (the ball saver takes the first), then the bonus count and the next
+#: ball.  Ours runs 60 s: on ball 2 it ends and the game's Skillshot starts before the drains; on ball 3 the ball
+#: ends first
+SWITCHES = ("wait:3 launchBall wait:4 drain wait:8 drain wait:24 "
+            "launchBall wait:62 drain wait:8 drain wait:24 "
+            "launchBall wait:3 drain wait:8 drain wait:20")
 EXPECT = (
     "in_place_of: the game's mode queue is ours to look at first",
     "PLACE says: place 1",
@@ -77,7 +82,7 @@ def main(out):
     with io.open(os.path.join(md, "title.cfg"), "w", newline="") as f:
         f.write(u"game = %s\n" % (port.get("game") or "rick_and_morty"))
     with io.open(os.path.join(md, "1_place.mode"), "w", newline="") as f:
-        f.write(u"name = PLACE\npoints = 1000\nseconds = 6\ncomplete = 0\ncomplete_points = 0\n")
+        f.write(u"name = PLACE\npoints = 1000\nseconds = 60\ncomplete = 0\ncomplete_points = 0\n")
     with io.open(os.path.join(md, "1_place.blocks.json"), "w", newline="") as f:
         f.write(u"%s" % json.dumps(program(), indent=1))
     _modes, problems = mk.check_modes(md, port)

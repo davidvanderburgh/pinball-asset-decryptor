@@ -16,11 +16,15 @@ export PAD_HIDDEN=1 PAD_AUDIO=0 PAD_LABEL=PAD-2042 JJP_ISO=${JJP_ISO:-/mnt/d/Pin
 export JJP_MODS_SO=${JJP_MODS_SO:-/var/tmp/pad2042/$TITLE/jjpmodes.so}
 # the modes and steps for this title: Wonka's, with its mode and switches swapped in
 W=/var/tmp/pad2042/$TITLE; rm -rf "$W/modes"; mkdir -p "$W/modes"
-cp "$HERE/modes/1_place.mode" "$HERE/modes/place.blocks.json" "$W/modes/"
-sed -i "s/cl_mode/$GM/g" "$W/modes/place.blocks.json"
+cp "$HERE/modes/1_place.mode" "$HERE/modes/place.blocks.json" "$HERE/modes/place.cpp" "$W/modes/"
+# place.cpp is the Modes tab's C++ of place.blocks.json (a test keeps them the same)
+sed -i "s/cl_mode/$GM/g" "$W/modes/place.blocks.json" "$W/modes/place.cpp"
 if [ "$TITLE" = wonka ]; then cp "$HERE/modes/title.cfg" "$W/modes/"
-else printf 'game = GunsNRoses\ningame_state = 5\n' > "$W/modes/title.cfg"; fi
+else printf 'game = GunsNRoses\ningame_state = 5\n' > "$W/modes/title.cfg"
+     # GNR's ball saver puts the first drains back: ours runs 15 s (the rig drains an untouched ball at 20 s) and its ball saver puts drains back, so the 4th ball ends by tilt
+     sed -i "s/^seconds = 6$/seconds = 15/" "$W/modes/1_place.mode"; fi
 sed -e "s/cl_mode/$GM_RE/g" -e "s/switch_target_bank_1/$SW/g" -e "s/switch_target_l_loop/$SW_END/g" "$HERE/steps.txt" > "$W/steps.txt"
+[ "$TITLE" = gnr ] && sed -i "s/^drain$/press dswitch_plumb_tilt\nsleep 1\npress dswitch_plumb_tilt\nsleep 1\npress dswitch_plumb_tilt\nsleep 1\ndrain/" "$W/steps.txt"
 export JJP_MODS_DIR=$W/modes
 bash "$EMU/jjplock.sh" take PAD-2042 "PAD-2042 place proof" || exit 75
 # the runtime, built against the image's glibc whenever jjpmodes.c is newer than it; the mode's own C++

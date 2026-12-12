@@ -190,7 +190,7 @@ def placed(mk, tmp_path, monkeypatch):
         wait(0.3)
     r.evt_game_starting()
     counts = []
-    for no, hold in ((1, 2), (2, 10), (3, 2)):
+    for no, hold in ((1, 2), (2, 62), (3, 2)):      # PLACE runs 60 s
         ball(no, hold)
         counts.append(sum(isinstance(x, Skillshot) for x in game.modes))
     return r, game, logf.read_text(), counts, proof
@@ -211,3 +211,15 @@ def test_pass_outside_a_place_script_is_ignored(placed):
     r.blocks.host.log = logged.append
     r.blocks.stmt(m, ("pass",))
     assert logged and "ignored" in logged[0]
+
+
+def test_the_jjp_proofs_cpp_is_its_blocks():
+    """proof/pad2042/run.sh builds the committed place.cpp: it is what the Modes tab makes of place.blocks.json."""
+    import json
+    from pinball_decryptor.plugins.jjp import block_modes as JB
+    d = os.path.join(ROOT, "tools", "jjp_emu", "proof", "pad2042", "modes")
+    with open(os.path.join(d, "place.blocks.json"), encoding="utf-8") as f:
+        prog = json.load(f)
+    with open(os.path.join(d, "place.cpp"), encoding="utf-8") as f:
+        cpp = f.read()
+    assert cpp.replace("\r\n", "\n").strip() == JB.to_cpp(prog).replace("\r\n", "\n").strip()

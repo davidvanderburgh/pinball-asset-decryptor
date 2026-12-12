@@ -1010,7 +1010,7 @@ function ExportFilesDialog({ close, folder }) {
     { key: "to", label: "Goes to", width: "minmax(0,1.6fr)", render: (r) => html`<span class="mono small ellip sx-cell" title=${r.to}>${r.to}</span>` },
     { key: "state", label: "", width: "110px", render: (r) => html`<span class=${cx("small", r.state === "already there" && "ok-ink")}>${r.state}</span>` },
   ];
-  return html`<${FloatWin} title="Export replacement files" icon="download" onClose=${close} cls="sx-export"
+  return html`<${FloatWin} title="Export replacements / backup modpack" icon="download" onClose=${close} cls="sx-export"
     footer=${html`<${Check} checked=${ex.repoint !== false} onChange=${(v) => call("shellx.export_set_repoint", v)}
         label="Use the copies in this project" title=${{ head: "Use the copies in this project", lines: [["On", "every slot is pointed at its copy, so the project builds from the export folder"], ["Off", "the project keeps using the files where they are now"]] }} />
       <span class="grow"></span>

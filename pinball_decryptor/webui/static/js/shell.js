@@ -257,10 +257,11 @@ export function projectMenuItems(shell) {
     { label: "Change history…", disabled: running || !have, onClick: () => call("shellx.change_history") },
     { label: "Relink moved files…", disabled: running || !have, onClick: () => call("ui.call_back", "on_relink_project") },
     // PAD-1015: every replacement file in one folder, and back onto a fresh extract
-    { label: "Export replacement files…", disabled: running || !have, onClick: () => openDialog("project_export_files"),
-      title: { head: "Export replacement files", lines: [["Click", "copy every video, sound and picture this project uses into one folder (Video, Audio, Images), with a file that puts them back on a fresh extract"]] } },
-    { label: "Import replacements…", disabled: running || !have, onClick: () => call("shellx.import_replacements"),
-      title: { head: "Import replacements", lines: [["Click", "pick the replacements.json an export left: its files go on this project's slots, with the random clips, music modes and loudness"]] } },
+    // PAD-2073: a backup of the whole project, put back in full on a fresh extract
+    { label: "Export replacements / backup modpack…", disabled: running || !have, onClick: () => openDialog("project_export_files"),
+      title: { head: "Export replacements / backup modpack", lines: ["Copies this whole project into one folder: every setting, feature and mode, and every video, sound and picture of your own.", "Import puts it all back on a fresh extract of the same game."] } },
+    { label: "Import replacements / backup modpack…", disabled: running || !have, onClick: () => call("shellx.import_replacements"),
+      title: { head: "Import replacements / backup modpack", lines: ["Rebuilds a project from an export: pick the replacements.json in its folder.", "Every setting, feature, mode and file in it goes on this project."] } },
     // PAD-1236: several PCs on one project, each person's parts shared through one synced folder
     { label: "Team…" + (teamNews ? GAP2 + "(" + teamNews + " new)" : ""), disabled: running || !have, onClick: () => openDialog("project_team"),
       title: { head: "Team", lines: [["Click", "work on this project with other people on their own PCs: each person owns parts (videos, scenes, sounds...), shares them through one synced folder, and gets the others'"]] } },

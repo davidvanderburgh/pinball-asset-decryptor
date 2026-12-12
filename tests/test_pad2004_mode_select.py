@@ -656,10 +656,47 @@ def test_pad2069_practice_auto_quit_row(project):
     assert "15 seconds" in MSel.IDLE_WHERE and "Practice Mode" in MSel.IDLE_WHERE
 
 
+def test_pad2069_round2_the_owner_picks_the_top(project, monkeypatch):
+    """PAD-2069 round 2 (DoomWalrus666: "Can the author please define the maximum in PAD? The operator is offered the
+    choice in service menu up to the maximum set in PAD"): PRACTICE AUTO QUIT's top is the owner's pick, 120 by default."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    from pinball_decryptor.webui.tabs import svcmenu as SV
+    assert SM.PIDLE_KEY in SM.MOST_KEYS and SM.most_default(SM.PIDLE_KEY) == 120 == max(MSel.IDLE_MOSTS)
+    assert [MSel.idle_values(m) for m in (10, 30, 120, 33, None)] == [3, 7, 25, 25, 25]
+    path, _side = project
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY], "most": {MSel.IDLE_KEY: 30}})
+    assert SM.most_of(path, MSel.IDLE_KEY) == 30
+    got = [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY][0]
+    assert got[1] == 7 and got[3]["default"] == 4                              # 0 .. 30, starts at 15
+    labels, _start = SV._values_of(MSel.IDLE_KEY, SV._switched_off(MSel.IDLE_KEY, path))
+    assert labels[0] == "0" and labels[-1] == "30"
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY], "most": {MSel.IDLE_KEY: 10}})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY][0]
+    assert got[1] == 3 and got[3]["default"] == 3                              # 15 is past the top: 10
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY], "most": {MSel.IDLE_KEY: 20}, "values": {MSel.IDLE_KEY: 9}})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY][0]
+    assert got[1] == 5 and got[3]["default"] == 5                              # the start, 40 s, past the top: 20
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY], "most": {MSel.IDLE_KEY: 120}})
+    assert SM.load(path)["most"] == {} and SM.most_of(path, MSel.IDLE_KEY) is None   # the default is not stored
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY]})
+    tab = SV.ServiceMenuTab.__new__(SV.ServiceMenuTab)
+    saved = []
+    monkeypatch.setattr(tab, "_project", lambda: path, raising=False)
+    monkeypatch.setattr(tab, "_save", lambda p, d, what: (saved.append(what), SM.save(p, d)), raising=False)
+    assert tab.set_most(MSel.IDLE_KEY, 45) is True and SM.most_of(path, MSel.IDLE_KEY) == 45
+    assert tab.set_most(MSel.IDLE_KEY, 33) is False and saved == ["most of Practice Auto Quit"]
+    row = next(r for r in tab._settings(path) if r["key"] == MSel.IDLE_KEY)
+    assert row["mosts"] == list(MSel.IDLE_MOSTS) and row["most"] == 45 and len(row["values"]) == 10
+    save_row = next(r for r in tab._settings(path) if r["key"] == MSel.SAVE_KEY)
+    assert save_row["most"] == MSel.SAVE_MOST_DEFAULT                          # Ball Save's own default untouched
+    assert "second box" in MSel.IDLE_WHERE and "120 by default" in MSel.IDLE_WHERE
+
+
 def test_pad2069_the_write_carries_it():
     from pinball_decryptor.plugins.stern import engine as E
     src = inspect.getsource(E)
-    assert "pidle_menu = (_PracticeIdleMenu(log) if msel_menu is not None and _SvM_f.PIDLE_KEY" in src
+    assert "pidle_menu = (_PracticeIdleMenu(log, _SvM_f.most_of(assets_dir, _SvM_f.PIDLE_KEY))" in src
     assert src.count("save_menu=psave_menu, idle_menu=pidle_menu)") == 2
     assert "idle_row = idle_menu.setting.live if idle_menu is not None and idle_menu.ok else None" in src
 

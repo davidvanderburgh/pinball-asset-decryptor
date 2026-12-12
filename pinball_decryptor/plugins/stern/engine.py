@@ -10830,7 +10830,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                       if msel_menu is not None and _SvM_f.PSAVE_KEY in _SvM_f.on_keys(assets_dir)
                       else None)
         # PAD-2069: PRACTICE AUTO QUIT, beside PRACTICE MODE only
-        pidle_menu = (_PracticeIdleMenu(log) if msel_menu is not None and _SvM_f.PIDLE_KEY in _SvM_f.on_keys(assets_dir)
+        pidle_menu = (_PracticeIdleMenu(log, _SvM_f.most_of(assets_dir, _SvM_f.PIDLE_KEY))
+                      if msel_menu is not None and _SvM_f.PIDLE_KEY in _SvM_f.on_keys(assets_dir)
                       else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
@@ -14113,20 +14114,21 @@ class _PracticeIdleMenu(_MusicModeMenu):
 
     KEY = "practice_idle"
 
-    def __init__(self, log):
+    def __init__(self, log, most=None):
         from . import mode_select as _MSel
-        super().__init__(_MSel.IDLE_VALUES, (), log)
+        self.most = _MSel.idle_most(most)               # round 2: the owner's top, seconds (120 by default)
+        super().__init__(_MSel.idle_values(self.most), (), log)
 
     def wanted(self):
         from . import mode_select as _MSel
-        return self.KEY, self.count, self.names, {"default": _MSel.IDLE_DEFAULT, "help_text": _MSel.IDLE_HELP,
-                                                  "from_zero": True}
+        return self.KEY, self.count, self.names, {"default": min(_MSel.IDLE_DEFAULT, self.count),
+                                                  "help_text": _MSel.IDLE_HELP, "from_zero": True}
 
     def done(self):
         self.ok = True
-        self.log("Practice mode: PRACTICE AUTO QUIT is in the operator menu (%s). When nobody presses a flipper for "
-                 "that many seconds, a practice game goes back to the start menu. 0 turns it off."
-                 % self.setting.where, "info")
+        self.log("Practice mode: PRACTICE AUTO QUIT is in the operator menu (%s), 0 to %d seconds. When nobody presses "
+                 "a flipper for that many seconds, a practice game goes back to the start menu. 0 turns it off."
+                 % (self.setting.where, self.most), "info")
 
     def fail(self, why):
         if self.why or self.ok:

@@ -315,7 +315,7 @@ class ServiceMenuTab(TabService):
                 row["value"] = 1
             if key in SM.MOST_KEYS:                     # PAD-2068: the owner picks the row's top value
                 row["mosts"] = list(SM._most_choices(key))
-                row["most"] = SM.most_of(project, key) or MSel.SAVE_MOST_DEFAULT
+                row["most"] = SM.most_of(project, key) or SM.most_default(key)
             row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes")) and key not in has
                             or key in SM.ALT_SUB_KEYS and not CP.load(project)
                             or key == "online_coop" and not _online_set_up(project)
@@ -1030,8 +1030,9 @@ def _switched_off(key, project):
         if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. the owner's top (PAD-2068)
             from ...plugins.stern import service_menu as SM
             return E._PracticeSaveMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()
-        if key == "practice_idle":                      # PAD-2069: 0 Off, 5 .. 120 s
-            return E._PracticeIdleMenu(lambda *a, **k: None).wanted()
+        if key == "practice_idle":                      # PAD-2069: 0 Off, 5 .. the owner's top (120 s by default)
+            from ...plugins.stern import service_menu as SM
+            return E._PracticeIdleMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()
         if key == "coop_pick_time":
             from ...plugins.stern import coop_play as CP
             return E._ExtraRowMenu(key, CP.PICK_ROW_VALUES, "", CP.pick_row_default(project), {"from_zero": True},

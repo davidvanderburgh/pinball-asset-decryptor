@@ -101,7 +101,7 @@ def wanted(project, honour_off=True):
         if PSAVE_KEY in on_keys(project):               # round 7: PRACTICE BALL SAVE, with Practice Mode only
             jobs.append(E._PracticeSaveMenu(log, most_of(project, PSAVE_KEY)))
         if PIDLE_KEY in on_keys(project):               # PAD-2069: PRACTICE AUTO QUIT, with Practice Mode only
-            jobs.append(E._PracticeIdleMenu(log))
+            jobs.append(E._PracticeIdleMenu(log, most_of(project, PIDLE_KEY)))
     # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION - ticked, set up
     jobs += E._extra_row_jobs(project, log)
     if honour_off:
@@ -571,22 +571,28 @@ def _special_as_folder(data):
 ROOT_NAMES = ("custom", "machine")
 
 
-#: PAD-2068: the rows whose top value the owner picks (PRACTICE BALL SAVE: mode_select.SAVE_MOSTS)
-MOST_KEYS = (PSAVE_KEY,)
+#: PAD-2068: the rows whose top value the owner picks (PRACTICE BALL SAVE: mode_select.SAVE_MOSTS; PAD-2069 round 2,
+#: PRACTICE AUTO QUIT: mode_select.IDLE_MOSTS)
+MOST_KEYS = (PSAVE_KEY, PIDLE_KEY)
 
 
 def _most_choices(key):
     from . import mode_select as MSel
-    return MSel.SAVE_MOSTS if key == PSAVE_KEY else ()
+    return {PSAVE_KEY: MSel.SAVE_MOSTS, PIDLE_KEY: MSel.IDLE_MOSTS}.get(key, ())
+
+
+def most_default(key):
+    """The top row *key* offers when the owner picked none (seconds), or None for a row without one."""
+    from . import mode_select as MSel
+    return {PSAVE_KEY: MSel.SAVE_MOST_DEFAULT, PIDLE_KEY: MSel.IDLE_MOST_DEFAULT}.get(key)
 
 
 def _mosts_of(raw):
     """PAD-2068: ``{key: top}`` kept from *raw*: a known row and one of its tops, the default left out."""
-    from . import mode_select as MSel
     out = {}
     for k, v in (raw or {}).items():
         if k in MOST_KEYS and isinstance(v, int) and not isinstance(v, bool) and v in _most_choices(k):
-            if not (k == PSAVE_KEY and v == MSel.SAVE_MOST_DEFAULT):
+            if v != most_default(k):
                 out[k] = v
     return out
 

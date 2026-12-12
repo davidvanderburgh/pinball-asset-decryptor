@@ -39,6 +39,9 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(D, "_STAGED", set())
     monkeypatch.setattr(D, "_PREVIEW_REFUSED", set())
     monkeypatch.setattr(D, "_BUILD_FAILED", set())
+    # the engine is the test's own fake: the host's real docker / podman pick (the CI
+    # runner has both, and takes podman when docker is slow to answer) must not decide it
+    monkeypatch.setattr(D, "_cli", lambda: "docker")
     # the build streams through its own Popen; route it to whatever _docker
     # fake the test installs, so no test here ever runs a real docker build
     def build(args, on_line, timeout):

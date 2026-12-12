@@ -463,7 +463,7 @@ def not_on_screen(k, port, v=""):
     return None
 
 
-def check_modes(mode_dir, port=None):
+def check_modes(mode_dir, port=None, blocks=True):
     """-> (modes, problems), as the runtime will read the folder."""
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
@@ -533,7 +533,8 @@ def check_modes(mode_dir, port=None):
         m["file"] = fn
         problems.extend(MJ.spike2_rule_problems(fn, m, mode_dir))
         m.setdefault("name", fn[:-5])
-        blocks_check(mode_dir, port, m, problems)      # PAD-2039
+        if blocks:                                     # PB's checker runs its own blocks checks (PAD-2035)
+            blocks_check(mode_dir, port, m, problems)  # PAD-2039
         if not any(m.get(k) for k in MJ.START_RULES) and (m.get("start_hold") or "").lower() != "yes" \
                 and not (m.get("_blocks") and spk().starts_itself(m["_blocks"])):
             problems.append("%s: no start rule (start, start_on, start_after, start_score or start_combo): "

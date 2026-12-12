@@ -170,7 +170,7 @@ def test_the_editor_offers_blocks_on_pb():
     jjp = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js")
     blocks = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
     assert "PB_KINDS" in jjp and 'R("blocks_save")' in jjp
-    assert 'kit === "pb"' in blocks or "kit === 'pb'" in blocks
+    assert re.search(r'const isPb = \(ch\) => \[[^\]]*"pb"', blocks)      # PAD-2039: a list of kits, "pb" in it
     assert "Make a new mode: from blocks or with the form" in jjp
     # a game whose palette has no menus (PB) is not offered the Menus row
     assert '.includes("menu_open") ? html`<${Menus}' in jjp

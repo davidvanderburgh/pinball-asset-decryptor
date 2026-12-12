@@ -51,8 +51,8 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert g["repatch"][:3] == le["repatch"][:3]
     assert [k["absent"] for k in g["repatch"][:3]] == [ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl_feed_mark()]
     # PAD-2066 (reopened): the glider's own two marks follow, then the LE's
-    assert g["repatch"][5:] == le["repatch"][3:]
-    assert [k["absent"] for k in g["repatch"][3:5]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK]
+    assert g["repatch"][6:] == le["repatch"][3:]
+    assert [k["absent"] for k in g["repatch"][3:6]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK, ptl.HIDDEN_MARK]
     assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of
@@ -124,8 +124,11 @@ def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
     g = _load(GLIDER)
     feed = "\n".join(ptl.glider_feed_subs(g["glider"]))
     assert ptl.FEED_MARK in feed
-    assert "Kicker2.CreateBall : Kicker2.Kick 190, 7" in feed       # his portal's drop onto the deck
-    assert "PadGliderWants = Not padGlider91" in feed
+    # PAD-2066: the van's ball waits out of sight as the glider's kept ball (91 closed),
+    # not on the deck; it drops from his portal (Kicker2) when the game turns the glider
+    assert "padGliderKept = True" in feed and ".CreateBall" not in feed
+    assert "Kicker2.CreateBall : Kicker2.Kick 190, 7" in "\n".join(ptl.glider_subs(g["glider"]))
+    assert "PadGliderWants = Not padGlider91 And Not padGliderKept" in feed
     van = "\n".join(ptl.pad_subs(g))
     assert "If bsVan.Balls > 0 And PadGliderWants Then" in van and "PadGliderFeed" in van
 

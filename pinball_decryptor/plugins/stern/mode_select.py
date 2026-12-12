@@ -97,16 +97,35 @@ SAVE_VALUES = len(SAVE_SECONDS)
 #: flipper pressed after which a practice game ends to the start menu (the game's own reset, as START MENU on the
 #: practice menu), on the practice menu too. Stored as the seconds, 0 (Off) to IDLE_MAX in steps of IDLE_STEP; the
 #: Service menu tab picks where the row starts (15 s unless changed).
+#: PAD-2069 round 2 (DoomWalrus666: "Can the author please define the maximum in PAD? The operator is offered the choice
+#: in service menu up to the maximum set in PAD"): as PRACTICE BALL SAVE's (PAD-2068), the owner picks the row's top on
+#: the Service menu tab (IDLE_MOSTS, 120 by default, so a card made before keeps its range).
 IDLE_KEY = "practice_idle"
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
+IDLE_MOSTS = (10, 15, 20, 30, 45, 60, 90, 120)
+IDLE_MOST_DEFAULT = IDLE_MAX
 IDLE_DEFAULT = 15 // IDLE_STEP + 1                      # 1 the first value (0): 15 s
 IDLE_HELP = "Seconds with no flipper before practice quits. 0 is off"
 IDLE_WHERE = ("Ends a practice game and goes back to the start menu when nobody presses a flipper for this many "
-              "seconds. It works on the practice menu too. Pick 0 (off) to 120 seconds. The value here is where the "
-              "row starts on the machine: 15 seconds unless you change it. It only works when Practice Mode is on "
-              "the card too.")
+              "seconds. It works on the practice menu too. The first box is where the row starts on the machine: "
+              "15 seconds unless you change it. The second box is the most seconds the operator can pick, 120 by "
+              "default. 0 turns it off. It only works when Practice Mode is on the card too.")
+
+
+def idle_most(most):
+    """PAD-2069 round 2: *most* (the owner's top, seconds) as one of :data:`IDLE_MOSTS`; anything else is the default."""
+    try:
+        most = int(most)
+    except (TypeError, ValueError):
+        return IDLE_MOST_DEFAULT
+    return most if most in IDLE_MOSTS else IDLE_MOST_DEFAULT
+
+
+def idle_values(most=IDLE_MOST_DEFAULT):
+    """PAD-2069 round 2: how many values PRACTICE AUTO QUIT's row offers with top *most*: 0, 5, 10 ... *most*."""
+    return idle_most(most) // IDLE_STEP + 1
 
 
 def save_adj_of(game_elf):

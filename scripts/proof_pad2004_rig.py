@@ -24,6 +24,9 @@ so the frame it arrives on is caught; its caption must read PRACTICE from the fi
 --save-most <s> / --save-start <n> (PAD-2068): PRACTICE BALL SAVE's top on the machine and its start (1 = Off); with
 --practice, mode.log's "ball save" line shows the seconds a practice ball got.
 
+--idle-most <s> / --idle-start <n> (PAD-2069 round 2): with --idle, PRACTICE AUTO QUIT's top on the machine and its
+start (1 = 0 s, 4 = 15 s); mode.log's AUTO QUIT line shows the seconds the clock waited.
+
 --scoop (round 7, DoomWalrus666: REPLAY / NEW MODE "should both be treated like a brand new game", and "City Select should
 never be available ... during Practice"): after REPLAY and NEW MODE the next game is filmed (10_next_N.png: BALL 1, score
 0) and the scoop (switch 53) closed 1.5 s; mode.log must say the battle rule did not hear it (11_scoop_N.png).
@@ -105,9 +108,13 @@ def main():
         psave["most"] = {"practice_save": int(sys.argv[sys.argv.index("--save-most") + 1])}
     if "--idle" in sys.argv:                   # PAD-2069: PRACTICE AUTO QUIT at 15 s (index 4), nothing pressed
         psave["on"].append("practice_idle")
-        psave["values"]["practice_idle"] = 4
+        psave["values"]["practice_idle"] = (int(sys.argv[sys.argv.index("--idle-start") + 1])
+                                            if "--idle-start" in sys.argv else 4)
+        if "--idle-most" in sys.argv:          # PAD-2069 round 2: the row's top, the owner's pick
+            psave.setdefault("most", {})["practice_idle"] = int(sys.argv[sys.argv.index("--idle-most") + 1])
     SM.save(project, psave)
     result["practice_save"] = SM.load(project)["values"].get("practice_save"), SM.most_of(project, "practice_save")
+    result["practice_idle"] = SM.load(project)["values"].get("practice_idle"), SM.most_of(project, "practice_idle")
     result["ticked"] = SM.MSEL_KEY in SM.on_keys(project)
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])

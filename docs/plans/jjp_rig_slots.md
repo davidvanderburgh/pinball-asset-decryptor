@@ -102,6 +102,11 @@ unmounts anything, so jails built by older scripts tear down safely too.
 
 - Two titles need two keys attached at once. David has Wonka and Guns N'
   Roses keys. The other PC can lend one over USB/IP (port 3240).
+- With two keys on one licence daemon, only the first key's title boots
+  (2026-12-12). The daemon listed both keys and Guns N' Roses (first key)
+  booted, but Godfather stopped with H0007, "key not found". With the
+  Godfather key alone, the same slot booted Godfather. So two titles at once
+  need each slot to have its own licence daemon that sees only its own key.
 - Every rig user must run these scripts. An older checkout's `dongle.sh` kills
   the licence daemons on each run and would cut a slot's game off, and its
   `jail.sh` / `unjail.sh` still use shared binds that can strip Ubuntu's
@@ -132,5 +137,6 @@ Done on 2026-12-12:
 - One-way binds: two test jails up and down left Ubuntu's `/dev/pts` and
   `/dev/shm` as they were.
 
-Still to run: the same script with a second title's key attached, so that two
-games run at once.
+- Two keys attached (Guns N' Roses here, Godfather borrowed from the other
+  PC): slot 1 booted Guns N' Roses; slot 2's Godfather stopped with H0007.
+  Godfather alone on the borrowed key booted on slot 1. See Limits.

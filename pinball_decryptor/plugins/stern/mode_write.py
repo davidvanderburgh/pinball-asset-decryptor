@@ -644,6 +644,9 @@ class ModePlan:
     coop_file: str = ""
     #: PAD-1033: ``handicap.cfg`` beside the mode files, a handicap for each player ("" = none)
     handicap_file: str = ""
+    #: PAD-2061: whether ``handicap_file`` carries the players' pick, and the game difficulty's presets
+    handicap_pick: bool = False
+    difficulty_on: bool = False
     #: PAD-1589: ``access.cfg`` beside the mode files, colour-blind insert colours and spoken scores ("" = none)
     access_file: str = ""
     #: PAD-1022: ``idle.cfg`` beside the mode files, inactivity pausing the timers ("" = none)
@@ -907,7 +910,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          sound_modes_prof=None, picture="", picture_prof=None, read_card=None, scan_card=None,
          attract=False, attract_prof=None, find_scene=None, coop=False, coop_prof=None, coop_setting=0, coop_rows=None, idle=False,
          idle_prof=None, wifi_qr=False, wifi_qr_prof=None,
-         handicap=False, handicap_prof=None, handicap_setting=0, cabs=None, cabs_prof=None,
+         handicap=False, handicap_prof=None, handicap_setting=0, difficulty_setting=0, cabs=None, cabs_prof=None,
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
@@ -950,7 +953,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
 
     PAD-1033: *handicap* puts ``handicap.cfg`` beside the mode files (a handicap for each player, its levels worked out
     of *game_elf*); with nothing else it is a plan of its own, for *handicap_prof*. *handicap_setting* is the live value
-    of the service menu's HANDICAP row the engine added (0: none, always on).
+    of the service menu's HANDICAP row the engine added (0: none, always on). PAD-2061: *difficulty_setting* is the
+    GAME DIFFICULTY row's (0: none, no presets on the card).
 
     PAD-1040: *cabs* (the project's expression light shows) puts ``cabshow.cfg`` beside the mode files, each show
     with the sound ids that start its song on this card (*cabs_sids*, ``{slot: [sid, ...]}``); with nothing else it is
@@ -1032,7 +1036,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             if result is None:
                 result = handicap_plan(project, game_elf, handicap_prof or idle_prof or coop_prof or attract_prof
                                        or variants_prof or sound_modes_prof or picture_prof)
-            handicap_into(result, game_elf, scratch, handicap_setting, only=True)
+            handicap_into(result, game_elf, scratch, handicap_setting, only=True,
+                          difficulty=difficulty_setting)
         if cabs:                                     # PAD-1040: the expression light shows, alone or with the above
             if result is None:
                 result = cabs_plan(project, game_elf, cabs_prof or handicap_prof or idle_prof or coop_prof
@@ -1170,7 +1175,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     if wifi_qr:                                      # PAD-1894
         wifi_qr_into(result, game_elf, scratch, only=False)
     if handicap:                                     # PAD-1033
-        handicap_into(result, game_elf, scratch, handicap_setting, only=False)
+        handicap_into(result, game_elf, scratch, handicap_setting, only=False,
+                      difficulty=difficulty_setting)
     if access:                                       # PAD-1589
         access_into(result, game_elf, scratch, access, only=False)
     if cabs:                                         # PAD-1040
@@ -1712,9 +1718,11 @@ def handicap_plan(project, game_elf, prof):
     return ModePlan(project=project, profile=prof, port=port, build=None)
 
 
-def handicap_into(result, game_elf, scratch, setting=0, only=False):
+def handicap_into(result, game_elf, scratch, setting=0, only=False, difficulty=0):
     """``handicap.cfg`` for *result*'s card: the flipper buttons and each level's changes read off *game_elf*, the
-    service menu's HANDICAP value *setting* when it switches them, *only* when the card carries no modes."""
+    service menu's HANDICAP value *setting* when it switches them, *only* when the card carries no modes. PAD-2061:
+    *difficulty* is the GAME DIFFICULTY row's value (0: none), its presets' changes after the levels; a project that
+    ticked the game difficulty alone has no pick."""
     from . import handicap as HC
     from . import sound_modes as SMo
     why = HC.title_refusal(result.profile)
@@ -1723,9 +1731,17 @@ def handicap_into(result, game_elf, scratch, setting=0, only=False):
     key = SMo.title_key(result.profile)
     try:
         port = MP.read_port(result.port) if result.port and os.path.isfile(result.port) else None
-        custom = HC.load_custom(getattr(result, "project", ""))   # the owner's levels (the Levels dialog)
-        text = HC.cfg_text(game_elf, key, setting=setting, only=only, port=port, custom=custom)
-        said = HC.describe(game_elf, key, custom)
+        project = getattr(result, "project", "")
+        custom = HC.load_custom(project)               # the owner's levels (the Levels dialog)
+        pick = HC.load(project) or not HC.load_difficulty(project)   # PAD-2061: no pick with the difficulty alone
+        diff_custom = HC.load_diff_custom(project)     # the owner's presets (the Presets dialog)
+        if not pick and not difficulty:
+            raise ModeWriteError("the game difficulty needs its GAME DIFFICULTY row in the service menu, and this "
+                                 "card has no spare row left for it")
+        text = HC.cfg_text(game_elf, key, setting=setting, only=only, port=port, custom=custom, pick=pick,
+                           difficulty=difficulty, diff_custom=diff_custom)
+        said = HC.describe(game_elf, key, custom) if pick else []
+        presets = (HC.describe_presets(HC.presets_from(HC.facts(game_elf, key), diff_custom)) if difficulty else [])
     except (HC.HandicapError, MP.ModeProjectError, OSError, ValueError) as e:
         raise ModeWriteError(str(e)) from None
     os.makedirs(scratch, exist_ok=True)
@@ -1733,11 +1749,17 @@ def handicap_into(result, game_elf, scratch, setting=0, only=False):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     result.handicap_file = path
-    result.lines.append("handicaps: %s" % HC.HOW)
-    result.lines.append("handicaps: %s" % ("switched in the service menu (HANDICAP), Off to start with" if setting
-                                           else "always on (no HANDICAP row in the service menu)"))
-    for lv, words in said:
-        result.lines.append("handicap %+d: %s" % (lv, "; ".join(words)))
+    result.handicap_pick, result.difficulty_on = bool(pick), bool(difficulty)
+    if pick:
+        result.lines.append("handicaps: %s" % HC.HOW)
+        result.lines.append("handicaps: %s" % ("switched in the service menu (HANDICAP), Off by default" if setting
+                                               else "always on (no HANDICAP row in the service menu)"))
+        for lv, words in said:
+            result.lines.append("handicap %+d: %s" % (lv, "; ".join(words)))
+    if difficulty:
+        result.lines.append("game difficulty: %s" % HC.DIFF_HOW)
+        for name, words in presets:
+            result.lines.append("game difficulty %s: %s" % (name, "; ".join(words) or "the game's own settings"))
     return result
 
 

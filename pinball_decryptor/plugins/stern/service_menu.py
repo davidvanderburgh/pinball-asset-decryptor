@@ -66,6 +66,8 @@ def wanted(project, honour_off=True):
     # Simon (2026-12-02): Spike 2's co-op rows are the three the Service menu tab ticks, each on its own (no
     # ALTERNATIVE MODES or CO-OP PLAY row; Spike 3's CO-OP PLAY is spike3_menu's)
     jobs += E._alt_row_jobs(project, log)
+    if HC.load_difficulty(project):                     # PAD-2061: GAME DIFFICULTY, the presets for every player
+        jobs.append(E._DifficultyMenu(log))
     if HC.load(project):
         jobs.append(E._HandicapMenu(log))
     from . import accessibility as AC                   # PAD-1589: COLOR BLIND and SPOKEN SCORES (Play options)
@@ -113,7 +115,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "image_set", "saved_progress", "video_modes", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "mode_select", "practice_save", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
@@ -284,7 +286,7 @@ SPECIAL_ID = "special"
 DEFAULT_HOME = ("edition",)
 DEFAULT_FOLDERS = (
     ("Look & Sound", ("image_set", "music_mode", "audio_profile"), (("Picture", ("brightness", "contrast", "saturation")),)),
-    ("Players", ("handicap", "saved_progress", "prolonged_comp"), ()),
+    ("Players", ("difficulty", "handicap", "saved_progress", "prolonged_comp"), ()),
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
                                                                                          "coop_awards")))),
@@ -307,7 +309,7 @@ EXAMPLE_LAYOUT = {
     "pages": [
         {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode", "audio_profile"],
          "under": "machine", "in": "x_cc"},
-        {"id": "x_players", "name": "Players", "keys": ["handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
+        {"id": "x_players", "name": "Players", "keys": ["difficulty", "handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
         {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},
         {"id": "x_altx", "name": "Alt. Mode Extras", "keys": ["coop_pick_time", "coop_awards"], "under": "machine",
          "in": "x_alt"},

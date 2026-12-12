@@ -211,31 +211,40 @@ export function PlayButton({ path, label = "Play" }) {
 // ------------------------------------------------------------------ co-op awards (PAD-1028)
 // What the machine shows after a co-op game: one award a row, ticked or not, its words as the page's title.
 // Python reads the rows off the project's card (modes.coop_aw) and keeps the choices in the project.
-/* PAD-1033: what each handicap level does on the card's game (read off its program) */
-export function HandicapLevelsDialog({ s, onClose }) {
-  const lv = s.hand_levels || {};
+/* PAD-1033: what each handicap level does on the card's game (read off its program); PAD-2061: kind "presets", what
+   each game difficulty preset does, the same table a column a preset */
+export function HandicapLevelsDialog({ s, onClose, kind = "levels" }) {
+  const pre = kind === "presets";
+  const lv = (pre ? s.diff_levels : s.hand_levels) || {};
   const grid = lv.grid || [];
   const levels = lv.levels || [];
-  useEffect(() => { call("modes.handicap_levels_refresh"); }, []);
+  const label = (l) => (lv.labels ? lv.labels[levels.indexOf(l)] || l : l);
+  const rpc = pre ? { refresh: "modes.difficulty_presets_refresh", cell: "modes.difficulty_cell", defaults: "modes.difficulty_defaults" }
+    : { refresh: "modes.handicap_levels_refresh", cell: "modes.handicap_cell", defaults: "modes.handicap_defaults" };
+  useEffect(() => { call(rpc.refresh); }, [kind]);
   // a cell: the app's default (its words), the game's own value, or any value the game's own setting offers
   const opts = (r, c) => [{ value: "", label: `app: ${c.default}` }, { value: "own", label: "game's own" },
     ...Array.from({ length: r.hi - r.lo + 1 }, (_, k) => ({ value: String(r.lo + k), label: String(r.lo + k) }))];
-  const ink = (l) => (l.startsWith("-") ? "warn-ink" : "ok-ink");
-  return html`<${Modal} title="Handicap levels" icon="list" xwide onClose=${onClose}
-    footer=${html`<span class="small muted">${lv.changed ? `${lv.changed} setting(s) changed from the app's.` : "Every level as the app worked it out."}</span>
+  const ink = pre ? (l) => (/hard/i.test(l) ? "warn-ink" : l === "medium" || l === "Medium" ? "" : "ok-ink")
+    : (l) => (l.startsWith("-") ? "warn-ink" : "ok-ink");
+  const what = pre ? "preset" : "level";
+  return html`<${Modal} title=${pre ? "Game difficulty presets" : "Handicap levels"} icon="list" xwide onClose=${onClose}
+    footer=${html`<span class="small muted">${lv.changed ? `${lv.changed} setting(s) changed from the app's.` : `Every ${what} as the app worked it out.`}</span>
       <span class="grow"></span>
-      <${Button} size="sm" kind="ghost" disabled=${!lv.changed} onClick=${() => call("modes.handicap_defaults")}
-        title="Every level as the app worked it out for this game again.">Defaults<//>
+      <${Button} size="sm" kind="ghost" disabled=${!lv.changed} onClick=${() => call(rpc.defaults)}
+        title=${`Every ${what} as the app worked it out for this game again.`}>Defaults<//>
       <${Button} onClick=${onClose}>Close<//>`}>
-    <div class="small dim wrap">Each column is a level, each row one of the game's own difficulty settings. "app:" is the app's choice; pick the game's own value or any value the setting offers in the service menu instead. Level 0 is always the game's own settings.</div>
+    <div class="small dim wrap">${pre
+      ? `Each column is a preset, each row one of the game's own difficulty settings. "app:" is the app's choice; pick the game's own value or any value the setting offers in the service menu instead. Medium is the game's own settings unless you change it. A player's handicap goes on top of the preset.`
+      : `Each column is a level, each row one of the game's own difficulty settings. "app:" is the app's choice; pick the game's own value or any value the setting offers in the service menu instead. Level 0 is always the game's own settings.`}</div>
     ${lv.why ? html`<${Note} kind="info">${lv.why}<//>` : null}
     ${grid.length ? html`<div class="modes-hand-grid" style=${`grid-template-columns: minmax(170px, 1fr) repeat(${levels.length}, 136px)`}>
-      <span></span>${levels.map((l) => html`<b key=${l} class=${cx("modes-hand-lv", ink(l))}>${l}</b>`)}
+      <span></span>${levels.map((l) => html`<b key=${l} class=${cx("modes-hand-lv", ink(l))}>${label(l)}</b>`)}
       ${grid.map((r) => html`
         <span class="small wrap modes-hand-name" key=${r.name} title=${`${r.name}: ${r.lo} to ${r.hi}`}>${r.label}</span>
         ${r.cells.map((c) => html`<${Select} key=${r.name + c.level} sm value=${c.value} options=${opts(r, c)}
-          cls=${cx(c.custom && "modes-hand-custom")} title=${`${r.label} at ${c.level}: the app's choice is ${c.default}`}
-          onChange=${(v) => call("modes.handicap_cell", c.level, r.name, v)} />`)}`)}
+          cls=${cx(c.custom && "modes-hand-custom")} title=${`${r.label} at ${label(c.level)}: the app's choice is ${c.default}`}
+          onChange=${(v) => call(rpc.cell, c.level, r.name, v)} />`)}`)}
     </div>` : lv.why ? null : html`<div class="small muted">Reading the game program on the card…</div>`}
     ${(lv.said || []).length ? html`<div class="modes-hand-levels">
       ${lv.said.map((r) => html`<div class="modes-hand-row" key=${r.level}><b class=${ink(r.level)}>${r.level}</b>

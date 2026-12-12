@@ -1233,6 +1233,11 @@
    "since": "PAD-2027: the glider follows the TMNT LE's code"
   },
   {
+   "absent": "' PAD: the glider keeps one ball; a ball coming down behind it runs on to a flipper",
+   "why": "a ball sent up the left ramp stops on the glider behind the ball parked there, and both stay stuck",
+   "since": "PAD-2066: a ball no longer gets stuck behind the one parked on the glider"
+  },
+  {
    "absent": "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil",
    "why": "a ball can stay hidden in its lock after a game and come out as an extra ball in the next game's multiball",
    "since": "PAD-1963: a ball never stays hidden in the lock after a game"

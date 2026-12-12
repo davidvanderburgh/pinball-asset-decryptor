@@ -79,3 +79,80 @@ def test_rig_can_keep_attract_balls_out_of_the_van():
                           env=dict(os.environ, PAD_BALL_VAN_LOAD=v), timeout=60).stdout.strip()
            for v in ("0", "1")]
     assert out == ["False", "True"]
+
+
+# ---- reopened: a ball stuck behind the one parked on the glider (Msaint30's glider table) ----
+# MEASURED on the rig (turtles_le 1.59): in a game the servo stays centred (190) with the
+# attract ball parked on the glider, through LEFT RAMP ENTER closes, until the first Action
+# press, then each press swings it 230 / 150. His left ramp feeds the glider, so a ramp ball
+# came down onto the centred glider and stopped behind the parked one.
+
+def test_glider_tables_patched_before_one_ball_get_patch_again(tmp_path):
+    ptl = pytest.importorskip("patch_turtles_le")
+    vset = pytest.importorskip("vpxsetup")
+    m = _load(MAPS[1])
+    marks = [k["absent"] for k in m["repatch"]]
+    assert marks.index(ptl.ONE_BALL_MARK) == marks.index(ptl.GLIDER_MARK) + 1
+    entry = m["repatch"][marks.index(ptl.ONE_BALL_MARK)]
+    assert "stops on the glider behind the ball parked there" in entry["why"]
+    subs = "\n".join(ptl.glider_subs(m["glider"]))
+    assert ptl.ONE_BALL_MARK in subs
+    out = tmp_path / (m["output"][:-4] + ".script.vbs")
+    out.write_text(subs.replace(ptl.ONE_BALL_MARK, ""), encoding="utf-8")
+    assert entry["why"] in vset.missed_fixes(str(tmp_path), m["output"], m["repatch"])
+    out.write_text(subs, encoding="utf-8")
+    assert entry["why"] not in vset.missed_fixes(str(tmp_path), m["output"], [entry])
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the glider VBScript under cscript")
+def test_glider_keeps_one_ball_and_lets_the_next_one_by(tmp_path):
+    ptl = pytest.importorskip("patch_turtles_le")
+    g = _load(MAPS[1])["glider"]
+    vbs = "\n".join(ptl.glider_subs(g))
+    stubs = (
+        "Class Ball : Public X, Y, Z, VelX, VelY, VelZ, ID, Gone\n"
+        "\tPublic Sub DestroyBall : Gone = True : End Sub\nEnd Class\n"
+        "Class Obj : Public Enabled, RotY, ObjRotZ, StartAngle, Made, KickDir\n"
+        "\tPublic Sub CreateBall : Made = Made + 1 : End Sub\n"
+        "\tPublic Sub Kick(a, b) : KickDir = a : End Sub\nEnd Class\n"
+        "Class Ctl : Public sw : Private Sub Class_Initialize : Set sw = CreateObject(\"Scripting.Dictionary\") : End Sub\n"
+        "\tPublic Property Let Switch(n, v) : sw(n) = v : End Property\n"
+        "\tPublic Property Get Switch(n) : Switch = sw.Exists(n) And sw(n) : End Property\nEnd Class\n"
+        "Dim GameTime, Controller, balls, LampState(1000), GL_Timer, GL_Diverter, GL_primGlider, GL_primGlider2, glSide\n"
+        "Set Controller = New Ctl : Set GL_Timer = New Obj : Set GL_Diverter = New Obj\n"
+        "Set GL_primGlider = New Obj : Set GL_primGlider2 = New Obj\n"
+        "Dim %s : Set %s = New Obj : %s.Made = 0\n"
+        "Sub GL_SetDiverter(d) : glSide = d : If d = -1 Then GL_primGlider.RotY = -50 Else GL_primGlider.RotY = 0\nEnd Sub\n"
+        "Function GetBalls : GetBalls = balls : End Function\n"
+        "Function NewBall(x, y, id) : Set NewBall = New Ball : NewBall.X = x : NewBall.Y = y : NewBall.Z = %d : NewBall.ID = id : NewBall.Gone = False : End Function\n"
+        % ((g["feed"]["kicker"],) * 3 + (g["deck"]["z_above"] + 50,)))
+    x = (g["deck"]["x"][0] + g["deck"]["x"][1]) // 2
+    y_top = g["hold_above_y"] - 20
+    run = (
+        "Dim a, b, r : GameTime = 10000 : LampState(%(s)d) = 190\n"
+        "Set a = NewBall(%(x)d, %(y)d, 1) : balls = Array(a) : PadGliderTimer_Timer\n"
+        "GameTime = 10100 : PadGliderTimer_Timer\n"
+        "r = \"held=\" & padGliderHeld.Count & \" 91=\" & Controller.Switch(%(o)d)\n"
+        "GameTime = 10200 : Set b = NewBall(%(x)d, %(y)d - 40, 2) : balls = Array(a, b) : PadGliderTimer_Timer\n"
+        "r = r & \" gone=\" & a.Gone & \" kept=\" & padGliderKept & \" side=\" & glSide & \" rot=\" & GL_primGlider.RotY & \" 91=\" & Controller.Switch(%(o)d)\n"
+        "GameTime = 10300 : balls = Array() : PadGliderTimer_Timer\n"
+        "r = r & \" empty91=\" & Controller.Switch(%(o)d) & \" made=\" & %(k)s.Made\n"
+        "GameTime = 10400 : LampState(%(s)d) = 230 : PadGliderTimer_Timer\n"
+        "r = r & \" turned=\" & glSide & \" made=\" & %(k)s.Made & \" kept=\" & padGliderKept & \" 91=\" & Controller.Switch(%(o)d)\n"
+        "WScript.Echo r\n"
+        % {"s": g["servo"], "x": x, "y": y_top, "o": 1000 + g["opto"], "k": g["feed"]["kicker"]})
+    f = tmp_path / "t.vbs"
+    f.write_text(stubs + vbs + "\n" + run, encoding="utf-8")
+    out = subprocess.run(["cscript", "//nologo", str(f)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    got = out.stdout.strip()
+    # one ball parked: held, GLIDER LOCK OPTO closed
+    assert got.startswith("held=1 91=True"), got
+    # a second ball arrives: the parked one is kept off the table, 91 stays closed, the
+    # glider's flipper turns to its last side (left) for the newcomer, the model stays centred
+    assert ("gone=True kept=True side=1 rot=%s 91=True" % g["centre"]["model"]) in got, got
+    # the deck empties: the kept ball still counts, nothing sent yet
+    assert "empty91=True made=0" in got, got
+    # the game turns the glider right: the kept ball comes back from the feed kicker
+    assert got.endswith("turned=-1 made=1 kept=False 91=True"), got

@@ -137,6 +137,9 @@ def gen_lamp_lines(m):
 
 #: PAD-2027: a glider table patched before the machine steered its glider gets Patch again
 GLIDER_MARK = "' PAD: the glider follows the machine's servo, centre too, and reports its ball on GLIDER LOCK OPTO"
+#: PAD-2066 (reopened): a glider table patched before its glider kept just one ball gets Patch again;
+#: without it a ramp ball comes to rest behind the ball parked on the glider and both sit there
+ONE_BALL_MARK = "' PAD: the glider keeps one ball; a ball coming down behind it runs on to a flipper"
 #: PAD-2027 (reopened): a table patched before the van fed the glider gets Patch again; without it the
 #: TMNT LE's attract van cycle never ends and Start rarely takes (see glider_feed_subs)
 FEED_MARK = "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start"
@@ -272,11 +275,22 @@ def glider_subs(g):
     GL_Timer, which caught and steered the ball by itself, is switched off.
     His GL_SetDiverter turns it left or right; a centred servo centres it
     here (his newer table's sub has no centre, PAD-2027). A table without
-    his glider leaves the timer off and nothing else."""
+    his glider leaves the timer off and nothing else.
+    PAD-2066 (reopened): the glider keeps one ball. MEASURED on the rig (turtles_le 1.59,
+    2026-12-12): in a game the servo stays centred (190) with the attract ball on the
+    glider, through four LEFT RAMP ENTER (88) closes, until the first Action press; then
+    each press swings it 230 / 150. The left ramp feeds the glider (Msaint30's portal),
+    so a ramp ball came down onto the centred glider and stopped behind the parked ball,
+    and both sat there (the reporter's photo, headless proof). Now, when a second ball
+    comes down onto the deck, the parked one is taken off the table and counted as
+    still on the glider (GLIDER LOCK OPTO stays closed), and the newcomer runs off to the
+    side the glider last pointed (the model stays centred). When the game turns the
+    glider to a side, the kept ball comes back from the `feed` kicker and rolls off it."""
     x0, x1 = g["deck"]["x"]
     y0, y1 = g["deck"]["y"]
     z = g["deck"]["z_above"]
     c = g.get("centre") or {"angle": 4, "model": 4}
+    f = g.get("feed") or {"kicker": "Kicker2", "kick": [190, 7]}
     return [
         "",
         GLIDER_MARK,
@@ -291,6 +305,13 @@ def glider_subs(g):
         "padGliderFeedT = -100000        ' when the van last sent the glider a ball (PAD-2027)",
         "padGliderOn = -1 : padGlider91 = False : padGliderLvl = -1 : padGliderDir = 0 : padGliderT0 = 0",
         "Set padGliderHeld = CreateObject(\"Scripting.Dictionary\")",
+        ONE_BALL_MARK,
+        "' padGliderKept: the parked ball, taken off the table while another ball runs past it;",
+        "' padGliderLast: the side the glider last pointed (1 left, as the table starts, -1 right);",
+        "' padGliderPass: the glider's flipper (not its model) turned that way for the passing ball",
+        "' padGliderBackT: when the kept ball was sent back; GLIDER LOCK OPTO stays closed on its way",
+        "Dim padGliderKept, padGliderLast, padGliderPass, padGliderBackT",
+        "padGliderKept = False : padGliderLast = 1 : padGliderPass = False : padGliderBackT = -100000",
         "Sub PadGliderStart",
         "\tpadGliderOn = 0",
         "\tOn Error Resume Next",
@@ -313,10 +334,36 @@ def glider_subs(g):
         "\t\tGL_SetDiverter dir",
         "\tEnd If",
         "\tOn Error GoTo 0",
-        "\tIf dir <> 0 Then padGliderHeld.RemoveAll",
+        "\tpadGliderPass = False",
+        "\tIf dir <> 0 Then",
+        "\t\tpadGliderHeld.RemoveAll",
+        "\t\tpadGliderLast = dir",
+        "\t\tIf padGliderKept Then        ' the kept ball comes back and rolls off this way",
+        "\t\t\tpadGliderKept = False",
+        "\t\t\tpadGliderFeedT = GameTime : padGliderBackT = GameTime",
+        "\t\t\tOn Error Resume Next",
+        "\t\t\t%s.CreateBall : %s.Kick %d, %d" % (f["kicker"], f["kicker"], f["kick"][0], f["kick"][1]),
+        "\t\t\tOn Error GoTo 0",
+        "\t\tEnd If",
+        "\tEnd If",
+        "End Sub",
+        "' a second ball on the deck while one is parked: the parked one is kept off the table",
+        "' (still on GLIDER LOCK OPTO) and the glider's flipper turns to its last side for the",
+        "' newcomer; the model stays centred",
+        "Sub PadGliderKeep(parked)",
+        "\tOn Error Resume Next",
+        "\tparked.DestroyBall",
+        "\tOn Error GoTo 0",
+        "\tpadGliderHeld.RemoveAll",
+        "\tpadGliderKept = True",
+        "\tpadGliderPass = True",
+        "\tOn Error Resume Next",
+        "\tGL_SetDiverter padGliderLast",
+        "\tGL_primGlider.RotY = %s : GL_primGlider2.RotY = %s" % (c["model"], c["model"]),
+        "\tOn Error GoTo 0",
         "End Sub",
         "Sub PadGliderTimer_Timer",
-        "\tDim b, on91, k, p, lvl",
+        "\tDim b, on91, k, p, lvl, parked, n",
         "\tIf padGliderOn = -1 Then PadGliderStart",
         "\tIf padGliderOn = 0 Then Exit Sub",
         "\tlvl = LampState(%d)" % g["servo"],
@@ -330,13 +377,22 @@ def glider_subs(g):
         "\t\t\tPadGliderSteer 0",
         "\t\tEnd If",
         "\tEnd If",
-        "\ton91 = False",
+        "\ton91 = padGliderKept Or GameTime - padGliderBackT < 600",
+        "\tSet parked = Nothing : n = 0",
+        "\tFor Each b In GetBalls",
+        "\t\tIf b.Z > %d And b.X > %d And b.X < %d And b.Y > %d And b.Y < %d Then" % (z, x0, x1, y0, y1),
+        "\t\t\tn = n + 1",
+        "\t\t\tIf padGliderHeld.Exists(CStr(b.ID)) Then Set parked = b",
+        "\t\tEnd If",
+        "\tNext",
+        "\tIf padGliderDir = 0 And Not padGliderKept And n > 1 And Not parked Is Nothing Then PadGliderKeep parked",
+        "\tIf padGliderPass And n = 0 And padGliderDir = 0 Then PadGliderSteer 0        ' it has gone by: centred again",
         "\tFor Each b In GetBalls",
         "\t\tIf b.Z > %d And b.X > %d And b.X < %d And b.Y > %d And b.Y < %d Then" % (z, x0, x1, y0, y1),
         "\t\t\ton91 = True",
         "\t\t\tIf Not padGlider91 And padGliderHeld.Count = 0 Then padGliderT0 = GameTime",
         "\t\t\tk = CStr(b.ID)",
-        "\t\t\tIf padGliderDir = 0 And (b.Y < %d Or padGliderHeld.Exists(k) Or GameTime - padGliderFeedT < %d) Then"
+        "\t\t\tIf padGliderDir = 0 And Not padGliderKept And (b.Y < %d Or padGliderHeld.Exists(k) Or GameTime - padGliderFeedT < %d) Then"
         % (g["hold_above_y"], 3 * GLIDER_FEED_MS),
         "\t\t\t\tIf padGliderLvl > 0 Or GameTime - padGliderT0 < %d Then" % g["hold_ms"],
         "\t\t\t\t\tIf Not padGliderHeld.Exists(k) Then padGliderHeld.Add k, Array(b.X, b.Y, b.Z)",

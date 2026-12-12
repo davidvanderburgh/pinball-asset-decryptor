@@ -50,7 +50,9 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     # PAD-2066: and for attract balls going into the van without waiting for the door
     assert g["repatch"][:3] == le["repatch"][:3]
     assert [k["absent"] for k in g["repatch"][:3]] == [ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl_feed_mark()]
-    assert g["repatch"][4:] == le["repatch"][3:] and g["repatch"][3]["absent"].startswith("' PAD: the glider")
+    # PAD-2066 (reopened): the glider's own two marks follow, then the LE's
+    assert g["repatch"][5:] == le["repatch"][3:]
+    assert [k["absent"] for k in g["repatch"][3:5]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK]
     assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of

@@ -33,7 +33,7 @@ def test_the_record_carries_every_feature_but_private_and_view_keys(tmp_path):
     assert rec["online_coop"] == {"on": True, "mode": "team"}          # no address, no join key
     for left_out in ("extras", "video_change_filter", "image_hide_unused", "image_changed_only", "empty_feature"):
         assert left_out not in rec
-    assert rx.features_words(rec) == "the settings of 3 features (coop play, handicap, online coop)"
+    assert rx.features_words(rec) == "the settings of 3 features (co-op play, handicap, online co-op)"
 
 
 def test_an_untrusted_record_cannot_set_remote_access_or_connections(tmp_path):
@@ -172,7 +172,7 @@ def test_a_backup_rebuilds_the_project_and_a_second_export_copies_nothing(tmp_pa
         w.answers.extend(["yes", "ok"])
         assert w.call("shellx.import_replacements", os.path.join(dest, rx.RECORD_NAME))
         q = [a for a in w.asked if a.get("title") == "Import replacements / backup modpack"][0]["message"]
-        assert "the settings of 2 features (coop play, handicap)" in q
+        assert "the settings of 2 features (co-op play, handicap)" in q
     data = staged_changes.load(fresh)
     assert data["coop_play"] == {"on": True} and data["handicap"] == {"on": True}
     assert "extras" not in data

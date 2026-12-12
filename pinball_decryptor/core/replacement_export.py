@@ -821,7 +821,7 @@ def rest_summary(rec):
                     % (n, "" if n == 1 else "s"))
     if rec.get("project_files"):
         n = len(rec["project_files"])
-        bits.append("%d file%s of the project's own (lights recordings, co-op pictures, pixel edits and the like)"
+        bits.append("%d other file%s of its own (lights recordings, co-op pictures, pixel edits and the like)"
                     % (n, "" if n == 1 else "s"))
     feats = features_words(rec.get("records"))
     if feats:
@@ -837,13 +837,13 @@ def rest_summary(rec):
 
 
 def features_words(records):
-    """ "the settings of 2 features (coop play, handicap)" for the sections a record carries beyond the named ones
+    """ "the settings of 2 features (co-op play, handicap)" for the sections a record carries beyond the named ones
     (PAD-2073), else ""."""
     named = set(record_keys())
     keys = sorted(k for k in (records or {}) if k not in named) if isinstance(records, dict) else []
     if not keys:
         return ""
-    names = [k.replace("_", " ") for k in keys]
+    names = [k.replace("_", " ").replace("coop", "co-op") for k in keys]
     shown = ", ".join(names[:6]) + (", ..." if len(names) > 6 else "")
     return "the settings of %d feature%s (%s)" % (len(keys), "" if len(keys) == 1 else "s", shown)
 

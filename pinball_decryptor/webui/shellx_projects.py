@@ -1198,9 +1198,9 @@ class ProjectsMixin:
                         log.exception("modes refresh after import")
         own_files([r for r in own if rx.in_mode_folder(r)])
         if own_done:
-            bits.append("%d file%s of the project's own" % (len(own_done), "" if len(own_done) == 1 else "s"))
+            bits.append("%d other file%s of the project" % (len(own_done), "" if len(own_done) == 1 else "s"))
         if own_gone:
-            notes.append("%d file%s of the project's own %s not beside the record."
+            notes.append("%d other file%s of the project %s not in the export folder."
                          % (len(own_gone), "" if len(own_gone) == 1 else "s", "is" if len(own_gone) == 1 else "are"))
         if rec.get("changed"):
             got = part("The changed files", lambda: rx.import_changed(target, path, rec["changed"]))

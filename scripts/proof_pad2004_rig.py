@@ -103,6 +103,9 @@ def main():
         sys.argv[sys.argv.index("--save-start") + 1]) if "--save-start" in sys.argv else 4}}
     if "--save-most" in sys.argv:
         psave["most"] = {"practice_save": int(sys.argv[sys.argv.index("--save-most") + 1])}
+    if "--idle" in sys.argv:                   # PAD-2069: PRACTICE AUTO QUIT at 15 s (index 4), nothing pressed
+        psave["on"].append("practice_idle")
+        psave["values"]["practice_idle"] = 4
     SM.save(project, psave)
     result["practice_save"] = SM.load(project)["values"].get("practice_save"), SM.most_of(project, "practice_save")
     result["ticked"] = SM.MSEL_KEY in SM.on_keys(project)
@@ -298,7 +301,7 @@ def reset_flow(rig, result, keep):
     def lines():
         for ln in rig.new_lines():
             keep.append(ln)
-            if re.search(r"practice mode:|start a mode:|in_game|handicap: Start|challenge: the ball", ln):
+            if re.search(r"practice mode:|start a mode:|in_game|handicap: Start|challenge: the ball|AUTO QUIT", ln):
                 log.append(ln.strip()[-200:])
                 say("  ", ln.strip()[-160:])
                 yield ln
@@ -307,6 +310,8 @@ def reset_flow(rig, result, keep):
     running = None
     while time.time() - t0 < 90 and not running:
         running = next((x for x in list(lines()) if "is running" in x or "not seen running" in x), None)
+        if "--idle" in sys.argv and "--menu-reset" in sys.argv:   # PAD-2069: flippers used in the ball, the menu's
+            rig("press", 60, 120)                                  # own clock must end it
         time.sleep(2)
     result["running"] = running
     time.sleep(6)
@@ -325,7 +330,10 @@ def reset_flow(rig, result, keep):
             return 1
         time.sleep(3)
         rig.shot("5_menu.png")
-    say("reset: Start + left flipper held 3 s", rig("both", 3000, 36, 60).strip()[-80:])
+    if "--idle" in sys.argv:                      # PAD-2069: no button at all, the PRACTICE AUTO QUIT clock ends it
+        say("idle: no flipper pressed, waiting for PRACTICE AUTO QUIT")
+    else:
+        say("reset: Start + left flipper held 3 s", rig("both", 3000, 36, 60).strip()[-80:])
     t1, out, menu, shots = time.time(), None, None, 0
     while time.time() - t1 < 75:
         for x in lines():
@@ -338,6 +346,11 @@ def reset_flow(rig, result, keep):
             shots += 1
         if out and shots >= 2:
             break
+    if "--idle" in sys.argv:
+        quit_ = [x for x in log if "AUTO QUIT" in x]
+        result["auto_quit"] = quit_
+        say("auto quit lines: %d" % len(quit_))
+        out = next((x for x in log if "in_game 1 -> 0" in x), None) if quit_ else None   # it can beat the wait
         time.sleep(2)
     result["menu_after_reset"], result["out_of_game"] = menu, out
     say("after the reset: out of the game %s, practice menu %s" % (bool(out), bool(menu)))

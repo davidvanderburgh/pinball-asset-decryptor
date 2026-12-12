@@ -122,6 +122,8 @@ MODE_SELECT = "mode_select"
 #: PAD-2004 round 7: PRACTICE BALL SAVE (:mod:`.mode_select`): seconds added to a practice ball's save (0 Off, 5, 10 ..
 #: the owner's top, 60 by default; PAD-2068)
 PRACTICE_SAVE = "practice_save"
+#: PAD-2069: PRACTICE AUTO QUIT (:mod:`.mode_select`): seconds with no flipper before a practice game quits (0 Off, 5 .. 120)
+PRACTICE_IDLE = "practice_idle"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -181,6 +183,7 @@ SETTINGS = {
     GAME_HISTORY: (None, "GAME HISTORY", "Game History", 16),
     MODE_SELECT: (None, "PRACTICE MODE", "Practice Mode", 16),                      # PAD-2004
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
+    PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
@@ -272,6 +275,8 @@ VALUES_CEILING = 9
 CEILINGS = {k: GAIN_VALUES for k in MUSIC_GAINS}
 #: PAD-2068: PRACTICE BALL SAVE, 0 to 120 seconds in steps of 5 (mode_select.SAVE_CEILING)
 CEILINGS[PRACTICE_SAVE] = 120 // 5 + 1
+#: PAD-2069: PRACTICE AUTO QUIT, 0 to 120 seconds in steps of 5 (mode_select.IDLE_VALUES)
+CEILINGS["practice_idle"] = 120 // 5 + 1
 
 
 def ceiling_of(key, opts):
@@ -292,7 +297,8 @@ def low_of(opts, values):
 #: and its reader rounds (padmenu.so: 1 to 14 is 15).
 STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15, 30 (Simon)
          "coop_pick_time": 15,                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
-         PRACTICE_SAVE: 5}                              # PAD-2068: 0 Off, 5, 10 ... the owner's top (mode_select)
+         PRACTICE_SAVE: 5,                              # PAD-2068: 0 Off, 5, 10 ... the owner's top (mode_select)
+         "practice_idle": 5}                            # PAD-2069: 0 Off, 5, 10 ... 120
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3

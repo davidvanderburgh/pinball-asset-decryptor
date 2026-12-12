@@ -349,7 +349,7 @@ def test_round_5_mode_names_follow_the_projects_text():
     assert MSel.follow_text("Battle vs Ebirah", {}) == "Battle vs Ebirah"
     assert MSel.follow_text("Battle vs Ebirah", {"g": [("EBIRAH", "EBIRAH")]}) == "Battle vs Ebirah"
     eng = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "plugins", "stern", "engine.py"), encoding="utf-8").read()
-    assert "text_edits=text_edits, save_menu=psave_menu)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
+    assert "text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
 
 
 def test_round_4_the_row_is_off_and_on_stored_0_and_1():
@@ -619,3 +619,82 @@ int main(void)
     subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
     out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "23 0 120 5"
+
+
+def test_pad2069_practice_auto_quit_row(project):
+    """PAD-2069 (DoomWalrus666: "practice mode stops and resets to the start menu if the flippers have not been used for
+    15 seconds", "Allow the author in pad to determine how many seconds"): PRACTICE AUTO QUIT beside Practice Mode,
+    0 (off) to 120 s in steps of 5, 15 s where it starts unless the owner picks another start on the tab."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import menu_settings as MS
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    from pinball_decryptor.webui.tabs import svcmenu as SV
+    assert (MSel.IDLE_STEP, MSel.IDLE_MAX, MSel.IDLE_VALUES) == (5, 120, 25) and MS.STEPS[MSel.IDLE_KEY] == 5
+    assert MS.ceiling_of(MSel.IDLE_KEY, {"help_text": MSel.IDLE_HELP}) == MSel.IDLE_VALUES   # a row may offer all 25
+    assert MS.ceiling_of(MSel.SAVE_KEY, {"help_text": MSel.SAVE_HELP}) == MSel.SAVE_CEILING // MSel.SAVE_STEP + 1
+    assert len(MSel.IDLE_HELP) <= 63
+    assert MS.SETTINGS[MS.PRACTICE_IDLE][1:] == ("PRACTICE AUTO QUIT", "Practice Auto Quit", 16)
+    assert len(MS.SETTINGS[MS.PRACTICE_IDLE][1]) <= len(MS.SETTINGS[MS.PRACTICE_SAVE][1])
+    assert SM.PIDLE_KEY == MSel.IDLE_KEY and SM.PIDLE_KEY in SM.TICK_KEYS
+    assert SM.ENGINE_ORDER.index("practice_idle") == SM.ENGINE_ORDER.index("practice_save") + 1
+    assert any("practice_idle" in keys for _n, keys, _s in SM.DEFAULT_FOLDERS)
+    path, _side = project
+    SM.save(path, {"on": [MSel.IDLE_KEY]})                                       # alone: not on the card
+    assert not [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY]
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY]})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY]
+    assert got and got[0][1] == 25 and got[0][3]["from_zero"] and not got[0][2]
+    labels, start = SV._values_of(MSel.IDLE_KEY, SV._switched_off(MSel.IDLE_KEY, path))
+    assert labels[0] == "0" and labels[-1] == "120" and labels[start - 1] == "15"   # 15 s unless changed
+    SM.save(path, {"on": [MSel.KEY, MSel.IDLE_KEY], "values": {MSel.IDLE_KEY: 7}})  # the author's own: 30 s
+    got = [w for w in SM.wanted(path) if w[0] == MSel.IDLE_KEY]
+    assert labels[got[0][3]["default"] - 1] == "30"
+    text = MSel.cfg_text(0x1000, idle_row=0x3000)
+    assert "idle_row 0x00003000\n" in text and "idle_row" not in MSel.cfg_text(0x1000)
+    rows = {k: (n, w) for k, n, w in SV.SETTINGS}
+    assert rows["practice_idle"][0] == "Practice Auto Quit" and rows["practice_idle"][1] == MSel.IDLE_WHERE
+    assert "15 seconds" in MSel.IDLE_WHERE and "Practice Mode" in MSel.IDLE_WHERE
+
+
+def test_pad2069_the_write_carries_it():
+    from pinball_decryptor.plugins.stern import engine as E
+    src = inspect.getsource(E)
+    assert "pidle_menu = (_PracticeIdleMenu(log) if msel_menu is not None and _SvM_f.PIDLE_KEY" in src
+    assert src.count("save_menu=psave_menu, idle_menu=pidle_menu)") == 2
+    assert "idle_row = idle_menu.setting.live if idle_menu is not None and idle_menu.ok else None" in src
+
+
+def test_pad2069_the_runtime_quits_a_practice_game_left_alone():
+    src = _rt()
+    tick = _lift(src, "static int prc_idle_tick(")
+    assert "prc_sw(msel.left) || prc_sw(msel.right)" in tick and "!pm_in_game()" in tick
+    assert "prc.state == PRC_ENDED" in tick
+    assert "mk(id + 50u, prc_reset_proc, 0)" in tick and 'prc_off("PRACTICE AUTO QUIT' in tick
+    assert tick.index("prc.reset_at = now | 1;") < tick.index("prc_off(")       # nothing of ours after the reset
+    assert "if (prc_idle_tick()) return;" in _lift(src, "static void prc_tick(")
+    assert "pidle.press = pm_ms() | 1;" in _lift(src, "static void prc_start_ball(")
+    assert "pidle.press = pm_ms() | 1;" in _lift(src, "static void prc_begin(")
+    edge = _lift(src, "static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)\n{")
+    assert edge.index("pidle.press = pm_ms() | 1;") < edge.index("if (!mpk.open")  # every press, pick open or not
+    menu = _lift(src, "static int prc_menu(")
+    assert "prc_idle_due(pm_ms(), idle, prc_idle_secs())" in menu and "if (l || rr || a) idle = pm_ms() | 1;" in menu
+    assert 'str_starts(p, "idle_row ")' in src
+    secs = _lift(src, "static unsigned prc_idle_secs(")
+    assert "PRC_IDLE_MAX_S" in secs and "#define PRC_IDLE_MAX_S 120u" in src
+
+
+@needs_cc
+def test_pad2069_the_idle_clock(tmp_path):
+    code = "#include <stdio.h>\n" + _lift(_rt(), "static int prc_idle_due(") + r"""
+int main(void)
+{
+    printf("%d %d %d %d %d %d\n", prc_idle_due(20001, 5001, 15), prc_idle_due(20000, 5001, 15),
+           prc_idle_due(99999, 5001, 0), prc_idle_due(99999, 0, 15), prc_idle_due(5000, 5001, 15),
+           prc_idle_due(4294967295ul, 4294962001ul, 5));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "1 0 0 0 0 1"

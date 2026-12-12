@@ -10829,6 +10829,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         psave_menu = (_PracticeSaveMenu(log, _SvM_f.most_of(assets_dir, _SvM_f.PSAVE_KEY))
                       if msel_menu is not None and _SvM_f.PSAVE_KEY in _SvM_f.on_keys(assets_dir)
                       else None)
+        # PAD-2069: PRACTICE AUTO QUIT, beside PRACTICE MODE only
+        pidle_menu = (_PracticeIdleMenu(log) if msel_menu is not None and _SvM_f.PIDLE_KEY in _SvM_f.on_keys(assets_dir)
+                      else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
@@ -10840,7 +10843,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
                                                                           saved_menu,
                                                                           video_menu, flip_menu, show_menu,
-                                                                          timer_menu, hist_menu, msel_menu, psave_menu)
+                                                                          timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
@@ -10859,7 +10862,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
-                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, *extra_menus,
+                                              show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
@@ -10926,7 +10929,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 hist_cfg = _game_history_cfg(hist_menu, grow_work)
             if msel_menu is not None and msel_menu.ok:
                 # PAD-2004: MODE SELECT's value word; its modes are added once the card's port is known (below)
-                msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu)
+                msel_cfg = _mode_select_cfg(msel_menu, grow_work, save_menu=psave_menu, idle_menu=pidle_menu)
             if saved_menu is not None and saved_menu.ok:
                 # PAD-1402: no SAVED PROGRESS row (no spare setting left): the progress is kept, but nothing clears it
                 saved_setting = saved_menu.setting.live
@@ -11413,7 +11416,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
                     msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on),
                                                 game_elf=bytes(reader.read_file_bytes(fw_node)),
-                                                text_edits=text_edits, save_menu=psave_menu)
+                                                text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu)
                 mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
@@ -14103,6 +14106,36 @@ class _PracticeSaveMenu(_MusicModeMenu):
                  "get the game's own ball save only." % self.why, "warning")
 
 
+class _PracticeIdleMenu(_MusicModeMenu):
+    """PAD-2069: PRACTICE AUTO QUIT in the game's own service menu (:mod:`.mode_select`), ticked on the Service menu tab
+    beside PRACTICE MODE: the seconds with no flipper pressed after which a practice game ends to the start menu. The
+    tab's value is where the row starts (15 s unless changed); 0 is off."""
+
+    KEY = "practice_idle"
+
+    def __init__(self, log):
+        from . import mode_select as _MSel
+        super().__init__(_MSel.IDLE_VALUES, (), log)
+
+    def wanted(self):
+        from . import mode_select as _MSel
+        return self.KEY, self.count, self.names, {"default": _MSel.IDLE_DEFAULT, "help_text": _MSel.IDLE_HELP,
+                                                  "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Practice mode: PRACTICE AUTO QUIT is in the operator menu (%s). When nobody presses a flipper for "
+                 "that many seconds, a practice game goes back to the start menu. 0 turns it off."
+                 % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Practice mode: PRACTICE AUTO QUIT could not be added to the operator menu (%s), so a practice game "
+                 "left alone does not quit by itself." % self.why, "warning")
+
+
 class _GameHistoryMenu(_MusicModeMenu):
     """PAD-1790: GAME HISTORY Off / On / Clear in the game's own service menu (:mod:`.game_history`), ticked on the
     Service menu tab. Off, the machine records no more games; Clear deletes the ones it has and stops. On to start
@@ -14367,12 +14400,13 @@ def _shared_settings_cfg(menu_job, work, log):
     return path
 
 
-def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None, save_menu=None):
+def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None, save_menu=None,
+                     idle_menu=None):
     """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
     and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op) and
     the buttons of the BALL line's pick (read from *game_elf*, the game program). The modes' names follow the
     project's *text_edits* (:func:`.mode_select.follow_text`). Round 7: PRACTICE BALL SAVE's row (*save_menu*, when
-    it went on) and the game's BALL SAVE TIME it adds to."""
+    it went on) and the game's BALL SAVE TIME it adds to. PAD-2069: PRACTICE AUTO QUIT's row (*idle_menu*)."""
     from . import mode_select as _MSel
     from . import game_mode_start as _GMS
     modes = []
@@ -14429,10 +14463,15 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
         if not reset:
             menu.log("Practice mode: PAD could not find this game's own reset, so START MENU on the practice menu ends "
                      "the game the usual way.", "warning")
+            if idle_menu is not None and idle_menu.ok:      # PAD-2069: the quit is that reset
+                menu.log("Practice mode: with no reset, PRACTICE AUTO QUIT only works on the practice menu. A ball in "
+                         "play is left to drain.", "warning")
     with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
         save_row = save_menu.setting.live if save_menu is not None and save_menu.ok else None
         save_adj = _MSel.save_adj_of(game_elf) if save_row and game_elf else None
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx, save_row, save_adj))
+        idle_row = idle_menu.setting.live if idle_menu is not None and idle_menu.ok else None
+        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx, save_row, save_adj,
+                               idle_row))
     return path
 
 

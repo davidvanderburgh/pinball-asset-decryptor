@@ -13514,5 +13514,6 @@
 "High scores, the rules sheet, and copying, porting, saving and loading this project's modes.": "Highscores, das Regelblatt sowie Kopieren, Portieren, Speichern und Laden der Modi dieses Projekts.",
 "Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows. Opens Play options › Co-op & Teams.": "Koop-Spiel, seine Prämien und Figuren, die Spielarten jedes Spiels und die Koop-Zeilen im Servicemenü. Öffnet Play options › Co-op & Teams.",
 "Co-op play: on": "Koop-Spiel: an",
-"Co-op play: off": "Koop-Spiel: aus"
+"Co-op play: off": "Koop-Spiel: aus",
+"With modes or co-op play on the card, players still log in to Insider Connected, but the machine sends it no scores, high scores or achievements, because a mode's points are not the game's own scoring. The Play options tab's options and the Network tab's score feed change no score: a card with only those stays fully on Insider Connected.": "Mit Modi oder Koop-Spiel auf der Karte melden sich Spieler weiterhin bei Insider Connected an, aber die Maschine sendet keine Punktzahlen, Highscores oder Erfolge dorthin, weil die Punkte eines Modus nicht die eigene Wertung des Spiels sind. Die Optionen des Tabs Play options und der Score-Feed des Tabs Network ändern keine Punktzahl: Eine Karte, die nur diese trägt, bleibt voll bei Insider Connected."
 }

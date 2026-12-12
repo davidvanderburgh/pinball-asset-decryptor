@@ -13514,5 +13514,6 @@
 "High scores, the rules sheet, and copying, porting, saving and loading this project's modes.": "Meilleurs scores, la fiche de règles, et copier, porter, enregistrer et charger les modes de ce projet.",
 "Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows. Opens Play options › Co-op & Teams.": "Le jeu coopératif, ses récompenses et personnages, les styles proposés par chaque jeu et les lignes coop du menu de service. Ouvre Play options › Co-op & Teams.",
 "Co-op play: on": "Jeu coopératif : activé",
-"Co-op play: off": "Jeu coopératif : désactivé"
+"Co-op play: off": "Jeu coopératif : désactivé",
+"With modes or co-op play on the card, players still log in to Insider Connected, but the machine sends it no scores, high scores or achievements, because a mode's points are not the game's own scoring. The Play options tab's options and the Network tab's score feed change no score: a card with only those stays fully on Insider Connected.": "Avec des modes ou le jeu coopératif sur la carte, les joueurs se connectent toujours à Insider Connected, mais la machine ne lui envoie ni scores, ni meilleurs scores, ni succès, car les points d'un mode ne sont pas le score propre du jeu. Les options de l'onglet Play options et le flux de scores de l'onglet Network ne changent aucun score : une carte qui ne porte que cela reste entièrement sur Insider Connected."
 }

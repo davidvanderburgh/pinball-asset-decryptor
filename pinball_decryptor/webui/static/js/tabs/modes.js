@@ -176,12 +176,14 @@ function Head({ s }) {
   const r = s.reading || {};
   const readLine = r.state === "done" && r.seconds >= 0 ? `Read ${r.label} in ${(r.seconds || 0).toFixed(1)} s.` : "";
   const headTip = [s.title_text, s.title_port ? "Its port: " + s.title_port : "", readLine, s.project_label].filter(Boolean).join("\n");
+  // PAD-2065 (David): the Insider Connected note takes no room of its own: a chip on this line, its words in the tooltip
   return html`<div class="pagehead modes-head">
     <div class="grow">
       <div class="row" style="gap:8px"><h1 class="h1">Modes</h1><${InfoBadge} text=${s.about} /></div>
       <p class="modes-sub">${!proj ? html`<span>${s.project_label}</span>`
         : compact ? html`<span ...${tip(headTip)}><b>${s.title_label || s.card_label}</b>${s.title_label ? ` · ${s.title_shots} shots` : ""}</span> · ${counts} · <span class="mono" ...${tip(s.project_label)}>${modesDir}</span>`
-        : html`<span ...${tip(headTip)}>${s.title_text}</span>${s.title_text ? " · " : ""}${counts} · <span class="mono" ...${tip(s.project_label)}>${modesDir}</span>`}</p>
+        : html`<span ...${tip(headTip)}>${s.title_text}</span>${s.title_text ? " · " : ""}${counts} · <span class="mono" ...${tip(s.project_label)}>${modesDir}</span>`}
+      ${proj && s.insider_note ? html`<span class="modes-insider small" tabindex="0" ...${tip(s.insider_note)}><${Icon} name="info" />Insider Connected</span>` : null}</p>
     </div>
   </div>`;
 }
@@ -1465,14 +1467,6 @@ function TitleNote({ s }) {
       <button type="button" class="linkish small modes-note-more" onClick=${() => setMore(!more)}>${more ? "less" : "more"}</button></span>`}>${s.title_note}<//></div>`;
 }
 
-// PAD-2065: the Insider Connected note says the same on every project, so it is one line with "more" at
-// every window size: the mode editor below keeps the room
-function InsiderNote({ text }) {
-  const [more, setMore] = useState(false);
-  return html`<div class=${cx("modes-note modes-note-fold", more && "open")}><${Note} kind="info" action=${html`<span class="row nw modes-note-act">
-      <button type="button" class="linkish small modes-note-more" onClick=${() => setMore(!more)}>${more ? "less" : "more"}</button></span>`}>${text}<//></div>`;
-}
-
 // ------------------------------------------------------------------ check this game
 // One scripted game in the emulator proves (or not) what the app knows of the card's build.
 function CheckButton({ s, again }) {
@@ -1544,7 +1538,6 @@ export default function ModesTab() {
     <${ReadingPanel} r=${s.reading} />
     ${s.title_note ? html`<${TitleNote} s=${s} />` : null}
     <${CheckNote} s=${s} />
-    ${s.insider_note ? html`<${InsiderNote} text=${s.insider_note} />` : null}
     <div class="modes-body">
       <${ModeList} s=${s} onNew=${(k) => setNewMode({ kind: k })} onAllNumbers=${() => setStock(true)}
         onSheet=${() => { setSheet(true); call("modes.sheet_open"); }}

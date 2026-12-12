@@ -27,18 +27,19 @@ def test_compact_notes_and_try_it_footer_under_900_px():
                  "html.bph-900 .modes-tryon-chip { display: inline-flex; }",
                  "html.bph-900 .modes-tryhint, html.bph-900 .modes-long { display: none; }",
                  "html.bph-900 .modes-tryrow { flex-wrap: nowrap; }",
-                 "html.bph-900 .modes-note-more, .modes-note-fold .modes-note-more { display: inline; }"):
+                 "html.bph-900 .modes-note-more { display: inline; }"):
         assert rule in CSS, rule
-    assert re.search(r"html\.bph-900 \.modes-note:not\(\.open\) \.body-text, \.modes-note-fold:not\(\.open\) "
-                     r"\.body-text \{[^}]*-webkit-line-clamp: 1", CSS)
+    assert re.search(r"html\.bph-900 \.modes-note:not\(\.open\) \.body-text \{[^}]*-webkit-line-clamp: 1", CSS)
     # the page only starts to scroll on a really short window, as before
     assert "html.bph-760 .modes-body { flex: 0 0 auto; }" in CSS
 
 
-def test_insider_note_is_one_line_with_more():
-    assert "${s.insider_note ? html`<${InsiderNote} text=${s.insider_note} />` : null}" in TAB
-    body = TAB[TAB.index("function InsiderNote"):TAB.index("// ---", TAB.index("function InsiderNote"))]
-    assert '"modes-note modes-note-fold"' in body and 'more ? "less" : "more"' in body
+def test_insider_note_takes_no_room():
+    # David: no banner at all; a chip on the head's line, the note's words in its tooltip
+    assert "InsiderNote" not in TAB and "modes-note-fold" not in CSS
+    head = TAB[TAB.index("function Head"):TAB.index("// ---", TAB.index("function Head"))]
+    assert 'class="modes-insider small" tabindex="0" ...${tip(s.insider_note)}' in head and ">Insider Connected</span>" in head
+    assert ".modes-insider {" in CSS
 
 
 def test_list_footer_is_two_short_rows():

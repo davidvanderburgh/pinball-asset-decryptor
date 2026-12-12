@@ -6,7 +6,7 @@
 it for the "before" shot). A scratch Godzilla Pro 1.15 project gets four blocks modes and the
 first one is opened. The window is 1536x820 by default: a 1920x1080 screen at 125% scaling,
 maximized, which is what the reporter's screenshot shows. --menu also opens the mode list's
-More menu (a tree that has one). Nothing real is touched: scratch settings, scratch project.
+More menu (a tree that has one); --insider hovers the head's Insider Connected chip. Nothing real is touched: scratch settings, scratch project.
 """
 
 import os
@@ -51,6 +51,11 @@ def main():
             time.sleep(3)
             webui_shot.api(url, "modes.select", slugs[0], "code")
             time.sleep(4)
+            if "--insider" in sys.argv:                 # hover the Insider Connected chip: its tooltip
+                c = page.locator(".modes-insider")
+                if c.count():
+                    c.first.hover()
+                    time.sleep(1.5)
             if menu:
                 b = page.locator(".modes-list-ft button", has_text="More")
                 if b.count():

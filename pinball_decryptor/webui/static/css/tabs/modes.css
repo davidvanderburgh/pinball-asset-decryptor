@@ -15,9 +15,13 @@
 .modes-list .li .chip.sm { padding: 0 7px; }
 .modes-list-empty { padding: 10px 8px; }
 .modes-list-ft { flex-direction: column; align-items: flex-start !important; gap: 6px !important; padding: 8px 12px !important; }
-.modes-list-acts { gap: 6px; flex-wrap: wrap; max-width: 100%; }
+.modes-list-acts { gap: 6px; flex-wrap: wrap; max-width: 100%; }   /* PAD-232: Delete wrapped instead of running off the card */
 .modes-coop-btn { padding-left: 4px; }   /* PAD-2065: Co-op play: on/off is the button itself */
-.modes-coop-btn.muted { color: var(--ink-3); }   /* PAD-232: Delete wrapped instead of running off the card */
+.modes-coop-btn.muted { color: var(--ink-3); }
+/* PAD-2065: the Insider Connected note is a chip on the head's line; its words are in the tooltip */
+.modes-insider { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--ink-3); cursor: help; white-space: nowrap; vertical-align: middle; }
+.modes-insider:hover, .modes-insider:focus-visible { color: var(--ink-2); border-color: var(--ink-3); }
+.modes-insider .i { width: 13px; height: 13px; }
 
 .modes-editor { flex: 1 1 auto; min-width: 0; }
 .modes-editor > .hd { padding: 10px 16px; flex-wrap: nowrap; }
@@ -227,13 +231,13 @@ html.bph-760 .modes-body { flex: 1 0 400px; }
 html.bph-760 .modes-foot { margin-bottom: 10px; }
 
 /* the title's note: its "more" and the details badge; on a short window it is one line (PAD-2065: under 900 px,
-   a laptop at 125%, not only under 760). The Insider Connected note is one line at every size */
+   a laptop at 125%, not only under 760) */
 .modes-note .note { align-items: flex-start; }
 .modes-note-act { gap: 6px; align-self: center; flex: none; }
 .modes-note-more { display: none; border: 0; background: none; padding: 0 2px; color: var(--accent); cursor: pointer; font: inherit; }
 .modes-note-more:hover { text-decoration: underline; }
-html.bph-900 .modes-note-more, .modes-note-fold .modes-note-more { display: inline; }
-html.bph-900 .modes-note:not(.open) .body-text, .modes-note-fold:not(.open) .body-text { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+html.bph-900 .modes-note-more { display: inline; }
+html.bph-900 .modes-note:not(.open) .body-text { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* a page with nothing that works on this game: its tab is dimmed, the page is one sentence */
 .modes-editor .pages button.off { color: var(--ink-3); }

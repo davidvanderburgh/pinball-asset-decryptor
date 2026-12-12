@@ -1,0 +1,213 @@
+"""PAD-2042: Jersey Jack and Spooky modes can run in the place of one of the game's own modes, as on Spike 2 and
+Pinball Brothers (PAD-2038): the Blocks hat "When the game starts one of its modes" (game_mode) and its "Let the
+game's mode run" statement (place_pass).
+
+Jersey Jack: the C++ a blocks mode compiles to (API 15: place_of, place, jm_place_pass) and the runtime's hold on the
+game's Mode/MultiballRule start (tools/jjp_emu/jjpmodes.c; proven on the rig, tools/jjp_emu/proof/pad2042).
+Spooky: P-ROC titles (padblocks_proc.py over the game's mode queue), played here on a stand-in game the way the rig
+proof (tools/spooky_emu/modes/proc/proof_place.py) plays Rick and Morty.
+"""
+import importlib.util
+import os
+import re
+import sys
+import types
+
+import pytest
+
+from pinball_decryptor.plugins.jjp import block_modes as J
+from pinball_decryptor.plugins.jjp import custom_modes as JCM
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JJP = os.path.join(ROOT, "tools", "jjp_emu")
+SPK = os.path.join(ROOT, "tools", "spooky_emu", "modes")
+RM = "rick_and_morty-2022.09.02"
+
+
+def _read(*p):
+    with open(os.path.join(ROOT, *p), encoding="utf-8") as f:
+        return f.read()
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _n(v):
+    return {"k": "num", "v": v}
+
+
+def _prog(*scripts, vars_=()):
+    return J.normalize({"vars": [{"name": v, "reset": "kept"} for v in vars_], "scripts": list(scripts)})
+
+
+PLACE = {"hat": {"kind": "game_mode", "mode": 0, "name": "cl_mode"}, "do": [{"op": "start_mode"}, {"op": "place_pass"}]}
+
+
+# ============================================================================ Jersey Jack: the blocks
+def test_jjp_blocks_offer_the_hat_and_the_statement():
+    assert "game_mode" in J.HATS and "game_mode" in J.IDLE_HATS and "place_pass" in J.OPS
+    assert J.hat_words({"kind": "game_mode", "name": "cl_mode"}) == "when the game starts its cl_mode (in its place)"
+    assert J.stmt_words({"op": "place_pass"}) == "Let the game's mode run"
+
+
+def test_jjp_place_compiles_to_api_15_in_the_structs_order():
+    prog = _prog(PLACE, {"hat": {"kind": "every", "seconds": 1}, "do": [{"op": "score", "points": _n(10)}]},
+                 {"hat": {"kind": "ball_end"}, "do": [{"op": "log", "text": "x"}]})
+    assert J.problems(prog, {}) == []
+    cpp = J.to_cpp(prog)
+    assert "static void place(const char *name, const char *cls)" in cpp
+    assert 'if (jm_is(name, "cl_mode") || jm_is(cls, "cl_mode")) {   // script 1' in cpp
+    assert "jm_place_pass();" in cpp
+    reg = [ln for ln in cpp.splitlines() if ln.startswith("JM_REGISTER")][0]
+    fields = re.findall(r"\.(\w+) =", reg)
+    assert fields[-2:] == ["place_of", "place"] and '.place_of = " cl_mode "' in reg
+    hdr = _read("tools", "jjp_emu", "modes", "sdk", "jjp_mode.h")
+    order = re.findall(r"\(\*(\w+)\)|const char \*(?:const \*)?(\w+);", hdr.split("struct jm_mode {")[1].split("\n};")[0])
+    order = [a or b for a, b in order]
+    assert [f for f in order if f in fields] == fields[1:]     # C++20 designated initializers: the struct's order
+    assert re.search(r"#define JM_API 15\b", hdr) and "void jm_place_pass(void);" in hdr
+
+
+def test_jjp_place_checks():
+    none = J.problems(_prog({"hat": {"kind": "game_mode"}, "do": [{"op": "start_mode"}]}), {})
+    assert any("none of the game's modes is picked" in p for p in none)
+    idle = J.problems(_prog({"hat": {"kind": "game_mode", "name": "cl_mode"}, "do": [{"op": "log", "text": "x"}]}), {})
+    assert any("starts nothing" in p for p in idle)
+    stray = J.problems(_prog({"hat": {"kind": "mode_start"}, "do": [{"op": "place_pass"}]}), {})
+    assert any("Let the game's mode run" in p for p in stray)
+
+
+def test_jjp_runtime_holds_the_games_start_for_a_place_script():
+    c = _read("tools", "jjp_emu", "jjpmodes.c")
+    assert "if (in_game() && place_hold(self, h, what)) return 1;" in c
+    assert "JMAPI void jm_place_pass(void)" in c and "place_tick(ig);" in c
+    assert "the ball ended before it was decided - not started" in c
+    assert re.search(r"\\.\(idle\|game_mode\|place\)", _read("tools", "jjp_emu", "mkjjpmodes.py"))
+    assert "has no Mode class whose start could be held off" in _read("tools", "jjp_emu", "mkjjpmodes.py")
+
+
+def test_jjp_editor_gets_the_games_modes_to_pick():
+    port = JCM.load_port("Wonka-v03.03") if hasattr(JCM, "load_port") else None
+    if not port:
+        pytest.skip("no Wonka port")
+    names = JCM.blocks_names(port, None)
+    assert names["places"] and names["places"][0]["id"] == 0
+    assert "cl_mode" in [p["name"] for p in names["places"]]
+    assert JCM.blocks_names(dict(port, engine="proc"), None)["places"] == []
+    js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
+    assert "...((ch.places || []).length ? [{ kind: \"game_mode\"" in js
+
+
+# ============================================================================ Spooky: the blocks
+@pytest.fixture(scope="module")
+def spk():
+    sys.path.insert(0, SPK)
+    import spkblocks
+    return spkblocks
+
+
+@pytest.fixture(scope="module")
+def mk():
+    return _load("pad_mkspkmodes_t2042", os.path.join(SPK, "mkspkmodes.py"))
+
+
+def test_spooky_offers_place_where_its_runtime_plays_it(spk, mk):
+    port = mk.load_port(RM)
+    cat = spk.catalogue(port)
+    assert "game_mode" in cat["hats"] and "place_pass" in cat["ops"]
+    for eng in ("unity", "godot", "pinheck"):
+        cat = spk.catalogue(dict(port, engine=eng))
+        assert "game_mode" not in cat["hats"] and "place_pass" not in cat["ops"], eng
+    assert "game_mode" not in spk.catalogue(dict(port, game_modes=[]))["hats"]
+    from pinball_decryptor.plugins.spooky import custom_modes as SCM
+    names = SCM.blocks_names(port, None)
+    assert {"id": port["game_modes"].index("Skillshot"), "name": "Skillshot"} in names["places"]
+    assert SCM.blocks_names(dict(port, engine="unity"), None)["places"] == []
+
+
+def test_spooky_place_lines_and_checks(spk, mk):
+    port = mk.load_port(RM)
+    prog = _prog(dict(PLACE, hat={"kind": "game_mode", "name": "Skillshot"}))
+    assert spk.problems(prog, {}, port) == []
+    lines = spk.blk_lines(prog, port)
+    assert "bgm 'Skillshot" in lines and "bs place 0 2 startm pass" in lines
+    by_id = _prog(dict(PLACE, hat={"kind": "game_mode", "mode": port["game_modes"].index("Portal")}))
+    assert "bgm 'Portal" in spk.blk_lines(by_id, port)
+    bad = spk.problems(_prog(dict(PLACE, hat={"kind": "game_mode", "name": "Nope"})), {}, port)
+    assert any("Nope is not one of" in p for p in bad)
+    twice = spk.problems(_prog(dict(PLACE, hat={"kind": "game_mode", "name": "Skillshot"}),
+                               dict(PLACE, hat={"kind": "game_mode", "name": "Skillshot"})), {}, port)
+    assert any("another script already runs in the place of the game's Skillshot" in p for p in twice)
+
+
+# ============================================================================ Spooky P-ROC: the runtime
+class _Queue(list):
+    """SkeletonGame's mode queue: every mode the game starts goes through add()."""
+
+    def add(self, mode):
+        self.append(mode)
+
+
+class Skillshot(object):
+    pass
+
+
+@pytest.fixture
+def placed(mk, tmp_path, monkeypatch):
+    """proof_place.py's program on the P-ROC runtime over a stand-in Rick and Morty, ball by ball."""
+    t2039 = _load("pad_t2039_for_2042", os.path.join(ROOT, "tests", "test_pad2039_spooky_blocks.py"))
+    proof = _load("pad_proof_place_t2042", os.path.join(SPK, "proc", "proof_place.py"))
+    port = mk.load_port(RM)
+    assert proof.main(str(tmp_path)) == 0
+    logf = tmp_path / "padmodes.log"
+    monkeypatch.setenv("PAD_MODES_LOG", str(logf))
+    pm = _load("pad_padmodes_proc_t2042", str(tmp_path / "pad" / "padmodes_proc.py"))
+    clock = [1000.0]
+    monkeypatch.setattr(pm.time, "time", lambda: clock[0])
+    game = t2039._Game(port)
+    game.modes = _Queue()
+    modes, title = pm.load_modes(game, str(tmp_path / "pad" / "modes"))
+    monkeypatch.setattr(pm, "panel_layer", lambda g, m, secs, scr=None: ("panel", m["title"], secs, scr))
+    r = pm._runtime_class(t2039._Mode)(game, modes, title)
+
+    def wait(secs):
+        end = clock[0] + secs
+        while clock[0] < end:
+            clock[0] += 0.05
+            r.mode_tick()
+
+    def ball(no, hold):
+        game.ball = no
+        r.evt_ball_starting()
+        wait(0.3)
+        game.modes.add(Skillshot())
+        wait(hold)
+        r.evt_ball_ending()
+        wait(0.3)
+    r.evt_game_starting()
+    counts = []
+    for no, hold in ((1, 2), (2, 10), (3, 2)):
+        ball(no, hold)
+        counts.append(sum(isinstance(x, Skillshot) for x in game.modes))
+    return r, game, logf.read_text(), counts, proof
+
+
+def test_the_place_proof_plays_on_the_runtime(placed):
+    r, game, text, counts, proof = placed
+    missing = [e for e in proof.EXPECT if e not in text]
+    assert missing == [], missing
+    assert counts == [1, 2, 2]       # ball 1: at once; ball 2: after PLACE; ball 3: the ball ended first
+    assert "a block failed" not in text
+
+
+def test_pass_outside_a_place_script_is_ignored(placed):
+    r, _game, _text, _counts, _proof = placed
+    m = r.pad_modes[0]
+    logged = []
+    r.blocks.host.log = logged.append
+    r.blocks.stmt(m, ("pass",))
+    assert logged and "ignored" in logged[0]

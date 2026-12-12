@@ -233,7 +233,7 @@ const JJP_SHOWS = Array.from({ length: 8 }, (_, i) => [String(i), "show " + (i +
 const JJP_BLINK = [["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]];
 const JJP_CLIP_WHERE = [["full", "over the whole screen"], ["once", "behind the game's screen, once"], ["loop", "behind the game's screen, looping"]];
 const PB_CLIP_WHERE = [["full", "over the whole screen, once"], ["loop", "over the whole screen, looping"]];
-// PAD-2035: the tips that read differently on a Pinball Brothers game
+// PAD-2035: the tips that read differently on a Pinball Brothers game (place and pass: Jersey Jack and Spooky too)
 const PBTIP = {
   switchHat: "Runs each time any switch is hit while a ball is in play.",
   clip: "Plays one of the mode's own video files over the whole screen, once or looping. Nothing takes it away.",
@@ -256,8 +256,8 @@ function jjpHats(ch, timers = [], menus = []) {
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
     { kind: "combo", shots: [sw, (ch.shots || [])[1] || sw], seconds: 3, when: "running" },
     { kind: "video_done" },
-    // PAD-2038: a Pinball Brothers game whose own mode starts PAD found
-    ...(isPb(ch) && (ch.places || []).length ? [{ kind: "game_mode", mode: ch.places[0].id, name: ch.places[0].name }] : [])];
+    // PAD-2038/2042: a game whose own mode starts PAD can take (Pinball Brothers, Jersey Jack, Spooky)
+    ...((ch.places || []).length ? [{ kind: "game_mode", mode: ch.places[0].id, name: ch.places[0].name }] : [])];
 }
 function jjpStmts(ch, vars, prog = {}) {
   const v = (vars[0] || {}).name || "";
@@ -270,7 +270,7 @@ function jjpStmts(ch, vars, prog = {}) {
     ["Mode", [{ op: "start_mode" }, { op: "light_mode", shot: sw, lamp, color: "#ffd000", blink: 2 }, { op: "unlight_mode" },
       { op: "end_mode" }, { op: "add_time", seconds: num(5) }, { op: "set_time", seconds: num(10) },
       { op: "set_time", seconds: num(15), at_least: true }, { op: "multiball", balls: 2, save: 10 }, { op: "ball_save", seconds: 15 },
-      ...(isPb(ch) && (ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2038
+      ...((ch.places || []).length ? [{ op: "place_pass" }] : [])]],   // PAD-2038/2042
     ["Balls and flippers", [{ op: "flippers", to: "off" }, { op: "flippers", to: "on" },
       { op: "hold_ball", to: "on" }, { op: "hold_ball", to: "off" }]],
     ["Score and variables", [{ op: "score", points: num(1000000) }, { op: "score_weapon", points: num(1000000) },
@@ -622,7 +622,7 @@ function StmtBody({ b, path, ed }) {
   }
   switch (b.op) {
     case "start_mode": return html`<span class="bk-w">Start the mode</span>`;
-    case "place_pass": return html`<span class="bk-w" ...${tip(isPb(ed.ch) ? PBTIP.pass : PASS_TIP)}>Let the game's mode run</span>`;   // PAD-2005
+    case "place_pass": return html`<span class="bk-w" ...${tip(isJjp(ed.ch) ? PBTIP.pass : PASS_TIP)}>Let the game's mode run</span>`;   // PAD-2005
     case "end_mode": {   // PAD-706: the battle it took the place of, won; PAD-710: the game's mode, completed
       const hats = ((ed.prog || {}).scripts || []).map((sc) => (sc.hat || {}).kind);
       const place = hats.includes("game_mode") && !hats.includes("battle");
@@ -1017,7 +1017,7 @@ export function HatBody({ h, path, ed }) {
     case "game_mode": {                              // PAD-710
       const places = ed.ch.places || [];
       const opts = places.map((x) => [String(x.id), x.name]);
-      const pt = isPb(ed.ch) ? PBTIP.place : PLACE_TIP;   // PAD-2038
+      const pt = isJjp(ed.ch) ? PBTIP.place : PLACE_TIP;   // PAD-2038/2042
       return html`<span class="bk-w b" ...${tip(pt)}>When the game starts its</span><${Pick} value=${h.mode == null ? "" : String(h.mode)} options=${opts} onChange=${(v) => ed.set(path, { ...h, mode: Number(v), name: (places.find((x) => String(x.id) === v) || {}).name || "" })} /><span class="bk-w b" ...${tip(pt)}>(in its place)</span>`;
     }
     case "completed": {                              // PAD-747

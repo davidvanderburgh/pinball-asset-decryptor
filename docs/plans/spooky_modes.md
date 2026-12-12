@@ -920,3 +920,26 @@ FAIL line. On all three the second ball came from the game's queue and the drain
 the ball. Script: C:/tmp/PAD-2039/ph_prove.py.
 
 All four Spooky runtimes now play modes made of blocks.
+
+## PAD-2042: in the place of one of the game's own modes (P-ROC)
+
+A Blocks script can start with **When the game starts one of its modes** and
+end with **Let the game's mode run**, as on Spike 2, JJP and PB.
+
+- `spkblocks.py` offers both only on P-ROC (`PLACE_ENGINES`) and only when the
+  port lists the game's modes. The hat compiles to `place <bgm index>`, the
+  statement to `pass`. One script per game mode.
+- `padmodes_proc.py` wraps the game's `modes.add` whenever a mode claims one of
+  the game's modes. `padblocks_proc.Player.place()` runs the script for that
+  mode by its class name. Let the game's mode run starts it at once if ours did
+  not start, else when ours ends (`place_tick`), but not if the ball ended
+  first. Without it the game's mode does not start.
+- Unity, Godot and pinHeck do not offer these blocks yet. Their games start
+  modes inside their own code (Unity: `Modes.add_mode` / `g.add_mode` /
+  `g.AddMode` per framework; Godot: the game's own Modes script), and the
+  runtimes there only watch the mode list. Holding a start off there needs a
+  hook in each framework's start call.
+
+Proof: `tools/spooky_emu/proof_pad2042/run.sh` on Rick and Morty 2022.09.02,
+the game's Skillshot on three balls: let run now, ours then the game's, and
+ours with a drain before it ends (`modes/proc/proof_place.py`).

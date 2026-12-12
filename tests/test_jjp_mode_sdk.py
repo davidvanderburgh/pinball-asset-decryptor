@@ -848,7 +848,7 @@ def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     and the runtime takes 1 to 3; every read of game_mode checks the api first. API 3 (PAD-1674) added calls only
     (jm_video_*), no callback: a library built for 2 is the same struct."""
     h = open(os.path.join(RIG, "modes", "sdk", "jjp_mode.h"), encoding="utf-8").read()
-    assert "#define JM_API 14 " in h      # 14 (PAD-2040): always, ball, button; 13 (PAD-2029): 16 text lines; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
+    assert "#define JM_API 15 " in h      # 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button; 13 (PAD-2029): 16 text lines; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage; 4: jm_video, jm_picture; calls only
     for fn in ("jm_video_outcome", "jm_video_score", "jm_video_paid", "jm_video_playing"):
         assert re.search(r"\b%s\(void\);" % fn, h), fn
     struct = h[h.index("struct jm_mode {"):h.index("};", h.index("struct jm_mode {"))]
@@ -861,6 +861,10 @@ def test_the_c_api_grew_at_its_end_and_api_1_still_loads():
     for m in re.finditer(r"cm->game_mode", src):
         line = src[src.rindex("\n", 0, m.start()):src.index("\n", m.start())]
         assert "api >= 2" in line, line
+    for m in re.finditer(r"cm->place", src):        # API 15 (PAD-2042): read only from a library built for it
+        line = src[src.rindex("\n", 0, m.start()):src.index("\n", m.start())]
+        above = src[src.rindex("\n", 0, src.rindex("\n", 0, m.start())):m.start()]      # the line and the one above
+        assert "api >= 15" in above or "strstr(m->cm->place_of" in line, line
     for fn in ("jm_player", "jm_played", "jm_all_played"):
         assert "JMAPI int %s(" % fn in src
 

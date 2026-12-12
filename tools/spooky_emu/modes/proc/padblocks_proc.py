@@ -179,7 +179,7 @@ def _hat(x):
     w = x.word()
     if w in ("start", "end", "anyshot", "ballend", "drain"):
         return (w,)
-    if w in ("switch", "every", "left", "timer"):
+    if w in ("switch", "every", "left", "timer", "place"):
         return (w, x.int())
     if w in ("shot", "played"):
         return (w, x.int(), x.int())
@@ -275,6 +275,9 @@ class Player(object):
         self.ball_done = False
         self.polled = 0.0
         self.painted_at = 0.0
+        self.ball_no = 0                      # PAD-2042: one more at each ball's end
+        self.placing = None                   # PAD-2042: {"pass": bool} while a place script runs
+        self.place_after = []                 # PAD-2042: (game mode, its add, our mode, ball_no) to start after ours
 
     # ------------------------------------------------------------ a walk
     def run(self, m, body):
@@ -376,6 +379,12 @@ class Player(object):
         elif w == "endm":
             if m["running"]:
                 h.stop(m, "its blocks")
+        elif w == "pass":                     # PAD-2042: Let the game's mode run
+            if self.placing is not None:
+                self.placing["pass"] = True
+            else:
+                h.log("%s: Let the game's mode run outside a When the game starts one of its modes script: ignored"
+                      % m["name"])
         elif w == "addt":
             v = self.val(m, s[1])
             if m["running"] and m["seconds"] > 0:
@@ -651,6 +660,7 @@ class Player(object):
         if self.ball_done:
             return
         self.ball_done = True
+        self.ball_no += 1
         for m in self.modes:
             b = m["blocks"]
             b.cstep = [0] * len(b.cstep)
@@ -667,6 +677,7 @@ class Player(object):
 
     def game_start(self):
         self.played.clear()
+        self.place_after = []
         self.gm_running = None
         self.ball_done = False
         for m in self.modes:
@@ -690,6 +701,8 @@ class Player(object):
         if in_game and now - self.polled >= 0.1:
             self.polled = now
             self.poll_game_modes()
+        if self.place_after:
+            self.place_tick(in_game)
         for m in self.modes:
             b = m["blocks"]
             for k, end in enumerate(b.t_end):
@@ -741,6 +754,63 @@ class Player(object):
                 self.host.log("the game's %s ended" % n)
                 self.played_hat(n, 1)
         self.gm_running = on
+
+    # ------------------------------------------------------------ in the place of the game's modes (PAD-2042)
+    def claims(self):
+        """Whether any mode has a When the game starts one of its modes script."""
+        return any(h[0] == "place" for m in self.modes for h, _b in m["blocks"].scripts)
+
+    def place(self, mode, add):
+        """The game is adding one of its modes (game.modes.add(mode)); add is the queue's own add.
+        The scripts that take its place run first: True when the game's mode is held off."""
+        name = type(mode).__name__
+        mine = []
+        for m in self.modes:
+            b = m["blocks"]
+            for h, body in b.scripts:
+                if h[0] == "place" and (b.name_of("bgm", h[1]) or "").lower() == name.lower():
+                    mine.append((m, body))
+        if not mine or not self.host.in_game():
+            return False
+        before = set(id(m) for m in self.modes if m["running"])
+        self.placing = {"pass": False}
+        try:
+            for m, body in mine:
+                self.run(m, body)
+            passed = self.placing["pass"]
+        finally:
+            self.placing = None
+        started = [m for m in self.modes if m["running"] and id(m) not in before]
+        log = self.host.log
+        if passed and started:
+            log("the game's %s starts when %s ends (let run)" % (name, started[0]["name"]))
+            self.place_after.append((mode, add, started[0], self.ball_no))
+            return True
+        if passed:
+            log("the game's %s: let run now" % name)
+            return False
+        if started:
+            log("the game's %s: not started, %s runs in its place" % (name, started[0]["name"]))
+        else:
+            log("the game's %s: not started (its place script started nothing and did not let it run)" % name)
+        return True
+
+    def place_tick(self, in_game):
+        keep = []
+        for it in self.place_after:
+            mode, add, m, ball = it
+            if m["running"]:
+                keep.append(it)
+            elif not in_game or ball != self.ball_no:
+                self.host.log("the game's %s: not started after %s - the ball ended first"
+                              % (type(mode).__name__, m["name"]))
+            else:
+                self.host.log("the game's %s starts after %s (let run)" % (type(mode).__name__, m["name"]))
+                try:
+                    add(mode)
+                except Exception as e:        # noqa: BLE001
+                    self.host.log("the game's %s did not start: %r" % (type(mode).__name__, e))
+        self.place_after = keep
 
     def played_hat(self, name, ended):
         for m in self.modes:

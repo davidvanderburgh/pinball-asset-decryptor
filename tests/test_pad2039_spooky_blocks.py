@@ -133,8 +133,9 @@ def test_the_proof_uses_every_block_the_runtime_offers(mk, proof):
                 for v in J._values({k: x for k, x in b.items() if k not in ("then", "else")}):
                     used["values" if v.get("k") in cat["values"] else "conds"].add(v.get("k"))
             J._walk(s["do"], st, [])
+    place = {"game_mode", "place_pass"}      # PAD-2042's place proof plays these (tests/test_pad2042_jjp_spooky_place.py)
     for k in used:
-        assert used[k] == set(cat[k]), k
+        assert used[k] == set(cat[k]) - place, k
 
 
 def test_the_proof_modes_check_clean_and_stage_the_interpreter(mk, proof, tmp_path):

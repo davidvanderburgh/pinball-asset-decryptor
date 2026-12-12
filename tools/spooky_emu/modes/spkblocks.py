@@ -50,8 +50,8 @@ def jb():
 #: what each runtime's interpreter plays. P-ROC: padblocks_proc.py (PAD-2039).
 _PROC = {
     "hats": ("mode_start", "mode_end", "shot", "any_shot", "switch", "every", "seconds_left", "played", "ball_end",
-             "drain", "timer_done", "combo"),
-    "ops": ("start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
+             "drain", "timer_done", "combo", "game_mode"),
+    "ops": ("place_pass", "start_mode", "light_mode", "unlight_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save",
             "score", "set", "change", "set_hits", "timer_start", "timer_stop", "if", "words", "hud_text",
             "hud_counter", "hud_award", "jjp_title", "panel", "jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off",
             "lights_off", "light_show", "light_show_off", "jjp_sound", "jjp_coil", "log", "sound", "music",
@@ -72,6 +72,10 @@ ENGINES = tuple(ENGINE_HAS)
 #: frameworks whose game keeps no running state for its own modes: Evil Dead's stay in its list all game and none
 #: sets modeStarted (measured on the rig, PAD-2039), so "a game mode runs" and the played hats cannot be told there
 NO_GAME_MODE_STATE = frozenset(("evil_dead",))
+#: PAD-2042: the runtimes that hold off one of the game's own modes for a mode's When the game starts one of its
+#: modes script (and Let the game's mode run).  P-ROC: every mode the game starts goes through its mode queue's
+#: add(), which padmodes_proc.py looks at first.
+PLACE_ENGINES = frozenset(("proc",))
 #: the interpreters' limits (each runtime keeps the same)
 VARS_MAX, SCRIPTS_MAX, FILES_MAX, NAMES_MAX, CODE_MAX = 32, 64, 16, 128, 16384
 
@@ -96,6 +100,9 @@ def catalogue(port):
     if not port.get("game_modes") or port.get("framework") in NO_GAME_MODE_STATE:
         out["hats"] = [h for h in out["hats"] if h != "played"]
         out["conds"] = [c for c in out["conds"] if c not in ("played", "stock")]
+    if not port.get("game_modes") or _engine(port) not in PLACE_ENGINES:
+        out["hats"] = [h for h in out["hats"] if h != "game_mode"]
+        out["ops"] = [o for o in out["ops"] if o != "place_pass"]
     if not port.get("coils") and not port.get("coil_holds"):
         out["ops"] = [o for o in out["ops"] if o != "jjp_coil"]
     if not port.get("lamps"):
@@ -193,6 +200,12 @@ def _cfg_class():
             P._Cfg.__init__(self, prog, port, files)
             self.nm = _Names(port)
 
+        def hat(self, h):
+            if (h or {}).get("kind") == "game_mode":        # PAD-2042: place <the game's mode in the bgm table>
+                g = self.nm.game_mode(place_mode(h, self.port))
+                return "place %s" % g if g is not None else None
+            return P._Cfg.hat(self, h)
+
         def stmt(self, b):
             J, nm, op = self.J, self.nm, (b or {}).get("op")
             if op in ("jjp_lamp", "light_mode", "jjp_lamp_fade"):
@@ -220,6 +233,20 @@ def _cfg_class():
             return P._Cfg.stmt(self, b)
 
     return _Cfg
+
+
+def place_mode(h, port):
+    """PAD-2042: the game's mode a When the game starts one of its modes hat names: by its name, else its number
+    in the port's list."""
+    n = str((h or {}).get("name") or "").strip()
+    if n:
+        return n
+    gm = list((port or {}).get("game_modes") or ())
+    try:
+        i = int((h or {}).get("mode"))
+    except (TypeError, ValueError):
+        return str((h or {}).get("mode") or "").strip() or None
+    return gm[i] if 0 <= i < len(gm) else None
 
 
 def files_used(program):
@@ -294,6 +321,7 @@ def problems(program, names, port):
         return ["%s's runtime does not play modes made of blocks yet." % title]
     out = [p for p in J.problems(prog, names) if "a block this game cannot run" not in p]
     nm = _Names(port)
+    placed = set()
     if len(prog["vars"]) > VARS_MAX:
         out.append("A mode has up to %d variables." % VARS_MAX)
     if len(prog["scripts"]) > SCRIPTS_MAX:
@@ -307,6 +335,15 @@ def problems(program, names, port):
             out.append("%s: %s cannot run this script" % (where, title))
         if h["kind"] == "played" and str(h.get("mode") or "").strip() and nm.game_mode(h.get("mode")) is None:
             out.append("%s: %s is not one of %s's own modes" % (where, h.get("mode"), title))
+        if h["kind"] == "game_mode" and "game_mode" in cat["hats"]:     # PAD-2042
+            n = place_mode(h, port)
+            if n and nm.game_mode(n) is None:
+                out.append("%s: %s is not one of %s's own modes" % (where, n, title))
+            elif n and n.lower() in placed:
+                out.append("%s: another script already runs in the place of the game's %s. Use one script for "
+                           "each of the game's modes." % (where, n))
+            elif n:
+                placed.add(n.lower())
 
         def stmt(b, _path, where=where):
             op = b.get("op")

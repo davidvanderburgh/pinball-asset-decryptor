@@ -58,9 +58,10 @@ def jb():
 def _extend(J):
     """PAD-2038: PB's own copy of the Jersey Jack blocks also has Spike 2's When the game starts one of its modes
     (``game_mode``, the mode runs in that mode's place) and Let the game's mode run (``place_pass``)."""
-    J.HATS = tuple(J.HATS) + ("game_mode",)
-    J.OPS = tuple(J.OPS) + ("place_pass",)
-    J.IDLE_HATS = tuple(J.IDLE_HATS) + ("game_mode",)
+    # PAD-2042: the Jersey Jack blocks have them too now: only what is missing
+    J.HATS = tuple(J.HATS) + (() if "game_mode" in J.HATS else ("game_mode",))
+    J.OPS = tuple(J.OPS) + (() if "place_pass" in J.OPS else ("place_pass",))
+    J.IDLE_HATS = tuple(J.IDLE_HATS) + (() if "game_mode" in J.IDLE_HATS else ("game_mode",))
     words, stmts = J.hat_words, J.stmt_words
     J.hat_words = lambda h: ("when the game starts its %s (in its place)" % (place_name(h) or "(no mode)")
                              if h.get("kind") == "game_mode" else words(h))
@@ -292,7 +293,8 @@ def problems(program, names, port, files=None):
         if h["kind"] == "game_mode" and "game_mode" in cat["hats"]:
             n = place_of(h, port)
             if not n:
-                out.append("%s: none of the game's modes is picked." % where)
+                if "%s: none of the game's modes is picked." % where not in out:
+                    out.append("%s: none of the game's modes is picked." % where)
             elif n in placed:
                 out.append("%s: another script already runs in the place of the game's %s. Use one script for "
                            "each of the game's modes." % (where, n))
@@ -334,7 +336,7 @@ def problems(program, names, port, files=None):
                 elif k == "played" and str(v.get("mode") or "").strip() and nm.game_mode(v.get("mode")) is None:
                     out.append("%s: %s is not one of %s's own modes" % (where, v.get("mode"), title))
         J._walk(s["do"], stmt, [])
-    out += place_problems(prog)
+    out += [p for p in place_problems(prog) if p not in out]     # PAD-2042: the Jersey Jack checks have them too
     if prog.get("shows"):
         sb()._check_shows(prog, {"out": out, "program": prog})
         if len(prog["shows"]) > FX_TABLES:

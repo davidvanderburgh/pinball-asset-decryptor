@@ -1238,6 +1238,11 @@
    "since": "PAD-2066: a ball no longer gets stuck behind the one parked on the glider"
   },
   {
+   "absent": "' PAD: the glider's attract ball waits out of sight on GLIDER LOCK OPTO, not on the wire form",
+   "why": "a ball sits on the glider's wire form before a game starts",
+   "since": "PAD-2066: no ball sits on the glider's wire form before a game"
+  },
+  {
    "absent": "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil",
    "why": "a ball can stay hidden in its lock after a game and come out as an extra ball in the next game's multiball",
    "since": "PAD-1963: a ball never stays hidden in the lock after a game"
@@ -1332,7 +1337,7 @@
   "left_at_most": 158,
   "right_at_least": 222,
   "feed": {
-   "_": "where the van's ball comes out for the glider: Msaint30's portal exit (his KickerX_Timer), which drops it onto the glider's ramp",
+   "_": "where the van's ball comes out for the glider: Msaint30's portal exit (his KickerX_Timer), which drops it onto the glider's ramp. PAD-2066: the van's attract ball no longer comes out here; it waits out of sight on GLIDER LOCK OPTO and comes out here when the game turns the glider to a side",
    "kicker": "Kicker2",
    "kick": [
     190,

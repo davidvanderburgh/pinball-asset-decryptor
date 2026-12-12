@@ -49,6 +49,7 @@ def test_a_preset_reads_and_a_handicap_goes_on_top(tmp_path):
         "struct hand_change { unsigned id, op, v, lo, hi; };",
         R._lift(src, "static int hexval(int c)"),
         R._lift(src, "static uint64_t number(const char **p, int *ok)"),
+        R._lift(src, "static int str_starts(const char *s, const char *prefix)\n{"),
         R._lift(src, "static unsigned hand_value(unsigned own, unsigned op, unsigned v, unsigned lo, unsigned hi)"),
         R._lift(src, "static int hand_change_parse(const char *s, struct hand_change *c)"),
         R._lift(src, "static unsigned diff_value(const struct hand_change *c, unsigned n, unsigned id, unsigned own)"),

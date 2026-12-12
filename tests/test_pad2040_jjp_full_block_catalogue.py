@@ -165,7 +165,8 @@ def test_editor_offers_the_catalogue_on_a_jjp_card():
 # ------------------------------------------------------------------ the runtime and the checker
 def test_runtime_has_api_14_hooks():
     h = _read("tools", "jjp_emu", "modes", "sdk", "jjp_mode.h")
-    assert "#define JM_API 14 " in h
+    api = re.search(r"#define JM_API (\d+)\b", h)
+    assert api and int(api.group(1)) >= 14     # 14 brought these hooks; a later API (15, PAD-2042) keeps them
     for proto in ("long jm_now(void);", "int jm_can_start(void);", "int jm_flippers(int on);",
                   "int jm_buttons(int take);", "int jm_music(const char *file);"):
         assert proto in h, proto

@@ -39724,15 +39724,15 @@ static unsigned prc_ball_starts(void)
 
 /* PAD-2004 round 7 (DoomWalrus666: "an option to adjust the ball save time for practice mode ... a service menu row
  * called Practice Ball Save ... how many seconds to add"): PRACTICE BALL SAVE (modeselect.cfg `save_row`, the row's
- * stored index, mode_select.SAVE_SECONDS) - as each practice ball leaves the shooter lane, a ball save of the game's own
+ * stored seconds, mode_select.save_seconds) - as each practice ball leaves the shooter lane, a ball save of the game's own
  * BALL SAVE TIME (`save_adj`, the adjustment's id) plus the row's seconds. The framework keeps the longer of its save and
- * the game's, so the seconds count on top of the game's own. Once a ball: a ball served back is not given another. */
+ * the game's, so the seconds count on top of the game's own. Once a ball: a ball served back is not given another.
+ * PAD-2068: the row stores the seconds themselves (0, 5, 10 .. the owner's top, menu_settings.STEPS), so the machine
+ * shows them; it was an index into 0, 5, 10, 15, 20, 30, 45, 60 that the operator saw as 0 to 7. */
 
-/* PAD-2069: the row holds the seconds themselves (0 Off, 5 .. 60 in steps of 5: the machine shows seconds); it held an
- * index into a list before (0 .. 7), which the machine showed as it was */
-static unsigned prc_save_secs(unsigned v)
+static unsigned prc_save_secs(unsigned secs)
 {
-    return v > 60u ? 60u : v;
+    return secs > 120 ? 120 : secs;
 }
 
 static unsigned prc_save_total(unsigned own, unsigned add)

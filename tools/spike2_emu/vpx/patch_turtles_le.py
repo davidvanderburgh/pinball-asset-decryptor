@@ -145,6 +145,9 @@ ONE_BALL_MARK = "' PAD: the glider keeps one ball; a ball coming down behind it 
 FEED_MARK = "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start"
 #: how long the van's ball takes to reach the glider; a LOWER LOCK inside it sends the next ball out of the van
 GLIDER_FEED_MS = 1000
+#: PAD-2066 (reopened again): a glider table patched before the attract ball waited out of
+#: sight gets Patch again; without it a ball sits on the glider's wire form before a game
+HIDDEN_MARK = "' PAD: the glider's attract ball waits out of sight on GLIDER LOCK OPTO, not on the wire form"
 
 
 #: PAD-2027 (reopened again): a table patched before VAN DOOR opened the van to the plunger gets Patch
@@ -225,21 +228,30 @@ def glider_feed_subs(g):
     sends it there. A table with Msaint30's glider (`deck`) gets the ball from the
     map's `feed` kicker (his portal's exit onto the glider's ramp); a table with
     no glider keeps it out of sight on GLIDER LOCK OPTO until the game turns the
-    servo fully to a side, then lets it out of the van kicker as before."""
+    servo fully to a side, then lets it out of the van kicker as before.
+    PAD-2066 (reopened again): on a table with the glider the van's ball no longer sits
+    on the wire form before a game (the reporter: no ball rests there on the machine).
+    It is kept out of sight as the glider's kept ball (glider_subs): GLIDER LOCK OPTO
+    closes once it would have reached the deck, so the game still ends its attract van
+    cycle and takes Start. When the game turns the glider to a side, it comes out of
+    the `feed` kicker and rolls off that way, as a kept ball does."""
     opto = 1000 + g["opto"]
     head = ["", FEED_MARK]
     if "deck" in g:
         f = g["feed"]
         return head + [
+            HIDDEN_MARK,
             "Function PadGliderWants",
-            "\tPadGliderWants = Not padGlider91 And GameTime - padGliderFeedT > %d" % (3 * GLIDER_FEED_MS),
+            "\tPadGliderWants = Not padGlider91 And Not padGliderKept And GameTime - padGliderFeedT > %d"
+            % (3 * GLIDER_FEED_MS),
             "End Function",
+            "' the van's ball is the glider's kept ball: out of sight, on GLIDER LOCK OPTO once it",
+            "' would have reached the deck, back out of the %s kicker when the glider turns" % f["kicker"],
             "Sub PadGliderFeed",
             "\tpadGliderFeedT = GameTime",
-            "\tOn Error Resume Next",
-            "\t%s.CreateBall : %s.Kick %d, %d" % (f["kicker"], f["kicker"], f["kick"][0], f["kick"][1]),
-            "\tIf Err.Number <> 0 Then sw41.CreateBall : sw41.Kick 190, 7        ' no such kicker: out of the van",
-            "\tOn Error GoTo 0",
+            "\tpadGliderKept = True",
+            "\tpadGliderHeld.RemoveAll",
+            "\tIf padGliderDir = 0 Then PadGliderSteer 0",
             "End Sub",
         ]
     return head + [
@@ -298,9 +310,10 @@ def glider_subs(g):
         "' GLIDER DIVERTER SERVO (its drive level: %d and below points left, %d and above"
         % (g["left_at_most"], g["right_at_least"]),
         "' right, centred between). While it is centred the ball waits at the top of the",
-        "' deck for as long as the game keeps it so (in attract it parks a ball there for",
-        "' good); with no servo level from the game, %d ms at most, then it rolls off left."
+        "' deck for as long as the game keeps it so; with no servo level from the game,",
+        "' %d ms at most, then it rolls off left. The ball the game loads in attract is kept"
         % g["hold_ms"],
+        "' out of sight instead (PadGliderFeed).",
         "Dim padGliderOn, padGlider91, padGliderLvl, padGliderDir, padGliderT0, padGliderHeld, padGliderFeedT",
         "padGliderFeedT = -100000        ' when the van last sent the glider a ball (PAD-2027)",
         "padGliderOn = -1 : padGlider91 = False : padGliderLvl = -1 : padGliderDir = 0 : padGliderT0 = 0",
@@ -326,7 +339,10 @@ def glider_subs(g):
         "Sub PadGliderSteer(dir)",
         "\tpadGliderDir = dir",
         "\tOn Error Resume Next",
-        "\tIf dir = 0 Then",
+        "\tIf dir = 0 And padGliderKept Then        ' a ball coming down runs past to its last side",
+        "\t\tGL_SetDiverter padGliderLast",
+        "\t\tGL_primGlider.RotY = %s : GL_primGlider2.RotY = %s" % (c["model"], c["model"]),
+        "\tElseIf dir = 0 Then",
         "\t\tGL_Diverter.StartAngle = %s : GL_Diverter.EndAngle = %s : GL_Diverter.RotateToEnd"
         % (c["angle"], c["angle"]),
         "\t\tGL_primGlider.RotY = %s : GL_primGlider2.RotY = %s" % (c["model"], c["model"]),
@@ -377,7 +393,8 @@ def glider_subs(g):
         "\t\t\tPadGliderSteer 0",
         "\t\tEnd If",
         "\tEnd If",
-        "\ton91 = padGliderKept Or GameTime - padGliderBackT < 600",
+        "\ton91 = (padGliderKept And GameTime - padGliderFeedT >= %d) Or GameTime - padGliderBackT < 600"
+        % GLIDER_FEED_MS,
         "\tSet parked = Nothing : n = 0",
         "\tFor Each b In GetBalls",
         "\t\tIf b.Z > %d And b.X > %d And b.X < %d And b.Y > %d And b.Y < %d Then" % (z, x0, x1, y0, y1),

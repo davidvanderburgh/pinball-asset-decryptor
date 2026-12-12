@@ -195,6 +195,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-tile:not(.mm-blank) { background: transparent !important; }
 .mm-val { margin-left: auto; flex: none; max-width: 118px; font: inherit; font-size: 12px; padding: 1px 2px; background: var(--panel, #1e2126); color: inherit; border: 1px solid var(--line-2, #555); border-radius: 4px; }
 .mm-val:disabled { opacity: .45; }
+.mm-val.mm-most { margin-left: 4px; max-width: 96px; }  /* PAD-2068: the row's top value, beside its start */
 .mm-goto { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; padding: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #e8862a; cursor: pointer; }
 .mm-goto:hover:not(.off) { border-color: #e8862a; background: rgba(232, 134, 42, .15); }
 .mm-goto.off { color: inherit; opacity: .3; cursor: default; }

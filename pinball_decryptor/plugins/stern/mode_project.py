@@ -108,6 +108,7 @@ class TitleProfile:
     own_game_coils: tuple = ()       # PAD-1406: ((name, label), ...) held coils only the mode that IS the whole game may
     #                                  hold (`value <name>_own_game 1`: toys and posts the game's rules drive), proven
     toys: tuple = ()                 # PAD-1406: ((name, label, (action, ...)), ...) a toy's own moves (pm_toy): `text toys`
+    mode_toys: tuple = ()            # PAD-2074: the toys any mode may move (`value <name>_modes 1`), as toys
     kickbacks: bool = False          # PAD-1406: the whole game's mode can switch the game's kickbacks (pm_kickback):
     #                                  the port names `site kickback_set` and `data kickback_count` (Guardians)
     ball_devices: tuple = ()         # PAD-1406: ((name, label), ...) the game's ball devices a whole-game mode may keep balls
@@ -1695,6 +1696,10 @@ SHAKE_CALLS = {"ms strength force": ((), ()), "ms force": ((), ()),
 #: The builds where a mode file's ``shake`` lines were seen reach the board in the emulator (PAD-474: every
 #: latest build with a shaker, C:/tmp/PAD-474/shake_job.sh through rigbatch.sh, docs/plans/pad474_shaker.md).
 SHAKER_PROVEN = frozenset({
+    # PAD-2074 2026-12-12 s3proof.sh PROOF=coil (rig, hidden, muted; a mode with coil_hold pikachu_post 3000, a medium shake on Left orbit, the
+    # balloon down as it starts and up on the Action button): every Left orbit hit shook once through the game's own
+    # medium shake (334 ms, drive 7, the Shaker Motor setting read), LE and Pro 0.88
+    "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
     "foo_fighters_le-1.05",           # PAD-1555 2026-11-24 newbuild/shakejob.sh (stock card, hidden, muted, PAD_COIL_PROBE=1): shake 1500 ms at 2, the game's table caps it at 1200: node 1 coil 0 pulse 31/255 for 1200 ms
     "foo_fighters_pro-1.05",          # PAD-1555 2026-11-24 newbuild/shakejob.sh (stock card, hidden, muted, PAD_COIL_PROBE=1): shake 1500 ms at 2, the game's table caps it at 1200: node 1 coil 0 pulse 31/255 for 1200 ms
     "king_kong_le-1.00",              # PAD-1555 2026-11-24 newbuild/shakejob.sh (stock card, hidden, muted, PAD_COIL_PROBE=1, its own SHAKER MOTOR adjustment re-read off the build): shake 1500 ms at 2: node 1 coil 0 pulse 31/255 for 1500 ms
@@ -2284,6 +2289,12 @@ def _ball_devices(port):
 #: PAD-1406: toys whose moves were proven in the emulator: Uncanny X-Men LE 0.98's Sentinel head (2026-11-19 toyjob.sh:
 #: the game's own up command ran its head motor, node 9 coil 5 at 86/255, stopped by the game's own logic)
 TOYS_PROVEN = frozenset({("uncanny_xmen_le-0.98", "sentinel_head")})
+#: PAD-2074: toys whose moves were proven from an ordinary mode (the mode file's `toy` lines) in the emulator
+#: (PAD-2074 2026-12-12 s3proof.sh PROOF=coil, rig, hidden, muted: Pokemon 0.88's Meowth balloon, held by a process
+#: of ours - down as the mode started, held there the whole 40 s, back up by the game's own hook as it ended on LE; down
+#: as it started and up on the first Action press on Pro, the motor running to MEOWTH DOWN / MEOWTH UP each time)
+TOYS_PROVEN = TOYS_PROVEN | frozenset({("pokemon_le-0.88/spike3", "meowth_balloon"),
+                                       ("pokemon_pro-0.88/spike3", "meowth_balloon")})
 
 
 def _toys(port, key):
@@ -2307,6 +2318,10 @@ def _pulse_coils(port, key):
 
 
 HELD_COILS_PROVEN = frozenset({
+    # PAD-2074 2026-12-12 s3proof.sh PROOF=coil (rig, hidden, muted; a mode with coil_hold pikachu_post 3000, a medium shake on Left orbit, the
+    # balloon down as it starts and up on the Action button): HOLD 3000 ms
+    # on node 9 coil 6 (the game's device 15 on LE, 12 on Pro), 255 for 32 ms then 56, let go as its time ran out
+    ("pokemon_le-0.88/spike3", "pikachu_post"), ("pokemon_pro-0.88/spike3", "pikachu_post"),
     # PAD-1555 2026-11-24 newbuild/coiljob.sh (PAD_COIL_PROBE=1, the object's own powers): coil_hold 2000 - HOLD, the
     # command on its own board address, and the hold ran its 2000 ms ("its time ran out") once the runtime read the
     # object's on-time word at +32 (`value ccoil_ontime_at`; at +36 every hold was let go 13 ms in); LE 1.00 twice
@@ -2846,7 +2861,10 @@ BUTTON_SHOTS_PROVEN = frozenset({
     "king_kong_le-1.00", "king_kong_le-1.01", "king_kong_pro-1.01", "avengers_infinity_le-1.12",
     "avengers_infinity_pro-1.12", "foo_fighters_le-1.05", "foo_fighters_pro-1.05", "metallica_spike-1.05",
     "dungeons_and_dragons_le-1.11", "dungeons_and_dragons_pro-1.11",
-    "venom_le-1.07", "venom_pro-1.07"})
+    "venom_le-1.07", "venom_pro-1.07",
+    # PAD-2074 2026-12-12 s3proof.sh PROOF=coil (rig, hidden, muted, the card's buttons.cfg): Spike 3's edge point feeds
+    # the buttons as Spike 2's does - each Action press one shot, its release one, none in attract; LE and Pro 0.88
+    "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3"})
 
 
 def button_shots_proven(tkey):
@@ -3277,7 +3295,8 @@ def profile_from_port(path):
                                "nothing" % (base, ", ".join(missing)))
     shots, switch_shots = _shots_with_switches(port)
     shots, button_shots = _CB.with_button_shots(                       # PAD-1403
-        shots, game, arch, reserved=sum({int(m) for _sw, m, _n in port.get("switch", ())}))
+        shots, game, arch, reserved=sum({int(m) for _sw, m, _n in port.get("switch", ())}),
+        proven=button_shots_proven(tkey))                                # PAD-2074: Spike 3, proven builds only
     if not shots:
         raise ModeProjectError("%s names no shots" % base)
     # PAD-1284: the 64-bit runtime builds its std::strings itself (the program's are the C++11 ABI and it
@@ -3486,6 +3505,7 @@ def profile_from_port(path):
         pulse_coils=_pulse_coils(port, key),                                 # PAD-1406
         ball_devices=_ball_devices(port),                                    # PAD-1406
         toys=_toys(port, key),                                               # PAD-1406
+        mode_toys=tuple(t for t in _toys(port, key) if port["value"].get("%s_modes" % t[0])),   # PAD-2074
         kickbacks="kickback_set" in sites and bool(port["data"].get("kickback_count")),   # PAD-1406
         shield_rule=port["text"].get("shield_rule", "").strip(),             # PAD-392
         building_rule=next((n for _i, n in _game_rules(port) if n in BUILDING_RULES), ""),   # PAD-589
@@ -4598,6 +4618,10 @@ class ModeSpec:
     # runs) or "end" (left to run out after the end); what is a time in ms at `strength` (0 hard .. 3 soft) or the
     # name of one of the game's own shakes (the profile's shakes; strength then unused). Up to SHAKES_MAX
     shakes: list = field(default_factory=list)
+    # PAD-2074: the game's toys moved by their own commands - [[toy, move, when, shot]]: toy and move are the
+    # profile's toys' (Pokemon's Meowth balloon: down, up), when "start", "shot" (every hit of `shot` while it runs)
+    # or "end"; shot "" unless when is "shot". Up to TOY_MOVES_MAX. The runtime puts the toy back as it ends
+    toy_moves: list = field(default_factory=list)
     # PAD-1479: online co-op counts - [[when, count, amount, shot]]: when "start", "shot" (every hit of `shot` while it
     # runs), "won" (its end shot made, or its clock run out when it has none) or "end"; amount added to the online
     # count `count` (online_coop.count_problem) in the game's report. shot "" unless when is "shot". Up to ONLINE_MAX
@@ -4760,6 +4784,7 @@ def _switch_off_what_it_cannot(spec, p):
         spec.starts_on, spec.with_mode = "shot", -1
     if not p.can("shaker"):
         spec.shakes = []
+    spec.toy_moves = _toy_moves_kept(spec.toy_moves, p)     # PAD-2074
     if not p.can("shows"):
         spec.show_start = spec.show_end = spec.show_hit = ""
     if not p.can("wizard"):
@@ -4911,7 +4936,7 @@ def retarget(spec, p):
 MODEL_FIELDS = ("start_shot", "start_or", "start_also", "start_sequence", "scoring_shots", "shot_award", "end_shot",
                 "add_ball_shot", "multiball_on_shot", "magnet_ms", "scoop_hold_ms", "coil_holds",
                 "shield", "building_floor", "building_shot", "shakes", "show_start", "show_end", "show_hit",
-                "game_wizard", "online")
+                "game_wizard", "online", "toy_moves")
 #: what each model word is called in the words
 MODEL_WORDS = {"pro": "Pro", "le": "Premium/LE", "premium": "Premium", "prem": "Premium"}
 
@@ -4992,6 +5017,9 @@ def _map_shots(spec, fn):
     if isinstance(spec.shakes, list):                  # PAD-414
         spec.shakes = [[r[0], r[1], r[2], one(r[3])] if isinstance(r, (list, tuple)) and len(r) == 4 else r
                        for r in spec.shakes]
+    if isinstance(spec.toy_moves, list):               # PAD-2074
+        spec.toy_moves = [[r[0], r[1], r[2], one(r[3]) if r[3] else r[3]] if isinstance(r, (list, tuple))
+                          and len(r) == 4 else r for r in spec.toy_moves]
     if isinstance(spec.online, list):                  # PAD-1479
         spec.online = [[r[0], r[1], r[2], one(r[3]) if r[3] else r[3]] if isinstance(r, (list, tuple)) and len(r) == 4
                        else r for r in spec.online]
@@ -5038,6 +5066,7 @@ def _port_model(out, old_key, p):
             out.building_floor, out.building_shot = 0, ""
         if not p.can("shaker"):
             out.shakes = []
+        out.toy_moves = _toy_moves_kept(out.toy_moves, p)   # PAD-2074
     return port
 
 
@@ -5916,6 +5945,7 @@ def validate(spec, folder=None):
     out += validate_shield(spec, p)                    # PAD-392
     out += validate_building(spec, p)                  # PAD-589
     out += validate_shakes(spec, p)                    # PAD-414
+    out += validate_toy_moves(spec, p)                 # PAD-2074
     out += validate_online(spec, p)                    # PAD-1479
     out += validate_shows(spec, p)                     # PAD-418
     out += validate_more_to_start(spec, p)
@@ -6298,6 +6328,53 @@ def shake_lines(spec, p):
         body = "game %s" % what if isinstance(what, str) else "%d %d" % (int(what), int(strength))
         out.append("shake          %s %s%s" % (when, body, " 0x%08x" % p.mask([shot]) if when == "shot" else ""))
     return out
+# ---- PAD-2074: the game's toys, moved by an ordinary mode -------------------------------------
+#: the runtime's limit (mode_file.c): `toy` lines a mode may have
+TOY_MOVES_MAX = 4
+TOY_MOVE_WHEN = ("start", "shot", "end")
+
+
+def _toy_moves_kept(rows, p):
+    """*rows* (a spec's toy_moves) without the rows title *p* has no toy or move for."""
+    if not isinstance(rows, list):
+        return rows
+    acts = {n: set(a) for n, _l, a in (getattr(p, "mode_toys", ()) or ())}
+    return [r for r in rows if isinstance(r, (list, tuple)) and len(r) == 4 and r[1] in acts.get(r[0], ())]
+
+
+def validate_toy_moves(spec, p):
+    """Every reason the toy moves cannot be built; nothing when the mode moves none."""
+    rows = spec.toy_moves if isinstance(spec.toy_moves, list) else []
+    if not rows:
+        return []
+    out = []
+    toys = {n: (lab, set(a)) for n, lab, a in (getattr(p, "mode_toys", ()) or ())}
+    shots = dict(p.shots)
+    if len(rows) > TOY_MOVES_MAX:
+        out.append("A mode moves the game's toys at most %d times." % TOY_MOVES_MAX)
+    for r in rows:
+        name, move, when, shot = (list(r) + ["", "", "", ""])[:4] if isinstance(r, (list, tuple)) else ("", "", "", "")
+        if name not in toys:
+            out.append("%s has no toy called %r a mode can move." % (p.label, name))
+            continue
+        if move not in toys[name][1]:
+            out.append("The %s has no move called %r." % (toys[name][0], move))
+        if when not in TOY_MOVE_WHEN:
+            out.append("The %s moves as the mode starts, on a shot or as it ends." % toys[name][0])
+        elif when == "shot" and shot not in shots:
+            out.append("%s has no shot called %r to move the %s on." % (p.label, shot, toys[name][0]))
+    return out
+
+
+def toy_move_lines(spec, p):
+    """The runtime lines of the toy moves: ``toy start|shot|end <toy> <move> [mask]``."""
+    out = []
+    for name, move, when, shot in _toy_moves_kept(spec.toy_moves if isinstance(spec.toy_moves, list) else [], p):
+        if when in TOY_MOVE_WHEN and (when != "shot" or shot in dict(p.shots)):
+            out.append("toy            %s %s %s%s" % (when, name, move, " 0x%08x" % p.mask([shot]) if when == "shot" else ""))
+    return out
+
+
 # ---- PAD-1479: online co-op counts -------------------------------------------------------------
 #: the runtime's ONLINE_MAX (mode_file.c): `online` lines a mode may have
 ONLINE_MAX = 4
@@ -6694,6 +6771,7 @@ def runtime_cfg(spec, slug, sound_key=None, own_sounds=None, own_sound_ms=None):
     lines += shield_lines(spec, p)          # PAD-392: the shield targets toward the player while it runs
     lines += building_lines(spec, p)        # PAD-589: the building to a floor as it starts or on a shot
     lines += shake_lines(spec, p)           # PAD-414: the cabinet's shaker
+    lines += toy_move_lines(spec, p)        # PAD-2074: the game's toys
     lines += online_lines(spec, p)          # PAD-1479: online co-op counts
     lines += show_lines(spec, p)            # PAD-418: the game's own light shows at its start and end
     if spec.screen and p.can("screen"):

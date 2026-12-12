@@ -124,6 +124,11 @@ struct mode_cfg {
     char shake_name[4][24];           /* one of the game's own shakes; "" = shake_ms at shake_strength */
     uint64_t shake_bits[4];           /* SHAKE_AT_SHOT: on each hit of these shots */
     unsigned n_shake;
+    /* PAD-2074 `toy start|shot|end <name> <move> [mask]`: one of the game's toys moved by its own command */
+    unsigned char toy_when[4];        /* TOY_AT_* */
+    char toy_name[4][24], toy_move[4][12];
+    uint64_t toy_bits[4];             /* TOY_AT_SHOT: on each hit of these shots */
+    unsigned n_toy;
     /* PAD-1479 `online start|shot|won|end <count> <n> [mask]`: add n to an online co-op count (pm_online_add) */
     unsigned char online_when[ONLINE_MAX];   /* ONLINE_AT_* */
     char online_name[ONLINE_MAX][24];
@@ -510,6 +515,10 @@ static int clock_waits(struct slot *M)
 #define SHAKE_AT_SHOT  1
 #define SHAKE_AT_END   2
 static int shakes_at(struct slot *M, unsigned when, uint64_t mask);   /* PAD-414: the shaker, below */
+#define TOY_AT_START 0
+#define TOY_AT_SHOT  1
+#define TOY_AT_END   2
+static void toys_at(struct slot *M, unsigned when, uint64_t mask);    /* PAD-2074: the game's toys, below */
 #define ONLINE_AT_START 0
 #define ONLINE_AT_SHOT  1
 #define ONLINE_AT_WON   2
@@ -522,6 +531,7 @@ static void magnet_shot(struct slot *M, uint64_t mask)
     coils_at(M, mask);                       /* PAD-381: the held coils on their shots, too */
     building_at(M, mask);                    /* PAD-589: the building on its shots */
     shakes_at(M, SHAKE_AT_SHOT, mask);       /* PAD-414: the shaker on its shots */
+    toys_at(M, TOY_AT_SHOT, mask);           /* PAD-2074: the game's toys on their shots */
     online_at(M, ONLINE_AT_SHOT, mask);      /* PAD-1479: online co-op counts on its shots */
     if (!cfg.magnet_ms || !(mask & cfg.magnet_bits)) return;
     pm_log("%s: magnet shot %08x_%08x - %s", cfg.name, (unsigned)(mask >> 32), (unsigned)mask,
@@ -594,6 +604,59 @@ static int shakes_at(struct slot *M, unsigned when, uint64_t mask)
         if (r) { any = 1; break; }           /* one at a time: the runtime refuses the next while it runs */
     }
     return any;
+}
+
+/* PAD-2074: the game's toys (MODE_SDK.md "Toys")
+ *   toy start <name> <move>            as the mode starts: the port's toy <name> (`text toys`) makes <move> through
+ *   toy shot <name> <move> <mask>      the game's own command for it (Pokemon's Meowth balloon: down, up); `shot` on
+ *   toy end <name> <move>              every hit of <mask> while it runs, `end` as it ends. Every limit is pm_toy's
+ *                                      (a game in play, no tilt, 1 s between moves, the game's own refusals); the
+ *                                      runtime puts a moved toy back as the game had it when the mode ends, the
+ *                                      ball drains or tilts. Up to 4 lines. */
+static int toy_line(struct slot *M, const char *line)
+{
+    const char *a = key_is(line, "toy"), *b;
+    unsigned n = cfg.n_toy, k;
+    if (!a) return 0;
+    if (n >= 4) return 1;
+    if ((b = key_is(a, "start"))) cfg.toy_when[n] = TOY_AT_START;
+    else if ((b = key_is(a, "shot"))) cfg.toy_when[n] = TOY_AT_SHOT;
+    else if ((b = key_is(a, "end"))) cfg.toy_when[n] = TOY_AT_END;
+    else {
+        pm_log("toy takes start, shot or end - \"%.40s\" ignored", a);
+        return 1;
+    }
+    a = b;
+    for (k = 0; *a && !is_space(*a) && k + 1 < sizeof cfg.toy_name[n]; ) cfg.toy_name[n][k++] = *a++;
+    cfg.toy_name[n][k] = 0;
+    while (*a && !is_space(*a)) a++;
+    while (is_space(*a)) a++;
+    for (k = 0; *a && !is_space(*a) && k + 1 < sizeof cfg.toy_move[n]; ) cfg.toy_move[n][k++] = *a++;
+    cfg.toy_move[n][k] = 0;
+    while (*a && !is_space(*a)) a++;
+    while (is_space(*a)) a++;
+    cfg.toy_bits[n] = (*a >= '0' && *a <= '9') ? num(&a) : 0;
+    if (!cfg.toy_name[n][0] || !k) {
+        pm_log("toy needs a toy and a move - \"%.60s\" ignored", line);
+        return 1;
+    }
+    if (cfg.toy_when[n] == TOY_AT_SHOT && !cfg.toy_bits[n]) {
+        pm_log("toy shot needs a shot mask - \"%.60s\" ignored", line);
+        return 1;
+    }
+    cfg.n_toy++;
+    return 1;
+}
+
+static void toys_at(struct slot *M, unsigned when, uint64_t mask)
+{
+    unsigned i;
+    for (i = 0; i < cfg.n_toy; i++) {
+        if (cfg.toy_when[i] != when || (when == TOY_AT_SHOT && !(mask & cfg.toy_bits[i]))) continue;
+        pm_log("%s: the %s %s %s - %s", cfg.name, cfg.toy_name[i], cfg.toy_move[i],
+               when == TOY_AT_START ? "as it starts" : when == TOY_AT_SHOT ? "on its shot" : "as it ends",
+               pm_toy(cfg.toy_name[i], cfg.toy_move[i]) ? "moving" : "no move (the runtime's line says why)");
+    }
 }
 
 /* PAD-1479: online co-op (MODE_SDK.md "Online co-op") - a count the game's report carries to the campaign's server
@@ -2497,6 +2560,7 @@ static void cfg_line(struct slot *M, const char *line)
     if (shield_line(M, line)) return;        /* PAD-392 */
     if (building_line(M, line)) return;      /* PAD-589 */
     if (shake_line(M, line)) return;         /* PAD-414 */
+    if (toy_line(M, line)) return;           /* PAD-2074 */
     if (online_line(M, line)) return;        /* PAD-1479 */
     if (params_line(M, line)) return;
     if (trigger_on_line(M, line)) return;
@@ -2575,6 +2639,10 @@ static void cfg_parse(struct slot *M, const char *buf, long len)
     if (cfg.n_shake)                         /* PAD-414 */
         pm_log("\"%s\": %u shake line(s)%s", cfg.name, cfg.n_shake,
                pm_can(PM_CAN_SHAKER) ? "" : " - this game's port has no shaker: no shake");
+    for (k = 0; k < cfg.n_toy; k++)          /* PAD-2074 */
+        if (!pm_toy_known(cfg.toy_name[k], cfg.toy_move[k]))
+            pm_log("\"%s\": toy %s %s - this game has no such toy or move: nothing moves", cfg.name,
+                   cfg.toy_name[k], cfg.toy_move[k]);
     if (cfg.n_online)                        /* PAD-1479 */
         pm_log("\"%s\": %u online count line(s)%s", cfg.name, cfg.n_online,
                pm_online() ? "" : " - online co-op is off on this card: nothing is counted");
@@ -2854,6 +2922,7 @@ static void mode_start_in(struct slot *M, const char *why)
     run.at_ball_start = name_is(why, "challenge pick");
     coils_at(M, 0);                                      /* PAD-381: held coils with no shot hold as it starts */
     shakes_at(M, SHAKE_AT_START, 0);                     /* PAD-414 */
+    toys_at(M, TOY_AT_START, 0);                         /* PAD-2074 */
     online_at(M, ONLINE_AT_START, 0);                    /* PAD-1479 */
     run.shield_due = cfg.shield ? (pm_ms() + SHIELD_DELAY_MS) | 1ul : 0;   /* PAD-392 */
     run.building_due = cfg.building_1 && !cfg.building_bits ? (pm_ms() + SHIELD_DELAY_MS) | 1ul : 0;   /* PAD-589 */
@@ -2927,6 +2996,7 @@ static void mode_end(const char *why)
     clip_later_drop("the mode ended");       /* a start clip still waiting never plays after the end */
     if (cfg.display_priority) pm_display_priority(0);   /* item 154 display: the game's display order again */
     if (shakes_at(M, SHAKE_AT_END, 0)) pm_shake_outlast();   /* PAD-414: before pm_end, which then leaves it to run */
+    toys_at(M, TOY_AT_END, 0);               /* PAD-2074: before the runtime puts the toy back as the game had it */
     if (name_is(why, "end shot") || (!cfg.end_shot_bits && name_is(why, "time ran out")))
         online_at(M, ONLINE_AT_WON, 0);                  /* PAD-1479: won - roster_ended's rule */
     online_at(M, ONLINE_AT_END, 0);

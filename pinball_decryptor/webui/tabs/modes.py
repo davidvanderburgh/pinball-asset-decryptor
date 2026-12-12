@@ -62,6 +62,7 @@ _BOOL_FIELDS = ("screen", "countdown", "lights", "advanced", "stack", "light_sho
                 "coil_wait_0", "coil_wait_1", "coil_wait_2",                       # PAD-621
                 "shield",                                                          # PAD-392
                 "shake_on_start", "shake_on_shot", "shake_on_end",                 # PAD-414
+                "toy_on_start", "toy_on_shot",                                     # PAD-2074
                 "online_on_start", "online_on_shot", "online_on_won", "online_on_end",   # PAD-1479
                 "seq_reset_any",                                                   # PAD-314
                 "layer", "layer_pause", "layer_shots")                             # PAD-1401
@@ -87,6 +88,7 @@ _STR_FIELDS = (
     "layer_priority", "inside",                                                       # PAD-1401
     "shake_what_start", "shake_what_shot", "shake_what_end",                          # PAD-414
     "shake_s_start", "shake_s_shot", "shake_s_end", "shake_shot",
+    "toy_move_start", "toy_move_shot", "toy_shot",                                    # PAD-2074
     "online_count_start", "online_count_shot", "online_count_won", "online_count_end",    # PAD-1479
     "online_n_start", "online_n_shot", "online_n_won", "online_n_end", "online_shot",
     "show_start", "show_end", "show_hit",                                             # PAD-418; PAD-642
@@ -124,6 +126,8 @@ _DEFAULTS = {
     "shake_on_start": False, "shake_on_shot": False, "shake_on_end": False,
     "shake_what_start": "hard", "shake_what_shot": "game:jackpot", "shake_what_end": "soft",
     "shake_s_start": "0.5", "shake_s_shot": "0.5", "shake_s_end": "1", "shake_shot": "",
+    # PAD-2074: a toy any mode may move (Pokemon's Meowth balloon) - a move as it starts, one on every hit of a shot
+    "toy_on_start": False, "toy_on_shot": False, "toy_move_start": "", "toy_move_shot": "", "toy_shot": "",
     # PAD-1479: online co-op counts - as it starts, on a shot, when it is won, as it ends
     "online_on_start": False, "online_on_shot": False, "online_on_won": False, "online_on_end": False,
     "online_count_start": "", "online_count_shot": "", "online_count_won": "", "online_count_end": "",
@@ -3231,6 +3235,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         shot = getattr(spec, "building_shot", "")
         f["building_shot"] = shot if isinstance(shot, str) and shot else self.MB_ON_START
         self._load_shakes(f, spec)                                                 # PAD-414
+        self._load_toys(f, spec)                                                   # PAD-2074
         self._load_online(f, spec)                                                 # PAD-1479
         # PAD-381: the other mechanisms, one row each in the profile's held_coils order
         rows = {r[0]: r for r in (getattr(spec, "coil_holds", None) or []) if r}
@@ -3268,6 +3273,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         shot = str(self.f["building_shot"]).strip()
         spec.building_shot = "" if not spec.building_floor or shot == self.MB_ON_START else shot
         spec.shakes = self._collect_shakes()                                                 # PAD-414
+        spec.toy_moves = self._collect_toys()                                                # PAD-2074
         spec.online = self._collect_online()                                                 # PAD-1479
         held = list(getattr(self._shown or self._profile, "held_coils", ()) or ())      # PAD-381
         spec.coil_holds = []
@@ -3342,6 +3348,35 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                 f["shake_s_" + when] = "%g" % (ms / 1000.0) if ms else str(what)
             if when == "shot":
                 f["shake_shot"] = row[3] or ""
+
+    def _mode_toy(self):
+        """PAD-2074: the first toy any mode may move on the shown title, as ``(name, label, actions)``, or None."""
+        toys = getattr(self._shown or self._profile, "mode_toys", ()) or ()
+        return toys[0] if toys else None
+
+    def _load_toys(self, f, spec):
+        """PAD-2074: the mode's first move of the toy as it starts and its first on a shot onto the form's two rows."""
+        toy = self._mode_toy()
+        rows = [r for r in (getattr(spec, "toy_moves", None) or [])
+                if isinstance(r, (list, tuple)) and len(r) == 4 and toy and r[0] == toy[0]]
+        for when in ("start", "shot"):
+            row = next((r for r in rows if r[2] == when), None)
+            f["toy_on_" + when] = row is not None
+            f["toy_move_" + when] = row[1] if row else (list(toy[2])[0 if when == "start" else -1] if toy else "")
+            if when == "shot":
+                f["toy_shot"] = (row[3] or "") if row else ""
+
+    def _collect_toys(self):
+        """PAD-2074: the form's ticked toy rows as the mode's ``toy_moves``."""
+        toy = self._mode_toy()
+        if toy is None:
+            return []
+        out = []
+        for when in ("start", "shot"):
+            if self.f["toy_on_" + when]:
+                out.append([toy[0], str(self.f["toy_move_" + when]).strip(), when,
+                            str(self.f["toy_shot"]).strip() if when == "shot" else ""])
+        return out
 
     def _collect_shakes(self):
         """PAD-414: the form's ticked shake rows as the mode's ``shakes``."""
@@ -3728,7 +3763,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                     "held_coils": [], "shield_rule": "", "building_floors": [], "building_rule": "", "roster": [], "challenges": [],
                     "places": [], "place_found": False, "done_modes": [], "done_found": False,
                     "follows": [], "follow_found": False,
-                    "game_shows": [], "show_numbers": 0, "shakes": [], "shake_max": [],
+                    "game_shows": [], "show_numbers": 0, "shakes": [], "shake_max": [], "mode_toys": [],
                     "game_wizards": [], "wizard_shot": "", "wizard_lights": [], "wizard_claims": False}
         names = [n for n, _m in p.shots]
         choices = [{"label": "%s (%d)" % (label, number), "number": number}
@@ -3784,6 +3819,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                             if not any(getattr(p, "shake_max_ms", ()) or ()) or MP.shake_max_ms(p, k)]
                            + [{"value": "game:" + n, "label": lab} for n, lab in getattr(p, "shakes", ())]),
                 "shake_max": list(getattr(p, "shake_max_ms", ()) or ()),
+                # PAD-2074: the toys any mode may move, and the moves each makes
+                "mode_toys": [{"name": n, "label": lab, "actions": list(acts)}
+                              for n, lab, acts in (getattr(p, "mode_toys", ()) or ())],
                 "game_shows": self._game_show_rows(p),                           # PAD-418
                 "show_numbers": int(getattr(p, "show_numbers", 0) or 0),          # PAD-1476
                 # PAD-436: the game's own mini-wizards a mode can hand over, and the shot that starts a lit one

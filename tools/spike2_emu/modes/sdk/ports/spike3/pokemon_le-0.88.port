@@ -621,3 +621,61 @@ site device_fire_1        0x0084fa90 0xd10243ff 0xa9066bf9
 site device_fire_2        0x0084f660 0xd10243ff 0xa90563f7
 site device_fire_3        0x00850380 0xd101c3ff 0xa90363f7
 data plunger_device      0x03384c42
+
+# ---- PAD-2074 (PAD-474's reader, 64-bit; coil_fire and adjustment are the ones above): the shaker motor, read by shaker_lines.py from the game's own shake routine ----------
+# shake(ms, strength 0..5 (powers 51/36/31/23/14/3 /255), force): adjustment 275 (AD_SHAKER_MOTOR), drive 7; 43 constant calls
+site shake              0x005bab70 0xa9be53f3 0x2a0003f3
+site shake_stop         0x005bac60 0x52800005 0x52800004
+site drive_left         0x005ff840 0xa9be53f3 0x72003c13
+value shake_adj            275
+value shake_drive          7
+text shake_max_ms          3000 3000 2000 3500
+text shake_setting_ms      0 100 334 500 5000
+text shake_tap              0:100:3
+text shake_short            0:200:2
+text shake_medium           0:334:2
+text shake_long             0:1500:0
+text shake_rumble           0:2000:3
+
+# ---- PAD-2074: the Meowth balloon, a toy (MODE_SDK.md "Toys") ----------
+# MeowthMotor's own move (the test page's Move Meowth: w0 = the switch to drive to; it takes the motor, sets the
+# target, lets it go and stops at that switch, 10 s at most; it does nothing with AD_MEOWTH_MOTOR_DISABLED on, at
+# the target or already heading there). Only from a game process: made at the game's next bus call. Put back by
+# the motor's run (vtable +0xc8), which drives it to where the game's rules want it.
+text toys                  meowth_balloon
+text meowth_balloon_label  Meowth balloon
+text meowth_balloon_actions down up
+site meowth_balloon_down   0x005df4c0 0xa9be53f3 0x90016b13
+site meowth_balloon_up     0x005df4c0 0xa9be53f3 0x90016b13
+value meowth_balloon_down_arg 0x3f
+value meowth_balloon_up_arg   0x3e
+data meowth_balloon_obj    0x0333f638
+value meowth_balloon_vtable 0x316d3b0
+value meowth_balloon_modes 1
+value meowth_balloon_from_process 1
+# the game process of ours its moves are made from (the runtime's held coils use magnet_proc + 0..9)
+value meowth_balloon_proc 13195
+# held where a mode puts it: the process takes the motor (take(obj, 0)) and drives it (drive-to(obj, switch)); the
+# game frees it and drives it back to where it wants it when that process ends (mode end, ball end, tilt)
+value meowth_balloon_hold 1
+site meowth_balloon_take   0x004e2ca0 0xa9bd53f3 0xaa0003f4
+site meowth_balloon_target 0x004e3020 0xa9be53f3 0x12003c34
+value meowth_balloon_settle 0xc8
+# who holds the motor when the game refuses a move: the object's holder word, the game's running-process word
+value meowth_balloon_holder 0x68
+data meowth_balloon_current 0x033781e0
+
+# ---- PAD-2074: the Pikachu up post, a held coil by its board address (PAD-420; MODE_SDK.md "Held coils") ----------
+# cpikachu_up_post_device has no controlling-process word (no take / give on it): the hold is one bounded command on
+# PIKACHU UP POST (group 8 index 6 = board node 9 coil 6, coil record 15, records 0x70 bytes), the game's own raise's powers (process 362:
+# 255 for 32 ms, then 56 for up to 12000 ms, re-sent). Refused while the game's own raise (362) or its lower (72)
+# runs, or with AD_PIKACHU_UP_POST_DISABLED (163) on. The game's own command replaces ours: it ends our hold.
+value coil_rec_size        0x70
+value magnet_proc          13185
+text held_coils            pikachu_post
+text pikachu_post_label    Pikachu up post
+text pikachu_post_drive    9 6 255 32 56 12000
+text pikachu_post_procs    362 72
+value pikachu_post_dev     15
+value pikachu_post_off_adj 163
+value pikachu_post_max_ms  12000

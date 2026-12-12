@@ -33,6 +33,9 @@ The lines (pad_mode_runtime.c's "the shaker" reads them):
   text shake_<name>       the game's own shakes by length (tap, short, medium, long, rumble): the one it calls
                           most in each, as at:ms:strength
 
+PAD-2074: a Spike 3 (64-bit ARM) program is read the same way (lines_for_a64): Pokemon LE/Pro 0.88 have the first
+shape, at six powers (strength 0..5; a mode uses 0..3, the calls past 3 are left out of the census).
+
 Read-only; capstone. Exit 1 when the routine or one of its numbers is not found.
 """
 import argparse
@@ -401,8 +404,303 @@ def site_line(e, name, va):
     return "site %-18s 0x%08x 0x%08x 0x%08x" % (name, va, e.word(va), e.word(va + 4))
 
 
+# ---- PAD-2074: a Spike 3 (64-bit ARM) program ------------------------------------------------------------------
+# The same routine, read the same way: Pokemon LE/Pro 0.88 have the first shape, shake(ms w0, strength w1, force w2).
+# What differs on AArch64: a PIE (file VAs, first segment at 0); a data pointer lives only in an R_AARCH64_RELATIVE
+# relocation (the file holds 0 there), so the AD_ and error name tables are read through the relocations (8-byte
+# entries, the id = the index, as on Spike 2: the routine's `mov w0, #275` is AD_SHAKER_MOTOR's index); a table is
+# reached by adrp + add; every argument is in w0..w5; a tail call is a `b`.
+
+def is_a64(path):
+    """Is the ELF at path a 64-bit ARM program (ELFCLASS64, EM_AARCH64)?"""
+    with open(path, "rb") as f:
+        h = f.read(20)
+    return h[:4] == b"\x7fELF" and h[4] == 2 and struct.unpack_from("<H", h, 18)[0] == 183
+
+
+class Elf64:
+    def __init__(self, path):
+        self.d = d = open(path, "rb").read()
+        phoff, shoff = struct.unpack_from("<QQ", d, 0x20)
+        phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from("<HHHHH", d, 0x36)
+        self.segs = []
+        for i in range(phnum):
+            t, fl, off, va, _pa, fsz, _msz, _al = struct.unpack_from("<IIQQQQQQ", d, phoff + i * phentsize)
+            if t == 1:
+                self.segs.append((off, va, fsz, fl))
+        secs = [struct.unpack_from("<IIQQQQIIQQ", d, shoff + i * shentsize) for i in range(shnum)]
+        so = secs[shstrndx][4]
+        self.sec = {d[so + s[0]:d.find(b"\0", so + s[0])].decode(): (s[3], s[4], s[5]) for s in secs}
+        self.ptr = {}                         # where -> the address the loader stores there (RELATIVE relocations)
+        _a, off, size = self.sec[".rela.dyn"]
+        for k in range(off, off + size, 24):
+            where, info, add = struct.unpack_from("<QQq", d, k)
+            if info & 0xffff_ffff == 1027:    # R_AARCH64_RELATIVE
+                self.ptr[where] = add
+        self._words = None
+        self._md = None
+
+    off = Elf.off
+    va = Elf.va
+    word = Elf.word
+    cstr = Elf.cstr
+    str_vas = Elf.str_vas
+
+    def ptrs_to(self, va):
+        return [w for w, t in self.ptr.items() if t == va]
+
+    def words(self):
+        """(va of the first, the .text section's words)"""
+        if self._words is None:
+            va, off, size = self.sec[".text"]
+            self._words = (va, struct.unpack_from("<%dI" % (size // 4), self.d, off))
+        return self._words
+
+    def disasm(self, start, end):
+        if self._md is None:
+            from capstone import CS_ARCH_ARM64
+            self._md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+            self._md.skipdata = True
+        o = self.off(start)
+        return list(self._md.disasm(self.d[o:o + (end - start)], start))
+
+
+def table_index64(e, where, ok):
+    """How many string pointers satisfying ok() come before the one at where (8-byte entries): its index."""
+    i = 0
+    while True:
+        s = e.cstr(e.ptr.get(where - 8, 0))
+        if s is None or not ok(s):
+            return i
+        where -= 8
+        i += 1
+
+
+def ids64(e):
+    adj = err = None
+    for sva in e.str_vas(b"AD_SHAKER_MOTOR"):
+        for p in e.ptrs_to(sva):
+            adj = table_index64(e, p, lambda s: s.startswith("AD_"))
+    for sva in e.str_vas(ERR_TEXT):
+        for p in e.ptrs_to(sva):
+            err = table_index64(e, p, lambda s: True)
+    return adj, err
+
+
+def _movz_w(w):
+    """(register, constant) of a `mov wN, #imm` (movz, no shift), else None."""
+    return (w & 31, (w >> 5) & 0xffff) if (w & 0xffe0_0000) == 0x5280_0000 else None
+
+
+def _b64(va, w):
+    """Where a `b` / `bl` at va goes, else None."""
+    if (w & 0x7c00_0000) != 0x1400_0000:
+        return None
+    imm = w & 0x3ff_ffff
+    return va + 4 * (imm - (1 << 26) if imm & (1 << 25) else imm)
+
+
+def func_start64(e, va):
+    """Back from va to the instruction after a ret / unconditional b / nop padding: a function's first."""
+    for _ in range(400):
+        p = e.word(va - 4)
+        if p in (0xd65f_03c0, 0xd503_201f) or (p & 0xfc00_0000) == 0x1400_0000:
+            return va
+        va -= 4
+    return None
+
+
+def find_routine64(e, adj, err):
+    """The one function that loads AD_SHAKER_MOTOR into w0 for its first call and the error id into w0."""
+    v0, ws = e.words()
+    found = set()
+    for i, w in enumerate(ws):
+        if _movz_w(w) != (0, adj):
+            continue
+        f = func_start64(e, v0 + 4 * i)
+        if f is None or v0 + 4 * i - f > 0x20:
+            continue
+        k0 = (f - v0) // 4
+        if any(_movz_w(x) == (0, err) for x in ws[k0:k0 + 0x60]):
+            found.add(f)
+    return found.pop() if len(found) == 1 else None
+
+
+def _imm64(ins):
+    m = re.search(r"#(-?0x[0-9a-f]+|-?\d+)$", ins.op_str)
+    return int(m.group(1), 0) if m else None
+
+
+def _tgt64(ins):
+    return int(ins.op_str.lstrip("#"), 0) if ins.mnemonic in ("bl", "b") and ins.op_str.startswith("#") else None
+
+
+def _adrp_add(ins, k, reg):
+    """The address adrp + add(s) before ins[k] built in register reg (x form), or None."""
+    add = 0
+    for x in reversed(ins[max(0, k - 12):k]):
+        ops = [o.strip() for o in x.op_str.split(",")]
+        if ops[0] != reg:
+            continue
+        if x.mnemonic == "add" and len(ops) == 3 and ops[1] == reg and _imm64(x) is not None:
+            add += _imm64(x)
+        elif x.mnemonic == "adrp":
+            return _imm64(x) + add
+        else:
+            return None
+    return None
+
+
+def _w0_before(ins, k):
+    """The constant `mov w0, #imm` puts in w0 within the 4 instructions before ins[k], else None."""
+    for x in reversed(ins[max(0, k - 4):k]):
+        if x.op_str.startswith(("w0,", "x0,")):
+            return _imm64(x) if x.mnemonic == "mov" else None
+    return None
+
+
+def read_routine64(e, f):
+    """The first shape (ms, strength, force) as Pokemon 0.88 has it; the keys read_routine gives."""
+    r = {"routine": f}
+    ins = e.disasm(f, f + 0x140)
+    end = next((k for k, x in enumerate(ins) if k > 2 and x.mnemonic == "stp" and x.op_str.endswith("]!")),
+               len(ins))
+    ins = ins[:end]
+    calls = []
+    for k, x in enumerate(ins):
+        t = _tgt64(x)
+        if x.mnemonic == "bl" and "adjustment" not in r:
+            r["adjustment"] = t                # the first call: the adjustment read
+        elif x.mnemonic == "bl" and _w0_before(ins, k) is not None and _w0_before(ins, k) <= 64:
+            calls.append((k, t, _w0_before(ins, k)))
+        if x.mnemonic == "tst" and "busy" not in r:
+            reg = x.op_str.split(",")[0].strip()
+            r["busy"] = next((_imm64(y) for y in reversed(ins[:k]) if y.mnemonic == "mov" and
+                              y.op_str.startswith(reg + ",")), None)
+        m = re.match(r"(w\d+), \[(x\d+), w0, sxtw #2\]$", x.op_str)
+        if x.mnemonic == "ldr" and m:
+            r["level_table"] = _adrp_add(ins, k, m.group(2))
+        m = re.match(r"w1, \[(x\d+), (w\d+), uxtw\]$", x.op_str)
+        if x.mnemonic == "ldrb" and m:
+            r["power_table"] = _adrp_add(ins, k, m.group(1))
+            r["strength_reg"] = m.group(2)
+    # the strengths that index the power table: `cmp <reg>, #n` / b.ls to the table read
+    if r.get("strength_reg"):
+        r["strengths"] = next((_imm64(x) + 1 for x in ins if x.mnemonic == "cmp" and
+                               x.op_str.startswith(r["strength_reg"] + ", #")), None)
+    if calls:
+        _k, r["coil_left"], r["dev"] = calls[0]
+        r["coil_fire"] = next((t for _k, t, d in calls[1:] if d == r["dev"] and t != r["coil_left"]), None)
+    if r.get("level_table"):
+        r["level_ms"] = [e.word(r["level_table"] + 4 * k) for k in range(5)]
+    if r.get("power_table") and r.get("strengths"):
+        o = e.off(r["power_table"])
+        r["powers"] = list(e.d[o:o + r["strengths"]])
+        r["power"] = r["powers"][0]
+        r["call"] = "ms strength force"
+    return r
+
+
+def find_stop64(e, r):
+    """The game's own OFF right after the routine: coil_fire(drive, 0, 0, 0, 0, 0), called or tail-called."""
+    va = r["routine"] + 8
+    while va < r["routine"] + 0x180:
+        if func_start64(e, va) == va:
+            body = e.disasm(va, va + 0x30)
+            regs = {}
+            for x in body:
+                t = _tgt64(x)
+                if t is not None:
+                    if t == r.get("coil_fire") and regs.get("w0") == r["dev"] and \
+                            all(regs.get("w%d" % n) == 0 for n in range(1, 6)):
+                        return va
+                    break
+                if x.mnemonic == "mov" and x.op_str.startswith("w"):
+                    regs[x.op_str.split(",")[0]] = _imm64(x)
+                elif x.mnemonic not in ("stp", "str", "mov"):
+                    break
+        va += 4
+    return None
+
+
+def _args64(e, va, regs):
+    """The constants a call at va is given in regs (w names), read off the instructions before it (back to a
+    branch, a call or a return)."""
+    out = {}
+    for x in reversed(e.disasm(va - 64, va)):
+        if x.mnemonic in ("b", "bl", "br", "blr", "ret", "cbz", "cbnz", "tbz", "tbnz") or \
+                x.mnemonic.startswith("b."):
+            break
+        dst = x.op_str.split(",")[0].strip()
+        for reg in regs:
+            if reg not in out and dst in (reg, "x" + reg[1:]) and not x.mnemonic.startswith(("st", "cmp", "tst")):
+                out[reg] = (0 if x.op_str.endswith("zr") else _imm64(x)) if x.mnemonic == "mov" else None
+    return out
+
+
+def census64(e, r):
+    """Counter of (ms, strength) the game's calls of the routine pass as constants (strength 0..3 only: the runtime
+    sends no other); r["unused"] the calls at a strength past 3."""
+    v0, ws = e.words()
+    f, c, past = r["routine"], collections.Counter(), collections.Counter()
+    for i, w in enumerate(ws):
+        va = v0 + 4 * i
+        if _b64(va, w) != f:
+            continue
+        a = _args64(e, va, ("w0", "w1"))
+        if a.get("w0") and a.get("w1") is not None:
+            if 0 <= a["w1"] < STRENGTHS:
+                c[(a["w0"], a["w1"])] += 1
+            else:
+                past[(a["w0"], a["w1"])] += 1
+    r["past"] = past
+    return c
+
+
+def lines_for_a64(path):
+    e = Elf64(path)
+    adj, err = ids64(e)
+    if adj is None or err is None:
+        raise SystemExit("%s: no AD_SHAKER_MOTOR / shaker error text - no shaker routine" % path)
+    f = find_routine64(e, adj, err)
+    if f is None:
+        raise SystemExit("%s: no single routine loads adjustment %d and error %d" % (path, adj, err))
+    r = read_routine64(e, f)
+    missing = [k for k in ("adjustment", "coil_left", "coil_fire", "dev", "call", "level_ms", "busy") if not r.get(k)]
+    if missing:
+        raise SystemExit("%s: the routine at 0x%x: not found %s (%r)" % (path, f, missing, r))
+    r["adj"] = adj
+    r["stop"] = find_stop64(e, r)
+    calls = census64(e, r)
+    r["max_ms"] = max_ms(r, calls)
+    r["shakes"] = game_shakes(calls)
+    if not r["max_ms"][0]:
+        raise SystemExit("%s: the routine at 0x%x: no call of the game's passes a constant at strength 0" % (path, f))
+    how = "ms, strength 0..%d (powers %s /255), force" % (len(r["powers"]) - 1, "/".join(map(str, r["powers"])))
+    out = ["# ---- PAD-474: the shaker motor, read by shaker_lines.py from the game's own shake routine ----------",
+           "# shake(%s): adjustment %d (AD_SHAKER_MOTOR), drive %d; %d constant calls" % (
+               how, adj, r["dev"], sum(calls.values()))]
+    if r["past"]:
+        out.append("# (and %d at strength %s, past the 0..3 a mode may use)" % (
+            sum(r["past"].values()), "/".join(map(str, sorted({s for _m, s in r["past"]})))))
+    out.append(site_line(e, "shake", f))
+    if r["stop"]:
+        out.append(site_line(e, "shake_stop", r["stop"]))
+    out += [site_line(e, "drive_left", r["coil_left"]),
+            site_line(e, "adjustment", r["adjustment"]),
+            site_line(e, "coil_fire", r["coil_fire"]),
+            "value shake_adj            %d" % adj,
+            "value shake_drive          %d" % r["dev"],
+            "text shake_max_ms          %s" % " ".join(map(str, r["max_ms"])),
+            "text shake_setting_ms      %s" % " ".join(map(str, r["level_ms"]))]
+    out += ["text %-22s 0:%d:%d" % ("shake_" + name, ms, s) for name, _w, ms, s in r["shakes"]]
+    return out, r
+
+
 def lines_for(path):
     """(the port lines, what was read) for the ELF at path; SystemExit with the reason when not found."""
+    if is_a64(path):                          # PAD-2074: a Spike 3 program
+        return lines_for_a64(path)
     e = Elf(path)
     adj, err = ids(e)
     if adj is None or err is None:

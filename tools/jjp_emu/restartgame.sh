@@ -26,8 +26,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 jjp_rig_use "restart" || exit 75
 [ "$(id -u)" = "0" ] || { echo "restartgame.sh: must run as root" >&2; exit 2; }
 
-PF_REQ=/var/tmp/jjp_restart.req          # the playfield window's ask (jjppf.py)
-MARK=/var/tmp/jjp_restarting             # "restarting" for the playfield window
+PF_REQ=$JJP_LOG_DIR/jjp_restart.req          # the playfield window's ask (jjppf.py)
+MARK=$JJP_LOG_DIR/jjp_restarting             # "restarting" for the playfield window
 REQ="$JJP_JAIL/tmp/pad_restart.req"      # run_game.sh's loop reads /tmp/pad_restart.req
 rm -f "$PF_REQ"
 

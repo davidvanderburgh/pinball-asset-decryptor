@@ -54,6 +54,11 @@ else
         echo "watch.sh: no image mounted and no ISO given" >&2; exit 3; }
 fi
 
+# One Sentinel key opens one title (PAD-2071): two rig slots may run two
+# different titles, never the same one.  Refused, naming who has it, when this
+# title runs on another slot; otherwise recorded in this rig's lock.
+bash "$HERE/jjplock.sh" title "$(jjp_own_label)" "$(jjp_title)" || exit 75
+
 step "jail"
 bash "$HERE/jail.sh" || exit 4
 

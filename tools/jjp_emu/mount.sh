@@ -63,7 +63,7 @@ touch "$BASE/.used"
 # with no error (PAD-1350).  Such a cache is dropped and restored again; never
 # while a game runs (it may be on it).
 if [ -s "$BASE/sda3.raw" ] && [ "$ISO" -nt "$BASE/sda3.raw" ]; then
-    if pgrep -x game >/dev/null; then
+    if [ "$(jjp_game_count)" != 0 ] || jjp_image_used_elsewhere "$BASE"; then
         echo "mount.sh: $ISO was written after its cached restore, and a game is running; stop it first" >&2
         exit 6
     fi
@@ -120,6 +120,8 @@ if [ "$ROOT_ONLY" = "0" ] && [ -r "$JJP_CURRENT" ]; then
         echo "switching image: $PREV -> $JJP_BASE"
         bash "$HERE/stop.sh" >/dev/null 2>&1
         JJP_BASE="$PREV" JJP_ROOT="$PREV/root" bash "$HERE/unjail.sh" >/dev/null 2>&1
+        # Another rig slot may stand on the old image (PAD-2071): then it stays up.
+        jjp_image_used_elsewhere "$PREV" ||
         for m in "$PREV/root" "$PREV/rootb" "$PREV/boot" "$PREV/perm" "$PREV/iso"; do
             mountpoint -q "$m" && umount -l "$m" 2>/dev/null
         done

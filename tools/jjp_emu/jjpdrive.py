@@ -24,14 +24,15 @@ between the flippers into the trough.  The balls' plan goes to PAD_BALL_PLAN (/v
 for the playfield page to draw.
 `wait` reads the runtime log (/var/tmp/jjp_run/jjpe/temp/jjpmodes.log by default)."""
 import heapq, json, os, re, sys, time  # noqa: E401
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jjpsw, jjpball  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike2_emu"))
 import ballpath  # noqa: E402
 import autoplay  # noqa: E402
 
-LOG = os.environ.get("JJP_MODS_LOGFILE", "/var/tmp/jjp_run/jjpe/temp/jjpmodes.log")
-devices = json.load(open(os.environ.get("JJP_DEVICES_JSON", "/var/tmp/jjp_devices.json")))
+LOG = os.environ.get("JJP_MODS_LOGFILE", jjpslot.jail() + "/jjpe/temp/jjpmodes.log")
+devices = json.load(open(jjpslot.devices_json()))
 if not jjpsw.rig_use("drive"):       # the rig lock (PAD-1814): another ticket's game
     sys.exit(75)
 shm = jjpsw.SwitchShm(jjpsw.DEFAULT_SHM)
@@ -164,7 +165,7 @@ for raw in open(sys.argv[1]):
         out("shot %s: %s" % (arg, "ok" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-200:]))
     elif op == "census":               # PAD-1515: the game's own frame and the parts it drew, named
         label, _, dest = arg.partition(" ")
-        d = os.path.join(os.environ.get("JJP_JAIL", "/var/tmp/jjp_run"), "tmp/padmodes/layout")
+        d = os.path.join(jjpslot.jail(), "tmp/padmodes/layout")
         os.makedirs(d, exist_ok=True)
         js = os.path.join(d, label + ".json")
         if os.path.exists(js):

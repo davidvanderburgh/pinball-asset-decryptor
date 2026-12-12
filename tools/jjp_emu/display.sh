@@ -59,7 +59,7 @@ pkill -f "Xvfb $JJP_NESTED( |$)" 2>/dev/null; sleep 1
 if [ "${PAD_HIDDEN:-0}" = "1" ]; then
     command -v Xvfb >/dev/null || { echo "display.sh: Xvfb missing.  apt-get install -y xvfb" >&2; exit 3; }
     setsid Xvfb "$JJP_NESTED" -screen 0 "${JJP_MAIN_MODE}x24" +extension GLX -nolisten tcp -ac \
-        >/var/tmp/jjp_xephyr.log 2>&1 &
+        >$JJP_LOG_DIR/jjp_xephyr.log 2>&1 &
     for i in $(seq 1 15); do
         sleep 1
         if DISPLAY=$JJP_NESTED xdpyinfo >/dev/null 2>&1; then
@@ -67,7 +67,7 @@ if [ "${PAD_HIDDEN:-0}" = "1" ]; then
             exit 0
         fi
     done
-    echo "display.sh: Xvfb never came up; see /var/tmp/jjp_xephyr.log" >&2
+    echo "display.sh: Xvfb never came up; see $JJP_LOG_DIR/jjp_xephyr.log" >&2
     exit 4
 fi
 
@@ -82,11 +82,11 @@ TITLE="JJP $(jjp_title) - emulated"
 if [ "$DUAL" = "1" ]; then
     setsid Xephyr "$JJP_NESTED" -title "$TITLE" -resizeable +xinerama \
         -screen "$JJP_MAIN_MODE" -screen "$JJP_AUX_MODE" \
-        -no-host-grab -ac >/var/tmp/jjp_xephyr.log 2>&1 &
+        -no-host-grab -ac >$JJP_LOG_DIR/jjp_xephyr.log 2>&1 &
 else
     setsid Xephyr "$JJP_NESTED" -title "$TITLE" -resizeable \
         -screen "$JJP_MAIN_MODE" \
-        -no-host-grab -ac >/var/tmp/jjp_xephyr.log 2>&1 &
+        -no-host-grab -ac >$JJP_LOG_DIR/jjp_xephyr.log 2>&1 &
 fi
 
 for i in $(seq 1 15); do
@@ -113,6 +113,6 @@ for i in $(seq 1 15); do
         exit 0
     fi
 done
-echo "display.sh: Xephyr never came up; see /var/tmp/jjp_xephyr.log" >&2
-tail -10 /var/tmp/jjp_xephyr.log >&2
+echo "display.sh: Xephyr never came up; see $JJP_LOG_DIR/jjp_xephyr.log" >&2
+tail -10 "$JJP_LOG_DIR/jjp_xephyr.log" >&2
 exit 4

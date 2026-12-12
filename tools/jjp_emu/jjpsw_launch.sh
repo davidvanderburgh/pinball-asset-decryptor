@@ -107,7 +107,7 @@ PY
 
 matrix_count() {
     local n
-    n=$(pgrep -fc 'jjpsw\.py|jjppf\.py' 2>/dev/null)
+    n=$(jjp_slot_pgrep 'jjpsw\.py|jjppf\.py' | wc -l)
     echo "${n:-0}"
 }
 
@@ -144,7 +144,7 @@ rewire_lamps() {
     rm -f "$tmp"
 }
 rewire_lamps_later() {
-    setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+    setsid bash "$HERE/jjpsw_launch.sh" --rewire-lamps >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
 }
 
 # Read the RUNNING game's tables into $DUMP.  0 = they are there (full, or
@@ -229,7 +229,7 @@ open_matrix() {
         setsid python3 "$HERE/jjppf.py" --devices "$1" ${PF:+--pf "$PF"} \
             --game-display "${JJP_NESTED:-:1}" --keys-user "$USER_NAME" \
             --win-python "$winpy" \
-            >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+            >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
     else
         # Backgrounded, not exec'd: this is one of watch.sh's steps and must
         # RETURN.  setsid so the window outlives the WSL session that started
@@ -238,14 +238,14 @@ open_matrix() {
         setsid sudo -u "$USER_NAME" env DISPLAY="${JJP_UI_DISPLAY:-:0}" \
             python3 "$HERE/jjpsw.py" --devices "$1" ${PF:+--pf "$PF"} \
             --game-display "${JJP_NESTED:-:1}" \
-            >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+            >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
     fi
     sleep 2
     local ui
     ui=$(matrix_count)
     if [ "$ui" = "0" ]; then
-        echo "jjpsw_launch.sh: the matrix exited immediately; see /var/tmp/jjp_ui.log" >&2
-        tail -3 /var/tmp/jjp_ui.log >&2 2>/dev/null
+        echo "jjpsw_launch.sh: the matrix exited immediately; see $JJP_LOG_DIR/jjp_ui.log" >&2
+        tail -3 "$JJP_LOG_DIR/jjp_ui.log" >&2 2>/dev/null
         return 5
     fi
     echo "$2" > "$MODE_FILE"
@@ -266,12 +266,12 @@ open_matrix() {
 # instead of leaving a ghost - after saving where it is.
 close_matrix() {
     bash "$HERE/winpos.sh" save matrix || true
-    pkill -TERM -f 'jjpsw\.py|jjppf\.py' 2>/dev/null
+    jjp_slot_pkill -TERM 'jjpsw\.py|jjppf\.py'
     for _ in 1 2 3 4 5 6; do
         [ "$(matrix_count)" = "0" ] && break
         sleep 0.5
     done
-    pkill -9 -f 'jjpsw\.py|jjppf\.py' 2>/dev/null
+    jjp_slot_pkill -KILL 'jjpsw\.py|jjppf\.py'
     rm -f "$MODE_FILE"
 }
 
@@ -350,8 +350,8 @@ close_stale_matrix() {
 }
 
 spawn_waiter() {
-    pkill -f 'jjpsw_launch\.sh --await-game' 2>/dev/null
-    setsid bash "$HERE/jjpsw_launch.sh" --await-game >>/var/tmp/jjp_ui.log 2>&1 </dev/null &
+    jjp_slot_pkill 'jjpsw_launch\.sh --await-game'
+    setsid bash "$HERE/jjpsw_launch.sh" --await-game >>$JJP_LOG_DIR/jjp_ui.log 2>&1 </dev/null &
 }
 
 if [ "$(id -u)" = "0" ]; then

@@ -27,7 +27,7 @@ mkdir -p "$JJP_JAIL"
 if mountpoint -q "$JJP_JAIL"; then
     LOWER=$(findmnt -n -o OPTIONS "$JJP_JAIL" | tr ',' '\n' | sed -n 's/^lowerdir=//p')
     if [ -n "$LOWER" ] && [ "$LOWER" != "$JJP_ROOT" ]; then
-        if pgrep -x game >/dev/null; then
+        if [ "$(jjp_game_count)" != 0 ]; then
             echo "jail.sh: the jail is over $LOWER (another image) and a game runs in it; stop that run first" >&2
             exit 4
         fi

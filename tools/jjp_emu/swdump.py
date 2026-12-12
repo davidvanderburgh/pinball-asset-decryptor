@@ -115,6 +115,7 @@ axes, and the axis the lane offset cannot corrupt is the one to keep.
 """
 
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import itertools
 import json
 import os
@@ -197,7 +198,7 @@ def find_pid(jail=None):
     Only a game rooted in the JJP jail: a Spike 2 rig's process is ALSO named
     `game`, and with rig slots several run at once - the fattest `game` on the
     machine can be a Turtles run, not the JJP title (PAD-1335)."""
-    jail = jail or os.environ.get('JJP_JAIL', '/var/tmp/jjp_run')
+    jail = jail or jjpslot.jail()
     out = subprocess.run(['pgrep', '-x', 'game'], capture_output=True, text=True)
     best, best_rss = None, -1
     for tok in out.stdout.split():

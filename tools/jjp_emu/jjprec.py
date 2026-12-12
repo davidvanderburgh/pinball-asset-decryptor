@@ -34,6 +34,7 @@ replay with no game running.  Replay refuses a block a live game is using
 """
 
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import json
 import os
 import random
@@ -48,7 +49,7 @@ import jjpblock as jb                                            # noqa: E402
 MAGIC_LINE = b'JJPREC1 '
 FILE_REC = struct.Struct('<IBBBB%ds' % jb.FRAME_LEN)
 KIND_TRAILER = 255
-DEFAULT_DEVICES = '/var/tmp/jjp_devices.json'
+DEFAULT_DEVICES = jjpslot.devices_json()
 
 
 def snapshot(block):

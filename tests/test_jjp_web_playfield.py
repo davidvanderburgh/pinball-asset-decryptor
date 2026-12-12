@@ -312,8 +312,8 @@ def test_the_rig_scripts_find_and_stop_the_web_window_too():
         with open(os.path.join(JJP, n), encoding="utf-8") as f:
             return f.read()
     launch, stop = read("jjpsw_launch.sh"), read("stop.sh")
-    assert "pgrep -fc 'jjpsw\\.py|jjppf\\.py'" in launch
-    assert "pkill -TERM -f 'jjpsw\\.py|jjppf\\.py'" in launch
+    assert "jjp_slot_pgrep 'jjpsw\\.py|jjppf\\.py'" in launch   # this rig slot's only (PAD-2071)
+    assert "jjp_slot_pkill -TERM 'jjpsw\\.py|jjppf\\.py'" in launch
     assert "jjppf.py" in launch and "JJP_PF_WINDOW" in launch
     assert stop.count("'jjpsw\\.py|jjppf\\.py'") == 4 and "'jjpsw\\.py'" not in stop
 
@@ -402,7 +402,7 @@ def test_stop_emulator_asks_the_app_to_stop_the_run(tmp_path):
     assert a.state("main")["run"]["stopping"] is True
     rig = os.path.join(ROOT, "tools", "jjp_emu")
     assert "stop_req=" in open(os.path.join(rig, "status.sh"), encoding="utf-8").read()
-    assert "rm -f /var/tmp/jjp_stop.req" in open(os.path.join(rig, "stop.sh"), encoding="utf-8").read()
+    assert 'rm -f "$JJP_LOG_DIR/jjp_stop.req"' in open(os.path.join(rig, "stop.sh"), encoding="utf-8").read()
     assert jjppf.STOP_REQ_FILE == "/var/tmp/jjp_stop.req"
 
 

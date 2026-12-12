@@ -12,6 +12,7 @@ import { goTo } from "../core/goto.js";
 // each setting is made: the tab (and Play options page), the section it lands on, and (also) what to flash when that
 // section is not shown yet. Game History is made nowhere else.
 const GOTO = {
+  difficulty: { tab: "playopts", sub: "handicap", sel: ".goto-difficulty" },
   handicap: { tab: "playopts", sub: "handicap", sel: ".goto-handicap" },
   colour_blind: { tab: "playopts", sub: "", sel: ".goto-colour_blind" },
   spoken_scores: { tab: "playopts", sub: "", sel: ".goto-spoken_scores" },

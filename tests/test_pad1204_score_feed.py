@@ -484,7 +484,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
         assert call not in js, call
     from pinball_decryptor.webui import help_content as HD
     assert [t for t, _b in HD.sections_for("Play Options")] == [
-        "What it's for", "Handicap per player", "Prolonged Competition", "Inactivity pauses timers",
+        "What it's for", "Handicap per player", "Game difficulty", "Prolonged Competition", "Inactivity pauses timers",
         "Phone Wi-Fi QR codes"]   # PAD-1894
     assert [t for t, _b in HD.sections_for("Network")] == [
         "What it's for", "Score feed", "Remote access (SSH)", "Building and changing remote access",

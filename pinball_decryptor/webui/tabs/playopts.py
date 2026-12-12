@@ -82,9 +82,9 @@ class PlayOptionsTab(TabService):
         out = []
         for key, label, icon in SUBS:
             if key == "handicap":
-                if not st("hand_shown"):
+                if not st("hand_shown") and not st("diff_shown"):     # PAD-2061: the game difficulty is here too
                     continue
-                on = bool(st("hand_on"))
+                on = bool(st("hand_on")) or bool(st("diff_on"))
             elif not self._coop_shown() or not st("coop_shown"):
                 continue
             elif key == "coop":

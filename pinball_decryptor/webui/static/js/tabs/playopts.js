@@ -42,7 +42,7 @@ function Crumbs({ name }) {
 
 // ---------------------------------------------------------------- the tab itself: its pages, then the rest
 const SUB_DOES = {
-  handicap: "Each player picks how hard their own game is, -3 to +3, at their first ball.",
+  handicap: "How hard the game is for every player, and each player's own handicap on top of it.",
   coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
   online: "Co-op with players on other machines, toward one shared goal.",
 };
@@ -83,7 +83,23 @@ function Overview({ p, s, setLevels }) {
         <${Said} text=${s.spk_note} kind=${s.spk_note_kind} />
       <//>` : null}
     </div>` : null}
-    ${!subs.length && s.hand_shown ? html`<div class="po-grid"><${HandicapCard} s=${s} setLevels=${setLevels} /></div>` : null}`;
+    ${!subs.length && (s.hand_shown || s.diff_shown) ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>` : null}`;
+}
+
+/* PAD-2061: the game difficulty for every player, then each player's handicap on top of it */
+function HandicapCards({ s, setLevels }) {
+  return html`${s.diff_shown ? html`<${DifficultyCard} s=${s} setLevels=${setLevels} />` : null}
+    ${s.hand_shown ? html`<${HandicapCard} s=${s} setLevels=${setLevels} />` : null}`;
+}
+
+function DifficultyCard({ s, setLevels }) {
+  return html`<${Option} goto="difficulty" title="Game difficulty" on=${s.diff_on} tip=${s.diff_tip}
+      onChange=${(v) => call("modes.set_difficulty", v)}>
+    <${Said} text=${s.diff_note} kind=${s.diff_note_kind} />
+    ${s.diff_on && s.diff_note_kind !== "err" ? html`<div class="row"><${Button} size="sm" icon="list"
+      onClick=${() => setLevels("presets")}
+      title="What each preset, Very Easy to Extra Hard, changes on this card's game.">Presets…<//></div>` : null}
+  <//>`;
 }
 
 function HandicapCard({ s, setLevels }) {
@@ -91,7 +107,7 @@ function HandicapCard({ s, setLevels }) {
       onChange=${(v) => call("modes.set_handicap", v)}>
     <${Said} text=${s.hand_note} kind=${s.hand_note_kind} />
     ${s.hand_on && s.hand_note_kind !== "err" ? html`<div class="row"><${Button} size="sm" icon="list"
-      onClick=${() => setLevels(true)}
+      onClick=${() => setLevels("levels")}
       title="What each level, -3 to +3, does on this card's game.">Levels…<//></div>` : null}
   <//>`;
 }
@@ -301,7 +317,7 @@ function OnlinePage({ p }) {
 }
 
 const SUB_HEAD = {
-  handicap: ["Handicap", "Each player picks how hard their own game is, so players of different skill can play one game fairly."],
+  handicap: ["Handicap", "How hard the game is for everyone, and a handicap for each player so players of different skill can play one game fairly."],
   coop: ["Co-op & Teams", "Which co-op and team games the card offers, in which styles, and what the operator can change in the service menu."],
   online: ["Online co-op", "Co-op with players on other machines."],
 };
@@ -310,7 +326,7 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">
@@ -319,10 +335,10 @@ export default function PlayOptionsTab() {
     ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}<//></div>` : null}
     ${!p.project ? html`<${Empty} icon="gear" title="No project">${p.none_why}<//>`
       : !any ? html`<${Empty} icon="gear" title="Nothing for this game">None of the play options is offered for this card's game.<//>`
-      : sub === "handicap" ? html`<div class="po-grid"><${HandicapCard} s=${s} setLevels=${setLevels} /></div>`
+      : sub === "handicap" ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>`
       : sub === "coop" ? html`<${CoopPage} s=${s} />`
       : sub === "online" ? html`<${OnlinePage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
-    ${levels ? html`<${HandicapLevelsDialog} s=${s} onClose=${() => setLevels(false)} />` : null}
+    ${levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;
 }

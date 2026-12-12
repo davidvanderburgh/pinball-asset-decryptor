@@ -177,6 +177,7 @@ NAMES = (
     _n("mkmulticard.", TOOLS, "Spike 2 multi-boot build"),
     _n("mkjjpmulti_", TOOLS, "JJP multi-boot build"),
     _n("mkjjpmodes_", TOOLS, "JJP modes build"),
+    _n("audio_key_carry_", TOOLS, "audio key carry check"),
     _n("padmodes_rt_", TOOLS, "JJP modes runtime"),
     _n("clip_sounds_", TOOLS, "clip sounds"),
     _n("ledgridtest_", TOOLS, "LED grid test"),

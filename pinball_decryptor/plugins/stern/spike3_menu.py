@@ -49,8 +49,21 @@ def coop_row_asked(project):
 def hand_row_asked(project):
     """PAD-1326: whether this Spike 3 build's handicaps ask for HANDICAP in the operator menu (always, as on Spike 2:
     with no setting left for it the handicaps are always on)."""
-    from . import spike3_modes
-    return spike3_modes.hand_wanted(project) is not None
+    from . import handicap as HC, spike3_modes
+    return HC.load(project) and spike3_modes.hand_wanted(project) is not None
+
+
+def diff_row_asked(project):
+    """PAD-2061: whether this Spike 3 build asks for GAME DIFFICULTY (the presets for every player) in the operator
+    menu: with no row the presets stay off the card."""
+    from . import handicap as HC, spike3_modes
+    return HC.load_difficulty(project) and spike3_modes.hand_wanted(project) is not None
+
+
+def _diff_row():
+    from . import handicap as HC
+    return (MS.DIFFICULTY, HC.DIFF_VALUES, (), {"default": HC.DIFF_DEFAULT, "help_text": HC.DIFF_HELP,
+                                                "from_zero": True})
 
 
 def _hand_row():
@@ -118,6 +131,8 @@ def rows_wanted(project):
             else [(MS.EDITION, len(names), names)])          # PAD-1393 round 2: EDITION unticked on the tab
     if coop_row_asked(project):                         # PAD-1326: the CO-OP PLAY and HANDICAP rows too
         rows.append(_coop_row())
+    if diff_row_asked(project):                         # PAD-2061
+        rows.append(_diff_row())
     if hand_row_asked(project):
         rows.append(_hand_row())
     if saved_row_asked(project):                        # PAD-1402
@@ -160,6 +175,8 @@ _LEFT = {
                    "is left out of this card."),
     MS.HANDICAP: ("Handicaps: HANDICAP could not be added to the operator menu (%s), so the handicaps are "
                   "always on on this card."),
+    MS.DIFFICULTY: ("Game difficulty: GAME DIFFICULTY could not be added to the operator menu (%s), so the game "
+                    "plays at its own settings on this card."),                    # PAD-2061
     MS.COLOUR_BLIND: ("Color-blind inserts: COLOR BLIND could not be added to the operator menu (%s), so the "
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
@@ -183,6 +200,9 @@ def _placed(s, names, log):
     elif s.key == MS.HANDICAP:
         log("Handicaps: HANDICAP is in the operator menu (%s), Off to start with: set it to On and each "
             "player picks a handicap at their first ball." % s.where, "info")
+    elif s.key == MS.DIFFICULTY:                        # PAD-2061
+        log("Game difficulty: GAME DIFFICULTY is in the operator menu (%s). Medium by default, which is the game's "
+            "own settings." % s.where, "info")
     elif s.key == MS.COLOUR_BLIND:                      # PAD-1607
         log("Color-blind inserts: COLOR BLIND is in the operator menu (%s): 0 Off, 1 red-green, 2 blue-yellow."
             % s.where, "info")

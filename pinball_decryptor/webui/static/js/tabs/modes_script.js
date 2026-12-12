@@ -207,7 +207,7 @@ export function ScriptView({ c, pg }) {
   useEffect(() => {
     if (mine.current === progJson) return undefined;
     let live = true;
-    Promise.resolve(call("modes.blocks_script", pg.prog)).then((r) => {
+    Promise.resolve(call(c.script_rpc || "modes.blocks_script", pg.prog)).then((r) => {
       if (!live || !r || typeof r.text !== "string") return;
       mine.current = progJson;
       seq.current += 1;
@@ -221,7 +221,7 @@ export function ScriptView({ c, pg }) {
   useEffect(() => () => clearTimeout(timer.current), []);
   const read = (t) => {
     const n = ++seq.current;
-    Promise.resolve(call("modes.blocks_read_script", t)).then((r) => {
+    Promise.resolve(call(c.read_script_rpc || "modes.blocks_read_script", t)).then((r) => {
       if (n !== seq.current || !r) return;
       setReading(false);
       if (r.error) { setErr({ line: r.line || 0, msg: r.error }); return; }

@@ -17,6 +17,10 @@ can move between the blocks and the script whenever they like - unlike "Edit as 
         score(points=500000 * combo)
         change(var="combo", by=1)
 
+PAD-2041: a Jersey Jack, Pinball Brothers or Spooky blocks mode is written the same way, over its own catalogue:
+``to_script(program, kit=M)`` / ``from_script(text, kit=M)`` with ``M`` the maker's block_modes module (its ``HATS``
+and ``OPS``), so its blocks are written plainly and a block it does not have is an error on its line.
+
 The text is parsed with Python's own parser (``ast``), never run. A block, hat or value the plain form cannot carry
 exactly (a key the page does not know, a value of an unusual kind) is written as ``block({...})`` /
 ``expr({...})`` / ``script({...})`` with its JSON in full, so the round trip is exact for any program.
@@ -24,6 +28,7 @@ exactly (a key the page does not know, a value of an unusual kind) is written as
 from __future__ import annotations
 
 import ast
+import contextvars
 import json
 import keyword
 import re
@@ -39,15 +44,18 @@ VALUE_FIELDS = {
     "hud_progress": {"value"}, "roster_progress": {"done", "of"},
     "hold": {"ms"}, "scoop_hold": {"ms"}, "shake": {"ms"},
     "video_play": {"multiplier"},                                                    # PAD-1668
+    "score_weapon": {"points"}, "jjp_title": {"value"},                              # PAD-2041: JJP's own
 }
 NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "op", "timer_left",
              "combo_chain", "combo_steps", "women_mult", "menu_pick",            # PAD-708, PAD-889, PAD-1404
-             "video_result")                                                      # PAD-1668
-BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "shields_away")
+             "video_result",                                                      # PAD-1668
+             "all_played", "weapon_mult", "setting")                              # PAD-2041: JJP's own
+BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit", "shields_away",
+              "played", "lamp_fitted", "video_playing")                           # PAD-2041: JJP's own
 #: value kinds written as a call of their own name, with their fields as keywords: hits(shot="Left ramp")
 CALL_KINDS = {"hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "running", "stock",
               "can_start", "lit", "shields_away", "combo_chain", "combo_steps", "women_mult", "menu_pick",
-              "video_result"}
+              "video_result", "all_played", "weapon_mult", "setting", "played", "lamp_fitted", "video_playing"}
 BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div}
 CMPOPS = {"<": ast.Lt, "<=": ast.LtE, "=": ast.Eq, "!=": ast.NotEq, ">=": ast.GtE, ">": ast.Gt}
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -68,6 +76,24 @@ class ScriptError(ValueError):
 #: block the mode cannot run); any other is written and read as block({...}) / script({...}), kept exactly
 OPS = frozenset(BM.STATEMENTS)
 HAT_KINDS = frozenset(BM.HATS)
+#: PAD-2041: the catalogue this call writes and reads (OPS, HAT_KINDS): Spike 2's, or a kit's (see :func:`_catalogue`)
+_CAT = contextvars.ContextVar("mode_script_catalogue", default=(OPS, HAT_KINDS))
+
+
+def _catalogue(kit):
+    """The (blocks, hats) of ``kit``: a block_modes module with HATS and STATEMENTS or OPS; None: Spike 2's."""
+    if kit is None:
+        return OPS, HAT_KINDS
+    ops = getattr(kit, "STATEMENTS", None) or getattr(kit, "OPS")
+    return frozenset(ops) | {"if"}, frozenset(kit.HATS)
+
+
+def _ops():
+    return _CAT.get()[0]
+
+
+def _hats():
+    return _CAT.get()[1]
 
 
 # ---- writing ----------------------------------------------------------------------------------------------------
@@ -140,7 +166,7 @@ def statement(b, depth):
     if not isinstance(b, dict) or not isinstance(b.get("op"), str) or not (_kw_ok(b["op"]) or b["op"] == "if"):
         return [pad + "block(%s)" % lit(b)]
     op = b["op"]
-    if op not in OPS:
+    if op not in _ops():
         return [pad + "block(%s)" % lit(b)]
     if op == "if" and set(b) <= {"op", "cond", "then", "else"} and "cond" in b and "then" in b \
             and isinstance(b["then"], list) and (b.get("else") is None or isinstance(b["else"], list)) \
@@ -188,9 +214,18 @@ def lit_pretty(v, depth=0):
                            for k, x in v.items()) + pad + "}"
 
 
-def to_script(program, defaults=None):
+def to_script(program, defaults=None, kit=None):
     """The program (a blocks.json dict) as script text. ``defaults``: settings left out where the program's equal
-    them (block_modes.normalize({}) - reading back through normalize puts them back)."""
+    them (block_modes.normalize({}) - reading back through normalize puts them back). ``kit``: the maker's
+    block_modes module (PAD-2041), None for Spike 2."""
+    tok = _CAT.set(_catalogue(kit))
+    try:
+        return _to_script(program, defaults)
+    finally:
+        _CAT.reset(tok)
+
+
+def _to_script(program, defaults):
     out = []
     for key, v in program.items():
         if key == "scripts" or (defaults is not None and key in defaults and defaults[key] == v):
@@ -202,7 +237,7 @@ def to_script(program, defaults=None):
         out.append("")
         hat, do = (s.get("hat"), s.get("do")) if isinstance(s, dict) else (None, None)
         if not (isinstance(s, dict) and set(s) == {"hat", "do"} and isinstance(hat, dict) and isinstance(do, list)
-                and hat.get("kind") in HAT_KINDS and all(_kw_ok(x) for x in hat if x != "kind")
+                and hat.get("kind") in _hats() and all(_kw_ok(x) for x in hat if x != "kind")
                 and not any(_is_expr(hat[x]) for x in hat if x != "kind")):
             out.append("script(%s)" % lit(s))
             continue
@@ -285,7 +320,7 @@ def read_stack(stmts):
                 _err(st, "block() takes one {...}")
             out.append(_literal(call.args[0]))
             continue
-        if op not in OPS:
+        if op not in _ops():
             _err(st, "there is no block called %s()" % op)
         if call.args:
             _err(st, "%s() takes its settings by name (field=value)" % op)
@@ -299,8 +334,17 @@ def read_stack(stmts):
     return out
 
 
-def from_script(text):
-    """The program the script text is (a blocks.json dict). Raises :class:`ScriptError`."""
+def from_script(text, kit=None):
+    """The program the script text is (a blocks.json dict). Raises :class:`ScriptError`. ``kit``: as
+    :func:`to_script`'s."""
+    tok = _CAT.set(_catalogue(kit))
+    try:
+        return _from_script(text)
+    finally:
+        _CAT.reset(tok)
+
+
+def _from_script(text):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
@@ -321,8 +365,8 @@ def from_script(text):
             if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
                     and isinstance(call.func.value, ast.Name) and call.func.value.id == "on" and not call.args):
                 _err(st, "a script starts with: with on.<what sets it off>(...):")
-            if call.func.attr not in HAT_KINDS:
-                _err(st, "nothing called on.%s sets a script off (%s)" % (call.func.attr, ", ".join(sorted(HAT_KINDS))))
+            if call.func.attr not in _hats():
+                _err(st, "nothing called on.%s sets a script off (%s)" % (call.func.attr, ", ".join(sorted(_hats()))))
             hat = {"kind": call.func.attr}
             for kw in call.keywords:
                 if kw.arg is None:

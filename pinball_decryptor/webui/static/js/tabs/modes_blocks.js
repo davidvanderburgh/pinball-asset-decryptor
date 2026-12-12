@@ -1127,6 +1127,7 @@ export function hatLabel(h) {
     combo: (h.shots || []).every((x) => x === "lit") ? "When a lit shot follows a lit shot" : "When a shot follows a shot (a combo)" }[h.kind] || h.kind;
 }
 // the palette's words for a JJP hat (PAD-1384)
+export const paletteHatLabel = (ch, h) => (isJjp(ch) ? jjpHatLabel(h) : hatLabel(h));   // PAD-2041: the views' menus too
 function jjpHatLabel(h) {
   if (h.kind === "shot") return h.when === "idle" ? "When a switch is hit (before it runs)" : "When a switch is hit";
   if (h.kind === "any_shot") return "When a scoring shot is made";

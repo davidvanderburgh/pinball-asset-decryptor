@@ -6,6 +6,29 @@
 // a When with a "while": the words modes_blocks.js WHEN gives it
 const WHILE = { idle: ", while it is not running", running: ", while it runs" };
 
+// PAD-2041: a JJP, Pinball Brothers or Spooky program (modes_blocks.js isJjp): its shots are the game's switches,
+// its lamps named ones, its clock and start in the mode's form
+export const isJjp = (ch) => ["jjp", "pb", "spk"].includes((ch || {}).kit);
+
+// PAD-2041: the program as the views read it: a JJP-family mode's clock, start and scoring shots are in its form, which
+// the page passes as c.form ({seconds, start_words, ends_on_drain}); a Spike 2 program has them itself
+const formWords = (v) => String(v || "").split(/[\s,]+/).filter(Boolean);
+// PAD-2041: what the views take from the mode's Settings: how it starts and ends, and its scoring shots
+export function formOf(f) {
+  f = f || {};
+  const start = formWords(f.start), n = +f.start_count || 1, done = +f.complete || 0;
+  return { seconds: +f.seconds || 0, ends_on_drain: true,
+    start_words: start.length ? [`${start.join(" or ")} is hit${n > 1 ? ` ${n} times` : ""}`] : [],
+    end_words: done > 0 ? [`${done} scoring shot${done === 1 ? " is" : "s are"} made`] : [] };
+}
+
+export function withForm(prog, form) {
+  if (!form) return prog;
+  const out = { ...prog };
+  ["seconds", "ends_on_drain", "start_words", "end_words"].forEach((k) => { if (out[k] === undefined && form[k] !== undefined) out[k] = form[k]; });
+  return out;
+}
+
 // every block of a stack, If's branches included
 function eachStmt(list, fn) {
   (list || []).forEach((b) => {
@@ -33,10 +56,13 @@ export function lights(prog) {
       const color = b.pattern === "off" ? "" : (b.color || "#ffd000");
       if (b.insert) note(lamps, b.insert, color, b.pattern); else note(shots, b.shot, color, b.pattern);
     } else if (b.op === "light_mode") {
-      note(shots, b.shot, b.color || "#ffd000", b.pattern);
+      const pattern = b.pattern || (b.blink === undefined ? undefined : +b.blink ? "blink" : "solid");   // PAD-2041: JJP's blink
+      note(shots, b.shot, b.color || "#ffd000", pattern);
+      if (b.lamp) note(lamps, b.lamp, b.color || "#ffd000", pattern);
       insertNames(b).forEach((n) => note(lamps, n, b.color || "#ffd000", b.pattern));
       if (b.solid) note(lamps, b.solid, b.solid_color || "#ffffff", "solid");
-    }
+    } else if (b.op === "jjp_lamp") note(lamps, b.lamp, b.color || "#ffd000", +b.blink ? "blink" : "solid");   // PAD-2041
+    else if (b.op === "jjp_lamp_fade") note(lamps, b.lamp, String(b.color || "").toLowerCase() === "#000000" ? "" : b.color, "solid");
   }));
   return { shots, lamps };
 }
@@ -45,7 +71,7 @@ export function lights(prog) {
 export function names(sc, name, lamp = false) {
   let hit = false;
   eachPart(sc, (o) => {
-    if (lamp) { if ((o.op && insertNames(o).includes(name)) || o.solid === name) hit = true; }
+    if (lamp) { if ((o.op && insertNames(o).includes(name)) || o.solid === name || (o.op && o.lamp === name)) hit = true; }
     else if (o.shot === name || (Array.isArray(o.shots) && o.shots.flat().includes(name))) hit = true;   // PAD-708: a combo's
   });
   return hit;
@@ -62,6 +88,19 @@ export function usedShots(prog) {
 
 export function hatWords(h = {}, ch = {}) {
   const when = WHILE[h.when] || "";
+  if (isJjp(ch)) {                                    // PAD-2041: the Blocks tab's words for a JJP-family When
+    switch (h.kind) {
+      case "shot": return `When ${h.shot || "a switch"} is hit${when}`;
+      case "any_shot": return "When a scoring shot is made";
+      case "switch": return `When any switch is hit${when}`;
+      case "ball_end": return "When the ball ends";
+      case "drain": return "When a ball drains";
+      case "video_done": return "When its video mode is over";
+      case "played": return `When the game ${h.when === "ended" ? "ends" : "starts"} ${h.mode || "one of its modes"}`;
+      case "game_mode": return `When the game starts ${h.mode || "one of its modes"}, in its place`;
+      default: break;
+    }
+  }
   switch (h.kind) {
     case "mode_start": return "When the mode starts";
     case "mode_end": return "When the mode ends";
@@ -109,9 +148,12 @@ export const FAMILY = { start_mode: "mode", place_pass: "mode", light_mode: "mod
   log: "show", clip: "own", sound: "own", music: "own", timer_start: "timer", timer_stop: "timer", hud_text: "hud", hud_counter: "hud",
   hud_gauge: "hud", fade: "show", hud_award: "hud", hud_progress: "hud", roster_progress: "hud", hold: "mech", scoop_hold: "mech", let_go: "mech", shield: "mech", building: "mech",
   shake: "mech", shake_game: "mech", spare_drive: "mech", flippers: "mech", pulse: "mech", device: "mech", kickback: "mech", toy: "mech",
-  menu_open: "show", menu_close: "show", video_play: "mode" };
+  menu_open: "show", menu_close: "show", video_play: "mode",
+  jjp_sound: "show", jjp_lamp: "show", jjp_lamp_off: "show", jjp_coil: "mech", jjp_title: "show",
+  jjp_lamp_fade: "show", light_show: "show", light_show_off: "show", hold_ball: "mech", score_weapon: "score", panel: "hud",
+  game_sounds: "show", music_duck: "show" };
 const COLOR_NAMES = { "#ffd000": "yellow", "#00a0ff": "blue", "#ff0000": "red", "#00c040": "green", "#ffffff": "white",
-  "#ff7800": "orange", "#a040ff": "purple", "#00ff00": "green" };
+  "#ff7800": "orange", "#a040ff": "purple", "#00ff00": "green", "#00ff40": "green", "#000000": "black" };
 const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", chase: "chasing",
   hurry: "blinking faster as time runs out", off: "dark" };
 const SYM = { "*": "×", "/": "÷", "-": "−", "+": "+", ">=": "≥", "<=": "≤", "!=": "≠", "=": "=", "<": "<", ">": ">" };
@@ -137,9 +179,13 @@ export function valWords(e) {
     case "women_mult": return "the Bond Women multiplier";                // PAD-889
     case "timer_left": return `ms left on ${e.timer || "?"}`;
     case "menu_pick": return `the item picked from ${e.menu || "?"}`;
-    case "video_result": return `${(e.what || "phases_won").replace(/_/g, " ")}${e.what === "phase_won" ? " " + (e.phase || 1) : ""} of the video mode ${e.video || "?"}`;   // PAD-1668
+    case "video_result": if (!e.video) return ({ won: "whether its video mode was won", score: "its video mode's score", paid: "what its video mode paid" })[e.what || "won"] || `its video mode's ${e.what}`;
+      return `${(e.what || "phases_won").replace(/_/g, " ")}${e.what === "phase_won" ? " " + (e.phase || 1) : ""} of the video mode ${e.video || "?"}`;   // PAD-1668
     case "combo_chain": return "combos in a row";                         // PAD-708
     case "combo_steps": return `shots made of ${e.combo || "?"}`;
+    case "all_played": return "the modes the player has played";             // PAD-2041: JJP's
+    case "weapon_mult": return "the weapon multiplier";
+    case "setting": return `the setting ${e.key || "?"}`;
     case "op": return `(${valWords(e.a)} ${SYM[e.op] || e.op} ${valWords(e.b)})`;
     default: return condWords(e);
   }
@@ -158,10 +204,14 @@ export function condWords(e) {
     case "can_start": return "the mode could start now";
     case "lit": return "the mode is lit";
     case "shields_away": return "the shield targets face away";
+    case "played": return `the player has played ${e.mode || "?"}`;           // PAD-2041: JJP's
+    case "lamp_fitted": return `${e.lamp || "?"} is on this machine`;
+    case "video_playing": return "its video mode is playing";
     default: return typeof e === "object" && e.k ? valWords(e) : "?";
   }
 }
 
+const blinkWords = (n) => (+n ? (+n >= 8 ? "flashing fast" : `flashing ${n === 1 || n === "1" ? "once" : n === 2 || n === "2" ? "twice" : n + " times"} a second`) : "solid");
 const lightName = (b) => b.insert || (b.shot === "*" ? "every shot" : b.shot) || "?";
 
 // One block (not an If) in words, for the views that list blocks instead of drawing them
@@ -172,7 +222,9 @@ export function stmtWords(b, ch = {}) {
     case "start_mode": return "Start the mode";
     case "end_mode": return b.won ? "End the mode, the battle won" : "End the mode";   // PAD-706
     case "place_pass": return "Let the game's mode run";   // PAD-2005
-    case "light_mode": return `Light the mode at ${b.shot || "?"} (${colorWord(b.color)}, ${PATTERN_WORDS[b.pattern] || b.pattern || ""})`;
+    case "light_mode": return b.lamp !== undefined   // PAD-2041: JJP's lights a lamp of its own choosing
+      ? `Light the mode at ${b.shot || "?"} with ${b.lamp || "?"} (${colorWord(b.color)}, ${blinkWords(b.blink)})`
+      : `Light the mode at ${b.shot || "?"} (${colorWord(b.color)}, ${PATTERN_WORDS[b.pattern] || b.pattern || ""})`;
     case "unlight_mode": return `Put out the light of ${((ch.modes || []).find((m) => m.slug === b.mode) || {}).name || b.mode || "this mode"}`;
     case "add_time": return `Add ${valWords(b.seconds)} seconds`;
     case "set_time": return b.at_least ? `Keep at least ${valWords(b.seconds)} seconds on the clock`   // PAD-658
@@ -212,7 +264,7 @@ export function stmtWords(b, ch = {}) {
     case "light_shot": return b.pattern === "off" ? `Hold ${lightName(b)} dark`
       : `Light ${lightName(b)} ${colorWord(b.color)}, ${PATTERN_WORDS[b.pattern] || b.pattern || ""}`;
     case "gi": return b.gi === "game" ? "Turn the GI back to the game's" : "Turn the GI dark until the mode ends";   // PAD-767
-    case "lights_off": return `Hand back the lights of ${lightName(b)}`;
+    case "lights_off": return b.insert || b.shot ? `Hand back the lights of ${lightName(b)}` : "Hand back every lamp it lit";
     case "show": {
       if (b.show === "own") return `Run its own light show (${(b.steps || []).length} steps)`;
       if (b.show === "mine") return `Run the mode's light show ${quote(b.name || "?")}`;     // PAD-646
@@ -232,6 +284,20 @@ export function stmtWords(b, ch = {}) {
     case "roster_progress": return `Show ${valWords(b.done)} of ${valWords(b.of)} on its selection screen tile`;
     case "hud_award": return withValue(`Award ${quote(b.text)}`, b.value);
     case "if": return `If ${condWords(b.cond)}`;
+    // PAD-2041: the JJP family's own blocks
+    case "jjp_sound": return `Play the game's sound ${b.sound || "?"}`;
+    case "jjp_lamp": return `Light ${b.lamp || "?"} ${colorWord(b.color)}, ${blinkWords(b.blink)}`;
+    case "jjp_lamp_off": return `Give ${b.lamp || "?"} back to the game`;
+    case "jjp_lamp_fade": return `Fade ${b.lamp || "?"} to ${colorWord(b.color)} over ${b.ms ?? "?"} ms`;
+    case "jjp_title": return withValue(`Title the panel ${quote(b.text)}`, b.value);
+    case "jjp_coil": return `Fire ${b.coil || "?"}${+b.ms ? ` for ${b.ms} ms` : ""}`;
+    case "light_show": return `Run a ${b.fx || "chase"} show along ${b.lamps || "a lamp row"} (show ${b.strip ?? 0})`;
+    case "light_show_off": return `Stop light show ${b.strip ?? 0}`;
+    case "hold_ball": return b.to === "off" ? "Let the held balls go" : "Hold every ball";
+    case "score_weapon": return `Score ${valWords(b.points)} points times the weapon`;
+    case "panel": return b.show === "on" ? "Show its panel" : "Hide its panel";
+    case "game_sounds": return b.which === "all" ? "Give the game its sounds back" : "Quiet the game's own sounds";
+    case "music_duck": return `Keep ${b.keep ?? "?"}% of the music under callouts`;
     default: return `(${b.op})`;
   }
 }
@@ -268,6 +334,8 @@ export function storyOf(prog) {
     else if (h.kind === "ball_end") out.drain.push(si);
     else if (h.kind === "challenge" || h.kind === "battle") out.waiting.push(si);   // PAD-615, PAD-706: the pick comes before the mode starts
     else if (h.kind === "menu_pick") out.any.push(si);   // PAD-1404: a menu's pick, running or not
+    else if (h.kind === "played") out.any.push(si);      // PAD-2041: JJP's: the game's own modes, running or not
+    else if (h.kind === "game_mode") out.waiting.push(si);   // PAD-2041: PB's: the game's mode starts it in its place
     else if (h.kind === "video_done") out.running.push(si);   // PAD-1668: a video mode it played is over
     else out.running.push(si);                       // every, seconds left, a timer: they work while it runs
   });
@@ -297,7 +365,9 @@ export function storyArrows(prog, ch = {}) {
     find(sc.do, "start_mode").forEach((conds) => ins.push({ si, words: conds.length ? `${h}, if ${conds.join(" and ")}` : h }));
     find(sc.do, "end_mode").forEach((conds) => outs.push({ si, words: conds.length ? `${h}, if ${conds.join(" and ")}` : h }));
   });
+  (prog.start_words || []).forEach((w) => ins.unshift({ si: -1, words: w }));   // PAD-2041: a JJP-family form's start
   if (prog.seconds) outs.unshift({ si: -1, words: `The clock runs out (${prog.seconds} seconds)` });
+  (prog.end_words || []).forEach((w) => outs.push({ si: -1, words: w }));       // PAD-2041: its form's own end
   if (prog.ends_on_drain !== false) outs.push({ si: -1, words: "The ball drains" });
   return { ins, outs };
 }
@@ -341,7 +411,11 @@ const LANE_OF = { start_mode: "clock", end_mode: "clock", place_pass: "clock", a
   timer_stop: "clock", multiball: "clock", ball_save: "clock", drain_to_one: "clock", game_wizard: "clock", light_mode: "lights", unlight_mode: "lights",
   light_shot: "lights", lights_off: "lights", gi: "lights", show: "shows", game_show: "shows", callout: "sound", sound: "sound",
   words: "screen", clip: "screen", hud_text: "screen", hud_counter: "screen", hud_gauge: "screen", fade: "screen", hud_award: "screen", hud_progress: "screen", roster_progress: "screen", menu_open: "screen", menu_close: "screen", video_play: "screen",
-  score: "score", set: "score", change: "score", set_hits: "score", online_add: "score" };
+  score: "score", set: "score", change: "score", set_hits: "score", online_add: "score",
+  // PAD-2041: the JJP family's own
+  jjp_lamp: "lights", jjp_lamp_off: "lights", jjp_lamp_fade: "lights", light_show: "shows", light_show_off: "shows",
+  jjp_sound: "sound", music: "sound", game_sounds: "sound", music_duck: "sound", jjp_title: "screen", panel: "screen",
+  score_weapon: "score" };
 export const laneOf = (op) => LANE_OF[op] || "other";
 const TRACK_PX = 640;           // about how wide the Timeline's track is drawn, to keep its clips apart
 

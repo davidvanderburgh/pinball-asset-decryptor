@@ -7,7 +7,7 @@
 import { html, useEffect, useRef, useState, Button, Check, Note, Seg, Modal, Icon, tip, cx, call } from "../core/ui.js";
 
 const T = {
-  dialog: "The rules sheet for the cabinet: one row per mode on the card (its name as the game shows it, how it starts, its stages, whether it cashes out), the rules every mode shares, and the game and version from the project. Made from the mode files each time, so it is always current.",
+  dialog: "The rules sheet for the cabinet: one row per mode on the card (its name as the game shows it, how it starts, its stages, whether it cashes out), the rules every mode shares, and the game's name and version. Made from the mode files each time, so it is always current.",
   edit: "Write this mode's words yourself, field by field. Until you do, the sheet says what the app works out from the mode itself.",
   on: "Put this mode on the sheet. Untick to leave it off (a mode that is not on the card, say).",
   up: "Move this mode up the sheet",

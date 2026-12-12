@@ -17,6 +17,7 @@ import threading
 import time
 
 from ..plugins.pb import custom_modes as PM
+from . import modes_maker_views as MV
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -130,6 +131,7 @@ class PbModesMixin:
         folder = PM.title_dir(self._pb_label)
         prog = PM.read_blocks(self._pb_label, self._pb_file)
         choices = PM.blocks_names(port, folder)
+        choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
         return {"program": prog, "choices": choices, "cpp": "",
@@ -252,6 +254,24 @@ class PbModesMixin:
         self._pb_file = PM.new_mode(self._pb_need(), (name or "New Mode").strip() or "New Mode", how or "form")
         self.pb_refresh()
         return self._pb_file
+
+    def _pb_sheet_source(self):
+        """PAD-2041: the Rules sheet of this title's modes (webui/modes_sheet.py); None with no title open."""
+        from .modes_sheet import _MakerSheet
+        if not self._pb_label:
+            return None
+        title = next((t for t in PM.titles() if t["label"] == self._pb_label), None) or {}
+        return _MakerSheet(PM, self._pb_label, title.get("name") or "")
+
+    @rpc
+    def pb_blocks_script(self, program):
+        """PAD-2041: the Script page's text for this blocks mode. ``{"text"}``."""
+        return MV.script_text(PM._bm(), program)
+
+    @rpc
+    def pb_blocks_read_script(self, text):
+        """PAD-2041: the program typed script text is: ``{"program"}``, or ``{"error", "line"}``."""
+        return MV.read_script(PM._bm(), text)
 
     @rpc
     def pb_blocks_save(self, fn, program):

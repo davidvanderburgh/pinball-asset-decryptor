@@ -43,6 +43,7 @@ from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..plugins.jjp import screen_layout as SL
+from . import modes_maker_views as MV
 from .tabs.base import rpc
 
 #: app settings key: {"iso": {label: path}, "out": {label: path},
@@ -183,6 +184,7 @@ class JjpModesMixin:
         folder = CM.title_dir(self._jjp_label)
         prog = CM.read_blocks(self._jjp_label, self._jjp_file)
         choices = CM.blocks_names(port, folder)
+        choices["playfield_rpc"] = "modes.jjp_blocks_playfield"   # PAD-2041
         try:
             with open(CM.code_path(self._jjp_label, self._jjp_file), encoding="utf-8") as f:
                 cpp = f.read()
@@ -402,6 +404,29 @@ class JjpModesMixin:
         self._jjp_publish(check=self._jjp_check_state(), code=self._jjp_code_state())
         self.jjp_build_code()
         return {"ok": True}
+
+    def _jjp_sheet_source(self):
+        """PAD-2041: the Rules sheet of this title's modes (webui/modes_sheet.py); None with no title open."""
+        from .modes_sheet import _MakerSheet
+        if not self._jjp_label:
+            return None
+        title = next((t for t in CM.titles() if t["label"] == self._jjp_label), None) or {}
+        return _MakerSheet(CM, self._jjp_label, title.get("name") or "")
+
+    @rpc
+    def jjp_blocks_script(self, program):
+        """PAD-2041: the Script page's text for this blocks mode. ``{"text"}``."""
+        return MV.script_text(CM.BM, program)
+
+    @rpc
+    def jjp_blocks_read_script(self, text):
+        """PAD-2041: the program typed script text is: ``{"program"}``, or ``{"error", "line"}``."""
+        return MV.read_script(CM.BM, text)
+
+    @rpc
+    def jjp_blocks_playfield(self):
+        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it."""
+        return MV.plain_playfield("Jersey Jack ports have no lamp or switch places, so pick its shots from the list.")
 
     @rpc
     def jjp_blocks_save(self, fn, program):

@@ -628,6 +628,8 @@ def blocks_check(mode_dir, port, m, problems):
     p = blocks_path(mode_dir, m.get("file") or "")
     if not m.get("file") or not os.path.isfile(p):
         return
+    if (port or {}).get("engine") == "freewpc":     # PAD-2041: a Pinball Brothers game: mkpbmodes checks its blocks
+        return
     B = spk()
     try:
         prog = B.jb().load(p)

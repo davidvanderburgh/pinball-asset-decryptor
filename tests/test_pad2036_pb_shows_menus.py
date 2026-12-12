@@ -129,7 +129,7 @@ def test_the_editor_gets_light_shows_game_shows_and_the_playfield():
     assert pf["plain"] and pf["w"] == 300 and pf["h"] == 600 and len(pf["inserts"]) == len(port["lamp_xy"])
     assert not pf["art"] and all(not i["mono"] for i in pf["inserts"])
     js = _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js")
-    assert '"modes.pb_blocks_playfield"' in js and "LightShowsView" in js
+    assert 'playfield_rpc: R("blocks_playfield")' in js and "LightShowsView" in js
     assert "The game's light shows" in _read("pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js")
 
 

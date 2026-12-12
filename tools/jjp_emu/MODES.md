@@ -149,7 +149,7 @@ lamp_blink = 4
 | `allow_game_modes` | none | with `hold`: the game's mode globals or classes (e.g. `mtv_mode`, `OompaHurryUp`) that may still start |
 | `multiball` | none | `<balls> [ball save s]` (PAD-1353): 2-6 balls in play, ball save 0-120 s (10 when absent). When the mode starts the game serves balls until that many are in play, and serves back any that drain inside the ball save. One ball (or none) for 2 s, once the ball save and 3 s more have passed, ends the mode (`one ball left`), unless `multiball_until = last_ball`. With `seconds = 0` the mode has no clock: only that, or the ball's end, ends it |
 | `multiball_until` | `one_ball` | with `multiball` (PAD-2010): `last_ball` lets the mode play on with one ball. It ends when that ball drains (the ball's end), when its code calls `jm_end()`, or when its clock runs out if it has one. A later `jm_multiball` still serves balls back up to its count. A multiball that never got a second ball is logged as a fault but plays on. `one_ball`: one ball left ends it, as `multiball` says |
-| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball` |
+| `multiball_on` | the start | with `multiball`: switch(es) whose first hit while the mode runs serves the balls, instead of the start. The mode's `seconds` is the time to hit it; once the balls come the clock stops and one ball left ends it. `code` (PAD-1971): none come until the mode's code calls `jm_multiball`. While the mode's multiball runs, a ball left in the shooter lane for 3 s is launched by the runtime (PAD-2070: after a lock the game serves the next ball to the lane and waits for a plunge), and every trough and autoplunger kick the game asks for is logged (`"<mode>" multiball: ...`) |
 | `hud` | no | `yes` (PAD-1987): the game's own score bar (crest, player, score, balls, credits) stays on show over the mode's picture, video and stage. The panel and text drawn over everything stay over it. Its code can change it with `jm_hud` |
 | `hold_ball` | no | `yes` (PAD-1971, needs code): from the start no ball moves: the ball where it is stays (the scoop, the trough, the shooter lane: every eject the game asks for is kept), the launch button does nothing and the ball search waits. The code lets go with `jm_hold_ball(0)` and the kept ejects are made then. Let go at the ball's end, the mode's end or pause, or after 60 s anyway. A ball rolling on the playfield is not stopped: pair it with `start_at` |
 | `add_ball` | none | `<switches> [times]`: each hit while the mode runs asks the game for one more ball, up to `times` (1-6, 1 when absent) a run, with the multiball's ball save (2 s, the game's own, when shorter). Works in a mode without a `multiball` line too |
@@ -699,7 +699,11 @@ Ring on Godfather 02.03 does.
   handled: with reserve balls play on (`game_flow_game_is_reserve_balls`, on by default on Godfather
   02.03) it goes on while a player has balls left (`game_flow_get_balls_left_player_num`'s array),
   else by the ball number against balls per game, which the runtime raises to the last ball. The
-  flippers come back at the next ball's start. A
+  flippers come back at the next ball's start. The challenge ball is the only one the player gets,
+  so from its start the display says so (PAD-2070): with reserve balls play the player's balls left
+  go to none at the ball's start, and again if the game raises them (`... ball(s) left dropped at its
+  start`), so the status bar shows the last ball; with the ball number the runtime raises it to the
+  last ball at the start. The ball save still serves drained balls back. A
   mode earned inside a normal game, or one started as another game type, ends as it always has. The
   game's scores and audits count the challenge game as before.
 * **None of the game's own tables.** A challenge game goes on no table of the game's: not its high

@@ -282,6 +282,18 @@ static struct {
     int nkept; struct { void *o; int n; } kept[VMJ_HOLDERS];
 } hb = { .act_si = -1 };
 static int hb_keep(void *self, int n);
+static const char *hb_name(void *o);
+/* PAD-2070: a mode's multiball, watched (see "a mode's multiball, watched" below): m set while the mode that served it
+ * runs; the watch thread keeps lane_at (when a ball came to the shooter lane, 0 while it is empty) */
+static struct {
+    pm_t *volatile m;
+    char name[96];
+    void *plunger; char plunger_name[64];
+    const volatile uint8_t *lane; char lane_name[64];
+    volatile long lane_at;
+    int ncoils; struct { void *o; char name[64]; } coils[4];   /* the trough's and the auto plunger's coils */
+    long launched_at; int tries, fault, launches;
+} mbw;
 /* PAD-1996: a kick kept and the hold letting go on another thread: under hb_mu, so a
  * kick is either kept before the release makes the kept kicks, or goes to the game */
 static pthread_mutex_t hb_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -370,6 +382,10 @@ static long vm_kick_gate(void *self, int n)
     uintptr_t *vt = *(uintptr_t **)self;
     uintptr_t orig = 0;
     for (int k = 0; k < vm_nkvts; k++) if (vm_kvts[k].vt == vt) { orig = vm_kvts[k].orig; break; }
+    if (mbw.m)                                          /* PAD-2070: every kick the game asks for in a mode's multiball */
+        lg("\"%s\" multiball: the game asked %s to kick (%d)%s; %d ball(s) in play", mbw.name, hb_name(self), n,
+           hb.on ? ", kept while the ball is held" : vmp.on && vmp.holder == self ? ", kept for the video mode's play" : "",
+           balls_in_play ? balls_in_play() : -1);
     if (hb.on && hb_keep(self, n)) return 1;            /* PAD-1971: no ball moves */
     if (vmp.on && vmp.holder == self) {
         vmp.kicks_kept++;
@@ -1355,4 +1371,98 @@ static void hb_tick(void)
     if (m->paused) { hold_ball(m, 0, "a game mode has the floor"); return; }
     if (t - hb.since > HOLD_MAX_S * 1000L) { hold_ball(m, 0, "held its longest"); return; }
     if (t - hb.last_search >= 2000) { hb.last_search = t; if (vm_search_pause) vm_search_pause(); }
+}
+
+/* ---- a mode's multiball, watched (PAD-2070) ------------------------------------------------------------------------
+ * From a mode's multiball (or add a ball) till the mode stops running: every kick the game asks of a ball device is
+ * logged (vm_kick_gate), and a thread of our own reads the game's trough and auto launch coils and the shooter lane's
+ * switch every 2 ms and logs each fire and each ball in and out of the lane, with the time.  A ball that sits in the
+ * lane MBW_LANE_MS with no launch is launched by the auto plunger's own kick (the device's kick, as the game makes it).
+ * Godfather 02.03: a ball locked in the lockup trough while a mode's multiball ran started the game's own Turf War
+ * multiball, held off by the mode, and the game served the locked ball's replacement to the lane and waited for a
+ * plunge, as after a lock in its own play: a ball that sat there till the player plunged it (machine, 1.772.0). */
+#define MBW_LANE_MS 3000
+#define MBW_TRIES   4
+static void *mbw_thread(void *a)
+{
+    (void)a;
+    int was[4] = { 0 }, lane_was = 0;
+    long lane_in = 0;
+    for (;;) {
+        if (!mbw.m) { memset(was, 0, sizeof was); lane_was = 0; mbw.lane_at = 0; usleep(20000); continue; }
+        long t = now_ms();
+        for (int b = 0; b < mbw.ncoils; b++) {
+            int on = *(volatile int *)((char *)mbw.coils[b].o + COIL_OBJ_STATE) != 0;
+            if (on && !was[b])
+                lg("\"%s\" multiball: %s fired; %d ball(s) in play", mbw.name, mbw.coils[b].name, balls_in_play ? balls_in_play() : -1);
+            was[b] = on;
+        }
+        int lane = mbw.lane && mbw.lane[62];            /* the Switch's live state (swdump.py) */
+        if (lane && !lane_was) { lane_in = t; mbw.lane_at = t; lg("\"%s\" multiball: a ball in the shooter lane (%s)", mbw.name, mbw.lane_name); }
+        if (!lane && lane_was) { mbw.lane_at = 0; lg("\"%s\" multiball: the ball left the shooter lane after %.1f s", mbw.name, (t - lane_in) / 1000.0); }
+        lane_was = lane;
+        usleep(2000);
+    }
+    return NULL;
+}
+/* mu held */
+static void mbw_start(pm_t *m)
+{
+    if (mbw.m == m) return;
+    static int th;
+    if (!th) {
+        for (int i = 0; i < vm_nholders && !mbw.plunger; i++)
+            if (vm_holders[i].kicker && strstr(vm_holders[i].name, "autoplunger") && *vm_holders[i].sw) {
+                mbw.plunger = vm_holders[i].o;
+                snprintf(mbw.plunger_name, sizeof mbw.plunger_name, "%s", vm_holders[i].name);
+                snprintf(mbw.lane_name, sizeof mbw.lane_name, "%s", vm_holders[i].sw);
+                mbw.lane = sym(vm_holders[i].sw);
+            }
+        char cl[300] = ""; size_t o = 0;
+        for (int i = 0; i < vm_nholders && mbw.ncoils < 4; i++) {
+            if (!vm_holders[i].kicker || !vm_holders[i].coil_o || (!strstr(vm_holders[i].name, "trough") && !strstr(vm_holders[i].name, "autoplunger"))) continue;
+            int k;
+            for (k = 0; k < mbw.ncoils && mbw.coils[k].o != vm_holders[i].coil_o; k++) {}
+            if (k < mbw.ncoils) continue;
+            mbw.coils[k].o = vm_holders[i].coil_o;
+            snprintf(mbw.coils[k].name, sizeof mbw.coils[k].name, "%s", vm_holders[i].coil);
+            mbw.ncoils++;
+            o += (size_t)snprintf(cl + o, sizeof cl - o, "%s%s", o ? ", " : "", vm_holders[i].coil);
+        }
+        pthread_t t;
+        th = pthread_create(&t, NULL, mbw_thread, NULL) == 0 ? 1 : -1;
+        if (th > 0) pthread_detach(t);
+        lg("multiball watch: shooter lane %s, launched by %s; coils watched: %s%s",
+           mbw.lane ? mbw.lane_name : "NOT FOUND", mbw.plunger ? mbw.plunger_name : "NOTHING (no auto plunger found)",
+           mbw.ncoils ? cl : "NONE", th > 0 ? "" : "; FAIL - no watch thread");
+    }
+    snprintf(mbw.name, sizeof mbw.name, "%s", m->name);
+    mbw.tries = mbw.fault = mbw.launches = 0; mbw.launched_at = 0;
+    mbw.m = m;
+}
+static void mbw_stop(const char *why)
+{
+    if (!mbw.m) return;
+    mbw.m = NULL;
+    lg("\"%s\" multiball watch over (%s): %d ball(s) launched from the shooter lane by the mode", mbw.name, why, mbw.launches);
+}
+/* starts_tick (the game's proc thread, mu held) */
+static void mbw_tick(void)
+{
+    pm_t *m = mbw.m;
+    if (!m) return;
+    if (!in_game()) { mbw_stop("the ball is over"); return; }
+    if (!running(m)) { mbw_stop("the mode is over"); return; }
+    long at = mbw.lane_at, t = now_ms();
+    if (!at) { mbw.tries = 0; mbw.fault = 0; return; }
+    if (hb.on || vmp.on || !mbw.plunger) return;      /* a held ball, a video mode's play: the lane is theirs */
+    if (t - at < MBW_LANE_MS || t - mbw.launched_at < MBW_LANE_MS) return;
+    if (mbw.tries >= MBW_TRIES) {
+        if (!mbw.fault) { mbw.fault = 1; lg("\"%s\" multiball: FAULT - the ball is still in the shooter lane after %d launches", mbw.name, MBW_TRIES); }
+        return;
+    }
+    mbw.tries++; mbw.launches++; mbw.launched_at = t;
+    lg("\"%s\" multiball: a ball has sat in the shooter lane %.1f s and the game has not launched it: %s kicks it out (try %d); "
+       "%d ball(s) in play", mbw.name, (t - at) / 1000.0, mbw.plunger_name, mbw.tries, balls_in_play ? balls_in_play() : -1);
+    vm_kick_now(mbw.plunger, 1);
 }

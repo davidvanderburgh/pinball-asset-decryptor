@@ -1,10 +1,10 @@
 #!/bin/bash
-bash "$(cd "$(dirname "$0")/../.." && pwd)/jjplock.sh" take PAD-2071 "holding rig 0 for the slot proof" || exit 75
+PAD_SLOT=1 bash "$(cd "$(dirname "$0")/../.." && pwd)/jjplock.sh" take --slot 1 PAD-2071 "slot proof: title 1" || exit 75
 # PAD-2071 proof: two JJP titles on two rig slots at once, hidden and muted.
 #   sudo bash two_titles.sh            (in the WSL distro the rig runs in)
 # T1 / T2 name the ISOs in /mnt/d/Pinball/images/JJP (default Guns N' Roses on
 # rig 1, Wonka on rig 2). Each title needs its own key attached: a Sentinel key
-# opens one title. Rig 0 is held for the run so no other ticket starts on it.
+# opens one title. Rig 0 is left alone: another run may use it meanwhile.
 # Output (screenshots, logs) goes to $OUT (default /mnt/c/tmp/PAD-2071/proof).
 # RBUS=<busid> borrows the other PC's key over USB/IP for the run and gives it
 # back after; only when David says that key is free.
@@ -12,7 +12,6 @@ set -u
 EMU=$(cd "$(dirname "$0")/../.." && pwd); D=${OUT:-/mnt/c/tmp/PAD-2071/proof}; mkdir -p "$D"
 export HOME=/home/david PAD_LABEL=PAD-2071 PAD_HIDDEN=1 PAD_AUDIO=0
 L() { bash "$EMU/jjplock.sh" "$@"; }
-L take --slot 1 PAD-2071 "slot proof: title 1" || exit 75
 L take --slot 2 PAD-2071 "slot proof: title 2" || exit 75
 T1=${T1:-GunsNRoses-v03.03}; T2=${T2:-Wonka-v03.03}
 USBIP="/mnt/c/Program Files/usbipd-win/WSL/usbip"
@@ -76,6 +75,6 @@ if [ "$REMOTE" = 1 ]; then
     port=$("$USBIP" port 2>/dev/null | awk '/^Port/{p=$2} /100\.72\.6\.77/{sub(":","",p); print p+0; exit}')
     [ -n "$port" ] && "$USBIP" detach -p "$port" >> "$D/proof.log" 2>&1 && log "gave the other PC's key back (port $port)"
 fi
-PAD_SLOT=1 L release PAD-2071; PAD_SLOT=2 L release PAD-2071; L release PAD-2071
+PAD_SLOT=1 L release PAD-2071; PAD_SLOT=2 L release PAD-2071
 L list | tee -a "$D/proof.log"
 log "done"

@@ -111,6 +111,9 @@ def main():
         ch = (_find(webui_shot.state(url), "choices") or {}).get("choices") or {}
         shots = [s for s in (ch.get("shots") or []) if s]
         api("modes.%s_blocks_save" % ns, fn, program(shots[2:4] or shots, ch.get("lamps") or []))
+        if ns != "jjp" and shots:                       # a new JJP mode starts on a switch; give the others one
+            api("modes.%s_set" % ns, "start", shots[0])
+            api("modes.%s_set" % ns, "start_count", "2")
         time.sleep(3)
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")

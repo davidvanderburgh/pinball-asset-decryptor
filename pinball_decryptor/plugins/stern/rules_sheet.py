@@ -38,6 +38,7 @@ STARTS = 3                               # the starts a row counts: 1st / 2nd / 
 SHOT_GAP_MS = 1500                       # the desk player makes a shot this often
 START_TRIES = 1200                       # hits of a start shot before the player gives up on it
 PLAY_MS = 15 * 60 * 1000                 # the longest the player plays one mode
+MAKER_STAGES = 8                         # PAD-2041: the most stages a maker's mode shows on the sheet
 STALL_SHOTS = 40                         # shots with no progress before the player lets time pass
 STAGE_SHOTS = 60                         # shots in one stage before the player calls it endless (jackpots)
 WINDOW_MIN_MS = 5000                     # a timer a shot starts, this long or more, is a window for the next
@@ -854,18 +855,29 @@ def maker_rules(data):
     if kind == "blocks" and isinstance(data.get("program"), dict):
         prog = with_form(data["program"], form)
         prog["name"] = name
-        # its lamps are lit by the game's own blocks, which the desk does not read: every shot it plays is lit
-        lit = [{"op": "light_shot", "shot": x, "pattern": "solid"} for x in _running_shots(prog)]
-        sim = BS.Sim(dict(prog, scripts=[{"hat": {"kind": "mode_start"}, "do": lit}] + list(prog.get("scripts") or [])))
-        sim.start()
-        run = play(prog, sim) if sim.running else {"stages": [], "cash": "", "balls": 1}
-        ending = end_titles(prog)
-        scripts = prog.get("scripts") or []
-        for st in run["stages"]:
-            st["ending"] = ending
-            st["combo_hats"] = [scripts[i].get("hat") for i in st.get("combos") or [] if i < len(scripts)]
-        out.update(stages=[stage_line(st, name, seconds) for st in run["stages"]], cash=_cash_word(run["cash"]),
-                   balls=run["balls"])
+        own = blocks_rules(prog)                    # read as Spike 2 reads one: what its blocks start, then play it
+        lines, cash, balls = own["stages"], own["cash"], own["balls"]
+        if not lines:                               # only its form starts it: play it from there, every shot it
+            # plays lit (it lights them with the game's own lamp blocks, which the desk does not read)
+            lit = [{"op": "light_shot", "shot": x, "pattern": "solid"} for x in _running_shots(prog)]
+            sim = BS.Sim(dict(prog, scripts=[{"hat": {"kind": "mode_start"}, "do": lit}] +
+                              list(prog.get("scripts") or [])))
+            sim.start()
+            run = play(prog, sim) if sim.running else {"stages": [], "cash": "", "balls": 1}
+            ending = end_titles(prog)
+            scripts = prog.get("scripts") or []
+            for st in run["stages"]:
+                st["ending"] = ending
+                st["combo_hats"] = [scripts[i].get("hat") for i in st.get("combos") or [] if i < len(scripts)]
+            lines, cash, balls = [stage_line(st, name, seconds) for st in run["stages"]], _cash_word(run["cash"]), \
+                run["balls"]
+        kept = []
+        for line in lines:                          # a stage that only repeats the one before says nothing new
+            if line and (not kept or kept[-1] != line):
+                kept.append(line)
+        if not start:                               # no difficulty levels on these games: one count, not "1 / 1 / 1"
+            start = re.sub(r"\b(\d+)(?: / \1\b)+", r"\1", own["start"] or "")
+        out.update(start=start, stages=kept[:MAKER_STAGES], cash=cash, balls=balls)
         return out
     if kind == "video":
         line = "Plays the video mode %s" % (form.get("video_mode") or "")

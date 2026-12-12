@@ -229,3 +229,27 @@ def test_the_sheet_dialog_opens_on_a_maker(monkeypatch):
     tab.sheet_open("nobody")                             # not a maker: nothing opens
     tab.sheet_close()
     assert tab.store["sheet"] is None
+
+
+def test_the_desk_does_not_loop_on_another_makers_value():
+    from pinball_decryptor.plugins.stern import blocks_sim as BS
+    sim = BS.Sim({"scripts": []})
+    assert sim.val({"k": "weapon_mult"}) == 0 and sim.cond({"k": "played", "mode": "Spin"}) is False
+
+
+def test_a_maker_mode_its_blocks_start_reads_its_start_from_them():
+    bm = SM.mk().spk().jb()
+    prog = bm.normalize({"format": 1, "scripts": [
+        {"hat": {"kind": "shot", "shot": "spinner", "when": "not_running"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "shot", "shot": "leftOrbit", "when": "running"}, "do": [
+            {"op": "score", "points": {"k": "num", "v": 1000}},
+            {"op": "change", "var": "n", "by": {"k": "num", "v": 1}},
+            {"op": "if", "cond": {"k": "played", "mode": "Spin"}, "then": [{"op": "end_mode"}], "else": []}]}],
+        "vars": [{"name": "n", "reset": "mode"}]})
+    row = RS.maker_rules({"kind": "blocks", "form": {"name": "Two"}, "program": prog})
+    assert row["start"] == "spinner 1"                   # one count: these games have no difficulty levels
+    assert len(row["stages"]) <= RS.MAKER_STAGES and len(set(row["stages"])) == len(row["stages"])
+    # the form's own start still wins
+    row = RS.maker_rules({"kind": "blocks", "form": {"name": "Two", "start": "leftInlane", "start_count": "2"},
+                          "program": prog})
+    assert row["start"] == "leftInlane 2, in one ball"

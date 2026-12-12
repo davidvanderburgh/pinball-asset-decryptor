@@ -379,7 +379,7 @@ class Sim:
                 if not b.get("mode"):
                     self.lit = None
 
-    def val(self, e):
+    def val(self, e, _asked=False):
         if not isinstance(e, dict):
             return _num(e, 0)
         k = e.get("k")
@@ -432,6 +432,8 @@ class Sim:
             if op == "/":
                 return 0 if b == 0 else int(a / b)
             return 0
+        if _asked:                              # PAD-2041: a kind neither knows (another maker's) is 0, not a loop
+            return 0
         return 1 if self.cond(e) else 0
 
     def cond(self, e):
@@ -458,7 +460,7 @@ class Sim:
             return self.lit is not None
         if k == "shields_away":
             return bool(getattr(self, "shields_away", False))
-        return bool(self.val(e))
+        return bool(self.val(e, _asked=True))
 
 
 def _num(v, default):

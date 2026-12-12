@@ -1127,6 +1127,30 @@ and the shot names (`jjpstock.py live`), both of which the runtime learns by its
 the machine. The CHAKA GnR LE image is a custom Guns N' Roses build and takes GnR's
 files.
 
+## In the place of one of the game's own modes (PAD-2042)
+
+A Blocks script can start with **When the game starts one of its modes** and
+pick one of the game's modes (Wonka's `cl_mode`, Guns N' Roses' `AFDMode`). When
+the game goes to start that mode, the runtime holds the start and runs the
+script first. The script decides:
+
+- It starts our mode and does nothing more: ours runs, the game's does not.
+- It ends with **Let the game's mode run**: the game's mode starts at once if
+  ours did not start, else when ours ends. If the ball ends first, the game's
+  mode does not start.
+- It does neither: the game's mode does not start at all.
+
+In C++ this is API 15: `.place_of = " cl_mode "` (the game's modes, by global or
+class name, space-separated) and `.place = place`, a call that gets the game's
+mode's name and class. `jm_place_pass()` is Let the game's mode run.
+`mkjjpmodes.py` counts a mode with `.place` as one that starts itself. The
+runtime reads `place_of`/`place` only from a library built for API 15.
+
+Proof: `proof/pad2042/run.sh` (`TITLE=wonka` or `TITLE=gnr`, that title's key
+attached), four starts on one ball: let run now, ours then the game's, ours
+only, ours with a drain before it ends. `JJP_MODS_TEST_GAMEMODE` takes a class
+name too, for titles whose modes are not globals (Guns N' Roses).
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

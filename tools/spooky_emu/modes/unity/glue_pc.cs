@@ -188,6 +188,30 @@ public static class Glue {
     }
 #endif
 
+#if TCM
+    // ---- PAD-2042: in the place of the game's modes.  Texas Chainsaw's game modes (the doors, the chases,
+    // the hook lock ...) are made when they start and join through pinballController.add_mode.
+    static Detour placeDetour;
+    public static string Place(PadRuntime r) {
+        if (placeDetour == null)
+            placeDetour = new Detour(typeof(pinballController).GetMethod("add_mode", new[] { typeof(Mode), typeof(bool) }),
+                                     typeof(Glue).GetMethod("PlaceAdd", BindingFlags.Static | BindingFlags.NonPublic));
+        return placeDetour.Name + " is looked at first";
+    }
+    static void PlaceAdd(pinballController self, Mode m, bool menuMode) {
+        try {
+            var b = Loader.Runtime;
+            if (b != null && m != null && m != hook && !menuMode && self._modes != null && !self._modes.Contains(m)
+                && b.PlaceHold(new[] { m.Name, m.GetType().Name }, () => placeDetour.Call(() => self.add_mode(m, menuMode))))
+                return;
+        } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); }
+        placeDetour.Call(() => self.add_mode(m, menuMode));
+    }
+#else
+    // Halloween and Ultraman start their modes in each mode's own code (a flag of its own): no one call to hold
+    public static string Place(PadRuntime r) { throw new Exception("this game starts its modes in their own code"); }
+#endif
+
     public static int ModeCount() { return G._modes.Count; }
 
     public static void Poll(PadRuntime r) {
@@ -609,12 +633,31 @@ public static class Glue {
     }
 
     public static List<string> GameModes() {
-        return G._modes.Where(m => m != null && m != hook).Select(m => m.Name ?? m.GetType().Name).ToList();
+        var l = G._modes.Where(m => m != null && m != hook).Select(m => m.Name ?? m.GetType().Name).ToList();
+        l.AddRange(MadeWhenStarted().Where(n => !l.Contains(n)));
+        return l;
     }
 
     public static List<string> ModeClasses() {
-        return G._modes.Where(m => m != null && m != hook).Select(m => m.GetType().Name).Distinct().OrderBy(x => x).ToList();
+        return G._modes.Where(m => m != null && m != hook).Select(m => m.GetType().Name)
+                       .Concat(MadeWhenStarted()).Distinct().OrderBy(x => x).ToList();
     }
+
+#if TCM
+    // PAD-2042: Texas Chainsaw makes its game modes (the door modes, the store, mystery, the gas station,
+    // the bonus ball ...) when they start, so they are not in _modes yet: the game's own Mode classes,
+    // menus aside, that are not there
+    public static List<string> MadeWhenStarted() {
+        var have = new HashSet<Type>(G._modes.Where(m => m != null).Select(m => m.GetType()));
+        return typeof(Mode).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(Mode)) && !t.IsAbstract && !have.Contains(t)
+                        && !t.Name.StartsWith("menu", StringComparison.OrdinalIgnoreCase)
+                        && t.GetConstructor(new[] { typeof(pinballController) }) != null)
+            .Select(t => t.Name).OrderBy(x => x).ToList();
+    }
+#else
+    public static List<string> MadeWhenStarted() { return new List<string>(); }
+#endif
 
     public static List<string> ScoreTags() { return new List<string>(); }
     public static List<string> ModeTags() { return new List<string>(); }

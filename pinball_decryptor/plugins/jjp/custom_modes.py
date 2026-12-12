@@ -544,6 +544,9 @@ def blocks_names(port, folder):
     return {"kit": "jjp", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse"),
             "played": names_for(port, "played"),
+            # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
+            "places": ([] if (port or {}).get("engine") == "proc"     # P-ROC: no Mode class start to hold off
+                       else [{"id": i, "name": n} for i, n in enumerate(names_for(port, "played"))]),
             # PAD-2040: its own files (Play a sound / clip / music blocks) and the lamp rows a light show runs on
             "own_sounds": media_files(folder, "sound_file"),
             "own_clips": media_files(folder, "video_file") + media_files(folder, "picture_file"),

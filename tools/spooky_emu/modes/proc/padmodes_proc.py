@@ -589,7 +589,7 @@ def _runtime_class(base):
                 except Exception:
                     log("video mode button %s: no such switch on this game" % n)
             log("switch handlers on %s" % (" ".join(seen) or "-"))
-            if any(m.get("in_place_of") for m in modes):
+            if any(m.get("in_place_of") for m in modes) or self.blocks.claims():
                 self.pad_hook_queue()
 
         def pad_hook_queue(self):
@@ -605,6 +605,8 @@ def _runtime_class(base):
             def add(mode, *a, **k):
                 try:
                     if mode is not rt and rt.pad_in_place(mode):
+                        return None
+                    if mode is not rt and rt.blocks.place(mode, orig):     # PAD-2042: a Blocks mode's place
                         return None
                 except Exception:
                     log("in_place_of failed: %s" % traceback.format_exc())

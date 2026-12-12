@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 14       /* 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 15       /* 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -72,6 +72,13 @@ struct jm_mode {
                                              "end": the ball is over (before it ends the mode); whether it runs or not */
     void (*button)(const char *which);    /* while it holds the buttons (jm_buttons): "left", "right" (a flipper
                                              button pressed) or "action" (the Action button: the game never sees it) */
+    /* API 15 (PAD-2042): in the place of the game's own modes.  place_of names them, " name name " (each a global
+     * or a class, as game_mode() gets them).  When the game is about to start one of them in a game, its start is
+     * held off and place() runs (whether this mode runs or not): jm_start() there starts this mode in its place
+     * at once, and jm_place_pass() lets the game's mode run after all (now, or when this mode ends if place()
+     * started it, unless the ball ended first). */
+    const char *place_of;
+    void (*place)(const char *name, const char *cls);
 };
 
 /* -- points and time -------------------------------------------------------- */
@@ -88,6 +95,7 @@ long long jm_setting(const char *key); /* one of its rows under CUSTOM CODE (API
 void jm_end(void);                      /* end it now ("its code") */
 void jm_start(void);                    /* from idle(): start it at the next free moment, as a start rule does */
 int jm_running(void);
+void jm_place_pass(void);               /* from place() (API 15): the game's mode runs after all */
 void jm_title(const char *text);        /* the panel's title this run (empty: the form's title) */
 /* -- the game's things, by its own names ------------------------------------- */
 int jm_sound(const char *name);         /* a game sound (se_...); 0 = no such sound */

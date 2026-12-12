@@ -52,14 +52,18 @@ import re
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
         # PAD-2040: Spike 2's, on the JJP runtime's API 14 (always, ball, button)
-        "switch", "ball_end", "drain", "timer_done", "combo", "menu_pick", "video_done")
+        "switch", "ball_end", "drain", "timer_done", "combo", "menu_pick", "video_done",
+        # PAD-2042: Spike 2's When the game starts one of its modes (ours runs in its place), API 15
+        "game_mode")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
        "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log",
        # PAD-2040
        "light_mode", "unlight_mode", "lights_off", "jjp_lamp_fade", "light_show", "light_show_off",
        "flippers", "hold_ball", "set_hits", "score_weapon", "timer_start", "timer_stop",
        "menu_open", "menu_close", "words", "hud_text", "hud_counter", "hud_award", "panel",
-       "game_sounds", "music_duck", "clip", "sound", "music")
+       "game_sounds", "music_duck", "clip", "sound", "music",
+       # PAD-2042
+       "place_pass")
 VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "balls", "op",
           "player", "timer_left", "combo_chain", "combo_steps", "menu_pick", "video_result",
           "weapon_mult", "setting")
@@ -91,7 +95,7 @@ LINE_WORDS, LINE_HUD, LINE_COUNTER, LINE_AWARD, LINE_AWARD_SUB, LINE_MENU = 0, 1
 LAYER_FULL, LAYER_BEHIND = 11, 0
 FILE_RE = re.compile(r"^[^/\\:*?\"<>|]+\.[A-Za-z0-9]{2,5}$")
 #: scripts that run while the mode is not running, where Start the mode can start it
-IDLE_HATS = ("played", "timer_done", "ball_end", "drain")
+IDLE_HATS = ("played", "timer_done", "ball_end", "drain", "game_mode")
 
 
 # ============================================================================ the program
@@ -312,6 +316,8 @@ def problems(program, names=None):
             out.append("%s: the seconds must be a number above 0" % where)
         if h["kind"] == "played" and not str(h.get("mode") or "").strip():
             out.append("%s: no game mode picked" % where)
+        if h["kind"] == "game_mode" and not place_name(h) and not str(h.get("mode", "")).strip():
+            out.append("%s: none of the game's modes is picked." % where)
         if h["kind"] == "timer_done":
             named(h.get("timer"), timer_names, where, "timer")
         if h["kind"] == "menu_pick":
@@ -391,6 +397,7 @@ def problems(program, names=None):
                 if v.get("k") == "not" and not isinstance(v.get("a"), dict):
                     out.append("%s: a Not has an empty slot" % where)
         _walk(s["do"], stmt, [])
+    out += place_problems(prog)
     seen, uniq = set(), []
     for p in out:
         if p not in seen:
@@ -428,13 +435,45 @@ def hat_words(h):
             "timer_done": "when timer %s runs out" % (h.get("timer") or "?"),
             "combo": "when combo %s is made%s" % (h.get("name") or "?", _while(h)),
             "menu_pick": "when a choice is picked from menu %s" % (h.get("menu") or "?"),
-            "video_done": "when its video mode is over"}.get(k, k)
+            "video_done": "when its video mode is over",
+            "game_mode": "when the game starts its %s (in its place)" % (place_name(h) or "(no mode)")}.get(k, k)
 
 
 def stmt_words(b):
     return {"set": "Set a variable", "change": "Change a variable", "score": "Score", "add_time": "Add seconds",
             "set_time": "Set the clock", "set_hits": "Set a switch's hits", "score_weapon": "Score with the weapon",
-            "timer_start": "Start a timer", "hud_counter": "Show a counter"}.get(b.get("op"), b.get("op"))
+            "timer_start": "Start a timer", "hud_counter": "Show a counter",
+            "place_pass": "Let the game's mode run"}.get(b.get("op"), b.get("op"))
+
+
+def _ops(lst):
+    """Every statement's op in *lst*, inside Ifs too."""
+    out = []
+    for b in lst or []:
+        out.append((b or {}).get("op"))
+        out += _ops((b or {}).get("then")) + _ops((b or {}).get("else"))
+    return out
+
+
+def place_problems(prog):
+    """PAD-2038/2042: Spike 2's checks of a mode in the place of one of the game's own (PAD-710/2005)."""
+    out = []
+    walk = lambda s: _ops(s.get("do") or [])          # noqa: E731
+    places_ = any(s["hat"].get("kind") == "game_mode" for s in prog["scripts"])
+    if any(s["hat"].get("kind") == "game_mode" and not any(op in ("start_mode", "place_pass") for op in walk(s))
+           for s in prog["scripts"]):
+        out.append("A When the game starts one of its modes script with no Start the mode in it starts nothing, and "
+                   "the game's mode does not run either. Add Let the game's mode run to play the game's own mode "
+                   "instead.")
+    if not places_ and any("place_pass" in walk(s) for s in prog["scripts"]):
+        out.append("Let the game's mode run does nothing here. It only works in a mode with a When the game starts "
+                   "one of its modes script.")
+    return out
+
+
+def place_name(h):
+    """A game-mode hat's mode (PAD-2042): its name, as the editor saved it."""
+    return str((h or {}).get("name") or "").strip()
 
 
 # ============================================================================ C++
@@ -632,6 +671,8 @@ class _Gen:
         op = (b or {}).get("op")
         if op == "start_mode":
             return [t + "jm_start();"]
+        if op == "place_pass":
+            return [t + "jm_place_pass();"]
         if op == "end_mode":
             return [t + "jm_end();"]
         if op == "add_time":
@@ -970,6 +1011,19 @@ def to_cpp(program, name="", code=""):
         if not by.get("played"):
             lines.insert(0, "    (void)name; (void)cls;")
         fn("static void game_mode(const char *name, const char *cls, int started)", lines, ".game_mode = game_mode")
+    places = [(i, s) for i, s in by.get("game_mode", []) if place_name(s["hat"])]
+    if places:                                          # PAD-2042 (API 15): in the place of the game's own modes
+        names = []
+        for _i, s in places:
+            if place_name(s["hat"]) not in names:
+                names.append(place_name(s["hat"]))
+        lines = []
+        for i, s in places:
+            m = _str(place_name(s["hat"]))
+            lines += ["    if (jm_is(name, %s) || jm_is(cls, %s)) {   // script %d" % (m, m, i + 1)]
+            lines += g.stmts(s["do"], 2) + ["    }"]
+        fn("static void place(const char *name, const char *cls)", lines, ".place = place")
+        regs.append(".place_of = %s" % _str(" %s " % " ".join(re.sub(r"\s+", "_", n) for n in names)))
     # ---- API 14 (PAD-2040)
     if timers or combos or light:
         lines = []
@@ -1024,6 +1078,8 @@ def to_cpp(program, name="", code=""):
             "    jb_menu_show();"], ".button = button")
     if by.get("switch"):                                # PAD-2040: "when any switch is hit" hears them all
         L.append("JM_HEARS_EVERY_SWITCH;")
+    # the struct's order (C++ designated initializers): API 15's place_of, place last
+    regs = [r for r in regs if not r.startswith(".place")] + sorted((r for r in regs if r.startswith(".place")), reverse=True)
     L.append("JM_REGISTER({ .api = JM_API%s });" % "".join(", " + r for r in regs))
     text = "\n".join(L) + "\n"
     if ("#include <string.h>" not in text) and "memset(" in text:

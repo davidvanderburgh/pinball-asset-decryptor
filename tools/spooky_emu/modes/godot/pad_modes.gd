@@ -129,6 +129,7 @@ func load_modes() -> void:
 		plog("%s/off is there: custom modes are off" % dir)
 		return
 	trace_lamps = FileAccess.file_exists(dir.path_join("trace_lamps"))
+	place_trace = FileAccess.file_exists(dir.path_join("trace_place"))
 	var title := {}
 	if FileAccess.file_exists(dir.path_join("title.cfg")):
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
@@ -199,6 +200,8 @@ func load_modes() -> void:
 		blocks.setup(self, all)
 		if blocks.modes.is_empty():
 			blocks = null
+	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
+		_place_install()
 
 
 # PAD-2039: a mode made of blocks: its program, <mode>.blk beside the .mode file (pad_blocks.gd reads it)
@@ -292,6 +295,12 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["pattern"] = str(cfg.get("lamp_pattern", "")).to_lower()
 	m["inside"] = str(cfg.get("inside", "")).strip_edges()
 	m["inside_mode"] = null
+	m["in_place"] = []      # PAD-2042: in_place_of, the game's modes it starts in place of
+	for part in str(cfg.get("in_place_of", "")).split(","):
+		if part.strip_edges() != "":
+			m["in_place"].append(place_key(part))
+		for w in part.split(" ", false):
+			m["in_place"].append(place_key(w))
 	m["runs_game"] = 0
 	m["ended_at"] = 0.0
 	if not (m["shot_points"].is_empty() and m["end_shots"].is_empty() and m["start_also"].is_empty() \
@@ -623,6 +632,8 @@ func _on_ball_started(shoot_again) -> void:
 	ball_live = true
 	if blocks != null:
 		blocks.ball_start()
+	if not place_early.is_empty():      # PAD-2042
+		_place_early(true)
 	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [Game.ball, Game.balls_per_game,
 		Game.current_player_index + 1, shoot_again])
 	valid_seen = false
@@ -1202,6 +1213,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
+		_place_early(false)
 	if trace_in_game:
 		_trace_scores_now()      # the game empties its players before game_ended
 		if Time.get_ticks_msec() - trace_flushed_at >= TRACE_FLUSH_MS:
@@ -1773,3 +1786,112 @@ func _trace_to_stick() -> void:
 		str(Game.version)]
 	var pid := OS.create_process("/bin/sh", ["-c", sh])
 	plog("input trace: to the USB stick (%s), pid %d" % [dest, pid])
+
+# ------------------------------------------------------------ PAD-2042: in the place of the game's modes
+# Every mode the game starts goes through Modes.add(name) (its mode_controller.gd; add_by_type calls it too).
+# The Modes autoload gets a script of ours that extends the game's and looks at add first: a Blocks mode's
+# When the game starts one of its modes script runs, and the game's add goes ahead only if it let it run.
+const PLACE_SRC := """extends "%s"
+var pad_place = null
+func _init():
+	pass
+func add(_name):
+	if pad_place != null and pad_place.place_hold(_name):
+		return
+	super.add(_name)
+"""
+var place_letting := ""
+
+
+func _place_install() -> void:
+	var game = Modes.get_script()
+	if game == null or game.resource_path == "":
+		plog("in the place of the game's modes cannot work: the game's Modes has no script of its own")
+		return
+	if "pad_place" in Modes:                # installed by an earlier load of the modes
+		Modes.pad_place = self
+		return
+	var sub := GDScript.new()
+	sub.source_code = PLACE_SRC % game.resource_path
+	if sub.reload() != OK:
+		plog("in the place of the game's modes cannot work: %s cannot be extended" % game.resource_path)
+		return
+	var was_changed = Modes.changed
+	var was_modes: Array = Modes.modes
+	var was_all: Dictionary = Modes.all_modes
+	Modes.set_script(sub)
+	var made := 0
+	for k in Modes.all_modes:            # a script's _init ran again: the modes it made are not the game's
+		var n = Modes.all_modes[k]
+		if n != null and n != was_all.get(k) and is_instance_valid(n) and not n.is_inside_tree():
+			n.free()
+			made += 1
+	Modes.changed = was_changed
+	Modes.modes = was_modes
+	Modes.all_modes = was_all
+	Modes.pad_place = self
+	plog("in the place of the game's modes: %s add() is looked at first (%d mode(s) kept%s)"
+		% [game.resource_path, was_all.size(), (", %d made again and freed" % made) if made else ""])
+
+
+# Modes.add(name) by the game: true holds it off.
+func place_hold(name) -> bool:
+	if str(name) == place_letting:
+		return false
+	var key := str(name)
+	var k := place_key(key)
+	if place_trace:
+		plog("the game starts its %s%s" % [key, "" if playing() else " (no ball in play)"])
+	# a game on, its ball about to start (its Skillshot comes a moment before ball_started): a start something
+	# takes the place of waits for the ball, then is looked at
+	if not ball_live and Game.gameplay_active and Game.current_player != null \
+			and (all.any(func(x): return k in x["in_place"]) or (blocks != null and blocks.claims(key))):
+		if place_early.is_empty():
+			place_early_at = Time.get_ticks_msec()
+		place_early.append(key)
+		return true
+	for m in all:      # a mode of ours whose in_place_of names it starts instead
+		if m["running"] or not (k in m["in_place"]):
+			continue
+		if not playing():
+			return false
+		var no := _blocked(m)
+		if no != "":
+			plog("%s: the game's %s started as it always does - ours not started (%s)" % [m["name"], key, no])
+			return false
+		plog("%s: the game's %s held off - ours starts in its place" % [m["name"], key])
+		_start(m)
+		return true
+	if blocks == null:
+		return false
+	return blocks.place(key, func(): _place_go(key))
+
+
+# a game mode's name as in_place_of and the game compare it (case and spaces aside)
+static func place_key(s) -> String:
+	return "_".join(str(s).to_lower().split(" ", false))
+
+
+var place_early := []      # the game's starts held for the ball about to start (place_hold)
+var place_early_at := 0
+
+
+# The ball started (now), or none did in 2 s: the starts held for it go on
+func _place_early(now: bool) -> void:
+	var l := place_early.duplicate()
+	place_early.clear()
+	for key in l:
+		if now and place_hold(key):
+			continue
+		if not now:
+			plog("the game's %s: no ball started - it starts as it always does" % key)
+		_place_go(key)
+
+
+var place_trace := false   # PAD-2042 proofs: a trace_place file in the mode folder logs every start the game makes
+
+
+func _place_go(key: String) -> void:
+	place_letting = key
+	Modes.add(key)
+	place_letting = ""

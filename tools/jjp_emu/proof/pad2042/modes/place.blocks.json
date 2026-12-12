@@ -1,0 +1,90 @@
+{
+ "vars": [
+  {
+   "name": "n",
+   "reset": "kept"
+  }
+ ],
+ "scripts": [
+  {
+   "hat": {
+    "kind": "game_mode",
+    "mode": 0,
+    "name": "cl_mode"
+   },
+   "do": [
+    {
+     "op": "change",
+     "var": "n",
+     "by": {
+      "k": "num",
+      "v": 1
+     }
+    },
+    {
+     "op": "log",
+     "text": "the game starts Candy Lane"
+    },
+    {
+     "op": "if",
+     "cond": {
+      "k": "cmp",
+      "op": "=",
+      "a": {
+       "k": "var",
+       "name": "n"
+      },
+      "b": {
+       "k": "num",
+       "v": 1
+      }
+     },
+     "then": [
+      {
+       "op": "place_pass"
+      }
+     ],
+     "else": [
+      {
+       "op": "start_mode"
+      },
+      {
+       "op": "if",
+       "cond": {
+        "k": "cmp",
+        "op": "!=",
+        "a": {
+         "k": "var",
+         "name": "n"
+        },
+        "b": {
+         "k": "num",
+         "v": 3
+        }
+       },
+       "then": [
+        {
+         "op": "place_pass"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "hat": {
+    "kind": "mode_start"
+   },
+   "do": [
+    {
+     "op": "score",
+     "points": {
+      "k": "num",
+      "v": 1000
+     }
+    }
+   ]
+  }
+ ]
+}

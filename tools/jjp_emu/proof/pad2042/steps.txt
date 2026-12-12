@@ -1,0 +1,34 @@
+note PAD-2042: a Blocks mode in the place of the game's cl_mode, four starts on one ball
+wait installed: 240
+wait game state 2 -> 4 240
+sleep 30
+press dswitch_coin_1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait game state \d+ -> 5 90
+sleep 3
+plunge
+sleep 3
+note 1st: its place script lets the game's mode run now
+press switch_target_bank_1
+wait game mode cl_mode .*let run now - went ahead 10
+press switch_target_l_loop
+sleep 3
+note 2nd: ours runs in its place, the game's after it
+press switch_target_bank_1
+wait "PLACE" starting: in place of the game's cl_mode 10
+wait the game's cl_mode starts when "PLACE" ends 5
+wait after ours .let run. - went ahead 75
+press switch_target_l_loop
+sleep 3
+note 3rd: ours only
+press switch_target_bank_1
+wait the game's cl_mode: not started, ours runs in its place 10
+wait "PLACE" over 75
+sleep 3
+note 4th: ours, then the ball drains before it ends: the game's does not start
+press switch_target_bank_1
+wait the game's cl_mode starts when "PLACE" ends 10
+drain
+wait not started after "PLACE" - the ball ended first 60

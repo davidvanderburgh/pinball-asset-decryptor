@@ -341,6 +341,7 @@ typedef struct {
     int lamp_pattern;                     /* LP_*: lamp_pattern */
     char inplace[512];                    /* in_place_of: " name name " the game's mode globals / classes */
     const char *volatile inplace_hit;     /* the gate refused one of them: start ours (starts_tick) */
+    void *pass_obj, *pass_h; int pass_re, pass_ball; char pass_name[96];   /* PAD-2042: the game's, after ours */
     /* the game's modes played, a progress board, a game type (PAD-1512; "played" below) */
     int nall; char all_name[MAX_ALL][64]; /* start_all: the game's modes / multiballs (globals or classes) */
     int all_need;                         /* start_all_count: how many of them start it (0 = every one) */
@@ -1183,7 +1184,8 @@ static void load_modes(void)
             for (int k = 0; k < 48 && m->cm->settings[k]; k++) cc_declare(m->file, m->cm->settings[k]);
         if (m->vm_idx && !vm_load_files(m)) { lg("%s: mode skipped (its video mode)", m->file); m->vm_idx = 0; continue; }
         if (!m->nstart && !m->start_on && !m->after[1] && m->start_score <= 0 && m->ncombo < 2 && !(m->cm && m->cm->idle)
-            && !m->inplace[1] && !m->nall && !*m->gtype && !(m->cm && m->cm->api >= 2 && m->cm->game_mode)) {
+            && !m->inplace[1] && !m->nall && !*m->gtype && !(m->cm && m->cm->api >= 2 && m->cm->game_mode)
+            && !(m->cm && m->cm->api >= 15 && m->cm->place)) {
             lg("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all, game_type or its code); mode skipped", m->file);
             continue;
         }
@@ -1685,10 +1687,58 @@ static pm_t *taker(void *self, hvt_t *h)
     return NULL;
 }
 
+/* PAD-2042 (API 15): a mode's code takes the place of the game's own modes it names in place_of.  The gate holds
+ * the game's start off and queues it; place_tick, on the game's proc thread, runs the code's place() for it, then
+ * starts ours in its place, or the game's own after all (jm_place_pass): now, or when ours ends. */
+#define MAX_PLACE_Q 8
+static struct place_ev { void *self; hvt_t *h; int re; char name[96], cls[96]; } place_q[MAX_PLACE_Q];
+static volatile int nplace_q;
+static struct { void *self; long at; int by; } place_last[16];    /* a start asked again: held while ours runs, or 1 s */
+static int place_in_cb, place_pass_asked, ball_serial;
+static void *place_letting;      /* the game's mode we start now (let run): its own nested start/restart goes through */
+
+static int place_claims(pm_t *m, const char *k1, const char *k2)
+{
+    return m->cm && m->cm->api >= 15 && m->cm->place && m->cm->place_of
+        && (strstr(m->cm->place_of, k1) || strstr(m->cm->place_of, k2));
+}
+
+/* 1 = held off for a place() (queued now, or asked again too soon) */
+static int place_hold(void *self, hvt_t *h, const char *what)
+{
+    char k1[200], k2[200];
+    snprintf(k1, sizeof k1, " %s ", object_name(self));
+    snprintf(k2, sizeof k2, " %s ", class_name(h->vt));
+    int claimed = 0;
+    for (int i = 0; i < npm && !claimed; i++) claimed = place_claims(&pms[i], k1, k2);
+    if (!claimed || self == place_letting) return 0;
+    long t = now_ms();
+    for (int i = 0; i < nplace_q; i++) if (place_q[i].self == self) return 1;
+    for (int i = 0; i < 16; i++)
+        if (place_last[i].self == self && place_last[i].at
+            && ((place_last[i].by >= 0 && running(&pms[place_last[i].by])) || t - place_last[i].at < 1000)) {
+            h->refused++;
+            return 1;
+        }
+    if (nplace_q >= MAX_PLACE_Q) {
+        lg("WARN the game's %s: too many starts at once - it starts as it always does", object_name(self));
+        return 0;
+    }
+    struct place_ev *e = &place_q[nplace_q];
+    e->self = self; e->h = h; e->re = !strcmp(what, "restart");
+    snprintf(e->name, sizeof e->name, "%s", object_name(self));
+    snprintf(e->cls, sizeof e->cls, "%s", class_name(h->vt));
+    nplace_q++;
+    lg("HELD OFF the game's %s %s (%s) %s: a mode's code decides what runs in its place", h->mb ? "multiball" : "mode",
+       e->name, e->cls, what);
+    return 1;
+}
+
 static void ov_who(char *out, size_t n);
 static int refuse(void *self, hvt_t *h, const char *what)
 {
     if (!installed || is_ours(self) || game_mode_bg(self)) return 0;
+    if (in_game() && place_hold(self, h, what)) return 1;      /* PAD-2042 */
     if (in_game() && !any_ours_running()) {
         pm_t *t = taker(self, h);
         if (t) {
@@ -1780,7 +1830,9 @@ static void types_init(void)
 static void award_install(void);
 static void install_hold(void)
 {
-    for (int i = 0; i < npm; i++) if (pms[i].game_modes == POLICY_HOLD || pms[i].inplace[1]) hold_wanted = 1;
+    for (int i = 0; i < npm; i++)
+        if (pms[i].game_modes == POLICY_HOLD || pms[i].inplace[1]
+            || (pms[i].cm && pms[i].cm->api >= 15 && pms[i].cm->place && pms[i].cm->place_of)) hold_wanted = 1;
     if (!hold_wanted) { lg("hold: no mode holds the game off (game_modes pause/end/ignore); the game's starts untouched"); return; }
     types_init();
     mode_start_fn = (uintptr_t)sym("_ZN4Mode5startEv");
@@ -4392,7 +4444,7 @@ static pthread_mutex_t mu = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int in_list(const int *l, int n, int v) { for (int i = 0; i < n; i++) if (l[i] == v) return 1; return 0; }
 
 /* Test hook for the emulator, where no ball can reach a game mode's start:
- * JJP_MODS_TEST_GAMEMODE=<global>[,<global>...] JJP_MODS_TEST_SWITCH=<switch>[,...]
+ * JJP_MODS_TEST_GAMEMODE=<global or class>[,...] JJP_MODS_TEST_SWITCH=<switch>[,...]
  * starts the game's mode (its own start, through its vtable) when its switch is
  * hit, so a proof run can show a custom mode yielding to it, or a player playing
  * it (PAD-1512: several, and MultiballRule objects too).  JJP_MODS_TEST_END_SWITCH
@@ -4440,6 +4492,8 @@ static void test_init(void)
     for (char *a = strtok_r(gb, ", ", &gs), *b = strtok_r(wb, ", ", &ws); a && b && ntest < MAX_TEST;
          a = strtok_r(NULL, ", ", &gs), b = strtok_r(NULL, ", ", &ws)) {
         void *o = sym(a);
+        for (int j = 0; !o && j < ngm; j++)       /* PAD-2042: a title whose modes are no globals: the live one of that class */
+            if (gmodes[j] && !strcmp(class_name(*(uintptr_t *)gmodes[j]), a)) o = gmodes[j];
         if (!o || !*(uintptr_t *)o) { lg("TEST hook: no game mode %s", a); continue; }
         int mb = 0;
         if (!ti_mode) types_init();
@@ -4565,6 +4619,7 @@ static int ngt;                                       /* game types on the attra
 static int ch_any, nts;                               /* PAD-1992: modes with game_over / with a score_table */
 static int hk_ch_ball_end(void *a), hk_ts_reset(void *a);
 static int hk_attract(void *a), hk_diag(void *a);
+static void place_tick(int ig);
 static void starts_tick(const char *via, int force)
 {
     static long last;
@@ -4607,6 +4662,7 @@ static void starts_tick(const char *via, int force)
             }
         }
     }
+    place_tick(ig);               /* PAD-2042: the game's starts a mode's code takes the place of */
     /* in_place_of (PAD-1508): a game start the gate refused for one of ours: start ours now */
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
@@ -4854,11 +4910,88 @@ static int load_code(pm_t *m)
        m->cm->api >= 2 && m->cm->game_mode ? " game_mode" : "");
     if (m->cm->api >= 14 && (m->cm->always || m->cm->ball || m->cm->button))   /* PAD-2040 */
         lg("%s: its code (API 14):%s%s%s", m->file, m->cm->always ? " always" : "", m->cm->ball ? " ball" : "", m->cm->button ? " button" : "");
+    if (m->cm->api >= 15 && m->cm->place)                                       /* PAD-2042 */
+        lg("%s: its code (API 15): place, in place of the game's%s", m->file, m->cm->place_of ? m->cm->place_of : " (none named)");
     return 1;
 }
 
 /* a callback of its code, with the jm_* calls pointed at it */
 #define CODE_CALL(m, cb, ...) do { pm_t *was_ = code_cur; code_cur = (m); (m)->cm->cb(__VA_ARGS__); code_cur = was_; } while (0)
+
+/* PAD-2042: the game's own start, as the gate would have let it through */
+static void place_game_start(void *self, hvt_t *h, int re, const char *why)
+{
+    uintptr_t f = re && h->orig_re ? h->orig_re : h->orig;
+    void *was = place_letting;
+    place_letting = self;
+    int r = ((int (*)(void *))f)(self) & 0xff;
+    place_letting = was;
+    lg("game %s %s (%s) start: %s - %s", h->mb ? "multiball" : "mode", object_name(self), class_name(h->vt), why,
+       r ? "went ahead" : "declined by the game");
+}
+
+/* PAD-2042: the held-off game starts: each claiming program's place(), then ours or the game's; and a let-run
+ * game mode once ours is over */
+static void place_tick(int ig)
+{
+    int n = nplace_q;
+    if (n) {
+        struct place_ev q[MAX_PLACE_Q];
+        memcpy(q, place_q, sizeof q);
+        nplace_q = 0;
+        for (int e = 0; e < n; e++) {
+            char k1[200], k2[200];
+            snprintf(k1, sizeof k1, " %s ", q[e].name);
+            snprintf(k2, sizeof k2, " %s ", q[e].cls);
+            if (!ig) { lg("the game's %s: the ball ended before it was decided - not started", q[e].name); continue; }
+            place_pass_asked = 0;
+            int started = -1;
+            for (int k = 0; k < npm; k++) {
+                pm_t *m = &pms[k];
+                if (!place_claims(m, k1, k2)) continue;
+                int was = running(m) || m->pending;
+                lg("\"%s\" code: place(%s, %s)", m->name, q[e].name, q[e].cls);
+                place_in_cb = 1;
+                CODE_CALL(m, place, q[e].name, q[e].cls);
+                place_in_cb = 0;
+                if (!was && m->pending && started < 0) started = k;
+            }
+            int slot = 0;
+            for (int i = 0; i < 16; i++) {
+                if (place_last[i].self == q[e].self) { slot = i; break; }
+                if (place_last[i].at < place_last[slot].at) slot = i;
+            }
+            place_last[slot].self = q[e].self; place_last[slot].at = now_ms(); place_last[slot].by = started;
+            if (started >= 0) {
+                pm_t *m = &pms[started];
+                if (!any_ours_running()) {
+                    lg("\"%s\" starting: in place of the game's %s", m->name, q[e].name);
+                    m->pending = NULL; m->count = 0;
+                    start_mode(m, started);
+                } else lg("\"%s\" start waits: another mode of ours runs (in place of the game's %s)", m->name, q[e].name);
+            }
+            if (place_pass_asked && started >= 0 && (running(&pms[started]) || pms[started].pending)) {
+                pm_t *m = &pms[started];
+                m->pass_obj = q[e].self; m->pass_h = q[e].h; m->pass_re = q[e].re; m->pass_ball = ball_serial;
+                snprintf(m->pass_name, sizeof m->pass_name, "%s", q[e].name);
+                lg("the game's %s starts when \"%s\" ends (let run)", q[e].name, m->name);
+            } else if (place_pass_asked) {
+                place_last[slot].at = 0;
+                place_game_start(q[e].self, q[e].h, q[e].re, "let run now");
+            } else if (started >= 0) lg("the game's %s: not started, ours runs in its place", q[e].name);
+            else lg("the game's %s: not started (its place script started nothing and did not let it run)", q[e].name);
+        }
+    }
+    for (int k = 0; k < npm; k++) {
+        pm_t *m = &pms[k];
+        if (!m->pass_obj || running(m) || m->pending) continue;
+        void *o = m->pass_obj;
+        m->pass_obj = NULL;
+        if (!ig || m->pass_ball != ball_serial) { lg("the game's %s: not started after \"%s\" - the ball ended first", m->pass_name, m->name); continue; }
+        for (int i = 0; i < 16; i++) if (place_last[i].self == o) place_last[i].at = 0;
+        place_game_start(o, (hvt_t *)m->pass_h, m->pass_re, "after ours (let run)");
+    }
+}
 
 static void code_started(pm_t *m)
 {
@@ -4941,6 +5074,14 @@ JMAPI void jm_start(void)
     if (no) { lg("\"%s\" code start: %s", m->name, no); return; }
     m->pending = "its code"; m->pending_log = 0;
     lg("\"%s\" start raised: its code", m->name);
+}
+JMAPI void jm_place_pass(void)                  /* API 15 (PAD-2042) */
+{
+    pm_t *m = jm("jm_place_pass");
+    if (!m) return;
+    if (!place_in_cb) { lg("\"%s\" code: jm_place_pass outside place(): ignored", m->name); return; }
+    place_pass_asked = 1;
+    lg("\"%s\" code: let the game's mode run", m->name);
 }
 JMAPI void jm_title(const char *text)
 {
@@ -6255,6 +6396,7 @@ static void per_frame(void)
         if (!background_explicit) bg_snapshot_at = now_ms() + 2000;
     }
     if (!ig && was_ingame) {
+        ball_serial++;                           /* PAD-2042: a let-run game mode waits for ours this ball only */
         code14_ball_end();                       /* PAD-2040: ball("drain"), ball("end"), before the modes end */
         for (int i = 0; i < npm; i++) {
             end_mode(&pms[i], "ball end");

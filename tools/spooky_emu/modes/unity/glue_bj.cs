@@ -72,8 +72,81 @@ public static class Glue {
         return true;
     }
 
+    // ---- PAD-2042: in the place of the game's modes.  Every start of one of the game's modes is a
+    // start_mode message (DataInt: the mode's id) put on the queue by Machine.append_message(Message),
+    // or at its front by the private Machine.prepend_message(Message); every other overload ends in one of them.
+    static Detour placeAppend, placePrepend;
+    static MethodInfo prependMi;   // private in the game
+    public static string Place(PadRuntime r) {
+        var args = new[] { typeof(Message) };
+        var flags = BindingFlags.Static | BindingFlags.Public;
+        if (placeAppend == null)
+            placeAppend = new Detour(typeof(Machine).GetMethod("append_message", flags, null, args, null),
+                                     typeof(Glue).GetMethod("PlaceAppend", BindingFlags.Static | BindingFlags.NonPublic));
+        if (placePrepend == null)
+            placePrepend = new Detour(prependMi = typeof(Machine).GetMethod("prepend_message", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public, null, args, null),
+                                      typeof(Glue).GetMethod("PlacePrepend", BindingFlags.Static | BindingFlags.NonPublic));
+        // the Skillshot launches the ball and starts the base modes: it always runs (mkspkmodes refuses it)
+        if (Modes.modes != null && Modes.modes.Values.Any(m => m is Skillshot_mode && r.PlaceClaims(new[] { m.title, m.name, m.GetType().Name })))
+            Loader.Log("in the place of the game's modes: the game's Skillshot always runs (it launches the ball)");
+        placeArmed = true;
+        PlaceStarts(r);
+        return placeAppend.Name + " and " + placePrepend.Name + " are looked at first";
+    }
+    static void PlaceAppend(Message msg) {
+        Action go = () => placeAppend.Call(() => Machine.append_message(msg));
+        if (!PlaceHeld(msg, go)) go();
+    }
+    static void PlacePrepend(Message msg) {
+        Action go = () => placePrepend.Call(() => prependMi.Invoke(null, new object[] { msg }));
+        if (!PlaceHeld(msg, go)) go();
+    }
+    static bool PlaceHeld(Message msg, Action go) {
+        try {
+            Mode m;
+            var r = Loader.Runtime;
+            return msg.Event == Messages.Event.start_mode && r != null && Modes.modes.TryGetValue(msg.DataInt, out m) && m != null
+                && !m.active && m.mode != PadRuntime.ModeId && !(m is Skillshot_mode) && StartHook(m.GetType()) == null && r.PlaceHold(new[] { m.title, m.name, m.GetType().Name }, go);
+        } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); return false; }
+    }
+
+    // Some modes start themselves with no start_mode message (Skillshot at each ball_start), so each
+    // game mode something takes the place of also has its own start() looked at first.
+    static readonly Dictionary<Type, Detour> placeStarts = new Dictionary<Type, Detour>();
+    static int placeStartsAt = -1;
+    static bool placeArmed;
+    static void PlaceStarts(PadRuntime r) {
+        if (Modes.modes == null || Modes.modes.Count == placeStartsAt) return;
+        placeStartsAt = Modes.modes.Count;
+        foreach (var m in Modes.modes.Values.ToList()) {
+            if (m == null || m.mode == PadRuntime.ModeId || m is Skillshot_mode || !r.PlaceClaims(new[] { m.title, m.name, m.GetType().Name })) continue;
+            var t = m.GetType();
+            var st = t.GetMethod("start", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+            if (st == null || placeStarts.ContainsKey(t)) continue;   // no start of its own: its start_mode message is looked at
+            try {
+                placeStarts[t] = new Detour(st, typeof(Glue).GetMethod("PlaceStart", BindingFlags.Static | BindingFlags.NonPublic));
+                Loader.Log("in the place of the game's modes: " + placeStarts[t].Name + " is looked at first");
+            } catch (Exception e) { Loader.Log("in the place of the game's modes: " + t.Name + ".start: " + e.Message); }
+        }
+    }
+    static Detour StartHook(Type t) {
+        for (; t != null && t != typeof(Mode); t = t.BaseType) { Detour d; if (placeStarts.TryGetValue(t, out d)) return d; }
+        return null;
+    }
+    static int PlaceStart(Mode self) {
+        var d = StartHook(self.GetType());
+        int ret = 0;
+        Action go = () => { if (!self.active) d.Call(() => ret = self.start()); };
+        try {
+            var r = Loader.Runtime;
+            if (!self.active && r != null && r.PlaceHold(new[] { self.title, self.name, self.GetType().Name }, go)) return 0;
+        } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); }
+        go();
+        return ret;
+    }
+
     public static int ModeCount() { return Modes.modes.Count; }
-    public static void Poll(PadRuntime r) { LaunchPoll(); }
+    public static void Poll(PadRuntime r) { LaunchPoll(); if (placeArmed) PlaceStarts(r); }
 
     public static string Sym(string label) {
         return string.Join("_", (label ?? "").ToLowerInvariant().Split(new[] { ' ', '-', '/', '.' },

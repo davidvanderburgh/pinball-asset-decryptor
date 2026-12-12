@@ -169,9 +169,20 @@ SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck")
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
-#: mode queue does (game.modes.add); Unity's, Godot's and pinHeck's runtimes only see a game mode
-#: once it is running
-IN_PLACE_ENGINES = ("proc",)
+#: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
+#: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
+IN_PLACE_ENGINES = ("proc", "godot", "unity")
+#: ... but not the Unity titles whose modes start themselves (Halloween, Ultraman) or are all made at
+#: the game's start (Evil Dead): spkblocks.PLACE_NOT_FRAMEWORKS
+IN_PLACE_NOT_FRAMEWORKS = ("pinballController", "evil_dead")
+#: the game's modes nothing may take the place of, by framework (spkblocks.PLACE_NEVER)
+IN_PLACE_NEVER = {"beetlejuice": {"skillshot_mode": "it launches the ball and starts the game's base modes"}}
+
+
+def _place_ok(port):
+    return engine(port) in IN_PLACE_ENGINES and (port or {}).get("framework") not in IN_PLACE_NOT_FRAMEWORKS
+
+
 #: start_hold = yes (PAD-1623) needs a game whose held Start button plays a one-ball game of the
 #: mode its START BUTTON HOLD setting names (Halloween's and Ultraman's machineMode); Texas
 #: Chainsaw's and Evil Dead's hold restarts a running game, and the other titles have none
@@ -296,7 +307,7 @@ def keys_not_here(port):
         out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
     if port is not None and engine(port) not in PENALTY_ENGINES:
         out.add("penalty")
-    if port is not None and engine(port) not in IN_PLACE_ENGINES \
+    if port is not None and not (engine(port) in IN_PLACE_ENGINES and _place_ok(port)) \
             and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
     if port is not None and port.get("framework") not in START_HOLD_FRAMEWORKS:
@@ -338,6 +349,9 @@ def _not_here(k, port, v=""):
                 "it can be given; start, start_on, start_after, start_score or start_combo can start "
                 "it in the normal game" % t)
     if k == "in_place_of":
+        if engine(port) in IN_PLACE_ENGINES:
+            return ("in_place_of is not on %s: each of its modes starts itself in its own code, so ours cannot "
+                    "start in its place; start_after starts a mode when one ends" % t)
         return ("in_place_of is not on %s: its runtime sees a game mode only once it runs, so ours cannot "
                 "start in its place; start_after starts a mode when one ends" % t)
     if k == "penalty" and engine(port) in SPIKE2_ENGINES:
@@ -434,6 +448,21 @@ def check_value(kind, v, port):
         if len(parts) < 2 or not MJ._INT.match(parts[0]):
             return "must be <seconds left> <sound>"
         return MJ._int_in(parts[0], 1, 600, "seconds left") or check_value("sound_or_file", parts[1].strip(), port)
+    if kind == "in_place" and port is not None and engine(port) != "proc":
+        # PAD-2042: the Unity and Godot titles' game modes may have spaces in their names (CUTLER MULTIBALL): the
+        # names go between commas, and the runtimes compare them case and spacing aside
+        key = lambda s: "_".join(s.lower().split())
+        known = set(key(n) for k in ("game_modes", "mode_classes") for n in (port.get(k) or ()))
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        if not parts or any(p.lower() == "any" for p in parts):
+            return "must name the game's modes (any is start_after's)"
+        bad = [p for p in parts if known and key(p) not in known and any(key(w) not in known for w in p.split())]
+        if bad:
+            return "not a game mode of %s: %s" % (port.get("title", "this game"), ", ".join(bad))
+        never = [(p, IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
+        never = [(p, why) for p, why in never if why]
+        return None if not never else "nothing can take the place of %s's %s: %s" % (
+            port.get("title", "this game"), never[0][0], never[0][1])
     if kind == "sound":
         known = set(port.get("sounds") or ()) if port else set()
         if known and v not in known:
@@ -464,7 +493,8 @@ def not_on_screen(k, port, v=""):
 
 
 def check_modes(mode_dir, port=None, blocks=True):
-    """-> (modes, problems), as the runtime will read the folder."""
+    """-> (modes, problems), as the runtime will read the folder.  ``blocks=False``: leave the modes made of blocks
+    to the caller (PB checks them with its own compiler, PAD-2035)."""
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)

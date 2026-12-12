@@ -377,12 +377,16 @@ def blocks_names(port, folder):
     folder's own files, the lamp rows a light show runs along, and the blocks the game can play (``has``)."""
     from ..jjp.custom_modes import lamp_strips
     lamps = names_for(port, "lamps")
+    has = mk().spk().catalogue(port)
+    # PAD-2042: the game's modes a When the game starts one of its modes script can take the place of
+    places = [{"id": i, "name": n} for i, n in enumerate(port.get("game_modes") or ())] \
+        if "game_mode" in has["hats"] else []
     return {"kit": "spk", "shots": names_for(port, "switches"), "lamps": lamps,
             "sounds": names_for(port, "sound"), "coils": names_for(port, "coil_pulse") + names_for(port, "coil_hold"),
             "holds": names_for(port, "coil_hold"), "played": list(port.get("game_modes") or ()),
             "own_sounds": names_for(port, "sound_file", folder),
             "own_clips": names_for(port, "video_file", folder) + names_for(port, "picture_file", folder),
-            "strips": lamp_strips(lamps), "has": mk().spk().catalogue(port), "places": []}
+            "strips": lamp_strips(lamps), "has": has, "places": places}
 
 
 def _safe(fn):

@@ -1,0 +1,7 @@
+# PAD-2042 proof: a Blocks mode in the place of Wonka's Candy Lane (cl_mode).  1st start: the game's
+# runs (Let the game's mode run).  2nd: ours, then the game's.  3rd: ours only.  4th: ours, the ball
+# drains first, so the game's does not start.  No other start rule: its place() starts it.
+name = PLACE
+title = PLACE
+code = place
+seconds = 6

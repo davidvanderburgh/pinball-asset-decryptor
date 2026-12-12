@@ -1055,6 +1055,10 @@ def check_modes(mode_dir, port=None):
         if m.get("in_place_of") and port is not None and port.get("engine") == "proc":
             problems.append("%s: in_place_of: %s has no Mode class whose start could be held off, so a mode "
                             "cannot take a game mode's place there" % (fn, port.get("title", "this game")))
+        if (code and CODE_NAME.match(code) and port is not None and port.get("engine") == "proc"
+                and re.search(r"\.place\s*=", code_source(mode_dir, code) or "")):     # PAD-2042
+            problems.append("%s: its code takes the place of the game's own modes, but %s has no Mode class whose "
+                            "start could be held off" % (fn, port.get("title", "this game")))
         if (m.get("game_modes") or "").strip().lower() == "hold" and port is not None and port.get("engine") == "proc":
             problems.append("%s: game_modes = hold, but %s has no Mode class to hold off: use pause (hold "
                             "runs as pause there)" % (fn, port.get("title", "this game")))
@@ -1131,10 +1135,10 @@ def code_source(mode_dir, code):
 
 
 def code_starts_itself(mode_dir, code):
-    """A mode whose C++ registers idle() or game_mode() (PAD-1512) starts itself (jm_start), so needs
+    """A mode whose C++ registers idle(), game_mode() (PAD-1512) or place() (PAD-2042) starts itself (jm_start), so needs
     no start rule. With no source here (a built .so alone), it is taken at its word."""
     src = code_source(mode_dir, code)
-    return src is None or re.search(r"\.(idle|game_mode)\s*=", src) is not None or (   # PAD-2040: or always()/ball() that start it
+    return src is None or re.search(r"\.(idle|game_mode|place)\s*=", src) is not None or (   # PAD-2040: or always()/ball() that start it
         re.search(r"\.(always|ball)\s*=", src) is not None and "jm_start(" in src)
 
 

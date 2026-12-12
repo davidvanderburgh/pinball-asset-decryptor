@@ -356,9 +356,17 @@ def test_spooky_check_takes_in_place_of_only_where_the_runtime_sees_starts(tmp_p
     (tmp_path / "a.mode").write_text("name = A\nin_place_of = AdventureNobody\n")
     _, problems = mk.check_modes(str(tmp_path), mk.load_port("rick_and_morty-2022.09.02"))
     assert "not a game mode or Mode class of" in "\n".join(problems)
-    (tmp_path / "a.mode").write_text("name = A\nstart = right_inlane\nin_place_of = SKILLSHOT\n")
+    # PAD-2042: Scooby-Doo's runtime holds the game's start_mode messages too; its names have spaces
+    (tmp_path / "a.mode").write_text("name = A\nstart = right_inlane\nin_place_of = SKILLSHOT, cutler  multiball\n")
     _, problems = mk.check_modes(str(tmp_path), mk.load_port("scooby_doo-2025.12.01.09"))
-    assert "in_place_of is not on Scooby-Doo" in "\n".join(problems)
+    assert problems == [], problems
+    (tmp_path / "a.mode").write_text("name = A\nstart = right_inlane\nin_place_of = NOBODY HOME\n")
+    _, problems = mk.check_modes(str(tmp_path), mk.load_port("scooby_doo-2025.12.01.09"))
+    assert "not a game mode of Scooby-Doo: NOBODY HOME" in "\n".join(problems)
+    # Halloween's modes start themselves: no call to hold
+    (tmp_path / "a.mode").write_text("name = A\nin_place_of = x\n")
+    _, problems = mk.check_modes(str(tmp_path), mk.load_port("halloween_78-1.18.1"))
+    assert "in_place_of is not on" in "\n".join(problems)
 
 
 def test_jjp_check_takes_in_place_of_and_refuses_inside(mm, tmp_path):

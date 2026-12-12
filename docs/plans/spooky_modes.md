@@ -920,3 +920,43 @@ FAIL line. On all three the second ball came from the game's queue and the drain
 the ball. Script: C:/tmp/PAD-2039/ph_prove.py.
 
 All four Spooky runtimes now play modes made of blocks.
+
+## PAD-2042: in the place of one of the game's own modes
+
+A Blocks script can start with **When the game starts one of its modes** and
+end with **Let the game's mode run**, as on Spike 2, JJP and PB. A mode's
+`in_place_of` does the same without blocks.
+
+- `spkblocks.py` offers both where the runtime sees the game start a mode
+  (`PLACE_ENGINES`: P-ROC, Unity, Godot) and the port lists the game's modes.
+  The hat compiles to `place <bgm index>`, the statement to `pass`. One script
+  per game mode. Not offered: Halloween and Ultraman (each mode starts itself
+  from a flag of its own), Evil Dead (all made at the game's start), pinHeck.
+- Let the game's mode run starts it at once if ours did not start, else when
+  ours ends, but not if the ball ended first. Without it the game's mode does
+  not start.
+- P-ROC: `padmodes_proc.py` wraps the game's `modes.add`.
+- Unity (`unity/PadModes.cs` `Detour`, a 12-byte jump patched over the
+  method): Scooby-Doo and Beetlejuice detour `append_message` /
+  `prepend_message` (start_mode messages) and the own `start()` of each mode
+  something claims, because their Skillshot starts itself on ball_start.
+  Texas Chainsaw detours `pinballController.add_mode`; its door modes, store,
+  mystery, gas station and bonus ball are made when they start, so its mode
+  report (`MadeWhenStarted`) and port list them too.
+- Godot (Legends of Tera, Looney Tunes): `pad_modes.gd` swaps the mode
+  controller's script so its `add()` asks first.
+- A claimed start while a game is on but no ball is out (Skillshot a moment
+  before ball_start) waits for the ball, or goes after 2 s.
+- Scooby-Doo: a Skillshot started late (after ours) counts as plunged
+  (`locked_in`), else the game hands every drained ball back.
+- Beetlejuice's Skillshot launches the ball and starts the base modes, so it
+  cannot be replaced: the editor says why (`PLACE_NEVER`, mkspkmodes
+  `IN_PLACE_NEVER`) and the runtime always lets it run.
+
+Proofs, each on the rig, hidden and muted, three balls (let run now; ours then
+the game's; ours with the ball ending first): `proof_pad2042/run.sh` on Rick
+and Morty (`modes/proc/proof_place.py`), `proof_pad2042/run_spk.sh <title>`
+(`modes/proof_place_spk.py`) on Scooby-Doo (SKILLSHOT), Beetlejuice (MYSTERY
+AWARD), Texas Chainsaw (mystery: four lanes, then the front scoop held) and
+Legends of Tera (skillshot). Rig balls end with `rigrun.sh endball:<n>`, which
+hits a valid-playfield switch first (Tera keeps drained balls until one).

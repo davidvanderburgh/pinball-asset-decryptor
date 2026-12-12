@@ -13506,5 +13506,13 @@
 "Copying the last build to the new name": "Letzten Build unter dem neuen Namen kopieren",
 "Build the new file from the original?": "Die neue Datei aus dem Original bauen?",
 "Your last build of this project, {}, can't be updated into the new file, because {}.": "Ihr letzter Build dieses Projekts, {}, kann nicht in die neue Datei aktualisiert werden: {}.",
-"{} will be built from the original, which takes longer. {} is kept as it is.": "{} wird aus dem Original gebaut, was länger dauert. {} bleibt unverändert."
+"{} will be built from the original, which takes longer. {} is kept as it is.": "{} wird aus dem Original gebaut, was länger dauert. {} bleibt unverändert.",
+"Delete the open mode.": "Den geöffneten Modus löschen.",
+"High scores…": "Highscores…",
+"High scores… ({} record)": "Highscores… ({} Rekord)",
+"High scores… ({} records)": "Highscores… ({} Rekorde)",
+"High scores, the rules sheet, and copying, porting, saving and loading this project's modes.": "Highscores, das Regelblatt sowie Kopieren, Portieren, Speichern und Laden der Modi dieses Projekts.",
+"Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows. Opens Play options › Co-op & Teams.": "Koop-Spiel, seine Prämien und Figuren, die Spielarten jedes Spiels und die Koop-Zeilen im Servicemenü. Öffnet Play options › Co-op & Teams.",
+"Co-op play: on": "Koop-Spiel: an",
+"Co-op play: off": "Koop-Spiel: aus"
 }

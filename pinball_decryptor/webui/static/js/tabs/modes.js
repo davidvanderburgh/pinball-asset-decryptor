@@ -300,59 +300,61 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
     </div>
     <div class="ft modes-list-ft">
       ${/* Simon (2026-12-02): "Move the following from Modes Tab to the Co-Op/Teams section of Play Options: Awards
-          designer, Characters designer, Save button, and Load button" - co-op has one home now */
-        s.coop_shown ? html`<div class="row modes-coop-style small">
-        <span class=${s.coop_on ? "" : "muted"}>Co-op play: ${s.coop_on ? "on" : "off"}</span>
-        <${Button} size="sm" kind="ghost" icon="right" onClick=${() => call("playopts.open_sub", "coop")}
-          title="Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows">Play options › Co-op & Teams<//>
-      </div>` : null}
+          designer, Characters designer, Save button, and Load button" - co-op has one home now.
+          PAD-2065: one button, not a line and a button: the list keeps its room on a small screen */
+        s.coop_shown ? html`<${Button} size="sm" kind="ghost" iconRight="right" cls=${cx("modes-coop-btn", !s.coop_on && "muted")}
+          onClick=${() => call("playopts.open_sub", "coop")}
+          title="Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows. Opens Play options › Co-op & Teams.">Co-op play: ${s.coop_on ? "on" : "off"}<//>` : null}
       ${s.cap_text ? html`<span class="small muted">${s.cap_text}</span>` : null}
-      ${s.recs_shown ? html`<div class="row modes-rec-btn">
-        <${Button} size="sm" icon="star" onClick=${onRecords}
-          title="Records of your own on the game's high-score table: points or shots during one of the game's modes, one of yours, or the whole game. A player who beats one enters their initials for it after the game.">High scores…<//>
-        ${s.recs_n ? html`<span class="small dim">${s.recs_n} record${s.recs_n === 1 ? "" : "s"}</span>` : null}
-      </div>` : null}
+      ${/* PAD-2065: the rarer ones live in More, so the buttons take one row under the list */ ""}
       <div class="row modes-list-acts">
         <${Button} size="sm" disabled=${!s.dup_ok} onClick=${() => call("modes.duplicate")}>Duplicate<//>
-        <${Button} drop size="sm" disabled=${!s.copy_ok} onClick=${() => call("modes.copy_to")}
-          title="Copy every mode here into another card's project: pick that project's folder. Each is matched to that card's shots by name, and the app says which need a look there.">Copy to…<//>
-        ${s.port_shown ? html`<${Button} size="sm" iconRight="down" disabled=${!s.port_ok}
-          title=${`Every mode here, made to run on this game's ${s.port_word || "other model"} in one go: shots matched by their switches, mechanisms that model does not have left out. Each mode keeps its version for this model, and porting again replaces the earlier port and keeps what you set there.`}
-          onClick=${(e) => openMenu(e.currentTarget, [
-            ...(s.port_targets || []).map((t) => ({ label: t.label, icon: "folder", title: t.folder,
-              onClick: () => call("modes.port_to", t.folder) })),
-            ...((s.port_targets || []).length ? [{ sep: true }] : []),
-            { label: "Another project…", icon: "folder",
-              title: "Pick the folder of a project made from this game's other model",
-              onClick: () => call("modes.port_to") },
-          ])}>${s.port_word ? `Port to ${s.port_word}` : "Port to…"}<//>` : null}
         <${Button} size="sm" iconRight="down" disabled=${!s.project}
-          title="Save modes to a file, to keep as a backup or send to someone, and load a file of modes into this project"
+          title="High scores, the rules sheet, and copying, porting, saving and loading this project's modes."
           onClick=${(e) => openMenu(e.currentTarget, [
-            { label: "Save this mode to a file…", icon: "download", disabled: !s.del_ok,
-              title: "The open mode, with its picture, clip and sounds, in one .zip file",
-              onClick: () => call("modes.save_file", "this") },
-            { label: "Save every mode to a file…", icon: "download", disabled: !s.copy_ok,
-              title: "Every mode of your own in this project, in one .zip file",
-              onClick: () => call("modes.save_file", "all") },
+            s.recs_shown ? { label: s.recs_n ? `High scores… (${s.recs_n} record${s.recs_n === 1 ? "" : "s"})` : "High scores…",
+              icon: "star", onClick: onRecords,
+              title: "Records of your own on the game's high-score table: points or shots during one of the game's modes, one of yours, or the whole game. A player who beats one enters their initials for it after the game." } : null,
+            { label: "Rules sheet…", icon: "file", disabled: !own.length, onClick: onSheet,
+              title: "The printable rules sheet of this project's modes, made from the mode files: how each starts, its stages and its cash out. Save it as a PDF or a web page." },
             { sep: true },
-            { label: "Load modes from a file…", icon: "upload",
-              title: "Add the modes in a file saved here or by someone else. Each is matched to this card's shots by name, and the app says which need a look.",
-              onClick: () => call("modes.load_file") },
-            { label: "Load modes from a card image…", icon: "upload",
-              title: "Add the modes on a card the app wrote modes onto: another version, model or custom image of this game too. Each is matched to this card's shots by name, and the app says what could not carry over.",
-              onClick: () => call("modes.load_card") },
-            { label: "Save a card image's modes to a file…", icon: "download",
-              title: "The modes on a card the app wrote modes onto, in one .zip file to keep or load into another project",
-              onClick: () => call("modes.save_card") },
-            { sep: true },
-            { label: "Crashes of the modes you share…", icon: "file",
-              title: "Shows crashes in your modes that machine owners chose to share with you. You don't see which machine they came from.",
-              onClick: () => call("modes.maker_crashes") },
-          ])}>Save / load<//>
-        <${Button} size="sm" icon="file" disabled=${!s.project || !own.length} onClick=${onSheet}
-          title="The printable rules sheet of this project's modes, made from the mode files: how each starts, its stages and its cash out. Save it as a PDF or a web page.">Rules sheet…<//>
-        <${Button} size="sm" kind="ghost" icon="trash" disabled=${!s.del_ok} onClick=${() => call("modes.delete")}>Delete<//>
+            { label: "Copy to…", icon: "folder", disabled: !s.copy_ok, onClick: () => call("modes.copy_to"),
+              title: "Copy every mode here into another card's project: pick that project's folder. Each is matched to that card's shots by name, and the app says which need a look there." },
+            s.port_shown ? { label: s.port_word ? `Port to ${s.port_word}` : "Port to…", icon: "right", disabled: !s.port_ok,
+              title: `Every mode here, made to run on this game's ${s.port_word || "other model"} in one go: shots matched by their switches, mechanisms that model does not have left out. Each mode keeps its version for this model, and porting again replaces the earlier port and keeps what you set there.`,
+              submenu: [
+                ...(s.port_targets || []).map((t) => ({ label: t.label, icon: "folder", title: t.folder,
+                  onClick: () => call("modes.port_to", t.folder) })),
+                ...((s.port_targets || []).length ? [{ sep: true }] : []),
+                { label: "Another project…", icon: "folder",
+                  title: "Pick the folder of a project made from this game's other model",
+                  onClick: () => call("modes.port_to") },
+              ] } : null,
+            { label: "Save / load", icon: "download", submenu: [
+              { label: "Save this mode to a file…", icon: "download", disabled: !s.del_ok,
+                title: "The open mode, with its picture, clip and sounds, in one .zip file",
+                onClick: () => call("modes.save_file", "this") },
+              { label: "Save every mode to a file…", icon: "download", disabled: !s.copy_ok,
+                title: "Every mode of your own in this project, in one .zip file",
+                onClick: () => call("modes.save_file", "all") },
+              { sep: true },
+              { label: "Load modes from a file…", icon: "upload",
+                title: "Add the modes in a file saved here or by someone else. Each is matched to this card's shots by name, and the app says which need a look.",
+                onClick: () => call("modes.load_file") },
+              { label: "Load modes from a card image…", icon: "upload",
+                title: "Add the modes on a card the app wrote modes onto: another version, model or custom image of this game too. Each is matched to this card's shots by name, and the app says what could not carry over.",
+                onClick: () => call("modes.load_card") },
+              { label: "Save a card image's modes to a file…", icon: "download",
+                title: "The modes on a card the app wrote modes onto, in one .zip file to keep or load into another project",
+                onClick: () => call("modes.save_card") },
+              { sep: true },
+              { label: "Crashes of the modes you share…", icon: "file",
+                title: "Shows crashes in your modes that machine owners chose to share with you. You don't see which machine they came from.",
+                onClick: () => call("modes.maker_crashes") },
+            ] },
+          ])}>More<//>
+        <${Button} size="sm" kind="ghost" icon="trash" disabled=${!s.del_ok} title="Delete the open mode."
+          onClick=${() => call("modes.delete")} />
       </div>
     </div>
   </section>`;
@@ -1439,7 +1441,7 @@ function TryFooter({ s }) {
           onClick=${() => call("modes.check_game")}>Check this game<//>
         <span class="grow"></span>
         ${working || live ? html`<${Button} kind="ghost" size="sm" icon="emulate" onClick=${() => call("modes.goto_emulate")}>Emulate tab<//>`
-          : s.project && !s.tryit_line && emu.box && !emu.card ? html`<span class="small warn-ink modes-tryhint">${NO_CARD}</span>`
+          : s.project && !s.tryit_line && emu.box && !emu.card ? null   /* PAD-2065: the empty box above says it already */
           : s.project && !s.tryit_line ? html`<span class="small dim modes-tryhint" ...${tip(tryTip(s))}>${idleWords(s)}</span>` : null}
       </div>
       ${(t.state && t.state !== "idle") || s.tryit_line ? html`<div class="row modes-tryline" role="status">
@@ -1461,6 +1463,14 @@ function TitleNote({ s }) {
   return html`<div class=${cx("modes-note", more && "open")}><${Note} kind="warn" action=${html`<span class="row nw modes-note-act">${details}
       ${s.check_wanted && !(s.check || {}).working ? html`<${CheckButton} s=${s} />` : null}
       <button type="button" class="linkish small modes-note-more" onClick=${() => setMore(!more)}>${more ? "less" : "more"}</button></span>`}>${s.title_note}<//></div>`;
+}
+
+// PAD-2065: the Insider Connected note says the same on every project, so it is one line with "more" at
+// every window size: the mode editor below keeps the room
+function InsiderNote({ text }) {
+  const [more, setMore] = useState(false);
+  return html`<div class=${cx("modes-note modes-note-fold", more && "open")}><${Note} kind="info" action=${html`<span class="row nw modes-note-act">
+      <button type="button" class="linkish small modes-note-more" onClick=${() => setMore(!more)}>${more ? "less" : "more"}</button></span>`}>${text}<//></div>`;
 }
 
 // ------------------------------------------------------------------ check this game
@@ -1534,7 +1544,7 @@ export default function ModesTab() {
     <${ReadingPanel} r=${s.reading} />
     ${s.title_note ? html`<${TitleNote} s=${s} />` : null}
     <${CheckNote} s=${s} />
-    ${s.insider_note ? html`<div class="modes-note"><${Note} kind="info">${s.insider_note}<//></div>` : null}
+    ${s.insider_note ? html`<${InsiderNote} text=${s.insider_note} />` : null}
     <div class="modes-body">
       <${ModeList} s=${s} onNew=${(k) => setNewMode({ kind: k })} onAllNumbers=${() => setStock(true)}
         onSheet=${() => { setSheet(true); call("modes.sheet_open"); }}

@@ -752,7 +752,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
     return html`<div class="menu" ref=${ref} role="menu" style="left:-9999px;top:0" onKeyDown=${onKey}>
       ${items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
         : it.header ? html`<div class="mh eyebrow">${it.header}</div>`
-        : it.submenu ? html`<button type="button" role="menuitem" aria-haspopup="true" class="mi" disabled=${!!it.disabled}
+        : it.submenu ? html`<button type="button" role="menuitem" aria-haspopup="true" class="mi" disabled=${!!it.disabled} ...${tip(it.title)}
             onMouseEnter=${(e) => openSub(e, it)} onClick=${(e) => openSub(e, it)}
             onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = e.currentTarget; openSub(e, it);
               setTimeout(() => { const f = b.parentElement && b.parentElement.querySelector(".menu button:not(:disabled)"); if (f) f.focus(); }, 0); } }}>

@@ -13506,5 +13506,13 @@
 "Copying the last build to the new name": "Copie de la dernière génération sous le nouveau nom",
 "Build the new file from the original?": "Générer le nouveau fichier depuis l'original ?",
 "Your last build of this project, {}, can't be updated into the new file, because {}.": "Votre dernière génération de ce projet, {}, ne peut pas être mise à jour dans le nouveau fichier : {}.",
-"{} will be built from the original, which takes longer. {} is kept as it is.": "{} sera généré depuis l'original, ce qui prend plus de temps. {} est conservé tel quel."
+"{} will be built from the original, which takes longer. {} is kept as it is.": "{} sera généré depuis l'original, ce qui prend plus de temps. {} est conservé tel quel.",
+"Delete the open mode.": "Supprime le mode ouvert.",
+"High scores…": "Meilleurs scores…",
+"High scores… ({} record)": "Meilleurs scores… ({} record)",
+"High scores… ({} records)": "Meilleurs scores… ({} records)",
+"High scores, the rules sheet, and copying, porting, saving and loading this project's modes.": "Meilleurs scores, la fiche de règles, et copier, porter, enregistrer et charger les modes de ce projet.",
+"Co-op play, its awards and characters, the styles each game offers and the service menu's co-op rows. Opens Play options › Co-op & Teams.": "Le jeu coopératif, ses récompenses et personnages, les styles proposés par chaque jeu et les lignes coop du menu de service. Ouvre Play options › Co-op & Teams.",
+"Co-op play: on": "Jeu coopératif : activé",
+"Co-op play: off": "Jeu coopératif : désactivé"
 }

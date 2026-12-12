@@ -206,6 +206,11 @@ def test_unity_start_hooks_and_what_cannot_be_replaced(spk, mk):
     # the rig proof: a ball ends only after a valid playfield hit; MYSTERY AWARD starts each Beetlejuice ball
     assert "pulses <n> (a valid playfield)" in rd(u, "rigrun.sh")
     assert '"MYSTERY AWARD"' in rd(SPK, "proof_place_spk.py")
+    # Texas Chainsaw: its lanes light Mystery, the front scoop held starts it, until the runtime is asked
+    assert "until:*)" in rd(u, "rigrun.sh") and "hold:*)" in rd(u, "rigrun.sh")
+    pp = _load("pad_proof_place_spk_t2042", os.path.join(SPK, "proof_place_spk.py"))
+    assert pp.switches_of("tcm").count("until:19:22,14,15,23") == 3
+    assert "the game's mysteryMode: let run now" in pp.expect("tcm")
 
 
 # ============================================================================ Spooky P-ROC: the runtime

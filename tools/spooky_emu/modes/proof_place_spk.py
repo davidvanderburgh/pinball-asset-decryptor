@@ -23,7 +23,7 @@ W = lambda n: " ".join(["wait"] * n)
 TITLES = {
     "scooby": ("scooby_doo-2025.12.01.09", "/mnt/d/Pinball/images/Spooky/v2025.12.01.09.scooby", "SKILLSHOT", 12),
     "bj": ("beetlejuice-2026.09.15.11", "/mnt/d/Pinball/images/Spooky/v2026.09.15.11.beetlejuice", "MYSTERY AWARD", 22),
-    "tcm": ("texas_chainsaw-1.00", "/mnt/d/Pinball/images/Spooky/tcm-1_00.pkg", "doorMode", 24),
+    "tcm": ("texas_chainsaw-1.00", "/mnt/d/Pinball/images/Spooky/tcm-1_00.pkg", "mystery", 22),
     "tera": ("legends_of_tera-2025.10.08", "/mnt/d/Pinball/images/Spooky/2025.10.08.looney", "skillshot", 22),
 }
 #: how long PLACE runs: ball 2 lasts past it, ball 3 ends before it
@@ -38,12 +38,29 @@ def switches(sw, secs=SECONDS):
     return " ".join(("endball:%d ready:%d" % (sw, sw), W(secs * 2 // 5 + 2), "endball:%d endball:%d" % (sw, sw), W(4)))
 
 
+def switches_of(title):
+    """The proof's switches for <title>.  Texas Chainsaw starts no mode of its own each ball: its four lanes
+    light Mystery and the front scoop, held, starts it (logicMode.front_scoop_action)."""
+    sw, secs = TITLES[title][3], SECONDS_OF.get(title, SECONDS)
+    if title != "tcm":
+        return switches(sw, secs)
+    # the scoop serves Character Select first when it is lit, then Mystery: lanes and scoop until Mystery starts
+    scoop = "until:19:22,14,15,23"
+    ready = "ready:%d %s " % (sw, W(2))
+    return " ".join((scoop, W(3), "endball:%d" % sw, ready + scoop, W(secs * 2 // 5 + 2),
+                     "endball:%d" % sw, ready + scoop, "endball:%d" % sw, W(4)))
+
+
 def gm(title):
     return TITLES[title][2]
 
 
+#: the name the runtime logs the game's mode by, where its own name is not its class's (mystery: "mysteryMode")
+LOG_NAME_OF = {"tcm": "mysteryMode"}
+
+
 def expect(title):
-    g = gm(title)
+    g = LOG_NAME_OF.get(title, gm(title))
     return (
         "in the place of the game's modes: ",
         "PLACE says: place 1",
@@ -111,7 +128,7 @@ def main(title, out):
     mk.stage(md, pad, port)
     open(os.path.join(pad, "modes", "trace_place"), "w").close()
     print("UPDATE=%s" % TITLES[title][1])
-    print("SWITCHES='%s'" % switches(sw, SECONDS_OF.get(title, SECONDS)))
+    print("SWITCHES='%s'" % switches_of(title))
     return 0
 
 

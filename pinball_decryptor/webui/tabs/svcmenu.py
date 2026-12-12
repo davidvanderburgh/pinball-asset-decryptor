@@ -308,8 +308,13 @@ class ServiceMenuTab(TabService):
             # in the menu with stand-in values, and does nothing)
             row["values"], row["value"] = _values_of(key, info.get(key) or _switched_off(key, project))
             row["value"] = mine["values"].get(key, row["value"])
+            if row["value"] > len(row["values"]) and key in SM.MOST_KEYS:   # PAD-2068: the top was lowered since
+                row["value"] = len(row["values"])
             if not 1 <= row["value"] <= len(row["values"]):
                 row["value"] = 1
+            if key in SM.MOST_KEYS:                     # PAD-2068: the owner picks the row's top value
+                row["mosts"] = list(SM._most_choices(key))
+                row["most"] = SM.most_of(project, key) or MSel.SAVE_MOST_DEFAULT
             row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes")) and key not in has
                             or key in SM.ALT_SUB_KEYS and not CP.load(project)
                             or key == "online_coop" and not _online_set_up(project)
@@ -334,6 +339,19 @@ class ServiceMenuTab(TabService):
         data["values"] = values
         name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
         self._save(project, data, "value of %s" % name)
+        return True
+
+    @rpc
+    def set_most(self, key, most):
+        """PAD-2068: the top value row *key* offers on the machine (PRACTICE BALL SAVE: the most seconds)."""
+        from ...plugins.stern import service_menu as SM
+        project = self._project()
+        if not project or key not in SM.MOST_KEYS or int(most) not in SM._most_choices(key):
+            return False
+        data = SM.load(project)
+        data["most"] = dict(data["most"], **{str(key): int(most)})
+        name = dict((k, n) for k, n, _w in SETTINGS).get(key, key)
+        self._save(project, data, "most of %s" % name)
         return True
 
     def publish(self):
@@ -427,7 +445,8 @@ class ServiceMenuTab(TabService):
         # Simon (2026-12-03, Example layout: "Stand-ins only"): a setting on the map whose feature is off is a stand-in
         # there, not one of the Not used panel's
         unused = [x["key"] for x in rows if not x["on"] and x["key"] not in placed]
-        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note")}
+        info = {x["key"]: {k: x.get(k) for k in ("on", "can", "empty", "values", "value", "fixed_ok", "note", "most",
+                                                 "mosts")}
                 for x in rows}
         for k in placed:
             if k in info and not info[k]["on"]:
@@ -582,6 +601,8 @@ class ServiceMenuTab(TabService):
         data["values"] = dict(data["values"], **{k: int(v) for k, v in values.items()
                                                  if k in known and isinstance(v, int) and not isinstance(v, bool)
                                                  and v >= 1})
+        if isinstance(st.get("most"), dict):            # PAD-2068: a row's top value
+            data["most"] = dict(data["most"], **SM._mosts_of({k: v for k, v in st["most"].items() if k in known}))
         self._save(project, data, what)
         # which settings are used: "off" lists those switched off (a saved file also says "on")
         for key, row in rows.items():
@@ -618,7 +639,7 @@ class ServiceMenuTab(TabService):
         rows = self.get("settings") or []
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "pages": data["pages"], "home": data["home"],
                "machine": data["machine"], "names": data["names"], "roots": data["roots"], "helps": data["helps"],
-               "values": {x["key"]: x.get("value") for x in rows if x.get("value")},
+               "values": {x["key"]: x.get("value") for x in rows if x.get("value")}, "most": data["most"],
                "on": [x["key"] for x in rows if x.get("on")], "off": [x["key"] for x in rows if not x.get("on")]}
         try:
             with open(path, "w", encoding="utf-8") as f:
@@ -1005,8 +1026,9 @@ def _switched_off(key, project):
     try:
         if key in ("coop_awards", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
             return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
-        if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. 60
-            return E._PracticeSaveMenu(lambda *a, **k: None).wanted()
+        if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. the owner's top (PAD-2068)
+            from ...plugins.stern import service_menu as SM
+            return E._PracticeSaveMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()
         if key == "coop_pick_time":
             from ...plugins.stern import coop_play as CP
             return E._ExtraRowMenu(key, CP.PICK_ROW_VALUES, "", CP.pick_row_default(project), {"from_zero": True},

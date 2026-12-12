@@ -523,7 +523,7 @@ def test_round7_practice_ball_save_row(project):
     from pinball_decryptor.plugins.stern import menu_settings as MS
     from pinball_decryptor.plugins.stern import service_menu as SM
     from pinball_decryptor.webui.tabs import svcmenu as SV
-    assert MSel.SAVE_SECONDS == (0, 5, 10, 15, 20, 30, 45, 60) and MSel.SAVE_NAMES[0] == "Off"
+    assert MSel.SAVE_SECONDS == tuple(range(0, 61, 5)) and MSel.SAVE_NAMES[0] == "Off"   # PAD-2068: 5 s steps
     assert len(MSel.SAVE_HELP) <= 63 and MSel.SAVE_DEFAULT == 1                 # Off by default
     assert MS.SETTINGS[MS.PRACTICE_SAVE][1:] == ("PRACTICE BALL SAVE", "Practice Ball Save", 16)
     assert "Off by default" in MSel.SAVE_WHERE
@@ -533,7 +533,7 @@ def test_round7_practice_ball_save_row(project):
     assert not [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
     SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY], "values": {MSel.SAVE_KEY: 4}})
     got = [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
-    assert got and got[0][1] == 8 and got[0][3]["from_zero"] and got[0][3]["default"] == 4   # the owner's start: 15 s
+    assert got and got[0][1] == 13 and got[0][3]["from_zero"] and got[0][3]["default"] == 4   # the owner's start: 15 s
     labels, start = SV._values_of(MSel.SAVE_KEY, SV._switched_off(MSel.SAVE_KEY, path))
     assert labels == list(MSel.SAVE_NAMES) and start == 1
     text = MSel.cfg_text(0x1000, save_row=0x2000, save_adj=17)
@@ -545,13 +545,64 @@ def test_round7_the_runtime_adds_the_seconds_at_launch():
     from pinball_decryptor.plugins.stern import mode_select as MSel
     src = _rt()
     secs = _lift(src, "static unsigned prc_save_secs(")
-    table = tuple(int(x) for x in re.search(r"s\[\] = \{([^}]*)\}", secs).group(1).split(","))
-    assert table == MSel.SAVE_SECONDS                                            # the row's index means the same
+    assert "return secs > 120 ? 120 : secs;" in secs                           # PAD-2068: the row stores seconds
+    assert MSel.SAVE_CEILING == 120
     tick = _lift(src, "static void prc_save_tick(")
     assert "psv.given = 1;" in tick and "pm_ball_save(total)" in tick and "adj_chain(psv.adj)" in tick
     assert "psv.given = 0;" in _lift(src, "static void prc_start_ball(")       # once a practice ball
     assert "prc_save_tick();" in _lift(src, "static void prc_tick(")
     assert 'str_starts(p, "save_row ")' in src and 'str_starts(p, "save_adj ")' in src
+
+
+def test_pad2068_the_owner_picks_the_rows_top(project):
+    """PAD-2068 (DoomWalrus666: "The author in PAD should be able to determine which value is the maximum available in
+    the machine service menu"): the row steps by 5 s up to the owner's top, and stores the seconds (the machine shows
+    them: it showed 0 to 7 for an index before)."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import menu_settings as MS
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.webui.tabs import svcmenu as SV
+    assert MSel.SAVE_MOST_DEFAULT == 60 and max(MSel.SAVE_MOSTS) == MSel.SAVE_CEILING == 120
+    assert all(m % MSel.SAVE_STEP == 0 for m in MSel.SAVE_MOSTS)
+    assert MS.STEPS[MS.PRACTICE_SAVE] == MSel.SAVE_STEP and MS.low_of({"from_zero": True}, 13) == 0
+    assert MS.ceiling_of(MS.PRACTICE_SAVE, {"help_text": MSel.SAVE_HELP}) == len(MSel.save_seconds(120)) == 25
+    assert MSel.save_seconds(30) == (0, 5, 10, 15, 20, 25, 30) and MSel.save_names(90)[-2:] == ("85", "90")
+    assert MSel.save_seconds(77) == MSel.SAVE_SECONDS                          # not a top on offer: 60
+    path, _side = project
+    SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY], "most": {MSel.SAVE_KEY: 120}})
+    assert SM.most_of(path, MSel.SAVE_KEY) == 120
+    got = [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
+    assert got[0][1] == 25 and got[0][2][-1] == "120" and got[0][3]["from_zero"]
+    SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY], "most": {MSel.SAVE_KEY: 30}, "values": {MSel.SAVE_KEY: 20}})
+    got = [w for w in SM.wanted(path) if w[0] == MSel.SAVE_KEY]
+    assert got[0][1] == 7 and got[0][3]["default"] == 7                          # a start above the top: the top
+    labels, _start = SV._values_of(MSel.SAVE_KEY, SV._switched_off(MSel.SAVE_KEY, path))
+    assert labels == ["Off", "5", "10", "15", "20", "25", "30"]
+    SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY], "most": {MSel.SAVE_KEY: 60}})
+    assert SM.load(path)["most"] == {} and SM.most_of(path, MSel.SAVE_KEY) is None   # the default is not stored
+    SM.save(path, {"most": {MSel.SAVE_KEY: 33, "handicap": 90, "x": True}})
+    assert SM.load(path)["most"] == {}                                          # only a known row and top
+    job = E._PracticeSaveMenu(lambda *a, **k: None, 90)
+    assert job.count == 19 and job.names[-1] == "90" and job.wanted()[0] == MSel.SAVE_KEY
+
+
+def test_pad2068_the_tab_sets_the_top(project, monkeypatch):
+    """PAD-2068: the Service menu tab's row carries the tops on offer and the one picked; set_most keeps a known one."""
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    from pinball_decryptor.plugins.stern import service_menu as SM
+    from pinball_decryptor.webui.tabs import svcmenu as SV
+    path, _side = project
+    SM.save(path, {"on": [MSel.KEY, MSel.SAVE_KEY]})
+    tab = SV.ServiceMenuTab.__new__(SV.ServiceMenuTab)
+    saved = []
+    monkeypatch.setattr(tab, "_project", lambda: path, raising=False)
+    monkeypatch.setattr(tab, "_save", lambda p, d, what: (saved.append(what), SM.save(p, d)), raising=False)
+    assert tab.set_most(MSel.SAVE_KEY, 90) is True and SM.most_of(path, MSel.SAVE_KEY) == 90
+    assert tab.set_most(MSel.SAVE_KEY, 33) is False and tab.set_most("handicap", 90) is False
+    assert saved == ["most of Practice Ball Save"]
+    row = next(r for r in tab._settings(path) if r["key"] == MSel.SAVE_KEY)
+    assert row["mosts"] == list(MSel.SAVE_MOSTS) and row["most"] == 90 and len(row["values"]) == 19
 
 
 @needs_cc

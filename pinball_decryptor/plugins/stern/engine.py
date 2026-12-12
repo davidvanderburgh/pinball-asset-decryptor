@@ -10826,7 +10826,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2004 round 7: PRACTICE BALL SAVE, beside PRACTICE MODE only
-        psave_menu = (_PracticeSaveMenu(log) if msel_menu is not None and _SvM_f.PSAVE_KEY in _SvM_f.on_keys(assets_dir)
+        psave_menu = (_PracticeSaveMenu(log, _SvM_f.most_of(assets_dir, _SvM_f.PSAVE_KEY))
+                      if msel_menu is not None and _SvM_f.PSAVE_KEY in _SvM_f.on_keys(assets_dir)
                       else None)
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
@@ -14078,9 +14079,11 @@ class _PracticeSaveMenu(_MusicModeMenu):
 
     KEY = "practice_save"
 
-    def __init__(self, log):
+    def __init__(self, log, most=None):
         from . import mode_select as _MSel
-        super().__init__(_MSel.SAVE_VALUES, _MSel.SAVE_NAMES, log)
+        self.most = _MSel.save_most(most)               # PAD-2068: the owner's top, seconds (60 by default)
+        names = _MSel.save_names(self.most)
+        super().__init__(len(names), names, log)
 
     def wanted(self):
         from . import mode_select as _MSel
@@ -14089,8 +14092,8 @@ class _PracticeSaveMenu(_MusicModeMenu):
 
     def done(self):
         self.ok = True
-        self.log("Practice mode: PRACTICE BALL SAVE is in the operator menu (%s), Off by default. It adds 5 to 60 "
-                 "seconds to the ball save of each practice ball." % self.setting.where, "info")
+        self.log("Practice mode: PRACTICE BALL SAVE is in the operator menu (%s), Off by default. It adds 5 to %d "
+                 "seconds to the ball save of each practice ball." % (self.setting.where, self.most), "info")
 
     def fail(self, why):
         if self.why or self.ok:

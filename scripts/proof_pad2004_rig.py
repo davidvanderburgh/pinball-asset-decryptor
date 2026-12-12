@@ -21,6 +21,9 @@ then START MENU, and the game must end. --players 2 adds a second player at the 
 practice"): each step until the cursor reaches the entry runs at 0.05x with 12 screenshots back to back (b<step>_NN.png),
 so the frame it arrives on is caught; its caption must read PRACTICE from the first frame.
 
+--save-most <s> / --save-start <n> (PAD-2068): PRACTICE BALL SAVE's top on the machine and its start (1 = Off); with
+--practice, mode.log's "ball save" line shows the seconds a practice ball got.
+
 --scoop (round 7, DoomWalrus666: REPLAY / NEW MODE "should both be treated like a brand new game", and "City Select should
 never be available ... during Practice"): after REPLAY and NEW MODE the next game is filmed (10_next_N.png: BALL 1, score
 0) and the scoop (switch 53) closed 1.5 s; mode.log must say the battle rule did not hear it (11_scoop_N.png).
@@ -95,7 +98,13 @@ def main():
     VMB.refresh(project, log=say)
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
-    SM.save(project, {"on": ["mode_select", "practice_save"], "values": {"practice_save": 4}})   # round 7: 15 s
+    # round 7: 15 s; PAD-2068: --save-most <s> (the row's top) and --save-start <n> (the row's start, 1 = Off)
+    psave = {"on": ["mode_select", "practice_save"], "values": {"practice_save": int(
+        sys.argv[sys.argv.index("--save-start") + 1]) if "--save-start" in sys.argv else 4}}
+    if "--save-most" in sys.argv:
+        psave["most"] = {"practice_save": int(sys.argv[sys.argv.index("--save-most") + 1])}
+    SM.save(project, psave)
+    result["practice_save"] = SM.load(project)["values"].get("practice_save"), SM.most_of(project, "practice_save")
     result["ticked"] = SM.MSEL_KEY in SM.on_keys(project)
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])

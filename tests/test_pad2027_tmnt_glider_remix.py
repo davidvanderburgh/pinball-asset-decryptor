@@ -47,9 +47,10 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     # PAD-2027 rounds 2 and 4: both tables need Patch again for the VAN DOOR and the
     # van feeding the glider
     ptl = pytest.importorskip("patch_turtles_le")
-    assert g["repatch"][:2] == le["repatch"][:2]
-    assert [k["absent"] for k in g["repatch"][:2]] == [ptl.DOOR_MARK, ptl_feed_mark()]
-    assert g["repatch"][3:] == le["repatch"][2:] and g["repatch"][2]["absent"].startswith("' PAD: the glider")
+    # PAD-2066: and for attract balls going into the van without waiting for the door
+    assert g["repatch"][:3] == le["repatch"][:3]
+    assert [k["absent"] for k in g["repatch"][:3]] == [ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl_feed_mark()]
+    assert g["repatch"][4:] == le["repatch"][3:] and g["repatch"][3]["absent"].startswith("' PAD: the glider")
     assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of
@@ -77,7 +78,7 @@ def _glider_vbs():
 
 def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     vbs, ptl = _glider_vbs()
-    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][2]["absent"] == ptl.GLIDER_MARK
+    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][3]["absent"] == ptl.GLIDER_MARK
     assert "lvl = LampState(990)" in vbs
     # the rig: 190 centred (attract), 213 at game start; the sides are 150 and 230
     assert "If lvl > 0 And lvl <= 158 Then" in vbs and "ElseIf lvl >= 222 Then" in vbs
@@ -130,7 +131,7 @@ def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
 def test_the_plain_le_has_a_glider_out_of_sight():
     ptl = pytest.importorskip("patch_turtles_le")
     le = _load(LE)
-    assert [k["absent"] for k in le["repatch"][:2]] == [ptl.DOOR_MARK, ptl.FEED_MARK]
+    assert [k["absent"] for k in le["repatch"][:3]] == [ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl.FEED_MARK]
     assert le["raw_coil_rewrite"]["990"] == [9, 0] and "deck" not in le["glider"]
     feed = "\n".join(ptl.glider_feed_subs(le["glider"]))
     assert "Controller.Switch(1091) = 1" in feed and "Controller.Switch(1091) = 0" in feed
@@ -243,7 +244,9 @@ def test_van_door_lets_attract_balls_into_the_van():
     m = _load(LE)
     door = "\n".join(ptl.van_door_subs(m))
     assert ptl.DOOR_MARK in door and "Sub PadVanDoor(Enabled)" in door
-    assert "If GameTime - padVanDoorT > 14000 Then Exit Function" in door
+    # PAD-2066: the door window holds in a game only; in attract every ball going up goes in
+    assert "If GameTime - padVanDoorT > 14000 Then\n\t\tIf PadGameOn Then Exit Function" in door
+    assert ptl.ATTRACT_MARK in door and "PadGameOn = CBool(vpmFlips.FlippersEnabled)" in door
     assert "If ActiveBall.VelY >= 0 Then Exit Function" in door          # going up only
     assert "If padVanUp + padVanComing >= 3 Then Exit Function" in door  # a full van: round it goes
     # moving the ball inside the Hit did not hold in VPX: it is taken off and counted in
@@ -260,7 +263,7 @@ def test_the_van_door_code_compiles_under_windows_vbscript(tmp_path):
     ptl = pytest.importorskip("patch_turtles_le")
     vbs = "\n".join(ptl.van_door_subs(_load(LE)))
     p = tmp_path / "door.vbs"
-    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim GameTime, ActiveBall, vpmTimer, padVanUp, padVanComing, padVanComeT\r\n"
+    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim GameTime, ActiveBall, vpmTimer, vpmFlips, padVanUp, padVanComing, padVanComeT\r\n"
                    "Sub PadVanRollIn(n) : End Sub\r\n"
                    + vbs.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n").encode("latin-1"))
     r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)

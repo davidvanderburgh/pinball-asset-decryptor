@@ -5024,25 +5024,25 @@ GENERAL_CONTENT = [
      "3. Press **Relink**: every slot is re-pointed at once, matched by file name, "
      "so a new drive letter or a re-sorted library still works.\n\n"
      "Nothing is copied, and nothing is written until you press Relink."),
-    ("All your files in one folder",
-     "**Project ▾ > Export replacement files…** copies every video, sound and picture "
-     "the project uses (each slot's file, random clips, music mode files, attract "
-     "photos and clips) into one folder, sorted into **Video**, **Audio** and "
+    ("Back up the whole project",
+     "**Project ▾ > Export replacements / backup modpack…** copies the whole project "
+     "into one folder. Exporting again to the same folder copies only what changed.\n\n"
+     "- Every video, sound and picture of your own, in **Video**, **Audio** and "
      "**Images**. Each copy is named after the game's file it replaces, then its own "
-     "(\"GZ_Intro - my intro.mp4\"), so you can tell what it is for. Two different "
-     "files with one name are both kept (\"GZ_Intro - my intro (2).mp4\"); "
-     "a file several slots use is copied once, and exporting again copies only what "
-     "is new.\n\n"
+     "(\"GZ_Intro - my intro.mp4\").\n"
+     "- **replacements.json**: every slot's file, the random clips, music modes, "
+     "loudness, color profiles, text edits, the Defaults, and every feature you "
+     "turned on (co-op play, handicap, lights shows and the rest).\n"
+     "- **Scenes.zip** holds the Scenes edits and **Modes.zip** the modes you made.\n"
+     "- **Changed files** holds the extract's files you changed, such as font letters.\n"
+     "- **Project files** holds files you added to the project, such as lights "
+     "recordings, co-op pictures and pixel edits.\n\n"
+     "Remote access keys and online connection details are left out.\n\n"
      "With **Use the copies in this project** on, the project builds from that folder "
-     "from then on. Beside the files goes **replacements.json**: every slot's file, "
-     "the random clips, the music modes, loudness and loop settings, color profiles, "
-     "the Text tab's edits and text colors, and the Defaults. The Scenes edits go in "
-     "**Scenes.zip**, the modes you made in **Modes.zip**, and every file of the "
-     "extract changed in place (the Fonts window's letters, a file a mod pack brought) "
-     "under **Changed files**.\n\n"
-     "To rebuild on a fresh extract, open it and pick that file with **Project ▾ > "
-     "Import replacements…**. The files are found wherever the folder is by then, "
-     "so it can move to another drive or PC with them."),
+     "from then on.\n\n"
+     "To rebuild the project, extract the stock card, open the new project and pick "
+     "replacements.json with **Project ▾ > Import replacements / backup modpack…**. "
+     "The folder can move to another drive or PC first."),
     ("The log",
      "The progress dots and log at the bottom follow every job. Right-click the log "
      "to copy text for a bug report."),

@@ -51,7 +51,8 @@ KINDS = ("video", "audio", "image")
 #: the record left in the export folder, read back by :func:`read_record`
 RECORD_NAME = "replacements.json"
 RECORD_FORMAT = "pad-replacements"
-RECORD_VERSION = 1
+#: 2 (PAD-2073): every section of the sidecar and the project's own files; a version 1 record still reads
+RECORD_VERSION = 2
 
 #: which kind a file under each sidecar section is (a section not here goes by
 #: the file's extension: attract items, a later section)
@@ -211,6 +212,17 @@ def _same_file(a, b):
                 return True
 
 
+def _copied(to, src):
+    """Is *to* this export's copy of *src* as it is now: the same bytes, or a copy with its times whose hidden data
+    was taken out (:func:`_copy`), so exporting again leaves it as it is (PAD-2073)."""
+    if _same_file(to, src):
+        return True
+    try:
+        return abs(os.stat(to).st_mtime - os.stat(src).st_mtime) < 0.01
+    except OSError:
+        return False
+
+
 def plan(staged, dest, project=None, isfile=os.path.isfile):
     """Where each recorded file goes in *dest*: ``{"dest", "files": [{"src",
     "kind", "to", "size", "uses", "state"}], "gone": [path], "counts": {kind:
@@ -343,6 +355,7 @@ def _copy(src, to, progress, done_bytes, total, cancel):
         shutil.copystat(src, part)
         os.replace(part, to)
         _tidy(to, os.path.basename(src))  # Simon (2026-12-04): no hidden personal data
+        shutil.copystat(src, to)            # PAD-2073: the source's times, so exporting again knows it is this one
     except BaseException:
         try:
             os.remove(part)
@@ -430,6 +443,51 @@ def record_keys():
     return tuple(dict.fromkeys(keys))
 
 
+# ---------------------------------------------------------------------------------------------
+# every other section of the sidecar (PAD-2073)
+# ---------------------------------------------------------------------------------------------
+# DoomWalrus666 (PAD-2073): "The json file should be able to fully restore the project in it's entirety. Every mode,
+# setting, feature, asset". The record carries EVERY section of the sidecar, not only the named ones above: co-op
+# play, handicap, the lights shows, the editions, the Service menu's tick boxes, a feature added later. Left out:
+# what a tab only shows (its filters), what stays private (the remote access keys, an online game's or a score feed's
+# connection details: core/project_bundle leaves the same out of a card), and what the Defaults carry in their own
+# form (:func:`defaults_of`).
+
+def _view_key(key):
+    """A tab's filter: what it shows, not what the project is."""
+    return key.endswith(("_change_filter", "_source_filter", "_scene_filter", "_hide_unused", "_changed_only")) \
+        or key == "image_group_by_scene"
+
+
+def _defaults_keys():
+    from . import modpack
+    return (set(modpack._EXTRA_MAPS) | set(modpack._EXTRA_SCALARS)
+            | {modpack._EXTRA_STOCK_MODES, modpack._EXTRA_SERVICE_MENU}) - set(record_keys())
+
+
+def carried_key(key, _defaults=None):
+    """Does a record carry the sidecar section *key*?"""
+    from . import project_bundle as PB
+    if not isinstance(key, str) or not key or _view_key(key) or key in PB.SIDECAR_DROP:
+        return False
+    return key not in (_defaults_keys() if _defaults is None else _defaults)
+
+
+def carried_keys(staged):
+    """The sections of *staged* a record carries (the ones with something in them)."""
+    d = _defaults_keys()
+    return [k for k, v in (staged or {}).items()
+            if carried_key(k, d) and v not in (None, {}, [], "")]
+
+
+def _private_out(key, val):
+    """*val* of the section *key* without an online game's or a score feed's connection details."""
+    from . import project_bundle as PB
+    if key in PB.CONNECTION_RECORDS and isinstance(val, dict):
+        return {k: v for k, v in val.items() if k not in PB.CONNECTION_KEYS}
+    return val
+
+
 #: the themes' record (plugins/stern/scene_variants.STAGED_KEY): taken whole, never merged key by key - a theme's
 #: number only means something beside its own list of names
 _THEMES_KEY = "scene_variants"
@@ -452,11 +510,34 @@ def export_scenes(project, dest):
     part = path + ".part"
     try:
         n = scene_edit.export_edits(project, part)
-        os.replace(part, path)
+        _put_part(part, path)
     finally:
         if os.path.exists(part):
             os.remove(part)
     return n
+
+
+def _zip_same(a, b):
+    """True when the zips *a* and *b* hold the same names with the same bytes (their entries' times aside: a
+    mode file stamps the time it was written)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(a) as za, zipfile.ZipFile(b) as zb:
+            ia, ib = za.infolist(), zb.infolist()
+            if [(i.filename, i.file_size, i.CRC) for i in ia] != [(i.filename, i.file_size, i.CRC) for i in ib]:
+                return False
+            return all(za.read(x) == zb.read(y) for x, y in zip(ia, ib))
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _put_part(part, path):
+    """*part* in place of *path*, unless *path* already holds the same files (exporting again leaves an unchanged
+    zip as it was, PAD-2073)."""
+    if os.path.isfile(path) and _zip_same(part, path):
+        os.remove(part)
+        return
+    os.replace(part, path)
 
 
 def scenes_file(record_path, rec):
@@ -504,6 +585,11 @@ MODES_NAME = "Modes.zip"
 CHANGED_DIR = "Changed files"
 #: written by the app from the Text tab's edits, which travel as edits
 _TEXT_MANIFEST = "text/strings.tsv"
+#: the project's own files (PAD-2073), each at its path in the project
+PROJECT_DIR = "Project files"
+#: files of the project folder the record carries in another form (the sidecar is the record; the lineage names the
+#: PC it was made on)
+_NOT_PROJECT_FILES = frozenset({staged_changes.SIDE_CAR, ".pad-lineage.json"})
 
 
 def export_modes(project, dest):
@@ -515,7 +601,7 @@ def export_modes(project, dest):
             got = MP.export_modes(project, part)
         except MP.ModeProjectError:                     # no modes
             return 0
-        os.replace(part, os.path.join(dest, MODES_NAME))
+        _put_part(part, os.path.join(dest, MODES_NAME))
     finally:
         if os.path.exists(part):
             os.remove(part)
@@ -556,6 +642,77 @@ def changed_files(project, staged=None, cancel=None):
     return sorted(out)
 
 
+def project_files(project, staged=None, dest=None, modes=False, scenes=False):
+    """The files of *project* that are its own, not the extract's (rels): a lights recording, a co-op character's
+    pictures, the Images tab's pixel edits, a mode's record, a file added beside the extract... (PAD-2073: "every
+    single asset, setting and feature"). Not the extract's own files (changed ones are :func:`changed_files`), nor
+    the working files a card bundle leaves out (core/project_bundle), nor a file the sidecar names (it goes with the
+    picks), nor what Scenes.zip (*scenes*) and Modes.zip (*modes*) already hold, nor anything inside *dest*.
+    *modes* is True (every file in a mode's folder) or the set of lowercase names Modes.zip holds: then a mode's
+    build output and edit history, which Modes.zip leaves out, come here so the rebuilt project has them too."""
+    from . import project_bundle as PB
+    from .checksums import read_baseline_any
+    baseline = {r.replace("\\", "/").lower() for r in (read_baseline_any(project) or {})}
+    staged = staged_changes.load(project) if staged is None else staged
+    named = {os.path.normcase(os.path.abspath(p)) for p in recorded_files(staged)}
+    out = []
+    for rel, path in PB._project_files(project):
+        low = rel.lower()
+        if low in baseline or rel in _NOT_PROJECT_FILES or rel.split("/", 1)[0].lower() in _PROJECT_INTERNAL:
+            continue
+        if scenes and low.startswith("images/scene_textures/scene_edits"):
+            continue
+        if modes and low.startswith("modes/") and rel.count("/") >= 2 and (modes is True or low in modes):
+            continue                                    # a mode's own folder: Modes.zip
+        if os.path.normcase(os.path.abspath(path)) in named or (dest and _inside(path, dest)):
+            continue
+        out.append(rel)
+    return out
+
+
+def _zip_names(path):
+    """The lowercase names in the zip at *path*; True (all of a mode's folder) when it cannot be read."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            return {n.replace("\\", "/").lower() for n in z.namelist()}
+    except (OSError, zipfile.BadZipFile):
+        return True
+
+
+def in_mode_folder(rel):
+    """True for a project file inside a mode's folder: it is put back after the modes are loaded."""
+    rel = str(rel).replace("\\", "/")
+    return rel.lower().startswith("modes/") and rel.count("/") >= 2
+
+
+def _safe_parts(rel):
+    parts = str(rel).replace("\\", "/").split("/")
+    if any(p in ("", ".", "..") for p in parts) or ":" in str(rel):
+        return None
+    return parts
+
+
+def import_project_files(project, record_path, rels):
+    """Put the record's own files of the project back in *project*, each at its path (one there already with other
+    bytes takes the record's). Returns ``(rels written or already the same, rels not beside the record)``."""
+    base = os.path.dirname(os.path.abspath(record_path))
+    done, gone = [], []
+    for rel in rels or ():
+        parts = _safe_parts(rel)
+        if parts is None or parts[0].lower() in _PROJECT_INTERNAL or "/".join(parts) in _NOT_PROJECT_FILES:
+            continue
+        src = os.path.join(base, PROJECT_DIR, *parts)
+        if not os.path.isfile(src):
+            gone.append(rel)
+            continue
+        to = os.path.join(project, *parts)
+        if not (os.path.isfile(to) and _same_file(src, to)):
+            _copy(src, to, None, 0, 0, None)
+        done.append(rel)
+    return done, gone
+
+
 def text_edits(project):
     """``(the Text tab's edits [[scene, original, new], ...], its text colors
     {card: {text: [from, to]}})``."""
@@ -585,7 +742,7 @@ def defaults_of(project):
 
 def export_rest(project, dest, progress=None, cancel=None):
     """Everything else of *project* into *dest*: the Scenes edits, the modes,
-    the changed files, and (returned, for the record) the text edits, text
+    the changed files, the project's own files (:func:`project_files`), and (returned, for the record) the text edits, text
     colors and defaults.  Returns the record's part ``{"scenes", "modes",
     "changed", "text", "text_colors", "defaults"}`` (empty ones left out)."""
     out = {}
@@ -605,7 +762,7 @@ def export_rest(project, dest, progress=None, cancel=None):
         for i, rel in enumerate(changed):
             src = os.path.join(project, *rel.split("/"))
             to = os.path.join(dest, CHANGED_DIR, *rel.split("/"))
-            if not (os.path.isfile(to) and _same_file(to, src)):
+            if not (os.path.isfile(to) and _copied(to, src)):
                 _copy(src, to, None, 0, 0, cancel)
             done.append(rel)
             if progress is not None:
@@ -614,6 +771,24 @@ def export_rest(project, dest, progress=None, cancel=None):
         out["cancelled"] = True
     if done:
         out["changed"] = done
+    if not out.get("cancelled"):
+        if progress is not None:
+            progress(0, 0, "The project's own files")
+        own, done = project_files(project, dest=dest, modes=_zip_names(os.path.join(dest, out["modes"]))
+                                  if out.get("modes") else False, scenes=bool(out.get("scenes"))), []
+        try:
+            for i, rel in enumerate(own):
+                src = os.path.join(project, *rel.split("/"))
+                to = os.path.join(dest, PROJECT_DIR, *rel.split("/"))
+                if not (os.path.isfile(to) and _copied(to, src)):
+                    _copy(src, to, None, 0, 0, cancel)
+                done.append(rel)
+                if progress is not None:
+                    progress(i + 1, len(own), rel)
+        except _Cancelled:
+            out["cancelled"] = True
+        if done:
+            out["project_files"] = done
     edits, colours = text_edits(project)
     if edits:
         out["text"] = edits
@@ -644,6 +819,13 @@ def rest_summary(rec):
         n = len(rec["changed"])
         bits.append("%d file%s of the extract changed in place (font letters, sounds or pictures changed on disk)"
                     % (n, "" if n == 1 else "s"))
+    if rec.get("project_files"):
+        n = len(rec["project_files"])
+        bits.append("%d file%s of the project's own (lights recordings, co-op pictures, pixel edits and the like)"
+                    % (n, "" if n == 1 else "s"))
+    feats = features_words(rec.get("records"))
+    if feats:
+        bits.append(feats)
     if rec.get("defaults"):
         bits.append("the Defaults")
         if isinstance(rec["defaults"], dict) and rec["defaults"].get("service_menu"):
@@ -652,6 +834,18 @@ def rest_summary(rec):
     if words:
         bits.append(words)
     return bits
+
+
+def features_words(records):
+    """ "the settings of 2 features (coop play, handicap)" for the sections a record carries beyond the named ones
+    (PAD-2073), else ""."""
+    named = set(record_keys())
+    keys = sorted(k for k in (records or {}) if k not in named) if isinstance(records, dict) else []
+    if not keys:
+        return ""
+    names = [k.replace("_", " ") for k in keys]
+    shown = ", ".join(names[:6]) + (", ..." if len(names) > 6 else "")
+    return "the settings of %d feature%s (%s)" % (len(keys), "" if len(keys) == 1 else "s", shown)
 
 
 def themes_words(records):
@@ -725,6 +919,9 @@ def import_modes(project, path):
     file's, one already the same is left as it is.  Returns the :class:`CopyReport`
     or None."""
     from ..plugins.stern import mode_project as MP
+    # PAD-2073: a fresh extract whose card name does not say the game is read once
+    # here (it opens the card), as the Modes tab does, instead of failing
+    MP.project_profile(project, probe=True)
     conflicts, same = MP.share_conflicts(path, project)
     return MP.import_modes(path, project, replace=[c["slug"] for c in conflicts], skip=same)
 
@@ -739,8 +936,7 @@ def make_record(staged, mapping, dest, game="", rest=None):
     keeps its full path, for a later Relink to find.  *rest*: what
     :func:`export_rest` wrote beside it."""
     rel = {src: _rel(to, dest) for src, to in mapping.items()}
-    carried = {k: staged[k] for k in record_keys()
-               if k in (staged or {}) and staged[k] not in (None, {}, [], "")}
+    carried = {k: _private_out(k, staged[k]) for k in carried_keys(staged)}
     carried, _n = repoint(carried, rel)
     out = {"format": RECORD_FORMAT, "version": RECORD_VERSION,
            "game": game or "", "made": time.strftime("%Y-%m-%d %H:%M"),
@@ -782,8 +978,9 @@ def read_record(path):
             missing.append(full)
         return full
 
-    records = {k: _walk(v, k, resolve) for k, v in rec["records"].items()
-               if k in record_keys()}
+    d = _defaults_keys()
+    records = {k: _walk(_private_out(k, v), k, resolve) for k, v in rec["records"].items()
+               if carried_key(k, d)}
     return rec, records, sorted(set(missing))
 
 
@@ -798,14 +995,14 @@ def counts_of(records):
 def import_record(staged, records):
     """*staged* (a project's, a copy) with *records* taken in: a map keyed by
     slot is merged slot by slot, the record's winning; anything else (the
-    music modes, the attract items, a switch) is the record's.  Returns
+    music modes, the attract items, a feature such as co-op play) is the record's, whole (PAD-2073).  Returns
     ``(new staged, slots given a file)``."""
     data = dict(staged or {})
     n = 0
     for key, val in records.items():
         if key in ("audio", "video", "image", "video_variants"):
             n += len(val) if isinstance(val, dict) else 0
-        if isinstance(val, dict) and isinstance(data.get(key), dict) \
+        if isinstance(val, dict) and isinstance(data.get(key), dict) and key in record_keys() \
                 and key not in (staged_changes.SOUND_MODES_KEY, "attract_items", _THEMES_KEY):
             merged = dict(data[key])
             merged.update(val)

@@ -24,6 +24,10 @@ from .shellx_common import (human_size, off_loop, open_in_text_viewer,
 
 log = logging.getLogger(__name__)
 
+# PAD-2073: the reporter's name for it, a full backup of the project that Import puts back in full
+EXPORT_TITLE = "Export replacements / backup modpack"
+IMPORT_TITLE = "Import replacements / backup modpack"
+
 _BAD_NAME_CHARS = '<>:"/\\|?*'
 
 MANAGER_NOTE = (
@@ -880,14 +884,14 @@ class ProjectsMixin:
         target = os.path.normpath(folder or self._active_folder() or "")
         if not target or target == "." or not os.path.isdir(target):
             return None
-        if not rx.recorded_files(staged_changes.load(target)) \
+        data = staged_changes.load(target)
+        if not rx.recorded_files(data) and not rx.carried_keys(data) \
                 and not _rest_preview(target) \
                 and not off_loop(self.ctx, rx.changed_files, target):
             _mb().showinfo(
-                "Export replacement files",
-                "This project has no customizations yet (no replaced videos, "
-                "sounds or pictures, Scenes or text edits, modes, defaults or "
-                "font changes), so there is nothing to export.\n\n%s" % target)
+                EXPORT_TITLE,
+                "This project has no changes of its own yet, so there is "
+                "nothing to export.\n\n%s" % target)
             return None
         self._export = {"target": target, "plan": None}
         # PAD-2022: a project exported before starts at that export's folder,
@@ -914,15 +918,17 @@ class ProjectsMixin:
                          "to": rx._rel(f["to"], dest) if dest else "",
                          "state": {"copy": "to copy", "rename": "to rename"}.get(
                              f["state"], "already there")})
-        rest = rx.rest_summary(_rest_preview(target))
-        files = (("the %s of your own, in a Video, an Audio and an Images "
-                  "folder, with " % rx.words(res["counts"])) if res["files"] else "")
-        head = ("Export copies everything this project changes into one folder, "
-                "so Project > Import replacements can put it all back on a "
-                "fresh extract: %s\"%s\" (each slot's file, the random clips, "
-                "the music modes and the loudness)%s, and every file of the "
-                "extract changed in place, font letters included."
-                % (files, rx.RECORD_NAME, (", " + ", ".join(rest)) if rest else ""))
+        rest = rx.rest_summary(dict(_rest_preview(target), records={
+            k: data[k] for k in rx.carried_keys(data)}))
+        # PAD-2073: a backup of the whole project, put back in full on a fresh extract
+        head = ("Copies this whole project into one folder, so Import can rebuild "
+                "it on a fresh extract of the same game. It holds every setting, "
+                "feature and mode, with %s, every file of the extract changed in "
+                "place, and \"%s\" to put it all back.%s"
+                % ("the %s of your own" % rx.words(res["counts"]) if res["files"]
+                   else "no videos, sounds or pictures of your own",
+                   rx.RECORD_NAME,
+                   (" This project has " + ", ".join(rest) + ".") if rest else ""))
         status = ""
         if dest:
             n_copy = sum(1 for f in res["files"] if f["state"] in rx._COPIES)
@@ -980,7 +986,7 @@ class ProjectsMixin:
         window, then the record, then (with "Use the copies in this project")
         the project re-pointed."""
         from ..core import replacement_export as rx, staged_changes
-        title = "Export replacement files"
+        title = EXPORT_TITLE
         st = self._export
         if st is None or not st.get("plan"):
             return False
@@ -1045,9 +1051,9 @@ class ProjectsMixin:
             if self._export is st:
                 self._export_refresh(dest)
             _mb().showinfo(
-                title, line + "\n\n\"%s\" in that folder puts it all back on "
-                "another extract of this game: Project > Import replacements."
-                % rx.RECORD_NAME)
+                title, line + "\n\nTo rebuild the project on a fresh extract of "
+                "this game, pick \"%s\" in that folder with Project > %s."
+                % (rx.RECORD_NAME, IMPORT_TITLE))
 
         self._start_job(title, "Copying the replacement files to %s..." % dest,
                         work, done)
@@ -1078,7 +1084,7 @@ class ProjectsMixin:
         left, its files found beside it, put on this project: the slots' files
         and settings, then each other part the way its own tab loads it."""
         from ..core import history_log, replacement_export as rx, staged_changes
-        title = "Import replacements"
+        title = IMPORT_TITLE
         target = os.path.normpath(self._active_folder() or "")
         if not target or target == "." or not os.path.isdir(target):
             return False
@@ -1101,7 +1107,7 @@ class ProjectsMixin:
         scenes = rx.scenes_file(path, rec)
         modes = rx.modes_file(path, rec)
         more = rx.rest_summary(dict(rec, scenes=rec.get("scenes") if scenes else None,
-                                    modes=rec.get("modes") if modes else None))
+                                    modes=rec.get("modes") if modes else None, records=records))
         msg = ("Put %s from\n%s\non this project's slots, with the random "
                "clips, music modes and loudness they had%s?\n\nWhat this "
                "project already changed the same way takes the file's (a "
@@ -1132,6 +1138,21 @@ class ProjectsMixin:
                 notes.append("%s could not be loaded: %s" % (label, e))
                 return None
 
+        own = [r for r in rec.get("project_files") or () if isinstance(r, str)]
+        own_done, own_gone = [], []
+
+        def own_files(rels):
+            got = part("The project's own files", lambda: rx.import_project_files(target, path, rels)) if rels else None
+            if got:
+                own_done.extend(got[0])
+                own_gone.extend(got[1])
+
+        # PAD-2073: before the Scenes edits and modes, which find their files here; a mode's build output and
+        # history after the modes, so the mode import finds no half folder in its way
+        own_files([r for r in own if not rx.in_mode_folder(r)])
+        feats = rx.features_words(records)
+        if feats:
+            bits.append(feats)
         if isinstance(rec.get("defaults"), dict) and rec["defaults"]:
             from ..core import modpack
             got = part("The Defaults", lambda: modpack.apply_extras(target, rec["defaults"]))
@@ -1175,6 +1196,12 @@ class ProjectsMixin:
                         svc.refresh()
                     except Exception:                   # noqa: BLE001
                         log.exception("modes refresh after import")
+        own_files([r for r in own if rx.in_mode_folder(r)])
+        if own_done:
+            bits.append("%d file%s of the project's own" % (len(own_done), "" if len(own_done) == 1 else "s"))
+        if own_gone:
+            notes.append("%d file%s of the project's own %s not beside the record."
+                         % (len(own_gone), "" if len(own_gone) == 1 else "s", "is" if len(own_gone) == 1 else "are"))
         if rec.get("changed"):
             got = part("The changed files", lambda: rx.import_changed(target, path, rec["changed"]))
             if got:
@@ -1256,6 +1283,12 @@ def _rest_preview(project):
     try:
         if rx.defaults_of(project):
             out["defaults"] = True
+    except Exception:                                   # noqa: BLE001
+        pass
+    try:
+        own = rx.project_files(project, modes="modes" in out, scenes="scenes" in out)
+        if own:
+            out["project_files"] = own
     except Exception:                                   # noqa: BLE001
         pass
     return out

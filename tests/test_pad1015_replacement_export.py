@@ -236,7 +236,7 @@ def test_export_window_and_import(tmp_path):
         assert r["ok"], r
         folder = str(tmp_path / "p1")
         assert w.call("shellx.export_open") is None             # nothing recorded yet
-        assert w.asked[-1]["title"] == "Export replacement files"
+        assert w.asked[-1]["title"] == "Export replacements / backup modpack"
         lib = tmp_path / "lib"
         clip = _file(lib / "intro.mp4", b"clip")
         song = _file(lib / "song.wav", b"RIFF")
@@ -335,7 +335,7 @@ def test_every_customization_round_trips(tmp_path):
         w.run(lambda: w.window.write_assets_var.set(fresh))
         w.answers.extend(["yes", "ok"])
         assert w.call("shellx.import_replacements", os.path.join(dest, rx.RECORD_NAME))
-        q = [a for a in w.asked if a.get("title") == "Import replacements"][0]["message"]
+        q = [a for a in w.asked if a.get("title") == "Import replacements / backup modpack"][0]["message"]
         assert "the Scenes edits of 1 scene" in q and "1 text edit" in q
     data = staged_changes.load(fresh)
     assert data["video"]["video/intro.mp4"] == os.path.join(dest, "Video", "intro.mp4")

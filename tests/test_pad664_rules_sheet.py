@@ -253,7 +253,7 @@ def test_every_call_the_dialog_makes_is_one_the_tab_answers():
                            "sheet_save", "sheet_print"}, sheet_calls
     for name in sheet_calls:
         assert getattr(getattr(M.ModesTab, name), "__pad_rpc__", None), name
-    assert ">Rules sheet…<//>" in tab and 'import { RulesSheetDialog } from "./modes_sheet.js";' in tab
+    assert 'label: "Rules sheet…"' in tab and 'import { RulesSheetDialog } from "./modes_sheet.js";' in tab
 
 
 class _Tab:

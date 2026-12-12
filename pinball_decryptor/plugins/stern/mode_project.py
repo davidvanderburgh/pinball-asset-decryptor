@@ -2734,15 +2734,13 @@ INSIDER_NOTE = ("Insider Connected: players still log in on a card with modes, b
                 "game awards no Insider achievements. A mode's points are not the game's stock "
                 "scoring, so they stay on the machine.")
 
-#: PAD-1204: the Modes tab's banner. David: "users see the banner at the top and assume they lose IC access which is
+#: PAD-1204: the Modes tab's Insider Connected note (PAD-2065: a chip on the head's line, this in its tooltip). David: "users see the banner at the top and assume they lose IC access which is
 #: important to a lot of users" - so it says which things on the tab hold the reports back, and that the ones under
 #: KEEPS_IC_HEAD do not
-INSIDER_TAB_NOTE = ("Insider Connected with modes or co-op play on the card: players still log in, but the machine "
-                    "sends no game, score, high-score or achievement report to Insider Connected, and the game "
-                    "awards no Insider achievements, because a mode's points are not the game's stock scoring. "
-                    "The Play options tab's options (handicaps, Prolonged Competition, inactivity pausing the timers) "
-                    "and the Network tab's score feed change no score: a card with only those stays fully on Insider "
-                    "Connected.")
+INSIDER_TAB_NOTE = ("With modes or co-op play on the card, players still log in to Insider Connected, but the "
+                    "machine sends it no scores, high scores or achievements, because a mode's points are not the "
+                    "game's own scoring. The Play options tab's options and the Network tab's score feed change no "
+                    "score: a card with only those stays fully on Insider Connected.")
 #: PAD-1204: the Play options tab's note, the options that change no score
 KEEPS_IC_HEAD = "Insider Connected keeps working"
 KEEPS_IC_NOTE = ("Nothing on this tab changes a score, so a card carrying only these stays on Insider Connected: "

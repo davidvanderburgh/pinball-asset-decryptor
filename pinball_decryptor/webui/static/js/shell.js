@@ -36,7 +36,7 @@ export function applyBreakpoints() {
   cl.toggle("h-short", h < 700);
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
   for (const n of [640, 700, 720, 760, 860, 900, 1020, 1100, 1180, 1280]) cl.toggle("bp-" + n, w < n);
-  for (const n of [700, 760]) cl.toggle("bph-" + n, h < n);
+  for (const n of [700, 760, 900]) cl.toggle("bph-" + n, h < n);   // PAD-2065: 900, a laptop at 125%
 }
 window.addEventListener("resize", applyBreakpoints);
 export function applyZoom(z) {

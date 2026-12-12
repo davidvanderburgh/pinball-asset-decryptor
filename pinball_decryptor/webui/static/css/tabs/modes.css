@@ -16,6 +16,12 @@
 .modes-list-empty { padding: 10px 8px; }
 .modes-list-ft { flex-direction: column; align-items: flex-start !important; gap: 6px !important; padding: 8px 12px !important; }
 .modes-list-acts { gap: 6px; flex-wrap: wrap; max-width: 100%; }   /* PAD-232: Delete wrapped instead of running off the card */
+.modes-coop-btn { padding-left: 4px; }   /* PAD-2065: Co-op play: on/off is the button itself */
+.modes-coop-btn.muted { color: var(--ink-3); }
+/* PAD-2065: the Insider Connected note is a chip on the head's line; its words are in the tooltip */
+.modes-insider { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--ink-3); cursor: help; white-space: nowrap; vertical-align: middle; }
+.modes-insider:hover, .modes-insider:focus-visible { color: var(--ink-2); border-color: var(--ink-3); }
+.modes-insider .i { width: 13px; height: 13px; }
 
 .modes-editor { flex: 1 1 auto; min-width: 0; }
 .modes-editor > .hd { padding: 10px 16px; flex-wrap: nowrap; }
@@ -224,28 +230,29 @@ html.bph-760 /* short windows: the page scrolls and the Try it footer stays pinn
 html.bph-760 .modes-body { flex: 1 0 400px; }
 html.bph-760 .modes-foot { margin-bottom: 10px; }
 
-/* the title's note: its "more" and the details badge; on a short window it is one line */
+/* the title's note: its "more" and the details badge; on a short window it is one line (PAD-2065: under 900 px,
+   a laptop at 125%, not only under 760) */
 .modes-note .note { align-items: flex-start; }
 .modes-note-act { gap: 6px; align-self: center; flex: none; }
 .modes-note-more { display: none; border: 0; background: none; padding: 0 2px; color: var(--accent); cursor: pointer; font: inherit; }
 .modes-note-more:hover { text-decoration: underline; }
-html.bph-760 .modes-note-more { display: inline; }
-html.bph-760 .modes-note:not(.open) .body-text { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+html.bph-900 .modes-note-more { display: inline; }
+html.bph-900 .modes-note:not(.open) .body-text { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* a page with nothing that works on this game: its tab is dimmed, the page is one sentence */
 .modes-editor .pages button.off { color: var(--ink-3); }
 .modes-show-off { padding: 4px 0; max-width: 640px; }
 
-/* the Try it footer on a short window: one compact row (the card is a chip, no idle hint) */
+/* the Try it footer on a short window (PAD-2065: under 900 px): one compact row (the card is a chip, no idle hint) */
 .modes-tryon-chip { display: none; max-width: 240px; min-width: 0; gap: 6px; align-items: center; cursor: pointer; background: none; font: inherit; }
 .modes-tryon-chip .ellip { min-width: 0; }
 .modes-tryon-chip:disabled { cursor: default; opacity: .6; }
-html.bph-760 .modes-tryon { display: none; }
-html.bph-760 .modes-tryon-chip { display: inline-flex; }
-html.bph-760 .modes-tryhint, html.bph-760 .modes-long { display: none; }
-html.bph-760 .modes-foot-bd { padding: 8px 14px !important; gap: 6px !important; }
-html.bph-760 .modes-tryrow { flex-wrap: nowrap; }
-html.bph-760 .modes-tryrow .btn.big { padding-top: 6px; padding-bottom: 6px; }
+html.bph-900 .modes-tryon { display: none; }
+html.bph-900 .modes-tryon-chip { display: inline-flex; }
+html.bph-900 .modes-tryhint, html.bph-900 .modes-long { display: none; }
+html.bph-900 .modes-foot-bd { padding: 8px 14px !important; gap: 6px !important; }
+html.bph-900 .modes-tryrow { flex-wrap: nowrap; }
+html.bph-900 .modes-tryrow .btn.big { padding-top: 6px; padding-bottom: 6px; }
 /* ... and one scroll: the page scrolls, the editor and the list grow to their content */
 html.bph-760 .modes-body { flex: 0 0 auto; }
 html.bph-760 .modes-editor-bd { overflow: visible; }
@@ -695,9 +702,7 @@ html.bp-1100 .rs-side { flex-basis: auto; width: 100%; max-height: 40vh; }
 .modes-coop-aw-row { display: grid; grid-template-columns: auto 260px 1fr; align-items: center; gap: 8px; min-height: 28px; }
 /* PAD-1031: the co-op characters dialog - a row a character: its name, its ability, what that does, remove */
 .modes-coop-btns { gap: 6px; flex-wrap: wrap; }
-.modes-coop-style { gap: 8px; align-items: center; flex-wrap: wrap; }   /* PAD-1558 */
 /* PAD-1280: records of your own on the high scores */
-.modes-rec-btn { gap: 8px; align-items: center; }
 .modes-rec-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: min(56vh, 520px); overflow-y: auto; }
 .modes-rec-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 6px 8px;
   border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 6px; }

@@ -748,6 +748,9 @@ public class BPlayer {
         return true;
     }
 
+    // True while a game mode held for ours starts late, its ball long in play (a glue may need to know)
+    public static bool PlaceLate;
+
     void PlaceTick(bool inGame) {
         foreach (var a in placeAfter.ToList()) {
             if (a.M.BRunning) continue;
@@ -757,7 +760,9 @@ public class BPlayer {
                 continue;
             }
             h.Log("the game's " + a.Name + " starts after " + a.M.BName + " (let run)");
+            PlaceLate = true;
             try { a.Go(); } catch (Exception e) { h.Log("the game's " + a.Name + " did not start: " + e.Message); }
+            finally { PlaceLate = false; }
         }
     }
 

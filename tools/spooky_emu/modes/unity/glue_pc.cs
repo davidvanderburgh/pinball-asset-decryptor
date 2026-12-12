@@ -202,7 +202,7 @@ public static class Glue {
         try {
             var b = Loader.Runtime;
             if (b != null && m != null && m != hook && !menuMode && self._modes != null && !self._modes.Contains(m)
-                && b.PlaceHold(new[] { m.GetType().Name, m.Name }, () => placeDetour.Call(() => self.add_mode(m, menuMode))))
+                && b.PlaceHold(new[] { m.Name, m.GetType().Name }, () => placeDetour.Call(() => self.add_mode(m, menuMode))))
                 return;
         } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); }
         placeDetour.Call(() => self.add_mode(m, menuMode));

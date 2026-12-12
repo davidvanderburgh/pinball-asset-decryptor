@@ -129,6 +129,7 @@ func load_modes() -> void:
 		plog("%s/off is there: custom modes are off" % dir)
 		return
 	trace_lamps = FileAccess.file_exists(dir.path_join("trace_lamps"))
+	place_trace = FileAccess.file_exists(dir.path_join("trace_place"))
 	var title := {}
 	if FileAccess.file_exists(dir.path_join("title.cfg")):
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
@@ -631,6 +632,8 @@ func _on_ball_started(shoot_again) -> void:
 	ball_live = true
 	if blocks != null:
 		blocks.ball_start()
+	if not place_early.is_empty():      # PAD-2042
+		_place_early(true)
 	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [Game.ball, Game.balls_per_game,
 		Game.current_player_index + 1, shoot_again])
 	valid_seen = false
@@ -1210,6 +1213,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
+		_place_early(false)
 	if trace_in_game:
 		_trace_scores_now()      # the game empties its players before game_ended
 		if Time.get_ticks_msec() - trace_flushed_at >= TRACE_FLUSH_MS:
@@ -1837,6 +1842,14 @@ func place_hold(name) -> bool:
 	var k := place_key(key)
 	if place_trace:
 		plog("the game starts its %s%s" % [key, "" if playing() else " (no ball in play)"])
+	# a game on, its ball about to start (its Skillshot comes a moment before ball_started): a start something
+	# takes the place of waits for the ball, then is looked at
+	if not ball_live and Game.gameplay_active and Game.current_player != null \
+			and (all.any(func(x): return k in x["in_place"]) or (blocks != null and blocks.claims(key))):
+		if place_early.is_empty():
+			place_early_at = Time.get_ticks_msec()
+		place_early.append(key)
+		return true
 	for m in all:      # a mode of ours whose in_place_of names it starts instead
 		if m["running"] or not (k in m["in_place"]):
 			continue
@@ -1859,7 +1872,23 @@ static func place_key(s) -> String:
 	return "_".join(str(s).to_lower().split(" ", false))
 
 
-var place_trace := OS.get_environment("PAD_PLACE_TRACE") == "1"
+var place_early := []      # the game's starts held for the ball about to start (place_hold)
+var place_early_at := 0
+
+
+# The ball started (now), or none did in 2 s: the starts held for it go on
+func _place_early(now: bool) -> void:
+	var l := place_early.duplicate()
+	place_early.clear()
+	for key in l:
+		if now and place_hold(key):
+			continue
+		if not now:
+			plog("the game's %s: no ball started - it starts as it always does" % key)
+		_place_go(key)
+
+
+var place_trace := false   # PAD-2042 proofs: a trace_place file in the mode folder logs every start the game makes
 
 
 func _place_go(key: String) -> void:

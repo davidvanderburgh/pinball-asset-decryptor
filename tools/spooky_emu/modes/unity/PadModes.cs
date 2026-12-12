@@ -240,6 +240,7 @@ public class PadRuntime {
         long.TryParse(Get(Title, "points_scale", "1"), out Scale);
         Trace.Make(Dir, Title, Loader.LogPath);
         traceLamps = System.IO.File.Exists(Path.Combine(Dir, "trace_lamps"));
+        placeTrace = System.IO.File.Exists(Path.Combine(Dir, "trace_place"));   // PAD-2042 proofs: every start the game makes
         if (Scale < 1) Scale = 1;
         foreach (var f in Directory.GetFiles(Dir, "*.mode").OrderBy(x => x, StringComparer.Ordinal)) {
             var m = new CMode { File = Path.GetFileName(f) };
@@ -581,6 +582,7 @@ public class PadRuntime {
             if (m.ResetEachBall) { m.Hits = 0; foreach (var a in m.StartAlso) a.Got = 0; }
         }
         if (HasBlocks) Blocks.BallStart();
+        if (placeEarly.Count > 0) PlaceEarly(true);      // PAD-2042
         if (Challenge != null && !Challenge.Running) {
             Loader.Log(Challenge.Name + ": the challenge game's ball - it starts now");
             StartMode(Challenge);
@@ -604,10 +606,19 @@ public class PadRuntime {
     // The game is starting one of its modes (names: its class, its own name).  A mode of ours whose
     // in_place_of names it starts instead; then the blocks' When the game starts one of its modes
     // scripts.  True: the game's start is held off (go starts it later, if a script let it run).
-    static readonly bool placeTrace = Environment.GetEnvironmentVariable("PAD_PLACE_TRACE") == "1";
+    bool placeTrace;
     public bool PlaceHold(string[] names, Action go) {
-        var keys = names.Where(x => x != null).Select(PlaceKey).ToList();
-        if (placeTrace) Loader.Log("the game starts its " + string.Join(" / ", names.Where(x => x != null).ToArray()) + (Playing() ? "" : " (no ball in play)"));
+        names = names.Where(x => !string.IsNullOrEmpty(x)).ToArray();
+        if (names.Length == 0) return false;
+        var keys = names.Select(PlaceKey).ToList();
+        if (placeTrace) Loader.Log("the game starts its " + string.Join(" / ", names) + (Playing() ? "" : " (no ball in play)"));
+        // a game on, its ball about to start (Scooby-Doo and Looney Tunes start their Skillshot a moment before
+        // their ball_start): a start something takes the place of waits for the ball, then is looked at
+        if (!Playing() && Glue.HasPlayers() && PlaceClaims(names)) {
+            if (placeEarly.Count == 0) placeEarlyAt = Time.unscaledTime;
+            placeEarly.Add(new KeyValuePair<string[], Action>(names, go));
+            return true;
+        }
         foreach (var m in All) {
             if (m.InPlace.Count == 0 || m.Running || !keys.Any(k => m.InPlace.Contains(k))) continue;
             if (!Playing()) return false;
@@ -621,6 +632,29 @@ public class PadRuntime {
             return true;
         }
         return Blocks != null && Blocks.Place(names, go);
+    }
+
+    List<KeyValuePair<string[], Action>> placeEarly = new List<KeyValuePair<string[], Action>>();
+    float placeEarlyAt;
+
+    // The ball started (now = true), or none did in 2 s: the starts held for it go on
+    void PlaceEarly(bool now) {
+        var l = placeEarly.ToList();
+        placeEarly.Clear();
+        foreach (var kv in l) {
+            try {
+                if (now && PlaceHold(kv.Key, kv.Value)) continue;
+                if (!now) Loader.Log("the game's " + kv.Key[0] + ": no ball started - it starts as it always does");
+                kv.Value();
+            } catch (Exception e) { Loader.Log("the game's " + kv.Key[0] + " did not start: " + e.Message); }
+        }
+    }
+
+    // Whether a mode of ours or a place script looks at the start of the game's mode of these names
+    public bool PlaceClaims(string[] names) {
+        names = names.Where(x => !string.IsNullOrEmpty(x)).ToArray();
+        var keys = names.Select(PlaceKey).ToList();
+        return names.Length > 0 && (All.Any(m => m.InPlace.Overlaps(keys)) || (Blocks != null && Blocks.Claims(names)));
     }
 
     // Whether anything looks at the game's mode starts first (in_place_of, or a place script)
@@ -893,6 +927,7 @@ public class PadRuntime {
     public void Frame() {
         float now = Time.unscaledTime;
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
+        if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
         // multiplier in its own ball-started event, after the ball number this saw change

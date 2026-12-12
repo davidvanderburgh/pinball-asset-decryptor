@@ -48,19 +48,49 @@ WHERE = ("Adds Practice Mode: start any of the game's modes at once and play it,
          "menu has no Practice entry and the game plays as usual.")
 
 #: PAD-2004 round 7 (DoomWalrus666: "an option to adjust the ball save time for practice mode ... a service menu row
-#: called Practice Ball Save"): seconds added to the game's own BALL SAVE TIME at each practice ball, stored as the
-#: index into SAVE_SECONDS (the runtime's prc_save_secs keeps the same list). Off by default.
+#: called Practice Ball Save"): seconds added to the game's own BALL SAVE TIME at each practice ball. Off (0) by default.
+#: PAD-2068 (DoomWalrus666: "The author in PAD should be able to determine which value is the maximum available in the
+#: machine service menu"): the row steps by SAVE_STEP seconds from 0 up to the top the owner picks on the Service menu
+#: tab (SAVE_MOSTS, 60 by default). The row stores the seconds themselves (menu_settings.STEPS), so the machine shows
+#: them; before, it stored an index into 0, 5, 10, 15, 20, 30, 45, 60 and the operator saw 0 to 7. 120 is PAD's ball save
+#: ceiling (pm_ball_save, block_modes.BALL_SAVE_MAX).
 SAVE_KEY = "practice_save"
-SAVE_SECONDS = (0, 5, 10, 15, 20, 30, 45, 60)
-SAVE_NAMES = ("Off",) + tuple(str(n) for n in SAVE_SECONDS[1:])
-SAVE_VALUES = len(SAVE_SECONDS)
+SAVE_STEP = 5
+SAVE_MOSTS = (10, 15, 20, 30, 45, 60, 90, 120)
+SAVE_MOST_DEFAULT = 60
+SAVE_CEILING = max(SAVE_MOSTS)
 SAVE_DEFAULT = 1
-SAVE_HELP = "Seconds added to the ball save of each practice ball"
+SAVE_HELP = "Seconds added to the ball save of each practice ball, 0 off"
 #: the game's own ball save adjustment the seconds go on top of
 SAVE_ADJ = "AD_BALL_SAVE_TIME"
-SAVE_WHERE = ("Adds seconds to the ball save of each practice ball, on top of the game's own ball save time. Pick "
-              "Off, or 5 to 60 seconds. The value here is where the row starts on the machine. Off by default. It "
-              "only works when Practice Mode is on the card too.")
+SAVE_WHERE = ("Adds seconds to the ball save of each practice ball, on top of the game's own ball save time. Off by "
+              "default. The first box is where the row starts on the machine. The second box is the most seconds "
+              "the operator can pick, 60 by default and up to 120. The row goes up in steps of 5 seconds. It only "
+              "works when Practice Mode is on the card too.")
+
+
+def save_most(most):
+    """PAD-2068: *most* (the owner's top, seconds) as one of :data:`SAVE_MOSTS`; anything else is the default."""
+    try:
+        most = int(most)
+    except (TypeError, ValueError):
+        return SAVE_MOST_DEFAULT
+    return most if most in SAVE_MOSTS else SAVE_MOST_DEFAULT
+
+
+def save_seconds(most=SAVE_MOST_DEFAULT):
+    """PAD-2068: the seconds PRACTICE BALL SAVE's row offers with top *most*: 0 (Off), 5, 10 ... *most*."""
+    return tuple(range(0, save_most(most) + 1, SAVE_STEP))
+
+
+def save_names(most=SAVE_MOST_DEFAULT):
+    """PAD-2068: the row's value names with top *most* (the Service menu tab's): Off, then the seconds."""
+    return ("Off",) + tuple(str(n) for n in save_seconds(most)[1:])
+
+
+SAVE_SECONDS = save_seconds()
+SAVE_NAMES = save_names()
+SAVE_VALUES = len(SAVE_SECONDS)
 
 
 def save_adj_of(game_elf):

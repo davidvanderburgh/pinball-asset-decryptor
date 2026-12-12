@@ -883,10 +883,18 @@ function MenuMap({ lay, onOpen }) {
       : it.empty ? "Nothing set up for it yet: the stand-in values do nothing"
       : to === "pool" ? "Not in the menu: the machine always uses this value" : "The value the menu row starts at";
     const dis = to === "unused" || (to === "pool" && !it.fixed_ok);
-    return html`<select class="mm-val" value=${String(valueOf(k))} disabled=${dis} title=${why}
+    const start = html`<select class="mm-val" value=${String(Math.min(valueOf(k), labels.length))} disabled=${dis} title=${why}
         onClick=${(e) => e.stopPropagation()} onMouseDown=${(e) => e.stopPropagation()}
         onChange=${(e) => setValue(k, Number(e.target.value))}>
       ${labels.map((l, i) => html`<option key=${i} value=${String(i + 1)}>${l}</option>`)}
+    </select>`;
+    // PAD-2068 (DoomWalrus666): the most the row offers on the machine, picked here (Practice Ball Save's seconds)
+    if (!(it.mosts || []).length) return start;
+    return html`${start}<select class="mm-val mm-most" value=${String(it.most)} disabled=${to === "unused"}
+        title="The most seconds the row offers the operator on the machine"
+        onClick=${(e) => e.stopPropagation()} onMouseDown=${(e) => e.stopPropagation()}
+        onChange=${(e) => call("svcmenu.set_most", k, Number(e.target.value))}>
+      ${it.mosts.map((m) => html`<option key=${m} value=${String(m)}>up to ${m} s</option>`)}
     </select>`;
   };
   const tileEl = (k, to, style, colour) => html`<div key=${k} draggable=${edit !== k}

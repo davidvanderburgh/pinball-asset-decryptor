@@ -99,7 +99,7 @@ def wanted(project, honour_off=True):
     if MSEL_KEY in on_keys(project):                    # PAD-2004: MODE SELECT
         jobs.append(E._ModeSelectMenu(log))
         if PSAVE_KEY in on_keys(project):               # round 7: PRACTICE BALL SAVE, with Practice Mode only
-            jobs.append(E._PracticeSaveMenu(log))
+            jobs.append(E._PracticeSaveMenu(log, most_of(project, PSAVE_KEY)))
     # Simon (2026-12-03): CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION - ticked, set up
     jobs += E._extra_row_jobs(project, log)
     if honour_off:
@@ -492,7 +492,7 @@ def load(project):
     (empty when none). *coop*: co-op play was switched on by ticking its row here (so unticking it there switches it
     off again). Simon (2026-12-02): *pages* and *names*, the owner's own (empty: PAD's)."""
     out = {"order": [], "on": [], "coop": False, "pages": [], "names": {}, "home": [], "machine": [], "values": {},
-           "roots": {}, "cleared": False, "helps": {}}
+           "roots": {}, "cleared": False, "helps": {}, "most": {}}
     if not project:
         return out
     from ...core import staged_changes
@@ -530,6 +530,8 @@ def load(project):
     if isinstance(raw, dict) and isinstance(raw.get("values"), dict):  # Simon: the value each setting starts at
         out["values"] = {k: int(v) for k, v in raw["values"].items()
                          if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 1}
+    if isinstance(raw, dict) and isinstance(raw.get("most"), dict):    # PAD-2068: a row's top value, seconds
+        out["most"] = _mosts_of(raw["most"])
     if isinstance(raw, dict) and isinstance(raw.get("roots"), dict):   # Simon (2026-12-03): the top pages' names
         out["roots"] = _roots_of(raw["roots"])
     return _special_as_folder(out)
@@ -565,6 +567,34 @@ def _special_as_folder(data):
 ROOT_NAMES = ("custom", "machine")
 
 
+#: PAD-2068: the rows whose top value the owner picks (PRACTICE BALL SAVE: mode_select.SAVE_MOSTS)
+MOST_KEYS = (PSAVE_KEY,)
+
+
+def _most_choices(key):
+    from . import mode_select as MSel
+    return MSel.SAVE_MOSTS if key == PSAVE_KEY else ()
+
+
+def _mosts_of(raw):
+    """PAD-2068: ``{key: top}`` kept from *raw*: a known row and one of its tops, the default left out."""
+    from . import mode_select as MSel
+    out = {}
+    for k, v in (raw or {}).items():
+        if k in MOST_KEYS and isinstance(v, int) and not isinstance(v, bool) and v in _most_choices(k):
+            if not (k == PSAVE_KEY and v == MSel.SAVE_MOST_DEFAULT):
+                out[k] = v
+    return out
+
+
+def most_of(project, key):
+    """PAD-2068: the top value the owner picked for row *key* (PRACTICE BALL SAVE: seconds), or None for the default."""
+    try:
+        return load(project)["most"].get(key)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: the default
+        return None
+
+
 def _roots_of(raw):
     return {k: _clean_name(v, PAGE_NAME_MAX) for k, v in raw.items()
             if k in ROOT_NAMES and isinstance(v, str) and _clean_name(v, PAGE_NAME_MAX)}
@@ -590,12 +620,13 @@ def save(project, data):
     values = {k: int(v) for k, v in (data.get("values") or {}).items() if isinstance(v, int) and v >= 1}
     roots = _roots_of(data.get("roots") or {})
     helps = {k: _clean_help(v) for k, v in (data.get("helps") or {}).items() if isinstance(k, str) and _clean_help(v)}
+    most = _mosts_of(data.get("most") or {})
     cleared = data.get("cleared") is True and not (pages or home or machine)
-    if order or on or coop or pages or names or home or machine or values or roots or cleared or helps:
+    if order or on or coop or pages or names or home or machine or values or roots or cleared or helps or most:
         side[STAGED_KEY] = {k: v for k, v in (("order", order), ("on", on), ("coop", coop), ("pages", pages),
                                               ("names", names), ("home", home), ("machine", machine),
                                               ("values", values), ("roots", roots), ("cleared", cleared),
-                                              ("helps", helps)) if v}
+                                              ("helps", helps), ("most", most)) if v}
     else:
         side.pop(STAGED_KEY, None)
     staged_changes.save(project, side)
@@ -635,6 +666,8 @@ def arrange(project, jobs, log=None):
         extra = {}
         if j.KEY in mine["values"]:
             extra["default"] = mine["values"][j.KEY]
+            if isinstance(getattr(j, "count", None), int) and j.count > 0:   # PAD-2068: a top lowered since
+                extra["default"] = min(extra["default"], j.count)
         if laid_out and j.KEY not in place:
             extra["pool"] = True
         if j.KEY in place:

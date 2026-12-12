@@ -119,7 +119,8 @@ BOOT_TIMER = "boot_timer"
 GAME_HISTORY = "game_history"
 #: PAD-2004: MODE SELECT (:mod:`.mode_select`): the game's own modes on the start menu, Off / On (stored 0, 1)
 MODE_SELECT = "mode_select"
-#: PAD-2004 round 7: PRACTICE BALL SAVE (:mod:`.mode_select`): seconds added to a practice ball's save (Off, 5 .. 60)
+#: PAD-2004 round 7: PRACTICE BALL SAVE (:mod:`.mode_select`): seconds added to a practice ball's save (0 Off, 5, 10 ..
+#: the owner's top, 60 by default; PAD-2068)
 PRACTICE_SAVE = "practice_save"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
@@ -269,6 +270,8 @@ MAX_VALUES = 8
 VALUES_CEILING = 9
 #: PAD-1909: the settings that offer more (a music mode's loudness: -12..+12)
 CEILINGS = {k: GAIN_VALUES for k in MUSIC_GAINS}
+#: PAD-2068: PRACTICE BALL SAVE, 0 to 120 seconds in steps of 5 (mode_select.SAVE_CEILING)
+CEILINGS[PRACTICE_SAVE] = 120 // 5 + 1
 
 
 def ceiling_of(key, opts):
@@ -288,7 +291,8 @@ def low_of(opts, values):
 #: row of its own; on the shared MORE SETTINGS rows (the runtime's value row has no step) it is every value between,
 #: and its reader rounds (padmenu.so: 1 to 14 is 15).
 STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15, 30 (Simon)
-         "coop_pick_time": 15}                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
+         "coop_pick_time": 15,                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
+         PRACTICE_SAVE: 5}                              # PAD-2068: 0 Off, 5, 10 ... the owner's top (mode_select)
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3

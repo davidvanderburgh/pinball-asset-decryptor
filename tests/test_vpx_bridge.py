@@ -6375,7 +6375,11 @@ def test_tmnt_shooter_lane_top_switch_ends_the_turtle_select():
         assert trig["switch"] == sid and trig["clone"] == "sw14"
         assert str(sid) not in m["unmapped"]["stern_switches_without_object"]
         out, _ = tm.patch_script("", m)
-        assert "Sub PadUpperShooter_Hit : Controller.Switch(%d) = 1 : End Sub" % (1000 + sid) in out
+        if name == "turtles_le":   # PAD-2027: while VAN DOOR is open the ball goes into the van
+            assert ("Sub PadUpperShooter_Hit\n\tIf PadVanDoorTakes Then Exit Sub" in out
+                    and "\tController.Switch(%d) = 1\nEnd Sub" % (1000 + sid) in out)
+        else:
+            assert "Sub PadUpperShooter_Hit : Controller.Switch(%d) = 1 : End Sub" % (1000 + sid) in out
         assert "Sub PadUpperShooter_unHit : Controller.Switch(%d) = 0 : End Sub" % (1000 + sid) in out
 
 
@@ -10106,7 +10110,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
     for title in ("turtles_pro", "turtles_le"):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
-        # PAD-2027: only the LE parks a ball on the glider before it takes a Start
+        # PAD-2027: only the LE runs the attract van cycle (VAN DOOR, the glider)
         le_only = {"PAD-2027"} if title == "turtles_le" else set()
         assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"} | le_only
         name = "T (PAD).vpx"

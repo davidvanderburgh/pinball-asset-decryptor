@@ -1851,6 +1851,21 @@ HELP_CONTENT = {
             "modes or co-op play on the same card, the scores stay on the machine as those always do.\n"
             "- In a co-op game each teammate picks one at their first ball.",
         ]),
+        ("Game difficulty", [
+            "**Game difficulty** sets how hard the game is for every player: **Very Easy**, **Easy**, "
+            "**Medium**, **Hard** or **Extra Hard**. Tick it on the Handicap page, then Write.\n\n"
+            "- The service menu gets a **GAME DIFFICULTY** row: 0 Very Easy, 1 Easy, 2 Medium, 3 Hard, "
+            "4 Extra Hard. Medium by default, which is the game's own settings as the operator set them.\n"
+            "- Each preset makes the game's own settings easier or harder: the ball save time, and how hard "
+            "its modes and multiballs are to light. Easy and Very Easy add 4 and 6 seconds of ball save. "
+            "Hard and Extra Hard take off 2 and 4 seconds.\n"
+            "- **Presets…**, under the tick, shows what each preset changes, as a table. Change any cell to "
+            "the game's own value or to any value that setting offers. **Defaults** puts the app's choices "
+            "back.\n"
+            "- A player's handicap goes on top of the preset. On Hard, a player at +2 plays Hard made two "
+            "levels easier.\n"
+            "- The machine's settings are never changed, and the card stays on Insider Connected.",
+        ]),
         ("Prolonged Competition", [
             "**Prolonged Competition** adds the start menu entry Venom and Dungeons & "
             "Dragons have to any other game whose start menu the app knows. Tick it, then Write:\n\n"

@@ -120,7 +120,7 @@ def test_a_level_holds_from_the_players_first_ball():
     assert arm.index("events_arm();") < arm.index('pm_event("game_start")')
     assert tick.index("if (hand_waits_for_coop()) {") < tick.index("hand.asked |= 1u << p;")   # a character pick first
     rec = R._lift(_src(), "static void hand_records(unsigned p, int lv)")
-    assert "own = hand_adj_game(hand_cache[i].id);" in rec                            # from the operator's, never twice
+    assert "own = diff_answer(hand_cache[i].id, hand_adj_game(hand_cache[i].id));" in rec                         # from the operator's, never twice
     assert "a = hand_cache[i].obj + p * 4u + hand_cache[i].at;" in rec
     # a level that leaves a record be gives it back the operator's (the game copied it at the level the pick opened at)
     assert "v = k < n ? hand_value(own, c[k].op, c[k].v, c[k].lo, c[k].hi) : own;" in rec

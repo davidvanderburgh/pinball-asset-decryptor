@@ -465,7 +465,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                  wqr_tip=self.WQR_TIP)
         self.set(hand_on=False, hand_note="", hand_note_kind="", hand_shown=False,   # PAD-1033
                  hand_levels={"why": "", "rows": []},
-                 hand_tip=self.HAND_TIP)
+                 hand_tip=self.HAND_TIP,
+                 diff_on=False, diff_note="", diff_note_kind="", diff_shown=False,    # PAD-2061
+                 diff_levels={"why": "", "rows": []}, diff_tip=self.DIFF_TIP)
         self.set(comp_on=False, comp_note="", comp_note_kind="", comp_shown=False,   # PAD-1041
                  comp_tip=self.COMP_TIP)
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
@@ -2222,6 +2224,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
             else:
                 note = _HC.NOTE
         self.set(hand_shown=bool(project) and (on or not why), hand_on=on, hand_note=note, hand_note_kind=kind)
+        self._publish_difficulty(project)                    # PAD-2061: the game difficulty, on the same page
 
     @rpc
     def handicap_levels_refresh(self):
@@ -2282,6 +2285,84 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         history_log.record(project, [hist] if hist else [])
         self._say("handicap per player: %s" % ("the card gets it at the next Write" if on else "not on the card"))
         self._publish_handicap(project)
+        return True
+
+    #: PAD-2061: the game difficulty, one preset for every player (plugins/stern/handicap.py's presets)
+    DIFF_TIP = (
+        "Sets how hard the game is for every player: Very Easy, Easy, Medium, Hard or Extra Hard. Each preset changes "
+        "the game's own settings, such as the ball save time and how hard its modes are to light. Medium is the "
+        "game's own settings. Presets... shows what each preset changes, and you can set any of them yourself. The "
+        "service menu gets a GAME DIFFICULTY row, Medium by default. A player's handicap goes on top of it. Write "
+        "puts it on the card.")
+
+    def _publish_difficulty(self, project):
+        """PAD-2061: the Game difficulty tick, and under it what it does on the card, or in red why this game cannot
+        have it."""
+        from ...plugins.stern import handicap as _HC
+        prof = _HC.project_title(project) if project else None
+        on = bool(project) and _HC.load_difficulty(project)
+        why = _HC.title_refusal(prof) if project else ""
+        note, kind = ((why, "err") if why else (_HC.DIFF_NOTE, "")) if on else ("", "")
+        self.set(diff_shown=bool(project) and (on or not why), diff_on=on, diff_note=note, diff_note_kind=kind)
+
+    @rpc
+    def difficulty_presets_refresh(self):
+        """PAD-2061: the Presets dialog's rows, as the Levels dialog's, a column a preset (Very Easy first)."""
+        from ...plugins.stern import handicap as _HC
+        project = self.project()
+        why, fx = _HC.project_facts(project) if project else (_HC.NO_CARD, None)
+        custom = _HC.load_diff_custom(project) if project else {}
+        said = _HC.describe_presets(_HC.presets_from(fx, custom)) if fx else []
+        self.set(diff_levels={"why": why, "grid": _HC.diff_grid(fx, custom) if fx else [],
+                              "levels": list(_HC.DIFF_KEYS), "labels": list(_HC.DIFF_NAMES),
+                              "said": [{"level": name, "words": "; ".join(words) or "the game's own settings"}
+                                       for name, words in said],
+                              "changed": sum(len(v) for v in custom.values())})
+        return True
+
+    @rpc
+    def difficulty_cell(self, preset, name, value):
+        """PAD-2061: one cell of the Presets dialog (DoomWalrus666: "User should also be able to manually determine
+        their own settings values"): *value* "" the app's own, "own" the game's own, else a number in range."""
+        from ...core import history_log
+        from ...plugins.stern import handicap as _HC
+        project = self.project()
+        if not project or preset not in _HC.DIFF_KEYS or not name:
+            return False
+        was = (_HC.load_diff_custom(project).get(preset) or {}).get(name)
+        v = None if value in ("", None) else _HC.OWN if value == _HC.OWN else int(value)
+        _HC.save_diff_custom(project, preset, name, v)
+        hist = history_log.diff_scalar("modes  difficulty %s %s" % (preset, name), "app's" if was is None else str(was),
+                                       "app's" if v is None else str(v))
+        history_log.record(project, [hist] if hist else [])
+        return self.difficulty_presets_refresh()
+
+    @rpc
+    def difficulty_defaults(self):
+        """PAD-2061: every preset as the app worked it out again."""
+        from ...core import history_log
+        from ...plugins.stern import handicap as _HC
+        project = self.project()
+        if not project:
+            return False
+        _HC.save_diff_custom(project, None, None, None)
+        hist = history_log.diff_scalar("modes  difficulty presets", "customized", "the app's")
+        history_log.record(project, [hist] if hist else [])
+        return self.difficulty_presets_refresh()
+
+    @rpc
+    def set_difficulty(self, on):
+        """Tick or untick the game difficulty presets for this project (PAD-2061)."""
+        from ...core import history_log
+        from ...plugins.stern import handicap as _HC
+        project = self.project()
+        if not project:
+            return False
+        was = _HC.save_difficulty(project, bool(on))
+        hist = history_log.diff_scalar("modes  game difficulty", "on" if was else "off", "on" if on else "off")
+        history_log.record(project, [hist] if hist else [])
+        self._say("game difficulty: %s" % ("the card gets it at the next Write" if on else "not on the card"))
+        self._publish_difficulty(project)
         return True
 
     # PAD-1589: color-blind insert colors and spoken scores (plugins/stern/accessibility.py), on the Play options tab

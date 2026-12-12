@@ -413,7 +413,7 @@ def hand_wanted(project, real_card=True):
     answers the game's adjustment getter with the player's level while they are up, each player picking theirs with
     the flippers at their first ball. Quiet: the engine's Write (``_handicap_for_build``) has already said why not."""
     from . import handicap as HC
-    if not HC.load(project) or MW.host_refusal():
+    if not (HC.load(project) or HC.load_difficulty(project)) or MW.host_refusal():   # PAD-2061: or the difficulty
         return None
     if real_card:
         from ...core import ext4_grow
@@ -657,7 +657,7 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
 
 
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
-         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0):
+         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -850,6 +850,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                         coop_prof = None
                 if hand_prof is not None and hand_setting:
                     hand_setting = live.get(MS.HANDICAP, 0)    # none: the handicaps always on, as on Spike 2
+                if hand_prof is not None and diff_setting:
+                    diff_setting = live.get(MS.DIFFICULTY, 0)  # PAD-2061: none, no presets
                 if saved_setting:
                     saved_setting = live.get(MS.SAVED_PROGRESS, 0)   # PAD-1402: the same grow's row
                 if cvd_setting:
@@ -899,6 +901,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None else None,
                      coop=coop_prof is not None, coop_prof=coop_prof, coop_setting=coop_setting,   # PAD-1326
                      handicap=hand_prof is not None, handicap_prof=hand_prof, handicap_setting=hand_setting,
+                     difficulty_setting=diff_setting,                                 # PAD-2061
                      comp=comp_prof is not None, comp_prof=comp_prof,
                      records=recs or None, records_prof=recs_prof,                   # PAD-1327
                      saved=bool(SP.wanted(project, list(modes) + list(code))), saved_setting=saved_setting,   # PAD-1402

@@ -507,7 +507,7 @@ def privacy_problems(bundle_dir, words=None):
 #: everything already in the card's files or game program: picks, colour profiles, sizes, trims, scene and text
 #: edits, the screen profile, coin door, final wizard, topper.
 SETTINGS_CARRY = frozenset({
-    "service_menu", "coop_play", "handicap", "colour_blind", "spoken_scores", "prolonged_comp", "game_history",
+    "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "spoken_scores", "prolonged_comp", "game_history",
     "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
     "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written"})

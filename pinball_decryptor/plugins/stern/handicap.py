@@ -80,6 +80,36 @@ GODZILLA = (
 #: a title's own levels in place of the worked-out ones, by its title key's stem
 PRESETS = {"godzilla_": GODZILLA}
 
+# ---- PAD-2061: the game difficulty, one preset for every player -----------------------------------------------------
+# DoomWalrus666: "a service menu row Game Difficulty Preset ... Very Easy, Easy, Medium, Hard, Extra Hard ... the preset
+# chosen should automatically adjust the Game Settings ... ball save should also be affected. Please automatically
+# determine the settings for each preset level. User should also be able to manually determine their own settings
+# values in PAD ... Any handicap chosen should apply on top of the game difficulty preset. The game difficulty should be
+# global, while a handicap should be player specific." So a preset is a handicap level's changes for every player (the
+# runtime answers the getter with the preset first, then the player's own level on that), switched by the service
+# menu's GAME DIFFICULTY row; Medium is the operator's own settings.
+
+#: the project sidecar's key: ``{"on": true, "custom": {preset key: {adjustment name: value or "own"}}}``
+DIFF_KEY = "difficulty"
+#: the presets, as the row stores them (from 0)
+DIFF_NAMES = ("Very Easy", "Easy", "Medium", "Hard", "Extra Hard")
+DIFF_KEYS = ("very_easy", "easy", "medium", "hard", "extra_hard")
+DIFF_VALUES = len(DIFF_NAMES)
+DIFF_MEDIUM = 2
+#: the row's starting value, counted from 1 as menu_settings.plan takes it
+DIFF_DEFAULT = DIFF_MEDIUM + 1
+#: the app's own choice for each preset: a handicap level's changes (None: the game's own settings)
+DIFF_AS_LEVEL = (3, 2, None, -2, -3)
+#: the most seconds a preset takes off the ball save (handicap -3's "off" is one player's own choice)
+DIFF_BALL_SAVE_CUT = 4
+DIFF_LABEL = "Game difficulty"
+#: the service menu's row help (63 characters at most)
+DIFF_HELP = "0 Very Easy, 1 Easy, 2 Medium, 3 Hard, 4 Extra Hard"
+DIFF_HOW = ("GAME DIFFICULTY in the service menu (Medium by default) makes the game easier or harder for every "
+            "player, and each player's handicap goes on top of it")
+DIFF_NOTE = ("On the card: GAME DIFFICULTY in the service menu sets how hard the game is for every player. Medium by "
+             "default, which is the game's own settings. A player's handicap goes on top of it.")
+
 
 class HandicapError(ValueError):
     """The card's game program cannot take handicaps; the message says why."""
@@ -162,6 +192,151 @@ def save_custom(project, level, name, value):
     staged_changes.save(project, data)
 
 
+def load_difficulty(project):
+    """PAD-2061: whether the project's sidecar asks for the game difficulty presets."""
+    if not project:
+        return False
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(DIFF_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: no
+        return False
+    return bool(isinstance(raw, dict) and raw.get("on"))
+
+
+def save_difficulty(project, on):
+    """Ask (or stop asking) for the game difficulty presets; returns what it was before. The presets' customization
+    stays, for when it is ticked again."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    raw = data.get(DIFF_KEY) if isinstance(data.get(DIFF_KEY), dict) else {}
+    was = bool(raw.get("on"))
+    keep = {k: v for k, v in raw.items() if k == "custom" and v}
+    if on or keep:
+        data[DIFF_KEY] = dict(keep, on=bool(on))
+    else:
+        data.pop(DIFF_KEY, None)
+    staged_changes.save(project, data)
+    return was
+
+
+def load_diff_custom(project):
+    """The owner's customization of the presets: ``{"easy": {adjustment name: value or "own"}}``, only the cells they
+    changed; every other cell is the app's own (:func:`presets_from`)."""
+    if not project:
+        return {}
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(DIFF_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
+        return {}
+    got = raw.get("custom") if isinstance(raw, dict) else None
+    out = {}
+    for key, cells in (got or {}).items() if isinstance(got, dict) else ():
+        if key in DIFF_KEYS and isinstance(cells, dict):
+            out[key] = {str(k): v for k, v in cells.items()
+                        if v == OWN or (isinstance(v, int) and not isinstance(v, bool))}
+    return {k: v for k, v in out.items() if v}
+
+
+def save_diff_custom(project, preset, name, value):
+    """Set one cell of the presets: *preset* a :data:`DIFF_KEYS` key, *name* an adjustment, *value* an int, ``"own"``
+    or None (back to the app's). *preset* None: every cell back to the app's."""
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    raw = dict(data.get(DIFF_KEY)) if isinstance(data.get(DIFF_KEY), dict) else {"on": False}
+    custom = load_diff_custom(project) if preset is not None else {}
+    if preset is not None:
+        if preset not in DIFF_KEYS:
+            raise HandicapError("no such preset: %s" % preset)
+        cells = dict(custom.get(preset) or {})
+        if value is None:
+            cells.pop(name, None)
+        else:
+            cells[name] = value if value == OWN else int(value)
+        custom[preset] = cells
+    custom = {k: v for k, v in custom.items() if v}
+    if custom:
+        raw["custom"] = custom
+    else:
+        raw.pop("custom", None)
+    data[DIFF_KEY] = raw
+    staged_changes.save(project, data)
+
+
+def preset_defaults(fx):
+    """``{preset key: {name: [op, n]}}``: the app's own choice for each preset, a handicap level's (:data:`DIFF_AS_LEVEL`)
+    of :func:`facts`."""
+    out = {key: dict(fx["defaults"].get("%+d" % lv, {})) if lv is not None else {}
+           for key, lv in zip(DIFF_KEYS, DIFF_AS_LEVEL)}
+    for cells in out.values():                          # a preset for everyone never takes the ball save away
+        bs = cells.get(BALL_SAVE)
+        if bs and bs[0] == "-" and int(bs[1]) > DIFF_BALL_SAVE_CUT:
+            cells[BALL_SAVE] = ["-", DIFF_BALL_SAVE_CUT]
+    return out
+
+
+def _changes(fx, defaults, mine):
+    """``[(name, id, op, n, lo, hi)]`` of one level or preset: its customized cells (*mine*) read their value (op
+    ``=``) or are left out (``own``), the others *defaults*; at most :data:`MAX_CHANGES`."""
+    out = []
+    for name, i, lo, hi in fx["cands"]:
+        if name in mine:
+            v = mine[name]
+            if v == OWN or not lo <= int(v) <= hi:
+                continue
+            change = ("=", int(v))
+        elif name in defaults:
+            change = tuple(defaults[name])
+        else:
+            continue
+        if len(out) < MAX_CHANGES:
+            out.append((name, i, change[0], int(change[1]), lo, hi))
+    return out
+
+
+def presets_from(fx, custom=None):
+    """``{preset index: [(adjustment name, id, op, n, lo, hi), ...]}`` for the five presets (0 Very Easy .. 4 Extra
+    Hard), from :func:`facts` and the owner's customization (:func:`load_diff_custom`)."""
+    d = preset_defaults(fx)
+    return {k: _changes(fx, d[key], (custom or {}).get(key) or {}) for k, key in enumerate(DIFF_KEYS)}
+
+
+def preset_line(k, changes):
+    """The ``preset`` line of handicap.cfg for preset *k* (the GAME DIFFICULTY row's stored value)."""
+    return "preset %d %s" % (k, level_line(1, changes).split(" ", 2)[2])
+
+
+def describe_presets(pr):
+    """``[(preset name, [words, ...]), ...]``: what each preset does, for Write's log and the Presets dialog."""
+    return [(DIFF_NAMES[k], [change_words(name, op, n) for name, _i, op, n, _lo, _hi in pr[k]]) for k in sorted(pr)]
+
+
+def diff_grid(fx, custom=None):
+    """The Presets dialog's table, as :func:`grid`'s: a row a setting, a cell a preset (Very Easy first)."""
+    custom = custom or {}
+    d = preset_defaults(fx)
+    rows = []
+    for name, _i, lo, hi in fx["cands"]:
+        cells = []
+        for key in DIFF_KEYS:
+            got = d[key].get(name)
+            mine = (custom.get(key) or {}).get(name)
+            cells.append({"level": key, "value": "" if mine is None else str(mine), "custom": mine is not None,
+                          "default": short_words(name, got[0], got[1]) if got else "none"})
+        rows.append({"name": name, "label": "Ball Save Time" if name == BALL_SAVE else _words(name), "lo": lo,
+                     "hi": hi, "cells": cells})
+    return rows
+
+
+def project_presets(project):
+    """``(why, [(preset name, [words, ...]), ...])``: what each preset does on the project's card, customization in."""
+    why, fx = project_facts(project)
+    if fx is None:
+        return why, []
+    return "", describe_presets(presets_from(fx, load_diff_custom(project)))
+
+
 def title_refusal(prof):
     """Why ``prof``'s title cannot have handicaps, or ``""``."""
     if prof is None:
@@ -238,23 +413,8 @@ def levels_from(fx, custom=None):
     """``{level: [(adjustment name, id, op, n, lo, hi), ...]}`` from :func:`facts` and the owner's customization
     (:func:`load_custom`): a customized cell reads its value (op ``=``) or is left out (``own``), any other the app's
     default; at most :data:`MAX_CHANGES` a level."""
-    out = {lv: [] for lv in LEVELS}
-    for lv in LEVELS:
-        key = "%+d" % lv
-        mine = (custom or {}).get(key) or {}
-        for name, i, lo, hi in fx["cands"]:
-            if name in mine:
-                v = mine[name]
-                if v == OWN or not lo <= int(v) <= hi:
-                    continue
-                change = ("=", int(v))
-            elif name in fx["defaults"].get(key, {}):
-                change = tuple(fx["defaults"][key][name])
-            else:
-                continue
-            if len(out[lv]) < MAX_CHANGES:
-                out[lv].append((name, i, change[0], int(change[1]), lo, hi))
-    return out
+    return {lv: _changes(fx, fx["defaults"].get("%+d" % lv, {}), (custom or {}).get("%+d" % lv) or {})
+            for lv in LEVELS}
 
 
 def levels(game_elf, title_key="", custom=None):
@@ -278,11 +438,28 @@ def level_line(lv, changes):
 MAX_RECORDS = 16
 
 
-def cfg_text(game_elf, title_key="", setting=0, only=False, port=None, custom=None):
+def cfg_text(game_elf, title_key="", setting=0, only=False, port=None, custom=None, pick=True, difficulty=0,
+             diff_custom=None):
     """``handicap.cfg`` for the card whose game program is *game_elf* (bytes): the flipper buttons, *setting* (the
     service menu's HANDICAP row's live value, 0 none: always on), *only* when the card carries no modes, a ``record``
     line for each of the levels' adjustments the game keeps in a player's own record (:func:`records`, with *port*'s
-    getter and player byte) and a line for each level (*custom*: the owner's customization, :func:`load_custom`)."""
+    getter and player byte) and a line for each level (*custom*: the owner's customization, :func:`load_custom`).
+
+    PAD-2061: *pick* False leaves the handicaps out (``pick off``: no flipper pick, no levels); *difficulty* the GAME
+    DIFFICULTY row's live value (0: no presets) puts a ``difficulty`` line and a ``preset`` line for each preset that
+    changes anything (*diff_custom*: :func:`load_diff_custom`)."""
+    if not pick and not difficulty:
+        raise HandicapError("neither handicaps nor a game difficulty to put on the card")
+    fx = facts(game_elf, title_key)
+    head = "# PAD-1033: a handicap for each player\nhandicap on\n"
+    tail = ""
+    if difficulty:
+        pr = presets_from(fx, diff_custom)
+        tail = "difficulty 0x%08x\n" % difficulty + "".join(preset_line(k, pr[k]) + "\n" for k in sorted(pr) if pr[k])
+        if not pick:
+            if not any(pr.values()):
+                raise HandicapError(NOTHING % (title_key or "This game"))
+            return head + "pick off\n" + ("only\n" if only else "") + tail
     buttons = _SMo.flipper_buttons(game_elf)
     if len(buttons) != 2:
         raise HandicapError(NO_BUTTON)
@@ -298,12 +475,12 @@ def cfg_text(game_elf, title_key="", setting=0, only=False, port=None, custom=No
         except (G.PortgenError, ValueError, IndexError):
             recs = {}                                   # the getter's answer is what plays
     start = start_button(game_elf)
-    return ("# PAD-1033: a handicap for each player\nhandicap on\nleft %d\nright %d\n" % tuple(buttons)
+    return (head + "left %d\nright %d\n" % tuple(buttons)
             + ("start %d\n" % start if start else "")
             + ("setting 0x%08x\n" % setting if setting else "") + ("only\n" if only else "")
             + "".join("record %d 0x%08x 0x%08x 0x%08x 0x%x\n" % ((i,) + recs[i])
                       for i in sorted(recs)[:MAX_RECORDS])
-            + "".join(level_line(k, lv[k]) + "\n" for k in LEVELS if lv[k]))
+            + "".join(level_line(k, lv[k]) + "\n" for k in LEVELS if lv[k]) + tail)
 
 
 def start_button(game_elf):

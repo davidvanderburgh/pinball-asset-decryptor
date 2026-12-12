@@ -29217,16 +29217,30 @@ static void coop_arm(void)
  * An adjustment the game copies into the player's own record at their first ball (Godzilla: its battle, building,
  * tank, bridge, powerline, jet and Mechagodzilla difficulties) reads the same through the getter afterwards but plays
  * as the record says: handicap.cfg's `record` lines name the methods, hooked to learn the rule's object, and at the
- * pick the player's record gets what the level makes of the operator's value. */
+ * pick the player's record gets what the level makes of the operator's value.
+ * PAD-2061: THE GAME DIFFICULTY (DoomWalrus666: "a service menu row Game Difficulty Preset ... Very Easy, Easy, Medium,
+ * Hard, Extra Hard ... Any handicap chosen should apply on top of the game difficulty preset. The game difficulty should
+ * be global, while a handicap should be player specific"):
+ *   pick off                           no handicaps: no pick, no levels (a card of the game difficulty alone)
+ *   difficulty <address>               the service menu's GAME DIFFICULTY row's live value (0 Very Easy .. 4 Extra Hard)
+ *   preset <0..4> <changes>            what the preset reads, as a level's changes
+ * In a game the getter answers the row's preset for every player, and a player's handicap level works on that answer
+ * (hand_value of the preset's value); a record written at the pick starts from the preset's value too. */
 #define HAND_LEVEL_MAX 3
+#define DIFF_PRESETS 5
 #define HAND_CHANGES 48                     /* handicap.py MAX_CHANGES: the owner may customize a level */
 #define HAND_CACHES 16
 #define HAND_MSG_ID 0xC0091u             /* our borrow of the top line (COOP_MSG_ID + 1) */
 static const char *const HAND_FILES[] = { "/usr/local/padmode/handicap.cfg", "/dump/handicap.cfg" };
 static struct hand_change { unsigned id, op, v, lo, hi; } hand_lv[2 * HAND_LEVEL_MAX + 1][HAND_CHANGES];
 static unsigned hand_lv_n[2 * HAND_LEVEL_MAX + 1];
+static struct hand_change diff_lv[DIFF_PRESETS][HAND_CHANGES];     /* PAD-2061: each preset's changes */
+static unsigned diff_lv_n[DIFF_PRESETS];
 static struct {
     int on, only;
+    int nopick;                              /* PAD-2061: `pick off` - the game difficulty alone, no handicaps */
+    pm_addr diff_setting;                    /* ... the GAME DIFFICULTY row's live value (0: no presets) */
+    int diff_said;
     pm_addr setting;                         /* PAD-1326: an address (a PIE's moved by game_base) */
     unsigned left, right, start;             /* start: the Start button (held: the flippers are not the pick's) */
     int level[5];                            /* player (1-4) -> the level picked (0 again at each new game) */
@@ -29301,6 +29315,27 @@ static void hand_line(const char *s)
     if (!*s || *s == '#') return;
     if (str_starts(s, "handicap on")) { hand.on = 1; return; }
     if (str_starts(s, "only")) { hand.only = 1; return; }
+    if (str_starts(s, "pick off")) { hand.nopick = 1; return; }
+    if (str_starts(s, "difficulty ")) {                                   /* PAD-2061 */
+        p = s + 11;
+        hand.diff_setting = (pm_addr)number(&p, &ok);
+        hand.diff_setting = ok && hand.diff_setting ? setting_addr(hand.diff_setting) : 0;
+        return;
+    }
+    if (str_starts(s, "preset ")) {
+        unsigned k;
+        p = s + 7;
+        k = (unsigned)number(&p, &ok);
+        if (!ok || k >= DIFF_PRESETS) return;
+        while (*p) {
+            struct hand_change c;
+            while (*p == ' ' || *p == ',') p++;
+            if (!*p) break;
+            if (hand_change_parse(p, &c) && diff_lv_n[k] < HAND_CHANGES) diff_lv[k][diff_lv_n[k]++] = c;
+            while (*p && *p != ',') p++;
+        }
+        return;
+    }
     if (str_starts(s, "start ")) {
         p = s + 6;
         hand.start = (unsigned)number(&p, &ok);
@@ -29428,7 +29463,7 @@ static void hand_game_check(void)
 static int hand_level_up(void)
 {
     unsigned p;
-    if (!hand.on) return 0;
+    if (!hand.on || hand.nopick) return 0;
     hand_game_check();
     p = hand_player();
     if (!p || p > 4 || !hand_switched_on()) return 0;
@@ -29437,6 +29472,39 @@ static int hand_level_up(void)
         hand.picked |= 1u << p;                  /* the player's first ball has begun: their level from now on */
     }
     return hand.level[p];
+}
+
+/* PAD-2061: the GAME DIFFICULTY row's preset (0 Very Easy .. 4 Extra Hard), or -1: none on the card, or a value the
+ * row should never hold */
+static int diff_preset(void)
+{
+    unsigned v;
+    if (!hand.diff_setting) return -1;
+    v = *(volatile const unsigned *)(unsigned long)hand.diff_setting;
+    return v < DIFF_PRESETS ? (int)v : -1;
+}
+
+/* PAD-2061: what the preset makes of the operator's own value, for every player in a game (tests lift it verbatim:
+ * the preset's changes are a level's) */
+static unsigned diff_value(const struct hand_change *c, unsigned n, unsigned id, unsigned own)
+{
+    unsigned k;
+    for (k = 0; k < n; k++)
+        if (c[k].id == id) return hand_value(own, c[k].op, c[k].v, c[k].lo, c[k].hi);
+    return own;
+}
+
+static unsigned diff_answer(unsigned id, unsigned own)
+{
+    int pr = diff_preset();
+    unsigned v;
+    if (pr < 0 || !pm_in_game()) return own;
+    v = diff_value(diff_lv[pr], diff_lv_n[pr], id, own);
+    if (v != own && hand.diff_said < 48) {
+        hand.diff_said++;
+        say("difficulty: preset %d - the game reads adjustment %u: %u (its own %u)", pr, id, v, own);
+    }
+    return v;
 }
 
 /* the game's adjustment getter, wrapped */
@@ -29452,6 +29520,7 @@ static unsigned hand_adj_answer(unsigned id, unsigned own)
             say("handicap census: adjustment %u read %u (player %u up, ball %u, level %+d)", id, own, p, b, lv);
         }
     }
+    own = diff_answer(id, own);                  /* PAD-2061: the preset for everyone, a handicap on top of it */
     if (!lv || !pm_in_game()) return own;
     c = hand_lv[lv + HAND_LEVEL_MAX];
     for (k = 0; k < hand_lv_n[lv + HAND_LEVEL_MAX]; k++)
@@ -29504,7 +29573,9 @@ static void hand_records(unsigned p, int lv)
         a = hand_cache[i].obj + p * 4u + hand_cache[i].at;
         if (!maps_has(a, 4, MAP_R)) continue;
         was = *(volatile unsigned *)(unsigned long)a;
-        own = hand_adj_game(hand_cache[i].id);           /* the operator's: the record may hold a level's already */
+        own = diff_answer(hand_cache[i].id, hand_adj_game(hand_cache[i].id));   /* the operator's, with the game
+                                                          * difficulty's preset (PAD-2061): the record may hold a
+                                                          * level's already */
         v = k < n ? hand_value(own, c[k].op, c[k].v, c[k].lo, c[k].hi) : own;
         if (v == was) continue;
         *(volatile unsigned *)(unsigned long)a = v;
@@ -29565,7 +29636,7 @@ static void hand_tick(void)
 {
     unsigned p, ball;
     int l, r;
-    if (!hand.on) return;
+    if (!hand.on || hand.nopick) return;            /* PAD-2061: the game difficulty alone has no pick */
     if (!pm_player() || !pm_in_game()) {                 /* attract, a ball's end: no pick open */
         if (hand.open && !pm_player()) hand_close("the game ended");
         if (!pm_player()) return;
@@ -29682,8 +29753,19 @@ static void hand_arm(void)
         }
     if (!hand.on) return;
     hand.on = 0;
+    if (hand.nopick)                                         /* PAD-2061: the game difficulty alone */
+        for (lv = 0; lv < 2 * HAND_LEVEL_MAX + 1; lv++) hand_lv_n[lv] = 0;
     for (lv = 0; lv < 2 * HAND_LEVEL_MAX + 1; lv++) changes += hand_lv_n[lv];
-    if (!changes) { say("handicap: off - handicap.cfg names no level's changes"); return; }
+    if (hand.diff_setting && !maps_has(hand.diff_setting, 4, MAP_R)) {
+        say("difficulty: off - the GAME DIFFICULTY setting's value 0x%08" PMA " is not mapped", hand.diff_setting);
+        hand.diff_setting = 0;
+    }
+    if (hand.diff_setting) {
+        unsigned d = 0;
+        for (lv = 0; lv < DIFF_PRESETS; lv++) d += diff_lv_n[lv];
+        if (!d) hand.diff_setting = 0;
+    }
+    if (!changes && !hand.diff_setting) { say("handicap: off - handicap.cfg names no level's or preset's changes"); return; }
     if (!fn("adjustment") || !data("cur_player") || !data("coop_player")) {
         say("handicap: off - the port does not name this build's adjustment getter and player bytes");
         return;
@@ -29696,7 +29778,7 @@ static void hand_arm(void)
         say("handicap: off - the HANDICAP setting's value 0x%08" PMA " is not mapped", hand.setting);
         return;
     }
-    if (!hand.left || !hand.right || !edge_arm(&why)) {
+    if (!hand.nopick && (!hand.left || !hand.right || !edge_arm(&why))) {
         say("handicap: off - the flipper buttons cannot be read (%s)", !hand.left || !hand.right
             ? "handicap.cfg names no flipper buttons" : why ? why : "?");
         return;

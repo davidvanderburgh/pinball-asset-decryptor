@@ -22,18 +22,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 W = lambda n: " ".join(["wait"] * n)
 TITLES = {
     "scooby": ("scooby_doo-2025.12.01.09", "/mnt/d/Pinball/images/Spooky/v2025.12.01.09.scooby", "SKILLSHOT", 12),
-    "bj": ("beetlejuice-2026.09.15.11", "/mnt/d/Pinball/images/Spooky/v2026.09.15.11.beetlejuice", "Skillshot_mode", 22),
-    "tcm": ("texas_chainsaw-1.00", "/mnt/d/Pinball/images/Spooky/tcm-1_00.pkg", "doorMode", 22),
+    "bj": ("beetlejuice-2026.09.15.11", "/mnt/d/Pinball/images/Spooky/v2026.09.15.11.beetlejuice", "MYSTERY AWARD", 22),
+    "tcm": ("texas_chainsaw-1.00", "/mnt/d/Pinball/images/Spooky/tcm-1_00.pkg", "doorMode", 24),
     "tera": ("legends_of_tera-2025.10.08", "/mnt/d/Pinball/images/Spooky/2025.10.08.looney", "skillshot", 22),
 }
 #: how long PLACE runs: ball 2 lasts past it, ball 3 ends before it
 SECONDS = 30
+# Beetlejuice's ball save keeps its ball 3 out for over 30 s: its PLACE runs longer, for the ball to end first
+SECONDS_OF = {"bj": 60}
 
 
-def switches(sw):
+def switches(sw, secs=SECONDS):
     """unity/rigrun.sh's, after its coin, start and plunge: ball 1 ends; ball 2 is launched and lasts past PLACE
-    (14 x 2.5 s); ball 3 ends while PLACE still runs."""
-    return " ".join(("endball:%d ready:%d" % (sw, sw), W(14), "endball:%d endball:%d" % (sw, sw), W(4)))
+    (secs / 2.5 + 2 waits of 2.5 s); ball 3 ends while PLACE still runs."""
+    return " ".join(("endball:%d ready:%d" % (sw, sw), W(secs * 2 // 5 + 2), "endball:%d endball:%d" % (sw, sw), W(4)))
 
 
 def gm(title):
@@ -98,7 +100,7 @@ def main(title, out):
     with io.open(os.path.join(md, "title.cfg"), "w", newline="") as f:
         f.write(u"game = %s\n" % port.get("game", title))
     with io.open(os.path.join(md, "1_place.mode"), "w", newline="") as f:
-        f.write(u"name = PLACE\npoints = 1000\nseconds = %d\ncomplete = 0\ncomplete_points = 0\n" % SECONDS)
+        f.write(u"name = PLACE\npoints = 1000\nseconds = %d\ncomplete = 0\ncomplete_points = 0\n" % SECONDS_OF.get(title, SECONDS))
     with io.open(os.path.join(md, "1_place.blocks.json"), "w", newline="") as f:
         f.write(u"%s" % json.dumps(program(port, g), indent=1))
     _modes, problems = mk.check_modes(md, port)
@@ -109,7 +111,7 @@ def main(title, out):
     mk.stage(md, pad, port)
     open(os.path.join(pad, "modes", "trace_place"), "w").close()
     print("UPDATE=%s" % TITLES[title][1])
-    print("SWITCHES='%s'" % switches(sw))
+    print("SWITCHES='%s'" % switches(sw, SECONDS_OF.get(title, SECONDS)))
     return 0
 
 

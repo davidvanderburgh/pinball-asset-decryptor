@@ -86,6 +86,9 @@ public static class Glue {
         if (placePrepend == null)
             placePrepend = new Detour(prependMi = typeof(Machine).GetMethod("prepend_message", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public, null, args, null),
                                       typeof(Glue).GetMethod("PlacePrepend", BindingFlags.Static | BindingFlags.NonPublic));
+        // the Skillshot launches the ball and starts the base modes: it always runs (mkspkmodes refuses it)
+        if (Modes.modes != null && Modes.modes.Values.Any(m => m is Skillshot_mode && r.PlaceClaims(new[] { m.title, m.name, m.GetType().Name })))
+            Loader.Log("in the place of the game's modes: the game's Skillshot always runs (it launches the ball)");
         placeArmed = true;
         PlaceStarts(r);
         return placeAppend.Name + " and " + placePrepend.Name + " are looked at first";
@@ -103,7 +106,7 @@ public static class Glue {
             Mode m;
             var r = Loader.Runtime;
             return msg.Event == Messages.Event.start_mode && r != null && Modes.modes.TryGetValue(msg.DataInt, out m) && m != null
-                && !m.active && m.mode != PadRuntime.ModeId && StartHook(m.GetType()) == null && r.PlaceHold(new[] { m.title, m.name, m.GetType().Name }, go);
+                && !m.active && m.mode != PadRuntime.ModeId && !(m is Skillshot_mode) && StartHook(m.GetType()) == null && r.PlaceHold(new[] { m.title, m.name, m.GetType().Name }, go);
         } catch (Exception e) { Loader.Log("in the place of the game's modes: " + e.Message); return false; }
     }
 
@@ -116,7 +119,7 @@ public static class Glue {
         if (Modes.modes == null || Modes.modes.Count == placeStartsAt) return;
         placeStartsAt = Modes.modes.Count;
         foreach (var m in Modes.modes.Values.ToList()) {
-            if (m == null || m.mode == PadRuntime.ModeId || !r.PlaceClaims(new[] { m.title, m.name, m.GetType().Name })) continue;
+            if (m == null || m.mode == PadRuntime.ModeId || m is Skillshot_mode || !r.PlaceClaims(new[] { m.title, m.name, m.GetType().Name })) continue;
             var t = m.GetType();
             var st = t.GetMethod("start", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
             if (st == null || placeStarts.ContainsKey(t)) continue;   // no start of its own: its start_mode message is looked at

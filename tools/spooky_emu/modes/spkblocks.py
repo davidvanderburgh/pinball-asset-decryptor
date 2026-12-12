@@ -75,12 +75,22 @@ NO_GAME_MODE_STATE = frozenset(("evil_dead",))
 #: PAD-2042: the runtimes that hold off one of the game's own modes for a mode's When the game starts one of its
 #: modes script (and Let the game's mode run), and for a mode's in_place_of.  Each looks at the one call the game
 #: starts its modes with: P-ROC its mode queue's add() (padmodes_proc.py); Godot (Looney Tunes) its mode
-#: controller's add() (pad_modes.gd); Unity Scooby-Doo's and Beetlejuice's Machine.append_message start_mode and
-#: Texas Chainsaw's pinballController.add_mode (detoured, unity/PadModes.cs).
+#: controller's add() (pad_modes.gd); Unity Scooby-Doo's and Beetlejuice's Machine.append_message / prepend_message start_mode
+#: and each claimed mode's own start() (their Skillshot starts itself on ball_start), and Texas Chainsaw's
+#: pinballController.add_mode (detoured, unity/PadModes.cs).
 PLACE_ENGINES = frozenset(("proc", "godot", "unity"))
 #: the Unity frameworks with no such call: Halloween's and Ultraman's modes start themselves (a flag of their own);
 #: Evil Dead's are all made at the game's start
 PLACE_NOT_FRAMEWORKS = frozenset(("pinballController", "evil_dead"))
+
+
+#: the game's modes nothing may take the place of, by framework: what the game needs them for
+PLACE_NEVER = {"beetlejuice": {"skillshot_mode": "it launches the ball and starts the game's base modes"}}
+
+
+def place_never(port, name):
+    """Why nothing may take the place of this game's mode, or None (PAD-2042)."""
+    return PLACE_NEVER.get((port or {}).get("framework"), {}).get(_key(name))
 
 
 def place_ok(port):
@@ -349,6 +359,8 @@ def problems(program, names, port):
             n = place_mode(h, port)
             if n and nm.game_mode(n) is None:
                 out.append("%s: %s is not one of %s's own modes" % (where, n, title))
+            elif n and place_never(port, n):
+                out.append("%s: nothing can take the place of %s's %s: %s." % (where, title, n, place_never(port, n)))
             elif n and n.lower() in placed:
                 out.append("%s: another script already runs in the place of the game's %s. Use one script for "
                            "each of the game's modes." % (where, n))

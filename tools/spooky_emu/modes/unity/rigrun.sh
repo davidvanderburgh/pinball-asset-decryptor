@@ -16,7 +16,7 @@
 #   --switches      switch numbers to pulse, 2.5 s apart; "drain" drains the ball (sw.py drain),
 #                   "plunge" launches the next one, "wait" is a 2.5 s rest
 #                   "ready:<n>" waits for a ball in the shooter lane, launches it and pulses <n>;
-#                   "endball:<n>" launches, pulses <n> and drains until the next ball starts (PAD-2042)
+#                   "endball:<n>" launches, pulses <n> (a valid playfield) and drains until the next ball starts (PAD-2042)
 #   --shots "<n>:<when> ..."  take a picture <when> s after switch <n> was pulsed (once)
 #
 # Out: padunity.log or pad_modes.log, padmodes_port.json (--port), shot.png, shot_<n>.png, run.out.  As root in
@@ -76,9 +76,9 @@ if [ $ok = 1 ]; then
         case "$n" in
             drain|plunge) python3 sw.py "$n" ;;
             ready:*|endball:*)       # PAD-2042: by the ball model, not the clock
-                k=${n#*:}; t0=$(date +%s)
+                k=${n#*:}; t0=$(date +%s); lim=90; idle=0; [ "${n%%:*}" = endball ] && lim=240
                 c0=$(grep -a -c -E 'ball_start \(|ball_started \(' "$LOG" "$GLOG" 2>/dev/null | awk -F: '{s+=$NF} END {print s+0}')
-                while [ $(( $(date +%s) - t0 )) -lt 90 ]; do
+                while [ $(( $(date +%s) - t0 )) -lt $lim ]; do
                     b=$(python3 sw.py --state 2>/dev/null | sed -n 's/^balls: \([0-9]*\) in the trough, \([0-9]*\) in the shooter lane, \([0-9]*\) in play/\2 \3/p')
                     sh=${b% *}; ip=${b#* }
                     if [ "${n%%:*}" = ready ]; then
@@ -87,11 +87,12 @@ if [ $ok = 1 ]; then
                         c=$(grep -a -c -E 'ball_start \(|ball_started \(' "$LOG" "$GLOG" 2>/dev/null | awk -F: '{s+=$NF} END {print s+0}')
                         [ "$c" -gt "$c0" ] && { echo "rigrun: $n: the next ball started"; break; }
                         if [ "${sh:-0}" -gt 0 ]; then python3 sw.py plunge; sleep 2; python3 sw.py "$k" pulse 200
-                        elif [ "${ip:-0}" -gt 0 ]; then python3 sw.py drain; sleep 3; continue; fi
+                        elif [ "${ip:-0}" -eq 0 ]; then idle=$((idle+1)); [ $idle -ge 10 ] && { echo "rigrun: $n: no ball out (game over?)"; break; }
+                        elif [ "${ip:-0}" -gt 0 ]; then idle=0; python3 sw.py "$k" pulse 200; sleep 1; python3 sw.py drain; sleep 3; continue; fi
                     fi
                     sleep 2
                 done
-                [ $(( $(date +%s) - t0 )) -ge 90 ] && echo "rigrun: $n: nothing in 90 s (balls: ${b:-no state})" ;;
+                [ $idle -lt 10 ] && [ $(( $(date +%s) - t0 )) -ge $lim ] && echo "rigrun: $n: nothing in $lim s (balls: ${b:-no state})" ;;
             wait) ;;
             *) python3 sw.py "$n" pulse 200 ;;
         esac

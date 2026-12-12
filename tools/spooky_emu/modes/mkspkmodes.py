@@ -175,6 +175,8 @@ IN_PLACE_ENGINES = ("proc", "godot", "unity")
 #: ... but not the Unity titles whose modes start themselves (Halloween, Ultraman) or are all made at
 #: the game's start (Evil Dead): spkblocks.PLACE_NOT_FRAMEWORKS
 IN_PLACE_NOT_FRAMEWORKS = ("pinballController", "evil_dead")
+#: the game's modes nothing may take the place of, by framework (spkblocks.PLACE_NEVER)
+IN_PLACE_NEVER = {"beetlejuice": {"skillshot_mode": "it launches the ball and starts the game's base modes"}}
 
 
 def _place_ok(port):
@@ -455,7 +457,12 @@ def check_value(kind, v, port):
         if not parts or any(p.lower() == "any" for p in parts):
             return "must name the game's modes (any is start_after's)"
         bad = [p for p in parts if known and key(p) not in known and any(key(w) not in known for w in p.split())]
-        return None if not bad else "not a game mode of %s: %s" % (port.get("title", "this game"), ", ".join(bad))
+        if bad:
+            return "not a game mode of %s: %s" % (port.get("title", "this game"), ", ".join(bad))
+        never = [(p, IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
+        never = [(p, why) for p, why in never if why]
+        return None if not never else "nothing can take the place of %s's %s: %s" % (
+            port.get("title", "this game"), never[0][0], never[0][1])
     if kind == "sound":
         known = set(port.get("sounds") or ()) if port else set()
         if known and v not in known:

@@ -181,6 +181,33 @@ def test_spooky_place_lines_and_checks(spk, mk):
     assert any("another script already runs in the place of the game's Skillshot" in p for p in twice)
 
 
+def test_unity_start_hooks_and_what_cannot_be_replaced(spk, mk):
+    u = os.path.join(SPK, "unity")
+    rd = lambda *p: io.open(os.path.join(*p), encoding="utf-8").read()
+    # Scooby-Doo and Beetlejuice modes that start themselves (the Skillshot on ball_start) are caught at start()
+    for g in ("glue_scooby.cs", "glue_bj.cs"):
+        t = rd(u, g)
+        assert "PlaceStarts(r)" in t and "StartHook(" in t and "static int PlaceStart(" in t, g
+    assert "PlaceLate = true" in rd(u, "PadBlocks.cs") and "public bool PlaceClaims(" in rd(u, "PadModes.cs")
+    assert "locked_in = true" in rd(u, "glue_scooby.cs")      # a late Skillshot counts as plunged
+    # Beetlejuice's Skillshot launches the ball and starts the base modes: it always runs
+    assert "m is Skillshot_mode" in rd(u, "glue_bj.cs")
+    bj = mk.load_port("beetlejuice-2026.09.15.11")
+    bad = spk.problems(_prog(dict(PLACE, hat={"kind": "game_mode", "name": "Skillshot_mode"})), {}, bj)
+    assert any("nothing can take the place of" in p and "launches the ball" in p for p in bad)
+    assert spk.problems(_prog(dict(PLACE, hat={"kind": "game_mode", "name": "MYSTERY AWARD"})), {}, bj) == []
+    assert "launches the ball" in mk.check_value("in_place", "Skillshot_mode", bj)
+    assert mk.check_value("in_place", "MYSTERY AWARD", bj) is None
+    # Texas Chainsaw makes its door modes, store, mystery ... when they start: offered all the same
+    tcm = mk.load_port("texas_chainsaw-1.00")
+    for m in ("graveMode", "storeMode", "mystery", "bonusBallMode", "hookLockMB"):
+        assert m in tcm["game_modes"] and mk.check_value("in_place", m, tcm) is None, m
+    assert "MadeWhenStarted()" in rd(u, "glue_pc.cs")
+    # the rig proof: a ball ends only after a valid playfield hit; MYSTERY AWARD starts each Beetlejuice ball
+    assert "pulses <n> (a valid playfield)" in rd(u, "rigrun.sh")
+    assert '"MYSTERY AWARD"' in rd(SPK, "proof_place_spk.py")
+
+
 # ============================================================================ Spooky P-ROC: the runtime
 class _Queue(list):
     """SkeletonGame's mode queue: every mode the game starts goes through add()."""

@@ -633,12 +633,31 @@ public static class Glue {
     }
 
     public static List<string> GameModes() {
-        return G._modes.Where(m => m != null && m != hook).Select(m => m.Name ?? m.GetType().Name).ToList();
+        var l = G._modes.Where(m => m != null && m != hook).Select(m => m.Name ?? m.GetType().Name).ToList();
+        l.AddRange(MadeWhenStarted().Where(n => !l.Contains(n)));
+        return l;
     }
 
     public static List<string> ModeClasses() {
-        return G._modes.Where(m => m != null && m != hook).Select(m => m.GetType().Name).Distinct().OrderBy(x => x).ToList();
+        return G._modes.Where(m => m != null && m != hook).Select(m => m.GetType().Name)
+                       .Concat(MadeWhenStarted()).Distinct().OrderBy(x => x).ToList();
     }
+
+#if TCM
+    // PAD-2042: Texas Chainsaw makes its game modes (the door modes, the store, mystery, the gas station,
+    // the bonus ball ...) when they start, so they are not in _modes yet: the game's own Mode classes,
+    // menus aside, that are not there
+    public static List<string> MadeWhenStarted() {
+        var have = new HashSet<Type>(G._modes.Where(m => m != null).Select(m => m.GetType()));
+        return typeof(Mode).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(Mode)) && !t.IsAbstract && !have.Contains(t)
+                        && !t.Name.StartsWith("menu", StringComparison.OrdinalIgnoreCase)
+                        && t.GetConstructor(new[] { typeof(pinballController) }) != null)
+            .Select(t => t.Name).OrderBy(x => x).ToList();
+    }
+#else
+    public static List<string> MadeWhenStarted() { return new List<string>(); }
+#endif
 
     public static List<string> ScoreTags() { return new List<string>(); }
     public static List<string> ModeTags() { return new List<string>(); }

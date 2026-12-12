@@ -88,18 +88,49 @@ layer is read-only). `mount.sh` does not unmount an image another rig's jail
 stands on when switching titles, and does not restore it again while it is in
 use. `jail.sh`, `mount.sh` and `jjpcuse.sh` count only this rig's game.
 
+### Jail binds are one way
+
+`jail.sh` makes every bind into a jail a slave (`mount --make-rslave`): the
+host's mounts still show inside, but nothing mounted or unmounted under a jail
+reaches the host or another jail. With shared binds, every jail's `/dev` was a
+peer of Ubuntu's `/dev`. With the base jail and two slot jails up, tearing a
+slot down took Ubuntu's own `/dev/pts` and `/dev/shm` away, and every
+`wsl -e` then failed. `unjail.sh` cuts the link for the whole jail before it
+unmounts anything, so jails built by older scripts tear down safely too.
+
 ## Limits
 
 - Two titles need two keys attached at once. David has Wonka and Guns N'
   Roses keys. The other PC can lend one over USB/IP (port 3240).
 - Every rig user must run these scripts. An older checkout's `dongle.sh` kills
-  the licence daemons on each run and would cut a slot's game off.
+  the licence daemons on each run and would cut a slot's game off, and its
+  `jail.sh` / `unjail.sh` still use shared binds that can strip Ubuntu's
+  `/dev/pts`.
 - A multi-boot card's menu picks its title after boot, so the title check
   covers what the image's first title is, not the one picked in the menu.
 
 ## Proof
 
-See the ticket for the run: a live refusal of Guns N' Roses on slot 1 while
-PAD-2070 ran it on rig 0, the display rewrite (a client asking for :1 inside a
-slot reached the slot's 640x480 server, not the 1360x768 :1 another run
-used), the private `/dev`, and the two-title rig run.
+Repeatable run: `sudo bash tools/jjp_emu/proof/pad2071/two_titles.sh`
+(T1, T2 pick the titles; Guns N' Roses and Wonka by default; output under
+`/mnt/c/tmp/PAD-2071/proof`). It takes its slots through `jjplock.sh` first.
+
+Done on 2026-12-12:
+
+- Title refusal, live: slot 1 asking for Guns N' Roses while PAD-2070 ran it
+  on rig 0 was refused, naming PAD-2070.
+- Display rewrite: inside a slot, a client asking for `:1` reached the slot's
+  own 640x480 server, not the 1360x768 `:1` another run was using.
+- Private `/dev`: a slot's `pad9jjp*` boards showed under the standard names
+  inside, with none of the host's boards and the host left unchanged.
+- Slot 1 ran Guns N' Roses: attract, then a game started from slot 1's own
+  switch block (`/jjp_switches_1`), on slot 1's display. Slot 2 built its own
+  jail, boards and display beside it and shared the licence daemons without
+  restarting them. It stopped at "key not accepted", because only the Guns N'
+  Roses key was attached. Its retries never disturbed slot 1. Stopping slot 1
+  ended only slot 1's processes.
+- One-way binds: two test jails up and down left Ubuntu's `/dev/pts` and
+  `/dev/shm` as they were.
+
+Still to run: the same script with a second title's key attached, so that two
+games run at once.

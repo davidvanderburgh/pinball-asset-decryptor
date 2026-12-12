@@ -48,6 +48,7 @@ no() { echo "drawing: software ($*)" >&2; exit 0; }
 mkdir -p "$JJP_JAIL$WSL" 2>/dev/null
 mountpoint -q "$JJP_JAIL$WSL" || mount --rbind -o ro "$WSL" "$JJP_JAIL$WSL" 2>/dev/null \
     || no "could not bind $WSL into the jail"
+mountpoint -q "$JJP_JAIL$WSL" && mount --make-rslave "$JJP_JAIL$WSL" 2>/dev/null
 
 mkdir -p "$JJP_JAIL/tmp"
 cp -f "$HERE/jjpglprobe.py" "$JJP_JAIL/tmp/jjpglprobe.py" || no "could not copy the check into the jail"

@@ -118,3 +118,16 @@ def test_watch_asks_for_the_title_before_it_boots():
     src = _src("watch.sh")
     ask = src.index('jjplock.sh" title "$(jjp_own_label)" "$(jjp_title)" || exit 75')
     assert src.index('bash "$HERE/mount.sh"') < ask < src.index('bash "$HERE/run_game.sh"')
+
+
+def test_jail_binds_are_one_way_so_tearing_one_down_spares_the_host():
+    # Shared binds let one jail's unmounts reach Ubuntu's own /dev/pts and
+    # /dev/shm (every `wsl -e` then fails); with two slot jails up it hit.
+    jail = _src("jail.sh")
+    bind = jail.index('mount --bind "$m" "$JJP_JAIL$m"')
+    assert 'mount --make-rslave "$JJP_JAIL$m"' in jail[bind:bind + 600]
+    assert 'mount --make-rslave "$JJP_JAIL/mnt/wslg"' in jail
+    assert 'mount --make-rslave "$JJP_JAIL/tmp/.X11-unix"' in jail
+    assert 'mount --make-rslave "$JJP_JAIL$WSL"' in _src("jjpgpu.sh")
+    unjail = _src("unjail.sh")
+    assert unjail.index('mount --make-rslave "$JJP_JAIL"') < unjail.index("umount -l")

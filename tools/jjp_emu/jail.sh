@@ -45,14 +45,21 @@ mountpoint -q "$JJP_JAIL" || mount -t overlay overlay \
 for m in /proc /sys /dev /dev/pts /dev/shm /dev/bus/usb; do
     mkdir -p "$JJP_JAIL$m"
     mountpoint -q "$JJP_JAIL$m" || mount --bind "$m" "$JJP_JAIL$m"
+    # One way only (PAD-2071): the host's mounts still show inside, but a
+    # mount or unmount under the jail never reaches the host or another
+    # slot's jail.  Left shared, tearing down one of two jails took
+    # Ubuntu's own /dev/pts and /dev/shm with it.
+    mount --make-rslave "$JJP_JAIL$m" 2>/dev/null
 done
 # WSLg: X11 socket + PulseAudio socket both live under /mnt/wslg.
 if [ -d /mnt/wslg ]; then
     mkdir -p "$JJP_JAIL/mnt/wslg"
     mountpoint -q "$JJP_JAIL/mnt/wslg" || mount --bind /mnt/wslg "$JJP_JAIL/mnt/wslg"
+    mount --make-rslave "$JJP_JAIL/mnt/wslg" 2>/dev/null
 fi
 mkdir -p "$JJP_JAIL/tmp/.X11-unix"
 mountpoint -q "$JJP_JAIL/tmp/.X11-unix" || mount --bind /tmp/.X11-unix "$JJP_JAIL/tmp/.X11-unix" 2>/dev/null
+mount --make-rslave "$JJP_JAIL/tmp/.X11-unix" 2>/dev/null
 
 # These are separate partitions on a real machine; plain directories here.
 mkdir -p "$JJP_JAIL/tmp" "$JJP_JAIL/jjpe/temp" "$JJP_JAIL/jjpe/perm"

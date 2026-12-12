@@ -11,7 +11,7 @@
 
 import { html, useEffect, useRef, useState, Button, Note, tip, cx, call, openMenu } from "../core/ui.js";
 import { Script, useEd, pickers } from "./modes_blocks.js";
-import { lights, names, usedShots, hatWords, countBlocks } from "./modes_views.js";
+import { lights, names, usedShots, hatWords, countBlocks, isJjp } from "./modes_views.js";
 
 const WHENS = [["idle", "While it is not running"], ["running", "While it runs"], ["any", "Any time"]];
 const PACE = { blink: "pf-blink", hurry: "pf-blink fast", pulse: "pf-pulse", chase: "pf-pulse" };
@@ -27,6 +27,7 @@ const TIP = {
   add: "A new rule for this shot, at the end of the mode's rules: what it does when the shot is made.",
   lamp: "Not one of the game's shots: a Light block can light it by name, under The game's lights.",
   lampOff: "Not one of the game's shots, and not a light a block can light on this card.",
+  lampJjp: "Not one of the game's shots. A Light block can light it by name.",
   picker: "Pick it on the playfield: the game's own picture, with the mode's lit shots on it.",
   pickHint: "Press an insert to pick its shot.",
   pickLamp: "Press an insert to pick its shot, or a light that is no shot's to light it alone.",
@@ -42,14 +43,15 @@ export function loadPlayfield(slug, fresh = false, rpc = "modes.blocks_playfield
   }
   return fieldCache.get(key);
 }
-function usePlayfield(slug, fresh) {
+// PAD-2041: rpc, a Jersey Jack, Pinball Brothers or Spooky game's own (choices.playfield_rpc)
+function usePlayfield(slug, fresh, rpc) {
   const [pf, setPf] = useState(null);
   useEffect(() => {
     let live = true;
     setPf(null);
-    loadPlayfield(slug, fresh).then((r) => { if (live) setPf(r); });
+    loadPlayfield(slug, fresh, rpc || undefined).then((r) => { if (live) setPf(r); });
     return () => { live = false; };
-  }, [slug]);
+  }, [slug, rpc]);
   return pf;
 }
 
@@ -102,9 +104,9 @@ export function PlayfieldView({ c, pg }) {
   const ch = (c.blocks || {}).choices || {};
   const ed = useEd(pg, ch);
   const { prog } = pg;
-  const pf = usePlayfield(c.slug, true);
+  const pf = usePlayfield(c.slug, true, ch.playfield_rpc || c.playfield_rpc);
   const [open, setOpen] = useState({});
-  const shots = ch.shots || [];
+  const shots = c.shots || ch.shots || [];          // PAD-2041: a maker's mode, its own shots (all switches in ch)
   const used = usedShots(prog);
   const [pick, setPick] = useState(() => ({ kind: "shot", name: shots.find((n) => used.has(n)) || shots[0] || "" }));
   const lit = lights(prog);
@@ -150,7 +152,7 @@ export function PlayfieldView({ c, pg }) {
     card = html`<div class="pf-card">
       <div class="pf-card-hd row wrap"><span class="h3">${pick.name}</span>
         ${l ? html`<span class="row pf-litword"><${Swatch} l=${l} /><span class="small">${LIT_WORDS[l.color ? l.pattern || "solid" : "off"]}</span></span>` : null}</div>
-      <div class="small muted">${(ch.inserts || []).includes(pick.name) ? TIP.lamp : TIP.lampOff}</div>
+      <div class="small muted">${isJjp(ch) ? TIP.lampJjp : (ch.inserts || []).includes(pick.name) ? TIP.lamp : TIP.lampOff}</div>
       ${others.length ? html`<div class="pf-group"><div class="pf-group-h">Rules that light it</div>${rows(others)}</div>` : null}
     </div>`;
   }
@@ -159,7 +161,7 @@ export function PlayfieldView({ c, pg }) {
     <div class="pf-field">
       ${pf == null ? html`<div class="small muted pf-reading">Reading the playfield picture off the card…</div>`
         : html`<${Field} pf=${pf} lit=${lit} pick=${pick} onPick=${onInsert} used=${used} />`}
-      ${pf && pf.why ? html`<div class="small muted pf-why" ...${tip(TIP.noArt)}>${pf.why}</div>` : null}
+      ${pf && pf.why ? html`<div class="small muted pf-why" ...${pf.plain ? {} : tip(TIP.noArt)}>${pf.why}</div>` : null}
     </div>
     <div class="pf-side">
       <div class="pf-shots" role="list" aria-label="Shots">
@@ -206,6 +208,7 @@ export function PickOnField({ value, ed, lamps, onPick }) {
     setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 360)), top: Math.max(12, Math.min(r.bottom + 4, window.innerHeight - h - 12)), h });
   };
   const choose = (v) => { onPick(v); close(); };
+  if (isJjp(ed.ch)) return null;        // PAD-2041: a Jersey Jack, Pinball Brothers or Spooky field places no shots
   const picked = lamps && String(value || "").startsWith(lamps) ? { kind: "lamp", name: value.slice(lamps.length) }
     : { kind: "shot", name: value || "" };
   return html`<button type="button" ref=${btn} class=${cx("pf-pickbtn", at && "on")} aria-label="Pick it on the playfield"
@@ -214,12 +217,12 @@ export function PickOnField({ value, ed, lamps, onPick }) {
 }
 
 function FieldPop({ at, box, ed, lamps, pick, onClose, onChoose }) {
-  const pf = usePlayfield(ed.slug, false);
+  const pf = usePlayfield(ed.slug, false, ed.ch.playfield_rpc);
   const lit = lights(ed.prog);
   const used = usedShots(ed.prog);
   const onInsert = (i, e) => {
     const shots = i.shots.filter((n) => (ed.ch.shots || []).includes(n));
-    const lamp = lamps && (ed.ch.inserts || []).includes(i.name);
+    const lamp = lamps && (ed.ch.inserts || (isJjp(ed.ch) && ed.ch.lamps) || []).includes(i.name);
     if (!shots.length) { if (lamp) onChoose(lamps + i.name); return; }
     if (shots.length === 1 && !lamp) { onChoose(shots[0]); return; }
     openMenu(e.currentTarget, [{ header: i.name }, ...shots.map((n) => ({ label: n, onClick: () => onChoose(n) })),

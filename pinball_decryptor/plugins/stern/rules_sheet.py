@@ -811,14 +811,123 @@ def code_rules(assets):
             "seconds": secs_, "counts": []}
 
 
+# ------------------------------------------------------------------ PAD-2041: a Jersey Jack, Pinball Brothers or Spooky mode
+def _form_list(v):
+    return [w for w in re.split(r"[\s,]+", str(v or "")) if w]
+
+
+def _form_int(v, default=0):
+    try:
+        return int(float(str(v).strip()))
+    except (TypeError, ValueError):
+        return default
+
+
+def with_form(program, form):
+    """A maker's blocks ``program`` as the game plays it, its Settings merged in: the clock, the ball's drain, and
+    a running rule for each of its scoring shots (they score on their own beside the blocks' rules)."""
+    p = json.loads(json.dumps(program or {}))
+    p["seconds"] = _form_int((form or {}).get("seconds"))
+    p["ends_on_drain"] = True
+    points = _form_int((form or {}).get("points"))
+    own = {(sc.get("hat") or {}).get("shot") for sc in p.get("scripts") or []
+           if (sc.get("hat") or {}).get("kind") == "shot" and (sc["hat"].get("when") or "any") != "idle"}
+    for shot in _form_list((form or {}).get("shots")):
+        if shot not in own:
+            p.setdefault("scripts", []).append({"hat": {"kind": "shot", "shot": shot, "when": "running"},
+                                                "do": [{"op": "score", "points": {"k": "num", "v": points}}]})
+    return p
+
+
+def maker_rules(data):
+    """The generated words of a Jersey Jack, Pinball Brothers or Spooky mode: ``data`` is ``{"kind", "form",
+    "program"}`` (its .mode fields; its blocks, for a blocks mode). Its start is the form's: its switches and the hits
+    they take. A blocks mode is played on the desk from its start (:func:`play`) for its stages."""
+    form = data.get("form") or {}
+    name = str(form.get("title") or form.get("name") or "")
+    shots = _form_list(form.get("start"))
+    n = max(1, _form_int(form.get("start_count"), 1))
+    start = ("%s %d" % (join_shots(shots), n) + (", in one ball" if n > 1 else "")) if shots else ""
+    seconds = _form_int(form.get("seconds"))
+    out = {"name": name, "start": start, "stages": [], "cash": "", "balls": 1, "seconds": seconds, "counts": [n]}
+    kind = data.get("kind")
+    if kind == "blocks" and isinstance(data.get("program"), dict):
+        prog = with_form(data["program"], form)
+        prog["name"] = name
+        # its lamps are lit by the game's own blocks, which the desk does not read: every shot it plays is lit
+        lit = [{"op": "light_shot", "shot": x, "pattern": "solid"} for x in _running_shots(prog)]
+        sim = BS.Sim(dict(prog, scripts=[{"hat": {"kind": "mode_start"}, "do": lit}] + list(prog.get("scripts") or [])))
+        sim.start()
+        run = play(prog, sim) if sim.running else {"stages": [], "cash": "", "balls": 1}
+        ending = end_titles(prog)
+        scripts = prog.get("scripts") or []
+        for st in run["stages"]:
+            st["ending"] = ending
+            st["combo_hats"] = [scripts[i].get("hat") for i in st.get("combos") or [] if i < len(scripts)]
+        out.update(stages=[stage_line(st, name, seconds) for st in run["stages"]], cash=_cash_word(run["cash"]),
+                   balls=run["balls"])
+        return out
+    if kind == "video":
+        line = "Plays the video mode %s" % (form.get("video_mode") or "")
+        out["stages"] = [line.strip()]
+        return out
+    scoring = [shot_word(x) for x in _form_list(form.get("shots"))]
+    line = ", ".join(scoring[:6]) + (" and %d more" % (len(scoring) - 6) if len(scoring) > 6 else "")
+    if seconds:
+        line += (" (%s)" if line else "%s") % secs(seconds * 1000)
+    done = _form_int(form.get("complete"))
+    if done > 0 and line:
+        line += "; %d shot%s complete it" % (done, "" if done == 1 else "s")
+    out["stages"] = [line] if line else []
+    return out
+
+
+def maker_modes(cm, label):
+    """``(modes, left)`` of a Jersey Jack, Pinball Brothers or Spooky title, for :func:`assemble`: every mode in its
+    load order as ``(slug, "maker", name, {"kind", "form", "program"})``, slug its file's stem. ``cm`` is the maker's
+    custom_modes module (mode_files, read_mode, mode_kind, read_blocks)."""
+    modes, left = [], []
+    for fn in cm.mode_files(label):
+        slug = fn[:-5]
+        try:
+            form = dict(cm.read_mode(label, fn))
+            kind = cm.mode_kind(label, fn)
+            prog = cm.read_blocks(label, fn) if kind == "blocks" else None
+        except (OSError, ValueError) as e:
+            left.append((slug, "it does not load (%s)" % e))
+            continue
+        modes.append((slug, "maker", str(form.get("title") or form.get("name") or slug),
+                      {"kind": kind, "form": form, "program": prog}))
+    return modes, left
+
+
+def maker_words_path(folder, slug):
+    return os.path.join(folder, slug + ".sheet.json")
+
+
+def build_maker(cm, label, game=""):
+    """PAD-2041: the sheet of a Jersey Jack, Pinball Brothers or Spooky title's modes. Its settings are kept in
+    ``rules_sheet.json`` and a mode's own words in ``<mode>.sheet.json``, beside the .mode files."""
+    folder = cm.title_dir(label)
+    modes, left = maker_modes(cm, label)
+    return assemble(modes, left, load_settings_at(os.path.join(folder, PROJECT_FILE)),
+                    lambda slug: load_words_at(maker_words_path(folder, slug)), game or label, "", maker=True)
+
+
 # ------------------------------------------------------------------ the person's own words
 def mode_words_path(project, slug):
     return os.path.join(MP.mode_folder(project, slug), SHEET_FILE)
 
 
 def load_mode_words(project, slug):
+    return load_words_at(mode_words_path(project, slug))
+
+
+def load_words_at(path):
+    """PAD-2041: a mode's own words, from the file they are kept in (a Jersey Jack, Pinball Brothers or Spooky
+    mode's beside its .mode file)."""
     try:
-        with open(mode_words_path(project, slug), "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return {}
@@ -845,8 +954,11 @@ def _clean_words(data):
 
 def save_mode_words(project, slug, words):
     """Write a mode's own words (empty fields are dropped; nothing left removes the file)."""
+    return save_words_at(mode_words_path(project, slug), words)
+
+
+def save_words_at(path, words):
     data = _clean_words(words)
-    path = mode_words_path(project, slug)
     if not data:
         try:
             os.remove(path)
@@ -862,8 +974,13 @@ def project_path(project):
 
 
 def load_settings(project):
+    return load_settings_at(project_path(project))
+
+
+def load_settings_at(path):
+    """PAD-2041: the sheet's settings, from the file they are kept in."""
     try:
-        with open(project_path(project), "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         data = {}
@@ -881,10 +998,14 @@ def load_settings(project):
 
 
 def save_settings(project, settings):
+    return save_settings_at(project_path(project), settings)
+
+
+def save_settings_at(path, settings):
     data = {k: v for k, v in (settings or {}).items() if k in ("title", "intro", "foot", "paper", "order", "off") and v}
-    os.makedirs(MP.modes_dir(project), exist_ok=True)
-    _write_json(project_path(project), data)
-    return load_settings(project)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    _write_json(path, data)
+    return load_settings_at(path)
 
 
 def _write_json(path, data):
@@ -947,7 +1068,7 @@ _CACHE = {}                              # (kind, what the words are made from) 
 
 
 def _key(kind, data, others=()):
-    if kind in ("blocks", "video"):
+    if kind in ("blocks", "video", "maker"):
         body = data
     elif kind == "form":
         body = data.to_json()
@@ -982,6 +1103,8 @@ def generated(modes):
                 words = video_rules(data)
             elif kind == "form":
                 words = form_rules(data)
+            elif kind == "maker":                   # PAD-2041
+                words = maker_rules(data)
             else:
                 words = code_rules(data)
         except Exception as e:                  # noqa: BLE001 - one odd mode never stops the sheet
@@ -994,7 +1117,7 @@ def generated(modes):
     return out
 
 
-def shared_foot(modes, gen):
+def shared_foot(modes, gen, maker=False):
     """The rules every mode shares, in a few sentences, from the modes themselves."""
     progs = [d for _s, k, _n, d in modes if k == "blocks"]
     words = []
@@ -1012,10 +1135,11 @@ def shared_foot(modes, gen):
         clock += ("; " if clock else "") + "a good shot tops the clock back up to %d s" % floor[-1]
     if clock:
         words.append(clock + ".")
-    one = "One mode at a time"
-    if any(p.get("wait_multiball") for p in progs):
-        one += "; a ready mode waits out one of the game's own modes or a multiball"
-    words.append(one + ".")
+    if not maker:                               # PAD-2041: a Stern card's modes take turns; another maker's, its own way
+        one = "One mode at a time"
+        if any(p.get("wait_multiball") for p in progs):
+            one += "; a ready mode waits out one of the game's own modes or a multiball"
+        words.append(one + ".")
     words.append("Shoot what is lit.")
     ends = [bool(getattr(d, "ends_on", "drain") == "drain") if k == "form" else bool(d.get("ends_on_drain", True))
             if k == "blocks" else True for _s, k, _n, d in modes]
@@ -1049,8 +1173,14 @@ def build(project, profile=None, label="", card=""):
     ``rows``: one per mode on the sheet, ``{"slug", "name", "tag", "start", "stages", "cash", "own": {...}}``
     (own: the fields the person wrote). ``modes``: every mode with its generated and own words, on or off the
     sheet, for the dialog. ``left``: ``(name, why)`` of the modes that do not go on the card."""
-    settings = load_settings(project)
     modes, left = project_modes(project, profile)
+    return assemble(modes, [(name, why) for _s, name, why in left], load_settings(project),
+                    lambda slug: load_mode_words(project, slug), label, card)
+
+
+def assemble(modes, left, settings, own_of, label="", card="", maker=False):
+    """The sheet of ``modes`` (:func:`project_modes`' list): :func:`build`'s, for any maker. ``left``: ``(name, why)``
+    of the modes left off; ``own_of(slug)``: a mode's own words."""
     gen = generated(modes)
     order = settings["order"]
     rank = {s: i for i, s in enumerate(order)}
@@ -1062,7 +1192,7 @@ def build(project, profile=None, label="", card=""):
     rows, every = [], []
     for slug, kind, name, data in modes:
         g = gen[slug]
-        own = load_mode_words(project, slug)
+        own = own_of(slug)
         row = {"slug": slug, "kind": kind, "name": name, "tag": own.get("tag", ""),
                "start": own.get("start") or g["start"],
                "stages": own.get("stages") or g["stages"],
@@ -1075,14 +1205,16 @@ def build(project, profile=None, label="", card=""):
             rows.append(row)
     n = len(rows)
     what = label + (" (%s)" % edition if edition else "")
-    intro = settings.get("intro") or (
+    intro = settings.get("intro") or (maker and (
+        "%d custom mode%s for %s. The number after a start shot is how many hits start the mode."
+        % (n, "" if n == 1 else "s", what or "the game"))) or (
         "This card adds %d mode%s to %s. %sThe numbers in Start are what the 1st / 2nd / 3rd start take."
         % (n, "" if n == 1 else "s", what or "the game",
            "Each mode is played in stages. " if any(len(r["stages"]) > 1 for r in rows) else ""))
     foot = settings.get("foot") or shared_foot([m for m in modes if m[0] not in settings["off"]],
-                                               {r["slug"]: gen[r["slug"]] for r in rows})
+                                               {r["slug"]: gen[r["slug"]] for r in rows}, maker)
     return {"title": title, "intro": intro, "foot": foot, "paper": settings["paper"], "rows": rows,
-            "modes": every, "left": [(name, why) for _s, name, why in left], "edition": edition, "label": label,
+            "modes": every, "left": list(left), "edition": edition, "label": label,
             "settings": settings}
 
 

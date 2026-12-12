@@ -25,6 +25,7 @@ import threading
 import time
 
 from ..plugins.spooky import custom_modes as SM
+from . import modes_maker_views as MV
 from .tabs.base import rpc
 
 #: app settings key: {"stock": {label: path}, "out": {label: path}, "sounds": {label: folder}}
@@ -135,6 +136,7 @@ class SpookyModesMixin:
         folder = SM.title_dir(self._spk_label)
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
+        choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port),
                 "code": self._spk_file[:-5]}
@@ -279,6 +281,29 @@ class SpookyModesMixin:
         self._spk_file = SM.new_mode(self._spk_need(), (name or "New Mode").strip() or "New Mode", how or "form")
         self.spk_refresh()
         return self._spk_file
+
+    def _spk_sheet_source(self):
+        """PAD-2041: the Rules sheet of this title's modes (webui/modes_sheet.py); None with no title open."""
+        from .modes_sheet import _MakerSheet
+        if not self._spk_label:
+            return None
+        title = next((t for t in SM.titles() if t["label"] == self._spk_label), None) or {}
+        return _MakerSheet(SM, self._spk_label, title.get("name") or "")
+
+    @rpc
+    def spk_blocks_script(self, program):
+        """PAD-2041: the Script page's text for this blocks mode. ``{"text"}``."""
+        return MV.script_text(SM.mk().spk().jb(), program)
+
+    @rpc
+    def spk_blocks_read_script(self, text):
+        """PAD-2041: the program typed script text is: ``{"program"}``, or ``{"error", "line"}``."""
+        return MV.read_script(SM.mk().spk().jb(), text)
+
+    @rpc
+    def spk_blocks_playfield(self):
+        """PAD-2041: the Playfield page's field: a plain outline, its shots picked from the list beside it."""
+        return MV.plain_playfield("Spooky ports have no lamp or switch places, so pick its shots from the list.")
 
     @rpc
     def spk_blocks_save(self, fn, program):

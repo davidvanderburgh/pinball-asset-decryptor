@@ -20,7 +20,12 @@ import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
+import { PlayfieldView } from "./modes_playfield.js";
+import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
+import { ScriptView } from "./modes_script.js";
+import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
+import { RulesSheetDialog } from "./modes_sheet.js";
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
@@ -464,6 +469,12 @@ function Packs({ j, full }) {
   </div>`;
 }
 
+// PAD-2041: Rules sheet…, as on a Stern game: the printable sheet of this game's modes (webui/modes_sheet.py)
+function SheetButton({ j, onOpen }) {
+  return html`<${Button} size="sm" icon="file" disabled=${!(j.modes || []).length} onClick=${() => { onOpen(); call("modes.sheet_open", NS); }}
+    title="A printable sheet of these modes for the cabinet: how each one starts, its stages and how it ends. Save it as a PDF or a web page.">Rules sheet…<//>`;
+}
+
 function ModeList({ j, onNew }) {
   const modes = j.modes || [];
   const full = modes.length >= (j.max || 24);
@@ -541,28 +552,47 @@ function FormGroups({ j, have }) {
 }
 
 // PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings alone
+const SETTINGS = ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"];
 const PAGES = {
-  blocks: [["blocks", "Blocks", "Its rules as snapped blocks"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"],
-           ["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]],
-  cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"]],
+  cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], SETTINGS],
   video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
 };
 
-// PAD-2035: a Pinball Brothers blocks mode: its game reads the blocks themselves, there is no C++ to show.
-// PAD-2036: and its own light shows, on a game whose lamps have places on the playfield
-const PB_SHOWS = ["shows", "Light shows", "The mode's own light shows: made step by step from a ready-made one or blank, played on the playfield, run by name from any rule."];
-const pbPages = (j) => {
-  const p = PAGES.blocks.filter(([k]) => k !== "cpp");
-  return ((j.blocks || {}).choices || {}).light ? [p[0], PB_SHOWS, ...p.slice(1)] : p;
+// PAD-2041: a blocks mode's pages, the same as a Stern mode's (modes.js BLOCKS_PAGES), every one a view of the one
+// program. PAD-2035: a Pinball Brothers or Spooky game reads the blocks themselves, so there is no C++ to show.
+// PAD-2036: Light shows, on a Pinball Brothers game whose lamps have places on the playfield.
+const VIEWS = {
+  cards: ["Rule cards", "Each rule as a card that reads When … Then, with a choice in every blank.", RuleCardsView],
+  story: ["Story", "The mode's life: what starts it, what each rule does while it waits and while it runs, and what ends it.", StoryView],
+  playfield: ["Playfield", "The mode's shots and the rules each one sets off: pick a shot to see and change what it does.", PlayfieldView],
+  shows: ["Light shows", "The mode's own light shows: made step by step from a ready-made one or blank, played on the playfield, run by name from any rule.", LightShowsView],
+  table: ["Shot table", "One row per shot, one column for each time it can count: what every shot does, and which do nothing yet.", ShotTableView],
+  timeline: ["Timeline", "The mode's clock as a track: what happens at its start, at each moment and at its end.", TimelineView],
+  graph: ["Node graph", "Every rule wired to the variables and timers it shares with the others.", NodeGraphView],
+  script: ["Script", "The same mode as text, to type: it goes to blocks and back with nothing lost.", ScriptView],
 };
+export function blocksPages(ns, j) {
+  const shows = ns === "pb" && ((j.blocks || {}).choices || {}).light;
+  return [["blocks", "Blocks", "Its rules as snapped blocks"],
+    ...["cards", "story", "playfield", ...(shows ? ["shows"] : []), "table", "timeline", "graph", "script"]
+      .map((k) => [k, VIEWS[k][0], VIEWS[k][1]]),
+    SETTINGS,
+    ...(ns === "jjp" ? [["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]] : [])];
+}
 
-// PAD-2036: the Light shows page: the Spike 2 editor, over this game's lamps
-function JjpShows({ j }) {
+// PAD-2041: the Blocks page and every view, over one program: an edit on any of them is one step of its history
+function BlocksPages({ j, page }) {
   const b = j.blocks || {};
   const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: R("blocks_save") });
+  const f = j.form || {};
+  const used = [...usedShots(pg.prog)];
+  const c = { slug: j.open, blocks: b, save_rpc: R("blocks_save"), playfield_rpc: R("blocks_playfield"),
+    script_rpc: R("blocks_script"), read_script_rpc: R("blocks_read_script"), form: formOf(f),
+    shots: [...new Set([...words(f.start), ...words(f.shots), ...used])] };
+  const View = page !== "blocks" && VIEWS[page] ? VIEWS[page][2] : null;
   return html`<div class="stack jjpm-blocks">
-    <${ProgramBar} pg=${pg} saved="Saved, then checked" />
-    <${LightShowsView} c=${{ slug: j.open, blocks: b, playfield_rpc: "modes.pb_blocks_playfield" }} pg=${pg} />
+    <${ProgramBar} pg=${pg} saved=${NS === "pb" || NS === "spk" ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
+    ${View ? html`<${View} c=${c} pg=${pg} />` : html`<${JjpBlocks} j=${j} pg=${pg} />`}
   </div>`;
 }
 
@@ -595,7 +625,7 @@ function JjpVideo({ j }) {
 
 function Editor({ j, have }) {
   const f = j.form || {};
-  const pages = ((NS === "pb" || NS === "spk") && j.kind === "blocks" ? pbPages(j) : PAGES[j.kind]) || null;
+  const pages = (j.kind === "blocks" ? blocksPages(NS, j) : PAGES[j.kind]) || null;
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
   if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
@@ -611,8 +641,7 @@ function Editor({ j, have }) {
     <div class="bd">
       ${page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
         : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
-        : j.kind === "blocks" && page === "blocks" ? html`<${JjpBlocks} j=${j} key=${j.open} />`
-        : j.kind === "blocks" && page === "shows" ? html`<${JjpShows} j=${j} key=${j.open} />`
+        : j.kind === "blocks" && page !== "cpp" ? html`<${BlocksPages} j=${j} page=${page} key=${j.open} />`
         : j.kind === "blocks" ? html`<${BlocksCpp} j=${j} />`
         : html`<${CEditor} c=${{ slug: j.open }} key=${j.open} textRpc="modes.jjp_code_text" saveRpc="modes.jjp_code_save"
             file=${(f.code || "mode") + ".cpp"} />`}
@@ -621,17 +650,14 @@ function Editor({ j, have }) {
 }
 
 // The Blocks page: the Stern editor's palette, variables and scripts, with this game's names
-function JjpBlocks({ j }) {
+function JjpBlocks({ j, pg }) {
   const b = j.blocks || {};
-  const pg = useModeProgram({ slug: j.open, blocks: b, save_rpc: R("blocks_save") });
   const ed = useEd(pg, b.choices || {});
   const scripts = pg.prog.scripts || [];
   const wsDrop = {
     onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
   };
-  return html`<div class="stack jjpm-blocks">
-    <${ProgramBar} pg=${pg} saved=${NS === "pb" || NS === "spk" ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
-    <div class="bk-editor">
+  return html`<div class="bk-editor">
       <${Palette} ed=${ed} />
       <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
         <${Variables} prog=${pg.prog} ed=${ed} />
@@ -643,8 +669,7 @@ function JjpBlocks({ j }) {
           <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>
         </div>
       </div>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 function BlocksCpp({ j }) {
@@ -810,6 +835,7 @@ export function JjpModes({ s }) {
   NS = "jjp";
   const j = s.jjp || {};
   const [newMode, setNewMode] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const titles = j.titles || [];
   const have = new Set(((j.sounds || {}).have) || []);
   // PAD-1412: the game is the selected card's, no picker
@@ -818,7 +844,7 @@ export function JjpModes({ s }) {
   return html`<div class="page modes-page jjpm-page">
     <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
       <p>Custom modes that run inside a Jersey Jack game: started by its switches or its own events, timed by its mode timer, scored by its scoring, lit with its lamps and drawn in its fonts. The game's own modes go on as they were.</p></div>
-      ${j.label ? html`<div class="actions"><span class="jjpm-game" ...${tip({ head: "The selected card's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
+      ${j.label ? html`<div class="actions">${j.can_run ? html`<${SheetButton} j=${j} onOpen=${() => setSheet(true)} />` : null}<span class="jjpm-game" ...${tip({ head: "The selected card's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
     </div>
     ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in tools/jjp_emu/modes/ports.<//>` : null}
     ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No card selected">Select the Jersey Jack card to make modes for: its game is the one these modes are for.
@@ -840,6 +866,7 @@ export function JjpModes({ s }) {
         </div>
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} onClose=${() => setNewMode(false)} />` : null}
+    ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
   </div>`;
 }
 
@@ -898,6 +925,7 @@ function MakerModes({ s, ns }) {
   NS = ns;
   const j = s[ns] || {};
   const [newMode, setNewMode] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const maker = j.maker || "Spooky";
   const titles = j.titles || [];
   const have = new Set(((j.sounds || {}).have) || []);
@@ -907,7 +935,7 @@ function MakerModes({ s, ns }) {
   return html`<div class="page modes-page jjpm-page">
     <div class="pagehead"><div class="grow"><h1 class="h1">Modes</h1>
       <p>${j.intro || "Custom modes that run inside a Spooky game: started by its switches, scored by its own scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes go on as they were."}${scale}</p></div>
-      ${j.label ? html`<div class="actions"><span class="jjpm-game" ...${tip({ head: "The selected update's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
+      ${j.label ? html`<div class="actions">${j.can_run ? html`<${SheetButton} j=${j} onOpen=${() => setSheet(true)} />` : null}<span class="jjpm-game" ...${tip({ head: "The selected update's game", lines: [j.card_name || ""] })}>${(j.title || {}).name || j.label}</span></div>` : null}
     </div>
     ${!titles.length ? html`<${Empty} icon="modes" title="No games">No port reports were found in ${j.ports_dir || "tools/spooky_emu/modes/ports"}.<//>` : null}
     ${titles.length && !j.card ? html`<${Empty} icon="modes" title="No update selected">Select the ${maker} game's update to make modes for: its game is the one these modes are for.
@@ -928,5 +956,6 @@ function MakerModes({ s, ns }) {
         </div>
       </div>` : null}
     ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "spk" ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
+    ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
   </div>`;
 }

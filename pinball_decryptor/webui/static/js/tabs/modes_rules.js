@@ -7,9 +7,9 @@
 // as sentences, the other views open the rule they point at beside or under themselves.
 
 import { html, useEffect, useRef, useState, Button, tip, cx, openMenu } from "../core/ui.js";
-import { Script, Stack, HatBody, useEd, hatTemplates, hatLabel } from "./modes_blocks.js";
+import { Script, Stack, HatBody, useEd, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
 import { lights, hatWords, countBlocks, ruleLines, storyOf, storyArrows, MOVABLE, BOX_WHEN, shotGrid, cellHat,
-  timelineOf, LANES, sharedUses } from "./modes_views.js";
+  timelineOf, LANES, sharedUses, withForm } from "./modes_views.js";
 
 const TIP = {
   addRule: "A new rule at the end of the mode's rules: pick what sets it off.",
@@ -81,7 +81,7 @@ function RuleLine({ sc, si, ed, open, onOpen, drag, hat = true }) {
 // "+ Add a rule": a menu of what can set a rule off (only `kinds`, each with `extra` fields, when given)
 function addRuleMenu(e, ed, kinds, extra = {}) {
   const items = hatTemplates(ed.ch, ed.timers).filter((h) => !kinds || kinds.includes(h.kind))
-    .map((h) => ({ label: hatLabel(h), onClick: () => ed.addScript({ ...h, ...(h.when !== undefined || MOVABLE.has(h.kind) ? extra : {}) }) }));
+    .map((h) => ({ label: paletteHatLabel(ed.ch, h), onClick: () => ed.addScript({ ...h, ...(h.when !== undefined || MOVABLE.has(h.kind) ? extra : {}) }) }));
   openMenu(e.currentTarget, items);
 }
 
@@ -162,7 +162,7 @@ function StoryArrow({ title, items, list, ed, open, onOpen, kind, why }) {
 
 export function StoryView({ c, pg }) {
   const [open, setOpen, ed] = useOpenRule(useEd(pg, (c.blocks || {}).choices || {}));
-  const prog = pg.prog;
+  const prog = withForm(pg.prog, c.form);
   const st = storyOf(prog);
   const arrows = storyArrows(prog, ed.ch);
   const shotKinds = ["shot", "any_shot", "switch", "event"];
@@ -194,7 +194,7 @@ export function ShotTableView({ c, pg }) {
   const [open, setOpen, ed] = useOpenRule(useEd(pg, (c.blocks || {}).choices || {}));
   const prog = pg.prog;
   const scripts = prog.scripts || [];
-  const grid = shotGrid(prog, ed.ch.shots || [], ed.ch);
+  const grid = shotGrid(prog, c.shots || ed.ch.shots || [], ed.ch);   // PAD-2041: a JJP-family page names its shots
   const lit = lights(prog);
   const unused = grid.rows.filter((r) => !r.used && r.kind === "shot").length;
   return html`<div class="rv-split">
@@ -232,7 +232,7 @@ const pct = (t, S) => (S ? Math.max(0, Math.min(100, (t / S) * 100)) : t ? 100 :
 
 export function TimelineView({ c, pg }) {
   const [open, setOpen, ed] = useOpenRule(useEd(pg, (c.blocks || {}).choices || {}));
-  const prog = pg.prog;
+  const prog = withForm(pg.prog, c.form);
   const scripts = prog.scripts || [];
   const tl = timelineOf(prog, ed.ch);
   const S = tl.seconds;

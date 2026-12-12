@@ -8,6 +8,10 @@ and change the title, the line under it and the foot. Save as PDF... (Letter or 
 write the files, by default into the project folder. Print... (PAD-695) prints the preview page through the system's
 print dialog; where the window cannot print a page (macOS, Qt) :meth:`sheet_print` opens the sheet's PDF in the
 system's viewer to print from.
+
+PAD-2041: a Jersey Jack, Pinball Brothers or Spooky title's modes have the same sheet (``sheet_open("jjp")``): made
+from the title's mode folder, its words and settings kept beside the .mode files. Every call after the open works on
+the sheet it opened (:class:`_ProjectSheet` or :class:`_MakerSheet`).
 """
 
 import os
@@ -23,12 +27,58 @@ SHEET_FIELDS = ("start", "stages", "cash", "tag")
 SHEET_SETTINGS = ("title", "intro", "foot", "paper")
 
 
+class _ProjectSheet:
+    """A Stern project's sheet: its modes folder."""
+
+    def __init__(self, project, args):
+        self.project, self.args, self.folder = project, args, project
+
+    def build(self):
+        return RS.build(*self.args)
+
+    def words(self, slug):
+        return RS.load_mode_words(self.project, slug)
+
+    def save_words(self, slug, own):
+        RS.save_mode_words(self.project, slug, own)
+
+    def settings(self):
+        return RS.load_settings(self.project)
+
+    def save_settings(self, st):
+        RS.save_settings(self.project, st)
+
+
+class _MakerSheet:
+    """PAD-2041: a Jersey Jack, Pinball Brothers or Spooky title's sheet. ``cm``: the maker's custom_modes module."""
+
+    def __init__(self, cm, label, game=""):
+        self.cm, self.label, self.game = cm, label, game
+        self.folder = cm.title_dir(label)
+
+    def build(self):
+        return RS.build_maker(self.cm, self.label, self.game)
+
+    def words(self, slug):
+        return RS.load_words_at(RS.maker_words_path(self.folder, slug))
+
+    def save_words(self, slug, own):
+        RS.save_words_at(RS.maker_words_path(self.folder, slug), own)
+
+    def settings(self):
+        return RS.load_settings_at(os.path.join(self.folder, RS.PROJECT_FILE))
+
+    def save_settings(self, st):
+        RS.save_settings_at(os.path.join(self.folder, RS.PROJECT_FILE), st)
+
+
 class RulesSheetMixin:
     """The Rules sheet dialog's state is ``sheet`` in the tab's store: None while it is closed."""
 
     def _init_sheet(self):
         self._sheet = None              # rules_sheet.build()'s sheet while the dialog is open
         self._sheet_seq = 0
+        self._sheet_src = None          # where it is made from (PAD-2041)
 
     def _sheet_args(self):
         project = self.project()
@@ -41,23 +91,29 @@ class RulesSheetMixin:
         return project, getattr(self, "_profile", None), label, (card.image if card is not None else "") or ""
 
     @rpc
-    def sheet_open(self):
-        """Rules sheet...: build the sheet on a worker and open the dialog on it."""
-        project = self.project()
-        if not project:
-            return
-        try:
-            self._save_if_edited()                          # the open mode's last edit is on the sheet too
-        except Exception:                                   # noqa: BLE001
-            pass
+    def sheet_open(self, maker=""):
+        """Rules sheet...: build the sheet on a worker and open the dialog on it. ``maker``: "jjp", "pb" or "spk" for
+        the open Jersey Jack, Pinball Brothers or Spooky title's modes (PAD-2041); none, the project's."""
+        if maker:
+            src = getattr(self, "_%s_sheet_source" % maker, lambda: None)() if maker in ("jjp", "pb", "spk") else None
+            if src is None:
+                return
+        else:
+            project = self.project()
+            if not project:
+                return
+            try:
+                self._save_if_edited()                      # the open mode's last edit is on the sheet too
+            except Exception:                               # noqa: BLE001
+                pass
+            src = _ProjectSheet(project, self._sheet_args())
+        self._sheet_src = src
         self._sheet_seq += 1
         seq = self._sheet_seq
         self.set(sheet={"busy": True, "seq": seq, "rows": [], "left": []})
-        args = self._sheet_args()
-
         def work():
             try:
-                value, ok = RS.build(*args), True
+                value, ok = src.build(), True
             except Exception as e:                          # noqa: BLE001 - said in the dialog
                 value, ok = e, False
             self._post(land, value, ok)
@@ -79,6 +135,7 @@ class RulesSheetMixin:
     def sheet_close(self):
         self._sheet_seq += 1
         self._sheet = None
+        self._sheet_src = None
         self.set(sheet=None)
 
     def _sheet_rebuild(self):
@@ -86,7 +143,7 @@ class RulesSheetMixin:
         if self._sheet is None:
             return
         try:
-            self._sheet = RS.build(*self._sheet_args())
+            self._sheet = self._sheet_src.build()
         except Exception as e:                              # noqa: BLE001
             self._say("the rules sheet could not be made again: %s" % e)
             return
@@ -113,11 +170,10 @@ class RulesSheetMixin:
         """A mode's own words for one field ("" gives the app's back). ``stages``: one stage a line."""
         if self._sheet is None or field not in SHEET_FIELDS:
             return
-        project = self.project()
-        own = RS.load_mode_words(project, slug)
+        own = self._sheet_src.words(slug)
         own[field] = value
         try:
-            RS.save_mode_words(project, slug, own)
+            self._sheet_src.save_words(slug, own)
         except OSError as e:
             compat.messagebox.showinfo("Rules sheet", "Could not keep those words: %s" % e)
             return
@@ -128,11 +184,10 @@ class RulesSheetMixin:
         """The sheet's title, line under it, foot ("" gives the app's back) or paper ("letter" / "a4")."""
         if self._sheet is None or key not in SHEET_SETTINGS:
             return
-        project = self.project()
-        st = RS.load_settings(project)
+        st = self._sheet_src.settings()
         st[key] = value
         try:
-            RS.save_settings(project, st)
+            self._sheet_src.save_settings(st)
         except OSError as e:
             compat.messagebox.showinfo("Rules sheet", "Could not keep that: %s" % e)
             return
@@ -143,11 +198,10 @@ class RulesSheetMixin:
         """Put a mode on the sheet or leave it off."""
         if self._sheet is None:
             return
-        project = self.project()
-        st = RS.load_settings(project)
+        st = self._sheet_src.settings()
         off = [s for s in st["off"] if s != slug] + ([] if on else [slug])
         st["off"] = off
-        RS.save_settings(project, st)
+        self._sheet_src.save_settings(st)
         self._sheet_rebuild()
 
     @rpc
@@ -161,10 +215,9 @@ class RulesSheetMixin:
         i = order.index(slug)
         j = max(0, min(len(order) - 1, i + int(step)))
         order.insert(j, order.pop(i))
-        project = self.project()
-        st = RS.load_settings(project)
+        st = self._sheet_src.settings()
         st["order"] = order
-        RS.save_settings(project, st)
+        self._sheet_src.save_settings(st)
         self._sheet_rebuild()
 
     @rpc
@@ -205,7 +258,7 @@ class RulesSheetMixin:
         path = self.window.ask_save(
             "modes_rules_sheet", "Save the rules sheet as %s" % kind.upper(), initialfile=stem + ext,
             filetypes=[("PDF", "*.pdf")] if kind == "pdf" else [("Web page", "*.html")],
-            defaultextension=ext, initialdir=self.project() or None)
+            defaultextension=ext, initialdir=(self._sheet_src.folder if self._sheet_src else self.project()) or None)
         if not path:
             return None
         try:

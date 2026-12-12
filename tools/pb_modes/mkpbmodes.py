@@ -1002,7 +1002,7 @@ def check(mode_dir, port):
     """-> (modes, problems): Spooky's checker, then what is PB's own."""
     M = ms()
     try:
-        modes, problems = M.check_modes(mode_dir, port, blocks=False)     # PB's own blocks check below
+        modes, problems = M.check_modes(mode_dir, port, blocks=False)   # its blocks are PB's, checked below
     except M.Refused as e:
         raise Refused(str(e))
     place = set(port.get("place_modes") or ()) if port.get("place_calls") else set()

@@ -10785,7 +10785,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         gain_menus = (_music_gain_jobs(assets_dir, sound_modes, log)
                       if music_menu is not None and not music_menu.placeholder and not _is_spike3(disk_f) else [])
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
-        hand_menu = _HandicapMenu(log) if _hand_on else None
+        from . import handicap as _HCm
+        hand_menu = _HandicapMenu(log) if _hand_on and _HCm.load(assets_dir) else None
+        # PAD-2061: GAME DIFFICULTY, the presets for every player (a handicap goes on top of it)
+        diff_menu = _DifficultyMenu(log) if _hand_on and _HCm.load_difficulty(assets_dir) else None
         # PAD-1589: COLOR BLIND (the project's preset to start with) and SPOKEN SCORES (once the words are in sounds.cfg)
         cvd_menu = _ColourBlindMenu(acc_preset, log) if _acc_on and acc_preset else None
         _spoken_on = bool(_acc_on and _acc_spoken and sound_modes_cfg and _spoken_in(sound_modes_cfg))
@@ -10833,7 +10836,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus,
-                                                                          hand_menu, cvd_menu, spk_menu, saved_menu,
+                                                                          diff_menu, hand_menu, cvd_menu, spk_menu,
+                                                                          saved_menu,
                                                                           video_menu, flip_menu, show_menu,
                                                                           timer_menu, hist_menu, msel_menu, psave_menu)
                                                           if j is not None}, log):
@@ -10852,7 +10856,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else:
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
-                                              hand_menu,
+                                              diff_menu, hand_menu,
                                               image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, *extra_menus,
                                               *standin_menus], log)
@@ -10864,6 +10868,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         comp_setting = 0                     # Simon (2026-12-03): PROLONGED COMPETITION's row (0: none)
         online_setting = 0
         hand_setting = 0
+        diff_setting = 0                     # PAD-2061: the GAME DIFFICULTY row's value (0: no row, no presets)
         image_setting = 0
         saved_setting = 0
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
@@ -10909,6 +10914,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if hand_menu is not None and hand_menu.ok:
                 # PAD-1033: no HANDICAP row (no spare setting left): the handicaps are always on
                 hand_setting = hand_menu.setting.live
+            if diff_menu is not None and diff_menu.ok:
+                diff_setting = diff_menu.setting.live      # PAD-2061: no row, no presets (Write says so)
             if any(m is not None and m.ok for m in (flip_menu, show_menu, timer_menu)):
                 # the rows' value words, for padmenu.so (a row of its own, or the runtime's word on MORE SETTINGS)
                 _ok = lambda m: m if m is not None and m.ok else None
@@ -11370,7 +11377,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     idle=_idle_on, idle_prof=idle_prof,               # PAD-1022
                     wifi_qr=_wqr_on, wifi_qr_prof=wqr_prof,           # PAD-1894
                     handicap=_hand_on, handicap_prof=hand_prof,       # PAD-1033
-                    handicap_setting=hand_setting,
+                    handicap_setting=hand_setting, difficulty_setting=diff_setting,     # PAD-2061
                     access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
                              "spoken_setting": spk_setting} if _acc_on and (acc_preset or _spoken_on) else None),
                     access_prof=acc_prof,
@@ -11835,7 +11842,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1894: phone Wi-Fi QR codes
                 "wifi_qr": bool(getattr(mode_plan, "wifiqr_file", "")),
                 # PAD-1033: a handicap for each player
-                "handicap": bool(getattr(mode_plan, "handicap_file", "")),
+                "handicap": bool(getattr(mode_plan, "handicap_file", "")
+                                 and getattr(mode_plan, "handicap_pick", True)),
+                # PAD-2061: the game difficulty's presets
+                "difficulty": bool(getattr(mode_plan, "handicap_file", "")
+                                   and getattr(mode_plan, "difficulty_on", False)),
                 # PAD-1589: color-blind insert colors, spoken scores
                 "access": bool(getattr(mode_plan, "access_file", "")),
                 # PAD-1040: the card's expression light shows
@@ -13528,7 +13539,7 @@ def _handicap_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     or they are left out (one warning says why). The modes' gate, as co-op play's."""
     from . import handicap as _HC
     from . import mode_write as _MW
-    if not _HC.load(assets_dir):
+    if not (_HC.load(assets_dir) or _HC.load_difficulty(assets_dir)):     # PAD-2061: or the game difficulty alone
         return None
     if dest_is_device:
         why = "a direct-SD write cannot add files to the card; build an image file to carry it"
@@ -13546,9 +13557,13 @@ def _handicap_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         prof = _HC.project_title(assets_dir, probe=True)
         why = _HC.title_refusal(prof)
     if why:
-        log("Handicaps: left out of this build: %s." % why.rstrip("."), "warning")
+        log("%s: left out of this build: %s." % ("Handicaps" if _HC.load(assets_dir) else "Game difficulty",
+                                                 why.rstrip(".")), "warning")
         return None
-    log("Handicaps: %s." % _HC.HOW, "info")
+    if _HC.load(assets_dir):
+        log("Handicaps: %s." % _HC.HOW, "info")
+    if _HC.load_difficulty(assets_dir):
+        log("Game difficulty: %s." % _HC.DIFF_HOW, "info")
     return prof
 
 
@@ -13607,6 +13622,35 @@ class _HandicapMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Handicaps: HANDICAP could not be added to the operator menu (%s), so the handicaps are always on "
                  "on this card." % self.why, "info")
+
+
+class _DifficultyMenu(_MusicModeMenu):
+    """PAD-2061: GAME DIFFICULTY in the game's own service menu (:mod:`.handicap`'s presets): 0 Very Easy, 1 Easy,
+    2 Medium (the game's own settings, the default), 3 Hard, 4 Extra Hard, for every player. A row of its own, or one of
+    the settings on the MORE SETTINGS rows. With no row the presets stay off the card."""
+
+    KEY = "difficulty"
+
+    def __init__(self, log):
+        from . import handicap as _HC
+        super().__init__(_HC.DIFF_VALUES, (), log)
+
+    def wanted(self):
+        from . import handicap as _HC
+        return self.KEY, _HC.DIFF_VALUES, (), {"default": _HC.DIFF_DEFAULT, "help_text": _HC.DIFF_HELP,
+                                               "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Game difficulty: GAME DIFFICULTY is in the operator menu (%s). Medium by default, which is the "
+                 "game's own settings." % self.setting.where, "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Game difficulty: GAME DIFFICULTY could not be added to the operator menu (%s), so the game plays at "
+                 "its own settings on this card." % self.why, "warning")
 
 
 class _ColourBlindMenu(_MusicModeMenu):
@@ -16750,7 +16794,7 @@ def _attract_entries(cfg):
 _P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes", "music modes"),
                ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
                ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
-               ("handicap", "handicaps"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
+               ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
                ("records", "high score records"), ("service_menu", "service menu settings"))
 
 
@@ -16781,7 +16825,8 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("picture") or modes.get("attract")
                                                  or modes.get("coop") or modes.get("idle")
                                                  or modes.get("wifi_qr")
-                                                 or modes.get("handicap") or modes.get("comp")
+                                                 or modes.get("handicap") or modes.get("difficulty")
+                                                 or modes.get("comp")
                                                  or modes.get("score_feed") or modes.get("records")
                                                  or modes.get("service_menu"))
            else "Random clips" if modes.get("variants") else "Music modes"
@@ -16791,6 +16836,7 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Inactivity pauses timers" if modes.get("idle")   # PAD-1022
            else "Phone Wi-Fi QR codes" if modes.get("wifi_qr")   # PAD-1894
            else "Handicaps" if modes.get("handicap")      # PAD-1033
+           else "Game difficulty" if modes.get("difficulty")   # PAD-2061
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
            else "High score records" if modes.get("records")   # PAD-1280
@@ -16837,7 +16883,7 @@ def _install_modes(output_path, modes, landed, planned, log):
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
-               if who in ("Picture settings", "Service menu settings") else "program that picks them",
+               if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that picks them",
                _p2_lost_words(modes, who), e),
             "error")
         return None, False
@@ -16850,7 +16896,7 @@ def _install_modes(output_path, modes, landed, planned, log):
             "info")
     log("%s: /etc/init.d/game_monitor now loads the %s (port %s)."
         % (who, "mode runtime" if who == "Modes" else "program that applies them"
-           if who in ("Picture settings", "Service menu settings") else "program that plays them" if who == "Attract items"
+           if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that plays them" if who == "Attract items"
            else "program that picks them",
            modes.get("port")), "info")
     snd = modes.get("end_sound")
@@ -16880,6 +16926,10 @@ def _install_modes(output_path, modes, landed, planned, log):
         from . import handicap as _HC
         log("Handicaps on the card: %s. Like the operator's own settings, handicaps keep the card on Insider "
             "Connected." % _HC.HOW, "success")
+    if modes.get("difficulty"):               # PAD-2061
+        from . import handicap as _HC
+        log("Game difficulty on the card: %s. Like the operator's own settings, it keeps the card on Insider "
+            "Connected." % _HC.DIFF_HOW, "success")
     if modes.get("comp"):                     # PAD-1041
         from . import prolonged_comp as _PCo
         log("Prolonged Competition on the card: %s. Like the game's own Competition, it keeps the card on Insider "
@@ -16895,7 +16945,7 @@ def _install_modes(output_path, modes, landed, planned, log):
     if modes.get("names") or not (modes.get("variants") or modes.get("music_modes")
                                   or modes.get("picture") or modes.get("attract") or modes.get("coop")
                                   or modes.get("idle") or modes.get("wifi_qr") or modes.get("handicap")
-                                  or modes.get("comp")
+                                  or modes.get("difficulty") or modes.get("comp")
                                   or modes.get("score_feed") or modes.get("records")
                                   or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
                                   or modes.get("service_menu")):   # nor is a service-menu-only one

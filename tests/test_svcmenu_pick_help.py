@@ -38,7 +38,7 @@ def test_the_tab_numbers_them_as_the_engine_does():
     keys = {"music_menu": ["music_mode"], "gain_menus": ["music_gain_%d" % m for m in range(1, 9)],
             "profile_menu": ["audio_profile"], "edition_menu": ["edition"],
             "picture_menus": ["brightness", "contrast", "saturation"], "coop_menu": ["coop_play"],
-            "alt_menus": ["alt_avail", "alt_style", "alt_pick"], "hand_menu": ["handicap"], "image_menu": ["image_set"],
+            "alt_menus": ["alt_avail", "alt_style", "alt_pick"], "diff_menu": ["difficulty"], "hand_menu": ["handicap"], "image_menu": ["image_set"],
             "saved_menu": ["saved_progress"], "video_menu": ["video_modes"], "cvd_menu": ["colour_blind"],
             "spk_menu": ["spoken_scores"], "flip_menu": ["boot_flip"], "show_menu": ["boot_show"],
             "timer_menu": ["boot_timer"], "online_menu": ["online_coop"], "hist_menu": ["game_history"], "msel_menu": ["mode_select"], "psave_menu": ["practice_save"],

@@ -69,6 +69,9 @@ SETTINGS = (
     ("prolonged_comp", "Prolonged Competition", "Lets the operator take Prolonged Competition off the start menu. "
                                                 "Off: it is not offered, and a running one ends at the next game. Set "
                                                 "it up on the Play options tab."),
+    ("difficulty", "Game Difficulty", "Sets how hard the game is for every player, from Very Easy to Extra Hard. "
+                                      "Medium is the game's own settings, and the default. A player's handicap goes "
+                                      "on top of it."),                                       # PAD-2061
     # Simon (2026-12-03): his words
     ("handicap", "Handicap", "Handicap: lets the operator switch player handicaps off or on. When on: each player "
                              "picks -3 to +3 at their first ball."),
@@ -286,6 +289,9 @@ class ServiceMenuTab(TabService):
                     PLACEHOLDER_NOTE if on else "Not on the card."))
             elif key == "handicap":
                 on = HC.load(project)
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
+            elif key == "difficulty":                   # PAD-2061: the Play options tab's tick
+                on = HC.load_difficulty(project)
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key in ("colour_blind", "spoken_scores"):     # PAD-1589: the Play options tab's ticks
                 from ...plugins.stern import accessibility as AC
@@ -797,6 +803,8 @@ class ServiceMenuTab(TabService):
             ok = self._set_coop(modes, bool(on))
         elif key == "handicap":
             ok = modes.set_handicap(bool(on))
+        elif key == "difficulty":                       # PAD-2061
+            ok = modes.set_difficulty(bool(on))
         elif key == "colour_blind":                     # PAD-1589
             ok = modes.set_colour_blind(bool(on))
         elif key == "spoken_scores":
@@ -1010,6 +1018,8 @@ def _switched_off(key, project):
                     return E._AltRowMenu(k, n, h, d, None).wanted()
         if key == "handicap":
             return E._HandicapMenu(None).wanted()
+        if key == "difficulty":                         # PAD-2061
+            return E._DifficultyMenu(None).wanted()
         if key == "spoken_scores":
             return E._SpokenScoresMenu(None).wanted()
         if key == "colour_blind":

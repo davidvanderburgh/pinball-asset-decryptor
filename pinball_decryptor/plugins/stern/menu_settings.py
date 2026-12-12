@@ -91,6 +91,9 @@ ALT_PICK = "alt_pick"
 ONLINE_COOP = "online_coop"
 #: PAD-1033: a handicap for each player (:mod:`.handicap`), switched in the service menu: Off/On (stored 0, 1)
 HANDICAP = "handicap"
+#: PAD-2061: the game difficulty for every player (:mod:`.handicap`'s presets): 0 Very Easy .. 4 Extra Hard, Medium (2)
+#: the game's own settings
+DIFFICULTY = "difficulty"
 #: PAD-1390: which of the project's image sets (:mod:`.scene_variants`, scene variants) the screens show: 1..n by name
 IMAGE_SET = "image_set"
 #: PAD-1402: SAVED PROGRESS (:mod:`.saved_progress`): 1 Keep, 2 Clear - Clear the default, so a factory reset clears the
@@ -165,6 +168,7 @@ SETTINGS = {
     ALT_PICK: (None, "STYLE SELECTION", "Style Selection", 16),        # ... 0 Default only, 1 Player choice
     ONLINE_COOP: (None, "ONLINE CO-OP", "Online Co-op", 16),            # Simon (2026-11-27): Off / On
     HANDICAP: (None, "HANDICAP", "Handicap", 16),
+    DIFFICULTY: (None, "GAME DIFFICULTY", "Game Difficulty", 16),     # PAD-2061
     IMAGE_SET: (None, "IMAGE SET", "Image Set", 16),
     SAVED_PROGRESS: (None, "SAVED PROGRESS", "Saved Progress", 16),
     VIDEO_MODES: (None, "VIDEO MODES", "Video Modes", 16),              # PAD-1668: Off / Short / Normal / Long
@@ -610,6 +614,8 @@ ANY_MENU_PATH = {
                "Adjustments on a game whose Adjustments have that page",
     HANDICAP: "Adjustments > Machine Settings > Attract Mode, or at the end of Standard "
               "Adjustments on a game whose Adjustments have that page",
+    DIFFICULTY: "Adjustments > Machine Settings > Attract Mode, or at the end of Standard "
+                "Adjustments on a game whose Adjustments have that page",
 }
 
 
@@ -2009,7 +2015,7 @@ for _n, _k in enumerate(SLOT_KEYS, 1):
 PAGE_KINDS = (
     ("Co-op & Teams", "Co-op and team games: which are offered and how", (ALT_AVAIL, ALT_STYLE, ALT_PICK, ONLINE_COOP,
                                                                           COOP_PLAY, ALT_MODES)),
-    ("Players", "Handicap and the players' own settings", (HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
+    ("Players", "Handicap and the players' own settings", (DIFFICULTY, HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,

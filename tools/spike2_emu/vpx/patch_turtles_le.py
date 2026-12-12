@@ -138,17 +138,63 @@ def gen_lamp_lines(m):
 #: PAD-2027: a glider table patched before the machine steered its glider gets Patch again
 GLIDER_MARK = "' PAD: the glider follows the machine's servo, centre too, and reports its ball on GLIDER LOCK OPTO"
 #: PAD-2027 (reopened): a table patched before the van fed the glider gets Patch again; without it the
-#: TMNT LE never takes a Start (see glider_feed_subs)
+#: TMNT LE's attract van cycle never ends and Start rarely takes (see glider_feed_subs)
 FEED_MARK = "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start"
 #: how long the van's ball takes to reach the glider; a LOWER LOCK inside it sends the next ball out of the van
 GLIDER_FEED_MS = 1000
 
 
+#: PAD-2027 (reopened again): a table patched before VAN DOOR opened the van to the plunger gets Patch
+#: again; without it the TMNT LE's attract balls never reach the van (see van_door_subs)
+DOOR_MARK = "' PAD: VAN DOOR opens the van to the plunger, as the machine's attract cycle needs"
+
+
+def van_door_subs(m):
+    """PAD-2027 (reopened again): the TMNT LE's attract van cycle. MEASURED on the rig
+    (turtles_le 1.59, 2026-12-12): every ~20 s the game fires VAN DOOR, then the auto
+    plunger three times, and each plunged ball reaches VAN ENTER 0.8 s later; UPPER LOCK
+    and LOWER LOCK let it back out. The cycle ends once a ball rests on the glider
+    (GLIDER LOCK OPTO 91). The game takes Start only while all its balls are home, so
+    while the cycle runs most presses are ignored (two of three in one run, the third
+    landing between cycles). On the table the plunged balls ran round the playfield
+    instead: the van never got a ball, so it never fed the glider (glider_feed_subs),
+    the cycle never ended and Start almost never took. Now, for `open_ms` after VAN
+    DOOR fires, a ball going up past the map's shooter-lane `trigger` goes into the van's
+    upper section as a shot ball does (PadVanIn). Moving the ball inside the Hit did
+    not hold (headless VPX: it ran on round the orbit), so it is taken off the table
+    and counted in."""
+    d = m.get("van_door")
+    if not d:
+        return []
+    return [
+        "",
+        DOOR_MARK,
+        "Dim padVanDoorT : padVanDoorT = -1000000",
+        "Sub PadVanDoor(Enabled)",
+        "\tIf Enabled Then padVanDoorT = GameTime",
+        "End Sub",
+        "' a ball going up the shooter lane while the door is open goes into the van",
+        "Function PadVanDoorTakes",
+        "\tPadVanDoorTakes = False",
+        "\tIf GameTime - padVanDoorT > %d Then Exit Function" % d["open_ms"],
+        "\tIf ActiveBall.VelY >= 0 Then Exit Function",
+        "\tIf padVanUp + padVanComing >= 3 Then Exit Function        ' the van is full",
+        "\tActiveBall.DestroyBall",
+        "\tvpmTimer.PulseSw 1084        ' VAN ENTER OPTO",
+        "\tpadVanComing = padVanComing + 1 : padVanComeT = GameTime",
+        "\tPadVanRollIn padVanUp + padVanComing",
+        "\tPadVanDoorTakes = True",
+        "End Function",
+    ]
+
+
 def glider_feed_subs(g):
     """PAD-2027 (reopened): the TMNT LE's van lets its balls out onto the glider. In
-    attract the game shoots balls into the van and out again, over and over, and
-    ignores Start until one rests on the glider (GLIDER LOCK OPTO closed); then it
-    holds the glider centred (servo 190) and stops (rig, turtles_le 1.59; PAD-654).
+    attract the game shoots balls into the van and out again, over and over, until
+    one rests on the glider (GLIDER LOCK OPTO closed); then it holds the glider
+    centred (servo 190) and stops, with every ball home, so Start takes at once (rig,
+    turtles_le 1.59). It takes Start only while all its balls are home, so while the
+    cycle runs most presses are ignored (see van_door_subs).
     The table's van let every ball out of the van kicker onto the playfield, so
     the glider never got one: balls kept coming out and Start did nothing.
     PadGliderWants says whether the glider can take the van's ball; PadGliderFeed
@@ -302,9 +348,16 @@ def trigger_subs(m):
         if name.startswith("_") or not v.get("switch"):
             continue
         sid = 1000 + v["switch"]
+        if (m.get("van_door") or {}).get("trigger") == name:
+            hit = ["Sub %s_Hit" % name,
+                   "\tIf PadVanDoorTakes Then Exit Sub        ' into the van (VAN DOOR open, PAD-2027)",
+                   "\tController.Switch(%d) = 1" % sid,
+                   "End Sub"]
+        else:
+            hit = ["Sub %s_Hit : Controller.Switch(%d) = 1 : End Sub" % (name, sid)]
         out += [
             "' %s: %s" % (name, v.get("why", "")),
-            "Sub %s_Hit : Controller.Switch(%d) = 1 : End Sub" % (name, sid),
+        ] + hit + [
             "Sub %s_unHit : Controller.Switch(%d) = 0 : End Sub" % (name, sid),
             "",
         ]
@@ -1141,6 +1194,10 @@ def patch_script(src, m):
         text += "\n" + "\n".join(glider_subs(g))
         rep.append("glider: steered by the servo (lamp %d), deck reports opto %d"
                    % (g["servo"], g["opto"]))
+    if m.get("van_door"):
+        text += "\n".join(van_door_subs(m))
+        rep.append("van: VAN DOOR opens it to the plunger for %d ms (%s)"
+                   % (m["van_door"]["open_ms"], m["van_door"]["trigger"]))
     if g:
         text += "\n" + "\n".join(glider_feed_subs(g))
         rep.append("glider: the van lets its ball out onto it (%s)"

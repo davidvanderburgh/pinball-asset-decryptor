@@ -44,9 +44,13 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert g["glider"]["servo"] == 990 and g["glider"]["opto"] == 91
     assert g["retrofit_timers"] == le["retrofit_timers"]
     assert g["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
-    # PAD-2027 round 2: both tables need Patch again for the van feeding the glider
-    assert g["repatch"][0] == le["repatch"][0] and g["repatch"][0]["absent"] == ptl_feed_mark()
-    assert g["repatch"][2:] == le["repatch"][1:] and g["repatch"][1]["absent"].startswith("' PAD: the glider")
+    # PAD-2027 rounds 2 and 4: both tables need Patch again for the VAN DOOR and the
+    # van feeding the glider
+    ptl = pytest.importorskip("patch_turtles_le")
+    assert g["repatch"][:2] == le["repatch"][:2]
+    assert [k["absent"] for k in g["repatch"][:2]] == [ptl.DOOR_MARK, ptl_feed_mark()]
+    assert g["repatch"][3:] == le["repatch"][2:] and g["repatch"][2]["absent"].startswith("' PAD: the glider")
+    assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of
     # the older glider table (PAD-2023's, made on the Pro)
@@ -73,7 +77,7 @@ def _glider_vbs():
 
 def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     vbs, ptl = _glider_vbs()
-    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][1]["absent"] == ptl.GLIDER_MARK
+    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][2]["absent"] == ptl.GLIDER_MARK
     assert "lvl = LampState(990)" in vbs
     # the rig: 190 centred (attract), 213 at game start; the sides are 150 and 230
     assert "If lvl > 0 And lvl <= 158 Then" in vbs and "ElseIf lvl >= 222 Then" in vbs
@@ -110,8 +114,9 @@ def test_the_glider_code_compiles_under_windows_vbscript(tmp_path):
 
 def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
     # PAD-2027: in attract the LE game sends balls through the van until one rests
-    # on the glider (91 closed), and only then takes Start. The van's LOWER LOCK
-    # kicked every ball onto the playfield, so the game never started.
+    # on the glider (91 closed), which ends the cycle; it takes Start only while all
+    # its balls are home. The van's LOWER LOCK kicked every ball onto the playfield,
+    # so the cycle never ended and Start rarely took.
     ptl = pytest.importorskip("patch_turtles_le")
     g = _load(GLIDER)
     feed = "\n".join(ptl.glider_feed_subs(g["glider"]))
@@ -125,7 +130,7 @@ def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
 def test_the_plain_le_has_a_glider_out_of_sight():
     ptl = pytest.importorskip("patch_turtles_le")
     le = _load(LE)
-    assert le["repatch"][0]["absent"] == ptl.FEED_MARK
+    assert [k["absent"] for k in le["repatch"][:2]] == [ptl.DOOR_MARK, ptl.FEED_MARK]
     assert le["raw_coil_rewrite"]["990"] == [9, 0] and "deck" not in le["glider"]
     feed = "\n".join(ptl.glider_feed_subs(le["glider"]))
     assert "Controller.Switch(1091) = 1" in feed and "Controller.Switch(1091) = 0" in feed
@@ -228,3 +233,35 @@ def test_a_rows_patch_makes_that_rows_table_not_the_pro(monkeypatch, tmp_path, c
     with pytest.raises(Stop):
         padvpx.patch(str(src), str(tmp_path), prefer="turtles_le_glider")
     assert made == ["Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx"]
+
+
+def test_van_door_lets_attract_balls_into_the_van():
+    # PAD-2027 round 4, measured on the rig (turtles_le 1.59): in attract the game
+    # fires VAN DOOR, then the auto plunger, and each plunged ball goes into the van.
+    # On the table they ran round the orbit, so the van never fed the glider.
+    ptl = pytest.importorskip("patch_turtles_le")
+    m = _load(LE)
+    door = "\n".join(ptl.van_door_subs(m))
+    assert ptl.DOOR_MARK in door and "Sub PadVanDoor(Enabled)" in door
+    assert "If GameTime - padVanDoorT > 14000 Then Exit Function" in door
+    assert "If ActiveBall.VelY >= 0 Then Exit Function" in door          # going up only
+    assert "If padVanUp + padVanComing >= 3 Then Exit Function" in door  # a full van: round it goes
+    # moving the ball inside the Hit did not hold in VPX: it is taken off and counted in
+    assert "ActiveBall.DestroyBall" in door and "vpmTimer.PulseSw 1084" in door
+    assert "PadVanRollIn padVanUp + padVanComing" in door
+    trig = "\n".join(ptl.trigger_subs(m))
+    assert "Sub PadUpperShooter_Hit\n\tIf PadVanDoorTakes Then Exit Sub" in trig
+    assert ptl.van_door_subs({}) == []                                   # the Pro: no door
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="compiles the VAN DOOR VBScript under cscript")
+def test_the_van_door_code_compiles_under_windows_vbscript(tmp_path):
+    ptl = pytest.importorskip("patch_turtles_le")
+    vbs = "\n".join(ptl.van_door_subs(_load(LE)))
+    p = tmp_path / "door.vbs"
+    p.write_bytes(("Option Explicit\r\nWScript.Quit 0\r\nDim GameTime, ActiveBall, vpmTimer, padVanUp, padVanComing, padVanComeT\r\n"
+                   "Sub PadVanRollIn(n) : End Sub\r\n"
+                   + vbs.replace("\r\n", "\n").replace("\n", "\r\n") + "\r\n").encode("latin-1"))
+    r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and "error" not in (r.stdout + r.stderr).lower(), r.stdout + r.stderr

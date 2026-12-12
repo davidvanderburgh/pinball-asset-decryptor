@@ -186,8 +186,14 @@ VAN_COIL_UPPER = "UPPER LOCK"
 #: 2026-10-20): attract ran its van cycle - VAN DOOR, three balls in and out - every ~20 s for as long as the rig ran,
 #: and ignored Start through most of it; one ball closing GLIDER LOCK OPTO and the cycle ended at once, the next
 #: Start served ball 1. So the van's first attract release goes there while it is empty; the rest roll home.
+#: PAD-2027 (2026-12-12, PAD_BALL_VAN_CATCH=0): the glider is not what Start waits for. The game takes Start only
+#: while all its balls are home: with the glider kept empty two presses in the cycle were ignored and a third,
+#: between cycles, started a game (after ~40 s of auto plunges trying to load the glider, in another run).
 VAN_CATCH = "GLIDER LOCK OPTO"
 VAN_CATCH_S = 1.0                # from the van's lower lock to the glider
+#: PAD_BALL_VAN_CATCH=0 leaves the glider empty, to see what the game does with no ball there
+#: (PAD-2027: it still takes Start once all its balls are home)
+VAN_CATCH_ON = (os.environ.get("PAD_BALL_VAN_CATCH") or "1") != "0"
 #: from the auto plunger to the van's mouth, and how long a ball covers its opto
 VAN_FLIGHT_S = 0.8
 VAN_ENTER_S = 0.15
@@ -223,7 +229,7 @@ class Van:
         enter = by_name.get(VAN_ENTER)
         if None in ids or enter is None:
             return None
-        return cls(ids, enter, by_name.get(VAN_CATCH))
+        return cls(ids, enter, by_name.get(VAN_CATCH) if VAN_CATCH_ON else None)
 
     def plan_catch(self, mrg):
         """An attract ball the van let out goes into an empty VAN_CATCH lock; None when there is none to fill."""

@@ -245,7 +245,7 @@
         7
       ],
       "name": "VAN DOOR",
-      "callback": null,
+      "callback": "PadVanDoor",
       "dof": null
     },
     "6": {
@@ -1137,7 +1137,7 @@
     "990": [9, 0]
   },
   "glider": {
-    "_": "PAD-2027: this table has no glider, but the TMNT LE parks the van's ball on it (GLIDER LOCK OPTO 91) before it takes a Start. The ball waits out of sight with 91 closed until the servo turns fully to a side (rig, turtles_le 1.59: 190 centred and 213 at Start both hold; 150 left, 230 right), then leaves by the van kicker",
+    "_": "PAD-2027: this table has no glider, but in attract the TMNT LE parks the van's ball on it (GLIDER LOCK OPTO 91), which ends its van cycle. The ball waits out of sight with 91 closed until the servo turns fully to a side (rig, turtles_le 1.59: 190 centred and 213 at Start both hold; 150 left, 230 right), then leaves by the van kicker",
     "servo": 990,
     "opto": 91,
     "left_at_most": 158,
@@ -1181,13 +1181,18 @@
       "72": "RIGHT FLIPPER EOS"
     },
     "coils_without_object": [
-      "VAN DOOR 9/7",
       "VAN DIVERTER 9/8",
       "UP POST 9/1",
       "GLIDER DIVERTER SERVO 9/0"
     ]
   },
+  "van_door": {
+    "_": "PAD-2027: on the machine the game fires VAN DOOR before each attract set of three auto plunges, and each plunged ball goes into the van (rig, turtles_le 1.59). For open_ms after VAN DOOR, a ball going up past `trigger` goes into the van's upper section, as a shot ball does. Without it the attract balls ran round the playfield, the van never fed the glider and the attract van cycle never ended, so Start rarely took (the game takes Start only while all its balls are home)",
+    "trigger": "PadUpperShooter",
+    "open_ms": 14000
+  },
   "repatch": [
+    {"absent": "' PAD: VAN DOOR opens the van to the plunger, as the machine's attract cycle needs", "why": "the game rarely starts: balls keep shooting out in attract and Start is ignored", "since": "PAD-2027: attract balls go into the van, so the game starts"},
     {"absent": "' PAD: the van lets its ball out onto the glider, where the game parks one before it takes a Start", "why": "the game never starts: balls keep shooting out and Start does nothing", "since": "PAD-2027: the van lets its ball out onto the glider, so the game takes a Start"},
     {"absent": "' PAD: a lock step the timer queue lost is taken within a second, not at the next lock coil", "why": "a ball can stay hidden in its lock after a game and come out as an extra ball in the next game's multiball", "since": "PAD-1963: a ball never stays hidden in the lock after a game"},
     {"absent": "' PAD: the flashers on each orbit follow that orbit's own flash LED", "why": "the flashers beside the right orbit's inserts flash with the wrong light", "since": "PAD-1963: each orbit's flashers follow that orbit's flash LED"},

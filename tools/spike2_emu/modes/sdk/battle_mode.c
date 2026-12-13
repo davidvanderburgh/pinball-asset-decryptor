@@ -43,6 +43,9 @@ static struct pa_assets own = { .folder = BATTLE_SLUG };
 /* ---- the settings ------------------------------------------------------------------------------------------ */
 struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char pic[12];
                  char name[16]; char sub[62]; char ability[18]; char bio[92]; };
+/* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
+enum { A_IDLE, A_HIT, A_SPECIAL, A_N };
+struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
 struct round { unsigned secs; char lit[8]; unsigned count, every, dbl, balls, add_balls, add_at; };
 static struct {
     int on;
@@ -54,6 +57,7 @@ static struct {
     char side_title[2][24];
     struct fighter f[2][NF];
     int nf[2];
+    struct anim an[2][NF][A_N];
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
     char music[6][16];                       /* intro round1 round2 combo round3 ending: the bed's name, "" none */
@@ -176,6 +180,24 @@ static void parse(void)
                 s = field(s, f->ability, sizeof f->ability);
                 field(s, f->bio, sizeof f->bio);
             }
+        } else if (s_eq(w, "anim")) {      /* anim <side> <fighter> idle|hit|special <pic> fw fh cols n fps loop */
+            char a[16], st[12];
+            unsigned k, i, j, v[6];
+            s = word(s, a, sizeof a); k = (unsigned)num(a);
+            s = word(s, a, sizeof a); i = (unsigned)num(a);
+            s = word(s, st, sizeof st);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
+                int x = s_eq(st, "idle") ? A_IDLE : s_eq(st, "hit") ? A_HIT : s_eq(st, "special") ? A_SPECIAL : -1;
+                struct anim *an;
+                if (x >= 0) {
+                    an = &cfg.an[k - 1][i - 1][x];
+                    s = word(s, an->pic, sizeof an->pic);
+                    for (j = 0; j < 6; j++) { s = word(s, a, sizeof a); v[j] = (unsigned)num(a); }
+                    an->fw = v[0]; an->fh = v[1]; an->cols = v[2] ? v[2] : 1; an->n = v[3];
+                    an->fps = v[4] ? v[4] : 12; an->loop = v[5];
+                    if (!an->fw || !an->fh || !an->n) an->pic[0] = 0;
+                }
+            }
         } else if (s_eq(w, "place")) {
             if (cfg.nplace < NPLACE) {
                 s = word(s, cfg.place_pic[cfg.nplace], sizeof cfg.place_pic[0]);
@@ -212,6 +234,8 @@ static struct {
     unsigned long next_move;                 /* rotate / random: the next change */
     int added;                               /* round 2's balls were added */
     unsigned long flash_until[2];            /* a hit's flash on the HUD */
+    int act[2];                              /* the fight screen: what each fighter is doing (A_*), since act_t0 */
+    unsigned long act_t0[2], act_ms[2], hurt_until[2];
     char note[64]; unsigned long note_until; unsigned note_rgb;
     /* combo */
     int combo_k, combo_pos, combo_len, combo_result;    /* result: 0 going, 1 done, -1 missed */
@@ -224,7 +248,7 @@ static struct {
     unsigned long sg_asked;
 } b;
 
-static int set_h, font, pic_f[2][NF], pic_place[NPLACE];
+static int set_h, font, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static unsigned rng = 2078u;
 static unsigned rnd(unsigned n) { rng = rng * 1103515245u + 12345u; return n ? (rng >> 16) % n : 0; }
 static int running;
@@ -323,6 +347,21 @@ static void clear_timed(void)
     if (pm_flippers_frozen()) pm_flipper_freeze(0);
 }
 
+/* the fight screen: fighter s starts an animation (its own frames' length, or the drawn move's) */
+static void act(int s, int what)
+{
+    struct anim *an = &cfg.an[s][b.pick[s] < NF ? b.pick[s] : 0][what];
+    unsigned long ms = what == A_SPECIAL ? 1800u : 700u;
+    if (an->pic[0] && !an->loop && an->fps) {
+        ms = (unsigned long)an->n * 1000u / an->fps;
+        if (ms < 400) ms = 400;
+        if (ms > 3000) ms = 3000;
+    }
+    b.act[s] = what;
+    b.act_t0[s] = now_ms();
+    b.act_ms[s] = ms;
+}
+
 static void harm(int to, int amount, const char *why)
 {
     if (amount <= 0) return;
@@ -343,6 +382,7 @@ static void fire(int s)
     b.power[s] = 0;
     pm_snprintf(line, sizeof line, "%s: %s!", f->name, f->ability);
     note(line, f->rgb, 2500);
+    act(s, A_SPECIAL);
     pm_log("battle: player %d fires %s (%s %u)", s + 1, f->ability, f->kind, f->value);
     if (s_eq(f->kind, "blast")) harm(!s, (int)(cfg.health * f->value / 100u), "blast");
     else if (s_eq(f->kind, "freeze")) { b.until_freeze[s] = until; freeze_apply(); }
@@ -387,6 +427,8 @@ static void on_shot(uint64_t shot)
         x = (b.dbl[s] & hit) ? 2 : 1;
         if (b.until_double[by] > now_ms()) x *= 2;
         b.hits[by]++;
+        act(by, A_HIT);
+        b.hurt_until[!by] = now_ms() + 450;
         harm(!by, (int)cfg.damage * x, x > 1 ? "a double hit" : "a lit hit");
         power_up(by, (int)cfg.power * ((b.dbl[s] & hit) ? 2 : 1));
         if (s_eq(cfg.r[b.round].lit, "random")) { pick_lit(s, 0); changed = 1; }
@@ -404,7 +446,7 @@ static void round_begin(void)
     b.round_t0 = now_ms();
     b.round_ms = (unsigned long)r->secs * 1000u;
     hold(0);                                       /* the ball is let go: the game kicks it out */
-    pm_gfx_cover(0, 0);
+    pm_gfx_cover(1, PM_RGB(6, 6, 14));             /* the fight screen all round: none of the game's own screen */
     if (r->balls >= 2) {
         if (!pm_multiball_start(r->balls, r->secs > 120 ? 120 : r->secs))
             pm_log("battle: round %d's multiball was refused", b.round + 1);
@@ -592,6 +634,115 @@ static void bar(float x, float y, float w, float h, float v, unsigned rgb, int r
     frame(x, y, w, h, 2, PM_RGB(230, 230, 230), 0.9f, d + 0.2f);
 }
 
+/* ---- the fight screen (PAD-2078 round 2): both fighters over the place, moving ----------------------------------- */
+static float wave(unsigned long ms, unsigned period)   /* -1..1, a sine near enough (Bhaskara) */
+{
+    float k = (float)(ms % period) / (float)period, h = k < 0.5f ? k * 2 : (k - 0.5f) * 2;
+    float v = 16 * h * (1 - h) / (5 - 4 * h * (1 - h));
+    return k < 0.5f ? v : -v;
+}
+static float arc(float k) { k = clamp01(k); return 4 * k * (1 - k); }   /* 0 -> 1 -> 0 */
+static void spark(float x, float y, float w, float h, float turn, unsigned rgb, float a, float d)
+{
+    struct pm_quad q;
+    q.pic = 0; q.sx = q.sy = 0; q.sw = w; q.sh = h;
+    q.x = x; q.y = y; q.ax = q.ay = 0.5f; q.scale_x = q.scale_y = 1;
+    q.turn = turn; q.alpha = a; q.tint = rgb; q.depth = d; q.blend = PM_GFX_ADD;
+    pm_gfx_quad(&q);
+}
+#define FEET  (SH - 34)
+#define FIGHTER_H 380.0f
+static float fighter_x(int s) { return s ? SW - 330 : 330; }
+
+static void draw_fighter(int s)
+{
+    int i = b.pick[s] < NF ? b.pick[s] : 0, what = b.act[s], art;
+    unsigned long now = now_ms(), age = now - b.act_t0[s];
+    struct fighter *f = fig(s);
+    struct anim *an;
+    struct pm_quad q;
+    float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, sc = 1, turn = 0, k;
+    unsigned tint = 0;
+    if (what != A_IDLE && age >= b.act_ms[s]) { b.act[s] = what = A_IDLE; age = now - b.t0; }
+    k = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[s] ? b.act_ms[s] : 1);
+    y += 8 * wave(now + (unsigned long)s * 650u, 1300);  /* standing: breathing */
+    sc += 0.015f * wave(now + (unsigned long)s * 650u, 1300);
+    if (what == A_HIT) { x += dir * 150 * arc(k); y -= 30 * arc(k); turn = dir * 8 * arc(k); }
+    else if (what == A_SPECIAL) { sc += 0.35f * arc(k); y -= 50 * arc(k); }
+    if (b.hurt_until[s] > now) { x += (now / 40) & 1 ? 12 : -12; x -= dir * 30; tint = PM_RGB(255, 120, 110); }
+    if (b.until_freeze[!s] > now) tint = PM_RGB(150, 210, 255);             /* frozen by the rival */
+    /* the ground: a shadow and the fighter's colour under its feet */
+    box(fighter_x(s) - 120, FEET - 6, 240, 14, PM_RGB(0, 0, 0), 0.5f, 1);
+    box(fighter_x(s) - 110, FEET + 8, 220, 5, f->rgb, 0.95f, 1.05f);
+    text(s ? "P2" : "P1", fighter_x(s), FEET + 14, 18, PM_ALIGN_CENTER, f->rgb, 1, 1.05f);
+    /* auras of what holds: a shield round it, a glow for double / steal / all lit */
+    if (b.until_shield[s] > now)
+        frame(x - 170, y - FIGHTER_H * sc - 30, 340, FIGHTER_H * sc + 40, 6, PM_RGB(120, 220, 255),
+              0.55f + 0.35f * wave(now, 500), 2.4f);
+    if (b.until_double[s] > now || b.until_steal[s] > now || b.until_all[s] > now)
+        spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 30, 0, f->rgb, 0.18f + 0.1f * wave(now, 400), 1.9f);
+    /* the fighter: its own frames for what it does (else its standing ones), else its portrait */
+    art = pic_a[s][i][what] ? what : pic_a[s][i][A_IDLE] ? A_IDLE : -1;
+    q.x = x; q.y = y; q.ax = 0.5f; q.ay = 1.0f; q.turn = turn; q.alpha = 1; q.tint = tint; q.depth = 2 + 0.1f * (float)s;
+    q.blend = PM_GFX_NORMAL;
+    if (art >= 0) {
+        unsigned no, t = art == A_IDLE ? (unsigned)(now - b.t0) : (unsigned)age;
+        an = &cfg.an[s][i][art];
+        no = (unsigned)((unsigned long)t * an->fps / 1000u);
+        no = an->loop ? no % an->n : (no < an->n ? no : an->n - 1);
+        q.pic = pic_a[s][i][art];
+        q.sx = (float)((no % an->cols) * an->fw); q.sy = (float)((no / an->cols) * an->fh);
+        q.sw = (float)an->fw; q.sh = (float)an->fh;
+        q.scale_x = q.scale_y = sc;
+        pm_gfx_quad(&q);
+    } else {
+        unsigned pw = 0, ph = 0;
+        int pic = pic_f[s][i];
+        float w = 300 * sc, h = 364 * sc;
+        frame(x - w / 2 - 5, y - h - 5, w + 10, h + 10, 5, f->rgb, 1, 1.95f + 0.1f * (float)s);
+        if (pic && pm_gfx_picture_size(pic, &pw, &ph) && pw && ph) {
+            q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
+            q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
+            pm_gfx_quad(&q);
+        } else box(x - w / 2, y - h, w, h, f->rgb, 0.9f, q.depth);
+    }
+    /* the move's light: a hit's burst on the rival, the ability's flash and rings */
+    if (what == A_HIT && k < 1) {
+        float rx = fighter_x(!s), ry = FEET - 210, r = 40 + 160 * k;
+        int j;
+        for (j = 0; j < 8; j++)
+            spark(rx, ry, r * 1.6f, 10, (float)j * 22.5f + k * 40, f->rgb, 0.9f * (1 - k), 3);
+        spark(rx, ry, r, r, 45, PM_RGB(255, 255, 255), 0.6f * (1 - k), 3.1f);
+        text("HIT!", rx, ry - 140 - 40 * k, 44, PM_ALIGN_CENTER, f->rgb, 1 - k, 3.2f);
+    }
+    if (what == A_SPECIAL && k < 1) {
+        int j;
+        spark(SW / 2, SH / 2, SW, SH, 0, f->rgb, 0.45f * (1 - k), 4);
+        for (j = 0; j < 3; j++) {
+            float r = 80 + 420 * clamp01(k * 1.4f - (float)j * 0.15f);
+            frame(x - r, y - 190 - r, r * 2, r * 2, 6, f->rgb, 0.8f * (1 - k), 3);
+        }
+        if (s_eq(f->kind, "blast") || s_eq(f->kind, "drain") || s_eq(f->kind, "freeze") || s_eq(f->kind, "steal")) {
+            float bx = fighter_x(s), ex = fighter_x(!s), len = (ex - bx) * clamp01(k * 2.5f);
+            spark(bx + len / 2, FEET - 230, len < 0 ? -len : len, 46 * (1 - k * 0.5f), 0,
+                  s_eq(f->kind, "freeze") ? PM_RGB(150, 220, 255) : f->rgb, 0.9f * (1 - k), 3.3f);
+        }
+        if (s_eq(f->kind, "heal"))
+            text("+", x + 60 * wave(now, 600), y - 300 - 200 * k, 90, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1 - k, 3.3f);
+    }
+    if (b.until_freeze[!s] > now)                       /* the frozen fighter's ice */
+        spark(fighter_x(s), FEET - 182, 320, 370, 0, PM_RGB(60, 120, 200), 0.35f, 2.6f);
+}
+
+static void draw_stage(float dim)
+{
+    box(0, 0, SW, SH, PM_RGB(10, 10, 24), 1, 0);
+    picture_fill(pic_place[b.place], 0, 0, SW, SH, 1, 0.5f);
+    if (dim > 0) box(0, 0, SW, SH, PM_RGB(0, 0, 0), dim, 0.6f);
+    draw_fighter(0);
+    draw_fighter(1);
+}
+
 static void draw_hud(void)
 {
     int s;
@@ -638,8 +789,7 @@ static void draw_ready(void)
     struct round *r = &cfg.r[b.round];
     char line[64];
     int k = s_eq(r->lit, "all") ? 0 : s_eq(r->lit, "rotate") ? 1 : 2;
-    box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
-    picture_fill(pic_place[b.place], 0, 0, SW, SH, 0.35f, 0.5f);
+    draw_stage(0.55f);
     draw_hud();
     pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
     text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 2);
@@ -733,7 +883,7 @@ static void draw(void)
     case P_INTRO:  draw_intro(); break;
     case P_READY:  draw_ready(); break;
     case P_ROUND:
-    case P_DRAIN:  draw_hud(); break;
+    case P_DRAIN:  draw_stage(0); draw_hud(); break;
     case P_COMBO:  draw_combo(); break;
     case P_ENDING: draw_ending(); break;
     default: break;
@@ -756,6 +906,13 @@ static void begin_fight(void)
     for (s = 0; s < 2; s++)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
+    for (s = 0; s < 2; s++)
+        for (i = 0; i < NF; i++) {
+            int x;
+            for (x = 0; x < A_N; x++)
+                pic_a[s][i][x] = set_h && cfg.an[s][i][x].pic[0] ? pm_gfx_picture(set_h, cfg.an[s][i][x].pic) : 0;
+        }
+    b.act[0] = b.act[1] = A_IDLE;
     pm_gfx_cover(1, PM_RGB(8, 8, 20));
     pa_start(&own);
     music(0);

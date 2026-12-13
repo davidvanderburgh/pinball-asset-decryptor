@@ -1,5 +1,6 @@
 """PAD-2078: the Split Flipper Battle's settings, presets, shot sides and battle.cfg."""
 import os
+import re
 
 import pytest
 
@@ -236,3 +237,73 @@ def test_runtime_has_the_flipper_freeze():
     assert "int pm_flipper_freeze(unsigned mask);" in h and "unsigned pm_flippers_frozen(void);" in h
     c = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
     assert "pm_flipper_freeze(" in c and "pm_challenge_add(" in c
+
+
+# ---- round 2: the fight screen (fighters over the place, their animations, the game's screen covered) -------------
+def _gif(path, n=30, size=(200, 260)):
+    from PIL import Image, ImageDraw
+    frames = []
+    for k in range(n):
+        im = Image.new("RGBA", size, (0, 0, 0, 0))
+        ImageDraw.Draw(im).rectangle([20 + k, 30, 120 + k, 230], fill=(200, 40, 40, 255))
+        frames.append(im)
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=50, loop=0, disposal=2)
+
+
+def test_sprite_settings_and_anim_lines():
+    f = sb.clean_fighter({"name": "x", "sprite": {"hit": "battle/a.gif", "fps": 99, "flip": 1, "junk": 1}})
+    assert f["sprite"] == {"idle": "", "hit": "battle/a.gif", "special": "", "fps": 30, "flip": True}
+    assert sb.clean_fighter({})["sprite"]["fps"] == 0
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    masks = bb.shot_masks(_port("godzilla_le-1.16.port"))
+    text = sb.cfg_text(d, masks, anims=[(0, 2, "hit", "s1_3_hit", 300, 378, 6, 24, 15.0, False)])
+    assert "anim 1 3 hit s1_3_hit 300 378 6 24 15 0" in text.splitlines()
+    assert ".mp4" in sb.SPRITE_EXTS and ".gif" in sb.SPRITE_EXTS
+
+
+def test_sprite_frames_thin_fit_and_flip(tmp_path):
+    _gif(tmp_path / "a.gif", n=40, size=(500, 600))
+    frames, fps = bb.sprite_frames(str(tmp_path / "a.gif"))
+    assert len(frames) == bb.SPRITE_FRAMES and fps == pytest.approx(20 * 24 / 40)   # 40 at 20 fps -> 24 at 12
+    assert frames[0].size[0] <= bb.SPRITE_BOX[0] and frames[0].size[1] <= bb.SPRITE_BOX[1]
+    flipped, _ = bb.sprite_frames(str(tmp_path / "a.gif"), fps=8, flip=True)
+    assert _ == 8 * 24 / 40
+    assert flipped[0].getbbox() != frames[0].getbbox() or flipped[0].tobytes() != frames[0].tobytes()
+
+
+def test_refresh_packs_animations_and_place_skylines(gz_project, tmp_path):
+    from PIL import Image
+    from pinball_decryptor.plugins.stern import gfx_set
+    proj = gz_project
+    sb.set_on(proj, True)
+    _gif(tmp_path / "hit.gif")
+    Image.new("RGBA", (120, 200), (0, 200, 0, 255)).save(tmp_path / "stand.png")
+    (tmp_path / "bad.gif").write_bytes(b"not a gif")
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["fighters"][0][0]["sprite"]["hit"] = sb.store_file(proj, str(tmp_path / "hit.gif"), "f1_hit")
+    d["fighters"][1][2]["sprite"]["idle"] = sb.store_file(proj, str(tmp_path / "stand.png"), "f2_idle")
+    d["fighters"][1][2]["sprite"]["special"] = sb.store_file(proj, str(tmp_path / "bad.gif"), "f2_special")
+    sb.save(proj, d)
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    out = bb.folder(proj)
+    with open(os.path.join(out, bb.GEN_DIR, bb.SLUG + ".padgfx"), "rb") as f:
+        names = {p["name"] for p in gfx_set.read(f.read())["pictures"]}
+    assert {"s1_1_hit", "s2_3_idle"} <= names and "s2_3_special" not in names
+    assert {sb.place_picture_name(i) for i in range(len(d["locations"]))} <= names   # skylines, no files needed
+    assert any("special animation" in m and "left out" in m for m in said)
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '"anim 1 1 hit s1_1_hit ' in src and '"anim 2 3 idle s2_3_idle ' in src and " 1\\n\"" in src
+    d["fighters"][0][0]["sprite"]["fps"] = 6                # a speed change rebuilds (30 frames thinned to 24: 5)
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert re.search(r'"anim 1 1 hit s1_1_hit \d+ \d+ \d+ \d+ 5 0\\n"',
+                     open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read())
+
+
+def test_rounds_draw_the_fight_screen_over_the_games():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    begin = src[src.index("static void round_begin"):src.index("static void round_end")]
+    assert "pm_gfx_cover(1," in begin and "pm_gfx_cover(0" not in begin   # none of the game's city screen shows
+    assert "case P_DRAIN:  draw_stage(0); draw_hud();" in src
+    assert "act(by, A_HIT);" in src and "act(s, A_SPECIAL);" in src

@@ -32,6 +32,10 @@ GEN_DIR = "machine"                 # video_mode_build.GEN_DIR: set_files takes 
 PORTRAIT = (280, 340)
 PLACE = (680, 384)
 FONT_PX = 48
+SPRITE_BOX = (300, 380)             # a fighter's animation frames fit in this (the fight screen draws them 1:1)
+SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
+SPRITE_CLIP_S = 3.0                 # a video clip: its first seconds
+SPRITE_BUDGET_PX = 16_000_000       # all the animation frames together (RGBA: 64 MB); over it they are all shrunk
 FONT_NAME = "battle"
 
 
@@ -177,8 +181,146 @@ def placeholder(fighter, face):
     return im
 
 
+def place_placeholder(place, index):
+    """A backdrop for a place with no picture: a city skyline at night under a sky of the place's own tint, with a
+    mountain for a mountain, the sea for an island."""
+    import random
+    from PIL import Image, ImageDraw
+    w, h = PLACE
+    name = str(place.get("name") or "").upper()
+    rnd = random.Random(2078 + index * 7919 + sum(map(ord, name)))
+    skies = [((18, 22, 60), (120, 50, 90)), ((10, 30, 55), (40, 110, 140)), ((30, 12, 40), (170, 70, 40)),
+             ((8, 8, 30), (60, 60, 120)), ((20, 40, 30), (110, 130, 60)), ((25, 15, 50), (150, 90, 140))]
+    top, low = skies[index % len(skies)]
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    d = ImageDraw.Draw(im)
+    for y in range(h):
+        k = y / h
+        d.line([(0, y), (w, y)], fill=tuple(int(top[c] + (low[c] - top[c]) * k) for c in range(3)) + (255,))
+    for _ in range(60):                                     # stars
+        x, y = rnd.randrange(w), rnd.randrange(h // 2)
+        d.point((x, y), fill=(255, 255, 255, rnd.randrange(90, 255)))
+    d.ellipse([w - 120, 30, w - 70, 80], fill=(250, 240, 210, 255))   # the moon
+    ground = h - 40
+    if "FUJI" in name or "MOUNT" in name:                   # a snow-capped cone behind the town
+        d.polygon([(w * 0.12, ground), (w * 0.5, h * 0.18), (w * 0.88, ground)], fill=(60, 70, 110, 255))
+        d.polygon([(w * 0.41, h * 0.32), (w * 0.5, h * 0.18), (w * 0.59, h * 0.32), (w * 0.53, h * 0.30),
+                   (w * 0.5, h * 0.34), (w * 0.46, h * 0.30)], fill=(240, 245, 255, 255))
+    if "ISLAND" in name:                                    # the sea, a smoking volcano, no tall town
+        d.rectangle([0, ground - 30, w, h], fill=(20, 50, 90, 255))
+        d.polygon([(w * 0.25, ground - 30), (w * 0.45, h * 0.35), (w * 0.55, h * 0.35), (w * 0.75, ground - 30)],
+                  fill=(50, 45, 40, 255))
+        for k in range(5):
+            r = 14 + k * 6
+            cx, cy = w * 0.5 + k * 9, h * 0.32 - k * 22
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(90, 90, 95, 200))
+        tall = 0.35
+    else:
+        tall = 1.0
+    for layer, (shade, lit) in enumerate((((40, 40, 70), 0.10), ((22, 22, 40), 0.35))):
+        x = -rnd.randrange(30)
+        while x < w:
+            bw = rnd.randrange(34, 80)
+            bh = int(rnd.randrange(60, 170 if layer else 210) * tall)
+            d.rectangle([x, ground - bh, x + bw - 3, h], fill=shade + (255,))
+            for wy in range(ground - bh + 8, ground - 6, 14):
+                for wx in range(x + 6, x + bw - 10, 12):
+                    if rnd.random() < lit:
+                        d.rectangle([wx, wy, wx + 5, wy + 7], fill=(255, 215, 120, 255))
+            x += bw + rnd.randrange(0, 12)
+    d.rectangle([0, ground, w, h], fill=(14, 14, 22, 255))
+    return im
+
+
+def _fit(frames, box):
+    """*frames* (one size) scaled to fit *box*, the aspect kept."""
+    from PIL import Image
+    fw, fh = frames[0].size
+    k = min(box[0] / fw, box[1] / fh)
+    size = (max(1, round(fw * k)), max(1, round(fh * k)))
+    return frames if size == (fw, fh) else [f.resize(size, Image.LANCZOS) for f in frames]
+
+
+def sprite_frames(path, fps=0, flip=False):
+    """``(frames, fps)`` of one animation file: its frames trimmed to what they show, fitted to :data:`SPRITE_BOX`,
+    thinned to :data:`SPRITE_FRAMES` (the speed kept), mirrored when *flip*. *fps* 0: the file's own speed. Raises
+    the importer's ``ArtError`` (or OSError) for a file it cannot read."""
+    from PIL import ImageOps
+    from ...core.video_mode import art as A
+    kind = A.guess_kind(path)
+    sp = A.import_art("video", path, length=SPRITE_CLIP_S) if kind == "video" else A.import_art(
+        "gif" if kind == "gif" else "picture", path)
+    frames = [f.convert("RGBA") for f in sp.frames]
+    if not frames:
+        raise A.ArtError("%s has no frames." % os.path.basename(path))
+    x, y, bw, bh = A.content_box(frames)
+    frames = [f.crop((x, y, x + bw, y + bh)) for f in frames]
+    speed = float(fps or sp.fps or A.DEFAULT_FPS)
+    if len(frames) > SPRITE_FRAMES:
+        step = len(frames) / float(SPRITE_FRAMES)
+        speed = speed / step
+        frames = [frames[int(k * step)] for k in range(SPRITE_FRAMES)]
+    frames = _fit(frames, SPRITE_BOX)
+    if flip:
+        frames = [ImageOps.mirror(f) for f in frames]
+    return frames, max(1.0, min(60.0, speed))
+
+
+def _sheet(frames):
+    """``(sheet, frames)``: the frames on one sheet no side of which passes the set's limit (shrunk till it fits)."""
+    from . import gfx_set
+    while True:
+        fw, fh = frames[0].size
+        cols = max(1, min(len(frames), gfx_set.MAX_SIDE // fw))
+        rows = -(-len(frames) // cols)
+        if rows * fh <= gfx_set.MAX_SIDE and cols * fw <= gfx_set.MAX_SIDE:
+            break
+        frames = _fit(frames, (int(fw * 0.85), int(fh * 0.85)))
+    from PIL import Image
+    sheet = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        sheet.paste(f, ((i % cols) * fw, (i // cols) * fh))
+    return sheet, cols, frames
+
+
+def sprite_sheets(project, cfg, log=None):
+    """``(pictures, anims)``: each fighter's own animations as sheets for the set (``[(name, PIL)]``) and the
+    ``anim`` lines of battle.cfg (:func:`.split_battle.cfg_text`). A file that does not read is left out (the fight
+    screen then moves the fighter's portrait), and said in *log*."""
+    say = log or (lambda _m: None)
+    got = []
+    for k, side in enumerate(cfg["fighters"]):
+        for i, f in enumerate(side):
+            sp = f.get("sprite") or {}
+            for state in SB.SPRITE_STATES:
+                src = SB.asset_path(project, sp.get(state, ""))
+                if not src:
+                    continue
+                try:
+                    frames, fps = sprite_frames(src, sp.get("fps", 0), sp.get("flip", False))
+                except Exception as e:                      # noqa: BLE001 - one bad file: that animation left out
+                    say("Split Flipper Battle: %s's %s animation (%s) was left out: %s"
+                        % (f.get("name"), state, os.path.basename(src), e))
+                    continue
+                got.append((k, i, state, frames, fps))
+    total = sum(len(fr) * fr[0].size[0] * fr[0].size[1] for _k, _i, _s, fr, _f in got)
+    shrink = (SPRITE_BUDGET_PX / total) ** 0.5 if total > SPRITE_BUDGET_PX else 1.0
+    pics, anims = [], []
+    for k, i, state, frames, fps in got:
+        if shrink < 1.0:
+            fw, fh = frames[0].size
+            frames = _fit(frames, (max(8, int(fw * shrink)), max(8, int(fh * shrink))))
+        sheet, cols, frames = _sheet(frames)
+        name = SB.sprite_picture_name(k, i, state)
+        pics.append((name, sheet))
+        fw, fh = frames[0].size
+        anims.append((k, i, state, name, fw, fh, cols, len(frames), fps, state == "idle"))
+    return pics, anims
+
+
 def pictures(project, cfg, face):
-    """``[(name, PIL image)]`` of the set: every fighter's portrait and every place's picture that has a file."""
+    """``[(name, PIL image)]`` of the set: every fighter's portrait and every place's backdrop (its picture, or a
+    skyline the app draws)."""
     from PIL import Image
     out = []
     for k, side in enumerate(cfg["fighters"]):
@@ -194,13 +336,14 @@ def pictures(project, cfg, face):
             out.append((SB.picture_name(k, i), im if im is not None else placeholder(f, face)))
     for i, p in enumerate(cfg["locations"]):
         src = SB.asset_path(project, p.get("picture", ""))
-        if not src:
-            continue
-        try:
-            with Image.open(src) as raw:
-                out.append((SB.place_picture_name(i), _cover(raw, PLACE)))
-        except Exception:                                   # noqa: BLE001 - left out: the place is drawn plain
-            continue
+        im = None
+        if src:
+            try:
+                with Image.open(src) as raw:
+                    im = _cover(raw, PLACE)
+            except Exception:                               # noqa: BLE001 - a picture that does not open: drawn
+                im = None
+        out.append((SB.place_picture_name(i), im if im is not None else place_placeholder(p, i)))
     return out
 
 
@@ -239,10 +382,13 @@ def refresh(project, log=None):
                        gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"))
     pics_src = [SB.asset_path(project, f.get("picture", "")) for side in cfg["fighters"] for f in side]
     pics_src += [SB.asset_path(project, p.get("picture", "")) for p in cfg["locations"]]
+    pics_src += [SB.asset_path(project, f.get("sprite", {}).get(st, "")) for side in cfg["fighters"] for f in side
+                 for st in SB.SPRITE_STATES]
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 1}
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 2,
+                 "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side]}
     digest = hashlib.sha1(json.dumps(made_from, sort_keys=True).encode()).hexdigest()
     mark = os.path.join(out, MARK)
     try:
@@ -255,6 +401,11 @@ def refresh(project, log=None):
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
     face, font = _font(FONT_PX)
     pics = pictures(project, cfg, face)
+    sheets, anims = sprite_sheets(project, cfg, say)
+    if anims:                                               # the cfg with the sheets' frame sizes
+        pics += sheets
+        text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims)
     gfx_set.write(os.path.join(out, GEN_DIR, SLUG + ".padgfx"), pics, [font] if font else [], premultiplied=True,
                   fonts_first=True)
     for name in os.listdir(out):                            # music of an earlier build

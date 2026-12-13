@@ -53,6 +53,16 @@ has no bars, is HEVC, 25 fps and 854x364, with vorbis at 44.1 kHz):
 * a still is matched to a video frame with 3-6 of 128 bits differing;
 * own art, an own sine sound and an own test clip are not found.
 
+## Measured on a real film
+
+1917 (2019), a 2 h 1080p h264 rip with 5.1 ac3, was the modder's source. The owner's copy was a
+different 10-minute cut of it: 720p HEVC at 25 fps with bars and stereo AAC at 44.1 kHz. A pack held a
+1360x768 30 fps h264 clip with bars, a 640x266 VP9 clip, a 44.1 kHz stereo wav line and an 800x332 png
+still. All four were left out (2.29 MB pack to 2.9 KB), and all four were made again from the owner's copy
+in 10.7 s, in the pack's own formats and sizes. Each rebuilt file matched its original with 2-9% of bits
+differing (4 of 128 for the still). Reading the whole 2 h film took 79 s the first time and 3 s from the
+cache.
+
 ## Not done
 
 * Post #568 (running Fall of the Empire on an original Star Wars machine) is a port of a whole game

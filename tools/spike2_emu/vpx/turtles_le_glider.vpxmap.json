@@ -186,7 +186,6 @@
   "LeftSlingShot_Slingshot": 71,
   "RightSlingShot_Slingshot": 70,
   "portalentre_hit": 88,
-  "Trigger001_hit": 84,
   "sw40a_Hit": 83
  },
  "switch_fakes": {
@@ -1212,6 +1211,7 @@
   "open_ms": 14000
  },
  "repatch": [
+  {"absent": "' PAD: a Pizza Parlor shot lands on the lock without crossing VAN ENTER", "why": "a Pizza Parlor shot in Training sends out an extra ball and the van lets the shot ball back out, so two balls are in play", "since": "PAD-2079: a Pizza Parlor shot in Training no longer adds a ball"},
   {
    "absent": "' PAD: the glider keeps the van's attract ball for good; the Action button only turns the glider",
    "why": "the glider lets an extra ball onto the playfield the first time the Action button turns it, then stops following the Action button",

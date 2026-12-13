@@ -203,7 +203,7 @@ def _part_no(device):
 #: what a top-level folder of a games partition is
 FOLDER_WORDS = {
     "spk": "Stern's sound package",
-    ".pad_project": "the PAD project carried on the card (Write tab: Carry the project)",
+    ".pad_project": "the PAD project this card was built from, kept on the card",
     "padtest": "the TEST CARD's pictures, videos, scenes and sounds",
     "testcard": "the test card's own files",
     "conagent": "Stern's Insider Connected agent",

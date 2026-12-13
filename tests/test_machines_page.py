@@ -102,9 +102,9 @@ def test_the_top_bar_has_the_button_and_the_picker_no_longer_carries_the_list():
     # Simon (2026-12-13): a drop-down over the working view, the side tabs left usable
     assert "machOpen && !gsOpen ? html`<${MyMachines} shell=${shell} />`" in js
     assert 'class="mach-drop-scrim"' in js and 'closest(".rail")' in js
-    # the empty state names both ways to add one: a card image, and remote access
-    for key in ("emptyHead", "wayCard", "wayNet", "wayNetNone"):
-        assert key + ":" in js
+    # the page names both ways to add one: the network first, then a card image by hand
+    for key in ("netSecHead", "padHead", "wayNetNone", "wayCard", "wayCardText", "mineHead"):
+        assert key + ":" in js and "${MACH." + key + "}" in js, key
 
 
 def test_the_page_lights_the_machines_that_answer_now(tmp_path, monkeypatch):

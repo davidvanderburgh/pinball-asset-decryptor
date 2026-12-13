@@ -402,16 +402,7 @@ input[type=range] { accent-color: var(--accent); }
 .sx-sheet-x .i { width: 18px; height: 18px; }
 html.bp-1100 .picker.sx-sheet-wrap { padding: 8px; }
 html.bp-1100 .picker .inner.sx-sheet { padding: 16px; border-radius: 12px; }
-/* Simon (2026-12-13): the icon sits beside the heading, not in a column of its own down the whole box */
-.mach-empty { display: flex; flex-direction: column; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
-.mach-empty-hd { display: flex; gap: 14px; align-items: center; }
-.mach-empty .mach-ic { width: 44px; height: 44px; flex: 0 0 auto; }
-.mach-empty .mach-ic .i { width: 24px; height: 24px; }
-.mach-ways { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.mach-ways li { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .mach-net .mach-ic { color: var(--accent); }
-.mach-ways li.has-list { flex-direction: column; align-items: stretch; }
-.mach-ways .mach-row { background: var(--panel); }
 /* PAD-1585: the online light - green when the machine answers now, grey when nothing does */
 .mach-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; background: var(--line); }
 .mach-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }

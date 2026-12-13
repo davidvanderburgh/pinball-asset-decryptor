@@ -195,6 +195,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
     --hidden-import "pinball_decryptor.plugins.stern.online_coop" \
+    --hidden-import "pinball_decryptor.plugins.stern.battle_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.split_battle" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \

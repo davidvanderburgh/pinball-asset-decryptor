@@ -551,3 +551,15 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-mach-page .mach-row { flex-wrap: wrap; }
 .sx-mach-page .mach-row > .stack.grow { min-width: 240px; flex-basis: 240px; }
 .sx-mach-page .mach-row > .mach-acts, .sx-mach-page .mach-net > .btn { flex-wrap: wrap; }
+
+/* Simon (2026-12-13): My machines drops down from its top-bar button, over the tab, right of the side tabs; the
+   side tabs stay usable and a click on the dimmed area beside it closes it */
+.mach-drop-scrim { position: fixed; right: 0; bottom: 0; z-index: 14; background: color-mix(in srgb, #000 38%, transparent); animation: mdFade .18s ease-out; }
+.mach-drop { position: fixed; right: 0; z-index: 15; max-height: calc(100vh - 60px); overflow: auto; display: flex; flex-direction: column;
+  animation: mdDrop .22s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
+.mach-drop.pushed { bottom: 0; max-height: none; }
+.mach-drop > .picker.sx-sheet-wrap { flex: 1 1 auto; overflow: visible; background: transparent; padding: 8px 14px 14px; pointer-events: none; }
+.mach-drop .inner.sx-sheet { pointer-events: auto; min-height: 0; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); border-color: var(--line-2); }
+@keyframes mdDrop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes mdFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mach-drop, .mach-drop-scrim { animation: none; } }

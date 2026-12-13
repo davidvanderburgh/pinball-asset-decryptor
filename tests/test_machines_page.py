@@ -99,7 +99,9 @@ def test_the_top_bar_has_the_button_and_the_picker_no_longer_carries_the_list():
     assert 'aria-label="My machines"' in js
     picker = js[js.index("function Picker("):js.index("function Picker(") + 2000]
     assert "MyMachines" not in picker
-    assert "machOpen ? html`<${MyMachines} shell=${shell} />`" in js
+    # Simon (2026-12-13): a drop-down over the working view, the side tabs left usable
+    assert "machOpen && !gsOpen ? html`<${MyMachines} shell=${shell} />`" in js
+    assert 'class="mach-drop-scrim"' in js and 'closest(".rail")' in js
     # the empty state names both ways to add one: a card image, and remote access
     for key in ("emptyHead", "wayCard", "wayNet", "wayNetNone"):
         assert key + ":" in js
@@ -586,7 +588,7 @@ def test_my_machines_and_getting_started_are_sheets_that_close():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
     for name, end in (("function MyMachines(", "function Picker("), ("function GettingStarted(", "function Disclaimer(")):
         body = js[js.index(name):js.index(end, js.index(name))] if end in js[js.index(name):] else js[js.index(name):]
-        body = body[:6000]
+        body = body[:9000]
         assert "useSheetClose(" in body and "<${SheetClose} cls=" in body and "sx-sheet" in body
         assert '"Back to "' not in body
     assert 'e.key !== "Escape"' in js and 'document.querySelector(".scrim, body > div > .menu")' in js

@@ -421,6 +421,13 @@ int pm_own_game_on(void);    /* 1 while a mode of ours has the whole game */
  * (`site flippers_off` / `flippers_on`: every newest Spike 2 build). pm_flippers_off: 1 while a mode has them off. */
 int pm_flippers(int on);
 int pm_flippers_off(void);
+/* PAD-2078: single flippers kept off, by the framework's flipper index (bit 0 = the first flipper the game lists, on
+ * Godzilla the lower left; bit 1 the lower right): pm_flipper_freeze(1u << 1) kills the right flipper alone, 0 gives
+ * every frozen one back. The same limits as pm_flippers (the mode that has the whole game, in a game, not tilted, not
+ * in a drain to one), and the build's flipper policy must sit where every newest Spike 2 build has it (else 0).
+ * Dropped at the ball's end, a tilt and the mode's end. pm_flippers_frozen: the mask kept off now. */
+int pm_flipper_freeze(unsigned mask);
+unsigned pm_flippers_frozen(void);
 /* PAD-1406: THE GAME'S OWN ONE-SHOT DEVICES, for the mode that has the whole game: a toy or kicker the game fires as one
  * pulse (Uncanny X-Men's Sentinel kicking target, "sentinel_kick"), fired through the game's own function for it, at
  * the operator's power and time for it. 1 = fired; 0 = refused, the reason in mode.log: not the whole game's mode, no

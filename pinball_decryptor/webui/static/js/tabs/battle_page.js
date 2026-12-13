@@ -16,7 +16,7 @@ function FileBtn({ path, kind, file, label }) {
   const name = file ? file.split("/").pop() : "";
   return html`<span class="row bt-file">
     <${Button} size="xs" kind="ghost" icon=${kind === "picture" ? "image" : "wave"}
-      title=${file ? "Choose another file." : kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a music file of your own. With none, the game's own music plays."}
+      title=${file ? "Choose another file." : kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays."}
       onClick=${() => call("playopts.battle_file", path, kind)}>${name || label}<//>
     ${file ? html`<${Button} size="xs" kind="ghost" icon="x" title="Take this file off." onClick=${() => call("playopts.battle_file", path, kind, true)} />` : null}
   </span>`;

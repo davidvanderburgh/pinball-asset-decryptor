@@ -186,6 +186,7 @@ def code_mode_sources(project):
     BM.refresh(project)
     try:
         VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
+        _battle_refresh(project)            # PAD-2078: the split flipper battle's code mode
     except VMB.VideoModeBuildError as e:
         raise TryItError(str(e)) from None
     try:
@@ -300,6 +301,7 @@ def code_modes_with_assets(project):
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
         VMB.refresh(project)                # PAD-1660: video modes built into their code modes
+        _battle_refresh(project)            # PAD-2078: the split flipper battle's code mode
         return [(s, c) for s, c in CM.list_code(project) if c.has_assets()]
     except CM.CodeModeError as e:
         raise TryItError(str(e)) from None
@@ -666,3 +668,14 @@ def sounds_left_out(ts):
         if missing:
             out.append(spec.name)
     return out
+
+
+def _battle_refresh(project):
+    """PAD-2078: the split flipper battle built into its code mode (:func:`.battle_build.refresh`), or the sentence why
+    not as this module's error."""
+    from . import battle_build as BB
+    from . import split_battle as SB
+    try:
+        BB.refresh(project)
+    except SB.BattleError as e:
+        raise TryItError("Split Flipper Battle: %s" % e) from None

@@ -151,3 +151,87 @@ def test_page_state():
     assert [m["key"] for m in st["music_slots"]] == list(sb.MUSIC_SLOTS)
     assert {a["key"] for a in st["abilities"]} == set(sb.ABILITIES)
     assert sb.page_state("", "jaws", "") == {"offered": False}
+
+
+# --- PAD-2078: the battle built into a generated code mode (battle_build.py) ---------------------------------------
+
+from pinball_decryptor.plugins.stern import battle_build as bb
+from pinball_decryptor.plugins.stern import code_modes as cm
+
+
+def _wav(path, seconds=0.2):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(b"\0\0\0\0" * int(44100 * seconds))
+
+
+@pytest.fixture
+def gz_project(tmp_path, monkeypatch):
+    port = _port("godzilla_le-1.16.port")
+    monkeypatch.setattr(bb, "game_and_port", lambda _p: ("godzilla_le", port))
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    return str(proj)
+
+
+def test_shot_masks_read_the_port():
+    m = bb.shot_masks(_port("godzilla_le-1.16.port"))
+    assert m["Left ramp"] and m["Right ramp"] and not m["Left ramp"] & m["Right ramp"]
+
+
+def test_refresh_builds_the_code_mode_and_takes_it_away(gz_project, tmp_path):
+    proj = gz_project
+    assert bb.refresh(proj) is False                        # not ticked: nothing
+    sb.set_on(proj, True)
+    _wav(tmp_path / "a.wav")
+    _wav(tmp_path / "b.wav")
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["music"]["intro"] = sb.store_file(proj, str(tmp_path / "a.wav"), "music_intro")
+    d["music"]["ending"] = sb.store_file(proj, str(tmp_path / "b.wav"), "music_ending")
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    out = bb.folder(proj)
+    assert os.path.isfile(os.path.join(out, bb.GEN_DIR, bb.SLUG + ".padgfx"))
+    assert bb.SLUG in cm.code_slugs(proj)
+    spec = cm.load(proj, bb.SLUG)
+    assert cm.validate(spec, out) == []
+    assert spec.music == "music_intro.wav" and dict(spec.beds) == {"ending": "music_ending.wav"}
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '#define BATTLE_SLUG "kaiju_battle"' in src and '"music intro music\\n"' in src
+    assert '"music ending ending\\n"' in src and "PM_REGISTER" in src
+    assert bb.refresh(proj) is False                        # nothing changed: nothing written
+    d["rounds"][0]["seconds"] = 90
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert '"round 1 90 ' in open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    sb.set_on(proj, False)
+    assert bb.refresh(proj) is True and not os.path.exists(out)
+
+
+def test_refresh_leaves_an_owners_mode_alone(gz_project):
+    proj = gz_project
+    own = bb.folder(proj)
+    os.makedirs(own)
+    open(os.path.join(own, bb.SLUG + ".c"), "w").close()
+    assert bb.refresh(proj) is False and os.path.isfile(os.path.join(own, bb.SLUG + ".c"))
+    sb.set_on(proj, True)
+    with pytest.raises(sb.BattleError, match="a mode of your own has it"):
+        bb.refresh(proj)
+    assert os.path.isfile(os.path.join(own, bb.SLUG + ".c"))
+
+
+def test_only_wav_music_is_taken(tmp_path):
+    (tmp_path / "song.mp3").write_bytes(b"x")
+    with pytest.raises(sb.BattleError):
+        sb.store_file(str(tmp_path / "p"), str(tmp_path / "song.mp3"), "music_intro")
+
+
+def test_runtime_has_the_flipper_freeze():
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    h = open(os.path.join(sdk, "pad_mode.h"), encoding="utf-8").read()
+    assert "int pm_flipper_freeze(unsigned mask);" in h and "unsigned pm_flippers_frozen(void);" in h
+    c = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    assert "pm_flipper_freeze(" in c and "pm_challenge_add(" in c

@@ -337,8 +337,8 @@ def place_picture_name(index):
 def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx"):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
-    its sound request line (``<request> <carrier key> <its key> <ms>``, the sounds pipeline's) for the slots that have
-    one."""
+    the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
+    code mode's ``assets.json``, :mod:`.battle_build`) for the slots that have one."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -377,7 +377,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx"):
 
 #: the picture files the owner may pick (portraits, places) and the music files
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
-MUSIC_EXTS = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac")
+MUSIC_EXTS = (".wav",)           # the sounds pipeline reads WAV
 
 
 def set_path(cfg, path, value):

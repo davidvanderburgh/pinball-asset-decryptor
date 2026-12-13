@@ -1,5 +1,7 @@
 # PAD's storage on C: (PAD-1453)
 
+> **PAD-2082 (2026-12-13):** the store's cap now covers the whole store (library, cache, Spike 3 trees), 40 GB by default (`PAD_STORE_MAX_GB`), replacing the cache-only 25 GB below. See [store_cap.md](store_cap.md).
+
 David, 2026-11-19: "our pad storage on disk c has gotten way out of control. we need to reduce the amount of storage
 we are using significantly... using over 500GB is insane here." Then: "let's do all 10... combine them into one
 ticket." (PAD-1454, lower the store's maximum, and PAD-1455, LE/Pro dedupe, are folded in here.)

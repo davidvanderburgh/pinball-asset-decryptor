@@ -646,6 +646,11 @@ class DiskMixin:
                 bar["extra"] = text % _fmt(size)
             elif loc == LOC_HOST and bar["pct"] is not None:
                 bar["extra"] = "Nothing to clean"
+        # PAD-2082: the card store keeps itself under a size cap
+        e = u[LOC_EMU]
+        if e and e.get("cap"):
+            bars[2]["extra"] = "%s used of its %s cap" % (
+                _fmt(e.get("cap_used") or 0), _fmt(e["cap"]))
         return bars
 
     def _disk_table(self):
@@ -722,7 +727,7 @@ class DiskMixin:
                         "live": bool(e.get("live")), "bytes": e["size"],
                         "text": e["detail"] + (
                             "  —  in use: stop its game first"
-                            if e.get("live") else ""),
+                            if e.get("live") and not e.get("held") else ""),
                         "size": _fmt(e["size"]),
                         "leaves": [[loc, e["path"]]]})
         return rows

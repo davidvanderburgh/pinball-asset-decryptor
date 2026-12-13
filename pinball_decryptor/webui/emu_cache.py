@@ -90,6 +90,36 @@ def scan_emu_cache():
                         "manufacturer": "Stern Spike 2",
                         "detail": detail})
 
+    # PAD-2082: the developer's card store also keeps library cards and
+    # Spike 3 trees under one cap; each is a row of its own, dropped by its
+    # kind:id the way a cached card is by label.
+    try:
+        from .emulate_core import parse_cache_stored
+        stored = parse_cache_stored(text)
+    except Exception:                                        # noqa: BLE001
+        stored = []
+    for s in stored:
+        detail = s["id"]
+        if s["last"]:
+            detail += "   last booted %s" % time.strftime(
+                "%Y-%m-%d %H:%M", time.localtime(s["last"]))
+        if s["state"] == "lost":
+            detail += "   (only copy: its image is gone, so it is never removed for space)"
+        elif s["state"] in ("changed", "gone"):
+            detail += "   (its image changed or is gone: removed first)"
+        if s["use"]:
+            detail += "   IN USE"
+        entries.append({"path": "%s:%s" % (s["kind"], s["id"]),
+                        "size": s["real_kb"] * 1024,
+                        "manufacturer": ("Stern Spike 3 on the card store"
+                                         if s["kind"] == "s3" else
+                                         "Stern Spike 2 on the card store"),
+                        # the last copy of a card cannot be ticked: the
+                        # row stays like one in use, so Clean all leaves it
+                        "detail": detail,
+                        "live": bool(s["use"]) or s["state"] == "lost",
+                        "held": s["state"] == "lost" and not s["use"]})
+
     usage = None
     if disk:
         avail_kb, size_kb = disk
@@ -108,6 +138,10 @@ def scan_emu_cache():
         except Exception:                                    # noqa: BLE001
             meta = {}
         usage["dir"] = meta.get("dir", "")
+        # PAD-2082: on the card store the limit is a cap on the whole store
+        if meta.get("kind") == "store" and meta.get("limit_gb"):
+            usage["cap"] = meta["limit_gb"] * 2 ** 30
+            usage["cap_used"] = meta.get("used_kb", 0) * 1024
     return entries, usage
 
 

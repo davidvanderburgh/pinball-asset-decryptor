@@ -13,8 +13,17 @@
 # a rename on one disk; anything else is copied under the machine-wide copy lock cardstage.sh uses, so a sweep's
 # own copy and this one never read the disk at once. Without the store the library is the intake folder itself and
 # this fills the cache as it did before (PAD-651). PAD_PROGRESS=PAD-n reports each card to the triage dashboard.
+#
+# THE STORE NO LONGER TAKES EVERY CARD (PAD-2082). With the store mounted the library is capped (cardmount.sh: one
+# cap, PAD_STORE_MAX_GB / --cache-limit, over the library, the cache and the Spike 3 trees, least recently booted out
+# first), so this takes nothing new by default: it counts what of the intake is on the store, then evicts to the cap
+# (cardmount.sh --cache-fit). A card not on the store boots from D: and is copied in on its first boot.
+# `precache.sh --take [<folder>]` takes the folder in as before, then fits the cap again (what is least recently
+# booted goes, so taking more than the cap holds only churns).
 set -u
 RIG=$(cd "$(dirname "$0")" && pwd)
+TAKE=0
+if [ "${1:-}" = --take ]; then TAKE=1; shift; fi
 LIB=${1:-/mnt/d/Pinball/images/Stern/spike2}
 [ -d "$LIB" ] || { echo "precache: no folder at $LIB" >&2; exit 2; }
 COPY_LOCK=${PAD_COPY_LOCK:-}
@@ -41,6 +50,18 @@ echo "$(date +%T) $TOTAL cards in $LIB -> ${DEST:-cache $CACHE}"
 n=0 done_=0 moved=0 skipped=0 failed=0 T0=$(date +%s)
 ident() { stat -c '%s %Y' "$1" 2>/dev/null; }
 label_of() { local l; l=$(basename "$1"); l=${l%%.Release*}; l=${l%%.raw}; echo "$l"; }
+if [ -n "$DEST" ] && [ "$TAKE" = 0 ]; then
+    there=0
+    for card in "${CARDS[@]}"; do
+        dest=$DEST/$(basename "$card")
+        [ -f "$dest" ] && [ "$(ident "$dest")" = "$(ident "$card")" ] && there=$((there + 1))
+    done
+    echo "$(date +%T) $there of $TOTAL intake cards are on the store; the rest boot from $LIB and are copied in on their first boot"
+    bash "$RIG/cardmount.sh" --cache-fit 2>&1 | grep -a '\[card\]'
+    report "$TOTAL" "$TOTAL" "$there of $TOTAL intake cards on the store; store fitted to its cap"
+    df -h "$DEST" 2>/dev/null | tail -1
+    exit 0
+fi
 for card in "${CARDS[@]}"; do
     n=$((n + 1))
     name=$(basename "$card")
@@ -99,6 +120,7 @@ if [ -n "$DEST" ]; then
     for f in "$DEST"/*.raw; do [ -e "$f" ] && [ ! -e "$LIB/$(basename "$f")" ] && extra=$((extra + 1)); done
     echo "$(date +%T) done: $moved moved from the cache, $done_ copied, $skipped in the library already, $failed failed, $(( ($(date +%s) - T0) / 60 )) min"
     echo "library: $(ls "$DEST"/*.raw 2>/dev/null | wc -l) cards in $DEST ($extra not in $LIB), $(du -sh "$DEST" 2>/dev/null | cut -f1) used"
+    bash "$RIG/cardmount.sh" --cache-fit 2>&1 | grep -a '\[card\]'     # PAD-2082: back under the store's cap
 else
     echo "$(date +%T) done: $done_ copied, $skipped already cached, $failed not cached, $(( ($(date +%s) - T0) / 60 )) min"
 fi

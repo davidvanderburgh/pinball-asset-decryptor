@@ -158,20 +158,13 @@ export function slideWidth() {
   return w >= 420 && w <= 1100 ? w : 600;
 }
 
-export function MachSlide({ target, view, sv, on, details, width, setWidth }) {
-  const open = !!target;
-  // fixed to the window's right edge, from the top of My machines down (the page scrolls under it)
-  const [top, setTop] = useState(0);
-  useEffect(() => {
-    const place = () => { const el = document.querySelector(".sx-mach-page"); if (el) setTop(Math.round(el.getBoundingClientRect().top)); };
-    place();
-    window.addEventListener("resize", place);
-    const id = setInterval(place, 1000);           // a banner coming or going above moves the page
-    return () => { window.removeEventListener("resize", place); clearInterval(id); };
-  }, []);
-  const last = useRef(target);
-  if (target) last.current = target;
-  const t = target || last.current;
+// Simon (2026-12-13): "the flyout/callout ... has to be really within the pop out and - as with scenes it is always
+// there, just closed initially". It sits inside My machines' panel, on its right edge; the handle shows the machine it
+// will open on (the last one picked, else the first that answers), and a drop-down in its header switches machine.
+export function MachSlide({ target, shown, choices, view, sv, on, details, width, setWidth }) {
+  const [bare, setBare] = useState(false);          // opened with no machine to show yet
+  const open = !!target || (bare && !shown);
+  const t = target || shown;
   const grip = (e) => {
     e.preventDefault();
     const x0 = e.clientX, w0 = width;
@@ -181,24 +174,32 @@ export function MachSlide({ target, view, sv, on, details, width, setWidth }) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  return html`<aside class=${cx("md-slide", open && "open")} style=${`--md-w:${width}px;top:${top}px`} aria-hidden=${!open}>
-    ${t ? html`<button type="button" class="md-handle" onClick=${() => open ? call("shellx.machines_remote", t.address, false)
-        : call("shellx.machines_remote", t.address, true)} ...${tip(open ? "Slide it away" : "Slide out " + t.name)}>
-      <span class="md-handle-txt">${t.name}</span></button>` : null}
+  const close = () => { setBare(false); if (target) call("shellx.machines_remote", target.address, false); };
+  const toggle = () => open ? close() : t ? call("shellx.machines_remote", t.address, true, view) : setBare(true);
+  return html`<aside class=${cx("md-slide", open && "open")} style=${`--md-w:${width}px`} aria-hidden=${!open}>
+    <button type="button" class="md-handle" onClick=${toggle}
+        ...${tip(open ? "Slide it away" : t ? "Slide out " + t.name + ": its details and its SD card" : "Slide out a machine's details")}>
+      <span class="md-handle-txt">${t ? t.name : "Machine details"}</span></button>
     <div class="md-clip"><div class="md-panel">
       <div class="md-grip" onPointerDown=${grip} title="Drag for a wider or narrower panel"><span></span></div>
       ${t ? html`
         <div class="md-hd">
           <span class=${cx("mach-dot", on === true && "on", on === false && "off")}></span>
-          <span class="md-title ellip">${t.name}</span><span class="small muted mono">${t.address}</span>
+          ${choices && choices.length > 1 ? html`<select class="md-pick" value=${t.address} aria-label="Machine"
+              onChange=${(e) => call("shellx.machines_remote", e.currentTarget.value, true, view)}>
+              ${choices.map((c) => html`<option value=${c.value} selected=${c.value === t.address}>${c.label}</option>`)}</select>`
+            : html`<span class="md-title ellip">${t.name}</span>`}
+          <span class="small muted mono">${t.address}</span>
           <span class="grow"></span>
-          <${Button} kind="ghost" icon="x" title="Close (the machine stays on the list)" onClick=${() => call("shellx.machines_remote", t.address, false)} />
+          <${Button} kind="ghost" icon="x" title="Slide it away (the machine stays on the list)" onClick=${close} />
         </div>
         ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${[
             { value: "details", label: "Details", title: "The machine's screen, status, logs, backups, health and restart" },
             { value: "boot", label: "Boot screen", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions" }]}
           onChange=${(v) => call("shellx.machines_remote", t.address, true, v)} /></div>` : null}
-        <div class="md-body">${view === "boot" && t.stern ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>` : null}
+        <div class="md-body">${!target ? null : view === "boot" && t.stern ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>`
+      : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>
+        <div class="md-body muted small">No machine to show yet. Search your network or add a machine from a file, then its details and its SD card show here.</div>`}
     </div></div>
   </aside>`;
 }
@@ -227,11 +228,11 @@ export function StockMachines({ nl }) {
   const rows = (nl && nl.stock) || [];
   return html`<section class="mach">
     <div class="row" style="align-items:flex-end;gap:10px">
-      <div class="grow"><h2 class="h2" style="margin:0">Other pinball machines on your network${nl && nl.looking ? html` <${Spinner} />` : null}</h2>
-        <p class="dim small" style="margin:2px 0 0">Machines PAD recognises by the name they give themselves or their network card's maker. Their code is stock, so their cards can't be read. Name one to confirm it.</p></div>
+      <div class="grow"><h2 class="h2" style="margin:0">Other pinball machines${nl && nl.looking ? html` <${Spinner} />` : null}</h2>
+        <p class="dim small" style="margin:2px 0 0">Stock machines PAD recognises on your network. PAD can't read their cards. Name one to confirm it.</p></div>
     </div>
     ${rows.length ? html`<div class="md-stocks">${rows.map((r) => html`<${StockCard} key=${r.mac || r.address} r=${r} />`)}</div>`
-      : html`<div class="muted small">${nl && nl.looking ? "Looking over your network…" : "None seen yet. Find my machines looks for them."}</div>`}
+      : html`<div class="muted small">${nl && nl.looking ? "Looking over your network…" : "None seen yet. Search my network looks for them."}</div>`}
   </section>`;
 }
 
@@ -244,9 +245,8 @@ export function NetPanel({ nl }) {
     ["This computer", r.this_pc], ["Network card", r.card_maker]].filter(([, v]) => v) : [];
   return html`<section class="mach">
     <div class="row" style="align-items:flex-end;gap:10px">
-      <div class="grow"><h2 class="h2" style="margin:0">Your network</h2>
+      <div class="grow"><h2 class="h2" style="margin:0">Your router and other devices</h2>
         <p class="dim small" style="margin:2px 0 0">${nl.count ? nl.count + " devices seen" : ""}${nl.looked ? ", at " + nl.looked : ""}.</p></div>
-      <${Button} size="sm" icon="refresh" disabled=${nl.looking} title="Look over the network again" onClick=${() => call("shellx.machines_look")}>${nl.looking ? "Looking…" : "Look again"}<//>
     </div>
     <div class="md-net">
       ${r ? html`<div class="md-box"><div class="row"><span class="md-box-h grow">Router</span>

@@ -588,8 +588,8 @@ def test_my_machines_and_getting_started_are_sheets_that_close():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
     for name, end in (("function MyMachines(", "function Picker("), ("function GettingStarted(", "function Disclaimer(")):
         body = js[js.index(name):js.index(end, js.index(name))] if end in js[js.index(name):] else js[js.index(name):]
-        body = body[:9000]
-        assert "useSheetClose(" in body and "<${SheetClose} cls=" in body and "sx-sheet" in body
+        # Simon (2026-12-13): My machines is a drop-down panel (mach-frame), Getting started still a sheet
+        assert "useSheetClose(" in body and "<${SheetClose} cls=" in body and ("sx-sheet" in body or 'class="mach-frame"' in body)
         assert '"Back to "' not in body
     assert 'e.key !== "Escape"' in js and 'document.querySelector(".scrim, body > div > .menu")' in js
     assert 'call(machOpen ? "shellx.machines_close" : "shellx.machines_open")' in js

@@ -455,20 +455,19 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
    scenes"; js/machines_extra.js).  The panel is the Scenes tab's Color profiles bar in look: an edge tab, a grip,
    the page pushed aside so nothing is covered. */
 .sx-mach-page { transition: padding-right .28s cubic-bezier(.2, .8, .2, 1); }
-.sx-mach-page.md-pushed { padding-right: calc(var(--md-w) + 26px); }
-.md-slide { position: fixed; right: 0; bottom: 0; width: 0; z-index: 20; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
-.md-slide.open { width: var(--md-w); }
+.sx-mach-page.md-pushed { padding-right: calc(min(var(--md-w), 100% - 240px) + 26px); }
+.md-slide { position: absolute; right: 0; top: 0; bottom: 0; width: 0; z-index: 5; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
+.md-slide.open { width: min(var(--md-w), calc(100% - 240px)); }
 @media (prefers-reduced-motion: reduce) { .md-slide, .sx-mach-page { transition: none; } }
 .md-handle { position: absolute; top: 28%; left: -30px; width: 30px; max-height: 220px; min-height: 120px; padding: 12px 0;
   border: 0; cursor: pointer; border-radius: 10px 0 0 10px; color: #15171a; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(to bottom, var(--accent), color-mix(in srgb, var(--accent) 70%, #b0502a));
   box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); }
-.md-slide:not(.open) .md-handle { display: none; }
 .md-handle:hover { filter: brightness(1.1); }
 .md-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700; font-size: 13px;
   letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 196px; }
 .md-clip { position: absolute; inset: 0; overflow: hidden; }
-.md-panel { position: absolute; top: 0; bottom: 0; left: 0; width: var(--md-w); display: flex; flex-direction: column;
+.md-panel { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column;
   background: var(--bg-2); border-left: 1px solid var(--line-2); }
 .md-panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
 .md-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 9px; z-index: 2; cursor: col-resize; display: flex; justify-content: center; }
@@ -553,13 +552,27 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-mach-page .mach-row > .mach-acts, .sx-mach-page .mach-net > .btn { flex-wrap: wrap; }
 
 /* Simon (2026-12-13): My machines drops down from its top-bar button, over the tab, right of the side tabs; the
-   side tabs stay usable and a click on the dimmed area beside it closes it */
+   side tabs stay usable and a click on the dimmed area beside it closes it. The slide-out lives inside it. */
 .mach-drop-scrim { position: fixed; right: 0; bottom: 0; z-index: 14; background: color-mix(in srgb, #000 38%, transparent); animation: mdFade .18s ease-out; }
-.mach-drop { position: fixed; right: 0; z-index: 15; max-height: calc(100vh - 60px); overflow: auto; display: flex; flex-direction: column;
-  animation: mdDrop .22s cubic-bezier(.2, .8, .2, 1); pointer-events: none; }
-.mach-drop.pushed { bottom: 0; max-height: none; }
-.mach-drop > .picker.sx-sheet-wrap { flex: 1 1 auto; overflow: visible; background: transparent; padding: 8px 14px 14px; pointer-events: none; }
-.mach-drop .inner.sx-sheet { pointer-events: auto; min-height: 0; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); border-color: var(--line-2); }
+.mach-drop { position: fixed; right: 0; bottom: 0; z-index: 15; padding: 8px 14px 14px; display: flex; pointer-events: none;
+  animation: mdDrop .22s cubic-bezier(.2, .8, .2, 1); }
+.mach-frame { pointer-events: auto; position: relative; flex: 1 1 auto; min-width: 0; display: flex; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); }
+.mach-scroll { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 20px 52px 28px 26px; display: flex; flex-direction: column; gap: 18px; }
+.mach-scroll > * { max-width: 1180px; width: 100%; margin: 0 auto; }
+.mach-sec-hd { display: flex; gap: 14px; align-items: center; }
+.mach-sec-hd .mach-ic { width: 40px; height: 40px; flex: none; color: var(--accent); }
+.mach-netsec { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.mach-netsec .mach-row, .mach-netsec .md-stock, .mach-netsec .md-box { background: var(--panel-2); }
+.mach-netsec > section.mach { gap: 8px; }
+.mach-sub { display: flex; flex-direction: column; gap: 8px; }
+.mach-sub-h, .mach-netsec > section.mach .h2 { font-size: 15px; font-weight: 600; }
+.mach-none { gap: 12px; align-items: center; padding: 8px 12px; border: 1px dashed var(--line-2); border-radius: 10px; }
+.mach-byhand { display: flex; gap: 14px; align-items: center; padding: 10px 14px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.mach-byhand-ic { width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--panel-2); color: var(--ink-2); }
+.mach-byhand-ic .i { width: 18px; height: 18px; }
+.md-pick { font: inherit; font-family: var(--cond); font-weight: 600; font-size: 15px; color: var(--ink); background: var(--panel-2);
+  border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 6px; min-width: 0; max-width: 60%; }
 @keyframes mdDrop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 @keyframes mdFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mach-drop, .mach-drop-scrim { animation: none; } }

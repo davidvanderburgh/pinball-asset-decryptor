@@ -975,11 +975,16 @@ const MACH = {
   lede: "The pinball machines you own, each by the file it runs. PAD shows the build and project of each, tells you when the maker has newer code, and updates your work onto it.",
   emptyHead: "Add the machines you own",
   emptyText: "One row per machine: the card image or install file it runs. Any machine can be added, with or without remote access.",
-  wayCard: "From its card image",
-  wayCardText: "The .raw or .img of a Stern SD card (Save card as image on Select card reads one), a Jersey Jack install ISO or a Barrels of Fun .fun.",
+  wayCard: "No network? Add a machine from a file.",
+  wayCardText: "The .raw or .img of its Stern SD card (Select card's Save card as image makes one), a Jersey Jack install ISO or a Barrels of Fun .fun.",
+  netSecHead: "On your network",
+  netSecText: "The quickest way to add a machine. PAD looks over your home network for pinball machines. Nothing on a machine changes.",
+  padHead: "Machines PAD can work with",
+  mineHead: "Your machines",
+  mineText: "Each machine you added, with the card image it runs.",
   wayNet: "Found on your network",
   wayNetText: "A Stern machine with remote access (Network tab) shows up here once Find my machines finds it. Add it with the card image it runs, and Update's Send to machine goes straight to it.",
-  wayNetNone: "None found yet: set up remote access on the Network tab, then Find my machines.",
+  wayNetNone: "None found yet. A machine shows here once its card has remote access (set it up on the Network tab).",
   netHead: "Found on your network",
   netText: "Remote access found these machines. Add one with the card image it runs to update it from here.",
   netAdd: (n) => ({ head: "Add " + (n.title || "this machine"), lines: ["Pick the card image the machine at " + n.address + " runs: My machines knows a machine by its card.", "It stays linked to " + n.address + ", so Update's Send to machine goes to it."] }),
@@ -988,7 +993,7 @@ const MACH = {
     "Update sends to this machine. The light is checked every 30 seconds while this page is open."] }),
   online: (n, on) => on === true ? n.address + " answers right now: the machine is on." : on === false ? "Nothing answers at " + n.address + " right now." : "Checking " + n.address + "…",
   // PAD-1627: Find my machines on the page, a name for a machine found, and an address nothing ever answered at
-  find: { head: "Find my machines", lines: ["Looks over your home network for the machines that let this computer in (remote access, Network tab), and lights the ones that are on.", "A machine your router has given a new address is found there, and its row follows it.", "It only looks: nothing on a machine changes. About half a minute; a couple of minutes when one of your machines is off."] },
+  find: { head: "Search my network", lines: ["Looks over your home network for pinball machines: the ones with remote access, which PAD can work with, and stock ones it can only name.", "It also reads your router's make and model.", "Nothing on a machine changes. Takes about half a minute."] },
   netName: (n) => ({ head: n.name ? "Named by you" : "Name this machine", lines: ["The machine says only which build it runs (" + (n.title || "unknown") + "): Stern's LE and Premium run the same one. Click to give it your own name."] }),
   says: { head: "Says where it is", lines: ["This machine tells PAD where it is each time it starts, so PAD finds it in a second whatever address your router gives it."] },
   announce: (n) => ({ head: "Find it by itself", lines: ["Your router gives the machine a new address whenever it likes, and PAD then has to look over your whole network for it.", "This has the machine say where it is each time it starts. One small file on its card is replaced; the game is not stopped and the machine is not restarted.", "Cards you build or set up from now on do this already."] }),
@@ -1316,10 +1321,21 @@ function MyMachines({ shell }) {
   const sv = sx.msurvey || {};
   const cards = sv.views || {};
   const [slideW, setSlideW] = useState(slideWidth());
-  const row = rows.find((r) => r.address && r.address === m.remote);
-  const found1 = net.find((n) => n.address === m.remote);
-  const target = m.remote ? (row ? { address: row.address, name: row.name || row.title || "the machine", mfr: row.mfr, stern: row.mfr === "stern" }
-    : found1 ? { address: found1.address, name: found1.name || found1.title || "the machine", mfr: "stern", stern: true } : null) : null;
+  // Simon (2026-12-13): the slide-out is always there, closed to start; it shows the machine last picked, else
+  // the first one that can be shown (an online one first)
+  const asTarget = (address) => {
+    const r = rows.find((x) => x.address && x.address === address), n = net.find((x) => x.address === address);
+    return r ? { address: r.address, name: r.name || r.title || "the machine", mfr: r.mfr, stern: r.mfr === "stern" }
+      : n && n.known !== false ? { address: n.address, name: n.name || n.title || "the machine", mfr: "stern", stern: true } : null;
+  };
+  const choices = [...rows.filter((r) => r.address).map((r) => r.address), ...net.filter((n) => n.known !== false).map((n) => n.address)]
+    .filter((a, i, all) => all.indexOf(a) === i);
+  const lastPick = useRef("");
+  if (m.remote) lastPick.current = m.remote;
+  const target = m.remote ? asTarget(m.remote) : null;
+  const shownAddr = target ? target.address : choices.includes(lastPick.current) ? lastPick.current
+    : choices.find((a) => online[a] === true) || choices[0] || "";
+  const shown = target || (shownAddr ? asTarget(shownAddr) : null);
   const details = target ? html`<${MachineRemote} address=${target.address} name=${target.name} mfr=${target.mfr} on=${online[target.address]}
     buttons=${target.mfr === "stern" ? m.buttons : []} />` : null;
   const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} key=${n.address}><div class="mach-row mach-net">
@@ -1337,7 +1353,7 @@ function MyMachines({ shell }) {
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
       : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} stern=${true} />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
-    <${Button} size="sm" icon="plus" disabled=${running} title=${MACH.netAdd(n)} onClick=${() => call("shellx.machines_add_network", n.address)}>Add with its card image…<//>
+    ${rows.some((r) => r.address === n.address) ? null : html`<${Button} size="sm" icon="plus" disabled=${running} title=${MACH.netAdd(n)} onClick=${() => call("shellx.machines_add_network", n.address)}>Add with its card image…<//>`}
     ${n.known === false ? null : html`<${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${(e) => openShellMenu(e.currentTarget, [
       { label: "Name this machine…", icon: "edit", onClick: () => call("shellx.machines_name_network", n.address) },
       { sep: true },
@@ -1348,24 +1364,44 @@ function MyMachines({ shell }) {
     ])} />`}
   </div>
   </div>`);
-  const find = html`<${Button} cls="sx-mach-find" icon="search" disabled=${m.finding === true} title=${MACH.find} onClick=${() => call("shellx.machines_find")}>${m.finding ? "Looking…" : "Find my machines"}<//>`;
+  // Simon (2026-12-13): "Move all the network stuff to the top. This is the primary best method of adding a machine."
+  // One search button inside the network section looks for both kinds of machine and the router.
+  const busy = m.finding === true || !!(sx.netlook && sx.netlook.looking);
+  const find = html`<${Button} kind="primary" cls="sx-mach-find" icon="search" disabled=${busy} title=${MACH.find} onClick=${() => call("shellx.machines_find")}>${busy ? "Searching…" : "Search my network"}<//>`;
   const findLine = m.finding ? html`<div class="mach-find row" style="gap:10px;align-items:center"><div class="grow"><${Progress} pct=${m.find_pct || 0} /></div><span class="muted small">${m.find_note}</span></div>`
     : m.find_note ? html`<div class=${cx("mach-find small", m.find_kind === "err" ? "err-ink" : m.find_kind === "ok" ? "ok-ink" : "muted")}>${m.find_note}</div>` : null;
-  const add = html`<${Button} drop icon="plus" kind=${rows.length ? "" : "primary"} disabled=${running} title=${MACH.add}
-      onClick=${() => call("shellx.machines_add")}>${rows.length ? "Add machine…" : "Add a card image…"}<//>`;
+  const add = html`<${Button} icon="plus" disabled=${running} title=${MACH.add} onClick=${() => call("shellx.machines_add")}>Add from a file…<//>`;
   const at = `top:${box.top}px;left:${box.left}px`;
   return html`<div class="mach-drop-scrim" style=${at} onClick=${() => call("shellx.machines_close")} aria-hidden="true"></div>
-  <div class=${cx("mach-drop", target && "pushed")} style=${at}>
-  <div class=${cx("picker sx-sheet-wrap sx-mach-page", target && "md-pushed")} style=${`--md-w:${slideW}px`}><div class="inner sx-sheet" role="region" aria-label="My machines">
-    <div class="row wrap" style="align-items:flex-end;gap:12px 24px">
-      <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">My machines</h1>
-        <p class="dim" style="margin:6px 0 0">${rows.length ? MACH.sum(rows, net, online, m.newer_count) : MACH.lede}</p></div>
-      ${find}
-      ${rows.length ? add : null}
+  <div class="mach-drop" style=${at}><div class="mach-frame" role="region" aria-label="My machines">
+  <div class=${cx("mach-scroll sx-mach-page", target && "md-pushed")} style=${`--md-w:${slideW}px`}>
+    <div class="row" style="align-items:flex-start;gap:12px 24px">
+      <div class="grow"><h1 class="h1" style="font-size:26px;margin:0">My machines</h1>
+        <p class="dim" style="margin:4px 0 0">${rows.length ? MACH.sum(rows, net, online, m.newer_count) : MACH.lede}</p></div>
       <${SheetClose} cls="sx-mach-close" onClick=${() => call("shellx.machines_close")} />
     </div>
-    ${findLine}
-    ${rows.length ? html`<section class="mach"><div class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} />`)}</div>
+    <section class="mach mach-netsec">
+      <div class="mach-sec-hd">
+        <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="globe" /></span>
+        <div class="grow"><h2 class="h2" style="margin:0">${MACH.netSecHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.netSecText}</p></div>
+        ${find}
+      </div>
+      ${findLine}
+      <div class="mach-sub"><div class="mach-sub-h">${MACH.padHead}</div>
+        ${net.length ? html`<div class="mach-list">${found}</div>`
+          : html`<div class="row mach-none"><span class="muted small grow">${MACH.wayNetNone}</span>
+              <${Button} size="sm" icon="globe" onClick=${() => call("shellx.machines_go_network")}>Network tab<//></div>`}</div>
+      <${StockMachines} nl=${sx.netlook} />
+      <${NetPanel} nl=${sx.netlook} />
+    </section>
+    <div class="mach-byhand">
+      <span class="mach-byhand-ic" aria-hidden="true"><${Icon} name="sd" /></span>
+      <div class="grow"><b>${MACH.wayCard}</b> <span class="dim small">${MACH.wayCardText}</span></div>
+      ${add}
+    </div>
+    ${rows.length ? html`<section class="mach">
+      <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
+      <div class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} />`)}</div>
       <div class="row wrap mach-opts">
         <${Check} checked=${m.watch === true} title=${MACH.watch} label="Check for new game code once a day"
           onChange=${(v) => call("shellx.machines_set_watch", v)} />
@@ -1377,28 +1413,12 @@ function MyMachines({ shell }) {
             onChange=${(v) => call("shellx.machines_set_backup", null, parseInt(v, 10))} />
         </div>
         ${m.watch_text ? html`<span class="muted small grow mach-opts-note">${m.watch_text}</span>` : null}
-      </div></section>`
-      : html`<section class="mach-empty">
-        <div class="mach-empty-hd">
-          <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="sd" /></span>
-          <div><h2 class="h2" style="margin:0">${MACH.emptyHead}</h2><p class="dim" style="margin:4px 0 0">${MACH.emptyText}</p></div>
-        </div>
-          <ol class="mach-ways">
-            <li><div class="grow"><b>${MACH.wayCard}</b><div class="dim small">${MACH.wayCardText}</div></div>${add}</li>
-            <li class=${cx(net.length && "has-list")}><div class="row" style="align-items:center;gap:16px">
-                <div class="grow"><b>${MACH.wayNet}</b><div class="dim small">${net.length ? MACH.wayNetText : MACH.wayNetNone}</div></div>
-                ${net.length ? null : html`<${Button} icon="globe" onClick=${() => call("shellx.machines_go_network")}>Network tab<//>`}</div>
-              ${net.length ? html`<div class="mach-list">${found}</div>` : null}</li>
-          </ol>
-      </section>`}
-    ${rows.length && net.length ? html`<section class="mach">
-      <div><h2 class="h2" style="margin:0">${MACH.netHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.netText}</p></div>
-      <div class="mach-list">${found}</div></section>` : null}
-    <${StockMachines} nl=${sx.netlook} />
-    <${NetPanel} nl=${sx.netlook} />
-  </div></div></div>
-  <${MachSlide} target=${target} view=${m.remote_view || "details"} sv=${sv} on=${target ? online[target.address] : null}
-    details=${details} width=${slideW} setWidth=${setSlideW} />`;
+      </div></section>` : null}
+  </div>
+  <${MachSlide} target=${target} shown=${shown} choices=${choices.map((a) => ({ value: a, label: (asTarget(a) || {}).name || a }))}
+    view=${m.remote_view || "details"} sv=${sv} on=${shown ? online[shown.address] : null}
+    details=${details} width=${slideW} setWidth=${setSlideW} />
+  </div></div>`;
 }
 
 // --------------------------------------------------------------- picker

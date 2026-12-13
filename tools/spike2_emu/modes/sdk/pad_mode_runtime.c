@@ -12836,6 +12836,7 @@ static void dto_tick(void);               /* PAD-733 */
 static void dto_ball_end(void);           /* PAD-733 */
 static void fl_tick(void);                /* PAD-1406 */
 static void fl_done(const char *why, int back);   /* PAD-1406 */
+static void fz_done(const char *why, int back);   /* PAD-2078 */
 static void bd_give_back(const char *why);        /* PAD-1406 */
 static void more_tick(void);              /* PAD-707 */
 static void place_tick(void);             /* PAD-710 */
@@ -13110,6 +13111,7 @@ static void on_ball_end(pm_reg *r)
     toy_put_back("the ball ended");           /* PAD-2074 */
     dto_ball_end();                           /* PAD-733 */
     fl_done("the ball ended", 0);             /* PAD-1406: the game's next ball brings them back */
+    fz_done("the ball ended", 0);             /* PAD-2078 */
     ball_end_hold_run();                      /* PAD-622: a mode's total first, as the game's own mini-wizards */
     beh.holding = 0;
     prc_ball_end();                           /* PAD-2004 round 2: the next player's turn, or the practice menu */
@@ -13559,6 +13561,7 @@ int pm_own_game(int on)
             og.blocked = 0;
             say("own game: %s gives the game its rules back", og.who);
             fl_done("the mode gave the game its rules back", 1);   /* PAD-1406 */
+            fz_done("the mode gave the game its rules back", 1);   /* PAD-2078 */
             bd_give_back("the mode gave the game its rules back");
             og.owner = 0;
             og_drain_sync();
@@ -13589,6 +13592,7 @@ static void og_mode_ended(const struct pm_mode *m)
     if (og.owner && og.owner == m) {
         say("own game: %s ended - the game has its rules back", og.who);
         fl_done("the mode ended", 1);                /* PAD-1406 */
+        fz_done("the mode ended", 1);                /* PAD-2078 */
         bd_give_back("the mode ended");
         if (og.blocked) pm_block_game_modes(0);   /* (a mode file's end lifted its own block already) */
         og.owner = 0;
@@ -19929,6 +19933,17 @@ static struct {
     char by[40];
 } fl;
 
+/* PAD-2078: flippers frozen one at a time (pm_flipper_freeze): the framework asks its listeners about ONE flipper at
+ * a time (flippers_on + 0x78, r0 = the flipper's index, stored as the query's first word; flipper_query_call is that
+ * function + 0x44 on every newest build) and switches that flipper as answered. A frozen index is answered "off"; an
+ * index given back is answered as the game's own listeners answer, or "on" when none does. */
+static struct {
+    volatile unsigned mask;             /* the indexes kept off */
+    volatile unsigned thaw;             /* the indexes being given back (inside fz_ask only) */
+    unsigned long since;
+    char by[40];
+} fz;
+
 static pm_addr fl_query_target;         /* the policy's query, called through by fl_query */
 static int fl_query_armed;               /* 0 not yet, 1 the call wrapped, -1 not on this port */
 
@@ -19937,6 +19952,19 @@ static unsigned long fl_query(unsigned long id, unsigned long args, unsigned lon
     if (id == 0x40u && (fl.off || fl.held || sg_fl) && args) {   /* PAD-1656: a screen game's too */
         ((volatile unsigned *)args)[1] = 1u;         /* off: the policy switches this flipper off */
         return 1u;
+    }
+    if (id == 0x40u && args && (fz.mask | fz.thaw)) {               /* PAD-2078: one flipper by itself */
+        unsigned i = ((volatile unsigned *)args)[0];  /* the framework's flipper index (flippers_on + 0x78's r0) */
+        if (i < 32u && (fz.mask >> i) & 1u) {
+            ((volatile unsigned *)args)[1] = 1u;
+            return 1u;
+        }
+        if (i < 32u && (fz.thaw >> i) & 1u) {          /* given back: the game's answer, else on */
+            unsigned long r = ((unsigned long (*)(unsigned long, unsigned long, unsigned long, unsigned long))
+                               (unsigned long)fl_query_target)(id, args, a2, a3);
+            if (!r) { ((volatile unsigned *)args)[1] = 2u; r = 1u; }
+            return r;
+        }
     }
     return ((unsigned long (*)(unsigned long, unsigned long, unsigned long, unsigned long))(unsigned long)fl_query_target)
         (id, args, a2, a3);
@@ -20008,6 +20036,79 @@ int pm_flippers(int on)
 }
 
 int pm_flippers_off(void) { return fl.off; }
+
+/* PAD-2078: the per-flipper helper (flippers_on + 0x78), when this build's query call sits where it does on every
+ * newest build (helper + 0x44); else 0 */
+static pm_addr fz_helper(void)
+{
+    pm_addr on = fn("flippers_on"), q = fn("flipper_query_call");
+    if (!on || !q || on + 0x78u + 0x44u != q) return 0;
+    return on + 0x78u;
+}
+
+/* ask the game again about each flipper in `which` (the policy pass the framework runs for one flipper) */
+static void fz_ask(unsigned which)
+{
+    pm_addr h = fz_helper();
+    unsigned i;
+    if (!h) return;
+    for (i = 0; i < 8u; i++)
+        if ((which >> i) & 1u)
+            ((void (*)(unsigned long))(unsigned long)h)(i);
+}
+
+static unsigned fz_tick_n;
+
+static void fz_done(const char *why, int back)
+{
+    unsigned m = fz.mask;
+    if (!m) return;
+    fz.mask = 0;
+    if (back && pm_in_game() && !og.tilted && !ball_tilted() && !dto.state && !fl.off && !sg_fl) {
+        fz.thaw = m;
+        fz_ask(m);
+        fz.thaw = 0;
+    } else
+        back = 0;
+    say("flippers: %s froze flipper(s) 0x%x %lu ms ago - %s%s", fz.by, m, pm_ms() - fz.since, why,
+        back ? ": back on" : ": the game brings them back");
+}
+
+int pm_flipper_freeze(unsigned mask)
+{
+    const char *who = current && current->name ? current->name : "a mode";
+    unsigned was = fz.mask, gone;
+    int r;
+    mask &= 0xffu;
+    if (mask == was) return 1;
+    r = fl_refuses(fl_sites(), og.owner && og.owner == current, pm_in_game(), og.tilted || ball_tilted(),
+                   dto.state != 0, 0, fl.off);
+    if (!r && !fz_helper()) r = 1;
+    if (!r) {
+        fl_query_arm();
+        if (fl_query_armed != 1) r = 1;
+    }
+    if (r && mask) {
+        say("flippers: %s asked flipper(s) 0x%x frozen - refused (%s)", who, mask, r == 1 ? "this build's flipper "
+            "policy is not where every newest build has it" : "only the mode that has the whole game, in a game, "
+            "not tilted, not in a drain to one");
+        return 0;
+    }
+    if (r) { fz.mask = 0; return 1; }
+    gone = was & ~mask;
+    if (!was) { fz.since = pm_ms(); pm_snprintf(fz.by, sizeof fz.by, "%s", who); }
+    fz.mask = mask;                                /* before the pass: it is answered by the new state */
+    if (!fl.off && !sg_fl) {
+        fz_ask(mask & ~was);
+        fz.thaw = gone;
+        fz_ask(gone);
+        fz.thaw = 0;
+    }
+    say("flippers: %s - flipper(s) 0x%x frozen (was 0x%x)", who, mask, was);
+    return 1;
+}
+
+unsigned pm_flippers_frozen(void) { return fz.mask; }
 
 /* PAD-1521: the flippers off while a mode's total holds the game's end of ball (ball_end_hold_run), as the game's
  * own end of ball has them; 1 = off (the port names the pair). fl_hold(0) only stops the policy's "off" answer:
@@ -20683,6 +20784,12 @@ static void fl_done(const char *why, int back)
 
 static void fl_tick(void)
 {
+    if (fz.mask) {                                     /* PAD-2078 */
+        if (!pm_in_game()) fz_done("the game ended", 0);
+        else if (og.tilted || ball_tilted()) fz_done("the ball was tilted", 0);
+        else if (!fl.off && !sg_fl && ++fz_tick_n % 10u == 0)   /* all-on (pm_flippers(1), a screen game's end) */
+            fz_ask(fz.mask);                                     /* skips the query: frozen ones off again */
+    }
     if (!fl.off) return;
     if (!pm_in_game()) { fl_done("the game ended", 0); return; }
     if (og.tilted || ball_tilted()) { fl_done("the ball was tilted", 0); return; }

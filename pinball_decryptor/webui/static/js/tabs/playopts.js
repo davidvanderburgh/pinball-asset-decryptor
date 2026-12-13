@@ -12,6 +12,7 @@
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, call, cx, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
+import { BattlePage } from "./battle_page.js";
 
 // the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
 if (!document.querySelector('link[href="/static/css/tabs/modes.css"]')) {
@@ -45,6 +46,7 @@ const SUB_DOES = {
   handicap: "How hard the game is for every player, and each player's own handicap on top of it.",
   coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
   online: "Co-op with players on other machines, toward one shared goal.",
+  battle: "Two players, one flipper each, fight as kaiju over three rounds.",
 };
 
 function Overview({ p, s, setLevels }) {
@@ -320,6 +322,7 @@ const SUB_HEAD = {
   handicap: ["Handicap", "How hard the game is for everyone, and a handicap for each player so players of different skill can play one game fairly."],
   coop: ["Co-op & Teams", "Which co-op and team games the card offers, in which styles, and what the operator can change in the service menu."],
   online: ["Online co-op", "Co-op with players on other machines."],
+  battle: ["Split Flipper Battle", "Two players fight with one flipper each. Change the fighters, places, rounds, shots and music."],
 };
 
 export default function PlayOptionsTab() {
@@ -338,6 +341,7 @@ export default function PlayOptionsTab() {
       : sub === "handicap" ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>`
       : sub === "coop" ? html`<${CoopPage} s=${s} />`
       : sub === "online" ? html`<${OnlinePage} p=${p} />`
+      : sub === "battle" ? html`<${BattlePage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
     ${levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;

@@ -1,0 +1,301 @@
+"""PAD-2078 rig proof: the Split Flipper Battle (KAIJU BATTLE) on Godzilla, start to GAME OVER.
+
+python scripts/proof_pad2078_rig.py <out> --slot N [--title godzilla_le|godzilla_pro|godzilla_pro_115]
+
+A project of the card with the battle ticked goes through Try it on rig slot N (taken for PAD-2078 first). In attract
+the start menu's MODE CHALLENGE is walked to KAIJU BATTLE and Start picks it. Player 1 picks the second Godzilla
+(KINGOJI, freeze), player 2 the third rival (RODAN, freeze), then a place. In round 1 the right ramp (81, player 1's
+side) is made five times to fill player 1's bar and Action fires the freeze on player 2's flipper; then the left ramp
+(73, player 2's side) five times and Action freezes player 1's. The board's coil rules are read before, during and
+after each freeze (pad2078_rules.py). Between rounds the ball is drained; the combo phase is played from the logged
+sequences (player 1 right, player 2 one wrong button); the ending runs to GAME OVER.
+Saved in <out>: result.json, mode.log, frames.
+"""
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import proof_pad1668_rig as P  # noqa: E402
+
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2078").replace(
+    '    modelog) cat',
+    '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
+    '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
+    '    modelog) bash riglock.sh use %(slot)s PAD-2078 battle proof >/dev/null 2>&1; cat')
+REPO, say = P.REPO, P.say
+TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else "godzilla_le"
+CARDS = {"godzilla_le": ("godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw", "1.16", "Godzilla LE 1.16"),
+         "godzilla_pro": ("godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw", "1.16", "Godzilla Pro 1.16"),
+         "godzilla_pro_115": ("godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw", "1.15", "Godzilla Pro 1.15")}
+CARD, VER, LABEL = CARDS[TITLE]
+CARD = os.path.join(r"D:\Pinball\images\Stern\spike2", CARD)
+LEFT, RIGHT, ACTION, START = 60, 59, 34, 36
+LEFT_RAMP, RIGHT_RAMP = 73, 81
+
+
+def main():
+    out = os.path.abspath(sys.argv[1])
+    slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
+    if slot not in ("1", "2", "3", "4", "5"):
+        print("refused: --slot must be a rig slot of 1 to 5 taken for PAD-2078, not %r" % slot)
+        return 2
+    os.makedirs(out, exist_ok=True)
+    sys.path.insert(0, REPO)
+    P.RIG_HELPER = P.RIG_HELPER.replace("%(scripts)s", P.win_to_wsl(HERE))
+    result = {"card": LABEL}
+    rig = P.Rig(slot, out)
+    scratch = P.rig_scratch.make("pad2078rig-")
+    project = os.path.join(scratch, "%s Extract" % LABEL)
+    os.makedirs(os.path.join(project, "modes"))
+    P.PROJ.make(project, "Right scoop", media=False)    # Try it wants a mode to try
+    with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
+        json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
+    from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB
+    SB.set_on(project, True)
+    say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
+    with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
+        codes = json.load(f).get("preview_codes", [])
+    launcher = os.path.join(scratch, "launch2078.py")
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(P.LAUNCHER % REPO)
+    settings = os.path.join(scratch, "settings.json")
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "preview_codes": codes,
+                   "emulate_card": CARD, "manufacturers": {"stern": {"extract_output": project,
+                                                                     "write_assets": project}}}, f)
+    cfgdir = os.path.join(scratch, "cfg", "pinball_decryptor")
+    os.makedirs(cfgdir, exist_ok=True)
+    with open(os.path.join(cfgdir, "audio_ctl.json"), "w", encoding="utf-8") as f:
+        json.dump({"gain": 0.0, "muted": True}, f)
+    import site
+    tmp = os.path.join(scratch, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
+           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2078",
+           "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
+    proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
+    say("server", url.split("?")[0], "scratch", scratch)
+    rc, keep = 1, []
+    api = state = None
+    n_shot = [0]
+
+    def shot(name):
+        n_shot[0] += 1
+        rig.shot("%02d_%s.png" % (n_shot[0], name))
+
+    pos = [0]
+
+    def find(pat, secs):
+        """the first line after the last one matched that matches, reading every new line into keep"""
+        t0 = time.time()
+        while True:
+            keep.extend(rig.new_lines())
+            for i in range(pos[0], len(keep)):
+                m = re.search(pat, keep[i])
+                if m:
+                    pos[0] = i + 1
+                    return keep[i], m
+            if time.time() - t0 >= secs:
+                return None, None
+            time.sleep(0.5)
+
+    def wait(pat, secs):
+        ln, m = find(pat, secs)
+        say("  %-28s %s" % (pat[:28], (ln or "(not seen)").strip()[-150:]))
+        return ln, m
+
+    def rules(tag):
+        r = rig("rules").strip()
+        result.setdefault("rules", {})[tag] = r
+        say("  rules %s: %s" % (tag, r[-200:]))
+
+    try:
+        api, state = P.webui_shot.api, P.webui_shot.state
+        api(url, "ui.pick_manufacturer", "stern")
+        api(url, "ui.select_tab", "modes")
+        time.sleep(3)
+        say("rig before:", rig("ps").strip() or "(nothing running)")
+        api(url, "modes.tryit")
+        t0, last, ts = time.time(), None, {}
+        while time.time() - t0 < 3600:
+            ts = (state(url).get("modes", {}) or {}).get("tryit") or {}
+            now = (ts.get("state"), (ts.get("reason") or "")[:300])
+            if now != last:
+                say("%5ds tryit %s" % (time.time() - t0, now))
+                last = now
+            if ts.get("state") in ("live", "ended", "failed"):
+                break
+            time.sleep(10)
+        result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
+        if (ts.get("state") or "") != "live":
+            return 2
+        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 300)
+        result["listed"] = ln
+        if not ln or "Challenge list" not in ln:
+            return 1
+        time.sleep(60)                                       # into attract
+        shot("attract")
+        for _ in range(3):
+            rig("coin")
+        time.sleep(3)
+        rig("both", 3500)                                    # both flipper buttons held: the start menu
+        time.sleep(2)
+        shown = None
+        for k in range(60):
+            rig("press", LEFT, 150)
+            time.sleep(1.2)
+            new = rig.new_lines()
+            keep.extend(new)
+            pos[0] = len(keep)
+            for ln2 in new:
+                m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
+                if m:
+                    shown = m.group(1)
+            if shown and shown.upper() == "KAIJU BATTLE":
+                break
+        shot("menu")
+        result["menu"] = shown
+        if (shown or "").upper() != "KAIJU BATTLE":
+            return 1
+        rig("press", START, 200)
+        result["picked"] = wait(r"battle: picked", 60)[0]
+        result["begins"] = wait(r"battle: .+ begins", 120)[0]
+        time.sleep(4)
+        shot("select_p1")
+        rig("press", RIGHT, 150)                             # player 1: the second Godzilla (KINGOJI, freeze)
+        time.sleep(1)
+        shot("select_p1_moved")
+        rig("press", ACTION, 150)
+        result["p1"] = wait(r"battle: player 1 picks", 20)[0]
+        time.sleep(1.5)
+        for _ in range(2):                                   # player 2: the third rival (RODAN, freeze)
+            rig("press", RIGHT, 150)
+            time.sleep(0.8)
+        shot("select_p2")
+        rig("press", ACTION, 150)
+        result["p2"] = wait(r"battle: player 2 picks", 20)[0]
+        time.sleep(1.5)
+        shot("place")
+        rig("press", RIGHT, 150)
+        time.sleep(0.8)
+        rig("press", ACTION, 150)
+        result["place"] = wait(r"battle: the fight is at", 20)[0]
+        time.sleep(2.5)
+        shot("intro")
+        time.sleep(3)
+        shot("intro_vs")
+        result["round1"] = wait(r"battle: round 1 - ", 30)[0]
+        time.sleep(3)
+        say("plunge", rig("plunge").strip()[-100:])
+        time.sleep(4)
+        shot("round1_hud")
+        rules("before")
+        for _ in range(5):                                   # player 1's side: the right ramp
+            rig("press", RIGHT_RAMP, 150)
+            time.sleep(2.5)
+        result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
+        shot("p1_ready")
+        rig("press", ACTION, 150)
+        result["p1_fires"] = wait(r"battle: player 1 fires", 10)[0]
+        result["freeze1"] = wait(r"flippers: .*frozen|flipper freeze was refused", 10)[0]
+        time.sleep(1)
+        rules("p2_frozen")
+        shot("p2_frozen")
+        result["thaw1"] = wait(r"flipper\(s\) 0x0 frozen|froze flipper", 12)[0]
+        rules("p2_back")
+        for _ in range(5):                                   # player 2's side: the left ramp
+            rig("press", LEFT_RAMP, 150)
+            time.sleep(2.5)
+        result["p2_full"] = wait(r"battle: player 2's power is full", 10)[0]
+        rig("press", ACTION, 150)
+        result["p2_fires"] = wait(r"battle: player 2 fires", 10)[0]
+        result["freeze2"] = wait(r"flippers: .*frozen \(was 0x0\)|flipper freeze was refused", 10)[0]
+        time.sleep(1)
+        rules("p1_frozen")
+        shot("p1_frozen")
+        result["thaw2"] = wait(r"flipper\(s\) 0x0 frozen|froze flipper", 12)[0]
+        rules("p1_back")
+        result["round1_over"] = wait(r"battle: round 1 over", 90)[0]
+        shot("round1_over")
+        for rnd in (2, 3):
+            for _ in range(3):
+                rig("drain")
+                time.sleep(4)
+                ln, _m = find(r"battle: round %d - |battle: player 1's turn at combo|battle: the end" % rnd, 6)
+                if ln:
+                    pos[0] -= 1                              # the wait below reads it again
+                if ln:
+                    break
+            if rnd == 3:                                     # the combo phase comes first
+                for k in range(12):
+                    ln, m = wait(r"battle: player (\d)'s turn at combo (\d+): (\w+)|battle: round 3 - ", 60)
+                    if not m or not m.group(0).startswith("battle: player"):
+                        break
+                    who, seq = int(m.group(1)), m.group(3)
+                    if k == 0:
+                        time.sleep(1)
+                        shot("combo")
+                    for i, c in enumerate(seq):
+                        if who == 2 and i == 1:
+                            c = "R" if c != "R" else "L"         # player 2 gets one wrong, and stops there
+                        rig("press", {"L": LEFT, "R": RIGHT, "A": ACTION}[c], 120)
+                        time.sleep(0.35)
+                        if who == 2 and i == 1:
+                            break
+                result["combo"] = [x for x in keep if "combo" in x][-12:]
+            result["round%d" % rnd] = wait(r"battle: round %d - " % rnd, 90)[0]
+            time.sleep(3)
+            say("plunge", rig("plunge").strip()[-100:])
+            time.sleep(4)
+            shot("round%d_hud" % rnd)
+            for sw in (RIGHT_RAMP, LEFT_RAMP, RIGHT_RAMP, 48):
+                rig("press", sw, 150)
+                time.sleep(2)
+            if rnd == 2:
+                result["round2_add"] = wait(r"battle: round 2 - \d+ balls added|added balls were refused", 40)[0]
+                shot("round2_multiball")
+            result["round%d_over" % rnd] = wait(r"battle: round %d over" % rnd, 90)[0]
+        for _ in range(3):
+            rig("drain")
+            time.sleep(4)
+            ln, _m = find(r"battle: the end", 6)
+            if ln:
+                pos[0] -= 1
+                break
+        result["the_end"] = wait(r"battle: the end", 60)[0]
+        for name, gap in (("ending_hit", 1.2), ("ending_fall", 1.5), ("ending_win", 2.5), ("ending_rubble", 2.5)):
+            time.sleep(gap)
+            shot(name)
+        result["over"] = wait(r"battle: over", 30)[0]
+        time.sleep(8)
+        shot("after")
+        log = rig("modelog")
+        result["game_over"] = [x for x in log.splitlines() if re.search(r"game over|GAME OVER|game ended", x)][-3:]
+        rc = 0 if result.get("over") and result.get("freeze1") and result.get("freeze2") else 1
+        return rc
+    finally:
+        log = rig("modelog")
+        with open(os.path.join(out, "mode.log"), "w", encoding="utf-8") as f:
+            f.write(log)
+        result["battle_lines"] = [x for x in log.splitlines() if "battle:" in x or "flippers:" in x][-80:]
+        with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=1, default=str)
+        try:
+            api(url, "ui.select_tab", "emulate")
+            st = state(url).get("emulate", {})
+            if st.get("up") or st.get("running"):
+                api(url, "emulate.toggle")
+                time.sleep(20)
+        except Exception as e:                        # noqa: BLE001
+            print("stop:", e, flush=True)
+        proc.terminate()
+        say("rig after:", rig("ps").strip() or "(nothing running)")
+        say("DONE rc=%s" % rc)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

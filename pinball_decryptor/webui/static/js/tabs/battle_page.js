@@ -1,0 +1,196 @@
+// PAD-2078 (DoomWalrus666): the Split Flipper Battle page under Play options. Two players at one machine, player 1 on
+// the left flipper and player 2 on the right, each picks a fighter and they fight three timed rounds. Everything here
+// is the owner's to change: fighters (names, colours, abilities, bios, portraits), places, rounds, the combo phase,
+// which shots are whose, and the music. The state is playopts.battle (plugins/stern/split_battle.py page_state).
+import { html, useState, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
+
+const set = (path, v) => call("playopts.battle_set", path, v);
+const num = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
+
+function NumField({ value, path, width = 64, title, min, max }) {
+  return html`<${Field} sm type="number" width=${width} value=${String(value)} min=${min} max=${max} title=${title}
+    onCommit=${(v) => { if (num(v) !== value) set(path, num(v)); }} />`;
+}
+
+function FileBtn({ path, kind, file, label }) {
+  const name = file ? file.split("/").pop() : "";
+  return html`<span class="row bt-file">
+    <${Button} size="xs" kind="ghost" icon=${kind === "picture" ? "image" : "wave"}
+      title=${file ? "Choose another file." : kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays."}
+      onClick=${() => call("playopts.battle_file", path, kind)}>${name || label}<//>
+    ${file ? html`<${Button} size="xs" kind="ghost" icon="x" title="Take this file off." onClick=${() => call("playopts.battle_file", path, kind, true)} />` : null}
+  </span>`;
+}
+
+function RoundsCard({ b }) {
+  const c = b.cfg;
+  return html`<${Card} cls="po-opt" title="Rounds">
+    <p class="po-does">A lit shot hurts the rival and fills your power bar. When a round's time is up the flippers stop
+      and the balls drain. Ball save is on all round.</p>
+    <table class="bt-rounds"><thead><tr><th></th><th>Seconds</th><th>Lit shots</th><th>How many</th><th>Move every</th>
+      <th>One worth 2x</th><th>Balls</th><th>Add balls</th><th>At second</th></tr></thead>
+    <tbody>${c.rounds.map((r, i) => html`<tr key=${i}>
+      <td><b>Round ${i + 1}</b></td>
+      <td><${NumField} value=${r.seconds} path=${`rounds.${i}.seconds`} min=10 max=300 title="How long the round lasts." /></td>
+      <td><${Select} sm width=${150} value=${r.lit} options=${b.lit_kinds} onChange=${(v) => set(`rounds.${i}.lit`, v)}
+        title="All lit: every one of a player's shots is lit. A few, moving on: a few lit at a time, moving to others every few seconds. A few at random: a few lit at random, each hit lights others." /></td>
+      <td>${r.lit === "all" ? "-" : html`<${NumField} value=${r.count} path=${`rounds.${i}.count`} min=1 max=6 title="How many of each player's shots are lit at once." />`}</td>
+      <td>${r.lit === "rotate" ? html`<${NumField} value=${r.every} path=${`rounds.${i}.every`} min=3 max=60 title="Seconds before the lit shots move on." />` : "-"}</td>
+      <td>${r.lit === "random" ? html`<${Check} checked=${r.double} label="" title="One lit shot blinks fast and counts twice." onChange=${(v) => set(`rounds.${i}.double`, v)} />` : "-"}</td>
+      <td><${NumField} value=${r.balls} path=${`rounds.${i}.balls`} min=1 max=4 title="Balls in play from the start of the round." /></td>
+      <td><${NumField} value=${r.add_balls} path=${`rounds.${i}.add_balls`} min=0 max=3 title="Balls added during the round." /></td>
+      <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
+    </tr>`)}</tbody></table>
+  <//>`;
+}
+
+function FightCard({ b }) {
+  const c = b.cfg;
+  const k = c.combo;
+  return html`<${Card} cls="po-opt" title="The fight">
+    <div class="po-kvs bt-kvs">
+      <span class="k">Health</span><span><${NumField} value=${c.health} path="health" min=20 max=1000 title="Each fighter's health at the start. Health carries from round to round." /></span>
+      <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path="damage" min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
+      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path="power" min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar flashes and the ability is ready." /></span>
+    </div>
+    <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
+    <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination shown on the screen, like L R L A A R. A right combo hurts the rival."
+      onChange=${(v) => set("combo.on", v)} />
+    ${k.on ? html`<div class="po-kvs bt-kvs">
+      <span class="k">Combos</span><span><${NumField} value=${k.count} path="combo.count" min=1 max=8 title="How many combinations each player is given." /></span>
+      <span class="k">First length</span><span><${NumField} value=${k.first} path="combo.first" min=2 max=8 title="Buttons in the first combination." /></span>
+      <span class="k">Longer by</span><span><${NumField} value=${k.grow} path="combo.grow" min=0 max=3 title="Buttons added to each combination after the first." /></span>
+      <span class="k">Seconds each</span><span><${NumField} value=${k.seconds} path="combo.seconds" min=3 max=30 title="Time a player has to enter one combination." /></span>
+      <span class="k">Combo harm</span><span><${NumField} value=${c.combo_damage} path="combo_damage" min=0 max=50 title="Health the rival loses for each combination you get right." /></span>
+    </div>` : null}
+  <//>`;
+}
+
+function ShotsCard({ b }) {
+  const sides = b.cfg.sides;
+  const whose = (n) => (sides[0].shots.includes(n) ? 0 : sides[1].shots.includes(n) ? 1 : -1);
+  const opts = [{ value: "0", label: "Player 1" }, { value: "1", label: "Player 2" }, { value: "-1", label: "No one" }];
+  return html`<${Card} cls="po-opt" title="Whose shots">
+    <p class="po-does">Player 1 has the left flipper, so the shots on the right side are theirs. Player 2 has the shots
+      on the left. Their inserts light in the player's color.</p>
+    <div class="po-kvs bt-shots">${(b.shots || []).map((n) => html`
+      <span class="k" key=${n + "k"}>${n}</span>
+      <span key=${n + "v"}><${Select} sm width=${110} value=${String(whose(n))} options=${opts}
+        onChange=${(v) => call("playopts.battle_shot", n, parseInt(v, 10))} /></span>`)}</div>
+  <//>`;
+}
+
+function PlacesCard({ b }) {
+  const locs = b.cfg.locations;
+  return html`<${Card} cls="po-opt" title="Places" extra=${locs.length < b.max_places ? html`<${Button} size="xs" icon="plus"
+      onClick=${() => set(`locations.${locs.length}`, { name: "NEW PLACE" })}>Add<//>` : null}>
+    <p class="po-does">After both fighters are picked, the players choose where they fight. The two fighters face each
+      other in front of it.</p>
+    ${locs.map((l, i) => html`<div class="row bt-place" key=${i}>
+      <${Field} sm width=${170} value=${l.name} maxLength=${20} onCommit=${(v) => { if (v !== l.name) set(`locations.${i}.name`, v); }} />
+      <${FileBtn} path=${`locations.${i}.picture`} kind="picture" file=${l.picture} label="Picture…" />
+      ${locs.length > 1 ? html`<${Button} size="xs" kind="ghost" icon="x" title="Remove this place." onClick=${() => set(`locations.${i}`, null)} />` : null}
+    </div>`)}
+  <//>`;
+}
+
+function MusicCard({ b }) {
+  return html`<${Card} cls="po-opt" title="Music">
+    <p class="po-does">Your own music for each part of the battle. A part with none plays the game's own music.</p>
+    <div class="po-kvs">${(b.music_slots || []).map((m) => html`
+      <span class="k" key=${m.key + "k"}>${m.label}</span>
+      <span key=${m.key + "v"}><${FileBtn} path=${`music.${m.key}`} kind="music" file=${m.file} label="Music…" /></span>`)}</div>
+  <//>`;
+}
+
+export function FightersDialog({ b, onClose }) {
+  const [side, setSide] = useState(0);
+  const list = b.cfg.fighters[side] || [];
+  const ab = b.abilities || [];
+  const kindOpts = ab.map((a) => ({ value: a.key, label: a.label }));
+  const at = (i, rest) => `fighters.${side}.${i}.${rest}`;
+  return html`<${Modal} xwide title="Fighters" icon="star" onClose=${onClose}
+      footer=${html`<${Button} onClick=${onClose}>Close<//>`}>
+    <div class="row bt-sides" role="tablist">
+      ${[0, 1].map((k) => html`<${Button} key=${k} size="sm" kind=${side === k ? "primary" : ""} onClick=${() => setSide(k)}>
+        Player ${k + 1}: ${b.cfg.sides[k].title}<//>`)}
+      <span class="grow"></span>
+      ${list.length < b.max_fighters ? html`<${Button} size="sm" icon="plus"
+        onClick=${() => set(`fighters.${side}.${list.length}`, { name: "NEW FIGHTER", color: side ? "#ff4040" : "#40a0ff" })}>Add fighter<//>` : null}
+    </div>
+    <div class="row" style="gap:8px;margin:6px 0">
+      <span class="small muted">Title on the select screen</span>
+      <${Field} sm width=${260} value=${b.cfg.sides[side].title} maxLength=${28}
+        onCommit=${(v) => { if (v !== b.cfg.sides[side].title) set(`sides.${side}.title`, v); }} />
+    </div>
+    <div class="bt-fighters">${list.map((f, i) => {
+      const a = ab.find((x) => x.key === f.ability.kind) || {};
+      return html`<div class="bt-fighter" key=${side + "-" + i} style=${`border-left:6px solid ${f.color}`}>
+        <div class="row" style="gap:6px">
+          <input type="color" class="bt-color" value=${f.color} title="The fighter's color: its frame, its health and power bars, and its player's inserts."
+            onChange=${(e) => set(at(i, "color"), e.target.value)} />
+          <${Field} sm width=${150} value=${f.name} maxLength=${14} title="The fighter's name, as the screen shows it."
+            onCommit=${(v) => { if (v !== f.name) set(at(i, "name"), v); }} />
+          <${Field} sm width=${220} value=${f.sub} maxLength=${60} placeholder="Film and year" title="The line under the name."
+            onCommit=${(v) => { if (v !== f.sub) set(at(i, "sub"), v); }} />
+          <${FileBtn} path=${at(i, "picture")} kind="picture" file=${f.picture} label="Portrait…" />
+          <span class="grow"></span>
+          ${list.length > 1 ? html`<${Button} size="xs" kind="ghost" icon="x" title="Remove this fighter." onClick=${() => set(`fighters.${side}.${i}`, null)} />` : null}
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <${Field} sm width=${150} value=${f.ability.name} maxLength=${16} title="The ability's name, as the screen shows it."
+            onCommit=${(v) => { if (v !== f.ability.name) set(at(i, "ability.name"), v); }} />
+          <${Select} sm width=${160} value=${f.ability.kind} options=${kindOpts} title=${a.does ? a.does.replace("{v}", f.ability.value) : ""}
+            onChange=${(v) => set(at(i, "ability.kind"), v)} />
+          ${a.hi ? html`<${NumField} value=${f.ability.value} path=${at(i, "ability.value")} min=${a.lo} max=${a.hi} title=${"How strong: " + a.unit + "."} />
+            <span class="small muted">${a.unit}</span>` : null}
+          <${Check} checked=${f.ability.auto} label="Fires by itself" title="On: the ability fires the moment the power bar is full. Off: the player holds their flipper button and presses Action to fire it."
+            onChange=${(v) => set(at(i, "ability.auto"), v)} />
+          <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <${Field} sm width="100%" value=${f.bio} maxLength=${90} placeholder="A short bio for the select screen"
+            onCommit=${(v) => { if (v !== f.bio) set(at(i, "bio"), v); }} />
+        </div>
+      </div>`;
+    })}</div>
+  <//>`;
+}
+
+export function BattlePage({ p }) {
+  const b = p.battle || {};
+  const [fighters, setFighters] = useState(false);
+  if (!b.offered) return html`<${Note}>The split flipper battle is not offered for this card's game.<//>`;
+  if (b.error) return html`<${Note} kind="warn">${b.error}<//>`;
+  const c = b.cfg;
+  return html`<div class="po-sub-grid">
+    <div class="po-col">
+      <${Card} cls="po-opt goto-battle" title="Split Flipper Battle">
+        <p class="po-does">Two players share one game, one flipper each, and fight as kaiju over three rounds. It is a
+          new entry on the start menu's Challenge list.</p>
+        <${Check} checked=${b.on} wrap label="Split Flipper Battle on the card" onChange=${(v) => call("playopts.battle_set_on", v)} />
+        ${b.on && (b.problems || []).length ? html`<${Note} kind="warn">${b.problems[0]}<//>` : null}
+        <div class="row" style="gap:8px;margin-top:6px">
+          <span class="small muted">Name on the Challenge list</span>
+          <${Field} sm width=${220} value=${c.title} maxLength=${20} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
+        </div>
+        <div class="row po-coop-btns">
+          <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}
+            title="The fighters each player picks from: names, colors, abilities, bios and portraits.">Fighters…<//>
+          <${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("playopts.battle_reset")}
+            title="Put back the game's own fighters, places and rounds. Your picture and music files stay in the project.">Back to the preset<//>
+        </div>
+        <p class="hint">Player 1 holds the left flipper button and presses Action to fire their ability; player 2 the
+          right. ${c.fighters[0].length} fighters for player 1, ${c.fighters[1].length} for player 2.</p>
+      <//>
+      <${RoundsCard} b=${b} />
+      <${FightCard} b=${b} />
+    </div>
+    <div class="po-col">
+      <${ShotsCard} b=${b} />
+      <${PlacesCard} b=${b} />
+      <${MusicCard} b=${b} />
+    </div>
+    ${fighters ? html`<${FightersDialog} b=${b} onClose=${() => setFighters(false)} />` : null}
+  </div>`;
+}

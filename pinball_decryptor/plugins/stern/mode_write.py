@@ -3845,6 +3845,7 @@ def code_mode_list(project):
     BM.refresh(project)                     # PAD-457: blocks modes built from what their blocks make now
     try:
         VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
+        _battle_refresh(project)            # PAD-2078: the split flipper battle's code mode
         return CM.list_code(project)
     except CM.CodeModeError as e:
         raise ModeWriteError(str(e)) from None
@@ -4208,3 +4209,14 @@ def code_plan(project, result, code, tree, prof, log=None, arch="arm"):
                                         os.path.join(tree, "padmode_obj", "mode.so"), log=log,
                                         **({"arch": arch} if arch != "arm" else {}))
     return result
+
+
+def _battle_refresh(project):
+    """PAD-2078: the split flipper battle built into its code mode (:func:`.battle_build.refresh`), or the sentence why
+    not as this module's error."""
+    from . import battle_build as BB
+    from . import split_battle as SB
+    try:
+        BB.refresh(project)
+    except SB.BattleError as e:
+        raise ModeWriteError("Split Flipper Battle: %s" % e) from None

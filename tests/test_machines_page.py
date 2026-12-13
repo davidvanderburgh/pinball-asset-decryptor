@@ -546,7 +546,9 @@ def test_a_machines_remote_panel_opens_on_the_page_with_no_project(tmp_path, mon
 
 def test_the_row_has_remote_and_the_project_picker():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
-    for needle in ('call("shellx.machines_remote", address, !open)', "function MachineRemote(",
+    # Simon (2026-12-13): the panel slides out as Details or Boot screen
+    for needle in ('call("shellx.machines_remote", address, !shown("details"), "details")',
+                   'call("shellx.machines_remote", address, !shown("boot"), "boot")', "function MachineRemote(",
                    'call("network.capture_screen")', 'call("network.start_live")', 'call("network.machine_status")',
                    'call("network.grab_logs")', 'call("network.restart_game")',
                    'call("shellx.machines_link_project", r.id, p.folder, true)',

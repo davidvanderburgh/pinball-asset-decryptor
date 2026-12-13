@@ -161,7 +161,7 @@ def test_survey_reads_only():
 
 
 def test_the_tab_view():
-    from pinball_decryptor.webui.tabs import netmach
+    from pinball_decryptor.webui import machine_card_view as netmach
     v = netmach.view(facts(), "192.168.1.20")
     assert v["game"] == "Godzilla (LE / Premium)" and v["platform"] == "Stern Spike 2"
     assert v["card"]["size"] == "250 GB" and v["card"]["maker"] == "SanDisk"
@@ -171,18 +171,24 @@ def test_the_tab_view():
     assert m["colors"].get("background")                  # the card's theme, as the Multi-boot tab draws it
 
 
-def test_the_tab_sits_below_write():
+def test_it_lives_on_my_machines_not_a_tab():
+    """Simon (2026-12-13): "Remove the current side tab please and use the existing top tab" (My machines)."""
     from pinball_decryptor.webui.tabs import TABS
-    keys = [t[0] for t in TABS]
-    assert keys.index("netmach") == keys.index("write") + 1
+    assert "netmach" not in [t[0] for t in TABS]
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"), encoding="utf-8") as f:
-        win = f.read()
-    assert '"Networked Machines": _testcard_available(mfr),' in win
+        assert "Networked Machines" not in f.read()
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "shell.js"), encoding="utf-8") as f:
+        shell = f.read()
+    for piece in ("MachSlide", "StockMachines", "NetPanel", "CardLine"):
+        assert piece in shell, piece
+    from pinball_decryptor.webui.tabs.shell_extras import ShellExtras
+    for rpc_name in ("machines_look", "machines_name_stock", "machines_not_a_machine", "machines_read_card"):
+        assert hasattr(ShellExtras, rpc_name), rpc_name
 
 
 def test_its_temp_folder_is_named():
     from pinball_decryptor.core import pad_temp
-    from pinball_decryptor.webui.tabs import netmach
+    from pinball_decryptor.webui import machine_card_view as netmach
     assert any(n.prefix == netmach.ART_ROOT for n in pad_temp.NAMES)
 
 
@@ -245,7 +251,7 @@ def test_router_facts(monkeypatch):
 
 def test_godzilla_is_said_as_le_or_premium():
     """Simon (2026-12-13): "The machine at .97 is actually a Premium" - one code serves both."""
-    from pinball_decryptor.webui.tabs import netmach
+    from pinball_decryptor.webui import machine_card_view as netmach
     assert netmach.game_title("godzilla_le") == "Godzilla (LE / Premium)"
     assert netmach.game_title("godzilla") != ""
     assert netmach.view(facts(), "192.168.1.20")["game"] == "Godzilla (LE / Premium)"
@@ -256,7 +262,7 @@ def test_the_maker_table_ships_with_the_installers():
         with open(os.path.join(ROOT, "installer", name), encoding="utf-8") as f:
             text = f.read()
         assert "resources/net:pinball_decryptor/resources/net" in text, name
-        for mod in ("core.net_look", "core.machine_survey", "webui.tabs.netmach"):
+        for mod in ("core.net_look", "core.machine_survey", "webui.shellx_netlook", "webui.machine_card_view"):
             assert "pinball_decryptor.%s" % mod in text, (name, mod)
 
 
@@ -267,3 +273,59 @@ def test_makers_are_whole_from_the_first_question(monkeypatch):
     with concurrent.futures.ThreadPoolExecutor(32) as ex:
         got = list(ex.map(nl.maker, ["80-3f-5d-26-63-5d"] * 64))
     assert set(got) == {"Winstars Technology Ltd"}
+
+
+# ---- the machines PAD can't read, on My machines (webui/shellx_netlook.stock_rows) -------------------------------
+from pinball_decryptor.webui.shellx_netlook import stock_rows  # noqa: E402
+
+FALLOUT = "98:fe:54:04:c8:95"
+JAWS = "80:3f:5d:15:d7:47"
+
+
+def _look(**over):
+    devs = [
+        dict(address="192.168.1.165", mac=FALLOUT, maker="Raspberry Pi (Trading) Ltd", name="", kind="stern3?",
+             label="Possibly a Stern Spike 3", why="A Raspberry Pi that offers no service."),
+        dict(address="192.168.1.187", mac=JAWS, maker="Winstars Technology Ltd", name="", kind="stern2",
+             label="Stern Spike 2", why="Its Wi-Fi is made by Winstars."),
+        dict(address="192.168.1.97", mac="90:de:80:bf:2c:89", maker="", name="stern-spike2", kind="padcard",
+             label="PAD card", why=""),
+        dict(address="192.168.1.5", mac="00:08:9b:ca:40:11", maker="ICP Electronics Inc.", name="HOMENAS",
+             kind="other", label="HOMENAS", why=""),
+    ]
+    return devs
+
+
+def test_naming_a_machine_confirms_it():
+    """Simon (2026-12-13): "naming a machine yourself should mark it as Confirmed"."""
+    rows, others, seen = stock_rows(_look(), {}, {FALLOUT: "Fallout LE"}, {}, known={"192.168.1.97"})
+    by = {r["address"]: r for r in rows}
+    assert by["192.168.1.165"]["title"] == "Fallout LE" and by["192.168.1.165"]["confirmed"]
+    assert by["192.168.1.165"]["sure"]                      # a "possibly" the owner named is sure
+    assert not by["192.168.1.187"]["confirmed"] and by["192.168.1.187"]["sure"]
+    assert "192.168.1.97" not in by                         # a machine that lets this computer in is listed above
+    assert [o["label"] for o in others] == ["HOMENAS"]
+    assert set(seen) == {FALLOUT, JAWS}
+
+
+def test_a_machine_missed_by_a_look_stays_listed():
+    _rows, _others, seen = stock_rows(_look(), {}, {}, {})
+    devs = [d for d in _look() if d["mac"] != JAWS]          # Jaws asleep this time
+    rows, _o, _s = stock_rows(devs, seen, {}, {})
+    jaws = next(r for r in rows if r["mac"] == JAWS)
+    assert jaws["missing"] and jaws["label"] == "Stern Spike 2"
+
+
+def test_a_better_reading_is_kept():
+    first = _look()
+    first[0].update(name="SPI-NUK-429230", kind="stern3", label="Stern Spike 3")
+    _r, _o, seen = stock_rows(first, {}, {}, {})
+    rows, _o, _s = stock_rows(_look(), seen, {}, {})         # this look only saw the Raspberry Pi
+    assert next(r for r in rows if r["mac"] == FALLOUT)["label"] == "Stern Spike 3"
+
+
+def test_not_a_machine_keeps_it_off_the_list():
+    rows, others, seen = stock_rows(_look(), {}, {}, {FALLOUT: "2026-12-13"})
+    assert FALLOUT not in {r["mac"] for r in rows}
+    assert "192.168.1.165" in {o["address"] for o in others}
+    assert FALLOUT not in seen

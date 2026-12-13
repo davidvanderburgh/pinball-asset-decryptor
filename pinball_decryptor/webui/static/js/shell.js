@@ -14,6 +14,7 @@ import { useNavHistory } from "./core/navhistory.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { MachCloud } from "./core/machine_cloud.js";
+import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
@@ -1179,13 +1180,19 @@ function MachineArt({ r }) {
   </span>`;
 }
 
-// The Remote button of a row or of a machine found on the network: opens and closes its panel.
-function RemoteButton({ address, name, on, open }) {
-  return html`<${Button} size="sm" kind=${on === true && !open ? "primary" : ""} icon="eye" cls=${cx("mach-remote-btn", open && "on")}
-    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !open)}>Remote<//>`;
+// The Details and Boot screen buttons of a row or of a machine found on the network: slide its panel out (Simon,
+// 2026-12-13: "slide out panels like we do in scenes ... the boot screen replaces the details panel").  Pressed
+// again, the panel slides away.
+function RemoteButton({ address, name, on, open, view, stern }) {
+  const shown = (v) => open && view === v;
+  return html`<${Button} size="sm" kind=${on === true && !open ? "primary" : ""} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
+    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>Details<//>
+    ${stern ? html`<${Button} size="sm" icon="sd" cls=${cx("mach-boot-btn", shown("boot") && "on")}
+      title="What is on its SD card: the boot screen, each game and the space it takes, the partitions. Nothing on the machine is changed."
+      onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>Boot screen<//>` : null}`;
 }
 
-function MachineRow({ r, on, remote, buttons }) {
+function MachineRow({ r, on, remote, view, card }) {
   const proj = r.project && !r.project_missing;
   const open = !!r.address && remote === r.address;
   const picks = r.game_projects || [];
@@ -1240,7 +1247,7 @@ function MachineRow({ r, on, remote, buttons }) {
       </div>
     </div>
     <div class="row mach-acts">
-      ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} />` : null}
+      ${r.address ? html`<${RemoteButton} address=${r.address} name=${r.name || "the machine"} on=${on} open=${open} view=${view} stern=${r.mfr === "stern"} />` : null}
       ${proj ? html`<${Button} size="sm" icon="folder" onClick=${() => call("shellx.machines_open_project", r.id)}>Open project<//>`
         : picks.length ? html`<${Button} size="sm" icon="folder" iconRight="down" title=${MACH.pickProject(r)} onClick=${pickProject}>Open project<//>`
         : html`<${Button} size="sm" icon="extract" disabled=${r.card_missing} title=${MACH.noProject(r)} onClick=${() => call("shellx.machines_extract", r.id)}>Extract<//>`}
@@ -1250,7 +1257,7 @@ function MachineRow({ r, on, remote, buttons }) {
       <${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${more} />
     </div>
   </div>
-  ${open ? html`<${MachineRemote} address=${r.address} name=${r.name || "the machine"} mfr=${r.mfr} on=${on} buttons=${r.mfr === "stern" ? buttons : []} />` : null}
+  ${card ? html`<${CardLine} v=${card} />` : null}
   </div>`;
 }
 
@@ -1286,6 +1293,16 @@ function MyMachines({ shell }) {
   const rows = m.rows || [];
   const net = m.network || [];
   const online = m.online || {};
+  // Simon (2026-12-13): the machine's details and its SD card slide out on the right; the cards it has read
+  const sv = sx.msurvey || {};
+  const cards = sv.views || {};
+  const [slideW, setSlideW] = useState(slideWidth());
+  const row = rows.find((r) => r.address && r.address === m.remote);
+  const found1 = net.find((n) => n.address === m.remote);
+  const target = m.remote ? (row ? { address: row.address, name: row.name || row.title || "the machine", mfr: row.mfr, stern: row.mfr === "stern" }
+    : found1 ? { address: found1.address, name: found1.name || found1.title || "the machine", mfr: "stern", stern: true } : null) : null;
+  const details = target ? html`<${MachineRemote} address=${target.address} name=${target.name} mfr=${target.mfr} on=${online[target.address]}
+    buttons=${target.mfr === "stern" ? m.buttons : []} />` : null;
   const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} key=${n.address}><div class="mach-row mach-net">
     <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="globe" /></span>
     <div class="stack grow" style="gap:2px;min-width:0">
@@ -1295,10 +1312,11 @@ function MyMachines({ shell }) {
         ${n.name && n.title ? html`<span class="notr muted">${n.title}</span>` : null}
       </div>
       <span class="muted small" ...${tip(MACH.online(n, online[n.address]))}><${Light} on=${online[n.address]} /><span class="mono">${n.address}</span>${online[n.address] === true ? " · online" : online[n.address] === false ? " · not answering" : ""}${n.announces === true ? html` · <span ...${tip(MACH.says)}>says where it is</span>` : ""}</span>
+      ${cards[n.address] ? html`<${CardLine} v=${cards[n.address]} />` : null}
       ${n.known === false ? html`<span class="muted small">${MACH.unknownText(n)}</span>` : null}
     </div>
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
-      : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} />`}
+      : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} stern=${true} />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
     <${Button} size="sm" icon="plus" disabled=${running} title=${MACH.netAdd(n)} onClick=${() => call("shellx.machines_add_network", n.address)}>Add with its card image…<//>
     ${n.known === false ? null : html`<${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${(e) => openShellMenu(e.currentTarget, [
@@ -1310,14 +1328,13 @@ function MyMachines({ shell }) {
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
   </div>
-  ${m.remote === n.address ? html`<${MachineRemote} address=${n.address} name=${n.name || n.title || "the machine"} mfr="stern" on=${online[n.address]} buttons=${m.buttons} />` : null}
   </div>`);
   const find = html`<${Button} cls="sx-mach-find" icon="search" disabled=${m.finding === true} title=${MACH.find} onClick=${() => call("shellx.machines_find")}>${m.finding ? "Looking…" : "Find my machines"}<//>`;
   const findLine = m.finding ? html`<div class="mach-find row" style="gap:10px;align-items:center"><div class="grow"><${Progress} pct=${m.find_pct || 0} /></div><span class="muted small">${m.find_note}</span></div>`
     : m.find_note ? html`<div class=${cx("mach-find small", m.find_kind === "err" ? "err-ink" : m.find_kind === "ok" ? "ok-ink" : "muted")}>${m.find_note}</div>` : null;
   const add = html`<${Button} drop icon="plus" kind=${rows.length ? "" : "primary"} disabled=${running} title=${MACH.add}
       onClick=${() => call("shellx.machines_add")}>${rows.length ? "Add machine…" : "Add a card image…"}<//>`;
-  return html`<div class="picker sx-sheet-wrap sx-mach-page"><div class="inner sx-sheet" role="region" aria-label="My machines">
+  return html`<div class=${cx("picker sx-sheet-wrap sx-mach-page", target && "md-pushed")} style=${`--md-w:${slideW}px`}><div class="inner sx-sheet" role="region" aria-label="My machines">
     <div class="row wrap" style="align-items:flex-end;gap:12px 24px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">My machines</h1>
         <p class="dim" style="margin:6px 0 0">${rows.length ? MACH.sum(rows, net, online, m.newer_count) : MACH.lede}</p></div>
@@ -1326,7 +1343,7 @@ function MyMachines({ shell }) {
       <${SheetClose} cls="sx-mach-close" onClick=${() => call("shellx.machines_close")} />
     </div>
     ${findLine}
-    ${rows.length ? html`<section class="mach"><div class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} buttons=${m.buttons} />`)}</div>
+    ${rows.length ? html`<section class="mach"><div class="mach-list">${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} />`)}</div>
       <div class="row wrap mach-opts">
         <${Check} checked=${m.watch === true} title=${MACH.watch} label="Check for new game code once a day"
           onChange=${(v) => call("shellx.machines_set_watch", v)} />
@@ -1355,7 +1372,11 @@ function MyMachines({ shell }) {
     ${rows.length && net.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.netHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.netText}</p></div>
       <div class="mach-list">${found}</div></section>` : null}
-  </div></div>`;
+    <${StockMachines} nl=${sx.netlook} />
+    <${NetPanel} nl=${sx.netlook} />
+  </div>
+  <${MachSlide} target=${target} view=${m.remote_view || "details"} sv=${sv} on=${target ? online[target.address] : null}
+    details=${details} width=${slideW} setWidth=${setSlideW} /></div>`;
 }
 
 // --------------------------------------------------------------- picker

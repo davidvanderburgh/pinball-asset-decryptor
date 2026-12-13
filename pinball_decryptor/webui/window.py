@@ -57,7 +57,6 @@ PHASE_ROW_BY_KEY = {
     "Replace Audio": None, "Replace Video": None,
     "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None, "Key Server": None,
     "Partition Explorer": None, "Default Settings": None, "Test Card": None,
-    "Networked Machines": None,
 }
 
 def _ssh_offered(mfr):
@@ -559,9 +558,6 @@ class WebWindow:
             "Multi-boot": g("multiboot"),
             # PAD-1279: a test card is made from a Stern Spike 2 card's boot and system
             "Test Card": _testcard_available(mfr),
-            # Simon (2026-12-12): the machines on the network and their cards' boot menus (Stern Spike 2, where
-            # PAD's boot menu runs)
-            "Networked Machines": _testcard_available(mfr),
             "Modes": self.modes_preview_on(mfr),
             # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2, and Spike 3: PAD-1998)
             "Attract": g("modes"),

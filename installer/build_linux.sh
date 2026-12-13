@@ -170,7 +170,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.core.machine_scan" \
     --hidden-import "pinball_decryptor.core.machine_survey" \
     --hidden-import "pinball_decryptor.core.net_look" \
-    --hidden-import "pinball_decryptor.webui.tabs.netmach" \
+    --hidden-import "pinball_decryptor.webui.shellx_netlook" \
+    --hidden-import "pinball_decryptor.webui.machine_card_view" \
     --collect-all "UnityPy" \
     --collect-all "fsb5" \
     --collect-all "pyogg" \

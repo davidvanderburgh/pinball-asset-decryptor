@@ -450,3 +450,104 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .s3guide-note { display: flex; gap: 7px; align-items: flex-start; margin: 10px 0; padding: 8px 10px; border-radius: 6px; background: var(--warn-soft); color: var(--ink); }
 .s3guide-note .i { flex: 0 0 auto; color: var(--warn); margin-top: 1px; }
 .s3guide-ref { margin-top: 12px; font-size: 12px; color: var(--ink-3); }
+
+/* ---- My machines' slide-out, stock machines and network (Simon, 2026-12-13: "slide out panels like we do in
+   scenes"; js/machines_extra.js).  The panel is the Scenes tab's Color profiles bar in look: an edge tab, a grip,
+   the page pushed aside so nothing is covered. */
+.sx-mach-page { transition: padding-right .28s cubic-bezier(.2, .8, .2, 1); }
+.sx-mach-page.md-pushed { padding-right: calc(var(--md-w) + 26px); }
+.md-slide { position: fixed; right: 0; bottom: 0; width: 0; z-index: 20; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
+.md-slide.open { width: var(--md-w); }
+@media (prefers-reduced-motion: reduce) { .md-slide, .sx-mach-page { transition: none; } }
+.md-handle { position: absolute; top: 28%; left: -30px; width: 30px; max-height: 220px; min-height: 120px; padding: 12px 0;
+  border: 0; cursor: pointer; border-radius: 10px 0 0 10px; color: #15171a; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(to bottom, var(--accent), color-mix(in srgb, var(--accent) 70%, #b0502a));
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); }
+.md-slide:not(.open) .md-handle { display: none; }
+.md-handle:hover { filter: brightness(1.1); }
+.md-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700; font-size: 13px;
+  letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 196px; }
+.md-clip { position: absolute; inset: 0; overflow: hidden; }
+.md-panel { position: absolute; top: 0; bottom: 0; left: 0; width: var(--md-w); display: flex; flex-direction: column;
+  background: var(--bg-2); border-left: 1px solid var(--line-2); }
+.md-panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.md-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 9px; z-index: 2; cursor: col-resize; display: flex; justify-content: center; }
+.md-grip > span { width: 3px; height: 100%; }
+.md-grip:hover > span { background: var(--accent); }
+.md-hd { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 10px 8px 18px; border-bottom: 1px solid var(--line); }
+.md-title { font-family: var(--cond); font-weight: 600; font-size: 16px; min-width: 0; }
+.md-seg-row { flex: none; padding: 10px 18px 0; }
+.md-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 20px 18px; }
+.md-body .mach-remote { grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; background: transparent; }
+.mach-boot-btn.on, .mach-remote-btn.on { border-color: var(--accent); color: var(--accent); }
+/* the boot screen view */
+.md-boot { display: flex; flex-direction: column; gap: 12px; }
+.md-boot-bar { gap: 8px; align-items: center; }
+.md-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.md-box-h { font-family: var(--cond); font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; margin-bottom: 6px; }
+.md-kv { grid-template-columns: 110px minmax(0, 1fr); gap: 3px 10px; }
+.md-screen { position: relative; width: 100%; aspect-ratio: 1360 / 768; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column;
+  justify-content: space-between; gap: 8px; padding: 4.5% 4.5% 3.5%; font-family: var(--cond); container-type: inline-size; border: 1px solid var(--line); }
+.md-sk-head { text-align: center; letter-spacing: .18em; font-size: clamp(11px, 3cqi, 20px); font-weight: 600; min-height: 1.2em; }
+.md-sk-cards { display: grid; gap: clamp(4px, 1.6cqi, 14px); justify-content: center; }
+.md-sk-card { border: 2px solid; border-radius: 6px; padding: 4% 4% 5%; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center; min-width: 0; }
+.md-sk-art { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 3px; }
+.md-sk-noart { width: 100%; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; font-size: clamp(9px, 2.4cqi, 16px); letter-spacing: .12em; font-weight: 600; }
+.md-sk-card .t { font-weight: 600; font-size: clamp(9px, 2.2cqi, 15px); line-height: 1.15; overflow-wrap: anywhere; }
+.md-sk-card .s { font-size: clamp(8px, 1.7cqi, 12px); line-height: 1.15; overflow-wrap: anywhere; }
+.md-sk-foot { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: clamp(8px, 1.8cqi, 12px); letter-spacing: .08em; text-align: center; white-space: pre; }
+.md-sk-tag { position: absolute; right: 6px; top: 5px; font-family: var(--sans); font-size: 10.5px; color: #9aa3ad; background: rgba(0, 0, 0, .45); border-radius: 4px; padding: 0 6px; }
+.md-plain { background: #0b0e13; justify-content: center; text-align: center; color: #e8ecf1; }
+.md-plain-t { font-size: clamp(14px, 4cqi, 30px); font-weight: 600; }
+.md-plain-s { margin-top: 8px; color: #8a94a2; font-size: clamp(10px, 2cqi, 14px); }
+.md-item { border-bottom: 1px solid var(--line); }
+.md-item:last-child { border-bottom: 0; }
+.md-irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) 64px minmax(30px, 80px) 56px; gap: 8px; align-items: center; padding: 6px 0; }
+.md-inum { font-family: var(--cond); color: var(--ink-3); text-align: right; }
+.md-ititle { min-width: 0; }
+.md-iline { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.md-iline > .ellip { min-width: 0; flex: 0 1 auto; }
+.md-isize, .md-num { text-align: right; font-variant-numeric: tabular-nums; }
+.md-ishare { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.md-ishare i { display: block; height: 100%; background: var(--accent); }
+.md-idetail { padding: 2px 0 8px 26px; display: flex; flex-direction: column; gap: 2px; }
+.md-fold { display: grid; grid-template-columns: minmax(90px, 150px) 64px minmax(0, 1fr); gap: 8px; }
+.md-bar { display: flex; gap: 2px; height: 20px; margin: 4px 0 8px; }
+.md-seg { position: relative; flex-basis: 0; min-width: 6px; border-radius: 3px; overflow: hidden; border: 1px solid var(--c);
+  background: color-mix(in srgb, var(--c) 30%, transparent); }
+.md-seg i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); }
+.md-parts { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.md-part { display: grid; grid-template-columns: 10px 24px minmax(0, 1fr) 64px 84px; gap: 8px; align-items: center; }
+.md-sw { width: 10px; height: 10px; border-radius: 2px; }
+.md-pn { font-family: var(--cond); color: var(--ink-3); }
+/* the line under a machine's name once its card was read */
+.md-cardline { display: flex; gap: 10px; align-items: center; padding: 0 14px 10px 66px; }
+.mach-net + .md-cardline, .mach-row .md-cardline { padding: 0; }
+.md-minibar { display: flex; gap: 2px; height: 7px; width: 160px; flex: none; }
+.md-minibar span { position: relative; flex-basis: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--c) 30%, transparent); }
+.md-minibar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); }
+/* the machines PAD can't read */
+.md-stocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.md-stock { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.md-stock.maybe .md-sname { font-style: italic; color: var(--ink-2); }
+.md-stock.gone { opacity: .7; }
+.md-light { width: 9px; height: 9px; border-radius: 50%; background: var(--info); flex: none; }
+.md-light.maybe { background: transparent; border: 1.5px dashed var(--info); }
+.md-light.gone { background: var(--ink-3); opacity: .6; }
+.md-sname { all: unset; cursor: pointer; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.md-sname .i { width: 13px; height: 13px; color: var(--ink-3); flex: none; }
+.md-sname:hover .i { color: var(--accent); }
+.md-x { all: unset; cursor: pointer; color: var(--ink-3); display: inline-flex; padding: 2px; border-radius: 4px; }
+.md-x:hover { color: var(--err); background: var(--panel-3); }
+.md-x .i { width: 13px; height: 13px; }
+.md-why { line-height: 1.35; }
+/* the router and the rest of the network */
+.md-net { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.md-net a { color: var(--accent); }
+.md-devs { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 260px; overflow: auto; font-size: 12px; }
+.md-devs > div { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 120px); gap: 8px; }
+
+/* with the slide-out open the page is narrower: a machine's buttons go under its name rather than squeeze it */
+.sx-mach-page .mach-row { flex-wrap: wrap; }
+.sx-mach-page .mach-row > .stack.grow { min-width: 240px; flex-basis: 240px; }
+.sx-mach-page .mach-row > .mach-acts, .sx-mach-page .mach-net > .btn { flex-wrap: wrap; }

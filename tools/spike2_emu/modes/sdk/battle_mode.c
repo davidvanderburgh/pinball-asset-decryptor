@@ -615,11 +615,15 @@ static void draw_hud(void)
              b.ready[s] ? PM_RGB(255, 230, 90) : PM_RGB(200, 200, 210), 1, 5.3f);
     }
     box(SW / 2 - 110, 6, 220, 118, PM_RGB(0, 0, 0), 0.65f, 5);
-    pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
-    text(line, SW / 2, 12, 28, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.3f);
-    pm_snprintf(line, sizeof line, "%lu", (left + 999) / 1000);
-    text(line, SW / 2, 44, 64, PM_ALIGN_CENTER, left < 10000 && blink(250) ? PM_RGB(255, 80, 60)
-         : PM_RGB(255, 230, 90), 1, 5.3f);
+    if (b.phase == P_COMBO) {    /* between rounds: no round clock runs */
+        text("COMBO", SW / 2, 44, 48, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.3f);
+    } else {
+        pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
+        text(line, SW / 2, 12, 28, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.3f);
+        pm_snprintf(line, sizeof line, "%lu", (left + 999) / 1000);
+        text(line, SW / 2, 44, 64, PM_ALIGN_CENTER, left < 10000 && blink(250) ? PM_RGB(255, 80, 60)
+             : PM_RGB(255, 230, 90), 1, 5.3f);
+    }
     if (b.note_until > now_ms())
         text(b.note, SW / 2, 140, 40, PM_ALIGN_CENTER, b.note_rgb ? b.note_rgb : PM_RGB(255, 255, 255), 1, 5.4f);
     for (s = 0; s < 2; s++)

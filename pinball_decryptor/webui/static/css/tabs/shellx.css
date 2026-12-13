@@ -459,11 +459,19 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .md-slide { position: absolute; right: 0; top: 0; bottom: 0; width: 0; z-index: 5; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
 .md-slide.open { width: min(var(--md-w), calc(100% - 240px)); }
 @media (prefers-reduced-motion: reduce) { .md-slide, .sx-mach-page { transition: none; } }
-.md-handle { position: absolute; top: 28%; left: -30px; width: 30px; max-height: 220px; min-height: 120px; padding: 12px 0;
+.md-tabs { position: absolute; top: 10%; left: -30px; width: 30px; display: flex; flex-direction: column; gap: 8px; }
+.md-handle { position: relative; width: 30px; max-height: 220px; min-height: 120px; padding: 12px 0;
   border: 0; cursor: pointer; border-radius: 10px 0 0 10px; color: #15171a; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(to bottom, var(--accent), color-mix(in srgb, var(--accent) 70%, #b0502a));
   box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); }
 .md-handle:hover { filter: brightness(1.1); }
+/* Simon (2026-12-13): the two tabs coloured apart; the shown one stands out, the panel's edge takes its colour */
+.md-handle.h-details { background: linear-gradient(to bottom, var(--info), color-mix(in srgb, var(--info) 65%, #23407a)); }
+.md-slide.open .md-handle:not(.on) { filter: saturate(.55) brightness(.8); }
+.md-slide.open .md-handle:not(.on):hover { filter: none; }
+.md-handle.on { box-shadow: -3px 2px 10px rgba(0, 0, 0, .45), inset 3px 0 0 rgba(255, 255, 255, .35); }
+.md-slide.v-details .md-panel::before { background: var(--info); }
+.mach-remote-btn.on { border-color: var(--info) !important; color: var(--info) !important; }
 .md-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700; font-size: 13px;
   letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 196px; }
 .md-clip { position: absolute; inset: 0; overflow: hidden; }

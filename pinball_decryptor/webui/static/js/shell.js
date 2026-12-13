@@ -14,7 +14,7 @@ import { useNavHistory } from "./core/navhistory.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { MachCloud } from "./core/machine_cloud.js";
-import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth } from "./machines_extra.js";
+import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
@@ -1193,10 +1193,10 @@ function RemoteButton({ address, name, on, open, view, stern }) {
   const shown = (v) => open && view === v;
   const lead = on === true && !open ? "primary" : "";
   return html`${stern ? html`<${Button} size="sm" kind=${lead} icon="sd" cls=${cx("mach-boot-btn", shown("boot") && "on")}
-      title="What is on its SD card: the boot screen, each game and the space it takes, the partitions. Nothing on the machine is changed."
-      onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>Boot screen<//>` : null}
+      title=${VIEWS.boot.title}
+      onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>${VIEWS.boot.label}<//>` : null}
     <${Button} size="sm" kind=${stern ? "" : lead} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
-    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>Details<//>`;
+    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>${VIEWS.details.label}<//>`;
 }
 
 function MachineRow({ r, on, remote, view, card }) {
@@ -1355,9 +1355,12 @@ function MyMachines({ shell }) {
     ${n.known === false ? html`<${Button} size="sm" icon="trash" onClick=${() => call("shellx.machines_forget_network", n.address)}>Forget<//>`
       : html`<${RemoteButton} address=${n.address} name=${n.name || n.title || "the machine"} on=${online[n.address]} open=${m.remote === n.address} view=${m.remote_view} stern=${true} />`}
     ${n.known !== false && n.announces === false && online[n.address] === true ? html`<${Button} size="sm" icon="globe" cls="sx-mach-announce" disabled=${running} title=${MACH.announce(n)} onClick=${() => call("shellx.machines_announce_on", n.address)}>Find it by itself…<//>` : null}
-    ${rows.some((r) => r.address === n.address) ? null : html`<${Button} size="sm" icon="plus" disabled=${running} title=${MACH.netAdd(n)} onClick=${() => call("shellx.machines_add_network", n.address)}>Add with its card image…<//>`}
     ${n.known === false ? null : html`<${Button} size="sm" kind="ghost" icon="more" title="More" onClick=${(e) => openShellMenu(e.currentTarget, [
       { label: "Name this machine…", icon: "edit", onClick: () => call("shellx.machines_name_network", n.address) },
+      // Simon (2026-12-13): "Remove the top 'add with its card image'" - kept here, so the machine can still be
+      // added linked to its address (its light, its card's details and Send to machine)
+      ...(rows.some((r) => r.address === n.address) ? [] : [{ label: "Add to Your machines with its card image…", icon: "plus", disabled: running,
+        onClick: () => call("shellx.machines_add_network", n.address) }]),
       { sep: true },
       { label: "Remote access on the Network tab", icon: "globe", onClick: () => call("shellx.machines_go_network", n.address) },
       { label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", n.address) },

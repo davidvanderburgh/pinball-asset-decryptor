@@ -152,6 +152,11 @@ function BootView({ address, sv, on }) {
 }
 
 // ------------------------------------------------------------------ the slide-out
+// Simon (2026-12-13): "call them Onboard Image Information and Machine Details"
+export const VIEWS = {
+  boot: { label: "Onboard Image Information", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions. Nothing on the machine changes." },
+  details: { label: "Machine Details", title: "The machine's screen, status, logs, backups, health and restart." },
+};
 const WIDTH_KEY = "pad.mach.slide.w";
 export function slideWidth() {
   const w = Number(localStorage.getItem(WIDTH_KEY));
@@ -174,12 +179,31 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
+  // Simon (2026-12-13): a coloured tab for each view on the edge; picking the other one slides the panel shut and
+  // out again with it (from a tab, the switch in the header or a machine's row alike)
+  const [drawn, setDrawn] = useState(view);
+  const [swapping, setSwapping] = useState(false);
+  useEffect(() => {
+    if (view === drawn) return undefined;
+    if (!open) { setDrawn(view); return undefined; }
+    setSwapping(true);
+    const id = setTimeout(() => { setDrawn(view); setSwapping(false); }, 300);
+    return () => clearTimeout(id);
+  }, [view]);
+  const stern = !t || t.stern;
+  const v = stern ? drawn : "details";
   const close = () => { setBare(false); if (target) call("shellx.machines_remote", target.address, false); };
-  const toggle = () => open ? close() : t ? call("shellx.machines_remote", t.address, true, view) : setBare(true);
-  return html`<aside class=${cx("md-slide", open && "open")} style=${`--md-w:${width}px`} aria-hidden=${!open}>
-    <button type="button" class="md-handle" onClick=${toggle}
-        ...${tip(open ? "Slide it away" : t ? "Slide out " + t.name + ": its details and its SD card" : "Slide out a machine's details")}>
-      <span class="md-handle-txt">${t ? t.name : "Machine details"}</span></button>
+  const pick = (want) => {
+    if (open && view === want && !swapping) return close();
+    if (t) return call("shellx.machines_remote", t.address, true, want);
+    setBare(true);
+  };
+  const tabs = (stern ? ["boot", "details"] : ["details"]).map((k) => html`<button type="button" key=${k}
+      class=${cx("md-handle", "h-" + k, open && !swapping && v === k && "on")} onClick=${() => pick(k)}
+      ...${tip(open && view === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
+    <span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
+  return html`<aside class=${cx("md-slide", open && !swapping && "open", "v-" + v)} style=${`--md-w:${width}px`} aria-hidden=${!open}>
+    <div class="md-tabs">${tabs}</div>
     <div class="md-clip"><div class="md-panel">
       <div class="md-grip" onPointerDown=${grip} title="Drag for a wider or narrower panel"><span></span></div>
       ${t ? html`
@@ -193,11 +217,9 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
           <span class="grow"></span>
           <${Button} kind="ghost" icon="x" title="Slide it away (the machine stays on the list)" onClick=${close} />
         </div>
-        ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${[
-            { value: "boot", label: "Boot screen", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions" },
-            { value: "details", label: "Details", title: "The machine's screen, status, logs, backups, health and restart" }]}
-          onChange=${(v) => call("shellx.machines_remote", t.address, true, v)} /></div>` : null}
-        <div class="md-body">${!target ? null : view === "boot" && t.stern ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>`
+        ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${["boot", "details"].map((k) => ({ value: k, ...VIEWS[k] }))}
+          onChange=${(k) => call("shellx.machines_remote", t.address, true, k)} /></div>` : null}
+        <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>`
       : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>
         <div class="md-body muted small">No machine to show yet. Search your network or add a machine from a file, then its details and its SD card show here.</div>`}
     </div></div>

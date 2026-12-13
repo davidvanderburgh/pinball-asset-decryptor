@@ -46,7 +46,7 @@ def _funcs(*names):
 DRIVER = r"""
 set -u
 T=$(mktemp -d); trap 'kill $HOLD 2>/dev/null; rm -rf "$T"' EXIT
-CACHE=$T/cache; CARDS=$T/cards; LIBRARY=$T/nolib; CACHE_KEEP_GB=8; PAD_CARD_COPY_USED=0
+CACHE=$T/cache; CARDS=$T/cards; LIBRARY=$T/nolib; CACHE_KEEP_GB=8; PAD_CARD_COPY_USED=0; STORE_ROOT=/mnt/wsl/cards
 mkdir -p "$CACHE" "$CARDS" "$T/img" "$T/desk"
 df() { echo Avail; echo 1073741824; }
 cache_used_kb() { local u=0 f; for f in "$CACHE"/*.raw "$CACHE"/*.raw.partial; do
@@ -74,7 +74,7 @@ echo 2 > "$CACHE/.limit_gb"; echo "limit $(cache_limit_gb)"
 cache_make_room "" "" 2>&1; echo "rc=$?"
 ls "$CACHE" | sed -n 's/\.raw$//p; s/\.raw\.partial$/ (partial)/p' | sort | tr '\n' ' '; echo
 rm "$CACHE/.limit_gb"; echo "default $(cache_limit_gb)"
-CACHE=/mnt/wsl/cards/cardcache; echo "store $(cache_limit_gb)"
+STORE_ROOT=$T/store; CACHE=$STORE_ROOT/cardcache; echo "store $(cache_limit_gb)"
 """
 
 
@@ -84,7 +84,8 @@ CACHE=/mnt/wsl/cards/cardcache; echo "store $(cache_limit_gb)"
 def test_the_cache_keeps_under_its_limit_dead_first_never_one_in_use():
     script = _funcs("cache_stamp", "stamp_key", "cache_valid", "copier_alive", "cache_pinned", "label_mounted",
                     "cache_readers", "cache_in_use", "src_is_scratch", "src_drive_present", "cache_source_state", "cache_limit_gb",
-                    "cache_need_kb", "room_say", "cache_settle", "cache_kind", "cache_make_room") + DRIVER
+                    "cache_need_kb", "host_free_kb", "room_say", "victim_say", "cache_settle", "cache_kind", "store_capped",
+                    "store_items", "cache_make_room") + DRIVER
     out = subprocess.run(["bash", "-s"], input=script.encode(), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=120).stdout.decode("utf-8", "replace")
     lines = out.splitlines()
@@ -102,7 +103,8 @@ def test_the_cache_keeps_under_its_limit_dead_first_never_one_in_use():
     ], out
     assert "rc=0" in lines, out
     assert "inuse recent " in lines, out            # the mounted one stays though it was booted longest ago
-    assert "default 64" in lines and "store 25" in lines, out          # PAD-1453: the store has a cap too
+    # PAD-1453: the store has a cap too; PAD-2082: one cap of 40 GB over everything on it
+    assert "default 64" in lines and "store 40" in lines, out
 
 
 def test_the_limit_and_the_drop_guard_in_the_script():

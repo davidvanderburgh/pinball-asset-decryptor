@@ -1,5 +1,7 @@
 # The shared card store: the Spike 2 library lives in WSL once (PAD-651)
 
+> **PAD-2082 (2026-12-13):** the library no longer holds every intake card. One 40 GB cap covers the library, the cache and the Spike 3 trees, least recently booted out first; `fill` takes nothing new. See [store_cap.md](store_cap.md).
+
 > **Status 2026-12-03:** since PAD-1453 (2026-11-19) the store `pad-cards.vhdx` is **XFS with shared (reflinked) blocks**, not ext4 (a `.fstype` sidecar says which; attach with `--type xfs`). Since PAD-966 the library's one working copy is `/mnt/wsl/cards/library` on the store; D: is intake and archive.
 
 David, 2026-10-20: *"is it just going to be faster long term to have all the spike2 images on the c drive instead

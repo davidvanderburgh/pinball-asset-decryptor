@@ -38,7 +38,7 @@ def _funcs(*names):
 
 FUNCS = ("cache_stamp", "stamp_key", "cache_valid", "copier_alive", "cache_pinned", "label_mounted",
          "cache_readers", "cache_in_use", "src_is_scratch", "src_drive_present", "cache_source_state", "on_cache_disk", "cache_limit_gb",
-         "cache_used_kb", "cache_prune")
+         "cache_used_kb", "store_capped", "store_items", "store_item_drop", "cache_prune")
 
 # One bash (WSL's on this machine), its own scratch folder: a cache with a library entry, one stamped against
 # itself, an older version, a fresh custom build, one a run holds, and a copy that never finished.
@@ -142,7 +142,7 @@ def test_the_modes_the_fill_and_the_store_script_know_the_prune_and_the_in_place
 def test_a_raw_in_the_intake_folder_boots_from_its_library_copy():
     """David: "I want to be storing ONE copy of a disk image". The library is /mnt/wsl/cards/library; the raw it
     was taken from (same name, same size+mtime) is booted from the library file by whatever path names it."""
-    lines = _run(_funcs("cache_stamp", "stamp_key", "on_cache_disk", "library_copy", "cache_pick") + r"""
+    lines = _run(_funcs("cache_stamp", "stamp_key", "on_cache_disk", "library_copy", "lib_touch", "cache_pick") + r"""
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CACHE=$T/cache; STORE_LIBRARY=$T/lib; LIBRARY=$T/lib

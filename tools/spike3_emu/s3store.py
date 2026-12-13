@@ -7,6 +7,7 @@ what a Stern Spike 3 SD card actually holds (PAD-1090).
     s3store.py status [--store DIR] [--json]             # what the store holds
     s3store.py remove CARD-ID [--store DIR]              # take a card out (+ gc)
     s3store.py gc     [--store DIR]                      # drop unreferenced objects
+    s3store.py list   [--store DIR]                      # trees by last use (PAD-2082)
 
 WHY NOT A COPY OF THE CARD. A Spike 3 image is 62 GB (a 64 GB SD card) and every
 data partition on it is LUKS2/AES-XTS. Of those 62 GB a card USES about 4: on
@@ -58,6 +59,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import struct
@@ -812,9 +814,27 @@ def cmd_build(a):
               "image %.1f GB, %.0f s" % (cid, tot / 1e9, new / 1e9,
                                          doc["image_bytes"] / 1e9, doc["seconds"]))
         print("tree: %s" % final)
+        touch_used(final)
+        fit_store(store, cid)
         return 0
     finally:
         os.close(lockfd)
+
+
+def fit_store(store, keep):
+    """PAD-2082: a new tree can push the card store past its cap. The store's cap covers the library, the cache and
+    these trees together, and cardmount.sh owns it: ask it to evict the least recently booted (never this tree).
+    Best effort: a failure here leaves the store a little over, and the next boot or fill tries again."""
+    if os.path.realpath(store) != "/mnt/wsl/cards/spike3":
+        return
+    cm = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike2_emu", "cardmount.sh")
+    if not os.path.exists(cm):
+        return
+    try:
+        import subprocess
+        subprocess.run(["bash", cm, "--cache-fit", "--keep", "s3:" + keep], timeout=1800)
+    except Exception as e:                      # noqa: BLE001 - never fail a finished build over this
+        print("[s3store] could not fit the card store to its cap: %s" % e)
 
 
 def cmd_path(a):
@@ -823,12 +843,14 @@ def cmd_path(a):
         # PAD-1722: a stored card's own folder (<store>/cards/<id>), for a card whose .raw has left the library
         # (Pokemon LE 0.87): it is its own tree when it is complete and current.
         if built(os.path.dirname(os.path.dirname(img)), os.path.basename(img)):
+            touch_used(img)
             print(img)
             return 0
         print("s3store: %s is not a complete stored card" % img, file=sys.stderr)
         return 1
     cid = card_id(img)
     if built(a.store, cid):
+        touch_used(card_dir(a.store, cid))
         print(card_dir(a.store, cid))
         return 0
     print("s3store: %s is not in the store (s3store.py build)" % cid, file=sys.stderr)
@@ -896,11 +918,159 @@ def cmd_remove(a):
         d = card_dir(a.store, a.card_id)
         if not os.path.isdir(d):
             raise SystemExit("s3store: no card %s in the store" % a.card_id)
+        if a.card_id in trees_in_use(a.store):
+            raise SystemExit("s3store: %s is in use by a running game - not removing" % a.card_id)
         shutil.rmtree(d)
         print("[s3store] removed %s" % a.card_id)
         return cmd_gc(a)
     finally:
         os.close(lockfd)
+
+
+# --------------------------------------------------------------------------
+# THE STORE'S CAP (PAD-2082). David's card store holds the Spike 2 library, the Spike 2 cache and these trees under
+# ONE size cap (cardmount.sh cache_limit_gb), least recently used out first. cardmount.sh does the evicting; this
+# says, for each tree, when it was last used, what it costs, whether its card image can build it again, and whether
+# a run has it mounted now.
+# --------------------------------------------------------------------------
+USED_STAMP = ".last_used"
+
+
+def touch_used(tree):
+    """Stamp a tree as used now: `path` is what every launch asks first."""
+    try:
+        with open(os.path.join(tree, USED_STAMP), "a"):
+            pass
+        os.utime(os.path.join(tree, USED_STAMP))
+    except OSError:
+        pass
+
+
+def last_used(tree, doc=None):
+    """The tree's last use: its stamp, else when it was built (a tree never
+    launched since this existed goes before one that was)."""
+    try:
+        return int(os.stat(os.path.join(tree, USED_STAMP)).st_mtime)
+    except OSError:
+        pass
+    try:
+        return int(os.stat(os.path.join(tree, "manifest.json")).st_mtime)
+    except OSError:
+        return 0
+
+
+#: a folder a path says is scratch (cardmount.sh src_is_scratch: the same list)
+_SCRATCH = ("/tmp/", "/var/tmp/", "/Temp/", "/temp/", "/pytest-of-", "/pad_cardstage")
+
+
+def is_scratch(path):
+    p = "/" + path.replace("\\", "/").lstrip("/")
+    return any(s in p for s in _SCRATCH) or bool(re.search(r"/PAD-\d+/|/pad\d+/", p))
+
+
+def _drive_present(path):
+    if path.startswith("/mnt/wsl/"):
+        return False
+    if re.match(r"^/mnt/[a-zA-Z]/", path):
+        root = path[:6]
+        try:
+            return bool(os.listdir(root))
+        except OSError:
+            return False
+    return not path.startswith("/mnt/")
+
+
+def source_state(doc):
+    """cardmount.sh cache_source_state for a tree: ok (its image is there as it
+    was built from: it can be built again), changed (the image was rebuilt
+    since), gone (deleted from a scratch folder), lost (deleted from a folder
+    of somebody's own: the tree may be the last copy, never evicted),
+    unreachable (its drive is not attached)."""
+    img = doc.get("image") or ""
+    try:
+        st = os.stat(img)
+    except OSError:
+        st = None
+    if st is not None:
+        same = st.st_size == doc.get("image_bytes") and int(st.st_mtime) == doc.get("image_mtime")
+        return "ok" if same else "changed"
+    if os.path.isdir(os.path.dirname(img)) or _drive_present(img):
+        return "gone" if is_scratch(img) else "lost"
+    return "unreachable"
+
+
+def trees_in_use(store):
+    """Card ids a run has mounted now: s3run.sh lays its overlays on the tree,
+    so the tree's path is in some process's mountinfo (every slot's mount
+    namespace has a process in /proc)."""
+    want = os.path.join(os.path.realpath(store), "cards") + "/"
+    seen, out = set(), set()
+    for pid in (os.listdir("/proc") if os.path.isdir("/proc") else ()):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/mountinfo" % pid, "rb") as f:
+                data = f.read()
+        except OSError:
+            continue
+        h = hash(data)
+        if h in seen:
+            continue
+        seen.add(h)
+        text = data.decode("utf-8", "replace")
+        i = text.find(want)
+        while i >= 0:
+            j = i + len(want)
+            k = j
+            while k < len(text) and text[k] not in "/,: \n":
+                k += 1
+            if k > j:
+                out.add(text[j:k])
+            i = text.find(want, k)
+    return out
+
+
+def tree_kb(tree):
+    """What removing the tree frees at most: its files' blocks whose object is
+    linked by nothing else (a file two trees share costs neither alone)."""
+    kb = 0
+    for root, dirs, files in os.walk(tree):
+        for fn in files:
+            try:
+                st = os.lstat(os.path.join(root, fn))
+            except OSError:
+                continue
+            # a tree file is an object's hardlink: 2 links = this tree's alone
+            if stat.S_ISREG(st.st_mode) and st.st_nlink <= 2:
+                kb += getattr(st, "st_blocks", (st.st_size + 511) // 512) // 2
+    return kb
+
+
+def cmd_list(a):
+    """One line a tree, tab-separated, least recently used first:
+        tree <TAB> card_id <TAB> last_used_epoch <TAB> kb <TAB> state <TAB> use <TAB> image
+    use: mounted | building | - .  A tree half built (.partial) is `building`."""
+    cd = os.path.join(a.store, "cards")
+    rows = []
+    busy = trees_in_use(a.store)
+    for cid in sorted(os.listdir(cd)) if os.path.isdir(cd) else []:
+        tree = os.path.join(cd, cid)
+        if cid.endswith(".partial") or not os.path.isdir(tree):
+            continue
+        doc = built(a.store, cid)
+        if doc is None:
+            try:
+                with open(os.path.join(tree, "manifest.json")) as f:
+                    doc = json.load(f)
+            except (OSError, ValueError):
+                doc = {}
+        st = source_state(doc) if doc.get("image") else "changed"
+        use = "mounted" if cid in busy else (
+            "building" if os.path.isdir(tree + ".partial") else "-")
+        rows.append((last_used(tree, doc), cid, tree_kb(tree), st, use, doc.get("image", "")))
+    for last, cid, kb, st, use, img in sorted(rows):
+        print("tree\t%s\t%d\t%d\t%s\t%s\t%s" % (cid, last, kb, st, use, img))
+    return 0
 
 
 def main(argv=None):
@@ -920,13 +1090,14 @@ def main(argv=None):
     r = sub.add_parser("remove")
     r.add_argument("card_id")
     sub.add_parser("where")                  # the store's directory
+    sub.add_parser("list")                   # trees by last use (PAD-2082)
     a = ap.parse_args(argv)
     a.store = a.store or default_store()
     if a.cmd == "where":
         print(a.store)
         return 0
     return {"build": cmd_build, "path": cmd_path, "status": cmd_status,
-            "gc": cmd_gc, "remove": cmd_remove}[a.cmd](a)
+            "gc": cmd_gc, "remove": cmd_remove, "list": cmd_list}[a.cmd](a)
 
 
 if __name__ == "__main__":

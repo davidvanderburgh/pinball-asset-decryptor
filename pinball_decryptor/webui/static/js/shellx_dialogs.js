@@ -432,7 +432,8 @@ function DiskTree({ rows, sel, setSel, busy, head = "Location / manufacturer / i
           ${box(r, r.name)}
           <span class="sx-tn"><span class="sx-tn-1"><span class="ellip">${r.name}</span>
             ${group ? html`<span class="sx-tc">${r.count}</span>` : null}
-            ${r.live ? html`<span class="chip sm warn" ...${tip("Stop its game on the Emulate tab first.")}>in use</span>` : null}
+            ${r.held ? html`<span class="chip sm" ...${tip("The only copy of this card. It is never removed to make space.")}>last copy</span>`
+              : r.live ? html`<span class="chip sm warn" ...${tip("Stop its game on the Emulate tab first.")}>in use</span>` : null}
             ${r.saved ? html`<span class="chip sm warn" ...${tip("Settings, high scores or saves. Deleting this loses them for good.")}>not made again</span>` : null}
             ${r.kept && r.level === 2 ? html`<span class="chip sm" ...${tip(r.why || "Needed by the app.")}>needed</span>` : null}</span>
             ${r.hint ? html`<span class="sx-th">${r.hint}</span>` : null}</span>

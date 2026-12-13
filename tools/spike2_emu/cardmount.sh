@@ -89,6 +89,76 @@ elif [ "$CACHE" = /mnt/wsl/cards/cardcache ] && [ -d "$STORE_LIBRARY" ]; then
 else
     LIBRARY=$INTAKE
 fi
+# THE STORE IS CAPPED, LEAST RECENTLY BOOTED OUT FIRST (PAD-2082). David: the store's file had reached 269 GB on C:
+# holding every intake card (69 Spike 2 cards, 27 Spike 3 trees) whether he played it or not. Now the library is no
+# longer filled from the intake (precache.sh takes nothing new by default): a card not on the store boots from D: and
+# is copied into the cache on its first boot, as on any machine. And ONE cap covers everything on the store - the
+# library, the cache and the Spike 3 trees - measured as what the store's disk really uses (shared blocks once), so
+# the cap bounds the vhdx file itself. cache_make_room and cache_prune take library cards and Spike 3 trees as they
+# take cache entries, least recently booted first, but only one whose card image can make it again: a library card
+# whose original is in the intake folder (or its `older versions`) with the same size and date, a tree whose image
+# is there as it was built from. The last copy of anything is never taken. PAD_STORE_MAX_GB (40) or
+# `cardmount.sh --cache-limit N` sets the cap.
+STORE_ROOT=/mnt/wsl/cards
+S3STORE=$(cd "$SELF/.." 2>/dev/null && pwd)/spike3_emu/s3store.py
+store_capped() { [ "$CACHE" = "${STORE_ROOT:-/mnt/wsl/cards}/cardcache" ] && [ -z "${PAD_CARD_LIBRARY:-}" ]; }
+# A library card's last boot: the stamp a boot leaves in .used/ (cache_pick), else the file's access time (relatime:
+# a mount reads it, so it says roughly when it was last booted before the stamps existed).
+lib_touch() {   # <library file>
+    [ -n "${STORE_LIBRARY:-}" ] || return 0
+    local d="$STORE_LIBRARY/.used"
+    case $1 in "$STORE_LIBRARY"/*) ;; *) return 0 ;; esac
+    mkdir -p "$d" 2>/dev/null && chmod 1777 "$d" 2>/dev/null
+    touch "$d/$(basename "$1")" 2>/dev/null
+    return 0
+}
+lib_last() {   # <library file>
+    stat -c %Y "$STORE_LIBRARY/.used/$(basename "$1")" 2>/dev/null || stat -c %X "$1" 2>/dev/null || echo 0
+}
+# ok: the original is there, same size+mtime (in the intake or its `older versions`), so a boot can copy it again;
+# unreachable: the intake's drive is not attached (kept until it is); lost: nowhere to copy it from - kept for good.
+lib_source_state() {   # <library file>
+    local n k o
+    n=$(basename "$1"); k=$(stamp_key "$(cache_stamp "$1")")
+    for o in "$INTAKE/$n" "$INTAKE/older versions/$n"; do
+        [ -f "$o" ] && [ "$(stamp_key "$(cache_stamp "$o")")" = "$k" ] && { echo ok; return; }
+    done
+    if [ -d "$INTAKE" ]; then echo lost; else echo unreachable; fi
+}
+# Everything on the store beside the cache entries, one line each (tab-separated):
+#   <kind> <id> <last_epoch> <kb> <state> <use>      kind lib (a library card: id its file name) | s3 (a Spike 3 tree)
+# use: mounted | building | - . Nothing on a machine without the store.
+store_items() {
+    local f u r
+    store_capped || return 0
+    r=${CACHE_READERS-$(cache_readers)}
+    for f in "$STORE_LIBRARY"/*.raw; do
+        [ -f "$f" ] || continue
+        u=-
+        case $'\n'"$r"$'\n' in *$'\n'"$f"$'\n'*) u=mounted ;; esac
+        printf 'lib\t%s\t%s\t%s\t%s\t%s\n' "$(basename "$f")" "$(lib_last "$f")" \
+            "$(du -k "$f" 2>/dev/null | cut -f1)" "$(lib_source_state "$f")" "$u"
+    done
+    if [ -f "$S3STORE" ] && [ -d "$STORE_ROOT/spike3/cards" ] && command -v python3 > /dev/null 2>&1; then
+        PAD_SPIKE3_STORE="$STORE_ROOT/spike3" python3 "$S3STORE" list 2>/dev/null \
+            | awk -F'\t' '$1 == "tree" { printf "s3\t%s\t%s\t%s\t%s\t%s\n", $2, $3, $4, $5, $6 }'
+    fi
+}
+# Takes one store item off the store (never one in use: checked again here, at the last moment). 0 when it is gone.
+store_item_drop() {   # <kind> <id>
+    case $2 in */*|.|..|'') return 1 ;; esac
+    case $1 in
+        lib)
+            local f="$STORE_LIBRARY/$2"
+            case $'\n'"$(cache_readers)"$'\n' in *$'\n'"$f"$'\n'*) return 1 ;; esac
+            rm -f "$f" "$STORE_LIBRARY/.used/$2" 2>/dev/null
+            [ ! -e "$f" ] ;;
+        s3)
+            PAD_SPIKE3_STORE="$STORE_ROOT/spike3" python3 "$S3STORE" remove "$2" > /dev/null 2>&1
+            [ ! -e "$STORE_ROOT/spike3/cards/$2" ] ;;
+        *) return 1 ;;
+    esac
+}
 # The space the copier leaves free. On a distro's own disk that space is the distro's (cardstage.sh asks 30 GB);
 # the store holds nothing but the cache, so it keeps only a margin - with the library pinned in it, that margin is
 # the difference between an older version cached and one booted where it lies.
@@ -232,7 +302,7 @@ cache_readers() {
     local f a
     for f in /proc/[0-9]*/cmdline; do
         while IFS= read -r -d '' a; do
-            case $a in "$CACHE"/*) printf '%s\n' "$a" ;; esac
+            case $a in "$CACHE"/*|"${STORE_LIBRARY:-$CACHE}"/*) printf '%s\n' "$a" ;; esac
         done < "$f" 2>/dev/null
     done
 }
@@ -305,10 +375,17 @@ src_drive_present() {   # <image path>
 # 25 GB (PAD_STORE_CACHE_MAX_GB) is three or four custom builds in flight.
 cache_limit_gb() {
     local v
+    if store_capped; then
+        # PAD-2082: the whole store's cap, saved at the store's top (a cache-only .limit_gb from before is not it)
+        v=$(tr -dc 0-9 2>/dev/null < "$STORE_ROOT/.limit_gb")
+        if [ -n "$v" ]; then echo $((10#$v)); else echo "${PAD_STORE_MAX_GB:-40}"; fi
+        return
+    fi
     v=$(tr -dc 0-9 2>/dev/null < "$CACHE/.limit_gb")
     if [ -n "$v" ]; then echo $((10#$v)); return; fi
     if [ "$CACHE" = /mnt/wsl/cards/cardcache ]; then echo "${PAD_STORE_CACHE_MAX_GB:-25}"; else echo "${PAD_CACHE_MAX_GB:-64}"; fi
 }
+cache_limit_file() { if store_capped; then echo "$STORE_ROOT/.limit_gb"; else echo "$CACHE/.limit_gb"; fi; }
 # ON THE USER'S CACHE DISK (PAD-1459) the limit counts what the disk really holds: `du` counts every file's blocks
 # in full, shared or not, so five custom builds of one title holding 1.3 builds' worth of unique data read as five -
 # and the 64 GB would have held exactly as many builds as before. The disk holds nothing but the cache (and the
@@ -318,6 +395,8 @@ cache_limit_gb() {
 cache_used_kb() {
     local u b
     local d=${CACHE_DISK:-/mnt/wsl/padcache}
+    # PAD-2082: on the store, everything the store's disk holds - library, cache, Spike 3 trees - against one cap
+    store_capped && d=$STORE_ROOT
     if [ "$CACHE" = "$d/cardcache" ] && mountpoint -q "$d" 2>/dev/null; then
         u=$(df -k --output=used "$d" 2>/dev/null | tail -1 | tr -d " ")
         b=$(tr -dc 0-9 2>/dev/null < "$d/.base_kb")
@@ -405,10 +484,19 @@ cache_need_kb() {   # <img>
 # before it, can say what a card will cost the disk BEFORE the copy starts, from the one rule rather than a guess.
 # (every read is ${DRY:-0}: the functions stand alone in the tests, with no top of file)
 room_say() { [ "${DRY:-0}" = 1 ] || echo "$@" >&2; }
+victim_say() {   # <victim>: a cache label, lib:<file> or s3:<card id>
+    case $1 in
+        lib:*) echo "library card ${1#lib:}" ;;
+        s3:*) echo "Spike 3 card ${1#s3:}" ;;
+        *) echo "cached $1" ;;
+    esac
+}
 cache_make_room() {   # <img> <own-copy-path>
     local need keep free f vlabel vboot victim oldest pinned limit used over why
-    local host0 hnow hroom hkeep evicted=0 hshort=0
+    local host0 hnow hroom hkeep evicted=0 hshort=0 items k id last kb st use
     need=$(cache_need_kb "$1")
+    # PAD-2082: the library cards and Spike 3 trees on the store, read once a call (store_items)
+    items=$(store_items)
     keep=$(( CACHE_KEEP_GB * 1048576 ))
     limit=$(( $(cache_limit_gb) * 1048576 ))
     host0=$(host_free_kb) || host0=""
@@ -469,11 +557,26 @@ cache_make_room() {   # <img> <own-copy-path>
                 victim="$vlabel"; oldest="$vboot"
             fi
         done
+        # PAD-2082: and a library card or Spike 3 tree, by the same rule - one whose image is gone or changed first,
+        # never the last copy, never one in use or the one being booted ($PAD_STORE_KEEP: "<kind>:<id>" ...)
+        [ -n "$items" ] && [ "${why:-}" != "a copy that never finished" ] && while IFS=$'\t' read -r k id last kb st use; do
+            [ -n "$id" ] || continue
+            case " ${DRY_GONE:-} " in *" $k:$id "*) continue ;; esac
+            case " ${PAD_STORE_KEEP:-} " in *" $k:$id "*) continue ;; esac
+            [ "$use" = - ] || continue
+            case $st in
+                changed|gone) last=0 ;;
+                lost) pinned=$((pinned + 1)); continue ;;
+            esac
+            if [ -z "$victim" ] || [ "$last" -lt "$oldest" ]; then
+                victim="$k:$id"; oldest="$last"
+            fi
+        done <<< "$items"
         if [ -z "$victim" ]; then
             if [ $(( free - need )) -ge "$keep" ]; then
                 # only the limit is unmet, by cards in use or the library's: the disk has the room, so cache anyway
                 if [ "$over" = 1 ]; then
-                    room_say "[card] the cache is over its $(( limit / 1048576 )) GB limit and nothing else can go - in use, the library's, or the last copy of a deleted build ($pinned)${1:+ - caching anyway}"
+                    room_say "[card] the $(store_capped && printf store || printf cache) is over its $(( limit / 1048576 )) GB limit and nothing else can go - in use, the library's, or the last copy of a deleted build ($pinned)${1:+ - caching anyway}"
                 fi
                 return 0
             fi
@@ -494,20 +597,32 @@ cache_make_room() {   # <img> <own-copy-path>
             why="least recently booted"
         fi
         if [ "$over" = 1 ] && [ $(( free - need )) -ge "$keep" ]; then
-            room_say "[card] evicting cached $victim ($why) to keep the cache under its $(( limit / 1048576 )) GB limit"
+            room_say "[card] evicting $(victim_say "$victim") ($why) to keep the $(store_capped && printf store || printf cache) under its $(( limit / 1048576 )) GB limit"
         else
-            room_say "[card] evicting cached $victim ($why) to make room"
+            room_say "[card] evicting $(victim_say "$victim") ($why) to make room"
         fi
         why=""
-        evicted=$(( evicted + $(du -ck "$CACHE/$victim.raw" "$CACHE/$victim.raw.partial" 2>/dev/null | tail -1 | cut -f1) ))
+        case $victim in
+            lib:*|s3:*)
+                kb=$(printf '%s\n' "$items" | awk -F'\t' -v k="${victim%%:*}" -v i="${victim#*:}" '$1 == k && $2 == i { print $4; exit }')
+                evicted=$(( evicted + ${kb:-0} )) ;;
+            *) evicted=$(( evicted + $(du -ck "$CACHE/$victim.raw" "$CACHE/$victim.raw.partial" 2>/dev/null | tail -1 | cut -f1) )) ;;
+        esac
         ROOM_EVICT_N=$(( ROOM_EVICT_N + 1 )); ROOM_EVICT_KB=$evicted
         if [ "${DRY:-0}" = 1 ]; then
             DRY_GONE="$DRY_GONE $victim"
             continue
         fi
-        rm -f "$CACHE/$victim.raw" "$CACHE/$victim.raw.partial" \
-              "$CACHE/$victim.src" "$CACHE/$victim.log" \
-              "$CACHE/$victim.boot" "$CACHE/$victim.pid"
+        case $victim in
+            lib:*|s3:*)
+                # taken off the list either way: one that would not go (in use since the list was read) is not tried again
+                DRY_GONE="$DRY_GONE $victim"
+                store_item_drop "${victim%%:*}" "${victim#*:}" || room_say "[card] could not take $victim off the store (in use?)" ;;
+            *)
+                rm -f "$CACHE/$victim.raw" "$CACHE/$victim.raw.partial" \
+                      "$CACHE/$victim.src" "$CACHE/$victim.log" \
+                      "$CACHE/$victim.boot" "$CACHE/$victim.pid" ;;
+        esac
         cache_settle
     done
 }
@@ -520,7 +635,8 @@ cache_make_room() {   # <img> <own-copy-path>
 # readings 2 s apart with nothing more freed, at most PAD_CACHE_SETTLE_S (90). Nothing on the other kinds, whose
 # du-based count sees a delete at once.
 cache_settle() {
-    [ "$(cache_kind)" = disk ] && [ "${DRY:-0}" != 1 ] || return 0
+    case $(cache_kind) in disk|store) ;; *) return 0 ;; esac
+    [ "${DRY:-0}" != 1 ] || return 0
     local a b same=0 t0
     t0=$(date +%s)
     sync -f "$CACHE" 2>/dev/null
@@ -632,7 +748,7 @@ library_copy() {   # <img>
 #   kept   <TAB> why <TAB> label <TAB> real_kb            why: pinned | in use | copying | last copy ... | booted N days ago
 #   pruned <TAB> taken_n <TAB> taken_kb <TAB> kept_n <TAB> kept_kb     the sum, last
 cache_prune() {   # <keep-days>
-    local keep=${1:-30} keep_s now f l why last kb st seen="" n=0 nkb=0 kn=0 kkb=0
+    local keep=${1:-30} keep_s now f l why last kb st seen="" n=0 nkb=0 kn=0 kkb=0 k u
     local limit used=0 lru=""
     keep_s=$(( keep * 86400 )); now=$(date +%s)
     CACHE_READERS=$(cache_readers)
@@ -640,6 +756,13 @@ cache_prune() {   # <keep-days>
         printf 'prune\t%s\t%s\t%s\n' "$1" "$2" "$3"
         n=$((n + 1)); nkb=$((nkb + $3))
         [ "${DRY:-0}" = 1 ] && return 0
+        case $2 in
+            lib:*|s3:*)
+                if ! store_item_drop "${2%%:*}" "${2#*:}"; then
+                    n=$((n - 1)); nkb=$((nkb - $3)); hold "could not be taken (in use?)" "$2" "$3"
+                fi
+                return 0 ;;
+        esac
         rm -f "$CACHE/$2.raw" "$CACHE/$2.raw.partial" "$CACHE/$2.src" "$CACHE/$2.log" \
               "$CACHE/$2.boot" "$CACHE/$2.pid" "$CACHE/$2.need" 2>/dev/null
     }
@@ -647,6 +770,18 @@ cache_prune() {   # <keep-days>
         printf 'kept\t%s\t%s\t%s\n' "$1" "$2" "$3"
         kn=$((kn + 1)); kkb=$((kkb + $3))
     }
+    # PAD-2082: the library cards and Spike 3 trees on the store - a dead one (its image gone from a scratch folder,
+    # or rebuilt) goes now, the last copy of one stays, the rest wait for the limit pass with the cache's entries
+    while IFS=$'\t' read -r k l last kb st u; do
+        [ -n "$l" ] || continue
+        case " ${PAD_STORE_KEEP:-} " in *" $k:$l "*) hold "kept by its caller" "$k:$l" "$kb"; continue ;; esac
+        if [ "$u" != - ]; then hold "in use" "$k:$l" "$kb"; continue; fi
+        case $st in
+            changed|gone) take "dead: its image is gone or changed ($st)" "$k:$l" "$kb" ;;
+            lost) hold "last copy: no image left to make it again - delete it by hand" "$k:$l" "$kb" ;;
+            *) lru="$lru$last"$'\t'"$kb"$'\t'"$k:$l"$'\n' ;;
+        esac
+    done < <(store_items)
     for f in "$CACHE"/*.raw; do
         [ -e "$f" ] || break
         l=$(basename "$f" .raw)
@@ -674,7 +809,7 @@ cache_prune() {   # <keep-days>
     while IFS=$'\t' read -r last kb l; do
         [ -n "$l" ] || continue
         if [ "$limit" -gt 0 ] && [ "$used" -gt "$limit" ]; then
-            take "over the cache's $(( limit / 1048576 )) GB limit, least recently booted" "$l" "$kb"
+            take "over the $(store_capped && echo store || echo cache)'s $(( limit / 1048576 )) GB limit, least recently booted" "$l" "$kb"
             # measured again after a real delete: on the XFS store (PAD-1453) a file's du counts blocks it shares
             # with others, so what a delete frees can be less than its du
             if [ "${DRY:-0}" = 1 ]; then used=$(( used - kb )); else cache_settle; used=$(cache_used_kb); fi
@@ -782,11 +917,13 @@ cache_pick() {
     if [ "${PAD_CARD_CACHE:-1}" = 0 ]; then echo "$img"; return; fi
     if on_cache_disk "$img"; then
         echo "[card] $(basename "$img") lives on the card store already - booting it where it lies" >&2
+        [ "$mode" = sync ] && lib_touch "$(readlink -f "$img")"     # PAD-2082: the store's LRU clock
         echo "$img"; return
     fi
     local lib
     if lib=$(library_copy "$img"); then
         echo "[card] $(basename "$img") is in the card library - booting it from there" >&2
+        [ "$mode" = sync ] && lib_touch "$lib"
         echo "$lib"; return
     fi
     [ "${PAD_CARD_PRECOPY:-1}" = 0 ] && mode=async
@@ -1128,7 +1265,14 @@ if [ "${1:-}" = "--cache-list" ]; then
     # leftover <TAB> label <TAB> real_kb <TAB> mtime <TAB> use   (PAD-739) a copy that never finished, or sidecars
     #                        whose card is gone: no .raw. use: copying|-
     # limit <TAB> limit_gb <TAB> used_kb <TAB> dir <TAB> store|disk|distro   (PAD-739; disk: PAD-1459)
+    #                        on the store (PAD-2082) the limit is the whole store's and used_kb what all of it uses
+    # stored <TAB> kind <TAB> id <TAB> real_kb <TAB> last_epoch <TAB> source-state <TAB> use   (PAD-2082) a library card
+    #                        (kind lib, id its file name) or a Spike 3 tree (kind s3, id its card id) on the store;
+    #                        --cache-drop takes it as <kind>:<id>
     CACHE_READERS=$(cache_readers)
+    store_items | while IFS=$'\t' read -r k id last kb st u; do
+        [ -n "$id" ] && printf 'stored\t%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$id" "${kb:-0}" "${last:-0}" "$st" "$u"
+    done
     for f in "$CACHE"/*.raw; do
         [ -e "$f" ] || break
         l=$(basename "$f" .raw)
@@ -1179,6 +1323,14 @@ fi
 if [ "${1:-}" = "--cache-drop" ]; then
     l="${2:-}"; [ -n "$l" ] || die "usage: cardmount.sh --cache-drop <label>"
     case $l in */*|.|..) die "not a cache label: $l" ;; esac
+    # PAD-2082: a library card or Spike 3 tree on the store, as --cache-list's `stored` lines name it
+    case $l in
+        lib:*|s3:*)
+            store_capped || die "no card store here: $l"
+            store_item_drop "${l%%:*}" "${l#*:}" || die "$l is in use by a running emulator, or not on the store - not dropping"
+            echo "[card] dropped $(victim_say "$l") from the store"
+            exit 0 ;;
+    esac
     c="$CACHE/$l.raw"
     # cache_in_use and not label_mounted alone: a card mounted by another rig slot is in use too (PAD-739)
     cache_in_use "$l" && die "$l is in use by a running emulator - not dropping"
@@ -1200,19 +1352,35 @@ if [ "${1:-}" = "--cache-limit" ]; then
     v="${2:-}"
     if [ -z "$v" ]; then cache_limit_gb; exit 0; fi
     mkdir -p "$CACHE" || die "no cache folder $CACHE"
+    lf=$(cache_limit_file)
     case $v in
-        default) rm -f "$CACHE/.limit_gb" ;;
+        default) rm -f "$lf" ;;
         *[!0-9]*) die "usage: cardmount.sh --cache-limit [GB|default]" ;;
-        *) echo "$((10#$v))" > "$CACHE/.limit_gb" || die "could not save the limit in $CACHE" ;;
+        *) echo "$((10#$v))" > "$lf" || die "could not save the limit in $(dirname "$lf")" ;;
     esac
-    give_back "$CACHE/.limit_gb" 2>/dev/null
-    echo "[card] cache limit $(cache_limit_gb) GB (0 = none)"
+    give_back "$lf" 2>/dev/null
+    echo "[card] $(store_capped && echo "card store cap" || echo "cache limit") $(cache_limit_gb) GB (0 = none)"
     cache_make_room "" "" || true
+    exit 0
+fi
+if [ "${1:-}" = "--cache-fit" ]; then
+    # --cache-fit [--keep <kind>:<id> ...]   (PAD-2082) evict to the limit now, by the copier's own rule, keeping
+    # what is named (s3store.py build keeps the tree it just made). What precache.sh and a Spike 3 build run.
+    shift
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --keep) PAD_STORE_KEEP="${PAD_STORE_KEEP:-} ${2:-}"; shift 2 ;;
+            *) die "usage: cardmount.sh --cache-fit [--keep <kind>:<id> ...]" ;;
+        esac
+    done
+    export PAD_STORE_KEEP
+    cache_make_room "" "" || true
+    echo "[card] $(store_capped && echo "card store" || echo cache): $(( $(cache_used_kb) / 1048576 )) GB used, limit $(cache_limit_gb) GB"
     exit 0
 fi
 
 IMG=${1:-}
-[ -n "$IMG" ] || die "usage: cardmount.sh <card.raw> [--part N] [--umount|--precache|--cache-now|--cache-check [<card2.raw>...]] | --cache-list | --cache-drop <label> | --cache-limit [GB|default]"
+[ -n "$IMG" ] || die "usage: cardmount.sh <card.raw> [--part N] [--umount|--precache|--cache-now|--cache-check [<card2.raw>...]] | --cache-list | --cache-drop <label> | --cache-limit [GB|default] | --cache-fit"
 [ -f "$IMG" ] || die "no image at $IMG"
 
 # ★ A STERN SPIKE 3 CARD CANNOT BE MOUNTED - REFUSE IT BEFORE THE COPY (PAD-367).

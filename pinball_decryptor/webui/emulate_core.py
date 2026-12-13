@@ -470,6 +470,29 @@ def parse_cache_meta(text):
     return None
 
 
+def parse_cache_stored(text):
+    """The ``stored`` lines of ``--cache-list`` (PAD-2082): what else sits on
+    the developer's card store under its cap besides the cache, least
+    recently booted first.  Dicts of ``kind`` (``lib``: a library card,
+    ``s3``: a Spike 3 tree), ``id``, ``real_kb``, ``last`` (epoch of its last
+    boot), ``state`` (``ok`` / ``changed`` / ``gone`` / ``lost`` /
+    ``unreachable``: ``lost`` is the only copy left) and ``use``
+    (``mounted`` / ``building`` / "").  ``[]`` from an older rig or a
+    machine without the store."""
+    out = []
+    for line in (text or "").splitlines():
+        parts = line.rstrip("\r").split("\t")
+        if parts[0] == "stored" and len(parts) >= 7:
+            try:
+                out.append({"kind": parts[1], "id": parts[2],
+                            "real_kb": int(parts[3] or 0),
+                            "last": int(parts[4] or 0), "state": parts[5],
+                            "use": "" if parts[6] == "-" else parts[6]})
+            except ValueError:
+                continue
+    return out
+
+
 #: Days without a boot after which the Cache window's "Select unused" offers a
 #: card - the automatic clean-up's own 30 (core/space_keeper.UNUSED_SECS).
 CACHE_UNUSED_DAYS = 30

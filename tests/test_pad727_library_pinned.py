@@ -78,7 +78,7 @@ ls "$CACHE" | sed -n 's/\.raw$//p' | tr '\n' ' '; echo
 def test_the_library_is_never_evicted_and_dead_entries_go_first():
     script = _funcs("cache_stamp", "stamp_key", "cache_valid", "copier_alive", "cache_pinned", "label_mounted",
                     "cache_readers", "cache_in_use", "src_is_scratch", "src_drive_present", "cache_source_state", "cache_limit_gb", "cache_used_kb",
-                    "cache_settle", "cache_kind", "cache_make_room") + DRIVER
+                    "cache_settle", "cache_kind", "store_capped", "victim_say", "store_items", "store_item_drop", "cache_make_room") + DRIVER
     out = subprocess.run(["bash", "-s"], input=script.encode(), stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, timeout=60).stdout.decode("utf-8", "replace")
     lines = out.splitlines()
@@ -127,7 +127,7 @@ def test_cache_list_names_the_library_and_the_clean_up_leaves_it():
 
 def test_every_attach_at_logon_tops_the_library_up():
     ps = _text("cardstore.ps1")
-    assert "[ValidateSet('create', 'mount', 'fill', 'status', 'task', 'prune', 'migrate', 'swap', 'dedupe')]" in ps
+    assert "[ValidateSet('create', 'mount', 'fill', 'status', 'task', 'prune', 'migrate', 'swap', 'dedupe', 'cap')]" in ps
     mount = ps[ps.index("    'mount' {"):ps.index("    'fill' {")]
     # only after a real attach (an already-mounted store returns first), and never with -NoFill
     assert mount.index('exit 0') < mount.index("if (-not $NoFill) { & $PSCommandPath fill")
@@ -138,5 +138,6 @@ def test_every_attach_at_logon_tops_the_library_up():
     assert "/precache.sh' > $log 2>&1" in fill
     # status says how much of the library is held
     assert "/cardmount.sh' --cache-list\" | Where-Object { $_ -like \"pinned`t*\" }" in ps
-    assert 'Say "  library: not on the store yet (fill takes it in); $held of $($all.Count) newest builds held in the cache"' in ps
-    assert 'Say "  library: $($lib.Count) cards on the store ($taken of the $($all.Count) in the intake folder taken in)"' in ps
+    # PAD-2082: the store takes nothing new, so it no longer says fill takes the library in
+    assert 'Say "  library: not on the store; $held of $($all.Count) newest builds held in the cache"' in ps
+    assert 'Say "  library: $($lib.Count) cards on the store ($taken of the $($all.Count) in the intake folder)"' in ps

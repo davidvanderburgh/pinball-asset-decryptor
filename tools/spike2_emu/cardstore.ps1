@@ -11,6 +11,7 @@ distro sees it at /mnt/wsl/cards, where cardmount.sh keeps its card cache (PAD-6
     powershell -ExecutionPolicy Bypass -File cardstore.ps1 migrate [-SizeGB 400]  (PAD-1453: a new XFS store, filled while the old one works)
     powershell -ExecutionPolicy Bypass -File cardstore.ps1 swap                   (PAD-1453: catch up, verify, put the XFS store in its place)
     powershell -ExecutionPolicy Bypass -File cardstore.ps1 dedupe [-DryRun]       (PAD-1453: share identical blocks; `fill` runs it after)
+    powershell -ExecutionPolicy Bypass -File cardstore.ps1 cap [-CapGB 40]        (PAD-2082: the store's size cap; no -CapGB shows it)
 
 The file is %LOCALAPPDATA%\pinball_decryptor\data\pad-cards.vhdx, beside the app's work disk (pad-data.vhdx,
 core/rigdata.py) and made the same way: virtdisk.dll makes an expandable VHDX with 1 MB blocks (NewVhdx, PAD-1725;
@@ -62,12 +63,23 @@ Files read exactly as before - boots, the copier and the clean-ups see no differ
   puts the new file in the old one's place (the old one stays as pad-cards.ext4-old.vhdx until you delete it).
   `dedupe` shares what new cards brought; `fill` runs it after every intake, and it reads only files it has not seen.
 The filesystem type is written beside the disk (<vhdx>.fstype), because `wsl --mount` assumes ext4 unless told.
+
+CAPPED, LEAST RECENTLY BOOTED OUT FIRST (PAD-2082). This replaces "the library, permanent" above. David, 2026-12-13:
+the store's file was 269 GB on C: holding every intake card and 27 Spike 3 trees, most never played. Now one cap
+(default 40 GB, `cap -CapGB N`, or PAD_STORE_MAX_GB) covers the library, the cache and the Spike 3 trees, measured
+as what the store's disk really uses. `fill` takes nothing new: it evicts to the cap (precache.sh, then
+cardmount.sh --cache-fit). A card not on the store boots from D: and is copied in on its first boot. Only something
+whose image can make it again is evicted (a library card with its original in the intake folder or `older
+versions`, a Spike 3 tree with its image as built); the last copy of anything stays. The file shrinks on C: at the
+next compaction (padcompact.ps1, weekly; the store is mounted with discard, so freed blocks are let go at once).
 #>
 param(
-    [Parameter(Position = 0)] [ValidateSet('create', 'mount', 'fill', 'status', 'task', 'prune', 'migrate', 'swap', 'dedupe')] [string] $Cmd = 'status',
+    [Parameter(Position = 0)] [ValidateSet('create', 'mount', 'fill', 'status', 'task', 'prune', 'migrate', 'swap', 'dedupe', 'cap')] [string] $Cmd = 'status',
     [int] $SizeGB = 400,
     # prune: entries not the library's and not booted this many days stay (0 = only the library stays)
     [int] $KeepDays = 30,
+    # cap: the store's size cap in GB (PAD-2082); 0 = no cap, -1 = show it
+    [int] $CapGB = -1,
     [switch] $DryRun,
     [string] $Path = '',
     [string] $Distro = 'Ubuntu',
@@ -176,7 +188,7 @@ switch ($Cmd) {
         foreach ($d in @($Distro, 'PAD-Runtime')) {
             if (Mounted $d) {
                 Say "$d  mounted at $MountPoint"
-                WslRoot $d "df -h $MountPoint | tail -1; du -sh $MountPoint/library $MountPoint/cardcache 2>/dev/null; ls $MountPoint/cardcache/*.raw 2>/dev/null | wc -l | sed 's/^/cards cached: /'" | ForEach-Object { Say "  $_" }
+                WslRoot $d "df -h $MountPoint | tail -1; du -sh $MountPoint/library $MountPoint/cardcache $MountPoint/spike3 2>/dev/null; ls $MountPoint/cardcache/*.raw 2>/dev/null | wc -l | sed 's/^/cards cached: /'" | ForEach-Object { Say "  $_" }
                 if ($d -eq $Distro) {
                     # the library on the store (PAD-966) against the intake folder; before the first intake the
                     # library is the intake folder and its newest builds are held in the cache (`pinned` lines)
@@ -186,10 +198,15 @@ switch ($Cmd) {
                     $all = @(WslRoot $d "ls $Intake/*.raw" | Where-Object { $_ -like '*.raw' })
                     if ($lib.Count -gt 0) {
                         $taken = @($all | Where-Object { $n = Split-Path $_ -Leaf; $lib | Where-Object { (Split-Path $_ -Leaf) -eq $n } }).Count
-                        Say "  library: $($lib.Count) cards on the store ($taken of the $($all.Count) in the intake folder taken in)"
+                        Say "  library: $($lib.Count) cards on the store ($taken of the $($all.Count) in the intake folder)"
                     } else {
                         $held = @(WslRoot $d "$AsUser bash '$(RigDir)/cardmount.sh' --cache-list" | Where-Object { $_ -like "pinned`t*" }).Count
-                        Say "  library: not on the store yet (fill takes it in); $held of $($all.Count) newest builds held in the cache"
+                        Say "  library: not on the store; $held of $($all.Count) newest builds held in the cache"
+                    }
+                    # the cap (PAD-2082): what the whole store uses against it
+                    foreach ($l in (WslRoot $d "$AsUser bash '$(RigDir)/cardmount.sh' --cache-list")) {
+                        $f = "$l" -split "`t"
+                        if ($f[0] -eq 'limit') { Say ('  cap: {0:N1} GB used of {1} GB (cap -CapGB N to change it)' -f ([double]$f[2] / 1MB), $f[1]) }
                     }
                 }
             } else { Say "$d  not mounted" }
@@ -216,7 +233,7 @@ switch ($Cmd) {
         $dd = "[ `$(stat -f -c %T $MountPoint) = xfs ] && nice -n 10 python3 -I '$(RigDir)/storededupe.py' dedupe $MountPoint/library $MountPoint/cardcache $MountPoint/spike3 >> $log 2>&1"
         Start-Process -WindowStyle Hidden -FilePath 'wsl.exe' -ArgumentList @('-d', $Distro, '-u', 'root', '--',
             'bash', '-c', "`"$AsUser bash '$(RigDir)/precache.sh' > $log 2>&1; $dd`"")
-        Say "topping the library up in the background ($Distro`:$log)"
+        Say "fitting the store to its cap in the background ($Distro`:$log)"
     }
     'prune' {
         if (-not (Mounted $Distro)) { throw "$MountPoint is not mounted: cardstore.ps1 mount" }
@@ -233,6 +250,11 @@ switch ($Cmd) {
             }
         }
         if (-not $DryRun) { & $PSCommandPath fill -Path $Path -Distro $Distro }
+    }
+    'cap' {
+        if (-not (Mounted $Distro)) { throw "$MountPoint is not mounted: cardstore.ps1 mount" }
+        $arg = if ($CapGB -ge 0) { "--cache-limit $CapGB" } else { '--cache-fit' }
+        WslRoot $Distro "$AsUser bash '$(RigDir)/cardmount.sh' $arg 2>&1 | grep -a '\[card\]'" | ForEach-Object { Say $_ }
     }
     'dedupe' {
         if (-not (Mounted $Distro)) { throw "$MountPoint is not mounted: cardstore.ps1 mount" }

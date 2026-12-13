@@ -2148,6 +2148,39 @@ def page_tree(table):
     return max(found, key=lambda k: (found[k], -k[0]))
 
 
+#: Simon (2026-12-13: "if a setting is above the settings that a "lower" folder has then that setting should appear above
+#: the folder(s) in the service menu"): the bit of a page entry's u16 at +18 that lists the page AFTER its parent's rows.
+#: The tree's builder adds a page's children as its pages without the bit, then its rows, then its pages with the bit
+#: (Godzilla LE 1.16, 0x1f6e00; stock never sets it). Proven in the emulator: Music Mode and Audio Profile above both
+#: level folders, and between two folders; stepping, opening, BACK and a value change all as before.
+AFTER_ROWS_OFF = 18
+AFTER_ROWS_BIT = 0x40
+
+
+def settings_first_ok(table, tree):
+    """True when the page tree's builder *tree* (:func:`page_tree`) reads :data:`AFTER_ROWS_BIT` - both its loops over
+    the pages test it (``ldrh rX, [rY, #38]`` then ``tst rX, #64``: the entry after the one addressed, at +18)."""
+    if not tree:
+        return False
+    try:
+        start = table._off(tree[0])
+    except Exception:                                   # noqa: BLE001
+        return False
+    raw, seen = table.data, 0
+    for o in range(start + 4, min(len(raw) - 8, start + 2048), 4):
+        w = struct.unpack_from("<I", raw, o)[0]
+        if (w & 0xFFFF4000) == 0xE92D4000:              # the next function's push
+            break
+        if (w & 0x0FF00FFF) == 0x01D002B6:              # ldrh rX, [rY, #38]
+            rx = (w >> 12) & 0xF
+            for k in (1, 2):
+                t = struct.unpack_from("<I", raw, o + 4 * k)[0]
+                if (t & 0x0FFFFFFF) == (0x03100040 | (rx << 16)):        # tst rX, #64
+                    seen += 1
+                    break
+    return seen >= 2
+
+
 def page_layout(keys, slots, pages):
     """``[(name, help, [key, ...])]``: *keys* (in order) on at most *pages* sub-pages of *slots* rows each - a page for
     each kind of setting (:data:`PAGE_KINDS`, a big kind over two), else plain "More Settings n" pages; None when they
@@ -2283,6 +2316,7 @@ def plan_pages(table, rows):
     if got is None or tree is None:
         raise MenuSettingError("the game's menu pages could not be read for sub-pages")
     pages = free_pages(table, cat)
+    free0 = list(pages)
     # Simon (2026-12-02: "Ideally in custom code we could do with more initial pages"): the page table grown - new
     # pages after the game's own, when its page count is the one number the menu reads (page_count_word)
     count_va = page_count_word(table, tree[0], got[1])
@@ -2411,6 +2445,21 @@ def plan_pages(table, rows):
     elif ed_page:
         ed_cat = next((pages[n] for n, (name, _h, _k) in enumerate(layout) if name == str(ed_page[1])[:24]),
                       OWN_CATEGORY)
+    # Simon (2026-12-13): the map draws a folder's own settings above the folders in it, so the machine lists them that
+    # way too - each folder of ours inside a page that has rows of ours is marked to come after those rows
+    # (AFTER_ROWS_BIT). Every free page's bit is written, so a page an earlier Write marked is cleared when it no
+    # longer needs it.
+    with_rows = {p for p, _nm, keys in placed if keys} | ({ed_cat} if ed is not None else set())
+    after = ({pg for pg in pages if parents.get(pg) in with_rows} if settings_first_ok(table, tree) else set())
+    flag_writes = {}
+    for c in free0:
+        if c >= got[1]:
+            continue
+        at_flags = got[0] + 20 * c + AFTER_ROWS_OFF
+        v = struct.unpack_from("<H", table.data, at_flags)[0]
+        nv = (v & ~AFTER_ROWS_BIT) | (AFTER_ROWS_BIT if c in after else 0)
+        if nv != v:
+            flag_writes[at_flags] = struct.pack("<H", nv)
     plan_rows = [tuple(r[:3]) + (dict(r[3], category=ed_cat if r[0] == EDITION else OWN_CATEGORY),) for r in own]
     for i in range(used):
         first = next(n for n, p in enumerate(placed) if len(p[2]) > i)
@@ -2425,6 +2474,7 @@ def plan_pages(table, rows):
         tmpl = min(fits, key=lambda e: e[1]) if fits else (part[0][0], 2, (), {"default": 1})
         plan_rows.append((SLOT_KEYS[i], tmpl[1], tmpl[2], dict(tmpl[3], category=placed[first][0])))
     settings, writes, cat2, own_refused = _plan_rows(table, plan_rows)
+    writes.update(flag_writes)
     slot_st = [next((s for s in settings if s.key == SLOT_KEYS[i]), None) for i in range(used)]
     if any(s is None for s in slot_st):
         raise MenuSettingError(next(iter(own_refused.values()), "no spare row for the sub-pages"))
@@ -2439,9 +2489,11 @@ def plan_pages(table, rows):
         name = name[:24]
         # the help Custom Code shows for a page names what is on it, by the names its rows show (the owner's too)
         help_text = ", ".join(_caption_for(key, by[key][3], 40).replace(POWER_UP_MARK, "") for key in keys)[:63]
-        inner = [nm for pg, nm in pnames.items() if parents.get(pg) == page and pg != page]
+        inner = [(nm, pg in after) for pg, nm in pnames.items() if parents.get(pg) == page and pg != page]
         if inner:                                   # the folders in it are named too (Simon: "ONE more folder level")
-            help_text = ", ".join(inner + ([help_text] if help_text else []))[:63]
+            # Simon (2026-12-13): in the order the page lists them - the folders after its settings named after them
+            help_text = ", ".join([nm for nm, late in inner if not late] + ([help_text] if help_text else [])
+                                  + [nm for nm, late in inner if late])[:63]
         if phelps.get(page):                        # Simon (2026-12-10): the owner's own help line for the folder
             help_text = " ".join(str(phelps[page]).split())[:FOLDER_HELP_ROOM]
         if page in (OWN_CATEGORY, machine_pg):      # Custom Code or Machine Settings itself: its own name, no move
@@ -2481,11 +2533,11 @@ def plan_pages(table, rows):
             low, kind, (k,), pages=(None, 0)))
     # the game reads the grown copy: the free pages' help on Custom Code goes in it too (the runtime's help pointers are
     # the old table's), their names stay the runtime's (the lines of names are not moved)
-    grow = ((got[0], got[1], count_va, tuple((p, nm, hp, parents[p]) for p, _l, _h, nm, hp in names
+    grow = ((got[0], got[1], count_va, tuple((p, nm, hp, parents[p], p in after) for p, _l, _h, nm, hp in names
                                              if p in new_pages),
              tuple((p, hp) for p, _l, _h, _nm, hp in names if p not in new_pages))
             if new_pages else None)
-    meta = (tree[0], tree[1], tuple(names), grow, tuple(sorted(parents.items())))
+    meta = (tree[0], tree[1], tuple(names), grow, tuple(sorted(parents.items())), tuple(sorted(after)))
     for i, s in enumerate(slot_st):
         out.append(dataclasses.replace(s, pages=places[i] + (OFF_DEFAULT, OFF_MIN, OFF_MAX, kind_off)
                                        + ((meta,) if i == 0 else ())))
@@ -2583,6 +2635,15 @@ def page_parents(settings):
         if is_slot(st) and len(st.pages) > 9 and len(st.pages[9]) > 4:
             return dict(st.pages[9][4])
     return {}
+
+
+def pages_after(settings):
+    """The sub-pages *settings* (:func:`plan_pages`) list after their parent page's rows (Simon, 2026-12-13); empty
+    when none (or the game's menu cannot)."""
+    for st in settings:
+        if is_slot(st) and len(st.pages) > 9 and len(st.pages[9]) > 5:
+            return set(st.pages[9][5])
+    return set()
 
 
 #: Simon (2026-12-02): the settings that can be left with no row at a value of their own - every setting kept as a
@@ -2717,6 +2778,9 @@ def page_table_grow(table, writes, grow, at_va):
         struct.pack_into("<I", e, 0, at_va + lines_at + 24 * k)
         struct.pack_into("<I", e, 8, at_va + strs_at + spots[k][1])
         struct.pack_into("<H", e, 12, dad[0] if dad else OWN_CATEGORY)     # Simon: under its parent
+        # Simon (2026-12-13): listed after its parent's rows when the plan says so (AFTER_ROWS_BIT)
+        flags = struct.unpack_from("<H", e, AFTER_ROWS_OFF)[0] & ~AFTER_ROWS_BIT
+        struct.pack_into("<H", e, AFTER_ROWS_OFF, flags | (AFTER_ROWS_BIT if len(dad) > 1 and dad[1] else 0))
         blob += e
     for k in range(len(new)):
         blob += struct.pack("<6I", *([at_va + strs_at + spots[k][0]] * 5 + [0]))

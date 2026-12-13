@@ -1163,6 +1163,13 @@ function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf, ed, want }
     : pick ? mine.find((r) => "r" + r.key === pick) : null;
   const row = picked ? (picked.link != null ? { caption: picked.name, help: picked.help || "", link: picked.link, ours: true }
     : { ...picked, ours: true }) : null;
+  // Simon (2026-12-13): a folder the card lists after the settings here (link.after) is drawn below them
+  const linkRow = (l) => html`<button type="button" key=${"l" + l.link}
+      class=${cx("sm-row ours link", (!pick || pick === "l" + l.link) && "on", pick === "l" + l.link && "picked")}
+      style=${colourOf ? { "--pc": colourOf(l.link) } : null}
+      title=${pick === "l" + l.link ? `Open ${l.name}` : `Show ${l.name}'s help. Click again to open it`}
+      onClick=${() => (pick === "l" + l.link ? onSub(l.link) : setPick("l" + l.link))}>
+      <span class="sm-cap">${l.name} ›</span></button>`;
   return html`${up ? html`<div class="row sm-sub-back"><${Button} size="sm" kind="ghost" icon="left"
       onClick=${() => setLevel(up)} title="As the machine's BACK button">Back<//></div>` : null}
     <div class="sm-screen sm-list-screen" aria-label=${lv.title}>
@@ -1174,15 +1181,11 @@ function LevelScreen({ menu, level, setLevel, onOwn, onSub, colourOf, ed, want }
               title=${go ? `Open ${n}` : "The game's own: nothing of the app's here"}
               onClick=${() => (go === "own" ? onOwn() : go && setLevel(go))}><span class="sm-cap">${n}</span></button>`;
         })}
-        ${links.map((l) => html`<button type="button" key=${"l" + l.link}
-            class=${cx("sm-row ours link", (!pick || pick === "l" + l.link) && "on", pick === "l" + l.link && "picked")}
-            style=${colourOf ? { "--pc": colourOf(l.link) } : null}
-            title=${pick === "l" + l.link ? `Open ${l.name}` : `Show ${l.name}'s help. Click again to open it`}
-            onClick=${() => (pick === "l" + l.link ? onSub(l.link) : setPick("l" + l.link))}>
-            <span class="sm-cap">${l.name} ›</span></button>`)}
+        ${links.filter((l) => !l.after).map(linkRow)}
         ${mine.map((r) => html`<button type="button" key=${"r" + r.key} class=${cx("sm-row ours", pick === "r" + r.key && "on picked")}
             title="Show its help" onClick=${() => setPick("r" + r.key)}>
             <span class="sm-cap">${r.caption}</span><span class="sm-val">${r.value}</span></button>`)}
+        ${links.filter((l) => l.after).map(linkRow)}
       </div>
       ${row ? html`<${HelpBox} r=${row} now="" ed=${ed} />`
         : level === "machine" && menu.own_help ? html`<div class="sm-help"><div class="sm-help-text">${menu.own_help}</div></div>` : null}

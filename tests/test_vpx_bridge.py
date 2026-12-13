@@ -10111,7 +10111,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
         out, m = _tmnt_patch(title, src)
         marks = m["repatch"]
         # PAD-2027, PAD-2066, PAD-2075: only the LE runs the attract van cycle (VAN DOOR, the glider)
-        le_only = {"PAD-2027", "PAD-2066", "PAD-2075"} if title == "turtles_le" else set()
+        le_only = {"PAD-2027", "PAD-2066", "PAD-2075", "PAD-2079"} if title == "turtles_le" else set()
         assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"} | le_only
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")

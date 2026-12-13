@@ -49,11 +49,11 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     ptl = pytest.importorskip("patch_turtles_le")
     # PAD-2066: and for attract balls going into the van without waiting for the door
     # PAD-2075: first, for the glider keeping the van's attract ball for good
-    assert g["repatch"][:4] == le["repatch"][:4]
-    assert [k["absent"] for k in g["repatch"][:4]] == [ptl.KEEP_MARK, ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl_feed_mark()]
+    assert g["repatch"][:5] == le["repatch"][:5]
+    assert [k["absent"] for k in g["repatch"][:5]] == [ptl.VAN_ENTER_MARK, ptl.KEEP_MARK, ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl_feed_mark()]
     # PAD-2066 (reopened): the glider's own marks follow, then the LE's
-    assert g["repatch"][7:] == le["repatch"][4:]
-    assert [k["absent"] for k in g["repatch"][4:7]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK, ptl.HIDDEN_MARK]
+    assert g["repatch"][8:] == le["repatch"][5:]
+    assert [k["absent"] for k in g["repatch"][5:8]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK, ptl.HIDDEN_MARK]
     assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
     assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
     # Msaint30: his table is the LE with Glider, and must not take the name of
@@ -81,7 +81,7 @@ def _glider_vbs():
 
 def test_the_glider_code_follows_the_servo_and_reports_the_opto():
     vbs, ptl = _glider_vbs()
-    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][4]["absent"] == ptl.GLIDER_MARK
+    assert ptl.GLIDER_MARK in vbs and _load(GLIDER)["repatch"][5]["absent"] == ptl.GLIDER_MARK
     assert "lvl = LampState(990)" in vbs
     # the rig: 190 centred (attract), 213 at game start; the sides are 150 and 230
     assert "If lvl > 0 And lvl <= 158 Then" in vbs and "ElseIf lvl >= 222 Then" in vbs
@@ -139,7 +139,7 @@ def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
 def test_the_plain_le_has_a_glider_out_of_sight():
     ptl = pytest.importorskip("patch_turtles_le")
     le = _load(LE)
-    assert [k["absent"] for k in le["repatch"][:4]] == [ptl.KEEP_MARK, ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl.FEED_MARK]
+    assert [k["absent"] for k in le["repatch"][:5]] == [ptl.VAN_ENTER_MARK, ptl.KEEP_MARK, ptl.ATTRACT_MARK, ptl.DOOR_MARK, ptl.FEED_MARK]
     assert le["raw_coil_rewrite"]["990"] == [9, 0] and "deck" not in le["glider"]
     feed = "\n".join(ptl.glider_feed_subs(le["glider"]))
     assert "Controller.Switch(1091) = 1" in feed and "Controller.Switch(1091) = 0" not in feed

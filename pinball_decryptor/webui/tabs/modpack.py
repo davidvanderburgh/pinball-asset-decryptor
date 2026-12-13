@@ -46,6 +46,8 @@ class ModPackTab(TabService):
         "port_imgs_var", "port_out_var", "_show_news",
         # PAD-1408: what Export Mod Pack... puts in the pack
         "pack_files_var", "pack_modes_var",
+        # PAD-2080: leave out what was cut from a movie / album
+        "pack_own_media_var",
     )
 
     def __init__(self, window):
@@ -73,6 +75,8 @@ class ModPackTab(TabService):
         # PAD-1408: what Export puts in the pack, both on until unticked
         self.pack_files_var = self.var("pack_files", "bool", True)
         self.pack_modes_var = self.var("pack_modes", "bool", True)
+        # PAD-2080: off until ticked: export asks for the movies, import for the owner's copies
+        self.pack_own_media_var = self.var("pack_own_media", "bool", False)
         self.port_imgs_var = self.var("port_imgs")
         self.port_out_var = self.var("port_out")
         self.port_imgs_var.trace_add("write",

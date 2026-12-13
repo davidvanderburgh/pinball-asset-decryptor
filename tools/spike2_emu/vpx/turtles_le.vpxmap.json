@@ -187,7 +187,6 @@
     "LeftSlingShot_Slingshot": 71,
     "RightSlingShot_Slingshot": 70,
     "portalentre_hit": 88,
-    "Trigger001_hit": 84,
     "sw40a_Hit": 83
   },
   "switch_fakes": {
@@ -1192,6 +1191,7 @@
     "open_ms": 14000
   },
   "repatch": [
+    {"absent": "' PAD: a Pizza Parlor shot lands on the lock without crossing VAN ENTER", "why": "a Pizza Parlor shot in Training sends out an extra ball and the van lets the shot ball back out, so two balls are in play", "since": "PAD-2079: a Pizza Parlor shot in Training no longer adds a ball"},
     {"absent": "' PAD: the glider keeps the van's attract ball for good; the Action button only turns the glider", "why": "the glider lets an extra ball onto the playfield the first time the Action button turns it, then stops following the Action button", "since": "PAD-2075: the glider keeps the van's attract ball, so the Action button steers it all game"},
     {"absent": "' PAD: in attract every auto plunge goes into the van; in a game only while VAN DOOR is open", "why": "the van never catches a ball, so attract keeps shooting balls round the playfield and Start rarely takes", "since": "PAD-2066: attract balls go into the van without waiting for VAN DOOR"},
     {"absent": "' PAD: VAN DOOR opens the van to the plunger, as the machine's attract cycle needs", "why": "the game rarely starts: balls keep shooting out in attract and Start is ignored", "since": "PAD-2027: attract balls go into the van, so the game starts"},

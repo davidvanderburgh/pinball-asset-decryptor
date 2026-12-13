@@ -160,6 +160,9 @@ DOOR_MARK = "' PAD: VAN DOOR opens the van to the plunger, as the machine's attr
 #: PAD-2066: a table patched before attract balls went into the van without waiting for VAN DOOR gets
 #: Patch again; without it the van never catches a ball and the attract plunges never stop
 ATTRACT_MARK = "' PAD: in attract every auto plunge goes into the van; in a game only while VAN DOOR is open"
+#: PAD-2079: a table patched before a Pizza Parlor shot stopped crossing VAN ENTER gets Patch again;
+#: on it the LE game served a ball for each shot and, in Training, let the shot ball back out: two balls
+VAN_ENTER_MARK = "' PAD: a Pizza Parlor shot lands on the lock without crossing VAN ENTER"
 
 
 def van_door_subs(m):
@@ -677,6 +680,10 @@ def pad_subs(m):
         "' it rolls over the free switches above its place, as on the machine: the",
         "' game calls a lock switch that no ball crosses for many balls broken, and",
         "' then lights no more locks (PAD-1116)",
+        VAN_ENTER_MARK,
+        "' (PAD-2079). On the machine only the plunger's shooter ramp feeds VAN ENTER:",
+        "' the game serves a ball each time it closes, and in Training it lets the",
+        "' parlor ball straight back out, so a shot through it made two balls",
         "Sub PadVanIn(aKicker)",
         "\tIf padVanUp + padVanComing < %d Then" % len(up),
         "\t\taKicker.DestroyBall",

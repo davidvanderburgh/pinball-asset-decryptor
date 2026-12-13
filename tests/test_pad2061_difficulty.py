@@ -157,3 +157,68 @@ def test_godzilla_cfg_carries_the_presets_after_the_levels(tmp_path, monkeypatch
         lines = []
     with pytest.raises(MW.ModeWriteError, match="GAME DIFFICULTY"):
         MW.handicap_into(_Res(), elf, str(tmp_path / "s"), difficulty=0)
+
+
+# ---- round 2 (DoomWalrus666: "Please add settings for global difficulty presets for the other Game play settings rows
+# in the Adjustments Service Menu. Examples: Battle vs Gigan timer, Other battle timers") ----------------------------
+
+def test_the_presets_move_the_games_timers_and_leave_the_system_ones(monkeypatch):
+    from pinball_decryptor.plugins.stern import handicap as HC
+    ranges = {"AD_BALL_SAVE_TIME": (94, 0, 15), "AD_NET_PLAY_AGAIN_TIMER": (93, 0, 300, 1),
+              "AD_TIMED_PLUNGER": (96, 0, 300), "AD_INACTIVE_TIMER": (166, 0, 1),
+              "AD_BATTLE_VS_GIGAN_TIMER": (214, 30, 70, 1), "AD_KOTM_TIME_ATTACK_LOOP_ADD_TIME_BONUS": (232, 2, 10),
+              "AD_KING_OF_THE_MONSTERS_TIME_ATTACK_TIMER": (230, 180, 480, 15),
+              "AD_GODZILLA_MULTIBALL_BALL_SAVE_TIMER": (203, 10, 30, 1), "AD_PLANET_X_HURRY_UP_TIMER": (222, 18, 30)}
+    monkeypatch.setattr(HC, "_ranges", lambda elf: ranges)
+    fx = HC.facts(b"", "some_title")
+    names = [c[0] for c in fx["cands"]]
+    for n in ("AD_NET_PLAY_AGAIN_TIMER", "AD_TIMED_PLUNGER", "AD_INACTIVE_TIMER"):
+        assert n not in names
+    pr = HC.presets_from(fx)
+    for k, pct in enumerate(HC.DIFF_TIMER_PCT):
+        got = {name: (op, n) for name, _i, op, n, _lo, _hi in pr[k]}
+        if pct is None:
+            assert got == {}
+            continue
+        for n in ("AD_BATTLE_VS_GIGAN_TIMER", "AD_KOTM_TIME_ATTACK_LOOP_ADD_TIME_BONUS",
+                  "AD_KING_OF_THE_MONSTERS_TIME_ATTACK_TIMER", "AD_GODZILLA_MULTIBALL_BALL_SAVE_TIMER",
+                  "AD_PLANET_X_HURRY_UP_TIMER"):
+            assert got[n] == ("x", pct)
+    assert HC.DIFF_TIMER_PCT[0] > 100 > HC.DIFF_TIMER_PCT[4]           # Very Easy longer, Extra Hard shorter
+    # the handicap levels are as they were: no timers
+    assert not any(n.endswith("_TIMER") for lv in HC.levels_from(fx).values() for n, *_r in lv)
+    # the dialog steps a wide row by the game's own step
+    row = next(r for r in HC.diff_grid(fx) if r["name"] == "AD_KING_OF_THE_MONSTERS_TIME_ATTACK_TIMER")
+    assert row["step"] == 15 and row["cells"][0]["default"] == "x1.25"
+
+
+@pytest.mark.skipif(not os.path.isfile(GZ["le"]), reason="no Godzilla LE 1.16 program here")
+def test_godzilla_presets_carry_every_battle_timer_and_its_count_rows():
+    from pinball_decryptor.plugins.stern import handicap as HC
+    elf = open(GZ["le"], "rb").read()
+    fx = HC.facts(elf, "godzilla_le")
+    pr = HC.presets_from(fx)
+    battles = [n for n, *_r in fx["cands"] if n.startswith("AD_BATTLE_VS_") and n.endswith("_TIMER")]
+    assert "AD_BATTLE_VS_GIGAN_TIMER" in battles and len(battles) >= 9
+    very_easy = {name: (op, n) for name, _i, op, n, _lo, _hi in pr[0]}
+    extra_hard = {name: (op, n) for name, _i, op, n, _lo, _hi in pr[4]}
+    for n in battles:
+        assert very_easy[n] == ("x", 125) and extra_hard[n] == ("x", 75)
+    assert very_easy["AD_HEDORAH_SWITCH_COUNT"] == ("x", 75) and extra_hard["AD_HEDORAH_SWITCH_COUNT"] == ("x", 125)
+    assert very_easy["AD_GODZILLA_WALLOP_BALL_SAVES"] == ("+", 1)
+    assert extra_hard["AD_CITY_COMBOS_EXTRA_BALL"] == ("+", 2)
+    assert "AD_MONSTER_ISLAND_MADNESS_TIMER" not in very_easy      # its range runs backwards
+    assert max(len(v) for v in pr.values()) <= HC.MAX_CHANGES
+    words = dict(HC.describe_presets(pr))
+    assert "Battle Vs Gigan Timer x1.25" in words["Very Easy"]
+    assert "Godzilla Wallop Ball Saves +1" in words["Very Easy"]
+    cfg = HC.cfg_text(elf, "godzilla_le", port=_gz_port("le"), pick=False, difficulty=0x1234)
+    assert "adj:214x125:30:70" in cfg and "adj:214x75:30:70" in cfg
+
+
+def test_the_runtime_holds_as_many_changes_as_the_app_writes():
+    import re
+    from pinball_decryptor.plugins.stern import handicap as HC
+    src = _src()
+    assert int(re.search(r"#define HAND_CHANGES (\d+)", src).group(1)) == HC.MAX_CHANGES
+    assert int(re.search(r"static char raw\[(\d+)\];\s+/\* six levels", src).group(1)) >= 10 * HC.MAX_CHANGES * 24

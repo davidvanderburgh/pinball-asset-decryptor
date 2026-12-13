@@ -63,6 +63,18 @@ in 10.7 s, in the pack's own formats and sizes. Each rebuilt file matched its or
 differing (4 of 128 for the still). Reading the whole 2 h film took 79 s the first time and 3 s from the
 cache.
 
+## Edited after the cut (PAD-2086)
+
+A clip with a caption, a colour grade, a new speed, or a line with music mixed under it is still found
+in the film: the fingerprints are built to ignore exactly those changes. Its recipe would give back the
+plain cut and lose the edit. So export rebuilds every found file from the modder's own source, the way
+import will, and compares the result with the pack's file (colour frames at 192x108 inside the bars,
+9x8 blocks, a pixel moved when it is 40 levels outside its 3x3 neighbourhood; sound bands 6 dB off
+after matching the gain). A file that does not come back alike stays in the pack and the export
+message says so. On 1917: six plain cuts left out; caption, greyscale, half speed, echo and music
+under kept. Mirrored, a small corner logo, a mild grade, a pitch or tempo change are not found at all
+and stay in the pack anyway.
+
 ## Not done
 
 * Post #568 (running Fall of the Empire on an original Star Wars machine) is a port of a whole game

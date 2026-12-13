@@ -13,6 +13,13 @@ two hour film).  Each one found is taken out of the pack and replaced by a recip
 format it was in, and a FINGERPRINT of it.  Files not found in the sources (the modder's own
 artwork, a sound they made) stay in the pack, as before.
 
+PAD-2086: a file found in the sources may still not be a plain cut.  The fingerprints shrug off a
+caption, a colour grade, a new speed or music mixed under a line, so such a file is found, but a
+recipe can only cut again, never redo the edit: the owner would get the plain cut and the edit
+would be lost.  So export rebuilds every found file from the modder's own source, exactly as
+import will (:func:`rebuilds_alike`), and compares it with the pack's file.  One that does not
+come back alike stays in the pack as the modder made it (:attr:`StripResult.changed`).
+
 On import the owner names the folder of THEIR copies.  Their copy is another rip of the same film:
 another size, codec, frame rate, maybe with or without the black bars, maybe starting a few
 seconds earlier.  So nothing is found by name or by bytes alone: each entry's fingerprint is
@@ -846,6 +853,8 @@ def _say(log_cb):
 class StripResult:
     left_out: List[str] = field(default_factory=list)
     kept: List[str] = field(default_factory=list)
+    #: found in the sources, but changed after the cut (kept in the pack too)
+    changed: List[str] = field(default_factory=list)
     sources: List[dict] = field(default_factory=list)
 
 
@@ -862,6 +871,197 @@ def strip_zip(zip_path, sources: Sequence[str], log_cb=None, progress_cb=None, c
     src_ix: Dict[int, int] = {}
     _strip_one(zip_path, lib, res, src_ix, "", say, progress_cb, cancel)
     return res
+
+
+# --------------------------------------------------------------------------
+# export: does the recipe give the pack's file back? (PAD-2086)
+# --------------------------------------------------------------------------
+# The fingerprints are made to shrug off a re-encode, a resize and a grade, so a clip the modder
+# changed (a caption, a logo, black and white, slow motion, music under a line) is still found in
+# the film.  Its recipe would then rebuild the plain cut, and the change would be lost on import.
+# So each found file is rebuilt from the modder's own source exactly as an import would rebuild it,
+# and left out only when that comes back alike; otherwise it stays in the pack.
+
+#: grey frames compared at this size and rate
+_CHECK_W, _CHECK_H, _CHECK_FPS = 192, 108, 10
+#: a pixel differs when its grey level moved by more than this (of 255)
+_CHECK_LEVEL = 40
+#: a frame differs when, in one block of _CHECK_BLOCK pixels, more than this share of them did
+#: (measured on a real film: a plain re-cut tops out near 0.47, a caption, black and white or a
+#: new speed pass it on more than half the frames)
+_CHECK_PIXELS = 0.5
+_CHECK_BLOCK = (9, 8)
+#: the rebuild is alike when no more than this share of the frames differ
+_CHECK_FRAMES = 0.10
+#: a band moved when, gain matched, it is this many dB from the file's
+_CHECK_SOUND_DB = 6.0
+#: a sound frame differs when more than this share of its bands moved _CHECK_SOUND_DB or more
+#: (measured on a real film: a plain line in wav, ogg or mp3 1% of frames, music under it 79%,
+#: an echo 41%)
+_CHECK_BANDS = 0.05
+#: the rebuild's length may differ from the file's by this much (s) before it is not alike
+_CHECK_LENGTH_S = 0.25
+
+
+def _check_frames(path, cancel=None) -> np.ndarray:
+    """The picture inside *path*'s black bars, _CHECK_FPS a second, as _CHECK_W x _CHECK_H colour
+    pixels (a pack's clip may keep bars its rebuild fills, or squeeze the picture another way)."""
+    n = _CHECK_W * _CHECK_H * 3
+    info = probe(path)
+    rect = content_rect(path, info, cancel)
+    vf = ["fps=%d" % _CHECK_FPS]
+    if rect:
+        vf.append("crop=%d:%d:%d:%d" % rect)
+    vf.append("scale=%d:%d:flags=area,format=rgb24" % (_CHECK_W, _CHECK_H))
+    cmd = [_ffmpeg(), "-v", "error", "-nostdin", "-i", path, "-an", "-sn", "-dn",
+           "-vf", ",".join(vf), "-f", "rawvideo", "-"]
+    out = []
+    _run_pipe(cmd, n, lambda buf: out.append(np.frombuffer(buf, np.uint8)), cancel)
+    if not out:
+        return np.zeros((0, _CHECK_H, _CHECK_W, 3), np.uint8)
+    a = np.concatenate(out)
+    return a[:len(a) // n * n].reshape(-1, _CHECK_H, _CHECK_W, 3)
+
+
+def _check_picture(path) -> np.ndarray:
+    from PIL import Image
+    img = Image.open(path)
+    img.load()
+    if img.mode in ("RGBA", "LA", "P"):
+        img = img.convert("RGBA")
+        back = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        img = Image.alpha_composite(back, img)
+    return np.asarray(img.convert("RGB").resize((_CHECK_W, _CHECK_H), Image.BILINEAR),
+                      np.uint8)[None]
+
+
+def _worst_block(d: np.ndarray) -> np.ndarray:
+    """For each frame of *d* (moved pixels, True/False), the share of the most moved block."""
+    bh, bw = _CHECK_BLOCK
+    n, h, w = d.shape
+    d = d[:, :h // bh * bh, :w // bw * bw].reshape(n, h // bh, bh, w // bw, bw)
+    return d.mean(axis=(2, 4)).max(axis=(1, 2))
+
+
+def frame_misses(a: np.ndarray, b: np.ndarray, slack: int = 2) -> np.ndarray:
+    """For each of *a*'s frames, against the best of *b*'s frames within *slack* frames of it, the
+    share of pixels in its most moved block that are more than _CHECK_LEVEL (in any colour) outside
+    the range of the pixel's neighbours there (1.0 where there are none).  A re-encode or a rescale
+    shifts fine detail by a fraction of a pixel, which the neighbours cover; a caption, a logo or
+    a grade moves a patch of the picture wholesale."""
+    out = np.ones(len(a), np.float32)
+    near = [_near_range(f) for f in b]
+    for i in range(len(a)):
+        lo, hi = max(0, i - slack), min(len(b), i + slack + 1)
+        if lo >= hi:
+            continue
+        x = a[i].astype(np.int16)
+        d = np.stack([(np.maximum(x - hi_, lo_ - x) > _CHECK_LEVEL).any(axis=-1)
+                      for lo_, hi_ in near[lo:hi]])
+        out[i] = float(_worst_block(d).min())
+    return out
+
+
+def _near_range(f: np.ndarray):
+    """The least and most of each pixel's 3 x 3 neighbourhood in frame *f* (per colour)."""
+    f = f.astype(np.int16)
+    p = np.pad(f, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    h, w = f.shape[:2]
+    st = np.stack([p[dy:dy + h, dx:dx + w] for dy in range(3) for dx in range(3)])
+    return st.min(axis=0), st.max(axis=0)
+
+
+def frames_differ(a: np.ndarray, b: np.ndarray, slack: int = 2) -> float:
+    """The share of *a*'s frames with no frame of *b* within *slack* frames that looks the same."""
+    if not len(a) or not len(b):
+        return 1.0
+    return float((frame_misses(a, b, slack) > _CHECK_PIXELS).mean())
+
+
+def _band_db(path, cancel=None) -> np.ndarray:
+    """*path*'s sound as band levels (dB) 50 times a second, on original_match's bands."""
+    hop, win = om._HOP, om._WIN
+    cmd = [_ffmpeg(), "-v", "error", "-nostdin", "-i", path, "-vn", "-sn", "-dn", "-ac", "1",
+           "-ar", str(om.SOUND_RATE), "-f", "s16le", "-"]
+    raw = []
+    _run_pipe(cmd, 2, lambda buf: raw.append(buf), cancel)
+    x = np.frombuffer(b"".join(raw), "<i2").astype(np.float32) / 32768.0
+    if len(x) < win:
+        return np.zeros((0, om._BANDS.shape[1]), np.float32)
+    fr = np.lib.stride_tricks.sliding_window_view(x, win)[::hop]
+    e = (np.abs(np.fft.rfft(fr * om._HANN, axis=1)) ** 2).astype(np.float32) @ om._BANDS
+    return 10.0 * np.log10(e + 1e-10)
+
+
+def band_moves(a: np.ndarray, b: np.ndarray, slack: int = 3) -> np.ndarray:
+    """For each of *a*'s loud frames, at the best of a few frames' lag and with the overall gain
+    matched, the share of the bands that carry it (within 30 dB of its loudest, in either file)
+    that moved _CHECK_SOUND_DB or more against *b*.  A tone or a song mixed under a line, an echo
+    or a new pitch moves some of them a lot; a lossy codec or a resample moves none much."""
+    if not len(a) or not len(b):
+        return np.ones(1, np.float32)
+    loud = a.max(axis=1) > a.max() - 50.0
+    best, best_share = None, None
+    for lag in range(-slack, slack + 1):
+        i0, j0 = max(0, -lag), max(0, lag)
+        n = min(len(a) - i0, len(b) - j0)
+        if n <= 0:
+            continue
+        x, y, m = a[i0:i0 + n], b[j0:j0 + n], loud[i0:i0 + n]
+        if not m.any():
+            continue
+        x, y = x[m], y[m]
+        g = float(np.median(x - y))
+        d = np.abs(x - y - g)
+        top = np.maximum(x.max(axis=1, keepdims=True), y.max(axis=1, keepdims=True) + g)
+        w = (x > top - 30.0) | (y + g > top - 30.0)
+        moved = ((d > _CHECK_SOUND_DB) & w).sum(axis=1) / np.maximum(1, w.sum(axis=1))
+        share = float((moved > _CHECK_BANDS).mean())
+        if best_share is None or share < best_share:
+            best, best_share = moved, share
+    return best if best is not None else np.ones(1, np.float32)
+
+
+def sounds_differ(a: np.ndarray, b: np.ndarray, slack: int = 3) -> float:
+    """The share of *a*'s loud frames that sound unlike *b*'s (see :func:`band_moves`)."""
+    if not len(a) or not len(b):
+        return 1.0
+    # a rebuild much shorter or longer than the file is not the file
+    if abs(len(a) - len(b)) / S_FPS > _CHECK_LENGTH_S:
+        return 1.0
+    return float((band_moves(a, b, slack) > _CHECK_BANDS).mean())
+
+
+def rebuilds_alike(ent, member_path, lib: "Library", cancel=None) -> bool:
+    """True when *ent*'s recipe, made from *lib* (the modder's sources), gives back a file that
+    looks and sounds like *member_path*, the pack's own file."""
+    kind = ent["kind"]
+    work = pad_temp.mkdtemp(prefix="pad-ownmedia-check-")
+    try:
+        dst = os.path.join(work, "rebuilt" + os.path.splitext(member_path)[1].lower())
+        try:
+            if not _make(ent, lib, dst, cancel):
+                return False
+        except Cancelled:
+            raise
+        except Exception:                                        # noqa: BLE001
+            return False
+        if _sha1(dst) == ent.get("sha1"):
+            return True
+        if kind == PICTURE:
+            return frames_differ(_check_picture(member_path), _check_picture(dst), 0) == 0.0
+        if kind == VIDEO:
+            a, b = _check_frames(member_path, cancel), _check_frames(dst, cancel)
+            if abs(len(a) - len(b)) / _CHECK_FPS > _CHECK_LENGTH_S + 0.2:
+                return False
+            if frames_differ(a, b) > _CHECK_FRAMES:
+                return False
+            if not (ent.get("info") or {}).get("acodec"):
+                return True
+        return sounds_differ(_band_db(member_path, cancel), _band_db(dst, cancel)) \
+            <= _CHECK_FRAMES
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _strip_one(zip_path, lib, res, src_ix, where, say, progress_cb, cancel):
@@ -893,16 +1093,26 @@ def _strip_one(zip_path, lib, res, src_ix, where, say, progress_cb, cancel):
                     continue
                 e = lib.entries[hit.index]
                 start = lib.refine(hit, pr, cancel) if kind == VIDEO else hit.start
+                ent = {"member": zi.filename, "kind": kind, "size": zi.file_size,
+                       "sha1": _sha1(p), "info": _info_json(info),
+                       "from": {"source": -1, "start": round(start, 3),
+                                "whole": bool(hit.whole)},
+                       "prints": pr.to_json()}
+                ent.update(extra)
+                if progress_cb:
+                    progress_cb(n, len(media), "Checking %d of %d rebuilds from your sources: %s"
+                                % (n + 1, len(media), zi.filename))
+                if not rebuilds_alike(ent, p, lib, cancel):
+                    # changed after the cut (a caption, a grade, slow motion...): the recipe
+                    # would rebuild the plain cut and lose that, so the file stays in the pack
+                    res.kept.append(where + zi.filename)
+                    res.changed.append(where + zi.filename)
+                    continue
                 if hit.index not in src_ix:
                     src_ix[hit.index] = len(res.sources)
                     res.sources.append({"name": os.path.basename(e.path), "size": e.size,
                                         "duration": round(e.info.duration, 3)})
-                ent = {"member": zi.filename, "kind": kind, "size": zi.file_size,
-                       "sha1": _sha1(p), "info": _info_json(info),
-                       "from": {"source": src_ix[hit.index], "start": round(start, 3),
-                                "whole": bool(hit.whole)},
-                       "prints": pr.to_json()}
-                ent.update(extra)
+                ent["from"]["source"] = src_ix[hit.index]
                 entries.append(ent)
                 gone.add(zi.filename)
                 res.left_out.append(where + zi.filename)

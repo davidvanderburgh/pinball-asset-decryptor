@@ -4,6 +4,8 @@ A made-up 30 s "film" (three looks, two tones over noise) is ripped twice: the m
 h264, aac, starting 3.2 s in) and the owner's (no bars, 854x364, HEVC at 25 fps, vorbis at 44.1 kHz, the
 whole film).  Clips, sounds and a still cut from the modder's rip and put in a mod pack must be left out of
 the pack and made again from the owner's rip, at the right place; the modder's own work must stay in.
+PAD-2086: a clip, sound or still edited after the cut (caption, greyscale, slow motion, echo, a tone mixed
+under) is still found in the film, but must stay in the pack, since a recipe would give back the plain cut.
 """
 
 import hashlib
@@ -363,3 +365,115 @@ def test_import_asks_for_the_owners_copy_first(film, tmp_path):
     assert len(st.later) == 1
     st.later[0]()
     assert asked and asked[0][2]["count"] == 4
+
+
+# ------------------------------------------------- PAD-2086: a clip changed after the cut stays
+
+#: edits a modder makes after cutting a clip: each is still found in the film (the fingerprints
+#: shrug off a grade, a caption or a new speed), but its recipe would rebuild the plain cut
+_VIDEO_EDITS = {
+    "caption.mp4": "drawbox=x=0:y=560:w=1360:h=100:color=black@0.8:t=fill,"
+                   "drawbox=x=400:y=590:w=560:h=40:color=white:t=fill",
+    "small_text.mp4": "drawbox=x=500:y=600:w=300:h=28:color=white:t=fill",
+    "grey.mp4": "hue=s=0",
+    "slow.mp4": "setpts=2*PTS",
+}
+_SOUND_EDITS = {"echo.wav": "aecho=0.8:0.7:120:0.5", "music_under.wav": None}
+
+
+@pytest.fixture(scope="module")
+def edited(film):
+    rip = os.path.join(film["modder"], "Film (modder rip).mp4")
+    d = film["dir"] / "edited"
+    d.mkdir(exist_ok=True)
+    for name, vf in _VIDEO_EDITS.items():
+        _ff("-ss", 12.3, "-i", rip, "-t", 5, "-vf", "scale=1360:578,pad=1360:768:0:95," + vf,
+            "-r", 30, "-c:v", "libx264", "-an", d / name)
+    _ff("-ss", 5.0, "-i", rip, "-t", 3, "-vn", "-ac", 1, "-ar", 44100, "-af",
+        _SOUND_EDITS["echo.wav"], "-c:a", "pcm_s16le", d / "echo.wav")
+    _ff("-ss", 5.0, "-i", rip, "-f", "lavfi", "-i", "sine=f=330:d=3", "-t", 3, "-filter_complex",
+        "[0:a]aresample=44100[x];[1:a]volume=0.5[y];[x][y]amix=inputs=2:normalize=0",
+        "-ac", 1, "-ar", 44100, "-c:a", "pcm_s16le", d / "music_under.wav")
+    _ff("-ss", 5.0, "-i", rip, "-t", 3, "-vn", "-ac", 1, "-ar", 44100, "-af", "volume=6dB",
+        "-c:a", "pcm_s16le", d / "louder.wav")
+    from PIL import Image, ImageDraw
+    im = Image.open(film["parts"] / "still.png").convert("RGB")
+    ImageDraw.Draw(im).rectangle((20, 270, 300, 320), fill=(255, 255, 255))
+    im.save(d / "caption.png")
+    return d
+
+
+@needs_ffmpeg
+def test_a_clip_changed_after_the_cut_stays_in_the_pack(film, edited, tmp_path):
+    pack = str(tmp_path / "pack.zip")
+    plain = {"plain.mp4": film["parts"] / "clip.mp4", "plain.wav": film["parts"] / "line.wav",
+             "plain.png": film["parts"] / "still.png", "louder.wav": edited / "louder.wav"}
+    changed = sorted(list(_VIDEO_EDITS) + list(_SOUND_EDITS) + ["caption.png"])
+    with zipfile.ZipFile(pack, "w") as z:
+        for name, p in plain.items():
+            z.write(p, name)
+        for name in changed:
+            z.write(edited / name, name)
+    res = om.strip_zip(pack, [film["modder"]])
+    assert sorted(res.left_out) == sorted(plain)          # a louder line is still the line
+    assert sorted(res.changed) == changed
+    assert sorted(res.kept) == changed
+    with zipfile.ZipFile(pack) as z:
+        names = set(z.namelist())
+        rec = json.loads(z.read(om.RECIPE))
+    assert set(changed) <= names and not (set(plain) & names)
+    assert sorted(e["member"] for e in rec["entries"]) == sorted(plain)
+    assert [e["from"]["source"] for e in rec["entries"]] == [0] * len(plain)
+    # the owner still gets every plain cut back from their own rip
+    out = str(tmp_path / "rebuilt.zip")
+    rb = om.rebuild_zip(pack, out, [film["owner"]])
+    assert not rb.missing and sorted(rb.rebuilt) == sorted(plain)
+
+
+@needs_ffmpeg
+def test_only_changed_clips_found_names_no_source(film, edited, tmp_path):
+    """A pack whose only find was changed after the cut keeps it and asks the importer for no film."""
+    pack = str(tmp_path / "pack.zip")
+    with zipfile.ZipFile(pack, "w") as z:
+        z.write(edited / "grey.mp4", "grey.mp4")
+    res = om.strip_zip(pack, [film["modder"]])
+    assert res.changed == ["grey.mp4"] and not res.left_out and not res.sources
+    with zipfile.ZipFile(pack) as z:
+        assert z.namelist() == ["grey.mp4"]
+
+
+def test_frame_and_band_checks_tell_noise_from_an_edit():
+    rng = np.random.default_rng(3)
+    a = rng.integers(0, 255, (6, om._CHECK_H, om._CHECK_W, 3), dtype=np.uint8)
+    # a re-encode: a little noise everywhere, and fine detail a pixel to the side
+    noisy = np.clip(a.astype(int) + rng.integers(-12, 13, a.shape), 0, 255).astype(np.uint8)
+    assert om.frames_differ(a, noisy) == 0.0
+    assert om.frames_differ(a, np.roll(a, 1, axis=2)) == 0.0
+    boxed = a.copy()
+    boxed[:, 80:100, 40:150] = 255                        # a caption box
+    assert om.frames_differ(boxed, a) == 1.0
+    assert om.frames_differ(a, a[:0]) == 1.0
+    s = rng.normal(-40, 8, (200, 20)).astype(np.float32)
+    assert om.sounds_differ(s, s - 6.0) == 0.0            # louder all over is the same sound
+    tone = s.copy()
+    tone[:, 4] += 25                                      # a tone mixed under it
+    tone[:, 9] += 25
+    assert om.sounds_differ(tone, s) > 0.5
+    assert om.sounds_differ(s, s[:150]) == 1.0            # a rebuild a second short
+
+
+@needs_ffmpeg
+def test_export_names_what_it_kept_as_changed(film, edited, tmp_path):
+    from pinball_decryptor import app as A
+    proj = tmp_path / "proj"
+    _project(str(proj), str(film["parts"]))
+    import shutil
+    shutil.copyfile(edited / "grey.mp4", proj / "video" / "attract" / "intro.mp4")
+    pack = str(tmp_path / "mods.zip")
+    modpack.export_mod_pack(str(proj), pack)
+    st = _app_stub()
+    words = A.App._strip_own_media(st, pack, film["modder"])
+    assert "Left out: 2 sounds and 1 picture, cut from Film (modder rip).mp4." in words
+    assert ("1 file(s) you changed after cutting them (a caption, a colour grade, a new speed) "
+            "stay in the pack as you made them.") in words
+    assert "3 file(s) not found there are in the pack" in words

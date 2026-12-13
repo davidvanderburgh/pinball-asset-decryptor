@@ -371,3 +371,103 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx"):
         if music and music.get(slot):
             L.append("music %s %s" % (slot, music[slot]))
     return "\n".join(L) + "\n"
+
+
+# ---- edits from the Play options page -----------------------------------------------------------------------------
+
+#: the picture files the owner may pick (portraits, places) and the music files
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
+MUSIC_EXTS = (".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac")
+
+
+def set_path(cfg, path, value):
+    """*cfg* with one field set: *path* is dotted (``title``, ``rounds.1.seconds``, ``fighters.0.3.ability.kind``,
+    ``combo.on``); the result is cleaned. A fighter or place added past the end is a new one (``fighters.1.10``)."""
+    out = copy.deepcopy(cfg)
+    keys = [int(k) if k.lstrip("-").isdigit() else k for k in str(path).split(".") if k != ""]
+    if not keys:
+        raise BattleError("Nothing to set.")
+    node = out
+    for i, k in enumerate(keys[:-1]):
+        nxt = keys[i + 1]
+        if isinstance(node, list):
+            if not isinstance(k, int) or k < 0 or k > len(node):
+                raise BattleError("No such field: %s" % path)
+            if k == len(node):
+                node.append([] if isinstance(nxt, int) else {})
+            node = node[k]
+        else:
+            if k not in node or not isinstance(node[k], (dict, list)):
+                node[k] = [] if isinstance(nxt, int) else {}
+            node = node[k]
+    last = keys[-1]
+    if isinstance(node, list):
+        if not isinstance(last, int) or last < 0 or last > len(node):
+            raise BattleError("No such field: %s" % path)
+        if value is None:
+            if last < len(node):
+                node.pop(last)
+        elif last == len(node):
+            node.append(value)
+        else:
+            node[last] = value
+    else:
+        node[last] = value
+    # a fighter whose ability kind changed takes that kind's default value
+    if len(keys) == 5 and keys[0] == "fighters" and keys[3:] == ["ability", "kind"] and value in ABILITIES:
+        node["value"] = ABILITIES[value][2][2]
+    return clean(out)
+
+
+def move_shot(cfg, name, side):
+    """*cfg* with the shot *name* given to player *side* + 1 (0 / 1), or to no one (-1)."""
+    out = copy.deepcopy(cfg)
+    for k in range(2):
+        out["sides"][k]["shots"] = [s for s in out["sides"][k]["shots"] if s != name]
+    if side in (0, 1):
+        out["sides"][side]["shots"].append(name)
+    return clean(out)
+
+
+def store_file(project, src, stem):
+    """Copy the owner's file into the project's ``battle`` folder as *stem* + its extension (any older one with that
+    stem goes) and return the name kept in the settings (``battle/<stem><ext>``)."""
+    import shutil
+    ext = os.path.splitext(src)[1].lower()
+    if ext not in PICTURE_EXTS + MUSIC_EXTS:
+        raise BattleError("%s is not a picture or a sound file." % os.path.basename(src))
+    folder = os.path.join(project, ASSET_DIR)
+    os.makedirs(folder, exist_ok=True)
+    for old in os.listdir(folder):
+        if os.path.splitext(old)[0] == stem:
+            os.remove(os.path.join(folder, old))
+    shutil.copyfile(src, os.path.join(folder, stem + ext))
+    return ASSET_DIR + "/" + stem + ext
+
+
+def asset_path(project, rel):
+    """The full path of a kept file (``battle/f1_1.png``), or "" when it is gone."""
+    if not rel:
+        return ""
+    p = os.path.join(project, *rel.split("/"))
+    return p if os.path.isfile(p) else ""
+
+
+def page_state(project, game, port_text):
+    """What the Play options page shows: whether the battle is offered, its settings, what is wrong with them, and the
+    lists its pickers offer."""
+    cfg = load(project, game, port_text)
+    if cfg is None:
+        return {"offered": False}
+    names = [n for n, _x in port_shot_places(port_text)] if port_text else []
+    return {
+        "offered": True, "on": cfg["on"], "cfg": cfg,
+        "problems": problems(cfg, names or None),
+        "shots": [n for n in names if not _NOT_SIDES.search(n)],
+        "abilities": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
+                      for k, v in ABILITIES.items()],
+        "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
+                      {"value": "random", "label": "A few at random"}],
+        "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "file": cfg["music"].get(k, "")} for k in MUSIC_SLOTS],
+        "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS,
+    }

@@ -56,3 +56,18 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .po-rows .lbl { font-size: 13.5px; color: var(--ink-2); }
 .po-rows .chip { justify-self: start; }
 .po-rows.greyed { opacity: .55; }
+
+/* PAD-2078: the Split Flipper Battle page */
+.bt-rounds { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bt-rounds th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 2px 6px 6px 0; white-space: nowrap; }
+.bt-rounds td { padding: 3px 6px 3px 0; vertical-align: middle; }
+.bt-kvs { margin-top: 4px; }
+.bt-h { margin: 12px 0 4px; font-size: 13.5px; font-weight: 600; }
+.bt-shots { grid-template-columns: minmax(0, 1fr) 120px; }
+.bt-place { gap: 6px; margin-top: 6px; }
+.bt-file { gap: 2px; }
+.bt-sides { gap: 6px; align-items: center; }
+.bt-fighters { display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow: auto; padding-right: 4px; }
+.bt-fighter { padding: 8px 10px; border-radius: 8px; background: var(--bg-2); }
+.bt-color { width: 34px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.bt-does { flex: 1 1 200px; }

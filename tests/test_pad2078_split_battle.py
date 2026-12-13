@@ -113,3 +113,41 @@ def test_cfg_text_refuses_a_shot_the_game_lacks():
     d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
     with pytest.raises(sb.BattleError, match="Shield target center"):
         sb.cfg_text(d, _masks(port))
+
+
+def test_edits_by_path_and_shot_moves(tmp_path):
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    d2 = sb.set_path(d, "rounds.1.every", 7)
+    assert d2["rounds"][1]["every"] == 7 and d["rounds"][1]["every"] == 10
+    d3 = sb.set_path(d, "fighters.0.0.ability.kind", "freeze")
+    assert d3["fighters"][0][0]["ability"] == dict(d["fighters"][0][0]["ability"], kind="freeze", value=5)
+    d4 = sb.set_path(d, "fighters.1.10", {"name": "eleventh"})
+    assert len(d4["fighters"][1]) == 10                 # ten a side at most
+    d5 = sb.set_path(d, "locations.0", None)
+    assert d5["locations"][0]["name"] == d["locations"][1]["name"]
+    d6 = sb.set_path(d, "locations.%d" % len(d["locations"]), {"name": "kyoto"})
+    assert d6["locations"][-1]["name"] == "KYOTO"
+    with pytest.raises(sb.BattleError):
+        sb.set_path(d, "rounds.9.seconds", 5)
+    m = sb.move_shot(d, "Building", 0)
+    assert "Building" in m["sides"][0]["shots"] and "Building" not in m["sides"][1]["shots"]
+    assert "Building" not in sb.move_shot(d, "Building", -1)["sides"][1]["shots"]
+
+    src = tmp_path / "me.PNG"
+    src.write_bytes(b"\x89PNG")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    kept = sb.store_file(str(proj), str(src), "fighters_0_0_picture")
+    assert kept == "battle/fighters_0_0_picture.png" and sb.asset_path(str(proj), kept)
+    with pytest.raises(sb.BattleError):
+        sb.store_file(str(proj), str(tmp_path / "x.exe"), "music_intro")
+
+
+def test_page_state():
+    st = sb.page_state("", "godzilla_pro", _port("godzilla_pro-1.16.port"))
+    assert st["offered"] and not st["on"] and st["problems"] == []
+    assert "Right spinner" in st["shots"] and not any("sling" in s.lower() for s in st["shots"])
+    assert [m["key"] for m in st["music_slots"]] == list(sb.MUSIC_SLOTS)
+    assert {a["key"] for a in st["abilities"]} == set(sb.ABILITIES)
+    assert sb.page_state("", "jaws", "") == {"offered": False}

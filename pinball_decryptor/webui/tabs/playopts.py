@@ -11,6 +11,8 @@ The options' state and actions stay the Modes service's (``modes.set_handicap``,
 ``modes.set_idle_pause``, ``modes.set_wifi_qr``, the handicap levels dialog): this tab asks it to publish them for
 the project and its page draws them from the ``modes`` namespace."""
 
+import os
+
 from .base import TabService, rpc
 
 #: the page's lead and the line that says Insider Connected stays (mode_project.KEEPS_IC_NOTE)
@@ -21,7 +23,9 @@ INTRO = "Options for how the game itself plays and what it reports. Tick what yo
 #: Option"" - the tab's own pages, hung under it in the left column (Mockups/play-options-subtabs.html): key, label,
 #: icon. Co-op & Teams holds Nathan Hestley's grid and ALTERNATIVE MODES; the two co-op pages show only with the
 #: preview switch that shows co-op play (the Modes tab's)
-SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"), ("online", "Online co-op", "online"))
+SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"), ("online", "Online co-op", "online"),
+        # PAD-2078 (DoomWalrus666): two players, one flipper each, fight as kaiju - a game with a battle preset only
+        ("battle", "Split Flipper Battle", "star"))
 #: ... and the banner, which says Insider Connected keeps working, says what the co-op pages cost (a game played as one
 #: of them stays off it; PAD-1443) whenever they are shown
 COOP_IC_NOTE = ("Co-op & Teams and Online co-op are the exception: a game played as co-op, a team game or an "
@@ -39,7 +43,7 @@ class PlayOptionsTab(TabService):
         super().__init__(window)
         from ...plugins.stern import mode_project as MP
         self.set(intro=INTRO, keeps_ic=MP.KEEPS_IC_NOTE, keeps_ic_head=MP.KEEPS_IC_HEAD, project="", sub="", subs=[],
-                 online={},
+                 online={}, battle={"offered": False},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the options are the "
                           "project's.")
 
@@ -64,7 +68,7 @@ class PlayOptionsTab(TabService):
             sub = ""
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
-        self.set(project=project, subs=subs, sub=sub, online=self._online(project),
+        self.set(project=project, subs=subs, sub=sub, online=self._online(project), battle=self._battle(project),
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
     def _coop_shown(self):
@@ -85,6 +89,12 @@ class PlayOptionsTab(TabService):
                 if not st("hand_shown") and not st("diff_shown"):     # PAD-2061: the game difficulty is here too
                     continue
                 on = bool(st("hand_on")) or bool(st("diff_on"))
+            elif key == "battle":
+                b = self._battle_game(project)
+                if not b[0]:
+                    continue
+                from ...plugins.stern import split_battle as SB
+                on = SB.is_on(project)
             elif not self._coop_shown() or not st("coop_shown"):
                 continue
             elif key == "coop":
@@ -110,6 +120,129 @@ class PlayOptionsTab(TabService):
                     "help": OC.MENU_HELP}
         except Exception:                                   # noqa: BLE001 - shown as not set up
             return {}
+
+    # ---- PAD-2078: the Split Flipper Battle page
+    def _battle_game(self, project):
+        """(the card's game folder, its port's text) when the game has a battle preset, else ("", "")."""
+        if not project:
+            return "", ""
+        try:
+            from ...plugins.stern import coop_play as CP
+            from ...plugins.stern import mode_project as MP
+            from ...plugins.stern import split_battle as SB
+            prof = CP.project_title(project)
+            game = getattr(prof, "game_dir", "") or ""
+            if not prof or not SB.offered(game):
+                return "", ""
+            path = MP.port_path(prof)
+            text = ""
+            if path and os.path.isfile(path):
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+            return game, text
+        except Exception:                                   # noqa: BLE001 - not offered then
+            return "", ""
+
+    def _battle(self, project):
+        game, port = self._battle_game(project)
+        if not game:
+            return {"offered": False}
+        from ...plugins.stern import split_battle as SB
+        try:
+            return SB.page_state(project, game, port)
+        except Exception as e:                              # noqa: BLE001 - shown on the page
+            return {"offered": True, "error": str(e)}
+
+    def _battle_cfg(self):
+        from ...plugins.stern import split_battle as SB
+        project = self._project()
+        game, port = self._battle_game(project)
+        return project, (SB.load(project, game, port) if game else None)
+
+    def _project(self):
+        modes = self._modes()
+        return modes.project() if modes is not None else ""
+
+    def _battle_done(self, project, words=""):
+        if words:
+            try:
+                self.window.service("modes")._say("split flipper battle: " + words)
+            except Exception:                               # noqa: BLE001 - no log line then
+                pass
+        self.set(battle=self._battle(project), subs=self._subs(project))
+        return True
+
+    @rpc
+    def battle_set_on(self, on):
+        """Put the battle on the card's Challenge menu, or take it off (its settings stay)."""
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        if not cfg["on"] and on:                            # the first tick keeps the defaults as they are now
+            SB.save(project, dict(cfg, on=True))
+        else:
+            SB.set_on(project, bool(on))
+        return self._battle_done(project, "on" if on else "off")
+
+    @rpc
+    def battle_set(self, path, value):
+        """Set one of the battle's settings (a dotted path: ``rounds.1.seconds``); None at a list's place removes it."""
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        try:
+            SB.save(project, SB.set_path(cfg, path, value))
+        except SB.BattleError as e:
+            return self._battle_done(project, str(e)) and False
+        return self._battle_done(project)
+
+    @rpc
+    def battle_shot(self, name, side):
+        """Give a shot to player 1 (0), player 2 (1) or no one (-1)."""
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        SB.save(project, SB.move_shot(cfg, str(name), int(side)))
+        return self._battle_done(project)
+
+    @rpc
+    def battle_reset(self):
+        """Back to the game's preset and the default rounds (whether it is on stays)."""
+        from ...plugins.stern import split_battle as SB
+        from ...core import staged_changes
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        data = staged_changes.load(project)
+        data[SB.STAGED_KEY] = {"on": cfg["on"]}
+        staged_changes.save(project, data)
+        return self._battle_done(project, "back to the preset")
+
+    @rpc
+    def battle_file(self, path, kind, clear=False):
+        """Pick the owner's picture (kind "picture") or music (kind "music") for the setting at *path*
+        (``fighters.0.2.picture``, ``locations.1.picture``, ``music.intro``); *clear* takes it off."""
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        if clear:
+            SB.save(project, SB.set_path(cfg, path, ""))
+            return self._battle_done(project)
+        exts = SB.PICTURE_EXTS if kind == "picture" else SB.MUSIC_EXTS
+        src = self.window.ask_open("battle_file", "Choose the %s" % ("picture" if kind == "picture" else "music"),
+                                   [("Pictures" if kind == "picture" else "Sounds", " ".join("*" + e for e in exts))])
+        if not src:
+            return False
+        try:
+            kept = SB.store_file(project, src, path.replace(".", "_"))
+            SB.save(project, SB.set_path(cfg, path, kept))
+        except (SB.BattleError, OSError) as e:
+            return self._battle_done(project, str(e)) and False
+        return self._battle_done(project, "%s now uses %s" % (path, os.path.basename(src)))
 
     @rpc
     def open_sub(self, key):

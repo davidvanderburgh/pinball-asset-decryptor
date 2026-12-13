@@ -12,11 +12,11 @@ function NumField({ value, path, width = 64, title, min, max }) {
     onCommit=${(v) => { if (num(v) !== value) set(path, num(v)); }} />`;
 }
 
-function FileBtn({ path, kind, file, label }) {
+function FileBtn({ path, kind, file, label, tip }) {
   const name = file ? file.split("/").pop() : "";
   return html`<span class="row bt-file">
-    <${Button} size="xs" kind="ghost" icon=${kind === "picture" ? "image" : "wave"}
-      title=${file ? "Choose another file." : kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays."}
+    <${Button} size="xs" kind="ghost" icon=${kind === "music" ? "wave" : "image"}
+      title=${file ? "Choose another file." : tip || (kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays.")}
       onClick=${() => call("playopts.battle_file", path, kind)}>${name || label}<//>
     ${file ? html`<${Button} size="xs" kind="ghost" icon="x" title="Take this file off." onClick=${() => call("playopts.battle_file", path, kind, true)} />` : null}
   </span>`;
@@ -88,7 +88,8 @@ function PlacesCard({ b }) {
       other in front of it.</p>
     ${locs.map((l, i) => html`<div class="row bt-place" key=${i}>
       <${Field} sm width=${170} value=${l.name} maxLength=${20} onCommit=${(v) => { if (v !== l.name) set(`locations.${i}.name`, v); }} />
-      <${FileBtn} path=${`locations.${i}.picture`} kind="picture" file=${l.picture} label="Picture…" />
+      <${FileBtn} path=${`locations.${i}.picture`} kind="picture" file=${l.picture} label="Picture…"
+        tip="Pick a picture of the place. It fills the screen behind the fighters. With none, the card shows a city skyline." />
       ${locs.length > 1 ? html`<${Button} size="xs" kind="ghost" icon="x" title="Remove this place." onClick=${() => set(`locations.${i}`, null)} />` : null}
     </div>`)}
   <//>`;
@@ -148,6 +149,24 @@ export function FightersDialog({ b, onClose }) {
             onChange=${(v) => set(at(i, "ability.auto"), v)} />
           <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
         </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <span class="small muted" title="How the fighter looks on the fight screen. With no file, its portrait stands there and moves.">On screen</span>
+          <${FileBtn} path=${at(i, "sprite.idle")} kind="sprite" file=${f.sprite.idle} label="Standing…"
+            tip="Pick how the fighter looks while it waits: a picture, an animated GIF or a short video clip. It plays over and over." />
+          <${FileBtn} path=${at(i, "sprite.hit")} kind="sprite" file=${f.sprite.hit} label="Hit…"
+            tip="Pick what the fighter does when it hits a lit shot: a picture, an animated GIF or a short video clip. It plays once." />
+          <${FileBtn} path=${at(i, "sprite.special")} kind="sprite" file=${f.sprite.special} label="Special…"
+            tip="Pick what the fighter does when it uses its ability: a picture, an animated GIF or a short video clip. It plays once." />
+          <${NumField} value=${f.sprite.fps} path=${at(i, "sprite.fps")} width=${56} min=${0} max=${30}
+            title="Frames a second for the fighter's animations. 0 plays each file at its own speed." />
+          <span class="small muted">fps</span>
+          <${Check} checked=${f.sprite.flip} label="Mirror" title="Flips the fighter's animations left to right, so it faces its rival."
+            onChange=${(v) => set(at(i, "sprite.flip"), v)} />
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <${FileBtn} path=${at(i, "intro")} kind="video" file=${f.intro} label="Intro video…"
+            tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Start or Action skips it." />
+        </div>
         <div class="row" style="margin-top:4px">
           <${Field} sm width="100%" value=${f.bio} maxLength=${90} placeholder="A short bio for the select screen"
             onCommit=${(v) => { if (v !== f.bio) set(at(i, "bio"), v); }} />
@@ -172,7 +191,7 @@ export function BattlePage({ p }) {
         ${b.on && (b.problems || []).length ? html`<${Note} kind="warn">${b.problems[0]}<//>` : null}
         <div class="row" style="gap:8px;margin-top:6px">
           <span class="small muted">Name on the Challenge list</span>
-          <${Field} sm width=${220} value=${c.title} maxLength=${20} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
+          <${Field} sm width=${220} value=${c.title} maxLength=${28} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
         </div>
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}

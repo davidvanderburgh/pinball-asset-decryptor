@@ -1,5 +1,6 @@
 """PAD-2078: the Split Flipper Battle's settings, presets, shot sides and battle.cfg."""
 import os
+import re
 
 import pytest
 
@@ -236,3 +237,146 @@ def test_runtime_has_the_flipper_freeze():
     assert "int pm_flipper_freeze(unsigned mask);" in h and "unsigned pm_flippers_frozen(void);" in h
     c = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
     assert "pm_flipper_freeze(" in c and "pm_challenge_add(" in c
+
+
+# ---- round 2: the fight screen (fighters over the place, their animations, the game's screen covered) -------------
+def _gif(path, n=30, size=(200, 260)):
+    from PIL import Image, ImageDraw
+    frames = []
+    for k in range(n):
+        im = Image.new("RGBA", size, (0, 0, 0, 0))
+        ImageDraw.Draw(im).rectangle([20 + k, 30, 120 + k, 230], fill=(200, 40, 40, 255))
+        frames.append(im)
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=50, loop=0, disposal=2)
+
+
+def test_sprite_settings_and_anim_lines():
+    f = sb.clean_fighter({"name": "x", "sprite": {"hit": "battle/a.gif", "fps": 99, "flip": 1, "junk": 1}})
+    assert f["sprite"] == {"idle": "", "hit": "battle/a.gif", "special": "", "fps": 30, "flip": True}
+    assert sb.clean_fighter({})["sprite"]["fps"] == 0
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    masks = bb.shot_masks(_port("godzilla_le-1.16.port"))
+    text = sb.cfg_text(d, masks, anims=[(0, 2, "hit", "s1_3_hit", 300, 378, 6, 24, 15.0, False)])
+    assert "anim 1 3 hit s1_3_hit 300 378 6 24 15 0" in text.splitlines()
+    assert ".mp4" in sb.SPRITE_EXTS and ".gif" in sb.SPRITE_EXTS
+
+
+def test_sprite_frames_thin_fit_and_flip(tmp_path):
+    _gif(tmp_path / "a.gif", n=40, size=(500, 600))
+    frames, fps = bb.sprite_frames(str(tmp_path / "a.gif"))
+    assert len(frames) == bb.SPRITE_FRAMES and fps == pytest.approx(20 * 24 / 40)   # 40 at 20 fps -> 24 at 12
+    assert frames[0].size[0] <= bb.SPRITE_BOX[0] and frames[0].size[1] <= bb.SPRITE_BOX[1]
+    flipped, _ = bb.sprite_frames(str(tmp_path / "a.gif"), fps=8, flip=True)
+    assert _ == 8 * 24 / 40
+    assert flipped[0].getbbox() != frames[0].getbbox() or flipped[0].tobytes() != frames[0].tobytes()
+
+
+def test_refresh_packs_animations_and_place_skylines(gz_project, tmp_path):
+    from PIL import Image
+    from pinball_decryptor.plugins.stern import gfx_set
+    proj = gz_project
+    sb.set_on(proj, True)
+    _gif(tmp_path / "hit.gif")
+    Image.new("RGBA", (120, 200), (0, 200, 0, 255)).save(tmp_path / "stand.png")
+    (tmp_path / "bad.gif").write_bytes(b"not a gif")
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["fighters"][0][0]["sprite"]["hit"] = sb.store_file(proj, str(tmp_path / "hit.gif"), "f1_hit")
+    d["fighters"][1][2]["sprite"]["idle"] = sb.store_file(proj, str(tmp_path / "stand.png"), "f2_idle")
+    d["fighters"][1][2]["sprite"]["special"] = sb.store_file(proj, str(tmp_path / "bad.gif"), "f2_special")
+    sb.save(proj, d)
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    out = bb.folder(proj)
+    with open(os.path.join(out, bb.GEN_DIR, bb.SLUG + ".padgfx"), "rb") as f:
+        names = {p["name"] for p in gfx_set.read(f.read())["pictures"]}
+    assert {"s1_1_hit", "s2_3_idle"} <= names and "s2_3_special" not in names
+    assert {sb.place_picture_name(i) for i in range(len(d["locations"]))} <= names   # skylines, no files needed
+    assert any("special animation" in m and "left out" in m for m in said)
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '"anim 1 1 hit s1_1_hit ' in src and '"anim 2 3 idle s2_3_idle ' in src and " 1\\n\"" in src
+    d["fighters"][0][0]["sprite"]["fps"] = 6                # a speed change rebuilds (30 frames thinned to 24: 5)
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert re.search(r'"anim 1 1 hit s1_1_hit \d+ \d+ \d+ \d+ 5 0\\n"',
+                     open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read())
+
+
+def test_rounds_draw_the_fight_screen_over_the_games():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    begin = src[src.index("static void round_begin"):src.index("static void round_end")]
+    assert "pm_gfx_cover(1," in begin and "pm_gfx_cover(0" not in begin   # none of the game's city screen shows
+    assert "case P_DRAIN:  draw_stage(0); draw_hud();" in src
+    assert "act(by, A_HIT);" in src and "act(s, A_SPECIAL);" in src
+
+
+# ---- round 3: the mode's new name, and each fighter's intro video ----------------------------------------------------
+def test_godzilla_battle_is_named_split_flipper_kaiju_battle(tmp_path):
+    d = sb.defaults("godzilla_le")
+    assert d["title"] == "SPLIT FLIPPER KAIJU BATTLE" and len(d["title"]) <= sb.TITLE_MAX
+    proj = str(tmp_path)
+    old = dict(d, title="KAIJU BATTLE")                     # saved before the rename: takes the new name
+    sb.save(proj, old)
+    assert sb.load(proj, "godzilla_le")["title"] == "SPLIT FLIPPER KAIJU BATTLE"
+    sb.save(proj, dict(d, title="MONSTER MASH"))            # the owner's own title stays
+    assert sb.load(proj, "godzilla_le")["title"] == "MONSTER MASH"
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert "char title[32]" in src and "s_cpy(t, sizeof t, cfg.title, 31);" in src
+
+
+def test_intro_field_and_cfg_lines():
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    assert all(f["intro"] == "" for side in d["fighters"] for f in side)
+    assert sb.intro_cue(0, 2) == "f1_3" and cm.CUE_RE.match(sb.intro_cue(1, 9))
+    text = sb.cfg_text(d, _masks(_port("godzilla_le-1.16.port")), intros=[(0, 2), (1, 0)])
+    assert "intro 1 3 f1_3\n" in text and "intro 2 1 f2_1\n" in text
+    assert ".mp4" in sb.VIDEO_EXTS and ".mp4" in sb.SPRITE_EXTS
+
+
+def _mp4(path, seconds=1.5, sound=True):
+    import subprocess
+    from pinball_decryptor.plugins.stern import film_cut
+    try:
+        ff = film_cut._ffmpeg(None)
+    except Exception:                                       # noqa: BLE001
+        pytest.skip("no ffmpeg")
+    cmd = [ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=%s" % seconds]
+    if sound:
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:duration=%s" % seconds]
+    cmd += ["-pix_fmt", "yuv420p", "-shortest", str(path)]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
+def test_refresh_packs_intro_videos_as_clips_with_their_sound(gz_project, tmp_path):
+    proj = gz_project
+    sb.set_on(proj, True)
+    _mp4(tmp_path / "gojira.mp4")
+    _mp4(tmp_path / "rodan.mp4", sound=False)
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["fighters"][0][1]["intro"] = sb.store_file(proj, str(tmp_path / "gojira.mp4"), "fighters_0_1_intro")
+    d["fighters"][1][3]["intro"] = sb.store_file(proj, str(tmp_path / "rodan.mp4"), "fighters_1_3_intro")
+    sb.save(proj, d)
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    out = bb.folder(proj)
+    spec = cm.load(proj, bb.SLUG)
+    assert cm.validate(spec, out) == []
+    assert dict(spec.clips) == {"f1_2": "intro_f1_2.mp4", "f2_4": "intro_f2_4.mp4"}
+    assert dict(spec.calls) == {"f1_2": "intro_f1_2.wav"}  # the silent video brings no call
+    assert any("plays silent" in m for m in said)
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '"intro 1 2 f1_2\\n"' in src and '"intro 2 4 f2_4\\n"' in src
+    assert bb.refresh(proj) is False
+    d["fighters"][1][3]["intro"] = ""                       # taken off: its clip goes
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert not os.path.exists(os.path.join(out, "intro_f2_4.mp4"))
+    assert dict(cm.load(proj, bb.SLUG).clips) == {"f1_2": "intro_f1_2.mp4"}
+
+
+def test_runtime_plays_player_1s_intro_then_player_2s():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    step = src[src.index("static void step_clips"):src.index("static void step_select")]
+    assert "pm_gfx_cover(0, 0);" in step and "pa_clip_full(&own, cue);" in step and "pa_call(&own, cue);" in step
+    assert "!pm_clip_playing()" in step and "pm_clip_taken() != b.clip_taken" in step and "CLIP_MAX_MS" in step
+    assert "b.clip_who++" in src and "if (b.clip_who >= 2) { phase(P_INTRO); return; }" in step
+    assert src.count("intros();") == 2                     # after the picks, or after the place

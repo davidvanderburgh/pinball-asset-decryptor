@@ -35,6 +35,53 @@ CARD, VER, LABEL = CARDS[TITLE]
 CARD = os.path.join(r"D:\Pinball\images\Stern\spike2", CARD)
 LEFT, RIGHT, ACTION, START = 60, 59, 34, 36
 LEFT_RAMP, RIGHT_RAMP = 73, 81
+SCOOP = 53                     # the right scoop: where the game's own battles start (and its city select opens)
+
+
+NAME = "SPLIT FLIPPER KAIJU BATTLE"
+
+
+def make_art(folder):
+    """Animations of player 1's fighters' own (round 2 of the ticket): a figure that sways (standing), lunges
+    (hit) and glows (special), as GIFs - so the proof shows a fighter's own frames beside player 2's portraits."""
+    from PIL import Image, ImageDraw
+    out = {}
+    for state, n in (("idle", 12), ("hit", 10), ("special", 18)):
+        frames = []
+        for k in range(n):
+            im = Image.new("RGBA", (260, 380), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            sway = (k % 6 - 3) * 3 if state == "idle" else 0
+            reach = int(90 * (1 - abs(k - n / 2) / (n / 2))) if state == "hit" else 0
+            if state == "special":
+                r = 40 + k * 7
+                d.ellipse([130 - r, 190 - r, 130 + r, 190 + r], fill=(80, 255, 140, max(0, 160 - k * 8)))
+            d.ellipse([90 + sway, 20, 170 + sway, 100], fill=(40, 160, 60, 255))           # head
+            d.rectangle([80 + sway, 95, 180 + sway, 290], fill=(30, 120, 50, 255))         # body
+            d.rectangle([170 + sway, 140, 200 + sway + reach, 170], fill=(30, 120, 50, 255))  # arm
+            d.rectangle([90, 285, 125, 378], fill=(25, 100, 40, 255))
+            d.rectangle([140, 285, 175, 378], fill=(25, 100, 40, 255))
+            d.polygon([(80 + sway, 120), (40 + sway, 330), (80 + sway, 290)], fill=(20, 90, 35, 255))  # tail
+            frames.append(im)
+        path = os.path.join(folder, "p1_%s.gif" % state)
+        frames[0].save(path, save_all=True, append_images=frames[1:], duration=70, loop=0, disposal=2)
+        out[state] = path
+    return out
+
+
+def make_intros(folder):
+    """Two 6 s intro videos with sound: player 1's colour bars with a 440 Hz tone, player 2's SMPTE bars with 660 Hz."""
+    import subprocess
+    from pinball_decryptor.plugins.stern import film_cut
+    ff = film_cut._ffmpeg(None)
+    out = {}
+    for side, (src, hz) in enumerate((("testsrc", 440), ("smptebars", 660))):
+        path = os.path.join(folder, "intro_p%d.mp4" % (side + 1))
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "%s=size=640x360:rate=30:duration=6" % src,
+                        "-f", "lavfi", "-i", "sine=frequency=%d:duration=6" % hz, "-pix_fmt", "yuv420p",
+                        "-shortest", path], check=True, capture_output=True)
+        out[side] = path
+    return out
 
 
 def main():
@@ -56,6 +103,21 @@ def main():
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
     from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB
     SB.set_on(project, True)
+    if "--art" in sys.argv:                                 # player 1's fighters get animations of their own
+        art = make_art(scratch)
+        from pinball_decryptor.plugins.stern import mode_project as _MP  # noqa: F401
+        d = SB.load(project, *BB.game_and_port(project))
+        for i in range(len(d["fighters"][0])):
+            for st, path in art.items():
+                d["fighters"][0][i]["sprite"][st] = SB.store_file(project, path, "p1_%d_%s" % (i, st))
+        SB.save(project, d)
+    if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
+        vids = make_intros(scratch)
+        d = SB.load(project, *BB.game_and_port(project))
+        for side in (0, 1):
+            for i in range(len(d["fighters"][side])):
+                d["fighters"][side][i]["intro"] = SB.store_file(project, vids[side], "fighters_%d_%d_intro" % (side, i))
+        SB.save(project, d)
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
@@ -155,11 +217,11 @@ def main():
                 m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
                 if m:
                     shown = m.group(1)
-            if shown and shown.upper() == "KAIJU BATTLE":
+            if shown and shown.upper() == NAME:
                 break
         shot("menu")
         result["menu"] = shown
-        if (shown or "").upper() != "KAIJU BATTLE":
+        if (shown or "").upper() != NAME:
             return 1
         rig("press", START, 200)
         result["picked"] = wait(r"battle: picked", 60)[0]
@@ -184,6 +246,13 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
+        if "--intros" in sys.argv:
+            for side in (1, 2):
+                result["intro%d" % side] = wait(r"battle: player %d's intro video \(" % side, 20)[0]
+                time.sleep(2.5)
+                shot("intro_video_p%d" % side)
+                result["intro%d_end" % side] = wait(r"battle: player %d's intro video (ended|skipped|was|ran)" % side,
+                                                   40)[0]
         time.sleep(2.5)
         shot("intro")
         time.sleep(3)
@@ -194,12 +263,17 @@ def main():
         time.sleep(4)
         shot("round1_hud")
         rules("before")
-        for _ in range(5):                                   # player 1's side: the right ramp
+        for k in range(5):                                   # player 1's side: the right ramp
             rig("press", RIGHT_RAMP, 150)
+            if k == 0:
+                time.sleep(0.25)
+                shot("p1_hit")                               # player 1's hit animation, player 2 flinching
             time.sleep(2.5)
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
         shot("p1_ready")
         rig("press", ACTION, 150)
+        time.sleep(0.4)
+        shot("p1_special")
         result["p1_fires"] = wait(r"battle: player 1 fires", 10)[0]
         result["freeze1"] = wait(r"flippers: .*frozen|flipper freeze was refused", 10)[0]
         time.sleep(1)
@@ -219,6 +293,16 @@ def main():
         shot("p1_frozen")
         result["thaw2"] = wait(r"flipper\(s\) 0x0 frozen|froze flipper", 12)[0]
         rules("p1_back")
+        mark = len(keep)                                     # the ramps were hit 10 times: the game's battle is lit
+        for _ in range(2):
+            rig("press", SCOOP, 300)
+            time.sleep(2.5)
+        keep.extend(rig.new_lines())
+        shot("after_scoop")
+        result["scoop_lines"] = [ln.strip()[-160:] for ln in keep[mark:]
+                                 if re.search(r"roster|select|block|battle_start|mode \d+ start", ln)
+                                 and "battle: " not in ln][:12]
+        say("  after the scoop:", result["scoop_lines"] or "(nothing of the game's)")
         result["round1_over"] = wait(r"battle: round 1 over", 90)[0]
         shot("round1_over")
         for rnd in (2, 3):
@@ -281,6 +365,7 @@ def main():
         log = rig("modelog")
         with open(os.path.join(out, "mode.log"), "w", encoding="utf-8") as f:
             f.write(log)
+        result["intro_lines"] = [x for x in log.splitlines() if re.search(r"intro video|own clip f|call f\d_", x)]
         result["battle_lines"] = [x for x in log.splitlines() if "battle:" in x or "flippers:" in x][-80:]
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, default=str)

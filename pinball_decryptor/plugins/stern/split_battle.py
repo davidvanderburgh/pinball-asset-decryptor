@@ -27,7 +27,7 @@ MAX_FIGHTERS = 10
 MAX_LOCATIONS = 8
 #: the glass's lettering: names and words are kept to what fits
 NAME_MAX = 14
-TITLE_MAX = 20
+TITLE_MAX = 28
 ABILITY_NAME_MAX = 16
 BIO_MAX = 90
 SUB_MAX = 60
@@ -154,6 +154,21 @@ def _colour(v, dflt="#ffffff"):
     return v.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else dflt
 
 
+#: a fighter's animations on the fight screen (PAD-2078 round 2): standing, a hit of theirs, their ability
+SPRITE_STATES = ("idle", "hit", "special")
+SPRITE_FPS_MAX = 30
+
+
+def clean_sprite(sp):
+    """A fighter's own animation files (``idle``, ``hit``, ``special``: a picture, an animated GIF / PNG / WebP or a
+    video clip), ``fps`` (0: each file's own speed) and ``flip`` (mirror them)."""
+    sp = sp if isinstance(sp, dict) else {}
+    out = {k: str(sp.get(k) or "") for k in SPRITE_STATES}
+    out["fps"] = _int(sp.get("fps"), 0, SPRITE_FPS_MAX, 0)
+    out["flip"] = bool(sp.get("flip"))
+    return out
+
+
 def clean_fighter(f):
     """One fighter, every field there and in range."""
     f = f if isinstance(f, dict) else {}
@@ -166,6 +181,8 @@ def clean_fighter(f):
         "bio": _clip(f.get("bio"), BIO_MAX),
         "color": _colour(f.get("color")),
         "picture": str(f.get("picture") or ""),
+        "sprite": clean_sprite(f.get("sprite")),
+        "intro": str(f.get("intro") or ""),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
                     "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt), "auto": bool(ab.get("auto"))},
     }
@@ -252,6 +269,8 @@ def load(project, game="", port_text=""):
             raw = {}
     merged = dict(base)
     merged.update({k: v for k, v in raw.items() if k in base})
+    if str(merged.get("title") or "").strip().upper() in (preset(game) or {}).get("old_titles", ()):
+        merged["title"] = base["title"]                 # the preset's own title from before it was renamed
     return clean(merged)
 
 
@@ -330,17 +349,30 @@ def picture_name(side, index):
     return "f%d_%d" % (side + 1, index + 1)
 
 
+def sprite_picture_name(side, index, state):
+    """The picture set's name for a fighter's animation sheet (*state* one of :data:`SPRITE_STATES`)."""
+    return "s%d_%d_%s" % (side + 1, index + 1, state)
+
+
 def place_picture_name(index):
     return "place_%d" % (index + 1)
 
 
-def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None):
+def intro_cue(side, index):
+    """The cue of a fighter's intro video, its clip and its sound's call on the code mode (not "intro" / "start",
+    which play by themselves as the mode starts)."""
+    return "f%d_%d" % (side + 1, index + 1)
+
+
+def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
     code mode's ``assets.json``, :mod:`.battle_build`) for the slots that have one. *flippers* is each player's
     flipper mask (the game's flipper list: bit 0 its first flipper), the ones a freeze stops (the preset's
-    ``flippers``)."""
+    ``flippers``). *anims* are the fighters' animation sheets on the set: ``(side, index, state, picture, frame_w,
+    frame_h, columns, frames, fps, loop)`` (:func:`.battle_build.sprite_sheets`). *intros* are the ``(side, index)``
+    of the fighters whose intro video the code mode carries (as the clip of :func:`intro_cue`)."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -369,6 +401,11 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
                 k + 1, _rgb(f["color"]), a["kind"], a["value"], int(a["auto"]), picture_name(k, i),
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
+    for a in anims:
+        L.append("anim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],
+                                                        int(round(a[8])), int(bool(a[9]))))
+    for k, i in intros:
+        L.append("intro %d %d %s" % (k + 1, i + 1, intro_cue(k, i)))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
     for slot in MUSIC_SLOTS:
@@ -382,6 +419,11 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
 #: the picture files the owner may pick (portraits, places) and the music files
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp")
 MUSIC_EXTS = (".wav",)           # the sounds pipeline reads WAV
+#: a fighter's animation: a picture, an animated picture or a video clip (the video modes' importer reads them all)
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".wmv", ".mpg", ".mpeg")
+SPRITE_EXTS = PICTURE_EXTS + (".apng",) + VIDEO_EXTS
+#: a fighter's intro video plays at most this long (its sound is a call, cut to this; film_cut.MAX_SECONDS)
+INTRO_MAX_S = 30
 
 
 def set_path(cfg, path, value):
@@ -438,7 +480,7 @@ def store_file(project, src, stem):
     stem goes) and return the name kept in the settings (``battle/<stem><ext>``)."""
     import shutil
     ext = os.path.splitext(src)[1].lower()
-    if ext not in PICTURE_EXTS + MUSIC_EXTS:
+    if ext not in SPRITE_EXTS + MUSIC_EXTS:
         raise BattleError("%s is not a picture or a sound file." % os.path.basename(src))
     folder = os.path.join(project, ASSET_DIR)
     os.makedirs(folder, exist_ok=True)

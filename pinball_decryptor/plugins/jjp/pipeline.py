@@ -4,6 +4,7 @@ import base64
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1961,6 +1962,51 @@ def _with_disk_full_hint(message):
               "space — its virtual disk is separate from your drive. Increase "
               "the virtual disk limit in Docker Desktop (Settings → "
               "Resources) or free up space in it, then run this again.")
+
+
+def _gb(n, round_up=False):
+    tenths = n / (1000 ** 3) * 10
+    if round_up:
+        tenths = max(1, -(-int(tenths * 1000) // 1000))
+    return f"{tenths / 10:.1f} GB"
+
+
+def _no_room_message(need, free, folder):
+    """Plain words for "the new image won't fit in the output folder"."""
+    return (f"There isn't enough free space to save the new game image. "
+            f"It needs about {_gb(need)} in {folder}, and that drive has "
+            f"{_gb(free)} free. Free up at least {_gb(need - free, True)} on that "
+            f"drive, then run this again.")
+
+
+# PAD-2087: the rebuilt ISO came out 0.2% bigger than the stock one on a
+# tester's Sonic; 1% over the input keeps a margin without refusing a drive
+# that would have fitted.
+_OUTPUT_ROOM_MARGIN = 1.01
+
+
+def _output_space_shortfall(image_path, out_dir, replaced=None):
+    """(need, free) in bytes when *out_dir* can't hold the new image, else None.
+
+    The write run saves a new image about the size of the one it started
+    from.  *replaced* is the output file a re-run deletes first, so its size
+    counts as free.  Anything unreadable returns None: the check only ever
+    stops a run it is sure would fail.
+    """
+    import os
+    try:
+        size = os.path.getsize(image_path)
+        free = shutil.disk_usage(out_dir).free
+        if replaced and os.path.isfile(replaced):
+            free += os.path.getsize(replaced)
+    except (OSError, TypeError, ValueError):
+        return None
+    need = int(size * _OUTPUT_ROOM_MARGIN)
+    return (need, free) if free < need else None
+
+
+_XORRISO_NO_ROOM = re.compile(
+    r"Image size (\d+)s exceeds free space on media (\d+)s")
 
 
 class PipelineError(Exception):
@@ -4525,6 +4571,7 @@ class ModPipeline(DecryptionPipeline):
                 ok, msg = self.executor.check_path_accessible(path)
                 if not ok:
                     raise PipelineError("Scan", f"{label} path error:\n{msg}")
+            self._check_output_space()
 
             # Phase 0: Scan for changes (pure Python, no WSL needed)
             self.on_phase(0)
@@ -4670,6 +4717,24 @@ class ModPipeline(DecryptionPipeline):
             self.on_phase(cleanup_phase)
             self._phase_cleanup()
             self.on_done(False, f"Unexpected error: {e}")
+
+    def _check_output_space(self):
+        """Stop before the long run when the new image can't be saved.
+
+        PAD-2087: a Mac with 5.9 GB free spent 47 minutes encrypting, then
+        xorriso refused to write the 8.9 GB ISO.  The new image lands in the
+        assets folder on the host, so the host's own free space decides.
+        """
+        import os
+        replaced = None
+        if self._is_iso():
+            base = os.path.splitext(os.path.basename(self.image_path))[0]
+            replaced = os.path.join(self.assets_folder, f"{base}_modified.iso")
+        short = _output_space_shortfall(self.image_path, self.assets_folder,
+                                        replaced)
+        if short:
+            raise PipelineError("Scan", _no_room_message(*short,
+                                                         self.assets_folder))
 
     # --- Extract override ---
 
@@ -5516,6 +5581,11 @@ class ModPipeline(DecryptionPipeline):
                 hint = ("\n\nExit 137 means the process was killed — usually "
                         "the container ran out of memory. Increase the "
                         "Docker Desktop memory limit and try again.")
+            elif _XORRISO_NO_ROOM.search(detail):
+                m = _XORRISO_NO_ROOM.search(detail)
+                hint = "\n\n" + _no_room_message(
+                    int(m.group(1)) * 2048, int(m.group(2)) * 2048,
+                    self.assets_folder)
             elif "no space left" in detail.lower():
                 hint = ("\n\nThe output drive is full. Free up disk space "
                         "and try again.")
@@ -6267,6 +6337,7 @@ class StandaloneModPipeline(ModPipeline):
                 ok, msg = self.executor.check_path_accessible(path)
                 if not ok:
                     raise PipelineError("Scan", f"{label} path error:\n{msg}")
+            self._check_output_space()
 
             # Start Docker container if on macOS
             if isinstance(self.executor, DockerExecutor):
@@ -7285,7 +7356,9 @@ class StandaloneModPipeline(ModPipeline):
             full_path = ecoredata.image_path_for_rel(rel_path, edata_prefix)
             entry = entry_map.get(full_path)
             if not entry:
-                self.log(f"[FAIL] {rel_path} (not found in fl.dat)", "error")
+                self.log(f"[FAIL] {rel_path} (left out: the game has no file "
+                         f"by this name, and only its own files can be "
+                         f"replaced)", "error")
                 fail += 1
                 continue
 
@@ -10257,7 +10330,9 @@ class DirectSSDModPipeline(StandaloneModPipeline):
                 full_path = ecoredata.image_path_for_rel(rel_path, edata_prefix)
                 entry = entry_map.get(full_path)
                 if not entry:
-                    self.log(f"[FAIL] {rel_path} (not found in fl.dat)", "error")
+                    self.log(f"[FAIL] {rel_path} (left out: the game has no file "
+                             f"by this name, and only its own files can be "
+                             f"replaced)", "error")
                     fail += 1
                     continue
 

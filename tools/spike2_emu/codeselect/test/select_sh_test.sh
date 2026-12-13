@@ -295,11 +295,13 @@ export CODESELECT_NV_HS="$HS" SCOREARGS
 [ "$(sh select.sh --hiscores 0 "$W/conf_hs_own")" = shared ] || { echo "select_sh_test: FAIL --hiscores 0"; exit 1; }
 [ -z "$(sh select.sh --hiscores 1 "$W/conf_hs_own")" ] || { echo "select_sh_test: FAIL --hiscores 1 has none"; exit 1; }
 [ -z "$(sh select.sh --hiscores 0 "$W/conf_scores")" ] || { echo "select_sh_test: FAIL --hiscores read a scores= line"; exit 1; }
-# 1. its own settings, the shared table, nothing booted before: no save, a load into its store
+# 1. its own settings, the shared table, nothing booted before: the shared store's (stock) table
+# is saved as the shared group's first (PAD-2088), then loaded into its store
 rm -rf "$HS"; : > "$SCOREARGS"
 export CODESELECT_CONF="$W/conf_hs_own"
 hook hs_first 0 0 "" "mount --bind $NVO/heisei/godzilla_pro $NVD/godzilla_pro"
-[ "$(cat "$SCOREARGS")" = "--scores-load --from $HS/shared/godzilla_pro --store $NVD/godzilla_pro" ] \
+[ "$(cat "$SCOREARGS")" = "--scores-save --store $NVD/godzilla_pro --to $HS/shared/godzilla_pro
+--scores-load --from $HS/shared/godzilla_pro --store $NVD/godzilla_pro" ] \
     || { echo "select_sh_test: FAIL (hs_first) calls"; cat "$SCOREARGS"; cat "$W/out"; exit 1; }
 [ "$(cat "$HS/last.godzilla_pro")" = "shared|$NVO/heisei/godzilla_pro" ] \
     || { echo "select_sh_test: FAIL (hs_first) last"; cat "$HS/last.godzilla_pro"; exit 1; }
@@ -351,6 +353,22 @@ hook hs_named_b 0 0 "" "mount --bind $NVO/orch3/godzilla_pro $NVD/godzilla_pro"
 [ "$(cat "$SCOREARGS")" = "--scores-save --store $NVO/heisei-col3/godzilla_pro --to $HS/heisei/godzilla_pro
 --scores-load --from $HS/heisei/godzilla_pro --store $NVD/godzilla_pro" ]     || { echo "select_sh_test: FAIL (hs_named_b) calls"; cat "$SCOREARGS"; cat "$W/out"; exit 1; }
 [ "$(cat "$HS/last.godzilla_pro")" = "heisei|$NVO/orch3/godzilla_pro" ]     || { echo "select_sh_test: FAIL (hs_named_b) last"; cat "$HS/last.godzilla_pro"; exit 1; }
+# 8. PAD-2088: the shared settings and a table of its own (a custom ruleset), booted FIRST on a
+# card that splits: the stock table is saved as the shared group's before the custom one takes
+# the store, so the stock image booted next gets the stock table back
+{ cat "$W/conf"; echo "hiscores=0|custom"; } > "$W/conf_hs_custom"
+rm -rf "$HS"; : > "$SCOREARGS"
+export CODESELECT_CONF="$W/conf_hs_custom"
+hook hs_custom_first 0 0 ""
+[ "$(cat "$SCOREARGS")" = "--scores-save --store $NVD/godzilla_pro --to $HS/shared/godzilla_pro
+--scores-load --from $HS/custom/godzilla_pro --store $NVD/godzilla_pro" ] \
+    || { echo "select_sh_test: FAIL (hs_custom_first) calls"; cat "$SCOREARGS"; cat "$W/out"; exit 1; }
+: > "$SCOREARGS"
+export CODESELECT_CONF="$W/conf_hs_base"
+hook hs_stock_after 0 0 ""
+[ "$(cat "$SCOREARGS")" = "--scores-save --store $NVD/godzilla_pro --to $HS/custom/godzilla_pro
+--scores-load --from $HS/shared/godzilla_pro --store $NVD/godzilla_pro" ] \
+    || { echo "select_sh_test: FAIL (hs_stock_after) calls"; cat "$SCOREARGS"; cat "$W/out"; exit 1; }
 unset CODESELECT_NV_HS
 rm -rf "$HS"
 rm -f "$G/game"; : > "$G/game"

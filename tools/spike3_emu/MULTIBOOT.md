@@ -61,12 +61,24 @@ bytes from its ext4 superblock through PAD's own decryptor, needing no root.
 
 Any failure (no menu, no choice, no such directory, the bind refused) boots img0 the
 same way; if even that bind fails, img0's game runs straight from its directory. The
-hook's cases are `test/padselect_s3_test.sh` (11, every branch).
+hook's cases are `test/padselect_s3_test.sh` (every branch).
 
 Every image runs on **image 0's rootfs**. All eleven stored cards carry the same
 Buildroot release; `plan` says so when the images' versions differ. `/data` (the
-settings, audits and scores) is one store shared by every image, as on a Spike 2
-multi-boot card.
+settings, audits and scores) is one store shared by every image.
+
+### High-score tables (PAD-2088)
+
+An image may keep its own high-score table while the settings and audits stay one
+set for the cabinet. `--hiscores "g0;g1;..."` (one group per image, the tab's ✎ ticks)
+writes `hiscores=N|<group>` lines into images.conf; an image with none plays into
+`shared` once any image names one. Before the bind the hook hands the table on, as
+codeselect/select.sh does on Spike 2: `s3select --scores-save` copies the score block
+(id 0x6ce092eb, 34 rows of 96 bytes) of `/data/nv/<title>`'s newest LKRAM into
+`/data/nv.hs/<group of the image that played last>/<title>`, and `--scores-load` writes
+the booting image's group's block into a NEW LKRAM generation. `/data/nv.hs/last.<title>`
+names the group the store holds. Everything else in LKRAM (adjustments 0x593f102b,
+audits 0xc435abbd) is left alone. The hook's cases are in `test/padselect_s3_test.sh`.
 
 ### The menu on the Pi: `make PLATFORM=s3`
 

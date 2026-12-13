@@ -469,11 +469,45 @@ def conf_from_args(a, cards, media):
         volume = a.volume
     # no footer= at all: the menu's own, which on Spike 3 names the coin door
     footer = None if a.footer_own else a.footer
-    return render_conf(dirs, titles, subtitles, a.default or 0, 15 if a.timeout is None else a.timeout,
+    text = render_conf(dirs, titles, subtitles, a.default or 0, 15 if a.timeout is None else a.timeout,
                        rows, move, confirm, volume, theme=a.theme, colors=mkc.parse_color_flags(a.color),
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer,
                        back_hold=getattr(a, "back_hold", None))
+    # PAD-2088: which high-score table each image plays into
+    return with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
+
+
+#: a high-score group name, as padselect.sh accepts one (PAD-2088; Spike 2's SCORES_NAME_RE)
+HISCORES_NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$")
+
+
+def conf_hiscores(text):
+    """images.conf *text*'s high-score groups (PAD-2088): ``{index: group}``."""
+    out = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^\s*hiscores\s*=\s*(\d+)\s*\|\s*(\S*)\s*$", line)
+        if m and HISCORES_NAME_RE.match(m.group(2)):
+            out[int(m.group(1))] = m.group(2)
+    return out
+
+
+def with_hiscores(text, spec, n):
+    """images.conf *text* with its hiscores= lines replaced by *spec*'s (PAD-2088): ';'-separated,
+    one group per image in index order, '' = none ('' for every image = a card that splits
+    nothing). Each image's group is the high-score table it plays into; settings and audits stay
+    one set for the cabinet. None leaves *text* as it is."""
+    if spec is None:
+        return text
+    names = [x.strip() for x in spec.split(";")] if spec.strip() else []
+    if len(names) > n:
+        raise Refused("--hiscores names %d images, the card has %d" % (len(names), n))
+    for x in names:
+        if x and not HISCORES_NAME_RE.match(x):
+            raise Refused("--hiscores: %r is not a group name (letters, digits, . _ -)" % x)
+    keep = [ln for ln in text.splitlines() if not re.match(r"^\s*hiscores\s*=", ln)]
+    keep += ["hiscores=%d|%s" % (i, x) for i, x in enumerate(names) if x]
+    return "\n".join(keep) + "\n"
 
 
 def check_selector_dir(d):
@@ -903,6 +937,11 @@ def inject_card(a):
             # PAD-1309: the card's own BACK hold rides through a menu-only inject
             if getattr(a, "back_hold", None) is None:
                 a.back_hold = old.get("back_hold")
+            # PAD-2088: and so do its high-score groups
+            if getattr(a, "hiscores", None) is None:
+                with open(conf_p, encoding="utf-8") as f:
+                    groups = conf_hiscores(f.read())
+                a.hiscores = ";".join(groups.get(i, "") for i in range(len(dirs)))
             stand_ins = [type("C", (), {"label": lambda self: "", "path": d})() for d in dirs]
             conf = conf_from_args(a, stand_ins, media)
             # PAD-1325: --editions reads every image's EDITION; without either flag the card keeps
@@ -968,6 +1007,9 @@ def verify_card(a):
             print("images: %s" % " ".join(dirs))
             if conf.get("back_hold") is not None:
                 print("back_hold=%d" % conf["back_hold"])
+            with open(conf_p, encoding="utf-8") as f:
+                for i, g in sorted(conf_hiscores(f.read()).items()):
+                    print("hiscores=%d|%s" % (i, g))
             # PAD-1325: a card of editions - every image's program must carry EDITION for them all
             with open(conf_p, encoding="utf-8") as f:
                 edition = conf_edition(f.read())
@@ -1097,6 +1139,10 @@ def _add_conf_flags(s):
                    help="images.conf edition= (PAD-1325): every image is an edition of one game, in order, "
                         "and the game's own EDITION setting (put in its operator menu by each edition's "
                         "Write) picks the one that boots at the next power-up; no menu is shown")
+    s.add_argument("--hiscores", metavar="NAMES",
+                   help="';'-separated high-score group per image, in index order (images.conf hiscores=; "
+                        "PAD-2088): images in one group share a high-score table, settings and audits stay "
+                        "one set for the cabinet; '' for every image = one table for all (the default)")
     s.add_argument("--no-editions", action="store_true",
                    help="take edition= off a card of editions: its menu comes back")
 

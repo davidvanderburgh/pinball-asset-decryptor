@@ -1178,10 +1178,14 @@ class WebMultibootPanel(_Base):
                 and 0 <= d._index < len(self._rows) else mt.ImageRow("")) != "",
             "scores_label": mt.SCORES_LABEL,
             "settings_label": mt.SETTINGS_LABEL,
-            "scores_note": mt.SCORES_NOTE,
+            # PAD-2088: a Spike 3 card offers the high-score tick alone
+            "own_settings": bool(self._backend.own_settings),
+            "scores_note": (mt.SCORES_NOTE if self._backend.own_settings
+                            else mt.S3_SCORES_NOTE),
             # PAD-1196: which other images it shares that store / table with
             "share_label": mt.SHARE_WITH_LABEL,
-            "share_note": mt.SHARE_NOTE,
+            "share_note": (mt.SHARE_NOTE if self._backend.own_settings
+                           else mt.S3_SHARE_NOTE),
             "settings_with": mt.share_choices(
                 self._rows, self._rows[d._index] if d._index is not None
                 and 0 <= d._index < len(self._rows) else mt.ImageRow(""),

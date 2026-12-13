@@ -115,6 +115,12 @@ static long good_lkram(const unsigned char *b, long n, const char *path)
     return u32le(c) == crc32_buf(b, n) ? s : -1;
 }
 
+/* a high-score block's id: Spike 2's or Spike 3's (PAD-2088) */
+static int is_scores_id(unsigned id)
+{
+    return id == SCORES_BLOCK_ID || id == SCORES_BLOCK_ID_S3;
+}
+
 /* the score block's offset (at its tag) inside the section, -1 when none */
 static long find_block(const unsigned char *b, long n, long s)
 {
@@ -123,7 +129,7 @@ static long find_block(const unsigned char *b, long n, long s)
         unsigned len = u32le(b + o + 4);
         if (memcmp(b + o, "NDAT", 4) && memcmp(b + o, "NMEM", 4)) return -1;
         if (len < 12 || o + 8 + (long)len > n) return -1;
-        if (!memcmp(b + o, "NMEM", 4) && u32le(b + o + 8) == SCORES_BLOCK_ID) return o;
+        if (!memcmp(b + o, "NMEM", 4) && is_scores_id(u32le(b + o + 8))) return o;
         o += 8 + len;
     }
     return -1;
@@ -225,7 +231,7 @@ int scores_load(const char *from, const char *store, char *msg, int msglen)
         return 1;
     }
     if (blen < 20 || memcmp(blk, "NMEM", 4) || 8 + (long)u32le(blk + 4) != blen
-            || u32le(blk + 8) != SCORES_BLOCK_ID) {
+            || !is_scores_id(u32le(blk + 8))) {
         snprintf(msg, msglen, "scores: %s is not a saved score table: the store keeps its own", from);
         free(blk);
         return 2;
@@ -236,6 +242,10 @@ int scores_load(const char *from, const char *store, char *msg, int msglen)
         return 1;
     }
     have = 8 + (long)u32le(lk.b + lk.blk + 4);
+    if (u32le(lk.b + lk.blk + 8) != u32le(blk + 8)) {
+        snprintf(msg, msglen, "scores: refused: %s holds another platform's score table: it keeps its own", from);
+        goto out;
+    }
     if (have != blen || memcmp(lk.b + lk.blk + 12, blk + 12, 8)) {
         snprintf(msg, msglen, "scores: refused: the shared table has %ld bytes of %u-byte rows, this game's %ld"
                  " of %u-byte rows (another game version?): it keeps its own", blen, u32le(blk + 12), have,

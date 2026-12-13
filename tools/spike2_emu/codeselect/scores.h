@@ -28,11 +28,20 @@
  * saves the block of the store that booted LAST into the group's file
  * (--scores-save) and loads the group's file into the store about to boot
  * (--scores-load), which writes it as a NEW LKRAM generation.  Every failure
- * leaves the store as the game left it. */
+ * leaves the store as the game left it.
+ *
+ * SPIKE 3 (PAD-2088).  A Spike 3 game keeps the same stores, and its LKRAM
+ * the same NFI2 / NSEC framing (the section at +44 too) and the same blocks:
+ * replay_data and redemption_block keep their ids (each is the CRC32 of its
+ * name), the adjustments, audits and high scores have others - the scores
+ * 0x6ce092eb, element size 96, 34 rows on Pokemon (read 2026-12-13 from the
+ * rig's stores of every Spike 3 title).  So the same swap carries a Spike 3
+ * table; a block saved by one platform is never loaded into the other's. */
 #ifndef CODESELECT_SCORES_H
 #define CODESELECT_SCORES_H
 
-#define SCORES_BLOCK_ID 0xee0420ddu
+#define SCORES_BLOCK_ID 0xee0420ddu     /* Spike 2 */
+#define SCORES_BLOCK_ID_S3 0x6ce092ebu  /* Spike 3 (PAD-2088) */
 
 /* The newest good LKRAM generation in <store>/LKRAM -> its score block,
  * written to <to> (via <to>.part).  0 = saved, 1 = nothing to save (no

@@ -236,8 +236,16 @@ own_scores() {
 hs_save_last() {
     HS_TITLE=$(game_title) || { HS_TITLE=""; return 0; }
     last=$NV_HS/last.$HS_TITLE
-    [ -f "$last" ] || return 0
-    IFS='|' read -r lg lp < "$last"
+    if [ -f "$last" ]; then
+        IFS='|' read -r lg lp < "$last"
+    else
+        # PAD-2088: nothing handed over yet on a card that splits: the shared
+        # store holds the stock table, so it is the shared group's before any
+        # group is loaded over it (else an image with its own table and the
+        # shared settings, booted first, took the stock scores with it)
+        [ -n "$(hiscores_name "$idx" "$CONF")" ] || return 0
+        lg=shared lp=$NV/$HS_TITLE
+    fi
     good_name "$lg" || { log "image $idx: $last names no group ('$lg'): nothing saved"; return 0; }
     case "$lp" in
         "$NV/$HS_TITLE"|"$NV_OWN"/*/"$HS_TITLE") ;;

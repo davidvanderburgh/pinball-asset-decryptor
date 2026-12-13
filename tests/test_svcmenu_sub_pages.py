@@ -425,12 +425,12 @@ def test_added_pages_hang_where_the_owner_put_them(tmp_path):
     grow = MS.page_grow_of(st)
     new = grow[3]
     # Machine Settings' folders take new numbers, above the game's own pages under it (round 1 of Simon's checks)
-    assert {nm for _p, nm, _h, dad in new if dad == 3} == {"B", "D", "Special Settings"}
+    assert {n[1] for n in new if n[3] == 3} == {"B", "D", "Special Settings"}
     va = 0x6ff000
     _g, blob = MS.page_table_grow(t, writes, grow, va)
-    assert [struct.unpack_from("<H", blob, 20 * pg + 12)[0] for pg, *_r in new] == [dad for *_r, dad in new]
+    assert [struct.unpack_from("<H", blob, 20 * pg + 12)[0] for pg, *_r in new] == [n[3] for n in new]
     parents = MS.page_parents(st)
-    special = next(pg for pg, nm, _h, _d in new if nm == "Special Settings")
+    special = next(n[0] for n in new if n[1] == "Special Settings")
     assert sorted(parents.values()) == sorted([0, 0, 3, 3, 3, special])        # A sits in Special Settings
     for pg, dad in parents.items():                     # the free pages' moves are in the copy as well
         assert struct.unpack_from("<H", blob, 20 * pg + 12)[0] == dad

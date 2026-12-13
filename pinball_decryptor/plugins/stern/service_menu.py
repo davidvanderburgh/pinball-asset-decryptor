@@ -808,6 +808,8 @@ def pages(raw, rows):
     sub_names = next((st.pages[9][2] for st in slots if len(st.pages) > 9), ())
     # Simon (2026-12-02): a sub-page hangs under Custom Code, Machine Settings or Adjustments
     parents = MS.page_parents(settings)
+    # Simon (2026-12-13): the folders the card lists after their parent's settings (menu_settings.AFTER_ROWS_BIT)
+    after = MS.pages_after(settings)
     machine_pg = MS.page_parent(t, MS.OWN_CATEGORY) if not wide else None
     adjust_pg = MS.page_parent(t, machine_pg) if machine_pg is not None else None
     # Simon (2026-12-03): the owner's names of Special Settings and Machine Settings, and the room each has
@@ -891,9 +893,11 @@ def pages(raw, rows):
     placed0 = [x for x in settings if not MS.is_slot(x) and not MS.is_fixed(x) and (x.pages or not MS.is_shared(x))]
     # Simon (2026-12-02): the pages of ours under Machine Settings and Adjustments (a page's pages come before its
     # rows at the machine), and the settings on Machine Settings itself
-    out["machine_links"] = [{"name": sname, "link": sp, "help": _hp} for sp, _l, _h, sname, _hp in sub_names
+    out["machine_links"] = [{"name": sname, "link": sp, "help": _hp, "after": sp in after}
+                            for sp, _l, _h, sname, _hp in sub_names
                             if machine_pg is not None and parents.get(sp) == machine_pg]
-    out["adjust_links"] = [{"name": sname, "link": sp, "help": _hp} for sp, _l, _h, sname, _hp in sub_names
+    out["adjust_links"] = [{"name": sname, "link": sp, "help": _hp, "after": sp in after}
+                           for sp, _l, _h, sname, _hp in sub_names
                            if adjust_pg is not None and parents.get(sp) == adjust_pg]
     out["machine_rows"] = [_our_row(x, kinds) for x in placed0 if machine_pg is not None and x.category == machine_pg]
     # Simon (2026-12-02): a page's rows of ours in the order the card lists them (the owner's), EDITION wherever it is
@@ -924,11 +928,14 @@ def pages(raw, rows):
         name = names.get(category) or ((table.where(category) if hasattr(table, "where") else "") or "").split(
             " > ")[-1] or "Page %d" % category
         if category == MS.OWN_CATEGORY:
-            # Simon (2026-12-02): the sub-pages, listed first - the machine lists a page's pages above its rows
-            page[0:0] = [{"id": None, "key": "page:%d" % sp, "caption": sname, "help": shelp, "ours": True,
-                          "values": None, "value": "", "default": "", "link": sp, "name": sname}
-                         for sp, _line, _hp, sname, shelp in sub_names
-                         if parents.get(sp, MS.OWN_CATEGORY) == MS.OWN_CATEGORY]
+            # Simon (2026-12-02): the sub-pages, listed first - the machine lists a page's pages above its rows;
+            # Simon (2026-12-13): those marked to come after the rows below them
+            links = [{"id": None, "key": "page:%d" % sp, "caption": sname, "help": shelp, "ours": True,
+                      "values": None, "value": "", "default": "", "link": sp, "name": sname}
+                     for sp, _line, _hp, sname, shelp in sub_names
+                     if parents.get(sp, MS.OWN_CATEGORY) == MS.OWN_CATEGORY]
+            page = ([x for x in links if x["link"] not in after] + page
+                    + [x for x in links if x["link"] in after])
         out["pages"].append({"category": category, "name": name, "rows": page, "rank": page_rank,
                              "path": "Adjustments > %s > %s" % (names.get(3, "Machine Settings"), name),
                              "ours": any(r["ours"] for r in page)})
@@ -951,10 +958,13 @@ def pages(raw, rows):
         return "custom" if dad == MS.OWN_CATEGORY else "machine" if dad == machine_pg else "adjust"
     for sp, _line, _hp, sname, _shelp in sub_names:
         # Simon (2026-12-02: "ONE more folder level"): a folder lists the folders in it first, as the machine does
-        rows_here = [{"id": None, "key": "page:%d" % c, "caption": cname, "help": chelp, "ours": True, "values": None,
-                      "value": "", "default": "", "link": c, "name": cname}
-                     for c, _l, _h, cname, chelp in sub_names if parents.get(c) == sp and c != sp]
-        rows_here += [_our_row(x, kinds) for x in placed if x.category == sp]
+        links = [{"id": None, "key": "page:%d" % c, "caption": cname, "help": chelp, "ours": True, "values": None,
+                  "value": "", "default": "", "link": c, "name": cname}
+                 for c, _l, _h, cname, chelp in sub_names if parents.get(c) == sp and c != sp]
+        # Simon (2026-12-13): the folders marked to come after the folder's own settings list below them
+        rows_here = ([x for x in links if x["link"] not in after]
+                     + [_our_row(x, kinds) for x in placed if x.category == sp]
+                     + [x for x in links if x["link"] in after])
         dad = parents.get(sp, MS.OWN_CATEGORY)
         out["pages"].append({"category": sp, "name": sname, "rows": rows_here, "rank": None, "parent": dad,
                              "under": root_of(sp), "path": path_of(sp), "ours": True})

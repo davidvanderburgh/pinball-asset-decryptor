@@ -165,7 +165,7 @@ export function FightersDialog({ b, onClose }) {
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <${FileBtn} path=${at(i, "intro")} kind="video" file=${f.intro} label="Intro video…"
-            tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Start or Action skips it." />
+            tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Pressing both flippers together skips it." />
         </div>
         <div class="row" style="margin-top:4px">
           <${Field} sm width="100%" value=${f.bio} maxLength=${90} placeholder="A short bio for the select screen"

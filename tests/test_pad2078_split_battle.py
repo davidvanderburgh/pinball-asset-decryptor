@@ -379,4 +379,9 @@ def test_runtime_plays_player_1s_intro_then_player_2s():
     assert "pm_gfx_cover(0, 0);" in step and "pa_clip_full(&own, cue);" in step and "pa_call(&own, cue);" in step
     assert "!pm_clip_playing()" in step and "pm_clip_taken() != b.clip_taken" in step and "CLIP_MAX_MS" in step
     assert "b.clip_who++" in src and "if (b.clip_who >= 2) { phase(P_INTRO); return; }" in step
+    # skipped by both flippers together, never by Start or Action (DoomWalrus666)
+    assert 'both_flippers(in)) clip_done("skipped")' in step
+    assert "PM_BTN_START" not in step and "PM_BTN_ACTION" not in step
+    helper = src[src.index("static int both_flippers"):src.index("static void clip_done")]
+    assert "l->down && r->down && (l->pressed || r->pressed)" in helper
     assert src.count("intros();") == 2                     # after the picks, or after the place

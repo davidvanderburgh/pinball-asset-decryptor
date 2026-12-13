@@ -34,8 +34,11 @@
  * the same NFI2 / NSEC framing (the section at +44 too) and the same blocks:
  * replay_data and redemption_block keep their ids (each is the CRC32 of its
  * name), the adjustments, audits and high scores have others - the scores
- * 0x6ce092eb, element size 96, 34 rows on Pokemon (read 2026-12-13 from the
- * rig's stores of every Spike 3 title).  So the same swap carries a Spike 3
+ * 0x6ce092eb, element size 96 (34 rows on Pokemon, 32 on AC/DC, 80 on
+ * Fallout), read 2026-12-13 from AC/DC 0.87, Fallout LE 0.82, Pokemon LE and
+ * Pro 0.88, Walking Dead LE 0.92 and Star Wars LE 0.96 booted on the rig.  A
+ * Pokemon LE 0.88 generation whose score block alone was swapped showed the
+ * swapped grand champion in attract.  So the same swap carries a Spike 3
  * table; a block saved by one platform is never loaded into the other's. */
 #ifndef CODESELECT_SCORES_H
 #define CODESELECT_SCORES_H

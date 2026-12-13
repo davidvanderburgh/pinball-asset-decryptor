@@ -25,6 +25,10 @@ EXTRACT_CATEGORY_TIPS = {
     "video": "Pull out the game's video clips (H.264 .mov).",
     "images": "Export the loose image / texture assets (PNG / DDS).",
     "text": "Export the on-screen display-text strings for editing.",
+    "godot": ("Saves the game's Godot screens (Pokemon) as a project the "
+              "Godot editor opens, in the godot_project folder. Scripts, "
+              "scenes and pictures you change there go onto the card on "
+              "Write. Not on the Mac yet."),
 }
 
 DEFAULT_SAFETY_TEXT = ("⚠ Remove the SSD from the pinball machine before "

@@ -95,6 +95,19 @@ HELP_CONTENT = {
          "1. Extract and change that game's own image, and build it.\n"
          "2. On the Multi-boot tab, load the card, point that game's row at your build "
          "and update the card in place."),
+        ("Godot project",
+         "Some Stern Spike 3 games (Pokemon) draw their screens with the Godot "
+         "engine. With **Godot project** ticked, Extract also saves that game as a "
+         "project the Godot editor opens, in the **godot_project** folder. Open it "
+         "with the Godot version the log names (4.4.1 for Pokemon).\n\n"
+         "- Write puts the scripts, scenes, pictures and other files you changed "
+         "or added there back onto the card.\n"
+         "- A script with an error stops the Write, so a typo never reaches the "
+         "machine.\n"
+         "- Files you delete from the project stay in the game.\n"
+         "- The video player and clips are Stern's own; in the editor they are "
+         "stand-ins (in addons/pad_editor_standins) and play nothing.\n"
+         "- It needs PAD-Runtime, so it isn't on the Mac yet."),
         ("Projects",
          "The folder you extract into **is** your project: a hidden file in it keeps "
          "the manufacturer, stock image and options, so opening it again restores "

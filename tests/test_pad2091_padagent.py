@@ -159,9 +159,18 @@ def rig(agent_bin, tmp_path):
 def test_handshake_names_the_home_team(rig):
     start, _store, log = rig
     status = start().handshake()
-    assert status["machine"]["game_model"]["number"] == 540
+    # the game stays offline unless the model is one of the framework's codes (X8, X9, 06, 0A, 0B ...), and the
+    # TITLE model is "UNUSED" on a machine Stern never registered, so it is never taken from there
+    assert status["machine"]["game_model"]["number"] == "X8"
     assert status["team"] == [ANN]
     assert TITLE in log.read_text()
+
+
+def test_the_model_code_can_be_set(rig):
+    start, _store, _log = rig
+    cfg = _log.parent / "cfg" / "padinsider.cfg"
+    cfg.write_text("model 0B\n" + cfg.read_text())
+    assert start().handshake()["machine"]["game_model"]["number"] == "0B"
 
 
 def test_login_progress_saves_and_achievements_survive_a_restart(rig):

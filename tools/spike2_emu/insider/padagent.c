@@ -7,11 +7,12 @@
  * D&D's saved characters), PAD's own achievement list and the achievements each player earned.
  * docs/plans/pad2091_offline_insider.md has the protocol.
  *
- *   padagent [-c CFGDIR] [-s STOREDIR] [-l LOG] [-u SOCKETNAME] [-1]
+ *   padagent [-c CFGDIR] [-s STOREDIR] [-l LOG] [-u SOCKETNAME] [-1] [-v]
  *
  * CFGDIR (default: the program's own folder) holds padinsider.cfg ("user <uuid> <initials> <name>" lines, the Home
  * Team) and achievements/<title>.json (the descriptor list). STOREDIR (default /dump/pad_insider) is the machine's.
- * -u names another abstract socket than the game's (tests); -1 serves one connection and exits (tests). */
+ * -u names another abstract socket than the game's (tests); -1 serves one connection and exits (tests); -v logs
+ * every frame in and out. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -261,6 +262,10 @@ static char *get_file(const char *path, size_t *n)
 typedef struct { char uuid[40], initials[8], name[40]; } user;
 static user users[32];
 static int nusers;
+/* game_model.number in the machine status. The game compares its first characters with a short list of Stern
+ * model codes built into the shared framework (X8, X9, 06, 0A, 0B ...) and stays offline on anything else, so
+ * the TITLE model ("UNUSED" on an unregistered machine) can't be used. A "model <code>" line overrides it. */
+static char status_model[16] = "X8";
 static void load_users(void)
 {
     char path[512], line[256];
@@ -271,7 +276,12 @@ static void load_users(void)
     while (fgets(line, sizeof line, f) && nusers < 32) {
         user u = { 0 };
         int off = 0;
+        char code[16];
         line[strcspn(line, "\r\n")] = 0;
+        if (sscanf(line, "model %15s", code) == 1) {
+            snprintf(status_model, sizeof status_model, "%s", code);
+            continue;
+        }
         if (sscanf(line, "user %39s %7s %n", u.uuid, u.initials, &off) >= 2 && off > 0) {
             snprintf(u.name, sizeof u.name, "%s", line + off);
             users[nusers++] = u;
@@ -302,6 +312,7 @@ static void team_json(buf *b)
 /* ---------- the link ---------- */
 typedef struct qm { struct qm *next; buf body; unsigned type; } qm;
 static int sock = -1;
+static int verbose;                 /* -v: every frame in and out goes to the log */
 static qm *txq;
 static unsigned tx_id = 1, rx_expect = 1, rx_last;
 static int waiting;               /* the head went out and waits for its ACK */
@@ -325,6 +336,7 @@ static int send_frame(unsigned type, unsigned id, const buf *body)
     b_u32(&h, body ? (uint32_t)body->n : 0);
     b_u8(&h, type);
     b_u8(&h, id);
+    if (verbose) lg("-> type %u id %u, %u bytes", type, id, body ? (unsigned)body->n : 0u);
     int ok = send_all(h.p, h.n) && (!body || !body->n || send_all(body->p, body->n));
     free(h.p);
     return ok;
@@ -363,7 +375,7 @@ static void machine_status(unsigned kind)
               "\"stern_media_url\":\"\",\"stern_media_auth_key\":\"\",\"machine\":{\"uid\":");
     b_jstr(&j, machine_uuid);
     b_str(&j, ",\"game_model\":{\"number\":");
-    b_str(&j, model[0] && strspn(model, "0123456789") == strlen(model) ? model : "0");
+    b_jstr(&j, status_model);
     b_str(&j, "},\"location\":{},\"registered_to\":\"PAD\",\"claimed\":true,\"enabled\":true,\"online\":true,"
               "\"archived\":false,\"is_at_verified_location\":true,\"enable_cloudwatch_logging\":false,\"team\":");
     team_json(&j);
@@ -707,6 +719,7 @@ static void serve(void)
         }
         unsigned type = hdr[8], id = hdr[9];
         have = 0;
+        if (verbose) lg("<- type %u id %u, %zu bytes", type, id, blen);
         if (type == T_ACK) {
             if (txq && waiting && id == tx_id) {
                 qm *m = txq;
@@ -751,6 +764,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-l") && i + 1 < argc) logpath = argv[++i];
         else if (!strcmp(argv[i], "-u") && i + 1 < argc) sockname = argv[++i];
         else if (!strcmp(argv[i], "-1")) one_shot = 1;
+        else if (!strcmp(argv[i], "-v")) verbose = 1;
     }
     signal(SIGPIPE, SIG_IGN);
     session_no = (long long)time(NULL);

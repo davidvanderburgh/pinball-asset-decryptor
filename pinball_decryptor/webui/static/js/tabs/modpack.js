@@ -20,6 +20,8 @@ const T = {
   // PAD-1408: what Export puts in the pack
   filesTip: "The files you replaced, your settings, high scores, music modes, random clips and attract items.",
   modesTip: "Your modes with their sounds, clips and pictures, their saved progress and the compiled code you played, so another owner's card runs exactly your game. The card's own files never go in: the owner's card supplies them.",
+  // PAD-2080
+  ownMediaTip: "Leaves out the videos, sounds and pictures you cut from a movie, show or album, so the pack holds none of them. When you export, PAD asks for the folder with those films and songs. Whoever imports the pack picks their own copies, and PAD cuts the same clips from them. Your own artwork and sounds stay in the pack. Off by default.",
   moveTitle: "Move Your Mods to Another Card",
   routeA: "New game version, or the other model (Pro ↔ Premium): pick the new card image and build",
   routeAsub: "No extracting by hand: each card is extracted for you (once, and reused), checked for what it adds, and built with your mods.",
@@ -79,6 +81,7 @@ function PackCard({ s }) {
           <div class="row wrap mp-include">
             <${Check} ns="modpack" k="pack_files" checked=${s.pack_files} title=${T.filesTip} label="Changed files and settings" />
             ${s.modes_cap ? html`<${Check} ns="modpack" k="pack_modes" checked=${s.pack_modes} title=${T.modesTip} label="Modes (with their compiled code)" />` : null}
+            <${Check} ns="modpack" k="pack_own_media" checked=${s.pack_own_media} title=${T.ownMediaTip} label="Leave out clips from movies and music" />
           </div>
         </div>
         <${Button} kind="primary" icon="upload" title=${T.exportTip} onClick=${() => call("modpack.export_pack")}>Export Mod Pack…<//>

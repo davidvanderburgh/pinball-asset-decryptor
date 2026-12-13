@@ -3906,16 +3906,26 @@ class App:
             return
         self.window.remember_browse_dir("mod_pack", zip_path)
 
+        # PAD-2080: the movies / albums the clips were cut from, to leave those out
+        sources = None
+        if self._pack_own_media():
+            sources = filedialog.askdirectory(
+                title="Folder with the movies and music your clips came from",
+                initialdir=self.window.last_browse_dir("own_media"))
+            if not sources:
+                return
+            self.window.remember_browse_dir("own_media", sources)
+
         self.window.append_log("Exporting mod pack...", "info")
         if modes:
             # PAD-1408: with the modes the pack is a whole game (core.game_file)
             threading.Thread(target=self._share_game_worker,
-                             args=(assets_dir, zip_path, files), daemon=True).start()
+                             args=(assets_dir, zip_path, files, sources), daemon=True).start()
             return
         threading.Thread(target=self._export_worker,
-                         args=(assets_dir, zip_path), daemon=True).start()
+                         args=(assets_dir, zip_path, sources), daemon=True).start()
 
-    def _export_worker(self, assets_dir, zip_path):
+    def _export_worker(self, assets_dir, zip_path, sources=None):
         """Worker-thread body of Export Mod Pack.
 
         Replace-tab assignments materialize on disk only at build time, so
@@ -3945,12 +3955,13 @@ class App:
             skipped = (f"\n\n{len(failures)} assigned replacement(s) "
                        f"couldn't be converted and are NOT in the pack "
                        f"(see the log)." if failures else "")
+            own = self._strip_own_media(path, sources)
             self.msg_queue.put(LogMsg(
                 f"Mod pack: {n} file(s) → {path}", "success"))
             self.root.after(0, lambda: messagebox.showinfo(
                 "Export Complete",
                 f"Mod pack saved to:\n{path}\n\n"
-                f"Contains {n} modified file(s).{skipped}"))
+                f"Contains {n} modified file(s).{skipped}{own}"))
         except Exception as e:
             self.msg_queue.put(LogMsg(f"Export failed: {e}", "error"))
             self.root.after(0, lambda e=e: messagebox.showerror(
@@ -3990,7 +4001,12 @@ class App:
         # mod pack: judged as one, none of its files "belong to this extract"
         # and the box blamed the card
         # PAD-1408: a shared game holds a mod pack and more: load it whole
-        from .core import game_file
+        from .core import game_file, own_media
+        # PAD-2080: a pack that left out its movie / music clips: made from the owner's copy first
+        ab = own_media.about(zip_path)
+        if ab is not None:
+            self.root.after(0, lambda: self._ask_own_media(zip_path, assets_dir, ab))
+            return
         head = game_file.game_file_about(zip_path)
         if head is not None:
             self.root.after(0, lambda: self._confirm_load_game(
@@ -4019,6 +4035,51 @@ class App:
             return
         self.root.after(0, lambda: self._confirm_import(
             zip_path, assets_dir, plan))
+
+    def _ask_own_media(self, zip_path, assets_dir, ab):
+        """PAD-2080, main thread: name the films / albums the pack's clips come from, ask for
+        the folder with the owner's copies, and make the pack whole from them on a worker."""
+        from .core import own_media
+        srcs = "\n".join("  " + w for w in own_media.sources_words(ab))
+        if not messagebox.askokcancel(
+                "Import Mod Pack",
+                "This pack leaves out %d video, sound and picture file(s). They were cut from:\n"
+                "%s\n\nPick the folder with your own copy. It can be a different rip or format: "
+                "PAD finds each clip in it and makes the file again." % (ab["count"], srcs)):
+            return
+        folder = filedialog.askdirectory(
+            title="Folder with your copy of the movies and music",
+            initialdir=self.window.last_browse_dir("own_media"))
+        if not folder:
+            return
+        self.window.remember_browse_dir("own_media", folder)
+        self.window.append_log("Making the pack's clips from %s..." % folder, "info")
+        threading.Thread(target=self._own_media_rebuild_worker,
+                         args=(zip_path, assets_dir, folder), daemon=True).start()
+
+    def _own_media_rebuild_worker(self, zip_path, assets_dir, folder):
+        from .core import own_media
+        log = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))      # noqa: E731
+        scratch = pad_temp.mkdtemp(prefix="pad-ownmedia-")
+        out = os.path.join(scratch, os.path.basename(zip_path))
+        try:
+            res = own_media.rebuild_zip(
+                zip_path, out, [folder], log_cb=log,
+                progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
+        except Exception as e:                                   # noqa: BLE001
+            log("Import failed: %s" % e, "error")
+            self.root.after(0, lambda e=e: messagebox.showerror("Import Failed", str(e)))
+            return
+        log("Made %d file(s) from your copy." % len(res.rebuilt), "success")
+        if res.missing:
+            for rel in res.missing:
+                log("  not found in your copy: %s" % rel, "warning")
+            need = ", ".join(res.needed) or "the pack maker's sources"
+            text = ("%d of the pack's file(s) were not found in %s, so they are not imported "
+                    "(the log names them). They come from %s. The rest of the pack is imported "
+                    "as usual." % (len(res.missing), folder, need))
+            self.root.after(0, lambda: messagebox.showwarning("Import Mod Pack", text))
+        self._import_inspect_worker(out, assets_dir)
 
     def _offer_modes_file(self, path, about, where):
         """PAD-1050, main thread: ``path`` (a zip, or a folder one was unzipped
@@ -4092,7 +4153,44 @@ class App:
                 modes = True              # say "nothing to share" rather than "tick something"
         return files, modes
 
-    def _share_game_worker(self, assets_dir, zip_path, files=True):
+    def _pack_own_media(self):
+        """PAD-2080: whether Export leaves out what was cut from a movie or an album."""
+        var = getattr(self.window, "pack_own_media_var", None)
+        try:
+            return bool(var is not None and var.get())
+        except Exception:                                        # noqa: BLE001
+            return False
+
+    def _strip_own_media(self, zip_path, sources):
+        """PAD-2080, worker: take the media found in *sources* (a folder) out of the finished
+        pack *zip_path*.  Returns the words the Export Complete box adds ("" when not asked)."""
+        if not sources:
+            return ""
+        from .core import own_media
+        log = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))      # noqa: E731
+        log("Looking for the pack's videos, sounds and pictures in %s..." % sources)
+        try:
+            res = own_media.strip_zip(
+                zip_path, [sources], log_cb=log,
+                progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
+        except Exception as e:                                   # noqa: BLE001
+            log("Could not leave out the movie and music clips: %s" % e, "error")
+            return ("\n\nNothing was left out: %s The pack holds every file, as without the "
+                    "tick." % (str(e).rstrip(".") + "."))
+        for rel in res.left_out:
+            log("  left out: %s" % rel)
+        if not res.left_out:
+            return ("\n\nNone of the pack's videos, sounds or pictures were found in %s, so the "
+                    "pack holds them all." % sources)
+        names = ", ".join(s["name"] for s in res.sources[:3])
+        more = " and %d more" % (len(res.sources) - 3) if len(res.sources) > 3 else ""
+        return ("\n\n%d video, sound and picture file(s) cut from %s%s are left out. Whoever "
+                "imports the pack picks their own copy, and PAD makes them from it.%s"
+                % (len(res.left_out), names, more,
+                   " %d file(s) not found there are in the pack." % len(res.kept)
+                   if res.kept else ""))
+
+    def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None):
         from .core import game_file
         try:
             if files:     # as a plain pack: Replace-tab picks reach the disk at build time
@@ -4105,13 +4203,14 @@ class App:
                 log_cb=lambda t, l="info": self.msg_queue.put(LogMsg(t, l)),
                 progress_cb=lambda c, t, d="": self.msg_queue.put(ProgressMsg(c, t, d)))
             n_stock = len(head.get("stock") or ())
+            own = self._strip_own_media(zip_path, sources)
             text = ("Mod pack saved to:\n%s\n\n%s\n\nNo file of the manufacturer's is in it%s: an "
                     "owner imports it into the project of their own card (Import Mod Pack...) and "
                     "writes it to their card, or builds it as an Edition beside the original on the "
                     "Multi-boot tab."
                     % (zip_path, game_file.game_file_words(head),
                        " (%d file(s) that are the card's own are taken from the owner's card "
-                       "instead)" % n_stock if n_stock else ""))
+                       "instead)" % n_stock if n_stock else "")) + own
             self.msg_queue.put(LogMsg("Mod pack saved: %s" % zip_path, "success"))
             self.root.after(0, lambda: messagebox.showinfo("Export Complete", text))
         except Exception as e:                                   # noqa: BLE001

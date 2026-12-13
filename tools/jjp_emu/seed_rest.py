@@ -14,6 +14,7 @@ If there is no dump yet (a brand-new title, first ever boot), we leave the shim
 idle frame alone; the dump written by that run makes the next boot correct.
 """
 import json
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import os
 import sys
 
@@ -23,7 +24,7 @@ import jjpball                                                   # noqa: E402
 
 
 def main():
-    dev_path = sys.argv[1] if len(sys.argv) > 1 else '/var/tmp/jjp_devices.json'
+    dev_path = sys.argv[1] if len(sys.argv) > 1 else jjpslot.devices_json()
     if not os.path.exists(dev_path):
         print('seed_rest: no device dump yet - leaving the shim idle frame')
         return 0

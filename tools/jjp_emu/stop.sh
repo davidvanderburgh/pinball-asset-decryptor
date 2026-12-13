@@ -24,7 +24,7 @@ jjp_rig_use "stop" || exit 75
 [ "$(id -u)" = "0" ] || { echo "stop.sh: must run as root" >&2; exit 2; }
 # the playfield window's Stop request (PAD-1956) is answered by this stop, and
 # a Restart game asked of the run that is going (PAD-1959) with it
-rm -f /var/tmp/jjp_stop.req /var/tmp/jjp_restart.req /var/tmp/jjp_restarting
+rm -f "$JJP_LOG_DIR/jjp_stop.req" "$JJP_LOG_DIR/jjp_restart.req" "$JJP_LOG_DIR/jjp_restarting"
 
 NEST=${JJP_NESTED:-:1}
 
@@ -42,7 +42,7 @@ bash "$HERE/killgame.sh" || echo "stop.sh: game processes survived"
 
 # 2. Ask the windowed helpers to close their OWN windows, so WSLg releases the
 #    surfaces instead of leaving ghosts.
-pkill -TERM -f 'jjpsw\.py|jjppf\.py' 2>/dev/null            # the matrix UI (Tk)
+jjp_slot_pkill -TERM 'jjpsw\.py|jjppf\.py'            # the matrix UI (Tk)
 pkill -TERM -f "Xephyr $NEST( |$)" 2>/dev/null          # the nested display
 
 # 3. Give them up to ~2 s to paint their close and drop the surface.
@@ -54,16 +54,16 @@ for _ in 1 2 3 4; do
 done
 
 # 4. SIGKILL whatever ignored SIGTERM (a hung client is worse than a ghost).
-pkill -9 -f 'jjpsw\.py|jjppf\.py' 2>/dev/null
+jjp_slot_pkill -KILL 'jjpsw\.py|jjppf\.py'
 pkill -9 -f "Xephyr $NEST( |$)" 2>/dev/null
 pkill -9 -f "Xvfb $NEST( |$)" 2>/dev/null       # a hidden run's screen (PAD_HIDDEN=1): no window to ghost
 
 # 5. The boards, the volume follower (jjpvol.py, started by audio.sh) and a
 #    matrix waiting on a game that will not come now (jjpsw_launch.sh
 #    --await-game, a multi-boot launch).
-pkill -f 'jjpsw_launch\.sh --await-game' 2>/dev/null
-pkill -f 'jjpvol\.py' 2>/dev/null
-pkill -f 'jjpkeys\.py' 2>/dev/null     # the matrix's key grab on the game's display
+jjp_slot_pkill 'jjpsw_launch\.sh --await-game'
+jjp_slot_pkill 'jjpvol\.py'
+jjp_slot_pkill 'jjpkeys\.py'     # the matrix's key grab on the game's display
 bash "$HERE/jjpcuse.sh" stop 2>/dev/null
 
 # The Sentinel daemons stay up by default (tiny, and they hold the key

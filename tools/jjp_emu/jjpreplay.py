@@ -35,6 +35,7 @@ SwitchShm.set_switch with no inverted set): what the machine's board read, fed b
 same way, inverted optos included.
 """
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import json
 import os
 import re
@@ -302,7 +303,7 @@ def feed(shm, trace, edges, first, side, clock=None, sleep=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("trace")
-    ap.add_argument("--log", default="/var/tmp/jjp_run/jjpe/temp/jjpmodes.log", help="the rig's jjpmodes.log")
+    ap.add_argument("--log", default=jjpslot.jail() + "/jjpe/temp/jjpmodes.log", help="the rig's jjpmodes.log")
     ap.add_argument("--state", default="")
     ap.add_argument("--ctl", default="")
     ap.add_argument("--coins", type=int, default=-1,

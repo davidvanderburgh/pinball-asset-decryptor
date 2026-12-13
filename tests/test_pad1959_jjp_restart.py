@@ -123,9 +123,9 @@ def test_the_tab_draws_restart_game_beside_stop():
 
 def test_the_rig_scripts_carry_the_request():
     status = open(os.path.join(RIG, "status.sh"), encoding="utf-8").read()
-    assert "restart_req=" in status and "/var/tmp/jjp_restart.req" in status
+    assert "restart_req=" in status and "$JJP_LOG_DIR/jjp_restart.req" in status
     stop = open(os.path.join(RIG, "stop.sh"), encoding="utf-8").read()
-    assert "/var/tmp/jjp_restart.req /var/tmp/jjp_restarting" in stop
+    assert '"$JJP_LOG_DIR/jjp_restart.req" "$JJP_LOG_DIR/jjp_restarting"' in stop
     rs = open(os.path.join(RIG, "restartgame.sh"), encoding="utf-8").read()
     assert 'REQ="$JJP_JAIL/tmp/pad_restart.req"' in rs
     assert "jjp_rig_use" in rs and "exit 3" in rs

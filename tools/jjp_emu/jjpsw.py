@@ -105,6 +105,7 @@ ejects with, so the picture and the ball feeder can never disagree.
 """
 
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import json
 import mmap
 import os
@@ -150,7 +151,7 @@ except ImportError:
     _HAVE_PIL = False
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_SHM = '/jjp_switches'
+DEFAULT_SHM = jjpslot.shm_name()   # a rig slot's own (PAD-2071)
 DEFAULT_GEOM = os.path.join(os.path.expanduser('~'), '.jjp_matrix.json')
 
 
@@ -1872,7 +1873,7 @@ class MatrixUI:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='JJP switch matrix')
-    ap.add_argument('--devices', default='/var/tmp/jjp_devices.json',
+    ap.add_argument('--devices', default=jjpslot.devices_json(),
                     help='JSON from swdump.py')
     ap.add_argument('--pf', default=None, help='playfield PNG (pf_image.png)')
     ap.add_argument('--shm', default=DEFAULT_SHM)

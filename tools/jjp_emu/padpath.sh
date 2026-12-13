@@ -28,6 +28,167 @@ jjp_slug() {
         | sed 's/_*$//'
 }
 
+# --- rig slots (PAD-2071) ---------------------------------------------------
+#
+# PAD_SLOT=N (N >= 1) runs a JJP game on rig N, beside rig 0 (the one rig there
+# was before, PAD_SLOT empty or 0, whose every path below is unchanged) and the
+# other slots: its own jail, logs, run record, lock, switch block, boards and
+# display, so two DIFFERENT titles run at once without touching each other.
+# The image caches (/var/tmp/jjp_<slug>) and the licence daemons are shared:
+# one restore per ISO, one daemon pair for every key attached.
+#
+# THE DISPLAY.  The game shows hardware error H0027 on any display but :0 or
+# :1 (PAD-1318), so every rig's game must see DISPLAY=:1.  A slot's X server
+# runs on :1N1 (:111 for rig 1, :121 for rig 2) and pad_xslot.so, preloaded in
+# the slot's jail, turns the game's connect to display 1 into a connect to that
+# server: the game still reads ":1".  The game runs in the slot's network
+# namespace, beside its own licence daemons (see jjp_lm_ns below), where the
+# abstract X sockets can't be reached, so that connect goes to a socket file
+# that socat carries to the server (run_game.sh).
+#
+# THE BOARDS.  A slot's CUSE boards are /dev/pad<N>jjpio100 and so on; the
+# slot's game runs with a private /dev (jjpslotdev.sh) where they are
+# /dev/jjpio100 again, and where rig 0's and the other slots' boards are not.
+#
+# ONE KEY PER TITLE.  A Sentinel key opens one title, and the game holds it
+# while it runs: two rigs run Godfather and Wonka side by side, never two
+# Godfathers.  jjplock.sh refuses a title another rig has (watch.sh asks).
+JJP_SLOT=$(printf '%s' "${PAD_SLOT:-}" | tr -cd 0-9)
+JJP_SLOT=$((10#${JJP_SLOT:-0}))
+: "${JJP_SLOTS:=3}"                     # rigs 0 .. JJP_SLOTS-1
+export JJP_SLOT                         # tags every process a slot starts (jjp_slot_pgrep)
+if [ "$JJP_SLOT" -gt 0 ]; then
+    : "${JJP_SLOT_DIR:=/var/tmp/jjp_slot$JJP_SLOT}"
+    : "${JJP_CURRENT:=$JJP_SLOT_DIR/current}"
+    : "${JJP_JAIL:=$JJP_SLOT_DIR/run}"
+    : "${JJP_OVL:=$JJP_SLOT_DIR/ovl}"
+    : "${JJP_OVLB:=$JJP_SLOT_DIR/ovlb}"
+    : "${JJP_LOG_DIR:=$JJP_SLOT_DIR}"
+    : "${JJP_NESTED:=:$((100 + 10 * JJP_SLOT + 1))}"
+    : "${JJP_DISPLAY:=$JJP_NESTED}"
+    : "${JJP_UI_DISPLAY:=:0}"
+    : "${JJP_SHM_NAME:=/jjp_switches_$JJP_SLOT}"
+    : "${JJP_DEV_PREFIX:=pad$JJP_SLOT}"
+    : "${JJP_CUSE_BIN:=$JJP_SLOT_DIR/jjpcuse}"
+    : "${JJP_SHIM_SO:=$JJP_SLOT_DIR/jjphwshim.so}"
+    : "${JJP_DEVICES_JSON:=$JJP_SLOT_DIR/jjp_devices.json}"
+    : "${JJP_DEVICES_DIR:=$JJP_SLOT_DIR/jjp_dump}"
+    : "${JJP_CABINET_JSON:=$JJP_SLOT_DIR/jjp_devices_cabinet.json}"
+    : "${JJP_MATRIX_MODE_FILE:=$JJP_SLOT_DIR/jjp_matrix_mode}"
+    : "${JJP_PERM_SAVE:=$JJP_SLOT_DIR/jjp_perm_before_replay.tar}"
+    : "${JJP_BALL_PLAN:=$JJP_SLOT_DIR/jjp_balls.json}"
+    mkdir -p "$JJP_SLOT_DIR" 2>/dev/null
+    export JJP_SLOT_DIR JJP_CURRENT JJP_JAIL JJP_OVL JJP_OVLB JJP_LOG_DIR JJP_NESTED \
+        JJP_DISPLAY JJP_UI_DISPLAY JJP_SHM_NAME JJP_DEV_PREFIX JJP_CUSE_BIN JJP_SHIM_SO \
+        JJP_DEVICES_JSON JJP_DEVICES_DIR JJP_CABINET_JSON JJP_MATRIX_MODE_FILE JJP_PERM_SAVE \
+        JJP_BALL_PLAN
+fi
+: "${JJP_DEV_PREFIX:=}"
+
+#: The jail of rig <n> (the default paths; rig 0's may be moved by JJP_JAIL).
+jjp_slot_jail() {
+    if [ "$1" = "$JJP_SLOT" ]; then echo "${JJP_JAIL:-/var/tmp/jjp_run}"
+    elif [ "$1" = 0 ]; then echo /var/tmp/jjp_run
+    else echo "/var/tmp/jjp_slot$1/run"; fi
+}
+
+#: Which rig a live process belongs to: the JJP_SLOT it was started with (0 when
+#: none - rig 0's, and anything started before slots).
+jjp_proc_slot() {
+    local s
+    s=$(tr '\0' '\n' < "${JJP_PROC:-/proc}/$1/environ" 2>/dev/null | sed -n 's/^JJP_SLOT=//p' | head -1)
+    echo "${s:-0}"
+}
+
+#: `pgrep -f <pattern>`, only this rig's processes (never the caller itself).
+#: Every rig runs the same tools (jjpsw.py, jjpvol.py ...), so a bare pkill of
+#: one would stop all of them.
+jjp_slot_pgrep() {
+    local p
+    for p in $(pgrep -f "$1" 2>/dev/null); do
+        [ "$p" = "$$" ] && continue
+        [ "$(jjp_proc_slot "$p")" = "$JJP_SLOT" ] && echo "$p"
+    done
+}
+jjp_slot_pkill() {                     # [-SIG] <pattern>
+    local sig=-TERM p
+    case "$1" in -*) sig=$1; shift ;; esac
+    p=$(jjp_slot_pgrep "$1")
+    [ -n "$p" ] && kill "$sig" $p 2>/dev/null
+    return 0
+}
+
+#: Live game or menu processes of the OTHER rigs: their root is another rig's
+#: jail.  The licence daemons are shared, so they are never restarted under one.
+jjp_other_games() {
+    local p st root
+    for p in $(pgrep -x game 2>/dev/null) $(pgrep -x jjpselect 2>/dev/null); do
+        st=$(awk '{print $3}' "/proc/$p/stat" 2>/dev/null)
+        [ -n "$st" ] && [ "$st" != Z ] || continue
+        root=$(readlink "/proc/$p/root" 2>/dev/null) || continue
+        [ "$root" = "$JJP_JAIL" ] && continue
+        case "$root" in /var/tmp/jjp_run|/var/tmp/jjp_slot*/run) echo "$p" ;; esac
+    done
+}
+
+#: Does another rig's jail stand on image <base> (an overlay over <base>/root)?
+#: Then this rig must not unmount or restore it.
+jjp_image_used_elsewhere() {
+    findmnt -rn -t overlay -o TARGET,OPTIONS 2>/dev/null | while read -r tgt opts; do
+        [ "$tgt" = "$JJP_JAIL" ] && continue
+        case ",$opts," in *",lowerdir=$1/root,"*) echo "$tgt"; exit 0 ;; esac
+    done | grep -q .
+}
+
+# Each slot's own licence daemons (PAD-2071).  With two keys on one hasplmd the
+# game opens only the first key it is offered: Guns N' Roses booted, Godfather
+# beside it got H0007 though the daemon listed both keys.  So a slot runs its
+# own aksusbd + hasplmd, chrooted in its jail, told about one key only, in a
+# network namespace of its own (their port 1947 is then private) - and the
+# game runs in that namespace too (run_game.sh): reached through a relay from
+# outside, the daemon served it but the game stopped with exit 255.  Ubuntu's
+# Xvfb has abstract X sockets only, which do not cross namespaces, so
+# pad_xslot.so sends the game's X to a socket file that socat carries over.
+jjp_lm_ns()   { echo "padjjp${JJP_SLOT:-0}"; }
+jjp_netns_pids() {   # <netns file>: every pid inside that network namespace
+    local want p
+    want=$(stat -L -c %i "$1" 2>/dev/null) || return 0
+    for p in /proc/[0-9]*; do
+        [ "$(stat -L -c %i "$p/ns/net" 2>/dev/null)" = "$want" ] && echo "${p#/proc/}"
+    done
+}
+jjp_host_lm_pids() {  # the licence daemons in THIS (the normal) network namespace
+    local me p
+    me=$(stat -L -c %i /proc/self/ns/net)
+    for p in $(pgrep -x aksusbd_x86_64; pgrep -x hasplmd_x86_64); do
+        [ "$(stat -L -c %i "/proc/$p/ns/net" 2>/dev/null)" = "$me" ] && echo "$p"
+    done
+}
+jjp_xbridge_stop() {  # the socat X bridges run_game.sh starts for a slot
+    local f="$JJP_SLOT_DIR/x.bridge"
+    [ -r "$f" ] && kill -9 $(cat "$f") 2>/dev/null
+    rm -f "$f"
+    return 0
+}
+jjp_lm_stop() {       # this slot's licence daemons, X bridges and namespace
+    local ns="/run/netns/$(jjp_lm_ns)"
+    jjp_xbridge_stop
+    rm -f "$JJP_SLOT_DIR/lm.key"
+    [ -e "$ns" ] || return 0
+    kill -9 $(jjp_netns_pids "$ns") 2>/dev/null
+    ip netns del "$(jjp_lm_ns)" 2>/dev/null
+    return 0
+}
+jjp_lm_owned_keys() { # keys another live slot's licence daemon holds
+    local d s
+    for d in /var/tmp/jjp_slot[0-9]*; do
+        s=${d##*/jjp_slot}
+        [ "$s" = "${JJP_SLOT:-0}" ] && continue
+        [ -r "$d/lm.key" ] || continue
+        [ -n "$(jjp_netns_pids "/run/netns/padjjp$s")" ] && cat "$d/lm.key"
+    done
+}
+
 # --- where the image lives -------------------------------------------------
 #
 # KEYED ON THE ISO, not a fixed directory.  It used to be a literal

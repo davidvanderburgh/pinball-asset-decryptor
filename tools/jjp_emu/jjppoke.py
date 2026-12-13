@@ -13,6 +13,7 @@ read from the live device dump (swdump.py -> /var/tmp/jjp_devices.json).
 itself, so a trough position is pressed exactly like a target.
 """
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import json
 import os
 import sys
@@ -39,7 +40,7 @@ def find(switches, name):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('switch', nargs='*')
-    ap.add_argument('--devices', default='/var/tmp/jjp_devices.json')
+    ap.add_argument('--devices', default=jjpslot.devices_json())
     ap.add_argument('--shm', default=jjpsw.DEFAULT_SHM)
     ap.add_argument('--hold-ms', type=int, default=120)
     ap.add_argument('--set', type=int, choices=(0, 1), default=None,

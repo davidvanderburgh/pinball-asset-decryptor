@@ -19,7 +19,10 @@ BIN=${JJP_CUSE_BIN:-/var/tmp/jjpcuse}
 [ -e /dev/cuse ] || { echo "jjpcuse.sh: no /dev/cuse (modprobe cuse)" >&2; exit 4; }
 
 # name:board[:unit], matching the enum in jjpshm.h
-BOARDS="jjpio100:0 jjpled100:1 jjpacc100:2 jjpcab100:3 jjptop100:4"
+# A rig slot (PAD-2071) names its boards /dev/pad<N>jjpio100 and so on; its game
+# sees them under the plain names in a /dev of its own (jjpslotdev.sh).
+P=${JJP_DEV_PREFIX:-}
+BOARDS="${P}jjpio100:0 ${P}jjpled100:1 ${P}jjpacc100:2 ${P}jjpcab100:3 ${P}jjptop100:4"
 
 # The mechanism boards, OPT-IN (PAD-1925).  Without their nodes the game sees no
 # LilyPad, stepper or second topper board and never sends them a frame, so the
@@ -45,7 +48,7 @@ for name in $MECH_NODES; do
         case "$n" in *[!0-9]*) echo "jjpcuse.sh: $name: unit is not a number - skipped" >&2; continue ;; esac
         n=$((10#$n)); [ "$n" -ge 100 ] && n=$((n - 100)); unit=$((n & 15))
     fi
-    BOARDS="$BOARDS $name:$board:$unit"
+    BOARDS="$BOARDS $P$name:$board:$unit"
 done
 
 case "${1:-start}" in
@@ -69,7 +72,7 @@ for p in $(pgrep -f "^$BIN --name=" 2>/dev/null); do
     case "$(readlink "/proc/$p/exe" 2>/dev/null)" in *" (deleted)") stale="$stale $p" ;; esac
 done
 if [ -n "$stale" ]; then
-    if pgrep -x game >/dev/null 2>&1; then
+    if [ "$(jjp_game_count)" != 0 ]; then
         echo "jjpcuse.sh: boards run an old build, but a game is up - left as they are" >&2
     else
         echo "jjpcuse.sh: boards run an old build - restarting them"
@@ -87,12 +90,12 @@ fi
 # title's, or a run that named them: stop them, or a title that never had a
 # LilyPad would see one (PAD-1954).  Never under a live game, which holds them.
 unwanted=
-for node in /dev/jjplp* /dev/jjpstep* /dev/jjptop2*; do
+for node in /dev/${P}jjplp* /dev/${P}jjpstep* /dev/${P}jjptop2*; do
     [ -e "$node" ] || continue
     case " $BOARDS " in *" ${node#/dev/}:"*) ;; *) unwanted="$unwanted ${node#/dev/}" ;; esac
 done
 if [ -n "$unwanted" ]; then
-    if pgrep -x game >/dev/null 2>&1; then
+    if [ "$(jjp_game_count)" != 0 ]; then
         echo "jjpcuse.sh: boards this title does not use are up (${unwanted# }), but a game is up - left as they are" >&2
     else
         echo "jjpcuse.sh: stopping boards this title does not use:$unwanted"
@@ -118,7 +121,7 @@ for spec in $BOARDS; do
         continue
     fi
     setsid "$BIN" --name="$name" --board="$board" $unitopt -f \
-        >>/var/tmp/jjpcuse_$name.log 2>&1 &
+        >>$JJP_LOG_DIR/jjpcuse_$name.log 2>&1 &
 done
 
 for i in $(seq 1 15); do
@@ -139,6 +142,6 @@ for spec in $BOARDS; do
         chmod 666 "/dev/$name" 2>/dev/null
         ls -l "/dev/$name"
     else
-        echo "MISSING /dev/$name  (see /var/tmp/jjpcuse_$name.log)"
+        echo "MISSING /dev/$name  (see $JJP_LOG_DIR/jjpcuse_$name.log)"
     fi
 done

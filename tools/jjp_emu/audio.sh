@@ -25,7 +25,7 @@ mountpoint -q "$JJP_JAIL" || { echo "audio.sh: jail not mounted; run jail.sh" >&
 
 # The last run's volume follower (step 6) goes whichever way this run goes: a
 # muted run has no stream to hold, and a sounding one starts its own.
-pkill -f 'jjpvol\.py' 2>/dev/null
+jjp_slot_pkill 'jjpvol\.py'
 
 # 0. MUTED unless asked.  PAD_AUDIO=1 is the Spike 2 rig's knob and the rule
 #    every run here follows unless somebody wants sound (David works beside

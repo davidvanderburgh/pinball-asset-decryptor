@@ -24,12 +24,13 @@ replayed session lands in the block exactly as the live game's writes did.
 """
 
 import os
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import re
 import struct
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_SHM = '/jjp_switches'
+DEFAULT_SHM = jjpslot.shm_name()   # a rig slot's own (PAD-2071)
 
 
 def _parse(header=None):

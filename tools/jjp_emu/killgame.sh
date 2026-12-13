@@ -72,13 +72,18 @@ for p in $(ps -eo pid=,stat=,comm= | awk '$3=="game" && $2 ~ /^Z/ {print $1}'); 
 done
 [ "$STUCK" = 0 ] || echo "WARNING: $STUCK killed game(s) stuck in the kernel still hold $((STUCK_KB / 1024)) MB; only restarting WSL (wsl --shutdown) frees it" >&2
 [ "$AFTER" = "0" ] || { echo "REFUSING TO REPORT CLEAN - $AFTER game process(es) survived." >&2; exit 1; }
-rigboard_clear jjp 0
+rigboard_clear jjp "$JJP_SLOT"
 
 # The Sentinel daemons are deliberately LEFT UP: they are tiny, they hold the
 # dongle registration, and tearing them down costs ~15 s of re-poll on the next
 # start.  Pass --all to take them down too.
-if [ "${1:-}" = "--all" ]; then
-    pkill -9 -x hasplmd_x86_64 2>/dev/null
-    pkill -9 -x aksusbd_x86_64 2>/dev/null
+# A rig slot's licence daemons serve its game alone (PAD-2071): they go with
+# it, whether or not --all was asked for.  Rig 0's --all stops only the
+# daemons in the normal network namespace, never a slot's.
+if [ "$JJP_SLOT" != "0" ]; then
+    jjp_lm_stop
+    echo "rig $JJP_SLOT's licence daemons stopped"
+elif [ "${1:-}" = "--all" ]; then
+    kill -9 $(jjp_host_lm_pids) 2>/dev/null
     echo "sentinel daemons stopped"
 fi

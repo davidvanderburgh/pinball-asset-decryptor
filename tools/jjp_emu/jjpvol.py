@@ -21,6 +21,7 @@ also ends it.
     jjpvol.py --ctl /mnt/c/.../audio_ctl.json [--jail /var/tmp/jjp_run]
 """
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import json
 import os
 import re
@@ -113,7 +114,7 @@ def say(msg):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="hold the JJP rig's streams at the app's Volume / Mute")
     ap.add_argument("--ctl", required=True, help="the app's audio_ctl.json, as a WSL path")
-    ap.add_argument("--jail", default="/var/tmp/jjp_run")
+    ap.add_argument("--jail", default=jjpslot.jail())
     ap.add_argument("--pulse", default="unix:/mnt/wslg/PulseServer")
     ap.add_argument("--interval", type=float, default=0.5)
     ap.add_argument("--once", action="store_true", help="one pass, then exit (a proof)")

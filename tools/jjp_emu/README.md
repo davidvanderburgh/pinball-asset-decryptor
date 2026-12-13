@@ -600,6 +600,54 @@ before they touch anything. They also stop when another ticket's game is up
 with no lock held. Runs that name nobody (David's own from main, an
 installed app) take no lock, as before.
 
+## Two titles at once: rig slots (PAD-2071)
+
+Rig 0 is the rig above, unchanged: with no `PAD_SLOT` every command acts on
+it as it always has. Rigs 1 and 2 are slots. Each has its own jail
+(`/var/tmp/jjp_slotN/run`), X server, boards, switch block, logs, lock and run
+record (`jjp-N.lock`, `jjp-N.run`), so two titles run side by side, hidden and
+muted, without touching each other.
+
+```
+S=$(bash tools/jjp_emu/jjplock.sh take --any PAD-n "godfather proof")   # prints slot=N
+export PAD_SLOT=${S#slot=} PAD_LABEL=PAD-n PAD_HIDDEN=1
+bash tools/jjp_emu/watch.sh /mnt/d/Pinball/images/JJP/Godfather-v02.03.iso
+python3 tools/jjp_emu/jjpdrive.py steps.txt      # presses go to this slot's game
+PAD_SLOT=N bash tools/jjp_emu/killgame.sh        # stops this slot only
+```
+
+`take --slot N` asks for one slot by number. `JJP_SLOTS` (default 3) sets how
+many rigs there are, rig 0 included.
+
+**One security key per title.** A Sentinel key opens one title, and a running
+game keeps it busy. Two rigs can run Godfather and Wonka side by side, each
+with its own key attached, but never two Godfathers. When a title is already
+running on another rig, `watch.sh` stops before it boots (exit 75) with a
+message naming the rig and the ticket that has it. `take --title T` checks the
+same thing up front.
+
+What makes a slot work:
+
+- **Display.** The game shows H0027 on any display but :0 or :1, so every
+  slot's game still sees `DISPLAY=:1`. The slot's Xvfb runs on :111 (rig 1) or
+  :121 (rig 2), and `pad_xslot.so`, preloaded only in the slot's jail, sends
+  the game's connection to display 1 there.
+- **Boards.** A slot's CUSE boards are `/dev/pad1jjpio100` and so on. Its game
+  runs with a private `/dev` (`jjpslotdev.sh`) where they have the usual names
+  and no other rig's boards exist.
+- **Licence daemons.** Each slot has its own aksusbd and hasplmd, which see
+  one key only: with two keys on one daemon, the game opens only the first.
+  They run in the slot's own network namespace, and so does the game. A slot
+  takes the first key no other slot holds, and moves on to the next when the
+  game refuses it. Rig 0 and the slots don't run at once, since rig 0's
+  daemons see every key.
+- **Images.** Slots share the restored images in `/var/tmp/jjp_<title>`.
+  `mount.sh` never unmounts or restores an image another rig's jail stands on.
+
+Every rig user has to be on these scripts: an older checkout's `dongle.sh`
+restarts the licence daemons on each run and would cut a slot's game off from
+its key. Plan and proof notes: `docs/plans/jjp_rig_slots.md`.
+
 ## See also
 
 the old jjp pc emulation plan notes — the full architecture and phased plan,

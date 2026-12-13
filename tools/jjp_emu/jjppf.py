@@ -27,6 +27,7 @@ pfweb does anywhere else.  The title stays "JJP switch matrix", the name the
 rig's scripts and the app's tidy-up after Stop know it by.
 """
 import argparse
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import heapq
 import itertools
 import json
@@ -55,16 +56,17 @@ from appf import SERVICE, light_value                            # noqa: E402
 
 PAGE_DIR = os.path.join(SPIKE, "pfpage")
 TITLE = "JJP switch matrix"
-GEOM_FILE = "/var/tmp/jjp_matrix_web.json"
-GAME_PID_FILE = "/var/tmp/jjp_game.pid"
+_LOGD = jjpslot.log_dir()   # a rig slot's own files (PAD-2071)
+GEOM_FILE = _LOGD + "/jjp_matrix_web.json"
+GAME_PID_FILE = jjpslot.pid_file()
 #: PAD-1956: the page's Stop emulator button leaves this; status.sh reports
 #: it and the app's Emulate tab runs its own Stop (stop.sh clears it).
-STOP_REQ_FILE = "/var/tmp/jjp_stop.req"
+STOP_REQ_FILE = _LOGD + "/jjp_stop.req"
 #: PAD-1959: its Restart game button leaves this one; the tab runs
 #: restartgame.sh, which clears it and keeps RESTARTING_FILE while the game
 #: boots again.  The window stays open through a restart.
-RESTART_REQ_FILE = "/var/tmp/jjp_restart.req"
-RESTARTING_FILE = "/var/tmp/jjp_restarting"
+RESTART_REQ_FILE = _LOGD + "/jjp_restart.req"
+RESTARTING_FILE = _LOGD + "/jjp_restarting"
 #: a request or a restart older than this is a dead one: the button comes back
 RESTART_CAP_S = 90
 # How often the page sends what changed.  30 a second or more, so lamp fades
@@ -1263,7 +1265,7 @@ def win_window_cmd(win_python, url, geom):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="JJP virtual playfield (the Spike 2 page)")
-    ap.add_argument("--devices", default="/var/tmp/jjp_devices.json")
+    ap.add_argument("--devices", default=jjpslot.devices_json())
     ap.add_argument("--pf", default=None, help="playfield PNG (pf_image.png)")
     ap.add_argument("--shm", default=jjpsw.DEFAULT_SHM)
     ap.add_argument("--pulse-ms", type=int, default=120)

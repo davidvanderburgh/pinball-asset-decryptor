@@ -229,7 +229,7 @@ export function StockMachines({ nl }) {
   return html`<section class="mach">
     <div class="row" style="align-items:flex-end;gap:10px">
       <div class="grow"><h2 class="h2" style="margin:0">Other pinball machines${nl && nl.looking ? html` <${Spinner} />` : null}</h2>
-        <p class="dim small" style="margin:2px 0 0">Stock machines PAD recognises on your network. PAD can't read their cards. Name one to confirm it.</p></div>
+        <p class="dim small" style="margin:2px 0 0">Stock machines PAD recognizes on your network. PAD can't read their cards. Name one to confirm it.</p></div>
     </div>
     ${rows.length ? html`<div class="md-stocks">${rows.map((r) => html`<${StockCard} key=${r.mac || r.address} r=${r} />`)}</div>`
       : html`<div class="muted small">${nl && nl.looking ? "Looking over your network…" : "None seen yet. Search my network looks for them."}</div>`}

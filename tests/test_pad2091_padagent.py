@@ -173,6 +173,22 @@ def test_the_model_code_can_be_set(rig):
     assert start().handshake()["machine"]["game_model"]["number"] == "0B"
 
 
+def test_the_clock_is_answered_and_new_players_start_empty(rig):
+    start, _store, _log = rig
+    g = start()
+    g.handshake()
+    # unanswered, the game holds its whole queue for three minutes ("Outgoing Queue Stuck")
+    g.send(39)
+    typ, body = g.recv()
+    n, = struct.unpack_from("<I", body)
+    clock = json.loads(body[4:4 + n])
+    assert typ == 40 and clock["server_timezone"] == "UTC" and len(clock["datetime"]) == 19
+    # a player with nothing saved gets empty lists for their own id; a 404 reads to the game as "invalid user"
+    r = g.get(3, "/api/v2/game/player_properties", user_uuid=ANN, game_title=TITLE)
+    assert (r["kind"], r["http"], r["json"]["user_uuid"]) == (9, 200, ANN)
+    assert r["json"]["player_properties"] == {"property_list": {}, "property_list_verified": {}}
+
+
 def test_login_progress_saves_and_achievements_survive_a_restart(rig):
     start, store, _log = rig
     g = start()

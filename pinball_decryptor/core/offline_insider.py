@@ -38,7 +38,7 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "2eb2fe032d82c2a6c5e89b085c3589ebe8f3f5ef4e0d38ed1d9341499d9cd8d7"
+AGENT_SHA256 = "f7bb73243222fdc5a5933ddb8a66860c4e711578c804b81805b8d9cf52d5e641"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"

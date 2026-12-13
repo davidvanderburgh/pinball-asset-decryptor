@@ -37,7 +37,7 @@
 enum { T_ACK = 1, T_NACK, T_RESET, T_VERSION, T_HEARTBEAT, T_CFG_SECURITY, T_CFG_NETWORK, T_CFG_TITLE, T_CFG_DIAG,
        T_CFG_ACCEPT, T_CFG_DENY, T_COMMS_ENABLE, T_COMMS_DISABLE, T_COMMS_REJECT, T_SYSTEM_STATUS, T_REGISTER,
        T_SET_UUID, T_PING, T_PING_RESULT, T_SERVER_RESPONSE = 22, T_PLAYER_AUTH = 23, T_ACH_QUERY = 28,
-       T_POST = 41, T_GET = 42 };
+       T_TIME_QUERY = 39, T_TIME = 40, T_POST = 41, T_GET = 42 };
 enum { K_REGISTER = 1, K_AUTH = 2, K_ACH = 7, K_POST = 8, K_GET = 9 };
 
 static const char *cfgdir = ".", *storedir = "/dump/pad_insider", *logpath = "/dump/log/connectivity/padagent.log";
@@ -521,13 +521,16 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
             spath(path, sizeof path, "properties", u, ".checksum");
             ck = get_file(path, &cn);
         }
-        if (pp && n) {
+        if (u && safe_name(u)) {
+            /* a player with nothing saved yet (first game on this machine) gets empty lists, as a new account
+             * would: a 404 here leaves the game warning "invalid user" and asking again every game */
             b_str(&out, "{\"success\":true,\"user_uuid\":");
             b_jstr(&out, u);
             b_str(&out, ",\"game_title\":");
             b_jstr(&out, title);
             b_str(&out, ",\"player_properties\":");
-            b_put(&out, pp, n);
+            if (pp && n) b_put(&out, pp, n);
+            else b_str(&out, "{\"property_list\":{},\"property_list_verified\":{}}");
             b_fmt(&out, ",\"property_checksum\":%lu}", ck ? strtoul(ck, NULL, 10) : 0UL);
         } else { http = 404; b_str(&out, "{}"); }
         free(pp);
@@ -617,6 +620,21 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
         lg("comms on: answering as Insider Connected, offline (%d on the Home Team)", nusers);
         machine_status(1);
         break;
+    case T_TIME_QUERY: {
+        /* the server's date and time, which Stern's agent fetches and passes on as the server's own JSON text. Left
+         * unanswered, the game's outgoing queue sits behind it for 180 s before anything else (COMMS_ENABLE first)
+         * goes out. Offline there is no server, so the machine's own clock answers. */
+        char js[96];
+        time_t now = time(NULL);
+        struct tm t;
+        gmtime_r(&now, &t);
+        int n = snprintf(js, sizeof js, "{\"datetime\":\"%04d-%02d-%02d %02d:%02d:%02d\",\"server_timezone\":\"UTC\"}",
+                         t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+        buf b = { 0 };
+        b_wstr(&b, js, (size_t)n);
+        queue(T_TIME, b);
+        break;
+    }
     case T_COMMS_DISABLE: {
         buf b = { 0 };
         b_u32(&b, 2);

@@ -56,7 +56,8 @@ def main():
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
-                                 " localStorage.setItem('pad.colorbar.open', '0'); } catch (e) {}")
+                                 " localStorage.setItem('pad.colorbar.open', '0');"
+                                 " localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             api("ui.pick_manufacturer", "stern")

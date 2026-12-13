@@ -29,6 +29,22 @@
 # image 0 the same way, and if even that bind fails, image 0's game straight
 # from its directory: the card degrades to a stock card, never to a brick.
 #
+# HIGH-SCORE TABLES (PAD-2088): a `hiscores=<N>|<group>` line puts image N's
+# high scores in <group>'s table. Settings and audits stay one set for the
+# cabinet: every image plays from /data/nv/<title>, the store /data keeps for
+# its game. The game plays its table from one block of that store's LKRAM
+# (codeselect's scores.h), so before the chosen image's game starts:
+#   a. the block in the store goes to the group that played it last
+#      (/data/nv.hs/last.<title>; none yet = the stock table, group `shared`),
+#      saved to /data/nv.hs/<group>/<title> (s3select --scores-save);
+#   b. the chosen image's group's table is loaded into the store as a new LKRAM
+#      generation (--scores-load); a group with no table yet starts from the
+#      table the store has;
+#   c. last.<title> names the chosen image's group.
+# A card that splits nothing has no hiscores= lines: the last group's table is
+# saved, the shared one put back, and last.<title> forgotten. Never in the
+# boot's way: whatever cannot be handed over leaves the table as it is.
+#
 # PADSELECT_NOEXEC=1 (PAD's emulator only): steps 1-3 and stop - exit 0 once
 # the chosen tree is bound, 3 when no bind could be made - and the caller
 # starts the game itself. A checkpointable emulator run starts the game under
@@ -41,6 +57,8 @@ OUT=${PADSELECT_OUT:-/tmp/padselect.choice}
 MOUNT=${PADSELECT_MOUNTCMD:-mount}
 PKILL=${PADSELECT_PKILL:-pkill}
 LOG=${PADSELECT_LOG-/tmp/padselect.log}
+NV=${PADSELECT_NV:-/data/nv}
+NV_HS=${PADSELECT_NV_HS:-/data/nv.hs}
 
 log() {
     [ -n "$LOG" ] && echo "$(date '+%H:%M:%S' 2>/dev/null) padselect: $*" >> "$LOG" 2>/dev/null
@@ -104,6 +122,72 @@ boot() {
     return 1
 }
 
+# image N's `hiscores=<N>|<group>` group ("" when it has none)
+hiscores_name() {
+    awk -F'|' -v want="$1" '
+        /^[ \t]*hiscores[ \t]*=/ {
+            sub(/^[ \t]*hiscores[ \t]*=[ \t]*/, "", $1)
+            gsub(/[ \t]/, "", $1); gsub(/[ \t]/, "", $2)
+            if ($1 == want) g = $2
+        }
+        END { print g }' "$2" 2>/dev/null
+}
+
+good_name() {
+    case "$1" in ""|.*|*/*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+}
+
+# one --scores-save / --scores-load, its message logged
+scores_call() {
+    what=$1; shift
+    msg=$("$BIN" "$@" </dev/null 2>/dev/null)
+    rc=$?
+    [ -n "$msg" ] && log "$(echo "$msg" | sed 's/^\[select\] //' | head -n 1) ($what)"
+    [ "$rc" -le 1 ] || log "the high scores could not be handed over ($what, exit $rc): the table stays as it is"
+}
+
+# PAD-2088: image $1 (games tree $2) is about to boot - its group's high-score
+# table into the title's store (see the header)
+scores_hand_over() {
+    [ -f "$CONF" ] && [ -x "$BIN" ] || return 0
+    t=$(readlink "$P/$2/game" 2>/dev/null)
+    t=${t%/game}
+    good_name "$t" || return 0
+    store=$NV/$t
+    last=$NV_HS/last.$t
+    group=$(hiscores_name "$1" "$CONF")
+    if [ -n "$group" ] && ! good_name "$group"; then
+        log "image $1: bad hiscores group '$group': it plays the table the store has"
+        return 0
+    fi
+    lg=""
+    [ -f "$last" ] && lg=$(head -n 1 "$last" 2>/dev/null)
+    if [ -z "$lg" ]; then
+        [ -n "$group" ] || return 0     # nothing split, nothing handed over before
+        lg=shared                       # the store holds the stock table
+    fi
+    good_name "$lg" || { log "$last names no group ('$lg'): nothing saved"; lg=""; }
+    [ -d "$store" ] || { log "image $1: no $store yet: the game starts its own table"; }
+    if [ -n "$lg" ] && [ -d "$store" ]; then
+        mkdir -p "$NV_HS/$lg" 2>/dev/null
+        scores_call "group $lg" --scores-save --store "$store" --to "$NV_HS/$lg/$t"
+    fi
+    if [ -z "$group" ]; then
+        # the card splits nothing (any more): every image plays the shared table again
+        [ "$lg" = shared ] || [ ! -d "$store" ] \
+            || scores_call "group shared" --scores-load --from "$NV_HS/shared/$t" --store "$store"
+        rm -f "$last"
+        return 0
+    fi
+    [ "$group" = "$lg" ] || [ ! -d "$store" ] \
+        || scores_call "group $group" --scores-load --from "$NV_HS/$group/$t" --store "$store"
+    if mkdir -p "$NV_HS" 2>/dev/null && echo "$group" > "$last.part" && mv "$last.part" "$last"; then
+        log "image $1: plays high-score table '$group'"
+    else
+        log "image $1: cannot write $last: its scores are not handed on"
+    fi
+}
+
 cd /
 idx=""
 if [ ! -f "$CONF" ]; then
@@ -127,6 +211,7 @@ if [ -n "$idx" ]; then
         dir=""
     fi
 fi
+if [ -n "$dir" ]; then scores_hand_over "$idx" "$dir"; else scores_hand_over 0 img0; fi
 [ -n "$dir" ] && boot "$dir" "$@"
 [ "$dir" = img0 ] || boot img0 "$@"
 # the last resort: img0's game from its own directory, without the bind

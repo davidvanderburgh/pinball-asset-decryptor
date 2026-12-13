@@ -209,6 +209,8 @@ def test_a_new_tree_fits_the_store_to_its_cap():
     src = _text("s3store.py", S3)
     build = src[src.index("def cmd_build"):src.index("def fit_store")]
     assert "fit_store(store, cid)" in build
+    # PAD-2088: after the store lock is let go - the eviction's `s3store.py remove` takes that lock too
+    assert build.index("os.close(lockfd)") < build.index("fit_store(store, cid)")
     assert '"--cache-fit", "--keep", "s3:" + keep' in src
 
 

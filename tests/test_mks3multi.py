@@ -239,3 +239,35 @@ def test_windows_sparse_file_refused_falls_back(monkeypatch, tmp_path):
     real_open = open
     monkeypatch.setattr("builtins.open", lambda p, m="r", *a, **k: real_open(out, m, *a, **k))
     assert mk._windows_sparse_file("/mnt/c/x/c.raw", 4096) is False
+
+
+def test_high_score_tables_in_images_conf():
+    """PAD-2088: --hiscores writes one hiscores=N|group line per image that keeps a table
+    (the padselect.sh hook hands each table on); '' everywhere is a card that splits nothing,
+    None leaves a card's lines as they are, and a bad name or one too many is refused."""
+    base = "timeout=15\nimage=img0|A|x\nimage=img1|B|y\nhiscores=1|old\n"
+    assert mk.with_hiscores(base, None, 2) == base
+    text = mk.with_hiscores(base, "shared;custom", 2)
+    assert "hiscores=0|shared" in text.splitlines() and "hiscores=1|custom" in text.splitlines()
+    assert "hiscores=1|old" not in text
+    assert mk.conf_hiscores(text) == {0: "shared", 1: "custom"}
+    assert mk.conf_hiscores(mk.with_hiscores(base, ";", 2)) == {}
+    with pytest.raises(mk.Refused, match="names 3 images"):
+        mk.with_hiscores(base, "a;b;c", 2)
+    with pytest.raises(mk.Refused, match="not a group name"):
+        mk.with_hiscores(base, "../x;", 2)
+    # a line the hook would refuse is not read back either
+    assert mk.conf_hiscores("hiscores=0|../x\nhiscores=1|ok\n") == {1: "ok"}
+
+
+def test_conf_from_args_carries_the_high_score_tables():
+    cards = [SimpleNamespace(label=lambda: "POKEMON LE 0.88.0", path="/x/pokemon_le-0_88_0_spike3.raw"),
+             SimpleNamespace(label=lambda: "POKEMON LE 0.88.0", path="/x/pokemon_le-0_88_0_custom.raw")]
+    a = SimpleNamespace(conf=None, titles=None, subtitles=None, volume=None, footer=None, footer_own=False,
+                        default=0, timeout=None, theme=None, color=None, heading=None, text_size=None,
+                        counter=None, countdown_word=None, hiscores="shared;custom")
+    conf = mk.conf_from_args(a, cards, None)
+    assert mk.conf_hiscores(conf) == {0: "shared", 1: "custom"}
+    assert mk.parse_conf(conf)["timeout"] == 15
+    a.hiscores = None
+    assert "hiscores=" not in mk.conf_from_args(a, cards, None)

@@ -112,6 +112,11 @@ class MultibootBackend:
     #: is shown (blank) on JJP as it always was, and left off where it means
     #: nothing at all
     scores_column: bool = True
+    #: PAD-2088: an image can keep settings and audits of its own (a Spike 2
+    #: card's store per image).  A Spike 3 card cannot: there every image
+    #: shares the cabinet's settings and audits, and only the high-score
+    #: table can be its own
+    own_settings: bool = True
     #: 'Run in emulator': JJP and Stern rigs boot a multi-boot image with its
     #: menu; the BOF rig runs one program and has no menu step yet
     emulate: bool = True
@@ -579,7 +584,7 @@ S3 = MultibootBackend(
     selector_suffix="/s3select", selector_binary="s3select",
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
     root_steps=frozenset(("selector", "build", "verify", "inject")),
-    sound=False, scores_column=False, emulate=True, flash=True,
+    sound=False, scores_column=True, own_settings=False, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),

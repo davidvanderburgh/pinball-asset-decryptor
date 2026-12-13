@@ -815,10 +815,12 @@ def cmd_build(a):
                                          doc["image_bytes"] / 1e9, doc["seconds"]))
         print("tree: %s" % final)
         touch_used(final)
-        fit_store(store, cid)
-        return 0
     finally:
         os.close(lockfd)
+    # PAD-2088: only once the lock is let go - evicting a Spike 3 card runs `s3store.py remove`, which takes the
+    # same lock, so fitting while holding it stalled every such build for fit_store's whole 30 min timeout
+    fit_store(store, cid)
+    return 0
 
 
 def fit_store(store, keep):

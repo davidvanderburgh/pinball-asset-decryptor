@@ -56,7 +56,9 @@ def test_backend_and_capability(manufacturers_by_key):
     assert mt.own_tool(S3) and mt.own_tool(DP) and mt.own_tool(BOF) and mt.own_tool(SPOOKY)
     assert not (mt.own_tool(STERN) or mt.own_tool(JJP))
     assert not (S3.groups or S3.compact or S3.update or S3.bypass or S3.extract or S3.read_card)
-    assert not (S3.scores_column or S3.settings_tile or S3.attract_clip or S3.sound)
+    assert not (S3.settings_tile or S3.attract_clip or S3.sound)
+    # PAD-2088: a high-score table per image, settings and audits always shared
+    assert S3.scores_column and not S3.own_settings
     assert S3.emulate and S3.flash and S3.preview_native
     assert S3.root_steps == frozenset(("selector", "build", "verify", "inject"))
     assert S3.selector_default == "/var/tmp/s3select" and S3.selector_binary == "s3select"
@@ -155,6 +157,30 @@ def test_the_card_builder_parses_what_the_tab_sends():
         assert mod.main(argv[1:]) in (0, None), argv
     assert set(seen) == {"plan", "build", "verify", "inject", "media"}
     assert seen["build"].titles == "FALLOUT LE 0.81.0;FALLOUT LE 0.82.0"
+    # PAD-2088: the high-score tables ride on build and inject, and parse
+    form.images[1].hiscores = "custom"
+    for argv in (mt.build_args(form), mt.inject_args(form, OUT)):
+        assert _values(argv, "--hiscores") == ["shared;custom"]
+        assert mod.main(argv[1:]) in (0, None), argv
+    assert seen["build"].hiscores == "shared;custom" == seen["inject"].hiscores
+
+
+def test_spike3_high_score_tables_on_build_and_inject():
+    """PAD-2088 (Pokemon LE): an image may keep its own high-score table; its
+    settings and audits stay shared with every image, so there is no store name."""
+    form = s3_form()
+    # nothing split: every game left on the one table, spelled out so a split
+    # taken off comes off the card too
+    assert _values(mt.build_args(form), "--hiscores") == [";"]
+    form.images[1].hiscores = "custom"
+    for argv in (mt.build_args(form), mt.inject_args(form, OUT)):
+        assert _values(argv, "--hiscores") == ["shared;custom"]
+    # the own-settings tick never sticks on Spike 3: the image keeps the shared store
+    form.images[1].own_scores = "x"
+    assert _values(mt.build_args(form), "--hiscores") == ["shared;custom"]
+    # a name the card would refuse never reaches the tool
+    form.images[1].hiscores = "../x"
+    assert _values(mt.build_args(form), "--hiscores") == ["shared;"]
 
 
 def test_root_steps_and_the_selector_step(monkeypatch):

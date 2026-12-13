@@ -30,6 +30,7 @@ conf_ok
 # the menu: writes $CHOICE (when set) to --out, exits $MENU_RC
 cat > "$T/sel" <<'EOF'
 #!/bin/sh
+case "$1" in --scores-save|--scores-load) echo "$*" >> "$SCOREARGS"; echo "[select] scores: fake ${1#--scores-}"; exit 0 ;; esac
 while [ $# -gt 0 ]; do [ "$1" = --out ] && o=$2; shift; done
 [ -n "$CHOICE" ] && echo "$CHOICE" > "$o"
 exit ${MENU_RC:-0}
@@ -116,4 +117,45 @@ rm -f "$T/games/pad/padmenu.so"
 conf_ok
 rm "$T/games/pad/img1/game"
 run "GAME img0 ARG" "an image directory without a game boots img0" CHOICE=1
+# ---- PAD-2088: high-score tables (hiscores=<N>|<group>) on the one shared store --------------
+# img3 (stock, group shared) and img4 (a custom ruleset, group custom) are the same title, poke
+for i in 3 4; do
+    mkdir -p "$T/games/pad/img$i/poke"
+    printf '#!/bin/sh\necho "GAME img%s $*"\nexit 7\n' "$i" > "$T/games/pad/img$i/poke/game"
+    chmod +x "$T/games/pad/img$i/poke/game"
+    ln -s "poke/game" "$T/games/pad/img$i/game"
+done
+NVT="$T/nv"; HST="$T/nvhs"; export SCOREARGS="$T/scoreargs"
+mkdir -p "$NVT/poke"
+hs_conf() { printf 'image=img3|Stock|a\nimage=img4|Custom|b\n%b' "$1" > "$T/games/pad/images.conf"; }
+hs() {  # hs CHOICE WANT_CALLS WANT_LAST LABEL
+    : > "$SCOREARGS"
+    run "GAME img$(( $1 + 3 )) ARG" "$4: boots its image" CHOICE=$1 PADSELECT_NV="$NVT" PADSELECT_NV_HS="$HST"
+    got=$(cat "$SCOREARGS"); last=$(cat "$HST/last.poke" 2>/dev/null)
+    if [ "$got" = "$2" ] && [ "$last" = "$3" ]; then echo "ok   $4"
+    else echo "FAIL $4: calls=[$got] want=[$2] last=[$last] want=[$3]"; fails=$((fails + 1)); fi
+}
+hs_conf 'hiscores=0|shared\nhiscores=1|custom\n'
+hs 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
+--scores-load --from $HST/custom/poke --store $NVT/poke" custom \
+    "the custom image booted first: the stock table saved as shared's, then custom's loaded"
+hs 0 "--scores-save --store $NVT/poke --to $HST/custom/poke
+--scores-load --from $HST/shared/poke --store $NVT/poke" shared \
+    "the stock image next: custom's table saved, the stock table loaded back"
+hs 0 "--scores-save --store $NVT/poke --to $HST/shared/poke" shared \
+    "the stock image again: its table saved, nothing to load"
+hs 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
+--scores-load --from $HST/custom/poke --store $NVT/poke" custom "the custom image again: its own table back"
+hs_conf 'hiscores=1|../x\n'
+hs 1 "" custom "a bad group name hands nothing over"
+hs_conf ''
+hs 1 "--scores-save --store $NVT/poke --to $HST/custom/poke
+--scores-load --from $HST/shared/poke --store $NVT/poke" "" \
+    "a card that splits nothing any more: the last table saved, the shared one put back"
+hs 1 "" "" "a card that never split: nothing handed over"
+rm -rf "$NVT/poke"
+hs_conf 'hiscores=0|shared\nhiscores=1|custom\n'
+hs 1 "" custom "no store yet (the game's first boot): nothing to hand over, the group remembered"
+conf_ok
+
 if [ "$fails" = 0 ]; then echo "padselect_s3_test: OK"; else echo "padselect_s3_test: $fails failed"; exit 1; fi

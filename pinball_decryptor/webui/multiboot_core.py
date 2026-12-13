@@ -2579,6 +2579,19 @@ SCORES_NOTE = (
     "table. An image with its own settings starts from a copy of the shared "
     "ones; one with its own high scores starts from a copy of the shared "
     "table, so reset its high scores once in the service menu.")
+#: PAD-2088: the Edit dialog's note on a Spike 3 card, which has only the
+#: high-score tick (settings and audits are always the cabinet's).
+S3_SCORES_NOTE = (
+    "Ticked, this image keeps its own high-score table, so a custom "
+    "ruleset's scores never mix with the stock game's. Unticked, it shares "
+    "one table with the other images of the same game that leave the box "
+    "unticked. Settings and audits are always shared by every image. A new "
+    "table starts as a copy of the scores already on the machine, so reset "
+    "its high scores once in the service menu.")
+#: PAD-2088: the 'Share with' note on a Spike 3 card.
+S3_SHARE_NOTE = (
+    "Share with puts this image on the same high-score table as the images "
+    "named. Only images of the same game can share a table.")
 #: The group name of a title's shared high-score table (PAD-1194).
 SHARED_SCORES = "shared"
 #: PAD-1196: the 'Share with' choice 'No other image': a store or table
@@ -2789,8 +2802,12 @@ def hiscores_args(form):
     names any: then EVERY game gets a group (its own store's name, its own
     table's, or the shared one), so the selector can carry each table from
     the image that played last to the one that boots.  Otherwise all are ''
-    and the card is the one PAD-226 wrote.  JJP and BOF keep no such store."""
-    if backend_for(form).key != "stern":
+    and the card is the one PAD-226 wrote.  JJP and BOF keep no such store.
+
+    PAD-2088: a Spike 3 card too.  Its images keep one store for the
+    cabinet (settings and audits always shared), so a table is the only
+    thing an image can have of its own there."""
+    if backend_for(form).key not in ("stern", "s3"):
         return []
     trees = list(form_trees(form))
     split = any(scores_split(form.images[ri]) for _i, _p, ri, _mi in trees)
@@ -3114,6 +3131,7 @@ def _bof_build_args(form):
         + theme_args(form)
     args += default_card_args(form) + s3_key_args(be)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
+    args += hiscores_args(form)          # PAD-2088: a Spike 3 card's high-score tables
     if any(subtitles):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
@@ -3258,6 +3276,7 @@ def inject_args(form, card):
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions
+        args += hiscores_args(form)      # PAD-2088: a Spike 3 card's high-score tables
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         return args
@@ -9210,9 +9229,11 @@ class MultibootPanel:
         scores' when only one of the two is its own.  Blank on a JJP card,
         and on a random card that only stands in front of games other rows
         already hold."""
-        if self._backend.key != "stern" or (is_group(row) and row.keep):
+        if self._backend.key not in ("stern", "s3") or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
+        if not self._backend.own_settings:
+            settings = False        # PAD-2088: Spike 3, one set for the cabinet
         if settings and scores:
             return "own"
         if settings:
@@ -9240,6 +9261,16 @@ class MultibootPanel:
     def _scores_tip_alone(self, row):
         cell = self._scores_cell(row)
         runs = ("Runs custom modes (%s). " % row.modes) if (row.modes or "").strip() else ""
+        if cell and not self._backend.own_settings:
+            # PAD-2088: a Spike 3 card - settings and audits are the cabinet's
+            if cell == "own scores":
+                return runs + ("Keeps its own high-score table on the machine. "
+                               "Settings and audits are shared by every image.")
+            if runs:
+                return runs + ("It SHARES its high-score table with the other images "
+                               "of the same game, so its modded scores mix with theirs.")
+            return ("Shares its high-score table with the other images of the same "
+                    "game that share. Settings and audits are shared by every image.")
         if cell == "own":
             return runs + ("Keeps its own high scores, settings and audits on the "
                            "machine (store '%s' on the card)." % row.own_scores.strip())
@@ -9465,10 +9496,11 @@ class MultibootPanel:
         ticks (:func:`set_row_scores`).  A name is made from the title the
         first time a box is ticked and KEPT after that, so a title edited
         later does not move the image to a new, empty store; untick and it
-        shares again.  A JJP or BOF install keeps no such store."""
-        if self._backend.key != "stern":
+        shares again.  A JJP or BOF install keeps no such store; a Spike 3
+        card (PAD-2088) only the high-score table."""
+        if self._backend.key not in ("stern", "s3"):
             return
-        set_row_scores(row, bool(self._ed_own_settings.get()),
+        set_row_scores(row, bool(self._ed_own_settings.get()) and self._backend.own_settings,
                        bool(self._ed_own_scores.get()),
                        [r for r in self._rows if r is not row],
                        row.title or self._ed_title.get(),

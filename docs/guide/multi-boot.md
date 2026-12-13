@@ -333,7 +333,14 @@ as the first one (64 GB) and can write it to an SD card.
   unchanged. Every image runs on that system.
 - The menu reads only the coin-door buttons (the flippers and START only work once a
   game is running) and has no sound.
-- All the images share one set of settings and scores.
+- All the images share one set of settings and audits: an adjustment made in one image
+  applies in every image, and the audits add up across them.
+- **High scores** are shared too, unless you choose otherwise. Tick **Keep its own high
+  scores on the machine** (✎ on an image) and that image gets its own high-score table:
+  a score earned in it stays in it when you boot another image, and comes back when you
+  boot it again. **Share with** puts several images on one table. A new table starts as a
+  copy of the scores already on the machine, so reset its high scores once in the service
+  menu.
 - If anything goes wrong, the machine starts the first image.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.
 - Building a Spike 3 card needs Windows with WSL2, or Linux.

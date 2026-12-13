@@ -531,10 +531,10 @@ function EditDialog({ s, w }) {
           </div>
           <span class="small muted">${ed.roll_note}</span>
         <//>` : null}
-        ${ed.scores ? html`<${Box} legend="Settings and high scores">
+        ${ed.scores ? html`<${Box} legend=${ed.own_settings === false ? "High scores" : "Settings and high scores"}>
           ${ed.scores_modes ? html`<span class="small">${ed.scores_modes}</span>` : null}
-          <${Check} ns=${NS} k="ed_own_settings" checked=${s.ed_own_settings} label=${ed.settings_label} />
-          ${s.ed_own_settings && (ed.settings_with || []).length > 1 ? html`<${ShareWith} ed=${ed} k="ed_settings_with" value=${s.ed_settings_with} options=${ed.settings_with} />` : null}
+          ${ed.own_settings === false ? null : html`<${Check} ns=${NS} k="ed_own_settings" checked=${s.ed_own_settings} label=${ed.settings_label} />`}
+          ${ed.own_settings !== false && s.ed_own_settings && (ed.settings_with || []).length > 1 ? html`<${ShareWith} ed=${ed} k="ed_settings_with" value=${s.ed_settings_with} options=${ed.settings_with} />` : null}
           <${Check} ns=${NS} k="ed_own_scores" checked=${s.ed_own_scores} label=${ed.scores_label} />
           ${s.ed_own_scores && (ed.scores_with || []).length > 1 ? html`<${ShareWith} ed=${ed} k="ed_scores_with" value=${s.ed_scores_with} options=${ed.scores_with} />` : null}
           <span class="small muted">${ed.scores_note}</span>

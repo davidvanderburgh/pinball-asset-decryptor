@@ -83,6 +83,12 @@ def test_sources_words_name_the_film_and_its_length():
     assert om.sources_words(ab) == ["Film.mkv (1:36:12)", "Song.flac (3:21)"]
 
 
+def test_count_words_name_each_kind():
+    assert om.count_words(["a.mp4"]) == "1 video"
+    assert om.count_words(["a.mp4", "b.mov", "c.wav", "d.png"]) == "2 videos, 1 sound and 1 picture"
+    assert om.count_words(["x.txt"]) == "no files"
+
+
 def test_a_failed_file_is_dropped_from_the_manifest():
     data = json.dumps({"files": ["a.mp4", "b.wav"], "file_count": 2}).encode()
     man = json.loads(om._drop_from_manifest(data, {"a.mp4"}))
@@ -332,7 +338,7 @@ def test_export_says_what_was_left_out(film, tmp_path):
     st = _app_stub()
     assert A.App._strip_own_media(st, pack, None) == ""
     words = A.App._strip_own_media(st, pack, film["modder"])
-    assert "4 video, sound and picture file(s) cut from Film (modder rip).mp4 are left out" in words
+    assert "Left out: 1 video, 2 sounds and 1 picture, cut from Film (modder rip).mp4." in words
     assert "3 file(s) not found there are in the pack" in words
     empty = tmp_path / "empty"
     empty.mkdir()

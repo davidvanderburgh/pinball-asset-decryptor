@@ -962,7 +962,9 @@ def _about(z):
         return None
     if rec.get("kind") != KIND:
         return None
-    out = {"sources": list(rec.get("sources") or []), "count": len(rec.get("entries") or [])}
+    ents = rec.get("entries") or []
+    out = {"sources": list(rec.get("sources") or []), "count": len(ents),
+           "names": [e.get("member", "") for e in ents]}
     for name in rec.get("nested") or ():
         try:
             with z.open(name) as f:
@@ -971,6 +973,7 @@ def _about(z):
             inner = None
         if inner:
             out["count"] += inner["count"]
+            out["names"] += inner["names"]
             for s in inner["sources"]:
                 if s not in out["sources"]:
                     out["sources"].append(s)
@@ -980,6 +983,19 @@ def _about(z):
 def _Seekable(data):
     import io
     return io.BytesIO(data)
+
+
+def count_words(names):
+    """"3 videos, 2 sounds and 1 picture" of the files *names*."""
+    n = {VIDEO: 0, SOUND: 0, PICTURE: 0}
+    for name in names:
+        k = kind_of(name)
+        if k:
+            n[k] += 1
+    parts = ["%d %s%s" % (c, k, "" if c == 1 else "s") for k, c in n.items() if c]
+    if not parts:
+        return "no files"
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
 def sources_words(ab, limit=6):

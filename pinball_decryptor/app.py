@@ -4043,9 +4043,9 @@ class App:
         srcs = "\n".join("  " + w for w in own_media.sources_words(ab))
         if not messagebox.askokcancel(
                 "Import Mod Pack",
-                "This pack leaves out %d video, sound and picture file(s). They were cut from:\n"
-                "%s\n\nPick the folder with your own copy. It can be a different rip or format: "
-                "PAD finds each clip in it and makes the file again." % (ab["count"], srcs)):
+                "This pack leaves out %s, cut from:\n%s\n\nPick the folder with your own copy. It "
+                "can be a different rip or format: PAD finds each clip in it and makes the file "
+                "again." % (own_media.count_words(ab["names"]), srcs)):
             return
         folder = filedialog.askdirectory(
             title="Folder with your copy of the movies and music",
@@ -4184,9 +4184,9 @@ class App:
                     "pack holds them all." % sources)
         names = ", ".join(s["name"] for s in res.sources[:3])
         more = " and %d more" % (len(res.sources) - 3) if len(res.sources) > 3 else ""
-        return ("\n\n%d video, sound and picture file(s) cut from %s%s are left out. Whoever "
-                "imports the pack picks their own copy, and PAD makes them from it.%s"
-                % (len(res.left_out), names, more,
+        return ("\n\nLeft out: %s, cut from %s%s. Whoever imports the pack picks their own "
+                "copy, and PAD makes them from it.%s"
+                % (own_media.count_words(res.left_out), names, more,
                    " %d file(s) not found there are in the pack." % len(res.kept)
                    if res.kept else ""))
 

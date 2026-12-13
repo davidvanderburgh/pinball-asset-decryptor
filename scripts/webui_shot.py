@@ -199,6 +199,9 @@ def main():
     ap.add_argument("--hide-log", action="store_true",
                     help="capture with the log pane collapsed (the README "
                          "shots: a developer's log names their own files)")
+    ap.add_argument("--hint", action="store_true",
+                    help="show the one-time My machines hint (hidden in "
+                         "captures by default)")
     ap.add_argument("--keep", action="store_true",
                     help="leave the server running and print its URL")
     args = ap.parse_args()
@@ -230,6 +233,12 @@ def main():
                 page.add_init_script(
                     "try { localStorage.setItem('pad.log.open', '0'); }"
                     " catch (e) {}")
+            if not args.hint:
+                # PR #88: the top bar's one-time My machines hint shows to
+                # every fresh browser; a capture is not a first visit
+                page.add_init_script(
+                    "try { localStorage.setItem('pad.hint.mymachines', '1');"
+                    " } catch (e) {}")
             page.goto(url)
             page.wait_for_function("window.__padReady === true",
                                    timeout=60000)

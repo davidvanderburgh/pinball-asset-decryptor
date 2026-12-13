@@ -69,16 +69,16 @@ def make_art(folder):
     return out
 
 
-def make_intros(folder):
-    """Two 6 s intro videos with sound: player 1's colour bars with a 440 Hz tone, player 2's SMPTE bars with 660 Hz."""
+def make_intros(folder, secs=6):
+    """Two intro videos (6 s, or longer for the skip proof) with sound: player 1's colour bars with a 440 Hz tone, player 2's SMPTE bars with 660 Hz."""
     import subprocess
     from pinball_decryptor.plugins.stern import film_cut
     ff = film_cut._ffmpeg(None)
     out = {}
     for side, (src, hz) in enumerate((("testsrc", 440), ("smptebars", 660))):
         path = os.path.join(folder, "intro_p%d.mp4" % (side + 1))
-        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "%s=size=640x360:rate=30:duration=6" % src,
-                        "-f", "lavfi", "-i", "sine=frequency=%d:duration=6" % hz, "-pix_fmt", "yuv420p",
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "%s=size=640x360:rate=30:duration=%d" % (src, secs),
+                        "-f", "lavfi", "-i", "sine=frequency=%d:duration=%d" % (hz, secs), "-pix_fmt", "yuv420p",
                         "-shortest", path], check=True, capture_output=True)
         out[side] = path
     return out
@@ -112,7 +112,7 @@ def main():
                 d["fighters"][0][i]["sprite"][st] = SB.store_file(project, path, "p1_%d_%s" % (i, st))
         SB.save(project, d)
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
-        vids = make_intros(scratch)
+        vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)
         d = SB.load(project, *BB.game_and_port(project))
         for side in (0, 1):
             for i in range(len(d["fighters"][side])):
@@ -251,6 +251,14 @@ def main():
                 result["intro%d" % side] = wait(r"battle: player %d's intro video \(" % side, 20)[0]
                 time.sleep(2.5)
                 shot("intro_video_p%d" % side)
+                if "--skip-intros" in sys.argv:              # Start and Action never skip; both flippers do
+                    if side == 1:
+                        rig("press", START, 150)
+                        time.sleep(0.6)
+                        rig("press", ACTION, 150)
+                        result["intro1_after_start_action"] = wait(
+                            r"battle: player 1's intro video (ended|skipped|was|ran)", 2)[0]
+                    rig("both", 300)
                 result["intro%d_end" % side] = wait(r"battle: player %d's intro video (ended|skipped|was|ran)" % side,
                                                    40)[0]
         time.sleep(2.5)

@@ -952,7 +952,8 @@ static int on_pick(unsigned slot)
 }
 
 /* ---- the intro videos (PAD-2078 round 3): player 1's fighter's, then player 2's, full screen, with their sound;
- * then the drawn VS. Start or Action skips one. A fighter with none is passed by. ---- */
+ * then the drawn VS. Both flippers pressed together skip one (never Start or Action, which a player may press
+ * by mistake). A fighter with none is passed by. ---- */
 #define CLIP_GAP_MS  500u                    /* a clip started in the shot that started something loses the surface */
 #define CLIP_MAX_MS  32000u                  /* the longest an intro holds the fight up (the app keeps them to 30 s) */
 static void intros(void)
@@ -960,6 +961,13 @@ static void intros(void)
     b.clip_who = 0;
     b.clip_on = 0;
     phase(P_CLIPS);
+}
+
+/* both flippers held, with one of them pressed this step: the two players pressing together */
+static int both_flippers(const struct pm_input *in)
+{
+    const struct pm_button_level *l = &in->b[PM_BTN_LEFT], *r = &in->b[PM_BTN_RIGHT];
+    return l->down && r->down && (l->pressed || r->pressed);
 }
 
 static void clip_done(const char *why)
@@ -990,7 +998,7 @@ static void step_clips(const struct pm_input *in)
         pm_log("battle: player %d's intro video (%s) for %s", b.clip_who + 1, cue, fig(b.clip_who)->name);
         return;
     }
-    if (in_phase() > 1000u && (in->b[PM_BTN_START].pressed || in->b[PM_BTN_ACTION].pressed)) clip_done("skipped");
+    if (in_phase() > 1000u && both_flippers(in)) clip_done("skipped");
     else if (pm_clip_taken() != b.clip_taken) clip_done("was taken by the game's own clip");
     else if (in_phase() > 600u && !pm_clip_playing()) clip_done("ended");
     else if (in_phase() > CLIP_MAX_MS) clip_done("ran out of time");

@@ -31,8 +31,9 @@ def test_tables_patched_before_get_patch_again(path, tmp_path):
     vset = pytest.importorskip("vpxsetup")
     m = _load(path)
     # PAD-2075: the glider keeping the van's ball comes first; the van's own fix follows
-    first = m["repatch"][1]
-    assert m["repatch"][0]["absent"] == ptl.KEEP_MARK
+    first = m["repatch"][2]
+    assert m["repatch"][0]["absent"] == ptl.VAN_ENTER_MARK    # PAD-2079
+    assert m["repatch"][1]["absent"] == ptl.KEEP_MARK
     assert first["absent"] == ptl.ATTRACT_MARK and "van never catches a ball" in first["why"]
     # a round-4 script (door window only) is told to patch again; a new one is not
     door = "\n".join(ptl.van_door_subs(m))

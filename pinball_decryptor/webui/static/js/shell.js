@@ -460,7 +460,7 @@ function TopBar({ shell }) {
 // Simon (2026-12-13): a one-time pointer at My machines - shown until it is opened or the X is pressed
 const HINT_KEY = "pad.hint.mymachines";
 function MachHint() {
-  const [shown, setShown] = useState(() => !localStorage.getItem(HINT_KEY));
+  const [shown, setShown] = useState(() => { try { return !localStorage.getItem(HINT_KEY); } catch (e) { return false; } });
   useEffect(() => { MachHint._set = setShown; return () => { MachHint._set = null; }; }, []);
   if (!shown) return null;
   return html`<div class="sx-hint" role="note">
@@ -468,7 +468,7 @@ function MachHint() {
     <button type="button" class="sx-hint-x" aria-label="Got it" onClick=${MachHint.done}>Got it</button>
   </div>`;
 }
-MachHint.done = () => { localStorage.setItem(HINT_KEY, "1"); if (MachHint._set) MachHint._set(false); };
+MachHint.done = () => { try { localStorage.setItem(HINT_KEY, "1"); } catch (e) { /* private mode */ } if (MachHint._set) MachHint._set(false); };
 
 // ------------------------------------------------------------------ rail
 const GROUP_ORDER = ["Card", "Replace", "Make", "Build", "Inspect", "Play"];

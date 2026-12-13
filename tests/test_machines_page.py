@@ -606,3 +606,15 @@ def test_the_top_bar_shows_my_machines_by_the_project():
     assert "${machOpen ? null : html`<${MachHint} />`}" in bar
     css = (ROOT / "pinball_decryptor" / "webui" / "static" / "css" / "tabs" / "shellx.css").read_text(encoding="utf-8")
     assert ".topbar { background: linear-gradient(" in css and ".sx-hint {" in css
+
+
+def test_captures_hide_the_my_machines_hint_and_the_hint_survives_no_storage():
+    """PR #88 review: every capture opens a fresh browser, where the one-time My machines hint would cover the page in
+    every README and ticket shot; webui_shot marks it seen unless --hint asks for it. The hint's storage calls are
+    guarded like the app's others, so a browser without localStorage still draws the bar."""
+    shot = (ROOT / "scripts" / "webui_shot.py").read_text(encoding="utf-8")
+    assert "if not args.hint:" in shot and "localStorage.setItem('pad.hint.mymachines', '1');" in shot
+    js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
+    hint = js[js.index("function MachHint("):js.index("// ------------------------------------------------------------------ rail")]
+    assert "try { return !localStorage.getItem(HINT_KEY); } catch (e) { return false; }" in hint
+    assert 'try { localStorage.setItem(HINT_KEY, "1"); } catch (e)' in hint

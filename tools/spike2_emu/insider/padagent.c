@@ -377,7 +377,7 @@ static void machine_status(unsigned kind)
     b_str(&j, ",\"game_model\":{\"number\":");
     b_jstr(&j, status_model);
     b_str(&j, "},\"location\":{},\"registered_to\":\"PAD\",\"claimed\":true,\"enabled\":true,\"online\":true,"
-              "\"archived\":false,\"is_at_verified_location\":true,\"enable_cloudwatch_logging\":false,\"team\":");
+              "\"archived\":false,\"is_at_verified_location\":false,\"enable_cloudwatch_logging\":false,\"team\":");
     team_json(&j);
     b_str(&j, "},\"team\":");
     team_json(&j);
@@ -467,6 +467,106 @@ static void achievement_descriptors(void)
     lg("achievement list: %s", n ? path : "none on the card");
     static const char ep[] = "/api/v3/game/game_achievement_descriptors";
     reply(K_ACH, 0, 200, ep, sizeof ep - 1, &j);
+    free(j.p);
+}
+
+/* ---------- progress from the game's events ----------
+ * Games such as D&D never post player_properties: each PROP_<NAME> event (top-level user_uuid, "value") is what
+ * Stern's server turns into the player's property <name> (lower case), handed back at the next login. */
+#define MAXP 400
+typedef struct { char k[72]; char v[24]; } kv;
+static int kv_set(kv *a, int n, const char *k, const char *v)
+{
+    for (int i = 0; i < n; i++)
+        if (strcmp(a[i].k, k) == 0) { snprintf(a[i].v, sizeof a[i].v, "%s", v); return n; }
+    if (n >= MAXP) return n;
+    snprintf(a[n].k, sizeof a[n].k, "%s", k);
+    snprintf(a[n].v, sizeof a[n].v, "%s", v);
+    return n + 1;
+}
+static int number_text(const char *s)
+{
+    if (!*s || strlen(s) >= 24) return 0;
+    for (; *s; s++) if (!((*s >= '0' && *s <= '9') || *s == '-' || *s == '.')) return 0;
+    return 1;
+}
+/* the members of a flat object of numbers [s, e) into a */
+static int kv_read(const char *s, const char *e, kv *a, int n)
+{
+    s = j_ws(s, e);
+    if (s >= e || *s != '{') return n;
+    for (s++;;) {
+        s = j_ws(s, e);
+        if (s >= e || *s != '"') return n;
+        const char *k = s + 1, *ke = j_skip(s, e) - 1;
+        s = j_ws(ke + 1, e);
+        if (s >= e || *s != ':') return n;
+        const char *v = j_ws(s + 1, e), *vend = j_skip(v, e);
+        char key[72], val[24];
+        if ((size_t)(ke - k) < sizeof key && (size_t)(vend - v) < sizeof val) {
+            memcpy(key, k, (size_t)(ke - k)); key[ke - k] = 0;
+            memcpy(val, v, (size_t)(vend - v)); val[vend - v] = 0;
+            if (safe_name(key) && number_text(val)) n = kv_set(a, n, key, val);
+        }
+        s = j_ws(vend, e);
+        if (s < e && *s == ',') s++;
+    }
+}
+static void kv_json(buf *b, const kv *a, int n)
+{
+    b_str(b, "{");
+    for (int i = 0; i < n; i++) { b_str(b, i ? "," : ""); b_jstr(b, a[i].k); b_fmt(b, ":%s", a[i].v); }
+    b_str(b, "}");
+}
+static void progress_from_events(const char *js, const char *e)
+{
+    char uuid[64] = "", path[512];
+    const char *ve, *ev = j_get(js, e, "events", &ve);
+    if (!j_text(js, e, "user_uuid", uuid, sizeof uuid) || !safe_name(uuid) || !strchr(uuid, '-') || !ev || *ev != '[')
+        return;                                       /* a guest ("0") or a machine-wide report: nobody's progress */
+    static kv got[MAXP];
+    int ng = 0;
+    for (const char *s = ev + 1;;) {
+        s = j_ws(s, ve);
+        if (s >= ve || *s != '{') break;
+        const char *end = j_skip(s, ve);
+        char evt[96], val[24], key[72];
+        if (j_text(s, end, "evt", evt, sizeof evt) && strncmp(evt, "PROP_", 5) == 0 && strlen(evt + 5) < sizeof key &&
+            j_text(s, end, "value", val, sizeof val) && number_text(val)) {
+            int i = 0;
+            for (const char *c = evt + 5; *c; c++) key[i++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : *c;
+            key[i] = 0;
+            if (safe_name(key)) ng = kv_set(got, ng, key, val);
+        }
+        s = j_ws(end, ve);
+        if (s < ve && *s == ',') s++;
+    }
+    if (!ng) return;
+    static kv list[MAXP], ver[MAXP];
+    int nl = 0, nv = 0;
+    size_t n = 0;
+    spath(path, sizeof path, "properties", uuid, ".json");
+    char *old = get_file(path, &n);
+    if (old && n) {
+        const char *pe, *p = j_get(old, old + n, "property_list", &pe);
+        if (p) nl = kv_read(p, pe, list, 0);
+        p = j_get(old, old + n, "property_list_verified", &pe);
+        if (p) nv = kv_read(p, pe, ver, 0);
+    }
+    free(old);
+    for (int i = 0; i < ng; i++) { nl = kv_set(list, nl, got[i].k, got[i].v); nv = kv_set(ver, nv, got[i].k, got[i].v); }
+    buf j = { 0 };
+    b_str(&j, "{\"property_list\":");
+    kv_json(&j, list, nl);
+    b_str(&j, ",\"property_list_verified\":");
+    kv_json(&j, ver, nv);
+    b_str(&j, "}");
+    put_file(path, j.p, j.n);
+    spath(path, sizeof path, "properties", uuid, ".checksum");
+    char *ck = get_file(path, &n);
+    if (!ck) put_file(path, "0", 1);
+    free(ck);
+    lg("progress kept for %s: %d propert%s from the game's events (%d in all)", uuid, ng, ng == 1 ? "y" : "ies", nl);
     free(j.p);
 }
 
@@ -566,6 +666,9 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
             lg("Home Team changed on the machine");
         }
         b_str(&out, "{\"success\":true}");
+    } else if (ends(ep, elen, "/game_events")) {
+        progress_from_events(js, e);
+        b_str(&out, "{}");
     } else if (ends(ep, elen, "/game_configuration")) {
         b_str(&out, "{\"data\":{\"system\":{\"enable_event_reporting\":true}}}");
     } else {

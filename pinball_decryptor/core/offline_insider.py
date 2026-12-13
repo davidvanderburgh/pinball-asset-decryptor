@@ -38,7 +38,7 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "f7bb73243222fdc5a5933ddb8a66860c4e711578c804b81805b8d9cf52d5e641"
+AGENT_SHA256 = "524f5885e5a4c6562f833f1c5adc2c2f24b3d29486293199fb4619f0f120a748"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"
@@ -54,7 +54,7 @@ HOOK = (HOOK_BEGIN + "\n"
         "fi\n" % (BIN, BIN) + HOOK_END + "\n")
 
 #: the most Home Team players the card carries (Stern's roster shows four at a time and scrolls)
-MAX_TEAM = 12
+MAX_TEAM = 8  # the game's own Home Team holds 8
 MAX_NAME = 16
 
 NOT_SPIKE2 = "Offline Insider needs a Stern Spike 2 card."
@@ -64,8 +64,9 @@ NOT_STOCK = "This card's Insider start-up script is not one this app knows, so O
 TICK = "Offline Insider"
 TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players, "
              "progress and achievements are saved on the machine itself. Off by default.")
-TEAM_HELP = ("The players on the machine's Home Team. Each one can log in from the start menu without a phone. "
-             "A player who scans their own Insider code is welcome too and is kept on the machine.")
+TEAM_HELP = ("The players on the machine's Home Team, up to 8. After Start, pick SELECT USER and press Action "
+             "to log one in, no phone needed. The card turns the game's Home Team on, for free play and coins. "
+             "A player who scans their own Insider code is kept on the machine too.")
 
 
 # ------------------------------------------------------------------ the project's choice
@@ -332,6 +333,36 @@ def note(config):
             "player%s)." % (n, "" if n == 1 else "s"))
 
 
+HOME_TEAM_SETTING = "AD_INSIDER_CONNECTED_HOME_TEAM_ACTIVE_MODE"
+HOME_TEAM_ON = 2  # 0 off, 1 on free play only, 2 on with coins too; the game ships it at 0
+
+
+def home_team_default(output, log=None):
+    """Make ENABLE HOME TEAM default to on (free play and coins) on the built image, so the
+    Home Team can log in at Start.  A game without the setting, or with it already on, is left
+    alone.  Runs before the Default Settings preset is applied, so an owner's own choice wins.
+    Returns True when the default was changed."""
+    try:
+        from ..plugins.stern.adjustments import resolve_overrides
+        from ..plugins.stern.explorer import CardImage
+        with CardImage(output) as c:
+            table, part, path = c.adjustment_table()
+            if HOME_TEAM_SETTING not in table.by_name:
+                return False
+            if table.get(HOME_TEAM_SETTING)["default"] == HOME_TEAM_ON:
+                return False
+            overrides, ranges = resolve_overrides(
+                lambda n: table.get(n) if n in table.by_name else None, {HOME_TEAM_SETTING: HOME_TEAM_ON}, {})
+            if not overrides:
+                return False
+            c.write_adjustment_defaults(part, path, table, overrides, log=log, ranges=ranges)
+    except (ValueError, FileNotFoundError):  # no game program on the card, or one we can't read
+        return False
+    if log:
+        log("Offline Insider: Home Team is on by default (free play and coin play).", "info")
+    return True
+
+
 def apply_to_build(original, output, config, log=None, cancel=None):
     """Put *config* on the built image *output* (never *original*), or raise. Returns the summary line."""
     if config is None:
@@ -348,6 +379,8 @@ def apply_to_build(original, output, config, log=None, cancel=None):
         raise ExtrasError(dest["reason"])
     if dest["enabled"] == on and (not on and not (dest["hooked"] or dest["file"])
                                   or on and dest["cfg"] == cfg_text(config["team"])):
+        if on:
+            home_team_default(output, log)
         if log and on:
             log(note(config), "info")
         return note(config) if on else ""
@@ -359,6 +392,8 @@ def apply_to_build(original, output, config, log=None, cancel=None):
                                cancel, what="Offline Insider", stop=_stop)
     if inspect_image(output, allow_pending=True).get("enabled") != on:
         raise ExtrasError("The Offline Insider choice on the built image did not read back as written.")
+    if on:
+        home_team_default(output, log)
     if log:
         log(note(config), "info")
     return note(config)

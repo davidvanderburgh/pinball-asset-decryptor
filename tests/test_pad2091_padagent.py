@@ -163,6 +163,8 @@ def test_handshake_names_the_home_team(rig):
     # TITLE model is "UNUSED" on a machine Stern never registered, so it is never taken from there
     assert status["machine"]["game_model"]["number"] == "X8"
     assert status["team"] == [ANN]
+    # a Pro Location (a verified public site) has Home Team switched off
+    assert status["machine"]["is_at_verified_location"] is False
     assert TITLE in log.read_text()
 
 
@@ -187,6 +189,31 @@ def test_the_clock_is_answered_and_new_players_start_empty(rig):
     r = g.get(3, "/api/v2/game/player_properties", user_uuid=ANN, game_title=TITLE)
     assert (r["kind"], r["http"], r["json"]["user_uuid"]) == (9, 200, ANN)
     assert r["json"]["player_properties"] == {"property_list": {}, "property_list_verified": {}}
+
+
+def test_progress_from_the_games_events_comes_back_at_login(rig):
+    start, store, _log = rig
+    g = start()
+    g.handshake()
+    g.login(ANN)
+    meta = {"session_id": 1, "game_title_code": TITLE}
+    events = [{"evt": "SYS_PLAYER_GAME_START", "ball_ms": 0},
+              {"evt": "PROP_DND_CLASS_WIZARD_UNLOCKED", "value": 1},
+              {"evt": "PROP_DND_LIFETIME_TREASURE_CHEST", "value": 12}]
+    assert g.post(4, "/ingest/v1/game/game_events",
+                  {"events": events, "metadata": meta, "user_uuid": ANN, "machine_uuid": "0"})["http"] == 200
+    # a later report changes one value and keeps the other; a guest's events are nobody's progress
+    g.post(5, "/ingest/v1/game/game_events", {"events": [{"evt": "PROP_DND_LIFETIME_TREASURE_CHEST", "value": 15}],
+                                              "metadata": meta, "user_uuid": ANN})
+    g.post(6, "/ingest/v1/game/game_events", {"events": [{"evt": "PROP_DND_X", "value": 9}], "user_uuid": "0"})
+    want = {"dnd_class_wizard_unlocked": 1, "dnd_lifetime_treasure_chest": 15}
+    r = g.get(7, "/api/v2/game/player_properties", user_uuid=ANN, game_title=TITLE)
+    assert r["json"]["player_properties"] == {"property_list": want, "property_list_verified": want}
+    g.c.close()
+    g = start()
+    g.handshake()
+    assert g.login(ANN)["json"]["user"]["persistent_player_data"]["property_list"] == want
+    assert not (store / TITLE / "properties" / "0.json").exists()
 
 
 def test_login_progress_saves_and_achievements_survive_a_restart(rig):

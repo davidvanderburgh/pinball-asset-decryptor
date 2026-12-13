@@ -94,3 +94,57 @@ def test_the_choice_only_reaches_a_build_that_needs_it(tmp_path):
 
 def test_the_tick_help_is_plain_and_says_its_default():
     assert OI.TICK_HELP.endswith('Off by default.') and 'see ' not in OI.TICK_HELP.lower()
+
+
+class _FakeTable:
+    def __init__(self, entries):
+        self.entries = entries
+        self.by_name = {n: i for i, n in enumerate(entries)}
+
+    def get(self, name):
+        return dict(self.entries[name], name=name, id=self.by_name[name], step=1)
+
+
+class _FakeCard:
+    """A card whose game has *entries* as its adjustments; records what the build writes."""
+    writes = []
+
+    def __init__(self, entries):
+        self.table = _FakeTable(entries)
+
+    def __call__(self, _path):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def adjustment_table(self):
+        if not self.table.entries:
+            raise ValueError("no game")
+        return self.table, 1, '/game/spk'
+
+    def write_adjustment_defaults(self, part, path, table, overrides, log=None, ranges=None):
+        self.writes.append(dict(overrides))
+        return len(overrides), None
+
+
+@pytest.mark.parametrize('entries, wrote', [
+    ({OI.HOME_TEAM_SETTING: {'default': 0, 'min': 0, 'max': 2}}, [{OI.HOME_TEAM_SETTING: 2}]),
+    ({OI.HOME_TEAM_SETTING: {'default': 2, 'min': 0, 'max': 2}}, []),
+    ({'AD_FREE_PLAY': {'default': 0, 'min': 0, 'max': 1}}, []),
+    ({}, []),
+])
+def test_the_tick_turns_the_games_home_team_on_by_default(monkeypatch, entries, wrote):
+    from pinball_decryptor.plugins.stern import explorer
+    card = _FakeCard(entries)
+    card.writes = []
+    monkeypatch.setattr(explorer, 'CardImage', card)
+    assert OI.home_team_default('out.raw') is bool(wrote)
+    assert card.writes == wrote
+
+
+def test_the_team_fits_the_games_home_team():
+    assert OI.MAX_TEAM == 8 and 'up to 8' in OI.TEAM_HELP and 'see ' not in OI.TEAM_HELP.lower()

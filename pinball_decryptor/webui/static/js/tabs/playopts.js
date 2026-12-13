@@ -331,7 +331,7 @@ function InsiderPage({ p }) {
         onChange=${(v) => call("playopts.insider_set_on", v)} />
     </div>
     <div class="po-col">
-      <${Card} cls="po-opt" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 12}</span>`}>
+      <${Card} cls="po-opt" title="Home Team" extra=${html`<span class="chip sm">${team.length} / ${o.max || 8}</span>`}>
         <p class="po-does">${o.team_help}</p>
         ${team.length ? html`<div class="col" style="gap:6px">${team.map((x, i) => html`<div class="row" style="gap:6px" key=${x.uuid || i}>
           <${Field} value=${x.name} placeholder="Name" cls="grow" sm maxLength=${o.max_name || 16} disabled=${!o.on}
@@ -341,7 +341,7 @@ function InsiderPage({ p }) {
           <${Button} size="sm" icon="trash" disabled=${!o.on} title="Take this player off the Home Team."
             onClick=${() => put(team.filter((_, j) => j !== i))} />
         </div>`)}</div>` : html`<p class="hint">No players yet.</p>`}
-        <div class="row"><${Button} size="sm" icon="plus" disabled=${!o.on || team.length >= (o.max || 12)}
+        <div class="row"><${Button} size="sm" icon="plus" disabled=${!o.on || team.length >= (o.max || 8)}
           onClick=${() => put([...team, { name: "Player " + (team.length + 1), initials: "" }])}>Add a player<//></div>
       <//>
     </div>

@@ -31,10 +31,11 @@ PORT_DATA = ("coop_player", "cur_player")
 LEVELS = (-3, -2, -1, 1, 2, 3)
 #: the same, as the customization keys them
 LEVEL_KEYS = tuple("%+d" % lv for lv in LEVELS)
-#: the runtime's most changes a level (HAND_CHANGES)
-MAX_CHANGES = 48
-#: the most values a setting may offer to be customized per level (a timer's seconds, a difficulty's steps)
-MAX_CHOICES = 61
+#: the runtime's most changes a level (HAND_CHANGES; 64 since PAD-2061 round 2: Godzilla's presets change 50)
+MAX_CHANGES = 64
+#: the most values a setting may offer to be customized per level (a timer's seconds, a difficulty's steps), counted
+#: in the game's own steps (King of the Monsters Time Attack: 180 to 480 s by 15; Hedorah: 50 to 150 switches)
+MAX_CHOICES = 121
 #: the most steps a difficulty adjustment may have to be one of the game's levels, not a count
 MAX_STEPS = 10
 
@@ -80,6 +81,24 @@ GODZILLA = (
 #: a title's own levels in place of the worked-out ones, by its title key's stem
 PRESETS = {"godzilla_": GODZILLA}
 
+#: a preset row's percentages (:data:`DIFF_COUNT_PCT`, :data:`DIFF_TIMER_PCT`): more is harder, more is easier
+_UP, _DOWN = "more is harder", "more is easier"
+#: PAD-2061 round 2: Godzilla's other play rows for the game difficulty (preset index 0 Very Easy .. 4 Extra Hard ->
+#: change; ``_UP``/``_DOWN`` the percentages): extra balls and jackpots need more shots when harder, Rampage starts
+#: with fewer letters, Wallop saves fewer balls. Its timers and mode ball saves come by name (:func:`_preset_rows`).
+GODZILLA_PRESETS = (
+    ("AD_GODZILLA_WALLOP_BALL_SAVES", {0: ("+", 1), 3: ("-", 1), 4: ("-", 2)}),
+    ("AD_RAMPAGE_NUM_STARTING_LETTERS", {0: ("+", 2), 1: ("+", 1), 3: ("-", 1), 4: ("-", 2)}),
+    ("AD_MONSTER_RAMPAGE_BALL_SAVE_DECREMENT", _UP),
+    ("AD_MONSTER_RAMPAGE_EXTRA_BALL_SHOTS", _UP),
+    ("AD_MONSTER_RAMPAGE_DJP_SHOTS", _UP),
+    ("AD_HEDORAH_SWITCH_COUNT", _UP),
+    ("AD_POP_HITS_FOR_SAUCER_ATTACK", _UP),
+    ("AD_CITY_COMBOS_EXTRA_BALL", {0: ("-", 1), 3: ("+", 1), 4: ("+", 2)}),
+)
+#: a title's own preset rows, by its title key's stem
+PRESET_ROWS = {"godzilla_": GODZILLA_PRESETS}
+
 # ---- PAD-2061: the game difficulty, one preset for every player -----------------------------------------------------
 # DoomWalrus666: "a service menu row Game Difficulty Preset ... Very Easy, Easy, Medium, Hard, Extra Hard ... the preset
 # chosen should automatically adjust the Game Settings ... ball save should also be affected. Please automatically
@@ -107,6 +126,17 @@ DIFF_LABEL = "Game difficulty"
 DIFF_HELP = "0 Very Easy, 1 Easy, 2 Medium, 3 Hard, 4 Extra Hard"
 DIFF_HOW = ("GAME DIFFICULTY in the service menu (Medium by default) makes the game easier or harder for every "
             "player, and each player's handicap goes on top of it")
+#: PAD-2061 round 2 (DoomWalrus666: "Please add settings for global difficulty presets for the other Game play settings
+#: rows in the Adjustments Service Menu. Examples: Battle vs Gigan timer, Other battle timers"): the presets also move
+#: the game's timers, time bonuses and mode ball saves, a percentage of the operator's own value (Very Easy first)
+DIFF_TIMER_PCT = (125, 110, None, 90, 75)
+#: ... and a title's rows where more is harder (shots, switch counts), the other way round
+DIFF_COUNT_PCT = (75, 90, None, 110, 125)
+#: a timer row by its name's end, and the system timers that are no part of play
+TIMER_ENDS = ("_TIMER", "_TIME", "_TIME_BONUS", "_ADD_TIME")
+NOT_PLAY = ("NET_", "TARGET_GAME", "TIMED_PLUNGER", "INACTIVE", "SOFTWARE_UPDATE", "FIXTURE", "ATTRACT", "SPEECH",
+            "CALLOUT", "MUSIC", "SOUND", "DISPLAY", "REDEMPTION", "LOGIN", "HSTD", "HIGH_SCORE", "LAMP", "LIGHT_SHOW",
+            "IDLE", "KNOCKER", "COIN", "CREDIT", "TOURNAMENT", "PLAY_AGAIN", "SHOW_", "MATCH", "VIDEO", "TILT")
 DIFF_NOTE = ("On the card: GAME DIFFICULTY in the service menu sets how hard the game is for every player. Medium by "
              "default, which is the game's own settings. A player's handicap goes on top of it.")
 
@@ -269,6 +299,8 @@ def preset_defaults(fx):
     of :func:`facts`."""
     out = {key: dict(fx["defaults"].get("%+d" % lv, {})) if lv is not None else {}
            for key, lv in zip(DIFF_KEYS, DIFF_AS_LEVEL)}
+    for key in DIFF_KEYS:                               # round 2: the timers and the title's other play rows
+        out[key].update(fx.get("presets", {}).get(key, {}))
     for cells in out.values():                          # a preset for everyone never takes the ball save away
         bs = cells.get(BALL_SAVE)
         if bs and bs[0] == "-" and int(bs[1]) > DIFF_BALL_SAVE_CUT:
@@ -325,7 +357,7 @@ def diff_grid(fx, custom=None):
             cells.append({"level": key, "value": "" if mine is None else str(mine), "custom": mine is not None,
                           "default": short_words(name, got[0], got[1]) if got else "none"})
         rows.append({"name": name, "label": "Ball Save Time" if name == BALL_SAVE else _words(name), "lo": lo,
-                     "hi": hi, "cells": cells})
+                     "hi": hi, "step": fx.get("steps", {}).get(name, 1), "cells": cells})
     return rows
 
 
@@ -360,7 +392,7 @@ def project_title(project, probe=False):
 
 
 def _ranges(game_elf):
-    """``{name: (id, lo, hi)}`` of the game's adjustments."""
+    """``{name: (id, lo, hi, step)}`` of the game's adjustments."""
     from .adjustments import AdjustmentTable
     t = AdjustmentTable(bytes(game_elf), wide_ok=True)  # PAD-1326: a Spike 3 program's 64-byte descriptors too
     out = {}
@@ -368,8 +400,8 @@ def _ranges(game_elf):
         desc = t._off(t.table_va + i * t.elem)
         if desc is None:
             continue
-        lo, hi = (struct.unpack_from("<i", t.data, desc + t.fields[f])[0] for f in ("min", "max"))
-        out[name] = (i, lo, hi)
+        lo, hi, step = (struct.unpack_from("<i", t.data, desc + t.fields[f])[0] for f in ("min", "max", "step"))
+        out[name] = (i, lo, hi, step if step > 0 else 1)
     return out
 
 
@@ -390,15 +422,38 @@ def _worked_out(ranges):
     return tuple(rows)
 
 
+def is_timer(name, lo, hi):
+    """PAD-2061 round 2: a play row of seconds (a mode's or battle's timer, a time bonus, a mode's ball save), longer
+    the easier; the ball save itself is a level's own."""
+    w = name[3:] if name.startswith("AD_") else name
+    return (name != BALL_SAVE and w.endswith(TIMER_ENDS) and hi - lo >= 2
+            and not any("_" + bad in "_" + w for bad in NOT_PLAY))    # by whole words: PLANET_X is no NET_
+
+
+def _preset_rows(ranges, title_key):
+    """``[(name, {preset index: (op, n)})]``: the game difficulty's own rows beyond the levels' - every timer
+    (:func:`is_timer`) by :data:`DIFF_TIMER_PCT`, then the title's own (:data:`PRESET_ROWS`)."""
+    rows = [(n, _DOWN) for n in sorted(ranges, key=lambda n: ranges[n][0]) if is_timer(n, *ranges[n][1:3])]
+    rows += list(next((p for stem, p in PRESET_ROWS.items() if title_key.startswith(stem)), ()))
+    out = []
+    for name, per in rows:
+        if per in (_UP, _DOWN):
+            per = {k: ("x", pct) for k, pct in enumerate(DIFF_COUNT_PCT if per == _UP else DIFF_TIMER_PCT)
+                   if pct is not None}
+        out.append((name, per))
+    return out
+
+
 def facts(game_elf, title_key=""):
     """What the levels are made of, read off the program (JSON-able, cached by the Modes tab): ``{"cands": [[name, id,
     lo, hi], ...], "defaults": {"+1": {name: [op, n]}}}``. The candidates are the settings a level may change - the
     preset's or worked-out ones, the ball save and every ``..._DIFFICULTY`` and ball save timer the game has with at
     most :data:`MAX_CHOICES` values - in the game's own order."""
-    ranges = _ranges(game_elf)
+    ranges = {n: (tuple(v) + (1,))[:4] for n, v in _ranges(game_elf).items()}    # (id, lo, hi[, step])
     rows = next((p for stem, p in PRESETS.items() if title_key.startswith(stem)), None) or _worked_out(ranges)
-    ok = {n for n, (_i, lo, hi) in ranges.items() if 0 <= lo < hi and hi - lo < MAX_CHOICES}
-    want = {name for name, _per in rows} | {
+    prows = _preset_rows(ranges, title_key)
+    ok = {n for n, (_i, lo, hi, step) in ranges.items() if 0 <= lo < hi and (hi - lo) // step < MAX_CHOICES}
+    want = {name for name, _per in rows} | {name for name, _per in prows} | {
         n for n in ok if n == BALL_SAVE or n.endswith(("_DIFFICULTY", "_BALL_SAVE_TIME", "_BALL_SAVE_TIMER"))}
     cands = [[n, ranges[n][0], ranges[n][1], ranges[n][2]] for n in sorted(want & ok, key=lambda n: ranges[n][0])]
     defaults = {k: {} for k in LEVEL_KEYS}
@@ -406,7 +461,13 @@ def facts(game_elf, title_key=""):
         if name in ok:
             for lv, (op, n) in per.items():
                 defaults["%+d" % lv][name] = [op, int(n)]
-    return {"cands": cands, "defaults": defaults}
+    presets = {k: {} for k in DIFF_KEYS}
+    for name, per in prows:
+        if name in ok:
+            for k, (op, n) in per.items():
+                presets[DIFF_KEYS[k]][name] = [op, int(n)]
+    steps = {n: ranges[n][3] for n, *_r in cands if ranges[n][3] > 1}
+    return {"cands": cands, "defaults": defaults, "presets": presets, "steps": steps}
 
 
 def levels_from(fx, custom=None):
@@ -522,6 +583,8 @@ def change_words(name, op, n):
         return "ball save %s" % ("off" if op == "-" and n >= 15 else "%s%d s" % (op, n))
     if op == "x":
         return "%s x%s" % (_words(name), ("%.2f" % (n / 100.0)).rstrip("0").rstrip("."))
+    if not name.endswith("_DIFFICULTY"):                # round 2: a count or a timer, its own number moved
+        return "%s %s%d" % (_words(name), op, n)
     return "%s %s" % (_words(name), "easier" if op == "-" else "harder") + (" by %d" % n if n > 1 else "")
 
 
@@ -533,6 +596,8 @@ def short_words(name, op, n):
         return "x%s" % ("%.2f" % (n / 100.0)).rstrip("0").rstrip(".")
     if op == "=":
         return str(n)
+    if not name.endswith("_DIFFICULTY"):
+        return "%s%d" % (op, n)
     return ("easier" if op == "-" else "harder") + (" %d" % n if n > 1 else "")
 
 
@@ -567,7 +632,7 @@ def project_facts(project):
     try:
         with open(cache, encoding="utf-8") as f:
             raw = json.load(f)
-        if raw.get("key") == key and raw.get("v") == 2:
+        if raw.get("key") == key and raw.get("v") == 3:
             return "", raw["facts"]
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -579,7 +644,7 @@ def project_facts(project):
         return "The game program could not be read from the card: %s" % e, None
     try:
         with open(cache, "w", encoding="utf-8") as f:
-            json.dump({"v": 2, "key": key, "facts": fx}, f)
+            json.dump({"v": 3, "key": key, "facts": fx}, f)
     except OSError:
         pass
     return "", fx
@@ -599,7 +664,7 @@ def grid(fx, custom=None):
             cells.append({"level": key, "value": "" if mine is None else str(mine), "custom": mine is not None,
                           "default": short_words(name, d[0], d[1]) if d else "none"})
         rows.append({"name": name, "label": "Ball Save Time" if name == BALL_SAVE else _words(name), "lo": lo,
-                     "hi": hi, "cells": cells})
+                     "hi": hi, "step": fx.get("steps", {}).get(name, 1), "cells": cells})
     return rows
 
 

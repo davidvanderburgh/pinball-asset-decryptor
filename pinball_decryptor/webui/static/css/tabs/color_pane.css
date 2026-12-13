@@ -30,8 +30,12 @@ html.bp-1180 .cpd { --cpd-w: 340px; }
 .cpd-handle:hover { filter: brightness(1.12) saturate(1.1); }
 .cpd-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cpd-handle .i { width: 18px; height: 18px; stroke-width: 2.2; }
-.cpd-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700;
-  font-size: 13.5px; letter-spacing: .06em; text-shadow: 0 0 3px rgba(255, 255, 255, .45); }
+/* Simon (2026-12-13): the same text as My machines' slide-out tabs - larger, bold, near-black, drawn sideways by the
+   browser itself rather than turned, which keeps it sharp */
+.cpd-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--sans); font-weight: 700;
+  font-size: 14.5px; letter-spacing: .03em; line-height: 1; color: #0a0c0f; text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased; text-shadow: 0 0 3px rgba(255, 255, 255, .45); }
+@supports (writing-mode: sideways-lr) { .cpd-handle-txt { writing-mode: sideways-lr; transform: none; } }
 
 /* the bar: anchored to the edge it hangs from, so it slides out with it */
 .cpd-clip { position: absolute; inset: 0; overflow: hidden; }

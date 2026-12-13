@@ -16478,6 +16478,7 @@ static void chg_names_join(char *out, const char *const *names, unsigned n)
 
 static unsigned coop_hs_names(void);                             /* PAD-1441, below */
 static void coop_hs_back(void);
+static void coop_scores_end(void);                               /* PAD-2092, below */
 
 /* the end-of-game high scores, wrapped: in a mode's challenge game its challenge's entry is the mode's for the call */
 static unsigned chg_scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
@@ -16489,8 +16490,12 @@ static unsigned chg_scores_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
     unsigned short award = 0, mawards[4];
     unsigned char before[CHG_REC_SIZE];
     long n, cat = 0;
-    int on = chg_hs.on, changed = 0, team = chg_hs.team;
-    unsigned slot = chg_hs.slot;
+    int on, changed = 0, team;
+    unsigned slot;
+    coop_scores_end();                                           /* PAD-2092: an Enhanced Standard game's own board */
+    on = chg_hs.on;
+    team = chg_hs.team;
+    slot = chg_hs.slot;
     chg_hs.on = 0;                                               /* one game's, once */
     chg_scores_running = 1;
     chg_page_back();                                             /* PAD-660: never an attract page's record here */
@@ -23229,12 +23234,18 @@ static int switch_held(unsigned id)
  * the way a mode's challenge game keeps its own (PAD-640/663, chg_scores_wrap: the record in CHG_SCORES under the
  * board's name, HIGHEST SCORES' first entry pointed at it for the game's end, the game's own records shut for that
  * game), so a co-op game never goes on the game's own boards and a 2-player team never goes on a 4-player one's. The
- * attract mode shows each board that has a champion after the game's own (chg_page_names). */
+ * attract mode shows each board that has a champion after the game's own (chg_page_names).
+ * PAD-2092 (DoomWalrus666: "record high scores for co-op, teams, and other alternative modes"): a one-player game
+ * whose characters' abilities hold - ENHANCED STANDARD, STANDARD taken ENHANCED on the chooser, a team of one (the right
+ * flipper held at Start) - goes on an ENHANCED STANDARD board of its own too: an ability is an edge the game's own
+ * boards never had. Its players compete, so only the best is asked for initials, as on a challenge's board. */
+#define COOP_BOARD_ENHANCED 7u
 static void coop_board_name(char *out, unsigned n)
 {
     if (!n) pm_snprintf(out, 40, "TEAM PLAY");                /* PAD-1042: a team 2v2 game's board (n 0) */
     else if (n == 1) pm_snprintf(out, 40, "TEAM 2V1");        /* ... a team 2v1 game's (n 1: no co-op team is 1) */
     else if (n == 5) pm_snprintf(out, 40, "TEAM 3V1");        /* PAD-1224: a team 3v1 game's (no co-op team is 5) */
+    else if (n == 7u) pm_snprintf(out, 40, "ENHANCED STANDARD");   /* PAD-2092: COOP_BOARD_ENHANCED (no team is 7) */
     else pm_snprintf(out, 40, "%u-PLAYER CO-OP", n);
 }
 
@@ -23248,7 +23259,8 @@ static void coop_scores_mark(unsigned n)
     challenge_words(chg_hs.name, words);
     chg_hs.slot = ~0u;                                        /* no challenge of the game's behind it */
     chg_hs.on = 1;
-    chg_hs.team = 1;                                          /* PAD-1441: every top scorer's initials */
+    chg_hs.team = n != COOP_BOARD_ENHANCED;                   /* PAD-1441: every top scorer's initials (PAD-2092: an
+                                                               * Enhanced Standard game's players compete: the best) */
     chg_hs.game = chg_game_now();
     say("co-op: this game's score goes on the %s board, not on the game's own", chg_hs.name);
 }
@@ -23259,8 +23271,9 @@ static int coop_page_names(char names[][40], int n, int cap)
     int i, k;
     char w[40], words[40];
     if (!coop.on || !coop_scores) return n;
-    for (t = 1; t <= 6 && n < cap; t++) {                     /* 1: PAD-1042's TEAM 2V1, 5: TEAM 3V1, 6: TEAM PLAY */
-        coop_board_name(words, t % 6);
+    for (t = 1; t <= 7 && n < cap; t++) {                     /* 1: PAD-1042's TEAM 2V1, 5: TEAM 3V1, 6: TEAM PLAY,
+                                                               * 7: PAD-2092's ENHANCED STANDARD */
+        coop_board_name(words, t == 7u ? COOP_BOARD_ENHANCED : t % 6);
         challenge_words(w, words);
         for (i = 0; i < n && !str_eq(names[i], w); i++) ;
         if (i < n) continue;
@@ -23937,6 +23950,36 @@ static const struct coop_char *coop_char_up(void)
     if (!coop_teammates() || coop.turn < 1 || coop.turn > 4 || coop_classic()) return 0;
     c = coop_pick_of[coop.turn];
     return c >= 0 && c < coop_ch_n ? &coop_ch[c] : 0;
+}
+
+/* PAD-2092: 1 when the game ending goes on the ENHANCED STANDARD board: a game of ours (ours: its teammates count) that
+ * is no co-op or team game - ENHANCED STANDARD (standard) or a team of one (n 1) - where a character was picked and its
+ * ability held (not NORMAL, not CHARACTERS, not a chooser left open: those stay the game's own, as on Insider Connected),
+ * not a challenge (a challenge of ours keeps its own board, a stock one the game's) and no board marked for it already
+ * (marked: a co-op team's, joined after a team of one began) (tests lift it verbatim) */
+static int coop_enh_board_in(int ours, int teams, int standard, unsigned n, int plain, int classic, int insider_free,
+                             int challenge, int picked, int marked)
+{
+    if (!ours || teams || plain || classic || insider_free || challenge || !picked || marked) return 0;
+    return standard || n == 1u;
+}
+
+static int coop_insider_free(void);
+static unsigned coop_chal_game;          /* PAD-2092: coop.game of a game begun as one of the game's challenges */
+
+/* PAD-2092: at the game's end, before its high scores (chg_scores_wrap): an Enhanced Standard game's board */
+static void coop_scores_end(void)
+{
+    unsigned t;
+    int picked = 0;
+    if (!coop.on || !coop_scores) return;
+    for (t = 1; t <= 4; t++)
+        if (coop_pick_of[t] >= 0) picked = 1;
+    if (!coop_enh_board_in(coop_teammates() != 0u, coop.teams, coop.standard, coop.n, coop.plain, coop_classic(),
+                           coop_insider_free(), coop.game && coop_chal_game == coop.game, picked,
+                           chg_hs.on && chg_hs.game == chg_game_now()))
+        return;
+    coop_scores_mark(COOP_BOARD_ENHANCED);
 }
 
 /* the game's adjustment getter (wrapped when a character has an adj ability) */
@@ -28609,6 +28652,7 @@ static void on_team_dispatch(pm_reg *r)
         coop.turn = 1;
         coop.round = 1;
         coop_chars_begin();
+        coop_chal_game = own == STY_CHALLENGE ? coop.game : 0u;   /* PAD-2092: a challenge keeps the boards it had */
         say("styles: the game began as the start menu's %s", own == STY_STANDARD ? "STANDARD" : "challenge");
         sty_begin(own);                                      /* round 2: as the menu took it */
         return;

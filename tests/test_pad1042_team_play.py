@@ -163,7 +163,7 @@ def test_the_top_line_board_and_gate_know_team_play():
     assert '"TEAM %u P%u  BALL %%d", coop_team_of_in(coop.team_kind, coop.turn), coop.turn' in show
     board = R._lift(src, "static void coop_board_name(char *out, unsigned n)")
     assert 'pm_snprintf(out, 40, "TEAM PLAY")' in board and 'pm_snprintf(out, 40, "TEAM 2V1")' in board
-    assert "for (t = 1; t <= 6 && n < cap; t++)" in R._lift(
+    assert "for (t = 1; t <= 7 && n < cap; t++)" in R._lift(   # PAD-2092: 7 ENHANCED STANDARD
         src, "static int coop_page_names(char names[][40], int n, int cap)\n{")
     tick = R._lift(src, "static void coop_tick(void)\n{")
     assert "if (n && !coop.teams && !coop.standard && pm_in_game()) coop_scores_same(n);" in tick   # a team's score is the game's own

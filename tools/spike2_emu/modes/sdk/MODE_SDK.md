@@ -6749,6 +6749,11 @@ or the game's end). So the game ends after the last teammate's last ball.
   challenge game keeps its own (PAD-640/663: the record in `/dump/pad_challenge_scores`, HIGHEST SCORES' first entry
   pointed at it for the game's end, the game's own records shut for that game). The attract champion pages show
   each board that has a champion.
+- **ENHANCED STANDARD's board (PAD-2092, DoomWalrus666: "high scores for co-op, teams, and other alternative
+  modes"):** a one-player game whose characters' abilities hold (ENHANCED STANDARD, STANDARD taken ENHANCED on the
+  chooser, a team of one) goes on an `ENHANCED STANDARD` board the same way, at the game's end (`coop_scores_end`,
+  first in `chg_scores_wrap`). NORMAL and CHARACTERS (no ability) stay on the game's own boards, as they stay on
+  Insider Connected; a challenge keeps the boards it had. Its players compete, so only the best is asked for initials.
 - **Every teammate's initials (PAD-1441, DoomWalrus666: "the high score is attributed only to player 1"):** the
   end-of-game function walks a category's entry list and, for each entry, files the best player not filed in it yet
   who beats it, asking that player for initials first (its own screen, `PLAYER n - ENTER INITIALS`, once a game;

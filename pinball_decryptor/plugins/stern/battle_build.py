@@ -155,11 +155,21 @@ def placeholder(fighter, face):
         f = face_at(px)
     d.text((w / 2, h * 0.42), name, font=f, fill=(255, 255, 255, 255), anchor="mm")
     sub = str(fighter.get("sub") or "")
-    if sub:
-        fs = face_at(22)
-        while len(sub) > 4 and d.textlength(sub, font=fs) > w - 24:
-            sub = sub[:-1]
-        d.text((w / 2, h * 0.42 + 40), sub, font=fs, fill=(235, 235, 235, 255), anchor="mm")
+    if sub:                                                 # on one line, or two at the spaces, never cut
+        for px in (22, 20, 18, 16):
+            fs = face_at(px)
+            lines, cur = [], ""
+            for word in sub.split():
+                if cur and d.textlength(cur + " " + word, font=fs) > w - 24:
+                    lines.append(cur)
+                    cur = word
+                else:
+                    cur = (cur + " " + word).strip()
+            lines.append(cur)
+            if len(lines) <= 2 and all(d.textlength(x, font=fs) <= w - 24 for x in lines):
+                break
+        for k, line in enumerate(lines[:2]):
+            d.text((w / 2, h * 0.42 + 36 + k * (px + 4)), line, font=fs, fill=(235, 235, 235, 255), anchor="mm")
     ab = str((fighter.get("ability") or {}).get("name") or "")
     if ab:
         fa = face_at(24)
@@ -226,7 +236,7 @@ def refresh(project, log=None):
                              "Rename that mode to put the battle on the card." % SLUG)
     plan = music_plan(project, cfg)
     text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
-                       gfx=SLUG + ".padgfx")
+                       gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"))
     pics_src = [SB.asset_path(project, f.get("picture", "")) for side in cfg["fighters"] for f in side]
     pics_src += [SB.asset_path(project, p.get("picture", "")) for p in cfg["locations"]]
     with open(source_file(), "rb") as f:

@@ -202,6 +202,7 @@ def test_refresh_builds_the_code_mode_and_takes_it_away(gz_project, tmp_path):
     src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
     assert '#define BATTLE_SLUG "kaiju_battle"' in src and '"music intro music\\n"' in src
     assert '"music ending ending\\n"' in src and "PM_REGISTER" in src
+    assert '"flippers 5 2\\n"' in src                    # the preset's: both left flippers, the right one
     assert bb.refresh(proj) is False                        # nothing changed: nothing written
     d["rounds"][0]["seconds"] = 90
     sb.save(proj, d)

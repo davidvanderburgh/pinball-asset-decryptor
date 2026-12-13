@@ -334,17 +334,21 @@ def place_picture_name(index):
     return "place_%d" % (index + 1)
 
 
-def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx"):
+def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
-    code mode's ``assets.json``, :mod:`.battle_build`) for the slots that have one."""
+    code mode's ``assets.json``, :mod:`.battle_build`) for the slots that have one. *flippers* is each player's
+    flipper mask (the game's flipper list: bit 0 its first flipper), the ones a freeze stops (the preset's
+    ``flippers``)."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
         raise BattleError(bad[0])
     L = ["# PAD-2078: the split flipper battle (pinball_decryptor/plugins/stern/split_battle.py)",
          "battle on", "title %s" % _words(cfg["title"]), "gfx %s" % gfx]
+    if flippers:
+        L.append("flippers %d %d" % (int(flippers[0]) & 0xff, int(flippers[1]) & 0xff))
     for k, v in (buttons or {}).items():
         if v:
             L.append("button %s %d" % (k, int(v)))

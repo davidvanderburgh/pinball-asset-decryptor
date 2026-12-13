@@ -446,6 +446,7 @@ static void combo_turn(int who)
     b.combo_result = 0;
     b.combo_t0 = now_ms();
     pm_input_reset();
+    pm_log("battle: player %d's turn at combo %d: %s", who + 1, b.combo_k + 1, b.combo_seq);
 }
 
 static void ending(const char *why)
@@ -477,6 +478,7 @@ static void finish(const char *why)
 }
 
 /* ---- drawing ----------------------------------------------------------------------------------------------- */
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void box(float x, float y, float w, float h, unsigned rgb, float a, float d) { pm_gfx_box(x, y, w, h, rgb, a, d); }
 static void frame(float x, float y, float w, float h, float t, unsigned rgb, float a, float d)
 {
@@ -693,15 +695,17 @@ static void draw_ending(void)
     for (i = 0; i < 9; i++)                        /* the building: floors of windows, falling apart once hit */
         for (j = 0; j < 4; j++) {
             float fall = t > 2.2f ? (t - 2.2f) * (t - 2.2f) * (float)(60 + 25 * ((i * 7 + j * 3) % 5)) : 0;
-            float drift = t > 2.2f ? (t - 2.2f) * (float)(((i + j) % 3) - 1) * 70 : 0;
-            box(bx + (float)j * 55 + drift, 200 + (float)i * 60 + fall, 50, 54, PM_RGB(70, 70, 90), 1, 1);
-            box(bx + (float)j * 55 + 14 + drift, 214 + (float)i * 60 + fall, 22, 24,
+            float drift = t > 2.2f ? clampf((t - 2.2f) * (float)(((i + j) % 3) - 1) * 70, -140, 140) : 0;
+            float y = 200 + (float)i * 60 + fall, rest = 660 - (float)(8 - i) * 14 - (float)((i * 5 + j) % 3) * 8;
+            if (y > rest) y = rest;                /* the floors come to rest in a heap of rubble */
+            box(bx + (float)j * 55 + drift, y, 50, 54, PM_RGB(70, 70, 90), 1, 1);
+            box(bx + (float)j * 55 + 14 + drift, y + 14, 22, 24,
                 (i + j) % 3 ? PM_RGB(255, 220, 120) : PM_RGB(40, 40, 50), 1, 1.1f);
         }
     if (b.winner >= 0) {
         float lx = (w ? SW - 340 : 340) + (bx + 110 - (w ? SW - 340 : 340)) * k * 1.3f;
-        portrait(l, b.pick[l], lx, 420 + k * k * 120, 240, 290, 1.0f - clamp01((t - 2.6f) / 1.0f),
-                 k * (w ? -200.0f : 200.0f), 2);
+        portrait(l, b.pick[l], lx, 420 + k * k * 120, 240, 290, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
+                 k * (w ? -90.0f : 90.0f), t > 2.4f ? 1.2f : 2);   /* through the building, left lying in it */
         portrait(w, b.pick[w], w ? SW - 340 : 340, 400 - 30 * (float)(blink(220) && t > 2.0f), 320, 390, 1, 0, 2);
         pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);
         text(line, 680, 40, 72, PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 2.0f), 3);

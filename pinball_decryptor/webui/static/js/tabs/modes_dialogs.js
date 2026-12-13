@@ -224,7 +224,8 @@ export function HandicapLevelsDialog({ s, onClose, kind = "levels" }) {
   useEffect(() => { call(rpc.refresh); }, [kind]);
   // a cell: the app's default (its words), the game's own value, or any value the game's own setting offers
   const opts = (r, c) => [{ value: "", label: `app: ${c.default}` }, { value: "own", label: "game's own" },
-    ...Array.from({ length: r.hi - r.lo + 1 }, (_, k) => ({ value: String(r.lo + k), label: String(r.lo + k) }))];
+    ...Array.from({ length: Math.floor((r.hi - r.lo) / (r.step || 1)) + 1 },
+      (_, k) => ({ value: String(r.lo + k * (r.step || 1)), label: String(r.lo + k * (r.step || 1)) }))];
   const ink = pre ? (l) => (/hard/i.test(l) ? "warn-ink" : l === "medium" || l === "Medium" ? "" : "ok-ink")
     : (l) => (l.startsWith("-") ? "warn-ink" : "ok-ink");
   const what = pre ? "preset" : "level";
@@ -235,8 +236,8 @@ export function HandicapLevelsDialog({ s, onClose, kind = "levels" }) {
         title=${`Every ${what} as the app worked it out for this game again.`}>Defaults<//>
       <${Button} onClick=${onClose}>Close<//>`}>
     <div class="small dim wrap">${pre
-      ? `Each column is a preset and each row one of the game's difficulty settings. "app:" marks the app's choice. Pick another value to set your own. Medium is the game's own settings unless you change it. A player's handicap goes on top of the preset.`
-      : `Each column is a level, each row one of the game's own difficulty settings. "app:" is the app's choice; pick the game's own value or any value the setting offers in the service menu instead. Level 0 is always the game's own settings.`}</div>
+      ? `Each column is a preset and each row one of the game's settings, timers included. "app:" marks the app's choice. Pick another value to set your own. Medium is the game's own settings unless you change it. A player's handicap goes on top of the preset.`
+      : `Each column is a level, each row one of the game's own settings. "app:" is the app's choice; pick the game's own value or any value the setting offers in the service menu instead. Level 0 is always the game's own settings.`}</div>
     ${lv.why ? html`<${Note} kind="info">${lv.why}<//>` : null}
     ${grid.length ? html`<div class="modes-hand-grid" style=${`grid-template-columns: minmax(170px, 1fr) repeat(${levels.length}, 136px)`}>
       <span></span>${levels.map((l) => html`<b key=${l} class=${cx("modes-hand-lv", ink(l))}>${label(l)}</b>`)}

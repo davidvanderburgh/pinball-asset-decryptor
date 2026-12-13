@@ -1196,7 +1196,9 @@ function RemoteButton({ address, name, on, open, view, stern }) {
       title=${VIEWS.boot.title}
       onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>${VIEWS.boot.label}<//>` : null}
     <${Button} size="sm" kind=${stern ? "" : lead} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
-    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>${VIEWS.details.label}<//>`;
+    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>${VIEWS.details.label}<//>
+    ${stern ? html`<${Button} size="sm" icon="wave" cls=${cx("mach-health-btn", shown("health") && "on")} title=${VIEWS.health.title}
+      onClick=${() => call("shellx.machines_remote", address, !shown("health"), "health")}>${VIEWS.health.label}<//>` : null}`;
 }
 
 function MachineRow({ r, on, remote, view, card }) {

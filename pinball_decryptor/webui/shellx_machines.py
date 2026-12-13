@@ -432,7 +432,7 @@ class MachinesMixin:
             self._mach_remote = ""
             self._machines_set()
             return True
-        if view in ("details", "boot"):
+        if view in ("details", "boot", "health"):     # Simon (2026-12-13): + Machine health
             self._mach_remote_view = view
         if address not in self._mach_addresses() or not self._remote_open(address):
             return False

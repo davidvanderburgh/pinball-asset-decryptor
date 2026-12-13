@@ -1122,14 +1122,15 @@ class NetworkTab(TabService):
         return out, runs
 
     @rpc
-    def open_health(self, target=None):
+    def open_health(self, target=None, inline=False):
         """Open the Machine health page, following *target*: ``'machine'`` (the picked machine) or ``'rig:N'``
-        (the emulator's game on rig N); none given, the first there is."""
+        (the emulator's game on rig N); none given, the first there is.  *inline*: shown in My machines'
+        slide-out (Simon, 2026-12-13), so this tab does not draw its own page over it."""
         choices, runs = self._health_choices()
         ids = [c['id'] for c in choices]
         if target not in ids:
             target = ids[0] if ids else ''
-        self.set(health_open=True, health_choices=choices, health_target=target, health_pf=None,
+        self.set(health_open=True, health_inline=bool(inline), health_choices=choices, health_target=target, health_pf=None,
                  health=None, health_note='' if target else
                  'There is nothing to follow yet. Pick a machine on this tab, or start a game on the emulator.')
         self._health_start(target, runs)
@@ -1156,7 +1157,12 @@ class NetworkTab(TabService):
             run['stop'] = True
             src = run.get('src')
             if src is not None:
-                threading.Thread(target=src.stop, daemon=True, name='pad-health-stop').start()
+                th = threading.Thread(target=src.stop, daemon=True, name='pad-health-stop')
+                th.start()
+                # 2026-12-13 (My machines' Machine health tab): the old view's stop kills whatever the machine's pid
+                # file names - a new view started before it ran was killed with it ("The stream ended"). The next
+                # start waits for it (_health_start).
+                self._health_stopping = th
 
     def _health_start(self, target, runs):
         from ...core import machine_health
@@ -1176,7 +1182,11 @@ class NetworkTab(TabService):
                 except Exception:                       # noqa: BLE001 - a log line is never worth a crash
                     pass
 
+        stopping = getattr(self, '_health_stopping', None)
+
         def work():
+            if stopping is not None:
+                stopping.join(25)       # the old view's stop first: it kills what the pid file names
             try:
                 if target.startswith('rig:'):
                     slot = int(target[4:])

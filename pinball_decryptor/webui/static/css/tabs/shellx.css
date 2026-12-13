@@ -466,12 +466,26 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); }
 .md-handle:hover { filter: brightness(1.1); }
 /* Simon (2026-12-13): the two tabs coloured apart; the shown one stands out, the panel's edge takes its colour */
-.md-handle.h-details { background: linear-gradient(to bottom, var(--info), color-mix(in srgb, var(--info) 65%, #23407a)); }
-.md-slide.open .md-handle:not(.on) { filter: saturate(.55) brightness(.8); }
+/* the same colours in either theme, dark text on them; Simon (2026-12-13): the vertical text easier to read */
+.md-tabs { width: 32px; left: -32px; }
+.md-handle { width: 32px; color: #101317; }
+.md-handle.h-boot { background: #e8a33d; }
+.md-handle.h-details { background: #7fb0e6; }
+.md-handle.h-health { background: #6fc07a; }
+.md-handle-txt { font-family: var(--sans); font-size: 13.5px; font-weight: 650; letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+.md-slide.v-health .md-panel::before { background: #6fc07a; }
+.mach-health-btn.on { border-color: #6fc07a !important; color: #6fc07a !important; }
+/* the Machine health page inside the slide-out */
+.mh-wrap.mh-inline { position: static; inset: auto; z-index: auto; overflow: visible; padding: 0; background: none; }
+.mh-inline .mh-sheet { border: 0; padding: 0; background: none; box-shadow: none; }
+.mh-inline .mh-grid { grid-template-columns: minmax(0, 1fr); }
+/* Simon (2026-12-13): a machine's buttons sit higher, with some room under them */
+.sx-mach-page .mach-row > .btn, .sx-mach-page .mach-row > .mach-acts { align-self: flex-start; margin-top: 4px; }
+.md-slide.open .md-handle:not(.on) { filter: saturate(.75) brightness(.9); }
 .md-slide.open .md-handle:not(.on):hover { filter: none; }
 .md-handle.on { box-shadow: -3px 2px 10px rgba(0, 0, 0, .45), inset 3px 0 0 rgba(255, 255, 255, .35); }
-.md-slide.v-details .md-panel::before { background: var(--info); }
-.mach-remote-btn.on { border-color: var(--info) !important; color: var(--info) !important; }
+.md-slide.v-details .md-panel::before { background: #7fb0e6; }
+.mach-remote-btn.on { border-color: #7fb0e6 !important; color: #7fb0e6 !important; }
 .md-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700; font-size: 13px;
   letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 196px; }
 .md-clip { position: absolute; inset: 0; overflow: hidden; }

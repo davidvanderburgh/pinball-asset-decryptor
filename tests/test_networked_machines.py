@@ -329,3 +329,17 @@ def test_not_a_machine_keeps_it_off_the_list():
     assert FALLOUT not in {r["mac"] for r in rows}
     assert "192.168.1.165" in {o["address"] for o in others}
     assert FALLOUT not in seen
+
+
+def test_machine_health_in_the_slide_out_and_a_new_view_waits_for_the_old_ones_stop():
+    """Simon (2026-12-13): a Machine Health tab on the slide-out. Its view must not be killed by the stop of the one
+    before it (the stop kills whatever the machine's pid file names)."""
+    import pathlib
+    web = pathlib.Path(ROOT) / "pinball_decryptor" / "webui"
+    js = (web / "static" / "js" / "machines_extra.js").read_text(encoding="utf-8")
+    assert 'call("network.open_health", "machine", true)' in js and 'call("network.close_health")' in js
+    assert '["boot", "details", "health"]' in js
+    net = (web / "tabs" / "network.py").read_text(encoding="utf-8")
+    assert "self._health_stopping = th" in net and "stopping.join(25)" in net
+    assert "health_inline=bool(inline)" in net
+    assert "n.health_open && !n.health_inline" in (web / "static" / "js" / "tabs" / "network.js").read_text(encoding="utf-8")

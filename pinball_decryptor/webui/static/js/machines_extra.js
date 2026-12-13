@@ -8,6 +8,8 @@
 //   CardLine    - the line under a machine's name once its card has been read
 import { html, useEffect, useRef, useState, Icon, Button, Chip, Spinner, Seg, tip, cx, mediaUrl } from "./core/ui.js";
 import { call } from "./core/rpc.js";
+import { useNs } from "./core/store.js";
+import { MachineHealth } from "./tabs/machine_health.js";
 
 const hex = (colors, k, dflt) => "#" + String((colors || {})[k] || dflt || "000000").replace(/^#/, "");
 const PART_COLOURS = { 1: "#8a6fd1", 2: "#4f8fd6", 3: "#e8a33d", 5: "#5fb37a", 6: "#9a9fa6", 7: "#d4677f" };
@@ -156,7 +158,20 @@ function BootView({ address, sv, on }) {
 export const VIEWS = {
   boot: { label: "Onboard Image Information", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions. Nothing on the machine changes." },
   details: { label: "Machine Details", title: "The machine's screen, status, logs, backups, health and restart." },
+  health: { label: "Machine Health", title: "Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine changes, and it sends only while this is open." },
 };
+
+// Simon (2026-12-13): "another callout tab with machine health on it" - the Network tab's Machine health page,
+// following the slide-out's machine while it is shown; the machine stops sending when it is not
+function HealthView({ address }) {
+  const n = useNs("network");
+  useEffect(() => {
+    call("network.open_health", "machine", true);
+    return () => call("network.close_health");
+  }, [address]);
+  return n.health_open ? html`<${MachineHealth} n=${n} inline=${true} />`
+    : html`<div class="muted small"><${Spinner} /> Starting…</div>`;
+}
 const WIDTH_KEY = "pad.mach.slide.w";
 export function slideWidth() {
   const w = Number(localStorage.getItem(WIDTH_KEY));
@@ -198,7 +213,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
     if (t) return call("shellx.machines_remote", t.address, true, want);
     setBare(true);
   };
-  const tabs = (stern ? ["boot", "details"] : ["details"]).map((k) => html`<button type="button" key=${k}
+  const tabs = (stern ? ["boot", "details", "health"] : ["details"]).map((k) => html`<button type="button" key=${k}
       class=${cx("md-handle", "h-" + k, open && !swapping && v === k && "on")} onClick=${() => pick(k)}
       ...${tip(open && view === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
     <span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
@@ -217,9 +232,9 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
           <span class="grow"></span>
           <${Button} kind="ghost" icon="x" title="Slide it away (the machine stays on the list)" onClick=${close} />
         </div>
-        ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${["boot", "details"].map((k) => ({ value: k, ...VIEWS[k] }))}
+        ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${["boot", "details", "health"].map((k) => ({ value: k, ...VIEWS[k] }))}
           onChange=${(k) => call("shellx.machines_remote", t.address, true, k)} /></div>` : null}
-        <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>`
+        <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : v === "health" ? html`<${HealthView} address=${t.address} />` : details}</div>`
       : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>
         <div class="md-body muted small">No machine to show yet. Search your network or add a machine from a file, then its details and its SD card show here.</div>`}
     </div></div>

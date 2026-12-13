@@ -481,8 +481,6 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .mh-inline .mh-grid { grid-template-columns: minmax(0, 1fr); }
 /* Simon (2026-12-13): a machine's buttons sit higher, with some room under them */
 .sx-mach-page .mach-row > .btn, .sx-mach-page .mach-row > .mach-acts { align-self: flex-start; margin-top: 4px; }
-.md-slide.open .md-handle:not(.on) { filter: saturate(.75) brightness(.9); }
-.md-slide.open .md-handle:not(.on):hover { filter: none; }
 .md-handle.on { box-shadow: -3px 2px 10px rgba(0, 0, 0, .45), inset 3px 0 0 rgba(255, 255, 255, .35); }
 .md-slide.v-details .md-panel::before { background: #7fb0e6; }
 .mach-remote-btn.on { border-color: #7fb0e6 !important; color: #7fb0e6 !important; }
@@ -582,7 +580,8 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); }
 .mach-scroll { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 20px 52px 28px 26px; display: flex; flex-direction: column; gap: 18px; }
 .mach-scroll > * { max-width: 1180px; width: 100%; margin: 0 auto; }
-.mach-sec-hd { display: flex; gap: 14px; align-items: center; }
+.mach-sec-hd { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.mach-sec-hd > .grow { flex: 1 1 260px; min-width: 0; }
 .mach-sec-hd .mach-ic { width: 40px; height: 40px; flex: none; color: var(--accent); }
 .mach-netsec { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mach-netsec .mach-row, .mach-netsec .md-stock, .mach-netsec .md-box { background: var(--panel-2); }
@@ -598,3 +597,19 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 @keyframes mdDrop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 @keyframes mdFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mach-drop, .mach-drop-scrim { animation: none; } }
+/* Simon (2026-12-13, third look): "still hard to see". Each tab has an icon, bold text in its own bright colour on
+   a dark tab with a coloured edge; the tab being shown is filled with its colour and stands out further. With the
+   panel shut every tab is filled. */
+.md-tabs { width: 38px; left: -38px; gap: 10px; }
+.md-tabs .md-handle { --c: #f0a840; width: 38px; min-height: 150px; max-height: 250px; padding: 10px 0 12px; flex-direction: column;
+  gap: 8px; justify-content: flex-start; border-radius: 10px 0 0 10px; color: var(--c); background: #1c2027;
+  border: 2px solid var(--c); border-right: 0; box-shadow: -3px 3px 10px rgba(0, 0, 0, .5); filter: none;
+  transition: transform .15s ease, background .15s ease, color .15s ease; }
+.md-tabs .md-handle.h-details { --c: #8cbcf2; }
+.md-tabs .md-handle.h-health { --c: #7fd68a; }
+.md-tabs .md-handle .i { width: 17px; height: 17px; flex: none; transform: none; }
+.md-tabs .md-handle .md-handle-txt { font-family: var(--sans); font-size: 14px; font-weight: 700; letter-spacing: .02em; max-height: 210px; }
+.md-slide:not(.open) .md-tabs .md-handle, .md-tabs .md-handle.on { background: var(--c); color: #0d0f12; }
+.md-tabs .md-handle.on { transform: translateX(-6px); box-shadow: -5px 4px 14px rgba(0, 0, 0, .6); }
+.md-tabs .md-handle:hover { transform: translateX(-4px); filter: brightness(1.08); }
+.md-slide.open .md-tabs .md-handle:not(.on):hover { background: #262b33; }

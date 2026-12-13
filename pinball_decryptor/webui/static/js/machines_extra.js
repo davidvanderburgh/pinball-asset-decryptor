@@ -156,9 +156,9 @@ function BootView({ address, sv, on }) {
 // ------------------------------------------------------------------ the slide-out
 // Simon (2026-12-13): "call them Onboard Image Information and Machine Details"
 export const VIEWS = {
-  boot: { label: "Onboard Image Information", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions. Nothing on the machine changes." },
-  details: { label: "Machine Details", title: "The machine's screen, status, logs, backups, health and restart." },
-  health: { label: "Machine Health", title: "Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine changes, and it sends only while this is open." },
+  boot: { icon: "sd", label: "Onboard Image Information", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions. Nothing on the machine changes." },
+  details: { icon: "eye", label: "Machine Details", title: "The machine's screen, status, logs, backups, health and restart." },
+  health: { icon: "wave", label: "Machine Health", title: "Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine changes, and it sends only while this is open." },
 };
 
 // Simon (2026-12-13): "another callout tab with machine health on it" - the Network tab's Machine health page,
@@ -216,7 +216,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
   const tabs = (stern ? ["boot", "details", "health"] : ["details"]).map((k) => html`<button type="button" key=${k}
       class=${cx("md-handle", "h-" + k, open && !swapping && v === k && "on")} onClick=${() => pick(k)}
       ...${tip(open && view === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
-    <span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
+    <${Icon} name=${VIEWS[k].icon} /><span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
   return html`<aside class=${cx("md-slide", open && !swapping && "open", "v-" + v)} style=${`--md-w:${width}px`} aria-hidden=${!open}>
     <div class="md-tabs">${tabs}</div>
     <div class="md-clip"><div class="md-panel">

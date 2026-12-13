@@ -44,3 +44,13 @@ The runtime disk held 18 GB, pad-data 18 GB. Most of the library and the trees w
 
 See the ticket's report: the real store fitted to its cap, a card off the store booted from D: and then from the
 store, and the three vhdx sizes before and after.
+
+## Measured on David's PC (2026-12-13)
+
+- Before: pad-cards.vhdx 256.4 GB, pad-data.vhdx 18.1 GB, runtime ext4.vhdx 26.5 GB (about 301 GB).
+- `cardmount.sh --cache-fit`: 87 items evicted, store 259 GB -> 39 GB used.
+- Compacted with the app's own give-back (card store only, unattached virtdisk compact, no admin, no
+  `wsl --shutdown`): pad-cards.vhdx 256.4 GB -> 38.8 GB. The three files now total about 83 GB.
+- Deadpool Pro 1.16.0, evicted by the fit: first boot 55 s (copy from D: then boot, the copy lands in
+  `cardcache/`), second boot 23 s from the store. `bootcheck.sh` turns the cache off by default, so a
+  proof of this path needs `PAD_CARD_CACHE=1`.

@@ -4183,7 +4183,7 @@ class App:
             log("  kept, changed after the cut: %s" % rel)
         changed = ""
         if res.changed:
-            changed = (" %d file(s) you changed after cutting them (a caption, a colour grade, "
+            changed = (" %d file(s) you changed after cutting them (a caption, a color grade, "
                        "a new speed) stay in the pack as you made them." % len(res.changed))
         if not res.left_out:
             if res.changed:

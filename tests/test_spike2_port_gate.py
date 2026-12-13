@@ -278,6 +278,8 @@ static void challenge_ball_start(void) {}
 static volatile int chg_end_owed;                    /* PAD-663's, not under test here */
 static volatile long chg_game_tid;
 static void chg_end_ball_now(const char *from) {}
+static volatile int toy_owed_n;                      /* PAD-2074's toy moves owed to the game's bus call, none here */
+static void toy_owed_run(int from_bus) {}
 @SWITCHES@
 @DISPATCH@
 static void coop_bonus_end(void) {}                  /* PAD-1028's, not under test here */

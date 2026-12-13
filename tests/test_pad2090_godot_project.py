@@ -10,6 +10,7 @@ import io
 import json
 import os
 import struct
+import sys
 
 import pytest
 
@@ -297,7 +298,7 @@ class _FakeGdre:
 
 
 def test_extract_makes_a_project_the_editor_opens(tmp_path, monkeypatch):
-    monkeypatch.setattr(GP, "gdre_missing", lambda ex: None)
+    monkeypatch.setattr(GP, "gdre_missing", lambda ex, log=None: None)
     data = _pack([("project.binary", b"cfg"), ("x.gdc", b"GDSC")])
     ex = _FakeGdre()
     logs = []
@@ -323,7 +324,7 @@ def test_extract_makes_a_project_the_editor_opens(tmp_path, monkeypatch):
 
 
 def test_extract_says_why_without_gdre(tmp_path, monkeypatch):
-    monkeypatch.setattr(GP, "gdre_missing", lambda ex: "no GDRE here")
+    monkeypatch.setattr(GP, "gdre_missing", lambda ex, log=None: "no GDRE here")
     logs = []
     assert GP.extract_projects([("/a/main.pck", _reader(b""))], str(tmp_path),
                                log=lambda m, lvl="info": logs.append((lvl, m)),
@@ -398,7 +399,7 @@ def _project(tmp_path):
 
 def _fake_gdre(monkeypatch, calls):
     monkeypatch.setattr(GP, "_executor", lambda: object())
-    monkeypatch.setattr(GP, "gdre_missing", lambda ex: None)
+    monkeypatch.setattr(GP, "gdre_missing", lambda ex, log=None: None)
     monkeypatch.setattr(GP, "check_scripts",
                         lambda ex, scripts, stage, log=None: calls.append(
                             ("check", [r for r, _p in scripts])))
@@ -410,8 +411,12 @@ def _fake_gdre(monkeypatch, calls):
     def txt_to_bin(ex, path, stage, want):
         calls.append(("bin", os.path.basename(path), want))
         return b"BIN:" + open(path, "rb").read()
+    def build_font(ex, path, stage, original):
+        calls.append(("font", os.path.basename(path), original))
+        return b"FD:" + open(path, "rb").read()
     monkeypatch.setattr(GP, "compile_script", compile_script)
     monkeypatch.setattr(GP, "_txt_to_bin", txt_to_bin)
+    monkeypatch.setattr(GP, "build_font", build_font)
 
 
 def test_write_turns_project_changes_into_pack_entries(tmp_path, monkeypatch):
@@ -441,13 +446,14 @@ def test_write_turns_project_changes_into_pack_entries(tmp_path, monkeypatch):
     (proj / "data" / "e.txt").write_text("added", newline="\n")
     (proj / "project.godot").write_text("y", newline="\n")
     (proj / "fonts" / "f.ttf").write_text("other ttf", newline="\n")
+    (proj / "fonts" / "g.otf").write_text("new otf", newline="\n")
     (proj / "addons" / "pad_editor_standins" / "mp4_loader.gd").write_text("x")
     logs = []
     plan = SG.plan_write(assets, reader, baseline, str(tmp_path / "w"),
                          lambda m, lvl="info": logs.append((lvl, m)))
     [(rel, staged)] = plan.jobs
     assert rel == card.lstrip("/")
-    assert plan.n_project == 9                       # the font left out
+    assert plan.n_project == 11
     b = open(staged, "rb").read()
     e = lambda p: _entry(b, p)                       # noqa: E731
     assert ("check", ["scripts/new.gd", "scripts/x.gd"]) in calls
@@ -468,8 +474,17 @@ def test_write_turns_project_changes_into_pack_entries(tmp_path, monkeypatch):
     assert G.decode_texture(e(ctex)).size == (5, 3)
     assert e("data/d.txt") == b"new data" and e("data/e.txt") == b"added"
     assert e("project.binary") == b"BIN:y"
-    assert e(FONT) == b"FONT"
-    assert any(lvl == "warning" and "fonts/f.ttf left out" in m for lvl, m in logs)
+    # a changed font is rebuilt from the card's own (keeping its settings);
+    # a new one gets its own import
+    assert e(FONT) == b"FD:other ttf"
+    assert ("font", "f.ttf", b"FONT") in calls
+    assert ("font", "g.otf", None) in calls
+    imp = e("fonts/g.otf.import").decode()
+    assert 'importer="font_data_dynamic"' in imp and 'type="FontFile"' in imp
+    fd = imp.split('path="res://')[1].split('"')[0]
+    assert fd.startswith(".godot/imported/g.otf-") and fd.endswith(".fontdata")
+    assert e(fd) == b"FD:new otf"
+    assert not any(lvl == "warning" for lvl, _m in logs)
     assert any("put back 1 clip resource(s)" in m for _l, m in logs)
     assert not any("pad_editor_standins" in p.path
                    for p in G.parse(_reader(b)).entries)
@@ -500,3 +515,81 @@ def test_a_picture_changed_in_both_places_takes_the_newer(tmp_path, monkeypatch)
     assert G.decode_texture(_entry(b, CTEX)).getpixel((0, 0)) == (7, 7, 7, 255)
     assert any(lvl == "warning" and "the newer one (godot_project/gfx/a.png)" in m
                for lvl, m in logs)
+
+
+# ---- GDRE Tools on a Mac (PAD-2090) ----------------------------------------
+
+def _mac_zip(binary=b"\xcf\xfa\xed\xfeMACHO"):
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        info = zipfile.ZipInfo("Godot RE Tools.app/Contents/MacOS/Godot RE Tools")
+        info.external_attr = (0o100755 << 16)
+        z.writestr(info, binary)
+        z.writestr("Godot RE Tools.app/Contents/Info.plist", b"<plist/>")
+    return buf.getvalue()
+
+
+def _fake_download(monkeypatch, blob):
+    import hashlib
+    from pinball_decryptor.core import gdre_mac
+    monkeypatch.setattr(gdre_mac, "SHA256", hashlib.sha256(blob).hexdigest())
+    got = []
+
+    def download(url, dest):
+        got.append(url)
+        with open(dest, "wb") as f:
+            f.write(blob)
+    monkeypatch.setattr(gdre_mac, "_download", download)
+    monkeypatch.setattr(gdre_mac.subprocess, "run", lambda *a, **k: None)
+    return got
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="file modes")
+def test_the_mac_fetches_gdre_once_and_keeps_it_runnable(tmp_path, monkeypatch):
+    from pinball_decryptor.core import gdre_mac
+    got = _fake_download(monkeypatch, _mac_zip())
+    logs = []
+    where = str(tmp_path / "gdre")
+    exe = gdre_mac.ensure(lambda m, lvl="info": logs.append(m), where=where)
+    assert exe == gdre_mac.binary(where) and os.access(exe, os.X_OK)
+    assert gdre_mac.installed(where)
+    assert "71 MB" in logs[0] and "ready" in logs[-1]
+    assert gdre_mac.ensure(None, where=where) == exe and len(got) == 1
+
+
+def test_the_mac_gdre_download_must_match_its_checksum(tmp_path, monkeypatch):
+    from pinball_decryptor.core import gdre_mac
+    _fake_download(monkeypatch, _mac_zip())
+    monkeypatch.setattr(gdre_mac, "SHA256", "0" * 64)
+    with pytest.raises(gdre_mac.GdreMacError):
+        gdre_mac.ensure(None, where=str(tmp_path / "gdre"))
+    assert not gdre_mac.installed(str(tmp_path / "gdre"))
+
+
+def test_the_mac_gdre_zip_cannot_write_outside(tmp_path):
+    import io
+    import zipfile
+    from pinball_decryptor.core import gdre_mac
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("../evil", b"x")
+    p = tmp_path / "z.zip"
+    p.write_bytes(buf.getvalue())
+    with pytest.raises(gdre_mac.GdreMacError):
+        gdre_mac._unzip(str(p), str(tmp_path / "out"))
+    assert not (tmp_path / "evil").exists()
+
+
+def test_a_mac_project_uses_the_fetched_gdre(monkeypatch):
+    from pinball_decryptor.core import gdre_mac
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(gdre_mac, "ensure", lambda log=None, **k: "/x/gdre")
+    assert GP.gdre_missing(object()) is None
+    assert "--headless" in GP.gdre_prefix() and "Godot RE Tools" in GP.gdre_prefix()
+
+    def fail(log=None, **k):
+        raise gdre_mac.GdreMacError("no network")
+    monkeypatch.setattr(gdre_mac, "ensure", fail)
+    assert GP.gdre_missing(object()) == "no network"

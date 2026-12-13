@@ -47,6 +47,9 @@ _SKIP_NAMES = {"gdre_export.log", "export_presets.cfg", "export_credentials.cfg"
                "icon.svg.import"}
 _SKIP_EXTS = (".import", ".remap", ".uid", ".tmp", ".bak", "~")
 _PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga")
+#: font files Godot's dynamic font importer takes (a .fontdata FontFile)
+_FONT_EXTS = (".ttf", ".otf", ".woff", ".woff2", ".pfb", ".pfm")
+_FONT_IMPORTER = "font_data_dynamic"
 _TEXT_RES_EXTS = {".tscn": ".scn", ".tres": ".res"}
 #: node and resource classes only Stern's build of Godot has
 STERN_TYPES = ("VideoPlayerSpi", "VideoStreamSpi")
@@ -122,10 +125,14 @@ class ProjectError(G.PckError):
 
 
 # --------------------------------------------------------------------------
-# GDRE Tools (PAD-Runtime)
+# GDRE Tools (PAD-Runtime; natively on a Mac)
 # --------------------------------------------------------------------------
 
 def gdre_prefix():
+    import sys
+    if sys.platform == "darwin":
+        from ...core import gdre_mac
+        return gdre_mac.prefix()
     return ("DISPLAY= WAYLAND_DISPLAY= GODOT_SILENCE_ROOT_WARNING=1 "
             "LD_LIBRARY_PATH=/opt/gdre_tools "
             "xvfb-run -a %s --headless " % GDRE)
@@ -146,11 +153,17 @@ def _executor():
     return create_executor()
 
 
-def gdre_missing(executor):
-    """Why GDRE Tools can't run here, or ``None`` when they can."""
+def gdre_missing(executor, log=None):
+    """Why GDRE Tools can't run here, or ``None`` when they can.  On a Mac
+    the first call fetches them (:mod:`gdre_mac`)."""
     import sys
     if sys.platform == "darwin":
-        return "the Mac app can't run GDRE Tools yet"
+        from ...core import gdre_mac
+        try:
+            gdre_mac.ensure(log)
+        except gdre_mac.GdreMacError as e:
+            return str(e)
+        return None
     try:
         out = executor.run("test -x %s && echo yes || echo no" % GDRE, timeout=120)
     except Exception as e:                                # noqa: BLE001
@@ -221,7 +234,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
     if not packs:
         return 0
     executor = executor or _executor()
-    why = gdre_missing(executor)
+    why = gdre_missing(executor, log)
     if why:
         log("Godot project left out: %s." % why, "warning")
         return 0
@@ -564,14 +577,15 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
     cancel = cancel or (lambda: False)
     b = Build()
     os.makedirs(work_dir, exist_ok=True)
-    need_gdre = any(os.path.splitext(rel)[1] in (".gd", ".tscn", ".tres")
+    need_gdre = any(os.path.splitext(rel)[1].lower()
+                    in (".gd", ".tscn", ".tres") + _FONT_EXTS
                     or rel == "project.godot" for rel, _ in items)
     if need_gdre:
         executor = executor or _executor()
-        why = gdre_missing(executor)
+        why = gdre_missing(executor, log)
         if why:
-            raise ProjectError("the project's changed scripts and scenes need "
-                               "GDRE Tools, and %s" % why)
+            raise ProjectError("the project's changed scripts, scenes and fonts "
+                               "need GDRE Tools, and %s" % why)
     class_text = None
     exported = _exported_dir(pack)
     check_scripts(executor, [(r, p) for r, p in items
@@ -664,6 +678,12 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             text = imp.decode("utf-8", "replace")
             importer = (_IMPORTER_RE.search(text) or [None, ""])[1]
             dests = [p for p in _IMPORT_PATH_RE.findall(text) if p in pack.by_path]
+            if importer == _FONT_IMPORTER and dests:
+                for d in dests:
+                    put(d, build_font(executor, path, stage,
+                                      _read_entry(pack, read, d)), path)
+                b.n_other += 1
+                continue
             if importer != "texture" or not dests:
                 b.notes.append(rel)
                 log("Godot project: %s left out: PAD can't rebuild a %s import "
@@ -680,12 +700,7 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             b.n_other += 1
             continue
         if ext in _PICTURE_EXTS:
-            uid = None
-            own = path + ".import"
-            if os.path.isfile(own):
-                with open(own, encoding="utf-8", errors="replace") as f:
-                    m = _UID_RE.search(f.read())
-                    uid = m.group(1) if m else None
+            uid = _own_uid(path)
             ctex = ".godot/imported/%s-%s.ctex" % (
                 os.path.basename(rel),
                 hashlib.md5(("res://" + rel).encode()).hexdigest())
@@ -699,12 +714,83 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             b.n_picture += 1
             b.n_new += 1
             continue
+        if ext in _FONT_EXTS:
+            # a new font: the FontFile Godot's importer would make of it
+            fontdata = ".godot/imported/%s-%s.fontdata" % (
+                os.path.basename(rel),
+                hashlib.md5(("res://" + rel).encode()).hexdigest())
+            put(fontdata, build_font(executor, path, stage, None), path)
+            put(rel + ".import", (
+                '[remap]\n\nimporter="%s"\ntype="FontFile"\n' % _FONT_IMPORTER
+                + ('uid="%s"\n' % _own_uid(path) if _own_uid(path) else "")
+                + 'path="res://%s"\n' % fontdata).encode(), path)
+            b.n_other += 1
+            b.n_new += 1
+            continue
         put(rel, open(path, "rb").read(), path)
         b.n_other += 1
         b.n_new += 1
     if class_text is not None:
         put(_CLASS_CACHE, class_text.encode("utf-8"), proj)
     return b
+
+
+def _own_uid(path):
+    """The uid the Godot editor gave new file *path* (its own .import), or None."""
+    try:
+        with open(path + ".import", encoding="utf-8", errors="replace") as f:
+            m = _UID_RE.search(f.read())
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+#: GDRE (``-s``) makes a font's FontFile as Godot's font importer does: the
+#: card's own one with the new font in it (its import settings kept), or a
+#: fresh one for a new font
+_FONT_MAKER = """extends SceneTree
+func _init():
+\tvar a := OS.get_cmdline_user_args()
+\tvar f: FontFile
+\tif a.size() > 2:
+\t\tf = ResourceLoader.load(a[2], "", ResourceLoader.CACHE_MODE_IGNORE)
+\telse:
+\t\tf = FontFile.new()
+\tif f == null:
+\t\tprinterr("PADFONT-END 1")
+\t\tquit()
+\t\treturn
+\tf.data = FileAccess.get_file_as_bytes(a[0])
+\tprinterr("PADFONT-NAME ", f.get_font_name())
+\tprinterr("PADFONT-END ", ResourceSaver.save(f, a[1]))
+\tquit()
+"""
+
+
+def build_font(executor, path, stage, original):
+    """The .fontdata of font file *path*: *original* (the card's own .fontdata
+    bytes) with the new font in it, or a fresh FontFile when None."""
+    work = os.path.join(stage, "font")
+    os.makedirs(work, exist_ok=True)
+    maker = os.path.join(work, "pad_font.gd")
+    with open(maker, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_FONT_MAKER)
+    src = os.path.join(work, "new" + os.path.splitext(path)[1].lower())
+    shutil.copyfile(path, src)
+    out = os.path.join(work, "out.res")      # the binary saver, as .fontdata is
+    args = [src, out]
+    if original is not None:
+        orig = os.path.join(work, "orig.res")
+        with open(orig, "wb") as f:
+            f.write(original)
+        args.append(orig)
+    got = _gdre(executor, "-s %s -- %s" % (_q(executor, maker), " ".join(
+        _q(executor, a) for a in args)), timeout=600)
+    if "PADFONT-END 0" not in got or not os.path.isfile(out):
+        raise ProjectError("GDRE Tools didn't make a font of %s: %s"
+                           % (os.path.basename(path), _tail(got, 3)))
+    with open(out, "rb") as f:
+        return f.read()
 
 
 #: the GDScript checker GDRE runs (``-s``): each script's errors between

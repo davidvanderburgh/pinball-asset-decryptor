@@ -1,0 +1,226 @@
+"""PAD-2091: padagent, Insider Connected answered on the machine with no Stern server.
+
+The game listens on an abstract unix socket and talks libagent protocol 6 to its agent (docs/plans/
+pad2091_offline_insider.md). Here a stand-in game speaks the game's side of that link to padagent built for this PC:
+the handshake, a Home Team login, a player's progression kept and handed back at the next login, a D&D save kept and
+read back, the achievement list, and an earned achievement. Linux only (abstract sockets, gcc)."""
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import uuid
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, "..", "tools", "spike2_emu", "insider", "padagent.c")
+
+pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"),
+                                reason="abstract unix sockets and gcc: Linux only")
+
+MAGIC = 0x4D506143
+ANN = "3f0c1d2e-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
+TITLE = "dungeons_and_dragons_le"
+
+
+@pytest.fixture(scope="module")
+def agent_bin(tmp_path_factory):
+    out = tmp_path_factory.mktemp("bin") / "padagent"
+    subprocess.run(["gcc", "-std=gnu11", "-O1", "-Wall", "-Werror", "-o", str(out), SRC], check=True)
+    return str(out)
+
+
+def _s(b):
+    b = b.encode() if isinstance(b, str) else b
+    return struct.pack("<I", len(b)) + b
+
+
+class Game:
+    """The game's end of the link: it listens, ACKs each data message and sends its own one at a time."""
+
+    def __init__(self, name):
+        self.lsock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.lsock.bind(b"\0" + name.encode() + b"\0")
+        self.lsock.listen(1)
+        self.lsock.settimeout(10)
+        self.c = None
+        self.tx = 1
+
+    def accept(self):
+        self.c, _ = self.lsock.accept()
+        self.c.settimeout(10)
+        self.tx = 1
+
+    def _read(self, n):
+        d = b""
+        while len(d) < n:
+            k = self.c.recv(n - len(d))
+            if not k:
+                raise EOFError("padagent closed the link")
+            d += k
+        return d
+
+    def frame(self):
+        magic, n, typ, mid = struct.unpack("<IIBB", self._read(10))
+        assert magic == MAGIC
+        return typ, mid, self._read(n)
+
+    def recv(self):
+        """The next data message from the agent, ACKed."""
+        while True:
+            typ, mid, body = self.frame()
+            if typ >= 4:
+                self.c.sendall(struct.pack("<IIBB", MAGIC, 0, 1, mid))
+                return typ, body
+
+    def send(self, typ, body=b""):
+        self.c.sendall(struct.pack("<IIBB", MAGIC, len(body), typ, self.tx) + body)
+        typ2, mid, _ = self.frame()
+        assert (typ2, mid) == (1, self.tx), "the agent must ACK message %d" % self.tx
+        self.tx = self.tx % 255 + 1
+
+    def response(self):
+        typ, body = self.recv()
+        assert typ == 22
+        req, http, kind, has, result = struct.unpack_from("<QIHBB", body)
+        i = 16
+        n, = struct.unpack_from("<I", body, i)
+        ep = body[i + 4:i + 4 + n].decode()
+        i += 4 + n
+        n, = struct.unpack_from("<I", body, i)
+        js = body[i + 4:i + 4 + n].decode()
+        return {"req": req, "http": http, "kind": kind, "result": result, "endpoint": ep,
+                "json": json.loads(js) if js else None}
+
+    def handshake(self):
+        typ, body = self.recv()
+        assert typ == 4 and struct.unpack("<H", body)[0] == 6
+        self.send(4, struct.pack("<H", 6))
+        self.send(6, _s("device-stern") + _s("device-stern1234"))
+        assert self.recv() == (10, struct.pack("<II", 1, 0x0C))
+        self.send(7, b"\0" * 16)
+        assert self.recv() == (10, struct.pack("<II", 2, 0x08))
+        title = (uuid.UUID("11111111-2222-4333-8444-555555555555").bytes
+                 + b"".join(_s(x) for x in ("SN1", "CFG", "pkg", "1.11.0", TITLE, "540", "UNUSED")))
+        self.send(8, title)
+        assert self.recv() == (10, struct.pack("<II", 3, 0))
+        self.send(12)
+        typ, body = self.recv()
+        assert typ == 15
+        kind, status, n = struct.unpack_from("<III", body)
+        assert (kind, status) == (1, 0x2F)
+        return json.loads(body[12:12 + n])
+
+    def post(self, req, endpoint, obj):
+        self.send(41, struct.pack("<Q", req) + _s(endpoint) + _s(json.dumps(obj)))
+        return self.response()
+
+    def get(self, req, endpoint, **args):
+        body = struct.pack("<QBB", req, 16, len(args)) + _s(endpoint)
+        for k in args:
+            body += struct.pack("<B", 4) + _s(k)
+        body += struct.pack("<Q", 0) + b"".join(_s(v) for v in args.values())
+        self.send(42, body)
+        return self.response()
+
+    def login(self, who):
+        self.send(23, uuid.UUID(who).bytes)
+        return self.response()
+
+
+@pytest.fixture
+def rig(agent_bin, tmp_path):
+    cfg, store = tmp_path / "cfg", tmp_path / "store"
+    (cfg / "achievements").mkdir(parents=True)
+    (cfg / "padinsider.cfg").write_text("user %s ANN Ann Smith\n" % ANN)
+    (cfg / "achievements" / (TITLE + ".json")).write_text(json.dumps({
+        "descriptor_version": "1", "achievement_descriptors": [{"key": "PAD_DND_1", "objective": "OB_SYS_EXTRA_BALL"}]}))
+    name = "pad2091-test-%d-%s" % (os.getpid(), tmp_path.name)
+    game = Game(name)
+    procs = []
+
+    def start():
+        p = subprocess.Popen([agent_bin, "-c", str(cfg), "-s", str(store), "-l", str(tmp_path / "agent.log"),
+                              "-u", name, "-1"])
+        procs.append(p)
+        game.accept()
+        return game
+
+    yield start, store, tmp_path / "agent.log"
+    for p in procs:
+        p.kill()
+        p.wait()
+    game.lsock.close()
+
+
+def test_handshake_names_the_home_team(rig):
+    start, _store, log = rig
+    status = start().handshake()
+    assert status["machine"]["game_model"]["number"] == 540
+    assert status["team"] == [ANN]
+    assert TITLE in log.read_text()
+
+
+def test_login_progress_saves_and_achievements_survive_a_restart(rig):
+    start, store, _log = rig
+    g = start()
+    g.handshake()
+    r = g.login(ANN)
+    assert (r["kind"], r["req"], r["http"]) == (2, 0, 200)
+    u = r["json"]["user"]
+    assert r["json"]["authorized"] and u["profile"]["user_uuid"] == ANN
+    assert u["profile"]["initials"] == "ANN" and u["first_name"] == "Ann Smith"
+    assert "persistent_player_data" not in u          # nothing kept yet
+    acct = u["profile"]["account_hash"]
+
+    assert g.post(5, "/api/v3/game/session_start", {"metadata": {}})["json"]["session_id"] > 0
+    props = {"property_list": {"dnd_lifetime_kill_goblins": 40}, "property_list_verified": {"dnd_lifetime_kill_goblins": 40}}
+    r = g.post(6, "/api/v2/game/player_properties", {"game_title": TITLE, "user_uuid": ANN, "player_properties": props,
+                                                     "property_checksum": "123456789", "property_checksum_old": "0"})
+    assert (r["kind"], r["req"], r["json"]["success"], r["json"]["property_checksum"]) == (8, 6, True, 123456789)
+
+    key = "DND-%s-GS03" % acct
+    save = {"slot": 3, "party": [{"class": "wizard", "xp": 900}], "checksum": "4242"}
+    assert g.post(7, "/api/v1/game/data_store", {"key": key, "payload": save, "checksum": "4242"})["json"] == \
+        {"success": True, "key": key}
+    assert g.post(8, "/api/v1/game/data_retrieve", {"key": key})["json"] == {key: save}
+    assert g.post(9, "/api/v1/game/data_retrieve", {"key": "DND-nobody-GS01"})["http"] == 404
+    r = g.get(10, "/api/v2/game/player_properties", user_uuid=ANN, game_title=TITLE)
+    assert (r["kind"], r["json"]["player_properties"]) == (9, props)
+
+    g.send(28, b"\0")
+    r = g.response()
+    assert r["kind"] == 7 and r["json"]["achievement_descriptors"][0]["key"] == "PAD_DND_1"
+    g.c.close()
+
+    # the machine restarts: the next login hands the progression back
+    (store / TITLE / "achievements").mkdir(parents=True, exist_ok=True)
+    (store / TITLE / "achievements" / (ANN + ".txt")).write_text("PAD_DND_1\n")
+    g = start()
+    g.handshake()
+    u = g.login(ANN)["json"]["user"]
+    assert u["persistent_player_data"] == props and u["property_checksum"] == 123456789
+    assert u["achievements"][0]["achievement_key"] == "PAD_DND_1" and u["achievements"][0]["completed"]
+    assert g.post(11, "/api/v1/game/data_retrieve", {"key": key})["json"] == {key: save}
+
+
+def test_a_scanned_stranger_logs_in_too(rig):
+    start, _store, log = rig
+    g = start()
+    g.handshake()
+    who = "9a8b7c6d-1111-4222-9333-444455556666"
+    u = g.login(who)["json"]["user"]
+    assert u["profile"]["user_uuid"] == who and u["profile"]["initials"] == "9A8"
+    assert "not on the roster" in log.read_text()
+
+
+def test_names_outside_the_store_are_refused(rig):
+    start, store, _log = rig
+    g = start()
+    g.handshake()
+    r = g.post(3, "/api/v1/game/data_store", {"key": "../../etc/passwd", "payload": {"x": 1}})
+    assert r["http"] == 400
+    assert not any(p.name == "passwd" for p in store.rglob("*"))

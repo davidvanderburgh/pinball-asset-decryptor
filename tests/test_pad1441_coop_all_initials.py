@@ -86,7 +86,7 @@ def test_the_coop_side_counts_the_top_scorers_and_puts_a_team_game_back():
     R = _host()
     src = RUNTIME.read_text(encoding="utf-8")
     mark = R._lift(src, "static void coop_scores_mark(unsigned n)")
-    assert "chg_hs.team = 1;" in mark
+    assert "chg_hs.team = n != COOP_BOARD_ENHANCED;" in mark   # PAD-2092: a team board, not ENHANCED STANDARD
     picked = R._lift(src, "static void chg_scores_picked(unsigned slot, const char *name, const struct pm_mode *by)\n{")
     assert "chg_hs.team = 0;" in picked
     names = R._lift(src, "static unsigned coop_hs_names(void)\n{")

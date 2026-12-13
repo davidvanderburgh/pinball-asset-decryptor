@@ -451,6 +451,169 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .s3guide-note .i { flex: 0 0 auto; color: var(--warn); margin-top: 1px; }
 .s3guide-ref { margin-top: 12px; font-size: 12px; color: var(--ink-3); }
 
+/* ---- My machines' slide-out, stock machines and network (Simon, 2026-12-13: "slide out panels like we do in
+   scenes"; js/machines_extra.js).  The panel is the Scenes tab's Color profiles bar in look: an edge tab, a grip,
+   the page pushed aside so nothing is covered. */
+.sx-mach-page { transition: padding-right .28s cubic-bezier(.2, .8, .2, 1); }
+.sx-mach-page.md-pushed { padding-right: calc(min(var(--md-w), 100% - 240px) + 26px); }
+.md-slide { position: absolute; right: 0; top: 0; bottom: 0; width: 0; z-index: 5; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
+.md-slide.open { width: min(var(--md-w), calc(100% - 240px)); }
+@media (prefers-reduced-motion: reduce) { .md-slide, .sx-mach-page { transition: none; } }
+.md-tabs { position: absolute; top: 10%; left: -30px; width: 30px; display: flex; flex-direction: column; gap: 8px; }
+.md-handle { position: relative; width: 30px; max-height: 220px; min-height: 120px; padding: 12px 0;
+  border: 0; cursor: pointer; border-radius: 10px 0 0 10px; color: #15171a; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(to bottom, var(--accent), color-mix(in srgb, var(--accent) 70%, #b0502a));
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); }
+.md-handle:hover { filter: brightness(1.1); }
+/* Simon (2026-12-13): the two tabs coloured apart; the shown one stands out, the panel's edge takes its colour */
+/* the same colours in either theme, dark text on them; Simon (2026-12-13): the vertical text easier to read */
+.md-tabs { width: 32px; left: -32px; }
+.md-handle { width: 32px; color: #101317; }
+.md-handle.h-boot { background: #e8a33d; }
+.md-handle.h-details { background: #7fb0e6; }
+.md-handle.h-health { background: #6fc07a; }
+.md-handle-txt { font-family: var(--sans); font-size: 13.5px; font-weight: 650; letter-spacing: .03em; -webkit-font-smoothing: antialiased; }
+.md-slide.v-health .md-panel::before { background: #6fc07a; }
+.mach-health-btn.on { border-color: #6fc07a !important; color: #6fc07a !important; }
+/* the Machine health page inside the slide-out */
+.mh-wrap.mh-inline { position: static; inset: auto; z-index: auto; overflow: visible; padding: 0; background: none; }
+.mh-inline .mh-sheet { border: 0; padding: 0; background: none; box-shadow: none; }
+.mh-inline .mh-grid { grid-template-columns: minmax(0, 1fr); }
+/* Simon (2026-12-13): a machine's buttons sit higher, with some room under them */
+.sx-mach-page .mach-row > .btn, .sx-mach-page .mach-row > .mach-acts { align-self: flex-start; margin-top: 4px; }
+.md-handle.on { box-shadow: -3px 2px 10px rgba(0, 0, 0, .45), inset 3px 0 0 rgba(255, 255, 255, .35); }
+.md-slide.v-details .md-panel::before { background: #7fb0e6; }
+.mach-remote-btn.on { border-color: #7fb0e6 !important; color: #7fb0e6 !important; }
+.md-handle-txt { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--cond); font-weight: 700; font-size: 13px;
+  letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 196px; }
+.md-clip { position: absolute; inset: 0; overflow: hidden; }
+.md-panel { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; display: flex; flex-direction: column;
+  background: var(--bg-2); border-left: 1px solid var(--line-2); }
+.md-panel::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.md-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 9px; z-index: 2; cursor: col-resize; display: flex; justify-content: center; }
+.md-grip > span { width: 3px; height: 100%; }
+.md-grip:hover > span { background: var(--accent); }
+.md-hd { flex: none; display: flex; gap: 8px; align-items: center; padding: 10px 10px 8px 18px; border-bottom: 1px solid var(--line); }
+.md-title { font-family: var(--cond); font-weight: 600; font-size: 16px; min-width: 0; }
+.md-seg-row { flex: none; padding: 10px 18px 0; }
+.md-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 20px 18px; }
+.md-body .mach-remote { grid-template-columns: minmax(0, 1fr); padding: 0; border: 0; background: transparent; }
+.mach-boot-btn.on, .mach-remote-btn.on { border-color: var(--accent); color: var(--accent); }
+/* the boot screen view */
+.md-boot { display: flex; flex-direction: column; gap: 12px; }
+.md-boot-bar { gap: 8px; align-items: center; }
+.md-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.md-box-h { font-family: var(--cond); font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; margin-bottom: 6px; }
+.md-kv { grid-template-columns: 110px minmax(0, 1fr); gap: 3px 10px; }
+.md-screen { position: relative; width: 100%; aspect-ratio: 1360 / 768; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column;
+  justify-content: space-between; gap: 8px; padding: 4.5% 4.5% 3.5%; font-family: var(--cond); container-type: inline-size; border: 1px solid var(--line); }
+.md-sk-head { text-align: center; letter-spacing: .18em; font-size: clamp(11px, 3cqi, 20px); font-weight: 600; min-height: 1.2em; }
+.md-sk-cards { display: grid; gap: clamp(4px, 1.6cqi, 14px); justify-content: center; }
+.md-sk-card { border: 2px solid; border-radius: 6px; padding: 4% 4% 5%; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center; min-width: 0; }
+.md-sk-art { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: 3px; }
+.md-sk-noart { width: 100%; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; font-size: clamp(9px, 2.4cqi, 16px); letter-spacing: .12em; font-weight: 600; }
+.md-sk-card .t { font-weight: 600; font-size: clamp(9px, 2.2cqi, 15px); line-height: 1.15; overflow-wrap: anywhere; }
+.md-sk-card .s { font-size: clamp(8px, 1.7cqi, 12px); line-height: 1.15; overflow-wrap: anywhere; }
+.md-sk-foot { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: clamp(8px, 1.8cqi, 12px); letter-spacing: .08em; text-align: center; white-space: pre; }
+.md-sk-tag { position: absolute; right: 6px; top: 5px; font-family: var(--sans); font-size: 10.5px; color: #9aa3ad; background: rgba(0, 0, 0, .45); border-radius: 4px; padding: 0 6px; }
+.md-plain { background: #0b0e13; justify-content: center; text-align: center; color: #e8ecf1; }
+.md-plain-t { font-size: clamp(14px, 4cqi, 30px); font-weight: 600; }
+.md-plain-s { margin-top: 8px; color: #8a94a2; font-size: clamp(10px, 2cqi, 14px); }
+.md-item { border-bottom: 1px solid var(--line); }
+.md-item:last-child { border-bottom: 0; }
+.md-irow { display: grid; grid-template-columns: 18px minmax(0, 1fr) 64px minmax(30px, 80px) 56px; gap: 8px; align-items: center; padding: 6px 0; }
+.md-inum { font-family: var(--cond); color: var(--ink-3); text-align: right; }
+.md-ititle { min-width: 0; }
+.md-iline { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.md-iline > .ellip { min-width: 0; flex: 0 1 auto; }
+.md-isize, .md-num { text-align: right; font-variant-numeric: tabular-nums; }
+.md-ishare { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.md-ishare i { display: block; height: 100%; background: var(--accent); }
+.md-idetail { padding: 2px 0 8px 26px; display: flex; flex-direction: column; gap: 2px; }
+.md-fold { display: grid; grid-template-columns: minmax(90px, 150px) 64px minmax(0, 1fr); gap: 8px; }
+.md-bar { display: flex; gap: 2px; height: 20px; margin: 4px 0 8px; }
+.md-seg { position: relative; flex-basis: 0; min-width: 6px; border-radius: 3px; overflow: hidden; border: 1px solid var(--c);
+  background: color-mix(in srgb, var(--c) 30%, transparent); }
+.md-seg i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); }
+.md-parts { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.md-part { display: grid; grid-template-columns: 10px 24px minmax(0, 1fr) 64px 84px; gap: 8px; align-items: center; }
+.md-sw { width: 10px; height: 10px; border-radius: 2px; }
+.md-pn { font-family: var(--cond); color: var(--ink-3); }
+/* the line under a machine's name once its card was read */
+.md-cardline { display: flex; gap: 10px; align-items: center; padding: 0 14px 10px 66px; }
+.mach-net + .md-cardline, .mach-row .md-cardline { padding: 0; }
+.md-minibar { display: flex; gap: 2px; height: 7px; width: 160px; flex: none; }
+.md-minibar span { position: relative; flex-basis: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--c) 30%, transparent); }
+.md-minibar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); }
+/* the machines PAD can't read */
+.md-stocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.md-stock { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.md-stock.maybe .md-sname { font-style: italic; color: var(--ink-2); }
+.md-stock.gone { opacity: .7; }
+.md-light { width: 9px; height: 9px; border-radius: 50%; background: var(--info); flex: none; }
+.md-light.maybe { background: transparent; border: 1.5px dashed var(--info); }
+.md-light.gone { background: var(--ink-3); opacity: .6; }
+.md-sname { all: unset; cursor: pointer; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.md-sname .i { width: 13px; height: 13px; color: var(--ink-3); flex: none; }
+.md-sname:hover .i { color: var(--accent); }
+.md-x { all: unset; cursor: pointer; color: var(--ink-3); display: inline-flex; padding: 2px; border-radius: 4px; }
+.md-x:hover { color: var(--err); background: var(--panel-3); }
+.md-x .i { width: 13px; height: 13px; }
+.md-why { line-height: 1.35; }
+/* the router and the rest of the network */
+.md-net { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.md-net a { color: var(--accent); }
+.md-devs { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 260px; overflow: auto; font-size: 12px; }
+.md-devs > div { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 120px); gap: 8px; }
+
+/* with the slide-out open the page is narrower: a machine's buttons go under its name rather than squeeze it */
+.sx-mach-page .mach-row { flex-wrap: wrap; }
+.sx-mach-page .mach-row > .stack.grow { min-width: 240px; flex-basis: 240px; }
+.sx-mach-page .mach-row > .mach-acts, .sx-mach-page .mach-net > .btn { flex-wrap: wrap; }
+
+/* Simon (2026-12-13): My machines drops down from its top-bar button, over the tab, right of the side tabs; the
+   side tabs stay usable and a click on the dimmed area beside it closes it. The slide-out lives inside it. */
+.mach-drop-scrim { position: fixed; right: 0; bottom: 0; z-index: 14; background: color-mix(in srgb, #000 38%, transparent); animation: mdFade .18s ease-out; }
+.mach-drop { position: fixed; right: 0; bottom: 0; z-index: 15; padding: 8px 14px 14px; display: flex; pointer-events: none;
+  animation: mdDrop .22s cubic-bezier(.2, .8, .2, 1); }
+.mach-frame { pointer-events: auto; position: relative; flex: 1 1 auto; min-width: 0; display: flex; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); }
+.mach-scroll { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 20px 52px 28px 26px; display: flex; flex-direction: column; gap: 18px; }
+.mach-scroll > * { max-width: 1180px; width: 100%; margin: 0 auto; }
+.mach-sec-hd { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.mach-sec-hd > .grow { flex: 1 1 260px; min-width: 0; }
+.mach-sec-hd .mach-ic { width: 40px; height: 40px; flex: none; color: var(--accent); }
+.mach-netsec { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.mach-netsec .mach-row, .mach-netsec .md-stock, .mach-netsec .md-box { background: var(--panel-2); }
+.mach-netsec > section.mach { gap: 8px; }
+.mach-sub { display: flex; flex-direction: column; gap: 8px; }
+.mach-sub-h, .mach-netsec > section.mach .h2 { font-size: 15px; font-weight: 600; }
+.mach-none { gap: 12px; align-items: center; padding: 8px 12px; border: 1px dashed var(--line-2); border-radius: 10px; }
+.mach-byhand { display: flex; gap: 14px; align-items: center; padding: 10px 14px; border: 1px dashed var(--line-2); border-radius: 12px; }
+.mach-byhand-ic { width: 32px; height: 32px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--panel-2); color: var(--ink-2); }
+.mach-byhand-ic .i { width: 18px; height: 18px; }
+.md-pick { font: inherit; font-family: var(--cond); font-weight: 600; font-size: 15px; color: var(--ink); background: var(--panel-2);
+  border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 6px; min-width: 0; max-width: 60%; }
+@keyframes mdDrop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes mdFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mach-drop, .mach-drop-scrim { animation: none; } }
+/* Simon (2026-12-13, third look): "I preferred them before - we just need to work the font - the bottom tab is kind
+   of detached". Filled tabs as before, never dimmed and never moved off the panel; the shown one is marked by a dark
+   inner edge. The text: larger, bold, near-black, and drawn sideways by the browser itself (sideways-lr) rather
+   than turned, which keeps it sharp. */
+.md-tabs { width: 34px; left: -34px; gap: 8px; }
+.md-tabs .md-handle { width: 34px; min-height: 140px; max-height: 250px; padding: 12px 0; filter: none; color: #0a0c0f;
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .4); transition: filter .15s ease, box-shadow .15s ease; }
+.md-tabs .md-handle.h-boot { background: #f0a336; }
+.md-tabs .md-handle.h-details { background: #79b0ee; }
+.md-tabs .md-handle.h-health { background: #68c776; }
+.md-tabs .md-handle .md-handle-txt { font-family: var(--sans); font-size: 14.5px; font-weight: 700; letter-spacing: .03em;
+  line-height: 1; max-height: 226px; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; }
+@supports (writing-mode: sideways-lr) {
+  .md-tabs .md-handle .md-handle-txt { writing-mode: sideways-lr; transform: none; }
+}
+.md-tabs .md-handle.on { box-shadow: -3px 3px 12px rgba(0, 0, 0, .55), inset 4px 0 0 rgba(0, 0, 0, .35); }
+.md-tabs .md-handle:hover { filter: brightness(1.08); }
 /* Simon (2026-12-13): the top bar's My machines - by the project, in the accent, with how many machines are on */
 .sx-mach-wrap { position: relative; display: inline-flex; }
 .btn.sx-mach-lead { gap: 8px; font-weight: 600; border-color: var(--accent-line); color: var(--accent); }

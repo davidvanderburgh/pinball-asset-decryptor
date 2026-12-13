@@ -666,7 +666,7 @@ export default function NetworkTab() {
         </div>
       </section>` : null}
     </div>
-    ${n.health_open ? html`<${MachineHealth} n=${n} />` : null}
+    ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}
     ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
     ${n.tl && n.tl.open ? html`<${GameTimeline} n=${n} />` : null}
   </div>`;

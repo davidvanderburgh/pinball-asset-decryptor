@@ -98,6 +98,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/wifi:pinball_decryptor/resources/wifi" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/bluetooth_rtl:pinball_decryptor/resources/bluetooth_rtl" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/remote:pinball_decryptor/resources/remote" \
+    --add-data "$ROOT_DIR/pinball_decryptor/resources/net:pinball_decryptor/resources/net" \
     `# executor.bundled_e2fsprogs_dir() finds these in <bundle>/e2fsprogs.` \
     --add-binary "$E2FS_DIR/debugfs:e2fsprogs" \
     --add-binary "$E2FS_DIR/e2fsck:e2fsprogs" \
@@ -213,6 +214,10 @@ pyinstaller \
     --hidden-import "pinball_decryptor.core.pad_ssh_key" \
     --hidden-import "pinball_decryptor.core.remote_setup" \
     --hidden-import "pinball_decryptor.core.machine_scan" \
+    --hidden-import "pinball_decryptor.core.machine_survey" \
+    --hidden-import "pinball_decryptor.core.net_look" \
+    --hidden-import "pinball_decryptor.webui.shellx_netlook" \
+    --hidden-import "pinball_decryptor.webui.machine_card_view" \
     --collect-all "UnityPy" \
     --collect-all "fsb5" \
     --collect-all "pyogg" \
@@ -236,6 +241,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
     --hidden-import "pinball_decryptor.plugins.stern.online_coop" \
+    --hidden-import "pinball_decryptor.plugins.stern.battle_build" \
+    --hidden-import "pinball_decryptor.plugins.stern.split_battle" \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \

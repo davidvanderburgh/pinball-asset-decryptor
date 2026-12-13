@@ -183,11 +183,14 @@ function statusText(h, note) {
   return `Live: ${h.title || "the game"}.${lost}`;
 }
 
-export function MachineHealth({ n }) {
+// inline: in My machines' slide-out (Simon, 2026-12-13) - no page of its own, no Escape or close of its own, and it
+// follows the slide-out's machine
+export function MachineHealth({ n, inline }) {
   const [paused, setPaused] = useState(null);
   const live = n.health;
   const h = paused || live || {};
   useEffect(() => {
+    if (inline) return undefined;
     const onKey = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector(".scrim, body > div > .menu")) return;
@@ -198,19 +201,19 @@ export function MachineHealth({ n }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const state = live ? live.state : "";
-  return html`<div class="mh-wrap" role="dialog" aria-label="Machine health">
+  return html`<div class=${cx("mh-wrap", inline && "mh-inline")} role=${inline ? "region" : "dialog"} aria-label="Machine health">
     <div class="mh-sheet">
       <div class="row mh-hd">
-        <h2>Machine health</h2>
+        ${inline ? null : html`<h2>Machine health</h2>
         <${Select} value=${n.health_target || ""} title="Which game to follow"
           options=${(n.health_choices || []).map((c) => ({ value: c.id, label: c.label }))}
-          onChange=${(v) => { setPaused(null); call("network.open_health", v); }} />
+          onChange=${(v) => { setPaused(null); call("network.open_health", v); }} />`}
         <span class=${cx("mh-state", state === "live" ? "ok" : state === "failed" || state === "ended" ? "bad" : "")}
           role="status">${statusText(live, n.health_note)}</span>
         <span class="grow"></span>
         <${Button} disabled=${!live} onClick=${() => setPaused(paused ? null : live)}>${paused ? "Go on" : "Pause"}<//>
-        <${Button} kind="ghost" icon="x" title="Close (Esc). The machine stops sending." label="Close"
-          onClick=${() => call("network.close_health")} />
+        ${inline ? null : html`<${Button} kind="ghost" icon="x" title="Close (Esc). The machine stops sending." label="Close"
+          onClick=${() => call("network.close_health")} />`}
       </div>
       <p class="small muted mh-intro">Watch the machine's switches, coils and boards as the game plays. Nothing on the machine is changed, and it sends only while this page is open.</p>
       <div class="mh-grid">

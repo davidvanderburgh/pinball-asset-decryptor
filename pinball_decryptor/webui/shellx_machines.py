@@ -81,6 +81,11 @@ class MachinesMixin:
         self._mach_find = {"pct": 0, "note": "", "kind": ""}
         self._mach_found_once = False
         self._mach_remote = None        # PAD-1632: the address whose Remote panel is open; None = never chosen
+        # Simon (2026-12-13): the Remote panel is a slide-out showing "details" or the "boot" screen of the card
+        self._mach_remote_view = "boot"          # Simon (2026-12-13): "default to boot screen ... more relevant to a modder"
+        self._mach_looked_once = False
+        if hasattr(self, "_netlook_init"):
+            self._netlook_init()
         self.set(machines={"rows": [], "watch": False, "watch_text": "",
                            "checking": False, "open": False, "network": [], "newer_count": 0,
                            "online": {}, "finding": False, "find_pct": 0, "find_note": "",
@@ -154,6 +159,7 @@ class MachinesMixin:
                            "find_note": self._mach_find["note"], "find_kind": self._mach_find["kind"],
                            # PAD-1632: the Remote panel open on the page, and the service buttons it offers
                            "remote": self._mach_remote if self._mach_remote in self._mach_addresses() else "",
+                           "remote_view": self._mach_remote_view,
                            "buttons": [list(pair) for pair in remote_buttons.LABELS],
                            # PAD-1588: settings and score backups by themselves
                            "backup": {"auto": machine_backups.auto_on(settings),
@@ -282,6 +288,9 @@ class MachinesMixin:
                            else find_words(ours, moved, before, _network_machines())}
         self._mach_online = {}
         self._machines_refresh()
+        # Simon (2026-12-13): the sweep filled the neighbour table: the machines PAD can't read are looked for too
+        if hasattr(self, "_netlook_run") and not os.environ.get("PAD_UI_CAPTURE"):
+            self._netlook_run()
 
     @rpc
     def machines_find(self):
@@ -413,17 +422,24 @@ class MachinesMixin:
         return True
 
     @rpc
-    def machines_remote(self, address, on=True):
-        """Open (or close) the Remote panel of the machine at *address*: one at a time."""
+    def machines_remote(self, address, on=True, view=None):
+        """Open (or close) the slide-out of the machine at *address*: one at a time.  Simon (2026-12-13): *view*
+        "details" (the Remote panel: screen, status, logs...) or "boot" (its SD card: the boot screen, each item's
+        space, the partitions - read the first time it is shown)."""
         address = (address or "").strip()
         if not on or not address:
             self._remote_quiet()
             self._mach_remote = ""
             self._machines_set()
             return True
+        if view in ("details", "boot", "health"):     # Simon (2026-12-13): + Machine health
+            self._mach_remote_view = view
         if address not in self._mach_addresses() or not self._remote_open(address):
             return False
         self._machines_set()
+        if self._mach_remote_view == "boot" and hasattr(self, "machines_read_card") \
+                and address not in getattr(self, "_survey", {}) and self._mach_online.get(address) is not False:
+            self.machines_read_card(address)
         return True
 
     def _machines_online_tick(self):
@@ -443,6 +459,14 @@ class MachinesMixin:
             self.getting_started_close()
         self._machines_set()
         self._machines_refresh()
+        # Simon (2026-12-13): the machines PAD can't read and the router, looked for once a session by itself
+        # (Find my machines looks again); the ones seen before show straight away
+        if hasattr(self, "_netlook_set"):
+            self._netlook_set()
+            self._survey_set()
+            if not self._mach_looked_once and not os.environ.get("PAD_UI_CAPTURE"):
+                self._mach_looked_once = True
+                self._netlook_run()
         if not getattr(self, "_mach_online_ticking", False):
             self._mach_online_ticking = True
             self.ctx.loop.after(ONLINE_EVERY_MS, self._machines_online_tick)

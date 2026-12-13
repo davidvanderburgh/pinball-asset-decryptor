@@ -23,7 +23,9 @@
 .sc-list-tab:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .sc-list-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sc-list-tab .i { width: 16px; height: 16px; flex: 0 0 auto; color: var(--accent); }
-.sc-list-tab-txt { writing-mode: vertical-rl; font-family: var(--cond); font-weight: 600; font-size: 13.5px; letter-spacing: .06em; }
+/* Simon (2026-12-13): the same text as My machines' slide-out tabs */
+.sc-list-tab-txt { writing-mode: vertical-rl; font-family: var(--sans); font-weight: 700; font-size: 14.5px; letter-spacing: .03em;
+  line-height: 1; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; }
 .sc-list-hide { flex: 0 0 auto; }
 /* PAD-369 (DragonRR): the caret under the preview (and the one by the search) was easy to miss;
    both are the accent of the tab that brings the list back, a word beside a heavier arrow */

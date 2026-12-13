@@ -84,6 +84,8 @@ NAMES = (
     _n("pad-modes-", STERN, "Modes tab scratch"),
     _n("pad-card-modes-", STERN, "modes read from a card"),
     _n("pad_testcard_", STERN, "Test card staging"),
+    # Simon (2026-12-12): the Networked machines tab's boot menu pictures, read off each machine
+    _n("pad_netmachines", STERN, "boot menu pictures read off machines on the network", exact=True),
     # Simon (2026-11-26): the Multi-boot tab's TEST CARD entry - the Test card tab's list staged for the build
     _n("pad_multiboot_testcard", STERN, "Multi-boot TEST CARD entry staging", exact=True),
     _n("pad_cabstock_", STERN, "cabinet lights staging"),

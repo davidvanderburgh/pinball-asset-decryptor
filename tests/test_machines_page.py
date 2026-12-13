@@ -99,10 +99,12 @@ def test_the_top_bar_has_the_button_and_the_picker_no_longer_carries_the_list():
     assert 'aria-label="My machines"' in js
     picker = js[js.index("function Picker("):js.index("function Picker(") + 2000]
     assert "MyMachines" not in picker
-    assert "machOpen ? html`<${MyMachines} shell=${shell} />`" in js
-    # the empty state names both ways to add one: a card image, and remote access
-    for key in ("emptyHead", "wayCard", "wayNet", "wayNetNone"):
-        assert key + ":" in js
+    # Simon (2026-12-13): a drop-down over the working view, the side tabs left usable
+    assert "machOpen && !gsOpen ? html`<${MyMachines} shell=${shell} />`" in js
+    assert 'class="mach-drop-scrim"' in js and 'closest(".rail")' in js
+    # the page names both ways to add one: the network first, then a card image by hand
+    for key in ("netSecHead", "padHead", "wayNetNone", "wayCard", "wayCardText", "mineHead"):
+        assert key + ":" in js and "${MACH." + key + "}" in js, key
 
 
 def test_the_page_lights_the_machines_that_answer_now(tmp_path, monkeypatch):
@@ -546,7 +548,9 @@ def test_a_machines_remote_panel_opens_on_the_page_with_no_project(tmp_path, mon
 
 def test_the_row_has_remote_and_the_project_picker():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
-    for needle in ('call("shellx.machines_remote", address, !open)', "function MachineRemote(",
+    # Simon (2026-12-13): the panel slides out as Details or Boot screen
+    for needle in ('call("shellx.machines_remote", address, !shown("details"), "details")',
+                   'call("shellx.machines_remote", address, !shown("boot"), "boot")', "function MachineRemote(",
                    'call("network.capture_screen")', 'call("network.start_live")', 'call("network.machine_status")',
                    'call("network.grab_logs")', 'call("network.restart_game")',
                    'call("shellx.machines_link_project", r.id, p.folder, true)',
@@ -584,8 +588,8 @@ def test_my_machines_and_getting_started_are_sheets_that_close():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
     for name, end in (("function MyMachines(", "function Picker("), ("function GettingStarted(", "function Disclaimer(")):
         body = js[js.index(name):js.index(end, js.index(name))] if end in js[js.index(name):] else js[js.index(name):]
-        body = body[:6000]
-        assert "useSheetClose(" in body and "<${SheetClose} cls=" in body and "sx-sheet" in body
+        # Simon (2026-12-13): My machines is a drop-down panel (mach-frame), Getting started still a sheet
+        assert "useSheetClose(" in body and "<${SheetClose} cls=" in body and ("sx-sheet" in body or 'class="mach-frame"' in body)
         assert '"Back to "' not in body
     assert 'e.key !== "Escape"' in js and 'document.querySelector(".scrim, body > div > .menu")' in js
     assert 'call(machOpen ? "shellx.machines_close" : "shellx.machines_open")' in js

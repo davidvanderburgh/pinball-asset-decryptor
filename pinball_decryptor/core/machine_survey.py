@@ -1,0 +1,432 @@
+"""What a machine on the network has on its SD card, read over remote access (the Networked machines tab).
+
+Simon (2026-12-12): "add a tab below Write: Networked Machines. In that tab's panel show a list of available
+compatible machines on the user's network, let them choose a machine and then show a mockup of the boot screen of
+the machine along with details about what each item is and the space it takes. Show the capacity of the SD card,
+what the machine is and so on."
+
+:func:`survey` logs in with this computer's key (the login Send to machine uses) and READS: nothing on the machine is
+changed.  A partition that is not mounted (a multi-boot card's partition 7 while the game on partition 3 runs) is
+mounted read-only with ``noload`` (no journal replay, so not one block is written) for as long as ``du`` takes, then
+unmounted.  :func:`parse` turns the machine's answer into the tab's facts; it needs no machine, so the tests feed it
+text.
+
+The boot menu is the one PAD's multi-boot and test cards carry: ``/usr/local/codeselect/images.conf`` (written by
+``mkmulticard.py``).  A one-game card has none: it starts straight into its game.
+"""
+
+import os
+import posixpath
+import re
+
+#: the boot menu's list on the card's system partition (``remote_send.TESTCARD_CONF``)
+MENU_CONF = "/usr/local/codeselect/images.conf"
+MENU_MEDIA = "/usr/local/codeselect/media"
+#: where a test card's files sit when the conf names no test_dir
+TEST_DIR = "/games/padtest"
+#: a picture bigger than this is not copied for the mockup (the menu's own art is a few hundred KB)
+ART_MAX = 8 * 1024 * 1024
+
+#: what each partition of a Stern Spike 2 card is for (a PAD multi-boot card adds 7)
+ROLES = {
+    1: ("Boot", "the start-up loader and Linux kernel"),
+    2: ("System", "Linux, Stern's own programs and, on a PAD card, the boot menu"),
+    3: ("Games", "the game's code, pictures, videos and sounds (/games)"),
+    4: ("Extended", "a container for partitions 5 to 7; it holds no files itself"),
+    5: ("Data", "the game's settings, audits and high scores (/data)"),
+    6: ("Dump", "logs and crash reports (/dump)"),
+    7: ("Multi-boot", "the other games of a PAD multi-boot card"),
+}
+
+#: partitions whose folders are listed one by one (the ones that hold games); the others are only totalled
+GAME_PARTS = (3, 7)
+
+_SECTION = re.compile(r"^@@(\w+)(?: (.*))?$")
+
+SURVEY_SCRIPT = r"""
+echo "@@game"; readlink /games/game 2>/dev/null
+echo "@@host"; cat /etc/hostname 2>/dev/null
+echo "@@spike"; [ -d /usr/local/spike ] && echo spike2
+echo "@@card"; cat /sys/block/mmcblk0/size 2>/dev/null
+for k in name manfid oemid date type; do echo "$k=$(cat /sys/block/mmcblk0/device/$k 2>/dev/null)"; done
+echo "@@parts"
+for d in /sys/block/mmcblk0/mmcblk0p*; do [ -e "$d/start" ] && echo "${d##*mmcblk0p} $(cat $d/start) $(cat $d/size)"; done
+echo "@@disks"
+for d in /sys/block/mmcblk[1-9] /sys/block/sd[a-z]; do
+  [ -e "$d/size" ] && echo "${d##*/} $(cat $d/size) $(cat $d/device/name 2>/dev/null)"
+done
+echo "@@mounts"; cat /proc/mounts
+echo "@@df"; df -k 2>/dev/null
+echo "@@conf"; cat %(conf)s 2>/dev/null
+echo "@@media"; ls -l %(media)s 2>/dev/null
+echo "@@last"; cat /data/codeselect.last 2>/dev/null
+""" % {"conf": MENU_CONF, "media": MENU_MEDIA}
+
+# One partition: its file system's own counts, then (games partitions) each top-level folder's size.  Mounted
+# read-only and noload when it is not mounted already, and unmounted again.
+PART_SCRIPT = r"""
+n=%(n)d; dev=/dev/mmcblk0p$n
+echo "@@part $n"
+dumpe2fs -h $dev 2>/dev/null | grep -E '^(Block count|Free blocks|Block size|Filesystem volume name):'
+if [ %(list)d = 1 ]; then
+  mp=$(awk -v d=$dev '$1 == d {print $2; exit}' /proc/mounts); tmp=
+  if [ -z "$mp" ]; then
+    mp=/run/pad-look-p$n
+    if mkdir -p $mp && mount -t ext4 -o ro,noload $dev $mp 2>/dev/null; then tmp=1; else rmdir $mp 2>/dev/null; mp=; fi
+  fi
+  if [ -n "$mp" ]; then
+    echo "mount=$mp"
+    echo "game=$(readlink $mp/game 2>/dev/null)"
+    for e in "$mp"/* "$mp"/.[!.]*; do
+      [ -d "$e" ] && [ ! -L "$e" ] && [ "${e##*/}" != lost+found ] && du -sk "$e" 2>/dev/null
+    done
+    [ -n "$tmp" ] && { umount $mp; rmdir $mp; }
+  fi
+fi
+"""
+
+TEST_SCRIPT = r"""
+echo "@@test"; du -sk %(dir)s 2>/dev/null
+"""
+
+
+def _q(s):
+    return "'" + str(s).replace("'", "'\\''") + "'"
+
+
+def sections(text):
+    """``{name: [lines]}`` (``part`` sections keyed ``part 3``)."""
+    out, cur = {}, None
+    for line in (text or "").splitlines():
+        m = _SECTION.match(line.strip())
+        if m:
+            cur = m.group(1) + ((" " + m.group(2)) if m.group(2) else "")
+            out.setdefault(cur, [])
+        elif cur is not None:
+            out[cur].append(line.rstrip("\r"))
+    return out
+
+
+def _kv(lines):
+    out = {}
+    for line in lines:
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def parse_conf(text):
+    """images.conf -> ``{'images': [{device, title, sub, art, ...}], 'tests': [...], 'settings': {key: value}}``.
+    The ``|`` splits the title from its subtitle exactly as the machine does."""
+    images, tests, settings, scores = [], [], {}, []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        if k == "image":
+            f = v.split("|")
+            f += [""] * (7 - len(f))
+            images.append(dict(device=f[0].strip(), title=f[1].strip(), sub=f[2].strip(), art=f[3].strip(),
+                               anim=f[4].strip(), music=f[5].strip()))
+        elif k.startswith("test_") and k not in ("test_dir",):
+            name, _sep, label = v.partition("|")
+            tests.append(dict(kind=k[len("test_"):], file=name.strip(), label=label.strip()))
+        elif k == "scores":
+            scores.append(v)
+        else:
+            settings[k] = v.strip()
+    return dict(images=images, tests=tests, settings=settings)
+
+
+def _df(lines):
+    """``{mount point: (device, size KiB, used KiB, free KiB)}``."""
+    out = {}
+    for line in lines[1:]:
+        p = line.split()
+        if len(p) >= 6 and p[1].isdigit():
+            out[p[5]] = (p[0], int(p[1]), int(p[2]), int(p[3]))
+    return out
+
+
+def _mounts(lines):
+    """``{device: mount point}`` (the first of each)."""
+    out = {}
+    for line in lines:
+        p = line.split()
+        if len(p) >= 2 and p[0].startswith("/dev/") and p[0] not in out:
+            out[p[0]] = p[1]
+    return out
+
+
+def _part_fs(lines):
+    """A ``part N`` section -> ``{'size', 'used', 'free', 'label', 'mount', 'game', 'folders'}`` (bytes)."""
+    kv, folders = {}, []
+    for line in lines:
+        if ":" in line and not line.startswith(("mount=", "game=")) and not line[:1].isdigit():
+            k, v = line.split(":", 1)
+            kv[k.strip()] = v.strip()
+        elif line.startswith(("mount=", "game=")):
+            k, v = line.split("=", 1)
+            kv[k] = v.strip()
+        else:
+            m = re.match(r"^(\d+)\s+(.+)$", line.strip())
+            if m:
+                folders.append(dict(name=posixpath.basename(m.group(2).rstrip("/")),
+                                    bytes=int(m.group(1)) * 1024))
+    label = kv.get("Filesystem volume name", "")
+    out = dict(label="" if label == "<none>" else label, mount=kv.get("mount", ""),
+               game=_game_dir(kv.get("game", "")), folders=sorted(folders, key=lambda f: -f["bytes"]))
+    try:
+        bs = int(kv["Block size"])
+        out["size"] = int(kv["Block count"]) * bs
+        out["free"] = int(kv["Free blocks"]) * bs
+        out["used"] = out["size"] - out["free"]
+    except (KeyError, ValueError):
+        pass
+    return out
+
+
+def _game_dir(link):
+    """``godzilla_le/game`` or ``/games/godzilla_le/game`` -> ``godzilla_le``."""
+    parts = (link or "").strip().strip("/").split("/")
+    return parts[-2] if len(parts) >= 2 else ""
+
+
+def _part_no(device):
+    m = re.match(r"^/dev/mmcblk0p(\d+)$", (device or "").strip())
+    return int(m.group(1)) if m else None
+
+
+#: what a top-level folder of a games partition is
+FOLDER_WORDS = {
+    "spk": "Stern's sound package",
+    ".pad_project": "the PAD project this card was built from, kept on the card",
+    "padtest": "the TEST CARD's pictures, videos, scenes and sounds",
+    "testcard": "the test card's own files",
+    "conagent": "Stern's Insider Connected agent",
+}
+
+
+def folder_words(name, game=""):
+    if name == game:
+        return "the game: its code, pictures, videos and sounds"
+    return FOLDER_WORDS.get(name, "")
+
+
+def parse(text, test_text=""):
+    """The machine's answer (:data:`SURVEY_SCRIPT` + a :data:`PART_SCRIPT` per partition, and the test folder's
+    size) -> the tab's facts.  Sizes in bytes."""
+    sec = sections(text + "\n" + (test_text or ""))
+    game = _game_dir((sec.get("game") or [""])[0])
+    host = ((sec.get("host") or [""])[0]).strip()
+    card_lines = sec.get("card") or []
+    card = _kv(card_lines[1:])
+    try:
+        card_bytes = int(card_lines[0].strip()) * 512
+    except (IndexError, ValueError):
+        card_bytes = 0
+    mounts = _mounts(sec.get("mounts") or [])
+    df = _df(sec.get("df") or [])
+    parts = []
+    for line in sec.get("parts") or []:
+        p = line.split()
+        if len(p) != 3 or not all(x.isdigit() for x in p):
+            continue
+        n, start, size = int(p[0]), int(p[1]), int(p[2])
+        role, what = ROLES.get(n, ("Partition %d" % n, ""))
+        dev = "/dev/mmcblk0p%d" % n
+        mount = mounts.get(dev, "") or ("/" if n == 2 and "/dev/root" in mounts else "")
+        rec = dict(n=n, role=role, what=what, start=start * 512, bytes=size * 512, mount=mount,
+                   used=None, free=None, fs_size=None, label="", game="", folders=[])
+        fs = _part_fs(sec.get("part %d" % n) or [])
+        rec.update(label=fs.get("label", ""), game=fs.get("game", ""), folders=fs.get("folders", []))
+        if "size" in fs:
+            rec.update(fs_size=fs["size"], used=fs["used"], free=fs["free"])
+        m = rec["mount"]
+        if m and m in df and rec["used"] is None:
+            _d, size_k, used_k, free_k = df[m]
+            rec.update(fs_size=size_k * 1024, used=used_k * 1024, free=free_k * 1024)
+        for f in rec["folders"]:
+            f["what"] = folder_words(f["name"], rec["game"])
+        parts.append(rec)
+    parts.sort(key=lambda r: r["n"])
+    disks = []
+    for line in sec.get("disks") or []:
+        p = line.split(None, 2)
+        if len(p) >= 2 and p[1].isdigit():
+            dev = "/dev/%s" % p[0]
+            mp = mounts.get(dev + "p1", "") or mounts.get(dev + "1", "") or mounts.get(dev, "")
+            use = df.get(mp)
+            disks.append(dict(name=p[0], bytes=int(p[1]) * 512, model=(p[2] if len(p) > 2 else "").strip(),
+                              mount=mp, used=use[2] * 1024 if use else None))
+    conf_text = "\n".join(sec.get("conf") or [])
+    menu = parse_conf(conf_text) if conf_text.strip() else None
+    test_k = None
+    for line in sec.get("test") or []:
+        m = re.match(r"^(\d+)\s", line.strip())
+        if m:
+            test_k = int(m.group(1))
+    running = next((r["n"] for r in parts if r["mount"] == "/games"), None)
+    last = ((sec.get("last") or [""])[0]).strip()
+    media = {}
+    for line in sec.get("media") or []:
+        p = line.split()
+        if len(p) >= 9 and p[4].isdigit():
+            media[p[-1]] = int(p[4])
+    out = dict(game=game, host=host, spike2=bool(sec.get("spike")), card_bytes=card_bytes,
+               card=dict(name=card.get("name", "").strip(), maker=card.get("manfid", ""),
+                         oem=card.get("oemid", ""), date=card.get("date", ""), type=card.get("type", "")),
+               parts=parts, disks=disks, running=running, media=media,
+               last=int(last) if last.isdigit() else None)
+    out["kind"] = ("testcard" if menu and menu["settings"].get("testcard", "").lower() == "on"
+                   else "menu" if menu is not None else "game")
+    out["menu"] = _menu(menu, parts, test_k, running, out) if menu is not None else None
+    return out
+
+
+def _menu(conf, parts, test_k, running, facts):
+    """The boot menu's items, each with what it is, where it is kept and the space it takes."""
+    st = conf["settings"]
+    by_n = {r["n"]: r for r in parts}
+    test_dir = st.get("test_dir") or TEST_DIR
+    test_name = posixpath.basename(test_dir.rstrip("/"))
+    items = []
+    for i, im in enumerate(conf["images"]):
+        dev = im["device"]
+        n = _part_no(dev)
+        rec = dict(i=i, title=im["title"], sub=im["sub"], art=im["art"], device=dev, part=n, kind="game",
+                   bytes=None, parts=[], game="", running=False, where="")
+        if dev == "testcard":
+            rec.update(kind="testcard", where=test_dir, bytes=test_k * 1024 if test_k is not None else None,
+                       what="Test pictures, videos, scenes and sounds: %d item%s" % (
+                           len(conf["tests"]), "" if len(conf["tests"]) == 1 else "s"))
+            rec["tests"] = conf["tests"]
+        elif n in by_n:
+            p = by_n[n]
+            keep = [f for f in p["folders"] if f["name"] != test_name]
+            rec.update(game=p["game"], where="partition %d (%s)" % (n, p["role"].lower()), parts=keep,
+                       running=running == n,
+                       bytes=(sum(f["bytes"] for f in keep) if keep else p["used"]),
+                       what="A game card: %s" % (p["game"] or "game files"))
+        else:
+            rec.update(where=dev, what="A game card on %s" % dev)
+        items.append(rec)
+    try:
+        default = int(st.get("default", "0"))
+    except ValueError:
+        default = 0
+    return dict(items=items, settings=st, heading=st.get("heading", ""), default=default,
+                theme=st.get("theme", ""), colors={k[len("color_"):]: v for k, v in st.items()
+                                                   if k.startswith("color_")},
+                tests=conf["tests"])
+
+
+def survey(machine, art_dir=None, log=None):
+    """Read *machine* (a :class:`remote_send.SshMachine`): :func:`parse`'s facts, with each menu picture copied to
+    *art_dir* (``item['art_file']``).  Read only."""
+    _rc, first = machine.sh(SURVEY_SCRIPT, check=False, timeout=60)
+    sec = sections(first)
+    nums = []
+    for line in sec.get("parts") or []:
+        p = line.split()
+        if p and p[0].isdigit() and int(p[0]) != 4:
+            nums.append(int(p[0]))
+    script = "".join(PART_SCRIPT % dict(n=n, list=1 if n in GAME_PARTS else 0) for n in nums)
+    _rc, more = machine.sh(script, check=False, timeout=600) if script else (0, "")
+    conf = parse_conf("\n".join(sec.get("conf") or []))
+    test_text = ""
+    if sec.get("conf") and any(im["device"] == "testcard" for im in conf["images"]):
+        _rc, test_text = machine.sh(TEST_SCRIPT % dict(dir=_q(conf["settings"].get("test_dir") or TEST_DIR)),
+                                    check=False, timeout=300)
+    facts = parse(first + "\n" + (more or ""), test_text)
+    if art_dir and facts.get("menu"):
+        os.makedirs(art_dir, exist_ok=True)
+        for it in facts["menu"]["items"]:
+            name = posixpath.basename(it.get("art") or "")
+            if not name or facts["media"].get(name, 0) > ART_MAX:
+                continue
+            local = os.path.join(art_dir, name)
+            try:
+                machine.sftp.get(posixpath.join(MENU_MEDIA, name), local)
+                it["art_file"] = local
+            except (OSError, IOError) as e:
+                if log:
+                    log("Couldn't copy the menu picture %s: %s" % (name, e))
+    return facts
+
+
+# ---- words -----------------------------------------------------------------------------------------------------
+#: SD card makers by their registered id (the card's own CID; the common ones)
+CARD_MAKERS = {
+    0x01: "Panasonic", 0x02: "Toshiba / Kioxia", 0x03: "SanDisk", 0x1b: "Samsung", 0x1d: "ADATA",
+    0x27: "Phison", 0x28: "Lexar", 0x31: "Silicon Power", 0x41: "Kingston", 0x74: "Transcend",
+    0x82: "Sony", 0x9c: "Sony / Angelbird", 0x9f: "Kingston",
+}
+
+
+def card_maker(manfid):
+    """``0x000003`` -> ``SanDisk``; ``""`` when the id is not a known one."""
+    try:
+        return CARD_MAKERS.get(int(manfid, 16), "")
+    except (TypeError, ValueError):
+        return ""
+
+
+def size_words(n):
+    """Bytes as a person reads them: ``"250 GB"``, ``"1.4 GB"``, ``"52 MB"`` (decimal, as on the card's label)."""
+    if n is None:
+        return ""
+    n = float(n)
+    for unit, step in (("TB", 1e12), ("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
+        if n >= step:
+            v = n / step
+            return ("%.0f %s" if v >= 100 or v == int(v) else "%.1f %s") % (v, unit)
+    return "%d bytes" % n
+
+
+def label_size(n):
+    """The size printed on the card: its capacity rounded to the sizes cards are sold in (a "256 GB" card holds
+    about 250 GB)."""
+    if not n:
+        return ""
+    for gb in (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048):
+        if n <= gb * 1e9 * 1.0001 and n >= gb * 1e9 * 0.85:
+            return "%d GB" % gb if gb < 1024 else "%d TB" % (gb // 1024)
+    return ""
+
+
+def _secs(v, default):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def menu_words(settings):
+    """The boot menu's own settings, said plainly: ``[(name, words)]`` (the card's images.conf)."""
+    st = settings or {}
+    out = []
+    how = (st.get("boot_menu") or "menu").lower()
+    out.append(("Shown", {
+        "menu": "At every power-up.",
+        "flipper": "At every power-up, and when the right flipper is held 5 s with no game on.",
+        "hidden": "Only when the right flipper is held: at power-up, or for 5 s with no game on. "
+                  "Otherwise the last game played starts.",
+    }.get(how, how)))
+    t = _secs(st.get("timeout"), 15)
+    out.append(("Timeout", "None: the menu waits for a pick." if t == 0 else
+                "%d s, then the highlighted game starts by itself." % t))
+    if how in ("flipper", "hidden"):
+        g = _secs(st.get("flip_guard"), 60)
+        out.append(("Flipper hold", "Counts once the flippers have been off for %d s after a game." % g))
+    b = _secs(st.get("back_hold"), 3)
+    out.append(("Coin door hold", "Off." if b == 0 else
+                "Holding the coin door button %d s in a game restarts into the menu." % b))
+    if (st.get("menu_rows") or "").lower() == "on":
+        out.append(("Service menu", "Each game's BOOT MENU and BOOT MENU TIMER rows can change it."))
+    if st.get("theme"):
+        out.append(("Theme", st["theme"].capitalize()))
+    return out

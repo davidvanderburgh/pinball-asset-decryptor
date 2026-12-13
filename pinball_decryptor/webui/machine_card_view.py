@@ -1,0 +1,137 @@
+"""What My machines' slide-out shows of a machine's SD card (Simon, 2026-12-12/13).
+
+Simon: "show a mockup of the boot screen of the machine along with details about what each item is and the space
+it takes. Show the capacity of the SD card, what the machine is and so on" - first a tab of its own, then (Simon,
+2026-12-13, after David pointed at My machines): "use the existing top tab ... slide out panels like we do in
+scenes ... the boot screen replaces the details panel".  :func:`view` turns :func:`core.machine_survey.survey`'s
+facts into the words and shares the page draws.
+"""
+
+import os
+import re
+import tempfile
+import time
+
+
+def _game_name(game):
+    """``deadpool_le`` -> ``Deadpool LE`` (the Network tab's own spelling, a fallback)."""
+    if not game:
+        return ""
+    words = game.replace("-", "_").split("_")
+    return " ".join(w.upper() if w.lower() in ("le", "pro", "prem", "se", "ce") else w.capitalize()
+                    for w in words if w)
+
+
+#: the menu pictures read off a machine, one folder per address (core/pad_temp.py "pad_netmachines")
+ART_ROOT = "pad_netmachines"
+
+KIND_WORDS = {
+    "menu": "A PAD multi-boot card: a boot menu with several games",
+    "testcard": "A PAD test card: test pictures, videos, scenes and sounds",
+    "game": "A one-game card: it starts straight into its game",
+}
+
+
+def _art_dir(address):
+    return os.path.join(tempfile.gettempdir(), ART_ROOT, re.sub(r"[^0-9A-Za-z.-]+", "_", address or "machine"))
+
+
+def _pct(part, whole):
+    return round(100.0 * part / whole, 2) if part and whole else 0
+
+
+def _colors(menu):
+    """The menu's colours ``{role: rrggbb}``, as the selector draws them (the Multi-boot tab's themes)."""
+    try:
+        from . import multiboot_core as mt
+        name, over = mt.theme_from_card(menu.get("theme"), menu.get("colors"))
+        out = dict(mt.theme_colors(mt.DEFAULT_THEME) or {})
+        out.update(mt.theme_colors(name) or {})
+        out.update(over or {})
+        return out
+    except Exception:                                   # noqa: BLE001 - the sketch falls back to its own colours
+        return {}
+
+
+def game_title(game):
+    """``godzilla_le`` -> ``Godzilla (LE / Premium)``, ``deadpool_pro`` -> ``Deadpool (Pro)``: the card's game
+    folder, said as Stern sells it (plugins/stern/machine_info's edition words)."""
+    if not game:
+        return ""
+    try:
+        from ..plugins.stern import machine_info as mi
+        for suffix, words in mi._EDITIONS:
+            if game.endswith(suffix):
+                return "%s (%s)" % (mi._title(game[:-len(suffix)]), words)
+        return mi._title(game)
+    except Exception:                                   # noqa: BLE001
+        return _game_name(game)
+
+
+def _unused(card, laid, facts):
+    """The card's space no partition uses, said only when it is worth saying (over 100 MB)."""
+    from ..core import machine_survey as ms
+    first = facts["parts"][0]["start"] if facts.get("parts") else 0
+    left = card - laid - first if card and laid else 0
+    return ms.size_words(left) if left > 100e6 else ""
+
+
+def view(facts, address):
+    """:func:`machine_survey.survey`'s facts -> what the page shows (sizes said, shares of the card worked out)."""
+    from ..core import machine_survey as ms
+    W = ms.size_words
+    card = facts.get("card_bytes") or 0
+    game = game_title(facts.get("game"))
+    parts = []
+    for p in facts.get("parts") or []:
+        used = p.get("used")
+        parts.append(dict(
+            n=p["n"], start=p["start"], role=p["role"], what=p["what"], size=W(p["bytes"]), pct=_pct(p["bytes"], card),
+            used=W(used) if used is not None else "", free=W(p.get("free")) if p.get("free") is not None else "",
+            used_pct=_pct(used, p.get("fs_size") or p["bytes"]) if used is not None else None,
+            mount=p.get("mount") or "", game=_game_name(p.get("game")),
+            folders=[dict(name=f["name"], size=W(f["bytes"]), what=f.get("what", "")) for f in p.get("folders") or []]))
+    laid = sum(p["bytes"] for p in facts.get("parts") or [] if p["n"] != 4)
+    out = dict(
+        address=address, game=game or "Not known", game_dir=facts.get("game") or "",
+        platform="Stern Spike 2" if facts.get("spike2") else "Not a Stern Spike 2 machine",
+        host=facts.get("host") or "", kind=facts.get("kind") or "game",
+        kind_words=KIND_WORDS.get(facts.get("kind"), ""),
+        read_at=time.strftime("%H:%M:%S"),
+        card=dict(size=W(card), label=ms.label_size(card), maker=ms.card_maker(facts["card"].get("maker")),
+                  maker_id=facts["card"].get("maker", ""), name=facts["card"].get("name", ""),
+                  date=facts["card"].get("date", ""),
+                  unused=_unused(card, laid, facts)),
+        parts=parts,
+        disks=[dict(name=d["name"], size=W(d["bytes"]), mount=d.get("mount") or "",
+                    used=W(d.get("used")) if d.get("used") is not None else "") for d in facts.get("disks") or []],
+        menu=None)
+    # the line under the machine's name on My machines once its card has been read
+    free = sum(p.get("free") or 0 for p in facts.get("parts") or [] if p["n"] in (3, 7))
+    kind = {"menu": "PAD multi-boot", "testcard": "PAD test card", "game": "One game"}.get(facts.get("kind"), "")
+    n_items = len((facts.get("menu") or {}).get("items") or [])
+    out["summary"] = " · ".join(x for x in (
+        kind + (" (%d items)" % n_items if n_items else ""),
+        "%s card, %s free for games" % (W(card), W(free)) if card else "") if x)
+    out["bar"] = [dict(n=p["n"], pct=_pct(p["bytes"], card), used_pct=_pct(p.get("used"), p.get("fs_size") or p["bytes"]))
+                  for p in sorted(facts.get("parts") or [], key=lambda p: p["start"]) if p["n"] != 4]
+    menu = facts.get("menu")
+    if menu:
+        hl = facts.get("last") if facts.get("last") is not None else menu.get("default", 0)
+        items = []
+        for it in menu["items"]:
+            words = it.get("what", "")
+            if it["kind"] == "game":
+                words = "A game: %s" % (game_title(it.get("game")) or "game files")
+            items.append(dict(
+                i=it["i"], title=it["title"], sub=it["sub"], kind=it["kind"], what=words, where=it.get("where", ""),
+                size=W(it.get("bytes")) if it.get("bytes") is not None else "Not known",
+                pct=_pct(it.get("bytes"), card), running=bool(it.get("running")),
+                default=it["i"] == menu.get("default", 0), last=it["i"] == facts.get("last"),
+                art=it.get("art_file") or "",
+                parts=[dict(name=f["name"], size=W(f["bytes"]), what=f.get("what", "")) for f in it.get("parts") or []],
+                tests=[dict(kind=t["kind"], label=t["label"] or t["file"]) for t in it.get("tests") or []]))
+        out["menu"] = dict(heading=menu.get("heading", ""), items=items, hl=hl, colors=_colors(menu),
+                           timeout=menu["settings"].get("timeout", "15"),
+                           settings=[list(x) for x in ms.menu_words(menu["settings"])])
+    return out

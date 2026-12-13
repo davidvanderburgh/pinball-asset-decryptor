@@ -418,6 +418,19 @@ function TopBar({ shell }) {
       ${proj.caption ? html`<span class="dim ellip hide-narrow notr">${proj.caption}</span>` : null}
       <span class="muted">▾</span>
     </button>
+    ${(() => {
+      // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It sits by
+      // the project (a project is the work for a machine), in the accent, and says how many machines are on.
+      const mm = sx.machines || {};
+      const nOn = Object.values(mm.online || {}).filter((v) => v === true).length;
+      return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn sm sx-mach-open sx-mach-lead", machOpen && "on")}
+        onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
+        ...${tip(MACH.header(mm))} aria-label="My machines">
+        <${Icon} name="sd" /><span>My machines</span>
+        ${nOn ? html`<span class="sx-mach-on hide-narrow"><span class="mach-dot on"></span>${nOn} on</span>` : null}
+        ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
+        ${machOpen ? null : html`<${MachHint} />`}</span>`;
+    })()}
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}
         title=${{ head: "Team", lines: [["Click", "open Project > Team: other people shared new parts of this project"]] }}>Team: ${sx.team_news} new<//>` : null}
@@ -427,10 +440,6 @@ function TopBar({ shell }) {
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
       : html`<span class="hide-narrow"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
-    <button type="button" class=${cx("btn sm sx-mach-open", machOpen && "on")}
-        onClick=${() => call(machOpen ? "shellx.machines_close" : "shellx.machines_open")}
-        ...${tip(MACH.header(sx.machines || {}))} aria-label="My machines">
-        <${Icon} name="sd" /><span class="hide-narrow">My machines</span>${(sx.machines || {}).newer_count ? html`<span class="sx-mach-badge">${sx.machines.newer_count}</span>` : null}</button>
     <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
         <${Icon} name="flag" /><span class="hide-narrow">Report a problem</span></button>
     <button type="button" class="btn sm sx-discord-btn" onClick=${() => call("shellx.open_discord")}
@@ -447,6 +456,19 @@ function TopBar({ shell }) {
     </span>
   </header>`;
 }
+
+// Simon (2026-12-13): a one-time pointer at My machines - shown until it is opened or the X is pressed
+const HINT_KEY = "pad.hint.mymachines";
+function MachHint() {
+  const [shown, setShown] = useState(() => !localStorage.getItem(HINT_KEY));
+  useEffect(() => { MachHint._set = setShown; return () => { MachHint._set = null; }; }, []);
+  if (!shown) return null;
+  return html`<div class="sx-hint" role="note">
+    <b>My machines</b> finds the pinball machines on your network and shows what is on their SD cards.
+    <button type="button" class="sx-hint-x" aria-label="Got it" onClick=${MachHint.done}>Got it</button>
+  </div>`;
+}
+MachHint.done = () => { localStorage.setItem(HINT_KEY, "1"); if (MachHint._set) MachHint._set(false); };
 
 // ------------------------------------------------------------------ rail
 const GROUP_ORDER = ["Card", "Replace", "Make", "Build", "Inspect", "Play"];

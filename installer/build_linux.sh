@@ -63,6 +63,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/wifi:pinball_decryptor/resources/wifi" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/bluetooth_rtl:pinball_decryptor/resources/bluetooth_rtl" \
     --add-data "$ROOT_DIR/pinball_decryptor/resources/remote:pinball_decryptor/resources/remote" \
+    --add-data "$ROOT_DIR/pinball_decryptor/resources/net:pinball_decryptor/resources/net" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/Dockerfile:pinball_decryptor/plugins/spooky" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/Dockerfile:pinball_decryptor/plugins/jjp" \
     --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/partclone_to_raw.py:pinball_decryptor/plugins/jjp" \
@@ -167,6 +168,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.core.pad_ssh_key" \
     --hidden-import "pinball_decryptor.core.remote_setup" \
     --hidden-import "pinball_decryptor.core.machine_scan" \
+    --hidden-import "pinball_decryptor.core.machine_survey" \
+    --hidden-import "pinball_decryptor.core.net_look" \
+    --hidden-import "pinball_decryptor.webui.tabs.netmach" \
     --collect-all "UnityPy" \
     --collect-all "fsb5" \
     --collect-all "pyogg" \

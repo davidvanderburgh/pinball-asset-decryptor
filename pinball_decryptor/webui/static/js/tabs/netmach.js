@@ -2,7 +2,7 @@
 // network, let them choose a machine and then show a mockup of the boot screen of the machine along with details
 // about what each item is and the space it takes. Show the capacity of the SD card, what the machine is and so on").
 // The Python half is webui/tabs/netmach.py; the machine is read by core/machine_survey.py (read only).
-import { html, useState, PageHead, Card, Button, Note, Progress, Spinner, Empty, Icon, Chip, tip, call, cx, mediaUrl }
+import { html, useState, PageHead, Card, Button, Field, Note, Progress, Spinner, Empty, Icon, Chip, tip, call, cx, mediaUrl }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 
@@ -16,31 +16,103 @@ const PART_COLOURS = { 1: "#8a6fd1", 2: "#4f8fd6", 3: "#e8a33d", 5: "#5fb37a", 6
 const partColour = (n) => PART_COLOURS[n] || "#6d7681";
 
 // ------------------------------------------------------------------ the machine list
+// Simon (2026-12-13): "The machine at .97 is actually a Premium" - the card can't say, so any row can be renamed
+function NameEdit({ address, value, onDone }) {
+  return html`<${Field} sm value=${value} placeholder="Your name for it (empty = PAD's)" autoFocus selectAll maxLength=${60}
+    onChange=${() => {}} onCommit=${(v) => { call("netmach.rename", address, v); onDone(); }} />`;
+}
+
+function RenameBtn({ onClick, renamed }) {
+  return html`<button type="button" class="nm-ren" onClick=${(e) => { e.stopPropagation(); onClick(); }}
+    ...${tip(renamed ? "Rename it (an empty name puts PAD's back)" : "Give it your own name")}><${Icon} name="edit" /></button>`;
+}
+
 function MachineRow({ m, busy }) {
+  const [edit, setEdit] = useState(false);
   const light = m.online === true ? "on" : m.online === false ? "off" : "unknown";
-  const said = m.online === true ? "Answering now" : m.online === false ? "Not answering now" : "Checking…";
-  return html`<button type="button" class=${cx("nm-mrow", m.picked && "sel")} disabled=${busy}
-      onClick=${() => call("netmach.pick", m.address)} ...${tip(said)}>
+  const said = { head: m.title, lines: [m.renamed ? "Runs " + m.game : "", m.online === true ? "Answering now"
+    : m.online === false ? "Not answering now" : "Checking…"].filter(Boolean) };
+  if (edit) {
+    return html`<div class="nm-mrow sel"><span class=${"nm-light " + light}></span>
+      <${NameEdit} address=${m.address} value=${m.renamed ? m.title : ""} onDone=${() => setEdit(false)} />
+      <span class="nm-maddr mono small muted">${m.address}</span></div>`;
+  }
+  return html`<div role="button" tabindex="0" class=${cx("nm-mrow", m.picked && "sel", busy && "busy")}
+      onClick=${() => !busy && call("netmach.pick", m.address)}
+      onKeyDown=${(e) => { if ((e.key === "Enter" || e.key === " ") && !busy) call("netmach.pick", m.address); }} ...${tip(said)}>
     <span class=${"nm-light " + light}></span>
-    <span class="nm-mname ellip">${m.title}</span>
+    <span class="nm-mname ellip">${m.title}${m.renamed ? html` <span class="muted small">${m.game}</span>` : null}</span>
     <span class="nm-maddr mono small muted">${m.address}</span>
-  </button>`;
+    <${RenameBtn} renamed=${m.renamed} onClick=${() => setEdit(true)} />
+  </div>`;
+}
+
+function StockRow({ r }) {
+  const [edit, setEdit] = useState(false);
+  const lines = [r.renamed ? r.label : "", r.missing ? "Not seen in the last look (last seen " + r.last + "). It may be switched off." : "",
+    r.why, r.note, r.maker ? "Network card: " + r.maker : "", r.name ? "Its name on the network: " + r.name : ""].filter(Boolean);
+  return html`<div class=${cx("nm-mrow nm-stock", !r.sure && "maybe", r.missing && "gone")} ...${tip({ head: r.title, lines })}>
+    <span class=${"nm-light " + (r.missing ? "unknown" : r.sure ? "stock" : "maybe")}></span>
+    ${edit ? html`<${NameEdit} address=${r.address} value=${r.renamed ? r.title : ""} onDone=${() => setEdit(false)} />`
+      : html`<span class="nm-mname ellip">${r.title}${r.renamed ? html` <span class="muted small">${r.label}</span>` : null}</span>`}
+    <span class="nm-maddr mono small muted">${r.address}</span>
+    ${edit ? html`<span></span>` : html`<${RenameBtn} renamed=${r.renamed} onClick=${() => setEdit(true)} />`}
+  </div>`;
 }
 
 function Machines({ s }) {
   const rows = s.machines || [];
-  const others = s.others || [];
+  const stock = s.stock || [];
   const scanBtn = s.scanning
     ? html`<${Button} size="sm" onClick=${() => call("netmach.stop_scan")}>Stop<//>`
-    : html`<${Button} size="sm" kind="primary" icon="search" onClick=${() => call("netmach.scan")}
-        title="Look over your network for machines whose card lets this computer in">Scan<//>`;
+    : html`<${Button} size="sm" kind="primary" icon="search" disabled=${s.looking} onClick=${() => call("netmach.scan")}
+        title="Look over your network for pinball machines">Scan<//>`;
   return html`<${Card} cls="nm-machines" title="Machines" extra=${scanBtn}>
+    <div class="nm-sec small muted">PAD can read these</div>
     ${rows.length ? html`<div class="nm-mlist">${rows.map((m) => html`<${MachineRow} key=${m.address} m=${m} busy=${s.reading} />`)}</div>`
-      : html`<div class="small muted">No machines yet. Press Scan to look over your network.</div>`}
+      : html`<div class="small muted">None yet. A machine shows here once its card has remote access set up from this computer (Network tab).</div>`}
     ${s.scanning ? html`<${Progress} pct=${s.scan_pct} />` : null}
     ${s.scan_note ? html`<div class=${cx("small", s.scan_kind === "err" ? "err-ink" : s.scan_kind === "ok" ? "ok-ink" : "muted")}>${s.scan_note}</div>` : null}
-    ${others.length ? html`<details class="small muted nm-others"><summary>${others.length} other device${others.length === 1 ? "" : "s"} with remote login</summary>
-      ${others.map((t, i) => html`<div key=${i}>${t}</div>`)}</details>` : null}
+    <div class="nm-sec small muted" ...${tip("Machines PAD recognises by the name they give themselves or by their network card's maker. Their code is stock, so their cards can't be read over the network.")}>
+      Other pinball machines${s.looking ? html` <${Spinner} />` : null}</div>
+    ${stock.length ? html`<div class="nm-mlist">${stock.map((r) => html`<${StockRow} key=${r.address} r=${r} />`)}</div>`
+      : html`<div class="small muted">${s.looking ? "Looking…" : "None seen."}</div>`}
+  <//>`;
+}
+
+// ------------------------------------------------------------------ the router and the rest of the network
+function RouterCard({ r }) {
+  if (!r) return null;
+  const kv = [
+    ["Maker", r.maker],
+    ["Model", r.model],
+    ["Software", r.firmware],
+    ["Name", r.name],
+    ["Address", r.address],
+    ["This computer", r.this_pc],
+    ["Devices seen", r.devices ? String(r.devices) : ""],
+    ["Network card", r.card_maker],
+  ].filter(([, v]) => v);
+  return html`<${Card} cls="nm-router" title="Router"
+      extra=${r.admin ? html`<a class="small" href=${r.admin} target="_blank" rel="noopener"
+        ...${tip("Opens the router's own settings page in your browser. Its login is the router's own.")}>Settings page</a>` : null}>
+    <div class="kv small">${kv.map(([k, v]) => html`<span class="k">${k}</span><span class=${k === "Address" ? "mono" : ""}>${v}</span>`)}
+      ${r.services && r.services.length ? html`<span class="k">Offers</span><span>${r.services.join(", ")}</span>` : null}
+    </div>
+  <//>`;
+}
+
+function Devices({ s }) {
+  const d = s.devices || [];
+  if (!d.length) return null;
+  return html`<${Card} cls="nm-devs" title=${"Other devices (" + d.length + ")"}
+      extra=${html`<${Button} size="sm" icon="refresh" disabled=${s.looking || s.scanning} onClick=${() => call("netmach.look")}
+        title="Look over the network again">Look again<//>`}>
+    <details class="small"><summary class="muted">Everything else this computer can see${s.looked ? ", at " + s.looked : ""}</summary>
+      <div class="nm-dlist">${d.map((x) => html`<div class="nm-dev" key=${x.address}>
+        <span class="mono muted">${x.address}</span><span class="ellip" ...${tip(x.name && x.label !== x.name ? x.name : "")}>${x.label}</span>
+        <span class="muted ellip">${x.maker && x.maker !== x.label ? x.maker : ""}</span></div>`)}</div>
+    </details>
   <//>`;
 }
 
@@ -126,7 +198,8 @@ function BootCard({ v }) {
 function MachineCard({ v }) {
   return html`<${Card} cls="nm-what" title="Machine">
     <div class="kv small">
-      <span class="k">Game</span><span ...${tip(v.game_dir ? "Its game folder: " + v.game_dir : "")}>${v.game}</span>
+      ${v.name ? html`<span class="k">Your name</span><span>${v.name}</span>` : null}
+      <span class="k">Game</span><span ...${tip(v.game_dir ? "Its game folder: " + v.game_dir + ". Stern ships one code for the LE and the Premium, so the card can't say which of the two the machine is." : "")}>${v.game}</span>
       <span class="k">Platform</span><span>${v.platform}</span>
       <span class="k">Card</span><span>${v.kind_words}</span>
       <span class="k">Address</span><span class="mono">${v.address}</span>
@@ -184,6 +257,8 @@ export default function NetMachinesTab() {
       <div class="nm-left">
         <${Machines} s=${s} />
         ${v ? html`<${MachineCard} v=${v} /><${CardCard} v=${v} />` : null}
+        <${RouterCard} r=${s.router} />
+        <${Devices} s=${s} />
       </div>
       <div class="nm-right">
         ${s.reading ? html`<div class="row nm-reading"><${Spinner} /><span>${s.read_note}</span></div>` : null}

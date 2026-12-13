@@ -163,7 +163,7 @@ def test_survey_reads_only():
 def test_the_tab_view():
     from pinball_decryptor.webui.tabs import netmach
     v = netmach.view(facts(), "192.168.1.20")
-    assert v["game"] == "Godzilla LE" and v["platform"] == "Stern Spike 2"
+    assert v["game"] == "Godzilla (LE / Premium)" and v["platform"] == "Stern Spike 2"
     assert v["card"]["size"] == "250 GB" and v["card"]["maker"] == "SanDisk"
     m = v["menu"]
     assert m["hl"] == 1                                   # the machine's last pick is highlighted
@@ -184,3 +184,86 @@ def test_its_temp_folder_is_named():
     from pinball_decryptor.core import pad_temp
     from pinball_decryptor.webui.tabs import netmach
     assert any(n.prefix == netmach.ART_ROOT for n in pad_temp.NAMES)
+
+
+# ---- Simon (2026-12-13): telling the machines apart from everything else on the network -----------------------
+from pinball_decryptor.core import net_look as nl  # noqa: E402
+
+
+def test_makers_come_from_the_ieee_registry():
+    assert nl.maker("80-3f-5d-26-63-5d") == "Winstars Technology Ltd"          # stock Spike 2 Wi-Fi
+    assert nl.maker("08:BE:AC:4C:C9:FA").startswith("Edimax")                  # JJP Harry Potter
+    assert nl.maker("98-fe-54-04-c8-95").startswith("Raspberry Pi")             # Stern Spike 3 (Fallout)
+    assert nl.maker("f0-22-1d-84-13-60").startswith("Shenzhen Glazero")         # an MA-M block
+    assert nl.maker("fe-c2-a1-65-fc-15") == "" and nl.private_mac("fe-c2-a1-65-fc-15")   # a phone's made-up one
+    assert nl.short_maker("Ubiquiti Inc") == "Ubiquiti"
+    assert nl.short_maker("Chengdu Meross Technology Co., Ltd.") == "Chengdu Meross"
+
+
+def _dev(**kw):
+    d = dict(address="192.168.1.9", mac="", maker="", name="", pad=False, ubnt={}, web=None, ports=[])
+    d.update(kw)
+    return d
+
+
+def test_what_simons_network_showed():
+    kind = lambda **kw: nl.classify(_dev(**kw))[:2]                    # noqa: E731
+    assert kind(maker="Edimax Technology Co. Ltd.", name="HarryPotter-765323309") == ("jjp", "Harry Potter (JJP)")
+    assert kind(maker="Winstars Technology Ltd") == ("stern2", "Stern Spike 2")
+    assert kind(name="stern-spike2") == ("stern2", "Stern Spike 2")
+    assert kind(name="SPI-NUK-429230") == ("stern3", "Stern Spike 3")
+    assert kind(maker="Raspberry Pi (Trading) Ltd")[0] == "stern3?"
+    # a Raspberry Pi that offers a service or names itself is somebody's gadget, not a stock Spike 3
+    assert kind(maker="Raspberry Pi (Trading) Ltd", ports=[22])[0] == "other"
+    assert kind(maker="Raspberry Pi (Trading) Ltd", name="octopi")[0] == "other"
+    assert kind(pad=True, maker="Winstars Technology Ltd")[0] == "padcard"
+    # dropbear alone is no longer a machine: Ubiquiti access points, a TP-Link device
+    assert kind(maker="Ubiquiti Inc", ubnt={"model": "UFP-UAP-B", "hostname": "U6-LR"}) == ("other", "Ubiquiti U6-LR")
+    assert kind(mac="b2-42-a1-7d-5c-01", web={"server": "TP-LINK HTTPD/1.0", "title": ""}) == ("other",
+                                                                                                "TP-Link device")
+
+
+def test_jjp_names():
+    assert nl.jjp_title("HarryPotter-765323309") == ("Harry Potter", "765323309")
+    assert nl.jjp_title("meross-mss110-f4f5") is None
+    assert nl.jjp_title("Laptop-12345") is None
+
+
+def test_router_facts(monkeypatch):
+    monkeypatch.setattr(nl, "upnp", lambda ip: {})
+    from pinball_decryptor.core import machine_scan
+    monkeypatch.setattr(machine_scan, "prefixes", lambda: {"192.168.1.200": 24})
+    r = nl.router_facts(_dev(address="192.168.1.1", mac="fc:ec:da:41:06:8d", maker="Ubiquiti Inc", ports=[22, 53, 443],
+                             ubnt={"model": "ER-6P", "firmware": "EdgeRouter.ER-e300.v3.0.1.5862409.250924.1408",
+                                   "hostname": "ubnt"}, web={"title": "EdgeOS", "server": ""}),
+                        own=["192.168.1.200"], count=62)
+    assert (r["maker"], r["model"], r["firmware"]) == ("Ubiquiti", "ER-6P", "EdgeOS v3.0.1")
+    assert r["admin"] == "https://192.168.1.1/" and r["name"] == "" and r["devices"] == 62
+    assert r["this_pc"] == "192.168.1.200 on 192.168.1.0/24"
+    assert r["services"] == ["Remote login (SSH)", "Name lookups (DNS)", "Web page (secure)"]
+
+
+def test_godzilla_is_said_as_le_or_premium():
+    """Simon (2026-12-13): "The machine at .97 is actually a Premium" - one code serves both."""
+    from pinball_decryptor.webui.tabs import netmach
+    assert netmach.game_title("godzilla_le") == "Godzilla (LE / Premium)"
+    assert netmach.game_title("godzilla") != ""
+    assert netmach.view(facts(), "192.168.1.20")["game"] == "Godzilla (LE / Premium)"
+
+
+def test_the_maker_table_ships_with_the_installers():
+    for name in ("build_linux.sh", "build_macos.sh"):
+        with open(os.path.join(ROOT, "installer", name), encoding="utf-8") as f:
+            text = f.read()
+        assert "resources/net:pinball_decryptor/resources/net" in text, name
+        for mod in ("core.net_look", "core.machine_survey", "webui.tabs.netmach"):
+            assert "pinball_decryptor.%s" % mod in text, (name, mod)
+
+
+def test_makers_are_whole_from_the_first_question(monkeypatch):
+    """32 threads ask at once: none may see a half-read table (it named no maker for Simon's .164 and .165)."""
+    import concurrent.futures
+    monkeypatch.setattr(nl, "_oui", None)
+    with concurrent.futures.ThreadPoolExecutor(32) as ex:
+        got = list(ex.map(nl.maker, ["80-3f-5d-26-63-5d"] * 64))
+    assert set(got) == {"Winstars Technology Ltd"}

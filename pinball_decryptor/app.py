@@ -4179,16 +4179,25 @@ class App:
                     "tick." % (str(e).rstrip(".") + "."))
         for rel in res.left_out:
             log("  left out: %s" % rel)
+        for rel in res.changed:
+            log("  kept, changed after the cut: %s" % rel)
+        changed = ""
+        if res.changed:
+            changed = (" %d file(s) you changed after cutting them (a caption, a colour grade, "
+                       "a new speed) stay in the pack as you made them." % len(res.changed))
         if not res.left_out:
+            if res.changed:
+                return ("\n\nNothing was left out.%s" % changed)
             return ("\n\nNone of the pack's videos, sounds or pictures were found in %s, so the "
                     "pack holds them all." % sources)
         names = ", ".join(s["name"] for s in res.sources[:3])
         more = " and %d more" % (len(res.sources) - 3) if len(res.sources) > 3 else ""
+        missing = len(res.kept) - len(res.changed)
         return ("\n\nLeft out: %s, cut from %s%s. Whoever imports the pack picks their own "
-                "copy, and PAD makes them from it.%s"
-                % (own_media.count_words(res.left_out), names, more,
-                   " %d file(s) not found there are in the pack." % len(res.kept)
-                   if res.kept else ""))
+                "copy, and PAD makes them from it.%s%s"
+                % (own_media.count_words(res.left_out), names, more, changed,
+                   " %d file(s) not found there are in the pack." % missing
+                   if missing else ""))
 
     def _share_game_worker(self, assets_dir, zip_path, files=True, sources=None):
         from .core import game_file

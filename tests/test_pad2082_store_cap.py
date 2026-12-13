@@ -274,3 +274,13 @@ def test_the_new_rows_and_tile_translate(code):
         assert out, (code, s)
         for word in ("booted", "store", "removed", "used of", "only copy"):
             assert word not in out, (code, out)
+
+
+def test_a_last_copy_row_says_so_not_in_use():
+    from pinball_decryptor.webui import shellx_disk
+    src = open(shellx_disk.__file__, encoding="utf-8").read()
+    assert '"held": bool(e.get("held"))' in src
+    assert 'if e.get("live") and not e.get("held") else ""' in src
+    js = open(os.path.join(os.path.dirname(shellx_disk.__file__), "static", "js", "shellx_dialogs.js"),
+              encoding="utf-8").read()
+    assert "r.held ?" in js and ">last copy</span>" in js

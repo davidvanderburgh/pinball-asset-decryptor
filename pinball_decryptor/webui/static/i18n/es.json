@@ -13286,6 +13286,8 @@
 "{} never booted (image rebuilt since: never used again)": "{} nunca arrancada (imagen recompilada desde entonces: no se volverá a usar)",
 "{} never booted (image deleted or renamed)": "{} nunca arrancada (imagen borrada o renombrada)",
 "{} last booted {} IN USE": "{} último arranque {} EN USO",
+"last copy": "última copia",
+"The only copy of this card. It is never removed to make space.": "La única copia de esta tarjeta. Nunca se borra para liberar espacio.",
 "{} last booted {} (only copy: its image is gone, so it is never removed for space)": "{} arrancada por última vez {} (única copia: su imagen ya no está, así que nunca se borra para liberar espacio)",
 "{} (only copy: its image is gone, so it is never removed for space)": "{} (única copia: su imagen ya no está, así que nunca se borra para liberar espacio)",
 "{} last booted {} (its image changed or is gone: removed first)": "{} arrancada por última vez {} (su imagen cambió o ya no está: se borra primero)",

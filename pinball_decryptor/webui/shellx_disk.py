@@ -725,6 +725,7 @@ class DiskMixin:
                         "id": "I:%s:%s" % (loc, e["path"]), "level": 2,
                         "parent": mid, "name": e["detail"],
                         "live": bool(e.get("live")), "bytes": e["size"],
+                        "held": bool(e.get("held")),
                         "text": e["detail"] + (
                             "  —  in use: stop its game first"
                             if e.get("live") and not e.get("held") else ""),

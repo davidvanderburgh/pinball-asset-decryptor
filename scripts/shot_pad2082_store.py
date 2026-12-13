@@ -79,9 +79,14 @@ def main():
             page.screenshot(path=out)
             print("shot", out)
             if out_open:
-                g = page.locator(".sx-tree-row.lv1", has_text="on the card store")
+                g = page.locator(".sx-tree-row.lv1", has_text="Spike 3 on the card store")
                 (g if g.count() else page.locator(".sx-tree-row.lv1")).first.click()
                 time.sleep(1)
+                held = page.locator(".sx-tree-row.lv2", has_text="only copy")
+                if held.count():
+                    held.first.scroll_into_view_if_needed()
+                    print("held row:", held.first.inner_text().replace("\n", " "),
+                          "ticks:", held.first.locator("input[type=checkbox]").is_disabled() and "disabled")
                 rows = page.locator(".sx-tree-row.lv2").all_inner_texts()
                 print("rows:", len(rows), rows[:3])
                 page.screenshot(path=out_open)

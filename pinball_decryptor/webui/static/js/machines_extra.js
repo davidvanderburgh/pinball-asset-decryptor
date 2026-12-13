@@ -216,7 +216,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
   const tabs = (stern ? ["boot", "details", "health"] : ["details"]).map((k) => html`<button type="button" key=${k}
       class=${cx("md-handle", "h-" + k, open && !swapping && v === k && "on")} onClick=${() => pick(k)}
       ...${tip(open && view === k ? "Slide it away" : { head: VIEWS[k].label, lines: [VIEWS[k].title] })}>
-    <${Icon} name=${VIEWS[k].icon} /><span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
+    <span class="md-handle-txt">${VIEWS[k].label}</span></button>`);
   return html`<aside class=${cx("md-slide", open && !swapping && "open", "v-" + v)} style=${`--md-w:${width}px`} aria-hidden=${!open}>
     <div class="md-tabs">${tabs}</div>
     <div class="md-clip"><div class="md-panel">

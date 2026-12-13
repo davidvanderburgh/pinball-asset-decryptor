@@ -597,19 +597,20 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 @keyframes mdDrop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
 @keyframes mdFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mach-drop, .mach-drop-scrim { animation: none; } }
-/* Simon (2026-12-13, third look): "still hard to see". Each tab has an icon, bold text in its own bright colour on
-   a dark tab with a coloured edge; the tab being shown is filled with its colour and stands out further. With the
-   panel shut every tab is filled. */
-.md-tabs { width: 38px; left: -38px; gap: 10px; }
-.md-tabs .md-handle { --c: #f0a840; width: 38px; min-height: 150px; max-height: 250px; padding: 10px 0 12px; flex-direction: column;
-  gap: 8px; justify-content: flex-start; border-radius: 10px 0 0 10px; color: var(--c); background: #1c2027;
-  border: 2px solid var(--c); border-right: 0; box-shadow: -3px 3px 10px rgba(0, 0, 0, .5); filter: none;
-  transition: transform .15s ease, background .15s ease, color .15s ease; }
-.md-tabs .md-handle.h-details { --c: #8cbcf2; }
-.md-tabs .md-handle.h-health { --c: #7fd68a; }
-.md-tabs .md-handle .i { width: 17px; height: 17px; flex: none; transform: none; }
-.md-tabs .md-handle .md-handle-txt { font-family: var(--sans); font-size: 14px; font-weight: 700; letter-spacing: .02em; max-height: 210px; }
-.md-slide:not(.open) .md-tabs .md-handle, .md-tabs .md-handle.on { background: var(--c); color: #0d0f12; }
-.md-tabs .md-handle.on { transform: translateX(-6px); box-shadow: -5px 4px 14px rgba(0, 0, 0, .6); }
-.md-tabs .md-handle:hover { transform: translateX(-4px); filter: brightness(1.08); }
-.md-slide.open .md-tabs .md-handle:not(.on):hover { background: #262b33; }
+/* Simon (2026-12-13, third look): "I preferred them before - we just need to work the font - the bottom tab is kind
+   of detached". Filled tabs as before, never dimmed and never moved off the panel; the shown one is marked by a dark
+   inner edge. The text: larger, bold, near-black, and drawn sideways by the browser itself (sideways-lr) rather
+   than turned, which keeps it sharp. */
+.md-tabs { width: 34px; left: -34px; gap: 8px; }
+.md-tabs .md-handle { width: 34px; min-height: 140px; max-height: 250px; padding: 12px 0; filter: none; color: #0a0c0f;
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .4); transition: filter .15s ease, box-shadow .15s ease; }
+.md-tabs .md-handle.h-boot { background: #f0a336; }
+.md-tabs .md-handle.h-details { background: #79b0ee; }
+.md-tabs .md-handle.h-health { background: #68c776; }
+.md-tabs .md-handle .md-handle-txt { font-family: var(--sans); font-size: 14.5px; font-weight: 700; letter-spacing: .03em;
+  line-height: 1; max-height: 226px; text-rendering: geometricPrecision; -webkit-font-smoothing: antialiased; }
+@supports (writing-mode: sideways-lr) {
+  .md-tabs .md-handle .md-handle-txt { writing-mode: sideways-lr; transform: none; }
+}
+.md-tabs .md-handle.on { box-shadow: -3px 3px 12px rgba(0, 0, 0, .55), inset 4px 0 0 rgba(0, 0, 0, .35); }
+.md-tabs .md-handle:hover { filter: brightness(1.08); }

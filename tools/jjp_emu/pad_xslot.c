@@ -9,6 +9,11 @@
  * connect to the slot's pair: display 1 -> N, display 0 -> N-1, where N is the
  * number in /etc/pad_xslot (run_game.sh writes it).
  *
+ * A slot whose game runs in a network namespace of its own (beside its own
+ * licence daemons, dongle.sh) cannot reach an abstract socket outside it.
+ * Then the file says "<N> net" and display 0 or 1 goes to the socket FILE
+ * /tmp/.padx/X0 or X1 instead, which run_game.sh's socat carries to N-1 or N.
+ *
  * Both spellings of the X socket are rewritten: the abstract one
  * ("\0/tmp/.X11-unix/X1", which libxcb tries first, and the only one an Xvfb in
  * PAD-Runtime can make) and the file one.  Everything else passes through.
@@ -38,6 +43,7 @@ static long sys3(long n, long a, long b, long c)
 }
 
 static int g_target = -2;          /* -2 not read yet, -1 none */
+static int g_file = 0;             /* "net": X goes to /tmp/.padx/X<d> */
 
 static int target(void)
 {
@@ -55,6 +61,13 @@ static int target(void)
     for (i = 0; i < n && buf[i] >= '0' && buf[i] <= '9'; i++) {
         v = v * 10 + (buf[i] - '0');
         any = 1;
+    }
+    {
+        long j = i;
+        while (j < n && buf[j] == ' ')
+            j++;
+        if (j < n && buf[j] == 'n')
+            g_file = 1;
     }
     if (any && v >= 1 && v < 10000)
         g_target = v;
@@ -90,6 +103,18 @@ int connect(int fd, const void *addr, socklen_t len)
     }
     if (i == n || num > 1 || n + 9 > (int)sizeof(out))
         goto pass;
+    if (g_file) {                              /* "\0/tmp/.X11-unix/X1" -> "/tmp/.padx/X1" */
+        static const char FDIR[] = "/tmp/.padx/X";
+        out[0] = a[0];
+        out[1] = a[1];
+        for (i = 0; FDIR[i]; i++)
+            out[2 + i] = (unsigned char)FDIR[i];
+        out[2 + i] = (unsigned char)('0' + num);
+        out[3 + i] = 0;
+        addr = out;
+        len = (socklen_t)(4 + i);
+        goto pass;
+    }
     num = t - 1 + num;                         /* 1 -> t, 0 -> t-1 */
 
     for (i = 0; i < n; i++)

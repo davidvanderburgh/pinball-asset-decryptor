@@ -12,6 +12,8 @@ test_jjp_riglock), so they touch nothing real.
 import os
 import re
 
+import pytest
+
 from tests.test_jjp_riglock import RIG, _RIG, _sh, pytestmark  # noqa: F401
 
 
@@ -99,13 +101,45 @@ def _src(name):
         return fh.read()
 
 
-def test_shared_licence_daemons_are_never_restarted_under_another_slot():
+def test_a_slot_runs_its_own_licence_daemons_on_one_key():
+    # Two keys on one hasplmd: the game opens only the first (H0007 for the
+    # other title), so a slot gets daemons of its own with its key alone.
     dongle = _src("dongle.sh")
-    keep = dongle.index('[ -n "$(jjp_other_games)" ]')
-    assert keep < dongle.index("pkill -9 -x aksusbd_x86_64"), "check before the restart"
-    assert "for k in $KEYS" in dongle, "every attached key is registered"
+    slot = dongle[dongle.index('if [ "${JJP_SLOT:-0}" != "0" ]; then'):]
+    slot = slot[:slot.index("\nfi\n")]
+    assert 'ip netns add "$(jjp_lm_ns)"' in slot
+    assert 'nsenter --net="$NS" unshare -m --propagation private' in slot
+    assert slot.count('-c "/dev/aks/hasp/$K"') == 1, "one key registered"
+    assert "jjplmrelay" not in slot and "exit 0" in slot
+    assert "jjp_lm_owned_keys" in slot and "lm.tried" in slot
+    # no other aksusbd may share the slot's key: idle normal-namespace daemons go
+    assert slot.index("kill -9 $(jjp_host_lm_pids)") < slot.index("ip netns add")
+    assert "RIG 0 HOLDS THE KEYS" in slot
+    # rig 0 never kills or registers what belongs to a slot
+    assert "pkill -9 -x aksusbd_x86_64" not in dongle
+    assert "kill -9 $(jjp_host_lm_pids)" in dongle
+    assert 'mount -t tmpfs -o mode=0755,size=64k padusb "$J/dev/bus/usb"' in slot
+    assert 'mount --bind "$N" "$J$N"' in slot, "the slot's daemons see its key only"
+    host = dongle[dongle.index("\nfi\n", dongle.index('if [ "${JJP_SLOT:-0}" != "0" ]; then')):]
+    assert host.index("A RIG SLOT HOLDS A KEY") < host.index('chroot "$JJP_JAIL" "$JJP_AKSUSBD"')
     kill = _src("killgame.sh")
-    assert kill.index("jjp_other_games") < kill.index("pkill -9 -x hasplmd_x86_64")
+    assert "pkill -9 -x" not in kill
+    assert kill.index('if [ "$JJP_SLOT" != "0" ]; then') < kill.index("jjp_lm_stop")
+    assert "kill -9 $(jjp_host_lm_pids)" in kill
+
+
+def test_a_slot_game_runs_beside_its_daemons_with_x_over_a_socket_file():
+    xs = _src("pad_xslot.c")
+    assert 'FDIR[] = "/tmp/.padx/X"' in xs and "g_file = 1" in xs
+    run = _src("run_game.sh")
+    assert 'LAUNCH="nsenter --net=/run/netns/$(jjp_lm_ns) $LAUNCH"' in run
+    assert '"ABSTRACT-CONNECT:/tmp/.X11-unix/X$((n - 1 + d))"' in run
+    assert 'echo "$n net" > "$JJP_JAIL/etc/pad_xslot"' in run
+    assert run.index('echo "$n net"') > run.index('[ -S "$JJP_JAIL/tmp/.padx/X1" ] ||')
+    assert "jjp_xbridge_stop" in _src("padpath.sh").split("jjp_lm_stop() {")[1][:200]
+    watch = _src("watch.sh")
+    assert 'rm -f "$JJP_SLOT_DIR/lm.tried"' in watch
+    assert 'echo "$k" >> "$JJP_SLOT_DIR/lm.tried"' in watch
 
 
 def test_a_slot_stops_only_its_own_tools():

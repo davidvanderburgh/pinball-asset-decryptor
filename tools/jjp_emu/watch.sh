@@ -79,6 +79,8 @@ if [ ! -x "$CUSE_BIN" ] || [ ! -f "$SHIM_SO" ] \
 fi
 
 step "dongle"
+# A slot picks its key afresh each run: forget the keys the last run tried.
+[ "$JJP_SLOT" != "0" ] && rm -f "$JJP_SLOT_DIR/lm.tried"
 if ! bash "$HERE/dongle.sh"; then
     echo "watch.sh: FATAL - no Sentinel key." >&2
     echo "  The game binary is Sentinel LDK Envelope-protected: the purple USB" >&2
@@ -171,7 +173,23 @@ rc=$?
 # and find a different dongle.  Bounded to one retry, and only when the key IS
 # visible - if it is genuinely absent, retrying cannot help and the message
 # run_game.sh already printed is the right one.
-if [ "$rc" = "7" ] && [ "${JJP_JAIL_HEAL:-1}" = "1" ] && key_visible; then
+# A rig slot holds one key on its own licence daemons (dongle.sh).  When the
+# game refuses it, that key is likely another title's: move on to the next
+# free key, until one opens the title or none is left.
+if [ "$JJP_SLOT" != "0" ] && [ "$rc" = "7" ] && [ "${JJP_JAIL_HEAL:-1}" = "1" ] && key_visible; then
+    for _ in 1 2 3 4 5 6 7 8; do
+        [ "$rc" = "7" ] || break
+        k=$(cat "$JJP_SLOT_DIR/lm.key" 2>/dev/null)
+        [ -n "$k" ] && echo "$k" >> "$JJP_SLOT_DIR/lm.tried"
+        echo "watch.sh: the game refused key ${k:-?} - trying the next free key"
+        bash "$HERE/unjail.sh" >/dev/null 2>&1
+        bash "$HERE/jail.sh" >/dev/null 2>&1 || { echo "watch.sh: re-jail failed"; break; }
+        bash "$HERE/dongle.sh" || break
+        bash "$HERE/jjpcuse.sh" start >/dev/null 2>&1
+        JJP_JAIL_HEAL=0 JJP_DISPLAY=$RUN_DISPLAY bash "$HERE/run_game.sh" --detach
+        rc=$?
+    done
+elif [ "$rc" = "7" ] && [ "${JJP_JAIL_HEAL:-1}" = "1" ] && key_visible; then
     echo "watch.sh: the key is present but the game could not open it -"
     echo "  rebuilding the jail (stale licence-daemon state survives a stop)"
     bash "$HERE/unjail.sh" >/dev/null 2>&1

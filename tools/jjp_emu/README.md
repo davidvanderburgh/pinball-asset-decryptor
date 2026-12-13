@@ -635,10 +635,12 @@ What makes a slot work:
 - **Boards.** A slot's CUSE boards are `/dev/pad1jjpio100` and so on. Its game
   runs with a private `/dev` (`jjpslotdev.sh`) where they have the usual names
   and no other rig's boards exist.
-- **Licence daemons.** One aksusbd and one hasplmd serve every key.
-  `dongle.sh` registers every attached key, and never restarts the daemons
-  while another rig's game is running. `killgame.sh --all` leaves them up in
-  that case too.
+- **Licence daemons.** Each slot has its own aksusbd and hasplmd, which see
+  one key only: with two keys on one daemon, the game opens only the first.
+  They run in the slot's own network namespace, and so does the game. A slot
+  takes the first key no other slot holds, and moves on to the next when the
+  game refuses it. Rig 0 and the slots don't run at once, since rig 0's
+  daemons see every key.
 - **Images.** Slots share the restored images in `/var/tmp/jjp_<title>`.
   `mount.sh` never unmounts or restores an image another rig's jail stands on.
 

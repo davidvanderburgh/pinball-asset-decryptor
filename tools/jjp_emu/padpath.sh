@@ -41,9 +41,10 @@ jjp_slug() {
 # :1 (PAD-1318), so every rig's game must see DISPLAY=:1.  A slot's X server
 # runs on :1N1 (:111 for rig 1, :121 for rig 2) and pad_xslot.so, preloaded in
 # the slot's jail, turns the game's connect to display 1 into a connect to that
-# server: the game still reads ":1".  Not a network namespace: abstract X
-# sockets are per netns, and a game under `unshare -n` finds no display at all
-# (PAD-264), nor the licence daemon on 127.0.0.1:1947.
+# server: the game still reads ":1".  The game runs in the slot's network
+# namespace, beside its own licence daemons (see jjp_lm_ns below), where the
+# abstract X sockets can't be reached, so that connect goes to a socket file
+# that socat carries to the server (run_game.sh).
 #
 # THE BOARDS.  A slot's CUSE boards are /dev/pad<N>jjpio100 and so on; the
 # slot's game runs with a private /dev (jjpslotdev.sh) where they are
@@ -137,6 +138,55 @@ jjp_image_used_elsewhere() {
         [ "$tgt" = "$JJP_JAIL" ] && continue
         case ",$opts," in *",lowerdir=$1/root,"*) echo "$tgt"; exit 0 ;; esac
     done | grep -q .
+}
+
+# Each slot's own licence daemons (PAD-2071).  With two keys on one hasplmd the
+# game opens only the first key it is offered: Guns N' Roses booted, Godfather
+# beside it got H0007 though the daemon listed both keys.  So a slot runs its
+# own aksusbd + hasplmd, chrooted in its jail, told about one key only, in a
+# network namespace of its own (their port 1947 is then private) - and the
+# game runs in that namespace too (run_game.sh): reached through a relay from
+# outside, the daemon served it but the game stopped with exit 255.  Ubuntu's
+# Xvfb has abstract X sockets only, which do not cross namespaces, so
+# pad_xslot.so sends the game's X to a socket file that socat carries over.
+jjp_lm_ns()   { echo "padjjp${JJP_SLOT:-0}"; }
+jjp_netns_pids() {   # <netns file>: every pid inside that network namespace
+    local want p
+    want=$(stat -L -c %i "$1" 2>/dev/null) || return 0
+    for p in /proc/[0-9]*; do
+        [ "$(stat -L -c %i "$p/ns/net" 2>/dev/null)" = "$want" ] && echo "${p#/proc/}"
+    done
+}
+jjp_host_lm_pids() {  # the licence daemons in THIS (the normal) network namespace
+    local me p
+    me=$(stat -L -c %i /proc/self/ns/net)
+    for p in $(pgrep -x aksusbd_x86_64; pgrep -x hasplmd_x86_64); do
+        [ "$(stat -L -c %i "/proc/$p/ns/net" 2>/dev/null)" = "$me" ] && echo "$p"
+    done
+}
+jjp_xbridge_stop() {  # the socat X bridges run_game.sh starts for a slot
+    local f="$JJP_SLOT_DIR/x.bridge"
+    [ -r "$f" ] && kill -9 $(cat "$f") 2>/dev/null
+    rm -f "$f"
+    return 0
+}
+jjp_lm_stop() {       # this slot's licence daemons, X bridges and namespace
+    local ns="/run/netns/$(jjp_lm_ns)"
+    jjp_xbridge_stop
+    rm -f "$JJP_SLOT_DIR/lm.key"
+    [ -e "$ns" ] || return 0
+    kill -9 $(jjp_netns_pids "$ns") 2>/dev/null
+    ip netns del "$(jjp_lm_ns)" 2>/dev/null
+    return 0
+}
+jjp_lm_owned_keys() { # keys another live slot's licence daemon holds
+    local d s
+    for d in /var/tmp/jjp_slot[0-9]*; do
+        s=${d##*/jjp_slot}
+        [ "$s" = "${JJP_SLOT:-0}" ] && continue
+        [ -r "$d/lm.key" ] || continue
+        [ -n "$(jjp_netns_pids "/run/netns/padjjp$s")" ] && cat "$d/lm.key"
+    done
 }
 
 # --- where the image lives -------------------------------------------------

@@ -52,15 +52,17 @@ values from `jjpslot.py` when run with only `PAD_SLOT` set.
 
 ### Display
 
-The game shows H0027 on any display but :0 or :1 (PAD-1318). A network
-namespace cannot give each slot its own :1: abstract X sockets are per netns,
-but so is 127.0.0.1:1947, where the licence daemon listens, and a game under
-`unshare -n` found no display at all (PAD-264). Instead the slot's game keeps
-`DISPLAY=:1` and `pad_xslot.so`, listed in the slot jail's
-`/etc/ld.so.preload`, rewrites `connect()` to the X socket of display 1 (and
-0) into the slot's server (:111 or :121), abstract or file socket. It is built
-with `-nostdlib` and needs only `__errno_location` and `memcpy` from the
-image's glibc. Rig 0's jail has no preload.
+The game shows H0027 on any display but :0 or :1 (PAD-1318), and rig 0
+already has :1. So the slot's game keeps `DISPLAY=:1`, and `pad_xslot.so`,
+listed in the slot jail's
+`/etc/ld.so.preload`, sends its X connection to the slot's own server (:111
+or :121). The game runs in the slot's network namespace (see Licence daemons),
+where Ubuntu's abstract X sockets can't be reached. So the preload turns a
+connect to display 1 (or 0) into the socket file `/tmp/.padx/X1` (or `X0`) in
+the jail, and a `socat` that `run_game.sh` starts carries it to the slot's
+server. Without a namespace (`/etc/pad_xslot` holds just the number) it
+rewrites the display number in place. It is built with `-nostdlib` and needs
+only `__errno_location` from the image's glibc. Rig 0's jail has no preload.
 
 ### Boards
 
@@ -75,11 +77,27 @@ already read it from the environment.
 
 ### Licence daemons
 
-One aksusbd and one hasplmd (port 1947) serve every key. `dongle.sh` links
-and registers every attached key. When another rig's game is running it does
-not restart the daemons (that would pull the key from under that game). It
-only registers the keys, through the running daemon's own root. `killgame.sh
---all` leaves the daemons up in that case.
+Each slot has its own aksusbd and hasplmd, told about one key. With two keys
+on one daemon, the game opens only the first: Guns N' Roses booted, and
+Godfather beside it stopped with H0007 though the daemon listed both keys.
+
+- `dongle.sh` makes a network namespace per slot (`padjjp1`, `padjjp2`), so
+  each slot's hasplmd has its own port 1947. It starts the daemons there,
+  chrooted in the slot's jail, in a private mount namespace where
+  `/dev/aks/hasp` and `/dev/bus/usb` hold only the slot's key. aksusbd also
+  finds keys by itself under `/dev/bus/usb`, and a second aksusbd on the same
+  key stops the game.
+- The game runs in the same namespace (`run_game.sh`). Reached from outside
+  through a relay, the daemon answered, but the game stopped with exit 255.
+- The key: the first attached key that no other live slot holds
+  (`lm.key` in the slot's directory). When the game refuses it with H0007,
+  `watch.sh` records it in `lm.tried` and starts again on the next free key.
+  So the slots sort out which key opens which title by themselves.
+- Rig 0 keeps the daemons it always had, in the normal namespace. They see
+  every key, so rig 0 and the slots don't run at once: a slot stops idle
+  rig 0 daemons, and refuses while a rig 0 game uses them; rig 0 refuses
+  while a slot holds a key.
+- `killgame.sh` on a slot stops its daemons, X bridges and namespace.
 
 ### Images
 
@@ -102,11 +120,8 @@ unmounts anything, so jails built by older scripts tear down safely too.
 
 - Two titles need two keys attached at once. David has Wonka and Guns N'
   Roses keys. The other PC can lend one over USB/IP (port 3240).
-- With two keys on one licence daemon, only the first key's title boots
-  (2026-12-12). The daemon listed both keys and Guns N' Roses (first key)
-  booted, but Godfather stopped with H0007, "key not found". With the
-  Godfather key alone, the same slot booted Godfather. So two titles at once
-  need each slot to have its own licence daemon that sees only its own key.
+- Rig 0 and the rig slots don't run JJP games at the same time (see Licence
+  daemons). Run two titles on slots 1 and 2.
 - Every rig user must run these scripts. An older checkout's `dongle.sh` kills
   the licence daemons on each run and would cut a slot's game off, and its
   `jail.sh` / `unjail.sh` still use shared binds that can strip Ubuntu's
@@ -138,5 +153,12 @@ Done on 2026-12-12:
   `/dev/shm` as they were.
 
 - Two keys attached (Guns N' Roses here, Godfather borrowed from the other
-  PC): slot 1 booted Guns N' Roses; slot 2's Godfather stopped with H0007.
-  Godfather alone on the borrowed key booted on slot 1. See Limits.
+  PC), one shared daemon: slot 1 booted Guns N' Roses; slot 2's Godfather
+  stopped with H0007. Godfather alone on the borrowed key booted on slot 1.
+- With a daemon per slot (`proof_gf6`, 2026-12-12): Guns N' Roses on slot 1
+  and Godfather on slot 2 both booted, each on its own key, and both were
+  still up after two minutes of attract. A game was started on each, from its
+  own switch block: Guns N' Roses at Player 1's skill shot, Godfather at
+  Player 1's "Choose your family". Stopping slot 1 ended only slot 1's
+  processes. Slot 2's game kept the same pids, and its namespace, daemons and
+  bridges went away when it was stopped too.

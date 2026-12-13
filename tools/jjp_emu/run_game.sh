@@ -230,6 +230,28 @@ if [ "$JJP_SLOT" -gt 0 ]; then
         install -m 0755 "$so" "$JJP_JAIL/lib/pad_xslot.so" || return 1
         n=${JJP_DISPLAY##*:}; n=${n%%.*}
         echo "$n" > "$JJP_JAIL/etc/pad_xslot"
+        # The slot's own licence daemons live in a network namespace of their
+        # own (dongle.sh), and the game must sit beside them: through a relay
+        # it stopped with exit 255.  Abstract X sockets do not cross network
+        # namespaces, so the game's X goes to a socket FILE in the jail's /tmp
+        # ("net" in /etc/pad_xslot), and socat carries it to the slot's X.
+        if [ -e "/run/netns/$(jjp_lm_ns)" ]; then
+            jjp_xbridge_stop
+            mkdir -p "$JJP_JAIL/tmp/.padx" && chmod 1777 "$JJP_JAIL/tmp/.padx" || return 1
+            local d
+            for d in 0 1; do
+                rm -f "$JJP_JAIL/tmp/.padx/X$d"
+                setsid socat "UNIX-LISTEN:$JJP_JAIL/tmp/.padx/X$d,fork,mode=0777" \
+                    "ABSTRACT-CONNECT:/tmp/.X11-unix/X$((n - 1 + d))" </dev/null >/dev/null 2>&1 &
+                echo $! >> "$JJP_SLOT_DIR/x.bridge"
+            done
+            for d in 1 2 3 4 5 6 7 8 9 10; do
+                [ -S "$JJP_JAIL/tmp/.padx/X1" ] && break; sleep 0.2
+            done
+            [ -S "$JJP_JAIL/tmp/.padx/X1" ] || { echo "run_game.sh: the slot's X bridge did not start (socat)" >&2; return 1; }
+            echo "$n net" > "$JJP_JAIL/etc/pad_xslot"
+            LAUNCH="nsenter --net=/run/netns/$(jjp_lm_ns) $LAUNCH"
+        fi
         touch "$JJP_JAIL/etc/ld.so.preload"
         grep -qx /lib/pad_xslot.so "$JJP_JAIL/etc/ld.so.preload" \
             || echo /lib/pad_xslot.so >> "$JJP_JAIL/etc/ld.so.preload"

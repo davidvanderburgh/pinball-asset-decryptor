@@ -307,3 +307,76 @@ def test_rounds_draw_the_fight_screen_over_the_games():
     assert "pm_gfx_cover(1," in begin and "pm_gfx_cover(0" not in begin   # none of the game's city screen shows
     assert "case P_DRAIN:  draw_stage(0); draw_hud();" in src
     assert "act(by, A_HIT);" in src and "act(s, A_SPECIAL);" in src
+
+
+# ---- round 3: the mode's new name, and each fighter's intro video ----------------------------------------------------
+def test_godzilla_battle_is_named_split_flipper_kaiju_battle(tmp_path):
+    d = sb.defaults("godzilla_le")
+    assert d["title"] == "SPLIT FLIPPER KAIJU BATTLE" and len(d["title"]) <= sb.TITLE_MAX
+    proj = str(tmp_path)
+    old = dict(d, title="KAIJU BATTLE")                     # saved before the rename: takes the new name
+    sb.save(proj, old)
+    assert sb.load(proj, "godzilla_le")["title"] == "SPLIT FLIPPER KAIJU BATTLE"
+    sb.save(proj, dict(d, title="MONSTER MASH"))            # the owner's own title stays
+    assert sb.load(proj, "godzilla_le")["title"] == "MONSTER MASH"
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert "char title[32]" in src and "s_cpy(t, sizeof t, cfg.title, 31);" in src
+
+
+def test_intro_field_and_cfg_lines():
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    assert all(f["intro"] == "" for side in d["fighters"] for f in side)
+    assert sb.intro_cue(0, 2) == "f1_3" and cm.CUE_RE.match(sb.intro_cue(1, 9))
+    text = sb.cfg_text(d, _masks(_port("godzilla_le-1.16.port")), intros=[(0, 2), (1, 0)])
+    assert "intro 1 3 f1_3\n" in text and "intro 2 1 f2_1\n" in text
+    assert ".mp4" in sb.VIDEO_EXTS and ".mp4" in sb.SPRITE_EXTS
+
+
+def _mp4(path, seconds=1.5, sound=True):
+    import subprocess
+    from pinball_decryptor.plugins.stern import film_cut
+    try:
+        ff = film_cut._ffmpeg(None)
+    except Exception:                                       # noqa: BLE001
+        pytest.skip("no ffmpeg")
+    cmd = [ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=%s" % seconds]
+    if sound:
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:duration=%s" % seconds]
+    cmd += ["-pix_fmt", "yuv420p", "-shortest", str(path)]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
+def test_refresh_packs_intro_videos_as_clips_with_their_sound(gz_project, tmp_path):
+    proj = gz_project
+    sb.set_on(proj, True)
+    _mp4(tmp_path / "gojira.mp4")
+    _mp4(tmp_path / "rodan.mp4", sound=False)
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["fighters"][0][1]["intro"] = sb.store_file(proj, str(tmp_path / "gojira.mp4"), "fighters_0_1_intro")
+    d["fighters"][1][3]["intro"] = sb.store_file(proj, str(tmp_path / "rodan.mp4"), "fighters_1_3_intro")
+    sb.save(proj, d)
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    out = bb.folder(proj)
+    spec = cm.load(proj, bb.SLUG)
+    assert cm.validate(spec, out) == []
+    assert dict(spec.clips) == {"f1_2": "intro_f1_2.mp4", "f2_4": "intro_f2_4.mp4"}
+    assert dict(spec.calls) == {"f1_2": "intro_f1_2.wav"}  # the silent video brings no call
+    assert any("plays silent" in m for m in said)
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '"intro 1 2 f1_2\\n"' in src and '"intro 2 4 f2_4\\n"' in src
+    assert bb.refresh(proj) is False
+    d["fighters"][1][3]["intro"] = ""                       # taken off: its clip goes
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert not os.path.exists(os.path.join(out, "intro_f2_4.mp4"))
+    assert dict(cm.load(proj, bb.SLUG).clips) == {"f1_2": "intro_f1_2.mp4"}
+
+
+def test_runtime_plays_player_1s_intro_then_player_2s():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    step = src[src.index("static void step_clips"):src.index("static void step_select")]
+    assert "pm_gfx_cover(0, 0);" in step and "pa_clip_full(&own, cue);" in step and "pa_call(&own, cue);" in step
+    assert "!pm_clip_playing()" in step and "pm_clip_taken() != b.clip_taken" in step and "CLIP_MAX_MS" in step
+    assert "b.clip_who++" in src and "if (b.clip_who >= 2) { phase(P_INTRO); return; }" in step
+    assert src.count("intros();") == 2                     # after the picks, or after the place

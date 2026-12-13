@@ -49,7 +49,7 @@ struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
 struct round { unsigned secs; char lit[8]; unsigned count, every, dbl, balls, add_balls, add_at; };
 static struct {
     int on;
-    char title[24], gfx[48];
+    char title[32], gfx[48];
     unsigned health, damage, power, combo_damage;
     struct round r[3];
     unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs;
@@ -58,6 +58,7 @@ static struct {
     struct fighter f[2][NF];
     int nf[2];
     struct anim an[2][NF][A_N];
+    char intro[2][NF][16];                   /* a fighter's intro video: its clip's cue ("" none; round 3) */
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
     char music[6][16];                       /* intro round1 round2 combo round3 ending: the bed's name, "" none */
@@ -198,6 +199,11 @@ static void parse(void)
                     if (!an->fw || !an->fh || !an->n) an->pic[0] = 0;
                 }
             }
+        } else if (s_eq(w, "intro")) {     /* intro <side> <fighter> <cue>: the clip (and call) of that cue */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) s = word(s, cfg.intro[k - 1][i - 1], sizeof cfg.intro[0][0]);
         } else if (s_eq(w, "place")) {
             if (cfg.nplace < NPLACE) {
                 s = word(s, cfg.place_pic[cfg.nplace], sizeof cfg.place_pic[0]);
@@ -219,7 +225,7 @@ static void parse(void)
 }
 
 /* ---- the fight's state ---------------------------------------------------------------------------------------- */
-enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_INTRO, P_READY, P_ROUND, P_DRAIN, P_COMBO, P_ENDING };
+enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_DRAIN, P_COMBO, P_ENDING };
 static struct {
     int phase;
     unsigned long t0;                        /* the phase began (ms) */
@@ -246,6 +252,8 @@ static struct {
     int held_end;                            /* the ending holds the game's end of ball */
     int sg;                                  /* screen game held */
     unsigned long sg_asked;
+    int clip_who, clip_on;                   /* the intro videos: whose is next (0, 1, 2 = done); one playing */
+    unsigned clip_taken;
 } b;
 
 static int set_h, font, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
@@ -511,6 +519,8 @@ static void finish(const char *why)
     clear_timed();
     pm_lamp_release_all();
     hold(0);
+    if (b.clip_on && pm_clip_playing()) pm_clip_stop();
+    b.clip_on = 0;
     pm_gfx_cover(0, 0);
     pm_gfx_clear();
     pa_end(&own);
@@ -880,6 +890,7 @@ static void draw(void)
     switch (b.phase) {
     case P_SELECT: draw_select(); break;
     case P_PLACE:  draw_place(); break;
+    case P_CLIPS:  break;                 /* the clip, or the cover between */
     case P_INTRO:  draw_intro(); break;
     case P_READY:  draw_ready(); break;
     case P_ROUND:
@@ -895,7 +906,7 @@ static void draw(void)
 static void begin_fight(void)
 {
     int s, i;
-    char nm[16];
+    char nm[32];
     if (!pm_begin()) { pm_log("battle: another mode is running - the pick is lost"); return; }
     running = 1;
     pm_own_game(1);
@@ -927,7 +938,7 @@ static void begin_fight(void)
     rng ^= (unsigned)now_ms();
     pm_input_reset();
     phase(P_SELECT);
-    s_cpy(nm, sizeof nm, cfg.title, 15);
+    s_cpy(nm, sizeof nm, cfg.title, 31);
     pm_log("battle: %s begins - set %d, font %d, %d + %d fighters, %d places", nm, set_h, font, cfg.nf[0],
            cfg.nf[1], cfg.nplace);
 }
@@ -938,6 +949,51 @@ static int on_pick(unsigned slot)
     pm_log("battle: picked (challenge %u)", slot);
     b.phase = P_WAIT;
     return 1;
+}
+
+/* ---- the intro videos (PAD-2078 round 3): player 1's fighter's, then player 2's, full screen, with their sound;
+ * then the drawn VS. Start or Action skips one. A fighter with none is passed by. ---- */
+#define CLIP_GAP_MS  500u                    /* a clip started in the shot that started something loses the surface */
+#define CLIP_MAX_MS  32000u                  /* the longest an intro holds the fight up (the app keeps them to 30 s) */
+static void intros(void)
+{
+    b.clip_who = 0;
+    b.clip_on = 0;
+    phase(P_CLIPS);
+}
+
+static void clip_done(const char *why)
+{
+    if (pm_clip_playing()) pm_clip_stop();
+    pm_log("battle: player %d's intro video %s", b.clip_who + 1, why);
+    b.clip_on = 0;
+    b.clip_who++;
+    pm_gfx_cover(1, PM_RGB(4, 4, 10));
+    phase(P_CLIPS);
+}
+
+static void step_clips(const struct pm_input *in)
+{
+    const char *cue;
+    while (b.clip_who < 2 && !cfg.intro[b.clip_who][b.pick[b.clip_who]][0]) b.clip_who++;
+    if (b.clip_who >= 2) { phase(P_INTRO); return; }
+    cue = cfg.intro[b.clip_who][b.pick[b.clip_who]];
+    if (!b.clip_on) {
+        if (in_phase() < CLIP_GAP_MS) return;
+        if (!pa_clip_name(&own, cue)) { pm_log("battle: intro %s is not on the card", cue); b.clip_who++; return; }
+        b.clip_taken = pm_clip_taken();
+        pm_gfx_cover(0, 0);                  /* nothing of ours over the clip */
+        pa_clip_full(&own, cue);
+        pa_call(&own, cue);                  /* its sound, when the video had some */
+        b.clip_on = 1;
+        phase(P_CLIPS);
+        pm_log("battle: player %d's intro video (%s) for %s", b.clip_who + 1, cue, fig(b.clip_who)->name);
+        return;
+    }
+    if (in_phase() > 1000u && (in->b[PM_BTN_START].pressed || in->b[PM_BTN_ACTION].pressed)) clip_done("skipped");
+    else if (pm_clip_taken() != b.clip_taken) clip_done("was taken by the game's own clip");
+    else if (in_phase() > 600u && !pm_clip_playing()) clip_done("ended");
+    else if (in_phase() > CLIP_MAX_MS) clip_done("ran out of time");
 }
 
 static void step_select(const struct pm_input *in)
@@ -951,7 +1007,7 @@ static void step_select(const struct pm_input *in)
                cfg.f[s][b.cur[s]].kind, cfg.f[s][b.cur[s]].value);
         if (s == 0) { b.who = 1; phase(P_SELECT); }
         else if (cfg.nplace > 1) phase(P_PLACE);
-        else phase(P_INTRO);
+        else intros();
     }
 }
 
@@ -962,7 +1018,7 @@ static void step_place(const struct pm_input *in)
     if (in->b[PM_BTN_RIGHT].pressed) b.place = (b.place + 1) % n;
     if (in->b[PM_BTN_ACTION].pressed || in->b[PM_BTN_START].pressed || in_phase() > 20000u) {
         pm_log("battle: the fight is at %s", cfg.place[b.place]);
-        phase(P_INTRO);
+        intros();
     }
 }
 
@@ -1065,6 +1121,7 @@ static void on_tick(void)
     switch (b.phase) {
     case P_SELECT: step_select(in); break;
     case P_PLACE:  step_place(in); break;
+    case P_CLIPS:  step_clips(in); break;
     case P_INTRO:  if (in_phase() > 6500u) phase(P_READY); break;
     case P_READY:  if (in_phase() > 3500u) round_begin(); break;
     case P_ROUND:  step_round(in); break;

@@ -96,6 +96,47 @@ def music_plan(project, cfg):
     return out
 
 
+#: the most intro videos that bring their sound (a code mode carries at most 16 calls: code_modes.MAX_CALLS)
+INTRO_SOUNDS_MAX = 16
+
+
+def intro_plan(project, cfg):
+    """``[(side, index, cue, source path)]`` for the fighters whose intro video file is there."""
+    out = []
+    for k, side in enumerate(cfg["fighters"]):
+        for i, f in enumerate(side):
+            src = SB.asset_path(project, f.get("intro", ""))
+            if src and os.path.isfile(src) and os.path.splitext(src)[1].lower() in SB.VIDEO_EXTS:
+                out.append((k, i, SB.intro_cue(k, i), src))
+    return out
+
+
+def intro_files(out, intros, say):
+    """Copy each intro video into the mode folder as its clip and cut its sound (the first
+    :data:`INTRO_SOUNDS_MAX`, up to :data:`.split_battle.INTRO_MAX_S` each) to a call of the same cue. Returns
+    ``(clips, calls)`` for ``assets.json``. A video without sound, or a sound that cannot be cut, plays silent."""
+    from . import film_cut
+    clips, calls = {}, {}
+    for name in os.listdir(out):                            # the intros of an earlier build
+        if name.startswith("intro_f"):
+            os.remove(os.path.join(out, name))
+    for n, (k, i, cue, src) in enumerate(intros):
+        dst = "intro_%s%s" % (cue, os.path.splitext(src)[1].lower())
+        shutil.copyfile(src, os.path.join(out, dst))
+        clips[cue] = dst
+        if n >= INTRO_SOUNDS_MAX:
+            say("Split Flipper Battle: player %d's fighter %d's intro video plays silent: only %d intros bring "
+                "their sound." % (k + 1, i + 1, INTRO_SOUNDS_MAX))
+            continue
+        wav = "intro_%s.wav" % cue
+        try:
+            film_cut.cut_sound(src, 0, SB.INTRO_MAX_S, os.path.join(out, wav))
+            calls[cue] = wav
+        except Exception as e:                              # noqa: BLE001 - no sound track, or no ffmpeg: silent
+            say("Split Flipper Battle: player %d's fighter %d's intro video plays silent: %s" % (k + 1, i + 1, e))
+    return clips, calls
+
+
 def _stamp(path):
     try:
         st = os.stat(path)
@@ -378,8 +419,10 @@ def refresh(project, log=None):
         raise SB.BattleError("The Split Flipper Battle needs the mode folder %s, and a mode of your own has it. "
                              "Rename that mode to put the battle on the card." % SLUG)
     plan = music_plan(project, cfg)
+    intros = intro_plan(project, cfg)
     text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
-                       gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"))
+                       gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"),
+                       intros=[(k, i) for k, i, _c, _s in intros])
     pics_src = [SB.asset_path(project, f.get("picture", "")) for side in cfg["fighters"] for f in side]
     pics_src += [SB.asset_path(project, p.get("picture", "")) for p in cfg["locations"]]
     pics_src += [SB.asset_path(project, f.get("sprite", {}).get(st, "")) for side in cfg["fighters"] for f in side
@@ -387,7 +430,8 @@ def refresh(project, log=None):
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 2,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 3,
+                 "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side]}
     digest = hashlib.sha1(json.dumps(made_from, sort_keys=True).encode()).hexdigest()
     mark = os.path.join(out, MARK)
@@ -405,7 +449,8 @@ def refresh(project, log=None):
     if anims:                                               # the cfg with the sheets' frame sizes
         pics += sheets
         text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
-                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims)
+                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
+                           intros=[(k, i) for k, i, _c, _s in intros])
     gfx_set.write(os.path.join(out, GEN_DIR, SLUG + ".padgfx"), pics, [font] if font else [], premultiplied=True,
                   fonts_first=True)
     for name in os.listdir(out):                            # music of an earlier build
@@ -420,6 +465,11 @@ def refresh(project, log=None):
             assets["music"] = dst
         else:
             assets["beds"][bed] = dst
+    clips, calls = intro_files(out, intros, say)
+    if clips:
+        assets["clips"] = clips
+    if calls:
+        assets["calls"] = calls
     with open(os.path.join(out, SLUG + ".c"), "w", encoding="utf-8", newline="\n") as f:
         f.write(c_text(text))
     with open(os.path.join(out, "assets.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -428,6 +478,6 @@ def refresh(project, log=None):
     with open(mark, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"digest": digest, "made_from": made_from}, f, indent=1)
         f.write("\n")
-    say("Split Flipper Battle: built into the code mode %s (%d pictures, %d music beds)." % (SLUG, len(pics),
-                                                                                              len(plan)))
+    say("Split Flipper Battle: built into the code mode %s (%d pictures, %d music beds, %d intro videos)."
+        % (SLUG, len(pics), len(plan), len(clips)))
     return True

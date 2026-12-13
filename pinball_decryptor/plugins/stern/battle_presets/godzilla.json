@@ -3,7 +3,8 @@
   "about": "PAD-2078: DoomWalrus666's split flipper battle for Godzilla (Pro and Premium/LE). Player 1 picks a Godzilla from the Japanese films of 1954 to 2004, player 2 one of the kaiju they fought. Pictures are your own files: add them in the Fighters dialog.",
   "flippers": [5, 2],
   "flippers_about": "What a freeze stops, by the game's flipper list (bit 0 = its first flipper). Player 1 has the left button: the lower left (0x1) and upper left (0x4) flippers. Player 2 the right flipper (0x2). Proven on the LE 1.16 rig by the board rules each freeze cleared.",
-  "title": "KAIJU BATTLE",
+  "title": "SPLIT FLIPPER KAIJU BATTLE",
+  "old_titles": ["KAIJU BATTLE"],
   "sides": [
     {"title": "CHOOSE YOUR GODZILLA"},
     {"title": "CHOOSE YOUR RIVAL"}

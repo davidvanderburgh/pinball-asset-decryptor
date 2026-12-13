@@ -224,7 +224,7 @@ class PlayOptionsTab(TabService):
     @rpc
     def battle_file(self, path, kind, clear=False):
         """Pick the owner's picture (kind "picture"), animation (kind "sprite": a picture, an animated picture or a
-        video clip) or music (kind "music") for the setting at *path* (``fighters.0.2.picture``,
+        video clip), intro video (kind "video") or music (kind "music") for the setting at *path* (``fighters.0.2.picture``,
         ``fighters.1.0.sprite.hit``, ``locations.1.picture``, ``music.intro``); *clear* takes it off."""
         from ...plugins.stern import split_battle as SB
         project, cfg = self._battle_cfg()
@@ -234,7 +234,8 @@ class PlayOptionsTab(TabService):
             SB.save(project, SB.set_path(cfg, path, ""))
             return self._battle_done(project)
         exts, what, label = {"picture": (SB.PICTURE_EXTS, "picture", "Pictures"),
-                             "sprite": (SB.SPRITE_EXTS, "animation", "Pictures, animations and video")}.get(
+                             "sprite": (SB.SPRITE_EXTS, "animation", "Pictures, animations and video"),
+                             "video": (SB.VIDEO_EXTS, "video", "Videos")}.get(
             kind, (SB.MUSIC_EXTS, "music", "Sounds"))
         src = self.window.ask_open("battle_file", "Choose the %s" % what, [(label, " ".join("*" + e for e in exts))])
         if not src:

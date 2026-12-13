@@ -163,6 +163,10 @@ export function FightersDialog({ b, onClose }) {
           <${Check} checked=${f.sprite.flip} label="Mirror" title="Flips the fighter's animations left to right, so it faces its rival."
             onChange=${(v) => set(at(i, "sprite.flip"), v)} />
         </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <${FileBtn} path=${at(i, "intro")} kind="video" file=${f.intro} label="Intro video…"
+            tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Start or Action skips it." />
+        </div>
         <div class="row" style="margin-top:4px">
           <${Field} sm width="100%" value=${f.bio} maxLength=${90} placeholder="A short bio for the select screen"
             onCommit=${(v) => { if (v !== f.bio) set(at(i, "bio"), v); }} />
@@ -187,7 +191,7 @@ export function BattlePage({ p }) {
         ${b.on && (b.problems || []).length ? html`<${Note} kind="warn">${b.problems[0]}<//>` : null}
         <div class="row" style="gap:8px;margin-top:6px">
           <span class="small muted">Name on the Challenge list</span>
-          <${Field} sm width=${220} value=${c.title} maxLength=${20} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
+          <${Field} sm width=${220} value=${c.title} maxLength=${28} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
         </div>
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}

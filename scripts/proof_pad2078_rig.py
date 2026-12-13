@@ -38,6 +38,9 @@ LEFT_RAMP, RIGHT_RAMP = 73, 81
 SCOOP = 53                     # the right scoop: where the game's own battles start (and its city select opens)
 
 
+NAME = "SPLIT FLIPPER KAIJU BATTLE"
+
+
 def make_art(folder):
     """Animations of player 1's fighters' own (round 2 of the ticket): a figure that sways (standing), lunges
     (hit) and glows (special), as GIFs - so the proof shows a fighter's own frames beside player 2's portraits."""
@@ -63,6 +66,21 @@ def make_art(folder):
         path = os.path.join(folder, "p1_%s.gif" % state)
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=70, loop=0, disposal=2)
         out[state] = path
+    return out
+
+
+def make_intros(folder):
+    """Two 6 s intro videos with sound: player 1's colour bars with a 440 Hz tone, player 2's SMPTE bars with 660 Hz."""
+    import subprocess
+    from pinball_decryptor.plugins.stern import film_cut
+    ff = film_cut._ffmpeg(None)
+    out = {}
+    for side, (src, hz) in enumerate((("testsrc", 440), ("smptebars", 660))):
+        path = os.path.join(folder, "intro_p%d.mp4" % (side + 1))
+        subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "%s=size=640x360:rate=30:duration=6" % src,
+                        "-f", "lavfi", "-i", "sine=frequency=%d:duration=6" % hz, "-pix_fmt", "yuv420p",
+                        "-shortest", path], check=True, capture_output=True)
+        out[side] = path
     return out
 
 
@@ -92,6 +110,13 @@ def main():
         for i in range(len(d["fighters"][0])):
             for st, path in art.items():
                 d["fighters"][0][i]["sprite"][st] = SB.store_file(project, path, "p1_%d_%s" % (i, st))
+        SB.save(project, d)
+    if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
+        vids = make_intros(scratch)
+        d = SB.load(project, *BB.game_and_port(project))
+        for side in (0, 1):
+            for i in range(len(d["fighters"][side])):
+                d["fighters"][side][i]["intro"] = SB.store_file(project, vids[side], "fighters_%d_%d_intro" % (side, i))
         SB.save(project, d)
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
@@ -192,11 +217,11 @@ def main():
                 m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
                 if m:
                     shown = m.group(1)
-            if shown and shown.upper() == "KAIJU BATTLE":
+            if shown and shown.upper() == NAME:
                 break
         shot("menu")
         result["menu"] = shown
-        if (shown or "").upper() != "KAIJU BATTLE":
+        if (shown or "").upper() != NAME:
             return 1
         rig("press", START, 200)
         result["picked"] = wait(r"battle: picked", 60)[0]
@@ -221,6 +246,13 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
+        if "--intros" in sys.argv:
+            for side in (1, 2):
+                result["intro%d" % side] = wait(r"battle: player %d's intro video \(" % side, 20)[0]
+                time.sleep(2.5)
+                shot("intro_video_p%d" % side)
+                result["intro%d_end" % side] = wait(r"battle: player %d's intro video (ended|skipped|was|ran)" % side,
+                                                   40)[0]
         time.sleep(2.5)
         shot("intro")
         time.sleep(3)
@@ -333,6 +365,7 @@ def main():
         log = rig("modelog")
         with open(os.path.join(out, "mode.log"), "w", encoding="utf-8") as f:
             f.write(log)
+        result["intro_lines"] = [x for x in log.splitlines() if re.search(r"intro video|own clip f|call f\d_", x)]
         result["battle_lines"] = [x for x in log.splitlines() if "battle:" in x or "flippers:" in x][-80:]
         with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, default=str)

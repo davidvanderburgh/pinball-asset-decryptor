@@ -148,6 +148,10 @@ GLIDER_FEED_MS = 1000
 #: PAD-2066 (reopened again): a glider table patched before the attract ball waited out of
 #: sight gets Patch again; without it a ball sits on the glider's wire form before a game
 HIDDEN_MARK = "' PAD: the glider's attract ball waits out of sight on GLIDER LOCK OPTO, not on the wire form"
+#: PAD-2075: a TMNT LE table patched before the glider kept the van's attract ball for good gets Patch
+#: again; without it the first Action press after the skill shot let that ball onto the playfield as an
+#: extra ball, GLIDER LOCK OPTO opened, and the game stopped steering the glider for the rest of the ball
+KEEP_MARK = "' PAD: the glider keeps the van's attract ball for good; the Action button only turns the glider"
 
 
 #: PAD-2027 (reopened again): a table patched before VAN DOOR opened the van to the plunger gets Patch
@@ -178,16 +182,23 @@ def van_door_subs(m):
     plunges come before any VAN DOOR, so on the table the van never took one and the
     plunges never stopped. So in attract (the flippers dead: vpmFlips.FlippersEnabled,
     the map's game_on solenoid) every ball going up the lane goes into the van, as the
-    rig's ball model has always sent them; in a game only while VAN DOOR is open."""
+    rig's ball model has always sent them; in a game only while VAN DOOR is open.
+    PAD-2075: and only a VAN DOOR the game fired during that game. One fired in attract,
+    still inside its window when the game started, would take the game's first ball
+    into the van before it reached SKILL SHOT (rig: the game fires none after Start)."""
     d = m.get("van_door")
     if not d:
         return []
     return [
         "",
         DOOR_MARK,
-        "Dim padVanDoorT : padVanDoorT = -1000000",
+        "' padVanDoorGame: the door opened during a game; one opened in attract takes no game ball (PAD-2075)",
+        "Dim padVanDoorT, padVanDoorGame : padVanDoorT = -1000000 : padVanDoorGame = False",
         "Sub PadVanDoor(Enabled)",
-        "\tIf Enabled Then padVanDoorT = GameTime",
+        "\tIf Enabled Then",
+        "\t\tpadVanDoorT = GameTime",
+        "\t\tpadVanDoorGame = PadGameOn",
+        "\tEnd If",
         "End Sub",
         ATTRACT_MARK,
         "' the flippers are live: a game is on (core.vbs follows the game_on solenoid)",
@@ -202,7 +213,7 @@ def van_door_subs(m):
         "Function PadVanDoorTakes",
         "\tPadVanDoorTakes = False",
         "\tIf ActiveBall.VelY >= 0 Then Exit Function",
-        "\tIf GameTime - padVanDoorT > %d Then" % d["open_ms"],
+        "\tIf GameTime - padVanDoorT > %d Or Not padVanDoorGame Then" % d["open_ms"],
         "\t\tIf PadGameOn Then Exit Function",
         "\tEnd If",
         "\tIf padVanUp + padVanComing >= 3 Then Exit Function        ' the van is full",
@@ -233,46 +244,48 @@ def glider_feed_subs(g):
     on the wire form before a game (the reporter: no ball rests there on the machine).
     It is kept out of sight as the glider's kept ball (glider_subs): GLIDER LOCK OPTO
     closes once it would have reached the deck, so the game still ends its attract van
-    cycle and takes Start. When the game turns the glider to a side, it comes out of
-    the `feed` kicker and rolls off that way, as a kept ball does."""
+    cycle and takes Start.
+    PAD-2075: it stays there for good. It came out of the `feed` kicker when the game
+    turned the glider, which the first Action press after SKILL SHOT does: an extra ball
+    on the playfield, and with GLIDER LOCK OPTO open the game centred the glider and
+    ignored the Action button for the rest of the ball. MEASURED on the rig (turtles_le
+    1.59, 2026-12-12): with 91 closed all game, every press steers it, ball after ball;
+    with 91 opened after Start, no press steers it; with 91 opened in attract the van
+    cycle starts again and Start is refused. A table with no glider keeps its ball the
+    same way."""
     opto = 1000 + g["opto"]
     head = ["", FEED_MARK]
     if "deck" in g:
         f = g["feed"]
         return head + [
             HIDDEN_MARK,
+            KEEP_MARK,
             "Function PadGliderWants",
             "\tPadGliderWants = Not padGlider91 And Not padGliderKept And GameTime - padGliderFeedT > %d"
             % (3 * GLIDER_FEED_MS),
             "End Function",
             "' the van's ball is the glider's kept ball: out of sight, on GLIDER LOCK OPTO once it",
-            "' would have reached the deck, back out of the %s kicker when the glider turns" % f["kicker"],
+            "' would have reached the deck, and there for good: turning the glider never lets it out",
             "Sub PadGliderFeed",
             "\tpadGliderFeedT = GameTime",
             "\tpadGliderKept = True",
+            "\tpadGliderVan = True",
             "\tpadGliderHeld.RemoveAll",
             "\tIf padGliderDir = 0 Then PadGliderSteer 0",
             "End Sub",
         ]
     return head + [
-        "' This table has no glider: its ball waits out of sight while GLIDER LOCK OPTO",
-        "' is closed, and leaves by the van kicker once the game turns the servo fully",
-        "' to the left (%d and below) or right (%d and above)." % (g["left_at_most"], g["right_at_least"]),
+        KEEP_MARK,
+        "' This table has no glider: its ball waits out of sight with GLIDER LOCK OPTO",
+        "' closed, for good. The game turns the servo with the Action button in a game;",
+        "' that never lets the ball out (PAD-2075).",
         "Dim padGliderBall, padGliderFeedT : padGliderBall = 0 : padGliderFeedT = 0",
         "Function PadGliderWants : PadGliderWants = (padGliderBall = 0) : End Function",
         "Sub PadGliderFeed : padGliderBall = 1 : padGliderFeedT = GameTime : End Sub",
         "Sub PadGliderTimer_Timer",
-        "\tDim lvl",
         "\tIf padGliderBall = 1 And GameTime - padGliderFeedT >= %d Then" % GLIDER_FEED_MS,
         "\t\tpadGliderBall = 2",
         "\t\tController.Switch(%d) = 1" % opto,
-        "\tElseIf padGliderBall = 2 Then",
-        "\t\tlvl = LampState(%d)" % g["servo"],
-        "\t\tIf lvl > 0 And (lvl <= %d Or lvl >= %d) Then" % (g["left_at_most"], g["right_at_least"]),
-        "\t\t\tpadGliderBall = 0",
-        "\t\t\tController.Switch(%d) = 0" % opto,
-        "\t\t\tsw41.CreateBall : sw41.Kick 190, 7",
-        "\t\tEnd If",
         "\tEnd If",
         "End Sub",
     ]
@@ -297,7 +310,9 @@ def glider_subs(g):
     comes down onto the deck, the parked one is taken off the table and counted as
     still on the glider (GLIDER LOCK OPTO stays closed), and the newcomer runs off to the
     side the glider last pointed (the model stays centred). When the game turns the
-    glider to a side, the kept ball comes back from the `feed` kicker and rolls off it."""
+    glider to a side, the kept ball comes back from the `feed` kicker and rolls off it.
+    PAD-2075: the van's attract ball (glider_feed_subs) is kept for good, so only a game
+    ball kept this way comes back."""
     x0, x1 = g["deck"]["x"]
     y0, y1 = g["deck"]["y"]
     z = g["deck"]["z_above"]
@@ -323,8 +338,9 @@ def glider_subs(g):
         "' padGliderLast: the side the glider last pointed (1 left, as the table starts, -1 right);",
         "' padGliderPass: the glider's flipper (not its model) turned that way for the passing ball",
         "' padGliderBackT: when the kept ball was sent back; GLIDER LOCK OPTO stays closed on its way",
-        "Dim padGliderKept, padGliderLast, padGliderPass, padGliderBackT",
-        "padGliderKept = False : padGliderLast = 1 : padGliderPass = False : padGliderBackT = -100000",
+        "' padGliderVan: the kept ball is the van's attract ball, kept for good (PAD-2075)",
+        "Dim padGliderKept, padGliderLast, padGliderPass, padGliderBackT, padGliderVan",
+        "padGliderKept = False : padGliderLast = 1 : padGliderPass = False : padGliderBackT = -100000 : padGliderVan = False",
         "Sub PadGliderStart",
         "\tpadGliderOn = 0",
         "\tOn Error Resume Next",
@@ -354,7 +370,7 @@ def glider_subs(g):
         "\tIf dir <> 0 Then",
         "\t\tpadGliderHeld.RemoveAll",
         "\t\tpadGliderLast = dir",
-        "\t\tIf padGliderKept Then        ' the kept ball comes back and rolls off this way",
+        "\t\tIf padGliderKept And Not padGliderVan Then        ' a kept game ball comes back and rolls off this way",
         "\t\t\tpadGliderKept = False",
         "\t\t\tpadGliderFeedT = GameTime : padGliderBackT = GameTime",
         "\t\t\tOn Error Resume Next",

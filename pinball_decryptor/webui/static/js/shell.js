@@ -1188,13 +1188,15 @@ function MachineArt({ r }) {
 // The Details and Boot screen buttons of a row or of a machine found on the network: slide its panel out (Simon,
 // 2026-12-13: "slide out panels like we do in scenes ... the boot screen replaces the details panel").  Pressed
 // again, the panel slides away.
+// Simon (2026-12-13): Boot screen first, and the one a click on the slide-out's handle opens
 function RemoteButton({ address, name, on, open, view, stern }) {
   const shown = (v) => open && view === v;
-  return html`<${Button} size="sm" kind=${on === true && !open ? "primary" : ""} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
-    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>Details<//>
-    ${stern ? html`<${Button} size="sm" icon="sd" cls=${cx("mach-boot-btn", shown("boot") && "on")}
+  const lead = on === true && !open ? "primary" : "";
+  return html`${stern ? html`<${Button} size="sm" kind=${lead} icon="sd" cls=${cx("mach-boot-btn", shown("boot") && "on")}
       title="What is on its SD card: the boot screen, each game and the space it takes, the partitions. Nothing on the machine is changed."
-      onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>Boot screen<//>` : null}`;
+      onClick=${() => call("shellx.machines_remote", address, !shown("boot"), "boot")}>Boot screen<//>` : null}
+    <${Button} size="sm" kind=${stern ? "" : lead} icon="eye" cls=${cx("mach-remote-btn", shown("details") && "on")}
+    title=${MACH.remote(name, on)} onClick=${() => call("shellx.machines_remote", address, !shown("details"), "details")}>Details<//>`;
 }
 
 function MachineRow({ r, on, remote, view, card }) {
@@ -1416,7 +1418,7 @@ function MyMachines({ shell }) {
       </div></section>` : null}
   </div>
   <${MachSlide} target=${target} shown=${shown} choices=${choices.map((a) => ({ value: a, label: (asTarget(a) || {}).name || a }))}
-    view=${m.remote_view || "details"} sv=${sv} on=${shown ? online[shown.address] : null}
+    view=${m.remote_view || "boot"} sv=${sv} on=${shown ? online[shown.address] : null}
     details=${details} width=${slideW} setWidth=${setSlideW} />
   </div></div>`;
 }

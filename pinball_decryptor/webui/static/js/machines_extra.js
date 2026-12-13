@@ -194,8 +194,8 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
           <${Button} kind="ghost" icon="x" title="Slide it away (the machine stays on the list)" onClick=${close} />
         </div>
         ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${[
-            { value: "details", label: "Details", title: "The machine's screen, status, logs, backups, health and restart" },
-            { value: "boot", label: "Boot screen", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions" }]}
+            { value: "boot", label: "Boot screen", title: "What is on its SD card: the boot menu, each game and the space it takes, the partitions" },
+            { value: "details", label: "Details", title: "The machine's screen, status, logs, backups, health and restart" }]}
           onChange=${(v) => call("shellx.machines_remote", t.address, true, v)} /></div>` : null}
         <div class="md-body">${!target ? null : view === "boot" && t.stern ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : details}</div>`
       : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>

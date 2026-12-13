@@ -82,7 +82,7 @@ class MachinesMixin:
         self._mach_found_once = False
         self._mach_remote = None        # PAD-1632: the address whose Remote panel is open; None = never chosen
         # Simon (2026-12-13): the Remote panel is a slide-out showing "details" or the "boot" screen of the card
-        self._mach_remote_view = "details"
+        self._mach_remote_view = "boot"          # Simon (2026-12-13): "default to boot screen ... more relevant to a modder"
         self._mach_looked_once = False
         if hasattr(self, "_netlook_init"):
             self._netlook_init()

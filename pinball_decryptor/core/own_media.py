@@ -94,7 +94,7 @@ HEAD_S = 1.0
 #: a pixel this dark (of 255) is a bar
 _BAR = 24
 #: a frame with less contrast than this (grey levels, 9 x 9) has no picture to fingerprint
-_FLAT = 3.0
+_FLAT = 2.0
 #: a frame quieter than this (sum of the band energies) is silence
 _QUIET = 0.01
 

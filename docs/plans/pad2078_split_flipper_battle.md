@@ -1,0 +1,62 @@
+# PAD-2078: Split Flipper Battle - two players, one flipper each, on the Challenge menu
+
+DoomWalrus666's request (Godzilla; Stern's Transformers "Optimus vs Megatron" is his reference): a two-player
+battle where player 1 has the left flipper and player 2 the right. Each picks a kaiju (Godzillas 1954-2004 on one
+side, their rivals on the other), they pick a place, an animated head-to-head intro plays, then three timed rounds
+(75 / 60 / 30 s) with a button-combo phase between rounds 2 and 3. Lit shots fill your power bar and hurt the rival;
+a full bar unlocks your kaiju's ability. More health left after round 3 wins: the loser is pushed through a building,
+the winner celebrates. Ball save always on; at a round's end the flippers go off and the ball drains. Round 2 adds 2
+balls half way, round 3 is multiball throughout. The author edits every part: names, colours, abilities, round
+objectives, timers, pictures and the music of the intro, each round and the ending.
+
+## The shape (decided)
+
+Built like co-op play: an option with its own page under **Play options** (`split flipper battle`), saved in the
+project's staged changes under `battle`, written onto the card as `battle.cfg` + `battle.padgfx` beside the runtime,
+and played by the runtime itself (prebuilt `mode.so`, a new source `battle.c` included by `mode_file.c`), so no
+compiler is needed at Write.
+
+- **On the start menu:** `pm_challenge_add(title, on_pick)` - a new entry in Godzilla's MODE CHALLENGE list (PAD-615 /
+  PAD-619 route). The game makes it a one-ball challenge game; the battle is the whole game (`pm_own_game`).
+- **Drawing:** moving pictures (`pm_gfx_*`, PAD-1655) over a cover of the glass (`pm_gfx_cover`): the select grids,
+  the place pick, the head-to-head intro, the HUD (names, health, power, ability, icon, colour, round, timer), the
+  combo prompts and the ending are drawn live from one picture set (portraits, icons, backgrounds, a building), so
+  no clip is made per pairing.
+- **Buttons:** `pm_input()` (PAD-1656). Pick screens and the combo phase run as a screen game (`pm_screen_game`:
+  buttons hidden from the game, ball held in the lane, flippers dead). In the rounds, player 1's ability is the left
+  flipper button held + Action, player 2's the right + Action (Godzilla has one Action button).
+- **One flipper off (freeze):** the framework asks its listeners about each flipper in turn (bus hook 0x40,
+  `site flipper_query_call`, wrapped by `fl_query`); answering "off" for the frozen side's flipper only, then
+  calling `flippers_on` to make the framework ask again. Needs the args word that names the flipper (rig).
+- **Lit shots:** `pm_lamp_shot(mask, colour, pattern)` per player on the shots of the OTHER side of the playfield from
+  their flipper (default from the port's insert positions: x > 150 of 300 is player 1's). A hit of a lit shot:
+  +power to its owner, damage to the rival (double for round 3's fast-blinking shot).
+- **Rounds:** each round's ball(s) served and launched; `pm_ball_save` re-armed all round; round 2 `pm_multiball_add`
+  at half time; round 3 `pm_multiball_start`. Round end: flippers off, drain to one (PAD-733's route keeps the last
+  ball: its save serves it back to the lane), ball held in the lane for the next phase.
+- **Music:** each phase's music is a sound of the card's own (the sounds pipeline, mode_sounds), named in battle.cfg.
+
+## Data (project staged changes, key `battle`; `plugins/stern/split_battle.py`)
+
+    {"on": true, "title": "KAIJU BATTLE",
+     "sides": [{"title": "CHOOSE YOUR GODZILLA", "shots": [...]}, {"title": "CHOOSE YOUR RIVAL", "shots": [...]}],
+     "fighters": [[{name, sub, bio, color, ability: {name, kind, value, auto}, picture}...], [...]],
+     "locations": [{name, picture}...],
+     "rounds": [{seconds, lit: all|rotate|random, count, every, double, balls, add_balls, add_at}...],
+     "combo": {on, count, first, grow, seconds},
+     "health": 100, "damage": 5, "power": 20, "combo_damage": 5,
+     "music": {intro, round1, round2, round3, combo, ending}}
+
+Ability kinds (the runtime's): blast (rival loses N% at once), freeze (rival's flipper off N s), steal (rival's lit
+shots score for you N s), shield (you take no damage N s), heal (+N%), double (your hits x2 N s), drain (rival's
+power bar emptied), lightall (all your shots lit N s), addball (N more balls). `auto`: fires by itself when the bar
+fills (passive); otherwise the player fires it with their flipper button + Action.
+
+## Runs
+
+1. Plan, data model, Godzilla preset (10 + 10 fighters, 6 places), battle.cfg writer, tests. Before shot.
+2. Play options page + Fighters / Places / Rounds / Music dialogs (webui), pictures from folder.
+3. Runtime `battle.c`: state machine, HUD, picks, rounds, combo phase, abilities, ending; desk-harness tests.
+4. Write: battle.cfg + picture set (gfx_set.py; placeholder art made by the app, owner's pictures) + music.
+5. Emulator proof on Godzilla LE 1.16 and Pro 1.16 (rig): menu entry, picks, rounds, freeze, multiball, ending.
+   After shots.

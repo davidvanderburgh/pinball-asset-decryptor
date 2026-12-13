@@ -1213,6 +1213,11 @@
  },
  "repatch": [
   {
+   "absent": "' PAD: the glider keeps the van's attract ball for good; the Action button only turns the glider",
+   "why": "the glider lets an extra ball onto the playfield the first time the Action button turns it, then stops following the Action button",
+   "since": "PAD-2075: the glider keeps the van's attract ball, so the Action button steers it all game"
+  },
+  {
    "absent": "' PAD: in attract every auto plunge goes into the van; in a game only while VAN DOOR is open",
    "why": "the van never catches a ball, so attract keeps shooting balls round the playfield and Start rarely takes",
    "since": "PAD-2066: attract balls go into the van without waiting for VAN DOOR"
@@ -1337,7 +1342,7 @@
   "left_at_most": 158,
   "right_at_least": 222,
   "feed": {
-   "_": "where the van's ball comes out for the glider: Msaint30's portal exit (his KickerX_Timer), which drops it onto the glider's ramp. PAD-2066: the van's attract ball no longer comes out here; it waits out of sight on GLIDER LOCK OPTO and comes out here when the game turns the glider to a side",
+   "_": "where the van's ball comes out for the glider: Msaint30's portal exit (his KickerX_Timer), which drops it onto the glider's ramp. PAD-2066: the van's attract ball no longer comes out here; it waits out of sight on GLIDER LOCK OPTO. PAD-2075: it stays there for good; letting it out when the glider turned gave an extra ball and stopped the Action button steering (rig, turtles_le 1.59)",
    "kicker": "Kicker2",
    "kick": [
     190,

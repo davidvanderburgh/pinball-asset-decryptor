@@ -30,7 +30,9 @@ def test_tables_patched_before_get_patch_again(path, tmp_path):
     ptl = pytest.importorskip("patch_turtles_le")
     vset = pytest.importorskip("vpxsetup")
     m = _load(path)
-    first = m["repatch"][0]
+    # PAD-2075: the glider keeping the van's ball comes first; the van's own fix follows
+    first = m["repatch"][1]
+    assert m["repatch"][0]["absent"] == ptl.KEEP_MARK
     assert first["absent"] == ptl.ATTRACT_MARK and "van never catches a ball" in first["why"]
     # a round-4 script (door window only) is told to patch again; a new one is not
     door = "\n".join(ptl.van_door_subs(m))
@@ -53,22 +55,23 @@ def test_attract_balls_go_in_without_the_door_game_balls_only_with_it(tmp_path):
         "Dim GameTime, ActiveBall, vpmTimer, vpmFlips, padVanUp, padVanComing, padVanComeT\n"
         "Sub PadVanRollIn(n) : End Sub\n")
     run = (
-        "Function Try(flips, doorAt, velY)\n"
+        "Function Try(flips, doorAt, doorGame, velY)\n"
         "\tSet ActiveBall = New Ball : ActiveBall.VelY = velY\n"
         "\tSet vpmTimer = New Tmr : Set vpmFlips = New Flips : vpmFlips.FlippersEnabled = flips\n"
-        "\tpadVanUp = 0 : padVanComing = 0 : GameTime = 100000 : padVanDoorT = doorAt\n"
+        "\tpadVanUp = 0 : padVanComing = 0 : GameTime = 100000 : padVanDoorT = doorAt : padVanDoorGame = doorGame\n"
         "\tTry = CStr(PadVanDoorTakes) & \"/\" & CStr(ActiveBall.Gone = True) & \"/\" & CStr(vpmTimer.Pulsed)\n"
         "End Function\n"
-        "WScript.Echo Try(0, -1000000, -20)\n"     # attract, no door: in
-        "WScript.Echo Try(1, -1000000, -20)\n"     # game, no door: round the playfield
-        "WScript.Echo Try(1, 95000, -20)\n"        # game, door open 5 s ago: in
-        "WScript.Echo Try(0, -1000000, 5)\n")      # attract, ball coming down: left alone
+        "WScript.Echo Try(0, -1000000, False, -20)\n"     # attract, no door: in
+        "WScript.Echo Try(1, -1000000, False, -20)\n"     # game, no door: round the playfield
+        "WScript.Echo Try(1, 95000, True, -20)\n"         # game, door opened in the game 5 s ago: in
+        "WScript.Echo Try(1, 95000, False, -20)\n"        # PAD-2075: door opened in attract, then Start: round the playfield
+        "WScript.Echo Try(0, -1000000, False, 5)\n")      # attract, ball coming down: left alone
     p = tmp_path / "van.vbs"
     p.write_bytes(("Option Explicit\n" + stubs + vbs + "\n" + run).replace("\r\n", "\n")
                   .replace("\n", "\r\n").encode("latin-1"))
     r = subprocess.run(["cscript", "//nologo", str(p)], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout.split() == ["True/True/1", "False/False/0", "True/True/1", "False/False/0"], r.stdout
+    assert r.stdout.split() == ["True/True/1", "False/False/0", "True/True/1", "False/False/0", "False/False/0"], r.stdout
 
 
 def test_rig_can_keep_attract_balls_out_of_the_van():
@@ -222,7 +225,7 @@ def test_glider_attract_ball_waits_out_of_sight(tmp_path):
         "GameTime = GameTime + 100 : balls = Array() : PadGliderTimer_Timer\n"
         "r = r & \" passed91=\" & Controller.Switch(%(o)d) & \" side=\" & glSide\n"
         "GameTime = GameTime + 100 : LampState(%(s)d) = 150 : PadGliderTimer_Timer\n"
-        "r = r & \" turned=\" & glSide & \" made=\" & %(k)s.Made & \" kept=\" & padGliderKept\n"
+        "r = r & \" turned=\" & glSide & \" made=\" & %(k)s.Made & \" kept=\" & padGliderKept & \" 91=\" & Controller.Switch(%(o)d)\n"
         "WScript.Echo r\n"
         % {"s": g["servo"], "x": x, "y": y_top, "o": 1000 + g["opto"], "k": g["feed"]["kicker"],
            "f": ptl.GLIDER_FEED_MS})
@@ -237,5 +240,6 @@ def test_glider_attract_ball_waits_out_of_sight(tmp_path):
     assert ("later91=True wants=False side=1 rot=%s" % g["centre"]["model"]) in got, got
     # a ramp ball reaching the centred glider is not held: it runs past, 91 stays closed for the kept ball
     assert "ramp_held=0 made=0" in got and "passed91=True side=1" in got, got
-    # the game turns the glider: the kept ball comes out of the feed kicker
-    assert got.endswith("turned=1 made=1 kept=False"), got
+    # PAD-2075: the game turns the glider, the van's ball stays put with 91 closed. Letting it out
+    # made an extra ball, and once 91 opened the game centred the glider and ignored Action (rig)
+    assert got.endswith("turned=1 made=0 kept=True 91=True"), got

@@ -139,9 +139,27 @@ def test_the_table_cannot_grow_past_what_its_end_instruction_holds():
     t = AdjustmentTable(raw)
     _s, _w, cat = MS.plan(t, MS.MUSIC_MODE, 3, NAMES)
     with pytest.raises(MS.MenuSettingError, match="cannot grow"):
-        cat.writes_for(t, 0x700000, 200)
+        cat.writes_for(t, 0x700000, 0x10000 // 12 + 1)
     writes = cat.writes_for(t, 0x700000, 108)
     assert struct.unpack_from("<I", writes[cat.literal_off])[0] == 0x700000
     for o in cat.size_offs:
         w = struct.unpack_from("<I", writes[o])[0]
         assert (((w >> 4) & 0xF000) | (w & 0xFFF)) == 108 * 12
+
+
+@pytest.mark.parametrize("n", [127, 128, 129, 200])
+def test_pad2077_the_table_grows_past_127_records(n):
+    """PAD-2077: Godzilla's vector end is ``add r5, r0, #0x500; add r5, r5, #4``; a low byte alone stopped the table
+    at 127 records, so a 128th row (GAME DIFFICULTY on a full card) dropped every PAD row, Custom Code and all. Past
+    that the high add is re-pointed too, and the two still add up to the table's size."""
+    raw = _program(LE116)
+    t = AdjustmentTable(raw)
+    _s, _w, cat = MS.plan(t, MS.MUSIC_MODE, 3, NAMES)
+    assert cat.hi_off >= 0 and cat.end_hi == 0x500
+    writes = cat.writes_for(t, 0x700000, n)
+    hi_w = struct.unpack_from("<I", writes.get(cat.hi_off, raw[cat.hi_off:cat.hi_off + 4]))[0]
+    lo_w = struct.unpack_from("<I", writes[cat.end_off])[0]
+    old_hi = struct.unpack_from("<I", raw, cat.hi_off)[0]
+    assert hi_w & ~0xFFF == old_hi & ~0xFFF                 # same add, same registers
+    assert MS._imm12(hi_w) + MS._imm12(lo_w) == n * 12
+    assert (cat.hi_off in writes) == (n * 12 - 0x500 > 0xFF)

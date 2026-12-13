@@ -405,6 +405,7 @@ class CategoryTable:
     size_offs: tuple        # file offsets of the two ``movw rd, #size``
     end_off: int            # file offset of ``add rd, rd, #lo`` (the vector's end: hi + lo = size)
     end_hi: int             # the ``add rd, r0, #hi`` before it
+    hi_off: int = -1        # PAD-2077: file offset of that ``add rd, r0, #hi``
 
     def has(self, category, ident):
         return any(c == category and k == KIND_ADJUSTMENT and i == ident for c, k, i in self.records)
@@ -440,10 +441,19 @@ class CategoryTable:
     def writes_for(self, table, new_va, n_records):
         size = n_records * REC
         lo = size - self.end_hi
+        hi = None
+        if not 0 <= lo <= 0xFF and self.hi_off >= 0 and size <= 0xFFFF:
+            # PAD-2077: the low add holds a byte only, so the end the game built (Godzilla 0x500 + 4) stopped the table
+            # at 127 records, and a 128th row dropped every row of ours. The high add is re-pointed too: size's upper
+            # byte as an ARM rotated immediate (imm8 ror 24 = imm8 << 8), the low add its lower byte.
+            hi, lo = size & 0xFF00, size & 0xFF
         if not 0 <= lo <= 0xFF or size > 0xFFFF:
             raise MenuSettingError("the menu's category table cannot grow to %d records" % n_records)
         data = table.data
         out = {self.literal_off: struct.pack("<I", new_va)}
+        if hi is not None:
+            w = struct.unpack_from("<I", data, self.hi_off)[0]
+            out[self.hi_off] = struct.pack("<I", (w & ~0xFFF) | 0xC00 | (hi >> 8))
         for o in self.size_offs:
             w = struct.unpack_from("<I", data, o)[0]
             out[o] = struct.pack("<I", (w & ~0x000F0FFF) | ((size & 0xF000) << 4) | (size & 0xFFF))
@@ -1080,7 +1090,7 @@ def category_table(table):
                     imm = wq & 0xFFF
                     lit = table._va(base + 4 * q) + 8 + (imm if wq & 0x00800000 else -imm)
                 elif (wq & 0x0FF00000) == _ADD_IMM and (wq >> 16) & 0xF == 0:
-                    hi, hi_rd = _imm12(wq), (wq >> 12) & 0xF
+                    hi, hi_rd, hi_at = _imm12(wq), (wq >> 12) & 0xF, base + 4 * q
                 elif hi is not None and (wq & 0x0FF00000) == _ADD_IMM \
                         and (wq >> 16) & 0xF == hi_rd and (wq >> 12) & 0xF == hi_rd \
                         and hi + _imm12(wq) == size and not (wq & 0xF00):
@@ -1094,7 +1104,7 @@ def category_table(table):
             recs = tuple(struct.unpack_from("<3I", data, o + REC * r) for r in range(size // REC))
             if all(c < 64 and 1 <= kd <= 8 and i < table.count for c, kd, i in recs):
                 found.append(CategoryTable(va, recs, table._off(lit), (base + 4 * k, base + 4 * j),
-                                           lo_at, hi))
+                                           lo_at, hi, hi_at))
     return found[0] if len(found) == 1 else None
 
 

@@ -573,6 +573,10 @@ def build(project, stock_hud, stock_bank, out_dir, ffmpeg=None, only=None, code=
     if CP.wants_screens(project, prof):
         screens += CP.pick_screens(project, words_for=CP.words_for(project))
         screens += CP.award_screens(project)          # PAD-1028 round 2: the awards on the characters
+    picked = [spec for _slug, spec in own if MP.starts_on_select(spec)]
+    if picked and prof.can("screen"):                  # PAD-2107: MODE SELECT's panel, drawn over the modes' screens
+        from . import mode_menus as MN
+        screens += MN.menu_screens(MP.SELECT_SLUG, [{"title": MP.select_title(picked[0]), "color": MN.COLOR}])
     huds = _code_huds(project, code, prof, hud_font)
     select = _more_scene(project, own, code, prof, stock_select)     # PAD-707: the new monsters' tiles
     if select is not None:

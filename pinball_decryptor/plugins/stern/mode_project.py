@@ -4614,6 +4614,11 @@ class ModeSpec:
     # starts as the game starts that mode and ends as the game's mode ends - its start clip and sound are that mode's
     # intro, its end clip and sound its outro; -1 = none
     with_mode: int = -1
+    # PAD-2107: with starts_on "select", the mode's start shot (counted as usual) opens MODE SELECT, a chooser drawn
+    # on the screen that lists every mode starting on select whose count that shot met: the flippers move, Action
+    # or Start picks, and the one picked starts. This is the chooser's title ("" = SELECT_TITLE); the first mode
+    # listed gives it
+    select_title: str = ""
     # PAD-414: the cabinet's shaker: [[when, what, strength, shot]] - when "start", "shot" (on every hit of `shot` while it
     # runs) or "end" (left to run out after the end); what is a time in ms at `strength` (0 hard .. 3 soft) or the
     # name of one of the game's own shakes (the profile's shakes; strength then unused). Up to SHAKES_MAX
@@ -4782,6 +4787,8 @@ def _switch_off_what_it_cannot(spec, p):
         spec.starts_on = "shot"
     if starts_on_with(spec) and not p.can("with"):                   # PAD-1537
         spec.starts_on, spec.with_mode = "shot", -1
+    if starts_on_select(spec) and not p.can("screen"):              # PAD-2107: the chooser is drawn on the screen
+        spec.starts_on = "shot"
     if not p.can("shaker"):
         spec.shakes = []
     spec.toy_moves = _toy_moves_kept(spec.toy_moves, p)     # PAD-2074
@@ -6585,6 +6592,26 @@ def done_ids(spec, p):
     return sorted(set(picked) & set(have)) if picked else have
 
 
+#: PAD-2107: the title MODE SELECT shows when no mode on it names one (mode_file.c SEL_HEAD)
+SELECT_TITLE = "CHOOSE A MODE"
+#: PAD-2107: the slug MODE SELECT's screens are named by: PadMode_modeselect_Menu1 (mode_file.c SEL_NODE)
+SELECT_SLUG = "modeselect"
+
+
+def starts_on_select(spec):
+    """True when the mode's start shot opens MODE SELECT and the mode starts when the player picks it (PAD-2107)."""
+    words = (spec.starts_on or "shot").split()
+    return bool(words) and words[0] == "select"
+
+
+def select_title(spec):
+    """The title MODE SELECT shows for ``spec`` (PAD-2107): its own, upper case and cut to fit, or SELECT_TITLE."""
+    from .mode_menus import TITLE_MAX
+    t = " ".join(str(getattr(spec, "select_title", "") or "").split()).upper()
+    t = "".join(c for c in t if 32 <= ord(c) < 127)[:TITLE_MAX].strip()
+    return t or SELECT_TITLE
+
+
 def starts_on_sequence(spec):
     """True when the mode starts on its ``start_sequence`` made in order (PAD-314)."""
     words = (spec.starts_on or "shot").split()
@@ -6630,11 +6657,17 @@ def _validate_starts_ends(spec, p, ends=True):
     out = []
     words = (spec.starts_on or "shot").split()
     events = tuple(getattr(p, "events", ()) or ())
-    if words[0] not in ("shot", "event", "sequence", "battle", "challenge", "game_mode", "completed", "with_game"):
+    if words[0] not in ("shot", "event", "sequence", "battle", "challenge", "game_mode", "completed", "with_game",
+                        "select"):
         out.append("A mode starts on a shot, on shots made in order, on one of the game's events, on a battle "
                    "picked on the game's selection screen, as a challenge picked in the game's Challenge mode, "
-                   "in the place of one of the game's own modes, once some of the game's modes are completed, or "
-                   "with one of the game's own modes.")
+                   "in the place of one of the game's own modes, once some of the game's modes are completed, "
+                   "with one of the game's own modes, or when the player picks it on Mode Select.")
+    elif words[0] == "select":                      # PAD-2107
+        if not p.can("screen"):
+            out.append("Mode Select needs the game's screen, which the app cannot draw on for %s yet." % p.label)
+        elif not start_shots(spec):
+            out.append("Pick the shot that opens Mode Select.")
     elif words[0] == "with_game":                   # PAD-1537
         n = _int_or_none(getattr(spec, "with_mode", -1))
         if not p.can("with"):
@@ -7395,6 +7428,9 @@ def _starts_ends_lines(spec, lines, p, ends=True):
             if others:
                 seq.append("%-14s 0x%08x" % ("trigger_seq_reset", p.mask(others)))
         out[2:2] = ["starts_on      sequence"] + seq
+    elif starts_on_select(spec) and p.can("screen"):  # PAD-2107: its trigger opens MODE SELECT, the pick starts it
+        at = next((i + 1 for i, line in enumerate(out) if line.startswith("trigger ")), 2)
+        out[at:at] = ["starts_on      select", "select_title   %s" % select_title(spec)]
     if not ends or starts_on_with(spec):                                     # PAD-436: a mode that hands over never runs
         return out
     kind, name = ends_on_parts(spec)

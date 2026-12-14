@@ -26,6 +26,9 @@
  *   START. A play starts when the ball is in the shooter lane, the game has the flippers on (a ball in play) and
  *   both flipper buttons are held `start` ms; or when <slug>.start names a token it has not started on yet (Try it
  *   and the proofs).
+ *   MODE SELECT (PAD-2107). With two or more video modes of the card's own in $PADVM_DIR, the hold opens a list
+ *   instead (padvm_select.h draws it): the flippers move the bar and wrap, Action picks, and after 10 s the
+ *   highlighted one starts. The ball stays held and the flippers stay off while it is open; an end closes it.
  *   END. The engine's own end (won or lost); a tilt, slam or the coin door's EXIT (`ends`); the ball leaving the
  *   shooter lane. Every end gives everything back: the flippers' controls, the switches, the overlay.
  *   SCORE. The play's score is shown by the play and is its END line's; a BoF game's score lives inside its Godot
@@ -61,6 +64,7 @@
 
 #include "padvm_play.h"
 #include "padvm_health.h"   /* PAD-1796: health counts and crash records */
+#include "padvm_select.h"   /* PAD-2107: MODE SELECT's picture */
 
 #define NSW 256
 #define NDRV 256
@@ -94,6 +98,7 @@ static volatile int drv_sw[NDRV];                    /* a driver's rule switch (
 static volatile int game_ctl[NDRV];                  /* the game's last TL control of a driver, -1 never */
 static volatile int ours_pending;                    /* "TL:P" replies owed to our own lines */
 static volatile int playing;                         /* a play has the buttons */
+static volatile int selecting;                       /* PAD-2107: MODE SELECT is up: it has the buttons */
 static volatile int end_why;                         /* set by the reader: 1 an end switch, 2 the ball left */
 static volatile int end_sw;
 static pthread_mutex_t wr_mx = PTHREAD_MUTEX_INITIALIZER;
@@ -141,7 +146,7 @@ static size_t board_in(int fd, char *b, size_t n, size_t cap)
                 if (board_fd != fd) board_fd = fd;
                 if (act && !lv[sw]) tapped[sw] = 1;
                 lv[sw] = (unsigned char)act;
-                if (playing) {
+                if (playing || selecting) {
                     if (act && is_end(sw)) { end_why = 1; end_sw = sw; }
                     if (sw == C.hold && !act) end_why = 2;
                     if (owned(sw)) {                     /* the game sees it as it was: not pressed */
@@ -213,7 +218,7 @@ static void game_out(char *b, size_t n)
                     int ok2, ctl = hexval(c1 + 1, (int)(e - c1 - 1), &ok2);
                     if (ok2) {
                         game_ctl[d] = ctl;
-                        if (playing && blocked(d) && e - c1 - 1 >= 2) { c1[1] = '0'; c1[2] = '2'; n_game_tl++; }
+                        if ((playing || selecting) && blocked(d) && e - c1 - 1 >= 2) { c1[1] = '0'; c1[2] = '2'; n_game_tl++; }
                     }
                 }
             }
@@ -362,17 +367,176 @@ static int game_has_flippers(void)
     return 0;
 }
 
+/* ------------------------------------------------------------------------------------------------ MODE SELECT
+ * PAD-2107. With two or more of the card's own video modes (not `by mode`), the start (both flipper buttons held, the
+ * ball in the shooter lane) opens a list of them on the play's screen instead of starting the first by name. The
+ * buttons are the play's while it is up (the game never sees them, the flippers and the launch stay off): once both
+ * flipper buttons are let go, the left moves the bar up and the right down (both wrap), and Action picks. With no pick
+ * in SEL_MS the highlighted one starts. A tilt, slam, the coin door's EXIT or the ball leaving the lane closes it with
+ * no pick and gives everything back. Its log lines start "mode select:". */
+#define SEL_MAX 12
+#define SEL_MS 10000
+static char sel_slug[SEL_MAX][100];
+static char sel_name[SEL_MAX][64];
+static int sel_n, sel_hi, sel_free, sel_secs, sel_dirty;
+static double sel_t0;
+
+/* the card's own video modes, by name (the order the first-by-name start always used), each with its title */
+static int sel_scan(void)
+{
+    DIR *dd = opendir(C.dir);
+    if (!dd) return 0;
+    struct dirent *e;
+    sel_n = 0;
+    while ((e = readdir(dd))) {
+        size_t l = strlen(e->d_name);
+        if (l <= 6 || l - 6 >= sizeof sel_slug[0] || strcmp(e->d_name + l - 6, ".vmcfg") || by_mode(C.dir, e->d_name))
+            continue;
+        char s[100];
+        memcpy(s, e->d_name, l - 6);
+        s[l - 6] = 0;
+        int at = sel_n < SEL_MAX ? sel_n : SEL_MAX;
+        while (at > 0 && strcmp(s, sel_slug[at - 1]) < 0) at--;  /* sorted in; past SEL_MAX the last falls off */
+        if (at >= SEL_MAX) continue;
+        int last = sel_n < SEL_MAX ? sel_n : SEL_MAX - 1;
+        for (int i = last; i > at; i--) { memcpy(sel_slug[i], sel_slug[i - 1], 100); memcpy(sel_name[i], sel_name[i - 1], 64); }
+        snprintf(sel_slug[at], sizeof sel_slug[at], "%s", s);
+        snprintf(sel_name[at], sizeof sel_name[at], "%s", s);
+        char p[900], line[200];
+        snprintf(p, sizeof p, "%s/%s", C.dir, e->d_name);
+        FILE *f = fopen(p, "r");
+        if (f) {
+            while (fgets(line, sizeof line, f))
+                if (!strncmp(line, "title ", 6)) {
+                    line[strcspn(line, "\r\n")] = 0;
+                    if (line[6]) snprintf(sel_name[at], sizeof sel_name[at], "%.40s", line + 6);
+                    break;
+                }
+            fclose(f);
+        }
+        if (sel_n < SEL_MAX) sel_n++;
+    }
+    closedir(dd);
+    return sel_n;
+}
+
+/* the list's frame picture, $PADVM_DIR/_select_panel.rgba (video_modes.build writes it): "PSP1", then w h ix0 iy0
+ * ix1 iy1 (int32, little end), then w x h premultiplied RGBA. Read once; without it the list has a plain panel */
+static selp_panel sel_pn;
+static int sel_pn_tried;
+
+static void sel_load_panel(void)
+{
+    if (sel_pn_tried) return;
+    sel_pn_tried = 1;
+    char p[600];
+    snprintf(p, sizeof p, "%s/_select_panel.rgba", C.dir);
+    FILE *f = fopen(p, "rb");
+    if (!f) { say("mode select: no frame picture (%s), a plain panel", p); return; }
+    char magic[4];
+    int32_t v[6];
+    uint8_t *px = NULL;
+    if (fread(magic, 1, 4, f) == 4 && !memcmp(magic, "PSP1", 4) && fread(v, sizeof v[0], 6, f) == 6 &&
+        v[0] > 0 && v[1] > 0 && v[0] <= 4096 && v[1] <= 4096 && v[2] >= 0 && v[4] <= v[0] && v[3] >= 0 && v[5] <= v[1]) {
+        size_t n = (size_t)v[0] * (size_t)v[1] * 4u;
+        px = malloc(n);
+        if (px && fread(px, 1, n, f) != n) { free(px); px = NULL; }
+    }
+    fclose(f);
+    if (!px) { say("mode select: %s is not a frame picture, a plain panel", p); return; }
+    sel_pn.px = px; sel_pn.w = v[0]; sel_pn.h = v[1];
+    sel_pn.ix0 = v[2]; sel_pn.iy0 = v[3]; sel_pn.ix1 = v[4]; sel_pn.iy1 = v[5];
+    say("mode select: frame picture %dx%d", v[0], v[1]);
+}
+
+static void sel_open(void)
+{
+    sel_load_panel();
+    selecting = 1;
+    sel_hi = 0; sel_free = 0; sel_dirty = 1; sel_secs = SEL_MS / 1000;
+    sel_t0 = now_s();
+    end_why = 0;
+    n_held_back = n_game_tl = 0;
+    flippers(1);
+    say("mode select: open, %d video modes, first %s, %d ms, the ball held in the shooter lane", sel_n, sel_name[0],
+        SEL_MS);
+}
+
+static void sel_close(const char *why)
+{
+    selecting = 0;
+    flippers(0);
+    say("mode select: closed with no pick (%s); %d presses of its buttons kept from the game", why, n_held_back);
+}
+
+static void sel_pick(const char *why)
+{
+    char w[200];
+    selecting = 0;
+    memset((void *)tapped, 0, sizeof tapped);
+    say("mode select: picked %d of %d, %s (%s, after %d ms)", sel_hi + 1, sel_n, sel_name[sel_hi], why,
+        (int)((now_s() - sel_t0) * 1000.0));
+    if (load_slug(sel_slug[sel_hi], 1)) { flippers(0); say("mode select: %s did not load: nothing started", sel_slug[sel_hi]); return; }
+    snprintf(w, sizeof w, "picked on mode select");
+    begin(w);
+    if (!playing) flippers(0);
+}
+
+static void sel_tick(double now)
+{
+    if (end_why == 1) { char w[64]; snprintf(w, sizeof w, "switch %d (an end switch) went active", end_sw); sel_close(w); return; }
+    if (end_why == 2) { sel_close("the ball left the shooter lane"); return; }
+    if (!sel_free) {                                     /* the hold that opened it is not a move */
+        if (!lv[C.sw_left] && !lv[C.sw_right] && !lv[C.sw_action]) sel_free = 1;
+        tapped[C.sw_left] = tapped[C.sw_right] = tapped[C.sw_action] = 0;
+    } else {
+        if (tapped[C.sw_action]) { sel_pick("Action"); return; }
+        if (tapped[C.sw_left]) { sel_hi = (sel_hi + sel_n - 1) % sel_n; sel_dirty = 1; }
+        if (tapped[C.sw_right]) { sel_hi = (sel_hi + 1) % sel_n; sel_dirty = 1; }
+        if (tapped[C.sw_left] != tapped[C.sw_right])
+            say("mode select: %s flipper, on %d of %d, %s", tapped[C.sw_left] ? "left" : "right", sel_hi + 1, sel_n,
+                sel_name[sel_hi]);
+        tapped[C.sw_left] = tapped[C.sw_right] = 0;
+    }
+    double left = SEL_MS / 1000.0 - (now - sel_t0);
+    if (left <= 0) { sel_pick("the time ran out"); return; }
+    int secs = (int)left + 1;
+    if (secs > SEL_MS / 1000) secs = SEL_MS / 1000;
+    if (secs != sel_secs) { sel_secs = secs; sel_dirty = 1; }
+}
+
+/* the list's picture for a W x H screen: a new frame when anything on it changed, else NULL (the last one stays) */
+static uint8_t *sel_frame(int W, int H)
+{
+    static uint8_t *fb;
+    static int fw, fh;
+    if (!fb || fw != W || fh != H) {
+        uint8_t *n = realloc(fb, (size_t)W * (size_t)H * 4u);
+        if (!n) return NULL;
+        fb = n; fw = W; fh = H; sel_dirty = 1;
+    }
+    if (!sel_dirty) return NULL;
+    sel_dirty = 0;
+    selp_paint(fb, W, H, SELP_HEAD, (const char (*)[64])sel_name, sel_n, sel_hi, sel_secs, "ACTION", &sel_pn);
+    return fb;
+}
+
 /* once a frame, on the game's drawing thread */
 static void tick(void)
 {
     double now = now_s();
+    if (selecting) { sel_tick(now); if (!playing) return; }
     if (!playing) {
         if (start_token()) begin("asked for");
         if (!playing && C.start_ms > 0) {
             int ready = lv[C.sw_left] && lv[C.sw_right] && (C.hold < 0 || lv[C.hold]) && game_has_flippers();
             if (!ready) both_since = 0;
             else if (!both_since) both_since = now;
-            else if ((now - both_since) * 1000.0 >= C.start_ms) { both_since = 0; begin("both flippers held, the ball in the shooter lane"); }
+            else if ((now - both_since) * 1000.0 >= C.start_ms) {
+                both_since = 0;
+                if (sel_scan() >= 2) sel_open();         /* PAD-2107: two or more of its own: the player picks */
+                else begin("both flippers held, the ball in the shooter lane");
+            }
         }
         if (!playing) return;
     }
@@ -485,7 +649,7 @@ static void draw_overlay(int WW, int WH)
     }
     uint32_t st;
     uint8_t *px;
-    px = play_frame(W, H, 0, &st);
+    px = selecting ? sel_frame(W, H) : play_frame(W, H, 0, &st);
     if (!px && !tex_w) return;
     GLint_ v[4], pr, va, ab, at, tb, smp = 0, fb, al, rl, pub, bsr, bdr, bsa, bda, ber, bea, cm[4], dm;
     unsigned char blend, sc, dt, stn, cf, srgb;
@@ -542,7 +706,7 @@ static void frame(int W, int H)
 {
     if (!C.ok || W <= 0 || H <= 0) return;
     tick();
-    if (!playing) { tex_w = tex_h = 0; return; }
+    if (!playing && !selecting) { tex_w = tex_h = 0; return; }
     if (!gl_state) gl_state = gl_init();
     if (gl_state > 0) draw_overlay(W, H);
 }

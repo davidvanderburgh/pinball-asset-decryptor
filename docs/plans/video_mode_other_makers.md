@@ -44,6 +44,9 @@ over `core/video_mode/host_files.py`): `<slug>.vmpack` (compiled as the app's pl
   ball leaving the lane ends the play.
 - **Start.** In a game (the flippers on), the ball in the shooter lane, both flipper buttons held 1 s. Or
   `<slug>.start` naming a token not started on yet (the proofs, Try it).
+- **Mode Select (PAD-2107).** With two or more of the card's own video modes, that hold opens a list of
+  them over the game (CHOOSE A MODE): the flippers move the bar and wrap, Action picks, 10 s picks the
+  highlighted one. Proven on Dune in the emulator: moves, wrap, Action pick, the time-out pick.
 - **End.** The engine's own (won or lost); a tilt or the coin door's EXIT; the ball leaving the lane. Every end gives
   back the drivers' controls and the overlay. Its last line is vmrun's END line.
 - **Screen.** A BoF game draws every display into one window (Labyrinth and Dune 1280x1110: the 1280x720 backbox

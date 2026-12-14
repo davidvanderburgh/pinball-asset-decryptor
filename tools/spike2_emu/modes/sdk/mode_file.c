@@ -153,6 +153,10 @@ struct mode_cfg {
     int start_with;
     unsigned with_id;
     int with_follow;                  /* pm_game_mode_follow's: 1 start, 2 every stop, 4 its completion only */
+    /* PAD-2107: `starts_on select` - its `trigger` shots open MODE SELECT, a list of every select mode those shots
+     * opened, picked with the flippers; `select_title <words>` the list's title (the first mode listed that has one) */
+    int start_on_select;
+    char select_title[40];
 };
 
 struct slot {
@@ -2371,13 +2375,22 @@ static int trigger_on_line(struct slot *M, const char *line)
                 if (v > 255) pm_log("starts_on completed: %u is not one of the game's mode ids (0-255) - skipped", v);
                 else if (cfg.done_n < BLOCK_LIST_MAX) cfg.done_ids[cfg.done_n++] = (unsigned char)v;
             }
+        } else if (key_is(how, "select")) {      /* PAD-2107: its trigger opens MODE SELECT, the pick starts it */
+            cfg.start_on_select = 1;
         } else if (key_is(how, "with_game")) {   /* PAD-1537: with one of the game's own modes, its intro + outro */
             cfg.start_with = 1;
             cfg.with_id = (unsigned)num(&a);
         } else if (!key_is(how, "shot")) {
-            pm_log("starts_on \"%.40s\" is not shot, sequence, event, completed or with_game - the mode starts on its "
-                   "shots", how);
+            pm_log("starts_on \"%.40s\" is not shot, sequence, event, completed, select or with_game - the mode starts "
+                   "on its shots", how);
         }
+        return 1;
+    }
+    if ((a = key_is(line, "select_title")) != 0) {   /* PAD-2107: MODE SELECT's title */
+        unsigned n = 0;
+        while (*a && *a != '\n' && *a != '\r' && n + 1 < sizeof cfg.select_title) cfg.select_title[n++] = *a++;
+        while (n && cfg.select_title[n - 1] == ' ') n--;
+        cfg.select_title[n] = 0;
         return 1;
     }
     if ((a = key_is(line, "ends_on")) != 0) {
@@ -2412,6 +2425,13 @@ static void trigger_on_validate(struct slot *M)
             pm_log("ends_on event %s: this game's port has no such event - it ends on the drain", cfg.end_event_name);
             cfg.end_on = END_DRAIN;
         }
+    }
+    if (cfg.start_on_select) {               /* PAD-2107: the trigger opens MODE SELECT; only the pick starts it */
+        cfg.start_on_event = cfg.start_on_seq = cfg.start_on_done = cfg.start_with = 0;
+        if (!cfg.trigger_bits) cfg.valid = 0;
+        pm_log("starts when picked on MODE SELECT, which its trigger shots open%s",
+               cfg.valid ? "" : "  - NOT VALID, it needs seconds and a trigger line");
+        return;
     }
     if (cfg.start_on_seq) {                  /* PAD-314: the shots in order stand in for the trigger count */
         if (cfg.start_on_event) {
@@ -3569,6 +3589,248 @@ static void layer_shot(int r, uint64_t mask)
     R_ = 0;
 }
 
+/* ---- PAD-2107: MODE SELECT ---------------------------------------------------------------------------------------
+ * Darkening (Pinside): "add a mode select screen (ie: Godzilla battle select) to Iron Maiden". A mode file with
+ * `starts_on select` counts its `trigger` shots as a shot mode does, but its count met opens MODE SELECT instead of
+ * starting it: a list of every select mode whose count that shot met (so modes sharing a shot share one list), less
+ * the ones that cannot start now (its starts / cooldown, its `after` mode, its other shots). The left flipper button
+ * moves up, the right one down (both wrap); Action or Start takes the one highlighted, and after SEL_MS the one
+ * highlighted is taken. The picked mode starts at once; the others' counts start again, so the shot opens the list
+ * again next time with what is left in it.
+ * While it is open the list is a run of ours (pm_begin, with nothing of a mode's own): so a ball in the scoop is held
+ * there (pm_scoop_hold: a title with a scoop; the kick-out comes at most 10 s after the ball settled, so the list's
+ * time is 9 s there), the buttons are the list's (pm_button_hide: Start adds no player, Action launches no ball, a
+ * flipper press changes no lanes; the flippers still flip), and the picked mode's own pm_begin carries the run on
+ * (the same object). Nothing picked (the ball ended, the game ended, the player changed) ends the run. The card build
+ * (mode_menus.py, the node SEL_NODE) draws it as a mode's menu: a panel titled with the first `select_title` of the
+ * modes listed (else SEL_HEAD), five rows that scroll, and the foot; a card without those screens still picks, unseen. */
+#define SEL_ITEMS      12
+#define SEL_ROWS       5
+#define SEL_MS         10000u
+#define SEL_SCOOP_MS   9000u
+#define SEL_POLL       30
+#define SEL_NODE       "PadMode_modeselect_Menu1"
+#define SEL_HEAD       "CHOOSE A MODE"
+static struct {
+    int open, began, held, n, at, top;
+    unsigned player, tries;
+    unsigned item[SEL_ITEMS];              /* the slots listed */
+    unsigned long t0, ms;
+    uint64_t left, right, pick, action, buttons;
+    char head[40];
+    /* on the glass */
+    int found, rows, up, shown_at, shown_top, shown_n;
+    long shown_secs;
+    void *panel, *title, *footg, *foot, *rowg[SEL_ROWS], *roww[SEL_ROWS], *hi[SEL_ROWS];
+} sel;
+static int sel_want;                         /* a select mode's count was met by the shot being handled */
+
+/* the starts / cooldown policy lets M start now (starts_allowed without its lines) */
+static int sel_starts_ok(struct slot *M)
+{
+    unsigned p = pm_player(), k = M->index;
+    if (!starts_policy(M) || p < 1 || p >= STARTS_PLAYERS) return 1;
+    if (cfg.starts_ball && starts_n[k].ball[p] >= cfg.starts_ball) return 0;
+    if (cfg.starts_game && starts_n[k].game[p] >= cfg.starts_game) return 0;
+    if (cfg.cooldown_s && starts_n[k].ended[p] && pm_ms() - starts_n[k].ended_ms[p] < (unsigned long)cfg.cooldown_s * 1000UL)
+        return 0;
+    return 1;
+}
+
+static void sel_find(void)
+{
+    char pth[192], r[96];
+    int j;
+    if (sel.found || !pm_can(PM_CAN_SCREENS) || (sel.tries++ % SEL_POLL) != 0) return;
+    if (!(sel.panel = pm_node("hud", SEL_NODE))) return;
+    pm_snprintf(pth, sizeof pth, "%s.%s_Words", SEL_NODE, SEL_NODE);
+    sel.title = pm_text("hud", pth);
+    pm_snprintf(r, sizeof r, "%s_Foot", SEL_NODE);
+    sel.footg = pm_node("hud", r);
+    pm_snprintf(pth, sizeof pth, "%s.%s_Words", r, r);
+    sel.foot = pm_text("hud", pth);
+    if (sel.footg) pm_show(sel.footg, 0);
+    for (j = 0; j < SEL_ROWS; j++) {
+        pm_snprintf(r, sizeof r, "%s_R%d", SEL_NODE, j + 1);
+        if (!(sel.rowg[j] = pm_node("hud", r))) break;
+        pm_snprintf(pth, sizeof pth, "%s.%s_Words", r, r);
+        sel.roww[j] = pm_text("hud", pth);
+        pm_snprintf(pth, sizeof pth, "%s.%s_Hi", r, r);
+        if ((sel.hi[j] = pm_node("hud", pth)) != 0) pm_show(sel.hi[j], 0);
+        pm_show(sel.rowg[j], 0);
+    }
+    sel.rows = j;
+    pm_show(sel.panel, 0);                   /* built shown, as every screen is */
+    sel.found = 1;
+    sel.up = 0;
+    pm_log("mode select: its screen found, %d rows", sel.rows);
+}
+
+static int sel_top(int at, int top, int n, int rows)
+{
+    if (rows <= 0 || n <= rows) return 0;
+    if (at < top) top = at;
+    if (at >= top + rows) top = at - rows + 1;
+    if (top > n - rows) top = n - rows;
+    return top < 0 ? 0 : top;
+}
+
+static void sel_let_go(void)
+{
+    pm_button_hide(0);
+    if (sel.held) pm_scoop_hold(0);          /* the ball held now goes */
+    sel.held = 0;
+}
+
+/* closed with nothing picked: the run it began ends */
+static void sel_close(const char *why)
+{
+    if (!sel.open) return;
+    sel.open = 0;
+    sel_let_go();
+    if (sel.began && !run.active) pm_end();
+    sel.began = 0;
+    pm_log("mode select: closed with no pick (%s)", why);
+}
+
+/* the shot being handled met the count of one or more select modes (on_shot, after every slot has counted it) */
+static void sel_open(uint64_t mask, unsigned p)
+{
+    unsigned k;
+    const char *head = 0;
+    struct slot *M;
+    if (sel.open) return;
+    sel.n = 0;
+    for (k = 0; k < poll_n && k < MODES_MAX; k++) {
+        M = &slots[k];
+        if (!cfg.valid || !cfg.start_on_select || running(M) || !(mask & cfg.trigger_bits)
+            || M->trig[p] < cfg.trigger_count)
+            continue;
+        if (!after_met(M, p) || !also_met(M, p) || !sel_starts_ok(M)) {
+            pm_log("mode select: %s is not listed - it cannot start now (player %u)", cfg.name, p);
+            continue;
+        }
+        if (sel.n < SEL_ITEMS) sel.item[sel.n++] = k;
+        if (!head && cfg.select_title[0]) head = cfg.select_title;
+    }
+    if (!sel.n) return;
+    if (run.active) {                        /* a mode of yours runs: the counts stay met, the next hit tries again */
+        pm_log("mode select: not opened - %s is running", run.slot ? run.slot->c.name : "a mode");
+        return;
+    }
+    pm_snprintf(sel.head, sizeof sel.head, "%s", head ? head : SEL_HEAD);
+    sel.began = !pm_running() && pm_begin();
+    if (!sel.began && pm_running()) {        /* a run of ours is up already (a layer's over it): no hold */
+        pm_log("mode select: opened over a run already up - the ball is not held");
+    } else if (!sel.began) {
+        pm_log("mode select: not opened - a mode written in C is running");
+        return;
+    }
+    sel.player = p;
+    sel.at = sel.top = 0;
+    sel.ms = SEL_MS;
+    sel.held = sel.began && pm_can(PM_CAN_SCOOP) && pm_scoop_hold(SEL_SCOOP_MS + 1000u);
+    if (sel.held) sel.ms = SEL_SCOOP_MS;
+    sel.left = pm_shot("Left flipper button");
+    sel.right = pm_shot("Right flipper button");
+    sel.action = pm_shot("Action button");
+    sel.pick = sel.action | pm_shot("Start button");
+    sel.buttons = sel.left | sel.right | sel.pick;
+    k = sel.buttons ? (unsigned)pm_button_hide(sel.buttons) : 0u;
+    sel.t0 = pm_ms();
+    sel.open = 1;
+    sel.shown_at = sel.shown_top = sel.shown_n = -1;
+    sel.shown_secs = -1;
+    pm_log("mode select: open \"%s\", %d mode(s), first %s, %lu ms, ball %s, %u button(s) held back from the game "
+           "(player %u)", sel.head, sel.n, slots[sel.item[0]].c.name, sel.ms, sel.held ? "held in the scoop" : "not held",
+           k, p);
+}
+
+/* the picked mode starts; the run the list began carries on as its run */
+static void sel_take(const char *why)
+{
+    struct slot *M = &slots[sel.item[sel.at]];
+    unsigned i;
+    if (!sel.open) return;
+    sel.open = 0;
+    sel_let_go();
+    pm_log("mode select: picked %d of %d, %s (%s, after %lu ms)", sel.at + 1, sel.n, cfg.name, why, pm_ms() - sel.t0);
+    for (i = 0; i < (unsigned)sel.n; i++)     /* the ones not picked count from 0 again */
+        if (sel.player <= 4) slots[sel.item[i]].trig[sel.player] = 0;
+    mode_start(M, "picked on mode select");
+    as_runner(0);
+    if (!running(M)) pm_log("mode select: %s picked but not started", cfg.name);
+    if (sel.began && !run.active) pm_end();   /* nothing of ours carries the run on (not started, or a layer) */
+    sel.began = 0;
+}
+
+/* a shot while it is open: 1 = one of its buttons (the shot is the list's, nothing else counts it) */
+static int sel_shot(uint64_t mask)
+{
+    if (!sel.open) return 0;
+    if (sel.left && (mask & sel.left)) {
+        sel.at = sel.at > 0 ? sel.at - 1 : sel.n - 1;
+        return 1;
+    }
+    if (sel.right && (mask & sel.right)) {
+        sel.at = sel.at < sel.n - 1 ? sel.at + 1 : 0;
+        return 1;
+    }
+    if (sel.pick && (mask & sel.pick)) {
+        sel_take(mask & sel.action ? "Action" : "Start");
+        return 1;
+    }
+    return 0;
+}
+
+static void sel_tick(void)
+{
+    int j, it, want;
+    long secs;
+    char foot[64];
+    sel_find();
+    if (sel.open) {
+        if (!pm_in_game()) sel_close("the game ended");
+        else if (pm_player() != sel.player) sel_close("the player changed");
+        else if (pm_ms() - sel.t0 >= sel.ms) sel_take("its time ran out");
+        else if (sel.buttons) pm_button_hide(sel.buttons);
+    }
+    if (!sel.found) return;
+    want = sel.open;
+    if (want != sel.up) {
+        pm_show(sel.panel, want);
+        for (j = 0; j < sel.rows; j++) pm_show(sel.rowg[j], want && j < sel.n);
+        if (sel.footg) pm_show(sel.footg, want);
+        sel.up = want;
+        sel.shown_at = sel.shown_top = sel.shown_n = -1;
+        sel.shown_secs = -1;
+        if (want && sel.title) pm_set_text(sel.title, sel.head);
+    }
+    if (!sel.up) return;
+    sel.top = sel_top(sel.at, sel.top, sel.n, sel.rows);
+    if (sel.top != sel.shown_top || sel.n != sel.shown_n) {
+        for (j = 0; j < sel.rows; j++) {
+            it = sel.top + j;
+            if (sel.roww[j]) pm_set_text(sel.roww[j], it < sel.n ? slots[sel.item[it]].c.name : " ");
+            pm_show(sel.rowg[j], it < sel.n);
+        }
+        sel.shown_top = sel.top;
+        sel.shown_n = sel.n;
+        sel.shown_at = -1;
+    }
+    if (sel.at != sel.shown_at) {
+        for (j = 0; j < sel.rows; j++)
+            if (sel.hi[j]) pm_show(sel.hi[j], sel.top + j == sel.at);
+        sel.shown_at = sel.at;
+    }
+    secs = (long)((sel.ms - (pm_ms() - sel.t0) + 999u) / 1000u);
+    if (sel.foot && secs != sel.shown_secs && secs >= 0) {
+        pm_snprintf(foot, sizeof foot, "FLIPPERS MOVE   %s PICKS   %ld", sel.action ? "ACTION" : "START", secs);
+        pm_set_text(sel.foot, foot);
+        sel.shown_secs = secs;
+    }
+}
+
 static void on_shot(uint64_t mask)
 {
     unsigned p = pm_player(), k;
@@ -3577,8 +3839,10 @@ static void on_shot(uint64_t mask)
         pm_log("check shot 0x%llx in_game %d", (unsigned long long)mask, pm_in_game());
     if (!pm_in_game()) return;
     R_ = 0;
+    if (sel_shot(mask)) return;              /* PAD-2107: MODE SELECT's buttons are its own */
     run_shot(mask, p);
     if (p < 1 || p > 4) return;
+    sel_want = 0;
     for (k = 0; k < MODES_MAX; k++) {
         int hit;
         uint64_t want;
@@ -3610,10 +3874,15 @@ static void on_shot(uint64_t mask)
             hit = 1;
         }
         if (!hit || !cfg.trigger_bits || M->trig[p] < cfg.trigger_count) continue;
+        if (cfg.start_on_select) {               /* PAD-2107: MODE SELECT opens once every slot has counted it */
+            sel_want = 1;
+            continue;
+        }
         if (also_met(M, p)) mode_start(M, "trigger shot");
         else pm_log("%s: its trigger is met - waiting for its other shots (player %u)", cfg.name, p);
         if (running(M)) magnet_shot(M, mask);       /* PAD-381: the hit that starts it counts */
     }
+    if (sel_want) sel_open(mask, p);         /* PAD-2107 */
 }
 
 /* ---- item 147: starting and ending on the game's events ---------------------------------- */
@@ -3918,6 +4187,7 @@ static void on_ball_end(void)
     unsigned k, p;
     int r;
     if (check_on) pm_log("check ball end");
+    sel_close("the ball ended");             /* PAD-2107 */
     for (r = RUNNERS - 1; r >= 0; r--) {        /* PAD-1401: the layers first, then the base */
         as_runner(r);
         if (run.active && !keeps_through_ball_end()) mode_end("ball ended");
@@ -4026,6 +4296,7 @@ static void on_tick(void)
     place_tick();                            /* PAD-710: a mode in the place of one of the game's starts */
     done_tick();                             /* PAD-747: the game's modes completed */
     with_tick();                             /* PAD-1537: with one of the game's own modes */
+    sel_tick();                              /* PAD-2107: MODE SELECT */
     for (k = 0; k < MODES_MAX; k++) {
         M = &slots[k];
         if (ticks % POLL_TICKS == 0 && k < poll_n) {

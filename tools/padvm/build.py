@@ -31,6 +31,8 @@ def sources(name):
     extra = [os.path.join(HERE, "pbio_fast.h"), os.path.join(HERE, "pbmodes.h"), os.path.join(HERE, "pbblocks.h")] if name == "pbio" else []
     if name in ("fast", "pbio"):
         extra.append(os.path.join(HERE, "padvm_health.h"))
+    if name == "fast":
+        extra += [os.path.join(HERE, "padvm_select.h"), os.path.join(HERE, "padvm_select_font.h")]  # PAD-2107
     return [os.path.join(HERE, RUNTIMES[name][0]), os.path.join(HERE, "padvm_play.h")] + extra + [
             os.path.join(ENG, "vm_engine.h"), os.path.join(ENG, "vm_engine.c"), os.path.join(ENG, "vm_host.c"),
             os.path.join(ENG, "vm_total.h")]

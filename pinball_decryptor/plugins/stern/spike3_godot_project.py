@@ -128,14 +128,24 @@ class ProjectError(G.PckError):
 # GDRE Tools (PAD-Runtime; natively on a Mac)
 # --------------------------------------------------------------------------
 
+#: where GDRE Tools is in the runner's Linux (:func:`gdre_missing` moves it
+#: to the user's own copy on Linux when it fetched one there)
+_gdre_dir = os.path.dirname(GDRE)
+#: whether the runner has xvfb-run (PAD-Runtime and the BoF setup do)
+_xvfb = True
+
+
 def gdre_prefix():
     import sys
     if sys.platform == "darwin":
         from ...core import gdre_mac
         return gdre_mac.prefix()
+    d = shlex.quote(_gdre_dir)
+    # xvfb-run only where it is installed (:func:`gdre_missing` looks):
+    # --headless needs no X server
     return ("DISPLAY= WAYLAND_DISPLAY= GODOT_SILENCE_ROOT_WARNING=1 "
-            "LD_LIBRARY_PATH=/opt/gdre_tools "
-            "xvfb-run -a %s --headless " % GDRE)
+            "LD_LIBRARY_PATH=%s %s%s/gdre_tools.x86_64 --headless "
+            % (d, "xvfb-run -a " if _xvfb else "", d))
 
 
 def _executor():
@@ -154,8 +164,12 @@ def _executor():
 
 
 def gdre_missing(executor, log=None):
-    """Why GDRE Tools can't run here, or ``None`` when they can.  On a Mac
-    the first call fetches them (:mod:`gdre_mac`)."""
+    """Why GDRE Tools can't run here, or ``None`` when they can.  When the
+    runner hasn't got them (a Spike-only setup: only the BoF prerequisites
+    install them) the first call fetches the pinned release: on a Mac
+    (:mod:`gdre_mac`), on Linux into the user's folder and in WSL into
+    /opt/gdre_tools (:mod:`gdre_linux`)."""
+    global _gdre_dir, _xvfb
     import sys
     if sys.platform == "darwin":
         from ...core import gdre_mac
@@ -164,12 +178,37 @@ def gdre_missing(executor, log=None):
         except gdre_mac.GdreMacError as e:
             return str(e)
         return None
+    from ...core import gdre_linux
     try:
-        out = executor.run("test -x %s && echo yes || echo no" % GDRE, timeout=120)
+        out = executor.run("test -x %s && echo yes || echo no; command -v "
+                           "xvfb-run >/dev/null && echo xvfb || true" % GDRE,
+                           timeout=120)
     except Exception as e:                                # noqa: BLE001
-        return "PAD-Runtime didn't answer (%s)" % str(e).splitlines()[0]
-    if "yes" not in (out or ""):
-        return "GDRE Tools aren't installed in PAD-Runtime"
+        return "the Linux runner didn't answer (%s)" % str(e).splitlines()[0]
+    _xvfb = "xvfb" in (out or "")
+    if "yes" in (out or ""):
+        _gdre_dir = os.path.dirname(GDRE)
+        return None
+    try:
+        if sys.platform.startswith("linux"):
+            where = gdre_linux.home()
+            if not gdre_linux.installed(where):
+                gdre_linux.fetch(where, log)
+            _gdre_dir = executor.to_exec_path(where)
+            return None
+        import tempfile
+        stage = tempfile.mkdtemp(prefix="pad_gdre_")
+        try:
+            gdre_linux.install_into_runner(
+                executor, gdre_linux.fetch(os.path.join(stage, "gdre"), log))
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+    except gdre_linux.GdreLinuxError as e:
+        return str(e)
+    except Exception as e:                                # noqa: BLE001
+        return "GDRE Tools couldn't be put in place (%s)" % (
+            str(e).splitlines()[0] if str(e) else type(e).__name__)
+    _gdre_dir = os.path.dirname(GDRE)
     return None
 
 
@@ -297,12 +336,19 @@ def finish_project(dest, card_path, pack):
                 to = os.path.join(orig, os.path.relpath(src, dest))
                 os.makedirs(os.path.dirname(to), exist_ok=True)
                 shutil.copyfile(src, to)
-    sdir = os.path.join(dest, *STANDIN_DIR.split("/"))
+                with open(src, encoding="utf-8") as f:
+                    text = f.read()
+                new = editor_clips(text)
+                if new != text:
+                    with open(src, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(new)
+    sdir =os.path.join(dest, *STANDIN_DIR.split("/"))
     os.makedirs(sdir, exist_ok=True)
     for name, text in _STANDINS.items():
         with open(os.path.join(sdir, name), "w", encoding="utf-8",
                   newline="\n") as f:
             f.write(text)
+    fresh_texture_imports(dest)
     cache = os.path.join(dest, *_CLASS_CACHE.split("/"))
     try:
         with open(cache, encoding="utf-8") as f:
@@ -314,6 +360,158 @@ def finish_project(dest, card_path, pack):
     os.makedirs(os.path.dirname(cache), exist_ok=True)
     with open(cache, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
+
+
+#: Stern-only types the stock engine can't make, as the project has them:
+#: (section, Stern type, stock base, stand-in script, its ext_resource id)
+_EDITOR_TYPES = (
+    ("sub_resource", "VideoStreamSpi", "VideoStream",
+     "res://%s/video_stream_spi.gd" % STANDIN_DIR, "pad_video_stream_spi"),
+    ("node", "VideoPlayerSpi", "VideoStreamPlayer",
+     "res://%s/video_player_spi.gd" % STANDIN_DIR, "pad_video_player_spi"),
+)
+
+
+_TYPE_MARK = 'metadata/_pad_stern_type = "%s"'
+
+
+def editor_clips(text):
+    """Scene *text* with each Stern-only sub-resource or node (a
+    ``VideoStreamSpi`` clip, a ``VideoPlayerSpi`` player: types only the
+    game's engine has) made its stock base type running the stand-in
+    script, so the stock engine loads and runs the scene instead of
+    failing on it or leaving a placeholder.  A node that has a script of
+    its own keeps it.  :func:`card_clips` undoes it on Write."""
+    for sect, stern, base, script, ext_id in _EDITOR_TYPES:
+        head = re.compile(r'^\[%s ([^\n]*?)type="%s"([^\n]*)\]\n'
+                          r'((?:(?!\[)[^\n]*\n)*)' % (sect, stern), re.M)
+        used = [False]
+
+        def fix(m):
+            body = m.group(3)
+            mine = 'script = ExtResource("%s")\n' % ext_id
+            if re.search(r'^script = null$', body, re.M):
+                # GDRE writes every property out, an empty script too
+                body = re.sub(r'^script = null\n', mine, body, count=1, flags=re.M)
+                used[0] = True
+            elif not re.search(r'^script = ', body, re.M):
+                body = mine + body
+                used[0] = True
+            else:
+                # its own script (one extending the stand-in): a mark says
+                # what it was, for Write (the editor keeps metadata)
+                core = body.rstrip("\n")
+                body = core + ("\n" if core else "") + _TYPE_MARK % stern \
+                    + "\n" * max(1, len(body) - len(core))
+            return '[%s %stype="%s"%s]\n%s' % (sect, m.group(1), base,
+                                               m.group(2), body)
+        text = head.sub(fix, text)
+        if not used[0]:
+            continue
+        ext = '[ext_resource type="Script" path="%s" id="%s"]\n' % (script, ext_id)
+        last = None
+        for last in re.finditer(r'^\[ext_resource [^\n]*\n', text, re.M):
+            pass
+        if last is not None:
+            text = text[:last.end()] + ext + text[last.end():]
+        else:
+            first = re.search(r'^\[(sub_resource|node|resource)[ \]]', text, re.M)
+            at = first.start() if first else len(text)
+            text = text[:at] + ext + "\n" + text[at:]
+    return text
+
+
+def card_clips(text):
+    """Scene *text* with the stand-ins of :func:`editor_clips` (as the
+    editor saved them too: any ext id) back to Stern's own types, and the
+    stand-in scripts' ext_resources gone.  A node gets back the
+    ``script = null`` GDRE wrote for it."""
+    for sect, stern, base, script, _ in _EDITOR_TYPES:
+        text = re.sub(
+            r'^\[%s ([^\n]*?)type="%s"([^\n]*)\]\n((?:(?!\[)[^\n]*\n)*?)'
+            r'%s\n' % (sect, base, re.escape(_TYPE_MARK % stern)),
+            lambda m: '[%s %stype="%s"%s]\n%s' % (
+                sect, m.group(1), stern, m.group(2), m.group(3)),
+            text, flags=re.M)
+        ext = re.compile(r'^\[ext_resource [^\n]*path="%s"[^\n]*\]\n'
+                         % re.escape(script), re.M)
+        ids = [re.search(r'\bid="([^"]+)"', m.group(0)).group(1)
+               for m in ext.finditer(text)]
+        if not ids:
+            continue
+        text = ext.sub("", text)
+        for i in ids:
+            text = re.sub(
+                r'^\[%s ([^\n]*?)type="%s"([^\n]*)\]\n((?:(?!\[)[^\n]*\n)*?)'
+                r'script = ExtResource\("%s"\)\n' % (sect, base, re.escape(i)),
+                lambda m: '[%s %stype="%s"%s]\n%s%s' % (
+                    sect, m.group(1), stern, m.group(2), m.group(3),
+                    # in the place of GDRE's null; first = added by Extract
+                    "script = null\n" if sect == "node" and m.group(3)
+                    else ""),
+                text, flags=re.M)
+    return text
+
+
+_IMPORT_DROP = re.compile(r'^(path(\.\w+)?|metadata|dest_files)=')
+
+
+def fresh_texture_imports(dest):
+    """Make every picture of the project import again in the editor.
+
+    The card's pictures were imported for the machine: each ``.import``
+    points only at an ETC2 ``.ctex`` yet lists the desktop formats as done,
+    so a desktop editor (no ETC2) keeps it and then can't load the texture:
+    every ``preload`` of a PNG fails with "Could not preload resource"
+    (PAD-2090).  Dropping the import's paths, ``metadata`` and
+    ``dest_files`` and the stale ``.ctex``/``.md5`` makes the editor import
+    each PNG anew on first open.  The uid and the [params] stay, so scenes
+    and scripts keep their references and a picture keeps its settings.
+    The number of imports reset."""
+    imported = os.path.join(dest, ".godot", "imported")
+    count = 0
+    for root, dirs, files in os.walk(dest):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for fn in files:
+            if not fn.endswith(".import"):
+                continue
+            path = os.path.join(root, fn)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not re.search(r'^importer="texture"', text, re.M):
+                continue
+            kept, stale, skip = [], [], False
+            for line in text.split("\n"):
+                if skip:                    # the rest of a multi-line value
+                    skip = not line.rstrip().endswith(("}", "]"))
+                    continue
+                if _IMPORT_DROP.match(line):
+                    stale += re.findall(r'res://\.godot/imported/([^"]+)', line)
+                    v = line.split("=", 1)[1].strip()
+                    skip = v[:1] in "{[" and not v.endswith(("}", "]"))
+                    continue
+                kept.append(line)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(re.sub(r"\n{3,}", "\n\n", "\n".join(kept)))
+            # and the editor's own name for them (file-md5 of its res path)
+            src = "res://" + os.path.relpath(path[:-len(".import")], dest
+                                             ).replace(os.sep, "/")
+            own = "%s-%s" % (os.path.basename(src),
+                             hashlib.md5(src.encode("utf-8")).hexdigest())
+            if os.path.isdir(imported):
+                stale += [n for n in os.listdir(imported)
+                          if n.startswith(own + ".")]
+            for name in stale:
+                base = os.path.join(imported, name)
+                md5 = re.sub(r"(\.\w+)?\.ctex$", ".md5", base)
+                for p in (base, md5):
+                    if os.path.isfile(p):
+                        os.remove(p)
+            count += 1
+    return count
 
 
 # --------------------------------------------------------------------------
@@ -640,7 +838,7 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
         if ext in _TEXT_RES_EXTS:
             target = _remap_target(pack, read, rel)
             with open(path, encoding="utf-8") as f:
-                text = f.read()
+                text = card_clips(f.read())
             if target is not None:
                 pristine = None
                 keep = os.path.join(proj, META_DIR, ORIGINAL_DIR, *rel.split("/"))

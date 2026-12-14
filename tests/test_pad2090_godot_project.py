@@ -593,3 +593,201 @@ def test_a_mac_project_uses_the_fetched_gdre(monkeypatch):
         raise gdre_mac.GdreMacError("no network")
     monkeypatch.setattr(gdre_mac, "ensure", fail)
     assert GP.gdre_missing(object()) == "no network"
+
+
+# --------------------------------------------------------------------------
+# Reopened (PokeyCat): pictures the editor can load, Stern scenes that run,
+# GDRE Tools fetched on Windows and Linux too
+# --------------------------------------------------------------------------
+
+_MACHINE_IMPORT = '''[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://bv7gvumhutrm7"
+path.etc2="res://.godot/imported/a.png-%s.etc2.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://gfx/a.png"
+dest_files=["res://.godot/imported/a.png-%s.etc2.ctex"]
+
+[params]
+
+compress/mode=2
+mipmaps/generate=true
+'''
+
+
+def test_machine_picture_imports_are_redone_by_the_editor(tmp_path):
+    own = hashlib.md5(b"res://gfx/a.png").hexdigest()
+    (tmp_path / "gfx").mkdir()
+    (tmp_path / "gfx" / "a.png").write_bytes(b"png")
+    (tmp_path / "gfx" / "a.png.import").write_text(_MACHINE_IMPORT % (own, own))
+    (tmp_path / "gfx" / "f.ttf.import").write_text(
+        '[remap]\n\nimporter="font_data_dynamic"\npath="res://.godot/imported/f.fontdata"\n')
+    imp = tmp_path / ".godot" / "imported"
+    imp.mkdir(parents=True)
+    for n in ("a.png-%s.etc2.ctex" % own, "a.png-%s.md5" % own,
+              "a.png-%s.s3tc.ctex" % own, "f.fontdata"):
+        (imp / n).write_bytes(b"x")
+    assert GP.fresh_texture_imports(str(tmp_path)) == 1
+    text = (tmp_path / "gfx" / "a.png.import").read_text()
+    assert 'uid="uid://bv7gvumhutrm7"' in text and "compress/mode=2" in text
+    assert 'source_file="res://gfx/a.png"' in text
+    for gone in ("path", "metadata", "vram_texture", "dest_files", "\n\n\n"):
+        assert gone not in text
+    assert sorted(os.listdir(imp)) == ["f.fontdata"]
+    assert "path=" in (tmp_path / "gfx" / "f.ttf.import").read_text()
+
+
+_STERN_SCENE = '''[gd_scene load_steps=3 format=3 uid="uid://x"]
+
+[ext_resource type="Script" path="res://own_player.gd" id="1"]
+
+[sub_resource type="VideoStreamSpi" id="VideoStreamSpi_b1"]
+
+[node name="root" type="Control"]
+
+[node name="bg_VideoPlayerSpi" type="VideoPlayerSpi" parent="."]
+_import_path = NodePath("")
+stream = SubResource("VideoStreamSpi_b1")
+script = null
+
+[node name="own" type="VideoPlayerSpi" parent="."]
+loop = true
+script = ExtResource("1")
+
+[node name="bare" type="VideoPlayerSpi" parent="."]
+expand = true
+'''
+
+
+def test_stern_clips_and_players_become_stock_types_and_come_back():
+    e = GP.editor_clips(_STERN_SCENE)
+    assert "VideoStreamSpi\"" not in e.replace('id="VideoStreamSpi_b1"', "")
+    assert 'type="VideoPlayerSpi"' not in e
+    assert e.count('path="res://addons/pad_editor_standins/video_stream_spi.gd"') == 1
+    assert e.count('path="res://addons/pad_editor_standins/video_player_spi.gd"') == 1
+    assert '[sub_resource type="VideoStream" id="VideoStreamSpi_b1"]\n' \
+        'script = ExtResource("pad_video_stream_spi")' in e
+    assert "script = null" not in e
+    assert e.count('script = ExtResource("pad_video_player_spi")') == 2
+    assert 'script = ExtResource("1")\nmetadata/_pad_stern_type = "VideoPlayerSpi"' in e
+    # ext_resources stay ahead of the sub_resources
+    assert e.index("[ext_resource") < e.index("video_player_spi.gd") < e.index("[sub_resource")
+    assert GP.card_clips(e) == _STERN_SCENE
+    assert GP.editor_clips("[gd_scene]\n\n[node name=\"a\" type=\"Node\"]\n") == \
+        "[gd_scene]\n\n[node name=\"a\" type=\"Node\"]\n"
+
+
+def test_a_scene_the_editor_saved_with_other_ids_comes_back():
+    saved = GP.editor_clips(_STERN_SCENE).replace(
+        'id="pad_video_player_spi"', 'uid="uid://q" id="3_abcd"').replace(
+        'ExtResource("pad_video_player_spi")', 'ExtResource("3_abcd")')
+    back = GP.card_clips(saved)
+    assert "pad_editor_standins" not in back and "_pad_stern_type" not in back
+    assert back.count('type="VideoPlayerSpi"') == 3
+    assert '[sub_resource type="VideoStreamSpi" id="VideoStreamSpi_b1"]' in back
+
+
+def test_extract_gives_the_editor_stock_types(tmp_path, monkeypatch):
+    proj = tmp_path / "p"
+    (proj / "scenes").mkdir(parents=True)
+    (proj / "scenes" / "v.tscn").write_text(_STERN_SCENE, newline="\n")
+    GP.finish_project(str(proj), "/x/main.pck", G.parse(_reader(_pack([("project.binary", b"c")]))))
+    assert 'type="VideoPlayerSpi"' not in (proj / "scenes" / "v.tscn").read_text()
+    assert (proj / ".pad" / "original" / "scenes" / "v.tscn").read_text() == _STERN_SCENE
+
+
+def _linux_zip():
+    buf = io.BytesIO()
+    import zipfile
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in ("gdre_tools.x86_64", "gdre_tools.pck"):
+            z.writestr(n, b"bin")
+    return buf.getvalue()
+
+
+def _linux_download(monkeypatch, blob):
+    from pinball_decryptor.core import gdre_linux
+    monkeypatch.setattr(gdre_linux, "SHA256", hashlib.sha256(blob).hexdigest())
+    got = []
+
+    def download(url, dest):
+        got.append(url)
+        with open(dest, "wb") as f:
+            f.write(blob)
+    monkeypatch.setattr(gdre_linux.gdre_mac, "_download", download)
+    return got
+
+
+class _NoGdreRunner:
+    """A runner whose Linux has no GDRE Tools until something copies them in."""
+
+    def __init__(self, xvfb=False):
+        self.cmds, self.xvfb, self.has = [], xvfb, False
+
+    def run(self, cmd, timeout=120):
+        self.cmds.append(cmd)
+        if cmd.startswith("test -x"):
+            return ("yes\n" if self.has else "no\n") + ("xvfb\n" if self.xvfb else "")
+        if "mv " in cmd:
+            self.has = True
+            return "ok\n"
+        return ""
+
+    def to_exec_path(self, p):
+        return "/mnt/host/" + os.path.basename(p)
+
+
+def test_wsl_fetches_gdre_into_the_runner_once(tmp_path, monkeypatch):
+    got = _linux_download(monkeypatch, _linux_zip())
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(GP, "_gdre_dir", "/elsewhere")
+    ex, logs = _NoGdreRunner(), []
+    assert GP.gdre_missing(ex, lambda m, *a: logs.append(m)) is None
+    assert len(got) == 1 and got[0].endswith("GDRE_tools-v2.6.4-linux.zip")
+    copy = [c for c in ex.cmds if "mv " in c][0]
+    assert "$" not in copy            # wsl.exe's shell would empty a variable
+    assert "/mnt/host/gdre/gdre_tools.x86_64" in copy and "/opt/gdre_tools" in copy
+    assert "35 MB" in logs[0]
+    assert GP._gdre_dir == "/opt/gdre_tools"
+    pre = GP.gdre_prefix()
+    assert "xvfb-run" not in pre and "$" not in pre
+    assert "/opt/gdre_tools/gdre_tools.x86_64 --headless" in pre
+    assert GP.gdre_missing(_NoGdreRunner(xvfb=True)) is None and len(got) == 2
+    assert GP.gdre_prefix().count("xvfb-run -a") == 1
+    ex2 = _NoGdreRunner()
+    ex2.has = True
+    assert GP.gdre_missing(ex2) is None and len(got) == 2
+
+
+def test_gdre_download_must_match_its_checksum(tmp_path, monkeypatch):
+    from pinball_decryptor.core import gdre_linux
+    _linux_download(monkeypatch, _linux_zip())
+    monkeypatch.setattr(gdre_linux, "SHA256", "0" * 64)
+    monkeypatch.setattr(sys, "platform", "win32")
+    ex = _NoGdreRunner()
+    why = GP.gdre_missing(ex)
+    assert why and "checksum" in why
+    assert not any("mv " in c for c in ex.cmds)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="file modes")
+def test_linux_fetches_gdre_into_the_users_folder(tmp_path, monkeypatch):
+    from pinball_decryptor.core import gdre_linux
+    got = _linux_download(monkeypatch, _linux_zip())
+    monkeypatch.setattr(gdre_linux, "home", lambda: str(tmp_path / "gdre"))
+    ex = _NoGdreRunner()
+    ex.to_exec_path = lambda p: p
+    assert GP.gdre_missing(ex) is None
+    assert GP._gdre_dir == str(tmp_path / "gdre")
+    assert os.access(str(tmp_path / "gdre" / "gdre_tools.x86_64"), os.X_OK)
+    assert gdre_linux.installed(str(tmp_path / "gdre"))
+    assert GP.gdre_missing(ex) is None and len(got) == 1
+    assert not any("mv " in c for c in ex.cmds)

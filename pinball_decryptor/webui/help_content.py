@@ -107,10 +107,13 @@ HELP_CONTENT = {
          "- A script with an error stops the Write, so a typo never reaches the "
          "machine.\n"
          "- Files you delete from the project stay in the game.\n"
-         "- The video player and clips are Stern's own; in the editor they are "
-         "stand-ins (in addons/pad_editor_standins) and play nothing.\n"
-         "- On a Mac the app downloads the GDRE Tools it needs the first time "
-         "(71 MB, once)."),
+         "- The first time the editor opens the project it imports the game's "
+         "pictures. That can take a few minutes.\n"
+         "- The video player and clips are Stern's own. In the editor they are "
+         "stand-ins (in addons/pad_editor_standins): scenes with them open and "
+         "run, but play no video.\n"
+         "- If GDRE Tools isn't installed yet, the app downloads it the first "
+         "time (35 MB, or 71 MB on a Mac)."),
         ("Projects",
          "The folder you extract into **is** your project: a hidden file in it keeps "
          "the manufacturer, stock image and options, so opening it again restores "

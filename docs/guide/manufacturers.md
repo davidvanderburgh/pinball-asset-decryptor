@@ -246,9 +246,11 @@ Sonic's support was worked out.
 
 ## Pedretti Gaming
 
-- **Games:** 1 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse)
-- **Reads:** `.code` (the kit's USB update, e.g. `pinball-fh2-10.code`)
-- **Tabs:** Extract, Write, Replace Audio
+- **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
+- **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
+- **Tabs:** Extract, Write, Replace Audio, Replace Images
+
+### Funhouse 2.0
 
 Extract decodes the kit's two sound packs into the `sound packs` folder:
 `Funhouse_20` holds the 2.0 game's voices, sounds and music, and
@@ -264,6 +266,21 @@ sounds in it.
 
 Only sounds can be changed. The kit checks its videos and pictures each
 time it starts and stops on a changed one, so Write refuses those.
+
+### Tales of the Arabian Nights Remake
+
+Extract its update zip. Its 350 sounds come out as WAV files in the
+`sounds` folder, and its 1,287 display pictures as PNG files in the
+`pictures` folder. Swap any of them on the Audio and Images tabs.
+
+A new sound plays to its end, even when it is longer than the old one. A
+new picture is scaled to the old one's size, and its see-through parts stay
+see-through.
+
+Write makes a full update zip with your changes in it. Unzip it, copy its
+`update` folder to an empty USB drive and plug the drive into the USB cable
+inside the coin door. Then pick 2026 REMAKE MENU, NETWORK, UPDATE FROM USB
+DRIVE in the machine's menu.
 
 ## Pinball Brothers
 

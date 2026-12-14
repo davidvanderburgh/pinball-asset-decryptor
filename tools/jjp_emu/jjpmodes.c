@@ -4528,7 +4528,7 @@ static void test_init(void)
  * raised start not done by the ball's end is dropped. */
 typedef struct { void *fn; const char *name; } hdesc_t;
 typedef struct hnode { int prio, pad; hdesc_t *desc; const char *name; struct hnode *next; char room[64]; } hnode_t;
-#define MAX_HOOKS 24
+#define MAX_HOOKS 32
 static hnode_t hnodes[MAX_HOOKS];
 static hdesc_t hdescs[MAX_HOOKS];
 static int nhooks;
@@ -8551,11 +8551,32 @@ JMAPI long long jm_setting(const char *key)
     return v;
 }
 
+/* PAD-2101: the score feed (jjp_feed.c) - what the start menu made the game: a game type of ours (PAD-1512) is
+ * reported as a challenge game, by its line on the menu; any other game is a standard one */
+static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
+{
+    if (gt_pick >= 0 && gt_pick < npm) {
+        snprintf(type, tcap, "challenge");
+        snprintf(chal, ccap, "%s", pms[gt_pick].gtype);
+    } else snprintf(type, tcap, "standard");
+}
+static int feed_hook_ready(const char *hook)
+{
+    void **list = hook_list(hook);
+    return list && *(int *)((char *)list + 8) == 0x45;
+}
+#include "jjp_feed.c"                     /* PAD-2101: the score feed */
+
 static void *installer(void *arg)
 {
     (void)arg;
     lg("PAD JJP mode SDK %s, modes from %s", SDK_VERSION, moddir);
     load_modes();
+    {                                  /* PAD-2101: the score feed, on a card of modes or of only it */
+        const char *gn = getenv("GAMENAME");
+        if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
+        else feed_install(moddir);
+    }
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     if (!npm && !nst) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch

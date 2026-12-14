@@ -90,7 +90,7 @@ PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
 PRIORITY = 9500
-_state = {"game": None, "made": False, "runtime": None, "log": None, "trace": None, "proc": None}
+_state = {"game": None, "made": False, "runtime": None, "log": None, "trace": None, "proc": None, "feed": None}
 
 
 # ============================================================================ log
@@ -202,7 +202,8 @@ def join(game, mode_dir=None):
     modes, title = load_modes(game, mode_dir or MODE_DIR)
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
-    if not modes and not port and tr is None:
+    fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
+    if not modes and not port and tr is None and fd is None:
         return None
     rt = make_runtime(game, modes, title, port)
     _state["runtime"] = rt                    # SkeletonGame holds only a weakref
@@ -628,6 +629,7 @@ def _runtime_class(base):
         def evt_game_starting(self):
             self.ball_live = False
             self.pad_ball_over = True
+            self.pad_feed("game_start")
             tr = _state["trace"]
             if tr is not None:
                 try:
@@ -649,6 +651,7 @@ def _runtime_class(base):
             g = self.game
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
             log("ball starting (ball %s of %s, player %d)" % (ball, of, _player_index(g) + 1))
+            self.pad_feed("ball_start", _player_index(g) + 1, ball)
             self.valid_seen = False
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
@@ -677,14 +680,41 @@ def _runtime_class(base):
             self.pad_event("ball_saved")
 
         def evt_ball_ending(self, args=None):
+            self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended")
 
         def evt_tilt_ball_ending(self):
+            self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended (tilt)")
+
+        def pad_feed(self, what, player=0, ball=0):
+            """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
+            fd = _state.get("feed")
+            if fd is None:
+                return
+            try:
+                g = self.game
+                sc, n = _all_scores(g), len(_items(getattr(g, "players", None)))
+                if what == "game_start":
+                    fd.game_start()
+                elif what == "ball_start":
+                    fd.ball_start(player, to_int(str(ball), 0), sc, n)
+                elif what == "ball_end":
+                    if not getattr(self, "pad_feed_ball_over", False):     # a tilt's ball ends by both events
+                        self.pad_feed_ball_over = True
+                        fd.ball_end(sc, n)
+                elif what == "game_end":
+                    fd.game_end(sc, n)
+                else:
+                    fd.tick(sc, n)
+                if what == "ball_start":
+                    self.pad_feed_ball_over = False
+            except Exception:
+                log("score feed: %s: %s" % (what, traceback.format_exc()))
 
         def pad_trace_ball(self):
             """The input trace's ball end, once a ball (a tilt's ball ends by both events)."""
@@ -701,6 +731,7 @@ def _runtime_class(base):
             self.pad_stop_all("slam tilt" if slam else "tilt")
 
         def evt_game_ending(self):
+            self.pad_feed("game_end")
             self.pad_stop_all("the game ended")
             tr = _state["trace"]
             if tr is not None:
@@ -1033,6 +1064,8 @@ def _runtime_class(base):
                 now = time.time()
                 dt = 0.0 if self.last_tick is None else min(1.0, now - self.last_tick)
                 self.last_tick = now
+                if _state.get("feed") is not None:
+                    self.pad_feed("tick")
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
@@ -1706,6 +1739,226 @@ def make_trace(title, mode_dir):
     _state["trace"] = tr
     log("input trace: %s (%s %s)" % (path, key, version))
     return tr
+
+
+# ============================================================================ the score feed (PAD-2101)
+# The Network tab's Score feed: pad/modes/scorefeed.cfg (pinball_decryptor/plugins/mode_feed.py) names the owner's
+# server; each game's final scores are posted there as Stern's are (PAD-1204), and with ``live`` each thing that
+# happens while it is played (PAD-1575).  A thread of its own posts, one at a time (HTTP/1.0): a report gets up to 3
+# tries 10 s apart, 5 s each; a live event one try of 1.5 s, and one not taken holds the next ones back 5 s.  The
+# game never waits.
+FEED_CFG = "scorefeed.cfg"
+
+
+def _json_str(v):
+    return json.dumps(v if v is None else (v if isinstance(v, type(u"")) else str(v).decode("utf-8", "replace")
+                                            if sys.version_info[0] < 3 else str(v)))
+
+
+class Feed(object):
+    TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 1.0
+
+    def __init__(self, url, host, port, path, title, port_name, live):
+        import threading
+        self.url, self.host, self.port, self.path = url, host, port, path
+        self.title, self.port_name, self.live = title, port_name, live
+        self.games = self.seq = 0
+        self.in_game = False
+        self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 0, 0, 0
+        self.challenge = None
+        self.score_at, self.hold_until = 0.0, 0.0
+        self.t0 = time.time()
+        self.queue = []
+        self.cv = threading.Condition()
+        th = threading.Thread(target=self._run, name="pad-score-feed")
+        th.daemon = True
+        th.start()
+
+    # -------------------------------------------------------------- what the game does
+    def game_start(self, challenge=None):
+        if self.in_game:
+            log("score feed: game %d started over before its end - not reported" % self.games)
+        self.games += 1
+        self.in_game = True
+        self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 1, 0, 0
+        self.challenge = challenge
+        self._live("game_start")
+
+    def ball_start(self, player, ball, scores, players):
+        if not self.in_game:
+            return
+        self.read(scores, players)
+        was = self.player
+        self.player, self.ball = player, ball
+        if was and player != was:
+            self._live("player_change")
+        self._live("ball_start")
+
+    def ball_end(self, scores, players):
+        if self.in_game:
+            self.read(scores, players)
+            self._live("ball_end")
+
+    def tick(self, scores, players):
+        """Each tick in a game: the scores, and a live ``score`` event at most once a second while they change."""
+        if self.in_game and self.read(scores, players) and self.live and time.time() - self.score_at >= self.SCORE_GAP:
+            self._live("score")
+
+    def game_end(self, scores, players):
+        if not self.in_game:
+            return
+        self.read(scores, players)
+        self.in_game = False
+        self._live("game_end")
+        body = self.report_json()
+        self._put(("report", self.games, body))
+
+    def read(self, scores, players):
+        """Keep the highest score seen for each player (a game empties its players as it ends); True if one rose."""
+        rose = False
+        for n, v in enumerate((scores or [])[:4]):
+            v = to_int(str(v), 0)
+            if v > self.scores[n]:
+                self.scores[n], rose = v, True
+        self.players = max(self.players, min(4, int(players or 0)), len([v for v in self.scores if v > 0]))
+        return rose
+
+    # -------------------------------------------------------------- what it posts
+    def _scores(self):
+        return "[%s]" % ",".join(str(v) for v in self.scores[:max(1, self.players)])
+
+    def _time(self):
+        t = int(time.time())
+        return str(t) if t > 1000000000 else "null"
+
+    def report_json(self):
+        return ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s","challenge":%s,'
+                '"time":%s,"players":%d,"scores":%s,"insider":null}' % (
+                    _json_str(self.title), _json_str(self.port_name), self.games,
+                    "challenge" if self.challenge else "standard", _json_str(self.challenge), self._time(),
+                    max(1, self.players), self._scores()))
+
+    def live_json(self, event):
+        self.seq += 1
+        return ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,"ms":%d,"time":%s,'
+                '"players":%d,"player":%d,"ball":%d,"scores":%s}' % (
+                    event, self.seq, _json_str(self.title), self.games, int((time.time() - self.t0) * 1000),
+                    self._time(), max(1, self.players), max(1, self.player), self.ball, self._scores()))
+
+    def _live(self, event):
+        if not self.live:
+            return
+        if event == "score":
+            self.score_at = time.time()
+        self._put(("live", event, self.live_json(event)))
+
+    def _put(self, item):
+        with self.cv:
+            if len(self.queue) >= 64:                       # full: the oldest live event makes room
+                for i, q in enumerate(self.queue):
+                    if q[0] == "live":
+                        del self.queue[i]
+                        break
+                else:
+                    if item[0] == "live":
+                        return
+            self.queue.append(item)
+            self.cv.notify()
+
+    def post(self, body, wait):
+        """(status, why): one HTTP/1.0 POST of *body*; status 0 when no answer."""
+        import socket
+        s = None
+        try:
+            s = socket.create_connection((self.host, self.port), wait)
+            s.settimeout(wait)
+            data = body.encode("utf-8") if not isinstance(body, bytes) else body
+            host = self.host if self.port == 80 else "%s:%d" % (self.host, self.port)
+            s.sendall(("POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: PAD-score-feed\r\nContent-Type: "
+                       "application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (
+                           self.path, host, len(data))).encode("ascii") + data)
+            got = b""
+            while b"\r\n" not in got and len(got) < 256:
+                c = s.recv(256)
+                if not c:
+                    break
+                got += c
+            line = got.split(b"\r\n")[0].decode("latin-1")
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].startswith("HTTP/") and parts[1].isdigit():
+                return int(parts[1]), line
+            return 0, "no HTTP answer"
+        except Exception as e:                              # noqa: BLE001 - said in the log, never raised
+            return 0, str(e) or e.__class__.__name__
+        finally:
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:                           # noqa: BLE001
+                    pass
+
+    def _run(self):
+        while True:
+            with self.cv:
+                while not self.queue:
+                    self.cv.wait()
+                item = self.queue.pop(0)
+            if item[0] == "live":
+                if time.time() < self.hold_until:
+                    continue
+                st, why = self.post(item[2], self.LIVE_WAIT)
+                if not 200 <= st < 300:
+                    self.hold_until = time.time() + self.LIVE_HOLD
+                    log("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
+                continue
+            _k, number, body = item
+            for n in range(1, self.TRIES + 1):
+                st, why = self.post(body, self.WAIT)
+                if 200 <= st < 300:
+                    log("score feed: game %d posted to %s (HTTP %d): %s" % (number, self.url, st, body))
+                    break
+                log("score feed: game %d not taken on try %d of %d - %s" % (number, n, self.TRIES, why))
+                if n < self.TRIES:
+                    time.sleep(self.GAP)
+            else:
+                log("score feed: game %d DROPPED after %d tries" % (number, self.TRIES))
+
+
+def make_feed(mode_dir):
+    """The score feed scorefeed.cfg in the mode folder asks for, or None (no file, ``off``, or an address the
+    machine cannot post to: said in the log)."""
+    path = os.path.join(mode_dir, FEED_CFG)
+    if not os.path.isfile(path):
+        return None
+    url, title, port_name, live, off = "", "", "", False, False
+    for raw in _read(path).splitlines():
+        ln = raw.strip()
+        if ln.startswith("feed "):
+            url = ln[5:].strip()
+        elif ln.startswith("title "):
+            title = ln[6:].strip()
+        elif ln.startswith("port "):
+            port_name = ln[5:].strip()
+        elif ln == "live":
+            live = True
+        elif ln == "off":
+            off = True
+    if off:
+        log("score feed: off (scorefeed.cfg says so)")
+        return None
+    if not url:
+        log("score feed: scorefeed.cfg names no address - nothing is sent")
+        return None
+    import re
+    m = re.match(r"^http://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?(/[^\s]*)?$", url)
+    if not m or not all(0 <= int(x) <= 255 for x in m.group(1).split(".")) or not 0 < int(m.group(2) or 80) < 65536:
+        log("score feed: %s is not an http:// address with an IPv4 server - nothing is sent" % url)
+        return None
+    fd = Feed(url, m.group(1), int(m.group(2) or 80), m.group(3) or "/", title or "Spooky game",
+              port_name or "", live)
+    _state["feed"] = fd
+    log("score feed: armed - each game's scores to %s%s" % (url, " (and the live events)" if live else ""))
+    return fd
 
 
 def _closed_now(game, tr):

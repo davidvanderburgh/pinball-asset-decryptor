@@ -1155,6 +1155,13 @@ attached), four starts on one ball: let run now, ours then the game's, ours
 only, ours with a drain before it ends. `JJP_MODS_TEST_GAMEMODE` takes a class
 name too, for titles whose modes are not globals (Guns N' Roses).
 
+## The score feed (PAD-2101)
+
+`scorefeed.cfg` in a title's folder (the Network tab's Score feed writes it) makes the runtime post each game's final
+scores, and with `live` each ball, score and player change, to the owner's own server: the same JSON as Stern's
+(docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
+`score feed:` in jjpmodes.log.
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

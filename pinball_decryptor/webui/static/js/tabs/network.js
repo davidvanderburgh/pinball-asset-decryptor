@@ -108,7 +108,7 @@ function ScoreFeed({ s, n }) {
         <span class="small muted">A page for OBS or a second screen that shows the game live</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
-    <${Ways} n=${n || {}} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
   <//>`;
 }
 
@@ -631,18 +631,20 @@ function MachineCare({ n }) {
 export default function NetworkTab() {
   const n = useNs("network");
   const s = useNs("modes");
+  const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   return html`<div class="page net-page">
     <${PageHead} title="Network" sub=${n.intro} />
     ${n.offered === false ? html`<${Note}>Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack
       Pinball installs only.<//>` : null}
     <div class="net-layout">
-      ${(n.project && s.feed_shown) || n.wifi_offered ? html`<section class="net-group" aria-label="Network settings">
-        <div class="net-group-hd"><b>Network settings</b><span class="muted small">What the machine does on your
-          network by itself. Saved with this project and put on the card when you write it</span></div>
+      ${feed || n.wifi_offered ? html`<section class="net-group" aria-label="Network settings">
+        <div class="net-group-hd"><b>Network settings</b><span class="muted small">${s.feed_modes
+          ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
+          : "What the machine does on your network by itself. Saved with this project and put on the card when you write it"}</span></div>
         <div class="net-col">
-          ${n.project && s.feed_shown ? html`<${ScoreFeed} s=${s} n=${n} />` : null}
-          ${n.project && s.feed_shown ? html`<${OnlineCoop} n=${n} />` : null}
-          ${!(n.project && s.feed_shown) && n.online_missing ? html`<${Card} cls="net-opt" title="Score feed and Online co-op">
+          ${feed ? html`<${ScoreFeed} s=${s} n=${n} />` : null}
+          ${feed && !s.feed_modes ? html`<${OnlineCoop} n=${n} />` : null}
+          ${!feed && n.online_missing ? html`<${Card} cls="net-opt" title="Score feed and Online co-op">
             <${Note}>${n.online_missing}<//>
           <//>` : null}
           ${n.wifi_offered ? html`<${WifiStartup} n=${n} />` : null}

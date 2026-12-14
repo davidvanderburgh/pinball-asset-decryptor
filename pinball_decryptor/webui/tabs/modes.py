@@ -479,7 +479,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                  spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP)
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
-        self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False,   # PAD-1204
+        self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
                  feed_overlay_tip="")
@@ -2128,6 +2128,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
     def _publish_feed(self, project):
         """PAD-1204: the Score feed tick, shown for a game whose end the app can see, its address box once ticked, and
         under it what the card does, or in red why it cannot."""
+        if self._title_feed():                               # PAD-2101: a JJP or Spooky game's is kept with its modes
+            self._publish_feed_title()
+            return
         from ...plugins.stern import score_feed as _SF
         prof = _SF.project_title(project) if project else None
         shown = bool(project) and prof is not None and not _SF.title_refusal(prof)
@@ -2140,16 +2143,70 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
             else:
                 note = _SF.NOTE
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
-        self.set(feed_shown=shown or on, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=self.FEED_TIP, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
 
+    def _title_feed(self):
+        """PAD-2101: ``(score_feed module, title label)`` when the selected card is a Jersey Jack or Spooky game's,
+        whose feed is kept in its mode folder; else None (Stern's is kept in the project)."""
+        if self._jjp_on():
+            from ...plugins.jjp import custom_modes as _CM, score_feed as _JF
+            return _JF, _CM.label_for_card(self._jjp_card())
+        if self._spk_feed_on():
+            from ...plugins.spooky import custom_modes as _CM, score_feed as _KF
+            return _KF, _CM.label_for_card(self._spk_card())
+        return None
+
+    def _spk_feed_on(self):
+        try:
+            return self._spk_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            return False
+
+    def _publish_feed_title(self):
+        """PAD-2101: the Score feed for the selected Jersey Jack or Spooky card's game (plugins/mode_feed.py): shown
+        for a game whose end its mode runtime can see, kept in the game's mode folder and sent with its modes."""
+        JF, label = self._title_feed()
+        why = JF.title_refusal(label)
+        on, url = JF.load(label)
+        note, kind = "", ""
+        if on:
+            bad = why or JF.url_problem(url)
+            note, kind = (bad, "err") if bad else (JF.NOTE, "")
+        live = JF.live_on(label)
+        self.set(feed_shown=not why or on, feed_modes=True, feed_on=on, feed_url=url, feed_note=note,
+                 feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
+                 feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url),
+                 feed_live=live, feed_live_label=JF.LIVE_LABEL, feed_live_tip=JF.LIVE_TIP,
+                 feed_live_note=JF.LIVE_NOTE if on and live and kind != "err" else "",
+                 feed_overlay_tip=JF.OVERLAY_TIP)
+
+    def _title_feed_changed(self, label):
+        self._publish_feed_title()
+        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh")):
+            if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
+                try:
+                    getattr(self, refresh)()
+                except Exception:                           # noqa: BLE001 - the Modes tab catches up when shown
+                    pass
+
     @rpc
     def set_score_feed_live(self, on):
         """PAD-1575: tick or untick "Also during the game": the events while a game is played posted too."""
         from ...core import history_log
+        tf = self._title_feed()                              # PAD-2101: a JJP or Spooky game's, kept with its modes
+        if tf:
+            _JF, label = tf
+            if _JF.title_refusal(label):
+                return False
+            _JF.save_live(label, bool(on))
+            self._say("score feed: %s" % ("the events while a game is played are posted too" if on
+                                          else "only each game's final scores are posted"))
+            self._title_feed_changed(label)
+            return True
         from ...plugins.stern import score_feed as _SF
         project = self.project()
         if not project:
@@ -2184,6 +2241,18 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
     def set_score_feed(self, on, url=None):
         """Tick or untick the score feed for this project, or (*url*) change where it posts (PAD-1204)."""
         from ...core import history_log
+        tf = self._title_feed()                              # PAD-2101: a JJP or Spooky game's, kept with its modes
+        if tf:
+            _JF, label = tf
+            if on and _JF.title_refusal(label):
+                return False
+            _JF.save(label, bool(on), url)
+            now_on, now_url = _JF.load(label)
+            why = _JF.url_problem(now_url)
+            self._say("score feed: %s" % ("off" if not now_on else "posting to %s once it is on the machine" % now_url
+                                          if not why else "not sent until the address is right: %s" % why))
+            self._title_feed_changed(label)
+            return True
         from ...plugins.stern import score_feed as _SF
         project = self.project()
         if not project:

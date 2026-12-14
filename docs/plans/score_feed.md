@@ -114,3 +114,62 @@ Proof: emulator, the stock King Kong LE 1.00 card with the runtime, the re-deriv
 (`C:\tmp\PAD-1389\feedjob.sh`, a stand-in server on 127.0.0.1): armed "bus 0x4d game, 0x25 ball", a game played
 to its end (slingshots and an inlane hit, the saver waited out, three drains), "game 1 over (play stopped with no new
 ball) - 1 player(s): 383880", posted (HTTP 200) and received. Tests: `tests/test_pad1389_event_map.py`.
+
+## Jersey Jack games (PAD-2101)
+
+sandro on Pinside: "Will the Score Feed features be coming to other platforms? ... I'm most interested in JJP
+machines!"  A JJP game now posts the same report and the same live events, field for field, so one server, the
+Network tab's API contract and the sample overlay serve Stern and JJP games alike (`insider` is always null: JJP has
+no player logins; there are no mode/tilt live events).
+
+* **App** - `plugins/jjp/score_feed.py`. A JJP title has no project: the feed is kept in the title's mode folder
+  (`custom_modes.title_dir(label)/scorefeed.cfg`: `feed <url>`, `title`, `port`, `live`, `off`), so it is per game
+  and goes to the machine with that game's modes (`mkjjpmodes.folder_files`): the install ISO, the modes stick, or
+  Send to machine. A folder with only the feed in it still gets the runtime (the stick and Try it no longer insist
+  on a mode when the feed is on). The Network tab shows the Score feed box for the selected JJP card
+  (`modes._publish_feed_title`, `feed_modes` in the JS gate); no Online co-op there.
+* **Which titles** - every title whose port report found `HookGameStart_` and `HookBallStart_`; not Avatar 1.03
+  (found neither) nor the newer engine's Harry Potter and Sonic.
+* **Machine** - `tools/jjp_emu/jjp_feed.c`, included by `jjpmodes.c` and armed by its installer before the
+  no-modes early return. Hooks: `HookGameStart_` (required), `HookBallStart_`, `HookBallEndFinish_`, `HookScore_`,
+  `HookDiagStart_`, `HookAttractModeStart_`. The game's end is its attract hook after a game start; a title without
+  that list falls back to a thread that sees the state go back to the attract state with no ball in play. Scores are
+  read at every score/ball hook and kept as the highest seen, so a game that zeroes them before attract still
+  reports. A game left for the service menu, or started over with no attract between, is not reported. Sending is
+  Stern's: a thread, non-blocking HTTP/1.0 POST to an IPv4 address; reports 3 tries 10 s apart (5 s timeout),
+  live events one try within 1.5 s and a 5 s hold after a miss.
+* **Tests** - `tests/test_pad2101_jjp_score_feed.py`; the C part through `tests/jjp_feed_harness.c` (a fake game
+  driving the hooks, against a real listener; Linux + gcc).
+
+* **Proof (rig)** - Guns N' Roses v03.03 on the JJP rig with GNR's key, a modes folder holding only
+  `scorefeed.cfg`, a listener at 127.0.0.1: two games played by hand, 82 posts all taken (204), no drops. Each
+  game's report came when the game went back to attract (its attract hook), with game_number 1 and 2 and the same
+  scores as each ball_end/game_end before it (70963, 52488).
+## Spooky games (PAD-2101)
+
+The same post asked about Spooky ("There seems to be some GitHub code for Spooky games"). A Spooky game's update
+gets it the JJP way: kept in the title's mode folder, the shared code in `plugins/mode_feed.py`
+(`plugins/spooky/score_feed.py` holds Spooky's words and sample), shipped in the update's `pad/modes/` by
+`mkspkmodes.pad_files` (a folder with only the feed in it passes the check and still gets the runtime). The Network
+tab picks the title from the selected update (`modes._title_feed`).
+
+* **Which titles** - the Unity (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead, Halloween, Ultraman), Godot
+  (Looney Tunes, Legends of Tera) and P-ROC (Rick and Morty, Alice Cooper) ones. The pinHeck ones (Jetsons,
+  Domino's, Rob Zombie) are refused: their game runs on the board's PIC32, with no network connection.
+* **Machine** - each engine's mode runtime, on the game events its input trace already uses: Unity `Feed` in
+  `PadModes.cs` (`OnNewGame`, `OnBallStart`, `OnBallEnd`, `OnGameEnd`, the frame poll; only the player up's score
+  can be read, so each player's highest seen is kept; a start-hold challenge game reports `game_type` "challenge"),
+  Godot `_feed_*` in `pad_modes.gd` (`Game.game_started` / `ball_started` / `ball_ending` / `game_ended`, the
+  scores read each frame as the game empties its players before `game_ended`; an HTTPRequest of its own) and P-ROC
+  `Feed` in `padmodes_proc.py` (`evt_game_starting` ... `evt_game_ending`, `mode_tick`; a thread, Python 2.7).
+  Each joins whether or not there are modes, and sends as Stern's and JJP's do.
+* **Tests** - `tests/test_pad2101_spooky_score_feed.py`: the app side, the update carrying the file, the P-ROC
+  feed end to end against a real listener (two players, live events, a restart, a server that is down, off and
+  unusable addresses), and the Godot and Unity messages field for field against the contract.
+* **Proof (rig)** - one game each, three balls drained, listener at 127.0.0.1 (in the game's own network for
+  P-ROC, which netns.sh gives one): Scooby-Doo 2025.12.01.09 (Unity) 17 live events and the report, 90000;
+  Looney Tunes 2025.10.08 (Godot) 22 events and the report, 5180; Rick and Morty 2022.09.02 (P-ROC) 8 events and
+  the report, 0 - the game's own match screen shows 00 too (the inlane pulses score nothing there; the P-ROC
+  reader's non-zero scores are the test's two-player game). With no server, P-ROC logged 3 tries 10 s apart and
+  DROPPED. All six Unity PadModes.dll rebuilt with mcs against each title's own Managed/. padmodes_proc.py was
+  also run under the game's Python 2.7 against a listener (all events and the report).

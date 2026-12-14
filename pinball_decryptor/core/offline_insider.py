@@ -13,8 +13,10 @@ On the card:
 * ``/usr/local/padinsider/padinsider.cfg`` - the Home Team: ``user <uuid> <initials> <name>`` lines;
 * a marked block in ``/etc/init.d/conagent_monitor`` that swaps the program it loops over for padagent.
 
-Players' progress, saves and earned achievements live in ``/dump/pad_insider`` on the machine, so a rewrite of the
-card keeps them.
+Players' progress and saves live in ``/dump/pad_insider`` on the machine, so a rewrite of the card keeps them.
+Achievements: the game awards them from a list Stern's server sends (which property, what progress, title and
+points). That list is not on the card, so padagent answers with ``achievements/<title>.json`` when one is put
+there and with an empty list otherwise, and the game then awards none.
 
 The project's choice is ``insider`` in ``.staged_changes.json``: ``{"on": bool, "team": [{"uuid", "initials",
 "name"}]}``. Each Home Team player keeps the uuid made when they were added, so their progress follows them across
@@ -62,8 +64,8 @@ NOT_STOCK = "This card's Insider start-up script is not one this app knows, so O
 
 #: Play options > Offline Insider, the tick and its note (CLAUDE.md: effect first, plain)
 TICK = "Offline Insider"
-TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players, "
-             "progress and achievements are saved on the machine itself. Off by default.")
+TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players "
+             "and their progress are saved on the machine itself. Off by default.")
 TEAM_HELP = ("The players on the machine's Home Team, up to 8. After Start, pick SELECT USER and press Action "
              "to log one in, no phone needed. The card turns the game's Home Team on, for free play and coins. "
              "A player who scans their own Insider code is kept on the machine too.")
@@ -381,7 +383,7 @@ def note(config):
     if not config["on"]:
         return "Offline Insider: off, Insider Connected goes to Stern as it always has."
     n = len(config["team"])
-    return ("Offline Insider: on, logins, progress and achievements are kept on the machine (%d Home Team "
+    return ("Offline Insider: on, logins and progress are kept on the machine (%d Home Team "
             "player%s)." % (n, "" if n == 1 else "s"))
 
 

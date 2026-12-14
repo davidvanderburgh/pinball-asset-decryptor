@@ -67,12 +67,14 @@ def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path
     out.write_bytes(image.read_bytes())
     assert OI.inspect_image(str(image))['enabled'] is False
     team = OI.clean_team([{'name': 'David', 'initials': 'DAV'}])
-    monkeypatch.setattr(OI, 'card_game', lambda path, *a: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}'))
+    monkeypatch.setattr(OI, 'card_game', lambda path, *a: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}',
+                                                              'dnd_x 1\n'))
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team})
     assert text == OI.note({'on': True, 'team': team}) and '1 Home Team player)' in text
     info, script, agent = _root(str(out))
     assert info['enabled'] and info['cfg'] == OI.cfg_text(team, OI.FALLBACK_MODEL) and script == OI.monitor_text(STOCK, True)
     assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256 and info['ach'] == '{"achievement_descriptors":[]}'
+    assert info['props'] == 'dnd_x 1\n'
     assert _root(str(image))[1] == STOCK                                          # the original is never written
     OI.apply_to_build(str(image), str(out), {'on': False, 'team': team})
     info, script, agent = _root(str(out))
@@ -228,35 +230,51 @@ def test_a_game_marking_no_counters_gets_its_plain_ones():
 
 
 def _program64(rows, base=0x400000):
-    """A tiny aarch64 ELF holding a 64-bit property table: 24-byte rows {name, pointer, flags}."""
+    """A tiny position-independent aarch64 ELF laid out as Pokemon's is: 24-byte table rows {name, flags, 0}
+    whose name slots are filled at load, from a relocation list {where, R_AARCH64_RELATIVE, name}."""
     import struct
     names = b"xinvalid\0" + b"".join(n.encode() + b"\0" for n, _f in rows)
     strings = 0x40 + 56
-    table = (strings + len(names) + 7) & ~7
     addr, offs = {"invalid": base + strings + 1}, strings + 9
     for n, _f in rows:
         addr[n] = base + offs
         offs += len(n) + 1
-    body = struct.pack("<3Q", addr["invalid"], base, 0x403) + \
-        b"".join(struct.pack("<3Q", addr[n], base + 8, f) for n, f in rows)
-    size = table + len(body) + 24
+    table = (strings + len(names) + 7) & ~7
+    every = [("invalid", 0)] + list(rows)
+    data = b"".join(struct.pack("<QHHIQ", 0, f, 0, 0, 0) for _n, f in every)
+    rela = table + len(data)
+    relocs = b"".join(struct.pack("<3Q", base + table + 24 * i, 0x403, addr[n]) for i, (n, _f) in enumerate(every))
+    size = rela + len(relocs) + 24
     elf = bytearray(size)
     elf[:5] = b"\x7fELF\x02"
     struct.pack_into("<Q", elf, 0x20, 0x40)
     struct.pack_into("<H", elf, 0x38, 1)
     struct.pack_into("<IIQQQQQQ", elf, 0x40, 1, 5, 0, base, base, size, size, 0x1000)
     elf[strings:strings + len(names)] = names
-    elf[table:table + len(body)] = body
+    elf[table:table + len(data)] = data
+    elf[rela:rela + len(relocs)] = relocs
     return bytes(elf)
 
 
+# Pokemon LE 0.87's own flags: only the 0x01 rows award during play, the rest when the player logs in
+POK_ROWS = [('pok_pk_0001', 0x17c), ('pok_pk_pokemon_scanned', 0xfd), ('pok_pk_0004', 0x17c),
+            ('pok_pk_berries_collected', 0x40fc)]
+
+
 def test_a_spike3_program_gives_its_counters_and_a_pokedex():
-    prog = _program64([('pok_pk_0001', 0x403), ('pok_pk_0004', 0x403), ('pok_pk_berries_collected', 0x403)])
-    assert OI.property_table(prog) == [('pok_pk_0001', 0x403), ('pok_pk_0004', 0x403),
-                                       ('pok_pk_berries_collected', 0x403)]
+    prog = _program64(POK_ROWS)
+    assert OI.property_table(prog) == POK_ROWS
     titles = [i['achievement_title'] for i in OI.achievement_list(prog)]
-    assert titles == ['No. 0001 found', 'No. 0004 found', 'Berries Collected 1', 'Berries Collected 10',
+    assert titles == ['Pokemon Scanned 1', 'Pokemon Scanned 10', 'Pokemon Scanned 100', 'Pokemon Scanned 1000',
+                      'No. 0001 found', 'No. 0004 found', 'Berries Collected 1', 'Berries Collected 10',
                       'Berries Collected 100', 'Berries Collected 1000']
+    assert [i['property'] for i in OI.achievement_list(prog)][6] == 'pok_pk_berries_collected'
+
+
+def test_the_property_table_goes_to_the_agent_with_its_flags():
+    assert OI.properties_text(_program64(POK_ROWS)) == (
+        'pok_pk_0001 380\npok_pk_pokemon_scanned 253\npok_pk_0004 380\npok_pk_berries_collected 16636\n')
+    assert OI.properties_text(b'not a program') == ''
 
 
 # ---------- Spike 3 (Pokemon LE 0.87): the same agent link, a 64-bit agent, the LUKS system partition ----------
@@ -320,9 +338,9 @@ def test_a_spike3_card_gets_the_64_bit_agent_through_its_own_key(tmp_path, monke
     monkeypatch.setattr(S3, 'open_rootfs', open_rootfs)
     monkeypatch.setattr(S3, 'rewrite_rootfs', rewrite)
     monkeypatch.setattr(S3, 'key_for', lambda path, key_source=None: key_source)
-    monkeypatch.setattr(OI, 'card_game', lambda path, platform, keys: (('AJ', '{"achievement_descriptors":[]}')
+    monkeypatch.setattr(OI, 'card_game', lambda path, platform, keys: (('AJ', '{"achievement_descriptors":[]}', '')
                                                                          if platform == OI.SPIKE3 and keys == 'OWNER'
-                                                                         else ('', '')))
+                                                                         else ('', '', '')))
     baked = []
     monkeypatch.setattr(spike3_settings, 'bake', lambda card, vals, log=None, key_source=None:
                         baked.append((card, vals, key_source)) or 1)

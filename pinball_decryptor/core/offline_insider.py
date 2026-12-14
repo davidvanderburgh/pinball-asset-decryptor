@@ -49,16 +49,17 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "a8a9d63b36feafa9472f9973262e8dfd94a5f1d08a7eab986d761472c9705103"
+AGENT_SHA256 = "f21cfcb69aa096170bbd7b04c969fe9b46609b6ca7ef6ffbe78ed036a1155626"
 #: Spike 3's (aarch64, static; build.sh with PAD_S3CC)
 AGENT64 = RESOURCES / "padagent64"
-AGENT64_SHA256 = "406492820febaf4a88f676e5a3426817febd7dc5d19a0a64bbc882b0ceb50cff"
+AGENT64_SHA256 = "c1e657153e7b1f47ecad0f29dd7dd39aedc778d06351476357e6fcea282a568d"
 SPIKE2, SPIKE3 = "stern-spike2", "stern-spike3"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"
 CFG = DIR + "/padinsider.cfg"
 ACH = DIR + "/achievements.json"
+PROPS = DIR + "/properties.txt"
 MONITOR = "/etc/init.d/conagent_monitor"
 DIRS = ("/usr", "/usr/local", DIR)
 
@@ -217,25 +218,27 @@ def _spike3_program(path, key_source):
 
 
 def card_game(path, platform=SPIKE2, key_source=None):
-    """``(model code, achievements.json text)`` for the game on the card at *path*: its own model code, else
-    :data:`FALLBACK_MODEL`, and its achievement list ("" when the program can't be read)."""
+    """``(model code, achievements.json text, properties.txt text)`` for the game on the card at *path*: its own
+    model code, else :data:`FALLBACK_MODEL`, its achievement list and its property table ("" when the program
+    can't be read)."""
     if platform == SPIKE3:
         try:
             program, game_dir = _spike3_program(path, key_source)
         except (ValueError, OSError, Ext4Error, ExtrasError):
-            return FALLBACK_MODEL, ""
+            return FALLBACK_MODEL, "", ""
         if not program:
-            return FALLBACK_MODEL, ""
-        return pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program)
+            return FALLBACK_MODEL, "", ""
+        return (pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program),
+                properties_text(program))
     try:
         from ..plugins.stern.explorer import CardImage
         with CardImage(path) as c:
             _table, part, game = c.adjustment_table()
             program = c.read_firmware(part, game)
     except (ValueError, FileNotFoundError, OSError):
-        return FALLBACK_MODEL, ""
+        return FALLBACK_MODEL, "", ""
     codes = model_codes(program, game.strip("/").split("/")[0])
-    return pick_model(codes) or FALLBACK_MODEL, achievements_json(program)
+    return pick_model(codes) or FALLBACK_MODEL, achievements_json(program), properties_text(program)
 
 
 def card_model(path):
@@ -252,6 +255,9 @@ def card_model(path):
 # Godzilla's buildings); a game marking none (Venom, John Wick) gets its plain counters instead.
 ACH_TIERS = ((1, 5), (10, 10), (100, 25), (1000, 50))   # (value reached, points)
 ACH_SKIP = re.compile(r"(_ms|_im|_internal|_wallet|_progress)$|^(prev|next|last|best|slot)_|_slot_|^invalid$")
+
+
+RELA_RELATIVE = 0x403
 
 
 def property_table(program):
@@ -295,6 +301,15 @@ def property_table(program):
         addr, flags, z1, z2 = struct.unpack_from("<4I", d, k)
         return addr, flags, not z1 and not z2 and flags <= 0xFFFF
 
+    def rela_flags(k):
+        # a position-independent program's table is filled in at load: what matched is its relocation list
+        # {where, R_AARCH64_RELATIVE, name}, the name at k. The row's own u16 flags follow the name, 8 bytes past "where".
+        where, = struct.unpack_from("<Q", d, k - 16)
+        for va, off, fsz in segs:
+            if va <= where + 8 < va + fsz - 1:
+                return struct.unpack_from("<H", d, off + where + 8 - va)[0]
+        return 0
+
     best, o = [], 0
     while True:
         o = d.find(b"invalid\0", o)
@@ -314,6 +329,8 @@ def property_table(program):
                         nm = name_at(addr) if ok else None
                         if not nm:
                             break
+                        if wide and k >= 16 and struct.unpack_from("<Q", d, k - 8)[0] == RELA_RELATIVE:
+                            flags = rela_flags(k)
                         rows.append((nm, flags))
                         k += stride
                     if len(rows) > len(best):
@@ -351,7 +368,10 @@ def achievement_list(program):
     """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000; a numbered entry
     (Pokemon's Pokedex: pok_pk_0001 ...) once, when found."""
     rows = property_table(program)
-    picked = [n for n, flags in rows if flags & 1] or [n for n, _flags in rows if not ACH_SKIP.search(n)]
+    plain = [n for n, flags in rows if not flags & 1 and not ACH_SKIP.search(n)]
+    picked = [n for n, flags in rows if flags & 1] or plain
+    if bytes(program)[4:5] == b"\x02" and picked is not plain:
+        picked += plain                          # Spike 3 also checks every counter when the player logs in
     prefix = _prefix(picked)
     out = []
     for name in picked:
@@ -373,6 +393,13 @@ def achievements_json(program):
     if not items:
         return ""
     return json.dumps({"descriptor_version": "1", "achievement_descriptors": items}, separators=(",", ":"))
+
+
+def properties_text(program):
+    """``properties.txt`` for padagent: "<name> <flags>" per row of the game's property table ("" when none).
+    padagent saves progress under these names (the game reads back no other) and adds up the 0x80 counters."""
+    rows = property_table(program)
+    return "".join("%s %d\n" % row for row in rows)
 
 
 def pick_model(codes):
@@ -446,9 +473,10 @@ def inspect_root(reader, platform=SPIKE2):
     agent = _read(reader, BIN, 4 << 20) if there else b""
     cfg = _read(reader, CFG).decode("utf-8", "replace") if ssh_card._node(reader, CFG) is not None else ""
     ach = _read(reader, ACH, 4 << 20).decode("utf-8", "replace") if ssh_card._node(reader, ACH) is not None else ""
+    props = _read(reader, PROPS).decode("utf-8", "replace") if ssh_card._node(reader, PROPS) is not None else ""
     hooked = HOOK_BEGIN in text
     return {"enabled": bool(hooked and agent and hashlib.sha256(agent).hexdigest() == _agent_sha(platform)),
-            "hooked": hooked, "file": there, "cfg": cfg, "ach": ach}
+            "hooked": hooked, "file": there, "cfg": cfg, "ach": ach, "props": props}
 
 
 def inspect_image(path, *, allow_pending=False, key_source=None):
@@ -520,6 +548,7 @@ def prepare_rootfs(part, work, config, cancel=None, platform=SPIKE2):
     on = config["on"]
     cfg = cfg_text(config["team"], config.get("model", ""))
     ach = config.get("achievements", "") if on else ""
+    props = config.get("properties", "") if on else ""
     ex = create_executor()
     _stop(cancel)
     exec_part = ex.to_exec_path(str(part))
@@ -565,8 +594,13 @@ def prepare_rootfs(part, work, config, cancel=None, platform=SPIKE2):
                     put(r, ACH, stage("achievements.json", ach.encode("utf-8")), 0o644)
                 else:
                     commands.append("rm %s" % ACH)
+            if state.get("props", "") != props:
+                if props:
+                    put(r, PROPS, stage("properties.txt", props.encode("utf-8")), 0o644)
+                else:
+                    commands.append("rm %s" % PROPS)
         else:
-            for path in (BIN, CFG, ACH):
+            for path in (BIN, CFG, ACH, PROPS):
                 if ssh_card._node(r, path) is not None:
                     commands.append("rm %s" % path)
             if ssh_card._node(r, DIR) is not None:
@@ -653,8 +687,8 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
                 return ""
             raise ExtrasError(NO_KEY) from None
     if on:
-        model, achievements = card_game(output, platform, keys)
-        config = dict(config, model=model, achievements=achievements)
+        model, achievements, properties = card_game(output, platform, keys)
+        config = dict(config, model=model, achievements=achievements, properties=properties)
     dest = inspect_image(output, allow_pending=True, key_source=keys)
     if not dest["supported"]:
         if not on:
@@ -662,7 +696,8 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
         raise ExtrasError(dest["reason"])
     if dest["enabled"] == on and (not on and not (dest["hooked"] or dest["file"])
                                   or on and dest["cfg"] == cfg_text(config["team"], config["model"])
-                                  and dest["ach"] == config["achievements"]):
+                                  and dest["ach"] == config["achievements"]
+                                  and dest.get("props", "") == config["properties"]):
         if on:
             home_team_default(output, log, platform, keys)
         if log and on:

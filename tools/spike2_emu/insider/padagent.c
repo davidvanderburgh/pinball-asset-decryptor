@@ -45,6 +45,7 @@ static int one_shot;
 static const char *sockname = "/usr/local/spike/agent.uds";
 static char title[64] = "unknown", model[64] = "", machine_uuid[40] = "";
 static long long session_no;
+static char game_code[16];             /* the game's own title code ("POK"), learned from its reports */
 
 /* ---------- log ---------- */
 static void lg(const char *fmt, ...)
@@ -529,6 +530,96 @@ static void kv_json(buf *b, const kv *a, int n)
     for (int i = 0; i < n; i++) { b_str(b, i ? "," : ""); b_jstr(b, a[i].k); b_fmt(b, ":%s", a[i].v); }
     b_str(b, "}");
 }
+/* the game's own title code: its replies to player_properties are dropped unless game_title matches it. The
+ * agent title (UNUSED on most cards) is not it; every session report carries it as game_title_code. */
+static const char *reply_title(void)
+{
+    char path[512];
+    if (!game_code[0]) {
+        size_t n = 0;
+        snprintf(path, sizeof path, "%s/%s/game_code", storedir, title);
+        char *c = get_file(path, &n);
+        if (c && n && n < sizeof game_code) { memcpy(game_code, c, n); game_code[n] = 0; }
+        free(c);
+        if (!safe_name(game_code)) game_code[0] = 0;
+    }
+    return game_code[0] ? game_code : title;
+}
+static void learn_game_code(const char *js, size_t jn)
+{
+    static const char tag[] = "\"game_title_code\"";
+    const char *p = memmem(js, jn, tag, sizeof tag - 1), *q, *e = js + jn;
+    char c[16], path[512];
+    if (!p) return;
+    p = j_ws(p + sizeof tag - 1, e);
+    if (p >= e || *p != ':') return;
+    p = j_ws(p + 1, e);
+    if (p >= e || *p != '"') return;
+    p++;
+    q = memchr(p, '"', (size_t)(js + jn - p));
+    if (!q || q - p <= 0 || (size_t)(q - p) >= sizeof c) return;
+    memcpy(c, p, (size_t)(q - p)); c[q - p] = 0;
+    if (!safe_name(c) || strcmp(c, reply_title()) == 0) return;
+    snprintf(game_code, sizeof game_code, "%s", c);
+    snprintf(path, sizeof path, "%s/%s/game_code", storedir, title);
+    put_file(path, c, strlen(c));
+    lg("game code %s", c);
+}
+
+/* properties.txt (written by the app from the program's table): "<name> <flags>" per line. Events name a
+ * property without Pokemon's "_pk_" (PROP_POK_BERRIES_COLLECTED for pok_pk_berries_collected); the game reads
+ * back only the table's name. Flag 0x80 marks a counter the game adds to the player's total at login. */
+#define MAXT 600
+static struct { char k[72]; unsigned flags; } tbl[MAXT];
+static int ntbl = -1;
+static unsigned table_name(char *key, size_t cap)
+{
+    if (ntbl < 0) {
+        char path[512];
+        size_t n = 0;
+        ntbl = 0;
+        snprintf(path, sizeof path, "%s/properties.txt", cfgdir);
+        char *d = get_file(path, &n);
+        for (char *l = d; l && *l && ntbl < MAXT;) {
+            char *nl = strchr(l, '\n');
+            if (nl) *nl = 0;
+            if (sscanf(l, "%71s %u", tbl[ntbl].k, &tbl[ntbl].flags) == 2 && safe_name(tbl[ntbl].k)) ntbl++;
+            l = nl ? nl + 1 : l + strlen(l);
+        }
+        free(d);
+    }
+    for (int i = 0; i < ntbl; i++)
+        if (strcmp(tbl[i].k, key) == 0) return tbl[i].flags;
+    for (int i = 0; i < ntbl; i++) {
+        char ev[72];
+        const char *pk = strstr(tbl[i].k, "_pk_");
+        if (!pk) continue;
+        snprintf(ev, sizeof ev, "%.*s_%s", (int)(pk - tbl[i].k), tbl[i].k, pk + 4);
+        size_t len = strlen(tbl[i].k);
+        if (strcmp(ev, key) == 0 && len < cap) { memcpy(key, tbl[i].k, len + 1); return tbl[i].flags; }
+    }
+    return 0;
+}
+/* an adding counter's events carry this game's count: the total is what the player had before the game plus it */
+#define MAXB 200
+static struct { char u[64]; char k[72]; long long session; long long base; } bases[MAXB];
+static int nbases;
+static long long game_base(const char *uuid, const char *key, const char *saved)
+{
+    int i;
+    for (i = 0; i < nbases; i++)
+        if (strcmp(bases[i].u, uuid) == 0 && strcmp(bases[i].k, key) == 0) break;
+    if (i == nbases) {
+        if (nbases < MAXB) nbases++;
+        else i = (int)(session_no % MAXB);
+        snprintf(bases[i].u, sizeof bases[i].u, "%.63s", uuid);
+        snprintf(bases[i].k, sizeof bases[i].k, "%.71s", key);
+        bases[i].session = -1;
+    }
+    if (bases[i].session != session_no) { bases[i].session = session_no; bases[i].base = saved ? strtoll(saved, NULL, 10) : 0; }
+    return bases[i].base;
+}
+
 static void progress_from_events(const char *js, const char *e)
 {
     char uuid[64] = "", path[512];
@@ -547,6 +638,9 @@ static void progress_from_events(const char *js, const char *e)
             int i = 0;
             for (const char *c = evt + 5; *c; c++) key[i++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : *c;
             key[i] = 0;
+            unsigned fl = table_name(key, sizeof key);
+            size_t vl = strlen(val);
+            if ((fl & 0x80) && vl + 1 < sizeof val) { memmove(val + 1, val, vl + 1); val[0] = '+'; }   /* marked: added to the saved total below */
             if (safe_name(key)) ng = kv_set(got, ng, key, val);
         }
         s = j_ws(end, ve);
@@ -565,7 +659,16 @@ static void progress_from_events(const char *js, const char *e)
         if (p) nv = kv_read(p, pe, ver, 0);
     }
     free(old);
-    for (int i = 0; i < ng; i++) { nl = kv_set(list, nl, got[i].k, got[i].v); nv = kv_set(ver, nv, got[i].k, got[i].v); }
+    for (int i = 0; i < ng; i++) {
+        if (got[i].v[0] == '+') {
+            const char *saved = NULL;
+            for (int k = 0; k < nl; k++) if (strcmp(list[k].k, got[i].k) == 0) saved = list[k].v;
+            long long t = game_base(uuid, got[i].k, saved) + strtoll(got[i].v + 1, NULL, 10);
+            snprintf(got[i].v, sizeof got[i].v, "%lld", t);
+        }
+        nl = kv_set(list, nl, got[i].k, got[i].v);
+        nv = kv_set(ver, nv, got[i].k, got[i].v);
+    }
     buf j = { 0 };
     b_str(&j, "{\"property_list\":");
     kv_json(&j, list, nl);
@@ -648,6 +751,7 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
     buf out = { 0 };
     unsigned http = 200;
     char path[512], uuid[64] = "", key[160] = "";
+    learn_game_code(js, jn);
     if (ends(ep, elen, "/session_start")) {
         b_fmt(&out, "{\"session_id\":%lld,\"descriptor_version\":\"1\"}", ++session_no);
     } else if (ends(ep, elen, "/player_properties") && kind == K_POST) {
@@ -664,7 +768,7 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
             b_str(&out, "{\"success\":true,\"user_uuid\":");
             b_jstr(&out, uuid);
             b_str(&out, ",\"game_title\":");
-            b_jstr(&out, title);
+            b_jstr(&out, reply_title());
             b_str(&out, ",\"player_properties\":");
             b_put(&out, pp, (size_t)(ve - pp));
             b_fmt(&out, ",\"property_checksum\":%lu}", strtoul(ck, NULL, 10));
@@ -685,7 +789,7 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
             b_str(&out, "{\"success\":true,\"user_uuid\":");
             b_jstr(&out, u);
             b_str(&out, ",\"game_title\":");
-            b_jstr(&out, title);
+            b_jstr(&out, reply_title());
             b_str(&out, ",\"player_properties\":");
             if (pp && n) b_put(&out, pp, n);
             else b_str(&out, "{\"property_list\":{},\"property_list_verified\":{}}");

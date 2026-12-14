@@ -308,7 +308,7 @@ def test_the_list_on_the_card_is_used_when_the_game_has_no_title(rig):
 
 def test_pokemon_progress_is_kept_under_the_games_own_names_and_added_up(rig, tmp_path):
     """Pokemon (Spike 3) names a property PROP_POK_BERRIES_COLLECTED in its events but reads back only its table's
-    pok_pk_berries_collected; each game reports its own count for a 0x80 counter, which joins the saved total; and
+    pok_pk_berries_collected; a 0x80 counter's events are steps, each added to the saved total; and
     the game drops a player_properties reply whose game_title is not its own code (POK), not the agent's title."""
     start, store, _log = rig
     (tmp_path / "cfg" / "properties.txt").write_text("pok_pk_pokemon_scanned 253\npok_pk_berries_collected 16636\n")
@@ -325,9 +325,9 @@ def test_pokemon_progress_is_kept_under_the_games_own_names_and_added_up(rig, tm
                               {"evt": "PROP_POK_POKEMON_SCANNED", "value": scanned}]})
         return g.get(req + 9, "/api/v2/game/player_properties", user_uuid=ANN, game_title="POK")["json"]
 
-    r = play(10, (3, 1), (8, 1))
+    r = play(10, (3, 1), (5, 1))
     assert r["game_title"] == "POK"
-    assert r["player_properties"]["property_list"] == {"pok_pk_berries_collected": 8, "pok_pk_pokemon_scanned": 1}
+    assert r["player_properties"]["property_list"] == {"pok_pk_berries_collected": 8, "pok_pk_pokemon_scanned": 2}
     r = play(30, (5, 1))
-    assert r["player_properties"]["property_list"] == {"pok_pk_berries_collected": 13, "pok_pk_pokemon_scanned": 2}
+    assert r["player_properties"]["property_list"] == {"pok_pk_berries_collected": 13, "pok_pk_pokemon_scanned": 3}
     assert (store / TITLE / "game_code").read_text() == "POK"

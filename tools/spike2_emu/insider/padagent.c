@@ -568,7 +568,8 @@ static void learn_game_code(const char *js, size_t jn)
 
 /* properties.txt (written by the app from the program's table): "<name> <flags>" per line. Events name a
  * property without Pokemon's "_pk_" (PROP_POK_BERRIES_COLLECTED for pok_pk_berries_collected); the game reads
- * back only the table's name. Flag 0x80 marks a counter the game adds to the player's total at login. */
+ * back only the table's name. Flag 0x80 marks a counter whose events are steps, each added to the player's total
+ * (the totals Pokemon posts after a game are the same sums). */
 #define MAXT 600
 static struct { char k[72]; unsigned flags; } tbl[MAXT];
 static int ntbl = -1;
@@ -600,26 +601,6 @@ static unsigned table_name(char *key, size_t cap)
     }
     return 0;
 }
-/* an adding counter's events carry this game's count: the total is what the player had before the game plus it */
-#define MAXB 200
-static struct { char u[64]; char k[72]; long long session; long long base; } bases[MAXB];
-static int nbases;
-static long long game_base(const char *uuid, const char *key, const char *saved)
-{
-    int i;
-    for (i = 0; i < nbases; i++)
-        if (strcmp(bases[i].u, uuid) == 0 && strcmp(bases[i].k, key) == 0) break;
-    if (i == nbases) {
-        if (nbases < MAXB) nbases++;
-        else i = (int)(session_no % MAXB);
-        snprintf(bases[i].u, sizeof bases[i].u, "%.63s", uuid);
-        snprintf(bases[i].k, sizeof bases[i].k, "%.71s", key);
-        bases[i].session = -1;
-    }
-    if (bases[i].session != session_no) { bases[i].session = session_no; bases[i].base = saved ? strtoll(saved, NULL, 10) : 0; }
-    return bases[i].base;
-}
-
 static void progress_from_events(const char *js, const char *e)
 {
     char uuid[64] = "", path[512];
@@ -641,7 +622,14 @@ static void progress_from_events(const char *js, const char *e)
             unsigned fl = table_name(key, sizeof key);
             size_t vl = strlen(val);
             if ((fl & 0x80) && vl + 1 < sizeof val) { memmove(val + 1, val, vl + 1); val[0] = '+'; }   /* marked: added to the saved total below */
-            if (safe_name(key)) ng = kv_set(got, ng, key, val);
+            if (!safe_name(key)) ;
+            else if (val[0] == '+') {                 /* a step: two in one report add up too */
+                int k = 0;
+                while (k < ng && strcmp(got[k].k, key) != 0) k++;
+                if (k < ng && got[k].v[0] == '+')
+                    snprintf(got[k].v, sizeof got[k].v, "+%lld", strtoll(got[k].v + 1, NULL, 10) + strtoll(val + 1, NULL, 10));
+                else ng = kv_set(got, ng, key, val);
+            } else ng = kv_set(got, ng, key, val);
         }
         s = j_ws(end, ve);
         if (s < ve && *s == ',') s++;
@@ -663,7 +651,7 @@ static void progress_from_events(const char *js, const char *e)
         if (got[i].v[0] == '+') {
             const char *saved = NULL;
             for (int k = 0; k < nl; k++) if (strcmp(list[k].k, got[i].k) == 0) saved = list[k].v;
-            long long t = game_base(uuid, got[i].k, saved) + strtoll(got[i].v + 1, NULL, 10);
+            long long t = (saved ? strtoll(saved, NULL, 10) : 0) + strtoll(got[i].v + 1, NULL, 10);
             snprintf(got[i].v, sizeof got[i].v, "%lld", t);
         }
         nl = kv_set(list, nl, got[i].k, got[i].v);

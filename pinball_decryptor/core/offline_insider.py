@@ -49,10 +49,10 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "f21cfcb69aa096170bbd7b04c969fe9b46609b6ca7ef6ffbe78ed036a1155626"
+AGENT_SHA256 = "c28fc5f9beeb251ef0a5c217253a01e9cb9cd8fc1e476272e8034a0e24ac395a"
 #: Spike 3's (aarch64, static; build.sh with PAD_S3CC)
 AGENT64 = RESOURCES / "padagent64"
-AGENT64_SHA256 = "c1e657153e7b1f47ecad0f29dd7dd39aedc778d06351476357e6fcea282a568d"
+AGENT64_SHA256 = "3a619b2634cc7d3187748c0f027a230fc2fc57a75738abb314dac31309fd7be6"
 SPIKE2, SPIKE3 = "stern-spike2", "stern-spike3"
 
 DIR = "/usr/local/padinsider"

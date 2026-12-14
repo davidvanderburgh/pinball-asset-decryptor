@@ -22,9 +22,9 @@ the project's ``update`` folder goes in as it is.
 
 import os
 import shutil
-import tempfile
 import zipfile
 
+from ...core import pad_temp
 from ...core.checksums import generate_checksums, md5_file, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size
@@ -194,7 +194,7 @@ class TotanWritePipeline(BasePipeline):
                 "update. Swap a sound or a picture first.")
 
         self._set_phase(2)
-        work = tempfile.mkdtemp(prefix="pad_totan_")
+        work = pad_temp.mkdtemp(prefix="pad_totan_")
         try:
             new = self._rebuild(sounds, pictures, work)
             for rel in loose:

@@ -1122,6 +1122,22 @@ int pm_challenge_folder(unsigned slot, const char *words);           /* 1 = set;
 #define PM_LAUNCH_PLAYER  (-1)
 int pm_challenge_launch(unsigned slot, int ms);                     /* 1 = set; the holder only */
 int pm_ball_launch_known(void);                                      /* 1 = the port names the game's launch */
+/* PAD-2078: a challenge game serves its ball as the ball starts, before the mode that took the pick has begun. A mode
+ * with screens of its own first (a fighter pick, an intro) keeps that ball back: pm_challenge_hold_serve(slot, 1) for an
+ * own challenge it added (from on_init, after pm_challenge_add), and the ball start's serve is not made while that
+ * challenge is the pick; pm_challenge_serve() makes it (from the game's next bus call) when the mode is ready - 1 = a
+ * serve was owed and now comes. pm_challenge_serve_owed: 1 while one is kept back. Needs the port's `site serve_ball`.
+ * pm_challenge_end_ball() ends the challenge game's ball the game's own way while your mode runs on, so your screen
+ * stays up to the game's end: from your tick, the game's "end this ball now" (flippers off, the ball drains, no bonus,
+ * then game over and its high scores); from your .ball_end, the ball now ending plays no bonus. Call pm_end once
+ * pm_in_game() is 0. 1 = done; 0 = not your mode's challenge game, or the port cannot (then pm_end ends it as before). */
+int pm_challenge_hold_serve(unsigned slot, int on);                 /* 1 = set; the adder only */
+int pm_challenge_serve(void);
+int pm_challenge_serve_owed(void);
+int pm_challenge_end_ball(void);
+/* PAD-2078 round 6: the value now of a service menu row the Write added for a mode, named by its cfg file beside the
+ * runtime (e.g. "battleidle.cfg": BATTLE AUTO QUIT, seconds); *fallback* when the card has no such row. */
+int pm_cfg_setting(const char *name, int fallback);
 
 /* ---- the end of a ball held for a mode's total (PAD-622; MODE_SDK.md "Holding the end of a ball") ------------
  * The game's own mini-wizards (James Bond) show their TOTAL when the ball drains in one, and the game's end of ball

@@ -10806,6 +10806,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import video_modes_setting as _VMS
         _video_modes = _VMS.wanted(assets_dir, list(mode_list) + list(code_list))
         video_menu = _VideoModesMenu(log) if _video_modes and not _is_spike3(disk_f) else None
+        # PAD-2078 round 6: BATTLE AUTO QUIT, when the Split Flipper Battle is on the card
+        from . import battle_build as _BB_i
+        bidle_menu = (_BattleIdleMenu(log, _BB_i.idle_row_secs(assets_dir))
+                      if not _is_spike3(disk_f) and _BB_i.row_wanted(assets_dir) else None)
         # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
         from . import service_menu as _SvM_f
         flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
@@ -10843,7 +10847,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           *gain_menus,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
                                                                           saved_menu,
-                                                                          video_menu, flip_menu, show_menu,
+                                                                          video_menu, bidle_menu, flip_menu, show_menu,
                                                                           timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
@@ -10862,7 +10866,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
-                                              image_menu, saved_menu, video_menu, cvd_menu, spk_menu, flip_menu,
+                                              image_menu, saved_menu, video_menu, bidle_menu, cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
@@ -10877,6 +10881,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         image_setting = 0
         saved_setting = 0
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
+        bidle_setting = 0                    # PAD-2078 round 6: the BATTLE AUTO QUIT row's value (0: no row)
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
@@ -10937,6 +10942,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if video_menu is not None and video_menu.ok:
                 # PAD-1668: no VIDEO MODES row (no spare setting left): the video modes play as made (Normal)
                 video_setting = video_menu.setting.live
+            if bidle_menu is not None and bidle_menu.ok:
+                # PAD-2078 round 6: no BATTLE AUTO QUIT row: the battle keeps the owner's idle time
+                bidle_setting = bidle_menu.setting.live
             if cvd_menu is not None and cvd_menu.ok:
                 # PAD-1589: no COLOR BLIND row: the project's preset always on
                 cvd_setting = cvd_menu.setting.live
@@ -11396,6 +11404,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     records=rec_list, records_prof=rec_prof,          # PAD-1280
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
                     video_setting=video_setting,                       # PAD-1668: VIDEO MODES
+                    battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
                     menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
@@ -13920,6 +13929,37 @@ class _VideoModesMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Video modes: VIDEO MODES could not be added to the operator menu (%s), so the video modes always "
                  "play as made (Normal)." % self.why, "warning")
+
+
+class _BattleIdleMenu(_MusicModeMenu):
+    """PAD-2078 round 6: BATTLE AUTO QUIT in the game's own service menu (:mod:`.split_battle`), on a card that carries
+    the Split Flipper Battle: the seconds with no flipper pressed after which the battle ends the game, 0 Off, 5 .. 120,
+    starting at the owner's idle time. Without the row the battle keeps the owner's time."""
+
+    KEY = "battle_idle"
+
+    def __init__(self, log, secs=None):
+        from . import split_battle as _SB
+        self.secs = _SB.idle_clean(_SB.NUMBERS["idle"] if secs is None else secs)
+        super().__init__(_SB.IDLE_VALUES, (), log)
+
+    def wanted(self):
+        from . import split_battle as _SB
+        return self.KEY, self.count, self.names, {"default": self.secs // _SB.IDLE_STEP + 1,
+                                                  "help_text": _SB.IDLE_HELP, "from_zero": True}
+
+    def done(self):
+        self.ok = True
+        self.log("Split Flipper Battle: BATTLE AUTO QUIT is in the operator menu (%s), %d seconds to start with. When "
+                 "nobody presses a flipper for that long, the battle ends the game. 0 turns it off."
+                 % (self.setting.where, self.secs), "info")
+
+    def fail(self, why):
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Split Flipper Battle: BATTLE AUTO QUIT could not be added to the operator menu (%s), so the battle "
+                 "keeps its own idle time (%d seconds)." % (self.why, self.secs), "warning")
 
 
 class _CoopMenu(_MusicModeMenu):

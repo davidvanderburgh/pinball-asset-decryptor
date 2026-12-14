@@ -39,6 +39,7 @@ const GOTO = {
   brightness: { tab: "write", sel: ".goto-picture" },
   saved_progress: { tab: "modes", sel: ".modes-list" },
   video_modes: { tab: "vmodes", sel: ".vm-page" },
+  battle_idle: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   boot_show: { tab: "multiboot", sel: ".mb-menu" },
   boot_timer: { tab: "multiboot", sel: ".mb-menu" },
   boot_flip: { tab: "multiboot", sel: ".mb-menu" },

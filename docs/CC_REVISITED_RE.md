@@ -236,16 +236,36 @@ DCS-compressed** (`decoded_len == 2*sample_count` for **756/756**; each record's
 `decoded_len`; `silence_100ms.wav` decodes to silence, `mu_DCS0002_muMainPlayLim.wav` is a 45.7 s
 music track with a real waveform). So usb.so is **directly extractable to WAV** — slice
 `data[off : off+decoded_len]` and wrap in a 48 kHz/mono/16-bit WAV header; no codec needed.
-Names confirm this is CGC's **added** content: music (`mu_DCS####_*`), the Continued-style modes
+It is **every** sound the remake plays (PAD-2095: pin never reads the s*.rom), e.g. music (`mu_DCS####_*`), the Continued-style modes
 (`StampedeMultiball`, `ShowdownIntro`), speech callouts (`MC_*`, `BOSS_*`, `CC_*`), SFX, loops.
 Working decoder: `c:\tmp\cc_image\agent_blobs\decode_all.py` → `usb.dec` + `usb_manifest.txt`.
 
-## i2c.so — SOLVED (session 3): plaintext DCS playlist index
+## i2c.so — SOLVED (PAD-2095): the DCS command scripts
 
 `ccdata/i2c.so` (42,137 B) is **plaintext** (loaded raw by `dcs_load_plfile` @ 0x5225c — two plain
-`fread`s, no decrypt). A flat array of little-endian `uint32`: groups of small ascending indices
-separated by `0xffffffff` sentinels — the **DCS playlist / sound-group table** mapping sound events
-to sample indices in usb.so.
+`fread`s, no decrypt). It is the DCS sound **command scripts** (the source is `ccdata/dcsrom.c` on
+the card), not a playlist index (session 3's reading):
+
+* a table of **4096 little-endian `uint32`** offsets, one per sound command (`0xffffffff` = none),
+  then the scripts from 0x4000 (offsets are from there);
+* a script: `01 <channel>` header (type `02` = a non-script command, 3 of them), then ops of
+  **`<16-bit BIG-endian wait in frames since the last op> <op> <operands>`**, `0xFFFF` = forever;
+* operand bytes per op (from `dcs_script_0137`'s `tbh`): 00 End 1, **01 Play 5** (channel, 24-bit
+  BE usb.so record, repeat), 02 Stop 1, 03 3, 04 1, 05 StartDeferred 1, 06 2, 07 SetMix 2, 08 2,
+  09 2, 0A/0B/0C 4, 0E Loop 1, 0F LoopBack 0. All 903 scripts of cc113 parse.
+
+A song waits out its own length: command 2 (main play) is `SetMix 60; Loop; Play rec 3; Wait 5947
+LoopBack` (5947 = rec 3's `frames`), command 1 (shooter lane) plays rec 2 then four `Wait 251` and
+loops. So a longer sound was started over (or the next sound came) at the **stock** length. Write
+now moves the op that next cuts the sound's channel (a Play/Stop on it, LoopBack, End) on by
+`repeat * (new - old)` frames (`cc_usb_audio.retime_scripts`, capped at 0xFFFE = 8 min 23 s); a
+card too full for the longer bank gets its stock i2c.so back with the stock-length sounds.
+Proven on the CGC rig with the disk audio driver: rec 2 given a 5 s tail restarted every 7.7 s on
+the stock scripts and every 12.7 s, tail heard, on the retimed ones.
+
+**`pin` never opens `rom/s*.rom`** (qemu strace of a boot: `ccdata/usb.so`, `i2c.so`, `cgc.so`
+only). Every sound the remake plays is in usb.so (all 756 records are played by some script);
+the DCS ROM streams in `dcs_audio/` are for reference, and Write says so when they are edited.
 
 ## cgc.so cipher — closed form (for pure-Python plugin port)
 
@@ -272,7 +292,7 @@ of `(byte, index)` → portable to pure Python with no Unicorn dependency.
 | Original DCS audio | `rom/s2..s7.rom` | ✅ **in plugin** (extract) | 735 tracks → `dcs_audio/` (DCSExplorer) |
 | New audio | `usb.so` | ✅ **in plugin** (extract) | 756 raw-PCM WAVs → `new_audio/` ([cc_usb_audio.py](../pinball_decryptor/plugins/cgc/cc_usb_audio.py)) |
 | Color art + fonts | `cgc.so` (`wmsimg/newimg/gels/cc_font`) | ✅ **in plugin** (extract) | 2044 RGB565 PNGs → `display_art/` ([cc_art.py](../pinball_decryptor/plugins/cgc/cc_art.py)) |
-| Sound playlist index | `i2c.so` | ✅ understood | uint32 group table (plaintext) |
+| Sound command scripts | `i2c.so` | ✅ **in plugin** (Write retimes) | waits follow each sound's length (PAD-2095) |
 | Game ROM (rules/DMD) | `rom/cc_g11.1_3` | ✅ known | WPC-95; Williams decoder reads it |
 | Logos / fonts | `*.bmp`, `*.raw` | ✅ trivial | plain BMP / 640×320 RGBA |
 

@@ -340,3 +340,150 @@ def _relayout(dec: bytearray, recs, edits) -> bytes:
     struct.pack_into("<I", out, 8,
                      len(out) ^ struct.unpack_from("<I", out, 0xC)[0])
     return bytes(out)
+
+
+# --- The command scripts: ccdata/i2c.so (PAD-2095) -------------------------
+#
+# pin never reads the s*.rom sound ROMs.  Every sound command the game sends
+# runs a DCS-style script from ccdata/i2c.so (plaintext, read by
+# dcs_load_plfile): a table of 4096 LE u32 byte offsets (0xFFFFFFFF = no
+# such command) and, from 0x4000, the scripts.  A script is a 2-byte header
+# (type 01 = a script, then its channel) and ops: a 16-bit BIG-endian wait in
+# frames since the previous op (0xFFFF = forever), the opcode, its operands.
+# Play (01) is channel, 24-bit big-endian usb.so record number, repeat count
+# (dcs_subc01_0181).  Each song or callout is "Play n; Wait(<n's frames>)
+# <next op>", the wait matched to the stock sound - so a longer replacement
+# was cut, and a music loop restarted, at the stock length: the record's own
+# frames (PAD-919) only say how much of it the channel CAN play.
+SCRIPT_TABLE = 0x4000
+_NO_SCRIPT = 0xFFFFFFFF
+_WAIT_FOREVER = 0xFFFF
+# operand bytes after the opcode (pin's dcs_script_0137 dispatch)
+_OP_ARGS = {0x00: 1, 0x01: 5, 0x02: 1, 0x03: 3, 0x04: 1, 0x05: 1, 0x06: 2,
+            0x07: 2, 0x08: 2, 0x09: 2, 0x0A: 4, 0x0B: 4, 0x0C: 4, 0x0E: 1,
+            0x0F: 0}
+_OP_END, _OP_PLAY, _OP_STOP, _OP_LOOP_BACK = 0x00, 0x01, 0x02, 0x0F
+
+
+def record_frames(dec: bytes) -> List[int]:
+    """Each usb.so record's ``frames`` (how long the game plays it)."""
+    count = struct.unpack_from("<I", dec, 0)[0]
+    return [struct.unpack_from("<I", dec, _BASE + i * _REC + 0x48)[0]
+            for i in range(count)]
+
+
+def usb_record_frames(usb_so_path: str) -> List[int]:
+    return record_frames(decode_usb_so(usb_so_path))
+
+
+def _script_spans(data: bytes):
+    """(start, end) byte ranges of the scripts in an i2c.so buffer."""
+    if len(data) < SCRIPT_TABLE:
+        raise UsbAudioError("i2c.so is too small to hold the script table")
+    table = struct.unpack_from(f"<{SCRIPT_TABLE // 4}I", data, 0)
+    starts = sorted({o for o in table if o != _NO_SCRIPT})
+    body = len(data) - SCRIPT_TABLE
+    spans = []
+    for k, o in enumerate(starts):
+        end = starts[k + 1] if k + 1 < len(starts) else body
+        if not 0 <= o < end <= body:
+            raise UsbAudioError("i2c.so's script table points outside it")
+        spans.append((SCRIPT_TABLE + o, SCRIPT_TABLE + end))
+    return spans
+
+
+def _script_ops(data: bytes, start: int, end: int):
+    """The ops of one script as [pos, wait, opcode, operands]; [] for a
+    command that is not a script (type byte other than 01)."""
+    if data[start] != 0x01:
+        return []
+    ops, p = [], start + 2
+    while p + 3 <= end:
+        op = data[p + 2]
+        n = _OP_ARGS.get(op)
+        if n is None or p + 3 + n > end:
+            raise UsbAudioError(
+                f"i2c.so: unknown op 0x{op:02x} at 0x{p:x}")
+        ops.append([p, (data[p] << 8) | data[p + 1], op,
+                    bytes(data[p + 3:p + 3 + n])])
+        p += 3 + n
+        if op == _OP_END:
+            break
+    return ops
+
+
+def retime_scripts(i2c: bytes, changes: dict):
+    """Move the scripts on with each sound whose length changed.
+
+    *changes* maps a usb.so record number to ``(old_frames, new_frames)``.
+    For every Play of such a sound, the op that next cuts its channel (a
+    Play or Stop on that channel, the loop's jump back, or the script's End)
+    waits ``repeat * (new - old)`` frames more (or less), so what came after
+    the sound comes after the new one the same way: a song the game waited
+    out now plays to its own end, and a loop restarts when it ends.  A wait
+    can't pass 0xFFFE frames (8 min 23 s) and can't go below 0.
+
+    Returns ``(new_bytes, retimed, capped)``: *retimed* the record numbers
+    whose plays were moved, *capped* those that hit the 16-bit limit.
+    """
+    out = bytearray(i2c)
+    retimed, capped = set(), set()
+    for start, end in _script_spans(out):
+        ops = _script_ops(out, start, end)
+        for i, (_p, _w, op, args) in enumerate(ops):
+            if op != _OP_PLAY:
+                continue
+            rec = int.from_bytes(args[1:4], "big")
+            if rec not in changes:
+                continue
+            old, new = changes[rec]
+            delta = (new - old) * max(args[4], 1)
+            if not delta:
+                continue
+            ch = args[0]
+            run = []                    # the ops up to the one that cuts it
+            for nxt in ops[i + 1:]:
+                run.append(nxt)
+                if nxt[2] in (_OP_END, _OP_LOOP_BACK) or (
+                        nxt[2] in (_OP_PLAY, _OP_STOP) and nxt[3][0] == ch):
+                    break
+            if not run or run[-1][1] == _WAIT_FOREVER:
+                continue
+            if delta > 0:
+                cut = run[-1]
+                cut[1] += delta
+                if cut[1] > _WAIT_FOREVER - 1:
+                    cut[1] = _WAIT_FOREVER - 1
+                    capped.add(rec)
+            else:                       # shorter: take it off, last op first
+                left = -delta
+                for nxt in reversed(run):
+                    if nxt[1] == _WAIT_FOREVER:
+                        break
+                    take = min(left, nxt[1])
+                    nxt[1] -= take
+                    left -= take
+                    if not left:
+                        break
+            for pos, wait, _op, _a in run:
+                struct.pack_into(">H", out, pos, wait)
+            retimed.add(rec)
+    return bytes(out), sorted(retimed), sorted(capped)
+
+
+def retime_scripts_file(i2c_path: str, changes: dict) -> dict:
+    """:func:`retime_scripts` on the file at *i2c_path*, in place (written
+    only when something moved).  Returns ``{"retimed", "capped"}``."""
+    with open(i2c_path, "rb") as f:
+        data = f.read()
+    new, retimed, capped = retime_scripts(data, changes)
+    if new != data:
+        with open(i2c_path, "wb") as f:
+            f.write(new)
+    return {"retimed": retimed, "capped": capped}
+
+
+def frame_changes(before: List[int], after: List[int]) -> dict:
+    """``{record: (old, new)}`` for each record whose frames changed."""
+    return {i: (a, b) for i, (a, b) in enumerate(zip(before, after))
+            if a != b}

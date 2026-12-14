@@ -88,8 +88,8 @@ def test_contract_is_sterns_shape_without_insider_logins_or_modes():
 def test_network_tab_shows_it_for_jjp_without_a_project():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
               encoding="utf-8").read()
-    assert "const feed = !!s.feed_shown && !!(n.project || s.feed_jjp);" in js
-    assert "${feed && !s.feed_jjp ? html`<${OnlineCoop}" in js       # no online co-op on JJP
+    assert "const feed = !!s.feed_shown && !!(n.project || s.feed_modes);" in js
+    assert "${feed && !s.feed_modes ? html`<${OnlineCoop}" in js       # no online co-op on JJP
 
 
 def test_runtime_hash_covers_the_feed_source():
@@ -267,7 +267,7 @@ def test_the_network_tab_on_a_jjp_card(root, monkeypatch):
     monkeypatch.setattr(svc, "_jjp_card", lambda: card["path"], raising=False)
     monkeypatch.setattr(CM, "label_for_card", lambda path: os.path.splitext(os.path.basename(path))[0] if path else "")
     svc._publish_feed("")
-    assert state["feed_shown"] is True and state["feed_jjp"] is True and state["feed_on"] is False
+    assert state["feed_shown"] is True and state["feed_modes"] is True and state["feed_on"] is False
     assert state["feed_tip"] == JF.TIP
     assert svc.set_score_feed(True, "http://192.168.1.50:8080/scores") is True
     assert JF.load("Godfather-v02.03") == (True, "http://192.168.1.50:8080/scores")

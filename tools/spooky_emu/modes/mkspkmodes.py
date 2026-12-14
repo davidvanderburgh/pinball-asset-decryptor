@@ -523,7 +523,7 @@ def check_modes(mode_dir, port=None, blocks=True):
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
                 title[k] = v
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
-    if not files:
+    if not files and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):    # PAD-2101: the feed alone is fine
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -727,6 +727,11 @@ def video_problems(mode_dir, slug, port=None):
     return []
 
 
+#: the Network tab's Score feed (PAD-2101, pinball_decryptor/plugins/mode_feed.py): the runtime posts each game's
+#: scores to the owner's server
+FEED_CFG = "scorefeed.cfg"
+
+
 def pad_files(mode_dir, port):
     """[(path in pad/, bytes or a file path, mode)] - the update's pad/ folder."""
     modes, problems = check_modes(mode_dir, port)
@@ -753,6 +758,8 @@ def pad_files(mode_dir, port):
     else:
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
+    if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
+        out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
     sent = set()
     if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
         out.append(("libpadvm.so", LIBPADVM, 0o755))

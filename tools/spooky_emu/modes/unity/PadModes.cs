@@ -232,6 +232,7 @@ public class PadRuntime {
         Dir = Environment.GetEnvironmentVariable("PADMODES_DIR");
         if (string.IsNullOrEmpty(Dir))
             Dir = Path.Combine(Path.GetDirectoryName(typeof(Loader).Assembly.Location) ?? ".", "modes");
+        Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
         if (System.IO.File.Exists(Path.Combine(Dir, "off"))) { Loader.Log(Dir + "/off is there: custom modes are off"); return; }
         string tp = Path.Combine(Dir, "title.cfg");
@@ -557,6 +558,7 @@ public class PadRuntime {
     // ------------------------------------------------------------------ the game's messages
     public void OnNewGame() {
         if (Trace.On != null) Trace.On.GameStart();
+        if (Feed.On != null) Feed.On.GameStart();
         foreach (var m in All) {
             Stop(m, null);
             m.Hits = 0; m.ComboAt = 0; m.RanThisGame = false; m.ScoreFired.Clear();
@@ -577,6 +579,7 @@ public class PadRuntime {
         extraSeen = -1;            // a new player's count, not an award
         int ball = Glue.Ball(), of = Glue.BallsPerGame();
         Loader.Log("ball_start (ball " + ball + " of " + of + ", player " + (Glue.Player() + 1) + ")");
+        if (Feed.On != null) Feed.On.BallStart(Glue.Player() + 1, ball, Challenge != null ? Challenge.Name : null);
         foreach (var m in All) {
             m.RanThisBall = false; m.ComboAt = 0;
             if (m.ResetEachBall) { m.Hits = 0; foreach (var a in m.StartAlso) a.Got = 0; }
@@ -780,6 +783,7 @@ public class PadRuntime {
     }
 
     public void OnBallEnd(string why) {
+        if (ballLive && Feed.On != null) Feed.On.BallEnd();
         if (ballLive && Trace.On != null) Trace.On.BallEnd();
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
@@ -787,6 +791,7 @@ public class PadRuntime {
     }
 
     public void OnGameEnd() {
+        if (Feed.On != null) { if (ballLive) Feed.On.BallEnd(); Feed.On.GameEnd(); }
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
@@ -927,6 +932,7 @@ public class PadRuntime {
     public void Frame() {
         float now = Time.unscaledTime;
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
+        if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
@@ -1668,4 +1674,228 @@ public class Trace {
         });
     }
 }
+}
+
+// The Network tab's Score feed (PAD-2101): modes/scorefeed.cfg (pinball_decryptor/plugins/mode_feed.py) names the
+// owner's server; each game's final scores are posted there as Stern's are (PAD-1204), and with "live" each thing
+// that happens while it is played (PAD-1575).  A thread of its own posts, one at a time (HTTP/1.0): a report gets up
+// to 3 tries 10 s apart, 5 s each; a live event one try of 1.5 s, and one not taken holds the next ones back 5 s.
+// The game never waits.  The game shows only the player up's score: each player's highest seen is kept.
+public class Feed {
+    const int Tries = 3, GapMs = 10000, WaitMs = 5000, LiveWaitMs = 1500, LiveHoldMs = 5000, ScoreGapMs = 1000;
+    public static Feed On;
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    readonly string url, host, path, title, port;
+    readonly int tcpPort;
+    readonly bool live;
+    readonly object gate = new object();
+    readonly List<string[]> queue = new List<string[]>();    // {kind, game number or event, body}
+    readonly long[] scores = new long[4];
+    int games, seq, players, player, ball;
+    bool inGame;
+    string challenge;
+    long scoreAt = -ScoreGapMs, holdUntil;
+
+    Feed(string url, string host, int tcpPort, string path, string title, string port, bool live) {
+        this.url = url; this.host = host; this.tcpPort = tcpPort; this.path = path;
+        this.title = title; this.port = port; this.live = live;
+        var th = new System.Threading.Thread(Run) { IsBackground = true, Name = "pad-score-feed" };
+        th.Start();
+    }
+
+    public static void Make(string dir) {
+        try {
+            string p = Path.Combine(dir, "scorefeed.cfg");
+            if (!System.IO.File.Exists(p)) return;
+            string u = "", t = "", pt = "";
+            bool lv = false, off = false;
+            foreach (var raw in System.IO.File.ReadAllLines(p)) {
+                string ln = raw.Trim();
+                if (ln.StartsWith("feed ", StringComparison.Ordinal)) u = ln.Substring(5).Trim();
+                else if (ln.StartsWith("title ", StringComparison.Ordinal)) t = ln.Substring(6).Trim();
+                else if (ln.StartsWith("port ", StringComparison.Ordinal)) pt = ln.Substring(5).Trim();
+                else if (ln == "live") lv = true;
+                else if (ln == "off") off = true;
+            }
+            if (off) { Loader.Log("score feed: off (scorefeed.cfg says so)"); return; }
+            if (u.Length == 0) { Loader.Log("score feed: scorefeed.cfg names no address - nothing is sent"); return; }
+            var m = System.Text.RegularExpressions.Regex.Match(u,
+                @"^http://(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?(/\S*)?$");
+            bool good = m.Success;
+            for (int i = 1; good && i <= 4; i++) good = int.Parse(m.Groups[i].Value) <= 255;
+            int tp = good && m.Groups[5].Success ? int.Parse(m.Groups[5].Value) : 80;
+            if (!good || tp <= 0 || tp > 65535) {
+                Loader.Log("score feed: " + u + " is not an http:// address with an IPv4 server - nothing is sent");
+                return;
+            }
+            string h = m.Groups[1].Value + "." + m.Groups[2].Value + "." + m.Groups[3].Value + "." + m.Groups[4].Value;
+            On = new Feed(u, h, tp, m.Groups[6].Success && m.Groups[6].Value.Length > 0 ? m.Groups[6].Value : "/",
+                          t.Length > 0 ? t : "Spooky game", pt, lv);
+            Loader.Log("score feed: armed - each game's scores to " + u + (lv ? " (and the live events)" : ""));
+        } catch (Exception e) { Loader.Log("score feed: " + e.Message); }
+    }
+
+    // ------------------------------------------------------------------ what the game does (main thread)
+    public void GameStart() {
+        if (inGame) Loader.Log("score feed: game " + games + " started over before its end - not reported");
+        games++; inGame = true;
+        for (int i = 0; i < 4; i++) scores[i] = 0;
+        players = 1; player = 0; ball = 0; challenge = null;
+        Live("game_start");
+    }
+
+    public void BallStart(int who, int number, string challengeName) {
+        if (!inGame) return;
+        Read();
+        int was = player;
+        player = who; ball = number;
+        if (challengeName != null) challenge = challengeName;
+        if (who > players) players = Math.Min(4, who);
+        if (was != 0 && who != was) Live("player_change");
+        Live("ball_start");
+    }
+
+    public void BallEnd() { if (inGame) { Read(); Live("ball_end"); } }
+
+    public void Poll() {
+        if (inGame && Read() && live && Ms() - scoreAt >= ScoreGapMs) Live("score");
+    }
+
+    public void GameEnd() {
+        if (!inGame) return;
+        inGame = false;
+        Live("game_end");
+        Put(new[] { "report", games.ToString(), ReportJson() });
+    }
+
+    bool Read() {
+        try {
+            if (!Glue.HasPlayers()) return false;
+            int pl = Glue.Player();
+            if (pl < 0 || pl > 3) return false;
+            long v = Glue.PlayerScore();
+            if (pl + 1 > players) players = pl + 1;
+            if (v > scores[pl]) { scores[pl] = v; return true; }
+        } catch (Exception) { }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ what it posts
+    static long Ms() { return clock.ElapsedMilliseconds; }
+
+    static string Str(string v) {
+        if (v == null) return "null";
+        var b = new StringBuilder("\"");
+        foreach (char c in v) {
+            if (c == '"' || c == '\\') b.Append('\\').Append(c);
+            else if (c < ' ') b.Append("\\u").Append(((int)c).ToString("x4"));
+            else b.Append(c);
+        }
+        return b.Append('"').ToString();
+    }
+
+    string Scores() {
+        var l = new List<string>();
+        for (int i = 0; i < Math.Max(1, players); i++) l.Add(scores[i].ToString(CultureInfo.InvariantCulture));
+        return "[" + string.Join(",", l.ToArray()) + "]";
+    }
+
+    static string Unix() {
+        long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+        return t > 1000000000 ? t.ToString(CultureInfo.InvariantCulture) : "null";
+    }
+
+    public string ReportJson() {
+        return "{\"source\":\"PAD score feed\",\"game\":" + Str(title) + ",\"port\":" + Str(port) + ",\"game_number\":" +
+               games + ",\"game_type\":\"" + (challenge != null ? "challenge" : "standard") + "\",\"challenge\":" +
+               Str(challenge) + ",\"time\":" + Unix() + ",\"players\":" + Math.Max(1, players) + ",\"scores\":" +
+               Scores() + ",\"insider\":null}";
+    }
+
+    void Live(string ev) {
+        if (!live) return;
+        if (ev == "score") scoreAt = Ms();
+        seq++;
+        Put(new[] { "live", ev, "{\"source\":\"PAD score feed\",\"event\":\"" + ev + "\",\"seq\":" + seq + ",\"game\":" +
+            Str(title) + ",\"game_number\":" + games + ",\"ms\":" + Ms() + ",\"time\":" + Unix() + ",\"players\":" +
+            Math.Max(1, players) + ",\"player\":" + Math.Max(1, player) + ",\"ball\":" + ball + ",\"scores\":" +
+            Scores() + "}" });
+    }
+
+    void Put(string[] item) {
+        lock (gate) {
+            if (queue.Count >= 64) {                     // full: the oldest live event makes room
+                int at = queue.FindIndex(q => q[0] == "live");
+                if (at < 0 && item[0] == "live") return;
+                if (at >= 0) queue.RemoveAt(at);
+            }
+            queue.Add(item);
+            System.Threading.Monitor.Pulse(gate);
+        }
+    }
+
+    // (status, why): one HTTP/1.0 POST; status 0 when no answer
+    int Post(string body, int waitMs, out string why) {
+        why = "";
+        try {
+            using (var c = new System.Net.Sockets.TcpClient()) {
+                var ar = c.BeginConnect(host, tcpPort, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(waitMs)) { why = "no connection in " + waitMs + " ms"; return 0; }
+                c.EndConnect(ar);
+                c.SendTimeout = c.ReceiveTimeout = waitMs;
+                var data = Encoding.UTF8.GetBytes(body);
+                var head = Encoding.ASCII.GetBytes("POST " + path + " HTTP/1.0\r\nHost: " + (tcpPort == 80 ? host :
+                    host + ":" + tcpPort) + "\r\nUser-Agent: PAD-score-feed\r\nContent-Type: application/json\r\n" +
+                    "Content-Length: " + data.Length + "\r\nConnection: close\r\n\r\n");
+                var st = c.GetStream();
+                st.Write(head, 0, head.Length);
+                st.Write(data, 0, data.Length);
+                var got = new byte[256];
+                int n = 0;
+                while (n < got.Length) {
+                    int r = st.Read(got, n, got.Length - n);
+                    if (r <= 0) break;
+                    n += r;
+                    if (Encoding.ASCII.GetString(got, 0, n).Contains("\r\n")) break;
+                }
+                string line = Encoding.ASCII.GetString(got, 0, n).Split('\r')[0];
+                var parts = line.Split(' ');
+                int code;
+                if (parts.Length >= 2 && parts[0].StartsWith("HTTP/", StringComparison.Ordinal) &&
+                    int.TryParse(parts[1], out code)) { why = line; return code; }
+                why = "no HTTP answer";
+                return 0;
+            }
+        } catch (Exception e) { why = e.Message; return 0; }
+    }
+
+    void Run() {
+        while (true) {
+            string[] it;
+            lock (gate) {
+                while (queue.Count == 0) System.Threading.Monitor.Wait(gate);
+                it = queue[0]; queue.RemoveAt(0);
+            }
+            string why;
+            if (it[0] == "live") {
+                if (Ms() < holdUntil) continue;
+                int code = Post(it[2], LiveWaitMs, out why);
+                if (code < 200 || code >= 300) {
+                    holdUntil = Ms() + LiveHoldMs;
+                    Loader.Log("score feed: a live event not taken - " + why + " (the next ones wait 5 s)");
+                }
+                continue;
+            }
+            for (int n = 1; n <= Tries; n++) {
+                int code = Post(it[2], WaitMs, out why);
+                if (code >= 200 && code < 300) {
+                    Loader.Log("score feed: game " + it[1] + " posted to " + url + " (HTTP " + code + "): " + it[2]);
+                    break;
+                }
+                Loader.Log("score feed: game " + it[1] + " not taken on try " + n + " of " + Tries + " - " + why);
+                if (n == Tries) Loader.Log("score feed: game " + it[1] + " DROPPED after " + Tries + " tries");
+                else System.Threading.Thread.Sleep(GapMs);
+            }
+        }
+    }
 }

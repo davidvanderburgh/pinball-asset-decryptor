@@ -113,6 +113,7 @@ func _ready() -> void:
 	Game.tilt_warning.connect(_on_tilt)
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	Game.quick_clip.connect(_on_quick_clip)
+	_feed_join()       # PAD-2101: the score feed, modes or none
 	_trace_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
 		all.size(), Modes.all_modes.size()])
@@ -1213,6 +1214,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if feed_http != null:
+		_feed_tick()
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
 		_place_early(false)
 	if trace_in_game:
@@ -1895,3 +1898,223 @@ func _place_go(key: String) -> void:
 	place_letting = key
 	Modes.add(key)
 	place_letting = ""
+
+
+# ------------------------------------------------------------------ the score feed (PAD-2101)
+# The Network tab's Score feed: modes/scorefeed.cfg (pinball_decryptor/plugins/mode_feed.py) names the owner's server;
+# each game's final scores are posted there as Stern's are (PAD-1204), and with "live" each thing that happens while
+# it is played (PAD-1575).  One post at a time by an HTTPRequest of our own: a report gets up to 3 tries 10 s apart,
+# 5 s each; a live event one try of 1.5 s, and one not taken holds the next ones back 5 s.  The game never waits.
+const FEED_TRIES := 3
+var feed_http: HTTPRequest = null
+var feed_url := ""
+var feed_title := ""
+var feed_port := ""
+var feed_live := false
+var feed_games := 0
+var feed_seq := 0
+var feed_in_game := false
+var feed_scores := [0, 0, 0, 0]
+var feed_players := 0
+var feed_player := 0
+var feed_ball := 0
+var feed_score_at := 0
+var feed_hold_until := 0
+var feed_queue := []          # [kind ("report" / "live"), game number or event, body]
+var feed_item = null          # the one being sent: [kind, what, body, tries]
+var feed_busy := false
+var feed_retry_at := 0
+
+
+func _feed_join() -> void:
+	var p := dir.path_join("scorefeed.cfg")
+	if not FileAccess.file_exists(p):
+		return
+	var off := false
+	for raw in FileAccess.get_file_as_string(p).split("\n"):
+		var ln: String = raw.strip_edges()
+		if ln.begins_with("feed "):
+			feed_url = ln.substr(5).strip_edges()
+		elif ln.begins_with("title "):
+			feed_title = ln.substr(6).strip_edges()
+		elif ln.begins_with("port "):
+			feed_port = ln.substr(5).strip_edges()
+		elif ln == "live":
+			feed_live = true
+		elif ln == "off":
+			off = true
+	if off:
+		plog("score feed: off (scorefeed.cfg says so)")
+		return
+	if feed_url == "":
+		plog("score feed: scorefeed.cfg names no address - nothing is sent")
+		return
+	var re := RegEx.new()
+	re.compile("^http://(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(:(\\d{1,5}))?(/\\S*)?$")
+	var m := re.search(feed_url)
+	var good := m != null
+	if good:
+		for i in range(1, 5):
+			good = good and int(m.get_string(i)) <= 255
+		good = good and (m.get_string(6) == "" or (int(m.get_string(6)) > 0 and int(m.get_string(6)) < 65536))
+	if not good:
+		plog("score feed: %s is not an http:// address with an IPv4 server - nothing is sent" % feed_url)
+		return
+	if feed_title == "":
+		feed_title = str(Game.game_title)
+	feed_http = HTTPRequest.new()
+	feed_http.use_threads = true
+	add_child(feed_http)
+	feed_http.request_completed.connect(_feed_done)
+	Game.game_started.connect(_feed_game_start)
+	Game.ball_started.connect(_feed_ball_start)
+	Game.ball_ending.connect(_feed_ball_end)
+	Game.game_ended.connect(_feed_game_end)
+	plog("score feed: armed - each game's scores to %s%s" % [feed_url, " (and the live events)" if feed_live else ""])
+
+
+# The highest score seen for each player (the game empties its players before game_ended); true if one rose.
+func _feed_read() -> bool:
+	var rose := false
+	var n_players: int = Game.players.size()
+	for n in range(mini(4, n_players)):
+		var v := int(Game.players[n].data.score)
+		if v > feed_scores[n]:
+			feed_scores[n] = v
+			rose = true
+	feed_players = maxi(feed_players, mini(4, n_players))
+	return rose
+
+
+func _feed_game_start() -> void:
+	if feed_in_game:
+		plog("score feed: game %d started over before its end - not reported" % feed_games)
+	feed_games += 1
+	feed_in_game = true
+	feed_scores = [0, 0, 0, 0]
+	feed_players = 1
+	feed_player = 0
+	feed_ball = 0
+	_feed_live("game_start")
+
+
+func _feed_ball_start(_shoot_again = null) -> void:
+	if not feed_in_game:
+		return
+	_feed_read()
+	var was := feed_player
+	feed_player = Game.current_player_index + 1
+	feed_ball = int(Game.ball)
+	if was != 0 and feed_player != was:
+		_feed_live("player_change")
+	_feed_live("ball_start")
+
+
+func _feed_ball_end() -> void:
+	if feed_in_game:
+		_feed_read()
+		_feed_live("ball_end")
+
+
+func _feed_game_end() -> void:
+	if not feed_in_game:
+		return
+	_feed_read()
+	feed_in_game = false
+	_feed_live("game_end")
+	_feed_put(["report", feed_games, _feed_report_json()])
+
+
+func _feed_scores_json() -> String:
+	var out := []
+	for n in range(maxi(1, feed_players)):
+		out.append(str(feed_scores[n]))
+	return "[" + ",".join(out) + "]"
+
+
+func _feed_time() -> String:
+	var t := int(Time.get_unix_time_from_system())
+	return str(t) if t > 1000000000 else "null"
+
+
+func _feed_report_json() -> String:
+	return ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"standard",' +
+		'"challenge":null,"time":%s,"players":%d,"scores":%s,"insider":null}') % [JSON.stringify(feed_title),
+		JSON.stringify(feed_port), feed_games, _feed_time(), maxi(1, feed_players), _feed_scores_json()]
+
+
+func _feed_live(event: String) -> void:
+	if not feed_live:
+		return
+	if event == "score":
+		feed_score_at = Time.get_ticks_msec()
+	feed_seq += 1
+	_feed_put(["live", event, ('{"source":"PAD score feed","event":"%s","seq":%d,"game":%s,"game_number":%d,' +
+		'"ms":%d,"time":%s,"players":%d,"player":%d,"ball":%d,"scores":%s}') % [event, feed_seq,
+		JSON.stringify(feed_title), feed_games, Time.get_ticks_msec(), _feed_time(), maxi(1, feed_players),
+		maxi(1, feed_player), feed_ball, _feed_scores_json()]])
+
+
+func _feed_put(item: Array) -> void:
+	if feed_queue.size() >= 64:                  # full: the oldest live event makes room
+		var at := -1
+		for i in range(feed_queue.size()):
+			if feed_queue[i][0] == "live":
+				at = i
+				break
+		if at < 0 and item[0] == "live":
+			return
+		if at >= 0:
+			feed_queue.remove_at(at)
+	feed_queue.append(item)
+
+
+func _feed_tick() -> void:
+	if feed_in_game and _feed_read() and feed_live and Time.get_ticks_msec() - feed_score_at >= 1000:
+		_feed_live("score")
+	if feed_busy:
+		return
+	var now := Time.get_ticks_msec()
+	if feed_item == null:
+		if feed_queue.is_empty():
+			return
+		var it: Array = feed_queue.pop_front()
+		if it[0] == "live" and now < feed_hold_until:
+			return
+		feed_item = [it[0], it[1], it[2], 0]
+		feed_retry_at = 0
+	if now < feed_retry_at:
+		return
+	feed_http.timeout = 1.5 if feed_item[0] == "live" else 5.0
+	var err := feed_http.request(feed_url, PackedStringArray(["Content-Type: application/json",
+		"User-Agent: PAD-score-feed"]), HTTPClient.METHOD_POST, feed_item[2])
+	if err == OK:
+		feed_busy = true
+	else:
+		_feed_done(-err, 0, PackedStringArray(), PackedByteArray())
+
+
+func _feed_done(result: int, code: int, _headers, _body) -> void:
+	feed_busy = false
+	var it = feed_item
+	if it == null:
+		return
+	var ok: bool = result == HTTPRequest.RESULT_SUCCESS and code >= 200 and code < 300
+	var why := "HTTP %d" % code if result == HTTPRequest.RESULT_SUCCESS else "no answer (result %d)" % result
+	if it[0] == "live":
+		feed_item = null
+		if not ok:
+			feed_hold_until = Time.get_ticks_msec() + 5000
+			plog("score feed: a live event not taken - %s (the next ones wait 5 s)" % why)
+		return
+	it[3] += 1
+	if ok:
+		plog("score feed: game %d posted to %s (HTTP %d): %s" % [it[1], feed_url, code, it[2]])
+		feed_item = null
+	elif it[3] >= FEED_TRIES:
+		plog("score feed: game %d not taken on try %d of %d - %s" % [it[1], it[3], FEED_TRIES, why])
+		plog("score feed: game %d DROPPED after %d tries" % [it[1], FEED_TRIES])
+		feed_item = null
+	else:
+		plog("score feed: game %d not taken on try %d of %d - %s" % [it[1], it[3], FEED_TRIES, why])
+		feed_retry_at = Time.get_ticks_msec() + 10000

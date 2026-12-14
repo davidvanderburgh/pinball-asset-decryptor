@@ -9,12 +9,10 @@ the machine with them (``mkjjpmodes.folder_files``) on an install ISO or a modes
 
 The machine sends what Stern's does, field for field, so the same server, the Network tab's API contract and the
 sample overlay work for both; ``insider`` is always null (JJP has no player logins)."""
-import os
-import re
-
+from .. import mode_feed as _MF
 from ..stern import score_feed as _SF
 
-CFG_NAME = "scorefeed.cfg"
+CFG_NAME = _MF.CFG_NAME
 #: the game's hook lists the runtime sees a game start and each ball by (a port report's ``hooks``)
 HOOKS = ("HookGameStart_", "HookBallStart_")
 NO_TITLE = "Pick a Jersey Jack game's card first: the feed goes on the machine with that game's modes."
@@ -38,9 +36,13 @@ def _mk():
     return CM
 
 
-def cfg_path(label):
-    """Where *label*'s ``scorefeed.cfg`` is kept (its mode folder; not made by asking)."""
-    return os.path.join(_mk().modes_root(), label, CFG_NAME)
+def _version(label, port):
+    return _mk().version_of(label)
+
+
+_F = _MF.ModeFolderFeed(_mk, _version)
+cfg_path, _read, load, live_on, wanted = _F.cfg_path, _F.read, _F.load, _F.live_on, _F.wanted
+cfg_text, _write, save, save_live = _F.cfg_text, _F.write, _F.save, _F.save_live
 
 
 def title_refusal(label):
@@ -55,81 +57,6 @@ def title_refusal(label):
     if not port or not all(hooks.get(h) for h in HOOKS):
         return NO_PORT % CM.display_name(label, port)
     return ""
-
-
-def _read(label):
-    """``{"on", "url", "live"}`` from the file; off with no address when there is none."""
-    out = {"on": False, "url": "", "live": False}
-    try:
-        with open(cfg_path(label), encoding="utf-8", errors="replace") as f:
-            lines = [ln.strip() for ln in f]
-    except OSError:
-        return out
-    out["on"] = "off" not in lines
-    for ln in lines:
-        if ln.startswith("feed "):
-            out["url"] = ln[5:].strip()
-        elif ln == "live":
-            out["live"] = True
-    return out
-
-
-def load(label):
-    """``(on, url)`` of *label*'s feed."""
-    if not label:
-        return False, ""
-    r = _read(label)
-    return r["on"], r["url"]
-
-
-def live_on(label):
-    """The "Also during the game" tick (kept while the feed itself is off)."""
-    return bool(label) and _read(label)["live"]
-
-
-def wanted(label):
-    """The address when the feed is on and the machine can post to it, else ``""``."""
-    on, url = load(label)
-    return url if on and not _SF.url_problem(url) else ""
-
-
-def cfg_text(label, on, url, live):
-    """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``off`` when unticked."""
-    CM = _mk()
-    port = CM.load_port(label) or {}
-    title = " ".join(CM.display_name(label, port).split())[:63]
-    game, ver = port.get("game") or label, CM.version_of(label)
-    return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
-            + ("feed %s\n" % url if url else "") + "title %s\n" % title
-            + "port %s\n" % (" ".join((game, ver)).strip())[:63]
-            + ("live\n" if live else "") + ("" if on else "off\n"))
-
-
-def _write(label, on, url, live):
-    path = cfg_path(label)
-    if not on and not url and not live:
-        if os.path.isfile(path):
-            os.remove(path)
-        return
-    _mk().title_dir(label)                         # the folder, seeded as the Modes tab seeds it
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(label, on, url, live))
-
-
-def save(label, on, url=None):
-    """Tick (or untick) it; *url* None keeps the address there was. Returns ``(on, url)`` as it was. The address and
-    the live tick are kept when it goes off, so ticking it again needs no retyping."""
-    r = _read(label)
-    new_url = r["url"] if url is None else (url or "").strip()
-    _write(label, bool(on), new_url, r["live"])
-    return r["on"], r["url"]
-
-
-def save_live(label, on):
-    """Tick (or untick) "Also during the game"; returns how it was."""
-    r = _read(label)
-    _write(label, r["on"], r["url"], bool(on))
-    return r["live"]
 
 
 # ---- what the Network tab shows for a JJP game ----------------------------------------------------------------------
@@ -177,14 +104,4 @@ LIVE_ANSWER = ("Live events are posted one at a time, the same way, and never tr
 
 def contract(url=""):
     """The Network tab's API contract for a JJP game's feed (Stern's shape, :func:`..stern.score_feed.contract`)."""
-    import json
-    good = url and not url_problem(url)
-    req = _SF.sample_request(url.strip() if good else PLACEHOLDER)
-    head, _sep, _body = req.partition("\n\n")
-    body = json.dumps(SAMPLE, separators=(",", ":"))
-    head = re.sub(r"Content-Length: \d+", "Content-Length: %d" % len(body), head)
-    return {"request": head + "\n\n" + body, "body": json.dumps(SAMPLE, indent=2),
-            "fields": [{"name": n, "type": t, "what": w} for n, t, w in FIELDS], "answer": ANSWER,
-            "live": {"body": json.dumps(LIVE_SAMPLE, indent=2),
-                     "fields": [{"name": n, "type": t, "what": w} for n, t, w in LIVE_FIELDS],
-                     "events": [{"name": n, "what": w} for n, w in LIVE_EVENTS_TEXT], "answer": LIVE_ANSWER}}
+    return _MF.contract(url, SAMPLE, FIELDS, LIVE_SAMPLE, LIVE_FIELDS, LIVE_EVENTS_TEXT, LIVE_ANSWER)

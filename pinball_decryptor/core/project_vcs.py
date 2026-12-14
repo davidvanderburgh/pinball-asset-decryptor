@@ -36,10 +36,10 @@ from .session_log import PROJECT_LOG_DIR
 
 DEFAULT = "git"
 #: ``(value, label)`` for the Extract tab's pick
-CHOICES = (("git", "Git (.gitignore)"),
-           ("git_repo", "Git repository"),
-           ("hg", "Mercurial (.hgignore)"),
-           ("p4", "Perforce (.p4ignore)"),
+CHOICES = (("git", "Git: .gitignore only"),
+           ("git_repo", "Git: .gitignore + git init"),
+           ("hg", "Mercurial: .hgignore"),
+           ("p4", "Perforce: .p4ignore"),
            ("none", "None"))
 KINDS = frozenset(v for v, _l in CHOICES)
 
@@ -179,6 +179,8 @@ def _make_repo(project, log):
             return
         root = project
         log("Made a Git repository in the project folder. Nothing is committed yet.", "success")
+    elif os.path.normcase(os.path.normpath(root)) != os.path.normcase(os.path.normpath(project)):
+        log("The project folder is already inside the Git repository at %s, so no new one was made." % root, "info")
     if not team_git.has_lfs(root):
         return
     if team_git._run(["config", "--get", "filter.lfs.clean"], root, timeout=30)[0] != 0:

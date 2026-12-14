@@ -37,6 +37,8 @@ class PedrettiManufacturer(Manufacturer):
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),
     )
+    # the Extract tab's input row: one name for both games' files
+    extract_input_label = "Update file"
     extract_phases = ("Detect", "Unpack", "Sounds", "Pictures", "Checksums",
                       "Done")
     write_phases = ("Detect", "Scan", "Repack", "Done")

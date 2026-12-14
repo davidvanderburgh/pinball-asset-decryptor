@@ -1,5 +1,13 @@
 """Cactus Canyon ``cgc.so`` — CGC's colour display-art archive → PNG.
 
+Also Tales of the Arabian Nights Remake's ``andata/dtt.so`` (PAD-2106): the
+same container and cipher under the magic ``NADP``, its index the
+``game_art`` symbol in the aarch64 ``pp``.  Its pixels differ: a 16-bit
+pixel with bit 0x20 (green's low bit) set is see-through, any other is
+RGB565 (``0x0000`` solid black); an image with ``extra0`` bit 0x80000 is
+32-bit, bytes B, G, R, A; bit 0x10000 is RLE as in Cactus Canyon (read from
+``z5_art_blit`` / ``z5_art_blend_sprite32``).
+
 Despite the ``.so`` name, ``ccdata/cgc.so`` is not an ELF — it's CGC's
 obfuscated **art archive** (the loose ``art/wmsimg.bin`` / ``newimg.bin`` /
 ``gels.bin`` files on the card are truncated decoys; the real, full members
@@ -31,8 +39,8 @@ We read ``cc_art`` straight out of the extracted ``pin`` ELF (the symbol
 binary, so a future ``pin`` build could move/resize it — we validate entries
 and skip gracefully if the layout looks wrong.
 
-This module is **extract-only**.  Repack (edited PNG → RGB565 → re-obfuscate →
-fix CRC) is separate, future work.  See ``docs/CC_REVISITED_RE.md``.
+:func:`extract_art` writes the PNGs; :func:`repack_art` puts edited ones
+back (re-encode → re-obfuscate → fix CRC).  See ``docs/CC_REVISITED_RE.md``.
 """
 
 from __future__ import annotations
@@ -52,6 +60,12 @@ _K5 = [112, 163, 129, 197, 244, 7, 203, 50, 115, 192, 85, 18, 135, 181,
        68, 140, 114, 8, 243]
 
 _CGC_MAGIC = b"CCGC"
+#: the same archive in the Tales of the Arabian Nights Remake's ``andata/dtt.so``
+#: (PAD-2106): same keys and CRC, its own magic
+_ART_MAGICS = (_CGC_MAGIC, b"NADP")
+#: the image index's symbol: ``cc_art`` in Cactus Canyon's ``pin``,
+#: ``game_art`` in the TOTAN Remake's ``pp``
+_ART_SYMBOLS = ("cc_art", "game_art")
 _CC_ART_FALLBACK_VADDR = 0xFC694
 _CC_ART_STRIDE = 60
 _PIXBASE_MEMBER = "newimg.bin"
@@ -72,9 +86,10 @@ def cgc_deobfuscate(raw: bytes) -> bytes:
     """
     import numpy as np
 
-    if raw[4:8] != _CGC_MAGIC:
+    if raw[4:8] not in _ART_MAGICS:
         raise ArtError(
-            f"cgc.so magic mismatch: {raw[4:8]!r} (expected {_CGC_MAGIC!r})")
+            f"cgc.so magic mismatch: {raw[4:8]!r} (expected one of "
+            f"{_ART_MAGICS!r})")
     enc = np.frombuffer(raw[0x10:], dtype=np.uint8)
     n = enc.size
     ks = (np.resize(np.array(_K1, np.uint8), n)
@@ -178,9 +193,89 @@ def _rgba_to_rgb565(arr):
     g = arr[..., 1].astype(np.uint16)
     b = arr[..., 2].astype(np.uint16)
     a = arr[..., 3]
-    v = (((r * 31 // 255) << 11) | ((g * 63 // 255) << 5)
-         | (b * 31 // 255)).astype(np.uint16)
+    # Rounded, so a pixel read out and written back keeps its value (PAD-2106:
+    # rounding down lost a step on every pixel of an edited image).
+    v = ((((r * 31 + 127) // 255) << 11) | (((g * 63 + 127) // 255) << 5)
+         | ((b * 31 + 127) // 255)).astype(np.uint16)
     return np.where(a == 0, np.uint16(0), v).astype("<u2").reshape(-1)
+
+
+# The TOTAN Remake's pp (PAD-2106) draws its art its own way, read from
+# z5_art_blit / z5_art_blend_sprite32:
+#   - a 16-bit pixel is RGB565 whose green low bit (0x20) marks it see-through:
+#     the blit skips those pixels, and 0x0000 is plain black;
+#   - an image whose extra0 has 0x80000 is a 32-bit sprite, 4 bytes a pixel
+#     (B, G, R, A), blended by its alpha (2 words a pixel in newimg);
+#   - 0x10000 is the same RLE as Cactus Canyon; 0x20000 only says the image is
+#     drawn at its own x/y (+0x34/+0x38), the pixels are the 16-bit kind.
+_STYLE_CC = "cc"
+_STYLE_Z5PI = "z5pi"
+_Z5PI_CLEAR = 0x20
+_SPRITE32 = 0x80000
+_RLE = 0x10000
+
+
+def art_style(raw: bytes) -> str:
+    """Which game's pixel rules an art archive uses, from its magic."""
+    return _STYLE_Z5PI if raw[4:8] == b"NADP" else _STYLE_CC
+
+
+def _z5pi_words_to_rgba(words, w, h):
+    """TOTAN 16-bit words (w*h) -> (h, w, 4) RGBA; bit 0x20 -> alpha 0."""
+    import numpy as np
+    v = words.astype(np.uint32)
+    r = (((v >> 11) & 0x1F) * 255 // 31).astype(np.uint8)
+    g = (((v >> 5) & 0x3E) * 255 // 63).astype(np.uint8)
+    b = ((v & 0x1F) * 255 // 31).astype(np.uint8)
+    a = np.where(v & _Z5PI_CLEAR, 0, 255).astype(np.uint8)
+    return np.dstack([r, g, b, a]).reshape(h, w, 4)
+
+
+def _rgba_to_z5pi_words(arr):
+    """(h, w, 4) RGBA -> TOTAN 16-bit words: see-through (alpha < 128) is
+    0x0020, anything else RGB565 with bit 0x20 clear."""
+    import numpy as np
+    r = arr[..., 0].astype(np.uint16)
+    g = arr[..., 1].astype(np.uint16)
+    b = arr[..., 2].astype(np.uint16)
+    v = ((((r * 31 + 127) // 255) << 11)
+         | ((((g * 63 + 127) // 255) & 0x3E) << 5)
+         | ((b * 31 + 127) // 255)).astype(np.uint16)
+    return np.where(arr[..., 3] < 128, np.uint16(_Z5PI_CLEAR),
+                    v).astype("<u2").reshape(-1)
+
+
+def _frame_word_count(e, style):
+    """How many newimg words image *e* takes (RLE: its first w*h at most)."""
+    n = e["w"] * e["h"]
+    e0 = e.get("extra0", 0)
+    if style == _STYLE_Z5PI and e0 & _SPRITE32 and not e0 & _RLE:
+        return n * 2
+    return n
+
+
+def _frame_rgba(pix, e, style):
+    """Image *e* of the newimg buffer *pix* as an (h, w, 4) RGBA array."""
+    import numpy as np
+    w, h, off = e["w"], e["h"], e["doff_words"]
+    e0 = e.get("extra0", 0)
+    if style == _STYLE_Z5PI and not e0 & _RLE:
+        if e0 & _SPRITE32:
+            b = np.asarray(pix[off:off + w * h * 2]).view(np.uint8)
+            return np.ascontiguousarray(b.reshape(h, w, 4)[..., [2, 1, 0, 3]])
+        return _z5pi_words_to_rgba(pix[off:off + w * h], w, h)
+    return _rgb565_to_rgba(_frame_words(pix, off, w, h, e0), w, h)
+
+
+def _rgba_to_frame_words(arr, e, style):
+    """Inverse of :func:`_frame_rgba` for a non-RLE image."""
+    import numpy as np
+    if style == _STYLE_Z5PI:
+        if e.get("extra0", 0) & _SPRITE32:
+            return np.ascontiguousarray(
+                arr[..., [2, 1, 0, 3]]).view("<u2").reshape(-1)
+        return _rgba_to_z5pi_words(arr)
+    return _rgba_to_rgb565(arr)
 
 
 def walk_members(body: bytes) -> List[dict]:
@@ -201,23 +296,34 @@ def walk_members(body: bytes) -> List[dict]:
 
 
 # ---------------------------------------------------------------------------
-# minimal ELF32 reader (pin is ARM 32-bit LSB; avoids a pyelftools dependency)
+# minimal ELF reader (Cactus Canyon's pin is ARM 32-bit LSB, the TOTAN
+# Remake's pp aarch64 LSB; avoids a pyelftools dependency)
 # ---------------------------------------------------------------------------
 
 def _elf_sections(data: bytes):
-    if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
-        raise ArtError("pin is not a 32-bit little-endian ELF")
-    e_shoff = struct.unpack_from("<I", data, 0x20)[0]
-    e_shentsize = struct.unpack_from("<H", data, 0x2E)[0]
-    e_shnum = struct.unpack_from("<H", data, 0x30)[0]
+    if data[:4] != b"\x7fELF" or data[4] not in (1, 2) or data[5] != 1:
+        raise ArtError("pin is not a little-endian ELF")
+    is64 = data[4] == 2
+    if is64:
+        e_shoff = struct.unpack_from("<Q", data, 0x28)[0]
+        e_shentsize, e_shnum = struct.unpack_from("<HH", data, 0x3A)
+    else:
+        e_shoff = struct.unpack_from("<I", data, 0x20)[0]
+        e_shentsize, e_shnum = struct.unpack_from("<HH", data, 0x2E)
     secs = []
     for i in range(e_shnum):
         b = e_shoff + i * e_shentsize
-        (sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size,
-         sh_link, sh_info, sh_addralign, sh_entsize) = struct.unpack_from(
-            "<10I", data, b)
+        if is64:
+            (sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size,
+             sh_link, sh_info, sh_addralign, sh_entsize) = struct.unpack_from(
+                "<IIQQQQIIQQ", data, b)
+        else:
+            (sh_name, sh_type, sh_flags, sh_addr, sh_offset, sh_size,
+             sh_link, sh_info, sh_addralign, sh_entsize) = struct.unpack_from(
+                "<10I", data, b)
         secs.append({"type": sh_type, "addr": sh_addr, "offset": sh_offset,
-                     "size": sh_size, "link": sh_link, "entsize": sh_entsize})
+                     "size": sh_size, "link": sh_link, "entsize": sh_entsize,
+                     "is64": is64})
     return secs
 
 
@@ -236,24 +342,33 @@ def _find_symbol(data: bytes, secs, name: str):
             continue
         strtab = secs[s["link"]]
         stroff, strsz = strtab["offset"], strtab["size"]
-        ent = s["entsize"] or 16
+        is64 = s.get("is64", False)
+        ent = s["entsize"] or (24 if is64 else 16)
         for o in range(s["offset"], s["offset"] + s["size"], ent):
             st_name = struct.unpack_from("<I", data, o)[0]
             if st_name == 0:
                 continue
             nend = data.find(b"\x00", stroff + st_name, stroff + strsz)
             if data[stroff + st_name:nend] == target:
+                if is64:  # Elf64_Sym: name, info, other, shndx, value, size
+                    return struct.unpack_from("<QQ", data, o + 8)
                 st_value, st_size = struct.unpack_from("<II", data, o + 4)
                 return st_value, st_size
     return None
 
 
 def read_cc_art(pin_path: str) -> List[dict]:
-    """Read the ``cc_art`` image index out of the ``pin`` ELF."""
+    """Read the image index (``cc_art``/``game_art``) out of the game ELF."""
     with open(pin_path, "rb") as f:
         data = f.read()
     secs = _elf_sections(data)
-    sym = _find_symbol(data, secs, "cc_art")
+    sym = None
+    for name in _ART_SYMBOLS:
+        sym = _find_symbol(data, secs, name)
+        if sym is not None:
+            break
+    if sym is None and secs and secs[0].get("is64"):
+        raise ArtError("no image index (game_art) in the game program")
     if sym is not None:
         vaddr, size = sym
         count = size // _CC_ART_STRIDE
@@ -307,6 +422,7 @@ def extract_art(cgc_so_path: str, pin_path: str, out_dir: str,
 
     with open(cgc_so_path, "rb") as f:
         raw = f.read()
+    style = art_style(raw)
     body = cgc_deobfuscate(raw)
     members = {m["name"]: m for m in walk_members(body)}
     if _PIXBASE_MEMBER not in members:
@@ -328,18 +444,18 @@ def extract_art(cgc_so_path: str, pin_path: str, out_dir: str,
     manifest = []
     total = len(ents)
     for e in ents:
-        w, h, off, n = e["w"], e["h"], e["doff_words"], e["w"] * e["h"]
+        w, h, off = e["w"], e["h"], e["doff_words"]
+        n = _frame_word_count(e, style)
         e0 = e.get("extra0", 0)
-        # raw needs w*h words in range; RLE needs only a valid start (it reads
-        # a variable, smaller token stream).
+        # raw needs all its words in range; RLE needs only a valid start (it
+        # reads a variable, smaller token stream).
         bad = (not (0 < w <= 4096 and 0 < h <= 4096) or off >= pix.size
-               or (not (e0 & 0x10000) and off + n > pix.size))
+               or (not (e0 & _RLE) and off + n > pix.size))
         if bad:
             skipped += 1
             manifest.append({**e, "status": "skipped"})
             continue
-        img = Image.fromarray(
-            _rgb565_to_rgba(_frame_words(pix, off, w, h, e0), w, h), "RGBA")
+        img = Image.fromarray(_frame_rgba(pix, e, style), "RGBA")
         safe = "".join(c if (c.isalnum() or c in "_-") else "_"
                        for c in e["name"])
         fn = f"{e['idx']:04d}_{safe}.png"
@@ -353,6 +469,7 @@ def extract_art(cgc_so_path: str, pin_path: str, out_dir: str,
               encoding="utf-8") as f:
         json.dump({"format": "cgc_art_v1",
                    "source": os.path.basename(cgc_so_path),
+                   "pixels": style,
                    "members": [{"name": k, "size": v["size"]}
                                for k, v in members.items()],
                    "image_count": written, "skipped": skipped,
@@ -389,6 +506,7 @@ def repack_art(orig_cgc_so_path: str, pin_path: str, art_dir: str,
 
     with open(orig_cgc_so_path, "rb") as f:
         raw = f.read()
+    style = art_style(raw)
     body = bytearray(cgc_deobfuscate(raw))
     members = {m["name"]: m for m in walk_members(bytes(body))}
     if _PIXBASE_MEMBER not in members:
@@ -402,7 +520,8 @@ def repack_art(orig_cgc_so_path: str, pin_path: str, art_dir: str,
     modified = 0
     rle_edits = 0
     for e in ents:
-        w, h, doff, n = e["w"], e["h"], e["doff_words"], e["w"] * e["h"]
+        w, h, doff = e["w"], e["h"], e["doff_words"]
+        n = _frame_word_count(e, style)
         e0 = e.get("extra0", 0)
         if not (0 < w <= 4096 and 0 < h <= 4096):
             continue
@@ -422,17 +541,17 @@ def repack_art(orig_cgc_so_path: str, pin_path: str, art_dir: str,
         if e0 & 0x10000:
             if doff >= pix.size:
                 continue
-            cur = _rgb565_to_rgba(_decode_rle_words(pix[doff:], n), w, h)
+            cur = _rgb565_to_rgba(_decode_rle_words(pix[doff:], w * h), w, h)
             if not np.array_equal(png_rgba, cur):
                 rle_edits += 1
             continue
         boff = pix_base + doff * 2
         if boff + n * 2 > pix_end:
             continue
-        cur_words = np.frombuffer(bytes(body[boff:boff + n * 2]), dtype="<u2")
-        if np.array_equal(png_rgba, _rgb565_to_rgba(cur_words, w, h)):
+        if np.array_equal(png_rgba, _frame_rgba(pix, e, style)):
             continue  # unchanged — leave the original bytes untouched
-        body[boff:boff + n * 2] = _rgba_to_rgb565(png_rgba).tobytes()
+        body[boff:boff + n * 2] = _rgba_to_frame_words(
+            png_rgba, e, style).tobytes()
         modified += 1
 
     if rle_edits:

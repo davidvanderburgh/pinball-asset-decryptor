@@ -244,6 +244,27 @@ If the game hides its crypto entirely, the run saves a `jjp_diagnostics`
 archive instead. Sending that file is how a new title gets added; it is how
 Sonic's support was worked out.
 
+## Pedretti Gaming
+
+- **Games:** 1 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse)
+- **Reads:** `.code` (the kit's USB update, e.g. `pinball-fh2-10.code`)
+- **Tabs:** Extract, Write, Replace Audio
+
+Extract decodes the kit's two sound packs into the `sound packs` folder:
+`Funhouse_20` holds the 2.0 game's voices, sounds and music, and
+`Funhouse_Original` holds the original 1990 game's sounds, Ed Boon's callouts
+included. Swap any 2.0 sound on the Audio tab, with your own file or one of
+the original ones.
+
+Write makes a small update holding only the changed sound pack. Copy it to
+the root of the kit's USB stick and turn the machine on, as with the kit's
+own updates. It goes on top of the installed game, so extract the full 1.0
+update (`pinball-fh2-10.code`) rather than the 1.1 patch, which has no
+sounds in it.
+
+Only sounds can be changed. The kit checks its videos and pictures each
+time it starts and stops on a changed one, so Write refuses those.
+
 ## Pinball Brothers
 
 - **Games:** 4 (ABBA, Alien, Queen, Predator)

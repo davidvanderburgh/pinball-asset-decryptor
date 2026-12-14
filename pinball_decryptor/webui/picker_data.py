@@ -18,6 +18,7 @@ The picker itself is the page (``static/js/shell.js``); these feed it
 # README disclaimer is the standard hedge).
 MFR_VISUALS = {
     "pb":       {"color": "#d4a017", "letter": "PB"},
+    "pedretti": {"color": "#c2185b", "letter": "PG"},
     "spooky":   {"color": "#e64a19", "letter": "S"},
     "bof":      {"color": "#1565c0", "letter": "BoF"},
     "jjp":      {"color": "#c62828", "letter": "JJP"},

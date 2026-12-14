@@ -12,7 +12,8 @@ existing per-manufacturer Write pipeline picks it up as a changed asset and
 repacks it — no manual copy-paste-and-rename by the user.  This module is
 manufacturer-agnostic; it only relies on every file-based plugin laying its
 audio down as loose .wav/.ogg files (JJP, Spooky, American Pinball, Pinball
-Brothers, Dutch Pinball).
+Brothers, Dutch Pinball, Pedretti's
+decoded PinSound packs).
 """
 
 import os

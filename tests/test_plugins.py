@@ -11,7 +11,7 @@ from pinball_decryptor.core.registry import (Capabilities, Game, InputSpec,
                                               Manufacturer, Prerequisite)
 
 
-EXPECTED_KEYS = {"ap", "pb", "spooky", "bof", "jjp", "cgc", "williams", "dp",
+EXPECTED_KEYS = {"ap", "pb", "pedretti", "spooky", "bof", "jjp", "cgc", "williams", "dp",
                  "stern", "data_east", "sega", "capcom"}
 
 

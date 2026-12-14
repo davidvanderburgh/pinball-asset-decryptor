@@ -14,6 +14,7 @@ These complement the deeper format reverse-engineering session logs:
 | Manufacturer | Key | Format family | Write | Direct-SSD | Doc |
 |---|---|---|---|---|---|
 | Pinball Brothers | `pb` | gzip+tar `.upd` (plain); optional Clonezilla `.iso` | ✅ | — | [pb.md](pb.md) |
+| Pedretti Gaming | `pedretti` | gzip+tar `.code` (Funhouse 2.0 kit); XOR'd PinSound `.pspack` sound packs | ✅ | — | [pedretti.md](pedretti.md) |
 | American Pinball | `ap` | AES-256-CBC `.pkg` → ZIP | ✅ | — | [ap.md](ap.md) |
 | Spooky Pinball | `spooky` | AES/GPG over Godot & Unity (`.pkg/.ed/…`); Clonezilla | ✅ | — | [spooky.md](spooky.md) |
 | Barrels of Fun | `bof` | Godot PCK inside GPG `.fun` (May-2026 RSCC/Zstd) | ✅ | — | [bof.md](bof.md) |

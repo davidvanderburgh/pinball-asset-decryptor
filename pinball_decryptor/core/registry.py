@@ -20,6 +20,7 @@ from .prereqs import Prerequisite  # re-exported for plugins
 # dropdown ordering; auto-detect tries them in this sequence too.
 _PLUGIN_MODULES = [
     "pinball_decryptor.plugins.pb",
+    "pinball_decryptor.plugins.pedretti",
     # AP must precede spooky: AP's detector is key-validated (only claims
     # .pkg files that decrypt to a ZIP with the AP key), while spooky's
     # generic AES-magic fallback would otherwise grab AP packages first.
@@ -263,8 +264,8 @@ class Capabilities:
     # over the extracted files so the normal Write pipeline repacks them.
     # Set True only for plugins whose audio is loose .wav/.ogg in the
     # extract output (JJP, Spooky, American Pinball, Pinball Brothers,
-    # Dutch Pinball) — not CGC (indexed sound banks) or BOF (Godot
-    # .sample/.oggvorbisstr).
+    # Dutch Pinball, Pedretti's decoded PinSound packs) — not CGC
+    # (indexed sound banks) or BOF (Godot .sample/.oggvorbisstr).
     replace_audio: bool = False
     # Replace-video path: surfaces a "Replace Video" tab that scans the
     # extracted assets folder for loose video files (.mp4/.mov/.webm/.ogv/…),

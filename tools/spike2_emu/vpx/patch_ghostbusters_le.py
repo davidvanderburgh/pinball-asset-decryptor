@@ -17,7 +17,8 @@ sys.path.insert(0, HERE)
 import vpxfile  # noqa: E402
 import vpxsounds  # noqa: E402
 
-MAP = os.path.join(HERE, "ghostbusters_le_replica.vpxmap.json")
+import vpxusermaps  # noqa: E402
+MAP = vpxusermaps.patcher_map(os.path.join(HERE, "ghostbusters_le_replica.vpxmap.json"), __name__)  # PAD-2097: a player's own map
 
 
 def patch_script(src, m):

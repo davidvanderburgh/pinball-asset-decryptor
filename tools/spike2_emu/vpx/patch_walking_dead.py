@@ -49,7 +49,8 @@ import vpxfile  # noqa: E402
 import vpxsounds  # noqa: E402
 from patch_metallica_spike import retrofit_items  # noqa: E402
 
-MAP = os.path.join(HERE, "walking_dead_remastered_le.vpxmap.json")
+import vpxusermaps  # noqa: E402
+MAP = vpxusermaps.patcher_map(os.path.join(HERE, "walking_dead_remastered_le.vpxmap.json"), __name__)  # PAD-2097: a player's own map
 ROM = "twd_160h"
 
 

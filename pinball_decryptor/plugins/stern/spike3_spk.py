@@ -29,7 +29,7 @@ from .ext4 import Ext4Reader
 from .spike3_keys import Spike3KeySource, Spike3KeyError
 from .spike3_extract import PHASES          # shared Spike 3 extract phases
 from .spike3_extract import (CATEGORIES, want_category,
-                             decode_sound_containers, summary_bits,
+                             decode_sound_containers,
                              extract_videos, is_sound_container,
                              is_video_head, video_brand, _MAX_RADIUM)
 from .formats import _title_from_filename
@@ -255,6 +255,22 @@ class Spike3SpkExtractPipeline(BasePipeline):
                 cancel=lambda: self._cancelled)
             counts["images"] += got[0]
             counts["video"] += got[1]
+        if want_category(self.extract_categories, "godot"):
+            # PAD-2090: the Godot game as a project the Godot editor opens
+            from . import spike3_godot_project
+
+            def pack_read2(fobj):
+                return lambda off, n: arc._read(
+                    fobj.offset + off, max(0, min(n, fobj.size - off)))
+            packs = [(f.path, pack_read2(f)) for f in arc.files
+                     if f.path.lower().endswith(".pck") and f.size >= 0x60]
+            try:
+                counts["godot"] = spike3_godot_project.extract_projects(
+                    packs, self.output_dir, log=self._log,
+                    progress=self._progress, cancel=lambda: self._cancelled)
+            except Exception as e:                       # noqa: BLE001
+                self._log("Godot project failed (%s); continuing." % e,
+                          "warning")
         if want_s:
             self._set_phase(4)
             counts["scenes"] = self._copy(arc, scenes, "scenes")
@@ -292,6 +308,5 @@ class Spike3SpkExtractPipeline(BasePipeline):
         return done
 
     def _summary(self, c):
-        bits = summary_bits(c)
-        return "Extracted %s to %s" % (", ".join(bits) if bits else "no files",
-                                       self.output_dir)
+        from .spike3_extract import summary
+        return summary(c, self.output_dir)

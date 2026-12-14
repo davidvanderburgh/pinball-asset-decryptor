@@ -1,0 +1,895 @@
+"""The Godot game of a Spike 3 card as a Godot editor project: Extract and
+Write (PAD-2090).
+
+Pokemon (LE and Pro) runs a Godot 4.4 game from a resource pack on the card
+(:mod:`.spike3_godot`, PAD-1621, puts its pictures and clips out as PNGs and
+clips).  Here the whole pack becomes a project the stock Godot editor opens:
+
+* **Extract** dumps each pack and recovers it with GDRE Tools (installed in
+  PAD-Runtime for the BoF tables) into ``godot_project/`` (one folder per
+  pack under it when a card has several): scripts decompiled to ``.gd``,
+  scenes to ``.tscn``, textures to PNGs, ``project.godot``.  Stern's build of
+  Godot has two classes of its own (the ``VideoPlayerSpi`` node and the
+  ``VideoStreamSpi`` clip); small editor stand-ins for them go in
+  ``addons/pad_editor_standins/`` so the scripts that extend them parse and
+  the scenes that preload clips open.  ``.pad/pack.json`` says which pack of
+  the card the folder came from.  ``.godot`` (the editor's import cache, which
+  GDRE fills) and ``.pad`` are dot folders, out of the checksum baseline.
+* **Write** turns every project file that differs from that baseline back
+  into what the pack holds for it: a script compiled to the game's bytecode
+  (after a parse check, so a typo never reaches the card), a scene or
+  resource to its binary form (with Stern-only parts the editor can't keep
+  put back from the card's own copy), ``project.godot`` to
+  ``project.binary``, a picture to its texture(s), any other file as it is.
+  A new file is added to the pack with the remap or import record the game
+  looks it up by.  Files deleted from the project stay in the pack.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+
+from . import godot_pck as G
+
+PROJECT_DIR = "godot_project"
+META_DIR = ".pad"
+META_FILE = "pack.json"
+ORIGINAL_DIR = "original"
+STANDIN_DIR = "addons/pad_editor_standins"
+GDRE = "/opt/gdre_tools/gdre_tools.x86_64"
+#: what a Write never puts into a pack: editor metadata, our own stand-ins
+_SKIP_NAMES = {"gdre_export.log", "export_presets.cfg", "export_credentials.cfg",
+               "icon.svg.import"}
+_SKIP_EXTS = (".import", ".remap", ".uid", ".tmp", ".bak", "~")
+_PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga")
+#: font files Godot's dynamic font importer takes (a .fontdata FontFile)
+_FONT_EXTS = (".ttf", ".otf", ".woff", ".woff2", ".pfb", ".pfm")
+_FONT_IMPORTER = "font_data_dynamic"
+_TEXT_RES_EXTS = {".tscn": ".scn", ".tres": ".res"}
+#: node and resource classes only Stern's build of Godot has
+STERN_TYPES = ("VideoPlayerSpi", "VideoStreamSpi")
+
+_STANDINS = {
+    "video_player_spi.gd": '''\
+@tool
+class_name VideoPlayerSpi
+extends VideoStreamPlayer
+## Editor stand-in for the video player node built into Stern's game.  PAD
+## added it so the game's scripts open in the stock Godot editor; it is never
+## written back to the card, where the game's own class runs instead.
+''',
+    "video_stream_spi.gd": '''\
+@tool
+class_name VideoStreamSpi
+extends VideoStream
+## Editor stand-in for the clip type built into Stern's game.  PAD added it
+## so the game's scenes and scripts open in the stock Godot editor; it is
+## never written back to the card.
+''',
+    "mp4_loader.gd": '''\
+@tool
+class_name PadMp4Loader
+extends ResourceFormatLoader
+## Lets the stock Godot editor load the game's .mp4 clips (as an empty
+## stand-in clip), so scenes and scripts that preload them open.  Never
+## written back to the card.
+
+
+func _get_recognized_extensions() -> PackedStringArray:
+	return PackedStringArray(["mp4"])
+
+
+func _handles_type(type: StringName) -> bool:
+	return type == &"VideoStream" or type == &"VideoStreamSpi" or type == &"Resource"
+
+
+func _get_resource_type(path: String) -> String:
+	return "VideoStream" if path.get_extension().to_lower() == "mp4" else ""
+
+
+func _load(path: String, _original_path: String, _sub_threads: bool, _cache_mode: int) -> Variant:
+	var s := VideoStreamSpi.new()
+	s.file = path
+	return s
+''',
+}
+_STANDIN_CLASSES = (("VideoPlayerSpi", "VideoStreamPlayer", "video_player_spi.gd"),
+                    ("VideoStreamSpi", "VideoStream", "video_stream_spi.gd"),
+                    ("PadMp4Loader", "ResourceFormatLoader", "mp4_loader.gd"))
+
+#: what the stock editor writes out for a node of a class it doesn't have
+#: (every one a default value)
+_EDITOR_DEFAULTS = frozenset((
+    '_import_path = NodePath("")', "unique_name_in_owner = false",
+    "process_mode = 0", "process_priority = 0",
+    "process_physics_priority = 0", "process_thread_group = 0",
+    "physics_interpolation_mode = 0", "auto_translate_mode = 0",
+    'editor_description = ""', "script = null"))
+
+_CLASS_CACHE = ".godot/global_script_class_cache.cfg"
+_REMAP_PATH_RE = re.compile(r'^path="res://([^"]+)"', re.M)
+_IMPORT_PATH_RE = re.compile(r'^path(?:\.\w+)?="res://([^"]+)"', re.M)
+_IMPORTER_RE = re.compile(r'^importer="([^"]+)"', re.M)
+_UID_RE = re.compile(r'^uid="(uid://[^"]+)"', re.M)
+_CLASS_NAME_RE = re.compile(r'^\s*class_name\s+(\w+)', re.M)
+_EXTENDS_RE = re.compile(r'^\s*extends\s+(\w+)', re.M)
+
+
+class ProjectError(G.PckError):
+    """A project file that can't go back into the pack (the Write stops)."""
+
+
+# --------------------------------------------------------------------------
+# GDRE Tools (PAD-Runtime; natively on a Mac)
+# --------------------------------------------------------------------------
+
+def gdre_prefix():
+    import sys
+    if sys.platform == "darwin":
+        from ...core import gdre_mac
+        return gdre_mac.prefix()
+    return ("DISPLAY= WAYLAND_DISPLAY= GODOT_SILENCE_ROOT_WARNING=1 "
+            "LD_LIBRARY_PATH=/opt/gdre_tools "
+            "xvfb-run -a %s --headless " % GDRE)
+
+
+def _executor():
+    """The app's Linux runner, in PAD-Runtime (whose GDRE Tools are the
+    pinned ones) when it is installed, even before the app has looked."""
+    import sys
+    from ...core.executor import create_executor
+    if sys.platform == "win32":
+        from ...core import runtime
+        try:
+            if runtime.status()[0] == "unknown":
+                runtime.status(refresh=True)
+        except Exception:                                 # noqa: BLE001
+            pass
+    return create_executor()
+
+
+def gdre_missing(executor, log=None):
+    """Why GDRE Tools can't run here, or ``None`` when they can.  On a Mac
+    the first call fetches them (:mod:`gdre_mac`)."""
+    import sys
+    if sys.platform == "darwin":
+        from ...core import gdre_mac
+        try:
+            gdre_mac.ensure(log)
+        except gdre_mac.GdreMacError as e:
+            return str(e)
+        return None
+    try:
+        out = executor.run("test -x %s && echo yes || echo no" % GDRE, timeout=120)
+    except Exception as e:                                # noqa: BLE001
+        return "PAD-Runtime didn't answer (%s)" % str(e).splitlines()[0]
+    if "yes" not in (out or ""):
+        return "GDRE Tools aren't installed in PAD-Runtime"
+    return None
+
+
+def _gdre(executor, args, timeout=1800):
+    """Run GDRE with *args* (already quoted); its output."""
+    from ...core.executor import CommandError
+    try:
+        return executor.run(gdre_prefix() + args + " 2>&1", timeout=timeout) or ""
+    except CommandError as e:
+        raise ProjectError("GDRE Tools failed (exit %s): %s"
+                           % (e.returncode, _tail(e.output))) from None
+
+
+def _tail(text, n=6):
+    lines = [ln.strip() for ln in (text or "").replace("\r", "\n").splitlines()
+             if ln.strip()]
+    return " / ".join(lines[-n:])
+
+
+def _q(executor, host_path):
+    return shlex.quote(executor.to_exec_path(os.path.abspath(host_path)))
+
+
+# --------------------------------------------------------------------------
+# Extract
+# --------------------------------------------------------------------------
+
+def project_dir(output_dir, card_path, many):
+    if not many:
+        return os.path.join(output_dir, PROJECT_DIR)
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", card_path.strip("/"))
+    return os.path.join(output_dir, PROJECT_DIR, stem)
+
+
+def _dump(read, pack, dest, cancel):
+    end = max([pack.file_base] + [e.offset + e.size for e in pack.entries])
+    with open(dest, "wb") as f:
+        pos = 0
+        while pos < end:
+            if cancel():
+                return False
+            n = min(8 << 20, end - pos)
+            b = read(pos, n)
+            if not b:
+                break
+            f.write(b)
+            pos += len(b)
+    return True
+
+
+def engine_version(pack):
+    _fmt, major, minor, patch = pack.version()
+    return "%d.%d.%d" % (major, minor, patch)
+
+
+def extract_projects(packs, output_dir, log, progress=None, cancel=None,
+                     executor=None):
+    """Recover every pack of *packs* (``[(card path, read)]``) into a Godot
+    project under ``godot_project/``.  The number of projects made."""
+    cancel = cancel or (lambda: False)
+    progress = progress or (lambda *a: None)
+    if not packs:
+        return 0
+    executor = executor or _executor()
+    why = gdre_missing(executor, log)
+    if why:
+        log("Godot project left out: %s." % why, "warning")
+        return 0
+    tmp = os.path.join(output_dir, ".pad_godot_tmp")
+    os.makedirs(tmp, exist_ok=True)
+    made = 0
+    try:
+        for i, (card_path, read) in enumerate(packs):
+            if cancel():
+                break
+            pack = G.parse(read)
+            dest = project_dir(output_dir, card_path, len(packs) > 1)
+            progress(i, len(packs), "Godot project: %s" % card_path)
+            log("Godot project: recovering %s (Godot %s, %d files)..."
+                % (card_path, engine_version(pack), len(pack.entries)), "info")
+            pck = os.path.join(tmp, "%d.pck" % i)
+            if not _dump(read, pack, pck, cancel):
+                break
+            if os.path.isdir(dest):
+                shutil.rmtree(dest)
+            os.makedirs(dest, exist_ok=True)
+            out = _gdre(executor, "--recover=%s --output=%s"
+                        % (_q(executor, pck), _q(executor, dest)), timeout=3600)
+            os.remove(pck)
+            finish_project(dest, card_path, pack)
+            stats = [ln.strip() for ln in out.splitlines()
+                     if re.match(r"\s*(Successfully converted|Failed conversions|"
+                                 r"Scripts not decompiled)", ln)]
+            log("Godot project of %s in %s (%s). Open it with Godot %s."
+                % (card_path, os.path.relpath(dest, output_dir).replace(os.sep, "/"),
+                   "; ".join(s.replace("  ", "").replace(":", ": ").replace(":  ", ": ")
+                             for s in stats) or "recovered",
+                   engine_version(pack)), "info")
+            made += 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return made
+
+
+def finish_project(dest, card_path, pack):
+    """The PAD parts of a recovered project: ``.pad/pack.json``, the editor
+    stand-ins and their entries in the editor's class cache."""
+    meta = os.path.join(dest, META_DIR)
+    os.makedirs(meta, exist_ok=True)
+    log_file = os.path.join(dest, "gdre_export.log")
+    if os.path.isfile(log_file):
+        os.replace(log_file, os.path.join(meta, "gdre_export.log"))
+    with open(os.path.join(meta, META_FILE), "w", encoding="utf-8",
+              newline="\n") as f:
+        json.dump({"pack": card_path, "engine": engine_version(pack)}, f,
+                  indent=1)
+    # the scenes as the card has them, for the repair a Write makes to one
+    # the stock editor saved (:func:`repair_scene`)
+    orig = os.path.join(meta, ORIGINAL_DIR)
+    for root, dirs, files in os.walk(dest):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for fn in files:
+            if os.path.splitext(fn)[1].lower() in _TEXT_RES_EXTS:
+                src = os.path.join(root, fn)
+                to = os.path.join(orig, os.path.relpath(src, dest))
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(src, to)
+    sdir = os.path.join(dest, *STANDIN_DIR.split("/"))
+    os.makedirs(sdir, exist_ok=True)
+    for name, text in _STANDINS.items():
+        with open(os.path.join(sdir, name), "w", encoding="utf-8",
+                  newline="\n") as f:
+            f.write(text)
+    cache = os.path.join(dest, *_CLASS_CACHE.split("/"))
+    try:
+        with open(cache, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = "list=[]\n"
+    for cls, base, name in _STANDIN_CLASSES:
+        text = class_cache_set(text, cls, base, "res://%s/%s" % (STANDIN_DIR, name))
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
+    with open(cache, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+# --------------------------------------------------------------------------
+# The editor's global class cache (text ConfigFile, one ``list=[...]``)
+# --------------------------------------------------------------------------
+
+def _class_block(cls, base, res_path):
+    return ('{\n"base": &"%s",\n"class": &"%s",\n"icon": "",\n'
+            '"is_abstract": false,\n"is_tool": false,\n'
+            '"language": &"GDScript",\n"path": "%s"\n}' % (base, cls, res_path))
+
+
+def class_cache_set(text, cls, base, res_path):
+    """*text* (a class cache) with class *cls* at *res_path*, added or its
+    entry replaced."""
+    blocks = _class_blocks(text)
+    blocks = [b for b in blocks if '"class": &"%s"' % cls not in b]
+    blocks.append(_class_block(cls, base, res_path))
+    return "list=[" + ", ".join(blocks) + "]\n"
+
+
+def _class_blocks(text):
+    m = re.search(r"list=\[(.*)\]", text, re.S)
+    if not m:
+        return []
+    body, out, depth, start = m.group(1), [], 0, None
+    instr = False
+    for i, ch in enumerate(body):
+        if ch == '"' and (i == 0 or body[i - 1] != "\\"):
+            instr = not instr
+        if instr:
+            continue
+        if ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and start is not None:
+                out.append(body[start:i + 1])
+    return out
+
+
+# --------------------------------------------------------------------------
+# Write: what changed
+# --------------------------------------------------------------------------
+
+def find_projects(assets_dir):
+    """``[(project folder, card path, engine)]`` of the Extract's projects."""
+    root = os.path.join(assets_dir, PROJECT_DIR)
+    out = []
+    for d in [root] + ([os.path.join(root, n) for n in sorted(os.listdir(root))]
+                       if os.path.isdir(root) else []):
+        meta = os.path.join(d, META_DIR, META_FILE)
+        if os.path.isfile(meta):
+            try:
+                with open(meta, encoding="utf-8") as f:
+                    m = json.load(f)
+                out.append((d, m["pack"], m.get("engine") or "4.4.1"))
+            except (OSError, ValueError, KeyError):
+                continue
+    return out
+
+
+def skipped(rel):
+    """Is project file *rel* one a Write never takes into the pack?"""
+    parts = rel.split("/")
+    if any(p.startswith(".") for p in parts):
+        return True
+    if rel == STANDIN_DIR or rel.startswith(STANDIN_DIR + "/"):
+        return True
+    name = parts[-1]
+    return name in _SKIP_NAMES or name.lower().endswith(_SKIP_EXTS)
+
+
+def changed(assets_dir, baseline):
+    """``{card path: (project folder, engine, [(rel, file)])}`` for project
+    files that differ from the Extract baseline or are new."""
+    from .engine import _scan_md5
+    out = {}
+    for proj, card_path, engine in find_projects(assets_dir):
+        items = []
+        for root, dirs, files in os.walk(proj):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            for fn in sorted(files):
+                path = os.path.join(root, fn)
+                rel = os.path.relpath(path, proj).replace(os.sep, "/")
+                if skipped(rel):
+                    continue
+                key = os.path.relpath(path, assets_dir).replace(os.sep, "/")
+                base = baseline.get(key)
+                if base is not None and _scan_md5(assets_dir, path) == base:
+                    continue
+                items.append((rel, path))
+        if items:
+            out[card_path] = (proj, engine, items)
+    return out
+
+
+# --------------------------------------------------------------------------
+# Write: scene repair
+# --------------------------------------------------------------------------
+
+def _sections(text):
+    """``[(header line, [body lines])]`` of a text scene (the lines before
+    the first header under ``None``)."""
+    out = [(None, [])]
+    for line in text.split("\n"):
+        if line.startswith("[") and line.rstrip().endswith("]") and \
+                not line.startswith("[ "):
+            out.append((line, []))
+        else:
+            out[-1][1].append(line)
+    return out
+
+
+def _attr(header, name):
+    m = re.search(r'\b%s=("(?:[^"\\]|\\.)*"|\S+?)(?=[ \]])' % name, header or "")
+    return m.group(1) if m else None
+
+
+def _node_key(header):
+    return (_attr(header, "name"), _attr(header, "parent"))
+
+
+def repair_scene(edited, pristine):
+    """*edited* (text of a scene the stock editor saved) with what the
+    editor can't keep put back from *pristine* (the card's own copy): the
+    Stern-only sub-resources it drops and the properties that use them, the
+    Stern-only node and resource types, and the clip types of external
+    resources.  Returns ``(text, [what was put back])``."""
+    fixes = []
+    p_secs = _sections(pristine)
+    e_secs = _sections(edited)
+    e_heads = [h for h, _ in e_secs if h]
+    e_ids = {_attr(h, "id") for h in e_heads}
+    # 1. the Stern-only sub-resources the editor dropped
+    lost = {}
+    for h, body in p_secs:
+        if h and h.startswith("[sub_resource") and \
+                _attr(h, "type") in ('"%s"' % t for t in STERN_TYPES) and \
+                _attr(h, "id") not in e_ids:
+            lost[_attr(h, "id").strip('"')] = (h, body)
+    if lost:
+        at = next((i for i, (h, _) in enumerate(e_secs)
+                   if h and h.startswith("[node")), len(e_secs))
+        add = [(h, list(body) if body and body[-1] == "" else list(body) + [""])
+               for h, body in lost.values()]
+        e_secs[at:at] = add
+        fixes.append("%d clip resource(s)" % len(add))
+    # 2. properties that used them, on the same node
+    refs = {}
+    for h, body in p_secs:
+        if not (h and h.startswith("[node")):
+            continue
+        for line in body:
+            m = re.match(r'^(\w[\w/]*) = SubResource\("([^"]+)"\)\s*$', line)
+            if m and m.group(2) in lost:
+                refs.setdefault(_node_key(h), []).append((m.group(1), line))
+    n_props = 0
+    for idx, (h, body) in enumerate(e_secs):
+        if not (h and h.startswith("[node")):
+            continue
+        for prop, line in refs.get(_node_key(h), ()):
+            if any(ln.startswith(prop + " = ") for ln in body):
+                continue
+            body.insert(0, line)
+            n_props += 1
+    if n_props:
+        fixes.append("%d clip propert(ies)" % n_props)
+    # 3. Stern-only types the editor turned into stock ones
+    p_types = {}
+    for h, _ in p_secs:
+        if h and h.startswith("[node") and _attr(h, "type"):
+            p_types[("node",) + _node_key(h)] = _attr(h, "type")
+        elif h and h.startswith("[ext_resource") and _attr(h, "path"):
+            p_types[("ext", _attr(h, "path"))] = _attr(h, "type")
+    n_types = 0
+    for idx, (h, body) in enumerate(e_secs):
+        if not h:
+            continue
+        if h.startswith("[node"):
+            want = p_types.get(("node",) + _node_key(h))
+        elif h.startswith("[ext_resource"):
+            want = p_types.get(("ext", _attr(h, "path")))
+        else:
+            continue
+        have = _attr(h, "type")
+        if want and have and want != have and want.strip('"') in STERN_TYPES:
+            e_secs[idx] = (h.replace("type=%s" % have, "type=%s" % want, 1), body)
+            n_types += 1
+    if n_types:
+        fixes.append("%d Stern-only type(s)" % n_types)
+    # 4. the default values the editor writes out on a node it can't load
+    p_props = {}
+    for h, body in p_secs:
+        if h and h.startswith("[node"):
+            p_props[_node_key(h)] = {ln.split(" = ", 1)[0] for ln in body
+                                     if " = " in ln}
+    n_junk = 0
+    for idx, (h, body) in enumerate(e_secs):
+        if not (h and h.startswith("[node")) or \
+                (_attr(h, "type") or "").strip('"') not in STERN_TYPES:
+            continue
+        keep = p_props.get(_node_key(h), set())
+        new = [ln for ln in body
+               if not (ln in _EDITOR_DEFAULTS and ln.split(" = ", 1)[0] not in keep)]
+        n_junk += len(body) - len(new)
+        e_secs[idx] = (h, new)
+    lines = []
+    for h, body in e_secs:
+        if h is not None:
+            lines.append(h)
+        lines.extend(body)
+    return "\n".join(lines), fixes
+
+
+# --------------------------------------------------------------------------
+# Write: the pack entries a project's changed files become
+# --------------------------------------------------------------------------
+
+class Build:
+    """What a project's changes put into its pack."""
+
+    def __init__(self):
+        self.subs = {}          # entry: bytes (replaces)
+        self.adds = {}          # entry: bytes (new)
+        self.source = {}        # entry: project file it came from
+        self.n_script = self.n_scene = self.n_picture = self.n_other = 0
+        self.n_new = 0
+        self.notes = []
+
+
+def _read_entry(pack, read, path):
+    e = pack.by_path.get(path)
+    return read(e.offset, e.size) if e is not None else None
+
+
+def _remap_target(pack, read, rel):
+    data = _read_entry(pack, read, rel + ".remap")
+    if data is None:
+        return None
+    m = _REMAP_PATH_RE.search(data.decode("utf-8", "replace"))
+    return m.group(1) if m else None
+
+
+def _exported_dir(pack):
+    for e in pack.entries:
+        m = re.match(r"(\.godot/exported/[^/]+)/", e.path)
+        if m:
+            return m.group(1)
+    return ".godot/exported/pad"
+
+
+def build(pack, read, proj, engine, items, work_dir, log, executor=None,
+          cancel=None):
+    """The :class:`Build` for *items* (``[(rel, file)]``) of project *proj*
+    against *pack*.  Raises :class:`ProjectError` for a script that doesn't
+    parse or a file that can't go in."""
+    from PIL import Image
+    cancel = cancel or (lambda: False)
+    b = Build()
+    os.makedirs(work_dir, exist_ok=True)
+    need_gdre = any(os.path.splitext(rel)[1].lower()
+                    in (".gd", ".tscn", ".tres") + _FONT_EXTS
+                    or rel == "project.godot" for rel, _ in items)
+    if need_gdre:
+        executor = executor or _executor()
+        why = gdre_missing(executor, log)
+        if why:
+            raise ProjectError("the project's changed scripts, scenes and fonts "
+                               "need GDRE Tools, and %s" % why)
+    class_text = None
+    exported = _exported_dir(pack)
+    check_scripts(executor, [(r, p) for r, p in items
+                             if r.lower().endswith(".gd")],
+                  os.path.join(work_dir, "check"), log)
+
+    def put(entry, data, path, new=False):
+        if entry in pack.by_path:
+            b.subs[entry] = data
+        else:
+            b.adds[entry] = data
+            new = True
+        b.source[entry] = path
+        return new
+
+    for n, (rel, path) in enumerate(items):
+        if cancel():
+            return None
+        stem, ext = os.path.splitext(rel)
+        ext = ext.lower()
+        stage = os.path.join(work_dir, "f%d" % n)
+        os.makedirs(stage, exist_ok=True)
+        if rel == "project.godot":
+            put("project.binary", _txt_to_bin(executor, path, stage, "project.binary"),
+                path)
+            b.n_other += 1
+            continue
+        if ext == ".gd":
+            gdc = compile_script(executor, path, stage, engine)
+            target = _remap_target(pack, read, rel)
+            if target is None and rel in pack.by_path:
+                put(rel, open(path, "rb").read(), path)
+            else:
+                if target is None:
+                    target = stem + ".gdc"
+                    put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
+                                         % target).encode(), path)
+                    b.n_new += 1
+                put(target, gdc, path)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                src = f.read()
+            cm, em = _CLASS_NAME_RE.search(src), _EXTENDS_RE.search(src)
+            if cm:
+                if class_text is None:
+                    class_text = (_read_entry(pack, read, _CLASS_CACHE)
+                                  or b"list=[]\n").decode("utf-8", "replace")
+                class_text = class_cache_set(class_text, cm.group(1),
+                                             em.group(1) if em else "RefCounted",
+                                             "res://" + rel)
+            b.n_script += 1
+            continue
+        if ext in _TEXT_RES_EXTS:
+            target = _remap_target(pack, read, rel)
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            if target is not None:
+                pristine = None
+                keep = os.path.join(proj, META_DIR, ORIGINAL_DIR, *rel.split("/"))
+                try:
+                    with open(keep, encoding="utf-8") as f:
+                        pristine = f.read()
+                except OSError:
+                    pass
+                if pristine:
+                    text, fixes = repair_scene(text, pristine)
+                    if fixes:
+                        log("Godot project: %s: put back %s the Godot editor "
+                            "doesn't keep." % (rel, ", ".join(fixes)), "info")
+                else:
+                    log("Godot project: %s: no copy of the card's own scene "
+                        "(Extract again to get one), so Stern-only parts the "
+                        "Godot editor drops (a video player's clip) aren't put "
+                        "back." % rel, "warning")
+            src = os.path.join(stage, "src_" + os.path.basename(rel))
+            with open(src, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            if target is None:
+                target = "%s/export-%s-%s%s" % (
+                    exported, hashlib.md5(("res://" + rel).encode()).hexdigest(),
+                    os.path.basename(stem), _TEXT_RES_EXTS[ext])
+                put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
+                                     % target).encode(), path)
+                b.n_new += 1
+            put(target, _txt_to_bin(executor, src, stage,
+                                    os.path.basename(target)), path)
+            b.n_scene += 1
+            continue
+        imp = _read_entry(pack, read, rel + ".import")
+        if imp is not None:
+            text = imp.decode("utf-8", "replace")
+            importer = (_IMPORTER_RE.search(text) or [None, ""])[1]
+            dests = [p for p in _IMPORT_PATH_RE.findall(text) if p in pack.by_path]
+            if importer == _FONT_IMPORTER and dests:
+                for d in dests:
+                    put(d, build_font(executor, path, stage,
+                                      _read_entry(pack, read, d)), path)
+                b.n_other += 1
+                continue
+            if importer != "texture" or not dests:
+                b.notes.append(rel)
+                log("Godot project: %s left out: PAD can't rebuild a %s import "
+                    "yet." % (rel, importer or "non-picture"), "warning")
+                continue
+            with Image.open(path) as im:
+                im.load()
+                for d in dests:
+                    put(d, G.encode_texture(im, _read_entry(pack, read, d)), path)
+            b.n_picture += 1
+            continue
+        if rel in pack.by_path:
+            put(rel, open(path, "rb").read(), path)
+            b.n_other += 1
+            continue
+        if ext in _PICTURE_EXTS:
+            uid = _own_uid(path)
+            ctex = ".godot/imported/%s-%s.ctex" % (
+                os.path.basename(rel),
+                hashlib.md5(("res://" + rel).encode()).hexdigest())
+            with Image.open(path) as im:
+                im.load()
+                put(ctex, G.new_texture(im), path)
+            put(rel + ".import", (
+                '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n'
+                + ('uid="%s"\n' % uid if uid else "")
+                + 'path="res://%s"\n' % ctex).encode(), path)
+            b.n_picture += 1
+            b.n_new += 1
+            continue
+        if ext in _FONT_EXTS:
+            # a new font: the FontFile Godot's importer would make of it
+            fontdata = ".godot/imported/%s-%s.fontdata" % (
+                os.path.basename(rel),
+                hashlib.md5(("res://" + rel).encode()).hexdigest())
+            put(fontdata, build_font(executor, path, stage, None), path)
+            put(rel + ".import", (
+                '[remap]\n\nimporter="%s"\ntype="FontFile"\n' % _FONT_IMPORTER
+                + ('uid="%s"\n' % _own_uid(path) if _own_uid(path) else "")
+                + 'path="res://%s"\n' % fontdata).encode(), path)
+            b.n_other += 1
+            b.n_new += 1
+            continue
+        put(rel, open(path, "rb").read(), path)
+        b.n_other += 1
+        b.n_new += 1
+    if class_text is not None:
+        put(_CLASS_CACHE, class_text.encode("utf-8"), proj)
+    return b
+
+
+def _own_uid(path):
+    """The uid the Godot editor gave new file *path* (its own .import), or None."""
+    try:
+        with open(path + ".import", encoding="utf-8", errors="replace") as f:
+            m = _UID_RE.search(f.read())
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+#: GDRE (``-s``) makes a font's FontFile as Godot's font importer does: the
+#: card's own one with the new font in it (its import settings kept), or a
+#: fresh one for a new font
+_FONT_MAKER = """extends SceneTree
+func _init():
+\tvar a := OS.get_cmdline_user_args()
+\tvar f: FontFile
+\tif a.size() > 2:
+\t\tf = ResourceLoader.load(a[2], "", ResourceLoader.CACHE_MODE_IGNORE)
+\telse:
+\t\tf = FontFile.new()
+\tif f == null:
+\t\tprinterr("PADFONT-END 1")
+\t\tquit()
+\t\treturn
+\tf.data = FileAccess.get_file_as_bytes(a[0])
+\tprinterr("PADFONT-NAME ", f.get_font_name())
+\tprinterr("PADFONT-END ", ResourceSaver.save(f, a[1]))
+\tquit()
+"""
+
+
+def build_font(executor, path, stage, original):
+    """The .fontdata of font file *path*: *original* (the card's own .fontdata
+    bytes) with the new font in it, or a fresh FontFile when None."""
+    work = os.path.join(stage, "font")
+    os.makedirs(work, exist_ok=True)
+    maker = os.path.join(work, "pad_font.gd")
+    with open(maker, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_FONT_MAKER)
+    src = os.path.join(work, "new" + os.path.splitext(path)[1].lower())
+    shutil.copyfile(path, src)
+    out = os.path.join(work, "out.res")      # the binary saver, as .fontdata is
+    args = [src, out]
+    if original is not None:
+        orig = os.path.join(work, "orig.res")
+        with open(orig, "wb") as f:
+            f.write(original)
+        args.append(orig)
+    got = _gdre(executor, "-s %s -- %s" % (_q(executor, maker), " ".join(
+        _q(executor, a) for a in args)), timeout=600)
+    if "PADFONT-END 0" not in got or not os.path.isfile(out):
+        raise ProjectError("GDRE Tools didn't make a font of %s: %s"
+                           % (os.path.basename(path), _tail(got, 3)))
+    with open(out, "rb") as f:
+        return f.read()
+
+
+#: the GDScript checker GDRE runs (``-s``): each script's errors between
+#: markers on stderr, where Godot prints them
+_CHECKER = """extends SceneTree
+func _init():
+\tfor a in OS.get_cmdline_user_args():
+\t\tprinterr("PADCHECK-BEGIN ", a)
+\t\tvar s := GDScript.new()
+\t\ts.source_code = FileAccess.get_file_as_string(a)
+\t\tvar err := s.reload()
+\t\tprinterr("PADCHECK-END ", err)
+\tquit()
+"""
+#: errors that only say the script uses the rest of the game (an autoload, a
+#: class, a resource) the lone checker can't see; Godot looks for those only
+#: once a script has parsed, so one of these means the syntax is good
+_CONTEXT_RE = re.compile(
+    r"not declared in the current scope|Could not find (?:type|base class)|"
+    r"Could not resolve|Preload file|does not exist|Could not preload|"
+    r"is not a valid type|Cannot find|not found", re.I)
+
+
+def script_errors(output):
+    """``{script file: [error, ...]}`` from the checker's *output*, for the
+    scripts whose errors are real ones (a typo, a wrong type)."""
+    out, cur, errs = {}, None, []
+    for ln in (output or "").replace("\r", "\n").splitlines():
+        ln = ln.strip()
+        if ln.startswith("PADCHECK-BEGIN "):
+            cur, errs = ln[len("PADCHECK-BEGIN "):], []
+        elif ln.startswith("PADCHECK-END ") and cur is not None:
+            if ln.split()[-1] != "0" and errs and \
+                    not any(_CONTEXT_RE.search(e) for e in errs):
+                out[cur] = errs
+            cur = None
+        elif cur is not None and "SCRIPT ERROR:" in ln:
+            errs.append(ln.split("SCRIPT ERROR:", 1)[1].strip()
+                        .replace("Parse Error: ", ""))
+    return out
+
+
+def check_scripts(executor, scripts, stage, log=None):
+    """Raise :class:`ProjectError` when one of *scripts* (``[(rel, file)]``)
+    has an error."""
+    if not scripts:
+        return
+    os.makedirs(stage, exist_ok=True)
+    checker = os.path.join(stage, "pad_check.gd")
+    with open(checker, "w", encoding="utf-8", newline="\n") as f:
+        f.write(_CHECKER)
+    out = _gdre(executor, "-s %s -- %s" % (
+        _q(executor, checker), " ".join(_q(executor, p) for _r, p in scripts)),
+        timeout=600)
+    if "PADCHECK-END" not in out:
+        if log:
+            log("Godot project: these GDRE Tools can't check scripts, so %d "
+                "changed script(s) go in unchecked." % len(scripts), "warning")
+        return
+    bad = script_errors(out)
+    if bad:
+        rel_of = {executor.to_exec_path(os.path.abspath(p)): r for r, p in scripts}
+        detail = "; ".join("%s: %s" % (rel_of.get(k, os.path.basename(k)), v[0])
+                           for k, v in sorted(bad.items()))
+        raise ProjectError("the Godot project's script(s) have an error, so "
+                           "nothing was written. %s" % detail)
+
+
+def compile_script(executor, path, stage, engine):
+    """The game's bytecode (.gdc) of GDScript file *path*."""
+    src = os.path.join(stage, "src")
+    out = os.path.join(stage, "gdc")
+    os.makedirs(src, exist_ok=True)
+    os.makedirs(out, exist_ok=True)
+    one = os.path.join(src, os.path.basename(path))
+    shutil.copyfile(path, one)
+    _gdre(executor, "--compile=%s --bytecode=%s --output=%s"
+          % (_q(executor, one), shlex.quote(engine), _q(executor, out)), timeout=600)
+    got = [f for f in os.listdir(out) if f.endswith(".gdc")]
+    if len(got) != 1:
+        raise ProjectError("GDRE Tools didn't compile %s" % os.path.basename(path))
+    with open(os.path.join(out, got[0]), "rb") as f:
+        return f.read()
+
+
+def _txt_to_bin(executor, path, stage, want_name):
+    """The binary form of text scene/resource (or project.godot) *path*."""
+    out = os.path.join(stage, "bin")
+    os.makedirs(out, exist_ok=True)
+    if os.path.basename(path) == "project.godot":
+        # GDRE takes an argument named project.godot for a project to open
+        staged = os.path.join(stage, "project_settings.godot")
+        shutil.copyfile(path, staged)
+        path = staged
+    before = set(os.listdir(out))
+    _gdre(executor, "--txt-to-bin=%s --output=%s"
+          % (_q(executor, path), _q(executor, out)), timeout=600)
+    got = [f for f in os.listdir(out) if f not in before]
+    if len(got) != 1:
+        raise ProjectError("GDRE Tools didn't convert %s" % os.path.basename(path))
+    with open(os.path.join(out, got[0]), "rb") as f:
+        return f.read()

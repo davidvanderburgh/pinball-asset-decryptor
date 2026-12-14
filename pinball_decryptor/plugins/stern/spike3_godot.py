@@ -194,26 +194,30 @@ class Plan:
         self.jobs = []          # [(card path relative, staged pack)]
         self.n_image = 0
         self.n_video = 0
+        self.n_project = 0      # PAD-2090: Godot project files written
 
 
 def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
     """The rebuilt packs a Write puts onto the card, or ``None`` when no
-    Godot picture or clip changed."""
+    Godot picture, clip or project file changed."""
     from PIL import Image
+    from . import spike3_godot_project as GP
     from .spike3_extract import _node_at
     cancel = cancel or (lambda: False)
     todo = changed(assets_dir, baseline)
-    if not todo:
+    proj = GP.changed(assets_dir, baseline)
+    if not todo and not proj:
         return None
     plan = Plan()
     os.makedirs(work_dir, exist_ok=True)
-    for card_path, items in sorted(todo.items()):
+    for card_path in sorted(set(todo) | set(proj)):
+        items = todo.get(card_path, [])
         node = _node_at(reader, card_path)
         if node is None:
             raise G.PckError("the card has no %s" % card_path)
         read = node_reader(reader, node)
         pack = G.parse(read)
-        subs = {}
+        subs, adds, source = {}, {}, {}
         resized = 0
         for kind, entry, path in items:
             if cancel():
@@ -226,7 +230,7 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
                 with Image.open(path) as im:
                     im.load()
                     tex = G.Texture(orig)
-                    if im.size != (tex.width, tex.height):
+                    if im.size != tex.picture_size():
                         resized += 1
                     subs[entry] = G.encode_texture(im, orig)
                 plan.n_image += 1
@@ -234,14 +238,56 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
                 with open(path, "rb") as f:
                     subs[entry] = f.read()
                 plan.n_video += 1
+            source[entry] = path
+        what = []
+        if card_path in proj:
+            # PAD-2090: the Godot project's changed files
+            pdir, engine, pitems = proj[card_path]
+            b = GP.build(pack, read, pdir, engine, pitems,
+                         os.path.join(work_dir, "project_%d" % len(plan.jobs)),
+                         log, cancel=cancel)
+            if b is None:
+                return None
+            for entry, data in b.subs.items():
+                old = source.get(entry)
+                if old is not None:
+                    newer = _mtime(b.source[entry]) >= _mtime(old)
+                    log("Godot pack %s: %s was changed both in %s and in %s; "
+                        "the newer one (%s) goes in." % (
+                            card_path, entry, _rel(assets_dir, old),
+                            _rel(assets_dir, b.source[entry]),
+                            _rel(assets_dir, b.source[entry] if newer else old)),
+                        "warning")
+                    if not newer:
+                        continue
+                subs[entry] = data
+            adds.update(b.adds)
+            n = b.n_script + b.n_scene + b.n_picture + b.n_other
+            plan.n_project += n
+            what.append("%d project file(s)%s" % (
+                n, (" (%d new)" % b.n_new) if b.n_new else ""))
+            if not subs and not adds:
+                continue
+        if items:
+            what.insert(0, "%d changed picture(s) and clip(s)" % len(items))
         staged = os.path.join(work_dir, "godot_%d_%s" % (
             len(plan.jobs), os.path.basename(card_path)))
         with open(staged, "wb") as f:
-            G.rewrite(pack, read, f, subs)
-        log("Godot pack %s rebuilt with %d changed picture(s) and clip(s)%s."
-            % (card_path, len(subs),
-               (" (%d picture(s) scaled to the size of the one they replace)"
-                % resized) if resized else ""), "info")
+            G.rewrite(pack, read, f, subs, adds=adds or None)
+        log("Godot pack %s rebuilt with %s%s." % (
+            card_path, " and ".join(what),
+            (" (%d picture(s) scaled to the size of the one they replace)"
+             % resized) if resized else ""), "info")
         plan.jobs.append((card_path.lstrip("/"), staged))
-    return plan
+    return plan if plan.jobs else None
 
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+def _rel(assets_dir, path):
+    return os.path.relpath(path, assets_dir).replace(os.sep, "/")

@@ -238,6 +238,11 @@ class _BasePipeline:
         (see :func:`pick_pck_unpacker`); every current BOF build is
         unpacked and repacked natively."""
         if _platform() == "darwin":
+            # fetched the first time a pack needs it (PAD-2090); a failure
+            # leaves the path missing, and bash then says so
+            why = _mac_gdre_fetch(getattr(self, "_log", None))
+            if why and getattr(self, "_log", None):
+                self._log("GDRE Tools: %s." % why, "error")
             return (
                 "GODOT_SILENCE_ROOT_WARNING=1 "
                 f"'{_mac_gdre_binary()}' --headless "
@@ -260,11 +265,22 @@ def _platform():
 
 
 def _mac_gdre_binary():
-    """Where a Mac's GDRE Tools would be if someone put it there.  Nothing
-    in this app installs it (the Mac has no Install Prerequisites step for
-    it), so on most Macs this path does not exist - which is fine, because
-    only packs without a Godot 4 file directory ever need it."""
-    return os.path.expanduser("~/.local/share/gdre_tools/Godot RE Tools")
+    """Where a Mac's GDRE Tools is: the pinned macOS release the app fetches
+    the first time a pack needs it (PAD-2090, :mod:`core.gdre_mac`).  Only
+    packs without a Godot 4 file directory ever need it."""
+    from ...core import gdre_mac
+    return gdre_mac.binary()
+
+
+def _mac_gdre_fetch(log=None):
+    """Fetch GDRE Tools onto this Mac if it isn't there yet; why it couldn't
+    be, or "" once it is."""
+    from ...core import gdre_mac
+    try:
+        gdre_mac.ensure(log)
+    except gdre_mac.GdreMacError as e:
+        return str(e)
+    return ""
 
 
 def pick_pck_unpacker(local_binary):
@@ -316,7 +332,7 @@ def pick_pck_unpacker(local_binary):
     return "gdre", dir_note or "no Godot 4 file directory in this pack"
 
 
-def missing_gdre_text(platform=None, detail=""):
+def missing_gdre_text(platform=None, detail="", fetch=""):
     """What Extract says when a pack needs GDRE Tools and there is none
     where this plugin runs.  Spelled for *platform* (``sys.platform`` by
     default).  *detail* is :func:`pick_pck_unpacker`'s reason."""
@@ -325,7 +341,8 @@ def missing_gdre_text(platform=None, detail=""):
            f"GDRE Tools can unpack it.")
     if platform == "darwin":
         return (f"{why}\n\nGDRE Tools is not installed on this Mac (looked "
-                f"for {_mac_gdre_binary()}). Current Labyrinth, Dune and "
+                f"for {_mac_gdre_binary()}){': ' + fetch if fetch else ''}. "
+                f"Current Labyrinth, Dune and "
                 f"Winchester code needs no GDRE Tools; if this is an older "
                 f".fun, extract it on a Windows PC with the prerequisites "
                 f"installed.")
@@ -887,10 +904,12 @@ class DecryptPipeline(_BasePipeline):
                     self._log(unpack_error, "error")
                 # Skip GDRE path entirely
             elif (_platform() == "darwin"
-                  and not os.path.isfile(_mac_gdre_binary())):
+                  and not os.path.isfile(_mac_gdre_binary())
+                  and (fetch_why := _mac_gdre_fetch(self._log))):
                 # Say so before bash does ("No such file or directory"
                 # under a success banner was cooltoy's PAD-222).
-                unpack_error = missing_gdre_text("darwin", unpack_detail)
+                unpack_error = missing_gdre_text("darwin", unpack_detail,
+                                                 fetch_why)
                 self._log(unpack_error, "error")
             else:
                 self._log("Unpacking Godot PCK with GDRE Tools...", "info")

@@ -51,7 +51,7 @@ PHASES = ("Detect", "Prepare", "Extract video", "Extract images",
 #: categories the GUI can toggle (all on by default); "audio" is the Spike 2
 #: key too, so the Extract tab's Audio box reads the same everywhere
 CATEGORIES = (("audio", "Audio"), ("video", "Video"), ("images", "Images"),
-              ("scenes", "Scenes"))
+              ("scenes", "Scenes"), ("godot", "Godot project"))
 
 #: the first-atom tags of a QuickTime / MP4 clip (``.asset`` sniff)
 _QUICKTIME_TAGS = (b"ftyp", b"moov", b"mdat", b"wide", b"skip")
@@ -306,6 +306,17 @@ def summary_bits(counts):
     return bits
 
 
+def summary(counts, output_dir):
+    """The one-line summary of a Spike 3 extract into *output_dir*."""
+    bits = summary_bits(counts)
+    n = counts.get("godot") or 0
+    proj = ("%d Godot project%s" % (n, "s" if n > 1 else "")) if n else ""
+    if not bits:
+        return "Extracted %s to %s" % (proj or "no files", output_dir)
+    return "Extracted %s file(s)%s to %s" % (
+        ", ".join(bits), (" and " + proj) if proj else "", output_dir)
+
+
 class Spike3ExtractPipeline(BasePipeline):
     """Decrypt a Spike 3 SD image and extract it as a Spike 2-shaped project
     (videos, images, scenes and their text, sounds, the checksum baseline)."""
@@ -436,6 +447,16 @@ class Spike3ExtractPipeline(BasePipeline):
             counts["images"] += got[0]
             counts["video"] += got[1]
             self._check_cancel()
+        if self._want("godot"):
+            # PAD-2090: the Godot game as a project the Godot editor opens
+            from . import spike3_godot, spike3_godot_project
+            packs = [(p, spike3_godot.node_reader(reader, n))
+                     for p, n in step("Godot pack search",
+                                      spike3_godot.card_packs, reader) or ()]
+            counts["godot"] = step(
+                "Godot project", spike3_godot_project.extract_projects, packs,
+                out, log=log, progress=prog, cancel=cancel) or 0
+            self._check_cancel()
         if self._want("scenes"):
             self._set_phase(4)
             step("Scene-texture extraction", engine.extract_scene_textures,
@@ -520,9 +541,7 @@ class Spike3ExtractPipeline(BasePipeline):
                      audio_dir, self.output_dir if main else None)
 
     def _summary(self, counts):
-        bits = summary_bits(counts)
-        got = ", ".join(bits) if bits else "no"
-        return "Extracted %s file(s) to %s" % (got, self.output_dir)
+        return summary(counts, self.output_dir)
 
 
 def _name_sounds(pipe, game_raw, image_path, audio_dir, map_dir=None):

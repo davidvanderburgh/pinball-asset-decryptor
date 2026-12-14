@@ -252,8 +252,11 @@ def test_missing_gdre_is_spelled_per_desktop(monkeypatch):
 def test_the_mac_gdre_prefix_names_the_same_binary(monkeypatch):
     monkeypatch.setattr(bp, "_platform", lambda: "darwin")
     monkeypatch.setattr(bp, "_mac_gdre_binary", lambda: "/tmp/gdre/Godot RE Tools")
+    fetched = []
+    monkeypatch.setattr(bp, "_mac_gdre_fetch", lambda log=None: fetched.append(1) or "")
     p = bp.DecryptPipeline.__new__(bp.DecryptPipeline)
     assert "'/tmp/gdre/Godot RE Tools' --headless" in p._gdre_prefix()
+    assert fetched == [1]          # PAD-2090: the Mac fetches it when needed
 
 
 def test_the_gdre_row_says_current_code_needs_none():

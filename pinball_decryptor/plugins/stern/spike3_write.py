@@ -778,7 +778,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                             os.path.join(work, "godot"), log,
                                             cancel_fn)
         except godot_pck.PckError as e:
-            raise PipelineError("Encode", "Godot pictures and clips: %s" % e) from None
+            raise PipelineError("Encode", "Godot game: %s" % e) from None
         check()
         n_audio = sum(p.n_fit + p.n_grown for p in sounds)
         for p in sounds:
@@ -799,6 +799,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if godot is not None:
             n_video += godot.n_video
             n_image += godot.n_image
+        n_project = godot.n_project if godot is not None else 0
         from . import clip_modes
         own_recs = clip_modes.records(assets_dir)       # PAD-2000: modes' own copies of shared clips
         if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
@@ -916,9 +917,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
                       counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
         _stock_words(output_path, original_path, assets_dir, log, key_source)
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
-            "%d image(s), %d display string(s))."
+            "%d image(s), %d display string(s)%s)."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,
-               n_text), "success")
+               n_text, ", %d Godot project file(s)" % n_project if n_project else ""),
+            "success")
         return (n_audio, n_video, n_image, n_text)
     except BaseException:
         if copier is not None:

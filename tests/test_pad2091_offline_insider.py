@@ -70,7 +70,7 @@ def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team})
     assert text == OI.note({'on': True, 'team': team}) and '1 Home Team player)' in text
     info, script, agent = _root(str(out))
-    assert info['enabled'] and info['cfg'] == OI.cfg_text(team) and script == OI.monitor_text(STOCK, True)
+    assert info['enabled'] and info['cfg'] == OI.cfg_text(team, OI.FALLBACK_MODEL) and script == OI.monitor_text(STOCK, True)
     assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256
     assert _root(str(image))[1] == STOCK                                          # the original is never written
     OI.apply_to_build(str(image), str(out), {'on': False, 'team': team})
@@ -148,3 +148,36 @@ def test_the_tick_turns_the_games_home_team_on_by_default(monkeypatch, entries, 
 
 def test_the_team_fits_the_games_home_team():
     assert OI.MAX_TEAM == 8 and 'up to 8' in OI.TEAM_HELP and 'see ' not in OI.TEAM_HELP.lower()
+
+
+@pytest.mark.parametrize('block, game, codes, pick', [
+    # D&D LE 1.11: date, then the codes, then the folder name
+    (b'LE\0\0DECEMBER 14, 2023\0\0\0X9\0\0X8\0\0X7\0\0dungeons_and_dragons_le\0', 'dungeons_and_dragons_le',
+     ['X9', 'X8', 'X7'], 'X8'),
+    # newer builds: the build date between the codes and the name
+    (b'\0GODZILLA LE\0T8\0\0Aug 25 2026\0godzilla_le\0', 'godzilla_le', ['T8'], 'T8'),
+    (b'JOHN WICK LE\0\0\0\0W8\0\0W7\0\0W6\0\0W5\0\0Jun 29 2026\0john_wick_le\0', 'john_wick_le',
+     ['W8', 'W7', 'W6', 'W5'], 'W6'),
+    # codes up among the title names, and stray capital pairs before them
+    (b'README.TXT\0\0AK\0\0BD\0\0BE\0\0L9\0\0L8\0\0Star Wars Home\0\0FEBRUARY 7, 2025\0\0\0\0star_wars_elg\0',
+     'star_wars_elg', ['AK', 'BD', 'BE', 'L9', 'L8'], 'L8'),
+    # "2024", "PRO" and "LE" end in two capitals or digits too, but no zero byte comes before them
+    (b'BOND 60TH LE\0\0September 30, 2024\0\0BLACK KNIGHT PRO\0\0x\0', 'x', [], ''),
+    (b'X9\0\0X8\0\0', 'not_there', [], ''),
+    # no folder name after the block (Batman, Guardians): it ends at the build date instead
+    (b'README.TXT\0\0I4\0\0I3\0\0I9\0\0BATMAN PRE\0\0JUL. 5, 2019\0\0\0\0ManAndDog\0', 'batman',
+     ['I4', 'I3', 'I9'], 'I3'),
+    (b'GUARDIANS PRO\0\0\0L7\0\0L6\0\0L5\0\0July 29, 2022\0\0\0guardians_pro\0', 'guardians',
+     ['L7', 'L6', 'L5'], 'L6'),
+])
+def test_the_model_code_is_read_from_the_game(block, game, codes, pick):
+    program = b'\x7fELF' + b'\x11' * 300 + block + b'\x22' * 40
+    assert OI.model_codes(program, game) == codes
+    assert OI.pick_model(codes) == pick
+
+
+def test_the_settings_name_the_games_model_only_when_known():
+    team = [{'name': 'Ann', 'initials': 'ANN'}]
+    assert 'model' not in OI.cfg_text(team)
+    assert OI.cfg_text(team, 'U2').splitlines()[1] == 'model U2'
+    assert OI.card_model('no-such-card.raw') == OI.FALLBACK_MODEL == '0B'

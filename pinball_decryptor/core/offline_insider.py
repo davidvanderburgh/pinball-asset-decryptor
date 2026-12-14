@@ -149,9 +149,61 @@ def set_team(project, team):
     return save(project, c)
 
 
-def cfg_text(team):
-    """``padinsider.cfg`` for *team* (already cleaned)."""
+def model_codes(program, game_dir):
+    """The game's own Insider model codes, read from its *program* bytes.  Each title keeps a short list
+    (D&D ``X9 X8 X7``, Venom ``U3 U2 U1``, Godzilla ``T8``) in the block of fixed text just before its
+    folder name *game_dir*, among its title names, build date and release-notes path: two capitals or
+    digits, each padded to 4 bytes.  The game stays offline unless the status names one of them."""
+    name = b"\0" + game_dir.encode("ascii", "replace") + b"\0"
+    at = program.find(name)
+    while at >= 0:
+        block = program[max(0, at - 256):at + 1]
+        codes = [c.decode("ascii") for c in re.findall(rb"(?<=\0)([0-9A-Z]{2})\0\0", block)]
+        if codes:
+            return codes
+        at = program.find(name, at + 1)
+    # Guardians, Aerosmith and Batman name their folder elsewhere: the same block then ends at the build
+    # date ("July 29, 2022", "JUL. 5, 2019"), taken only when one dated block alone holds codes
+    found = []
+    for m in re.finditer(rb"(?:[A-Z][a-zA-Z]{2,8}\.? [0-9]{1,2}, [0-9]{4}|[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4})\0",
+                         program):
+        codes = re.findall(rb"(?<=\0)([0-9A-Z]{2})\0\0", program[max(0, m.start() - 200):m.start()])
+        if codes:
+            found.append([c.decode("ascii") for c in codes])
+    return found[0] if len(found) == 1 else []
+
+
+#: a code from the shared framework's own list, accepted by every title tried (Venom LE 1.07 on the rig,
+#: whose own codes are U3 U2 U1): reported when a card's own codes can't be read (Avengers keeps none)
+FALLBACK_MODEL = "0B"
+
+
+def card_model(path):
+    """The model code to report for the game on the card at *path*: its own, else :data:`FALLBACK_MODEL`."""
+    try:
+        from ..plugins.stern.explorer import CardImage
+        with CardImage(path) as c:
+            _table, part, game = c.adjustment_table()
+            codes = model_codes(c.read_firmware(part, game), game.strip("/").split("/")[0])
+    except (ValueError, FileNotFoundError, OSError):
+        return FALLBACK_MODEL
+    return pick_model(codes) or FALLBACK_MODEL
+
+
+def pick_model(codes):
+    """One code from :func:`model_codes`: of those sharing the letter of the one nearest the name (stray
+    pairs of capitals can sit further up the block), the middle one, which is X8 on D&D, proven there."""
+    if not codes:
+        return ""
+    family = [c for c in codes if c[0] == codes[-1][0]]
+    return family[len(family) // 2]
+
+
+def cfg_text(team, model=""):
+    """``padinsider.cfg`` for *team* (already cleaned), naming the game's *model* code when known."""
     lines = ["# Home Team for padagent (PAD-2091): user <uuid> <initials> <name>"]
+    if model:
+        lines.append("model %s" % model)
     for p in clean_team(team):
         lines.append("user %s %s %s" % (p["uuid"], p["initials"], p["name"]))
     return "\n".join(lines) + "\n"
@@ -262,7 +314,7 @@ def prepare_rootfs(part, work, config, cancel=None):
     part, work = Path(part), Path(work)
     size = part.stat().st_size
     on = config["on"]
-    cfg = cfg_text(config["team"])
+    cfg = cfg_text(config["team"], config.get("model", ""))
     ex = create_executor()
     _stop(cancel)
     exec_part = ex.to_exec_path(str(part))
@@ -372,13 +424,15 @@ def apply_to_build(original, output, config, log=None, cancel=None):
     if os.path.samefile(original, output):
         raise ExtrasError("Offline Insider preparation must not write the original image.")
     on = config["on"]
+    if on:
+        config = dict(config, model=card_model(output))
     dest = inspect_image(output, allow_pending=True)
     if not dest["supported"]:
         if not on:
             return ""
         raise ExtrasError(dest["reason"])
     if dest["enabled"] == on and (not on and not (dest["hooked"] or dest["file"])
-                                  or on and dest["cfg"] == cfg_text(config["team"])):
+                                  or on and dest["cfg"] == cfg_text(config["team"], config["model"])):
         if on:
             home_team_default(output, log)
         if log and on:

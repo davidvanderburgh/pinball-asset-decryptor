@@ -339,6 +339,11 @@ def known_tables(tables_dir=None):
         row["url"] = row["url"] or t.get("url") or cat_urls.get(title, "")
         row["models"][title] = info["model"]
         row["fits"].append((title, info))
+        # PAD-2097: the player's own map (and whether it replaces the app's)
+        if info.get("mine"):
+            row.setdefault("mine", {})[title] = os.path.basename(info["map"])
+            if info.get("replaces"):
+                row.setdefault("replaces", []).append(title)
         row.setdefault("marks", []).extend(m.get("repatch") or [])
         if str(info.get("map", "")).endswith(".shadow.json"):
             row["marks"].extend(SHADOW_REPATCH)
@@ -357,6 +362,20 @@ def known_tables(tables_dir=None):
                    source=patched_from(tables_dir, row["output"]) if row["patched"] else "")
         out.append(row)
     return out
+
+
+def user_maps():
+    """PAD-2097: every map, for the tab's Share picker: [{"title", "name",
+    "mine", "replaces"}], the player's own first."""
+    out = []
+    for title, info in padvpx.maps().items():
+        try:
+            t = (json.load(open(info["map"], encoding="utf-8")).get("table") or {})
+        except (OSError, ValueError):
+            t = {}
+        out.append({"title": title, "name": t.get("name") or "", "mine": bool(info.get("mine")),
+                    "replaces": bool(info.get("replaces"))})
+    return sorted(out, key=lambda r: (not r["mine"], r["title"]))
 
 
 def set_model(output, title):
@@ -1104,6 +1123,9 @@ def state():
         # first (the kit's card_cache; `cache on|off` sets it)
         "card_cache": padlaunch.cache_on(kit),
         "tables": link_downloads(known_tables(tables), downloads_in(tables)),
+        # PAD-2097: maps are the players': theirs, the folder they go in
+        "maps_folder": padvpx.USER_MAPS,
+        "maps": user_maps(),
         "patched": patched_in(tables),
         # PAD-943: the person's own downloads in the folder, listed at once
         "downloads": downloads_in(tables),

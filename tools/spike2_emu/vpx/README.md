@@ -860,6 +860,44 @@ named `PulseTimer` must exist (core.vbs runs `vpmTimer` on it, and without
 it no `PulseSw` reaches the game), and a coil's group in `device_xy.txt` is
 a place in the title's node directory, translated through `group_node.txt`.
 
+## Your own maps (PAD-2097)
+
+Table maps are made and shared by players, not by PAD. The maps in this
+folder are a starting point and are no longer updated: they stay as they are,
+and PAD takes in and hosts no map. Players find and share maps in the
+spike2-vpx and Unspike communities, and add one from a file. A map in your own maps folder,
+`%USERPROFILE%\.pad-vpx\maps`, is used in place of the kit's map for the same
+title, by `padvpx patch` (and the tab's Patch buttons), the tab's table list
+and the controller while you play. Nothing needs a new release of the app or
+a pull request.
+
+- **Add one**: the tab's *Add a map file...* (on the "For table authors"
+  card), or `padvpx add-map <map.json | shared.zip>`. It checks the map (the
+  controller must be able to read it, it must wire something, a rebuilt
+  table's `.vpxmap.json` needs a patcher the kit has) and copies it in as
+  `<title>.shadow.json` or `<title>.vpxmap.json`. A map of yours it replaces
+  is kept in `maps\old`.
+- **Change one of the kit's**: copy `<title>.shadow.json` from this folder
+  into your maps folder and edit the copy. A rebuilt table's map of yours that
+  names no `patcher` keeps the kit map's. Patch the table again to use it.
+- **Share one**: *Share a map...* or `padvpx share-map <title> [--out
+  FILE.zip]` saves the map and `About this map.txt` (the table it fits: name,
+  author, where to get it, the detect words) as one .zip. Post it in the
+  spike2-vpx or Unspike community or PAD's Discord; whoever gets it adds the
+  .zip with *Add a map file...*.
+- **Stop using one**: the row's *Use the app's map*, or `padvpx remove-map
+  <title>` (moved to `maps\old`).
+- `padvpx maps` lists every map and which are yours.
+
+A map with no `detect` words (a generated table's, `vpxgen.py`) still plays a
+table already patched for its title, but Patch cannot recognise a download
+with it, and the tab leaves it off the table list.
+
+Making one, step by step: the tab's *Make your own mapping* panel lists the
+steps (checklist, `padvpx probe`, `padvpx match-leds`, `padvpx stubs`, edit
+the map, patch, test, share) and has a prompt to paste into an AI chat that
+walks a non-programmer through them with these commands.
+
 ## Mapping another table
 
 `vpxfile.py items <table.vpx>` lists every object with its position; the

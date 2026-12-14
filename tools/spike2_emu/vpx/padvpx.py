@@ -69,6 +69,16 @@ name the card a title boots, start or stop a run by hand.
         stub's name is then enough (vpxstubs.py).
     padvpx titles                         the titles whose device tables are on this PC
 
+Your own maps (PAD-2097): table maps are made and shared by players (the kit's
+own are a starting point, no longer updated). A map in
+%USERPROFILE%\\.pad-vpx\\maps is read before the one the kit ships, by patch,
+the tab and the controller alike (vpxusermaps.py):
+    padvpx maps                           every map, and which are your own
+    padvpx add-map <map.json|shared.zip>  check a map and put it in your folder
+    padvpx share-map <title> [--out FILE.zip]
+                                          the map and a note on the table it fits
+    padvpx remove-map <title>             the app's map for it plays again
+
 A run started here or by the controller takes a rig slot as PAD-VPX, visible
 and with sound; nothing of the app's or a session's is touched.
 """
@@ -89,38 +99,82 @@ for p in (HERE, RIG):
 import padisplay   # noqa: E402  where the game window goes (PAD-811)
 import padlaunch   # noqa: E402
 import vpxfile     # noqa: E402
+import vpxusermaps  # noqa: E402  the player's own maps (PAD-2097)
+
+#: PAD-2097: the player's own maps, read before the kit's (as the controller does)
+USER_MAPS = padlaunch.USER_MAPS
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
 # ------------------------------------------------------------ the tables --
 
+def _map_entry(path, kind, m):
+    """One map's entry in maps()."""
+    game = m.get("game")                # same rule as padlaunch.game_for
+    return {"kind": kind,
+            "game": game if isinstance(game, str) and game else None,
+            "map": path, "detect": m.get("detect", []),
+            "detect_not": m.get("detect_not", []),
+            "output": m.get("output", ""), "model": m.get("model", ""),
+            "preferred": bool(m.get("preferred")),
+            # a ROM table's map names its own patcher
+            "patcher": m.get("patcher", "patch_godzilla.py"),
+            # one patcher, several maps (TMNT's LE and Pro)
+            "patcher_takes_map": bool(m.get("patcher_takes_map")),
+            # PAD-943: which rig the title runs on (spike2 unless said)
+            "platform": (m.get("platform") or "spike2").lower(),
+            # PAD-848: off the tab's Tables list (TMNT's LE: its card
+            # starts no game in the emulator, PAD-829; the Pro plays)
+            "listed": m.get("listed", True) is not False}
+
+
 def maps():
-    """Every map in this folder: {title: {"kind": shadow|mashup, "map": path,
+    """Every map: {title: {"kind": shadow|mashup, "map": path,
     "detect": [words], "output": name, "model": "Pro"|"LE"|"",
-    "preferred": bool}}. Several maps can fit one download (JP's Foo Fighters
-    is a Pro's playfield, and has an LE map too): the preferred one first."""
+    "preferred": bool, "mine": bool, "replaces": kit map path or ""}}.
+    Several maps can fit one download (JP's Foo Fighters is a Pro's
+    playfield, and has an LE map too): the preferred one first.
+
+    PAD-2097: table maps are made and shared by players. A map in the
+    player's own folder (~/.pad-vpx/maps, USER_MAPS) is read after the kit's
+    and takes its title's place, as the controller and launcher already
+    read it: Patch, the tab's list and the controller all use the same map.
+    A rebuilt table's map of theirs that names no patcher keeps the kit
+    map's. A generated table's map (vpxgen.py: no detect words, nothing to
+    patch) is off the tab's list unless it says otherwise."""
     out = {}
-    for f in sorted(os.listdir(HERE)):
-        if f.endswith(".shadow.json") or f.endswith(".vpxmap.json"):
-            m = json.load(open(os.path.join(HERE, f), encoding="utf-8"))
+    for directory, mine in ((HERE, False), (USER_MAPS, True)):
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for f in names:
+            kind = ("shadow" if f.endswith(".shadow.json") else
+                    "mashup" if f.endswith(".vpxmap.json") else None)
+            if not kind:
+                continue
+            path = os.path.join(directory, f)
+            try:
+                m = json.load(open(path, encoding="utf-8"))
+            except (OSError, ValueError):
+                if not mine:
+                    raise
+                continue        # a broken map of the player's: the kit's stays
+            if not isinstance(m, dict):
+                continue
             title = m.get("title") or f.split(".")[0]
-            game = m.get("game")            # same rule as padlaunch.game_for
-            out[title] = {"kind": "shadow" if f.endswith(".shadow.json") else "mashup",
-                          "game": game if isinstance(game, str) and game else title,
-                          "map": os.path.join(HERE, f), "detect": m.get("detect", []),
-                          "detect_not": m.get("detect_not", []),
-                          "output": m.get("output", ""), "model": m.get("model", ""),
-                          "preferred": bool(m.get("preferred")),
-                          # a ROM table's map names its own patcher
-                          "patcher": m.get("patcher", "patch_godzilla.py"),
-                          # one patcher, several maps (TMNT's LE and Pro)
-                          "patcher_takes_map": bool(m.get("patcher_takes_map")),
-                          # PAD-943: which rig the title runs on (spike2 unless said)
-                          "platform": (m.get("platform") or "spike2").lower(),
-                          # PAD-848: off the tab's Tables list (TMNT's LE: its card
-                          # starts no game in the emulator, PAD-829; the Pro plays)
-                          "listed": m.get("listed", True) is not False}
+            entry = _map_entry(path, kind, m)
+            entry["game"] = entry["game"] or title
+            kit = out.get(title)
+            entry["mine"] = mine
+            entry["replaces"] = kit["map"] if mine and kit and not kit.get("mine") else ""
+            if mine:
+                if kit and not kit.get("mine") and "patcher" not in m:
+                    entry["patcher"] = kit["patcher"]
+                if not m.get("detect") and "listed" not in m:
+                    entry["listed"] = False
+            out[title] = entry
     return dict(sorted(out.items(), key=lambda kv: not kv[1]["preferred"]))
 
 
@@ -217,9 +271,10 @@ def patch(table_path, outdir=None, card=None, title=None, prefer=None):
         return 2
     work = tempfile.mkdtemp(prefix=".pad-repatch-", dir=outdir) if again else outdir
     cmd = patch_cmd(info, table_path, work)
-    print("recognised %s: %s" % (title, " ".join(info["detect"])))
+    print("recognised %s: %s%s" % (title, " ".join(info["detect"]),
+                                   " (your own map: %s)" % info["map"] if info.get("mine") else ""))
     try:
-        r = subprocess.run(cmd)
+        r = subprocess.run(cmd, env=patch_env(info))
         made = None                     # PAD-1868: the patch's objects as it wrote them
         if r.returncode == 0:
             try:
@@ -269,6 +324,16 @@ def patch_cmd(info, table_path, outdir):
     if info.get("patcher_takes_map"):
         cmd += ["--map", info["map"]]
     return cmd
+
+
+def patch_env(info):
+    """PAD-2097: a rebuilt table's patcher reads its map from the kit's
+    folder (its MAP); a map of the player's goes to it in PAD_VPX_MAP."""
+    env = dict(os.environ)
+    env.pop("PAD_VPX_MAP", None)
+    if info.get("mine") and info["kind"] != "shadow":
+        env["PAD_VPX_MAP"] = info["map"]
+    return env
 
 
 #: the title a patched script was made for (as vpxsetup.GAMENAME_RES)
@@ -769,6 +834,57 @@ def _register(cmd):
     return padcontroller.main(["--" + cmd])
 
 
+def user_maps_cmd(cmd, rest):
+    """PAD-2097: `maps`, `add-map`, `share-map`, `remove-map`. --json prints
+    one object (the app's tab reads it) in place of the words."""
+    as_json = "--json" in rest
+    rest = [a for a in rest if a != "--json"]
+
+    def say(obj, words):
+        print(json.dumps(obj) if as_json else words)
+
+    try:
+        if cmd == "maps":
+            got = maps()
+            rows = [{"title": t, "map": i["map"], "mine": i["mine"], "replaces": bool(i["replaces"]),
+                     "detect": i["detect"]} for t, i in got.items()]
+            say({"folder": USER_MAPS, "maps": rows},
+                "\n".join(["Your maps folder: %s" % USER_MAPS] +
+                          ["%-26s %-24s %s" % (r["title"], "yours, replaces the app's" if r["replaces"]
+                                               else "yours" if r["mine"] else "came with the app (not updated)",
+                                               os.path.basename(r["map"])) for r in rows]))
+            return 0
+        if cmd == "add-map" and len(rest) == 1:
+            got = vpxusermaps.add(rest[0], USER_MAPS)
+            say(got, "\n".join(["added %s: %s%s" % (got["title"], got["path"],
+                                                     ", in place of the app's map" if got["replaces_app"] else "")]
+                               + (["your earlier map is kept as %s" % got["kept_old"]] if got["kept_old"] else [])
+                               + got["warnings"] + ["Patch the table again to use it."]))
+            return 0
+        if cmd == "share-map" and rest:
+            title, out = rest[0], None
+            if "--out" in rest[1:]:
+                i = rest.index("--out")
+                out = rest[i + 1] if i + 1 < len(rest) else None
+            out = out or os.path.join(os.getcwd(), "%s - PAD table map.zip" % title)
+            got = vpxusermaps.share(title, out, maps())
+            say(got, "saved %s (%s and a note on the table it fits): post it wherever you share tables"
+                % (got["path"], got["map"]))
+            return 0
+        if cmd == "remove-map" and len(rest) == 1:
+            dest = vpxusermaps.remove(rest[0], USER_MAPS)
+            back = rest[0] in vpxusermaps.map_files(HERE)
+            say({"title": rest[0], "moved_to": dest, "app_map": back},
+                "your map for %s is moved to %s; %s" % (rest[0], dest, "the app's map plays again"
+                                                         if back else "the app has no map of its own for it"))
+            return 0
+    except (vpxusermaps.MapError, OSError, ValueError) as e:
+        say({"error": str(e)}, str(e))
+        return 1
+    print(__doc__)
+    return 2
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
@@ -985,6 +1101,8 @@ def main(argv):
         for t, i in maps().items():
             print("%-18s %-7s %-40s %s" % (t, i["kind"], i["output"], ", ".join(i["detect"])))
         return 0
+    if cmd in ("maps", "add-map", "share-map", "remove-map"):
+        return user_maps_cmd(cmd, rest)
     print(__doc__)
     return 2
 

@@ -69,7 +69,8 @@ CATALOG_TIP = ("Every modern platform the app reads, and the Visual Pinball tabl
                "runs those games already.")
 TABLES_TIP = ("The app ships no tables. Download a table below from its author, "
               "then Patch it: the app writes a copy named \"(PAD)\" into your tables "
-              "folder and leaves your download as it is.")
+              "folder and leaves your download as it is. The map that links a table "
+              "to its game is made and shared by players.")
 
 CARDS_TIP = ("The folder with your SD card images (the normal .raw files, named "
              "like rush_le-1_19_0.Release.16G.sdcard.raw). A title plays its "
@@ -77,10 +78,48 @@ CARDS_TIP = ("The folder with your SD card images (the normal .raw files, named 
 
 # PAD-941: the card for whoever builds or finishes a table
 # (PAD-952: not "a Stern game" - the card is on the Spooky tab too)
-AUTHORS_INTRO = ("Building a table of one of these games, or finishing one? The game sees the table only "
-                 "through its own switches, coils and lights. The checklist lists every one the game "
-                 "has, with its number and what a table does for it; checked against a table it "
-                 "marks what that table still lacks.")
+# PAD-2097 (David: "VPX table mappings are now user provided"): the maps are
+# the players'. The kit's own are a starting point; a player adds, changes and
+# shares one here with no release of the app and no pull request.
+AUTHORS_INTRO = ("Table maps are made and shared by players. A map tells the game which switch, coil and "
+                 "light on the table is which. The maps the app came with are a starting point and are no "
+                 "longer updated. Add your own, or one someone shared, and it replaces the app's for that game.")
+#: PAD-2097 (David: PAD stops being a live source of maps): where players find
+#: and share them. The app never takes in or hosts a map: a player adds a file.
+MAPS_COMMUNITY = ("Find maps other players made, and share yours, in the spike2-vpx and Unspike communities.")
+MAPS_TIP = ("Your maps folder. A map in it is used in place of the app's map for the same game, "
+            "by Patch and while you play. No app update is needed.")
+#: PAD-2097: "Make your own mapping", the steps as the page lists them
+MAPPING_STEPS = (
+    "Pick the game above and click Check a table. It lists every switch, coil and light your table still lacks.",
+    "Start from the app's map for that game (a starting point, no longer updated), or save the starter map the check offers.",
+    "Fix the gaps one at a time, with the commands in the prompt below. Patch the table again and play it after each change.",
+    "When it plays right, click Add a map file to use it, then Share a map to save it as one .zip.",
+    "Post the .zip where people share tables: the spike2-vpx or Unspike community, or the app's Discord.",
+)
+#: PAD-2097: a prompt to paste into Claude (or any AI chat) that walks a
+#: non-programmer through making a map with the kit's own commands
+MAPPING_PROMPT = """I want to make or fix a Visual Pinball (VPX) table map for the Pinball Asset Decryptor (PAD) emulator. Help me step by step. I am not a programmer, so tell me exactly what to click or type, one step at a time, and wait for me to paste the result before moving on.
+
+What I have: PAD installed on Windows, Visual Pinball, my own copy of the table (.vpx), and a card image for the game.
+
+How PAD maps work (read the kit's guide if you can: tools/spike2_emu/vpx/README.md in the pinball-asset-decryptor repository on GitHub, section "Your own maps"):
+- A map is one .json file that says which table switch, coil and light is which part of the real game. A shadow map is named <game>.shadow.json, for example rush_le.shadow.json.
+- Maps are made and shared by players. PAD reads my own maps from %USERPROFILE%\\.pad-vpx\\maps first, so a file there replaces the one PAD came with for that game. No PAD update is needed.
+- The maps PAD came with are a starting point and are no longer updated. They are in the PAD install folder, under tools\\spike2_emu\\vpx. To change one, I copy it into my maps folder and edit the copy.
+- Players find and share maps in the spike2-vpx and Unspike communities. PAD does not collect or host maps.
+- The commands run in a Command Prompt from the PAD install folder, as padvpx.cmd:
+  - padvpx titles lists the game names (like rush_le) whose game has run on this PC. A game must have run once in PAD for the checklist to know it.
+  - padvpx checklist <game> --table "<my table.vpx>" lists what the map still lacks. The app's Visual Pinball tab shows the same under "Check a table", and offers a starter map when PAD has none.
+  - padvpx probe <game> shows each light, coil and switch by name while the game runs, and can press switches (--press NAME). Open the patched table in Visual Pinball first so the game is running.
+  - padvpx match-leds <game> --table "<my table.vpx>" suggests which table light is which of the game's lights. --into "<my map.json>" adds the suggestions to my map.
+  - padvpx stubs <game> --table "<my table.vpx>" writes a copy of the table with a placeholder for every missing switch, coil and light.
+  - padvpx patch "<my table.vpx>" makes the playable (PAD) copy, using my map.
+  - padvpx add-map "<my map.json>" checks a map and puts it in my maps folder (the app's "Add a map file" button does the same).
+  - padvpx share-map <game> saves my map and a note on the table it fits as one .zip to share (the app's "Share a map" button does the same).
+
+Start by asking me which game and table I have and what is wrong or missing. Then run the checklist and work through the gaps one at a time. After each change, patch the table again and test it in Visual Pinball before the next one. When it works, help me add the map, share it as a .zip, and write a short note on what I changed, so I can post it in the spike2-vpx or Unspike community or the PAD Discord."""
+
 AUTHORS_TITLES_TIP = ("The titles whose game has run on this PC: the checklist is read from the "
                       "game's own tables, which the emulator writes on a title's first run. Play a "
                       "title once (here, or on the Emulate tab) and it appears.")
@@ -190,6 +229,9 @@ class VpxTab(TabService):
                 "The Visual Pinball kit is missing from tools/spike2_emu/vpx; "
                 "this install looks incomplete." if missing else "")
         self.set(intro=INTRO, tables_tip=TABLES_TIP, cards_tip=CARDS_TIP,
+                 # PAD-2097: the player's own maps, and how to make one
+                 maps_tip=MAPS_TIP, maps_community=MAPS_COMMUNITY, maps_folder=os.path.join(os.path.expanduser("~"), ".pad-vpx", "maps"),
+                 maps=[], mapping_steps=list(MAPPING_STEPS), mapping_prompt=MAPPING_PROMPT,
                  ok=ok and not missing, note=note, loaded=False, busy="",
                  progress=None, registered=False, vpx="", tables_dir="",
                  library="", cards={}, tables=[], patched=[], presets=[],
@@ -461,9 +503,14 @@ class VpxTab(TabService):
         parts = []
         # PAD-1902: a ROM table's map (*.vpxmap.json) counts as much as a shadow
         maps = glob.glob(os.path.join(kit, "*.shadow.json")) + glob.glob(os.path.join(kit, "*.vpxmap.json"))
-        for f in sorted(maps) + [os.path.join(kit, "vpxauthor.py")]:
+        # PAD-2097: and the player's own, read in place of the kit's
+        mine = os.path.join(os.path.expanduser("~"), ".pad-vpx", "maps")
+        maps = sorted(maps) + sorted(glob.glob(os.path.join(mine, "*.shadow.json"))
+                                     + glob.glob(os.path.join(mine, "*.vpxmap.json")))
+        for f in maps + [os.path.join(kit, "vpxauthor.py")]:
             try:
-                parts.append("%s:%d" % (os.path.basename(f), int(os.path.getmtime(f))))
+                parts.append("%s%s:%d" % ("mine/" if os.path.dirname(f) == mine else "",
+                                          os.path.basename(f), int(os.path.getmtime(f))))
             except OSError:
                 parts.append(os.path.basename(f))
         return ";".join(parts) + "|" + ",".join(sorted(titles or []))
@@ -1184,6 +1231,83 @@ class VpxTab(TabService):
         if not got.get("ids", True):
             words += ". No switch ids yet: play the title once and make it again"
         return words + "."
+
+    # -- the player's own maps (PAD-2097) -------------------------------------
+    @rpc
+    def add_map(self):
+        """Pick a map (.json) or a shared one (.zip), check it, put it in the
+        player's maps folder: the table list then plays it."""
+        path = self.window.ask_open("vpx_map", "Choose a map file to add",
+                                    [("Table map", "*.json *.zip"), ("All files", "*.*")])
+        if not path:
+            return False
+        path = os.path.normpath(path)
+
+        def work():
+            got = self._kit("padvpx.py", ["add-map", path, "--json"])
+            if "error" in got:
+                self._say(got["error"], "error")
+                return
+            words = "added your map for %s%s." % (got["title"], ", in place of the app's map"
+                                                  if got.get("replaces_app") else "")
+            if got.get("kept_old"):
+                words += " Your earlier map for it is kept in the folder's old folder."
+            words += " " + " ".join(got.get("warnings") or []) + " Patch the table again to use it."
+            self._want_coverage = True
+            self._say(" ".join(words.split()))
+        return self._start("Adding the map", work)
+
+    @rpc
+    def open_maps_folder(self):
+        """The player's maps folder in Explorer (made if it is not there)."""
+        folder = self.get("maps_folder") or os.path.join(os.path.expanduser("~"), ".pad-vpx", "maps")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if sys.platform == "win32":
+                os.startfile(folder)                    # noqa: S606
+        except OSError as exc:
+            self._say("could not open %s: %s" % (folder, exc), "error")
+            return False
+        return True
+
+    @rpc
+    def share_map(self, title):
+        """A game's map (the player's own, else the app's) and a note on the
+        table it fits, saved as one .zip to post anywhere."""
+        if not title:
+            return False
+        path = self.window.ask_save("vpx_map_share", "Save the map to share as",
+                                    initialfile="%s - PAD table map.zip" % title,
+                                    filetypes=[("Zip", "*.zip")], defaultextension=".zip")
+        if not path:
+            return False
+        path = os.path.normpath(path)
+
+        def work():
+            got = self._kit("padvpx.py", ["share-map", title, "--out", path, "--json"])
+            if "error" in got:
+                self._say(got["error"], "error")
+                return
+            self._say("saved %s: the map for %s and a note on the table it fits. Post it where you share tables."
+                      % (got.get("path", path), title))
+        return self._start("Saving the map", work)
+
+    @rpc
+    def remove_map(self, title):
+        """Stop using the player's own map for a game: it moves to the
+        folder's old folder and the app's map (if any) plays again."""
+        if not title:
+            return False
+
+        def work():
+            got = self._kit("padvpx.py", ["remove-map", title, "--json"])
+            if "error" in got:
+                self._say(got["error"], "error")
+                return
+            self._want_coverage = True
+            self._say("%s plays with %s again. Your map is kept in the maps folder's old folder."
+                      % (title, "the app's map" if got.get("app_map") else "no map"))
+        return self._start("Removing your map", work)
 
     @rpc
     def set_model(self, output, title):

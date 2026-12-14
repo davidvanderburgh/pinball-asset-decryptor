@@ -43,7 +43,8 @@ sys.path.insert(0, HERE)
 import vpxfile  # noqa: E402
 import vpxsounds  # noqa: E402
 
-MAP = os.path.join(HERE, "metallica_spike.vpxmap.json")
+import vpxusermaps  # noqa: E402
+MAP = vpxusermaps.patcher_map(os.path.join(HERE, "metallica_spike.vpxmap.json"), __name__)  # PAD-2097: a player's own map
 
 
 def lamp_num(node, idx):

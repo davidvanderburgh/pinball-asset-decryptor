@@ -17,6 +17,11 @@
 // playfield out of the (PAD) copy, read by the kit into the app's cache),
 // the large one in its tooltip.
 
+// PAD-2097: table maps are the players'. The authors' card adds one (a .json,
+// or a .zip someone shared) into ~/.pad-vpx/maps, opens that folder, shares one
+// as a .zip, and shows "Make your own mapping": the steps and a prompt to paste
+// into an AI chat. A row that plays the player's own map says so under it.
+
 // PAD-1304: a three-screen cabinet. The Cabinet row puts B2S's backglass on
 // a screen of its own (the game's screen has the backglass monitor), hides
 // B2S's DMD and sends the START and LOCKDOWN button lights to DOF; each
@@ -226,6 +231,9 @@ function Bulbs({ b, busy }) {
 export default function Vpx() {
   const s = useNs("vpx");
   const [details, setDetails] = useState(false);
+  // PAD-2097: the "Make your own mapping" panel, and the map Share saves
+  const [howTo, setHowTo] = useState(false);
+  const [shareTitle, setShareTitle] = useState("");
   const busy = !!s.busy;
   // PAD-958: the tab lists every machine's tables, whatever the manufacturer;
   // the filter at the top narrows them to one machine (Stern's eras are
@@ -349,6 +357,15 @@ export default function Vpx() {
   // renderer the game screen's in display.conf)
   const inUse = presets.find((p) => p.key === s.layout);
   const authorTitles = s.author_titles || [];
+  // PAD-2097: every map (the player's own first), for Share a map
+  const mapList = s.maps || [];
+  const shareOpts = mapList.map((m) => ({ value: m.title,
+    label: m.title + (m.mine ? (m.replaces ? " (yours, replaces the app's)" : " (yours)") : " (came with the app, not updated)") }));
+  const shareNow = shareTitle && mapList.some((m) => m.title === shareTitle) ? shareTitle
+    : (mapList.find((m) => m.title === s.author_title) || mapList[0] || {}).title || "";
+  const copyPrompt = () => {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s.mapping_prompt || "").catch(() => {});
+  };
   // PAD-942: the row's picture, the large one on hover; a patched table
   // whose picture is not read yet (or cannot be) shows an empty outline
   const pictures = s.pictures || {};
@@ -500,6 +517,36 @@ export default function Vpx() {
         ${!authorTitles.length && s.loaded && !s.authors_busy ? html`<span class="small muted">No game has run on this PC yet: play one once and it appears here.</span>` : null}
       </div>
       ${s.author_note ? html`<div class="small vpx-authors-note">${s.author_note}</div>` : null}
+      <div class="small vpx-community">${s.maps_community}</div>
+      <div class="vpx-authors-row vpx-maps-row">
+        <span class="small">Your maps</span>
+        <${Button} size="sm" icon="plus" disabled=${busy || !s.ok}
+          title="Pick a map file (.json), or a .zip someone shared. It is checked and copied into your maps folder, and replaces the app's map for that game. Patch the table again to use it."
+          onClick=${() => call("vpx.add_map")}>Add a map file…<//>
+        <${Button} size="sm" kind="ghost" icon="folder" disabled=${!s.ok}
+          title=${s.maps_tip + (s.maps_folder ? " " + s.maps_folder : "")}
+          onClick=${() => call("vpx.open_maps_folder")}>Open my maps folder<//>
+        <${Select} sm width=${300} value=${shareNow} options=${shareOpts} disabled=${busy || !s.ok || !mapList.length}
+          title="The map Share a map saves: your own for that game if you have one, else the one the app came with."
+          onChange=${(v) => setShareTitle(v)} />
+        <${Button} size="sm" kind="ghost" icon="file" disabled=${busy || !s.ok || !shareNow}
+          title="Saves the map and a short note on the table it fits as one .zip. Post it in the spike2-vpx or Unspike community, or the app's Discord. Anyone can add it with Add a map file."
+          onClick=${() => call("vpx.share_map", shareNow)}>Share a map…<//>
+        <span class="sp"></span>
+        <${Button} size="sm" kind=${howTo ? "" : "ghost"} icon="help" iconRight=${howTo ? "up" : "down"}
+          title="How to make or fix a map, step by step, with a prompt to paste into an AI chat that walks you through it."
+          onClick=${() => setHowTo(!howTo)}>Make your own mapping<//>
+      </div>
+      ${howTo ? html`<div class="vpx-mapping-help">
+        <ol class="small">${(s.mapping_steps || []).map((l) => html`<li>${l}</li>`)}</ol>
+        <div class="vpx-prompt-head">
+          <span class="small">Not a programmer? Paste this into Claude or another AI chat. It walks you through each step and waits for you.</span>
+          <span class="sp"></span>
+          <${Button} size="sm" icon="file" onClick=${copyPrompt}
+            title="Copies the prompt below, ready to paste.">Copy prompt<//>
+        </div>
+        <pre class="vpx-prompt mono small">${s.mapping_prompt || ""}</pre>
+      </div>` : null}
     <//>` : null}
     <${Card} cls="vpx-tables" head=${html`<span class="h2" ...${tip(s.tables_tip)}>Tables</span>
         <span class="mono small muted vpx-dir" ...${tip("Your tables folder: where Patch writes the (PAD) copies and Play looks for them.")}>${s.tables_dir || "No tables folder set"}</span>
@@ -517,7 +564,7 @@ export default function Vpx() {
           <span class="vpx-machine">Machine</span>
           <span ...${tip("The machine the table plays as: the card image it boots is that model's.")}>Model</span>
           <span>Card image</span><span>Your copy</span>
-          <span ...${tip("How much of the game the app's map for this table wires, from the game's own tables on this PC: switches, coils and inserts the table owes, less what the map leaves out. Click a row's for its checklist.")}>Coverage</span>
+          <span ...${tip("How much of the game the map for this table wires (yours, or the one the app came with: a starting point, no longer updated), from the game's own tables on this PC: switches, coils and inserts the table owes, less what the map leaves out. Click a row's for its checklist.")}>Coverage</span>
           <span></span><span></span>
         </div>
         ${rows.map((t) => html`<div class=${"vpx-table" + (t.patched ? "" : " unpatched")}>
@@ -561,6 +608,9 @@ export default function Vpx() {
           Patch again to play it as the ${t.models[t.title]}.</div>` : null}
         ${missed(t) ? html`<div class="small vpx-stale">Your copy was patched before a fix: ${t.repatch.join("; ")}.
           Patch again to get it.</div>` : null}
+        ${t.mine && t.mine[t.title] ? html`<div class="small vpx-stale vpx-mine">Plays with your own map, ${t.mine[t.title]}${(t.replaces || []).includes(t.title) ? ", in place of the app's" : ""}.
+          <a href="#" title="Moves your map to the maps folder's old folder. The app's map for this game plays again (Patch again to use it)."
+            onClick=${(e) => { e.preventDefault(); if (!busy) call("vpx.remove_map", t.title); }}>Use the app's map</a></div>` : null}
       </div>`)}</div>` : s.loaded ? html`<div class="muted small">No tables${platform ? " for a " + platName + " machine in your folder yet" : ""}.</div>` : html`<${Skeleton} />`}
       ${hidden ? html`<div class="small muted vpx-others">Only ${platName} tables are shown: ${hidden} more of other machines are under <a href="#" onClick=${(e) => { e.preventDefault(); call("vpx.set_filter", ""); }}>All machines</a>.</div>` : null}
     <//>

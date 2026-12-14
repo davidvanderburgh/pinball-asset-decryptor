@@ -61,6 +61,17 @@
 .vpx-authors-sub { min-width: 0; white-space: normal; flex: 1 1 400px; }
 .vpx-authors-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vpx-authors-note { margin-top: 8px; overflow-wrap: anywhere; }
+/* PAD-2097: the player's own maps, and how to make one */
+.vpx-maps-row { margin-top: 8px; }
+.vpx-community { margin-top: 8px; }
+.vpx-mapping-help { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.vpx-mapping-help ol { margin: 0 0 10px; padding-left: 20px; }
+.vpx-mapping-help li { margin: 2px 0; }
+.vpx-prompt-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.vpx-prompt { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); user-select: text; }
+.vpx-mine a { color: var(--accent); text-decoration: none; margin-left: 6px; }
+.vpx-mine a:hover { text-decoration: underline; }
 /* narrower windows drop the author (still in the name's tip); From stays:
    it is where an unpatched table is downloaded from */
 @media (max-width: 1400px) {

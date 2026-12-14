@@ -54,7 +54,8 @@ import vpxfile  # noqa: E402
 import vpxshadow  # noqa: E402
 import vpxsounds  # noqa: E402
 
-MAP = os.path.join(HERE, "beatles.vpxmap.json")
+import vpxusermaps  # noqa: E402
+MAP = vpxusermaps.patcher_map(os.path.join(HERE, "beatles.vpxmap.json"), __name__)  # PAD-2097: a player's own map
 LAMP_ARRAY = 3000          # lamp numbers run to 1000 + 9 * 100 + 63
 
 SUB_RE = re.compile(r"^(?:public\s+|private\s+)?sub\s+([A-Za-z0-9_]+)\s*(\([^)]*\))?", re.I)

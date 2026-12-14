@@ -81,7 +81,7 @@ def test_the_serve_forms_a_held_start_game_before_the_pick_hold():
     wrap = R._lift(src, "static unsigned ci_serve_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)")
     assert wrap.index("ci_ball_hold(") < wrap.index("coop_solo_check();") < wrap.index("coop_pick_hold();") \
         < wrap.index("ci_serve_game(")
-    assert src.index("static void coop_solo_check(void)") < src.index("static unsigned ci_serve_wrap(")
+    assert src.index("static void coop_solo_check(void)") < src.index("static unsigned ci_serve_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)\n{")
 
 
 ELFS = sorted(p for d in os.environ.get("PAD_GAME_ELFS", "C:/tmp/PAD-1478/elfs").split(";")

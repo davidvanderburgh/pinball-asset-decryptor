@@ -32,7 +32,7 @@ WORDS = re.compile(r"\b(modes?|mode maker|mode editor|try it|code modes?|film cu
 #: PAD-1382: "Music Mode" is MUSIC MODE's row caption on the machine (PAD-494), named on the Service menu tab as the
 #: machine names it, as "Attract Mode" is. Simon (2026-11-28): "Alternative Modes" is the co-op row's caption on the
 #: machine (ALTERNATIVE MODES, Off / On / Enhanced), named on the Modes and Service menu tabs the same way
-ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mode", "Music Mode", "Alternative Modes",
+ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mode", "Music Mode", "Music mode", "Alternative Modes",
            "game's modes", "pick the mode", "a mode whose lit shots",
            # Nathan Hestley (2026-12-01): the rows that follow it, named as the machine names them
            "Modes Available", "MODES AVAILABLE", "ALTERNATIVE MODES",

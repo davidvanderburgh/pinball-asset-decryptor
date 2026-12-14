@@ -429,6 +429,9 @@ RUNTIME = SDK / "pad_mode_runtime.c"
 def _lift(src, signature):
     """A function's text, verbatim from the runtime (brace-matched from its signature)."""
     i = src.index(signature)
+    # PAD-2109: a prototype of the same function (PAD-2078 declared ci_serve_wrap ahead) is not its body
+    while src.find(";", i + len(signature), src.index("{", i)) != -1 and src.find(signature, i + 1) != -1:
+        i = src.index(signature, i + 1)
     depth = 0
     for k in range(src.index("{", i), len(src)):
         depth += {"{": 1, "}": -1}.get(src[k], 0)

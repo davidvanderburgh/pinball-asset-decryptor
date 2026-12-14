@@ -64,7 +64,7 @@ def test_attract_balls_go_in_without_the_door_game_balls_only_with_it(tmp_path):
         "End Function\n"
         "WScript.Echo Try(0, -1000000, False, -20)\n"     # attract, no door: in
         "WScript.Echo Try(1, -1000000, False, -20)\n"     # game, no door: round the playfield
-        "WScript.Echo Try(1, 95000, True, -20)\n"         # game, door opened in the game 5 s ago: in
+        "WScript.Echo Try(1, 98000, True, -20)\n"         # game, door opened in the game 2 s ago: in (open_ms 3 s, PAD-2094)
         "WScript.Echo Try(1, 95000, False, -20)\n"        # PAD-2075: door opened in attract, then Start: round the playfield
         "WScript.Echo Try(0, -1000000, False, 5)\n")      # attract, ball coming down: left alone
     p = tmp_path / "van.vbs"

@@ -12,8 +12,7 @@
  "table": {
   "name": "Teenage Mutant Ninja Turtles LE with Glider",
   "by": "Msaint30, on Bigus / Cheese3075's mash-up",
-  "where": "Google Drive",
-  "url": "https://drive.google.com/drive/folders/17p9HrFV7oylfsAd0utpbHML8y8a1g2EO",
+  "_where": "PAD-2102: no link, his copy sits in someone's personal Google Drive, which is not PAD's to share",
   "patched_from": {
    "name": "Teenage Mutant Ninja Turtles (Stern-Data East mash-up) v2.86d",
    "by": "Bigus / Cheese3075",
@@ -1317,8 +1316,7 @@
  "patcher_takes_map": true,
  "builds_on": {
   "_": "padvpx.patch: Patch again re-patches this table, kept in the tables folder under the output name; the title is not patched without it",
-  "what": "Msaint30's TMNT with Glider",
-  "url": "https://drive.google.com/drive/folders/17p9HrFV7oylfsAd0utpbHML8y8a1g2EO"
+  "what": "Msaint30's TMNT with Glider"
  },
  "raw_coil_rewrite": {
   "_": "GLIDER DIVERTER SERVO 9/0 is a position, not on/off: its drive level reads as lamp 990 (PAD-2023)",

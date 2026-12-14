@@ -40090,6 +40090,7 @@ static void msel_ball_tick(void)
 enum { PRC_IDLE, PRC_QUEUED, PRC_RUNNING, PRC_ENDED };
 static struct {
     int on, mode, state, owed, menu_ok, end_ok, menu;
+    int tleft;                                /* round 8: the battle's seconds left when last read above 0, else -1 */
     unsigned round, ev_seen, ends, overs;
     unsigned long at, quiet, reset_at;
 } prc;
@@ -40123,6 +40124,61 @@ static int prc_running(int i)
         k = wizf_runs((int)n);
     if (k < 0) k = pm_stock_mode_running(PM_STOCK_BATTLE | PM_STOCK_MULTIBALL | PM_STOCK_ANY);
     return k < 0 ? -1 : k > 0;
+}
+
+/* PAD-2004 round 8 (DoomWalrus666: "when a battle timer runs out of Time and hits 0, play continues ... When a mode
+ * timer reaches zero, the mode is over. The flippers should turn off and the ball is drained and the REPLAY/NEW
+ * MODE/START MENU menu is presented"): a battle's end was seen only as its rule going off. At its timer's 0 the game
+ * says "Time is up!" and stops the battle (lost) some 3 s later, and the rule's quiet wait (PRC_END_QUIET_MS) came on
+ * top: about 5 s of play with the flippers on and the main play's screen up (Godzilla LE 1.16 rig, Battle vs Ebirah).
+ * The battle (a CBattle, the manager's object) holds its timer at +0x5c (`value battle_timer_at`), and the timer the
+ * seconds left at +0x2c (`value battle_timer_left_at`) and its full time at +0x30 (`value battle_timer_full_at`):
+ * 60, then 59 .. 0 once a second while the battle runs, held while nobody scores (ALLOW INACTIVITY TO PAUSE TIMERS),
+ * and back to the full time after the stop (rig, read through /proc). So a practice battle of the roster (a `rule`
+ * route whose id is in a roster slot, not one of `value battle_own_stop_slots`) whose timer read more than 0 this ball
+ * and reads 0 now is over, and its ball ends then. The id's roster slot, else -1 */
+/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
+ * them again, at most once in 5 s */
+static int prc_readable(unsigned long a, unsigned long n)
+{
+    static unsigned long at;
+    if (maps_has(a, n, MAP_R)) return 1;
+    if (at && pm_ms() - at < 5000u) return 0;
+    at = pm_ms() | 1ul;
+    maps_read();
+    return maps_has(a, n, MAP_R);
+}
+
+static int prc_battle_slot(int i)
+{
+    const unsigned *vec;
+    unsigned slot, n = (unsigned)pm_roster_slots(), id = msel_mode[i].n;
+    unsigned rec = (unsigned)pm_port_value("roster_record_size", 12), at = (unsigned)pm_port_value("roster_id_at", 4);
+    pm_addr rb = data("rule_battle");
+    if (!str_eq(msel_mode[i].route, "rule") || !rb || !prc_readable(rb, 16)) return -1;
+    vec = *(const unsigned **)(unsigned long)(rb + (unsigned)pm_port_value("roster_vec_at", 8));
+    if (!vec || !prc_readable((unsigned long)vec, n * rec)) return -1;
+    for (slot = 0; slot < n && vec[(slot * rec + at) / 4] != id; slot++) ;
+    if (slot >= n || (((unsigned long)pm_port_value("battle_own_stop_slots", 0) >> slot) & 1u)) return -1;
+    return (int)slot;
+}
+
+/* the battle's seconds left, -1 when it is not a battle of the roster, the port has no timer lines, or what is there
+ * does not read as a timer (no full time of 1..600 s, more left than the full time) */
+static int prc_battle_left(int i)
+{
+    long at = pm_port_value("battle_timer_at", -1), left_at = pm_port_value("battle_timer_left_at", -1);
+    long full_at = pm_port_value("battle_timer_full_at", -1);
+    unsigned obj, t, left, full;
+    if (at < 0 || left_at < 0 || full_at < 0 || prc_battle_slot(i) < 0) return -1;
+    if (!(obj = roster_battle_obj(msel_mode[i].n)) || !prc_readable(obj + (unsigned)at, 4)) return -1;
+    t = rw(obj + (unsigned)at);
+    if (!t || (t & 3u) || !prc_readable(t + (unsigned)left_at, 4) || !prc_readable(t + (unsigned)full_at, 4))
+        return -1;
+    left = rw(t + (unsigned)left_at);
+    full = rw(t + (unsigned)full_at);
+    if (!full || full > 600u || left > full) return -1;
+    return (int)left;
 }
 
 /* the game's players now (co-op's byte), else 1 */
@@ -40194,6 +40250,7 @@ static void prc_start_ball(void)
     prc.state = PRC_QUEUED;
     prc.at = pm_ms();
     prc.quiet = 0;
+    prc.tleft = -1;
     prc.ends = stock_ball_ends;
     say("practice mode: player %u, round %u - %s starts in %u ms (the game's own start, %s %u)", pm_player(), prc.round,
         msel_mode[prc.mode].name, MSEL_AFTER_MS, msel_mode[prc.mode].route, msel_mode[prc.mode].n);
@@ -40293,9 +40350,11 @@ static int prc_idle_tick(void)
     return 1;
 }
 
+static void prc_cover_down(const char *why);   /* round 8, below */
 static void prc_begin(int i, const char *how)
 {
     if (i < 0 || i >= msel.n) return;
+    prc_cover_down("the new game's ball 1 starts the mode");   /* round 8 */
     prc.on = 1;
     pidle.press = pm_ms() | 1;               /* PAD-2069 */
     prc.reset_at = 0;
@@ -40325,9 +40384,11 @@ static void prc_end_ball(void)
 }
 
 /* every STARTM_POLL_TICKS: a turn's ball start, and the mode's end */
+static void prc_cover_tick(void);           /* round 8, below */
 static void prc_tick(void)
 {
     int r;
+    prc_cover_tick();                          /* round 8: the cover over the new game's start, if it outstays */
     if (!prc.on) return;
     if (!pm_player()) { prc_off("the game ended"); return; }
     if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
@@ -40372,6 +40433,17 @@ static void prc_tick(void)
     if (prc.state != PRC_RUNNING) return;
     if (stock_ball_ends != prc.ends) {        /* drained first: the game's own end of ball */
         prc.state = PRC_IDLE;
+        return;
+    }
+    r = prc_battle_left(prc.mode);            /* round 8: the battle's timer at 0 is the battle's end */
+    if (r > 0 && prc.tleft < 0)
+        say("practice mode: %s's timer reads %d s - its 0 ends the ball", msel_mode[prc.mode].name, r);
+    if (r > 0) prc.tleft = r;
+    else if (!r && prc.tleft > 0 && pm_in_game()) {
+        say("practice mode: %s - the battle's timer is at 0 (%d s left at the last read before) - the mode is over",
+            msel_mode[prc.mode].name, prc.tleft);
+        prc.tleft = -1;
+        prc_end_ball();
         return;
     }
     r = prc_running(prc.mode);
@@ -40475,6 +40547,15 @@ static int prc_menu(int *mode)
  * the game as its own. */
 #define PRC_RESET_WAIT_MS 8000u
 static int prc_gfx_set, prc_gfx_fnt, prc_gfx_warm, prc_scr, prc_bd;
+/* PAD-2004 round 8 (DoomWalrus666: "if a new mode is selected, the main menu attract mode is shown briefly before the
+ * new mode is started. This is very confusing for the player. When a new mode is selected, the ball should be put into
+ * the shooter Lane and the mode should start"): REPLAY / NEW MODE run the game's reset, and the game is in attract
+ * until the new game begins (up to 3 s for the reset, then 500 ms). From the pick a cover is drawn in the menu's place,
+ * opaque, PRACTICE and the mode's name, and it stays over the reset, the attract and the new game's start until that
+ * game's ball 1 starts the mode (prc_begin): then the game's own screen, its ball served to the shooter lane. Should no
+ * practice ball begin within PRC_COVER_MS the cover goes anyway. pm_ms() | 1 while up, 0 none */
+#define PRC_COVER_MS 12000u
+static unsigned long prc_cover_at;
 static char prc_bonus_clip[96], prc_bonus_crop[32];
 
 /* the bus's bonus_end in a practice game: the loop the game's bonus plays, for behind the menu */
@@ -40544,7 +40625,7 @@ static void prc_screen(int on)
     if (!on) {
         if (!prc_scr) return;
         current = &drawn_owner;
-        pm_gfx_clear();
+        if (!prc_cover_at) pm_gfx_clear();    /* round 8: a cover drawn in the menu's place stays */
         current = was;
         if (prc_bd) coop_cards_backdrop(0);
         coop_cer_on = 0;
@@ -40575,6 +40656,47 @@ static void prc_screen(int on)
     say("practice mode: the menu's screen is up - drawn full screen, %s, %s", coop_cer_on ? "the HUD off the glass"
         : "the HUD stays (no scene show on this port)", prc_bd ? "the bonus's loop behind it" : prc_bonus_clip[0]
         ? "the bonus's loop could not play behind it" : "no bonus loop was seen");
+}
+
+/* round 8: the cover in the menu's place (drawn list replaced in one go: no frame of the game's between) */
+static void prc_cover(int mode)
+{
+    const struct pm_mode *was = current;
+    if (!prc_scr || !prc_gfx_fnt || mode < 0 || mode >= msel.n) return;
+    current = &drawn_owner;
+    if (pm_gfx_begin()) {
+        pm_gfx_box(0, 0, 1360.0f, 768.0f, 0x000000u, 1.0f, 0);
+        pm_gfx_text(prc_gfx_fnt, "PRACTICE", 680.0f, 230.0f, 96.0f, PM_ALIGN_CENTER, 0xffc828u, 1.0f, 0);
+        pm_gfx_text(prc_gfx_fnt, msel_mode[mode].name, 680.0f, 380.0f, 64.0f, PM_ALIGN_CENTER, 0xffffffu, 1.0f, 0);
+        pm_gfx_end();
+        prc_cover_at = pm_ms() | 1ul;
+        say("practice mode: a cover over the reset and the new game's start - %s", msel_mode[mode].name);
+    }
+    current = was;
+}
+
+static void prc_cover_down(const char *why)
+{
+    const struct pm_mode *was = current;
+    unsigned long up = prc_cover_at;
+    if (!up) return;
+    prc_cover_at = 0;
+    if (prc_scr) return;                     /* the menu's screen took the glass again */
+    current = &drawn_owner;
+    pm_gfx_clear();
+    current = was;
+    say("practice mode: the cover is down after %lu ms - %s", pm_ms() - (up & ~1ul), why);
+}
+
+/* 1 once the cover stamped at *at* (pm_ms() | 1, 0 none) has been up PRC_COVER_MS (tests lift it verbatim) */
+static int prc_cover_lapsed(unsigned long now, unsigned long at)
+{
+    return at && (long)(now - at) >= (long)PRC_COVER_MS;
+}
+
+static void prc_cover_tick(void)
+{
+    if (prc_cover_lapsed(pm_ms(), prc_cover_at)) prc_cover_down("no practice ball began in time");
 }
 
 /* START MENU: the game's own reset, from a process of ours */
@@ -40694,9 +40816,11 @@ static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     prc.menu = 1;
     how = prc_menu(&mode);
     prc.menu = 0;
+    if (how != 2) prc_cover(mode);           /* round 8: no attract between the pick and the new game's ball */
     prc_screen(0);
     if (how == 2) return prc_to_start(ball, prc_reset_seen(), r0, r1, r2, r3);
-    if (prc_fresh(mode, players)) {          /* round 7: a new game - the ball's end waits for the reset */
+    if (!prc_fresh(mode, players)) prc_cover_down("the round plays on in this game");
+    else {                                   /* round 7: a new game - the ball's end waits for the reset */
         void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
         unsigned long t0;
         for (t0 = pm_ms(); pm_ms() - t0 < PRC_RESET_WAIT_MS; ) sleep1(1);

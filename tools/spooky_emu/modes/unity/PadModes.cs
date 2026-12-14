@@ -1674,7 +1674,6 @@ public class Trace {
         });
     }
 }
-}
 
 // The Network tab's Score feed (PAD-2101): modes/scorefeed.cfg (pinball_decryptor/plugins/mode_feed.py) names the
 // owner's server; each game's final scores are posted there as Stern's are (PAD-1204), and with "live" each thing
@@ -1898,4 +1897,5 @@ public class Feed {
             }
         }
     }
+}
 }

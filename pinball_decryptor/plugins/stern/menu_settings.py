@@ -124,6 +124,9 @@ MODE_SELECT = "mode_select"
 PRACTICE_SAVE = "practice_save"
 #: PAD-2069: PRACTICE AUTO QUIT (:mod:`.mode_select`): seconds with no flipper before a practice game quits (0 Off, 5 .. 120)
 PRACTICE_IDLE = "practice_idle"
+#: PAD-2078 round 6: BATTLE AUTO QUIT (:mod:`.split_battle`): seconds with no flipper before the Split Flipper Battle
+#: ends the game (0 Off, 5 .. 120), on a card that carries the battle
+BATTLE_IDLE = "battle_idle"
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -184,6 +187,7 @@ SETTINGS = {
     MODE_SELECT: (None, "PRACTICE MODE", "Practice Mode", 16),                      # PAD-2004
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
+    BATTLE_IDLE: (None, "BATTLE AUTO QUIT", "Battle Auto Quit", 16),                # PAD-2078 round 6
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
@@ -277,6 +281,8 @@ CEILINGS = {k: GAIN_VALUES for k in MUSIC_GAINS}
 CEILINGS[PRACTICE_SAVE] = 120 // 5 + 1
 #: PAD-2069: PRACTICE AUTO QUIT, 0 to 120 seconds in steps of 5 (mode_select.IDLE_VALUES)
 CEILINGS["practice_idle"] = 120 // 5 + 1
+#: PAD-2078 round 6: BATTLE AUTO QUIT, 0 to 120 seconds in steps of 5 (split_battle.IDLE_VALUES)
+CEILINGS[BATTLE_IDLE] = 120 // 5 + 1
 
 
 def ceiling_of(key, opts):
@@ -298,7 +304,8 @@ def low_of(opts, values):
 STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15, 30 (Simon)
          "coop_pick_time": 15,                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
          PRACTICE_SAVE: 5,                              # PAD-2068: 0 Off, 5, 10 ... the owner's top (mode_select)
-         "practice_idle": 5}                            # PAD-2069: 0 Off, 5, 10 ... 120
+         "practice_idle": 5,                            # PAD-2069: 0 Off, 5, 10 ... 120
+         BATTLE_IDLE: 5}                                # PAD-2078 round 6: 0 Off, 5, 10 ... 120
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3
@@ -2039,7 +2046,7 @@ PAGE_KINDS = (
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,
-                                                                        VIDEO_MODES,
+                                                                        VIDEO_MODES, BATTLE_IDLE,
                                                                         SAVED_PROGRESS)),
 )
 #: the navigation stack (a std::deque of 28-byte entries {page, cursor, ...}) sits after the page nodes' vector:

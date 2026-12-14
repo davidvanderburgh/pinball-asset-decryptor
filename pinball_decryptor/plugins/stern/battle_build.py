@@ -55,6 +55,19 @@ def is_ours(project):
     return bool(project) and os.path.isfile(os.path.join(folder(project), MARK))
 
 
+def row_wanted(project):
+    """PAD-2078 round 6: whether the card gets BATTLE AUTO QUIT: the battle is ticked and the card's game has one."""
+    try:
+        return bool(project) and SB.is_on(project) and bool(game_and_port(project)[0])
+    except Exception:                                       # noqa: BLE001 - no card: no row
+        return False
+
+
+def idle_row_secs(project):
+    """PAD-2078 round 6: where BATTLE AUTO QUIT starts: the owner's idle seconds."""
+    return SB.idle_of(project)
+
+
 def game_and_port(project):
     """(the card's game folder, its port's text) when the game has a battle preset, else ("", "")."""
     from . import coop_play as CP
@@ -87,13 +100,14 @@ def shot_masks(port_text):
 
 
 def music_plan(project, cfg):
-    """``[(slot, bed name, source path)]`` for the slots with a WAV that is there: the first is the mode's own bed
-    (``music``), each other a bed named after its slot."""
+    """``[(key, bed name, source path)]`` for the music with a WAV that is there, music mode 1's slots first and then
+    PAD-2078 round 6's other music modes' (key ``<slot>@<mode>``, bed ``<slot>_m<mode>``): the first is the mode's own
+    bed (``music``), each other a bed named after its key."""
     out = []
-    for slot in SB.MUSIC_SLOTS:
-        src = SB.asset_path(project, (cfg.get("music") or {}).get(slot, ""))
+    for key in SB.MUSIC_KEYS:
+        src = SB.asset_path(project, (cfg.get("music") or {}).get(key, ""))
         if src and src.lower().endswith(".wav"):
-            out.append((slot, "music" if not out else slot, src))
+            out.append((key, "music" if not out else key.replace("@", "_m"), src))
     return out
 
 
@@ -479,7 +493,7 @@ def refresh(project, log=None):
     assets = {"format": 1, "name": SB._words(cfg["title"]).upper()[:SB.TITLE_MAX] or "BATTLE", "seconds": 150,
               "screen": False, "music": "", "beds": {}, "game_modes": "block"}
     for slot, bed, src in plan:
-        dst = "music_%s.wav" % slot
+        dst = "music_%s.wav" % slot.replace("@", "_m")
         shutil.copyfile(src, os.path.join(out, dst))
         if bed == "music":
             assets["music"] = dst

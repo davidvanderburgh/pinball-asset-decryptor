@@ -55,8 +55,9 @@ def test_defaults_are_the_tickets_rounds():
     assert d["rounds"][0]["lit"] == "all"
     assert (d["rounds"][1]["lit"], d["rounds"][1]["count"], d["rounds"][1]["every"]) == ("rotate", 2, 10)
     assert (d["rounds"][1]["add_balls"], d["rounds"][1]["add_at"]) == (2, 30)
-    assert d["rounds"][2]["lit"] == "random" and d["rounds"][2]["double"] and d["rounds"][2]["balls"] > 1
-    assert d["combo"] == {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20}
+    assert d["rounds"][2]["lit"] == "random" and d["rounds"][2]["bonus"] == 1 and d["rounds"][2]["balls"] > 1
+    assert d["combo"] == {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20,
+                          "intro": 4, "pause": 3}
     assert not d["on"] and sb.problems(d) == []
 
 
@@ -95,10 +96,10 @@ def test_cfg_text_lines():
                       music={"intro": "0x1234 a b 30000"})
     lines = txt.splitlines()
     assert "battle on" in lines and "button left 60" in lines and "button action 34" in lines
-    assert "round 1 75 all 0 0 0 1 0 0" in lines
-    assert "round 2 60 rotate 2 10 0 1 2 30" in lines
-    assert "round 3 30 random 2 0 1 3 0 0" in lines
-    assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20" in lines
+    assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10" in lines
+    assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10" in lines
+    assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10" in lines
+    assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20 4 3" in lines and "idle 60" in lines
     side1 = [x for x in lines if x.startswith("side 1 ")][0]
     m = int(side1.split()[2], 16)
     assert m & masks["Right ramp"] and not m & masks["Left ramp"]
@@ -469,3 +470,100 @@ def test_runtime_plays_player_1s_intro_then_player_2s():
     helper = src[src.index("static int both_flippers"):src.index("static void clip_done")]
     assert "l->down && r->down && (l->pressed || r->pressed)" in helper
     assert src.count("intros();") == 2                     # after the picks, or after the place
+
+
+# ---- round 6: the ball at round 1, a proper end, bonus shots, the combo's intro and pauses, music modes, auto quit ---
+def test_bonus_shots_clean_and_migrate():
+    d = sb.defaults("godzilla_le")
+    r = sb.clean(dict(d, rounds=[{"lit": "random", "double": True}]))["rounds"][0]
+    assert r["bonus"] == 1 and "double" not in r
+    r = sb.clean(dict(d, rounds=[{"bonus": 9, "bonus_x": 5, "bonus_look": "x", "bonus_move": "y",
+                                  "bonus_every": 1}]))["rounds"][0]
+    assert (r["bonus"], r["bonus_x"], r["bonus_look"], r["bonus_move"]) == (sb.BONUS_MAX, 3, "blink", "hit")
+    assert 2 <= r["bonus_every"] <= 60
+    r = sb.clean(dict(d, rounds=[{"bonus": 2, "bonus_x": 3, "bonus_look": "fade", "bonus_move": "both",
+                                  "bonus_every": 7}]))["rounds"][0]
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    txt = sb.cfg_text(sb.clean(dict(d, rounds=[dict(d["rounds"][0], **r)] + d["rounds"][1:])), _masks(port))
+    assert " 2 1 0 0 3 fade both 7" in [x for x in txt.splitlines() if x.startswith("round 1 ")][0]
+
+
+def test_combo_intro_pause_and_idle_clean():
+    d = sb.defaults("godzilla_le")
+    c = sb.clean(dict(d, combo=dict(d["combo"], intro=99, pause=-3)))
+    assert (c["combo"]["intro"], c["combo"]["pause"]) == (15, 0)
+    assert sb.clean(dict(d, idle=33))["idle"] == 35 and sb.clean(dict(d, idle=999))["idle"] == sb.IDLE_MAX
+    assert sb.clean(dict(d, idle=0))["idle"] == 0
+    assert len(sb.IDLE_HELP) <= 63
+    assert "setting 0x1234" in sb.idle_cfg_text(0x1234).splitlines()
+
+
+def test_music_per_music_mode():
+    assert sb.music_key("round1", 1) == "round1" and sb.music_key("round1", 2) == "round1@2"
+    assert len(sb.MUSIC_KEYS) == len(sb.MUSIC_SLOTS) * sb.MUSIC_MODES_MAX
+    d = sb.defaults("godzilla_le")
+    m = sb.clean(dict(d, music={"round1@2": "battle/a.wav", "round1@9": "battle/b.wav", "bogus": "x"}))["music"]
+    assert m.get("round1@2") == "battle/a.wav" and "round1@9" not in m and "bogus" not in m
+    st = sb.set_path(d, "music.combo@3", "battle/c.wav")
+    assert st["music"]["combo@3"] == "battle/c.wav"
+
+
+def test_page_state_offers_the_new_lists(gz_project):
+    st = sb.page_state(gz_project, "godzilla_le", _port("godzilla_le-1.16.port"))
+    assert [m["value"] for m in st["music_modes"]] == ["1", "2", "3", "4"]
+    assert set(st["music_slots"][0]["files"]) == {"1", "2", "3", "4"}
+    assert [x["value"] for x in st["bonus_moves"]] == list(sb.BONUS_MOVES)
+    assert [x["value"] for x in st["bonus_looks"]] == list(sb.BONUS_LOOKS)
+
+
+def test_music_modes_build_their_own_beds_and_raise_the_music_mode_count(gz_project, tmp_path):
+    from pinball_decryptor.plugins.stern import sound_modes as sm
+    proj = gz_project
+    sb.set_on(proj, True)
+    _wav(tmp_path / "a.wav")
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["music"]["round1@3"] = sb.store_file(proj, str(tmp_path / "a.wav"), "music_round1@3")
+    sb.save(proj, d)
+    assert sm.battle_top(proj) == 3
+    assert bb.refresh(proj) is True
+    src = open(os.path.join(bb.folder(proj), bb.SLUG + ".c"), encoding="utf-8").read()
+    assert '"music round1@3 ' in src
+    sb.set_on(proj, False)
+    assert sm.battle_top(proj) == 0
+
+
+def test_battle_auto_quit_row():
+    from pinball_decryptor.plugins.stern import engine as en
+    from pinball_decryptor.plugins.stern import menu_settings as ms
+    assert ms.BATTLE_IDLE in ms.SETTINGS and ms.CEILINGS[ms.BATTLE_IDLE] == sb.IDLE_VALUES
+    menu = en._BattleIdleMenu(None, 60)
+    key, n, names, extra = menu.wanted()
+    assert key == "battle_idle" and n == sb.IDLE_VALUES and extra["default"] == 13 and extra["help_text"] == sb.IDLE_HELP
+
+
+def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert "pm_challenge_hold_serve((unsigned)slot_claimed, 1)" in src
+    assert "pm_challenge_serve()" in _fn(src, "ready_first") and "ready_first(); break;" in src
+    end = src[src.index("static void ending(const char *why)\n{"):src.index("static int end_game(")]
+    assert "pm_score_add(" in end
+    assert "pm_challenge_end_ball()" in src[src.index("static int end_game("):]
+    assert "end_game(" in _fn(src, "on_ball_end") and 'end_game("the ending is over")' in _fn(src, "on_tick")
+
+
+def test_runtime_bonus_shots_combo_pauses_music_modes_and_auto_quit():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    shot = _fn(src, "on_shot")
+    assert "r->bonus_x" in shot and "pick_bonus(s, b.dbl[s] & hit, 0)" in shot
+    assert "PM_LAMP_PULSE" in _fn(src, "light")
+    step = _fn(src, "step_combo")
+    assert "case C_INTRO:" in step and "case C_TURN:" in step and "cfg.combo_pause" in step
+    assert "PLAYER %d - YOUR TURN" in _fn(src, "draw_combo")
+    assert "pm_music_mode()" in _fn(src, "music")
+    idle = _fn(src, "idle_tick")
+    assert "PM_BTN_LEFT" in idle and "PM_BTN_RIGHT" in idle and "hold(1)" in idle and "end_game(" not in idle
+    quit = _fn(src, "quit_tick")                 # the game ends once the ball is home, not with it out
+    assert "pm_ball_in_shooter_lane()" in quit and "PM_HELD_SCOOP" in quit and "end_game(" in quit
+    assert "nobody is playing - the ball drained" in _fn(src, "on_ball_end")
+    assert 'pm_cfg_setting("battleidle.cfg", (int)cfg.idle)' in src

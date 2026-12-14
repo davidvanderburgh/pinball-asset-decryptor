@@ -1186,6 +1186,7 @@ static volatile int chg_end_owed;           /* PAD-663: the challenge's "end thi
 static volatile unsigned long chg_end_owed_ms;
 static volatile long chg_game_tid;          /* PAD-663: the game-logic thread (the tick's), where the game's processes run */
 static void chg_end_ball_now(const char *from);
+static void shs_tick(void);                 /* PAD-2078: a challenge's serve owed to the game's next bus call */
 
 int pm_begin(void)
 {
@@ -12920,6 +12921,7 @@ static void on_tick(pm_reg *r)
     end_launch_tick();                        /* PAD-1715: a ball left in the lane as a challenge ends it */
     chg_pages_tick();                         /* PAD-663: a champion page cut short gives its entry back */
     ait_tick();                               /* PAD-782: the owner's attract items */
+    shs_tick();                               /* PAD-2078: a challenge's serve no bus call made */
     if (chg_end_owed && pm_ms() - chg_end_owed_ms > 1000) chg_end_ball_now("the tick");   /* PAD-663: no bus call came */
     shield_tick();                            /* PAD-392: kept, or a put-back owed */
     shake_tick();                             /* PAD-414: a game shake's later steps, and the stop at an end */
@@ -13087,6 +13089,7 @@ static void roster_late_run(const char *why);
 static void place_ball_end(void);         /* PAD-710 */
 static void og_ball_end(void);                   /* PAD-1400, below */
 static void prc_ball_end(void);                  /* PAD-2004 round 2: PRACTICE MODE's turns and its menu, below */
+static void chg_no_bonus_ball_end(void);         /* PAD-2078 round 6, below */
 static void on_ball_end(pm_reg *r)
 {
     static int said;
@@ -13099,6 +13102,7 @@ static void on_ball_end(pm_reg *r)
     beh.ms = 0;
     beh.release = 0;
     beh.asking = 1;
+    chg_no_bonus_ball_end();                  /* PAD-2078 round 6: a mode-ended challenge ball plays no bonus */
     EACH_MODE(m) if (m->ball_end) HL_CB(m, m->ball_end());
     current = 0;
     acc_ball_end();                           /* PAD-1589: the player's score said, the end of the ball held for it */
@@ -15980,6 +15984,186 @@ static void chg_end_ball_now(const char *from)
     end_launch_arm();                /* PAD-1715: a ball still waiting in the lane goes out to drain now */
 }
 
+/* PAD-2078 round 6 (DoomWalrus666: "Ball should not be put into the shooter Lane until the game has begun"): A
+ * CHALLENGE'S SERVE KEPT BACK. A challenge game serves its ball as the ball starts (Godzilla LE 1.16 0x2a77ec, serve
+ * kind 3), before the ball start's event that picks the challenge, so a mode that plays its own screens first (the
+ * split flipper battle's fighter pick and intros) had the ball waiting in the shooter lane all that time. A mode that
+ * asks (pm_challenge_hold_serve) has that call not made while its own challenge is the start menu's pick, and made when
+ * it calls pm_challenge_serve - from the game's next bus call, a process of the game's as at the ball's start (else the
+ * tick's after a second). The ball start reads nothing back from it (LE 1.16: the event follows). The screen game puts
+ * the ball search off meanwhile (PM_SG_SEARCH). */
+static struct { int on[N_OWN_CHALLENGE]; volatile int owed, due; unsigned r[4]; unsigned long ms, due_ms; int taken; unsigned long taken_ms; } shs;
+static int ci_serve_coop;                    /* co-op armed: its steps run in the serve's wrap (below) */
+static unsigned (*ci_serve_game)(unsigned, unsigned, unsigned, unsigned);
+static unsigned ci_serve_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3);
+
+/* the ball start's serve hooked (co-op's, PAD-1114, or a held challenge's): 1 = it is */
+static int serve_hook(void)
+{
+    unsigned st;
+    if (ci_serve_game) return 1;
+    if (!fn("serve_ball")) return 0;
+    st = hook_call(fn("serve_ball"), (void *)ci_serve_wrap);
+    ci_serve_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)st;
+    return st != 0;
+}
+
+/* What the serve's wrap does with a held challenge, from the flags alone (tests lift it verbatim): 1 = this ball's
+ * serve is kept back - the start menu picked an own challenge (k >= 0) that asked for it, in a challenge game with
+ * that pick */
+static int shs_keeps(int k, int asked, int on, int picked)
+{
+    return k >= 0 && asked && on == 1 && picked == 1;
+}
+
+/* in the serve's wrap: 1 = the serve is kept back (not made now) */
+static int shs_take(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
+{
+    int k = own_pending, i, any = 0;
+    int asked = k >= 0 && k < N_OWN_CHALLENGE && shs.on[k] && own_challenge[k].fn && !own_challenge[k].stock;
+    int on = game_flag((unsigned)pm_port_value("challenge_on_flag", 0));
+    int picked = game_flag((unsigned)pm_port_value("challenge_flag_0", 0));
+    int just = shs.taken - 1;     /* Godzilla LE 1.16: the ball start's pick ran first (its flags already cleared) */
+    shs.taken = 0;
+    for (i = 0; i < N_OWN_CHALLENGE; i++) any |= shs.on[i];
+    if (k < 0 && just >= 0 && just < N_OWN_CHALLENGE && shs.on[just] && pm_ms() - shs.taken_ms < 2000) {
+        k = just;
+        asked = on = picked = 1;
+    }
+    if (!shs_keeps(k, asked, on, picked)) {
+        if (any) say("challenge: the ball start's serve made - own pick %d, held %d, challenge game %d, picked %d", k,
+                     asked, on, picked);
+        return 0;
+    }
+    shs.r[0] = r0; shs.r[1] = r1; shs.r[2] = r2; shs.r[3] = r3;
+    shs.ms = pm_ms();
+    shs.due = 0;
+    shs.owed = 1;
+    say("challenge %d (%s): its ball is not served yet - it comes when the mode asks", CHALLENGE_OWN + k,
+        own_challenge[k].name);
+    return 1;
+}
+
+static void shs_serve_now(const char *from)
+{
+    if (!__sync_bool_compare_and_swap(&shs.due, 1, 0)) return;
+    shs.owed = 0;
+    if (!ci_serve_game || !pm_in_game()) return;
+    say("challenge: its ball served from %s, %lu ms after the ball started", from, pm_ms() - shs.ms);
+    ci_serve_game(shs.r[0], shs.r[1], shs.r[2], shs.r[3]);
+}
+
+static void shs_tick(void)
+{
+    if (shs.due && pm_ms() - shs.due_ms > 1000) shs_serve_now("the tick");
+}
+
+int pm_challenge_hold_serve(unsigned slot, int on)
+{
+    unsigned k = slot - CHALLENGE_OWN;
+    if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
+    if (on && !serve_hook()) {
+        say("challenge %u (%s): its serve cannot be kept back - the port names no serve_ball", slot, own_challenge[k].name);
+        return 0;
+    }
+    shs.on[k] = !!on;
+    if (on) say("challenge %u (%s): its ball is served when the mode asks, not as the ball starts", slot,
+                own_challenge[k].name);
+    return 1;
+}
+
+int pm_challenge_serve(void)
+{
+    if (!shs.owed) return 0;
+    if (!pm_in_game()) { shs.owed = 0; return 0; }
+    shs.due_ms = pm_ms();
+    shs.due = 1;
+    return 1;
+}
+
+int pm_challenge_serve_owed(void) { return shs.owed; }
+
+/* the game's status halfword, as its challenge_end_ball sets it: the function's first two words are movw/movt of
+ * one register (LE 1.16 0x38af58: 0x7d116a; Pro 1.16: 0x7e58ea). 0 = not read so. */
+static pm_addr chg_status_at(void)
+{
+    pm_addr f = fn("challenge_end_ball");
+    unsigned a, b;
+    if (!f || !maps_has(f, 8, MAP_R | MAP_GAME)) return 0;
+    a = *(volatile unsigned *)(unsigned long)f;
+    b = *(volatile unsigned *)(unsigned long)(f + 4);
+    if ((a & 0x0ff00000u) != 0x03000000u || (b & 0x0ff00000u) != 0x03400000u || ((a >> 12) & 15) != ((b >> 12) & 15))
+        return 0;
+    return (pm_addr)((((b >> 16) & 15) << 28) | ((b & 0xfffu) << 16) | (((a >> 16) & 15) << 12) | (a & 0xfffu));
+}
+
+/* PAD-2078 round 6 ("When the game has completed, it should not show the game map as if a regular game has
+ * continued. Nor should it show an end of ball bonus"): THE CHALLENGE ENDED BY ITS MODE, WHICH RUNS ON. pm_end ends a
+ * challenge game's ball (above), but the mode's screen is gone by then and the game's own showed under the draining
+ * ball. pm_challenge_end_ball ends it now with the mode still running, so its screen stays up to the game's end: live,
+ * the game's "end this ball now" from its next bus call (the flippers off, its end of ball with no bonus: Godzilla LE
+ * 1.16 0x2a7e94 skips the bonus on status 0x200); from the mode's .ball_end (the ball drained), the same status bits
+ * set at once, so the ball ending now plays no bonus either. Nothing of ours starts again in that game. */
+static int prc_readable(unsigned long a, unsigned long n);   /* below */
+
+/* the status halfword can be written: it sits in the game's .bss past its file, an anonymous map that the maps read at
+ * the start may not name as the game's (rig, LE 1.16: 0x7d116a refused) - any readable map read again will do */
+static int chg_status_ok(pm_addr at)
+{
+    return maps_has(at, 2, MAP_R | MAP_GAME) || prc_readable((unsigned long)at, 2);
+}
+
+static unsigned chg_no_bonus_game;          /* the game_start count whose ball a mode ended */
+static int chg_no_bonus_set;                /* 1: a mode ended a ball of that game (the count may read 0) */
+
+/* At the game's ball end (its event 0x34 comes before LE 1.16 0x2a7e8c reads the status), a ball a mode ended in this
+ * game gets the status bits again: on the rig the bonus played anyway (TOTAL BONUS, then initials) - the bits the end
+ * call set were gone by the ball's end, the last ball's drain and its ball save between them. */
+static void chg_no_bonus_ball_end(void)
+{
+    pm_addr at;
+    unsigned short was;
+    if (!chg_no_bonus_set) return;
+    chg_no_bonus_set = 0;
+    if (chg_no_bonus_game != chg_game_now()) {
+        say("challenge: the ball a mode ended was another game's - this ball's bonus plays");
+        return;
+    }
+    at = chg_status_at();
+    if (!at || !chg_status_ok(at)) {
+        say("challenge: the ball a mode ended - the game's status is not known here, so its bonus plays");
+        return;
+    }
+    was = *(volatile unsigned short *)(unsigned long)at;
+    *(volatile unsigned short *)(unsigned long)at = (unsigned short)(was | 0x202);
+    say("challenge: the ball a mode ended plays no bonus at its end (status 0x%04x -> 0x%04x)", was,
+        (unsigned)(was | 0x202));
+}
+
+int pm_challenge_end_ball(void)
+{
+    if (chg_state() != 2 || !current || current != chg.by || !pm_in_game()) return 0;
+    chg_no_bonus_game = chg_game_now();
+    chg_no_bonus_set = 1;
+    if (beh.asking) {
+        pm_addr at = chg_status_at();
+        if (!at || !chg_status_ok(at)) {
+            say("challenge: its mode ends the ball - the game's status is not known here, so its bonus plays");
+            return 0;
+        }
+        *(volatile unsigned short *)(unsigned long)at |= 0x202;
+        chg.state = 3;
+        say("challenge: its mode ends the game with this ball - no bonus (status 0x%08" PMA ")", at);
+        return 1;
+    }
+    if (!fn("challenge_end_ball")) return 0;
+    chg.state = 3;
+    say("challenge: its mode, running on, ends the ball now as the game's own challenges do");
+    chg_end_owed_ms = pm_ms();
+    chg_end_owed = 1;
+    return 1;
+}
+
 int pm_challenge_slots(void)
 {
     return (can & PM_CAN_CHALLENGE) ? challenges_n : 0;
@@ -16140,6 +16324,7 @@ static int challenge_veto(pm_reg *r, unsigned n)
                 took ? "its mode starts - the game's own challenge does not" : "the mode let it go - the game's own starts");
             if (took) {
                 challenge_ours = 1; challenge_ours_ms = pm_ms();
+                if (shs.on[k]) { shs.taken = k + 1; shs.taken_ms = pm_ms(); }
                 launch_picked(CHALLENGE_OWN + (unsigned)k);
                 chg_picked(own_challenge[k].by, 0, own_challenge[k].name, CHALLENGE_OWN + k);
                 return 1;
@@ -18908,6 +19093,7 @@ static void challenge_ball_start(void)
         current = was;
         say("challenge %d (%s) picked on the start menu: %s", CHALLENGE_OWN + k, own_challenge[k].name,
             took ? "its mode starts as the ball starts" : "the mode let it go");
+        if (took && shs.on[k]) { shs.taken = k + 1; shs.taken_ms = pm_ms(); }   /* its serve may follow the pick */
         if (took) {
             challenge_ours = 1; challenge_ours_ms = pm_ms();
             launch_picked(CHALLENGE_OWN + (unsigned)k);
@@ -19467,6 +19653,7 @@ static void on_event_dispatch(pm_reg *r)
     on_team_dispatch(r);                         /* PAD-1052: ball 1 of the start menu's TEAM PLAY */
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
      * threads too, and John Wick 1.02's logic stopped for good when the ball was ended from one of those */
+    if (shs.due && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) shs_serve_now("the game's bus call");   /* PAD-2078 */
     if (chg_end_owed && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) chg_end_ball_now("the game's bus call");
     if (toy_owed_n && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) toy_owed_run(1);   /* PAD-2074 */
     /* PAD-619: a new game forgets the last one's - not a pick from this very ball's start (Batman 66 1.13 dispatches
@@ -29134,7 +29321,6 @@ static void coop_pick_hold(void)
     if (said) say("co-op: player %u's ball is served after %lu ms (%s)", t, pm_ms() - begun, why);
 }
 
-static unsigned (*ci_serve_game)(unsigned, unsigned, unsigned, unsigned);
 static unsigned coop_add_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3);   /* below */
 /* PAD-1449 round 4 (DoomWalrus666: "Stock music should play during the standard stock intro video and not wait for
  * character selection when standard mode is chosen"): the game asks for its music right after its serve (Godzilla LE
@@ -29200,14 +29386,17 @@ static void srv_music_early(void)
 
 static unsigned ci_serve_wrap(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
-    srv_music_early();                                        /* PAD-1449 round 4: its music at the stock moment */
-    sty_hold();                                               /* PAD-1449: the style first */
-    ci_ball_hold(coop_ball_byte ? *coop_ball_byte : 1u);
-    /* PAD-1478: a Start with the right flipper held is a co-op game of one (PAD-1054), formed by the tick once the game
-     * plays - after ball 1's serve, so the serve saw no co-op game and ball 1 came before player 1's pick (emulator,
-     * Venom LE 1.07). Asked here first, on the game's process, it forms before the pick hold decides. */
-    coop_solo_check();
-    coop_pick_hold();                                         /* PAD-1215 */
+    if (ci_serve_coop) {                                      /* PAD-2078: hooked for a held challenge alone, none */
+        srv_music_early();                                    /* PAD-1449 round 4: its music at the stock moment */
+        sty_hold();                                           /* PAD-1449: the style first */
+        ci_ball_hold(coop_ball_byte ? *coop_ball_byte : 1u);
+        /* PAD-1478: a Start with the right flipper held is a co-op game of one (PAD-1054), formed by the tick once the
+         * game plays - after ball 1's serve, so the serve saw no co-op game and ball 1 came before player 1's pick
+         * (emulator, Venom LE 1.07). Asked here first, on the game's process, it forms before the pick hold decides. */
+        coop_solo_check();
+        coop_pick_hold();                                     /* PAD-1215 */
+    }
+    if (shs_take(r0, r1, r2, r3)) return 0;                  /* PAD-2078: a challenge's ball, served when it asks */
     r0 = ci_serve_game(r0, r1, r2, r3);
     if (srv.music) srv.until = (pm_ms() + SRV_AFTER_MS) | 1;   /* PAD-1478: the ball start asks for its music now */
     return r0;
@@ -29564,9 +29753,9 @@ static void coop_arm(void)
         struct site *fb = site("coop_first_ball");   /* PAD-1046: the ball start's read of the ball */
         pm_addr at = fn("coop_first_ball"), to = at ? hook_call(at, (void *)coop_first_ball_wrap) : 0;
         coop_ball_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)to;
-        if ((ci.clip[0] || (coop_pick_on && coop_ch_n)) && fn("serve_ball") && !ci_serve_game) {
-            unsigned st = hook_call(fn("serve_ball"), (void *)ci_serve_wrap);   /* PAD-1114 round 2, PAD-1215 */
-            ci_serve_game = (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)st;
+        if ((ci.clip[0] || (coop_pick_on && coop_ch_n)) && fn("serve_ball") && !ci_serve_coop) {
+            unsigned st = (unsigned)serve_hook();             /* PAD-1114 round 2, PAD-1215 (PAD-2078: maybe hooked) */
+            ci_serve_coop = st != 0;
             if (st && pm_port_value("serve_music", 0) && fn("sound_worker") && !worker_hooked)   /* PAD-1478: srv_worker */
                 worker_hooked = hook(fn("sound_worker"), on_sound_worker);
             say("co-op: %s", !st ? "the serve could not be hooked - the ball comes as the game serves it, and a pick "
@@ -38223,6 +38412,70 @@ int pm_video_modes(void)
     if (!vmset_read) vmset_load();
     if (!vmset_at) return (int)VIDEO_NORMAL;
     return vmset_clamp(*(volatile const unsigned *)(unsigned long)vmset_at);
+}
+
+/* ---- PAD-2078 round 6: a service menu row of a mode's own, by its cfg file -----------------------------------------
+ * The Write puts <name> beside the runtime (battleidle.cfg: BATTLE AUTO QUIT) with a "setting 0x<addr>" line saying
+ * where the row keeps its value (an address, or the runtime's word on the shared MORE SETTINGS rows, as VIDEO MODES).
+ * pm_cfg_setting answers the row's value now, or *fallback* with no file, no row or an unmapped word. */
+#if PM_A64
+#define CFGSET_DIR "/games/pad/padmode/"
+#else
+#define CFGSET_DIR "/usr/local/padmode/"
+#endif
+static struct { char name[32]; pm_addr at; } cfgset[8];
+static unsigned cfgset_n;
+
+static pm_addr cfgset_load(const char *name)
+{
+    static char raw[256];
+    char path[96];
+    long n = -1, i, start = 0;
+    pm_addr at = 0;
+    unsigned k;
+    for (k = 0; k < 2 && n < 0; k++) {
+        const char *dir = k ? "/dump/" : CFGSET_DIR;
+        unsigned d = 0, j;
+        while (dir[d] && d < 60) { path[d] = dir[d]; d++; }
+        for (j = 0; name[j] && d + 1 < sizeof path; j++) path[d++] = name[j];
+        path[d] = 0;
+        n = pm_read_file(path, raw, sizeof raw - 1);
+    }
+    for (i = 0; n > 0 && i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            char *s = raw + start;
+            raw[i] = 0;
+            start = i + 1;
+            while (*s == ' ' || *s == '\t') s++;
+            if (str_starts(s, "setting ")) {
+                const char *p = s + 8;
+                int ok;
+                pm_addr a = (pm_addr)number(&p, &ok);
+                at = ok && a ? setting_addr(a) : 0;
+            }
+        }
+    if (at && !maps_has(at, 4, MAP_R)) {
+        say("%s: the row's value 0x%08" PMA " is not mapped - the mode's own value", name, at);
+        at = 0;
+    }
+    say("%s: %s", name, at ? "the service menu's row says" : "no row - the mode's own value");
+    return at;
+}
+
+int pm_cfg_setting(const char *name, int fallback)
+{
+    unsigned k, len = 0;
+    while (name && name[len]) len++;
+    if (!len || len >= sizeof cfgset[0].name) return fallback;
+    for (k = 0; k < cfgset_n; k++)
+        if (str_eq(cfgset[k].name, name)) break;
+    if (k == cfgset_n) {
+        if (cfgset_n == sizeof cfgset / sizeof cfgset[0]) return fallback;
+        str_copy(cfgset[k].name, sizeof cfgset[k].name, name, len);
+        cfgset[k].at = cfgset_load(name);
+        cfgset_n++;
+    }
+    return cfgset[k].at ? (int)*(volatile const unsigned *)(unsigned long)cfgset[k].at : fallback;
 }
 
 /* ---- IMAGE SETS: a scene of the game's, one of several, by a setting of the operator's -------------------------

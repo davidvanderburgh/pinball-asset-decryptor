@@ -28,7 +28,7 @@ function RoundsCard({ b }) {
     <p class="po-does">A lit shot hurts the rival and fills your power bar. When a round's time is up the flippers stop
       and the balls drain. Ball save is on all round.</p>
     <table class="bt-rounds"><thead><tr><th></th><th>Seconds</th><th>Lit shots</th><th>How many</th><th>Move every</th>
-      <th>One worth 2x</th><th>Balls</th><th>Add balls</th><th>At second</th></tr></thead>
+      <th>Balls</th><th>Add balls</th><th>At second</th></tr></thead>
     <tbody>${c.rounds.map((r, i) => html`<tr key=${i}>
       <td><b>Round ${i + 1}</b></td>
       <td><${NumField} value=${r.seconds} path=${`rounds.${i}.seconds`} min=10 max=300 title="How long the round lasts." /></td>
@@ -36,10 +36,31 @@ function RoundsCard({ b }) {
         title="All lit: every one of a player's shots is lit. A few, moving on: a few lit at a time, moving to others every few seconds. A few at random: a few lit at random, each hit lights others." /></td>
       <td>${r.lit === "all" ? "-" : html`<${NumField} value=${r.count} path=${`rounds.${i}.count`} min=1 max=6 title="How many of each player's shots are lit at once." />`}</td>
       <td>${r.lit === "rotate" ? html`<${NumField} value=${r.every} path=${`rounds.${i}.every`} min=3 max=60 title="Seconds before the lit shots move on." />` : "-"}</td>
-      <td>${r.lit === "random" ? html`<${Check} checked=${r.double} label="" title="One lit shot blinks fast and counts twice." onChange=${(v) => set(`rounds.${i}.double`, v)} />` : "-"}</td>
       <td><${NumField} value=${r.balls} path=${`rounds.${i}.balls`} min=1 max=4 title="Balls in play from the start of the round." /></td>
       <td><${NumField} value=${r.add_balls} path=${`rounds.${i}.add_balls`} min=0 max=3 title="Balls added during the round." /></td>
       <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
+    </tr>`)}</tbody></table>
+    <h4 class="bt-h">Bonus shots</h4>
+    <p class="po-does">Some of each player's lit shots can be bonus shots. They blink or fade, and a hit on one does
+      2x or 3x the harm and fills more of the power bar.</p>
+    <table class="bt-rounds"><thead><tr><th></th><th>How many</th><th>Worth</th><th>Look</th><th>Moves</th>
+      <th>Move every</th></tr></thead>
+    <tbody>${c.rounds.map((r, i) => html`<tr key=${i}>
+      <td><b>Round ${i + 1}</b></td>
+      <td><${NumField} value=${r.bonus} path=${`rounds.${i}.bonus`} min=0 max=${b.bonus_max || 4}
+        title="How many of each player's lit shots are bonus shots. 0 gives this round none." /></td>
+      ${r.bonus ? html`
+      <td><${Select} sm width=${70} value=${String(r.bonus_x)} options=${[{ value: "2", label: "2x" }, { value: "3", label: "3x" }]}
+        title="How much more harm a hit on a bonus shot does." onChange=${(v) => set(`rounds.${i}.bonus_x`, num(v))} /></td>
+      <td><${Select} sm width=${100} value=${r.bonus_look} options=${b.bonus_looks || []}
+        title="How a bonus shot's insert shows. Blinking flashes it fast. Fading glows it up and down."
+        onChange=${(v) => set(`rounds.${i}.bonus_look`, v)} /></td>
+      <td><${Select} sm width=${130} value=${r.bonus_move} options=${b.bonus_moves || []}
+        title="Stay put: the bonus shots stay where they are. Move when hit: a bonus shot moves to another lit shot once it is hit. Move in time: they move every few seconds. Both: they do both."
+        onChange=${(v) => set(`rounds.${i}.bonus_move`, v)} /></td>
+      <td>${r.bonus_move === "time" || r.bonus_move === "both" ? html`<${NumField} value=${r.bonus_every}
+        path=${`rounds.${i}.bonus_every`} min=2 max=60 title="Seconds before the bonus shots move to other lit shots." />` : "-"}</td>`
+      : html`<td>-</td><td>-</td><td>-</td><td>-</td>`}
     </tr>`)}</tbody></table>
   <//>`;
 }
@@ -52,6 +73,9 @@ function FightCard({ b }) {
       <span class="k">Health</span><span><${NumField} value=${c.health} path="health" min=20 max=1000 title="Each fighter's health at the start. Health carries from round to round." /></span>
       <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path="damage" min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
       <span class="k">Power per shot</span><span><${NumField} value=${c.power} path="power" min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar fires the ability by itself." /></span>
+      <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
+        title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
+        <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
@@ -62,6 +86,8 @@ function FightCard({ b }) {
       <span class="k">Longer by</span><span><${NumField} value=${k.grow} path="combo.grow" min=0 max=3 title="Buttons added each time both players have had a turn." /></span>
       <span class="k">Seconds shown</span><span><${NumField} value=${k.show} path="combo.show" min=1 max=10 title="How long the combination shows before it hides." /></span>
       <span class="k">Seconds to enter</span><span><${NumField} value=${k.seconds} path="combo.seconds" min=2 max=30 title="How long a player has to enter it once it hides." /></span>
+      <span class="k">Intro seconds</span><span><${NumField} value=${k.intro} path="combo.intro" min=0 max=15 title="Shows both players' portraits before the combos start, so they are ready. 0 skips it." /></span>
+      <span class="k">Pause between turns</span><span><${NumField} value=${k.pause} path="combo.pause" min=0 max=15 title="Seconds between turns to change places. The next player's portrait shows. 0 skips it." /></span>
       <span class="k">Health back</span><span><${NumField} value=${k.heal} path="combo.heal" min=0 max=100 title="The player who makes more combinations gets back this much health, in percent of full health. A tie gives none." /></span>
     </div>` : null}
   <//>`;
@@ -97,11 +123,20 @@ function PlacesCard({ b }) {
 }
 
 function MusicCard({ b }) {
+  const [mode, setMode] = useState("1");
+  const key = (k) => (mode === "1" ? k : `${k}@${mode}`);
   return html`<${Card} cls="po-opt" title="Music">
     <p class="po-does">Your own music for each part of the battle. A part with none plays the game's own music.</p>
+    <div class="row" style="gap:8px;margin:4px 0">
+      <span class="small muted">For</span>
+      <${Select} sm width=${180} value=${mode} options=${b.music_modes || []} onChange=${setMode}
+        title="Pick a music mode to give it music of its own. The operator's Music Mode setting picks which plays. A part with no file for that mode plays music mode 1's." />
+    </div>
     <div class="po-kvs">${(b.music_slots || []).map((m) => html`
       <span class="k" key=${m.key + "k"}>${m.label}</span>
-      <span key=${m.key + "v"}><${FileBtn} path=${`music.${m.key}`} kind="music" file=${m.file} label="Music…" /></span>`)}</div>
+      <span key=${m.key + "v"}><${FileBtn} path=${`music.${key(m.key)}`} kind="music"
+        file=${(m.files || {})[mode] || (mode === "1" ? m.file : "")} label="Music…"
+        tip=${mode === "1" ? "" : "Pick a WAV music file for this music mode. With none, this part plays music mode 1's."} /></span>`)}</div>
   <//>`;
 }
 

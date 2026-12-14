@@ -233,7 +233,8 @@ def test_a_select_mode_without_a_trigger_is_not_valid(harness, tmp_path):
     assert "START (" not in out and "mode select: open" not in out
 
 
-# --- Barrels of Fun: the runtime's own Mode Select screen (tools/padvm/padvm_select.h) ---
+# --- Barrels of Fun: the runtime's own Mode Select screen (tools/padvm/padvm_select.h): with the frame picture
+# and with the plain panel, both in the Plex font ---
 
 _SELP_DRIVER = r"""
 #include <stdio.h>
@@ -243,11 +244,14 @@ static int lit(const uint8_t *fb, int W, int y0, int y1) {   /* pixels with any 
     int n = 0; for (int y = y0; y < y1; y++) for (int x = 0; x < W; x++) n += fb[(y * W + x) * 4 + 3] != 0; return n; }
 int main(void) {
     int W = 1280, H = 720; uint8_t *fb = malloc((size_t)W * H * 4);
+    static uint8_t pic[64 * 32 * 4];                             /* a stand-in frame picture: opaque grey */
+    for (int i = 0; i < 64 * 32; i++) { pic[i * 4] = pic[i * 4 + 1] = pic[i * 4 + 2] = 60; pic[i * 4 + 3] = 255; }
+    selp_panel pn = {pic, 64, 32, 3, 3, 61, 29};
     char names[8][64] = {"Night Harbour", "Star Hopper", "Wolf Moon", "Four", "Five", "Six", "Seven", "Eight"};
-    for (int hi = 0; hi < 3; hi++) printf("bar3 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, hi, 9, "ACTION"));
-    for (int hi = 0; hi < 8; hi++) printf("bar8 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 8, hi, 9, "ACTION"));
-    printf("none %d\n", selp_paint(fb, W, H, "X", (const char (*)[64])names, 0, 0, 9, "ACTION"));
-    selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, 0, 9, "ACTION");
+    for (int hi = 0; hi < 3; hi++) printf("bar3 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, hi, 9, "ACTION", NULL));
+    for (int hi = 0; hi < 8; hi++) printf("bar8 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 8, hi, 9, "ACTION", &pn));
+    printf("none %d\n", selp_paint(fb, W, H, "X", (const char (*)[64])names, 0, 0, 9, "ACTION", NULL));
+    selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, 0, 9, "ACTION", &pn);
     printf("lit top %d mid %d corner %d\n", lit(fb, W, 0, H / 4), lit(fb, W, H / 4, 3 * H / 4), fb[3]);
     return 0; }
 """
@@ -286,3 +290,17 @@ def test_bof_select_screen_draws_a_panel_with_text_and_leaves_the_edges_clear(tm
     _, out = _selp_run(tmp_path)
     m = re.search(r"lit top (\d+) mid (\d+) corner (\d+)", out)
     assert m and int(m.group(2)) > 100000 and int(m.group(3)) == 0, out
+
+
+def test_bof_select_frame_picture_ships_and_is_written_for_the_runtime(tmp_path):
+    import struct
+    from pinball_decryptor.plugins.bof import video_modes as V
+    path = V.write_select_panel(str(tmp_path))
+    assert path and os.path.basename(path) == V.SELECT_PANEL
+    data = open(path, "rb").read()
+    assert data[:4] == b"PSP1"
+    w, h, x0, y0, x1, y1 = struct.unpack("<6i", data[4:28])
+    assert len(data) == 28 + w * h * 4 and 0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h
+    assert data[28 + 3] == 0                                   # a cut corner is clear
+    mid = 28 + ((h // 2) * w + w // 2) * 4
+    assert data[mid + 3] == 255                                # the glass in the middle is solid

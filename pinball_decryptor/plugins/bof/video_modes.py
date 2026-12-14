@@ -88,4 +88,37 @@ def build(folder, doc, out_dir, slug, title, log=None):
     ``$PADVM_DIR`` holds on the machine and in the emulator. Returns :func:`host_files.write`'s summary."""
     from ...core.video_mode import host_files as H
     left, right, action, _word = buttons(title)
-    return H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)
+    out = H.write(folder, doc, out_dir, slug, MACHINE, (left, right, action), extra=cfg_lines(title), log=log)
+    write_select_panel(out_dir)
+    return out
+
+
+SELECT_PANEL = "_select_panel.rgba"
+
+
+def write_select_panel(out_dir):
+    """PAD-2107: the MODE SELECT list's frame picture (tools/padvm/select_panel.png, made with the image generator by
+    make_select_look.py) as the runtime reads it: "PSP1", w h and the inner box as int32, then premultiplied RGBA.
+    Returns the path, or None when the picture is not there (the list then has a plain panel)."""
+    import json
+    import struct
+    from PIL import Image
+    src = os.path.join(_TOOLS, "padvm", "select_panel.png")
+    meta = os.path.join(_TOOLS, "padvm", "select_panel.json")
+    if not (os.path.isfile(src) and os.path.isfile(meta)):
+        return None
+    with open(meta, encoding="utf-8") as f:
+        inner = json.load(f)["inner"]
+    im = Image.open(src).convert("RGBA")
+    w, h = im.size
+    px = bytearray(im.tobytes())
+    for i in range(0, len(px), 4):                       # premultiplied, as the runtime blends
+        a = px[i + 3]
+        if a < 255:
+            px[i] = px[i] * a // 255
+            px[i + 1] = px[i + 1] * a // 255
+            px[i + 2] = px[i + 2] * a // 255
+    path = os.path.join(out_dir, SELECT_PANEL)
+    with open(path, "wb") as f:
+        f.write(b"PSP1" + struct.pack("<6i", w, h, *inner) + bytes(px))
+    return path

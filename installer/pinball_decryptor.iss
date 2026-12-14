@@ -234,6 +234,8 @@ Source: "{#ProjectDir}\tools\pb_modes\*"; DestDir: "{app}\tools\pb_modes"; \
 Source: "{#ProjectDir}\tools\padvm\*"; DestDir: "{app}\tools\padvm"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png"
+; PAD-2107: the one picture tools\padvm ships, the MODE SELECT list's frame (the line above leaves PNGs out)
+Source: "{#ProjectDir}\tools\padvm\select_panel.png"; DestDir: "{app}\tools\padvm"; Flags: ignoreversion
 ; The rig board helper every rig above sources from its parent folder
 ; (PAD-296): each run posts itself where the triage dashboard can see it.
 Source: "{#ProjectDir}\tools\rigboard.sh"; DestDir: "{app}\tools"; Flags: ignoreversion

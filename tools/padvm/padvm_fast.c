@@ -420,8 +420,38 @@ static int sel_scan(void)
     return sel_n;
 }
 
+/* the list's frame picture, $PADVM_DIR/_select_panel.rgba (video_modes.build writes it): "PSP1", then w h ix0 iy0
+ * ix1 iy1 (int32, little end), then w x h premultiplied RGBA. Read once; without it the list has a plain panel */
+static selp_panel sel_pn;
+static int sel_pn_tried;
+
+static void sel_load_panel(void)
+{
+    if (sel_pn_tried) return;
+    sel_pn_tried = 1;
+    char p[600];
+    snprintf(p, sizeof p, "%s/_select_panel.rgba", C.dir);
+    FILE *f = fopen(p, "rb");
+    if (!f) { say("mode select: no frame picture (%s), a plain panel", p); return; }
+    char magic[4];
+    int32_t v[6];
+    uint8_t *px = NULL;
+    if (fread(magic, 1, 4, f) == 4 && !memcmp(magic, "PSP1", 4) && fread(v, sizeof v[0], 6, f) == 6 &&
+        v[0] > 0 && v[1] > 0 && v[0] <= 4096 && v[1] <= 4096 && v[2] >= 0 && v[4] <= v[0] && v[3] >= 0 && v[5] <= v[1]) {
+        size_t n = (size_t)v[0] * (size_t)v[1] * 4u;
+        px = malloc(n);
+        if (px && fread(px, 1, n, f) != n) { free(px); px = NULL; }
+    }
+    fclose(f);
+    if (!px) { say("mode select: %s is not a frame picture, a plain panel", p); return; }
+    sel_pn.px = px; sel_pn.w = v[0]; sel_pn.h = v[1];
+    sel_pn.ix0 = v[2]; sel_pn.iy0 = v[3]; sel_pn.ix1 = v[4]; sel_pn.iy1 = v[5];
+    say("mode select: frame picture %dx%d", v[0], v[1]);
+}
+
 static void sel_open(void)
 {
+    sel_load_panel();
     selecting = 1;
     sel_hi = 0; sel_free = 0; sel_dirty = 1; sel_secs = SEL_MS / 1000;
     sel_t0 = now_s();
@@ -487,7 +517,7 @@ static uint8_t *sel_frame(int W, int H)
     }
     if (!sel_dirty) return NULL;
     sel_dirty = 0;
-    selp_paint(fb, W, H, SELP_HEAD, (const char (*)[64])sel_name, sel_n, sel_hi, sel_secs, "ACTION");
+    selp_paint(fb, W, H, SELP_HEAD, (const char (*)[64])sel_name, sel_n, sel_hi, sel_secs, "ACTION", &sel_pn);
     return fb;
 }
 

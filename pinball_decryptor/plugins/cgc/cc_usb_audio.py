@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import struct
 import wave
 from typing import Callable, List, Optional
@@ -584,6 +585,29 @@ _GAME_OVER_PROC = bytes.fromhex(
     "08b59920d4f7ecf910b914e097f722febd20d4f7e5f9082101284ff00000f5d1"
     "0820d7f711ff")
 _GAME_OVER_IMM = 0x20
+# Offsets of the 4-byte Thumb-2 `bl` instructions in _GAME_OVER_PROC.
+_GAME_OVER_BLS = (0x04, 0x0C, 0x12, 0x22)
+
+
+def _game_over_pattern() -> "re.Pattern[bytes]":
+    """game_over_music_proc as a regex: its four `bl` calls match any `bl`
+    (their offsets move when the program is rebuilt) and the music command
+    it plays matches 8 or :data:`GAME_OVER_CMD`."""
+    # A Thumb-2 bl: halfwords 11110xxx_xxxxxxxx 11x1xxxx_xxxxxxxx, stored
+    # little-endian, so the 2nd byte is F0-F7 and the 4th D0-DF or F0-FF.
+    bl = rb"[\x00-\xff][\xf0-\xf7][\x00-\xff][\xd0-\xdf\xf0-\xff]"
+    slots = {o: bl for o in _GAME_OVER_BLS}
+    slots[_GAME_OVER_IMM] = (b"[" + re.escape(bytes([GOLD_MINE_CMD]))
+                             + re.escape(bytes([GAME_OVER_CMD])) + b"]")
+    parts, i = [], 0
+    for o in sorted(slots):
+        parts += [re.escape(_GAME_OVER_PROC[i:o]), slots[o]]
+        i = o + (1 if o == _GAME_OVER_IMM else 4)
+    parts.append(re.escape(_GAME_OVER_PROC[i:]))
+    return re.compile(b"".join(parts), re.DOTALL)
+
+
+_GAME_OVER_RE = _game_over_pattern()
 
 
 def _record_name(dec: bytes, i: int) -> str:
@@ -649,15 +673,21 @@ def _append_record(dec: bytes, name: str, pcm: bytes, like: int) -> bytes:
 def game_over_patch_state(pin: bytes) -> str:
     """``"stock"`` (ends on music 8), ``"patched"`` (ends on
     :data:`GAME_OVER_CMD`) or ``""`` (not a pin this knows)."""
-    pre = _GAME_OVER_PROC[:_GAME_OVER_IMM]
-    post = _GAME_OVER_PROC[_GAME_OVER_IMM + 1:]
-    k = pin.find(pre)
-    if k < 0 or pin.find(pre, k + 1) >= 0:
-        return ""
-    if pin[k + _GAME_OVER_IMM + 1:k + len(_GAME_OVER_PROC)] != post:
+    k = _find_game_over_proc(pin)
+    if k < 0:
         return ""
     imm = pin[k + _GAME_OVER_IMM]
     return {GOLD_MINE_CMD: "stock", GAME_OVER_CMD: "patched"}.get(imm, "")
+
+
+def _find_game_over_proc(pin: bytes) -> int:
+    """Offset of game_over_music_proc in *pin*, or -1 unless it is there
+    exactly once.  The four `bl` calls in it are matched as any `bl`: their
+    offsets move whenever anything before or after them is rebuilt, so
+    another build of the same game still matches (PAD-2100).  The
+    immediate the routine plays may be 8 or :data:`GAME_OVER_CMD`."""
+    hits = [m.start() for m in _GAME_OVER_RE.finditer(pin)]
+    return hits[0] if len(hits) == 1 else -1
 
 
 def set_game_over_music(pin_path: str, own: bool) -> bool:
@@ -671,7 +701,7 @@ def set_game_over_music(pin_path: str, own: bool) -> bool:
                             "can be changed")
     if (state == "patched") == own:
         return False
-    k = pin.find(_GAME_OVER_PROC[:_GAME_OVER_IMM])
+    k = _find_game_over_proc(bytes(pin))
     pin[k + _GAME_OVER_IMM] = GAME_OVER_CMD if own else GOLD_MINE_CMD
     with open(pin_path, "wb") as f:
         f.write(pin)

@@ -6028,10 +6028,16 @@ static void sf_look(void)
 
 /* a clip the game asks for (never ours): `surf` the surface or layer object, `path` the call, `loop` 1 looped, 0 not,
  * -1 not known yet (a surface's: its surface_play says); `bank` 1 on the video bank's surface (or the one clip call) */
+#if !PM_A64
+static void prc_cover_clip(const char *name);   /* PAD-2004 round 9: the practice cover waits for the game's clip */
+#else
+#define prc_cover_clip(name) ((void)(name))      /* practice mode is Spike 2 (32-bit) only */
+#endif
 static void sf_asked(const char *name, pm_addr surf, int path, int loop, int bank)
 {
     struct sf_clip c;
     int listed, film;
+    if (name) prc_cover_clip(name);
     if (!sf_armed || !name) return;
     sf_look();
     if (sf_log && sf_log++ <= 300)
@@ -40603,11 +40609,11 @@ static int prc_idle_tick(void)
     return 1;
 }
 
-static void prc_cover_down(const char *why);   /* round 8, below */
+static void prc_cover_hold(void);             /* round 9, below */
 static void prc_begin(int i, const char *how)
 {
     if (i < 0 || i >= msel.n) return;
-    prc_cover_down("the new game's ball 1 starts the mode");   /* round 8 */
+    prc_cover_hold();                        /* round 9: the cover goes once the game's own clip is on the glass */
     prc.on = 1;
     pidle.press = pm_ms() | 1;               /* PAD-2069 */
     prc.reset_at = 0;
@@ -40809,6 +40815,16 @@ static int prc_gfx_set, prc_gfx_fnt, prc_gfx_warm, prc_scr, prc_bd;
  * practice ball begin within PRC_COVER_MS the cover goes anyway. pm_ms() | 1 while up, 0 none */
 #define PRC_COVER_MS 12000u
 static unsigned long prc_cover_at;
+/* PAD-2004 round 9 (DoomWalrus666 on v1.794.3, his video: the cover went, then for a moment the attract's Insider
+ * Connected slide, then the battle's intro): the cover went as ball 1 started the mode, but the game asks for its
+ * start film only after that (emulator, Godzilla LE 1.16: 34 ms later, then its first frame), so what showed in
+ * between was the attract still on the glass. So at ball 1 the cover stays until the game's own clip has been asked
+ * for and PRC_COVER_CLIP_MS more for its first frames, or PRC_COVER_BALL_MS with no clip at all.
+ * prc_cover_ball / prc_cover_clip: pm_ms() | 1 of ball 1 and of that clip, 0 not yet */
+#define PRC_COVER_CLIP_MS 500u
+#define PRC_COVER_BALL_MS 3000u
+static unsigned long prc_cover_ball, prc_cover_clip_at;
+static char prc_cover_clip_name[48];
 static char prc_bonus_clip[96], prc_bonus_crop[32];
 
 /* the bus's bonus_end in a practice game: the loop the game's bonus plays, for behind the menu */
@@ -40933,7 +40949,7 @@ static void prc_cover_down(const char *why)
     const struct pm_mode *was = current;
     unsigned long up = prc_cover_at;
     if (!up) return;
-    prc_cover_at = 0;
+    prc_cover_at = prc_cover_ball = prc_cover_clip_at = 0;
     if (prc_scr) return;                     /* the menu's screen took the glass again */
     current = &drawn_owner;
     pm_gfx_clear();
@@ -40947,9 +40963,45 @@ static int prc_cover_lapsed(unsigned long now, unsigned long at)
     return at && (long)(now - at) >= (long)PRC_COVER_MS;
 }
 
+/* round 9: what the cover does now, ball 1 stamped *ball* and the game's clip *clip* (pm_ms() | 1, 0 not yet):
+ * 0 stays, 1 down (the clip is on the glass), 2 down (no clip of the game's after ball 1) (tests lift it verbatim) */
+static int prc_cover_due(unsigned long now, unsigned long ball, unsigned long clip)
+{
+    if (!ball) return 0;
+    if (clip) return (long)(now - clip) >= (long)PRC_COVER_CLIP_MS;
+    return (long)(now - ball) >= (long)PRC_COVER_BALL_MS ? 2 : 0;
+}
+
+/* round 9: ball 1 started the mode - the cover waits for the game's own clip */
+static void prc_cover_hold(void)
+{
+    if (!prc_cover_at) return;
+    prc_cover_ball = pm_ms() | 1ul;
+    prc_cover_clip_at = 0;
+    say("practice mode: ball 1 starts the mode - the cover stays until the game's own clip is on the glass");
+}
+
+/* round 9: from sf_asked, a clip the game asks for (never ours) */
+static void prc_cover_clip(const char *name)
+{
+    if (!prc_cover_at || !prc_cover_ball || prc_cover_clip_at) return;
+    prc_cover_clip_at = pm_ms() | 1ul;
+    str_copy(prc_cover_clip_name, sizeof prc_cover_clip_name, name, 47);
+}
+
 static void prc_cover_tick(void)
 {
-    if (prc_cover_lapsed(pm_ms(), prc_cover_at)) prc_cover_down("no practice ball began in time");
+    char why[96];
+    int d;
+    if (prc_cover_lapsed(pm_ms(), prc_cover_at)) {
+        prc_cover_down("no practice ball began in time");
+        return;
+    }
+    d = prc_cover_due(pm_ms(), prc_cover_ball, prc_cover_clip_at);
+    if (d == 1) {
+        pm_snprintf(why, sizeof why, "the game's own clip \"%s\" is on the glass", prc_cover_clip_name);
+        prc_cover_down(why);
+    } else if (d == 2) prc_cover_down("ball 1 started the mode, and no clip of the game's came");
 }
 
 /* START MENU: the game's own reset, from a process of ours */

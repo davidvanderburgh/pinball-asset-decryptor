@@ -88,11 +88,11 @@ class ExtractPipeline(BasePipeline):
         except OSError as e:
             raise PipelineError("Unpack", f"Filesystem error: {e}")
 
-        self._set_phase(3)
+        self._set_phase(4)          # no pictures to decode: phase 3 skipped
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(self.output_dir, log_cb=self._log,
                                progress_cb=self._progress)
-        self._set_phase(4)
+        self._set_phase(5)
         if packs:
             found = "\n".join(f"  {stem}: {len(rels)} sounds"
                               for stem, rels in packs)

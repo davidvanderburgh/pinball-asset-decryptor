@@ -69,10 +69,13 @@ SHARED_GAME_DIR = ".pad_game"
 # tabs.pixel_edit, PAD-1547): the user's own pictures for the card's slots,
 # never slots of their own.
 PIXEL_EDITS_DIR = "Pixel edits"
+# A project kept in source control (core.project_vcs, PAD-2108) holds the
+# tool's own folder at its top: never an asset, never baselined or written.
+VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ".write_cache", SHARED_GAME_DIR, SHARED_PICTURES_DIR, PIXEL_EDITS_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
-                            ATTRACT_FILES_DIR, TEAM_FILES_DIR})
+                            ATTRACT_FILES_DIR, TEAM_FILES_DIR}) | VCS_DIRS
 
 # What the app keeps in a project folder for itself and no edit lives in, left
 # out of the "have the edits moved since the emulator's set was built?" walks

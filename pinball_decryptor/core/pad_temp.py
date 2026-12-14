@@ -114,6 +114,8 @@ NAMES = (
     _n("pad_cgc_libs_", "Chicago Gaming Company", "game library staging"),
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_aaiw_", "Dutch Pinball", "Alice in Wonderland staging"),
+    _n("pad_totan_", "Pedretti Gaming",
+       "Tales of the Arabian Nights Remake update staging"),
     _n("pad_pbtext_", "Pinball Brothers", "game programs patched with Text-tab edits"),
     _n("pad_pb_modes_", "Pinball Brothers", "custom modes update staging"),
     _n("spooky_", "Spooky Pinball", "build scratch"),

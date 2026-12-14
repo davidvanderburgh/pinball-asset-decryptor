@@ -34,6 +34,8 @@ import threading
 from .. import compat
 from .. import extract_helpers as H
 from .base import TabService, rpc
+from ...core import project_vcs
+from ...core.checksums import CHECKSUMS_FILE
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +47,7 @@ _EXPORTS = (
     "extract_deltas_display_var", "static_extract_var",
     "capture_mode_var", "capture_duration_var", "capture_gameplay_var",
     "decode_dmd_var", "transcribe_var", "music_id_var",
-    "duration_names_var", "extract_delta_paths", "_extract_category_vars",
+    "duration_names_var", "vcs_var", "extract_delta_paths", "_extract_category_vars",
     "get_extract_options", "set_extract_options",
     "_refresh_extract_phases", "acknowledge_macos_fda",
     "reset_dmd_preview", "on_dmd_frame", "on_capture_ready",
@@ -167,6 +169,10 @@ class ExtractTab(TabService):
         self.transcribe_var = v("transcribe", "bool", False)
         self.music_id_var = v("music_id", "bool", False)
         self.duration_names_var = v("duration_names", "bool", False)
+        # PAD-2108: which source control the project folder is set up for
+        self.vcs_var = v("vcs", "str", project_vcs.DEFAULT)
+        self._vcs_quiet = False
+        self._vcs_thread = None
         self._rc_image_var = v("rc_image")
         self.extract_delta_paths = []
         self._extract_category_vars = {}
@@ -223,6 +229,7 @@ class ExtractTab(TabService):
             "write", lambda *_a: self._refresh_extract_phases())
         self._rc_image_var.trace_add(
             "write", lambda *_a: self._rc_update_readout())
+        self.vcs_var.trace_add("write", lambda *_a: self._on_vcs_change())
         for var in (self.extract_dongle_var, self.extract_graphics_var,
                     self.extract_sounds_var, self.extract_filesystem_var,
                     self.decode_dmd_var, self.transcribe_var,
@@ -248,6 +255,7 @@ class ExtractTab(TabService):
                  deltas_show=False, deltas_help=H.DEFAULT_DELTAS_HELP,
                  deltas=[], opt_transcribe=False, opt_music=False,
                  opt_duration=False, autoname_enabled=True,
+                 vcs_choices=[{"value": k, "label": l} for k, l in project_vcs.CHOICES],
                  autoname_reason="",
                  block_reason="", dmd=None, matrix=None,
                  project=None, recents=[], info=None, pinfo=False,
@@ -367,6 +375,7 @@ class ExtractTab(TabService):
             "auto_name_callouts": bool(self.transcribe_var.get()),
             "auto_name_music": bool(self.music_id_var.get()),
             "duration_names": bool(self.duration_names_var.get()),
+            "vcs": project_vcs.normalise(self.vcs_var.get()),
         }
         if self._extract_category_vars:
             opts["categories"] = {k: bool(v.get()) for k, v in
@@ -384,6 +393,12 @@ class ExtractTab(TabService):
         self.transcribe_var.set(bool(opts.get("auto_name_callouts", False)))
         self.music_id_var.set(bool(opts.get("auto_name_music", False)))
         self.duration_names_var.set(bool(opts.get("duration_names", False)))
+        # opening a project only shows its pick; the folder changes on a pick or an extract
+        self._vcs_quiet = True
+        try:
+            self.vcs_var.set(project_vcs.normalise(opts.get("vcs")))
+        finally:
+            self._vcs_quiet = False
         cats = opts.get("categories", {})
         for key, var in self._extract_category_vars.items():
             var.set(bool(cats.get(key, True)))
@@ -496,6 +511,21 @@ class ExtractTab(TabService):
         self._schedule_stats()
         # which recent project is the current one follows the box too
         self._refresh_recents()
+
+    def _on_vcs_change(self):
+        """A new source-control pick on a project already extracted applies at
+        once (a fresh folder gets it when its extract finishes, PAD-2108)."""
+        if self._vcs_quiet:
+            return
+        folder = (self.extract_output_var.get() or "").strip()
+        if not folder or not os.path.isfile(os.path.join(folder, CHECKSUMS_FILE)):
+            return
+        kind = self.vcs_var.get()
+        log = self.window.append_log
+        t = threading.Thread(target=project_vcs.apply, args=(folder, kind, log),
+                             daemon=True, name="extract-vcs")
+        self._vcs_thread = t
+        t.start()
 
     def _mirror(self, name, val):
         """Set another tab's var when it differs (a failing trace on it is
@@ -2139,7 +2169,8 @@ class ExtractTab(TabService):
         them)."""
         return [t for t in (self._probe_thread, self._drives_thread,
                             self._card_thread, self._stats_thread,
-                            self._info_thread, self._rc_thread)
+                            self._info_thread, self._rc_thread,
+                            self._vcs_thread)
                 if t is not None]
 
     def on_close(self):

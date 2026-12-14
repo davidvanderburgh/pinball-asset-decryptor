@@ -25,7 +25,9 @@ INTRO = "Options for how the game itself plays and what it reports. Tick what yo
 #: preview switch that shows co-op play (the Modes tab's)
 SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"), ("online", "Online co-op", "online"),
         # PAD-2078 (DoomWalrus666): two players, one flipper each, fight as kaiju - a game with a battle preset only
-        ("battle", "Split Flipper Battle", "star"))
+        ("battle", "Split Flipper Battle", "star"),
+        # PAD-2091 (PokeyCat): Insider Connected kept on the machine, no Stern servers (core/offline_insider.py)
+        ("insider", "Offline Insider", "globe"))
 #: ... and the banner, which says Insider Connected keeps working, says what the co-op pages cost (a game played as one
 #: of them stays off it; PAD-1443) whenever they are shown
 COOP_IC_NOTE = ("Co-op & Teams and Online co-op are the exception: a game played as co-op, a team game or an "
@@ -43,7 +45,7 @@ class PlayOptionsTab(TabService):
         super().__init__(window)
         from ...plugins.stern import mode_project as MP
         self.set(intro=INTRO, keeps_ic=MP.KEEPS_IC_NOTE, keeps_ic_head=MP.KEEPS_IC_HEAD, project="", sub="", subs=[],
-                 online={}, battle={"offered": False},
+                 online={}, battle={"offered": False}, insider={},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the options are the "
                           "project's.")
 
@@ -69,6 +71,7 @@ class PlayOptionsTab(TabService):
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
         self.set(project=project, subs=subs, sub=sub, online=self._online(project), battle=self._battle(project),
+                 insider=self._insider(project),
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
     def _coop_shown(self):
@@ -95,6 +98,8 @@ class PlayOptionsTab(TabService):
                     continue
                 from ...plugins.stern import split_battle as SB
                 on = SB.is_on(project)
+            elif key == "insider":
+                on = bool(self._insider(project).get("on"))
             elif not self._coop_shown() or not st("coop_shown"):
                 continue
             elif key == "coop":
@@ -120,6 +125,48 @@ class PlayOptionsTab(TabService):
                     "help": OC.MENU_HELP}
         except Exception:                                   # noqa: BLE001 - shown as not set up
             return {}
+
+    # ---- PAD-2091: the Offline Insider page
+    def _insider(self, project):
+        """The Offline Insider page: whether it is ticked, and the Home Team as the card will carry it."""
+        if not project:
+            return {}
+        try:
+            from ...core import offline_insider as OI
+            c = OI.load(project)
+            return {"on": c["on"], "team": c["team"], "tick": OI.TICK, "help": OI.TICK_HELP,
+                    "team_help": OI.TEAM_HELP, "max": OI.MAX_TEAM, "max_name": OI.MAX_NAME}
+        except Exception:                                   # noqa: BLE001 - shown as off
+            return {}
+
+    def _insider_done(self, project, words=""):
+        if words:
+            try:
+                self.window.service("modes")._say("offline insider: " + words)
+            except Exception:                               # noqa: BLE001 - no log line then
+                pass
+        self.set(insider=self._insider(project), subs=self._subs(project))
+        return True
+
+    @rpc
+    def insider_set_on(self, on):
+        """Tick or untick Offline Insider for the project (the Home Team stays either way)."""
+        from ...core import offline_insider as OI
+        project = self._project()
+        if not project:
+            return False
+        OI.set_on(project, bool(on))
+        return self._insider_done(project, "on" if on else "off")
+
+    @rpc
+    def insider_set_team(self, team):
+        """Set the Home Team: a list of ``{"name", "initials"}`` (a player already on it keeps their uuid)."""
+        from ...core import offline_insider as OI
+        project = self._project()
+        if not project or not isinstance(team, list):
+            return False
+        OI.set_team(project, team)
+        return self._insider_done(project)
 
     # ---- PAD-2078: the Split Flipper Battle page
     def _battle_game(self, project):

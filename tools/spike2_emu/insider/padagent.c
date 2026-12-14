@@ -399,11 +399,14 @@ static void earned_list(buf *j, const char *uuid)
     b_str(j, "[");
     int first = 1;
     for (char *line = t ? strtok(t, "\n") : NULL; line; line = strtok(NULL, "\n")) {
+        char *code = strchr(line, ' ');                 /* "<key> <code>", or a bare key */
+        if (code) *code++ = 0;
         if (!*line) continue;
         b_str(j, first ? "" : ",");
         first = 0;
         b_str(j, "{\"achievement_key\":");
         b_jstr(j, line);
+        if (code && *code) { b_str(j, ",\"code\":"); b_jstr(j, code); }
         b_str(j, ",\"available\":true,\"completed\":true,\"verified\":true,\"progress\":0,\"progress_verified\":0}");
     }
     b_str(j, "]");
@@ -460,6 +463,11 @@ static void achievement_descriptors(void)
     size_t n = 0;
     snprintf(path, sizeof path, "%s/achievements/%s.json", cfgdir, title);
     char *d = get_file(path, &n);
+    if (!d || !n) {                                     /* the list the app built for the card's game */
+        free(d);
+        snprintf(path, sizeof path, "%s/achievements.json", cfgdir);
+        d = get_file(path, &n);
+    }
     buf j = { 0 };
     if (d && n) b_put(&j, d, n);
     else b_str(&j, "{\"descriptor_version\":\"1\",\"achievement_descriptors\":[]}");
@@ -570,6 +578,53 @@ static void progress_from_events(const char *js, const char *e)
     free(j.p);
 }
 
+/* Achievements: the game awards them itself from the descriptor list and reports each player's completed ones in
+ * session_update ("achievements": [{"achievement_key", "code", "completed": true, ...}], top-level user_uuid). Each
+ * new one is added to achievements/<uuid>.txt ("<key> <code>" lines), handed back at the player's next login. */
+static void achievements_from_session(const char *js, const char *e)
+{
+    char uuid[64] = "", path[512];
+    const char *ve, *l = j_get(js, e, "achievements", &ve);
+    if (!l || *l != '[' || !j_text(js, e, "user_uuid", uuid, sizeof uuid) || !safe_name(uuid) || !strchr(uuid, '-'))
+        return;
+    spath(path, sizeof path, "achievements", uuid, ".txt");
+    size_t n = 0;
+    char *old = get_file(path, &n);
+    buf j = { 0 };
+    if (old && n) b_put(&j, old, n);
+    int added = 0;
+    for (const char *s = l + 1;;) {
+        s = j_ws(s, ve);
+        if (s >= ve || *s != '{') break;
+        const char *end = j_skip(s, ve);
+        char key[96] = "", code[24] = "", done[8] = "", line[128];
+        if (j_text(s, end, "achievement_key", key, sizeof key) && safe_name(key) &&
+            j_text(s, end, "completed", done, sizeof done) && strcmp(done, "true") == 0) {
+            j_text(s, end, "code", code, sizeof code);
+            if (!safe_name(code)) code[0] = 0;
+            int have = 0;
+            for (const char *p = j.p, *pe = j.p + j.n; p && p < pe;) {   /* already earned? */
+                const char *nl = memchr(p, '\n', (size_t)(pe - p));
+                if (!nl) nl = pe;
+                size_t kl = strlen(key);
+                if ((size_t)(nl - p) >= kl && memcmp(p, key, kl) == 0 && (p + kl == nl || p[kl] == ' ')) { have = 1; break; }
+                p = nl + 1;
+            }
+            if (!have) {
+                snprintf(line, sizeof line, "%s%s%s\n", key, *code ? " " : "", code);
+                b_str(&j, line);
+                lg("achievement earned by %s: %s", uuid, key);
+                added++;
+            }
+        }
+        s = j_ws(end, ve);
+        if (s < ve && *s == ',') s++;
+    }
+    if (added) put_file(path, j.p, j.n);
+    free(old);
+    free(j.p);
+}
+
 /* POST and GET by endpoint; json may be empty (GET: the arguments are in args) */
 typedef struct { char name[40], val[160]; } arg;
 static const char *arg_of(const arg *a, int n, const char *name)
@@ -666,6 +721,9 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
             lg("Home Team changed on the machine");
         }
         b_str(&out, "{\"success\":true}");
+    } else if (ends(ep, elen, "/session_update")) {
+        achievements_from_session(js, e);
+        b_str(&out, "{}");
     } else if (ends(ep, elen, "/game_events")) {
         progress_from_events(js, e);
         b_str(&out, "{}");

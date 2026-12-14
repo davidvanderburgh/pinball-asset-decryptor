@@ -47,7 +47,7 @@ const SUB_DOES = {
   coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
   online: "Co-op with players on other machines, toward one shared goal.",
   battle: "Two players, one flipper each, fight as kaiju over three rounds.",
-  insider: "Insider Connected logins and progress kept on the machine, with no internet.",
+  insider: "Insider Connected logins, progress and achievements kept on the machine, with no internet.",
 };
 
 function Overview({ p, s, setLevels }) {
@@ -352,7 +352,7 @@ const SUB_HEAD = {
   handicap: ["Handicap", "How hard the game is for everyone, and a handicap for each player so players of different skill can play one game fairly."],
   coop: ["Co-op & Teams", "Which co-op and team games the card offers, in which styles, and what the operator can change in the service menu."],
   online: ["Online co-op", "Co-op with players on other machines."],
-  insider: ["Offline Insider", "Insider Connected on the machine itself: logins and progress with no internet and no Stern servers."],
+  insider: ["Offline Insider", "Insider Connected on the machine itself: logins, progress and achievements with no internet and no Stern servers."],
   battle: ["Split Flipper Battle", "Two players fight with one flipper each. Change the fighters, places, rounds, shots and music."],
 };
 

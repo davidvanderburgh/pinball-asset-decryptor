@@ -246,16 +246,23 @@ def test_login_progress_saves_and_achievements_survive_a_restart(rig):
     g.send(28, b"\0")
     r = g.response()
     assert r["kind"] == 7 and r["json"]["achievement_descriptors"][0]["key"] == "PAD_DND_1"
+    # the game reports what it awarded; a repeat report is kept once
+    done = {"user_uuid": ANN, "achievements": [
+        {"achievement_key": "PAD_DND_1", "available": True, "code": "7", "completed": True, "progress": 1},
+        {"achievement_key": "PAD_DND_2", "available": True, "code": "8", "completed": False, "progress": 0}]}
+    for req in (11, 12):
+        assert g.post(req, "/api/v2/game/session_update", done)["kind"] == 8
     g.c.close()
+    assert list((store / TITLE / "achievements").iterdir()) == [store / TITLE / "achievements" / (ANN + ".txt")]
+    assert (store / TITLE / "achievements" / (ANN + ".txt")).read_text() == "PAD_DND_1 7\n"
 
     # the machine restarts: the next login hands the progression back
-    (store / TITLE / "achievements").mkdir(parents=True, exist_ok=True)
-    (store / TITLE / "achievements" / (ANN + ".txt")).write_text("PAD_DND_1\n")
     g = start()
     g.handshake()
     u = g.login(ANN)["json"]["user"]
     assert u["persistent_player_data"] == props and u["property_checksum"] == 123456789
-    assert u["achievements"][0]["achievement_key"] == "PAD_DND_1" and u["achievements"][0]["completed"]
+    assert len(u["achievements"]) == 1 and u["achievements"][0]["achievement_key"] == "PAD_DND_1"
+    assert u["achievements"][0]["completed"] and u["achievements"][0]["code"] == "7"
     assert g.post(11, "/api/v1/game/data_retrieve", {"key": key})["json"] == {key: save}
 
 
@@ -276,3 +283,16 @@ def test_names_outside_the_store_are_refused(rig):
     r = g.post(3, "/api/v1/game/data_store", {"key": "../../etc/passwd", "payload": {"x": 1}})
     assert r["http"] == 400
     assert not any(p.name == "passwd" for p in store.rglob("*"))
+
+
+def test_the_list_on_the_card_is_used_when_the_game_has_no_title(rig):
+    start, _store, log = rig
+    cfg = log.parent / "cfg"
+    shutil.rmtree(cfg / "achievements")
+    (cfg / "achievements.json").write_text(json.dumps({
+        "descriptor_version": "1", "achievement_descriptors": [{"key": "PAD_CARD_1", "property": "x"}]}))
+    g = start()
+    g.handshake()
+    g.send(28, b"\0")
+    r = g.response()
+    assert r["kind"] == 7 and r["json"]["achievement_descriptors"][0]["key"] == "PAD_CARD_1"

@@ -15,14 +15,17 @@ On the card:
 
 Players' progress and saves live in ``/dump/pad_insider`` on the machine, so a rewrite of the card keeps them.
 Achievements: the game awards them from a list Stern's server sends (which property, what progress, title and
-points). That list is not on the card, so padagent answers with ``achievements/<title>.json`` when one is put
-there and with an empty list otherwise, and the game then awards none.
+points). That list is not on the card, so the build makes one from the game's own achievement counters and puts it
+at ``/usr/local/padinsider/achievements.json``; padagent hands it to the game, keeps what the game reports
+earned in session_update and hands those back at login. (The game's objective awards are never called, so the
+list sticks to counters.)
 
 The project's choice is ``insider`` in ``.staged_changes.json``: ``{"on": bool, "team": [{"uuid", "initials",
 "name"}]}``. Each Home Team player keeps the uuid made when they were added, so their progress follows them across
 rewrites and a rename."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -40,11 +43,12 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "524f5885e5a4c6562f833f1c5adc2c2f24b3d29486293199fb4619f0f120a748"
+AGENT_SHA256 = "e07a2b0f8e6c93dbc70cf2155a716515f2ca95ceb7d36f3e072ab027514ab218"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"
 CFG = DIR + "/padinsider.cfg"
+ACH = DIR + "/achievements.json"
 MONITOR = "/etc/init.d/conagent_monitor"
 DIRS = ("/usr", "/usr/local", DIR)
 
@@ -64,8 +68,8 @@ NOT_STOCK = "This card's Insider start-up script is not one this app knows, so O
 
 #: Play options > Offline Insider, the tick and its note (CLAUDE.md: effect first, plain)
 TICK = "Offline Insider"
-TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players "
-             "and their progress are saved on the machine itself. Off by default.")
+TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players, "
+             "their progress and achievements are saved on the machine itself. Off by default.")
 TEAM_HELP = ("The players on the machine's Home Team, up to 8. After Start, pick SELECT USER and press Action "
              "to log one in, no phone needed. The card turns the game's Home Team on, for free play and coins. "
              "A player who scans their own Insider code is kept on the machine too.")
@@ -180,16 +184,118 @@ def model_codes(program, game_dir):
 FALLBACK_MODEL = "0B"
 
 
-def card_model(path):
-    """The model code to report for the game on the card at *path*: its own, else :data:`FALLBACK_MODEL`."""
+def card_game(path):
+    """``(model code, achievements.json text)`` for the game on the card at *path*: its own model code, else
+    :data:`FALLBACK_MODEL`, and its achievement list ("" when the program can't be read)."""
     try:
         from ..plugins.stern.explorer import CardImage
         with CardImage(path) as c:
             _table, part, game = c.adjustment_table()
-            codes = model_codes(c.read_firmware(part, game), game.strip("/").split("/")[0])
+            program = c.read_firmware(part, game)
     except (ValueError, FileNotFoundError, OSError):
-        return FALLBACK_MODEL
-    return pick_model(codes) or FALLBACK_MODEL
+        return FALLBACK_MODEL, ""
+    codes = model_codes(program, game.strip("/").split("/")[0])
+    return pick_model(codes) or FALLBACK_MODEL, achievements_json(program)
+
+
+def card_model(path):
+    """The model code to report for the game on the card at *path*: its own, else :data:`FALLBACK_MODEL`."""
+    return card_game(path)[0]
+
+
+# ---------- achievements ----------
+# The game awards Insider achievements itself, from a descriptor list Stern's server sends at start: each names one
+# of the game's player properties and the value that earns it, and the game reports a player's completed ones in
+# session_update (padagent keeps them and hands them back at login). That list is not on the card, so the build
+# makes one from the program's own property table: 16-byte rows {name, flags, 0, 0} after an "invalid" row. Bit 0
+# of the flags is flag_achievement, the lifetime counters Stern's achievements count (D&D's treasure chests,
+# Godzilla's buildings); a game marking none (Venom, John Wick) gets its plain counters instead.
+ACH_TIERS = ((1, 5), (10, 10), (100, 25), (1000, 50))   # (value reached, points)
+ACH_SKIP = re.compile(r"(_ms|_im|_internal|_wallet|_progress)$|^(prev|next|last|best|slot)_|_slot_|^invalid$")
+
+
+def property_table(program):
+    """The game's player properties as ``[(name, flags)]``, in table order ([] when not found)."""
+    d = bytes(program)
+    if d[:4] != b"\x7fELF":
+        return []
+    phoff, = struct.unpack_from("<I", d, 0x1c)
+    count, = struct.unpack_from("<H", d, 0x2c)
+    segs = []
+    for i in range(count):
+        kind, off, va, _pa, fsz = struct.unpack_from("<5I", d, phoff + 32 * i)
+        if kind == 1:
+            segs.append((va, off, fsz))
+
+    def name_at(addr):
+        for va, off, fsz in segs:
+            if va <= addr < va + fsz:
+                o = off + addr - va
+                z = d.find(b"\0", o, o + 80)
+                t = d[o:z]
+                return t.decode() if z > o and re.fullmatch(rb"[a-z][a-z0-9_]{2,70}", t) else None
+        return None
+
+    best, o = [], 0
+    while True:
+        o = d.find(b"invalid\0", o)
+        if o < 0:
+            return best
+        va = next((v + o - off for v, off, fsz in segs if off <= o < off + fsz), None)
+        if va is not None:
+            ptr, q = struct.pack("<I", va), 0
+            while True:
+                q = d.find(ptr, q)
+                if q < 0:
+                    break
+                if q % 4 == 0 and d[q + 4:q + 16] == bytes(12):
+                    rows, k = [], q + 16
+                    while k + 16 <= len(d):
+                        addr, flags, z1, z2 = struct.unpack_from("<4I", d, k)
+                        nm = name_at(addr)
+                        if not nm or z1 or z2 or flags > 0xFFFF:
+                            break
+                        rows.append((nm, flags))
+                        k += 16
+                    if len(rows) > len(best):
+                        best = rows
+                q += 1
+        o += 1
+
+
+def _title(name, prefix):
+    words = [w for w in name.split("_") if w not in ("prop", "lifetime")]
+    if prefix and len(words) > 1 and words[0] == prefix:
+        words = words[1:]
+    return " ".join(w.capitalize() for w in words)
+
+
+def achievement_list(program):
+    """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000."""
+    rows = property_table(program)
+    picked = [n for n, flags in rows if flags & 1] or [n for n, _flags in rows if not ACH_SKIP.search(n)]
+    firsts = [n.replace("prop_", "", 1).split("_")[0] for n, _flags in rows]
+    prefix = max(set(firsts), key=firsts.count) if firsts else ""
+    if len(prefix) > 4 or firsts.count(prefix) * 3 < len(firsts) * 2:
+        prefix = ""
+    out = []
+    for name in picked:
+        title = _title(name, prefix)
+        for tier, (value, points) in enumerate(ACH_TIERS, 1):
+            out.append({"code": str(len(out) + 1), "key": "PAD_%s_%d" % (name.upper(), value),
+                        "objective": "", "property": name, "achievement_title": "%s %d" % (title, value),
+                        "category": title, "description": "%s: %d" % (title, value), "points": points,
+                        "progress_min": 0, "progress_max": value, "difficulty": str(tier),
+                        "icon": {"name": "", "file_name": "", "icon_url": "", "file_checksum": ""}})
+    return out
+
+
+def achievements_json(program):
+    """``achievements.json`` for padagent: the game's descriptor list, or "" when it has no counters."""
+    items = achievement_list(program)
+    if not items:
+        return ""
+    return json.dumps({"descriptor_version": "1", "achievement_descriptors": items}, separators=(",", ":"))
 
 
 def pick_model(codes):
@@ -249,7 +355,7 @@ def _read(reader, path, limit=64 << 10):
 
 
 def inspect_root(reader):
-    """``{"enabled", "hooked", "file", "cfg"}`` for a Spike 2 system partition."""
+    """``{"enabled", "hooked", "file", "cfg", "ach"}`` for a Spike 2 system partition."""
     script = _read(reader, MONITOR)
     if not script:
         raise ExtrasError(NOT_STOCK)
@@ -258,9 +364,10 @@ def inspect_root(reader):
     there = ssh_card._node(reader, BIN) is not None
     agent = _read(reader, BIN, 4 << 20) if there else b""
     cfg = _read(reader, CFG).decode("utf-8", "replace") if ssh_card._node(reader, CFG) is not None else ""
+    ach = _read(reader, ACH, 4 << 20).decode("utf-8", "replace") if ssh_card._node(reader, ACH) is not None else ""
     hooked = HOOK_BEGIN in text
     return {"enabled": bool(hooked and agent and hashlib.sha256(agent).hexdigest() == AGENT_SHA256),
-            "hooked": hooked, "file": there, "cfg": cfg}
+            "hooked": hooked, "file": there, "cfg": cfg, "ach": ach}
 
 
 def inspect_image(path, *, allow_pending=False):
@@ -317,6 +424,7 @@ def prepare_rootfs(part, work, config, cancel=None):
     size = part.stat().st_size
     on = config["on"]
     cfg = cfg_text(config["team"], config.get("model", ""))
+    ach = config.get("achievements", "") if on else ""
     ex = create_executor()
     _stop(cancel)
     exec_part = ex.to_exec_path(str(part))
@@ -357,8 +465,13 @@ def prepare_rootfs(part, work, config, cancel=None):
                 put(r, BIN, stage("padagent", agent_bytes()), 0o755)
             if state["cfg"] != cfg:
                 put(r, CFG, stage("padinsider.cfg", cfg.encode("utf-8")), 0o644)
+            if state["ach"] != ach:
+                if ach:
+                    put(r, ACH, stage("achievements.json", ach.encode("utf-8")), 0o644)
+                else:
+                    commands.append("rm %s" % ACH)
         else:
-            for path in (BIN, CFG):
+            for path in (BIN, CFG, ACH):
                 if ssh_card._node(r, path) is not None:
                     commands.append("rm %s" % path)
             if ssh_card._node(r, DIR) is not None:
@@ -375,6 +488,7 @@ def prepare_rootfs(part, work, config, cancel=None):
         r = Ext4Reader(f, 0, size)
         after = inspect_root(r)
         if (after["enabled"] != on or _read(r, MONITOR).decode("utf-8") != want_script
+                or after["ach"] != ach
                 or (on and after["cfg"] != cfg) or (not on and (after["file"] or after["cfg"]))):
             raise ExtrasError("The Offline Insider files did not read back from the card as written.")
 
@@ -383,7 +497,7 @@ def note(config):
     if not config["on"]:
         return "Offline Insider: off, Insider Connected goes to Stern as it always has."
     n = len(config["team"])
-    return ("Offline Insider: on, logins and progress are kept on the machine (%d Home Team "
+    return ("Offline Insider: on, logins, progress and achievements are kept on the machine (%d Home Team "
             "player%s)." % (n, "" if n == 1 else "s"))
 
 
@@ -427,14 +541,16 @@ def apply_to_build(original, output, config, log=None, cancel=None):
         raise ExtrasError("Offline Insider preparation must not write the original image.")
     on = config["on"]
     if on:
-        config = dict(config, model=card_model(output))
+        model, achievements = card_game(output)
+        config = dict(config, model=model, achievements=achievements)
     dest = inspect_image(output, allow_pending=True)
     if not dest["supported"]:
         if not on:
             return ""
         raise ExtrasError(dest["reason"])
     if dest["enabled"] == on and (not on and not (dest["hooked"] or dest["file"])
-                                  or on and dest["cfg"] == cfg_text(config["team"], config["model"])):
+                                  or on and dest["cfg"] == cfg_text(config["team"], config["model"])
+                                  and dest["ach"] == config["achievements"]):
         if on:
             home_team_default(output, log)
         if log and on:

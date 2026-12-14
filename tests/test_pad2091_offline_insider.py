@@ -61,21 +61,22 @@ def _root(path):
         return info, OI._read(r, OI.MONITOR).decode(), OI._read(r, OI.BIN, 4 << 20)
 
 
-def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path):
+def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path, monkeypatch):
     image = _card(tmp_path)
     out = tmp_path / 'out.raw'
     out.write_bytes(image.read_bytes())
     assert OI.inspect_image(str(image))['enabled'] is False
     team = OI.clean_team([{'name': 'David', 'initials': 'DAV'}])
+    monkeypatch.setattr(OI, 'card_game', lambda path: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}'))
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team})
     assert text == OI.note({'on': True, 'team': team}) and '1 Home Team player)' in text
     info, script, agent = _root(str(out))
     assert info['enabled'] and info['cfg'] == OI.cfg_text(team, OI.FALLBACK_MODEL) and script == OI.monitor_text(STOCK, True)
-    assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256
+    assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256 and info['ach'] == '{"achievement_descriptors":[]}'
     assert _root(str(image))[1] == STOCK                                          # the original is never written
     OI.apply_to_build(str(image), str(out), {'on': False, 'team': team})
     info, script, agent = _root(str(out))
-    assert not info['enabled'] and not info['file'] and script == STOCK and not agent
+    assert not info['enabled'] and not info['file'] and not info['ach'] and script == STOCK and not agent
 
 
 def test_the_choice_only_reaches_a_build_that_needs_it(tmp_path):
@@ -181,3 +182,46 @@ def test_the_settings_name_the_games_model_only_when_known():
     assert 'model' not in OI.cfg_text(team)
     assert OI.cfg_text(team, 'U2').splitlines()[1] == 'model U2'
     assert OI.card_model('no-such-card.raw') == OI.FALLBACK_MODEL == '0B'
+
+
+def _program(rows, base=0x10000):
+    """A tiny ARM ELF holding a property table: an "invalid" row, then *rows* of (name, flags)."""
+    import struct
+    names = b"xinvalid\0" + b"".join(n.encode() + b"\0" for n, _f in rows)
+    head = 0x34 + 32
+    strings = head
+    table = (strings + len(names) + 3) & ~3
+    addr, offs = {}, strings + 1
+    addr["invalid"] = base + offs
+    offs += 8
+    for n, _f in rows:
+        addr[n] = base + offs
+        offs += len(n) + 1
+    body = struct.pack("<4I", addr["invalid"], 0, 0, 0) + b"".join(struct.pack("<4I", addr[n], f, 0, 0) for n, f in rows)
+    size = table + len(body) + 16
+    elf = bytearray(size)
+    elf[:4] = b"\x7fELF"
+    struct.pack_into("<I", elf, 0x1c, 0x34)
+    struct.pack_into("<H", elf, 0x2c, 1)
+    struct.pack_into("<8I", elf, 0x34, 1, 0, base, base, size, size, 5, 0x1000)
+    elf[strings:strings + len(names)] = names
+    elf[table:table + len(body)] = body
+    return bytes(elf)
+
+
+def test_each_achievement_counter_gets_four_steps():
+    prog = _program([('dnd_lifetime_treasure_chest', 0x99), ('dnd_gold', 0xc), ('dnd_lifetime_kill_mimics', 0x99)])
+    assert OI.property_table(prog) == [('dnd_lifetime_treasure_chest', 0x99), ('dnd_gold', 0xc),
+                                       ('dnd_lifetime_kill_mimics', 0x99)]
+    items = OI.achievement_list(prog)
+    assert [i['achievement_title'] for i in items[:4]] == ['Treasure Chest 1', 'Treasure Chest 10',
+                                                          'Treasure Chest 100', 'Treasure Chest 1000']
+    assert {i['property'] for i in items} == {'dnd_lifetime_treasure_chest', 'dnd_lifetime_kill_mimics'}
+    assert [i['code'] for i in items] == [str(n) for n in range(1, 9)] and items[7]['progress_max'] == 1000
+    assert items[0]['key'] == 'PAD_DND_LIFETIME_TREASURE_CHEST_1' and items[0]['objective'] == ''
+
+
+def test_a_game_marking_no_counters_gets_its_plain_ones():
+    prog = _program([('wick_points', 0x400c), ('enemies', 0x400c), ('speed_run_ms', 0xc), ('prev_level', 0xc)])
+    assert {i['property'] for i in OI.achievement_list(prog)} == {'wick_points', 'enemies'}
+    assert OI.achievements_json(b'not a program') == ''

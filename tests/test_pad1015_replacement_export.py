@@ -403,3 +403,48 @@ def test_a_file_exported_under_its_own_name_is_renamed(tmp_path):
     data, n = rx.repoint(staged, out["mapping"])
     assert data["video"]["video/attract/GZ_Intro.mp4"] == new and n == 1
     assert rx.plan(data, str(dest), str(tmp_path / "p"))["files"][0]["state"] == "there"
+
+
+# --- PAD-2103: a wrong file picked gets plain words, not a codec error ----------
+
+def test_read_record_names_a_vpx_table_plainly(tmp_path):
+    vpx = tmp_path / "bond.vpx"
+    vpx.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 2000)
+    for p, want in ((vpx, rx.NOT_A_RECORD_VPX),
+                    (tmp_path / "clip.mp4", rx.NOT_A_RECORD),
+                    (tmp_path / "bad.json", rx.NOT_A_RECORD),
+                    (tmp_path / "x.json", rx.NOT_A_RECORD)):
+        if p.name == "clip.mp4":
+            p.write_bytes(b"\0\0\0\x18ftypmp42" + b"\xd0" * 100)
+        elif p.name == "bad.json":
+            p.write_bytes(b'{"format": "\xd0\xd0"')
+        elif p.name == "x.json":
+            p.write_text("{}", encoding="utf-8")
+        try:
+            rx.read_record(str(p))
+        except ValueError as e:
+            assert str(e) == want, (p.name, str(e))
+            assert "codec" not in str(e) and "Expecting" not in str(e)
+        else:
+            raise AssertionError("took %s" % p.name)
+
+
+def test_read_record_takes_a_bom(tmp_path):
+    p = tmp_path / rx.RECORD_NAME
+    p.write_bytes(b"\xef\xbb\xbf" + json.dumps(
+        {"format": rx.RECORD_FORMAT, "version": 1, "records": {}}).encode())
+    rec, records, missing = rx.read_record(str(p))
+    assert rec["format"] == rx.RECORD_FORMAT and missing == []
+
+
+def test_import_a_vpx_says_so_plainly(tmp_path):
+    from tests.webui_harness import web_app
+    vpx = tmp_path / "bond.vpx"
+    vpx.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 2000)
+    with web_app(tmp_path, mfr="stern") as w:
+        r = w.call("shellx.project_new_create", str(tmp_path), "p1", "stern", "")
+        assert r["ok"], r
+        assert w.call("shellx.import_replacements", str(vpx)) is False
+        spec = w.asked[-1]
+        text = json.dumps(spec)
+        assert "Visual Pinball table" in text and "codec" not in text

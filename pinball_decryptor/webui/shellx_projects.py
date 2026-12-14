@@ -1099,9 +1099,12 @@ class ProjectsMixin:
             return False
         try:
             rec, records, missing = rx.read_record(path)
-        except (OSError, ValueError) as e:
-            _mb().showerror(title, "That is not a replacements file an export "
-                            "made:\n%s\n\n%s" % (path, e))
+        except ValueError as e:
+            _mb().showerror(title, "%s\n\n%s" % (e, path))
+            return False
+        except OSError as e:
+            _mb().showerror(title, "PAD could not open this file: %s\n\n%s"
+                            % (e.strerror or e, path))
             return False
         counts = rx.counts_of(records)
         scenes = rx.scenes_file(path, rec)

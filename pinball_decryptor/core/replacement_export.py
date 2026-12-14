@@ -952,15 +952,39 @@ def write_record(dest, record):
     return path
 
 
+NOT_A_RECORD = ("This is not a replacements file. Pick the %s file "
+                "in the folder an export made." % RECORD_NAME)
+NOT_A_RECORD_VPX = ("This is a Visual Pinball table, not a replacements file. "
+                    "Pick the %s file in the folder an export made." % RECORD_NAME)
+
+
+def _load_record_json(path):
+    """The JSON at *path*, or ``ValueError`` (plain words) when it is not a
+    text JSON object.  Looks at the first bytes before reading the rest, so a
+    big table or clip picked by mistake is not read whole."""
+    with open(path, "rb") as f:
+        head = f.read(512)
+        if not head.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"{"):
+            if path.lower().endswith(".vpx") or head.startswith(b"\xd0\xcf\x11\xe0"):
+                raise ValueError(NOT_A_RECORD_VPX)
+            raise ValueError(NOT_A_RECORD)
+        data = head + f.read()
+    try:
+        return json.loads(data.decode("utf-8-sig"))
+    except ValueError:              # UnicodeDecodeError, JSONDecodeError
+        raise ValueError(NOT_A_RECORD) from None
+
+
 def read_record(path):
     """The record at *path* with every file resolved against the folder it is
     in now: ``(record, records with full paths, [files not there])``.
-    Raises ``ValueError`` for a file that is not one."""
-    with open(path, encoding="utf-8") as f:
-        rec = json.load(f)
+    Raises ``ValueError`` for a file that is not one, its text a plain
+    sentence for the operator (PAD-2103: a picked .vpx table showed Python's
+    "'utf-8' codec can't decode byte" instead)."""
+    rec = _load_record_json(path)
     if not isinstance(rec, dict) or rec.get("format") != RECORD_FORMAT \
             or not isinstance(rec.get("records"), dict):
-        raise ValueError("not a replacements file")
+        raise ValueError(NOT_A_RECORD)
     base = os.path.dirname(os.path.abspath(path))
     missing = []
 

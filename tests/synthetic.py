@@ -840,3 +840,69 @@ def make_spike1_card(out_path, game_dir="GAME_LE", game_elf=None,
         f.seek((16384 + 8) * 512)       # first logical partition
         f.write(fs)
     return out_path, expected, image_bin
+
+
+# ---------------------------------------------------------------------------
+# Pedretti Funhouse 2.0 kit .code (PAD-2105)
+# ---------------------------------------------------------------------------
+
+FH2_SOUND = "/voice/0047385396-0518_vo_gangway/vo_gangway.ogg"
+FH2_MUSIC = "/music/0000000001-0001_mus_main/mus_main.ogg"
+
+
+def make_pspack(name="Funhouse_20", key=0x40, sounds=None):
+    """A PinSound ``.pspack``: header, index, data, the whole file XOR'd
+    with *key*.  Each sound gets a ``__PREVIEW.ogg`` twin (XOR'd with the
+    key a second time, as the kit's are) and the pack carries an opaque
+    ``config.pinsound`` entry, as the real ones do."""
+    sounds = sounds or {FH2_SOUND: b"OggS-gangway-2.0",
+                        FH2_MUSIC: b"OggS-main-music"}
+    entries = [(3, 0, "config.pinsound", b"\x8a\x01secretbox-blob")]
+    for i, (path, blob) in enumerate(sounds.items()):
+        entries.append((1, 100 + i, path, blob))
+        entries.append((2, 100 + i, path[:-4] + "__PREVIEW.ogg",
+                        bytes(b ^ key for b in blob)))
+    data, index, off = b"", "", 0
+    for typ, addr, path, blob in entries:
+        index += (f"type\t{typ}|offset\t{off}|size\t{len(blob)}|addr\t{addr}"
+                  f"|filepath\t{path}|\n")
+        data += blob
+        off += len(blob)
+    head_len = len(f"PINSOUNDPSPACK\n2\n{name}\n1606000000\n{0:012d}\n"
+                   f"0.0\n0.0.0\n\nEOH\n")
+    body = index.encode() + b"\nEOM\n" + data
+    head = (f"PINSOUNDPSPACK\n2\n{name}\n1606000000\n"
+            f"{head_len + len(body):012d}\n0.0\n0.0.0\n\nEOH\n").encode()
+    return bytes(b ^ key for b in head + body)
+
+
+def make_fh2_code(out_path, packs=None, with_packs=True):
+    """A Funhouse 2.0 kit update: gzip tar of ``update/`` holding the game
+    program, a video, and (unless *with_packs* is False, like the kit's
+    1.1 patch) the sound packs ``{name: (key, sounds)}``."""
+    from pathlib import Path
+    out_path = Path(out_path)
+    packs = packs or {"Funhouse_20": (0x40, None)}
+    files = [("update/pinball/pinterface", b"\x7fELF-arm-game", 0o755),
+             ("update/pinball/assets/fh2/videos/attract.mp4",
+              b"\x00\x00\x00\x18ftypmp42", 0o644)]
+    if with_packs:
+        files[:0] = [(f"update/{n}.pspack", make_pspack(n, k, s), 0o644)
+                     for n, (k, s) in packs.items()]
+    with tarfile.open(out_path, "w:gz", format=tarfile.GNU_FORMAT) as tar:
+        dirs = set()
+        for name, blob, mode in files:
+            parts = name.split("/")[:-1]
+            for i in range(1, len(parts) + 1):
+                d = "/".join(parts[:i])
+                if d not in dirs:
+                    dirs.add(d)
+                    ti = tarfile.TarInfo(d)
+                    ti.type, ti.mode = tarfile.DIRTYPE, 0o755
+                    ti.uname = ti.gname = "janos"
+                    tar.addfile(ti)
+            ti = tarfile.TarInfo(name)
+            ti.size, ti.mode = len(blob), mode
+            ti.uname = ti.gname = "janos"
+            tar.addfile(ti, io.BytesIO(blob))
+    return out_path

@@ -748,9 +748,48 @@ def test_round8_a_cover_hides_the_attract_between_the_pick_and_the_new_game():
     cover = _lift(src, "static void prc_cover(")
     assert "pm_gfx_box(0, 0, 1360.0f, 768.0f, 0x000000u, 1.0f, 0);" in cover   # opaque: nothing of attract shows
     begin = _lift(src, "static void prc_begin(")
-    assert begin.index("prc_cover_down(") < begin.index("prc.on = 1;")
+    assert begin.index("prc_cover_hold();") < begin.index("prc.on = 1;")      # round 9: held, not dropped, at ball 1
+    assert "prc_cover_down(" not in begin
     assert "prc_cover_tick();" in _lift(src, "static void prc_tick(")
     assert "#define PRC_COVER_MS 12000u" in src
+
+
+def test_round9_the_cover_stays_until_the_games_own_clip_is_on_the_glass():
+    """DoomWalrus666 on v1.794.3 (video): as the PRACTICE cover went, the attract's Insider Connected slide showed for a
+    moment before the battle's intro - the cover went at ball 1, before the game had asked for its start film."""
+    src = _rt()
+    asked = _lift(src, "static void sf_asked(")
+    assert asked.index("prc_cover_clip(name);") < asked.index("if (!sf_armed")      # every clip of the game's
+    hold = _lift(src, "static void prc_cover_hold(")
+    assert "prc_cover_ball = pm_ms() | 1ul;" in hold and "pm_gfx_clear" not in hold
+    clip = _lift(src, "static void prc_cover_clip(")
+    assert "if (!prc_cover_at || !prc_cover_ball || prc_cover_clip_at) return;" in clip   # only after ball 1, first one
+    tick = _lift(src, "static void prc_cover_tick(")
+    assert "prc_cover_due(pm_ms(), prc_cover_ball, prc_cover_clip_at)" in tick
+    down = _lift(src, "static void prc_cover_down(")
+    assert "prc_cover_at = prc_cover_ball = prc_cover_clip_at = 0;" in down
+
+
+@needs_cc
+def test_round9_cover_due_waits_for_the_clip_and_its_first_frames(tmp_path):
+    code = ("#include <stdio.h>\n#define PRC_COVER_CLIP_MS 500u\n#define PRC_COVER_BALL_MS 3000u\n"
+            + _lift(_rt(), "static int prc_cover_due(") + r"""
+int main(void)
+{
+    printf("%d %d %d %d %d %d\n",
+           prc_cover_due(5000, 0, 0),          /* no ball 1 yet: stays */
+           prc_cover_due(5100, 5001, 0),       /* ball 1, no clip yet: stays */
+           prc_cover_due(5534, 5001, 5035),    /* clip asked 499 ms ago: stays */
+           prc_cover_due(5535, 5001, 5035),    /* 500 ms after the clip: down */
+           prc_cover_due(8000, 5001, 0),       /* 2999 ms, no clip: stays */
+           prc_cover_due(8001, 5001, 0));      /* 3000 ms, no clip: down anyway */
+    return 0;
+}
+""")
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "0 0 0 1 0 2"
 
 
 @needs_cc

@@ -27,6 +27,9 @@ so the frame it arrives on is caught; its caption must read PRACTICE from the fi
 --idle-most <s> / --idle-start <n> (PAD-2069 round 2): with --idle, PRACTICE AUTO QUIT's top on the machine and its
 start (1 = 0 s, 4 = 15 s); mode.log's AUTO QUIT line shows the seconds the clock waited.
 
+--slow [speed] (round 9, with --gap): the gap shot at 0.2x speed (or the one given) for 5 s of the game's time, about 65 ms of the game's time a frame, so a
+flash between the cover and the battle's intro (DoomWalrus666's video on v1.794.3: the attract's Insider slide) is caught.
+
 --gap (round 8, DoomWalrus666: "if a new mode is selected, the main menu attract mode is shown briefly before the new
 mode is started"): after REPLAY and NEW MODE are picked the screen is shot back to back for 9 s
 (12_gap_<round>_<n>_<ms>.png): no frame may show the attract, only the cover (PRACTICE and the mode's name), then ball 1.
@@ -53,6 +56,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    endmode) touch "$ROOT/dump/practice.end" && chmod 666 "$ROOT/dump/practice.end" && echo asked ;;\n'
     '    start)   python3 plunge.py start ;;\n'
+    '    speed)   python3 padspeed.py "$2" >/dev/null; echo speed $2 ;;\n'
     '    burst)   python3 padspeed.py 0.05 >/dev/null; python3 swpoke.py 60 2500 & '
     'for i in 01 02 03 04 05 06 07 08 09 10 11 12; do bash glshot.sh "$2/b${3}_$i.png"; done; wait; '
     'python3 padspeed.py 1 >/dev/null ;;\n'
@@ -506,10 +510,17 @@ def practice_flow(rig, result, keep, left, right):
             result["game_over"] = [x for x in after if re.search(r"game_over|game over", x) and "no game over" not in x]
             return 0 if result["reset_ran"] and not result["ball_end_left_running"] and not result["game_over"] else 1
         if "--gap" in sys.argv:                           # round 8: no attract between the pick and ball 1
+            slow = 0.0                                    # round 9: --slow [speed] (0.2x: a shot every ~65 ms of game time)
+            if "--slow" in sys.argv:
+                a = sys.argv[sys.argv.index("--slow") + 1:]
+                slow = float(a[0]) if a and re.match(r"^0?\.\d+$", a[0]) else 0.2
+                rig("speed", slow)
             t3, k = time.time(), 0
-            while time.time() - t3 < 9:
+            while time.time() - t3 < (5.0 / slow if slow else 9):
                 k += 1
                 rig.shot("12_gap_%d_%02d_%05dms.png" % (n, k, int((time.time() - t3) * 1000)))
+            if slow:
+                rig("speed", 1)
         ln = watch(r"practice mode: (round \d+ - |a new game begins)", 40)   # round 7: a new game, from ball 1
         if not ln:
             return 1

@@ -262,6 +262,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \
     --hidden-import "pinball_decryptor.plugins.stern.run_leave_out" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_godot_project" \
+    --hidden-import "pinball_decryptor.plugins.stern.etc2" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_extract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
@@ -452,6 +454,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike2.netbridge" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2.window" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_godot_project" \
+    --hidden-import "pinball_decryptor.plugins.stern.etc2" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_extract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \

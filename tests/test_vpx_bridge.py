@@ -1465,6 +1465,9 @@ def test_every_absent_repatch_mark_is_a_line_the_patcher_writes():
     squash = lambda t: re.sub(r"\s+", " ", t).lower().strip()      # noqa: E731
     src = squash("".join(open(f, encoding="utf-8").read()
                          for f in glob.glob(os.path.join(VPX, "*.py"))))
+    # a Sub whose name the patcher fills in (PAD-2094 shares roll_in_sub with the lower lock)
+    import patch_turtles_le
+    src += " " + squash("\n".join(patch_turtles_le.roll_in_sub([0, 0])))
     orphans = []
     for f in sorted(glob.glob(os.path.join(VPX, "*.json"))):
         m = json.load(open(f, encoding="utf-8"))

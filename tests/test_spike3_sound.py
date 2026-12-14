@@ -212,5 +212,5 @@ def test_audio_unticked_writes_nothing(tmp_path, cats):
 def test_extract_tab_offers_audio_for_spike3():
     from pinball_decryptor.plugins.stern import manufacturer as M
     keys = [k for k, _ in M._SPIKE3_CAPS.extract_categories]
-    assert keys == ["audio", "video", "images", "scenes"]
+    assert keys == ["audio", "video", "images", "scenes", "godot"]   # PAD-2090: Godot project
     assert SPK.Spike3SpkExtractPipeline.CATEGORIES == SX.CATEGORIES

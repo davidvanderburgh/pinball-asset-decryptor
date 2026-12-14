@@ -139,7 +139,7 @@ def test_layout_per_manufacturer(tmp_path, key):
 
 @pytest.mark.parametrize("era,label,cats,capture", [
     ("spike2", "Card image", 4, False),
-    ("spike3", "Secure SD-card image", 4, False),
+    ("spike3", "Secure SD-card image", 5, False),     # + Godot project (PAD-2090)
     ("spike1", "Card image", 0, False),
     ("whitestar", "ROM zip", 0, True),
     ("sam", "Game file", 0, True),

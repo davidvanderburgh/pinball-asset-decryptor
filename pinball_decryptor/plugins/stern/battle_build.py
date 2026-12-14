@@ -36,6 +36,7 @@ SPRITE_BOX = (300, 380)             # a fighter's animation frames fit in this (
 SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
 SPRITE_CLIP_S = 3.0                 # a video clip: its first seconds
 SPRITE_BUDGET_PX = 16_000_000       # all the animation frames together (RGBA: 64 MB); over it they are all shrunk
+                                    # (and further when the whole set would pass the runtime's 96 MB: set_fits)
 FONT_NAME = "battle"
 
 
@@ -324,10 +325,11 @@ def _sheet(frames):
     return sheet, cols, frames
 
 
-def sprite_sheets(project, cfg, log=None):
+def sprite_sheets(project, cfg, log=None, budget_px=SPRITE_BUDGET_PX):
     """``(pictures, anims)``: each fighter's own animations as sheets for the set (``[(name, PIL)]``) and the
     ``anim`` lines of battle.cfg (:func:`.split_battle.cfg_text`). A file that does not read is left out (the fight
-    screen then moves the fighter's portrait), and said in *log*."""
+    screen then moves the fighter's portrait), and said in *log*. All the frames together are shrunk to at most
+    *budget_px* pixels."""
     say = log or (lambda _m: None)
     got = []
     for k, side in enumerate(cfg["fighters"]):
@@ -345,7 +347,7 @@ def sprite_sheets(project, cfg, log=None):
                     continue
                 got.append((k, i, state, frames, fps))
     total = sum(len(fr) * fr[0].size[0] * fr[0].size[1] for _k, _i, _s, fr, _f in got)
-    shrink = (SPRITE_BUDGET_PX / total) ** 0.5 if total > SPRITE_BUDGET_PX else 1.0
+    shrink = (budget_px / total) ** 0.5 if total > budget_px else 1.0
     pics, anims = [], []
     for k, i, state, frames, fps in got:
         if shrink < 1.0:
@@ -445,14 +447,32 @@ def refresh(project, log=None):
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
     face, font = _font(FONT_PX)
     pics = pictures(project, cfg, face)
-    sheets, anims = sprite_sheets(project, cfg, say)
-    if anims:                                               # the cfg with the sheets' frame sizes
-        pics += sheets
-        text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
-                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
-                           intros=[(k, i) for k, i, _c, _s in intros])
-    gfx_set.write(os.path.join(out, GEN_DIR, SLUG + ".padgfx"), pics, [font] if font else [], premultiplied=True,
-                  fonts_first=True)
+    from . import coop_play as CP
+    gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
+    cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all
+    budget, first_px = SPRITE_BUDGET_PX, 0
+    for attempt in range(6):                                # the animations shrink until the whole set fits
+        sheets, anims = sprite_sheets(project, cfg, say if attempt == 0 else None, budget)
+        if anims:                                           # the cfg with the sheets' frame sizes
+            text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+                               gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
+                               intros=[(k, i) for k, i, _c, _s in intros])
+        gfx_set.write(gfx, pics + sheets, [font] if font else [], premultiplied=True, fonts_first=True)
+        size = os.path.getsize(gfx)
+        frame_px = sum(a[4] * a[5] * a[7] for a in anims)
+        first_px = first_px or frame_px
+        sheet_bytes = sum(im.size[0] * im.size[1] * 4 for _n, im in sheets)
+        if size <= cap or not sheet_bytes:
+            break
+        keep = max(0.02, (sheet_bytes - (size - cap)) / sheet_bytes) * 0.97
+        budget = max(1, int(frame_px * keep))
+    if first_px and frame_px < first_px:
+        say("Split Flipper Battle: the fighters' animations were stored at %d%% of their size so all the pictures "
+            "fit in the %d MB the machine loads." % (max(1, round(100 * (frame_px / first_px) ** 0.5)),
+                                                    CP.DRAWN_SET_MAX >> 20))
+    if size > cap:
+        say("Split Flipper Battle: the pictures come to %d MB, over the %d MB the machine loads, so the battle "
+            "would show none. Use fewer or smaller pictures." % (size >> 20, CP.DRAWN_SET_MAX >> 20))
     for name in os.listdir(out):                            # music of an earlier build
         if name.startswith("music_") and name.endswith(".wav"):
             os.remove(os.path.join(out, name))

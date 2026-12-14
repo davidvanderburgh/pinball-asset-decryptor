@@ -56,7 +56,7 @@ def test_defaults_are_the_tickets_rounds():
     assert (d["rounds"][1]["lit"], d["rounds"][1]["count"], d["rounds"][1]["every"]) == ("rotate", 2, 10)
     assert (d["rounds"][1]["add_balls"], d["rounds"][1]["add_at"]) == (2, 30)
     assert d["rounds"][2]["lit"] == "random" and d["rounds"][2]["double"] and d["rounds"][2]["balls"] > 1
-    assert d["combo"]["count"] == 5 and d["combo"]["grow"] >= 1
+    assert d["combo"] == {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20}
     assert not d["on"] and sb.problems(d) == []
 
 
@@ -98,6 +98,7 @@ def test_cfg_text_lines():
     assert "round 1 75 all 0 0 0 1 0 0" in lines
     assert "round 2 60 rotate 2 10 0 1 2 30" in lines
     assert "round 3 30 random 2 0 1 3 0 0" in lines
+    assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20" in lines
     side1 = [x for x in lines if x.startswith("side 1 ")][0]
     m = int(side1.split()[2], 16)
     assert m & masks["Right ramp"] and not m & masks["Left ramp"]
@@ -301,12 +302,95 @@ def test_refresh_packs_animations_and_place_skylines(gz_project, tmp_path):
                      open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read())
 
 
+def test_animations_shrink_so_the_set_stays_under_the_machines_cap(gz_project, tmp_path, monkeypatch):
+    """the runtime loads no picture set over GFX_FILE_MAX (96 MB) and the battle then shows no pictures at all:
+    sprites for both sides once came to 103 MB on the rig"""
+    from PIL import Image
+    from pinball_decryptor.plugins.stern import coop_play as CP
+    proj = gz_project
+    sb.set_on(proj, True)
+    assert bb.refresh(proj) is True
+    gfx = os.path.join(bb.folder(proj), bb.GEN_DIR, bb.SLUG + ".padgfx")
+    base = os.path.getsize(gfx)                             # every picture but the animations
+    Image.new("RGBA", bb.SPRITE_BOX, (0, 200, 0, 255)).save(tmp_path / "stand.png")
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    for side in (0, 1):
+        for i in range(3):
+            d["fighters"][side][i]["sprite"]["idle"] = sb.store_file(proj, str(tmp_path / "stand.png"), "s%d%d" % (side, i))
+    sb.save(proj, d)
+    monkeypatch.setattr(CP, "DRAWN_SET_ROOM", 0)
+    monkeypatch.setattr(CP, "DRAWN_SET_MAX", base + 600_000)   # room for about a fifth of the frames
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    assert os.path.getsize(gfx) <= base + 600_000
+    assert any("stored at" in m and "fit in" in m for m in said), said
+    src = open(os.path.join(bb.folder(proj), bb.SLUG + ".c"), encoding="utf-8").read()
+    w, h = map(int, re.search(r'"anim 1 1 idle s1_1_idle (\d+) (\d+) ', src).groups())
+    assert w < bb.SPRITE_BOX[0] and h < bb.SPRITE_BOX[1]    # the cfg has the frames' new size
+
+
 def test_rounds_draw_the_fight_screen_over_the_games():
     src = open(bb.source_file(), encoding="utf-8").read()
-    begin = src[src.index("static void round_begin"):src.index("static void round_end")]
+    begin = src[src.index("static void round_begin"):src.index("static void drain_tick")]
     assert "pm_gfx_cover(1," in begin and "pm_gfx_cover(0" not in begin   # none of the game's city screen shows
-    assert "case P_DRAIN:  draw_stage(0); draw_hud();" in src
+    assert "case P_ROUND:  draw_stage(0); draw_hud();" in src
     assert "act(by, A_HIT);" in src and "act(s, A_SPECIAL);" in src
+
+
+def _fn(src, name):
+    i = src.index("static void %s(" % name)
+    return src[i:src.index("\n}\n", i)]
+
+
+# ---- round 4: the next screen at once, hidden combos, abilities by themselves, the fighters in the ending -----------
+def test_a_rounds_end_goes_straight_on_while_the_ball_drains():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert "P_DRAIN" not in src                       # no screen that only waits for the ball (DoomWalrus666's pause)
+    end = _fn(src, "round_end")
+    assert "b.draining = 1;" in end and "combo_start();" in end and "phase(P_READY);" in end and "ending(" in end
+    tick = _fn(src, "on_tick")
+    assert "drain_tick();" in tick and "round_begin(); break;" in tick and "!b.draining" in tick
+    drain = _fn(src, "drain_tick")                    # a ball held in the scoop is home too, not a 40 s wait
+    assert "PM_HELD_SCOOP" in drain and "25000u" in drain
+
+
+def test_abilities_fire_by_themselves():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert "PM_BTN_ACTION" not in _fn(src, "step_round")
+    power = _fn(src, "power_up")
+    assert "fire(s);" in power and "autofire" not in power
+    d = sb.defaults("godzilla_le")
+    assert "auto" not in d["fighters"][0][0]["ability"]
+    old = dict(d, fighters=[[dict(f, ability=dict(f["ability"], auto=False)) for f in side] for side in d["fighters"]])
+    assert "auto" not in sb.clean(old)["fighters"][1][2]["ability"]
+
+
+def test_combos_show_then_hide_differ_and_heal_the_winner():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    step = _fn(src, "step_combo")
+    show = step[step.index("case C_SHOW:"):step.index("case C_RESULT:")]
+    assert "return;" in show and "PM_BTN" not in show and "pm_input_reset();" in show   # no entry while it shows
+    assert "combo_turn(1);" in step and "combo_over();" in step
+    new = _fn(src, "combo_new")
+    assert "combo_prev" in new and "!s_eq(b.combo_seq, b.combo_prev)" in new     # player 2's is never player 1's
+    assert "combo_new();" in _fn(src, "combo_turn")
+    assert "'?'" in _fn(src, "draw_combo")
+    over = _fn(src, "combo_over")
+    assert "cfg.combo_heal" in over and "b.health[w] += add;" in over and "harm(" not in step
+    d = sb.defaults("godzilla_le")
+    c = sb.clean(dict(d, combo={"on": True, "count": 2, "first": 5, "grow": 0, "seconds": 1, "show": 99,
+                                "heal": 150}))["combo"]
+    assert (c["seconds"], c["show"], c["heal"]) == (2, 10, 100)
+    old = dict(d, combo={"on": True, "count": 5, "first": 4, "grow": 1, "seconds": 10}, combo_damage=5)
+    cl = sb.clean(old)
+    assert "combo_damage" not in cl and cl["combo"]["show"] == 3 and cl["combo"]["heal"] == 20
+
+
+def test_the_ending_knocks_the_fighters_own_bodies():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    end = _fn(src, "draw_ending")
+    assert "portrait(" not in end and "body(l, " in end and "body(w, " in end
+    assert "body(s, what" in _fn(src, "draw_fighter")
 
 
 # ---- round 3: the mode's new name, and each fighter's intro video ----------------------------------------------------

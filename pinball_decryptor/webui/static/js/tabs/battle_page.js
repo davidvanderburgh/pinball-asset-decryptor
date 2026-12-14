@@ -51,17 +51,18 @@ function FightCard({ b }) {
     <div class="po-kvs bt-kvs">
       <span class="k">Health</span><span><${NumField} value=${c.health} path="health" min=20 max=1000 title="Each fighter's health at the start. Health carries from round to round." /></span>
       <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path="damage" min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
-      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path="power" min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar flashes and the ability is ready." /></span>
+      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path="power" min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar fires the ability by itself." /></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
-    <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination shown on the screen, like L R L A A R. A right combo hurts the rival."
+    <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
       onChange=${(v) => set("combo.on", v)} />
     ${k.on ? html`<div class="po-kvs bt-kvs">
-      <span class="k">Combos</span><span><${NumField} value=${k.count} path="combo.count" min=1 max=8 title="How many combinations each player is given." /></span>
+      <span class="k">Combos</span><span><${NumField} value=${k.count} path="combo.count" min=1 max=8 title="How many combinations each player gets." /></span>
       <span class="k">First length</span><span><${NumField} value=${k.first} path="combo.first" min=2 max=8 title="Buttons in the first combination." /></span>
-      <span class="k">Longer by</span><span><${NumField} value=${k.grow} path="combo.grow" min=0 max=3 title="Buttons added to each combination after the first." /></span>
-      <span class="k">Seconds each</span><span><${NumField} value=${k.seconds} path="combo.seconds" min=3 max=30 title="Time a player has to enter one combination." /></span>
-      <span class="k">Combo harm</span><span><${NumField} value=${c.combo_damage} path="combo_damage" min=0 max=50 title="Health the rival loses for each combination you get right." /></span>
+      <span class="k">Longer by</span><span><${NumField} value=${k.grow} path="combo.grow" min=0 max=3 title="Buttons added each time both players have had a turn." /></span>
+      <span class="k">Seconds shown</span><span><${NumField} value=${k.show} path="combo.show" min=1 max=10 title="How long the combination shows before it hides." /></span>
+      <span class="k">Seconds to enter</span><span><${NumField} value=${k.seconds} path="combo.seconds" min=2 max=30 title="How long a player has to enter it once it hides." /></span>
+      <span class="k">Health back</span><span><${NumField} value=${k.heal} path="combo.heal" min=0 max=100 title="The player who makes more combinations gets back this much health, in percent of full health. A tie gives none." /></span>
     </div>` : null}
   <//>`;
 }
@@ -145,8 +146,6 @@ export function FightersDialog({ b, onClose }) {
             onChange=${(v) => set(at(i, "ability.kind"), v)} />
           ${a.hi ? html`<${NumField} value=${f.ability.value} path=${at(i, "ability.value")} min=${a.lo} max=${a.hi} title=${"How strong: " + a.unit + "."} />
             <span class="small muted">${a.unit}</span>` : null}
-          <${Check} checked=${f.ability.auto} label="Fires by itself" title="On: the ability fires the moment the power bar is full. Off: the player holds their flipper button and presses Action to fire it."
-            onChange=${(v) => set(at(i, "ability.auto"), v)} />
           <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
@@ -199,8 +198,7 @@ export function BattlePage({ p }) {
           <${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("playopts.battle_reset")}
             title="Put back the game's own fighters, places and rounds. Your picture and music files stay in the project.">Back to the preset<//>
         </div>
-        <p class="hint">Player 1 holds the left flipper button and presses Action to fire their ability; player 2 the
-          right. ${c.fighters[0].length} fighters for player 1, ${c.fighters[1].length} for player 2.</p>
+        <p class="hint">An ability fires by itself the moment its power bar is full. ${c.fighters[0].length} fighters for player 1, ${c.fighters[1].length} for player 2.</p>
       <//>
       <${RoundsCard} b=${b} />
       <${FightCard} b=${b} />

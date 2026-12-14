@@ -27,6 +27,10 @@ so the frame it arrives on is caught; its caption must read PRACTICE from the fi
 --idle-most <s> / --idle-start <n> (PAD-2069 round 2): with --idle, PRACTICE AUTO QUIT's top on the machine and its
 start (1 = 0 s, 4 = 15 s); mode.log's AUTO QUIT line shows the seconds the clock waited.
 
+--gap (round 8, DoomWalrus666: "if a new mode is selected, the main menu attract mode is shown briefly before the new
+mode is started"): after REPLAY and NEW MODE are picked the screen is shot back to back for 9 s
+(12_gap_<round>_<n>_<ms>.png): no frame may show the attract, only the cover (PRACTICE and the mode's name), then ball 1.
+
 --scoop (round 7, DoomWalrus666: REPLAY / NEW MODE "should both be treated like a brand new game", and "City Select should
 never be available ... during Practice"): after REPLAY and NEW MODE the next game is filmed (10_next_N.png: BALL 1, score
 0) and the scoop (switch 53) closed 1.5 s; mode.log must say the battle rule did not hear it (11_scoop_N.png).
@@ -389,14 +393,20 @@ def reset_flow(rig, result, keep):
     return 0 if out and not menu and began and not stray else 1
 
 
+POP_BUMPER = 49                                           # Godzilla's pop bumper (switch_list.txt): scores, moves no shot
+
+
 def practice_flow(rig, result, keep, left, right):
     """Round 2: the practice game to its menus - REPLAY, then NEW MODE (one step on), then START MENU (game over)."""
     seen = result.setdefault("practice", [])
     pend = []
 
-    def watch(pattern, secs, tap=0, end_after=0):
-        t0, last_tap, last_end = time.time(), 0, time.time()
+    def watch(pattern, secs, tap=0, end_after=0, score=0):
+        t0, last_tap, last_end, last_score = time.time(), 0, time.time(), 0
         while time.time() - t0 < secs:
+            if score and time.time() - last_score > score:
+                rig("press", POP_BUMPER, 40)              # a score now and then: the game holds its timers for an idle player
+                last_score = time.time()
             if end_after and time.time() - last_end > end_after:
                 last_end = time.time()                    # the rig's ball never drains: launch it, tilt it away, drain it
                 say("  plunge", rig("plunge").strip()[-80:])
@@ -430,6 +440,22 @@ def practice_flow(rig, result, keep, left, right):
             time.sleep(1.5)
         return None
 
+    if "--timeout" in sys.argv:                           # round 8: the battle's timer alone ends it, then the menu
+        t4 = time.time()
+        ln = None
+        for k in range(30):                               # the timer filmed every 10 s
+            rig.shot("13_timer_%03ds.png" % int(time.time() - t4))
+            ln = watch(r"practice mode: .+ (the battle's timer is at 0|ended - flippers off|every player has played)", 10,
+                       tap=10, score=2)
+            if ln:
+                break
+        result["timeout_end"] = ln.strip()[-220:] if ln else ""
+        result["timeout_after_s"] = int(time.time() - t4)
+        rig.shot("13_timeout_end.png")
+        ln = watch(r"practice mode: the menu shows", 120)
+        rig.shot("14_timeout_menu.png")
+        result["timeout_menu"] = bool(ln)
+        return 0 if ln and "the battle's timer is at 0" in result["timeout_end"] else 1
     for n, choice in enumerate(("REPLAY", "NEW", "START"), 1):
         ln = watch(r"practice mode: the menu shows", 480, tap=50, end_after=60)
         if not ln:
@@ -479,6 +505,11 @@ def practice_flow(rig, result, keep, left, right):
             rig.shot("9_next_game.png")
             result["game_over"] = [x for x in after if re.search(r"game_over|game over", x) and "no game over" not in x]
             return 0 if result["reset_ran"] and not result["ball_end_left_running"] and not result["game_over"] else 1
+        if "--gap" in sys.argv:                           # round 8: no attract between the pick and ball 1
+            t3, k = time.time(), 0
+            while time.time() - t3 < 9:
+                k += 1
+                rig.shot("12_gap_%d_%02d_%05dms.png" % (n, k, int((time.time() - t3) * 1000)))
         ln = watch(r"practice mode: (round \d+ - |a new game begins)", 40)   # round 7: a new game, from ball 1
         if not ln:
             return 1

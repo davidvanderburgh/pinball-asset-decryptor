@@ -483,7 +483,7 @@ def test_round7_replay_and_new_mode_begin_a_new_game():
     fresh = _lift(src, "static int prc_fresh(")
     assert "!sg_have || !lb_start_game || !prc_reset_fn" in fresh and "prc_off(" in fresh
     change = _lift(src, "static unsigned prc_change(")
-    assert change.index("if (how == 2) return prc_to_start(") < change.index("if (prc_fresh(mode, players))") \
+    assert change.index("if (how == 2) return prc_to_start(") < change.index("if (!prc_fresh(mode, players))") \
         < change.index("prc.round++;")
     assert "own_challenge[k].stock == i + 1" in _lift(src, "static int prc_own_of(")
 
@@ -735,3 +735,64 @@ int main(void)
     subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
     out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "1 0 0 0 0 1"
+
+
+def test_round8_a_cover_hides_the_attract_between_the_pick_and_the_new_game():
+    """DoomWalrus666: after NEW MODE "the main menu attract mode is shown briefly before the new mode is started"."""
+    src = _rt()
+    change = _lift(src, "static unsigned prc_change(")
+    assert change.index("if (how != 2) prc_cover(mode);") < change.index("prc_screen(0);")
+    assert 'if (!prc_fresh(mode, players)) prc_cover_down("the round plays on in this game");' in change
+    screen = _lift(src, "static void prc_screen(")
+    assert "if (!prc_cover_at) pm_gfx_clear();" in screen           # the cover stays when the menu goes down
+    cover = _lift(src, "static void prc_cover(")
+    assert "pm_gfx_box(0, 0, 1360.0f, 768.0f, 0x000000u, 1.0f, 0);" in cover   # opaque: nothing of attract shows
+    begin = _lift(src, "static void prc_begin(")
+    assert begin.index("prc_cover_down(") < begin.index("prc.on = 1;")
+    assert "prc_cover_tick();" in _lift(src, "static void prc_tick(")
+    assert "#define PRC_COVER_MS 12000u" in src
+
+
+@needs_cc
+def test_round8_the_cover_lapses_after_12_s_and_never_at_once(tmp_path):
+    code = "#include <stdio.h>\n#define PRC_COVER_MS 12000u\n" + _lift(_rt(), "static int prc_cover_lapsed(") + r"""
+int main(void)
+{
+    printf("%d %d %d %d\n", prc_cover_lapsed(5000, 5001), prc_cover_lapsed(17000, 5001),
+           prc_cover_lapsed(17001, 5001), prc_cover_lapsed(99999, 0));
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")], check=True)
+    out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "0 0 1 0"
+
+
+def test_round8_a_battle_whose_time_is_up_ends_the_practice_ball():
+    """DoomWalrus666: "When a mode timer reaches zero, the mode is over" - a practice battle whose timer read more
+    than 0 this ball and reads 0 now ends the ball there (flippers off, then the menu), not ~5 s later when the game
+    has stopped the battle and the rule's quiet wait has run."""
+    src = _rt()
+    tick = _lift(src, "static void prc_tick(")
+    i = tick.index("r = prc_battle_left(prc.mode);")
+    j = tick.index("r = prc_running(prc.mode);", i)
+    body = tick[i:j]
+    assert "if (r > 0) prc.tleft = r;" in body and "!r && prc.tleft > 0 && pm_in_game()" in body
+    assert "prc_end_ball();" in body and "return;" in body
+    assert tick.index("if (stock_ball_ends != prc.ends)") < i       # a drain first is still the game's own end
+    assert "prc.tleft = -1;" in _lift(src, "static void prc_start_ball(")  # a timer seen above 0 counts for this ball only
+    left = _lift(src, "static int prc_battle_left(")
+    for need in ('"battle_timer_at"', '"battle_timer_left_at"', '"battle_timer_full_at"', "prc_battle_slot(i) < 0",
+                 "roster_battle_obj(msel_mode[i].n)", "prc_readable(t + (unsigned)left_at, 4)",
+                 "if (!full || full > 600u || left > full) return -1;"):
+        assert need in left, need
+    slot = _lift(src, "static int prc_battle_slot(")
+    assert 'str_eq(msel_mode[i].route, "rule")' in slot and "battle_own_stop_slots" in slot
+    assert "prc_battle_stopped" not in src
+    for port in ("godzilla_le-1.16.port", "godzilla_pro-1.16.port", "godzilla_pro-1.15.port"):
+        text = _port(port)
+        for line in ("value battle_timer_at        0x5c", "value battle_timer_left_at   0x2c",
+                     "value battle_timer_full_at   0x30", "value roster_slots", "data rule_battle",
+                     "value battle_own_stop_slots", "site stock_rule_get"):
+            assert line in text, (port, line)

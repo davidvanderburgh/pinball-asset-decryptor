@@ -394,6 +394,10 @@ value battle_reason_at       0x17
 value battle_starts_at       0x3c
 value battle_clock_at        0x54
 value battle_wins_at         0x64
+# PAD-2004 round 8: the battle's timer object (CBattle +0x5c), its seconds left and full time (LE 1.16 rig, /proc)
+value battle_timer_at        0x5c
+value battle_timer_left_at   0x2c
+value battle_timer_full_at   0x30
 value battle_flags_at        8
 value battle_no_city_flag    0x10
 value battle_total_at        0xf0

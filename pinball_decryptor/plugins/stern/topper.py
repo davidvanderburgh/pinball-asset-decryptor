@@ -80,6 +80,12 @@ _BX_LR = 0xE12FFF1E             # bx lr
 #:   (``board_usable(<Topper Stepper Motor Board>)``, inline) - make that one call yield present
 #:   (:func:`_board_call_sites`).
 #:
+#: * ``"fitted_fn"`` (Godzilla): the start menu lists KING OF THE MONSTERS TIME ATTACK only when the game's own
+#:   "is the topper fitted" function says so.  That function holds the inline ``device_usable(topper)`` call and then
+#:   checks the topper board's Stern part number (or a node board's serial against a short list), so a topper board
+#:   that merely answers on the bus is not enough.  Force that one function to report fitted
+#:   (:func:`_fitted_fn_sites`); the game's other topper checks (its lights) are left alone.
+#:
 #: Games whose topper content is gated another way (the topper-mode titles' checks only drive the topper display;
 #: the many light/motor toppers) are deliberately absent.
 FEATURES = {
@@ -89,6 +95,9 @@ FEATURES = {
     "jaws_pro": ('the "The Shark Is Broken" challenge in the mode-of-play menu', "validity_fn"),
     "john_wick_le": ('the "Tick Tock Mr. Wick" challenge in the mode-of-play menu', "board_call"),
     "john_wick_pro": ('the "Tick Tock Mr. Wick" challenge in the mode-of-play menu', "board_call"),
+    # PAD-2104: Premium runs the LE program
+    "godzilla_le": ('the "King of the Monsters Time Attack" challenge in the mode-of-play menu', "fitted_fn"),
+    "godzilla_pro": ('the "King of the Monsters Time Attack" challenge in the mode-of-play menu', "fitted_fn"),
 }
 
 
@@ -278,6 +287,54 @@ def _validity_fn_sites(elf_bytes):
     return out or None
 
 
+def _fitted_fn_sites(elf_bytes):
+    """Godzilla: the entry of the "is the topper fitted" function rewritten to ``mov r0, #1 ; bx lr``.  It is the
+    function that holds the inline ``device_usable(topper)`` call AND, after it, divides a board value by 100
+    (``movw/movt rX, #0x51eb851f``) to compare the topper board's part number.  The game's other inline topper checks
+    (the ones that only drive the topper's lights) have no such test and are left alone.  Proven on the emulator:
+    no topper, KING OF THE MONSTERS TIME ATTACK is listed, picked and played.  ``None`` if absent."""
+    try:
+        elf = _Elf(elf_bytes)
+    except (ValueError, struct.error):
+        return None
+    base, w, n = _words(elf)
+    usables = _find_device_usable(w, base, n)
+    if not usables:
+        return None
+    table = None
+    for u, b in usables:
+        if b is not None:
+            table = _device_table(elf, w, base, n, b)
+            if table:
+                break
+    out = []
+    for va, idx, link in _gates(w, base, n, usables):
+        if not link or not table or not _is_main_topper(_device_name(elf, table, idx)):
+            continue
+        i = (va - base) // 4
+        div100 = any((w[k] & 0xFFF00000) == 0xE3000000 and (w[k] & 0xF0FFF) == 0x8051F
+                     and (w[k + 1] & 0xFFF00000) == 0xE3400000 and (w[k + 1] & 0xF0FFF) == 0x501EB
+                     for k in range(i + 3, min(n - 1, i + 40)))
+        if not div100:
+            continue
+        # walk back to the function's push; a return on the way means the entry is not there (already patched to
+        # `mov r0, #1 ; bx lr`), and walking on would land in the function before it
+        start = None
+        for k in range(i, max(0, i - 600), -1):
+            if (w[k] & 0xFFFF4000) == 0xE92D4000:
+                start = k
+                break
+            if w[k] == _BX_LR or (w[k] & 0xFFFF8000) == 0xE8BD8000:
+                break
+        if start is None:
+            continue
+        entry = base + 4 * start
+        if (entry, w[start], _MOV_R0_1) not in out:
+            out += [(entry, w[start], _MOV_R0_1), (entry + 4, w[start + 1], _BX_LR)]
+    # one fitted check per program; two would mean the shape matched something it should not
+    return out if len(out) == 2 else None
+
+
 def _name_group(elf, name):
     """The address of the five-language name cell for board *name* (five copies of one string pointer, then 0)."""
     i = elf.b.find(name.encode() + b"\0")
@@ -355,6 +412,9 @@ def plan(elf_bytes, title=None):
         p = _find(elf_bytes)
     elif strategy == "validity_fn":
         sites = _validity_fn_sites(elf_bytes)
+        p = {"sites": sites, "devices": []} if sites else None
+    elif strategy == "fitted_fn":
+        sites = _fitted_fn_sites(elf_bytes)
         p = {"sites": sites, "devices": []} if sites else None
     elif strategy == "board_call":
         sites = _board_call_sites(elf_bytes)

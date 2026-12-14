@@ -66,6 +66,7 @@ NAMES = (
        "Multi-boot card lists and unpacked updates kept for faster rebuilds",
        exact=True, kept=True, child_days=30),
     _n("spike1_", STERN, "Spike 1 flat image staging"),
+    _n("pad_gdre_", STERN, "GDRE Tools download staging for a Spike 3 Godot project"),
     _n("pad_vmrun", SHARED, "video mode engine runner, built once per engine version",
        exact=True, kept=True, child_days=30),
     _n("pad_vm_", SHARED, "video mode text harness scratch"),

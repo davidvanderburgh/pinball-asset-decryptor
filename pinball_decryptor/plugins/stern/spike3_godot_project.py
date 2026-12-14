@@ -196,8 +196,8 @@ def gdre_missing(executor, log=None):
                 gdre_linux.fetch(where, log)
             _gdre_dir = executor.to_exec_path(where)
             return None
-        import tempfile
-        stage = tempfile.mkdtemp(prefix="pad_gdre_")
+        from ...core import pad_temp
+        stage = pad_temp.mkdtemp(prefix="pad_gdre_")
         try:
             gdre_linux.install_into_runner(
                 executor, gdre_linux.fetch(os.path.join(stage, "gdre"), log))

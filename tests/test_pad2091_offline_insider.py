@@ -200,7 +200,7 @@ def _program(rows, base=0x10000):
     body = struct.pack("<4I", addr["invalid"], 0, 0, 0) + b"".join(struct.pack("<4I", addr[n], f, 0, 0) for n, f in rows)
     size = table + len(body) + 16
     elf = bytearray(size)
-    elf[:4] = b"\x7fELF"
+    elf[:5] = b"\x7fELF\x01"
     struct.pack_into("<I", elf, 0x1c, 0x34)
     struct.pack_into("<H", elf, 0x2c, 1)
     struct.pack_into("<8I", elf, 0x34, 1, 0, base, base, size, size, 5, 0x1000)
@@ -225,3 +225,35 @@ def test_a_game_marking_no_counters_gets_its_plain_ones():
     prog = _program([('wick_points', 0x400c), ('enemies', 0x400c), ('speed_run_ms', 0xc), ('prev_level', 0xc)])
     assert {i['property'] for i in OI.achievement_list(prog)} == {'wick_points', 'enemies'}
     assert OI.achievements_json(b'not a program') == ''
+
+
+def _program64(rows, base=0x400000):
+    """A tiny aarch64 ELF holding a 64-bit property table: 24-byte rows {name, pointer, flags}."""
+    import struct
+    names = b"xinvalid\0" + b"".join(n.encode() + b"\0" for n, _f in rows)
+    strings = 0x40 + 56
+    table = (strings + len(names) + 7) & ~7
+    addr, offs = {"invalid": base + strings + 1}, strings + 9
+    for n, _f in rows:
+        addr[n] = base + offs
+        offs += len(n) + 1
+    body = struct.pack("<3Q", addr["invalid"], base, 0x403) + \
+        b"".join(struct.pack("<3Q", addr[n], base + 8, f) for n, f in rows)
+    size = table + len(body) + 24
+    elf = bytearray(size)
+    elf[:5] = b"\x7fELF\x02"
+    struct.pack_into("<Q", elf, 0x20, 0x40)
+    struct.pack_into("<H", elf, 0x38, 1)
+    struct.pack_into("<IIQQQQQQ", elf, 0x40, 1, 5, 0, base, base, size, size, 0x1000)
+    elf[strings:strings + len(names)] = names
+    elf[table:table + len(body)] = body
+    return bytes(elf)
+
+
+def test_a_spike3_program_gives_its_counters_and_a_pokedex():
+    prog = _program64([('pok_pk_0001', 0x403), ('pok_pk_0004', 0x403), ('pok_pk_berries_collected', 0x403)])
+    assert OI.property_table(prog) == [('pok_pk_0001', 0x403), ('pok_pk_0004', 0x403),
+                                       ('pok_pk_berries_collected', 0x403)]
+    titles = [i['achievement_title'] for i in OI.achievement_list(prog)]
+    assert titles == ['No. 0001 found', 'No. 0004 found', 'Berries Collected 1', 'Berries Collected 10',
+                      'Berries Collected 100', 'Berries Collected 1000']

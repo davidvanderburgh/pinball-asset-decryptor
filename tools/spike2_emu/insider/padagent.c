@@ -316,7 +316,10 @@ static int verbose;                 /* -v: every frame in and out goes to the lo
 static qm *txq;
 static unsigned tx_id = 1, rx_expect = 1, rx_last;
 static int waiting;               /* the head went out and waits for its ACK */
-static unsigned need = 0x0E;
+/* the settings the game still has to send: security (bit 1) and title (bit 3). Network (bit 2) is accepted when it
+ * comes but never waited for: a Spike 3 game with no network up never sends it, and offline it changes nothing */
+#define NEED_START 0x0A
+static unsigned need = NEED_START;
 
 static int send_all(const void *d, size_t n)
 {
@@ -857,7 +860,7 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
 static void reset_link(void)
 {
     while (txq) { qm *m = txq; txq = m->next; free(m->body.p); free(m); }
-    tx_id = 1; rx_expect = 1; rx_last = 0; waiting = 0; need = 0x0E;
+    tx_id = 1; rx_expect = 1; rx_last = 0; waiting = 0; need = NEED_START;
 }
 
 static void serve(void)

@@ -95,14 +95,16 @@ class Game:
         return {"req": req, "http": http, "kind": kind, "result": result, "endpoint": ep,
                 "json": json.loads(js) if js else None}
 
-    def handshake(self):
+    def handshake(self, network=True):
         typ, body = self.recv()
         assert typ == 4 and struct.unpack("<H", body)[0] == 6
         self.send(4, struct.pack("<H", 6))
         self.send(6, _s("device-stern") + _s("device-stern1234"))
-        assert self.recv() == (10, struct.pack("<II", 1, 0x0C))
-        self.send(7, b"\0" * 16)
-        assert self.recv() == (10, struct.pack("<II", 2, 0x08))
+        # network settings are taken when they come but never waited for (bit 2 is not in the "still needed" mask)
+        assert self.recv() == (10, struct.pack("<II", 1, 0x08))
+        if network:
+            self.send(7, b"\0" * 16)
+            assert self.recv() == (10, struct.pack("<II", 2, 0x08))
         title = (uuid.UUID("11111111-2222-4333-8444-555555555555").bytes
                  + b"".join(_s(x) for x in ("SN1", "CFG", "pkg", "1.11.0", TITLE, "540", "UNUSED")))
         self.send(8, title)
@@ -166,6 +168,12 @@ def test_handshake_names_the_home_team(rig):
     # a Pro Location (a verified public site) has Home Team switched off
     assert status["machine"]["is_at_verified_location"] is False
     assert TITLE in log.read_text()
+
+
+def test_a_game_with_no_network_still_gets_comms(rig):
+    # Spike 3 Pokemon with no network up sends security and title only, then waits for nothing more before comms
+    start, _store, _log = rig
+    assert start().handshake(network=False)["team"] == [ANN]
 
 
 def test_the_model_code_can_be_set(rig):

@@ -43,7 +43,7 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "e07a2b0f8e6c93dbc70cf2155a716515f2ca95ceb7d36f3e072ab027514ab218"
+AGENT_SHA256 = "a8a9d63b36feafa9472f9973262e8dfd94a5f1d08a7eab986d761472c9705103"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"
@@ -215,17 +215,29 @@ ACH_SKIP = re.compile(r"(_ms|_im|_internal|_wallet|_progress)$|^(prev|next|last|
 
 
 def property_table(program):
-    """The game's player properties as ``[(name, flags)]``, in table order ([] when not found)."""
+    """The game's player properties as ``[(name, flags)]``, in table order ([] when not found).
+
+    32-bit programs (Spike 2) keep 16-byte rows ``{name, flags, 0, 0}``; 64-bit ones (Spike 3) 24-byte rows
+    ``{name, pointer, flags}``. Either way the table opens with an "invalid" row."""
     d = bytes(program)
-    if d[:4] != b"\x7fELF":
+    if d[:4] != b"\x7fELF" or d[4] not in (1, 2):
         return []
-    phoff, = struct.unpack_from("<I", d, 0x1c)
-    count, = struct.unpack_from("<H", d, 0x2c)
+    wide = d[4] == 2
+    if wide:
+        phoff, = struct.unpack_from("<Q", d, 0x20)
+        count, = struct.unpack_from("<H", d, 0x38)
+    else:
+        phoff, = struct.unpack_from("<I", d, 0x1c)
+        count, = struct.unpack_from("<H", d, 0x2c)
     segs = []
     for i in range(count):
-        kind, off, va, _pa, fsz = struct.unpack_from("<5I", d, phoff + 32 * i)
+        if wide:
+            kind, _fl, off, va, _pa, fsz = struct.unpack_from("<IIQQQQ", d, phoff + 56 * i)
+        else:
+            kind, off, va, _pa, fsz = struct.unpack_from("<5I", d, phoff + 32 * i)
         if kind == 1:
             segs.append((va, off, fsz))
+    ptr_fmt, stride = ("<Q", 24) if wide else ("<I", 16)
 
     def name_at(addr):
         for va, off, fsz in segs:
@@ -236,6 +248,13 @@ def property_table(program):
                 return t.decode() if z > o and re.fullmatch(rb"[a-z][a-z0-9_]{2,70}", t) else None
         return None
 
+    def row(k):
+        if wide:
+            addr, _p, flags = struct.unpack_from("<3Q", d, k)
+            return addr, flags, flags <= 0xFFFF
+        addr, flags, z1, z2 = struct.unpack_from("<4I", d, k)
+        return addr, flags, not z1 and not z2 and flags <= 0xFFFF
+
     best, o = [], 0
     while True:
         o = d.find(b"invalid\0", o)
@@ -243,49 +262,67 @@ def property_table(program):
             return best
         va = next((v + o - off for v, off, fsz in segs if off <= o < off + fsz), None)
         if va is not None:
-            ptr, q = struct.pack("<I", va), 0
+            ptr, q = struct.pack(ptr_fmt, va), 0
             while True:
                 q = d.find(ptr, q)
                 if q < 0:
                     break
-                if q % 4 == 0 and d[q + 4:q + 16] == bytes(12):
-                    rows, k = [], q + 16
-                    while k + 16 <= len(d):
-                        addr, flags, z1, z2 = struct.unpack_from("<4I", d, k)
-                        nm = name_at(addr)
-                        if not nm or z1 or z2 or flags > 0xFFFF:
+                if q % 4 == 0 and q + 2 * stride <= len(d) and row(q)[2]:
+                    rows, k = [], q + stride
+                    while k + stride <= len(d):
+                        addr, flags, ok = row(k)
+                        nm = name_at(addr) if ok else None
+                        if not nm:
                             break
                         rows.append((nm, flags))
-                        k += 16
+                        k += stride
                     if len(rows) > len(best):
                         best = rows
                 q += 1
         o += 1
 
 
+def _prefix(names):
+    """The leading words most of *names* share (``pok_pk``, ``dnd``), dropped from the titles."""
+    words = [n.replace("prop_", "", 1).split("_") for n in names]
+    best = []
+    for depth in (1, 2):
+        heads = ["_".join(w[:depth]) for w in words if len(w) > depth]
+        if not heads:
+            break
+        top = max(set(heads), key=heads.count)
+        if heads.count(top) * 3 < len(words) * 2 or len(top.split("_")[-1]) > 4:
+            break
+        best = top.split("_")
+    return best
+
+
 def _title(name, prefix):
-    words = [w for w in name.split("_") if w not in ("prop", "lifetime")]
-    if prefix and len(words) > 1 and words[0] == prefix:
-        words = words[1:]
+    words = name.replace("prop_", "", 1).split("_")
+    if prefix and words[:len(prefix)] == prefix and len(words) > len(prefix):
+        words = words[len(prefix):]
+    words = [w for w in words if w != "lifetime"] or words
+    if len(words) == 1 and words[0].isdigit():
+        return "No. " + words[0]
     return " ".join(w.capitalize() for w in words)
 
 
 def achievement_list(program):
-    """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000."""
+    """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000; a numbered entry
+    (Pokemon's Pokedex: pok_pk_0001 ...) once, when found."""
     rows = property_table(program)
     picked = [n for n, flags in rows if flags & 1] or [n for n, _flags in rows if not ACH_SKIP.search(n)]
-    firsts = [n.replace("prop_", "", 1).split("_")[0] for n, _flags in rows]
-    prefix = max(set(firsts), key=firsts.count) if firsts else ""
-    if len(prefix) > 4 or firsts.count(prefix) * 3 < len(firsts) * 2:
-        prefix = ""
+    prefix = _prefix(picked)
     out = []
     for name in picked:
         title = _title(name, prefix)
-        for tier, (value, points) in enumerate(ACH_TIERS, 1):
+        numbered = title.startswith("No. ")
+        for tier, (value, points) in enumerate(ACH_TIERS[:1] if numbered else ACH_TIERS, 1):
+            label = "%s found" % title if numbered else "%s %d" % (title, value)
             out.append({"code": str(len(out) + 1), "key": "PAD_%s_%d" % (name.upper(), value),
-                        "objective": "", "property": name, "achievement_title": "%s %d" % (title, value),
-                        "category": title, "description": "%s: %d" % (title, value), "points": points,
-                        "progress_min": 0, "progress_max": value, "difficulty": str(tier),
+                        "objective": "", "property": name, "achievement_title": label,
+                        "category": "Collection" if numbered else title, "description": label,
+                        "points": points, "progress_min": 0, "progress_max": value, "difficulty": str(tier),
                         "icon": {"name": "", "file_name": "", "icon_url": "", "file_checksum": ""}})
     return out
 

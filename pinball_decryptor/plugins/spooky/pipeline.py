@@ -800,13 +800,16 @@ class WritePipeline(_BasePipeline):
         return pm
 
     def _scan_changes(self):
-        from ...core.checksums import read_checksums
+        from ...core.checksums import NON_ASSET_DIRS, read_checksums
 
         baseline = read_checksums(self.assets_dir)
 
         changed = []
         current = set()
-        for root, _dirs, files in os.walk(self.assets_dir):
+        for root, dirs, files in os.walk(self.assets_dir):
+            if os.path.normcase(root) == os.path.normcase(self.assets_dir):
+                # the app's own folders and a repository's (PAD-2108) hold no asset
+                dirs[:] = [d for d in dirs if d not in NON_ASSET_DIRS]
             for fname in files:
                 if fname.startswith("."):
                     continue

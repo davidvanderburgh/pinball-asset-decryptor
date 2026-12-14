@@ -62,7 +62,7 @@ _SECTION_KIND = {"video": "video", "video_variants": "video",
 _ABS_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]|/)")
 
 #: the project's own working folders: nothing in them is a file of the user's
-_PROJECT_INTERNAL = (".orig", ".write_cache", ".hydrate", ".uncorrected")
+_PROJECT_INTERNAL = (".orig", ".write_cache", ".hydrate", ".uncorrected", ".git", ".hg", ".svn")
 
 _CHUNK = 4 << 20
 

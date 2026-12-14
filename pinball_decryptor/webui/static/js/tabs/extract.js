@@ -26,6 +26,11 @@ const AUTONAME_TIP = "Run the ticked Auto-name options on the sounds already in 
 const DURATION_TIP = "Lead each extracted sound's filename with its play length — e.g. "
   + "“01m22s235 - idx0001.wav” — so sorting by name lines the same sounds up across firmware "
   + "versions (slot numbers shift between releases; play lengths rarely do).";
+const VCS_TIP = "Gets the project folder ready for a team to keep in source control. "
+  + "Its ignore file leaves out the build output, logs, caches and this PC's settings. "
+  + "Git (.gitignore) is the default. Git repository also makes the repository, and sends videos, "
+  + "sounds and pictures through Git LFS when it is installed. A new pick applies straight away "
+  + "to a project already extracted.";
 const READ_CARD_TIP = "Copy the whole card into a .raw image file — a backup you can flash back later, "
   + "open on the Partitions tab, or compare against another image. Nothing on the card changes.";
 
@@ -286,7 +291,14 @@ function Options({ s, shell }) {
               onClick=${() => call("extract.autoname_now")}>Auto-name now<//>
             <span class="small dim grow">${s.autoname_reason || "Names the sounds already in this project folder, no new extract."}</span>
           </div>` : null}
-      </div>` : null}`;
+      </div>` : null}
+    <div class="stack x-sec">
+      <span class="lbl">Source control</span>
+      <div class="row wrap">
+        <${Select} id="x-vcs" sm ns="extract" k="vcs" value=${s.vcs} options=${s.vcs_choices || []}
+          title=${VCS_TIP} width=${220} disabled=${running} />
+      </div>
+    </div>`;
 }
 
 function RunButton({ s, shell }) {

@@ -6954,6 +6954,14 @@ class App:
         if is_extract and success and self._last_extract_io:
             in_path, out_path = self._last_extract_io
             write_extract_source(out_path, in_path)
+            # PAD-2108: the ignore file (and the repository) the project's pick asks for
+            from .core import project_vcs
+            vcs_var = getattr(self.window, "vcs_var", None)
+            threading.Thread(
+                target=project_vcs.apply,
+                args=(out_path, vcs_var.get() if vcs_var else project_vcs.DEFAULT,
+                      lambda t, l: self.window.append_log(t, l)),
+                daemon=True, name="extract-vcs").start()
             mfr = self._current_mfr
             if os.path.isfile(in_path):
                 # Off-thread: the probes open the multi-GB image, and this

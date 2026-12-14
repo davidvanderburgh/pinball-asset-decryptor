@@ -96,9 +96,9 @@ def test_cfg_text_lines():
                       music={"intro": "0x1234 a b 30000"})
     lines = txt.splitlines()
     assert "battle on" in lines and "button left 60" in lines and "button action 34" in lines
-    assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10" in lines
-    assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10" in lines
-    assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10" in lines
+    assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10 0 blink hit 10" in lines
+    assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10 0 blink hit 10" in lines
+    assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10 0 blink hit 10" in lines
     assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20 4 3" in lines and "idle 60" in lines
     side1 = [x for x in lines if x.startswith("side 1 ")][0]
     m = int(side1.split()[2], 16)
@@ -479,14 +479,18 @@ def test_bonus_shots_clean_and_migrate():
     assert r["bonus"] == 1 and "double" not in r
     r = sb.clean(dict(d, rounds=[{"bonus": 9, "bonus_x": 5, "bonus_look": "x", "bonus_move": "y",
                                   "bonus_every": 1}]))["rounds"][0]
-    assert (r["bonus"], r["bonus_x"], r["bonus_look"], r["bonus_move"]) == (sb.BONUS_MAX, 3, "blink", "hit")
-    assert 2 <= r["bonus_every"] <= 60
+    assert (r["bonus"], r["bonus_look"], r["bonus_move"]) == (sb.BONUS_MAX, "blink", "hit") and "bonus_x" not in r
+    assert 2 <= r["bonus_every"] <= 60 and r["bonus3"] == 0
+    # round 7: a round saved as one 3x group becomes the 3x group, and both groups can be lit at once
     r = sb.clean(dict(d, rounds=[{"bonus": 2, "bonus_x": 3, "bonus_look": "fade", "bonus_move": "both",
                                   "bonus_every": 7}]))["rounds"][0]
+    assert (r["bonus"], r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"]) == (0, 2, "fade", "both", 7)
+    r = sb.clean(dict(d, rounds=[{"bonus": 2, "bonus_look": "fade", "bonus_move": "time", "bonus_every": 5,
+                                  "bonus3": 1, "bonus3_look": "blink", "bonus3_move": "hit"}]))["rounds"][0]
     port = _port("godzilla_le-1.16.port")
     d = sb.defaults("godzilla_le", port)
     txt = sb.cfg_text(sb.clean(dict(d, rounds=[dict(d["rounds"][0], **r)] + d["rounds"][1:])), _masks(port))
-    assert " 2 1 0 0 3 fade both 7" in [x for x in txt.splitlines() if x.startswith("round 1 ")][0]
+    assert [x for x in txt.splitlines() if x.startswith("round 1 ")][0].endswith(" 2 1 0 0 2 fade time 5 1 blink hit 10")
 
 
 def test_combo_intro_pause_and_idle_clean():
@@ -511,8 +515,8 @@ def test_music_per_music_mode():
 
 def test_page_state_offers_the_new_lists(gz_project):
     st = sb.page_state(gz_project, "godzilla_le", _port("godzilla_le-1.16.port"))
-    assert [m["value"] for m in st["music_modes"]] == ["1", "2", "3", "4"]
-    assert set(st["music_slots"][0]["files"]) == {"1", "2", "3", "4"}
+    assert [m["value"] for m in st["music_modes"]] == [str(m) for m in range(1, 9)]
+    assert set(st["music_slots"][0]["files"]) == {str(m) for m in range(1, 9)}
     assert [x["value"] for x in st["bonus_moves"]] == list(sb.BONUS_MOVES)
     assert [x["value"] for x in st["bonus_looks"]] == list(sb.BONUS_LOOKS)
 
@@ -555,7 +559,8 @@ def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
 def test_runtime_bonus_shots_combo_pauses_music_modes_and_auto_quit():
     src = open(bb.source_file(), encoding="utf-8").read()
     shot = _fn(src, "on_shot")
-    assert "r->bonus_x" in shot and "pick_bonus(s, b.dbl[s] & hit, 0)" in shot
+    assert "b.bon[s][1] & hit" in shot and "pick_group(s, g, b.bon[s][g] & hit, 0)" in shot
+    assert "r->g[gi]" in _fn(src, "parse") and "PM_LAMP_PULSE" in _fn(src, "light")
     assert "PM_LAMP_PULSE" in _fn(src, "light")
     step = _fn(src, "step_combo")
     assert "case C_INTRO:" in step and "case C_TURN:" in step and "cfg.combo_pause" in step
@@ -567,3 +572,21 @@ def test_runtime_bonus_shots_combo_pauses_music_modes_and_auto_quit():
     assert "pm_ball_in_shooter_lane()" in quit and "PM_HELD_SCOOP" in quit and "end_game(" in quit
     assert "nobody is playing - the ball drained" in _fn(src, "on_ball_end")
     assert 'pm_cfg_setting("battleidle.cfg", (int)cfg.idle)' in src
+
+
+# ---- round 7: 2x and 3x bonus shots lit at once, fighter select music, music modes 5 to 8 ---------------------------
+def test_round7_music_select_and_eight_music_modes():
+    from pinball_decryptor.plugins.stern import sound_modes as SM, code_modes as CM, block_modes as BM
+    assert sb.MUSIC_MODES_MAX == SM.MAX_MODES == 8
+    assert sb.MUSIC_SLOTS[0] == "select" and sb.MUSIC_TIPS["select"]
+    assert len(sb.MUSIC_KEYS) - 1 <= CM.MAX_BEDS == BM.MAX_BEDS     # every part in every music mode fits on beds
+    hdr = open(os.path.join(os.path.dirname(bb.source_file()), "pad_mode_assets.h"), encoding="utf-8").read()
+    assert re.search(r"#define PA_BEDS_MAX\s+%d\b" % CM.MAX_BEDS, hdr)
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    txt = sb.cfg_text(sb.clean(d), _masks(port), music={"select": "music", "intro@6": "intro_m6"})
+    assert "music select music" in txt and "music intro@6 intro_m6" in txt
+    src = open(bb.source_file(), encoding="utf-8").read()
+    assert '"select" }' in src and "#define NMUSIC 8" in src
+    assert "music(bed_of(M_SELECT)[0] ? M_SELECT : 0)" in src
+    assert "if (bed_of(M_SELECT)[0]) music(0);" in _fn(src, "intros")

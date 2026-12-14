@@ -58,11 +58,12 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_N };
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
-/* bonus: how many of a player's lit shots are bonus shots (round 6), worth bonus_x; look 0 blink, 1 fade; move 0 stay,
- * 1 once hit, 2 every bonus_every s, 3 both */
-struct round { unsigned secs; char lit[8]; unsigned count, every, bonus, balls, add_balls, add_at;
-               unsigned bonus_x, bonus_look, bonus_move, bonus_every; };
-#define NMUSIC 4                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
+/* a bonus group (round 6, two of them from round 7): n of a player's lit shots, g[0] worth 2x and g[1] 3x, both lit
+ * at once; look 0 blink, 1 fade; move 0 stay, 1 once hit, 2 every *every* s, 3 both */
+struct bgrp { unsigned n, look, move, every; };
+struct round { unsigned secs; char lit[8]; unsigned count, every, balls, add_balls, add_at; struct bgrp g[2]; };
+#define NMUSIC 8                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
+#define NSLOT 7                              /* the music parts; SLOTS */
 static struct {
     int on;
     char title[32], gfx[48];
@@ -79,11 +80,12 @@ static struct {
     char intro[2][NF][16];                   /* a fighter's intro video: its clip's cue ("" none; round 3) */
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
-    char music[NMUSIC][6][16];               /* [music mode - 1][intro round1 round2 combo round3 ending]: a bed */
+    char music[NMUSIC][NSLOT][16];           /* [music mode - 1][intro round1 round2 combo round3 ending select]: a bed */
     unsigned flipper[2];                     /* each player's flipper(s), the framework's indexes as bits */
 } cfg;
 
-static const char *const SLOTS[6] = { "intro", "round1", "round2", "combo", "round3", "ending" };
+static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select" };
+#define M_SELECT 6                           /* round 7: the fighter select's music, till the intros */
 
 static int s_eq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 static void s_cpy(char *d, unsigned cap, const char *s, unsigned n)
@@ -164,17 +166,27 @@ static void parse(void)
                 s = word(s, r->lit, sizeof r->lit);
                 s = word(s, w, sizeof w); r->count = (unsigned)num(w);
                 s = word(s, w, sizeof w); r->every = (unsigned)num(w);
-                s = word(s, w, sizeof w); r->bonus = (unsigned)num(w);
-                s = word(s, w, sizeof w); r->balls = (unsigned)num(w);
-                s = word(s, w, sizeof w); r->add_balls = (unsigned)num(w);
-                s = word(s, w, sizeof w); r->add_at = (unsigned)num(w);
-                s = word(s, w, sizeof w); r->bonus_x = (unsigned)num(w) == 3 ? 3u : 2u;   /* a card before: 2x */
-                s = word(s, w, sizeof w); r->bonus_look = s_eq(w, "fade") ? 1u : 0u;
-                s = word(s, w, sizeof w);
-                r->bonus_move = s_eq(w, "stay") ? 0u : s_eq(w, "time") ? 2u : s_eq(w, "both") ? 3u : 1u;
-                s = word(s, w, sizeof w); r->bonus_every = (unsigned)num(w);
-                if (r->bonus_every < 2) r->bonus_every = 10;
-                if (r->bonus > 4) r->bonus = 4;
+                {
+                    unsigned n, gi, k2;
+                    s = word(s, w, sizeof w); n = (unsigned)num(w);
+                    s = word(s, w, sizeof w); r->balls = (unsigned)num(w);
+                    s = word(s, w, sizeof w); r->add_balls = (unsigned)num(w);
+                    s = word(s, w, sizeof w); r->add_at = (unsigned)num(w);
+                    s = word(s, w, sizeof w); gi = (unsigned)num(w) == 3 ? 1u : 0u;   /* a card before: 2x */
+                    r->g[gi].n = n;
+                    for (k2 = 0; k2 < 2; k2++, gi = 1u) {      /* the first group, then (round 7) the 3x one */
+                        struct bgrp *g = &r->g[gi];
+                        if (k2) { s = word(s, w, sizeof w); if (!*w) break; g->n = (unsigned)num(w); }
+                        s = word(s, w, sizeof w); g->look = s_eq(w, "fade") ? 1u : 0u;
+                        s = word(s, w, sizeof w);
+                        g->move = s_eq(w, "stay") ? 0u : s_eq(w, "time") ? 2u : s_eq(w, "both") ? 3u : 1u;
+                        s = word(s, w, sizeof w); g->every = (unsigned)num(w);
+                    }
+                    for (gi = 0; gi < 2; gi++) {
+                        if (r->g[gi].every < 2) r->g[gi].every = 10;
+                        if (r->g[gi].n > 4) r->g[gi].n = 4;
+                    }
+                }
             }
         } else if (s_eq(w, "combo")) {
             s = word(s, w, sizeof w); cfg.combo_on = (unsigned)num(w);
@@ -250,7 +262,7 @@ static void parse(void)
             s = word(s, slot, sizeof slot);
             for (at = 0; slot[at] && slot[at] != '@'; at++) {}
             if (slot[at] == '@') { m = (int)num(slot + at + 1) - 1; slot[at] = 0; }     /* "round1@2": music mode 2's */
-            for (k = 0; k < 6 && m >= 0 && m < NMUSIC; k++)
+            for (k = 0; k < NSLOT && m >= 0 && m < NMUSIC; k++)
                 if (s_eq(slot, SLOTS[k])) word(s, cfg.music[m][k], sizeof cfg.music[0][0]);
         }
         s = line;
@@ -271,8 +283,8 @@ static struct {
     unsigned long round_t0, round_ms, paused_ms;
     int health[2], power[2], ready[2], hits[2];
     unsigned long until_freeze[2], until_steal[2], until_shield[2], until_double[2], until_all[2];
-    uint64_t lit[2], dbl[2];                 /* each side's lit shots; its bonus shots among them (round 6) */
-    unsigned long next_bonus;                /* round 6: the bonus shots move on every few seconds */
+    uint64_t lit[2], bon[2][2];              /* each side's lit shots; its 2x and 3x bonus shots among them */
+    unsigned long next_bonus[2];             /* round 6: each bonus group moves on every few seconds */
     unsigned rot[2];
     unsigned long next_move;                 /* rotate / random: the next change */
     int added;                               /* round 2's balls were added */
@@ -322,12 +334,17 @@ static void note(const char *s, unsigned rgb, unsigned ms)
 }
 
 /* the part's bed: the card's MUSIC MODE's own when the owner gave it one (round 6), else music mode 1's */
+static const char *bed_of(int slot)
+{
+    unsigned m = pm_music_mode();
+    return m >= 2 && m <= NMUSIC && cfg.music[m - 1][slot][0] ? cfg.music[m - 1][slot] : cfg.music[0][slot];
+}
 static void music(int slot)
 {
     unsigned m = pm_music_mode();
     const char *bed;
-    if (slot < 0 || slot >= 6 || !own.running) return;
-    bed = m >= 2 && m <= NMUSIC && cfg.music[m - 1][slot][0] ? cfg.music[m - 1][slot] : cfg.music[0][slot];
+    if (slot < 0 || slot >= NSLOT || !own.running) return;
+    bed = bed_of(slot);
     if (bed[0]) {
         pa_music_bed(&own, bed);
         pm_log("battle: %s's music %s (music mode %u)", SLOTS[slot], bed, m);
@@ -364,28 +381,39 @@ static void light(void)
         unsigned rgb = fig(s)->rgb;
         uint64_t m = b.lit[s];
         if (b.until_all[s] > now_ms()) m = cfg.side[s];
-        if (b.dbl[s] & m) pm_lamp_shot(b.dbl[s] & m, rgb, cfg.r[b.round].bonus_look ? PM_LAMP_PULSE : PM_LAMP_BLINK,
-                                       cfg.r[b.round].bonus_look ? 700 : 160);
-        if (m & ~b.dbl[s]) pm_lamp_shot(m & ~b.dbl[s], rgb, b.until_steal[!s] > now_ms() ? PM_LAMP_PULSE
-                                         : PM_LAMP_SOLID, 600);
+        uint64_t any = b.bon[s][0] | b.bon[s][1];
+        int g;
+        for (g = 0; g < 2; g++) {                  /* each bonus group its own look (round 7: both at once) */
+            const struct bgrp *bg = &cfg.r[b.round].g[g];
+            if (b.bon[s][g] & m) pm_lamp_shot(b.bon[s][g] & m, rgb, bg->look ? PM_LAMP_PULSE : PM_LAMP_BLINK,
+                                              bg->look ? (g ? 500 : 700) : (g ? 110 : 160));
+        }
+        if (m & ~any) pm_lamp_shot(m & ~any, rgb, b.until_steal[!s] > now_ms() ? PM_LAMP_PULSE : PM_LAMP_SOLID, 600);
     }
 }
 
-/* round 6: side s's bonus shots - the round's number of its lit shots (all of them when fewer), those still lit kept
- * unless *fresh*, never one of *avoid* while there are others */
-static void pick_bonus(int s, uint64_t avoid, int fresh)
+/* round 6: side s's bonus shots of group g (0 2x, 1 3x) - the round's number of its lit shots not in the other group
+ * (all of those when fewer), those still lit kept unless *fresh*, never one of *avoid* while there are others */
+static void pick_group(int s, int g, uint64_t avoid, int fresh)
 {
     struct round *r = &cfg.r[b.round];
-    uint64_t lit = b.lit[s], keep = fresh ? 0 : b.dbl[s] & lit & ~avoid, free_;
-    unsigned want = r->bonus, guard = 0;
-    if (!want || !lit) { b.dbl[s] = 0; return; }
-    if (want >= bits(lit)) { b.dbl[s] = lit; return; }
-    b.dbl[s] = keep;
-    while (bits(b.dbl[s]) < want && guard++ < 128) {
-        free_ = lit & ~b.dbl[s] & ~avoid;
-        if (!free_) free_ = lit & ~b.dbl[s];
-        b.dbl[s] |= bit_n(free_, rnd(bits(free_)));
+    uint64_t lit = b.lit[s] & ~b.bon[s][!g], keep = fresh ? 0 : b.bon[s][g] & lit & ~avoid, free_;
+    unsigned want = r->g[g].n, guard = 0;
+    if (!want || !lit) { b.bon[s][g] = 0; return; }
+    if (want >= bits(lit)) { b.bon[s][g] = lit; return; }
+    b.bon[s][g] = keep;
+    while (bits(b.bon[s][g]) < want && guard++ < 128) {
+        free_ = lit & ~b.bon[s][g] & ~avoid;
+        if (!free_) free_ = lit & ~b.bon[s][g];
+        b.bon[s][g] |= bit_n(free_, rnd(bits(free_)));
     }
+}
+/* both groups: the 3x shots first, the 2x from the lit shots left */
+static void pick_bonus(int s, uint64_t avoid, int fresh)
+{
+    if (fresh) b.bon[s][0] = b.bon[s][1] = 0;
+    pick_group(s, 1, avoid, fresh);
+    pick_group(s, 0, avoid, fresh);
 }
 
 static void pick_lit(int s, int fresh)
@@ -503,7 +531,8 @@ static void on_shot(uint64_t shot)
         if (b.until_steal[!s] > now_ms()) by = !s;  /* the rival steals them */
         {
             struct round *r = &cfg.r[b.round];
-            int bonus = (b.dbl[s] & hit) != 0, bx = bonus ? (int)r->bonus_x : 1;
+            int g = (b.bon[s][1] & hit) ? 1 : (b.bon[s][0] & hit) ? 0 : -1;   /* round 7: 3x before 2x */
+            int bonus = g >= 0, bx = bonus ? 2 + g : 1;
             char line[32];
             x = bx;
             if (b.until_double[by] > now_ms()) x *= 2;
@@ -513,16 +542,16 @@ static void on_shot(uint64_t shot)
             if (bonus) {
                 pm_snprintf(line, sizeof line, "%dX BONUS HIT!", bx);
                 note(line, fig(by)->rgb, 1000);
-                pm_log("battle: player %d hits a bonus shot (%dx, %s)", by + 1, bx, r->bonus_look ? "fade" : "blink");
+                pm_log("battle: player %d hits a bonus shot (%dx, %s)", by + 1, bx, r->g[g].look ? "fade" : "blink");
             }
             harm(!by, (int)cfg.damage * x, bonus ? "a bonus hit" : x > 1 ? "a double hit" : "a lit hit");
             power_up(by, (int)cfg.power * bx);
             if (s_eq(r->lit, "random")) { pick_lit(s, 0); changed = 1; }
-            if (bonus && (r->bonus_move & 1u)) {                       /* moves on */
-                pick_bonus(s, b.dbl[s] & hit, 0);
+            if (bonus && (r->g[g].move & 1u)) {                        /* moves on */
+                pick_group(s, g, b.bon[s][g] & hit, 0);
                 changed = 1;
-                pm_log("battle: player %d's bonus shot moves on once hit (now 0x%llx)", by + 1,
-                       (unsigned long long)b.dbl[s]);
+                pm_log("battle: player %d's %dx bonus shot moves on once hit (now 0x%llx)", by + 1, bx,
+                       (unsigned long long)b.bon[s][g]);
             }
         }
     }
@@ -535,7 +564,7 @@ static void round_begin(void)
     int s;
     for (s = 0; s < 2; s++) { b.rot[s] = 0; pick_lit(s, 1); }
     b.next_move = now_ms() + (r->every ? r->every : 6u) * 1000u;
-    b.next_bonus = now_ms() + (unsigned long)r->bonus_every * 1000u;
+    for (s = 0; s < 2; s++) b.next_bonus[s] = now_ms() + (unsigned long)r->g[s].every * 1000u;   /* s: group */
     if (pm_challenge_serve_owed()) pm_challenge_serve();   /* round 6: the ball, if round 1's card did not get it */
     b.added = 0;
     b.round_t0 = now_ms();
@@ -550,10 +579,13 @@ static void round_begin(void)
     music(b.round == 0 ? 1 : b.round == 1 ? 2 : 4);
     light();
     phase(P_ROUND);
-    pm_log("battle: round %d - %u s, %s lit, %u bonus shot(s) %ux %s %s", b.round + 1, r->secs, r->lit, r->bonus,
-           r->bonus_x, r->bonus_look ? "fade" : "blink",
-           r->bonus_move == 0 ? "stay" : r->bonus_move == 1 ? "move once hit" : r->bonus_move == 2 ? "move in time"
-           : "move once hit and in time");
+    pm_log("battle: round %d - %u s, %s lit", b.round + 1, r->secs, r->lit);
+    for (s = 0; s < 2; s++)
+        if (r->g[s].n)
+            pm_log("battle: round %d - %u %ux bonus shot(s) %s %s", b.round + 1, r->g[s].n, 2u + (unsigned)s,
+                   r->g[s].look ? "fade" : "blink",
+                   r->g[s].move == 0 ? "stay" : r->g[s].move == 1 ? "move once hit" : r->g[s].move == 2
+                   ? "move in time" : "move once hit and in time");
 }
 
 static void combo_start(void);
@@ -1031,21 +1063,31 @@ static void draw_ready(void)
     draw_hud();
     pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
     text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 2);
+    {                       /* round 7: the lines sit on a dark band in front of the portraits, none cut off by them */
+        int n = (r->g[0].n != 0) + (r->g[1].n != 0);
+        float h = n ? 510.0f + 44.0f * (float)n - 398.0f : (r->balls >= 2 || r->add_balls) ? 104.0f : 60.0f;
+        box(390, 398, 580, h, PM_RGB(6, 6, 14), 0.82f, 4.9f);
+    }
     if (k == 0) pm_snprintf(line, sizeof line, "%u SECONDS - EVERY SHOT LIT", r->secs);
     else if (k == 1) pm_snprintf(line, sizeof line, "%u SECONDS - %u LIT, MOVING ON", r->secs, r->count);
     else pm_snprintf(line, sizeof line, "%u SECONDS - %u LIT AT RANDOM", r->secs, r->count);
-    text(line, 680, 410, 36, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 2);
-    if (r->bonus) {                                /* round 6 */
-        pm_snprintf(line, sizeof line, "%u BONUS SHOT%s EACH - %uX DAMAGE (%s)", r->bonus, r->bonus > 1 ? "S" : "",
-                     r->bonus_x, r->bonus_look ? "FADING" : "BLINKING");
-        text(line, 680, 510, 30, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 2);
+    text(line, 680, 410, 36, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.0f);
+    {                                              /* round 6; round 7: a line for each group */
+        int g, y = 510;
+        for (g = 1; g >= 0; g--) {
+            if (!r->g[g].n) continue;
+            pm_snprintf(line, sizeof line, "%u %uX BONUS SHOT%s EACH (%s)", r->g[g].n, 2u + (unsigned)g,
+                         r->g[g].n > 1 ? "S" : "", r->g[g].look ? "FADING" : "BLINKING");
+            text(line, 680, (float)y, 30, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.0f);
+            y += 44;
+        }
     }
     if (r->balls >= 2) {
         pm_snprintf(line, sizeof line, "%u-BALL MULTIBALL", r->balls);
-        text(line, 680, 460, 30, PM_ALIGN_CENTER, PM_RGB(255, 160, 60), 1, 2);
+        text(line, 680, 460, 30, PM_ALIGN_CENTER, PM_RGB(255, 160, 60), 1, 5.0f);
     } else if (r->add_balls) {
         pm_snprintf(line, sizeof line, "%u MORE BALLS AT %u SECONDS", r->add_balls, r->add_at);
-        text(line, 680, 460, 30, PM_ALIGN_CENTER, PM_RGB(255, 160, 60), 1, 2);
+        text(line, 680, 460, 30, PM_ALIGN_CENTER, PM_RGB(255, 160, 60), 1, 5.0f);
     }
     (void)how;
 }
@@ -1221,7 +1263,7 @@ static void begin_fight(void)
     b.act[0] = b.act[1] = A_IDLE;
     pm_gfx_cover(1, PM_RGB(8, 8, 20));
     pa_start(&own);
-    music(0);
+    music(bed_of(M_SELECT)[0] ? M_SELECT : 0);     /* round 7: the fighter select's own, else the intro's */
     for (s = 0; s < 2; s++) {
         b.health[s] = (int)cfg.health; b.power[s] = 0; b.ready[s] = 0; b.hits[s] = 0; b.cur[s] = 0;
         b.combo_won[s] = 0;
@@ -1260,6 +1302,7 @@ static int on_pick(unsigned slot)
 #define CLIP_MAX_MS  32000u                  /* the longest an intro holds the fight up (the app keeps them to 30 s) */
 static void intros(void)
 {
+    if (bed_of(M_SELECT)[0]) music(0);             /* round 7: the intro's music takes over from the select's */
     b.clip_who = 0;
     b.clip_on = 0;
     phase(P_CLIPS);
@@ -1376,12 +1419,16 @@ static void step_round(const struct pm_input *in)
         b.next_move = now_ms() + (r->every ? r->every : 6u) * 1000u;
         moved = 1;
     }
-    if (r->bonus && (r->bonus_move & 2u) && now_ms() >= b.next_bonus) {    /* round 6: the bonus shots move on */
-        for (s = 0; s < 2; s++) pick_bonus(s, b.dbl[s], 0);
-        pm_log("battle: the bonus shots move on (player 1 0x%llx, player 2 0x%llx)", (unsigned long long)b.dbl[0],
-               (unsigned long long)b.dbl[1]);
-        b.next_bonus = now_ms() + (unsigned long)r->bonus_every * 1000u;
-        moved = 1;
+    {                                              /* round 6: each bonus group moves on on its own clock */
+        int g;
+        for (g = 0; g < 2; g++) {
+            if (!r->g[g].n || !(r->g[g].move & 2u) || now_ms() < b.next_bonus[g]) continue;
+            for (s = 0; s < 2; s++) pick_group(s, g, b.bon[s][g], 0);
+            pm_log("battle: the %dx bonus shots move on (player 1 0x%llx, player 2 0x%llx)", 2 + g,
+                   (unsigned long long)b.bon[0][g], (unsigned long long)b.bon[1][g]);
+            b.next_bonus[g] = now_ms() + (unsigned long)r->g[g].every * 1000u;
+            moved = 1;
+        }
     }
     for (s = 0; s < 2; s++) {
         if (b.until_freeze[s] && b.until_freeze[s] <= now_ms()) { b.until_freeze[s] = 0; freeze_apply(); moved = 1; }

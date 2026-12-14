@@ -27,10 +27,11 @@ const DURATION_TIP = "Lead each extracted sound's filename with its play length 
   + "“01m22s235 - idx0001.wav” — so sorting by name lines the same sounds up across firmware "
   + "versions (slot numbers shift between releases; play lengths rarely do).";
 const VCS_TIP = "Gets the project folder ready for a team to keep in source control. "
-  + "Its ignore file leaves out the build output, logs, caches and this PC's settings. "
-  + "Git (.gitignore) is the default. Git repository also makes the repository, and sends videos, "
-  + "sounds and pictures through Git LFS when it is installed. A new pick applies straight away "
-  + "to a project already extracted.";
+  + "Every pick but None writes an ignore file that leaves out the build output, logs and caches. "
+  + "Git: .gitignore only is the default and makes no repository. "
+  + "Git: .gitignore + git init also makes the Git repository, with videos, sounds and pictures "
+  + "in Git LFS when it is installed. Nothing is committed for you. "
+  + "A new pick applies at once to a project already extracted.";
 const READ_CARD_TIP = "Copy the whole card into a .raw image file — a backup you can flash back later, "
   + "open on the Partitions tab, or compare against another image. Nothing on the card changes.";
 
@@ -296,7 +297,7 @@ function Options({ s, shell }) {
       <span class="lbl">Source control</span>
       <div class="row wrap">
         <${Select} id="x-vcs" sm ns="extract" k="vcs" value=${s.vcs} options=${s.vcs_choices || []}
-          title=${VCS_TIP} width=${220} disabled=${running} />
+          title=${VCS_TIP} width=${250} disabled=${running} />
       </div>
     </div>`;
 }

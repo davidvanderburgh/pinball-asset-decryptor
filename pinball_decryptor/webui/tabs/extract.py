@@ -517,6 +517,8 @@ class ExtractTab(TabService):
         once (a fresh folder gets it when its extract finishes, PAD-2108)."""
         if self._vcs_quiet:
             return
+        # the stored options are what a rebuild of the ticks (on_manufacturer) puts back
+        self._saved_extract_options["vcs"] = project_vcs.normalise(self.vcs_var.get())
         folder = (self.extract_output_var.get() or "").strip()
         if not folder or not os.path.isfile(os.path.join(folder, CHECKSUMS_FILE)):
             return

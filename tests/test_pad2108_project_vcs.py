@@ -124,8 +124,17 @@ def test_git_repository_ignores_only_app_state(tmp_path):
 def test_project_inside_a_working_copy_gets_no_repository_of_its_own(tmp_path):
     subprocess.run([GIT, "init", "-q", str(tmp_path)], check=True)
     p = _project(tmp_path)
-    V.apply(str(p), "git_repo")
+    logs = []
+    V.apply(str(p), "git_repo", lambda t, l: logs.append(t))
     assert not (p / ".git").exists() and (p / ".gitignore").is_file()
+    # said, not silent (PAD-2108 reopen)
+    assert any("already inside the Git repository" in t for t in logs)
+
+
+def test_the_two_git_picks_say_which_one_runs_git_init():
+    labels = dict(V.CHOICES)
+    assert ".gitignore only" in labels["git"] and "git init" not in labels["git"]
+    assert "git init" in labels["git_repo"]
 
 
 def test_no_git_on_the_pc_still_writes_the_ignore_file(tmp_path, monkeypatch):
@@ -190,5 +199,11 @@ def test_extract_tab_pick_round_trips_and_applies(tmp_path):
         w.call("ui.set", "extract", "vcs", "git")
         _settle(w)
         assert (proj / ".gitignore").read_text(encoding="utf-8").startswith(V.BEGIN)
+        # a rebuild of the ticks (same maker again) keeps a pick made on screen
+        w.call("ui.set", "extract", "vcs", "git_repo")
+        _settle(w)
+        w.run(svc.on_manufacturer, w.window.ctx.app._current_mfr)
+        _settle(w)
+        assert w.state("extract")["vcs"] == "git_repo"
         w.run(svc.set_extract_options, {})
         assert w.run(svc.get_extract_options)["vcs"] == "git"

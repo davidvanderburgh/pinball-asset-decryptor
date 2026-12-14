@@ -1,0 +1,37 @@
+name: Retry unstarted release builds
+
+# PAD-2110: GitHub sometimes has no Apple Silicon Mac runner to give, and
+# drops a release's DMG build after it has waited too long ("not acquired by
+# Runner"), so that release never gets its Apple Silicon DMG.  When a release
+# build workflow ends red, this re-runs the jobs GitHub never started, while
+# that release is still the newest one, at most twice.  Real build failures
+# are left alone.  .github/scripts/retry_unstarted_builds.py has the rules.
+
+on:
+  workflow_run:
+    workflows: ["Build Release Installers", "Build Intel Mac Installer"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Re-run jobs GitHub never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 .github/scripts/retry_unstarted_builds.py "$RUN_ID"

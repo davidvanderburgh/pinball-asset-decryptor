@@ -141,6 +141,10 @@ no player logins; there are no mode/tilt live events).
 * **Tests** - `tests/test_pad2101_jjp_score_feed.py`; the C part through `tests/jjp_feed_harness.c` (a fake game
   driving the hooks, against a real listener; Linux + gcc).
 
+* **Proof (rig)** - Guns N' Roses v03.03 on the JJP rig with GNR's key, a modes folder holding only
+  `scorefeed.cfg`, a listener at 127.0.0.1: two games played by hand, 82 posts all taken (204), no drops. Each
+  game's report came when the game went back to attract (its attract hook), with game_number 1 and 2 and the same
+  scores as each ball_end/game_end before it (70963, 52488).
 ## Spooky games (PAD-2101)
 
 The same post asked about Spooky ("There seems to be some GitHub code for Spooky games"). A Spooky game's update
@@ -162,3 +166,10 @@ tab picks the title from the selected update (`modes._title_feed`).
 * **Tests** - `tests/test_pad2101_spooky_score_feed.py`: the app side, the update carrying the file, the P-ROC
   feed end to end against a real listener (two players, live events, a restart, a server that is down, off and
   unusable addresses), and the Godot and Unity messages field for field against the contract.
+* **Proof (rig)** - one game each, three balls drained, listener at 127.0.0.1 (in the game's own network for
+  P-ROC, which netns.sh gives one): Scooby-Doo 2025.12.01.09 (Unity) 17 live events and the report, 90000;
+  Looney Tunes 2025.10.08 (Godot) 22 events and the report, 5180; Rick and Morty 2022.09.02 (P-ROC) 8 events and
+  the report, 0 - the game's own match screen shows 00 too (the inlane pulses score nothing there; the P-ROC
+  reader's non-zero scores are the test's two-player game). With no server, P-ROC logged 3 tries 10 s apart and
+  DROPPED. All six Unity PadModes.dll rebuilt with mcs against each title's own Managed/. padmodes_proc.py was
+  also run under the game's Python 2.7 against a listener (all events and the report).

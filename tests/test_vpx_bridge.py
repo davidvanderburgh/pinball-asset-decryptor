@@ -6472,6 +6472,8 @@ _TMNT_VBS_FAKES = [
     "Set Made = CreateObject(\"Scripting.Dictionary\") : End Sub",
     "Public Property Let Switch(n, v)",
     "If v And Not St.Item(n) Then Made.Item(n) = Made.Item(n) + 1",
+    "If (n = 1050 Or n = 1051) And CBool(v) <> CBool(St.Item(n)) Then Trace = Trace & \" \" & (n - 1000) & "
+    "\"=\" & -CInt(CBool(v)) & \"@\" & GameTime",
     "St.Item(n) = CBool(v)",
     "End Property",
     "Public Property Let PadNote(t) : WScript.Echo \"note: \" & t : End Property",
@@ -6493,28 +6495,31 @@ _TMNT_VBS_FAKES = [
     "Next",
     "Now = t : GameTime = t * 40 : c = Q.Item(best)(1) : Q.Remove best : ExecuteGlobal c",
     "Loop", "End Sub", "End Class",
-    "Dim c, GameTime : GameTime = 0",
+    "Dim c, GameTime, Trace : GameTime = 0 : Trace = \"\"",
     "Sub Wait(ms) : GameTime = GameTime + ms : vpmTimer.Now = GameTime \\ 40 : End Sub",
-    "Class FakeStack", "Public Balls",
-    "Public Sub Update : End Sub",
-    "Public Sub ExitSol_On : If Balls > 0 Then Balls = Balls - 1 : WScript.Echo \"out\"",
-    "End Sub", "End Class",
-    "Class FakeKicker", "Public Sub DestroyBall : End Sub",
-    "Public Sub Kick(a, p) : WScript.Echo \"kicked back\" : End Sub", "End Class",
+    # a kicker: a ball made in it (vpmCreateBall, the lock letting one out) is "out" when
+    # kicked; a ball it caught and kicks back is "kicked back"
+    "Class FakeKicker", "Public Made", "Public Sub DestroyBall : End Sub",
+    "Public Sub Kick(a, p) : If Made Then WScript.Echo \"out\" Else WScript.Echo \"kicked back\"",
+    "Made = False : End Sub", "End Class",
+    "Function vpmCreateBall(k) : k.Made = True : Set vpmCreateBall = k : End Function",
+    "Function SoundFX(a, b) : SoundFX = a : End Function",
+    "Sub PlaySound(a) : End Sub",
+    "Dim DOFContactors, PadVanExit : DOFContactors = 0 : Set PadVanExit = New FakeKicker",
     "Class FakeVan", "Public blenddisablelighting", "End Class",
     # the Pro's LAIR post (a hidden kicker): PadVanHeal disarms it (PAD-1963)
     "Class FakePost", "Public Enabled",
     "Public Sub Kick(a, p) : WScript.Echo \"post kick \" & a : End Sub", "End Class",
     "Dim PadLairPost, padLairHeld, padLairArmT",
     "Set PadLairPost = New FakePost : PadLairPost.Enabled = False : padLairHeld = False : padLairArmT = 0",
-    "Dim Controller, vpmTimer, bsVan, padVanUp, padVanComing, padVanFalling, padVanPost, sw41, pizzavan, "
-    "padVanComeT, padVanFallT",
-    "Set Controller = New FakeCtl : Set vpmTimer = New FakeTimer : Set bsVan = New FakeStack",
-    "bsVan.Balls = 0 : padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False",
+    "Dim Controller, vpmTimer, padVanUp, padVanComing, padVanFalling, padVanPost, sw41, pizzavan, "
+    "padVanComeT, padVanFallT, padLow, padLowAt, padLowT",
+    "Set Controller = New FakeCtl : Set vpmTimer = New FakeTimer",
+    "padLow = 0 : padLowAt = 0 : padLowT = 0 : padVanUp = 0 : padVanComing = 0 : padVanFalling = 0 : padVanPost = False",
     "Set sw41 = New FakeKicker : Set pizzavan = New FakeVan",
     "Sub pizzavanshake : End Sub",
     "Sub Show(tag)",
-    "WScript.Echo tag & \": upper \" & padVanUp & \" lower \" & bsVan.Balls & \" sw \" & "
+    "WScript.Echo tag & \": upper \" & padVanUp & \" lower \" & padLow & \" sw \" & "
     "-CInt(Controller.St.Item(1051)) & -CInt(Controller.St.Item(1052)) & -CInt(Controller.St.Item(1053)) & "
     "\" made \" & Controller.Made.Item(1051) & Controller.Made.Item(1052) & Controller.Made.Item(1053)",
     "End Sub",
@@ -6562,7 +6567,7 @@ def test_tmnt_lock_ball_goes_to_the_upper_section_and_drops_on_its_coil(tmp_path
         "three more shot in: upper 3 lower 0 sw 111 made 134"], why
     # the LE's lock has two lower places and the same three upper ones
     out, _ = _tmnt_patch("turtles_le", "Sub Table1_Init()\n\tCreatBalls\nEnd Sub\n")
-    assert "\tbsVan.InitSw 0, 1050, 1051, 0, 0, 0, 0, 0" in out
+    assert "Sub PadLowSw" in out and "\t\tController.Switch(1050) = 1" in out and "\t\tController.Switch(1051) = 1" in out
     assert "Controller.Switch(1054) = 1" in out
 
 
@@ -6596,6 +6601,80 @@ def test_tmnt_lock_post_held_down_lets_every_locked_ball_out(tmp_path):
         "post up: upper 1 lower 0 sw 100 made 344"], why    # post up: it locks again
     # the roll down takes a moment: LOWER LOCK closes after UPPER LOCK opens
     assert "vpmTimer.AddTimer 240, \"PadVanLand '\"" in out
+
+
+@pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
+                    reason="runs the TMNT table script under cscript")
+def test_tmnt_le_lower_lock_closes_lower_lock_2_then_lower_lock_1(tmp_path):
+    # PAD-2094 (Mike): the lower section was a cvpmBallStack whose count was set for
+    # each ball in or out, which puts every ball back at the top: a lone ball made
+    # LOWER LOCK 2 first and LOWER LOCK 1 only ticks later, and a LOWER LOCK fired in
+    # between let it out from LOWER LOCK 2 (his log: 51 closed and opened, 50 never).
+    # Now a ball rolling down crosses LOWER LOCK 2 for one tick and rests on LOWER
+    # LOCK 1; the next rests on LOWER LOCK 2, and the one under it never lifts. On
+    # LOWER LOCK the bottom ball leaves, and 300 ms on the other drops: LOWER LOCK 2
+    # opens as LOWER LOCK 1 closes (the rig's ball model)
+    out, _ = _tmnt_patch("turtles_le", "")
+    tm = pytest.importorskip("patch_turtles_le")
+    assert tm.LOW_MARK in out and "bsVan" not in out.split("Sub PadVanIn(aKicker)")[1]
+    got, why = _tmnt_run_vbs(tmp_path, out, [
+        "Function PadGliderWants : PadGliderWants = False : End Function",
+        "Sub PadGliderFeed : End Sub",
+        "PadVanIn sw41 : PadVanIn sw41 : vpmTimer.Flush : WScript.Echo \"upper \" & padVanUp & \" lower \" & padLow",
+        "Dim t0 : t0 = GameTime",
+        "Sub Says(tag) : Dim w, o : For Each w In Split(Trim(Trace), \" \")",
+        "o = o & \" \" & Split(w, \"@\")(0) & \"@\" & (CLng(Split(w, \"@\")(1)) - t0) : Next",
+        "WScript.Echo tag & \":\" & o : Trace = \"\" : t0 = GameTime : End Sub",
+        "PadVanDrop True : vpmTimer.Flush : PadVanDrop False : Says \"post down\"",
+        "PadVanOut True : PadVanOut False : vpmTimer.Flush : Says \"LOWER LOCK\"",
+        "PadVanOut True : PadVanOut False : vpmTimer.Flush : Says \"LOWER LOCK\"",
+        "PadVanOut True : PadVanOut False : vpmTimer.Flush : WScript.Echo \"lower \" & padLow & padLowAt"])
+    assert got == [
+        "upper 2 lower 0",
+        "post down: 51=1@240 51=0@280 50=1@360 51=1@640",   # over 2 onto 1; then onto 2
+        "out", "LOWER LOCK: 50=0@0 51=0@80 50=1@80",      # 1 opens; the drop: 2 opens, 1 closes
+        "out", "LOWER LOCK: 50=0@0",                        # (300 ms: 7 of the fake's 40 ms ticks)
+        "lower 00"], why                                    # nothing left: nothing out
+
+
+def test_tmnt_right_ramp_exit_is_a_switch_on_the_ramp_top():
+    # PAD-2094 (Mike): RAMP RIGHT EXIT was a pulse 400 ms after RIGHT RAMP ENTER
+    # (sw40a, a third of the way up), so a ball that fell back down still counted as
+    # a ramp. Now it is a trigger on the ramp's run across the top, past its climb:
+    # only a ball that made the whole ramp crosses it
+    tm = pytest.importorskip("patch_turtles_le")
+    vf = pytest.importorskip("vpxfile")
+    import struct
+    src = ('Sub sw40a_Hit:Controller.Switch(40) = 1:PlaySoundAt "sensor",sw40:sw40.timerenabled = true:End Sub\n'
+           "Sub sw40a_Unhit:Controller.Switch(40) = 0:End Sub\n")
+    for title, exit_sw, ramp in (("turtles_le", 83, "Ramp012"), ("turtles_pro", 82, "Ramp012"),
+                                 ("turtles_le_glider", 83, "GL_RampR001")):
+        out, m = _tmnt_patch(title, src)
+        assert "AddTimer 400" not in out and "PulseSw %d" % (1000 + exit_sw) not in out, title
+        assert "Sub sw40a_Hit:Controller.Switch(1047) = 1:" in out
+        assert "Sub PadRightRampExit_Hit : Controller.Switch(%d) = 1 : End Sub" % (1000 + exit_sw) in out
+        assert "Sub PadRightRampExit_unHit : Controller.Switch(%d) = 0 : End Sub" % (1000 + exit_sw) in out
+        assert "sw40a_Hit" not in m["switch_extra"]
+        assert "Sub PadRightRampExit_Hit" in [r["absent"] for r in m["repatch"]]
+        t = m["retrofit_triggers"]["PadRightRampExit"]
+        assert (t["clone"], t["surface"], t["switch"]) == ("sw40a", ramp, exit_sw)
+
+        def item(kind, name, *extra):
+            return struct.pack("<i", kind) + vf.biff_record("VCEN", struct.pack("<ff", 1, 2)) \
+                + vf.biff_record("NAME", vf.wide(name)) + b"".join(extra) + vf.biff_record("ENDB", b"")
+        trig = vf.biff_record("SURF", struct.pack("<i", 7) + b"Ramp011")
+        on = vf.biff_record("EBLD", struct.pack("<i", 1)) + vf.biff_record("TMON", struct.pack("<i", 1))
+
+        class Table:
+            items = [item(7, m["retrofit_lights"]["clone"]), item(6, "sw14", trig), item(6, "sw40a", trig),
+                     item(8, m["lair_lane"]["post"]["clone"], on), item(2, "DiscsTimer", on + vf.biff_record("TMIN", struct.pack("<i", 100))),
+                     item(8, (m.get("van_exit") or {}).get("clone", "sw41"), on)]
+            item_info = staticmethod(vf.VpxTable.item_info)
+        got = [d for d in tm.retrofit_items(Table, m) if vf.VpxTable.item_info(d)[1] == "PadRightRampExit"]
+        assert len(got) == 1
+        f = {tg: pl for tg, pl, _ in vf.item_records(got[0], 4)}
+        assert f["SURF"] == struct.pack("<i", len(ramp)) + ramp.encode()
+        assert tuple(round(v) for v in vf.VpxTable.item_info(got[0])[2]) == tuple(t["at"])
 
 
 @pytest.mark.skipif(not (sys.platform == "win32" and shutil.which("cscript")),
@@ -6657,7 +6736,7 @@ def test_tmnt_lock_step_lost_at_game_over_is_taken_by_the_lamp_tick(tmp_path):
         "PadVanDrop True : PadVanDrop False : vpmTimer.Flush : Show \"game over\"",
         "Wait 500 : PadVanHeal : Show \"tick, half a second on\"",
         "Wait 1000 : PadVanHeal : Show \"tick, a second on\"",
-        "PadVanHeal : Show \"next tick\"",
+        "vpmTimer.Flush : PadVanHeal : Show \"next tick\"",
         "PadLairPost.Enabled = True : padLairArmT = GameTime",
         "Wait 2500 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
         "Wait 600 : PadVanHeal : WScript.Echo \"post armed \" & PadLairPost.Enabled",
@@ -6674,7 +6753,7 @@ def test_tmnt_lock_step_lost_at_game_over_is_taken_by_the_lamp_tick(tmp_path):
         "post armed False",                                 # its disarm was lost
         "holding a ball: post armed True"], why
     head, _ = _tmnt_patch("turtles_pro", "Const cGameName = \"tmnt_104\"\n")
-    assert re.search(r"^Dim bsTrough, .*padULGame, padLairArmT\s*$", head, re.M), head[:600]
+    assert re.search(r"^Dim bsTrough, .*padULGame, padLairArmT, padLow, padLowAt, padLowT\s*$", head, re.M), head[:600]
     # the LE has the same LAIR lane and post: its heal disarms it too
     le, _ = _tmnt_patch("turtles_le", "")
     assert "\tIf PadLairPost.Enabled And Not padLairHeld And GameTime - padLairArmT > 3000 Then" in le
@@ -6701,15 +6780,15 @@ def test_tmnt_pro_lair_shot_rolls_down_onto_the_lower_lock_post(tmp_path):
         "Dim ActiveBall, t25",
         "Set ActiveBall = New FakeBall : Set t25 = Nothing",
         "Sub Lair(tag) : WScript.Echo tag & \": armed \" & PadLairPost.Enabled & \" held \" & padLairHeld & "
-        "\" lower \" & bsVan.Balls : End Sub",
+        "\" lower \" & padLow : End Sub",
         "ActiveBall.VelY = -6 : PadLairIn t25 : Lair \"up the lane\"",
         "ActiveBall.VelY = 5 : PadLairIn t25 : Lair \"down the lane\"",
         "PadLairPost_Hit : Lair \"on the post\"",
         "PadVanOut True : PadVanOut False : Lair \"LOWER LOCK\"",
         "ActiveBall.VelY = 5 : PadLairIn t25 : vpmTimer.Flush : Lair \"down, never arrived\"",
-        "bsVan.Balls = 1 : PadLairIn t25 : Lair \"down, lower place taken\"",
+        "padLow = 1 : padLowAt = 1 : PadLairIn t25 : Lair \"down, lower place taken\"",
         "PadLairPost.Enabled = True : PadLairPost_Hit : Lair \"filled meanwhile\"",
-        "bsVan.Balls = 1 : PadVanOut True : PadVanOut False : Lair \"a van ball\""])
+        "padLow = 1 : padLowAt = 1 : PadVanOut True : PadVanOut False : Lair \"a van ball\""])
     assert got == [
         "up the lane: armed False held False lower 0",      # in from the inlane: not the shot
         "down the lane: armed True held False lower 0",
@@ -6733,7 +6812,7 @@ def test_tmnt_pro_lair_shot_rolls_down_onto_the_lower_lock_post(tmp_path):
     on = vf.biff_record("EBLD", struct.pack("<i", 1)) + vf.biff_record("TMON", struct.pack("<i", 1))
 
     class Table:
-        items = [item(7, m["retrofit_lights"]["clone"]), item(6, "sw14"), item(2, "DiscsTimer", on + vf.biff_record("TMIN", struct.pack("<i", 100))),
+        items = [item(7, m["retrofit_lights"]["clone"]), item(6, "sw14"), item(6, "sw40a", vf.biff_record("SURF", struct.pack("<i", 7) + b"Ramp011")), item(2, "DiscsTimer", on + vf.biff_record("TMIN", struct.pack("<i", 100))),
                  item(8, m["lair_lane"]["post"]["clone"], on)]
         item_info = staticmethod(vf.VpxTable.item_info)
     posts = [d for d in tm.retrofit_items(Table, m) if vf.VpxTable.item_info(d)[1] == "PadLairPost"]
@@ -6746,7 +6825,7 @@ def test_tmnt_pro_lair_shot_rolls_down_onto_the_lower_lock_post(tmp_path):
     # starting Training): the same lane, the same post, two lower places
     out, m_le = _tmnt_patch("turtles_le", "Sub t25_Hit:vpmTimer.PulseSw(25):End Sub\n")
     assert "Sub t25_Hit:PadLairIn Me:End Sub" in out
-    assert "\tIf ActiveBall.VelY > 0 And Not padLairHeld And bsVan.Balls + padVanFalling < 2 Then" in out
+    assert "\tIf ActiveBall.VelY > 0 And Not padLairHeld And padLow + padVanFalling = 0 Then" in out
     assert m_le["lair_lane"]["post"] == m["lair_lane"]["post"]
 
 
@@ -6901,13 +6980,13 @@ def test_tmnt_pro_lock_lets_its_balls_out_into_the_left_orbit():
     src = "Sub Table1_Init()\n\tCreatBalls\nEnd Sub\n"
     out, m = _tmnt_patch("turtles_pro", src)
     ex = m["van_exit"]
-    assert "\tbsVan.InitKick %s, %d, %d" % (ex["name"], ex["kick"][0], ex["kick"][1]) in out
-    assert "sw41, 190, 7" not in out
+    assert "\tvpmCreateBall(%s).Kick %d, %d" % (ex["name"], ex["kick"][0], ex["kick"][1]) in out
+    assert "vpmCreateBall(sw41)" not in out
     x, y = ex["at"]
     assert x < 107 and y < 906            # above and left of the upper left flipper (LeftFlipper1)
     assert "down the middle" in next(r["why"] for r in m["repatch"] if r["absent"] == tm.UP_FLIP_MARK)
     out, m = _tmnt_patch("turtles_le", src)   # the LE's lock is its own: out of the van as before
-    assert "van_exit" not in m and "\tbsVan.InitKick sw41, 190, 7" in out
+    assert "van_exit" not in m and "\tvpmCreateBall(sw41).Kick 190, 7" in out
 
 
 def test_play_brings_the_tables_padspike2_up_to_date(tmp_path):
@@ -10112,7 +10191,7 @@ def test_tmnt_copy_patched_before_a_fix_is_asked_to_patch_again(tmp_path):
         marks = m["repatch"]
         # PAD-2027, PAD-2066, PAD-2075: only the LE runs the attract van cycle (VAN DOOR, the glider)
         le_only = {"PAD-2027", "PAD-2066", "PAD-2075", "PAD-2079"} if title == "turtles_le" else set()
-        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897"} | le_only
+        assert {k["since"].split(":")[0] for k in marks} == {"PAD-1963", "PAD-1952", "PAD-1950", "PAD-1914", "PAD-1870", "PAD-1489", "PAD-1281", "PAD-1268", "PAD-1116", "PAD-897", "PAD-2094"} | le_only
         name = "T (PAD).vpx"
         (tmp_path / "T (PAD).script.vbs").write_text(out, encoding="utf-8")
         missing = [k["absent"] for k in marks if k["absent"] not in out]

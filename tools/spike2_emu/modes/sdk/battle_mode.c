@@ -10,20 +10,24 @@
  *   intro     the two face off
  *   rounds    each round lights each player's shots (the side across from their flipper) in their colour: all of
  *             them, a few moving on, or a few at random with one worth double. A lit hit harms the rival and fills
- *             the power bar; a full bar flashes and the ability is ready (Action, with your flipper button held when
- *             both are ready; or by itself). The ball save lasts the round. At its end the flippers go dead, the
- *             balls drain and the last one comes back to the shooter lane, held.
- *   combo     between rounds 2 and 3: button combos (L R A), each longer, each player in turn against the clock
- *   ending    more health wins: the loser is sent through a building, the winner celebrates; GAME OVER follows.
+ *             the power bar; a full bar fires the ability by itself (both players may fill theirs at once, so no
+ *             button fires it). The ball save lasts the round. At its end the flippers go dead and the next screen
+ *             (the next round's card, the combos, the ending) comes at once: the balls drain behind it, the last
+ *             one back to the shooter lane (or the scoop), held, and the next round waits only for that.
+ *   combo     between rounds 2 and 3: button combos (L R A). Player 1's is shown a few seconds and hidden, then they
+ *             enter it against the clock; then player 2's, a different one; and so on, each pair longer. Whoever
+ *             makes more gets back a part of their health.
+ *   ending    more health wins: the loser's fighter is sent through a building, the winner's celebrates; GAME OVER
+ *             follows.
  *
  * Without BATTLE_CFG (the SDK's own compile check) it carries a small battle of its own. */
 #include "pad_mode.h"
 #include "pad_mode_assets.h"
 
 #ifndef BATTLE_CFG
-#define BATTLE_CFG "battle on\ntitle KAIJU BATTLE\ngfx kaiju_battle.padgfx\nnumbers 100 5 20 5\n" \
+#define BATTLE_CFG "battle on\ntitle KAIJU BATTLE\ngfx kaiju_battle.padgfx\nnumbers 100 5 20\n" \
     "round 1 75 all 0 0 0 1 0 0\nround 2 60 rotate 2 10 0 1 2 30\nround 3 30 random 2 0 1 3 0 0\n" \
-    "combo 1 5 4 1 10\nside 1 0x00600000 PLAYER 1\nside 2 0x08180000 PLAYER 2\n" \
+    "combo 1 3 3 1 3 3 20\nside 1 0x00600000 PLAYER 1\nside 2 0x08180000 PLAYER 2\n" \
     "fighter 1 3c8cff blast 15 0 f1_1 GODZILLA|1954|ATOMIC BREATH|The first.\n" \
     "fighter 2 ff3c3c freeze 5 0 f2_1 MEGALON|1973|DRILL LOCK|The drill.\n" \
     "place place_1 TOKYO\n"
@@ -50,9 +54,9 @@ struct round { unsigned secs; char lit[8]; unsigned count, every, dbl, balls, ad
 static struct {
     int on;
     char title[32], gfx[48];
-    unsigned health, damage, power, combo_damage;
+    unsigned health, damage, power;
     struct round r[3];
-    unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs;
+    unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
     uint64_t side[2];
     char side_title[2][24];
     struct fighter f[2][NF];
@@ -123,7 +127,7 @@ static void parse(void)
     const char *s = BATTLE_CFG;
     char w[64];
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
-    cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.combo_damage = 5;
+    cfg.health = 100; cfg.damage = 5; cfg.power = 20;
     while (*s) {
         const char *line = s;
         s = word(s, w, sizeof w);
@@ -134,7 +138,6 @@ static void parse(void)
             s = word(s, w, sizeof w); cfg.health = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.damage = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.power = (unsigned)num(w);
-            s = word(s, w, sizeof w); cfg.combo_damage = (unsigned)num(w);
         } else if (s_eq(w, "round")) {
             unsigned k;
             struct round *r;
@@ -156,6 +159,10 @@ static void parse(void)
             s = word(s, w, sizeof w); cfg.combo_first = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.combo_grow = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.combo_secs = (unsigned)num(w);
+            s = word(s, w, sizeof w); cfg.combo_show = (unsigned)num(w);    /* seconds the combo shows */
+            s = word(s, w, sizeof w); cfg.combo_heal = (unsigned)num(w);    /* % of full health the winner gets back */
+            if (!cfg.combo_secs) cfg.combo_secs = 3;
+            if (!cfg.combo_show) cfg.combo_show = 3;
         } else if (s_eq(w, "side")) {
             unsigned k;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -225,7 +232,7 @@ static void parse(void)
 }
 
 /* ---- the fight's state ---------------------------------------------------------------------------------------- */
-enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_DRAIN, P_COMBO, P_ENDING };
+enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_ENDING };
 static struct {
     int phase;
     unsigned long t0;                        /* the phase began (ms) */
@@ -245,9 +252,14 @@ static struct {
     char note[64]; unsigned long note_until; unsigned note_rgb;
     /* combo */
     int combo_k, combo_pos, combo_len, combo_result;    /* result: 0 going, 1 done, -1 missed */
-    char combo_seq[16];
+    int combo_stage;                         /* C_SHOW the combo shows, C_ENTER hidden: enter it, C_RESULT, C_OVER */
+    char combo_seq[16], combo_prev[16];
     unsigned long combo_t0;
-    int combo_won[2];
+    int combo_won[2], combo_healed;
+    /* a round's end: the balls drain behind the next screen */
+    int draining, home;
+    int cheer;                               /* the ending: the winner's blow (1), then its special (2) */
+    unsigned long drain_t0;
     int winner;                              /* -1 a draw */
     int held_end;                            /* the ending holds the game's end of ball */
     int sg;                                  /* screen game held */
@@ -417,8 +429,7 @@ static void power_up(int s, int amount)
         b.power[s] = 100;
         b.ready[s] = 1;
         pm_log("battle: player %d's power is full - %s ready", s + 1, fig(s)->ability);
-        if (fig(s)->autofire) fire(s);
-        else note(s ? "PLAYER 2: POWER FULL!" : "PLAYER 1: POWER FULL!", fig(s)->rgb, 1500);
+        fire(s);                                    /* by itself: both players may be full at once */
     }
 }
 
@@ -466,37 +477,111 @@ static void round_begin(void)
     pm_log("battle: round %d - %u s, %s lit", b.round + 1, r->secs, r->lit);
 }
 
+static void combo_start(void);
+static void ending(const char *why);
+
+/* the balls drain behind whatever shows: once one ball is left it is held (flippers dead, a ball served to the
+ * shooter lane or landing in the scoop stays there); it is home in the lane or the scoop */
+static void drain_tick(void)
+{
+    int lane, held;
+    unsigned long el;
+    if (!b.draining) return;
+    el = now_ms() - b.drain_t0;
+    lane = pm_ball_in_shooter_lane();
+    held = pm_ball_held();
+    if (!b.sg && pm_balls_in_play() <= 1 && (lane == 1 || el > 20000u)) hold(1);
+    if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP) && el > 600u) || el > 25000u) {
+        b.draining = 0;
+        b.home = 1;
+        pm_log("battle: the ball is home (%s, %lu ms)", lane == 1 || held == PM_HELD_LANE ? "the shooter lane"
+               : held == PM_HELD_SCOOP ? "the scoop" : "not found", el);
+    }
+}
+
 static void round_end(void)
 {
     int n = pm_balls_in_play();
     clear_timed();
     pm_lamp_release_all();
+    b.draining = 1;
+    b.home = 0;
+    b.drain_t0 = now_ms();
     if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
         pm_ball_save(30);
         hold(1);                                   /* flippers dead; the served ball is held in the lane */
         pm_log("battle: round %d over - the ball drains and comes back", b.round + 1);
     }
-    phase(P_DRAIN);
+    pm_gfx_cover(1, PM_RGB(6, 6, 14));
+    if (b.health[0] <= 0 || b.health[1] <= 0 || b.round >= 2) { ending("the last round is over"); return; }
+    b.round++;
+    if (b.round == 2 && cfg.combo_on && cfg.combo_count) { combo_start(); return; }
+    phase(P_READY);                                /* the next round's card; the round waits for the ball */
 }
 
+enum { C_SHOW, C_ENTER, C_RESULT, C_OVER };
+#define COMBO_RESULT_MS 1000u
+#define COMBO_OVER_MS   2500u
+
+/* a combo for this turn: as long as the pair's, never the one before it */
 static void combo_new(void)
 {
-    int k;
+    int k, tries;
+    s_cpy(b.combo_prev, sizeof b.combo_prev, b.combo_seq, sizeof b.combo_seq - 1);
     b.combo_len = (int)(cfg.combo_first + cfg.combo_grow * (unsigned)b.combo_k);
+    if (b.combo_len < 1) b.combo_len = 1;
     if (b.combo_len > 15) b.combo_len = 15;
-    for (k = 0; k < b.combo_len; k++) b.combo_seq[k] = "LRA"[rnd(3)];
-    b.combo_seq[b.combo_len] = 0;
+    for (tries = 0; tries < 16; tries++) {
+        for (k = 0; k < b.combo_len; k++) b.combo_seq[k] = "LRA"[rnd(3)];
+        b.combo_seq[b.combo_len] = 0;
+        if (!s_eq(b.combo_seq, b.combo_prev)) break;
+    }
 }
 
 static void combo_turn(int who)
 {
     b.who = who;
+    combo_new();
     b.combo_pos = 0;
     b.combo_result = 0;
+    b.combo_stage = C_SHOW;
     b.combo_t0 = now_ms();
-    pm_input_reset();
-    pm_log("battle: player %d's turn at combo %d: %s", who + 1, b.combo_k + 1, b.combo_seq);
+    pm_log("battle: player %d's turn at combo %d: %s (shown %u s, %u s to enter)", who + 1, b.combo_k + 1,
+           b.combo_seq, cfg.combo_show, cfg.combo_secs);
+}
+
+static void combo_start(void)
+{
+    b.combo_k = 0;
+    b.combo_won[0] = b.combo_won[1] = 0;
+    b.combo_healed = -1;
+    b.combo_seq[0] = 0;
+    combo_turn(0);
+    music(3);
+    phase(P_COMBO);
+}
+
+/* the combos are over: whoever made more gets back combo_heal % of full health */
+static void combo_over(void)
+{
+    int w = b.combo_won[0] > b.combo_won[1] ? 0 : b.combo_won[1] > b.combo_won[0] ? 1 : -1;
+    b.combo_stage = C_OVER;
+    b.combo_t0 = now_ms();
+    b.combo_healed = 0;
+    if (w >= 0) {
+        int full = (int)cfg.health, add = (int)(cfg.health * cfg.combo_heal / 100u);
+        b.who = w;
+        if (b.health[w] + add > full) add = full - b.health[w];
+        if (add < 0) add = 0;
+        b.health[w] += add;
+        b.combo_healed = add;
+        if (add) act(w, A_SPECIAL);
+    }
+    pm_log("battle: the combos are over - %d / %d made, %s", b.combo_won[0], b.combo_won[1],
+           w < 0 ? "a tie: no health back" : w ? "player 2 gets health back" : "player 1 gets health back");
+    if (w >= 0) pm_log("battle: player %d gets back %d (%u%%) - health %d / %d", w + 1, b.combo_healed,
+                       cfg.combo_heal, b.health[0], b.health[1]);
 }
 
 static void ending(const char *why)
@@ -508,6 +593,8 @@ static void ending(const char *why)
     pm_log("battle: the end (%s) - health %d / %d, %s", why, b.health[0], b.health[1],
            b.winner < 0 ? "a draw" : b.winner ? "player 2 wins" : "player 1 wins");
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
+    b.act[0] = b.act[1] = A_IDLE;
+    b.cheer = 0;
     music(5);
     phase(P_ENDING);
 }
@@ -593,7 +680,7 @@ static void draw_select(void)
     portrait(s, b.cur[s], 1090, 300, 260, 300, 1, 0, 2);
     text(f->name, 1090, 460, 40, PM_ALIGN_CENTER, f->rgb, 1, 3);
     text(f->sub, 1090, 506, 22, PM_ALIGN_CENTER, PM_RGB(220, 220, 230), 1, 3);
-    pm_snprintf(line, sizeof line, "%s%s", f->ability, f->autofire ? "  (BY ITSELF)" : "");
+    pm_snprintf(line, sizeof line, "%s", f->ability);
     text(line, 1090, 548, 28, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
     text(f->bio, 1090, 600, 20, PM_ALIGN_CENTER, PM_RGB(230, 230, 240), 1, 3);
     text(s ? "RIGHT FLIPPER: NEXT    LEFT FLIPPER: BACK    ACTION: PICK"
@@ -664,13 +751,44 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
 #define FIGHTER_H 380.0f
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
 
+/* fighter s's body, its anchor (feet: ay 1, middle: ay 0.5) at x, y: its own frames for `what` (else its standing
+ * ones) `age` ms in, else its portrait in its colour's frame. The fight screen, the combos and the ending all show it */
+static void body(int s, int what, unsigned long age, float x, float y, float sc, float turn, float a, unsigned tint,
+                 float d, float ay)
+{
+    int i = b.pick[s] < NF ? b.pick[s] : 0, art = pic_a[s][i][what] ? what : pic_a[s][i][A_IDLE] ? A_IDLE : -1;
+    struct fighter *f = fig(s);
+    struct pm_quad q;
+    q.x = x; q.y = y; q.ax = 0.5f; q.ay = ay; q.turn = turn; q.alpha = a; q.tint = tint; q.depth = d;
+    q.blend = PM_GFX_NORMAL;
+    if (art >= 0) {
+        struct anim *an = &cfg.an[s][i][art];
+        unsigned no, t = art == A_IDLE && what != A_IDLE ? (unsigned)(now_ms() - b.t0) : (unsigned)age;
+        no = (unsigned)((unsigned long)t * an->fps / 1000u);
+        no = an->loop ? no % an->n : (no < an->n ? no : an->n - 1);
+        q.pic = pic_a[s][i][art];
+        q.sx = (float)((no % an->cols) * an->fw); q.sy = (float)((no / an->cols) * an->fh);
+        q.sw = (float)an->fw; q.sh = (float)an->fh;
+        q.scale_x = q.scale_y = sc;
+        pm_gfx_quad(&q);
+    } else {
+        unsigned pw = 0, ph = 0;
+        int pic = pic_f[s][i];
+        float w = 300 * sc, h = 364 * sc, top = y - h * ay;
+        if (turn == 0) frame(x - w / 2 - 5, top - 5, w + 10, h + 10, 5, f->rgb, a, d - 0.05f);
+        if (pic && pm_gfx_picture_size(pic, &pw, &ph) && pw && ph) {
+            q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
+            q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
+            pm_gfx_quad(&q);
+        } else box(x - w / 2, top, w, h, f->rgb, 0.9f * a, d);
+    }
+}
+
 static void draw_fighter(int s)
 {
-    int i = b.pick[s] < NF ? b.pick[s] : 0, what = b.act[s], art;
+    int what = b.act[s];
     unsigned long now = now_ms(), age = now - b.act_t0[s];
     struct fighter *f = fig(s);
-    struct anim *an;
-    struct pm_quad q;
     float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, sc = 1, turn = 0, k;
     unsigned tint = 0;
     if (what != A_IDLE && age >= b.act_ms[s]) { b.act[s] = what = A_IDLE; age = now - b.t0; }
@@ -691,31 +809,7 @@ static void draw_fighter(int s)
               0.55f + 0.35f * wave(now, 500), 2.4f);
     if (b.until_double[s] > now || b.until_steal[s] > now || b.until_all[s] > now)
         spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 30, 0, f->rgb, 0.18f + 0.1f * wave(now, 400), 1.9f);
-    /* the fighter: its own frames for what it does (else its standing ones), else its portrait */
-    art = pic_a[s][i][what] ? what : pic_a[s][i][A_IDLE] ? A_IDLE : -1;
-    q.x = x; q.y = y; q.ax = 0.5f; q.ay = 1.0f; q.turn = turn; q.alpha = 1; q.tint = tint; q.depth = 2 + 0.1f * (float)s;
-    q.blend = PM_GFX_NORMAL;
-    if (art >= 0) {
-        unsigned no, t = art == A_IDLE ? (unsigned)(now - b.t0) : (unsigned)age;
-        an = &cfg.an[s][i][art];
-        no = (unsigned)((unsigned long)t * an->fps / 1000u);
-        no = an->loop ? no % an->n : (no < an->n ? no : an->n - 1);
-        q.pic = pic_a[s][i][art];
-        q.sx = (float)((no % an->cols) * an->fw); q.sy = (float)((no / an->cols) * an->fh);
-        q.sw = (float)an->fw; q.sh = (float)an->fh;
-        q.scale_x = q.scale_y = sc;
-        pm_gfx_quad(&q);
-    } else {
-        unsigned pw = 0, ph = 0;
-        int pic = pic_f[s][i];
-        float w = 300 * sc, h = 364 * sc;
-        frame(x - w / 2 - 5, y - h - 5, w + 10, h + 10, 5, f->rgb, 1, 1.95f + 0.1f * (float)s);
-        if (pic && pm_gfx_picture_size(pic, &pw, &ph) && pw && ph) {
-            q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
-            q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
-            pm_gfx_quad(&q);
-        } else box(x - w / 2, y - h, w, h, f->rgb, 0.9f, q.depth);
-    }
+    body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, 2 + 0.1f * (float)s, 1.0f);
     /* the move's light: a hit's burst on the rival, the ability's flash and rings */
     if (what == A_HIT && k < 1) {
         float rx = fighter_x(!s), ry = FEET - 210, r = 40 + 160 * k;
@@ -771,7 +865,7 @@ static void draw_hud(void)
             fl ? PM_RGB(255, 255, 255) : PM_RGB(60, 220, 90), s, 5.3f);
         bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / 100.0f,
             b.ready[s] && blink(150) ? PM_RGB(255, 255, 255) : f->rgb, s, 5.3f);
-        pm_snprintf(line, sizeof line, "%s%s", f->ability, b.ready[s] ? (f->autofire ? "" : " READY") : "");
+        pm_snprintf(line, sizeof line, "%s", f->ability);
         text(line, s ? SW - 470 + 200 : 350, 80, 18, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT,
              b.ready[s] ? PM_RGB(255, 230, 90) : PM_RGB(200, 200, 210), 1, 5.3f);
     }
@@ -821,31 +915,52 @@ static void draw_ready(void)
 static void draw_combo(void)
 {
     char line[64];
-    int k;
+    int k, show = b.combo_stage == C_SHOW, enter = b.combo_stage == C_ENTER;
     float x0, left;
-    unsigned long used = now_ms() - b.combo_t0, lim = (unsigned long)cfg.combo_secs * 1000u;
+    unsigned long used = now_ms() - b.combo_t0;
+    unsigned long lim = (unsigned long)(show ? cfg.combo_show : cfg.combo_secs) * 1000u;
     struct fighter *f = fig(b.who);
-    box(0, 0, SW, SH, PM_RGB(10, 6, 18), 1, 0);
+    draw_stage(0.7f);
     draw_hud();
-    pm_snprintf(line, sizeof line, "COMBO %d OF %u - PLAYER %d", b.combo_k + 1, cfg.combo_count, b.who + 1);
-    text(line, 680, 200, 48, PM_ALIGN_CENTER, f->rgb, 1, 2);
-    x0 = 680 - (float)b.combo_len * 45;
-    for (k = 0; k < b.combo_len; k++) {
-        char c[2];
-        int done = k < b.combo_pos;
-        c[0] = b.combo_seq[k]; c[1] = 0;
-        box(x0 + (float)k * 90 + 5, 320, 80, 100, done ? f->rgb : PM_RGB(40, 40, 60), 1, 1);
-        frame(x0 + (float)k * 90 + 5, 320, 80, 100, 3, k == b.combo_pos ? PM_RGB(255, 255, 255)
-              : PM_RGB(90, 90, 110), 1, 1.1f);
-        text(c, x0 + (float)k * 90 + 45, 335, 64, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 2);
+    if (b.combo_stage == C_OVER) {
+        int w = b.combo_won[0] > b.combo_won[1] ? 0 : b.combo_won[1] > b.combo_won[0] ? 1 : -1;
+        pm_snprintf(line, sizeof line, "COMBOS MADE  %d - %d", b.combo_won[0], b.combo_won[1]);
+        text(line, 680, 220, 48, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 6);
+        if (w < 0) text("A TIE", 680, 300, 64, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 6);
+        else {
+            pm_snprintf(line, sizeof line, "PLAYER %d WINS THE COMBOS", w + 1);
+            text(line, 680, 300, 56, PM_ALIGN_CENTER, fig(w)->rgb, 1, 6);
+            if (b.combo_healed > 0) {
+                pm_snprintf(line, sizeof line, "+%d HEALTH", b.combo_healed);
+                text(line, 680, 380, 64, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1, 6);
+            }
+        }
+        return;
     }
-    left = lim > used ? (float)(lim - used) / (float)lim : 0;
-    bar(380, 460, 600, 20, left, f->rgb, 0, 1);
+    pm_snprintf(line, sizeof line, "PLAYER %d - COMBO %d OF %u", b.who + 1, b.combo_k + 1, cfg.combo_count);
+    text(line, 680, 170, 44, PM_ALIGN_CENTER, f->rgb, 1, 6);
+    if (show || enter)
+        text(show ? "WATCH!" : "GO!", 680, 232, 48, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 6);
+    x0 = 680 - (float)b.combo_len * 45;
+    for (k = 0; k < b.combo_len; k++) {     /* shown while it shows; then hidden, each button shown as it is made */
+        char c[2];
+        int done = k < b.combo_pos, seen = show || done || b.combo_stage == C_RESULT;
+        c[0] = seen ? b.combo_seq[k] : '?'; c[1] = 0;
+        box(x0 + (float)k * 90 + 5, 320, 80, 100, done ? f->rgb : PM_RGB(40, 40, 60), 0.95f, 6);
+        frame(x0 + (float)k * 90 + 5, 320, 80, 100, 3, enter && k == b.combo_pos ? PM_RGB(255, 255, 255)
+              : PM_RGB(90, 90, 110), 1, 6.1f);
+        text(c, x0 + (float)k * 90 + 45, 335, 64, PM_ALIGN_CENTER, seen ? PM_RGB(255, 255, 255)
+             : PM_RGB(120, 120, 150), 1, 6.2f);
+    }
+    if (show || enter) {
+        left = lim > used ? (float)(lim - used) / (float)lim : 0;
+        bar(380, 460, 600, 20, left, show ? PM_RGB(200, 200, 220) : f->rgb, 0, 6);
+    }
     text("L = LEFT FLIPPER    R = RIGHT FLIPPER    A = ACTION", 680, 520, 24, PM_ALIGN_CENTER,
-         PM_RGB(180, 180, 200), 1, 2);
+         PM_RGB(180, 180, 200), 1, 6);
     if (b.combo_result)
         text(b.combo_result > 0 ? "COMBO!" : "MISSED", 680, 580, 64, PM_ALIGN_CENTER,
-             b.combo_result > 0 ? PM_RGB(80, 255, 120) : PM_RGB(255, 70, 60), 1, 3);
+             b.combo_result > 0 ? PM_RGB(80, 255, 120) : PM_RGB(255, 70, 60), 1, 6.3f);
 }
 
 static void draw_ending(void)
@@ -867,17 +982,31 @@ static void draw_ending(void)
                 (i + j) % 3 ? PM_RGB(255, 220, 120) : PM_RGB(40, 40, 50), 1, 1.1f);
         }
     if (b.winner >= 0) {
-        float lx = (w ? SW - 340 : 340) + (bx + 110 - (w ? SW - 340 : 340)) * k * 1.3f;
-        portrait(l, b.pick[l], lx, 420 + k * k * 120, 240, 290, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
-                 k * (w ? -90.0f : 90.0f), t > 2.4f ? 1.2f : 2);   /* through the building, left lying in it */
-        portrait(w, b.pick[w], w ? SW - 340 : 340, 400 - 30 * (float)(blink(220) && t > 2.0f), 320, 390, 1, 0, 2);
+        unsigned long now = now_ms(), age = now - b.act_t0[w];
+        int what = b.act[w];
+        float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, sc = 1, ka;
+        float lx0 = SW / 2 + dir * 130, lx = lx0 + (bx + 110 - lx0) * k;
+        float ly = 470 - 220 * arc(k * 0.9f) + 150 * k * k;
+        if (what != A_IDLE && age >= b.act_ms[w]) b.act[w] = what = A_IDLE;
+        ka = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[w] ? b.act_ms[w] : 1);
+        wy += 8 * wave(now, 1300);
+        if (what == A_HIT) { wx += dir * 150 * arc(ka); wy -= 30 * arc(ka); }
+        else if (what == A_SPECIAL) { sc += 0.3f * arc(ka); wy -= 50 * arc(ka); }
+        /* the loser's fighter: knocked through the building, left lying in it */
+        body(l, A_IDLE, 0, lx, ly, 0.85f, k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
+             k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
+        if (k > 0 && k < 1)
+            spark(lx, ly, 200 + 200 * k, 200 + 200 * k, 45, fig(w)->rgb, 0.7f * (1 - k), 2.5f);
+        /* the winner's: the blow, then its special move */
+        box(wx - 120, FEET - 6, 240, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
+        body(w, what, what == A_IDLE ? now - b.t0 : age, wx, wy, sc, 0, 1, 0, 2.2f, 1.0f);
         pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);
         text(line, 680, 40, 72, PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 2.0f), 3);
         pm_snprintf(line, sizeof line, "PLAYER %d", w + 1);
         text(line, 680, 130, 36, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 2.0f), 3);
     } else {
-        portrait(0, b.pick[0], 340, 400, 300, 360, 1, 0, 2);
-        portrait(1, b.pick[1], SW - 340, 400, 300, 360, 1, 0, 2);
+        draw_fighter(0);
+        draw_fighter(1);
         text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 3);
     }
     pm_snprintf(line, sizeof line, "%d  -  %d", b.health[0], b.health[1]);
@@ -893,8 +1022,7 @@ static void draw(void)
     case P_CLIPS:  break;                 /* the clip, or the cover between */
     case P_INTRO:  draw_intro(); break;
     case P_READY:  draw_ready(); break;
-    case P_ROUND:
-    case P_DRAIN:  draw_stage(0); draw_hud(); break;
+    case P_ROUND:  draw_stage(0); draw_hud(); break;
     case P_COMBO:  draw_combo(); break;
     case P_ENDING: draw_ending(); break;
     default: break;
@@ -931,6 +1059,8 @@ static void begin_fight(void)
         b.health[s] = (int)cfg.health; b.power[s] = 0; b.ready[s] = 0; b.hits[s] = 0; b.cur[s] = 0;
         b.combo_won[s] = 0;
     }
+    b.draining = 0;
+    b.home = 0;
     clear_timed();
     b.round = 0;
     b.place = 0;
@@ -1035,13 +1165,7 @@ static void step_round(const struct pm_input *in)
     struct round *r = &cfg.r[b.round];
     unsigned long el = now_ms() - b.round_t0;
     int s, moved = 0;
-    if (in->b[PM_BTN_ACTION].pressed) {              /* an ability: Action (with your flipper held when both are) */
-        int l = in->b[PM_BTN_LEFT].down, rr = in->b[PM_BTN_RIGHT].down;
-        int r0 = b.ready[0] && !fig(0)->autofire, r1 = b.ready[1] && !fig(1)->autofire;
-        if (r0 && (!r1 || (l && !rr))) fire(0);
-        else if (r1 && (!r0 || (rr && !l))) fire(1);
-        else if (r0 && r1) note("HOLD YOUR FLIPPER + ACTION", PM_RGB(255, 255, 255), 1200);
-    }
+    (void)in;
     if (!s_eq(r->lit, "all") && now_ms() >= b.next_move) {
         for (s = 0; s < 2; s++) pick_lit(s, 0);
         b.next_move = now_ms() + (r->every ? r->every : 6u) * 1000u;
@@ -1064,37 +1188,27 @@ static void step_round(const struct pm_input *in)
     if (el >= b.round_ms || b.health[0] <= 0 || b.health[1] <= 0) round_end();
 }
 
-static void step_drain(void)
-{
-    int lane = pm_ball_in_shooter_lane();
-    if (!b.sg && pm_balls_in_play() <= 1 && (lane == 1 || in_phase() > 30000u)) hold(1);
-    if ((b.sg && lane == 1 && in_phase() > 1500u) || in_phase() > 40000u) {
-        pm_log("battle: the ball is back in the shooter lane (%lu ms)", in_phase());
-        pm_gfx_cover(1, PM_RGB(6, 6, 14));
-        if (b.health[0] <= 0 || b.health[1] <= 0 || b.round >= 2) { ending("the last round is over"); return; }
-        b.round++;
-        if (b.round == 2 && cfg.combo_on && cfg.combo_count) {
-            b.combo_k = 0;
-            combo_new();
-            combo_turn(0);
-            music(3);
-            phase(P_COMBO);
-            return;
-        }
-        phase(P_READY);
-    }
-}
-
 static void step_combo(const struct pm_input *in)
 {
     unsigned long used = now_ms() - b.combo_t0;
     char want;
     int got = 0;
-    if (b.combo_result) {                           /* the result shows a moment, then the next turn */
-        if (used < 1200u) return;
+    switch (b.combo_stage) {
+    case C_SHOW:                                    /* the combo shows; presses meanwhile count for nothing */
+        if (used >= (unsigned long)cfg.combo_show * 1000u) {
+            b.combo_stage = C_ENTER;
+            b.combo_t0 = now_ms();
+            pm_input_reset();
+        }
+        return;
+    case C_RESULT:                                  /* the result shows a moment, then the next turn */
+        if (used < COMBO_RESULT_MS) return;
         if (b.who == 0) combo_turn(1);
-        else if (++b.combo_k < (int)cfg.combo_count) { combo_new(); combo_turn(0); }
-        else { phase(P_READY); return; }
+        else if (++b.combo_k < (int)cfg.combo_count) combo_turn(0);
+        else combo_over();
+        return;
+    case C_OVER:
+        if (used >= COMBO_OVER_MS) phase(P_READY);
         return;
     }
     want = b.combo_seq[b.combo_pos];
@@ -1105,14 +1219,16 @@ static void step_combo(const struct pm_input *in)
         if (++b.combo_pos >= b.combo_len) {
             b.combo_result = 1;
             b.combo_won[b.who]++;
-            harm(!b.who, (int)cfg.combo_damage, "a combo");
+            act(b.who, A_HIT);
             pm_log("battle: player %d makes combo %d (%s)", b.who + 1, b.combo_k + 1, b.combo_seq);
+            b.combo_stage = C_RESULT;
             b.combo_t0 = now_ms();
         }
     } else if (got || used >= (unsigned long)cfg.combo_secs * 1000u) {
         b.combo_result = -1;
         pm_log("battle: player %d misses combo %d (%s at %d)", b.who + 1, b.combo_k + 1,
                got ? "a wrong button" : "the time ran out", b.combo_pos);
+        b.combo_stage = C_RESULT;
         b.combo_t0 = now_ms();
     }
 }
@@ -1131,14 +1247,16 @@ static void on_tick(void)
     case P_PLACE:  step_place(in); break;
     case P_CLIPS:  step_clips(in); break;
     case P_INTRO:  if (in_phase() > 6500u) phase(P_READY); break;
-    case P_READY:  if (in_phase() > 3500u) round_begin(); break;
+    case P_READY:  if (in_phase() > 3000u && (b.home || !b.draining)) round_begin(); break;
     case P_ROUND:  step_round(in); break;
-    case P_DRAIN:  step_drain(); break;
     case P_COMBO:  step_combo(in); break;
     case P_ENDING:
-        if (in_phase() > 9000u) finish("the ending is over");
+        if (b.winner >= 0 && b.cheer == 0 && in_phase() > 1000u) { b.cheer = 1; act(b.winner, A_HIT); }
+        if (b.winner >= 0 && b.cheer == 1 && in_phase() > 2600u) { b.cheer = 2; act(b.winner, A_SPECIAL); }
+        if (in_phase() > 9000u && !b.draining) finish("the ending is over");
         break;
     }
+    drain_tick();
     if (running) draw();
 }
 

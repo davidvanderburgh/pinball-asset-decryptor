@@ -58,11 +58,13 @@ ROUNDS = [
      "add_at": 30},
     {"seconds": 30, "lit": "random", "count": 2, "every": 0, "double": True, "balls": 3, "add_balls": 0, "add_at": 0},
 ]
-#: the combo phase between rounds 2 and 3: five combos, the first 4 buttons long and each one longer, 10 s each
-COMBO = {"on": True, "count": 5, "first": 4, "grow": 1, "seconds": 10}
+#: the combo phase between rounds 2 and 3: three combos a player, the first 3 buttons long and each pair one longer.
+#: Each is shown `show` s and hidden, then entered in `seconds` s; player 2's is never player 1's. Whoever makes more
+#: gets back `heal` % of full health.
+COMBO = {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20}
 #: the numbers of the fight: health each starts with, a lit shot's harm to the rival (% of health), how much of the
-#: power bar a lit shot fills, a combo's harm
-NUMBERS = {"health": 100, "damage": 5, "power": 20, "combo_damage": 5}
+#: power bar a lit shot fills
+NUMBERS = {"health": 100, "damage": 5, "power": 20}
 #: the music slots, in the order the fight plays them
 MUSIC_SLOTS = ("intro", "round1", "round2", "combo", "round3", "ending")
 MUSIC_LABELS = {"intro": "Intro", "round1": "Round 1", "round2": "Round 2", "combo": "Combo phase",
@@ -184,7 +186,7 @@ def clean_fighter(f):
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
-                    "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt), "auto": bool(ab.get("auto"))},
+                    "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt)},
     }
 
 
@@ -245,11 +247,12 @@ def clean(cfg):
         "combo": {"on": bool(combo.get("on", COMBO["on"])), "count": _int(combo.get("count"), 1, 8, COMBO["count"]),
                   "first": _int(combo.get("first"), 2, 8, COMBO["first"]),
                   "grow": _int(combo.get("grow"), 0, 3, COMBO["grow"]),
-                  "seconds": _int(combo.get("seconds"), 3, 30, COMBO["seconds"])},
+                  "seconds": _int(combo.get("seconds"), 2, 30, COMBO["seconds"]),
+                  "show": _int(combo.get("show"), 1, 10, COMBO["show"]),
+                  "heal": _int(combo.get("heal"), 0, 100, COMBO["heal"])},
         "health": _int(cfg.get("health"), 20, 1000, NUMBERS["health"]),
         "damage": _int(cfg.get("damage"), 1, 50, NUMBERS["damage"]),
         "power": _int(cfg.get("power"), 5, 100, NUMBERS["power"]),
-        "combo_damage": _int(cfg.get("combo_damage"), 0, 50, NUMBERS["combo_damage"]),
         "music": {k: str(music.get(k) or "") for k in MUSIC_SLOTS if music.get(k)},
     }
 
@@ -384,12 +387,13 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     for k, v in (buttons or {}).items():
         if v:
             L.append("button %s %d" % (k, int(v)))
-    L.append("numbers %d %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"], cfg["combo_damage"]))
+    L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d" % (k + 1, r["seconds"], r["lit"], r["count"], r["every"],
                                                        int(r["double"]), r["balls"], r["add_balls"], r["add_at"]))
     c = cfg["combo"]
-    L.append("combo %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"]))
+    L.append("combo %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"], c["show"],
+                                              c["heal"]))
     for k, s in enumerate(cfg["sides"]):
         mask = 0
         for n in s["shots"]:
@@ -399,7 +403,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         for i, f in enumerate(side):
             a = f["ability"]
             L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
-                k + 1, _rgb(f["color"]), a["kind"], a["value"], int(a["auto"]), picture_name(k, i),
+                k + 1, _rgb(f["color"]), a["kind"], a["value"], 1, picture_name(k, i),
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
     for a in anims:
         L.append("anim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],

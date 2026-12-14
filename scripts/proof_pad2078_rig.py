@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,7 +42,7 @@ SCOOP = 53                     # the right scoop: where the game's own battles s
 NAME = "SPLIT FLIPPER KAIJU BATTLE"
 
 
-def make_art(folder):
+def make_art(folder, tag="p1", skin=((40, 160, 60), (30, 120, 50), (25, 100, 40), (20, 90, 35))):
     """Animations of player 1's fighters' own (round 2 of the ticket): a figure that sways (standing), lunges
     (hit) and glows (special), as GIFs - so the proof shows a fighter's own frames beside player 2's portraits."""
     from PIL import Image, ImageDraw
@@ -56,14 +57,14 @@ def make_art(folder):
             if state == "special":
                 r = 40 + k * 7
                 d.ellipse([130 - r, 190 - r, 130 + r, 190 + r], fill=(80, 255, 140, max(0, 160 - k * 8)))
-            d.ellipse([90 + sway, 20, 170 + sway, 100], fill=(40, 160, 60, 255))           # head
-            d.rectangle([80 + sway, 95, 180 + sway, 290], fill=(30, 120, 50, 255))         # body
-            d.rectangle([170 + sway, 140, 200 + sway + reach, 170], fill=(30, 120, 50, 255))  # arm
-            d.rectangle([90, 285, 125, 378], fill=(25, 100, 40, 255))
-            d.rectangle([140, 285, 175, 378], fill=(25, 100, 40, 255))
-            d.polygon([(80 + sway, 120), (40 + sway, 330), (80 + sway, 290)], fill=(20, 90, 35, 255))  # tail
+            d.ellipse([90 + sway, 20, 170 + sway, 100], fill=skin[0] + (255,))           # head
+            d.rectangle([80 + sway, 95, 180 + sway, 290], fill=skin[1] + (255,))         # body
+            d.rectangle([170 + sway, 140, 200 + sway + reach, 170], fill=skin[1] + (255,))  # arm
+            d.rectangle([90, 285, 125, 378], fill=skin[2] + (255,))
+            d.rectangle([140, 285, 175, 378], fill=skin[2] + (255,))
+            d.polygon([(80 + sway, 120), (40 + sway, 330), (80 + sway, 290)], fill=skin[3] + (255,))  # tail
             frames.append(im)
-        path = os.path.join(folder, "p1_%s.gif" % state)
+        path = os.path.join(folder, "%s_%s.gif" % (tag, state))
         frames[0].save(path, save_all=True, append_images=frames[1:], duration=70, loop=0, disposal=2)
         out[state] = path
     return out
@@ -107,9 +108,13 @@ def main():
         art = make_art(scratch)
         from pinball_decryptor.plugins.stern import mode_project as _MP  # noqa: F401
         d = SB.load(project, *BB.game_and_port(project))
-        for i in range(len(d["fighters"][0])):
-            for st, path in art.items():
-                d["fighters"][0][i]["sprite"][st] = SB.store_file(project, path, "p1_%d_%s" % (i, st))
+        arts = (art, make_art(scratch, "p2", ((200, 60, 50), (160, 40, 40), (130, 30, 30), (110, 25, 25))))
+        for side in (0, 1):
+            for i in range(len(d["fighters"][side])):
+                for st, path in arts[side].items():
+                    d["fighters"][side][i]["sprite"][st] = SB.store_file(project, path, "p%d_%d_%s" % (side + 1, i, st))
+                d["fighters"][side][i]["sprite"]["flip"] = side == 1
+        d["combo"]["seconds"] = 6                           # the author's own: the rig's presses are slow
         SB.save(project, d)
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
         vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)
@@ -278,11 +283,9 @@ def main():
                 shot("p1_hit")                               # player 1's hit animation, player 2 flinching
             time.sleep(2.5)
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
-        shot("p1_ready")
-        rig("press", ACTION, 150)
-        time.sleep(0.4)
+        result["p1_fires"] = wait(r"battle: player 1 fires", 3)[0]          # by itself: no Action pressed
+        time.sleep(0.3)
         shot("p1_special")
-        result["p1_fires"] = wait(r"battle: player 1 fires", 10)[0]
         result["freeze1"] = wait(r"flippers: .*frozen|flipper freeze was refused", 10)[0]
         time.sleep(1)
         rules("p2_frozen")
@@ -293,8 +296,7 @@ def main():
             rig("press", LEFT_RAMP, 150)
             time.sleep(2.5)
         result["p2_full"] = wait(r"battle: player 2's power is full", 10)[0]
-        rig("press", ACTION, 150)
-        result["p2_fires"] = wait(r"battle: player 2 fires", 10)[0]
+        result["p2_fires"] = wait(r"battle: player 2 fires", 3)[0]
         result["freeze2"] = wait(r"flippers: .*frozen \(was 0x0\)|flipper freeze was refused", 10)[0]
         time.sleep(1)
         rules("p1_frozen")
@@ -311,34 +313,52 @@ def main():
                                  if re.search(r"roster|select|block|battle_start|mode \d+ start", ln)
                                  and "battle: " not in ln][:12]
         say("  after the scoop:", result["scoop_lines"] or "(nothing of the game's)")
+
+        def drains(n, first=2.0, gap=1.5):                   # the balls drain behind the next screen, as on a table
+            def go():
+                time.sleep(first)
+                for _ in range(n):
+                    rig("drain")
+                    time.sleep(gap)
+            th = threading.Thread(target=go, daemon=True)
+            th.start()
+            return th
+
         result["round1_over"] = wait(r"battle: round 1 over", 90)[0]
-        shot("round1_over")
+        drains(1)
+        time.sleep(1.0)
+        shot("round1_over_next_screen")                      # the next round's card at once, not a stopped clock
         for rnd in (2, 3):
-            for _ in range(3):
-                rig("drain")
-                time.sleep(4)
-                ln, _m = find(r"battle: round %d - |battle: player 1's turn at combo|battle: the end" % rnd, 6)
-                if ln:
-                    pos[0] -= 1                              # the wait below reads it again
-                if ln:
-                    break
             if rnd == 3:                                     # the combo phase comes first
+                first = True
                 for k in range(12):
-                    ln, m = wait(r"battle: player (\d)'s turn at combo (\d+): (\w+)|battle: round 3 - ", 60)
+                    ln, m = wait(r"battle: player (\d)'s turn at combo (\d+): (\w+) \(shown (\d+) s"
+                                 r"|battle: the combos are over", 60)
                     if not m or not m.group(0).startswith("battle: player"):
+                        result["combo_over"] = ln
                         break
-                    who, seq = int(m.group(1)), m.group(3)
-                    if k == 0:
-                        time.sleep(1)
-                        shot("combo")
+                    seen = time.time()
+                    who, seq, show = int(m.group(1)), m.group(3), int(m.group(4))
+                    if first:
+                        time.sleep(0.3)
+                        wrong = {"L": "R", "R": "A", "A": "L"}[seq[0]]
+                        rig("press", {"L": LEFT, "R": RIGHT, "A": ACTION}[wrong], 120)   # while it shows: no count
+                        result["show_press_at"] = round(time.time() - seen, 2)
+                        shot("combo_show")
+                    time.sleep(max(0.0, show + 0.4 - (time.time() - seen)))
+                    if first:
+                        shot("combo_hidden")
+                    first = False
                     for i, c in enumerate(seq):
                         if who == 2 and i == 1:
                             c = "R" if c != "R" else "L"         # player 2 gets one wrong, and stops there
                         rig("press", {"L": LEFT, "R": RIGHT, "A": ACTION}[c], 120)
-                        time.sleep(0.35)
+                        time.sleep(0.25)
                         if who == 2 and i == 1:
                             break
-                result["combo"] = [x for x in keep if "combo" in x][-12:]
+                time.sleep(0.8)
+                shot("combo_over")
+                result["combo"] = [x for x in keep if "combo" in x or "gets back" in x][-16:]
             result["round%d" % rnd] = wait(r"battle: round %d - " % rnd, 90)[0]
             time.sleep(3)
             say("plunge", rig("plunge").strip()[-100:])
@@ -351,13 +371,10 @@ def main():
                 result["round2_add"] = wait(r"battle: round 2 - \d+ balls added|added balls were refused", 40)[0]
                 shot("round2_multiball")
             result["round%d_over" % rnd] = wait(r"battle: round %d over" % rnd, 90)[0]
-        for _ in range(3):
-            rig("drain")
-            time.sleep(4)
-            ln, _m = find(r"battle: the end", 6)
-            if ln:
-                pos[0] -= 1
-                break
+            drains(3)
+            if rnd == 2:
+                time.sleep(1.0)
+                shot("round2_over_next_screen")
         result["the_end"] = wait(r"battle: the end", 60)[0]
         for name, gap in (("ending_hit", 1.2), ("ending_fall", 1.5), ("ending_win", 2.5), ("ending_rubble", 2.5)):
             time.sleep(gap)

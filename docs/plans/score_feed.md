@@ -114,3 +114,29 @@ Proof: emulator, the stock King Kong LE 1.00 card with the runtime, the re-deriv
 (`C:\tmp\PAD-1389\feedjob.sh`, a stand-in server on 127.0.0.1): armed "bus 0x4d game, 0x25 ball", a game played
 to its end (slingshots and an inlane hit, the saver waited out, three drains), "game 1 over (play stopped with no new
 ball) - 1 player(s): 383880", posted (HTTP 200) and received. Tests: `tests/test_pad1389_event_map.py`.
+
+## Jersey Jack games (PAD-2101)
+
+sandro on Pinside: "Will the Score Feed features be coming to other platforms? ... I'm most interested in JJP
+machines!"  A JJP game now posts the same report and the same live events, field for field, so one server, the
+Network tab's API contract and the sample overlay serve Stern and JJP games alike (`insider` is always null: JJP has
+no player logins; there are no mode/tilt live events).
+
+* **App** - `plugins/jjp/score_feed.py`. A JJP title has no project: the feed is kept in the title's mode folder
+  (`custom_modes.title_dir(label)/scorefeed.cfg`: `feed <url>`, `title`, `port`, `live`, `off`), so it is per game
+  and goes to the machine with that game's modes (`mkjjpmodes.folder_files`): the install ISO, the modes stick, or
+  Send to machine. A folder with only the feed in it still gets the runtime (the stick and Try it no longer insist
+  on a mode when the feed is on). The Network tab shows the Score feed box for the selected JJP card
+  (`modes._publish_feed_jjp`, `feed_jjp` in the JS gate); no Online co-op there.
+* **Which titles** - every title whose port report found `HookGameStart_` and `HookBallStart_`; not Avatar 1.03
+  (found neither) nor the newer engine's Harry Potter and Sonic.
+* **Machine** - `tools/jjp_emu/jjp_feed.c`, included by `jjpmodes.c` and armed by its installer before the
+  no-modes early return. Hooks: `HookGameStart_` (required), `HookBallStart_`, `HookBallEndFinish_`, `HookScore_`,
+  `HookDiagStart_`, `HookAttractModeStart_`. The game's end is its attract hook after a game start; a title without
+  that list falls back to a thread that sees the state go back to the attract state with no ball in play. Scores are
+  read at every score/ball hook and kept as the highest seen, so a game that zeroes them before attract still
+  reports. A game left for the service menu, or started over with no attract between, is not reported. Sending is
+  Stern's: a thread, non-blocking HTTP/1.0 POST to an IPv4 address; reports 3 tries 10 s apart (5 s timeout),
+  live events one try within 1.5 s and a 5 s hold after a miss.
+* **Tests** - `tests/test_pad2101_jjp_score_feed.py`; the C part through `tests/jjp_feed_harness.c` (a fake game
+  driving the hooks, against a real listener; Linux + gcc).

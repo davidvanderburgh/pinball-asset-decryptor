@@ -40,6 +40,7 @@ import threading
 import time
 
 from ..plugins.jjp import custom_modes as CM
+from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
 from ..plugins.jjp import mode_packs as MP
 from ..plugins.jjp import screen_layout as SL
@@ -71,7 +72,7 @@ class JjpModesMixin:
 
     # ------------------------------------------------------------------ gate
     def _jjp_on(self):
-        mfr = getattr(self.window, "current_mfr", None)
+        mfr = getattr(getattr(self, "window", None), "current_mfr", None)
         return bool(mfr is not None and getattr(mfr.capabilities, "jjp_modes", False))
 
     def _jjp_card(self):
@@ -755,8 +756,8 @@ class JjpModesMixin:
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        if not modes:
-            raise ValueError("Make a mode first")
+        if not modes and not JSF.wanted(label):
+            raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1140,8 +1141,8 @@ class JjpModesMixin:
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            if not modes:
-                raise ValueError("Make a mode first")
+            if not modes and not JSF.wanted(label):       # PAD-2101: the score feed alone goes too
+                raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

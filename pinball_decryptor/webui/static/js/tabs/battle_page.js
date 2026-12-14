@@ -41,27 +41,30 @@ function RoundsCard({ b }) {
       <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
     </tr>`)}</tbody></table>
     <h4 class="bt-h">Bonus shots</h4>
-    <p class="po-does">Some of each player's lit shots can be bonus shots. They blink or fade, and a hit on one does
-      2x or 3x the harm and fills more of the power bar.</p>
-    <table class="bt-rounds"><thead><tr><th></th><th>How many</th><th>Worth</th><th>Look</th><th>Moves</th>
+    <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x or 3x the harm and
+      fills more of the power bar. A round can have 2x and 3x shots lit at the same time, each with its own look and
+      movement.</p>
+    <table class="bt-rounds"><thead><tr><th></th><th>Worth</th><th>How many</th><th>Look</th><th>Moves</th>
       <th>Move every</th></tr></thead>
-    <tbody>${c.rounds.map((r, i) => html`<tr key=${i}>
-      <td><b>Round ${i + 1}</b></td>
-      <td><${NumField} value=${r.bonus} path=${`rounds.${i}.bonus`} min=0 max=${b.bonus_max || 4}
-        title="How many of each player's lit shots are bonus shots. 0 gives this round none." /></td>
-      ${r.bonus ? html`
-      <td><${Select} sm width=${70} value=${String(r.bonus_x)} options=${[{ value: "2", label: "2x" }, { value: "3", label: "3x" }]}
-        title="How much more harm a hit on a bonus shot does." onChange=${(v) => set(`rounds.${i}.bonus_x`, num(v))} /></td>
-      <td><${Select} sm width=${100} value=${r.bonus_look} options=${b.bonus_looks || []}
-        title="How a bonus shot's insert shows. Blinking flashes it fast. Fading glows it up and down."
-        onChange=${(v) => set(`rounds.${i}.bonus_look`, v)} /></td>
-      <td><${Select} sm width=${130} value=${r.bonus_move} options=${b.bonus_moves || []}
-        title="Stay put: the bonus shots stay where they are. Move when hit: a bonus shot moves to another lit shot once it is hit. Move in time: they move every few seconds. Both: they do both."
-        onChange=${(v) => set(`rounds.${i}.bonus_move`, v)} /></td>
-      <td>${r.bonus_move === "time" || r.bonus_move === "both" ? html`<${NumField} value=${r.bonus_every}
-        path=${`rounds.${i}.bonus_every`} min=2 max=60 title="Seconds before the bonus shots move to other lit shots." />` : "-"}</td>`
-      : html`<td>-</td><td>-</td><td>-</td><td>-</td>`}
-    </tr>`)}</tbody></table>
+    <tbody>${c.rounds.flatMap((r, i) => [["bonus", 2], ["bonus3", 3]].map(([g, x]) => html`<tr key=${`${i}-${g}`}>
+      <td>${x === 2 ? html`<b>Round ${i + 1}</b>` : ""}</td>
+      <td>${x}x</td>
+      <td><${NumField} value=${r[g]} path=${`rounds.${i}.${g}`} min=0 max=${b.bonus_max || 4}
+        title=${`How many of each player's lit shots are ${x}x bonus shots. 0 gives this round none.`} /></td>
+      ${r[g] ? html`
+      <td><${Select} sm width=${100} value=${r[`${g}_look`]} options=${b.bonus_looks || []}
+        title="How the shot's insert shows. Blinking flashes it fast. Fading glows it up and down."
+        onChange=${(v) => set(`rounds.${i}.${g}_look`, v)} /></td>
+      <td><${Select} sm width=${130} value=${r[`${g}_move`]} options=${b.bonus_moves || []}
+        title="Stay put: the shots stay where they are. Move when hit: a shot moves to another lit shot once it is hit. Move in time: they move every few seconds. Both: they do both."
+        onChange=${(v) => set(`rounds.${i}.${g}_move`, v)} /></td>
+      <td>${r[`${g}_move`] === "time" || r[`${g}_move`] === "both" ? html`<${NumField} value=${r[`${g}_every`]}
+        path=${`rounds.${i}.${g}_every`} min=2 max=60 title="Seconds before these shots move to other lit shots." />` : "-"}</td>`
+      : html`<td>-</td><td>-</td><td>-</td>`}
+    </tr>`))}</tbody></table>
+    ${c.rounds.map((r, i) => r.lit !== "all" && (r.bonus || 0) + (r.bonus3 || 0) > r.count ? html`<p class="po-does" key=${`over-${i}`}>
+      Round ${i + 1} lights only ${r.count} shot${r.count === 1 ? "" : "s"} at a time, so it can't show
+      all ${(r.bonus || 0) + (r.bonus3 || 0)} bonus shots. The 3x shots get the lit shots first.</p>` : null)}
   <//>`;
 }
 
@@ -136,7 +139,7 @@ function MusicCard({ b }) {
       <span class="k" key=${m.key + "k"}>${m.label}</span>
       <span key=${m.key + "v"}><${FileBtn} path=${`music.${key(m.key)}`} kind="music"
         file=${(m.files || {})[mode] || (mode === "1" ? m.file : "")} label="Music…"
-        tip=${mode === "1" ? "" : "Pick a WAV music file for this music mode. With none, this part plays music mode 1's."} /></span>`)}</div>
+        tip=${mode === "1" ? (m.tip || "") : "Pick a WAV music file for this music mode. With none, this part plays music mode 1's."} /></span>`)}</div>
   <//>`;
 }
 

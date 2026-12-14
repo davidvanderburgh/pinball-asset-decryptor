@@ -51,14 +51,18 @@ ABILITIES = {
 LIT_KINDS = ("all", "rotate", "random")
 #: PAD-2078 round 6: a round's bonus shots (any round, the owner's number of them for each player): worth 2x or 3x,
 #: their lamps blinking or fading in and out, and how they move to another lit shot: never, once hit, every few
-#: seconds, or both
+#: seconds, or both. Round 7: a round has a 2x group ("bonus*") and a 3x group ("bonus3*"), each with its own count,
+#: look and movement, so both can be lit at once
 BONUS_MAX = 4
 BONUS_LOOKS = ("blink", "fade")
 BONUS_MOVES = ("stay", "hit", "time", "both")
 
 #: the three rounds DoomWalrus666 asked for: 75 s all lit; 60 s two at a time moving every 10 s, two balls added half
 #: way; 30 s at random with one worth double, multiball (three balls) all round
-_NO_BONUS = {"bonus": 0, "bonus_x": 2, "bonus_look": "blink", "bonus_move": "hit", "bonus_every": 10}
+_NO_BONUS = {"bonus": 0, "bonus_look": "blink", "bonus_move": "hit", "bonus_every": 10,
+             "bonus3": 0, "bonus3_look": "blink", "bonus3_move": "hit", "bonus3_every": 10}
+#: the two bonus groups: their key prefix and what a hit on one is worth
+BONUS_GROUPS = (("bonus", 2), ("bonus3", 3))
 ROUNDS = [
     dict({"seconds": 75, "lit": "all", "count": 0, "every": 0, "balls": 1, "add_balls": 0, "add_at": 0}, **_NO_BONUS),
     dict({"seconds": 60, "lit": "rotate", "count": 2, "every": 10, "balls": 1, "add_balls": 2, "add_at": 30},
@@ -118,12 +122,16 @@ def idle_cfg_text(setting):
     return ("# PAD-2078: the service menu's BATTLE AUTO QUIT, in seconds (pad_mode_runtime.c pm_cfg_setting)\n"
             "setting 0x%x\n" % int(setting))
 #: the music slots, in the order the fight plays them
-MUSIC_SLOTS = ("intro", "round1", "round2", "combo", "round3", "ending")
-MUSIC_LABELS = {"intro": "Intro", "round1": "Round 1", "round2": "Round 2", "combo": "Combo phase",
-                "round3": "Round 3", "ending": "Ending"}
+MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending")
+MUSIC_LABELS = {"select": "Fighter select", "intro": "Intro", "round1": "Round 1", "round2": "Round 2",
+                "combo": "Combo phase", "round3": "Round 3", "ending": "Ending"}
+#: round 7: the parts whose timing wants a word on the Music card
+MUSIC_TIPS = {"select": "Plays while the players pick their fighters and the place.",
+              "intro": "Plays from the intro videos and the VS screen until round 1. With no Fighter select music, "
+                       "it also plays while the fighters are picked."}
 #: PAD-2078 round 6: each part's music can differ in music modes 2.. (the card's MUSIC MODE setting), up to this one;
 #: kept as "<slot>@<mode>" beside the slot's own (music mode 1)
-MUSIC_MODES_MAX = 4
+MUSIC_MODES_MAX = 8                 # round 7: every music mode a card can have (sound_modes.MAX_MODES)
 
 
 def music_key(slot, mode):
@@ -264,11 +272,16 @@ def clean_round(r, dflt):
     # PAD-2078 round 6: bonus shots in any round; a round saved with the old "one double" keeps one
     old = r.get("double")
     want = r.get("bonus", (1 if old else 0) if old is not None else dflt["bonus"])
-    out["bonus"] = _int(want, 0, BONUS_MAX, dflt["bonus"])
-    out["bonus_x"] = 3 if _int(r.get("bonus_x"), 2, 3, dflt["bonus_x"]) == 3 else 2
-    out["bonus_look"] = r.get("bonus_look") if r.get("bonus_look") in BONUS_LOOKS else dflt["bonus_look"]
-    out["bonus_move"] = r.get("bonus_move") if r.get("bonus_move") in BONUS_MOVES else dflt["bonus_move"]
-    out["bonus_every"] = _int(r.get("bonus_every"), 2, 60, dflt["bonus_every"])
+    out.pop("bonus_x", None)
+    src = dict(r, bonus=want)
+    if r.get("bonus_x") in (3, "3") and "bonus3" not in r:     # round 7: a round saved as one 3x group keeps it
+        src = dict(r, bonus=0, bonus3=want, bonus3_look=r.get("bonus_look"), bonus3_move=r.get("bonus_move"),
+                   bonus3_every=r.get("bonus_every"))
+    for g, _x in BONUS_GROUPS:
+        out[g] = _int(src.get(g), 0, BONUS_MAX, dflt[g])
+        out[g + "_look"] = src.get(g + "_look") if src.get(g + "_look") in BONUS_LOOKS else dflt[g + "_look"]
+        out[g + "_move"] = src.get(g + "_move") if src.get(g + "_move") in BONUS_MOVES else dflt[g + "_move"]
+        out[g + "_every"] = _int(src.get(g + "_every"), 2, 60, dflt[g + "_every"])
     out["balls"] = _int(r.get("balls"), 1, 4, dflt["balls"])
     out["add_balls"] = _int(r.get("add_balls"), 0, 3, dflt["add_balls"])
     out["add_at"] = _int(r.get("add_at"), 0, out["seconds"], dflt["add_at"]) if out["add_balls"] else 0
@@ -464,9 +477,10 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
     L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
     for k, r in enumerate(cfg["rounds"]):
-        L.append("round %d %d %s %d %d %d %d %d %d %d %s %s %d" % (
+        L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
-            r["bonus_x"], r["bonus_look"], r["bonus_move"], r["bonus_every"]))
+            r["bonus_look"], r["bonus_move"], r["bonus_every"],
+            r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"]))
     c = cfg["combo"]
     L.append("combo %d %d %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"],
                                                     c["show"], c["heal"], c["intro"], c["pause"]))
@@ -594,7 +608,7 @@ def page_state(project, game, port_text):
                       for k, v in ABILITIES.items()],
         "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
                       {"value": "random", "label": "A few at random"}],
-        "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "file": cfg["music"].get(k, ""),
+        "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "tip": MUSIC_TIPS.get(k, ""), "file": cfg["music"].get(k, ""),
                          "files": {str(m): cfg["music"].get(music_key(k, m), "") for m in range(1, MUSIC_MODES_MAX + 1)}}
                         for k in MUSIC_SLOTS],
         "music_modes": _music_mode_names(project),

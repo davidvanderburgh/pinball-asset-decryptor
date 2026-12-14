@@ -7,6 +7,8 @@ shoots:
 
 * <prefix>_playopts.png - the Play options tab's overview (its pages in the left column);
 * after only: after_battle.png - Play options > Split Flipper Battle;
+* after only: after_battle_bonus.png - its Bonus shots table, round 3 with 2x and 3x shots;
+* after only: after_battle_music.png - its Music card, the music mode list open;
 * after only: after_battle_fighters.png - its Fighters dialog.
 
 Nothing is written to a card.
@@ -71,6 +73,25 @@ def main():
                 api("playopts.open_sub", "battle")
                 time.sleep(3)
                 page.screenshot(path=os.path.join(out, "after_battle.png"))
+                # round 7: Bonus shots - round 3 set to two 2x shots and one 3x shot, lit at the same time
+                tbl = page.locator("h4.bt-h:has-text('Bonus shots') ~ table").first
+                tbl.scroll_into_view_if_needed()
+                rows = tbl.locator("tbody tr")
+                for row, n in ((4, "2"), (5, "1")):            # round 3's 2x row, its 3x row
+                    box_ = rows.nth(row).locator("input").first
+                    box_.fill(n)
+                    box_.press("Tab")
+                    time.sleep(1.5)
+                page.locator("h4.bt-h:has-text('Bonus shots')").first.scroll_into_view_if_needed()
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, "after_battle_bonus.png"))
+                card = page.locator(".po-opt:has(h3:has-text('Music')), .po-opt:has-text('Your own music')").first
+                card.scroll_into_view_if_needed()
+                time.sleep(1)
+                card.locator("button, select, [role=combobox]").first.click()    # the music mode list, open
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, "after_battle_music.png"))
+                page.keyboard.press("Escape")
                 btn = page.locator("button", has_text="Fighters").first
                 btn.click()
                 time.sleep(4)

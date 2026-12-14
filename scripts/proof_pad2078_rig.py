@@ -87,6 +87,19 @@ def make_intros(folder, secs=6):
     return out
 
 
+def tone_wav(path, hz, secs=3.0, rate=22050):
+    """a plain tone: the battle's music for the proof"""
+    import math
+    import struct
+    import wave
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * hz * i / rate)))
+                               for i in range(int(secs * rate))))
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
     slot = sys.argv[sys.argv.index("--slot") + 1] if "--slot" in sys.argv else ""
@@ -128,14 +141,23 @@ def main():
     if R6:                                                  # round 6's settings, the author's own
         d = SB.load(project, *BB.game_and_port(project))
         p1 = list(d["sides"][0]["shots"])                   # player 1: 4 shots, the right ramp one - all bonus in round 1
-        keep4 = ["Right ramp"] + [n for n in p1 if n != "Right ramp"][:3]
+        keep4 = ["Right ramp"]                               # round 7: player 1's one shot, so always its 3x shot
         for n in p1:
             if n not in keep4:
                 d = SB.move_shot(d, n, -1)
-        d["rounds"][0].update(bonus=4, bonus_x=3, bonus_look="fade", bonus_move="stay")
-        d["rounds"][1].update(bonus=1, bonus_x=2, bonus_look="blink", bonus_move="time", bonus_every=4)
-        d["rounds"][2].update(bonus=1, bonus_x=2, bonus_look="blink", bonus_move="hit")
+        # round 7: 2x and 3x lit at once, each its own look and movement (round 3 is DoomWalrus666's example)
+        d["rounds"][0].update(bonus=1, bonus_look="blink", bonus_move="stay", bonus3=4, bonus3_look="fade",
+                              bonus3_move="stay")              # all four lit 3x: the 3x come first, no 2x left
+        d["rounds"][1].update(bonus=1, bonus_look="fade", bonus_move="time", bonus_every=4,
+                              bonus3=1, bonus3_look="blink", bonus3_move="hit")
+        d["rounds"][2].update(count=3, bonus=2, bonus_look="fade", bonus_move="time", bonus_every=4,
+                              bonus3=1, bonus3_look="blink", bonus3_move="hit")
         d["combo"].update(intro=12, pause=10, seconds=6)     # long enough for the rig's frames to land in them
+        for key, hz in (("select", 330), ("intro", 440), ("intro@6", 550)):    # round 7: select music, mode 6
+            wav = os.path.join(scratch, "m_%s.wav" % key.replace("@", "_"))
+            tone_wav(wav, hz)
+            d["music"][key] = SB.store_file(project, wav, "music_" + key.replace("@", "_m"))
+        d["health"] = 400                                   # round 7: nobody knocked out before round 3's 3x hit
         d["idle"] = IDLEQ                                   # 0: the proof hits ramps for whole rounds, no flipper
         SB.save(project, d)
         result["round6_cfg"] = {"rounds": SB.load(project, *BB.game_and_port(project))["rounds"], "idle": IDLEQ}
@@ -303,6 +325,8 @@ def main():
         shot("intro_vs")
         if R6:
             result["served_at_card"] = wait(r"battle: round 1's card - the ball is served", 30)[0]
+            time.sleep(1.0)
+            shot("round1_card")                              # round 7: a line for the 2x shots, one for the 3x
         result["round1"] = wait(r"battle: round 1 - ", 30)[0]
         time.sleep(3)
         say("plunge", rig("plunge").strip()[-100:])
@@ -412,11 +436,18 @@ def main():
             say("plunge", rig("plunge").strip()[-100:])
             time.sleep(4)
             shot("round%d_hud" % rnd)
+            if R6 and rnd == 3:                              # round 7: hit the right ramp until it is the 3x shot
+                for _ in range(16):
+                    if result.get("r3_3x_hit"):
+                        break
+                    rig("press", RIGHT_RAMP, 150)
+                    result["r3_3x_hit"] = wait(r"player 1 hits a bonus shot \(3x, blink\)", 0.9)[0]
+                result["r3_3x_moves"] = wait(r"player 1's 3x bonus shot moves on once hit", 3)[0]
             for sw in (RIGHT_RAMP, LEFT_RAMP, RIGHT_RAMP, 48):
                 rig("press", sw, 150)
                 time.sleep(2)
             if R6 and rnd == 2:
-                result["bonus_moves_r2"] = wait(r"battle: the bonus shots move on", 10)[0]
+                result["bonus_moves_r2"] = wait(r"battle: the 2x bonus shots move on", 10)[0]
             if rnd == 2:
                 result["round2_add"] = wait(r"battle: round 2 - \d+ balls added|added balls were refused", 40)[0]
                 shot("round2_multiball")
@@ -450,7 +481,23 @@ def main():
                                                       x)][:30] if at >= 0 else []
             result["held_lines"] = [x.strip()[-140:] for x in log.splitlines()
                                     if re.search(r"challenge's ball|ball is served|served from|not served", x)][:8]
-            rc = 0 if (result.get("over") and result.get("served_at_card") and result.get("no_bonus") and result.get("bonus_hits_r1")
+            log_all = log.splitlines()
+            result["bonus_groups"] = [x.strip()[-100:] for x in log_all if re.search(r"bonus shot\(s\) (fade|blink)", x)]
+            result["bonus_hits"] = [x.strip()[-100:] for x in log_all if re.search(r"hits a bonus shot|bonus shot moves on|bonus shots move on", x)][:40]
+            groups = " | ".join(result["bonus_groups"])
+            result["both_groups"] = all(g in groups for g in ("round 1 - 1 2x bonus shot(s) blink stay",
+                                                               "round 1 - 4 3x bonus shot(s) fade stay",
+                                                               "round 3 - 2 2x bonus shot(s) fade move in time",
+                                                               "round 3 - 1 3x bonus shot(s) blink move once hit"))
+            mus = [x.strip()[-90:] for x in log_all if re.search(r"battle: \w+'s music |player \d picks", x)]
+            result["music"] = mus[:8]
+            order = [("select's music" in x and "s") or ("picks" in x and "p") or ("intro's music" in x and "i") or "o"
+                     for x in mus]
+            result["music_order"] = "".join(order)
+            result["r1_3x"] = [x for x in result["bonus_hits"] if "player 1 hits a bonus shot (3x, fade)" in x][:3]
+            result["damage_3x"] = [x.strip()[-90:] for x in log_all if "loses 15 (a bonus hit)" in x][:4]
+            rc = 0 if (result.get("music_order", "").startswith("sppi") and result.get("both_groups") and result["r1_3x"] and result.get("r3_3x_hit") and result["damage_3x"]
+                       and result.get("r3_3x_moves") and result.get("over") and result.get("served_at_card") and result.get("no_bonus") and result.get("bonus_hits_r1")
                          and result.get("combo_intro") and "as its own" in (result.get("own_end") or "")) else 1
             return rc
         result["over"] = wait(r"battle: over", 30)[0]

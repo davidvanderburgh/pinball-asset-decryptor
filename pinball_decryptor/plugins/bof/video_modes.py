@@ -10,7 +10,9 @@ buttons, turns the flippers off, holds the ball in the shooter lane and draws ov
     hold <sw>        the shooter lane: the ball waits there; it leaving ends the play
     ends <sw...>     a tilt, the coin door's EXIT: going active ends the play
     block <drv...>   the launch driver: anything the game sends it is turned off while the play runs
-    start <ms>       both flipper buttons held this long with the ball in the shooter lane starts a play
+    start <ms>       both flipper buttons held this long with the ball in the shooter lane starts a play; with
+                     two or more video modes on the card it opens MODE SELECT instead (PAD-2107): the flippers
+                     move, Action picks, and after 10 s the highlighted one starts
 
 The buttons are each title's own (its profile in ``tools/bof_emu/profiles``, read off the game): the two flipper
 buttons, and Action - the cabinet's ACTION button where it has one (Dune, Winchester), else the launch button

@@ -231,3 +231,58 @@ def test_a_select_mode_without_a_trigger_is_not_valid(harness, tmp_path):
     out = R._run(harness, tmp_path, "name LONELY\nstarts_on select\nseconds 30\nshots 0x00000008\naward 1000\n",
                  "shot", _mask(SCOOP), "tick", "2", mode1="")
     assert "START (" not in out and "mode select: open" not in out
+
+
+# --- Barrels of Fun: the runtime's own Mode Select screen (tools/padvm/padvm_select.h) ---
+
+_SELP_DRIVER = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include "padvm_select.h"
+static int lit(const uint8_t *fb, int W, int y0, int y1) {   /* pixels with any alpha in rows y0..y1 */
+    int n = 0; for (int y = y0; y < y1; y++) for (int x = 0; x < W; x++) n += fb[(y * W + x) * 4 + 3] != 0; return n; }
+int main(void) {
+    int W = 1280, H = 720; uint8_t *fb = malloc((size_t)W * H * 4);
+    char names[8][64] = {"Night Harbour", "Star Hopper", "Wolf Moon", "Four", "Five", "Six", "Seven", "Eight"};
+    for (int hi = 0; hi < 3; hi++) printf("bar3 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, hi, 9, "ACTION"));
+    for (int hi = 0; hi < 8; hi++) printf("bar8 %d %d\n", hi, selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 8, hi, 9, "ACTION"));
+    printf("none %d\n", selp_paint(fb, W, H, "X", (const char (*)[64])names, 0, 0, 9, "ACTION"));
+    selp_paint(fb, W, H, "CHOOSE A MODE", (const char (*)[64])names, 3, 0, 9, "ACTION");
+    printf("lit top %d mid %d corner %d\n", lit(fb, W, 0, H / 4), lit(fb, W, H / 4, 3 * H / 4), fb[3]);
+    return 0; }
+"""
+
+
+def _selp_run(tmp_path):
+    zig = pytest.importorskip("ziglang")
+    del zig
+    src = tmp_path / "selp.c"
+    src.write_text(_SELP_DRIVER)
+    exe = tmp_path / ("selp.exe" if os.name == "nt" else "selp")
+    r = subprocess.run([__import__("sys").executable, "-m", "ziglang", "cc", "-O1", "-I", str(ROOT / "tools" / "padvm"),
+                        "-o", str(exe), str(src)], capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        pytest.skip("zig could not build the painter here: " + r.stderr[-300:])
+    out = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60).stdout
+    vals = {}
+    for line in out.splitlines():
+        p = line.split()
+        if p[0] in ("bar3", "bar8"):
+            vals[(p[0], int(p[1]))] = int(p[2])
+    return vals, out
+
+
+def test_bof_select_screen_bar_follows_the_pick_and_scrolls(tmp_path):
+    vals, out = _selp_run(tmp_path)
+    b3 = [vals[("bar3", h)] for h in range(3)]
+    assert b3[0] > 0 and b3[0] < b3[1] < b3[2], out          # three rows: the bar steps down row by row
+    b8 = [vals[("bar8", h)] for h in range(8)]
+    assert len(set(b8)) == 5, out                              # eight rows: five shown, the bar stays in them
+    assert b8[0] < b8[1] < b8[2] and b8[2] == b8[3] == b8[4] == b8[5] < b8[6] < b8[7], out
+    assert "none -1" in out                                    # no modes: nothing drawn
+
+
+def test_bof_select_screen_draws_a_panel_with_text_and_leaves_the_edges_clear(tmp_path):
+    _, out = _selp_run(tmp_path)
+    m = re.search(r"lit top (\d+) mid (\d+) corner (\d+)", out)
+    assert m and int(m.group(2)) > 100000 and int(m.group(3)) == 0, out

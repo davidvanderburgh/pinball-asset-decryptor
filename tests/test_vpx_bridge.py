@@ -5009,7 +5009,9 @@ def test_setup_names_each_known_table_and_what_is_patched(tmp_path, monkeypatch)
     got = {t["title"]: t for t in vs.known_tables(str(tables))}
     assert set(got) >= {"rush_le", "foo_fighters_pro", "godzilla_le"}
     for t in got.values():
-        assert t["name"] and t["by"] and t["where"] and t["output"].endswith("(PAD).vpx"), t
+        # PAD-2102: Msaint30's TMNT LE with Glider has no public home to name
+        assert t["name"] and t["by"] and (t["where"] or t["title"] == "turtles_le_glider") \
+            and t["output"].endswith("(PAD).vpx"), t
         assert t["card"] == ""
     assert got["rush_le"]["patched"] and not got["foo_fighters_pro"]["patched"]
     # PAD-808: one row for JP's Foo Fighters, the Pro first, the LE beside it
@@ -5540,13 +5542,14 @@ def test_every_table_row_links_its_download():
     assert rows["ac_dc_remastered"]["url"] == "https://vpinball.com/?p=54131"
     # PAD-1907: fAthAwg's AC/DC Remastered is on VPUniverse
     assert rows["ac_dc_remastered_fathawg"]["url"] == "https://vpuniverse.com/files/file/32736-acdc-remastered/"
-    # PAD-2023/PAD-2027: Msaint30 shares his TMNT with Glider from a Google Drive folder
-    assert rows["turtles_le_glider"]["url"].startswith("https://drive.google.com/drive/folders/")
+    # PAD-2102: Msaint30's TMNT with Glider sits in someone's personal Google
+    # Drive, which PAD does not link to
+    assert rows["turtles_le_glider"]["url"] == "" and rows["turtles_le_glider"]["where"] == ""
     for r in rows.values():
-        assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$|vpinball\.com/\?p=\d+$|drive\.google\.com/drive/folders/[\w-]+$)", r["url"]), r
+        assert r["url"] == "" or re.match(r"https://(vpuniverse\.com/files/file/\d+-|www\.vpforums\.org/index\.php\?app=downloads&showfile=\d+$|vpinball\.com/\?p=\d+$)", r["url"]), r
     # the ones no page could be found for say so by having none (PAD-1171:
     # the original-layout Ghostbusters LE was withdrawn from VPForums)
-    assert sorted(t for t, r in rows.items() if not r["url"]) == ["aerosmith", "beatles", "ghostbusters_le_replica", "star_wars_pro"]
+    assert sorted(t for t, r in rows.items() if not r["url"]) == ["aerosmith", "beatles", "ghostbusters_le_replica", "star_wars_pro", "turtles_le_glider"]
 
 
 def test_jurassic_park_table_is_dropped(tmp_path, monkeypatch):

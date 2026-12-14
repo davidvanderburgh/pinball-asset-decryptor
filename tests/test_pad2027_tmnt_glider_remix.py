@@ -62,7 +62,8 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert g["repatch"][8:] == le["repatch"][5:]
     assert [k["absent"] for k in g["repatch"][5:8]] == [ptl.GLIDER_MARK, ptl.ONE_BALL_MARK, ptl.HIDDEN_MARK]
     assert g["van_door"] == le["van_door"] and g["solenoids"]["5"]["callback"] == "PadVanDoor"
-    assert g["builds_on"]["url"].startswith("https://drive.google.com/drive/folders/")
+    # PAD-2102: his table sits in someone's personal Google Drive: PAD links no copy of it
+    assert "url" not in g["builds_on"] and not g["table"].get("url")
     # Msaint30: his table is the LE with Glider, and must not take the name of
     # the older glider table (PAD-2023's, made on the Pro)
     assert g["output"] == "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx"
@@ -200,7 +201,8 @@ def test_the_glider_title_waits_for_the_authors_table(monkeypatch, tmp_path, cap
     monkeypatch.setattr(padvpx, "subprocess", None)       # nothing may run
     assert padvpx.patch(str(src), title="turtles_le_glider") == 2
     out = capsys.readouterr().out
-    assert "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx" in out and "drive.google.com" in out
+    assert "Teenage Mutant Ninja Turtles LE with Glider (PAD).vpx" in out and "(from its author)" in out
+    assert "drive.google" not in out          # PAD-2102
 
 
 def test_a_shared_pad_table_is_read_for_its_patch_again_marks(tmp_path):

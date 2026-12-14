@@ -198,8 +198,7 @@
     "LeftSlingShot_Slingshot": 70,
     "RightSlingShot_Slingshot": 69,
     "portalentre_hit": 86,
-    "Trigger001_hit": 0,
-    "sw40a_Hit": 82
+    "Trigger001_hit": 0
   },
   "switch_fakes": {
     "_": "mechs the table has no object for: none on this title (no motor end stops in its switch table)"
@@ -1110,7 +1109,8 @@
       ],
       "switch": 66,
       "why": "UPPER SHOOTER LANE, high in the shooter lane below the wire (Ramp019): the game keeps the turtle select open, turtles cycling, until the launched ball crosses it (PAD-897)"
-    }
+    },
+    "PadRightRampExit": {"clone": "sw40a", "surface": "Ramp012", "at": [650, 70], "switch": 82, "why": "RIGHT RAMP EXIT, on the right ramp's run across the top, past the top of its climb: only a ball that made the whole ramp crosses it. It was a pulse 400 ms after RIGHT RAMP ENTER, so a ball that fell back down still counted as a ramp (PAD-2094)"}
   },
   "retrofit_timers": {
     "_": "PadTestTimer feeds %TEMP%\\padvpx_keys.txt to the table's key handlers: scripted keys for a test run",
@@ -1162,7 +1162,9 @@
     {"absent": "' PAD: the plunger key is the table's own plunger, the lockbar key the Action button (launch)", "why": "pulling its plunger fires the auto plunger at once instead of launching the ball", "since": "PAD-1281: the plunger key is the table's own plunger, the lockbar key the Action button"},
     {"absent": "Sub PadLairDisarm", "why": "its LAIR shot rolls past the post instead of stopping on it, so the game never counts it", "since": "PAD-1268: the LAIR ball rolls down its lane onto the LOWER LOCK post"},
     {"absent": "Sub PadVanRollIn(place)", "why": "its lock can stop lighting and call UPPER LOCK and LOWER LOCK a device malfunction", "since": "PAD-1116: the lock empties when the game holds its post"},
-    {"absent": "Sub PadUpperShooter_Hit", "why": "the turtle select keeps cycling after the ball is launched", "since": "PAD-897: the shooter lane's upper switch ends the turtle select"}
+    {"absent": "Sub PadUpperShooter_Hit", "why": "the turtle select keeps cycling after the ball is launched", "since": "PAD-897: the shooter lane's upper switch ends the turtle select"},
+    {"absent": "' PAD: the lock's lower section: a ball rolls over LOWER LOCK 2 onto LOWER LOCK 1, as on the machine", "why": "a ball let into the lock's lower section can leave without ever closing LOWER LOCK 1", "since": "PAD-2094: LOWER LOCK 2, then LOWER LOCK 1, in the machine's order"},
+    {"absent": "Sub PadRightRampExit_Hit", "why": "a right ramp shot that falls back down still counts as a ramp", "since": "PAD-2094: RAMP RIGHT EXIT only for a ball that made the whole ramp"}
   ],
   "preferred": true,
   "patcher_takes_map": true

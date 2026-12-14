@@ -22,7 +22,7 @@ GLIDER = VPX / "turtles_le_glider.vpxmap.json"
 LE = VPX / "turtles_le.vpxmap.json"
 # the keys the glider map adds to (or sets over) the LE map
 OWN = {"_", "title", "output", "table", "retrofit_timers", "repatch", "builds_on",
-       "raw_coil_rewrite", "glider", "listed", "game"}
+       "raw_coil_rewrite", "glider", "listed", "game", "retrofit_triggers"}
 
 
 def _load(p):
@@ -43,6 +43,13 @@ def test_the_glider_map_is_the_le_map_plus_the_glider():
     assert g["raw_coil_rewrite"]["990"] == [9, 0]
     assert g["glider"]["servo"] == 990 and g["glider"]["opto"] == 91
     assert g["retrofit_timers"] == le["retrofit_timers"]
+    # PAD-2094: RAMP RIGHT EXIT sits on the right ramp's run across the top; on his
+    # table that run is his GL_RampR001, so only its place differs
+    gt, lt = g["retrofit_triggers"], le["retrofit_triggers"]
+    assert set(gt) == set(lt) and all(gt[k] == lt[k] for k in gt if k != "PadRightRampExit")
+    assert (gt["PadRightRampExit"]["surface"], lt["PadRightRampExit"]["surface"]) == ("GL_RampR001", "Ramp012")
+    assert {k: v for k, v in gt["PadRightRampExit"].items() if k not in ("surface", "at")} == \
+        {k: v for k, v in lt["PadRightRampExit"].items() if k not in ("surface", "at")}
     assert g["retrofit_timers"]["PadGliderTimer"]["interval_ms"] == 20
     # PAD-2027 rounds 2 and 4: both tables need Patch again for the VAN DOOR and the
     # van feeding the glider
@@ -133,7 +140,7 @@ def test_the_van_feeds_the_glider_so_the_game_takes_a_start():
     assert "Kicker2.CreateBall : Kicker2.Kick 190, 7" in "\n".join(ptl.glider_subs(g["glider"]))
     assert "PadGliderWants = Not padGlider91 And Not padGliderKept" in feed
     van = "\n".join(ptl.pad_subs(g))
-    assert "If bsVan.Balls > 0 And PadGliderWants Then" in van and "PadGliderFeed" in van
+    assert "If padLowAt > 0 And PadGliderWants Then" in van and "\t\t\tPadLowTake\n\t\t\tPadGliderFeed" in van
 
 
 def test_the_plain_le_has_a_glider_out_of_sight():
@@ -253,7 +260,9 @@ def test_van_door_lets_attract_balls_into_the_van():
     door = "\n".join(ptl.van_door_subs(m))
     assert ptl.DOOR_MARK in door and "Sub PadVanDoor(Enabled)" in door
     # PAD-2066: the door window holds in a game only; in attract every ball going up goes in
-    assert "If GameTime - padVanDoorT > 14000 Or Not padVanDoorGame Then\n\t\tIf PadGameOn Then Exit Function" in door
+    assert "If GameTime - padVanDoorT > 3000 Or Not padVanDoorGame Then\n\t\tIf PadGameOn Then Exit Function" in door
+    # PAD-2094: a VAN DOOR pulse in a game takes one ball, not every ball for the window
+    assert "\tIf PadGameOn Then padVanDoorT = -1000000" in door
     # PAD-2075: a door opened in attract takes no game ball
     assert "padVanDoorGame = PadGameOn" in door
     assert ptl.ATTRACT_MARK in door and "PadGameOn = CBool(vpmFlips.FlippersEnabled)" in door

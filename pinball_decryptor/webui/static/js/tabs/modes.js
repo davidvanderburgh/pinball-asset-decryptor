@@ -33,6 +33,8 @@ const T = {
   name: "What the mode is called. It is the title on its screen and clip unless you give those their own.",
   startShot: "The shot that starts the mode.",
   itsShot: "The mode starts when its shot is made that many times in one ball.",
+  select: "Its shot opens Mode Select instead of starting it: a list of modes on the screen. The list holds every mode set this way whose shot was just made. The flippers move up and down the list, and Action or Start picks. The mode picked starts. If the player picks nothing in 10 seconds, the highlighted mode starts. On games with a scoop, the ball waits in the scoop while the player chooses.",
+  selectTitle: "The heading at the top of Mode Select. CHOOSE A MODE by default. Modes that share a shot share one list, under the heading of the first of them.",
   startOr: "Another shot whose hits count toward starting the mode, together with its shot's: pick the three pop bumpers and 120 starts it on the 120th hit of any of them.",
   alsoShot: "Another shot the player has to make as well, that many times in the same ball, before the mode starts. The shots can be made in any order.",
   sequence: "The mode starts when the player makes these shots in this order, in one ball: a combo of your own. A shot of the sequence made out of turn sends the player back to the start (it counts as the first shot again if it is the first). Pick a shot in the next list to add one; up to 8.",
@@ -467,6 +469,8 @@ function ModePage({ s, f, off, dis, rs, lim }) {
   const withOff = off || dis.with || !follows.length;
   const withOpts = withValue([{ value: "", label: "(choose one of its modes)", disabled: true }, ...follows.map((x) => ({ value: x.name, label: x.name }))], f.with_mode);
   const withEnds = (follows.find((x) => x.name === f.with_mode) || {}).ends;
+  const selectOn = f.starts_kind === "select";                                    // PAD-2107
+  const selectOff = off || dis.screen;
   const END_PICK = "(these shots)";
   const endOpts = withValue((prof.end_shots || ["(no shot)"]).map((x) => ({ value: x, label: x })), f.end_shot);
   const endOn = new Set(s.end_shots_on || []);
@@ -503,7 +507,7 @@ function ModePage({ s, f, off, dis, rs, lim }) {
       <//>`;
   const startsSec = html`<${Sec} title="Starts on" reason=${rs.events}>
         <div class="row wrap">
-          <${Radio} name="m-starts" value="shot" label="its shot" checked=${f.starts_kind !== "event" && !seqOn && !battleOn && !challengeOn && !placeOn && !doneOn} disabled=${off} title=${T.itsShot} onChange=${(v) => setF("starts_kind", v, true)} />
+          <${Radio} name="m-starts" value="shot" label="its shot" checked=${!["event", "sequence", "battle", "challenge", "game_mode", "completed", "with_game", "select"].includes(f.starts_kind)} disabled=${off} title=${T.itsShot} onChange=${(v) => setF("starts_kind", v, true)} />
           <${Select} value=${f.start_shot} options=${shotOpts} ns="modes" k="f:start_shot" disabled=${off || !shots.length} width=${180} title=${T.startShot} />
         </div>
         <div class="row wrap" style="padding-left:26px">
@@ -514,6 +518,14 @@ function ModePage({ s, f, off, dis, rs, lim }) {
           <span class="row nw" style="gap:8px"><${Num} k="start_count" value=${f.start_count} disabled=${off} width=${64} />
           <span class="dim nw">${orSet ? "hits in one ball, all of them together" : "times in one ball"}</span></span>
         </div>
+        <div class="row wrap">
+          <${Radio} name="m-starts" value="select" label="the player picking it on Mode Select, which that shot opens" checked=${selectOn} disabled=${selectOff && !selectOn} title=${T.select} onChange=${(v) => setF("starts_kind", v, true)} />
+        </div>
+        ${selectOn ? html`<div class="row wrap" style="padding-left:26px">
+          <span class="dim nw" title=${T.selectTitle}>its heading</span>
+          <${Field} ns="modes" k="f:select_title" value=${f.select_title} disabled=${selectOff} title=${T.selectTitle} placeholder="CHOOSE A MODE" width=${260} maxLength=${32} />
+        </div>
+        <div class="small muted wrap" style="padding-left:26px">Give each mode on the list the same shot and count. When the player makes it, Mode Select lists them all and the player picks one with the flippers and Action or Start. With no pick in 10 seconds, the highlighted mode starts.</div>` : null}
         <div class="row wrap">
           <${Radio} name="m-starts" value="event" label="an event" checked=${f.starts_kind === "event"} disabled=${evOff} onChange=${(v) => setF("starts_kind", v, true)} />
           <${Select} value=${f.start_event} options=${withBlank(events, f.start_event)} ns="modes" k="f:start_event" disabled=${evOff} width=${230} title=${T.startEvent} />

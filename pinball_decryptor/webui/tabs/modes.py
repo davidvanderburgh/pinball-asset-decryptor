@@ -98,7 +98,8 @@ _STR_FIELDS = (
     "challenge_launch", "challenge_launch_s",                                         # PAD-643
     "place_mode",                                                                     # PAD-710
     "done_count",                                                                     # PAD-747
-    "with_mode")                                                                      # PAD-1537
+    "with_mode",                                                                      # PAD-1537
+    "select_title")                                                                   # PAD-2107
 _DEFAULTS = {
     "screen": True, "countdown": True, "lights": False, "advanced": False, "stack": True,
     "light_shots_on": False, "panel_color": "#000000", "title_color": "#000000",
@@ -121,6 +122,7 @@ _DEFAULTS = {
     "place_mode": "",                                                               # PAD-710: by its name
     "done_count": "4",                                                              # PAD-747
     "with_mode": "",                                                                # PAD-1537: by its name
+    "select_title": "",                                                             # PAD-2107: "" = CHOOSE A MODE
     # PAD-414: the shaker - as it starts, on a shot, as it ends; a shake of the mode's own (strength + seconds) or
     # one of the game's ("game:<name>")
     "shake_on_start": False, "shake_on_shot": False, "shake_on_end": False,
@@ -2770,7 +2772,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
             f = self.f
             for key in ("name", "start_shot", "screen_title", "panel_color", "title_color",
                         "clip", "clip_title", "clip_when", "light_color", "light_on_raw",
-                        "light_off_raw"):
+                        "light_off_raw", "select_title"):
                 f[key] = str(getattr(spec, key) or "")
             for key in ("start_count", "seconds", "award"):
                 try:
@@ -2824,7 +2826,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                 return 0
 
         for key in ("name", "start_shot", "screen_title", "panel_color", "title_color", "clip",
-                    "clip_title", "clip_when", "light_color", "light_on_raw", "light_off_raw"):
+                    "clip_title", "clip_when", "light_color", "light_on_raw", "light_off_raw", "select_title"):
             setattr(spec, key, self.f[key])
         spec.start_count, spec.seconds, spec.award = num("start_count"), num("seconds"), num("award")
         spec.clip_seconds = num("clip_seconds", float)
@@ -3602,6 +3604,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                                  else "challenge" if MP.starts_on_challenge(spec)
                                  else "game_mode" if MP.starts_on_place(spec)
                                  else "with_game" if MP.starts_on_with(spec)
+                                 else "select" if MP.starts_on_select(spec)                  # PAD-2107
                                  else "completed" if MP.starts_on_done(spec) else "shot")
         roster = list(getattr(self._shown or self._profile, "roster", ()) or ())     # PAD-589: by its name
         slot = MP._int_or_none(getattr(spec, "roster_slot", -1))
@@ -3659,6 +3662,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
             spec.starts_on = "completed"
         elif self.f["starts_kind"] == "with_game":       # PAD-1537
             spec.starts_on = "with_game"
+        elif self.f["starts_kind"] == "select":          # PAD-2107
+            spec.starts_on = "select"
         else:
             spec.starts_on = "shot"
         roster = list(getattr(self._shown or self._profile, "roster", ()) or ())     # PAD-589
@@ -3790,7 +3795,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
 
     def _blank_form(self):
         """No mode open: the greyed form shows no values of the mode that was open before."""
-        for key in ("name", "start_shot", "start_count", "seconds", "award", "screen_title",
+        for key in ("name", "start_shot", "start_count", "seconds", "award", "screen_title", "select_title",
                     "clip_title", "clip_seconds", "light_on_raw", "light_off_raw",
                     "clip_both_title", "balls", "ball_save", "add_ball_max", "start_save_s",
                     "magnet_s", "scoop_s", "coil_s_0", "coil_s_1", "coil_s_2"):

@@ -4886,6 +4886,31 @@ offered: the older builds no card is left of to run (Stern keeps only the curren
 did not end the ball on a lone drain): the follower ends with the ball, as every mode does, and plays no outro then;
 a plain-C mode's completion ending it (the same COMPLETED audit or flag PAD-747's sweep saw).
 
+## Mode Select: the player picks the mode (PAD-2107)
+
+A tester asked for "a mode select screen (ie: Godzilla battle select)" on a game that has none. A mode file that
+starts on `select` keeps its trigger, but meeting the count opens MODE SELECT instead of starting the mode:
+
+```
+name           POWERSLAVE
+trigger        0x00000400 1          # the scoop, once
+starts_on      select
+select_title   PICK YOUR BATTLE      # the heading; none = CHOOSE A MODE
+```
+
+- **The list.** Every valid `select` mode whose count that shot met (and that may start: its starts, cooldown,
+  `after` and `also`) is listed, up to 12, five rows on the screen at a time. Give the modes on one list the same
+  trigger. The heading is the first listed mode's `select_title`.
+- **The pick.** The flipper buttons move (and wrap), Action or Start picks; after 10 s the highlighted mode is
+  taken. While the list is up the buttons are hidden from the game (`pm_button_hide`) and, where the title can
+  (`PM_CAN_SCOOP`), the ball is held in the scoop (`pm_scoop_hold`, 9 s then). The picked mode starts as from its
+  trigger; the trigger counts of every mode listed are cleared for that player.
+- **Closing.** The ball ending, the game ending or another player up closes the list with nothing started. A mode
+  already running when the shot is made keeps the list shut (the trigger counts stay met).
+- **The screen.** The Modes tab writes the panel as a menu (`mode_menus.py`, node `PadMode_modeselect_Menu1` in the
+  hud scene) whenever a form mode starts on select. A card without those screens still picks, unseen.
+- **The log.** `mode select: open N modes ...`, then `mode select: picked i of N, NAME (why, after X ms)`.
+
 ## A mode in the game's Challenge list (PAD-615)
 
 Stern's framework has a **Player Challenge** game on every Spike 2 title: the player picks it on the game's own

@@ -20,6 +20,12 @@ at ``/usr/local/padinsider/achievements.json``; padagent hands it to the game, k
 earned in session_update and hands those back at login. (The game's objective awards are never called, so the
 list sticks to counters.)
 
+Spike 3 (Pokemon and later) is the same game-side Insider over the same link: its system partition is the LUKS
+root filesystem, opened and rewritten with the owner's own key the way remote access is (core/ssh_spike3.py), the
+agent is the 64-bit ARM build (resources/insider/padagent64), and its ``conagent_monitor`` loops over
+``$CONAGENT`` (set in ``/etc/init.d/shared``), so the hook sets that instead. The achievement list and model code
+come from the game program on its games volume.
+
 The project's choice is ``insider`` in ``.staged_changes.json``: ``{"on": bool, "team": [{"uuid", "initials",
 "name"}]}``. Each Home Team player keeps the uuid made when they were added, so their progress follows them across
 rewrites and a rename."""
@@ -44,6 +50,10 @@ RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
 AGENT_SHA256 = "a8a9d63b36feafa9472f9973262e8dfd94a5f1d08a7eab986d761472c9705103"
+#: Spike 3's (aarch64, static; build.sh with PAD_S3CC)
+AGENT64 = RESOURCES / "padagent64"
+AGENT64_SHA256 = "406492820febaf4a88f676e5a3426817febd7dc5d19a0a64bbc882b0ceb50cff"
+SPIKE2, SPIKE3 = "stern-spike2", "stern-spike3"
 
 DIR = "/usr/local/padinsider"
 BIN = DIR + "/padagent"
@@ -58,12 +68,20 @@ HOOK = (HOOK_BEGIN + "\n"
         "if [ -x %s ]; then\n"
         "\tset -- %s\n"
         "fi\n" % (BIN, BIN) + HOOK_END + "\n")
+#: Spike 3's script loops over $CONAGENT (from /etc/init.d/shared): the hook points that at padagent
+HOOK3 = (HOOK_BEGIN + "\n"
+         "if [ -x %s ]; then\n"
+         "\tCONAGENT=%s\n"
+         "fi\n" % (BIN, BIN) + HOOK_END + "\n")
+#: the two forms of Stern's conagent_monitor: (the test the hook goes before, the line that runs the agent, hook)
+FORMS = (("if [ -x $1 ]", "\t\t$1\n", HOOK), ("if [ -x $CONAGENT ]", "\t\t$CONAGENT\n", HOOK3))
 
 #: the most Home Team players the card carries (Stern's roster shows four at a time and scrolls)
 MAX_TEAM = 8  # the game's own Home Team holds 8
 MAX_NAME = 16
 
-NOT_SPIKE2 = "Offline Insider needs a Stern Spike 2 card."
+NOT_SPIKE2 = "Offline Insider needs a Stern Spike 2 or Spike 3 card."
+NO_KEY = "Unlock this Spike 3 card with your own key on the Extract tab before putting Offline Insider on it."
 NOT_STOCK = "This card's Insider start-up script is not one this app knows, so Offline Insider cannot be put on it."
 
 #: Play options > Offline Insider, the tick and its note (CLAUDE.md: effect first, plain)
@@ -184,9 +202,31 @@ def model_codes(program, game_dir):
 FALLBACK_MODEL = "0B"
 
 
-def card_game(path):
+def _spike3_program(path, key_source):
+    """``(program bytes, its game folder)`` from the Spike 3 card's games volume, or (b"", "")."""
+    from . import ssh_spike3
+    from ..plugins.stern import spike3_modes
+    with ssh_spike3.open_volume(path, "games", key_source=key_source) as vol:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _state, target = spike3_modes.card_state(reader)
+        node = spike3_modes.game_program(reader, target) if target else None
+        if node is None:
+            return b"", ""
+        rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
+        return bytes(reader.read_file_bytes(node)), rel.split("/")[0]
+
+
+def card_game(path, platform=SPIKE2, key_source=None):
     """``(model code, achievements.json text)`` for the game on the card at *path*: its own model code, else
     :data:`FALLBACK_MODEL`, and its achievement list ("" when the program can't be read)."""
+    if platform == SPIKE3:
+        try:
+            program, game_dir = _spike3_program(path, key_source)
+        except (ValueError, OSError, Ext4Error, ExtrasError):
+            return FALLBACK_MODEL, ""
+        if not program:
+            return FALLBACK_MODEL, ""
+        return pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program)
     try:
         from ..plugins.stern.explorer import CardImage
         with CardImage(path) as c:
@@ -367,18 +407,22 @@ def monitor_text(text, on):
         if text.startswith("\n", j):                        # the blank line put after the block
             j += 1
         text = text[:i] + text[j:]
-    anchor = "if [ -x $1 ]"
-    if not text.startswith("#!/bin/sh") or anchor not in text or "\t\t$1\n" not in text:
+    form = next((f for f in FORMS if f[0] in text and f[1] in text), None)
+    if not text.startswith("#!/bin/sh") or form is None:
         raise ExtrasError(NOT_STOCK)
     if not on:
         return text
-    i = text.index(anchor)
-    return text[:i] + HOOK + "\n" + text[i:]
+    i = text.index(form[0])
+    return text[:i] + form[2] + "\n" + text[i:]
 
 
-def agent_bytes():
-    data = AGENT.read_bytes()
-    if hashlib.sha256(data).hexdigest() != AGENT_SHA256:
+def _agent_sha(platform):
+    return AGENT64_SHA256 if platform == SPIKE3 else AGENT_SHA256
+
+
+def agent_bytes(platform=SPIKE2):
+    data = (AGENT64 if platform == SPIKE3 else AGENT).read_bytes()
+    if hashlib.sha256(data).hexdigest() != _agent_sha(platform):
         raise ExtrasError("The Offline Insider file that ships with the app is not the one it was built with.")
     return data
 
@@ -391,8 +435,8 @@ def _read(reader, path, limit=64 << 10):
         raise ExtrasError("An Offline Insider system file on the card has an unsafe type or size.") from None
 
 
-def inspect_root(reader):
-    """``{"enabled", "hooked", "file", "cfg", "ach"}`` for a Spike 2 system partition."""
+def inspect_root(reader, platform=SPIKE2):
+    """``{"enabled", "hooked", "file", "cfg", "ach"}`` for a Spike 2 or Spike 3 system partition."""
     script = _read(reader, MONITOR)
     if not script:
         raise ExtrasError(NOT_STOCK)
@@ -403,12 +447,14 @@ def inspect_root(reader):
     cfg = _read(reader, CFG).decode("utf-8", "replace") if ssh_card._node(reader, CFG) is not None else ""
     ach = _read(reader, ACH, 4 << 20).decode("utf-8", "replace") if ssh_card._node(reader, ACH) is not None else ""
     hooked = HOOK_BEGIN in text
-    return {"enabled": bool(hooked and agent and hashlib.sha256(agent).hexdigest() == AGENT_SHA256),
+    return {"enabled": bool(hooked and agent and hashlib.sha256(agent).hexdigest() == _agent_sha(platform)),
             "hooked": hooked, "file": there, "cfg": cfg, "ach": ach}
 
 
-def inspect_image(path, *, allow_pending=False):
-    """Never raises: ``{"supported", "reason", "enabled", ...}`` (and ``"partition"``) for the card at *path*."""
+def inspect_image(path, *, allow_pending=False, key_source=None):
+    """Never raises: ``{"supported", "reason", "enabled", "platform", ...}`` (and ``"partition"``) for the card at
+    *path*. A Spike 3 card is looked into with the owner's key *key_source*."""
+    platform = ""
     try:
         ssh_card._regular(path, allow_pending=allow_pending)
         with open(path, "rb") as f:
@@ -417,16 +463,28 @@ def inspect_image(path, *, allow_pending=False):
             if p2 is None:
                 raise ExtrasError(NOT_SPIKE2)
             f.seek(p2[2])
-            if f.read(6) == b"LUKS\xba\xbe":
-                raise ExtrasError(NOT_SPIKE2)
-            info = inspect_root(Ext4Reader(f, p2[2], p2[3]))
-        info.update(supported=True, reason="", partition=p2)
+            luks = f.read(6) == b"LUKS\xba\xbe"
+            if not luks:
+                platform = SPIKE2
+                info = inspect_root(Ext4Reader(f, p2[2], p2[3]), SPIKE2)
+        if luks:
+            platform = SPIKE3
+            from . import ssh_spike3
+            with ssh_spike3.open_rootfs(path, key_source=key_source) as vol:
+                reader = Ext4Reader(vol, 0, vol.size)
+                if b"Stern Pinball Spike 3" not in (_read(reader, "/etc/issue") or b""):
+                    raise ExtrasError(NOT_SPIKE2)
+                info = inspect_root(reader, SPIKE3)
+        info.update(supported=True, reason="", partition=p2, platform=platform)
         return info
     except (OSError, ValueError, Ext4Error, struct.error, ExtrasError) as e:
-        return {"supported": False, "reason": str(e) or NOT_SPIKE2, "enabled": False}
+        reason = str(e) or NOT_SPIKE2
+        if "before configuring SSH" in reason:
+            reason = NO_KEY
+        return {"supported": False, "reason": reason, "enabled": False, "platform": platform}
 
 
-def validate_request(original, project):
+def validate_request(original, project, key_source=None):
     """The project's choice when a build must apply it (on, or off with a card that may carry it), else None."""
     if not project or not os.path.isdir(project):
         return None
@@ -434,7 +492,7 @@ def validate_request(original, project):
     if not isinstance(raw, dict):
         return None
     config = load(project)
-    info = inspect_image(original)
+    info = inspect_image(original, key_source=key_source)
     if not info["supported"]:
         if not config["on"]:
             return None
@@ -455,7 +513,7 @@ def _command(ex, program, *args):
                           % program) from None
 
 
-def prepare_rootfs(part, work, config, cancel=None):
+def prepare_rootfs(part, work, config, cancel=None, platform=SPIKE2):
     """Bring the scratch ext filesystem *part* to *config* (on with its Home Team, or off), checked after."""
     part, work = Path(part), Path(work)
     size = part.stat().st_size
@@ -488,7 +546,7 @@ def prepare_rootfs(part, work, config, cancel=None):
 
     with part.open("rb") as f:
         r = Ext4Reader(f, 0, size)
-        state = inspect_root(r)
+        state = inspect_root(r, platform)
         script = _read(r, MONITOR).decode("utf-8")
         want_script = monitor_text(script, on)
         if on:
@@ -499,7 +557,7 @@ def prepare_rootfs(part, work, config, cancel=None):
                 elif stat.S_IFMT(node["mode"]) != stat.S_IFDIR:
                     raise ExtrasError("An Offline Insider folder on the card is a link or special file.")
             if not state["enabled"] or not state["file"]:
-                put(r, BIN, stage("padagent", agent_bytes()), 0o755)
+                put(r, BIN, stage("padagent", agent_bytes(platform)), 0o755)
             if state["cfg"] != cfg:
                 put(r, CFG, stage("padinsider.cfg", cfg.encode("utf-8")), 0o644)
             if state["ach"] != ach:
@@ -523,7 +581,7 @@ def prepare_rootfs(part, work, config, cancel=None):
     _command(ex, "e2fsck", "-fn", exec_part)
     with part.open("rb") as f:
         r = Ext4Reader(f, 0, size)
-        after = inspect_root(r)
+        after = inspect_root(r, platform)
         if (after["enabled"] != on or _read(r, MONITOR).decode("utf-8") != want_script
                 or after["ach"] != ach
                 or (on and after["cfg"] != cfg) or (not on and (after["file"] or after["cfg"]))):
@@ -542,11 +600,18 @@ HOME_TEAM_SETTING = "AD_INSIDER_CONNECTED_HOME_TEAM_ACTIVE_MODE"
 HOME_TEAM_ON = 2  # 0 off, 1 on free play only, 2 on with coins too; the game ships it at 0
 
 
-def home_team_default(output, log=None):
+def home_team_default(output, log=None, platform=SPIKE2, key_source=None):
     """Make ENABLE HOME TEAM default to on (free play and coins) on the built image, so the
     Home Team can log in at Start.  A game without the setting, or with it already on, is left
     alone.  Runs before the Default Settings preset is applied, so an owner's own choice wins.
     Returns True when the default was changed."""
+    if platform == SPIKE3:                                  # through the encrypted games volume (PAD-1998)
+        from ..plugins.stern import spike3_settings
+        if not spike3_settings.bake(output, {HOME_TEAM_SETTING: HOME_TEAM_ON}, log=log, key_source=key_source):
+            return False
+        if log:
+            log("Offline Insider: Home Team is on by default (free play and coin play).", "info")
+        return True
     try:
         from ..plugins.stern.adjustments import resolve_overrides
         from ..plugins.stern.explorer import CardImage
@@ -568,7 +633,7 @@ def home_team_default(output, log=None):
     return True
 
 
-def apply_to_build(original, output, config, log=None, cancel=None):
+def apply_to_build(original, output, config, log=None, cancel=None, key_source=None):
     """Put *config* on the built image *output* (never *original*), or raise. Returns the summary line."""
     if config is None:
         return ""
@@ -577,10 +642,20 @@ def apply_to_build(original, output, config, log=None, cancel=None):
     if os.path.samefile(original, output):
         raise ExtrasError("Offline Insider preparation must not write the original image.")
     on = config["on"]
+    keys = None
+    platform = inspect_image(original, key_source=key_source).get("platform")
+    if platform == SPIKE3:
+        from . import ssh_spike3
+        try:
+            keys = ssh_spike3.key_for(original, key_source)
+        except ExtrasError:
+            if not on:
+                return ""
+            raise ExtrasError(NO_KEY) from None
     if on:
-        model, achievements = card_game(output)
+        model, achievements = card_game(output, platform, keys)
         config = dict(config, model=model, achievements=achievements)
-    dest = inspect_image(output, allow_pending=True)
+    dest = inspect_image(output, allow_pending=True, key_source=keys)
     if not dest["supported"]:
         if not on:
             return ""
@@ -589,20 +664,27 @@ def apply_to_build(original, output, config, log=None, cancel=None):
                                   or on and dest["cfg"] == cfg_text(config["team"], config["model"])
                                   and dest["ach"] == config["achievements"]):
         if on:
-            home_team_default(output, log)
+            home_team_default(output, log, platform, keys)
         if log and on:
             log(note(config), "info")
         return note(config) if on else ""
     _stop(cancel)
-    _, _, start, size = dest["partition"]
-    if shutil.disk_usage(Path(output).parent).free < size + (48 << 20):
-        raise ExtrasError("Not enough free space to prepare Offline Insider on the system partition.")
-    ssh_card.rewrite_partition(output, start, size, lambda part, work: prepare_rootfs(part, work, config, cancel),
-                               cancel, what="Offline Insider", stop=_stop)
-    if inspect_image(output, allow_pending=True).get("enabled") != on:
+
+    def prepare(part, work):
+        prepare_rootfs(part, work, config, cancel, platform)
+
+    if platform == SPIKE3:
+        from . import ssh_spike3
+        ssh_spike3.rewrite_rootfs(output, prepare, keys, cancel=cancel, what="Offline Insider", stop=_stop)
+    else:
+        _, _, start, size = dest["partition"]
+        if shutil.disk_usage(Path(output).parent).free < size + (48 << 20):
+            raise ExtrasError("Not enough free space to prepare Offline Insider on the system partition.")
+        ssh_card.rewrite_partition(output, start, size, prepare, cancel, what="Offline Insider", stop=_stop)
+    if inspect_image(output, allow_pending=True, key_source=keys).get("enabled") != on:
         raise ExtrasError("The Offline Insider choice on the built image did not read back as written.")
     if on:
-        home_team_default(output, log)
+        home_team_default(output, log, platform, keys)
     if log:
         log(note(config), "info")
     return note(config)

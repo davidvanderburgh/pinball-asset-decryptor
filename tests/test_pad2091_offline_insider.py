@@ -67,7 +67,7 @@ def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path
     out.write_bytes(image.read_bytes())
     assert OI.inspect_image(str(image))['enabled'] is False
     team = OI.clean_team([{'name': 'David', 'initials': 'DAV'}])
-    monkeypatch.setattr(OI, 'card_game', lambda path: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}'))
+    monkeypatch.setattr(OI, 'card_game', lambda path, *a: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}'))
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team})
     assert text == OI.note({'on': True, 'team': team}) and '1 Home Team player)' in text
     info, script, agent = _root(str(out))
@@ -257,3 +257,121 @@ def test_a_spike3_program_gives_its_counters_and_a_pokedex():
     titles = [i['achievement_title'] for i in OI.achievement_list(prog)]
     assert titles == ['No. 0001 found', 'No. 0004 found', 'Berries Collected 1', 'Berries Collected 10',
                       'Berries Collected 100', 'Berries Collected 1000']
+
+
+# ---------- Spike 3 (Pokemon LE 0.87): the same agent link, a 64-bit agent, the LUKS system partition ----------
+# /etc/init.d/conagent_monitor as Pokemon LE 0.87 ships it: it loops over $CONAGENT, set in /etc/init.d/shared
+S3_STOCK = ('#!/bin/sh\n\nsource /etc/init.d/shared\n\nif [ -x $CONAGENT ]; then\n\twhile [ true ] ;\n\tdo\n'
+            '\t\t# start conagent\n\t\techo "starting ${CONAGENT}..."\n\t\t$CONAGENT\n\n'
+            '\t\t# conagent exited, wait 1 second and restart\n\t\tsleep 1\n\tdone\nfi\n')
+
+
+def test_the_spike3_start_up_script_points_conagent_at_padagent():
+    on = OI.monitor_text(S3_STOCK, True)
+    assert '\tCONAGENT=%s\n' % OI.BIN in on and on.index(OI.HOOK_BEGIN) < on.index('if [ -x $CONAGENT ]')
+    assert on.index('source /etc/init.d/shared') < on.index(OI.HOOK_BEGIN)       # after Stern's own setting
+    assert OI.monitor_text(on, True) == on and OI.monitor_text(on, False) == S3_STOCK
+
+
+def test_the_bundled_64_bit_agent_is_the_one_committed():
+    data = OI.agent_bytes(OI.SPIKE3)
+    assert data[:5] == b'\x7fELF\x02' and data[18] == 0xB7                      # ELF64, aarch64
+    assert hashlib.sha256(data).hexdigest() == OI.AGENT64_SHA256 != OI.AGENT_SHA256
+
+
+class _Vol:
+    """The unlocked volume the Spike 3 card code hands out, here a plain file."""
+    def __init__(self, path):
+        self.f, self.size = open(path, 'rb'), path.stat().st_size
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
+def test_a_spike3_card_gets_the_64_bit_agent_through_its_own_key(tmp_path, monkeypatch):
+    import contextlib
+    from pinball_decryptor.core import ssh_spike3 as S3
+    from pinball_decryptor.plugins.stern import spike3_settings
+    image = build(tmp_path, extra={'etc/init.d/conagent_monitor': S3_STOCK.encode(),
+                                   'etc/issue': b'Welcome to Stern Pinball Spike 3\n'})
+    root = tmp_path / 'rootfs.img'
+    root.write_bytes(image.read_bytes()[1 << 20:25 << 20])                       # the decrypted system partition
+    raw = bytearray(image.read_bytes())
+    raw[1 << 20:(1 << 20) + 6] = b'LUKS\xba\xbe'                                  # a Spike 3 card is LUKS there
+    image.write_bytes(bytes(raw))
+    out = tmp_path / 'out.raw'
+    out.write_bytes(bytes(raw))
+
+    @contextlib.contextmanager
+    def open_rootfs(path, writable=False, key_source=None):
+        if key_source != 'OWNER':
+            raise ExtrasError('It needs your key before configuring SSH on this card.')
+        v = _Vol(root)
+        try:
+            yield v
+        finally:
+            v.f.close()
+
+    def rewrite(output, prepare, keys, cancel=None, what='', stop=None):
+        assert output == str(out) and keys == 'OWNER' and what == 'Offline Insider'
+        work = tmp_path / 'work'
+        work.mkdir(exist_ok=True)
+        prepare(root, work)
+    monkeypatch.setattr(S3, 'open_rootfs', open_rootfs)
+    monkeypatch.setattr(S3, 'rewrite_rootfs', rewrite)
+    monkeypatch.setattr(S3, 'key_for', lambda path, key_source=None: key_source)
+    monkeypatch.setattr(OI, 'card_game', lambda path, platform, keys: (('AJ', '{"achievement_descriptors":[]}')
+                                                                         if platform == OI.SPIKE3 and keys == 'OWNER'
+                                                                         else ('', '')))
+    baked = []
+    monkeypatch.setattr(spike3_settings, 'bake', lambda card, vals, log=None, key_source=None:
+                        baked.append((card, vals, key_source)) or 1)
+    assert OI.inspect_image(str(image))['reason'] == OI.NO_KEY                  # no key: said before any build
+    team = OI.clean_team([{'name': 'David', 'initials': 'DAV'}])
+    text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team}, key_source='OWNER')
+    assert '1 Home Team player)' in text
+    info = OI.inspect_image(str(out), key_source='OWNER')
+    assert info['platform'] == OI.SPIKE3 and info['enabled'] and info['cfg'] == OI.cfg_text(team, 'AJ')
+    with open(root, 'rb') as f:
+        r = Ext4Reader(f, 0, root.stat().st_size)
+        assert hashlib.sha256(OI._read(r, OI.BIN, 4 << 20)).hexdigest() == OI.AGENT64_SHA256
+        assert OI._read(r, OI.MONITOR).decode() == OI.monitor_text(S3_STOCK, True)
+    assert baked == [(str(out), {OI.HOME_TEAM_SETTING: OI.HOME_TEAM_ON}, 'OWNER')]
+    OI.apply_to_build(str(image), str(out), {'on': False, 'team': team}, key_source='OWNER')
+    info = OI.inspect_image(str(out), key_source='OWNER')
+    assert not info['enabled'] and not info['file'] and not info['hooked']
+    with open(root, 'rb') as f:
+        assert OI._read(Ext4Reader(f, 0, root.stat().st_size), OI.MONITOR).decode() == S3_STOCK
+
+
+def test_a_spike3_build_puts_offline_insider_on_with_the_owners_key(tmp_path, monkeypatch):
+    from pinball_decryptor.core import bluetooth_card
+    from pinball_decryptor.core import ssh_card as SC
+    from pinball_decryptor.plugins.stern import spike3, spike3_write as W
+    source = tmp_path / 'source.raw'
+    source.write_bytes(b'original')
+    out = tmp_path / 'out.raw'
+    project = tmp_path / 'project'
+    project.mkdir()
+    events = []
+    monkeypatch.setattr(spike3, 'is_spike3_card', lambda path: True)
+    for name in ('validate_request', 'validate_output', 'say_who_gets_in'):
+        monkeypatch.setattr(SC, name, lambda *a, **k: None)
+    monkeypatch.setattr(SC, 'note_build', lambda *a: events.append('noted'))
+    monkeypatch.setattr(bluetooth_card, 'validate_request', lambda *a, **k: None)
+    monkeypatch.setattr(OI, 'validate_request', lambda original, assets, key_source=None: {'on': True, 'team': []})
+
+    def write(*a, **kw):
+        assert kw.get('allow_empty') is True                         # Offline Insider alone is a card to write
+        events.append('engine')
+        out.write_bytes(b'copied')
+        return (0, 0, 0, 0)
+    monkeypatch.setattr(W, 'write_card', write)
+    monkeypatch.setattr(OI, 'apply_to_build', lambda original, output, config, log=None, cancel=None,
+                        key_source=None: events.append(('insider', key_source)) or 'Offline Insider: on.')
+    pipe = W.Spike3WritePipeline(str(source), str(project), str(out), lambda *a: None, lambda *a: None,
+                                 lambda *a: None, lambda ok, msg: events.append((ok, msg)), key_source='KEYS')
+    pipe.run()
+    assert events[:3] == ['engine', ('insider', 'KEYS'), 'noted']
+    ok, msg = events[-1]
+    assert ok is True and msg.startswith('Wrote Offline Insider to ') and msg.endswith('Offline Insider: on.')

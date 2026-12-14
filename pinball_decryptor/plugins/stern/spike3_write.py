@@ -1126,7 +1126,7 @@ class Spike3WritePipeline(BasePipeline):
     def _run(self):
         from . import spike3, engine
         from .spike3_keys import Spike3KeyError
-        from ...core import bluetooth_card, ssh_card
+        from ...core import bluetooth_card, offline_insider, ssh_card
         from ...core.card_extras import ExtrasError
         self._set_phase(0)  # Detect
         try:
@@ -1145,6 +1145,14 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Bluetooth headphones', str(e)) from e
+        try:
+            # PAD-2091: Offline Insider, Insider Connected answered on the machine (core/offline_insider.py)
+            ins_config = offline_insider.validate_request(self.original_path, self.assets_dir,
+                                                          key_source=self.key_source)
+            if ins_config is not None:
+                ssh_card.validate_output(self.original_path, self.output_path)
+        except ExtrasError as e:
+            raise PipelineError('Offline Insider', str(e)) from e
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
                                 "secure SD-card image.")
@@ -1159,7 +1167,7 @@ class Spike3WritePipeline(BasePipeline):
                                 phase=self._set_phase,
                                 key_source=self.key_source,
                                 **({'allow_empty': True} if config is not None or bt_config is not None
-                                   or recovering else {}))
+                                   or ins_config is not None or recovering else {}))
         except _Cancelled:
             _discard(self.output_path)
             self._check_cancel()
@@ -1178,8 +1186,8 @@ class Spike3WritePipeline(BasePipeline):
             if n:
                 bits.append("%d %s%s" % (n, word, "" if n == 1 else "s"))
         marker = ssh_card.pending_marker(self.output_path)
-        note = bt_note = ''
-        if config is not None or bt_config is not None:
+        note = bt_note = ins_note = ''
+        if config is not None or bt_config is not None or ins_config is not None:
             step = 'Remote access'
             try:
                 marker.write_text('Incomplete SSH preparation; do not flash.\n')
@@ -1191,6 +1199,12 @@ class Spike3WritePipeline(BasePipeline):
                     step = 'Bluetooth headphones'
                     bt_note = bluetooth_card.apply_to_build(
                         self.original_path, self.output_path, bt_config,
+                        log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
+                    self._check_cancel()
+                if ins_config is not None:
+                    step = 'Offline Insider'
+                    ins_note = offline_insider.apply_to_build(
+                        self.original_path, self.output_path, ins_config,
                         log=self._log, cancel=lambda: self._cancelled, key_source=self.key_source)
                     self._check_cancel()
                 ssh_card.note_build(self.output_path, self.assets_dir)
@@ -1208,9 +1222,9 @@ class Spike3WritePipeline(BasePipeline):
                 raise PipelineError('Remote access', 'The rebuild did not record a complete image; its failure marker was retained.')
             marker.unlink(missing_ok=True)
         guard_note = '' if self._cancelled else self._guard_updater(marker)
-        named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note))
-                             if said)
-        notes = '\n'.join(n for n in (note, bt_note, guard_note) if n)
+        named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note),
+                                               ('Offline Insider', ins_note)) if said)
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
 

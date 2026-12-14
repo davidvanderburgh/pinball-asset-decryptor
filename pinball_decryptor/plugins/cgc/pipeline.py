@@ -458,6 +458,17 @@ class ExtractPipeline(BasePipeline):
                     f"\n  {NEW_AUDIO_SUBDIR}/*.wav — every sound the game plays: "
                     f"music, speech and effects, from usb.so. Edit a WAV and "
                     f"Write packs it back. A longer sound plays to its end.")
+                import glob
+                go = glob.glob(os.path.join(
+                    glob.escape(os.path.join(self.output_dir,
+                                             NEW_AUDIO_SUBDIR)),
+                    "*_mu_GameOverMusic.wav"))
+                if go:
+                    dcs_help += (
+                        f"\n  {os.path.basename(go[0])} is the music at the "
+                        f"end of a game. It starts as the Gold Mine "
+                        f"Multiball song, so you can change either one "
+                        f"alone.")
             if cc_counts.get("art"):
                 dcs_help += (
                     f"\n\nDisplay art:    {cc_counts['art']}"
@@ -695,9 +706,17 @@ class ExtractPipeline(BasePipeline):
         self._check_cancel()
         self._log("Decoding new audio (usb.so)...", "info")
         out = os.path.join(self.output_dir, NEW_AUDIO_SUBDIR)
+        # PAD-2099: a pin Write can patch gets the end-of-game music as a
+        # WAV of its own, so it can differ from Gold Mine Multiball's song.
+        game_over = False
+        pin_path = os.path.join(self.output_dir, "pin")
+        if os.path.isfile(pin_path):
+            with open(pin_path, "rb") as f:
+                game_over = bool(cc_usb_audio.game_over_patch_state(f.read()))
         try:
             n = cc_usb_audio.extract_usb_audio(
-                usb_path, out, log_cb=self._log, progress_cb=self._progress)
+                usb_path, out, log_cb=self._log, progress_cb=self._progress,
+                game_over=game_over)
         except ImportError:
             self._log("  numpy not available — skipping new-audio decode "
                       "(install numpy to enable usb.so audio export).",
@@ -1104,7 +1123,15 @@ class WritePipeline(BasePipeline):
                 card_usb, os.path.join(self.assets_dir, NEW_AUDIO_SUBDIR),
                 host, fit=True)
             # Every sound is back to the card's lengths, so the card's own
-            # scripts time them (PAD-2095).
+            # scripts time them (PAD-2095).  The bank has no end-of-game
+            # record now, so pin ends the game on the Gold Mine song again
+            # (PAD-2099).
+            pin_host = changed.get("pin")
+            if pin_host and os.path.isfile(pin_host):
+                try:
+                    cc_usb_audio.set_game_over_music(pin_host, False)
+                except cc_usb_audio.UsbAudioError:
+                    pass
             i2c_host = changed.get("ccdata/i2c.so")
             if i2c_host:
                 dump = shlex.quote(
@@ -1124,6 +1151,10 @@ class WritePipeline(BasePipeline):
         for name, was, now in summary["cut"]:
             self._log(f"    {NEW_AUDIO_SUBDIR}/{name}: {now:.1f} s cut to "
                       f"{was:.1f} s", "warning")
+        if summary.get("game_over_dropped"):
+            self._log("    The end of the game plays the Gold Mine Multiball "
+                      "song again, as there is no room for its own music.",
+                      "warning")
         self._log("  Shorter files fit: about 10 s of sound per MB.",
                   "warning")
 
@@ -2271,6 +2302,39 @@ def _retime_cc_scripts(assets_dir, before, after, log=None):
             f"(8 min 23 s); it stops there.", "warning")
 
 
+def _split_cc_game_over(assets_dir, split, before, after, log=None):
+    """Give Cactus Canyon's end of game the music record Write just added.
+
+    The game ends on music command 8, Gold Mine Multiball's song, so the
+    two could only change together (PAD-2099).  i2c.so gets a command that
+    plays the new record the way command 8 plays the song, then pin's
+    end-of-game routine is pointed at it; pin is left alone if the script
+    could not be added, so the game never ends on a command with no sound.
+    """
+    from . import cc_usb_audio
+    i2c = os.path.join(assets_dir, "ccdata", "i2c.so")
+    pin = os.path.join(assets_dir, "pin")
+    rec, gm = split["record"], split["gold_mine"]
+    try:
+        with open(i2c, "rb") as f:
+            data = f.read()
+        new = cc_usb_audio.add_game_over_script(
+            data, rec, gm, before[gm], after[rec])
+        if new != data:
+            with open(i2c, "wb") as f:
+                f.write(new)
+        cc_usb_audio.set_game_over_music(pin, True)
+    except Exception as e:
+        if log:
+            log(f"  Could not give the end of the game its own music ({e}). "
+                f"It plays the Gold Mine Multiball song.", "warning")
+        return
+    if log:
+        log(f"  The end of the game now plays {NEW_AUDIO_SUBDIR}/"
+            f"{rec:04d}_{cc_usb_audio.GAME_OVER_NAME} instead of the Gold "
+            f"Mine Multiball song.", "info")
+
+
 def _repack_modified_cc_assets(assets_dir, log=None):
     """Re-encode edited Cactus Canyon decoded assets back into their source
     eMMC blobs, in place, so the Write diff picks the blobs up as changed.
@@ -2327,6 +2391,9 @@ def _repack_modified_cc_assets(assets_dir, log=None):
                     for name, was, now in summary["longer"]:
                         log(f"  {NEW_AUDIO_SUBDIR}/{name} plays "
                             f"{now:.1f} s (was {was:.1f} s).", "info")
+                if summary.get("game_over"):
+                    _split_cc_game_over(assets_dir, summary["game_over"],
+                                        before, after, log)
                 _retime_cc_scripts(assets_dir, before, after, log)
             elif os.path.exists(tmp):
                 os.remove(tmp)

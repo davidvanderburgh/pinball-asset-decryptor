@@ -83,6 +83,12 @@ def main():
             shoot_box(page, ".vpx-tables", os.path.join(outdir, prefix + "_tables.png"))
             rush = page.locator(".vpx-table", has_text="Rush LE").first
             if rush.count():
+                rush.evaluate("e => e.scrollIntoView({block: 'center'})")
+                time.sleep(0.5)
+                b = rush.bounding_box()
+                sy = page.evaluate("window.scrollY")
+                page.screenshot(path=os.path.join(outdir, prefix + "_rush.png"), full_page=True,
+                                clip={"x": b["x"], "y": b["y"] + sy - 60, "width": b["width"], "height": b["height"] + 120})
                 print("rush row:", " | ".join(rush.inner_text().split("\n"))[:300])
     finally:
         webui_shot.stop_all()

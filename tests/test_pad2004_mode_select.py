@@ -790,9 +790,15 @@ def test_round8_a_battle_whose_time_is_up_ends_the_practice_ball():
     slot = _lift(src, "static int prc_battle_slot(")
     assert 'str_eq(msel_mode[i].route, "rule")' in slot and "battle_own_stop_slots" in slot
     assert "prc_battle_stopped" not in src
-    for port in ("godzilla_le-1.16.port", "godzilla_pro-1.16.port", "godzilla_pro-1.15.port"):
+    # the practice titles (the latest builds, whose start menus carry the modes); Pro 1.15 has no start-menu frame
+    for port in ("godzilla_le-1.16.port", "godzilla_pro-1.16.port"):
         text = _port(port)
         for line in ("value battle_timer_at        0x5c", "value battle_timer_left_at   0x2c",
                      "value battle_timer_full_at   0x30", "value roster_slots", "data rule_battle",
                      "value battle_own_stop_slots", "site stock_rule_get"):
             assert line in text, (port, line)
+
+
+def test_round8_pro_115_carries_no_practice_menu_so_no_timer_values():
+    text = _port("godzilla_pro-1.15.port")
+    assert "site  challenge_menu_frame" not in text and "battle_timer_at" not in text

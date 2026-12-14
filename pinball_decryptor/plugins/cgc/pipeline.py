@@ -90,7 +90,7 @@ _DCS_ZIP_NAME = "cc_113.zip"
 _DCS_ROM_RE = re.compile(r"^s\d+\.rom$", re.IGNORECASE)
 
 # Cactus Canyon's other decoded surfaces (top-level output subdirs):
-#   new_audio/    -- CGC's added music/speech/SFX decoded from ccdata/usb.so
+#   new_audio/    -- every sound the game plays, decoded from ccdata/usb.so
 #   display_art/  -- the 2044 colour images decoded from ccdata/cgc.so
 NEW_AUDIO_SUBDIR = "new_audio"
 # Room Write leaves free on Cactus Canyon's game partition when a longer
@@ -446,17 +446,18 @@ class ExtractPipeline(BasePipeline):
         if dcs_track_count:
             dcs_help = (
                 f"\nDCS streams:    {dcs_track_count}"
-                f"\n  {DCS_SUBDIR}/st_*.wav — the original 1998 Williams DCS "
-                f"audio (music, voice, SFX) from s2-s7.rom, one WAV per stream. "
-                f"Tick Auto-transcribe to map spoken lines to text. Edit a WAV "
-                f"and Write re-encodes it back into the ROMs (DCSEncoder).")
+                f"\n  {DCS_SUBDIR}/st_*.wav — the 1998 Williams sound ROMs "
+                f"(s2-s7.rom), one WAV per stream, for reference. The remake "
+                f"does not play them. To change a sound, edit it in "
+                f"{NEW_AUDIO_SUBDIR}/. Tick Auto-transcribe to map spoken "
+                f"lines to text.")
         if cc_counts:
             if cc_counts.get("new_audio"):
                 dcs_help += (
                     f"\n\nNew audio:      {cc_counts['new_audio']}"
-                    f"\n  {NEW_AUDIO_SUBDIR}/*.wav — CGC's ADDED music, speech, "
-                    f"and SFX (Stampede/Showdown/High-Noon modes, callouts) "
-                    f"from usb.so. Edit a WAV and Write re-packs usb.so.")
+                    f"\n  {NEW_AUDIO_SUBDIR}/*.wav — every sound the game plays: "
+                    f"music, speech and effects, from usb.so. Edit a WAV and "
+                    f"Write packs it back. A longer sound plays to its end.")
             if cc_counts.get("art"):
                 dcs_help += (
                     f"\n\nDisplay art:    {cc_counts['art']}"
@@ -472,10 +473,10 @@ class ExtractPipeline(BasePipeline):
 
         self._log("Done.", "success")
         cc_edit_help = ("" if not cc_counts else
-            f"\n\nTo mod Cactus Canyon, edit files under {DCS_SUBDIR}/, "
-            f"{NEW_AUDIO_SUBDIR}/, or {ART_SUBDIR}/ (or any logo/ROM), then use "
-            f"the Write tab — the edits are re-encoded back into their source "
-            f"blobs automatically.")
+            f"\n\nTo mod Cactus Canyon, edit files under "
+            f"{NEW_AUDIO_SUBDIR}/ or {ART_SUBDIR}/ (or any logo), then use "
+            f"the Write tab. Write packs the edits back into the game's "
+            f"files.")
         self._done(True,
             f"{info['display']} assets extracted.\n\n"
             f"Output: {self.output_dir}\n"
@@ -1102,6 +1103,16 @@ class WritePipeline(BasePipeline):
             summary = cc_usb_audio.repack_usb(
                 card_usb, os.path.join(self.assets_dir, NEW_AUDIO_SUBDIR),
                 host, fit=True)
+            # Every sound is back to the card's lengths, so the card's own
+            # scripts time them (PAD-2095).
+            i2c_host = changed.get("ccdata/i2c.so")
+            if i2c_host:
+                dump = shlex.quote(
+                    f"dump {_quote_dbg(f'{root}/ccdata/i2c.so')} "
+                    f"{_quote_dbg(self.executor.to_exec_path(i2c_host))}")
+                self.executor.run(
+                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
+                    timeout=60)
         finally:
             shutil.rmtree(card, ignore_errors=True)
         self._log(
@@ -2228,6 +2239,38 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
     return decoded_subdir_files
 
 
+def _retime_cc_scripts(assets_dir, before, after, log=None):
+    """Let Cactus Canyon play each sound whose length changed to its end.
+
+    The game plays every sound from a script in ``ccdata/i2c.so`` that waits
+    the stock sound's length before it moves on or loops, so a longer song
+    was cut (a music loop started over) at the old length (PAD-2095).  The
+    scripts are moved on by each sound's change; a failure leaves them as
+    they were and says so.
+    """
+    from . import cc_usb_audio
+    changes = cc_usb_audio.frame_changes(before, after)
+    i2c = os.path.join(assets_dir, "ccdata", "i2c.so")
+    if not changes or not os.path.isfile(i2c):
+        return
+    try:
+        res = cc_usb_audio.retime_scripts_file(i2c, changes)
+    except Exception as e:
+        if log:
+            log(f"  Could not update the game's sound timing in "
+                f"ccdata/i2c.so ({e}). Longer sounds will stop at their "
+                f"old length.", "warning")
+        return
+    if not log:
+        return
+    if res["retimed"]:
+        log(f"  The game now plays {len(res['retimed'])} changed sound(s) "
+            f"to their new length before it moves on.", "info")
+    for rec in res["capped"]:
+        log(f"  Sound {rec:04d} is longer than the game can wait for "
+            f"(8 min 23 s); it stops there.", "warning")
+
+
 def _repack_modified_cc_assets(assets_dir, log=None):
     """Re-encode edited Cactus Canyon decoded assets back into their source
     eMMC blobs, in place, so the Write diff picks the blobs up as changed.
@@ -2253,7 +2296,14 @@ def _repack_modified_cc_assets(assets_dir, log=None):
     if os.path.isdir(data_rom) and os.path.isdir(dcs_dir):
         try:
             from . import cc_dcs
-            cc_dcs.repack(data_rom, dcs_dir, data_rom, log_cb=log)
+            done = cc_dcs.repack(data_rom, dcs_dir, data_rom, log_cb=log)
+            # The remake's program never opens s*.rom (PAD-2095: it plays
+            # every sound from usb.so), so an edit here is not heard.
+            if log and (done or {}).get("modified_count"):
+                log(f"  The remake does not play the sound ROMs, so the "
+                    f"{done['modified_count']} sound(s) changed in "
+                    f"{DCS_SUBDIR}/ will not be heard. Change the sound in "
+                    f"{NEW_AUDIO_SUBDIR}/ instead.", "warning")
         except Exception as e:
             # Said out loud (PAD-919): a blob that could not be rebuilt
             # ships stock, so the user's edits are NOT on the card.
@@ -2270,11 +2320,14 @@ def _repack_modified_cc_assets(assets_dir, log=None):
             tmp = usb_so + ".repack_tmp"
             summary = cc_usb_audio.repack_usb(usb_so, new_audio, tmp, log_cb=log)
             if summary.get("modified_count", 0) > 0 and os.path.isfile(tmp):
+                before = cc_usb_audio.usb_record_frames(usb_so)
+                after = cc_usb_audio.usb_record_frames(tmp)
                 os.replace(tmp, usb_so)
                 if log:
                     for name, was, now in summary["longer"]:
                         log(f"  {NEW_AUDIO_SUBDIR}/{name} plays "
                             f"{now:.1f} s (was {was:.1f} s).", "info")
+                _retime_cc_scripts(assets_dir, before, after, log)
             elif os.path.exists(tmp):
                 os.remove(tmp)
         except Exception as e:

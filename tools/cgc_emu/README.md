@@ -164,6 +164,14 @@ bash tools/cgc_emu/bootcheck.sh <build>      # VERDICT: attract, coins booked, a
 `CGC_FRESH=1` on `run_game.sh` starts the slot's settings over.  Never
 `pkill qemu-arm`: other rigs run it; every stop here goes by `CGC_MARK`.
 
+`CGC_AUDIO_FILE=<path>` sends the game's mixed sound to that file (SDL's disk driver: raw 48 kHz
+16-bit stereo, still muted) for proofs of what it plays, at real time (`CGC_AUDIO_DELAY`, ms per
+buffer, 21 by default; 0 runs ~150x real time and the file is mostly gaps).  The rig's level is low
+(peaks of a few hundred), so detect sounds by correlation or a tone, not by loudness.
+`CGC_STRACE=1` logs the program's system calls to `game.out` (which files it opens).
+Cactus Canyon's ball sits in the shooter lane (shooter-lane loop, command 1) until a skill shot;
+slings alone do not start the main-play song (PAD-2095).
+
 ## Video modes (PAD-1676)
 
 `CGC_PRELOAD=<lib.so>[:...] run_game.sh` preloads libraries in front of the shim, as a card's `launch.sh` preloads its

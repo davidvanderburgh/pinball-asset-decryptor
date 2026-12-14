@@ -189,7 +189,7 @@ class CGCManufacturer(Manufacturer):
                 "machine). The WPC remakes (Medieval Madness / Attack From "
                 "Mars / Monster Bash) use loose .wav files that play at their "
                 "own length, so trimming isn't needed there. Cactus Canyon's "
-                "added music and speech also play at their own length, as "
+                "music, speech and effects also play to their full length, as "
                 "long as the card has room: its game partition has about 20 "
                 "MB to spare (around 3.5 minutes of sound in all). Longer "
                 "sounds past that are cut to their original length when the "

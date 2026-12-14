@@ -85,7 +85,17 @@ chmod 1777 "$CGC_RIG/tmp"
 ENVS="PATH=/usr/bin:/bin HOME=$CGC_RIG/home USER=$CGC_USER LANG=C \
 CGC_MARK=$CGC_RIG CGC_FB=$CGC_RIG/fb CGC_CTL=$CGC_RIG/ctl CGC_STATE=$CGC_RIG/state \
 CGC_EVENTS=$CGC_RIG/events CGC_LOG=$CGC_RIG/shim.log CGC_NV=$NV/fram.bin \
-SDL_AUDIODRIVER=dummy CGC_TRACE=${CGC_TRACE:-0}"
+CGC_TRACE=${CGC_TRACE:-0}"
+# CGC_AUDIO_FILE=<path>: the game's mixed sound goes to that file instead of
+# nowhere (SDL's disk driver: raw PCM, still muted), for proofs of what it
+# plays (PAD-2095).  CGC_STRACE=1: qemu logs the program's system calls to
+# game.out (which files it opens).
+if [ -n "${CGC_AUDIO_FILE:-}" ]; then
+    ENVS="$ENVS SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=$CGC_AUDIO_FILE SDL_DISKAUDIODELAY=${CGC_AUDIO_DELAY:-21}"
+else
+    ENVS="$ENVS SDL_AUDIODRIVER=dummy"
+fi
+[ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"
 # ns.sh: a private /tmp for the game's z4.log, then the game.  Detached
 # whole (setsid -f, stdin closed): a child of runuser dies with the wsl.exe
 # that started this (tools/bof_emu learned it).

@@ -89,9 +89,9 @@
 #define PA_MUSIC_WAIT_MS    260         /* the game's music fades 250 ms before ours starts */
 #define PA_MUSIC_FADE_MS    400
 #define PA_POLL_MS          500
-#define PA_FILE_MAX         8192
-#define PA_SWAPS_MAX        24          /* the calls and the music, each swapped in (item 163) */
-#define PA_BEDS_MAX         6           /* PAD-658: further music beds, switched to by name (pa_music_bed) */
+#define PA_FILE_MAX         16384       /* PAD-2078: 24 beds (a battle's music per music mode); read once, static */
+#define PA_SWAPS_MAX        48          /* the calls and the music, each swapped in (item 163); PAD-2078: 16 calls + 25 beds */
+#define PA_BEDS_MAX         24          /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 24, a battle's parts in each music mode */
 #define PA_SWAP_TAG         24          /* "call:<cue>" or "music", with its 0 */
 #define PA_CLIPS_MAX        32          /* hud-layers: clips by cue (PAD-1030: was 12) */
 #define PA_BLOCK_MAX        128         /* PAD-363: the game's mode ids `block_modes` may list */
@@ -335,7 +335,8 @@ static PA_UNUSED void pa_parse_line(struct pa_assets *a, const char *s)
 static PA_UNUSED int pa_load(struct pa_assets *a)
 {
     static const char *const dirs[2] = { "/usr/local/padmode/", "/dump/" };
-    char path[128], buf[PA_FILE_MAX];
+    static char buf[PA_FILE_MAX];
+    char path[128];
     long n = -1;
     unsigned d, i;
     const char *line;

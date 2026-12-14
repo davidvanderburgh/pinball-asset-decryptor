@@ -49,10 +49,12 @@ CARD_DIR = ".pad_project"
 
 # the project folder's own files and folders that never travel
 SKIP_DIRS = frozenset({"build", "logs", "Backups", ".orig", ".write_cache", ".hydrate", ".uncorrected", "card_files",
-                       ".pad_game", "Team files", ".git", "__pycache__", ".from_card"})
+                       ".pad_game", "Team files", ".git", ".hg", ".svn", "__pycache__", ".from_card"})
 SKIP_FILES = frozenset({".history.log", ".hashcache.json", ".probecache.json", ".team_sync.json", "fl_decrypted.dat",
                         ".pinproj", ".extract_source.json", ".checksums.md5", ".extract_dirs", ".modpack.json",
-                        "hidden_data_checked.json", "desktop.ini", "Thumbs.db", ".DS_Store"})
+                        "hidden_data_checked.json", "desktop.ini", "Thumbs.db", ".DS_Store",
+                        # source control's own files (core.project_vcs, PAD-2108)
+                        ".gitignore", ".gitattributes", ".hgignore", ".p4ignore"})
 SKIP_EXTS = frozenset({".img", ".raw", ".part", ".tmp", ".stage"})
 # sidecar keys that never travel: the SSH keys and remote-access settings
 SIDECAR_DROP = frozenset({"extras"})

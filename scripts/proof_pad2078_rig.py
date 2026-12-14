@@ -40,6 +40,8 @@ SCOOP = 53                     # the right scoop: where the game's own battles s
 
 
 NAME = "SPLIT FLIPPER KAIJU BATTLE"
+R6 = "--round6" in sys.argv or "--idle-quit" in sys.argv     # round 6: bonus shots, combo pauses, the new end, auto quit
+IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 
 
 def make_art(folder, tag="p1", skin=((40, 160, 60), (30, 120, 50), (25, 100, 40), (20, 90, 35))):
@@ -123,6 +125,20 @@ def main():
             for i in range(len(d["fighters"][side])):
                 d["fighters"][side][i]["intro"] = SB.store_file(project, vids[side], "fighters_%d_%d_intro" % (side, i))
         SB.save(project, d)
+    if R6:                                                  # round 6's settings, the author's own
+        d = SB.load(project, *BB.game_and_port(project))
+        p1 = list(d["sides"][0]["shots"])                   # player 1: 4 shots, the right ramp one - all bonus in round 1
+        keep4 = ["Right ramp"] + [n for n in p1 if n != "Right ramp"][:3]
+        for n in p1:
+            if n not in keep4:
+                d = SB.move_shot(d, n, -1)
+        d["rounds"][0].update(bonus=4, bonus_x=3, bonus_look="fade", bonus_move="stay")
+        d["rounds"][1].update(bonus=1, bonus_x=2, bonus_look="blink", bonus_move="time", bonus_every=4)
+        d["rounds"][2].update(bonus=1, bonus_x=2, bonus_look="blink", bonus_move="hit")
+        d["combo"].update(intro=12, pause=10, seconds=6)     # long enough for the rig's frames to land in them
+        d["idle"] = IDLEQ                                   # 0: the proof hits ramps for whole rounds, no flipper
+        SB.save(project, d)
+        result["round6_cfg"] = {"rounds": SB.load(project, *BB.game_and_port(project))["rounds"], "idle": IDLEQ}
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
@@ -251,6 +267,21 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
+        if IDLEQ:                                            # nobody touches a flipper from here
+            result["auto_quit"] = wait(r"battle: auto quit - no flipper pressed for \d+ s", IDLEQ + 90)[0]
+            time.sleep(1.0)
+            shot("auto_quit")
+            time.sleep(4.0)                                  # a ball with dead flippers drains (the rig has no physics)
+            result["auto_quit_drain"] = rig("drain").strip()[-200:]
+            result["auto_quit_home"] = wait(r"auto quit - the ball is in|nobody is playing - the ball drained", 40)[0]
+            shot("auto_quit_home")
+            result["auto_quit_end"] = wait(r"battle: nobody is playing.* - the game ends", 40)[0]
+            for k, gap in enumerate((6, 10, 15, 30, 40)):
+                time.sleep(gap)
+                shot("after_quit_%d" % k)
+            result["over"] = wait(r"battle: over", 60)[0]
+            rc = 0 if result["auto_quit"] and result.get("auto_quit_home") and result["auto_quit_end"] and result["over"] else 1
+            return rc
         if "--intros" in sys.argv:
             for side in (1, 2):
                 result["intro%d" % side] = wait(r"battle: player %d's intro video \(" % side, 20)[0]
@@ -270,6 +301,8 @@ def main():
         shot("intro")
         time.sleep(3)
         shot("intro_vs")
+        if R6:
+            result["served_at_card"] = wait(r"battle: round 1's card - the ball is served", 30)[0]
         result["round1"] = wait(r"battle: round 1 - ", 30)[0]
         time.sleep(3)
         say("plunge", rig("plunge").strip()[-100:])
@@ -283,6 +316,8 @@ def main():
                 shot("p1_hit")                               # player 1's hit animation, player 2 flinching
             time.sleep(2.5)
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
+        if R6:
+            result["bonus_hits_r1"] = [x.strip()[-120:] for x in keep if "hits a bonus shot" in x][:6]
         result["p1_fires"] = wait(r"battle: player 1 fires", 3)[0]          # by itself: no Action pressed
         time.sleep(0.3)
         shot("p1_special")
@@ -331,7 +366,20 @@ def main():
         for rnd in (2, 3):
             if rnd == 3:                                     # the combo phase comes first
                 first = True
+                if R6:
+                    result["combo_intro"] = wait(r"battle: the combo battle's intro", 90)[0]
+                    time.sleep(0.5)
+                    shot("combo_intro")
                 for k in range(12):
+                    if R6 and not first:                     # the pause between turns, the next player's portrait
+                        ln, m = wait(r"battle: the combos - player (\d)'s turn next|battle: the combos are over", 60)
+                        if not ln or "combos are over" in ln:
+                            result["combo_over"] = ln
+                            break
+                        result.setdefault("combo_pauses", []).append(ln.strip()[-90:])
+                        time.sleep(0.5)
+                        if len(result["combo_pauses"]) <= 2:
+                            shot("combo_turn_p%s" % m.group(1))
                     ln, m = wait(r"battle: player (\d)'s turn at combo (\d+): (\w+) \(shown (\d+) s"
                                  r"|battle: the combos are over", 60)
                     if not m or not m.group(0).startswith("battle: player"):
@@ -367,6 +415,8 @@ def main():
             for sw in (RIGHT_RAMP, LEFT_RAMP, RIGHT_RAMP, 48):
                 rig("press", sw, 150)
                 time.sleep(2)
+            if R6 and rnd == 2:
+                result["bonus_moves_r2"] = wait(r"battle: the bonus shots move on", 10)[0]
             if rnd == 2:
                 result["round2_add"] = wait(r"battle: round 2 - \d+ balls added|added balls were refused", 40)[0]
                 shot("round2_multiball")
@@ -379,6 +429,30 @@ def main():
         for name, gap in (("ending_hit", 1.2), ("ending_fall", 1.5), ("ending_win", 2.5), ("ending_rubble", 2.5)):
             time.sleep(gap)
             shot(name)
+        if R6:
+            result["win_points"] = wait(r"battle: player \d wins \d+ points|battle: the end", 5)[0]
+            result["own_end"] = wait(r"the game ends (as its own challenges do|\(refused)", 40)[0]
+            result["over"] = wait(r"battle: over", 40)[0]      # the game ends before its ball end
+            result["no_bonus"] = wait(r"plays no bonus at its end", 40)[0]
+            for k in range(4):                               # the game's own end: initials, then attract
+                time.sleep(3)
+                shot("after_end_%d" % k)
+            for _ in range(4):                               # initials: Start takes each letter
+                rig("press", START, 150)
+                time.sleep(1.5)
+            shot("after_initials")
+            time.sleep(20)
+            shot("attract_after")
+            log = rig("modelog")
+            at = log.find("the game ends as its own")
+            result["after_end_lines"] = [x.strip()[-140:] for x in log[at:].splitlines()
+                                         if re.search(r"(?i)bonus|game.?over|initial|high.?score|attract|ball_end",
+                                                      x)][:30] if at >= 0 else []
+            result["held_lines"] = [x.strip()[-140:] for x in log.splitlines()
+                                    if re.search(r"challenge's ball|ball is served|served from|not served", x)][:8]
+            rc = 0 if (result.get("over") and result.get("served_at_card") and result.get("no_bonus") and result.get("bonus_hits_r1")
+                         and result.get("combo_intro") and "as its own" in (result.get("own_end") or "")) else 1
+            return rc
         result["over"] = wait(r"battle: over", 30)[0]
         time.sleep(8)
         shot("after")

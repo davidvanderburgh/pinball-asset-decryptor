@@ -103,6 +103,16 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
     cancelled read can't pass for a backup.
 - **Leave `.checksums.md5` alone.** It is how the Replace tabs and Write
   tell what you changed.
+- **Source control** gets the project ready for a team to keep in Git,
+  Mercurial or Perforce. Git is the default: every extract writes a
+  `.gitignore` that leaves out the build output, logs, caches and this
+  PC's settings, so the repository holds the assets and your edits.
+  - **Git repository** also makes the repository, and sends videos,
+    sounds and pictures through Git LFS when it is installed. Nothing is
+    committed for you.
+  - Perforce uses `.p4ignore` once `P4IGNORE` is set to it.
+  - Your own lines in the ignore file, outside the app's marked block,
+    are kept. **None** writes nothing.
 - **Re-extracting overwrites your edits** (after a confirmation). Use one
   project folder per firmware version.
 - **"The source image has changed"** means the card image is no longer the

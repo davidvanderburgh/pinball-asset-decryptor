@@ -914,7 +914,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0, comp_setting=0):
+         video_setting=0, comp_setting=0, battle_idle_setting=0):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1195,6 +1195,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         from . import video_modes_setting as VMS
         if VMS.wanted(project, code):
             video_modes_into(result, scratch, video_setting)
+    if battle_idle_setting:                          # PAD-2078 round 6: BATTLE AUTO QUIT, with the battle
+        battle_idle_into(result, scratch, battle_idle_setting)
     return result
 
 
@@ -1280,6 +1282,19 @@ def video_modes_into(result, scratch, setting):
         f.write(VMS.cfg_text(setting))
     result.videomodes_file = path
     result.lines.append("video modes: %s" % VMS.HOW)
+    return result
+
+
+def battle_idle_into(result, scratch, setting):
+    """PAD-2078 round 6: ``battleidle.cfg`` for *result*'s card: where the service menu's BATTLE AUTO QUIT row keeps its
+    value *setting*, for the battle's ``pm_cfg_setting``."""
+    from . import split_battle as SB
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, SB.IDLE_CFG)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SB.idle_cfg_text(setting))
+    result.battleidle_file = path
+    result.lines.append("battle: the service menu's BATTLE AUTO QUIT (seconds, 0 Off) reaches the battle")
     return result
 
 
@@ -3153,6 +3168,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import video_modes_setting as VMS
             dst = os.path.join(out_dir, VMS.CFG_NAME)
             shutil.copyfile(result.videomodes_file, dst)
+            extras.append(dst)
+        if getattr(result, "battleidle_file", ""):     # PAD-2078 round 6: battleidle.cfg, BATTLE AUTO QUIT
+            from . import split_battle as SB
+            dst = os.path.join(out_dir, SB.IDLE_CFG)
+            shutil.copyfile(result.battleidle_file, dst)
             extras.append(dst)
         if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
             from . import cabinet_buttons as CB

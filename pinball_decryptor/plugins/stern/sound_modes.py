@@ -1187,7 +1187,23 @@ def own_top(project):
         specs, _broken = _MP.list_modes(project)
     except Exception:                                   # noqa: BLE001 - unreadable: none
         return 0
-    return max((m for _slug, spec in specs for _k, m, _f in _MP.own_mode_files(spec)), default=0)
+    top = max((m for _slug, spec in specs for _k, m, _f in _MP.own_mode_files(spec)), default=0)
+    return max(top, battle_top(project))
+
+
+def battle_top(project):
+    """PAD-2078 round 6: the highest music mode the Split Flipper Battle has music of its own for (0: none, or the
+    battle is off) - its music section's other music modes need the card's MUSIC MODE row."""
+    from . import split_battle as _SB
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(_SB.STAGED_KEY) if project else None
+    except Exception:                                   # noqa: BLE001
+        return 0
+    if not isinstance(raw, dict) or not raw.get("on") or not isinstance(raw.get("music"), dict):
+        return 0
+    return max((int(k.split("@")[1]) for k, v in raw["music"].items()
+                if v and "@" in str(k) and k in _SB.MUSIC_KEYS), default=0)
 
 
 def coop_top(project):

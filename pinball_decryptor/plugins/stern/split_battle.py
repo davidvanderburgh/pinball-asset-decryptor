@@ -47,28 +47,91 @@ ABILITIES = {
 }
 
 #: how a round lights each player's shots: all of them, a few at a time moving on every few seconds, or a few at
-#: random with one worth double (it blinks fast)
+#: random
 LIT_KINDS = ("all", "rotate", "random")
+#: PAD-2078 round 6: a round's bonus shots (any round, the owner's number of them for each player): worth 2x or 3x,
+#: their lamps blinking or fading in and out, and how they move to another lit shot: never, once hit, every few
+#: seconds, or both
+BONUS_MAX = 4
+BONUS_LOOKS = ("blink", "fade")
+BONUS_MOVES = ("stay", "hit", "time", "both")
 
 #: the three rounds DoomWalrus666 asked for: 75 s all lit; 60 s two at a time moving every 10 s, two balls added half
 #: way; 30 s at random with one worth double, multiball (three balls) all round
+_NO_BONUS = {"bonus": 0, "bonus_x": 2, "bonus_look": "blink", "bonus_move": "hit", "bonus_every": 10}
 ROUNDS = [
-    {"seconds": 75, "lit": "all", "count": 0, "every": 0, "double": False, "balls": 1, "add_balls": 0, "add_at": 0},
-    {"seconds": 60, "lit": "rotate", "count": 2, "every": 10, "double": False, "balls": 1, "add_balls": 2,
-     "add_at": 30},
-    {"seconds": 30, "lit": "random", "count": 2, "every": 0, "double": True, "balls": 3, "add_balls": 0, "add_at": 0},
+    dict({"seconds": 75, "lit": "all", "count": 0, "every": 0, "balls": 1, "add_balls": 0, "add_at": 0}, **_NO_BONUS),
+    dict({"seconds": 60, "lit": "rotate", "count": 2, "every": 10, "balls": 1, "add_balls": 2, "add_at": 30},
+         **_NO_BONUS),
+    dict({"seconds": 30, "lit": "random", "count": 2, "every": 0, "balls": 3, "add_balls": 0, "add_at": 0},
+         **dict(_NO_BONUS, bonus=1)),
 ]
 #: the combo phase between rounds 2 and 3: three combos a player, the first 3 buttons long and each pair one longer.
 #: Each is shown `show` s and hidden, then entered in `seconds` s; player 2's is never player 1's. Whoever makes more
-#: gets back `heal` % of full health.
-COMBO = {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20}
+#: gets back `heal` % of full health. PAD-2078 round 6: `intro` s of both players' portraits first, and `pause` s
+#: before each turn showing whose it is, so the players can change places (0: none)
+COMBO = {"on": True, "count": 3, "first": 3, "grow": 1, "seconds": 3, "show": 3, "heal": 20, "intro": 4, "pause": 3}
 #: the numbers of the fight: health each starts with, a lit shot's harm to the rival (% of health), how much of the
 #: power bar a lit shot fills
-NUMBERS = {"health": 100, "damage": 5, "power": 20}
+NUMBERS = {"health": 100, "damage": 5, "power": 20, "idle": 60}
+#: PAD-2078 round 6 (DoomWalrus666: "Add an option to have the mode automatically turn off after a certain amount of
+#: time if the flippers have not been pressed"): `idle` is the seconds with no flipper press after which the battle
+#: ends the game, 0 never, IDLE_MAX at most in steps of IDLE_STEP. The card's operator menu gets BATTLE AUTO QUIT
+#: (menu_settings.BATTLE_IDLE, stored as the seconds) starting at the owner's time; battleidle.cfg says where it keeps
+#: its value and the mode reads it (pm_cfg_setting); with no row the mode keeps the owner's time
+IDLE_STEP = 5
+IDLE_MAX = 120
+IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
+IDLE_KEY = "battle_idle"
+IDLE_CFG = "battleidle.cfg"
+IDLE_HELP = "Ends the battle after this many seconds with no flipper. 0 Off"
+IDLE_WHERE = ("On the card when the project has the Split Flipper Battle. When nobody presses a flipper for this many "
+              "seconds, the battle ends the game and the machine goes back to attract mode. 0 turns it off. It "
+              "starts at the battle's own Auto quit time.")
+
+
+def idle_clean(v, dflt=NUMBERS["idle"]):
+    """*v* as the battle's idle seconds: 0 (never) to IDLE_MAX, to the nearest IDLE_STEP."""
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return dflt
+    v = max(0, min(IDLE_MAX, v))
+    return (v + IDLE_STEP // 2) // IDLE_STEP * IDLE_STEP
+
+
+def idle_of(project):
+    """The owner's idle seconds kept for *project*'s battle (the default when none)."""
+    if not project:
+        return NUMBERS["idle"]
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001
+        return NUMBERS["idle"]
+    return idle_clean(raw.get("idle", NUMBERS["idle"])) if isinstance(raw, dict) else NUMBERS["idle"]
+
+
+def idle_cfg_text(setting):
+    """``battleidle.cfg``: where BATTLE AUTO QUIT keeps its value *setting* (an address, or the runtime's word on the
+    shared MORE SETTINGS rows), for ``pm_cfg_setting``."""
+    return ("# PAD-2078: the service menu's BATTLE AUTO QUIT, in seconds (pad_mode_runtime.c pm_cfg_setting)\n"
+            "setting 0x%x\n" % int(setting))
 #: the music slots, in the order the fight plays them
 MUSIC_SLOTS = ("intro", "round1", "round2", "combo", "round3", "ending")
 MUSIC_LABELS = {"intro": "Intro", "round1": "Round 1", "round2": "Round 2", "combo": "Combo phase",
                 "round3": "Round 3", "ending": "Ending"}
+#: PAD-2078 round 6: each part's music can differ in music modes 2.. (the card's MUSIC MODE setting), up to this one;
+#: kept as "<slot>@<mode>" beside the slot's own (music mode 1)
+MUSIC_MODES_MAX = 4
+
+
+def music_key(slot, mode):
+    """The settings' key of *slot*'s file in music mode *mode* (1: the slot's own)."""
+    return slot if int(mode) <= 1 else "%s@%d" % (slot, int(mode))
+
+
+MUSIC_KEYS = tuple(music_key(s, m) for m in range(1, MUSIC_MODES_MAX + 1) for s in MUSIC_SLOTS)
 
 #: shots that are no one's to light: the slings, lanes, pops and skill shot, and the cabinet's buttons
 _NOT_SIDES = re.compile(r"(?i)sling|return lane|outlane|pop bumper|skill shot|button|trough")
@@ -197,7 +260,15 @@ def clean_round(r, dflt):
     out["lit"] = r.get("lit") if r.get("lit") in LIT_KINDS else dflt["lit"]
     out["count"] = _int(r.get("count"), 1, 6, dflt["count"] or 2) if out["lit"] != "all" else 0
     out["every"] = _int(r.get("every"), 3, 60, dflt["every"] or 10) if out["lit"] == "rotate" else 0
-    out["double"] = bool(r.get("double", dflt["double"])) and out["lit"] == "random"
+    out.pop("double", None)
+    # PAD-2078 round 6: bonus shots in any round; a round saved with the old "one double" keeps one
+    old = r.get("double")
+    want = r.get("bonus", (1 if old else 0) if old is not None else dflt["bonus"])
+    out["bonus"] = _int(want, 0, BONUS_MAX, dflt["bonus"])
+    out["bonus_x"] = 3 if _int(r.get("bonus_x"), 2, 3, dflt["bonus_x"]) == 3 else 2
+    out["bonus_look"] = r.get("bonus_look") if r.get("bonus_look") in BONUS_LOOKS else dflt["bonus_look"]
+    out["bonus_move"] = r.get("bonus_move") if r.get("bonus_move") in BONUS_MOVES else dflt["bonus_move"]
+    out["bonus_every"] = _int(r.get("bonus_every"), 2, 60, dflt["bonus_every"])
     out["balls"] = _int(r.get("balls"), 1, 4, dflt["balls"])
     out["add_balls"] = _int(r.get("add_balls"), 0, 3, dflt["add_balls"])
     out["add_at"] = _int(r.get("add_at"), 0, out["seconds"], dflt["add_at"]) if out["add_balls"] else 0
@@ -249,11 +320,14 @@ def clean(cfg):
                   "grow": _int(combo.get("grow"), 0, 3, COMBO["grow"]),
                   "seconds": _int(combo.get("seconds"), 2, 30, COMBO["seconds"]),
                   "show": _int(combo.get("show"), 1, 10, COMBO["show"]),
-                  "heal": _int(combo.get("heal"), 0, 100, COMBO["heal"])},
+                  "heal": _int(combo.get("heal"), 0, 100, COMBO["heal"]),
+                  "intro": _int(combo.get("intro"), 0, 15, COMBO["intro"]),
+                  "pause": _int(combo.get("pause"), 0, 15, COMBO["pause"])},
         "health": _int(cfg.get("health"), 20, 1000, NUMBERS["health"]),
         "damage": _int(cfg.get("damage"), 1, 50, NUMBERS["damage"]),
         "power": _int(cfg.get("power"), 5, 100, NUMBERS["power"]),
-        "music": {k: str(music.get(k) or "") for k in MUSIC_SLOTS if music.get(k)},
+        "idle": idle_clean(cfg.get("idle", NUMBERS["idle"])),
+        "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
     }
 
 
@@ -388,12 +462,14 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         if v:
             L.append("button %s %d" % (k, int(v)))
     L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
+    L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
     for k, r in enumerate(cfg["rounds"]):
-        L.append("round %d %d %s %d %d %d %d %d %d" % (k + 1, r["seconds"], r["lit"], r["count"], r["every"],
-                                                       int(r["double"]), r["balls"], r["add_balls"], r["add_at"]))
+        L.append("round %d %d %s %d %d %d %d %d %d %d %s %s %d" % (
+            k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
+            r["bonus_x"], r["bonus_look"], r["bonus_move"], r["bonus_every"]))
     c = cfg["combo"]
-    L.append("combo %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"], c["show"],
-                                              c["heal"]))
+    L.append("combo %d %d %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"],
+                                                    c["show"], c["heal"], c["intro"], c["pause"]))
     for k, s in enumerate(cfg["sides"]):
         mask = 0
         for n in s["shots"]:
@@ -412,9 +488,9 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("intro %d %d %s" % (k + 1, i + 1, intro_cue(k, i)))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
-    for slot in MUSIC_SLOTS:
-        if music and music.get(slot):
-            L.append("music %s %s" % (slot, music[slot]))
+    for key in MUSIC_KEYS:                        # "music round1 <bed>", "music round1@2 <bed>" (music mode 2's)
+        if music and music.get(key):
+            L.append("music %s %s" % (key, music[key]))
     return "\n".join(L) + "\n"
 
 
@@ -518,6 +594,28 @@ def page_state(project, game, port_text):
                       for k, v in ABILITIES.items()],
         "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
                       {"value": "random", "label": "A few at random"}],
-        "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "file": cfg["music"].get(k, "")} for k in MUSIC_SLOTS],
-        "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS,
+        "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "file": cfg["music"].get(k, ""),
+                         "files": {str(m): cfg["music"].get(music_key(k, m), "") for m in range(1, MUSIC_MODES_MAX + 1)}}
+                        for k in MUSIC_SLOTS],
+        "music_modes": _music_mode_names(project),
+        "bonus_looks": [{"value": "blink", "label": "Blinking"}, {"value": "fade", "label": "Fading"}],
+        "bonus_moves": [{"value": "stay", "label": "Stay put"}, {"value": "hit", "label": "Move when hit"},
+                        {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
+        "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
+        "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
     }
+
+
+def _music_mode_names(project):
+    """Round 6: the music modes the Music section offers (1..MUSIC_MODES_MAX), named as the card's music modes are."""
+    names = []
+    try:
+        from . import sound_modes as _SM
+        names = list(_SM.load(project).names or [])
+    except Exception:                                   # noqa: BLE001 - unreadable: numbers only
+        names = []
+    out = []
+    for m in range(1, MUSIC_MODES_MAX + 1):
+        n = names[m - 1] if m - 1 < len(names) and names[m - 1] else ""
+        out.append({"value": str(m), "label": "%d: %s" % (m, n) if n else "Music mode %d" % m})
+    return out

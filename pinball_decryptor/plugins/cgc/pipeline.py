@@ -713,6 +713,12 @@ class ExtractPipeline(BasePipeline):
         if os.path.isfile(pin_path):
             with open(pin_path, "rb") as f:
                 game_over = bool(cc_usb_audio.game_over_patch_state(f.read()))
+            if not game_over:
+                # PAD-2100: say why there is no end-of-game WAV, instead of
+                # leaving the user to look for a file that never comes.
+                self._log("  This game version's end-of-game music can't be "
+                          "given its own file, so it stays the Gold Mine "
+                          "Multiball song.", "warning")
         try:
             n = cc_usb_audio.extract_usb_audio(
                 usb_path, out, log_cb=self._log, progress_cb=self._progress,

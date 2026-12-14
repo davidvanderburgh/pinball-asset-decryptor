@@ -476,7 +476,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     assert ("network", "network", "Network", "Network", "Make", "globe") in T.TABS
     assert [t[0] for t in T.TABS].index("network") == [t[0] for t in T.TABS].index("playopts") + 1
     # PAD-1399: the tab shows for remote access (SSH) on Spike 2 and Spike 3 as well as for the score feed
-    assert '"Network": g("modes") or _ssh_offered(mfr),' in win
+    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or _ssh_offered(mfr),' in win
     assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
     assert "playopts.open_sub" in js and "modes.set_coop" not in js   # Simon (2026-12-02): co-op's home is Play options

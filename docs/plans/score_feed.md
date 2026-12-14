@@ -127,7 +127,7 @@ no player logins; there are no mode/tilt live events).
   and goes to the machine with that game's modes (`mkjjpmodes.folder_files`): the install ISO, the modes stick, or
   Send to machine. A folder with only the feed in it still gets the runtime (the stick and Try it no longer insist
   on a mode when the feed is on). The Network tab shows the Score feed box for the selected JJP card
-  (`modes._publish_feed_jjp`, `feed_jjp` in the JS gate); no Online co-op there.
+  (`modes._publish_feed_title`, `feed_modes` in the JS gate); no Online co-op there.
 * **Which titles** - every title whose port report found `HookGameStart_` and `HookBallStart_`; not Avatar 1.03
   (found neither) nor the newer engine's Harry Potter and Sonic.
 * **Machine** - `tools/jjp_emu/jjp_feed.c`, included by `jjpmodes.c` and armed by its installer before the
@@ -140,3 +140,25 @@ no player logins; there are no mode/tilt live events).
   live events one try within 1.5 s and a 5 s hold after a miss.
 * **Tests** - `tests/test_pad2101_jjp_score_feed.py`; the C part through `tests/jjp_feed_harness.c` (a fake game
   driving the hooks, against a real listener; Linux + gcc).
+
+## Spooky games (PAD-2101)
+
+The same post asked about Spooky ("There seems to be some GitHub code for Spooky games"). A Spooky game's update
+gets it the JJP way: kept in the title's mode folder, the shared code in `plugins/mode_feed.py`
+(`plugins/spooky/score_feed.py` holds Spooky's words and sample), shipped in the update's `pad/modes/` by
+`mkspkmodes.pad_files` (a folder with only the feed in it passes the check and still gets the runtime). The Network
+tab picks the title from the selected update (`modes._title_feed`).
+
+* **Which titles** - the Unity (Scooby-Doo, Beetlejuice, Texas Chainsaw, Evil Dead, Halloween, Ultraman), Godot
+  (Looney Tunes, Legends of Tera) and P-ROC (Rick and Morty, Alice Cooper) ones. The pinHeck ones (Jetsons,
+  Domino's, Rob Zombie) are refused: their game runs on the board's PIC32, with no network connection.
+* **Machine** - each engine's mode runtime, on the game events its input trace already uses: Unity `Feed` in
+  `PadModes.cs` (`OnNewGame`, `OnBallStart`, `OnBallEnd`, `OnGameEnd`, the frame poll; only the player up's score
+  can be read, so each player's highest seen is kept; a start-hold challenge game reports `game_type` "challenge"),
+  Godot `_feed_*` in `pad_modes.gd` (`Game.game_started` / `ball_started` / `ball_ending` / `game_ended`, the
+  scores read each frame as the game empties its players before `game_ended`; an HTTPRequest of its own) and P-ROC
+  `Feed` in `padmodes_proc.py` (`evt_game_starting` ... `evt_game_ending`, `mode_tick`; a thread, Python 2.7).
+  Each joins whether or not there are modes, and sends as Stern's and JJP's do.
+* **Tests** - `tests/test_pad2101_spooky_score_feed.py`: the app side, the update carrying the file, the P-ROC
+  feed end to end against a real listener (two players, live events, a restart, a server that is down, off and
+  unusable addresses), and the Godot and Unity messages field for field against the contract.

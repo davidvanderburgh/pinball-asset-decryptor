@@ -311,3 +311,8 @@ def test_the_proc_runtime_joins_for_the_feed_alone(proc, tmp_path):
     join = src.split("\ndef join(")[1].split("\ndef ")[0]
     assert "fd = make_feed(" in join and "tr is None and fd is None" in join
     assert proc.make_feed(d) is not None
+
+
+def test_network_tab_is_shown_for_spooky_and_jjp():
+    src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"), encoding="utf-8").read()
+    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or _ssh_offered(mfr),' in src

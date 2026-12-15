@@ -471,7 +471,8 @@ def _page_class(base):
         def draw(self):
             rows = page_rows()
             label, values, i, _put = rows[self.row]
-            fake = {"cfg": {}, "title": "%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows)), "total": 0}
+            fake = {"cfg": {"panel_color": "000000"}, "total": 0,          # opaque: attract text stays under it
+                    "title": "%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows))}
             scr = (True, values[i], {0: ("LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", 0xffffff),
                                      1: ("BOTH FLIPPERS: SAVE AND CLOSE", 0xffffff)})
             try:

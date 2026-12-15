@@ -16989,12 +16989,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         _MW.install_p2(output_path, modes["payload"], modes["p2_epoch"],
                        log=log, modes=who == "Modes", who=who)
     except Exception as e:                   # the executor's CommandError too
+        # PAD-2168: the game program and scenes that need it are already on the card by now (menu rows named
+        # "Setting 1", co-op screens, a start menu missing its items), so say so plainly as the branch above does
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
                if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that picks them",
                _p2_lost_words(modes, who), e),
             "error")
+        log("%s: the game's own changes that need it are already on the card, so its menus and screens will look "
+            "wrong. Do not use this card: fix the issue above and Write again." % who, "error")
         return None, False
     for rel in modes.get("added") or ():
         log("%s: added %s." % (who, rel), "info")

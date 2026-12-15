@@ -841,3 +841,23 @@ def test_round8_a_battle_whose_time_is_up_ends_the_practice_ball():
 def test_round8_pro_115_carries_no_practice_menu_so_no_timer_values():
     text = _port("godzilla_pro-1.15.port")
     assert "site  challenge_menu_frame" not in text and "battle_timer_at" not in text
+
+
+def test_pad2168_a_refused_runtime_install_says_do_not_use_the_card(monkeypatch):
+    """PAD-2168 (DoomWalrus666 on v1.809.1): the installer refused battleidle.cfg, the Write said only "this card
+    carries no modes, ...", and the card went in the machine with the game program's menu rows ("Setting 1") and
+    co-op screens but no runtime to run them. The failure now says plainly not to use the card."""
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import mode_write as MW
+
+    def refuse(*a, **k):
+        raise RuntimeError("[mode] refused: battleidle.cfg is not a file the mode runtime reads")
+    monkeypatch.setattr(MW, "install_p2", refuse)
+    lines = []
+    rec, ok = E._install_modes("card.raw", {"names": ["m"], "coop": 1, "payload": {}, "p2_epoch": 0}, 1, 1,
+                               lambda msg, level="info": lines.append((level, msg)))
+    assert (rec, ok) == (None, False)
+    errs = [m for lvl, m in lines if lvl == "error"]
+    assert "this card carries no modes and co-op play" in errs[0] and "battleidle.cfg" in errs[0]
+    assert errs[1] == ("Modes: the game's own changes that need it are already on the card, so its menus and "
+                       "screens will look wrong. Do not use this card: fix the issue above and Write again.")

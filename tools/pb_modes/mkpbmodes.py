@@ -30,6 +30,9 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 ENGINE = "freewpc"
 CFG = "padmodes.cfg"
+#: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
+#: scores to the owner's server
+FEED_CFG = "scorefeed.cfg"
 
 _MS = []
 
@@ -1282,6 +1285,9 @@ def build_cfg(mode_dir, port, out_dir):
     for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
         for n in ms().video_files(mode_dir, slug):
             shutil.copyfile(os.path.join(mode_dir, n), os.path.join(out_dir, n))
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
+        shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))

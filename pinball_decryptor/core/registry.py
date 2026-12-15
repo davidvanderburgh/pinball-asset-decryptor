@@ -158,6 +158,13 @@ class Capabilities:
     # the game's own programs by the video modes' preload (tools/padvm/pbmodes.h), built
     # into a small update of PAD's.  Its own flag, as jjp_modes.  See webui/modes_pb.py.
     pb_modes: bool = False
+    # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
+    # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
+    # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
+    # modes into the card: plugins/cgc/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
+    # plugins/stern/spike1_video_modes.py). Never ``modes``: that one also gates Stern Spike 2's Attract, Play
+    # Options, Service Menu and Expression Lights tabs, and the Modes tab.
+    video_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
     # spoken text (non-speech samples are skipped via VAD).  Used by
@@ -450,6 +457,14 @@ class Manufacturer(ABC):
     # Phase labels for the auto-transcribe path (Whisper-based) —
     # used when ``capabilities.transcribe`` is True.
     transcribe_phases: Tuple[str, ...] = ()
+    # Phase labels for the music-ID path (``capabilities.music_id``).
+    music_id_phases: Tuple[str, ...] = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: whether Auto-name music may rename a song file it titles.
+    # Only Stern does: its Write finds a renamed sound by the idx number left
+    # in its name.  Every other maker's Write finds each sound by the game's
+    # own file name, so there the song name goes on the sound as its comment
+    # instead.
+    music_id_renames: bool = False
     # Phase labels for the Direct-SSD paths (only meaningful when
     # ``capabilities.direct_ssd`` is True).  Mount/Decrypt/Cleanup
     # for extract; Scan/Mount/Encrypt/Cleanup for write — same shape
@@ -886,10 +901,16 @@ class Manufacturer(ABC):
 
         Only meaningful when ``capabilities.music_id`` is True.  Identifies
         each extracted music WAV under ``assets_dir`` by acoustic fingerprint
-        and emits ``music_titles.csv``.
+        and emits ``music_titles.csv``.  ``rename_after`` names each
+        confident match by song: in its file name where
+        :attr:`music_id_renames` allows, else as its comment.
         """
-        raise NotImplementedError(
-            f"{self.display} does not implement a music-ID pipeline.")
+        from .musicid import MusicIdPipeline
+        renames = self.music_id_renames
+        return MusicIdPipeline(
+            assets_dir, log_cb, phase_cb, progress_cb, done_cb,
+            rename_after=bool(rename_after and renames),
+            comment_after=bool(rename_after and not renames))
 
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
@@ -1221,10 +1242,14 @@ class Manufacturer(ABC):
 
         Drives the per-game visibility of the Auto-transcribe controls
         and the "Extract audio" phase.  Default: tied to the static
-        ``transcribe`` capability (path-independent).  Williams
-        overrides this — only DCS-era ROMs have decodable audio.
+        sound-naming capabilities (path-independent): ``transcribe``, and
+        since PAD-2126 ``music_id`` and ``audio_duration_names`` too, so a
+        maker with Auto-name music but no call-out naming (Spooky) shows it.
+        Williams overrides this — only DCS-era ROMs have decodable audio.
         """
-        return self.capabilities.transcribe
+        caps = self.capabilities
+        return bool(caps.transcribe or getattr(caps, "music_id", False)
+                    or getattr(caps, "audio_duration_names", False))
 
     def decode_dmd_applies(self, input_path) -> bool:
         """Whether the optional "decode DMD" checkbox applies to *input_path*.

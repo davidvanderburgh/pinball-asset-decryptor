@@ -5173,6 +5173,11 @@ class App:
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
             return False
+        if card and game_update.spike3_multiboot(card):
+            # PAD-2122: the Spike 3 multi-boot builder cannot read a card back or update one in place, and the
+            # one-game way would build a one-game card over the machine's multi-boot one
+            messagebox.showinfo("Update", game_update.SPIKE3_MULTI_WORDS)
+            return False
         raw = filedialog.askopenfilename(
             title="The new card image from Stern, for this machine",
             initialdir=os.path.dirname(card) if card else None,

@@ -20,6 +20,9 @@ class DutchPinballManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124

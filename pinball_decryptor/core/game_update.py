@@ -51,8 +51,9 @@ def read_build(card, reader=None):
 #: PAD-2122: said when Update is pressed on a machine whose card is a Spike 3 multi-boot card
 SPIKE3_MULTI_WORDS = (
     "This machine's card is a Spike 3 multi-boot card. PAD can't update one in place yet.\n\n"
-    "To update it, carry each game's project onto Stern's new card image with Transfer Mods on the Mod Pack "
-    "tab and build it. Then build the multi-boot card again on the Multi-boot tab from the new builds.")
+    "To update it, carry each game's project onto Stern's new card image with \"Transfer Mods to New Version\" "
+    "on the Mod Pack tab and build it. Then build the multi-boot card again on the Multi-boot tab from the new "
+    "builds.")
 
 
 def spike3_multiboot(card):

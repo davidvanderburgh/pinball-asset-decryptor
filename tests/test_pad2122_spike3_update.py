@@ -175,3 +175,21 @@ def test_every_machine_action_passes_its_card(monkeypatch):
     src = inspect.getsource(SM.MachinesMixin)
     calls = [ln.strip() for ln in src.splitlines() if "self._enter(" in ln and "def _enter" not in ln]
     assert calls and all(", " in c.split("self._enter(", 1)[1] for c in calls), calls
+
+
+def test_spike3_multiboot_card_prints_as_image_0():
+    """A Spike 3 multi-boot card links spk/ into pad/img0, so the walk finds no index at the top: it prints
+    as image 0's tree (and can be added to My machines); other cards' nodes are left as they are."""
+    from pinball_decryptor.plugins.stern.stock_prints import _spike3_multi_img0
+    multi = {"pad/img0/spk/index/pokemon_le-0_82_0.sidx": 1, "pad/img0/spk/a.bin": 2,
+             "pad/img1/spk/index/pokemon_pro-0_87_0.sidx": 3, "pad/s3select/menu": 4}
+    assert _spike3_multi_img0(multi) == {"spk/index/pokemon_le-0_82_0.sidx": 1, "spk/a.bin": 2}
+    one = {"spk/index/pokemon_le-0_88_0.sidx": 1, "pad/img0/spk/index/x.sidx": 2}
+    assert _spike3_multi_img0(one) is one
+    none = {"data/x": 1}
+    assert _spike3_multi_img0(none) is none
+
+
+def test_multiboot_words_name_the_real_button():
+    from pinball_decryptor.core import game_update
+    assert "\"Transfer Mods to New Version\"" in game_update.SPIKE3_MULTI_WORDS

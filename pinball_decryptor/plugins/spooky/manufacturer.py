@@ -46,7 +46,9 @@ class SpookyManufacturer(Manufacturer):
         # its video.  A Unity title's textures live inside its .assets
         # files: Extract writes each out as a PNG under
         # _extracted_assets/textures/ and Write puts an edited one back
-        # into its Texture2D (unity.apply_texture_edits).  See
+        # into its Texture2D (unity.apply_texture_edits).  A Godot title's
+        # (Looney Tunes) are .ctex files in the PCK inside main.x86_64,
+        # put back by godot.apply_pck_texture_edits.  See
         # image_slot_dirs() for what stays out.
         replace_image=True,
         # Emulate tab (PAD-266): run a game's update on this PC against the
@@ -128,12 +130,13 @@ class SpookyManufacturer(Manufacturer):
                 and os.path.isdir(os.path.join(assets_dir, n))]
 
     def image_slot_dirs(self, assets_dir):
-        """The shipped tree, as for video, plus the Unity textures folder.
+        """The shipped tree, as for video, plus the textures folder.
 
-        The Unity texture PNGs are the one derivative Write feeds back
-        (into their .assets file, PAD-2158).  Everything else Extract
-        writes (Godot and P3 derivatives, the raw PCK dump) has no way
-        back, so it stays out of the list.
+        The texture pictures are the one derivative Write feeds back
+        (PAD-2158): into their .assets file on a Unity title, into the PCK
+        inside main.x86_64 on a Godot one (Looney Tunes).  Everything else
+        Extract writes (decoded audio and video, P3 derivatives, the raw
+        PCK dump) has no way back, so it stays out of the list.
         """
         roots = self.video_slot_dirs(assets_dir)
         if roots is None:

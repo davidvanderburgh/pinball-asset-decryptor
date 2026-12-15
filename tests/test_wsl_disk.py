@@ -23,6 +23,8 @@ from pinball_decryptor.webui.shellx_common import fmt_binary as _fmt
      "Pulp Fiction"),  # staging moved to /var/tmp (off tmpfs /tmp)
     ("/tmp/bof_dune_extracted", "Barrels of Fun", "Dune"),
     ("/var/tmp/bof_dune_extracted", "Barrels of Fun", "Dune"),  # moved off tmpfs
+    ("/var/tmp/bof_6876_dune.tar.gz", "Barrels of Fun", "Dune"),  # PAD-2158 pid
+    ("/var/tmp/bof_6876_tex.webp", "Barrels of Fun", "build scratch"),
     ("/tmp/bof_dune_repack.tar.gz", "Barrels of Fun", "Dune"),
     ("/tmp/bof_convert.gd", "Barrels of Fun", "build scratch"),
     ("/var/tmp/jjp_raw_Wonka-v03.03.img", "Jersey Jack Pinball",

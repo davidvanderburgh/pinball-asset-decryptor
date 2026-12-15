@@ -26,6 +26,12 @@ class DutchPinballManufacturer(Manufacturer):
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
         # inverse encoder, so video_slot_dirs() hides its decoded derivatives.
         replace_video=True,
+        # Images tab (PAD-2158): AAIW's loose PNGs and TBL's single-frame
+        # .cdmd stills (read and written by cdmd's picture codec).  Write
+        # puts every changed file back on the card, so both ship.  TBL's
+        # multi-frame .cdmd are clips (Videos tab), and the stills Extract
+        # decodes under _DECODED VIDEOS are views only.
+        replace_image=True,
         # Emulate tab: The Big Lebowski off a machine's disk image, on the
         # game's own FakePinPROC (tools/dp_emu).
         emulate_dp=True,
@@ -118,6 +124,21 @@ class DutchPinballManufacturer(Manufacturer):
                  if d != DECODED_DIR
                  and os.path.isdir(os.path.join(assets_dir, d))]
         return roots or None
+
+    def image_slot_dirs(self, assets_dir):
+        # Every folder of the card except the stills and clips Extract
+        # decodes for viewing (they never go back to the card).  A
+        # nonexistent root lists nothing rather than the whole tree.
+        import os
+        roots = self.video_slot_dirs(assets_dir)
+        if roots is None:
+            return [os.path.join(assets_dir or "", ".no-pictures")]
+        return roots
+
+    def image_slot_exts(self, assets_dir):
+        # The Big Lebowski's single-frame .cdmd stills are pictures too.
+        from ...core.image import IMAGE_EXTS
+        return IMAGE_EXTS + (".cdmd",)
 
     def video_slot_exts(self, assets_dir):
         # Add The Big Lebowski's native .cdmd colour-DMD clips to the standard

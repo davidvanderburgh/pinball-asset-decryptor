@@ -806,14 +806,16 @@ class WritePipeline(_BasePipeline):
 
     def _process_textures(self, changed_files):
         """PAD-2158: pictures edited on the Images tab go back into the
-        game's own files before the tree is packed (Unity: .assets)."""
+        game's own files before the tree is packed (Unity: .assets;
+        Godot: the PCK inside the game binary)."""
         prefix = "_extracted_assets/textures/"
         edited = [f[len(prefix):] for f in changed_files
                   if f.startswith(prefix) and "/" not in f[len(prefix):]
-                  and f.lower().endswith(".png")]
+                  and f.lower().endswith((".png", ".webp"))]
         data_dir = self._game_unity_data_dir()
         if data_dir is None:
-            return True
+            return self._process_godot_textures(edited)
+        edited = [f for f in edited if f.lower().endswith(".png")]
         from ...core import staged_originals
         rel = os.path.relpath(data_dir, self.assets_dir).replace(os.sep, "/")
         if not edited and not any(
@@ -834,6 +836,33 @@ class WritePipeline(_BasePipeline):
                              f"{e}")
             return False
         return True
+
+    def _process_godot_textures(self, edited):
+        binary = self._game_godot_binary()
+        if binary is None:
+            return True
+        from .godot import apply_pck_texture_edits
+        if edited:
+            self.log(f"Putting {len(edited)} picture(s) back into the "
+                     f"game...")
+        try:
+            apply_pck_texture_edits(self.assets_dir, binary, edited,
+                                    log_cb=self.log)
+        except Exception as e:
+            self.done(False, f"A picture could not go back into the game: "
+                             f"{e}")
+            return False
+        return True
+
+    def _game_godot_binary(self):
+        """The game tree's Godot binary (its PCK holds the pictures), never
+        one inside the app's own folders."""
+        for root, dirs, files in os.walk(self.assets_dir):
+            dirs[:] = [d for d in dirs if not d.startswith(".")
+                       and d not in GENERATED_DIRS]
+            if "main.x86_64" in files:
+                return os.path.join(root, "main.x86_64")
+        return None
 
     def _game_unity_data_dir(self):
         """The game tree's ``main_Data`` (Unity titles), never one inside

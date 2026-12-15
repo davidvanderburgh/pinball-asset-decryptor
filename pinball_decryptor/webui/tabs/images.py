@@ -329,8 +329,9 @@ def same_picture(a, b):
     except OSError:
         return False
     from PIL import Image
+    from ...core.image import open_picture
     try:
-        with Image.open(a) as ia, Image.open(b) as ib:
+        with open_picture(a) as ia, open_picture(b) as ib:
             if ia.size != ib.size:
                 return False
             ia, ib = ia.convert("RGBA"), ib.convert("RGBA")
@@ -2154,7 +2155,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if key not in cache:
             try:
                 from PIL import Image
-                with Image.open(path) as im:
+                from ...core.image import open_picture
+                with open_picture(path) as im:
                     cache[key] = tuple(im.size)
             except Exception:                            # noqa: BLE001
                 cache[key] = None
@@ -2587,9 +2589,10 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                      or slot.abs_path)
         try:
             from PIL import Image
-            with Image.open(orig_path) as im:
+            from ...core.image import open_picture
+            with open_picture(orig_path) as im:
                 orig = im.size
-            with Image.open(rep) as im:
+            with open_picture(rep) as im:
                 new = im.size
         except Exception:                                # noqa: BLE001
             return None
@@ -2719,6 +2722,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         Battle Select's grid picked again went back to 444x740)."""
         from ...core import staged_originals
         from PIL import Image
+        from ...core.image import open_picture
         kept = []
         for rel in rels:
             if self._can_keep_size(rel) and self._assignments.get(rel):
@@ -2731,9 +2735,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             if not snap:
                 continue
             try:
-                with Image.open(snap) as im:
+                with open_picture(snap) as im:
                     orig = im.size
-                with Image.open(self._by_rel[rel].abs_path) as im:
+                with open_picture(self._by_rel[rel].abs_path) as im:
                     now = im.size
             except Exception:                            # noqa: BLE001
                 continue

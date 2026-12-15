@@ -8,7 +8,12 @@
   (Godot refuses a texture whose level list runs short).
 * Spooky (Unity titles): textures live inside .assets files.  Extract
   writes each to _extracted_assets/textures/<name>.png and records which
-  object it came from, so Write can put an edited one back.
+  object it came from, so Write can put an edited one back.  Godot titles
+  (Looney Tunes): the .ctex goes back into the PCK inside main.x86_64.
+* Dutch Pinball: AAIW's loose PNGs, and The Big Lebowski's single-frame
+  .cdmd stills through core.image's picture-codec hook.
+* CGC: display_art/ (cc_art re-encodes it into cgc.so), never the
+  folders Extract decodes for viewing.
 """
 import io
 import json
@@ -40,7 +45,7 @@ def _mfr(key):
 
 
 # ------------------------------------------------------------- the tabs
-@pytest.mark.parametrize("key", ["pb", "bof", "spooky"])
+@pytest.mark.parametrize("key", ["pb", "bof", "spooky", "dp", "cgc"])
 def test_maker_shows_the_images_tab(key):
     m = _mfr(key)
     assert m.capabilities.replace_image
@@ -170,3 +175,183 @@ def test_spooky_never_scans_everything_when_only_scratch_is_there(tmp_path):
     (tmp_path / "_pck_contents").mkdir()
     roots = spooky.image_slot_dirs(str(tmp_path))
     assert roots and not any(os.path.isdir(r) for r in roots)
+
+
+# ------------------------------------------------- core picture codecs
+class _Codec:
+    def __init__(self):
+        self.saved = []
+
+    def is_slot(self, path):
+        return not path.endswith("clip.fake")
+
+    def open(self, path):
+        from PIL import Image
+        return Image.new("RGBA", (6, 4), (1, 2, 3, 255))
+
+    def save(self, im, dst, ref):
+        self.saved.append((im.size, im.mode, ref))
+        open(dst, "wb").write(b"FAKE")
+
+
+def test_a_codec_makes_its_format_a_picture_slot(tmp_path, monkeypatch):
+    from pinball_decryptor.core import image as I
+    from pinball_decryptor.core.image_slots import scan_image_slots
+    codec = _Codec()
+    monkeypatch.setitem(I._CODECS, ".fake", codec)
+    (tmp_path / "g").mkdir()
+    (tmp_path / "g" / "still.fake").write_bytes(b"x")
+    (tmp_path / "g" / "clip.fake").write_bytes(b"x")
+    slots = scan_image_slots(str(tmp_path), [str(tmp_path / "g")],
+                             I.IMAGE_EXTS + (".fake",))
+    assert [s.rel_path for s in slots] == ["g/still.fake"]
+    info = slots[0].info
+    assert (info.fmt, info.width, info.height) == ("FAKE", 6, 4)
+    assert I.thumbnail_png(slots[0].abs_path, 20, 20)
+    pic = tmp_path / "new.png"
+    PIL.new("RGB", (12, 8), (9, 9, 9)).save(pic)
+    ok, _ = I.transcode_image_to(str(pic), str(tmp_path / "out.fake"), info)
+    assert ok and codec.saved == [((6, 4), "RGBA", slots[0].abs_path)]
+
+
+# ------------------------------------------------------- Dutch Pinball
+def _cdmd(path, canvas, rect, color, nframes=1):
+    from pinball_decryptor.plugins.dp import cdmd
+    x, y, w, h = rect
+    a, r, g, b = color
+    with open(path, "wb") as f:
+        f.write(cdmd.CDMD_MAGIC + struct.pack("<3I", nframes, *canvas))
+        for _ in range(nframes):
+            f.write(struct.pack("<4I", x, y, w, h) + bytes((a, r, g, b)) * (w * h))
+
+
+def test_cdmd_still_reads_and_writes_in_place(tmp_path):
+    from pinball_decryptor.core.image import codec_for
+    _mfr("dp")
+    codec = codec_for("x.cdmd")
+    ref = tmp_path / "ref.cdmd"
+    _cdmd(ref, (40, 30), (3, 5, 10, 6), (255, 10, 20, 30))
+    assert codec.is_slot(str(ref))
+    im = codec.open(str(ref))
+    assert im.size == (10, 6) and im.getpixel((0, 0)) == (10, 20, 30, 255)
+    out = tmp_path / "out.cdmd"
+    codec.save(PIL.new("RGBA", (10, 6), (200, 100, 50, 128)), str(out), str(ref))
+    data = out.read_bytes()
+    assert data[:32] == ref.read_bytes()[:32]       # same canvas and place
+    assert data[32:36] == bytes((128, 200, 100, 50))  # ARGB
+    assert len(data) == 32 + 10 * 6 * 4
+
+
+def test_cdmd_clips_and_fonts_are_not_pictures(tmp_path):
+    from pinball_decryptor.core.image import codec_for
+    _mfr("dp")
+    codec = codec_for("x.cdmd")
+    clip = tmp_path / "clip.cdmd"
+    _cdmd(clip, (8, 8), (0, 0, 8, 8), (255, 1, 1, 1), nframes=3)
+    font = tmp_path / "font.cdmd"
+    font.write_bytes(b"\x01\x02\x15\x20" + struct.pack("<3I", 1, 220, 220)
+                     + struct.pack("<4I", *([0xFFFFFF00] * 4)) + b"\0" * 64)
+    assert not codec.is_slot(str(clip))
+    assert not codec.is_slot(str(font))
+
+
+def test_dp_lists_the_card_not_the_decoded_videos(tmp_path):
+    m = _mfr("dp")
+    for d in ("1.15/assets", "_DECODED VIDEOS"):
+        (tmp_path / d).mkdir(parents=True)
+    roots = m.image_slot_dirs(str(tmp_path))
+    assert [os.path.basename(r) for r in roots] == ["1.15"]
+    assert ".cdmd" in m.image_slot_exts(str(tmp_path))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert all(not os.path.isdir(r) for r in m.image_slot_dirs(str(empty)))
+
+
+def test_tbl_write_never_packs_the_app_folders(tmp_path):
+    from pinball_decryptor.plugins.dp.pipeline import TblWritePipeline
+    for rel in ("1.15/a.cdmd", "1.15/new.png", ".orig/1.15/a.cdmd",
+                "build/x.zip", "_DECODED VIDEOS/a.png"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    me = SimpleNamespace(assets_dir=str(tmp_path))
+    extras = TblWritePipeline._find_extra_files(me, {"1.15/a.cdmd"})
+    assert [r for r, _ in extras] == ["1.15/new.png"]
+
+
+# ----------------------------------------------------------------- CGC
+def test_cgc_lists_the_card_and_display_art_only(tmp_path):
+    m = _mfr("cgc")
+    for d in ("cgc", "display_art", "dmd", "dcs_audio", "videos", ".orig", "build"):
+        (tmp_path / d).mkdir()
+    names = sorted(os.path.basename(r) for r in m.image_slot_dirs(str(tmp_path)))
+    assert names == ["cgc", "display_art"]
+
+
+# -------------------------------------------------- Spooky Godot (PCK)
+def _pck_binary(path, files):
+    import hashlib
+    from pinball_decryptor.plugins.spooky import godot as G
+    elf = b"\x7fELF" + b"x" * 60
+
+    def ent(p, off, size, md5):
+        pb = p.encode()
+        return (struct.pack("<I", len(pb)) + pb + b"\0" * ((4 - len(pb) % 4) % 4)
+                + struct.pack("<QQ", off, size) + md5 + struct.pack("<I", 0))
+    hdr = (G.PCK_MAGIC + struct.pack("<IIIIIQ", 2, 4, 1, 3, 0, 0) + b"\0" * 64
+           + struct.pack("<I", len(files)))
+    tsize = sum(len(ent(p, 0, 0, b"\0" * 16)) for p, _ in files)
+    off, blob, table = len(hdr) + tsize, b"", b""
+    for p, d in files:
+        table += ent(p, off + len(blob), len(d), hashlib.md5(d).digest())
+        blob += d
+    pck = hdr + table + blob
+    with open(path, "wb") as f:
+        f.write(elf + pck + struct.pack("<Q", len(pck)) + G.PCK_MAGIC)
+
+
+def _pck_read(path):
+    from pinball_decryptor.plugins.spooky import godot as G
+    with open(path, "rb") as f:
+        hdr = G._parse_pck_header(f, G._find_pck_offset(f))
+        out = {}
+        for e in G._parse_file_table(f, hdr):
+            f.seek(e["offset"])
+            out[e["path"]] = f.read(e["size"])
+    return out
+
+
+def test_pck_patch_swaps_one_file_and_keeps_the_rest(tmp_path):
+    from pinball_decryptor.plugins.spooky import godot as G
+    b = tmp_path / "main.x86_64"
+    _pck_binary(b, [("res://a.ctex", b"A" * 20), ("res://d/b.ctex", b"BBB")])
+    G.patch_pck_files(str(b), {"res://a.ctex": b"NEW" * 7})
+    assert _pck_read(b) == {"res://a.ctex": b"NEW" * 7, "res://d/b.ctex": b"BBB"}
+    with pytest.raises(ValueError):
+        G.patch_pck_files(str(b), {"res://nope.ctex": b"x"})
+
+
+def test_looney_picture_goes_back_into_the_pck(tmp_path):
+    from pinball_decryptor.core import staged_originals
+    from pinball_decryptor.plugins.spooky import godot as G
+    old = _gst2(8, 8, 0, data_format=2)
+    raw = tmp_path / "_pck_contents" / ".godot" / "imported"
+    raw.mkdir(parents=True)
+    (raw / "logo.png-abc.ctex").write_bytes(old)
+    game = tmp_path / "game"
+    game.mkdir()
+    b = game / "main.x86_64"
+    _pck_binary(b, [("res://.godot/imported/logo.png-abc.ctex", old)])
+    tex = tmp_path / "_extracted_assets" / "textures"
+    tex.mkdir(parents=True)
+    _pic(tex / "logo.png-abc.png", (8, 8), (0, 255, 0, 255))
+    assert G.texture_sources(str(tmp_path)) == {
+        "logo.png-abc": ".godot/imported/logo.png-abc.ctex"}
+    assert G.apply_pck_texture_edits(str(tmp_path), str(b),
+                                     ["logo.png-abc.png"]) == 1
+    new = _pck_read(b)["res://.godot/imported/logo.png-abc.ctex"]
+    assert new != old and new.startswith(b"GST2")
+    assert staged_originals.snapshot_path(str(tmp_path), "game/main.x86_64")
+    # nothing edited any more: the binary goes back to the game's own
+    G.apply_pck_texture_edits(str(tmp_path), str(b), [])
+    assert _pck_read(b)["res://.godot/imported/logo.png-abc.ctex"] == old

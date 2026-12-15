@@ -288,6 +288,7 @@ def picture_size_notes(assets_path, assignments, keep=()):
     out = {}
     try:
         from PIL import Image
+        from ..core.image import open_picture
         from ..plugins.stern import picture_sizes, scene_render
         stock = scene_render.picture_sizes(assets_path)
         rows = {}
@@ -295,7 +296,7 @@ def picture_size_notes(assets_path, assignments, keep=()):
             orig = stock.get(rel[len("images/"):]) if rel.startswith("images/") else None
             if not orig or not (isinstance(path, str) and os.path.isfile(path)):
                 continue
-            with Image.open(path) as im:
+            with open_picture(path) as im:
                 rows[rel] = (tuple(orig), tuple(im.size))
         cells = picture_sizes.columns(assets_path, rows) if rows else {}
         for rel, cell in cells.items():

@@ -42,7 +42,8 @@ compiler is needed at Write.
      "sides": [{"title": "CHOOSE YOUR GODZILLA", "shots": [...]}, {"title": "CHOOSE YOUR RIVAL", "shots": [...]}],
      "fighters": [[{name, sub, bio, color, ability: {name, kind, value, auto}, picture}...], [...]],
      "locations": [{name, picture}...],
-     "rounds": [{seconds, lit: all|rotate|random, count, every, double, balls, add_balls, add_at}...],
+     "rounds": [{seconds, lit: all|rotate|random, count, every, double, balls, add_balls, add_at,
+                 swap: [shot names], swap_every, swap_first: 1|2}...],
      "combo": {on, count, first, grow, seconds},
      "health": 100, "damage": 5, "power": 20, "combo_damage": 5,
      "music": {intro, round1, round2, round3, combo, ending}}
@@ -51,6 +52,10 @@ Ability kinds (the runtime's): blast (rival loses N% at once), freeze (rival's f
 shots score for you N s), shield (you take no damage N s), heal (+N%), double (your hits x2 N s), drain (rival's
 power bar emptied), lightall (all your shots lit N s), addball (N more balls). `auto`: fires by itself when the bar
 fills (passive); otherwise the player fires it with their flipper button + Action.
+
+Swap shots (round 9): a round's `swap` shots belong to player `swap_first` for `swap_every` seconds, then to the
+other, back and forth. They are always lit for their holder, in the holder's colour, and blink for the last 2 s before
+they change hands; the HUD counts down to the swap. battle.cfg: `swap <round> <mask> <seconds> <first>`.
 
 ## Runs
 

@@ -56,11 +56,17 @@ LIT_KINDS = ("all", "rotate", "random")
 BONUS_MAX = 4
 BONUS_LOOKS = ("blink", "fade")
 BONUS_MOVES = ("stay", "hit", "time", "both")
+#: PAD-2078 round 9 (DoomWalrus666: "some shots on the playfield to rotate between players"): a round's swap shots
+#: belong to one player for `swap_every` seconds, then to the other, back and forth, starting with player
+#: `swap_first`. They stay lit for whoever holds them (in that player's colour) and blink for the last 2 s before
+#: they change hands. Any shot can swap, whoever it belongs to in the other rounds. An empty list: no swapping
+SWAP_EVERY = (2, 120, 10)
 
 #: the three rounds DoomWalrus666 asked for: 75 s all lit; 60 s two at a time moving every 10 s, two balls added half
 #: way; 30 s at random with one worth double, multiball (three balls) all round
 _NO_BONUS = {"bonus": 0, "bonus_look": "blink", "bonus_move": "hit", "bonus_every": 10,
-             "bonus3": 0, "bonus3_look": "blink", "bonus3_move": "hit", "bonus3_every": 10}
+             "bonus3": 0, "bonus3_look": "blink", "bonus3_move": "hit", "bonus3_every": 10,
+             "swap": [], "swap_every": SWAP_EVERY[2], "swap_first": 1}
 #: the two bonus groups: their key prefix and what a hit on one is worth
 BONUS_GROUPS = (("bonus", 2), ("bonus3", 3))
 ROUNDS = [
@@ -282,6 +288,10 @@ def clean_round(r, dflt):
         out[g + "_look"] = src.get(g + "_look") if src.get(g + "_look") in BONUS_LOOKS else dflt[g + "_look"]
         out[g + "_move"] = src.get(g + "_move") if src.get(g + "_move") in BONUS_MOVES else dflt[g + "_move"]
         out[g + "_every"] = _int(src.get(g + "_every"), 2, 60, dflt[g + "_every"])
+    sw = r.get("swap") if isinstance(r.get("swap"), list) else dflt["swap"]
+    out["swap"] = list(dict.fromkeys(str(x) for x in sw if str(x)))
+    out["swap_every"] = _int(r.get("swap_every"), SWAP_EVERY[0], SWAP_EVERY[1], dflt["swap_every"])
+    out["swap_first"] = 2 if str(r.get("swap_first", dflt["swap_first"])) == "2" else 1
     out["balls"] = _int(r.get("balls"), 1, 4, dflt["balls"])
     out["add_balls"] = _int(r.get("add_balls"), 0, 3, dflt["add_balls"])
     out["add_at"] = _int(r.get("add_at"), 0, out["seconds"], dflt["add_at"]) if out["add_balls"] else 0
@@ -415,6 +425,11 @@ def problems(cfg, shot_names=None):
             if bad:
                 out.append("%s's shot%s %s %s not on this game." % (who, "s" if len(bad) > 1 else "", ", ".join(bad),
                                                                    "are" if len(bad) > 1 else "is"))
+    for k, r in enumerate(cfg["rounds"]):
+        bad = [s for s in r.get("swap") or [] if names is not None and s not in names]
+        if bad:
+            out.append("Round %d's swapping shot%s %s %s not on this game." % (
+                k + 1, "s" if len(bad) > 1 else "", ", ".join(bad), "are" if len(bad) > 1 else "is"))
     both = set(cfg["sides"][0]["shots"]) & set(cfg["sides"][1]["shots"])
     if both:
         out.append("%s cannot belong to both players." % ", ".join(sorted(both)))
@@ -481,6 +496,11 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
             r["bonus_look"], r["bonus_move"], r["bonus_every"],
             r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"]))
+        if r.get("swap"):                         # round 9: "swap <round> <mask> <seconds> <first player>"
+            mask = 0
+            for n in r["swap"]:
+                mask |= int(shot_masks[n])
+            L.append("swap %d 0x%x %d %d" % (k + 1, mask, r["swap_every"], r["swap_first"]))
     c = cfg["combo"]
     L.append("combo %d %d %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"],
                                                     c["show"], c["heal"], c["intro"], c["pause"]))
@@ -687,6 +707,9 @@ def import_file(project, game, port_text, src):
             keep = [x for x in cfg["sides"][k]["shots"] if x in have]
             dropped += [x for x in cfg["sides"][k]["shots"] if x not in have]
             cfg["sides"][k]["shots"] = keep or [x for x in dflt[k] if x not in cfg["sides"][1 - k]["shots"]]
+        for r in cfg["rounds"]:                     # round 9: a round's swap shots this game lacks are left out
+            dropped += [x for x in r["swap"] if x not in have and x not in dropped]
+            r["swap"] = [x for x in r["swap"] if x in have]
     save(project, cfg)
     return {"files": len(wanted), "shots_dropped": dropped, "gone": gone}
 
@@ -735,6 +758,7 @@ def page_state(project, game, port_text):
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
+        "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],
     }
 
 

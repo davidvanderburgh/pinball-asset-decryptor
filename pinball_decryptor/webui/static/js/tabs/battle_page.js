@@ -65,7 +65,30 @@ function RoundsCard({ b }) {
     ${c.rounds.map((r, i) => r.lit !== "all" && (r.bonus || 0) + (r.bonus3 || 0) > r.count ? html`<p class="po-does" key=${`over-${i}`}>
       Round ${i + 1} lights only ${r.count} shot${r.count === 1 ? "" : "s"} at a time, so it can't show
       all ${(r.bonus || 0) + (r.bonus3 || 0)} bonus shots. The 3x shots get the lit shots first.</p>` : null)}
+    <${SwapRows} b=${b} />
   <//>`;
+}
+
+// PAD-2078 round 9 (DoomWalrus666): shots that belong to player 1 for a while, then player 2, back and forth
+function SwapRows({ b }) {
+  const c = b.cfg;
+  const first = [{ value: "1", label: "Player 1" }, { value: "2", label: "Player 2" }];
+  const toggle = (i, r, n, on) => set(`rounds.${i}.swap`, on ? [...r.swap, n] : r.swap.filter((x) => x !== n));
+  return html`<h4 class="bt-h">Shots that change hands</h4>
+    <p class="po-does">Tick shots to pass them back and forth between the players during a round. A ticked shot
+      belongs to one player for the seconds you set, then to the other. It stays lit in its holder's color and
+      blinks for 2 seconds before it changes hands.</p>
+    <table class="bt-rounds"><thead><tr><th></th><th>Shots</th><th>Seconds each</th><th>First</th></tr></thead>
+    <tbody>${c.rounds.map((r, i) => html`<tr key=${`swap-${i}`}>
+      <td><b>Round ${i + 1}</b></td>
+      <td><div class="bt-swap">${(b.shots || []).map((n) => html`<${Check} key=${n} label=${n}
+        checked=${(r.swap || []).includes(n)} title="Tick to pass this shot between the players in this round."
+        onChange=${(v) => toggle(i, r, n, v)} />`)}</div></td>
+      <td>${r.swap && r.swap.length ? html`<${NumField} value=${r.swap_every} path=${`rounds.${i}.swap_every`}
+        min=${b.swap_min || 2} max=${b.swap_max || 120} title="How many seconds a player holds these shots before they go to the other player." />` : "-"}</td>
+      <td>${r.swap && r.swap.length ? html`<${Select} sm width=${100} value=${String(r.swap_first)} options=${first}
+        title="Who holds these shots when the round starts." onChange=${(v) => set(`rounds.${i}.swap_first`, parseInt(v, 10))} />` : "-"}</td>
+    </tr>`)}</tbody></table>`;
 }
 
 function FightCard({ b }) {

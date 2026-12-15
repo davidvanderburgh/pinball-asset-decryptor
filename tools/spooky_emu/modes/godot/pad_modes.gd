@@ -1603,12 +1603,12 @@ func page_draw() -> void:
 	var at := _panel_box(cfg)
 	labels["title"].text = "%s  (%d of %d)" % [str(r[0]).to_upper(), page_row + 1, rows.size()]
 	labels["value"].text = str(r[1][r[2]])
-	labels["timer"].text = ""
+	labels["timer"].text = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"   # inside the box, over no game text
 	labels["timer"].set_meta("secs", -2)
 	_fit(labels["title"])
 	_fit(labels["value"])
-	_draw_lines(cfg, at[0], at[1], at[2], [["LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", 0xffffff],
-		["BOTH FLIPPERS: SAVE AND CLOSE", 0xffffff]])
+	_fit(labels["timer"])
+	_draw_lines(cfg, at[0], at[1], at[2], [])
 
 
 # ------------------------------------------------------------------ the game's scoring

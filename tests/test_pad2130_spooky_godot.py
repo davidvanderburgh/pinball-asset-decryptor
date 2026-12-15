@@ -84,9 +84,10 @@ def test_the_log_lines_are_proc_s(src):
     for s in ("settings page ready: hold %s and %s for %d s in attract", "settings page: OPEN",
               "settings page: %s = %s", "settings page: CLOSED (%s), %s: handicap %s, difficulty %s",
               "handicap %s, difficulty %s (title.cfg, then %s)",
-              "LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE", "BOTH FLIPPERS: SAVE AND CLOSE", '"%s  (%d of %d)"'):
+              '"%s  (%d of %d)"'):
         assert s in src, s
         assert s.strip('"') in proc, s
+    assert '"LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"' in src     # one hint line inside the box
 
 
 def test_every_start_is_scaled_from_the_base(src):

@@ -39,6 +39,13 @@ class CGCManufacturer(Manufacturer):
         # extract-only dmd/ render holds no audio).
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # Leveling lands exactly for every sound the games play: the loose
+        # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
+        # The one exception is Cactus Canyon's dcs_audio/ streams: the
+        # external DCSEncoder is lossy and measured them 2-3 LU under what
+        # they were staged at, and nothing corrects that after encoding. It
+        # does not matter in play: the remake never opens the sound ROMs
+        # (PAD-2095), and Write already warns that those edits go unheard.
         # Flash a built installer .img straight onto the card / USB drive from
         # the GUI -- a dd-style whole-image write, so users don't need a
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same

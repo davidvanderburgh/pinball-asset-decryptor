@@ -300,7 +300,8 @@ class NetworkTab(TabService):
         self.set(buttons_offered=remote_buttons.offered(self.mfr), buttons_enabled=bool(on), buttons_error=error,
                  buttons_supported=bool(info['supported']), buttons_reason=info['reason'],
                  buttons_hint=self._choice_hint(info, project),
-                 buttons_details=[list(row) for row in remote_buttons.DETAILS],
+                 buttons_details=[list(row) for row in remote_buttons.details(
+                     remote_buttons.SPIKE3 if getattr(self.mfr, '_era', '') == 'spike3' else remote_buttons.SPIKE2)],
                  buttons_now='' if info.get('unpicked') else remote_buttons.describe(info),
                  buttons_labels=[list(pair) for pair in remote_buttons.LABELS])
 

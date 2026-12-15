@@ -27159,7 +27159,13 @@ def _plan_sound_banks(gr_path, img_path, params, audio_edits, grows, user_grows,
             from . import bank_reuse as _BR
             kept_b = [b for p in parts if p
                       for b in _BR.split_units_kept(p, was, limit=at, stride=stride)]
-            if len(kept_b) <= max(len(fresh), _room - len(lg)):
+            # PAD-2116: when packing afresh already moves image.bin's fragment table to its
+            # end (PAD-1715), the kept banks have the moved table's names too. Counted
+            # against the header's 35, DoomWalrus666's Godzilla card (89 banks) had five mode
+            # songs swapped for longer ones, the kept banks came to one more than afresh, and
+            # every bank was packed again: 73 of 92 changed and every sound was encoded again
+            names = _room if len(fresh) + len(lg) <= _room else _room_moved
+            if len(kept_b) <= max(len(fresh), names - len(lg)):
                 return sm, lg, kept_b
         return sm, lg, fresh
     small, longs, bank_units = _cut(limit)

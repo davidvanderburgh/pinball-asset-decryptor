@@ -369,6 +369,7 @@ def test_a_spike3_card_gets_the_emulate_tab_and_visual_pinball():
     mfr = SternManufacturer()
     mfr.set_era("spike3")
     fake = types.SimpleNamespace(modes_preview_on=lambda m: False,
+                                 video_modes_on=lambda m=None: False,   # PAD-2119
                                  vpx_preview_on=lambda: True)
     gates = WebWindow._gate(fake, mfr)
     assert gates["Emulate"] is True

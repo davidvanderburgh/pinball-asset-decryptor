@@ -13,8 +13,8 @@ import pytest
 
 from tests.webui_harness import web_app
 
-MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof")
-NO_MODPACK_MFRS = ("ap", "williams")
+MODPACK_MFRS = ("stern", "jjp", "spooky", "pb", "cgc", "dp", "bof", "ap")   # ef6044bcf: American Pinball too
+NO_MODPACK_MFRS = ("williams",)
 
 
 def _visible(w):

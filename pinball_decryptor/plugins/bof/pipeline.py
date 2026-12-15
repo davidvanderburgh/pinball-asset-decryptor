@@ -1448,7 +1448,8 @@ class ModifyPipeline(_BasePipeline):
             project = None
             if project_todo:
                 from . import godot_project as GPJ
-                work = tempfile.mkdtemp(prefix="pad_bof_godot_")
+                from ...core import pad_temp
+                work = pad_temp.mkdtemp(prefix="pad_bof_godot_")
                 try:
                     project = GPJ.build(local_tmp_in, project_todo, work,
                                         _packer_log,

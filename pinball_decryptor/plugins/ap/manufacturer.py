@@ -18,7 +18,7 @@ class AmericanPinballManufacturer(Manufacturer):
     display = "American Pinball"
     games = _GAMES
     capabilities = Capabilities(
-        extract=True, write=True, modpack=False, apply_delta=False, iso=False,
+        extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True,
         # AP re-zips the whole game tree on Write with no extension filter, so
         # any loose video clip (LCD attract / mode footage) round-trips the

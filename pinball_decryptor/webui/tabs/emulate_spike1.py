@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 
-from ...core import payloads, rigdata, rigslot, runtime
+from ...core import payloads, rigdata, rigslot, runtime, timesync
 from ...core import wsl_up as _wsl_up
 from pinball_decryptor.webui import rig as _rig
 from pinball_decryptor.webui import runtime_prompt as _runtime_ui
@@ -268,6 +268,7 @@ class EmulateSpike1Tab(RigTabMixin, TabService):
                     self._log("Spike 1: first run — building the emulator, "
                               "this takes a few minutes. Each step is shown "
                               "below.")
+                timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
                 args = [card] if card else []
                 env = ["PAD_AUDIO=1", "PAD_AUDIO_CTL=" + audio_ctl_file(),
                        "PAD_AUDIO_SINK=relay", "S1_PIVOT=1"] + rigslot.board_env()

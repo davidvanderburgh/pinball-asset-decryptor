@@ -77,7 +77,8 @@ def test_timesync_already_off_says_nothing(_fresh):
 def test_every_emulate_tab_quiets_the_clock_before_its_run():
     tabs = REPO / "pinball_decryptor" / "webui" / "tabs"
     for f in ["emulate.py", "emulate_ap.py", "emulate_bof.py", "emulate_dp.py",
-              "emulate_jjp.py", "emulate_pb.py", "emulate_spooky.py"]:
+              "emulate_jjp.py", "emulate_pb.py", "emulate_spike1.py",
+              "emulate_spooky.py"]:
         text = (tabs / f).read_text(encoding="utf-8")
         assert "timesync.quiet_clocks_async(self._log)" in text, f
 
@@ -90,6 +91,13 @@ def test_installer_and_watch_turn_it_off_too():
     i = w.index("NO SECOND CLOCK-SETTER")
     block = w[i:i + 1500]
     assert "pad_is_wsl" in block and "disable --now systemd-timesyncd" in block
+    # PAD-2123: the Spike 1 rig paces its sound on the same clock
+    s1 = (REPO / "tools" / "spike1_emu" / "start.sh").read_text(encoding="utf-8")
+    i = s1.index("NO SECOND CLOCK-SETTER")
+    block = s1[i:i + 1500]
+    assert "microsoft /proc/version" in block and "PAD_KEEP_TIMESYNC" in block
+    assert "disable --now systemd-timesyncd" in block
+    assert i < s1.index("# 6. run the game")
 
 
 # ------------------------------------------------- WSL behaviour (R4, R5, R6)

@@ -89,6 +89,7 @@ static struct {
     char music[NMUSIC][NSLOT][16];           /* [music mode - 1][intro round1 round2 combo round3 ending select]: a bed */
     unsigned flipper[2];                     /* each player's flipper(s), the framework's indexes as bits */
 } cfg;
+static unsigned char drawn_f[2][NF];   /* PAD-2169: fighters whose card the app drew (battle.cfg `drawn` lines) */
 
 static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select" };
 #define M_SELECT 6                           /* round 7: the fighter select's music, till the intros */
@@ -265,6 +266,11 @@ static void parse(void)
                     if (!an->fw || !an->fh || !an->n) an->pic[0] = 0;
                 }
             }
+        } else if (s_eq(w, "drawn")) {     /* PAD-2169: drawn <side> <fighter> - the app drew its card, no ability on it */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            word(s, w, sizeof w); i = (unsigned)num(w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) drawn_f[k - 1][i - 1] = 1;
         } else if (s_eq(w, "intro")) {     /* intro <side> <fighter> <cue>: the clip (and call) of that cue */
             unsigned k, i;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -334,6 +340,8 @@ static struct {
     int ended;                               /* round 6: the game was asked to end the game its own way */
     unsigned long ended_t0, idle_t0;         /* ... when; the last flipper press (the auto quit's clock) */
     unsigned idle_secs;
+    unsigned nrounds;                        /* PAD-2169: the rounds this battle plays (BATTLE ROUNDS, 1 .. 3) */
+    int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
 static int set_h, font, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
@@ -341,6 +349,7 @@ static unsigned rng = 2078u;
 static unsigned rnd(unsigned n) { rng = rng * 1103515245u + 12345u; return n ? (rng >> 16) % n : 0; }
 static int running;
 static int slot_claimed = -1;
+static int menu_ok;                      /* PAD-2169: the start menu took the battle once (menu_sync may) */
 
 static unsigned long now_ms(void) { return pm_ms(); }
 static unsigned long in_phase(void) { return now_ms() - b.t0; }
@@ -544,7 +553,7 @@ static void fire(int s)
 
 static void power_up(int s, int amount)
 {
-    if (b.ready[s]) return;
+    if (!b.powers || b.ready[s]) return;           /* PAD-2169: BATTLE ABILITIES Off - no bar, no ability */
     b.power[s] += amount;
     if (b.power[s] >= 100) {
         b.power[s] = 100;
@@ -666,9 +675,10 @@ static void round_end(void)
         pm_log("battle: round %d over - the ball drains and comes back", b.round + 1);
     }
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
-    if (b.health[0] <= 0 || b.health[1] <= 0 || b.round >= 2) { ending("the last round is over"); return; }
+    if (b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds) { ending("the last round is over"); return; }
     b.round++;
-    if (b.round == 2 && cfg.combo_on && cfg.combo_count) { combo_start(); return; }
+    /* the combos come before the last round (PAD-2169: of the rounds BATTLE ROUNDS plays; round 3 of the three) */
+    if (b.round + 1u == b.nrounds && b.combo) { combo_start(); return; }
     phase(P_READY);                                /* the next round's card; the round waits for the ball */
 }
 
@@ -835,6 +845,14 @@ static void text(const char *s, float x, float y, float size, int align, unsigne
 {
     if (font) pm_gfx_text(font, s, x, y, size, align, rgb, a, d);
 }
+/* PAD-2169: a card the app drew for a fighter with no picture gets its ability written across the bottom, where the
+ * app used to print it into the picture - only while BATTLE ABILITIES is On (a small card has no room for it) */
+static void card_ability(int side, int i, float x, float bottom, float h, float a, float d)
+{
+    if (!b.powers || side < 0 || side > 1 || i < 0 || i >= NF || !drawn_f[side][i] || h < 150.0f) return;
+    text(cfg.f[side][i].ability, x, bottom - h * 46.0f / 340.0f, h * 24.0f / 340.0f, PM_ALIGN_CENTER,
+         PM_RGB(255, 230, 90), a, d + 0.1f);
+}
 static void portrait(int side, int i, float x, float y, float w, float h, float a, float turn, float d)
 {
     struct pm_quad q;
@@ -850,6 +868,7 @@ static void portrait(int side, int i, float x, float y, float w, float h, float 
     q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
     q.turn = turn; q.alpha = a; q.tint = 0; q.depth = d; q.blend = PM_GFX_NORMAL;
     pm_gfx_quad(&q);
+    card_ability(side, i, x, y + h / 2, h, a, d);
 }
 static void picture_fill(int pic, float x, float y, float w, float h, float a, float d)
 {
@@ -887,7 +906,7 @@ static void draw_select(void)
     portrait(s, b.cur[s], 1090, 300, 260, 300, 1, 0, 2);
     text(f->name, 1090, 460, 40, PM_ALIGN_CENTER, f->rgb, 1, 3);
     text(f->sub, 1090, 506, 22, PM_ALIGN_CENTER, PM_RGB(220, 220, 230), 1, 3);
-    pm_snprintf(line, sizeof line, "%s", f->ability);
+    pm_snprintf(line, sizeof line, "%s", b.powers ? f->ability : "");   /* PAD-2169: no ability with it Off */
     text(line, 1090, 548, 28, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
     text(f->bio, 1090, 600, 20, PM_ALIGN_CENTER, PM_RGB(230, 230, 240), 1, 3);
     text(s ? "RIGHT FLIPPER: NEXT    LEFT FLIPPER: BACK    ACTION: PICK"
@@ -997,6 +1016,7 @@ static void body(int s, int what, unsigned long age, float x, float y, float sc,
             q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
             q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
             pm_gfx_quad(&q);
+            card_ability(s, i, x, top + h, h, a, d);
         } else box(x - w / 2, top, w, h, f->rgb, 0.9f * a, d);
     }
 }
@@ -1083,6 +1103,7 @@ static void draw_hud(void)
         text(f->name, nx, 12, 30, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, f->rgb, 1, 5.3f);
         bar(s ? SW - 460 : 90, 50, 370, 24, (float)b.health[s] / (float)(cfg.health ? cfg.health : 100),
             fl ? PM_RGB(255, 255, 255) : PM_RGB(60, 220, 90), s, 5.3f);
+        if (!b.powers) continue;                   /* PAD-2169: BATTLE ABILITIES Off - no power bar */
         bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / 100.0f,
             b.ready[s] && blink(150) ? PM_RGB(255, 255, 255) : f->rgb, s, 5.3f);
         pm_snprintf(line, sizeof line, "%s", f->ability);
@@ -1340,6 +1361,14 @@ static void begin_fight(void)
     b.idle_secs = (unsigned)pm_cfg_setting("battleidle.cfg", (int)cfg.idle);    /* round 6: BATTLE AUTO QUIT */
     if (b.idle_secs > 600u) b.idle_secs = 600u;
     pm_log("battle: auto quit after %u s with no flipper%s", b.idle_secs, b.idle_secs ? "" : " (off)");
+    /* PAD-2169 (DoomWalrus666): the operator's BATTLE ROUNDS, BATTLE COMBO PHASE and BATTLE ABILITIES rows, as the
+     * fight starts; with no row, the battle as the owner made it (three rounds, its combos, its power bars) */
+    b.nrounds = (unsigned)pm_cfg_setting("battlerounds.cfg", 3);
+    if (b.nrounds < 1u || b.nrounds > 3u) b.nrounds = 3u;
+    b.combo = cfg.combo_on && cfg.combo_count && b.nrounds >= 2u && pm_cfg_setting("battlecombo.cfg", 1) != 0;
+    b.powers = pm_cfg_setting("battlepower.cfg", 1) != 0;
+    pm_log("battle: %u round%s, combo phase %s, power bars and abilities %s", b.nrounds, b.nrounds == 1u ? "" : "s",
+           b.combo ? "on" : "off", b.powers ? "on" : "off");
     clear_timed();
     b.round = 0;
     b.place = 0;
@@ -1585,11 +1614,35 @@ static void step_combo(const struct pm_input *in)
     }
 }
 
+/* PAD-2169: the operator's SPLIT FLIPPER BATTLE row (On by default): Off takes the battle off the start menu, On puts
+ * it back. Looked at about once a second in attract, so a change in the service menu counts from the next game. */
+static void menu_sync(void)
+{
+    int on;
+    char t[32];
+    if (!menu_ok) return;                          /* never on this card's menu: nothing to switch */
+    on = pm_cfg_setting("battlemenu.cfg", 1) != 0;
+    if (on && slot_claimed < 0) {
+        s_cpy(t, sizeof t, cfg.title, 31);
+        slot_claimed = pm_challenge_add(t, on_pick);
+        if (slot_claimed >= 0) pm_challenge_hold_serve((unsigned)slot_claimed, 1);
+        pm_log("battle: SPLIT FLIPPER BATTLE On - back on the start menu (slot %d)", slot_claimed);
+    } else if (!on && slot_claimed >= 0) {
+        pm_challenge_release((unsigned)slot_claimed);
+        slot_claimed = -1;
+        pm_log("battle: SPLIT FLIPPER BATTLE Off - taken off the start menu");
+    }
+}
+
 static void on_tick(void)
 {
     const struct pm_input *in;
+    static unsigned menu_t;
     pa_tick(&own);
-    if (b.phase == P_IDLE) return;
+    if (b.phase == P_IDLE) {
+        if (cfg.on && !pm_in_game() && ++menu_t >= TPS) { menu_t = 0; menu_sync(); }
+        return;
+    }
     if (b.phase == P_WAIT) { begin_fight(); return; }
     if (!running) return;
     if (!pm_in_game()) { finish("the game ended"); return; }
@@ -1643,6 +1696,7 @@ static void on_init(void)
     pm_gfx_preload(cfg.gfx);
     s_cpy(t, sizeof t, cfg.title, 31);
     slot_claimed = pm_challenge_add(t, on_pick);
+    menu_ok = slot_claimed >= 0;
     if (slot_claimed >= 0)                         /* round 6: no ball in the shooter lane until round 1 */
         pm_log("battle: the challenge's ball %s", pm_challenge_hold_serve((unsigned)slot_claimed, 1)
                ? "waits for round 1" : "is served at once (no hold on this card)");

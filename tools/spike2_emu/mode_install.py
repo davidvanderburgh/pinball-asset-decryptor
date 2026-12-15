@@ -104,7 +104,9 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
-               ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644), ("history.cfg", 0o100644),
+               ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),
+               *((_b, 0o100644) for _b in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg")),
+               ("history.cfg", 0o100644),
                ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
@@ -121,6 +123,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: PAD-2167: battleidle.cfg, where the service menu's BATTLE AUTO QUIT row keeps its value (pad_mode_runtime.c
 #: pm_cfg_setting, PAD-2078 round 6) - never alone: it comes with Kaiju Battle. PAD-2078 shipped it unlisted, so every
 #: Godzilla Write with Kaiju Battle was refused here and its card carried no mode runtime at all.
+#: PAD-2169: battlemenu.cfg, battlerounds.cfg, battlecombo.cfg and battlepower.cfg, the battle's other rows (SPLIT
+#: FLIPPER BATTLE, BATTLE ROUNDS, BATTLE COMBO PHASE, BATTLE ABILITIES) - never alone: they come with Kaiju Battle.
 #: PAD-1790: history.cfg, where the service menu's GAME HISTORY row keeps its value (pad_mode_runtime.c "GAME
 #: HISTORY"); a whole install too (a row of its own needs nothing else).
 #: PAD-2004: modeselect.cfg, the service menu's MODE SELECT row and the game's modes its start menu lists

@@ -131,6 +131,58 @@ def idle_cfg_text(setting):
     shared MORE SETTINGS rows), for ``pm_cfg_setting``."""
     return ("# PAD-2078: the service menu's BATTLE AUTO QUIT, in seconds (pad_mode_runtime.c pm_cfg_setting)\n"
             "setting 0x%x\n" % int(setting))
+#: PAD-2169 (DoomWalrus666: "Please add a series of settings for split flipper battle in the service menu for the
+#: operator to adjust"): four more rows the card's operator menu gets with the battle, beside BATTLE AUTO QUIT. Each
+#: keeps its value where its cfg file beside the runtime says (``setting 0x<addr>``), and battle_mode.c reads it with
+#: pm_cfg_setting: the start menu's entry about once a second in attract, the other three as each fight starts. With
+#: no row the battle plays as the owner made it.
+#:   key: (caption, tab label, cfg file, values, default (1-based), menu options, help line on the machine, tooltip)
+ROWS = {
+    "battle_menu": ("SPLIT FLIPPER BATTLE", "Split Flipper Battle", "battlemenu.cfg", 2, 2, {"onoff": True},
+                    "On: the battle is on the start menu. Off: it is taken off",
+                    "Lets the operator take the Split Flipper Battle off the start menu. On by default. On the card "
+                    "when the project has the battle."),
+    "battle_rounds": ("BATTLE ROUNDS", "Battle Rounds", "battlerounds.cfg", 3, 3, {},
+                      "How many rounds a battle plays, 1 to 3. 3 by default",
+                      "How many rounds the Split Flipper Battle plays: 1, 2 or 3. 3 by default. With fewer, it plays "
+                      "its first rounds and the last one decides the winner."),
+    "battle_combo": ("BATTLE COMBO PHASE", "Battle Combo Phase", "battlecombo.cfg", 2, 2, {"onoff": True},
+                     "On: the button combos play before the last round",
+                     "Lets the operator switch off the button combo phase. On by default. It plays before the "
+                     "battle's last round, so a 1-round battle has none. On the card when the battle has a combo "
+                     "phase."),
+    "battle_power": ("BATTLE ABILITIES", "Battle Abilities", "battlepower.cfg", 2, 2, {"onoff": True},
+                     "On: lit shots fill the power bar and fire abilities",
+                     "Lets the operator switch off the power bars. On by default. Off: lit shots only do damage, and "
+                     "no fighter fires a special ability."),
+}
+ROW_KEYS = tuple(ROWS)
+
+
+def combo_on_of(project):
+    """PAD-2169: whether the project's battle has a combo phase (the BATTLE COMBO PHASE row goes on only then)."""
+    if not project:
+        return bool(COMBO["on"])
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001
+        return bool(COMBO["on"])
+    combo = raw.get("combo") if isinstance(raw, dict) and isinstance(raw.get("combo"), dict) else {}
+    return bool(combo.get("on", COMBO["on"]))
+
+
+def row_keys_of(project):
+    """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos)."""
+    return tuple(k for k in ROW_KEYS if k != "battle_combo" or combo_on_of(project))
+
+
+def row_cfg_text(key, setting):
+    """PAD-2169: row *key*'s cfg file: where it keeps its value *setting*, for the battle's ``pm_cfg_setting``."""
+    return ("# PAD-2169: the service menu's %s (pad_mode_runtime.c pm_cfg_setting)\nsetting 0x%x\n"
+            % (ROWS[key][0], int(setting)))
+
+
 #: the music slots, in the order the fight plays them
 MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending")
 MUSIC_LABELS = {"select": "Fighter select", "intro": "Intro", "round1": "Round 1", "round2": "Round 2",
@@ -521,6 +573,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
                 k + 1, _rgb(f["color"]), a["kind"], a["value"], 1, picture_name(k, i),
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
+            if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
+                L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
     for a in anims:
         L.append("anim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],
                                                         int(round(a[8])), int(bool(a[9]))))

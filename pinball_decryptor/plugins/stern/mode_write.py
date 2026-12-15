@@ -934,7 +934,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0, comp_setting=0, battle_idle_setting=0):
+         video_setting=0, comp_setting=0, battle_idle_setting=0,
+         battle_row_settings=None):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1217,6 +1218,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             video_modes_into(result, scratch, video_setting)
     if battle_idle_setting:                          # PAD-2078 round 6: BATTLE AUTO QUIT, with the battle
         battle_idle_into(result, scratch, battle_idle_setting)
+    if battle_row_settings:                          # PAD-2169: the battle's other rows, with the battle
+        battle_rows_into(result, scratch, battle_row_settings)
     return result
 
 
@@ -1315,6 +1318,25 @@ def battle_idle_into(result, scratch, setting):
         f.write(SB.idle_cfg_text(setting))
     result.battleidle_file = path
     result.lines.append("battle: the service menu's BATTLE AUTO QUIT (seconds, 0 Off) reaches the battle")
+    return result
+
+
+def battle_rows_into(result, scratch, settings):
+    """PAD-2169: a cfg file for each of the battle's other rows in *settings* ({key: where it keeps its value}):
+    SPLIT FLIPPER BATTLE (``battlemenu.cfg``), BATTLE ROUNDS, BATTLE COMBO PHASE and BATTLE ABILITIES, for the
+    battle's ``pm_cfg_setting``."""
+    from . import split_battle as SB
+    os.makedirs(scratch, exist_ok=True)
+    files = list(getattr(result, "battlerow_files", None) or [])
+    for key in SB.ROW_KEYS:
+        if not settings.get(key):
+            continue
+        path = os.path.join(scratch, SB.ROWS[key][2])
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(SB.row_cfg_text(key, settings[key]))
+        files.append(path)
+        result.lines.append("battle: the service menu's %s reaches the battle" % SB.ROWS[key][0])
+    result.battlerow_files = files
     return result
 
 
@@ -3193,6 +3215,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import split_battle as SB
             dst = os.path.join(out_dir, SB.IDLE_CFG)
             shutil.copyfile(result.battleidle_file, dst)
+            extras.append(dst)
+        for src in getattr(result, "battlerow_files", None) or ():   # PAD-2169: the battle's other rows
+            dst = os.path.join(out_dir, os.path.basename(src))
+            shutil.copyfile(src, dst)
             extras.append(dst)
         if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
             from . import cabinet_buttons as CB

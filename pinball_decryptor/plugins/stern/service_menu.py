@@ -88,6 +88,7 @@ def wanted(project, honour_off=True):
     from . import battle_build as BB
     if BB.row_wanted(project):                          # PAD-2078 round 6: BATTLE AUTO QUIT, with the battle
         jobs.append(E._BattleIdleMenu(log, BB.idle_row_secs(project)))
+        jobs += E._battle_row_jobs(project, log)        # PAD-2169: its start menu entry, rounds, combos, abilities
     if FLIP_KEY in on_keys(project):                    # Simon: BOOT MENU FLIPPER, when ticked on the Service menu tab
         jobs.append(E._BootFlipMenu(log))
     if SHOW_KEY in on_keys(project):                    # Simon (2026-11-27): BOOT MENU and BOOT MENU TIMER
@@ -120,7 +121,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "image_set", "saved_progress", "video_modes", "battle_idle", "colour_blind", "spoken_scores",
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
@@ -299,7 +300,8 @@ DEFAULT_FOLDERS = (
                                                                                          "coop_awards")))),
     ("Accessibility", ("colour_blind", "spoken_scores"), ()),
     ("Boot Menu", ("boot_show", "boot_timer"), (("Flipper", ("boot_flip",)),)),
-    ("Extras", ("video_modes", "battle_idle", "game_history", "mode_select", "practice_save", "practice_idle"), ()),
+    ("Extras", ("video_modes", "game_history", "mode_select", "practice_save", "practice_idle"),
+     (("Split Flipper Battle", ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_idle")),)),
 )
 
 

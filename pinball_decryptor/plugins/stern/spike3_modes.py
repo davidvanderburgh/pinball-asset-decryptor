@@ -443,6 +443,24 @@ def comp_wanted(project, real_card=True):
     return prof
 
 
+def wifi_wanted(project, real_card=True):
+    """PAD-2143: the profile phone Wi-Fi QR codes (:mod:`.wifi_qr`) go on in this Spike 3 build, else None:
+    ``wifiqr.cfg`` beside the 64-bit runtime, which wraps the game's store of a scanned text (``site wifi_qr_store``,
+    read off the card's own program by portwifi.lines_a64 when the title's port lacks it). Quiet: the engine's Write
+    (``_wifi_qr_for_build``) has already said why it is left out."""
+    from . import wifi_qr as WQ
+    if not WQ.load(project) or MW.host_refusal():
+        return None
+    if real_card:
+        from ...core import ext4_grow
+        if not ext4_grow.available()[0]:
+            return None
+    prof = WQ.project_title(project, probe=True)
+    if prof is None or WQ.title_refusal(prof):
+        return None
+    return prof
+
+
 def records_wanted(project, real_card=True):
     """PAD-1327: ``(records, profile)`` of the owner's records (:mod:`.mode_records`) this Spike 3 build carries, else
     ``([], None)``: ``records.cfg`` beside the 64-bit runtime, filed through the game's own end-of-game high scores
@@ -691,6 +709,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     hand_prof = hand_wanted(project, real_card=real_card)
     slots, var_prof = variants_wanted(project, real_card=real_card)
     comp_prof = comp_wanted(project, real_card=real_card)
+    wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379
@@ -710,7 +729,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None):
         return None
 
     def left(why):
@@ -727,7 +746,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None):
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -763,6 +782,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if acc_opts is not None:                    # PAD-1607
             log("Accessibility: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the accessibility options go on"), "warning")
+        if wqr_prof is not None:                    # PAD-2143
+            log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "phone Wi-Fi QR codes go on"), "warning")
         return None
     fw = game_program(reader, target) if target else None
     if fw is None:
@@ -773,7 +795,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None):
         return None
     used, adds = [], {}
     hud, bank = b"", b""
@@ -868,7 +890,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
+            and not cabs and acc_opts is None and wqr_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
         return None
 
     words_cfg = ""
@@ -909,6 +931,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      cabs=cabs or None, cabs_prof=cabs_prof,                          # PAD-1379
                      cabs_sids=cab_sids(reader, os.path.dirname(target), game_raw, cabs, log) if cabs else None,
                      access=access, access_prof=acc_prof,                            # PAD-1607
+                     wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None
@@ -930,7 +953,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("attract items: ", "Attract items: "),                            # PAD-1328
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
-                     ("spoken scores: ", "Spoken scores: ")):
+                     ("spoken scores: ", "Spoken scores: "),
+                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: ")):             # PAD-2143
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
     if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
         lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."

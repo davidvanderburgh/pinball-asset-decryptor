@@ -196,6 +196,9 @@ class BOFManufacturer(Manufacturer):
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         # Emulate tab (PAD-257): run the .fun's game on this PC against the
         # emulated boards in tools/bof_emu.
         emulate_bof=True,

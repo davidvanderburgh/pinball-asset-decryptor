@@ -276,7 +276,7 @@ def test_picker_calls_add_and_transfer(tmp_path, monkeypatch):
             junk.write_bytes(b"0")
             w.answers.append("ok")
             assert w.call("shellx.machines_add", str(junk), "x") is None
-            assert "Stern Spike 2 card image" in w.asked[-1]["message"]
+            assert "Stern Spike 2 or Spike 3 card image" in w.asked[-1]["message"]
             assert "Jersey Jack full-install ISO" in w.asked[-1]["message"]
             # the card: the name is asked, the release's words offered
             w.answers.append("Basement Godzilla")

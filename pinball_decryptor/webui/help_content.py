@@ -1616,7 +1616,9 @@ HELP_CONTENT = {
             "restarts either way; the game, its settings and high scores stay as they are. The open "
             "project's tick follows, so a card you write from it later matches.\n"
             "- If the Bluetooth entry goes away after the game crashed, the plugin has switched itself "
-            "off. With remote access set up, **Check it on the machine** switches it back on.\n"
+            "off. With remote access set up, **Check it on the machine** switches it back on. Restarting "
+            "the game does not switch it off, except on a machine that got the plugin from an older version "
+            "of this app: **Put it on the machine now**, or writing the card again, fixes that.\n"
             "- In the game: hold the left flipper in attract mode and choose Bluetooth, or open Service and "
             "choose Bluetooth with the coin door buttons.\n"
             "- Paired headphones and their settings are kept on the machine, not on the card you write.",

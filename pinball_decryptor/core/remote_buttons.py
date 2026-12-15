@@ -152,9 +152,25 @@ HOOK_LINES = [
 MENU_HOOK_LINES = _with_rec(LEGACY_MENU_HOOK_LINES, '	if [ -n "$PADPRE" ]; then')
 ALL_HOOK_LINES = _with_rec(LEGACY_ALL_HOOK_LINES, '	if [ -n "$PADPRE" ]; then')
 BT_HOOK_LINES = _with_rec(LEGACY_BT_HOOK_LINES, '	if [ -f ' + BT_ENABLED + ' ] && [ -x ' + BT_RUN + ' ]; then')
+
+#: PAD-2111 (DoomWalrus666: "Bluetooth frequently disappears from the menu"): the launcher switches itself off
+#: after any exit but 0, and a restart of the game, this app's own after a Send or from the Network tab and the
+#: card's own tools alike, is a kill -9 (exit 137).  The block now takes the mark away after a game killed from
+#: outside (137, or 143 for a TERM): neither is a game the launcher's menu brought down.  A crash still leaves it.
+PRE2111_BT_HOOK_LINES = BT_HOOK_LINES
+BT_DISABLED = "/dump/spikebt/disabled"
+BT_KEEP_LINES = [
+    "\t\t# PAD-2111: a game stopped from outside (a restart is kill -9) did not end badly, so it stays on",
+    "\t\tcase $? in 137|143) rm -f " + BT_DISABLED + " ;; esac",
+]
+_k = BT_HOOK_LINES.index("\t\tfi") + 1
+BT_HOOK_LINES = BT_HOOK_LINES[:_k] + BT_KEEP_LINES + BT_HOOK_LINES[_k:]
 LEGACY = {id(HOOK_LINES): LEGACY_HOOK_LINES, id(MENU_HOOK_LINES): LEGACY_MENU_HOOK_LINES,
-          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
-BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
+          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES,
+          id(PRE2111_BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
+#: PAD-2111: the Bluetooth block's forms before this one, newest first
+OLDER = {id(BT_HOOK_LINES): (PRE2111_BT_HOOK_LINES, LEGACY_BT_HOOK_LINES)}
+BLOCKS = (BT_HOOK_LINES, PRE2111_BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
           LEGACY_BT_HOOK_LINES, LEGACY_ALL_HOOK_LINES, LEGACY_MENU_HOOK_LINES, LEGACY_HOOK_LINES)
 
 NOT_SPIKE2 = 'Remote buttons work on Stern Spike 2 cards only.'
@@ -310,9 +326,10 @@ def strip_blocks(text):
 
 def has_block(text, block):
     """Whether the start-up script *text* carries *block* (one of :data:`BLOCKS`), or its form from before the
-    flight recorder (PAD-1787): either answers the same question."""
+    flight recorder (PAD-1787) or, for the Bluetooth block, before PAD-2111: any answers the same question."""
     lines = _lines(text)
-    return any(_find(lines, b) is not None for b in (block, LEGACY.get(id(block), block)))
+    return any(_find(lines, b) is not None
+               for b in (block,) + OLDER.get(id(block), (LEGACY.get(id(block), block),)))
 
 
 def monitor_text(text, on, mode=False, menu=False, bluetooth=None, rec=False):

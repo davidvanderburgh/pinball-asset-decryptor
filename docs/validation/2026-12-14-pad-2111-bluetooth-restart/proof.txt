@@ -1,0 +1,22 @@
+a card build wrote before this fix
+  card links: /tmp -> /var/volatile/tmp, /dump -> /dump
+  first start: LD_PRELOAD=/usr/local/spikebt/menu.so   Bluetooth: on (no mark)
+  restart, the app's own way: PAD_SEND_RESTARTED 153 
+  after the restart: Bluetooth: SWITCHED OFF (mark there)   next start: LD_PRELOAD=
+  restart again: PAD_SEND_RESTARTED 235 
+  after the second restart: Bluetooth: SWITCHED OFF (mark there)   next start: LD_PRELOAD=
+  mark taken away by hand, then a crash (SIGSEGV) so the game starts again: next start: LD_PRELOAD=/usr/local/spikebt/menu.so   Bluetooth: on (no mark)
+  a crash again (SIGSEGV)
+  after the crash: Bluetooth: SWITCHED OFF (mark there)   next start: LD_PRELOAD=
+  launcher's own log: Bluetooth menu disabled after game exit 137|Bluetooth menu disabled after game exit 139|
+=== the block a card build wrote with this fix
+  card links: /tmp -> /var/volatile/tmp, /dump -> /dump
+  first start: LD_PRELOAD=/usr/local/spikebt/menu.so   Bluetooth: on (no mark)
+  restart, the app's own way: PAD_SEND_RESTARTED 190 
+  after the restart: Bluetooth: on (no mark)   next start: LD_PRELOAD=/usr/local/spikebt/menu.so
+  restart again: PAD_SEND_RESTARTED 323 
+  after the second restart: Bluetooth: on (no mark)   next start: LD_PRELOAD=/usr/local/spikebt/menu.so
+  mark taken away by hand, then a crash (SIGSEGV) so the game starts again: next start: LD_PRELOAD=   Bluetooth: SWITCHED OFF (mark there)
+  a crash again (SIGSEGV)
+  after the crash: Bluetooth: SWITCHED OFF (mark there)   next start: LD_PRELOAD=
+  launcher's own log: Bluetooth menu disabled after game exit 137|Bluetooth menu disabled after game exit 137|Bluetooth menu disabled after game exit 139|

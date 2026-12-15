@@ -185,10 +185,26 @@ HOOK_LINES = [
 MENU_HOOK_LINES = _with_rec(LEGACY_MENU_HOOK_LINES, "	if [ -n \"$PADPRE\" ]; then")
 ALL_HOOK_LINES = _with_rec(LEGACY_ALL_HOOK_LINES, "	if [ -n \"$PADPRE\" ]; then")
 BT_HOOK_LINES = _with_rec(LEGACY_BT_HOOK_LINES, "	if [ -f " + BT_ENABLED + " ] && [ -x " + BT_RUN + " ]; then")
+
+#: PAD-2111 (DoomWalrus666: "Bluetooth frequently disappears from the menu"): the launcher switches itself off
+#: after any exit but 0, and a restart of the game, this app's own after a Send or from the Network tab and the
+#: card's own tools alike, is a kill -9 (exit 137).  The block now takes the mark away after a game killed from
+#: outside (137, or 143 for a TERM): neither is a game the launcher's menu brought down.  A crash still leaves it.
+PRE2111_BT_HOOK_LINES = BT_HOOK_LINES
+BT_DISABLED = "/dump/spikebt/disabled"
+BT_KEEP_LINES = [
+    "\t\t# PAD-2111: a game stopped from outside (a restart is kill -9) did not end badly, so it stays on",
+    "\t\tcase $? in 137|143) rm -f " + BT_DISABLED + " ;; esac",
+]
+_k = BT_HOOK_LINES.index("\t\tfi") + 1
+BT_HOOK_LINES = BT_HOOK_LINES[:_k] + BT_KEEP_LINES + BT_HOOK_LINES[_k:]
 #: each block with its form from before PAD-1787: either one on a card answers the same question
 LEGACY = {id(HOOK_LINES): LEGACY_HOOK_LINES, id(MENU_HOOK_LINES): LEGACY_MENU_HOOK_LINES,
-          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
-BLOCKS = (BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
+          id(ALL_HOOK_LINES): LEGACY_ALL_HOOK_LINES, id(BT_HOOK_LINES): LEGACY_BT_HOOK_LINES,
+          id(PRE2111_BT_HOOK_LINES): LEGACY_BT_HOOK_LINES}
+#: PAD-2111: the Bluetooth block's forms before this one, newest first
+OLDER = {id(BT_HOOK_LINES): (PRE2111_BT_HOOK_LINES, LEGACY_BT_HOOK_LINES)}
+BLOCKS = (BT_HOOK_LINES, PRE2111_BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
           LEGACY_BT_HOOK_LINES, LEGACY_ALL_HOOK_LINES, LEGACY_MENU_HOOK_LINES, LEGACY_HOOK_LINES)
 
 
@@ -219,9 +235,9 @@ def strip_hook(text):
 
 
 def _carries(text, block):
-    """True when *text* carries *block*, or its form from before PAD-1787."""
+    """True when *text* carries *block*, or an older form of it (before PAD-1787, before PAD-2111)."""
     lines = _lines(text)
-    for b in (block, LEGACY[id(block)]):
+    for b in (block,) + OLDER.get(id(block), (LEGACY[id(block)],)):
         n = len(b)
         if any(lines[k:k + n] == b for k in range(len(lines) - n + 1)):
             return True

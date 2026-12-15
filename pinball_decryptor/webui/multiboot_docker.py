@@ -244,6 +244,64 @@ def cache_root():
     return d
 
 
+#: Where each engine keeps its Linux disk on the Mac, the first that exists wins (PAD-2113).
+#: Docker Desktop's can be moved (Settings, Resources, Advanced): its settings say where.
+_ENGINE_DISK_DIRS = ("~/Library/Containers/com.docker.docker/Data", "~/.orbstack", "~/.colima",
+                     "~/.lima", "~/.local/share/containers/podman/machine")
+_DOCKER_SETTINGS = ("~/Library/Group Containers/group.com.docker/settings-store.json",
+                    "~/Library/Group Containers/group.com.docker/settings.json")
+
+
+def engine_disk_dir():
+    """The Mac folder the container engine keeps its Linux disk in: the disk a build's
+    /var/tmp work files grow on the Mac's own drive.  The home folder when none is found
+    (every engine keeps it under there unless told otherwise)."""
+    import json
+    if "podman" not in os.path.basename(_cli()).lower():
+        for f in _DOCKER_SETTINGS:
+            try:
+                with open(os.path.expanduser(f), "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError):
+                continue
+            for k, v in (data.items() if isinstance(data, dict) else ()):
+                if k.lower() in ("datafolder", "diskimagelocation") and isinstance(v, str) \
+                        and os.path.isdir(v):
+                    return v
+    for d in _ENGINE_DISK_DIRS:
+        d = os.path.expanduser(d)
+        if os.path.isdir(d):
+            return d
+    return os.path.expanduser("~")
+
+
+def _mount_point(path):
+    p = os.path.realpath(path)
+    while not os.path.ismount(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return p
+
+
+def host_disk():
+    """``FREE:TOTAL:LABEL:WHERE`` for mkjjpmulti's ``--host-disk``: the Mac drive the
+    engine's disk sits on, so a JJP build that would fill it is refused before it starts
+    rather than dying half way with the disk gone read-only (PAD-2113).  '' when it cannot
+    be read."""
+    try:
+        d = engine_disk_dir()
+        u = shutil.disk_usage(d)
+    except OSError:
+        return ""
+    mp = _mount_point(d)
+    where = ("this Mac's startup disk" if mp in ("/", "/System/Volumes/Data")
+             else "the drive %s" % mp)
+    label = "Podman" if "podman" in os.path.basename(_cli()).lower() else "Docker"
+    return "%d:%d:%s:%s" % (u.free, u.total, label, where)
+
+
 def staged_repo():
     """Host path of the staged checkout root: the ``<repo>`` the tab's
     command lines ``cd`` into, so ``tools/jjp_emu/mkjjpmulti.py`` resolves

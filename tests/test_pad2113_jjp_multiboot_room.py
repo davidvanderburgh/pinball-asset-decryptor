@@ -106,16 +106,15 @@ def test_other_isos_cached_roots_make_room_before_a_refusal(mj, monkeypatch, tmp
         (tmp_path / n / "sda3.raw").write_bytes(b"x")
         os.utime(tmp_path / n / "sda3.raw", (t, t))
     monkeypatch.setattr(mj, "_allocated", lambda p: 12 * GB if "jjp_" in str(p) else 0)
-    monkeypatch.setattr(mj, "_drive", lambda p: {"dev": 1, "dir": p, "free": 0, "total": 1, "linux": True,
+    # the caches' real disk, not a stubbed os.stat: on Linux os.path.isfile and rmtree stat too
+    dev = os.stat(tmp_path).st_dev
+    monkeypatch.setattr(mj, "_drive", lambda p: {"dev": dev, "dir": p, "free": 0, "total": 1, "linux": True,
                                                   "need": 0, "work": True})
-    real_stat = os.stat
-    monkeypatch.setattr(os, "stat", lambda p, *a, **k: type("S", (), {"st_dev": 1,
-                                                                    "st_mtime": real_stat(p).st_mtime})())
     calls = []
 
     def shortfalls(needs, replaced=(), host=None):
         calls.append(1)
-        return [("linux", 30 * GB, 20 * GB, {"dev": 1, "dir": "/var/tmp"})] if len(calls) == 1 else []
+        return [("linux", 30 * GB, 20 * GB, {"dev": dev, "dir": "/var/tmp"})] if len(calls) == 1 else []
     monkeypatch.setattr(mj, "room_shortfalls", shortfalls)
     said = []
     monkeypatch.setattr(mj, "say", said.append)

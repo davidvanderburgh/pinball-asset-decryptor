@@ -136,6 +136,36 @@ def PinPROC(machine_type, *a, **k):
     return _TraceProc(proc)
 
 
+def attach():
+    """PAD-2155: the way in for a game whose config.yaml is not in its update (American Pinball: the
+    machine's is /game/local_config/config.yaml): the loader at the top of the game's launcher calls
+    this once procgame.game is imported, before the game is built. GameController.create_pinproc,
+    which every game's __init__ calls, then hands the game to us as PinPROC() does, whatever board
+    class the config names (the machine's P3-ROC, or the emulator's FakePinPROC)."""
+    import procgame.game
+    gc = procgame.game.GameController
+    if getattr(gc, "_pad_modes_attached", False):
+        return
+    orig = gc.create_pinproc
+
+    def create_pinproc(self, *a, **k):
+        proc = orig(self, *a, **k)
+        if _state["game"] is None:
+            try:
+                _state["game"] = self
+                log("loaded: PadModes runtime %s from %s into %s (%s)"
+                    % (VERSION, __file__, type(self).__name__, sys.argv[0]))
+                _hook_run_loop(self)
+                _health()
+                _state["proc"] = proc
+                return _TraceProc(proc)
+            except Exception:
+                log("hook failed, the game runs stock: %s" % traceback.format_exc())
+        return proc
+    gc.create_pinproc = create_pinproc
+    gc._pad_modes_attached = True
+
+
 class _TraceProc(object):
     """The board object procgame gets: the machine's own, with each switch change it reports noted for
     the input trace (PAD-1806) before the game hears it."""
@@ -172,6 +202,8 @@ def _health():
     p = os.path.join(_HERE, "padvm_proc.py")
     if not os.path.isfile(p):
         return
+    if os.environ.get("PADVM_DIR") and os.path.abspath(os.environ["PADVM_DIR"]) != _HERE:
+        return              # PAD-2155: a video mode's runtime (pad/vm) is in the game too and counts already
     try:
         os.environ["PADVM_DIR"] = _HERE
         with open(p) as f:
@@ -1333,6 +1365,11 @@ def _runtime_class(base):
                 if entry is None:
                     log("%s: %s %s: no such sound in this game" % (m["name"], key, name))
                     return
+                if not hasattr(snd, "play_voice"):     # PAD-2155: American Pinball's older procgame:
+                    snd.play(name)                     # play() routes a voice to its own channel itself
+                    log("%s: %s %s played (game.sound.play, %s)" % (m["name"], key, name,
+                                                                 "a voice" if _is_voice(snd, entry) else "an effect"))
+                    return
                 if entry.get("is_voice"):
                     busy = _voice_busy()
                     snd.play_voice(name)
@@ -1413,8 +1450,8 @@ def _runtime_class(base):
             if not (m.get("picture") or m.get("video")) or unity_client(self.game) is not None:
                 return
             out = []
-            sw = int(getattr(self.game, "display_width", 1280) or 1280)
-            sh = int(getattr(self.game, "display_height", 720) or 720)
+            sw = _display_size(self.game)[0]
+            sh = _display_size(self.game)[1]
             try:
                 from procgame import dmd
             except Exception:
@@ -1518,8 +1555,7 @@ def _runtime_class(base):
             if not media:
                 return panel
             from procgame import dmd
-            return dmd.GroupedLayer(int(getattr(self.game, "display_width", 1280) or 1280),
-                                    int(getattr(self.game, "display_height", 720) or 720),
+            return dmd.GroupedLayer(_display_size(self.game)[0], _display_size(self.game)[1],
                                     media + ([panel] if panel is not None else []), opaque=False)
 
         # ------------------------------------------------------------ the port report
@@ -2068,9 +2104,19 @@ def commas(n):
     return "{:,}".format(int(n))
 
 
+def _hd(f):
+    """An HD (TrueType) font of the game's: the panel sizes its rows with it. American Pinball's older procgame keeps
+    bitmap DMD fonts beside them (Houdini's "default" is one), which have no name to size by."""
+    return f is not None and hasattr(f, "name") and hasattr(f, "draw")
+
+
 def _font(game, name):
     fonts = getattr(game, "fonts", {}) or {}
-    return fonts.get(name) or fonts.get("default") or (list(fonts.values())[0] if fonts else None)
+    for k in (name, "default"):
+        if _hd(fonts.get(k)):
+            return fonts[k]
+    hd = [k for k in sorted(fonts) if _hd(fonts[k])]
+    return fonts[hd[0]] if hd else None
 
 
 def _fit(font, text, width, size):
@@ -2101,7 +2147,7 @@ def panel_layer(game, m, secs, scr=None):
     (PAD-2039) go under them, and its panel may be hidden to leave only those lines."""
     from procgame import dmd
     cfg = m["cfg"]
-    W, H = int(game.display_width), int(game.display_height)
+    W, H = _display_size(game)
     on = scr is None or scr[0]
     extra = [r for r in blocks_rows(m, secs, scr) if r[0].startswith("line")]
     if not on and not extra:
@@ -2149,6 +2195,19 @@ def _asset_list(game):
         return {}
 
 
+def _is_voice(snd, entry):
+    """A sound of the game's is a voice line: Spooky's procgame keeps a dict per key (is_voice); American Pinball's
+    older one a list of Sound objects, each with its sound_type (PAD-2155)."""
+    if isinstance(entry, dict):
+        return bool(entry.get("is_voice"))
+    mod = sys.modules.get(type(snd).__module__) if snd is not None else None
+    tv = getattr(mod, "TYPE_VOICE", None)
+    try:
+        return tv is not None and any(getattr(x, "sound_type", None) == tv for x in entry)
+    except TypeError:
+        return False
+
+
 def _machine_switches(game):
     """{name: label} from the machine yaml the game loaded (PRSwitches)."""
     cfg = getattr(game, "config", None) or {}
@@ -2164,6 +2223,20 @@ def _machine_switches(game):
 def _switch_order(sw):
     n = getattr(sw, "number", None)
     return (0, n, sw.name) if isinstance(n, int) else (1, 0, sw.name)
+
+
+def _display_size(game):
+    """(width, height) of the game's screen: SkeletonGame's display_width/height, else (American Pinball's older
+    procgame) config.yaml's dmd_dots_w/h, else 1280x720."""
+    w, h = getattr(game, "display_width", 0), getattr(game, "display_height", 0)
+    if not (w and h):
+        try:
+            from procgame import config
+            w = w or config.value_for_key_path("dmd_dots_w", 0)
+            h = h or config.value_for_key_path("dmd_dots_h", 0)
+        except Exception:
+            pass
+    return int(w or 1280), int(h or 720)
 
 
 def port_report(game):
@@ -2184,9 +2257,9 @@ def port_report(game):
                 paths.setdefault(e["key"], "%s/%s" % (kind.lower(), e["file"]))
     snd = getattr(game, "sound", None)
     sounds = getattr(snd, "sounds", {}) or {}
-    voice = sorted(k for k, v in sounds.items() if v.get("is_voice"))
-    effects = sorted(k for k, v in sounds.items() if not v.get("is_voice"))
-    fonts = sorted((getattr(game, "fonts", {}) or {}).keys())
+    voice = sorted(k for k, v in sounds.items() if _is_voice(snd, v))
+    effects = sorted(k for k, v in sounds.items() if not _is_voice(snd, v))
+    fonts = sorted(k for k, f in (getattr(game, "fonts", {}) or {}).items() if _hd(f))
     font_files = {}
     hd = (assets.get("Fonts") or {}).get("HDFonts") or ()
     for e in hd:
@@ -2202,13 +2275,14 @@ def port_report(game):
     return {
         "engine": "proc", "runtime": VERSION, "game_class": type(game).__name__,
         "display": ([UNITY_W, UNITY_H] if unity_client(game) is not None else
-                    [int(getattr(game, "display_width", 0)), int(getattr(game, "display_height", 0))]),
+                    list(_display_size(game))),
         "screen": "unity_player" if unity_client(game) is not None else "skeletongame",
         "switches": sw, "switch_ids": dict((s.name, getattr(s, "number", "")) for s in sws),
         "switch_labels": dict((s.name, labels.get(s.name, s.name)) for s in sws),
         "lamps": lamps, "sounds": voice + effects, "voice_lines": len(voice), "sound_paths": paths,
         "music": sorted(getattr(snd, "music", {}).keys()) if hasattr(snd, "music") else [],
         "game_modes": modes, "game_mode_types": types, "fonts": fonts, "font_files": font_files,
+        "coils": sorted(c.name for c in _items(getattr(game, "coils", None) or [])),
     }
 
 

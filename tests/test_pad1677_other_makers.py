@@ -756,5 +756,5 @@ def test_tank_both_launchers_load_the_mode(tmp_path):
     with zipfile.ZipFile(plain) as zf:
         top, own = zf.read("launcher.py").decode(), zf.read("tank/launcher.py").decode()
         assert "tank/pad/vm/nh.vmcfg" in zf.namelist()
-    assert '"tank", "pad", "vm"' in top and AV.MARK in top
-    assert '"pad", "vm"' in own and '"tank", "pad"' not in own
+    assert '"tank", "pad"' in top and AV.MARK in top     # PAD-2155: the loader points at pad/ (pad/vm and the modes)
+    assert '__PAD_REL__' not in own and '"pad"' in own and '"tank", "pad"' not in own

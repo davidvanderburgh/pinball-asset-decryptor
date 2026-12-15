@@ -49,6 +49,7 @@ from ..modes_tryit import TryItMixin
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
+from ..modes_proc import ApModesMixin, DpModesMixin   # PAD-2155: American Pinball, Dutch Pinball
 from .base import TabService, rpc
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
@@ -257,7 +258,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -619,6 +620,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
             return
         if self._pb_on():
             return                              # PAD-2032: a PB title's modes need no project
+        proc = self._proc_on()
+        if proc:
+            self._post(getattr(self, proc + "_refresh"))    # PAD-2155: the sound folder may follow the project
+            return
         if self._jjp_on():
             self._post(self.jjp_refresh)        # the sound folder may follow the project
             return
@@ -647,9 +652,23 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
     # -- hooks ------------------------------------------------------------
     def rail_needs(self):
         # PAD-1350: a JJP title's modes need no project (they are the person's own folder)
-        return "none" if self._jjp_on() or self._spk_on() or self._pb_on() else None
+        return "none" if self._jjp_on() or self._spk_on() or self._pb_on() or self._proc_on() else None
+
+    def _proc_on(self):
+        """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
+        maker has (``apm`` / ``dpm``), else ""."""
+        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else ""
 
     def on_manufacturer(self, mfr):
+        proc = self._proc_on()                  # PAD-2155
+        for ns in ("apm", "dpm"):
+            if ns != proc:
+                self.set(**{ns: {"on": False}})
+        if proc:
+            self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False})
+            if self._load_now():
+                getattr(self, proc + "_refresh")()
+            return
         if self._pb_on():                       # PAD-2032
             self.set(jjp={"on": False}, spk={"on": False})
             if self._load_now():
@@ -678,6 +697,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         (another tab or the person may have changed the modes folder); the open mode is
         reopened only when the project changed or it is gone, or the card the modes are for
         changed (PAD-434: a card saved into the same folder)."""
+        proc = self._proc_on()                  # PAD-2155
+        if proc:
+            getattr(self, proc + "_refresh")()
+            return
         if self._pb_on():
             self.pb_refresh()
             return
@@ -2160,7 +2183,18 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         if self._spk_feed_on():
             from ...plugins.spooky import custom_modes as _CM, score_feed as _KF
             return _KF, _CM.label_for_card(self._spk_card())
+        proc = self._proc_feed_on()                         # PAD-2155: American Pinball / Dutch Pinball
+        if proc:
+            from ...plugins import proc_modes as _PM
+            key = proc[:2]
+            return _PM.score_feed(key), _PM.maker(key).label_for_card(getattr(self, "_%s_card" % proc)())
         return None
+
+    def _proc_feed_on(self):
+        try:
+            return self._proc_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            return ""
 
     def _spk_feed_on(self):
         try:
@@ -2188,7 +2222,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
-        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh")):
+        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"),
+                              ("_apm_label", "apm_refresh"), ("_dpm_label", "dpm_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

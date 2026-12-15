@@ -4889,6 +4889,53 @@ PB_MODES_HELP = [
 ]
 
 
+def _proc_modes_games(key):
+    """PAD-2155: the American Pinball / Dutch Pinball games and versions custom modes run on, from their port reports."""
+    from ..plugins import proc_modes as P
+    names = [t["name"] for t in P.maker(key).titles() if t["can_run"]]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            "update's. Select another update to make modes for another game.") if names else ""
+
+
+def _proc_modes_help(key):
+    """PAD-2155: the Modes tab on an American Pinball or Dutch Pinball game (webui/modes_proc.py)."""
+    from ..plugins import proc_modes as P
+    name = P.MAKERS[key]["name"]
+    install = ("**Build** writes the stock game-code file again with your modes in it, under the same name. "
+               "Install it the way a stock game-code update installs: on a USB stick in the machine."
+               if key == "ap" else
+               "**Build** writes the stock update again with your modes in it, under the same name. Install it "
+               "the way a stock update installs.")
+    return [
+        ("What it's for", [
+            "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
+            "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
+            "in the game's fonts shows its title, its total and its time left over the game's screen. The "
+            "game's own modes go on as they were." % name,
+        ]),
+        ("Which games", lambda: _proc_modes_games(key)),
+        ("Making a mode", [
+            "Your modes are on the left. **New mode** starts one. Every switch, sound, lamp and font is picked "
+            "from the game's own list, so nothing can be misspelt.",
+            "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+            "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+            "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game "
+            "tilts.",
+            "**Coils** fires the game's own coils, only those a mode can fire safely. Holding a magnet or the "
+            "shaker on is off until **Coil holds on this title** in Every mode of this game is on.",
+            "On games whose screen the game draws itself (Hot Wheels, Galactic Tank Force, Barry-O's BBQ) there "
+            "is no panel: the mode plays and scores without one.",
+            "**Check** runs after every change and lists anything the game would not take.",
+        ]),
+        ("Trying and installing", [
+            "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
+            "anything. Start a game there and make a mode's start shots.",
+            install,
+            "To take the modes out, install the stock update again.",
+        ]),
+    ]
+
+
 #: PAD-1417: the Modes tab on a Spooky game (webui/modes_spooky.py) - the JJP editor's form
 SPOOKY_MODES_HELP = [
     ("What it's for", [
@@ -4973,6 +5020,9 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(SPOOKY_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(PB_MODES_HELP)
+    for key in ("ap", "dp"):                            # PAD-2155
+        if tab_name == "Modes" and getattr(caps, key + "_modes", False) and not getattr(caps, "modes", False):
+            return _render_sections(_proc_modes_help(key))
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

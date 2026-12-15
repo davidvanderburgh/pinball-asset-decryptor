@@ -155,10 +155,7 @@ function Which({ s }) {
   else if (w.kind === "other_build") text = html`Not your project's card: PAD built this one from another project, <b>${w.other}</b>.`;
   else text = html`Not your project's card: ${proj} was extracted from ${w.source_name
     ? html`<span class="mono">${w.source_name}</span>` : "a different card"}.`;
-  const era3 = (useNs("shell").mfr || {}).era === "spike3";
-  const also = ours ? null : era3
-    ? " It runs exactly as it is; to see your project's edits, build the card on the Write tab and use the last build."
-    : s.overrides
+  const also = ours ? null : s.overrides
     ? " With the box below ticked, your project's edits run on top of it."
     : " It runs exactly as it is; tick the box below to run your project's edits on top of it.";
   const btns = [];
@@ -223,20 +220,20 @@ function CardSource({ s }) {
         title="Draws the game window through your project's Machine screen (Color profile tab), the way the Scenes preview does, so this PC shows the colors the machine's own screen will. Works on any card, a card you already wrote included, with or without your replaced assets. Off: you see the colors exactly as they go on the card, which on a PC look darker or brighter where your color profiles correct for the machine. Only the emulator's window: the card is never changed. Takes effect at the next Start." />
     </div>
     ${s.screen_live ? html`<div class="small muted">${s.screen_live}</div>` : null}
-    ${era3 ? html`<div class="note emu-ovr" role="status"><span class="small muted">${S3_EDITS}</span></div>` : html`<div class=${cx("note emu-ovr", s.ovr_refused && "warn")}>
+    <div class=${cx("note emu-ovr", s.ovr_refused && "warn")}>
       <${Check} ns="emulate" k="overrides" checked=${s.overrides} wrap
         label="Apply my replaced assets on top, without rebuilding the card" />
-      ${s.overrides && s.scene_edits_offer ? html`<div class="emu-ovr-sub">
+      ${s.overrides && !era3 && s.scene_edits_offer ? html`<div class="emu-ovr-sub">
         <${Check} ns="emulate" k="scene_edits" checked=${s.scene_edits !== false}
           label="Include my Scenes tab edits"
           title="On: the game runs with what you changed on the Scenes tab (and takes further edits there while it runs, for the screens it loads each time it shows them). Off: the scenes run as the card has them; everything else you replaced still applies." />
       </div>` : null}
-      ${s.overrides && (s.leave_out_offer || []).length ? html`<div class="emu-ovr-sub emu-leave-out">
+      ${s.overrides && !era3 && (s.leave_out_offer || []).length ? html`<div class="emu-ovr-sub emu-leave-out">
         <span class="small muted nw" ...${tip("For a quicker Start while you test one thing: what you tick here is not in this run, so it is not rebuilt or converted. Changing a tick builds your edits again once. Builds on the Write tab always carry everything. Back to all included each time the app starts.")}>Leave out of this run:</span>
         ${s.leave_out_offer.map((o) => html`<${Check} key=${o.key} checked=${o.on} label=${o.label} title=${o.tip}
           onChange=${(v) => call("emulate.set_leave_out", o.key, v)} />`)}
       </div>` : null}
-      ${s.overrides ? html`<div class="emu-ovr-sub">
+      ${s.overrides && !era3 ? html`<div class="emu-ovr-sub">
         ${s.colour_offer ? html`<${Check} ns="emulate" k="colour_stock" checked=${!!s.colour_stock}
           label="Stock colors: leave out my color profile"
           title="Your color profile corrects colors for the machine's screen, so on this PC it can look darker or warmer than you made it. Tick this to see your pictures and videos here exactly as you made them. Builds still apply the profile. Flip it while the game runs to switch live: a video or a screen the game loads each time it shows changes the next time it shows; a screen loaded at boot changes at the next Start." />` : null}
@@ -248,13 +245,9 @@ function CardSource({ s }) {
           title="The Write tab's Assets Folder: the edits that would run." />
       </div>
       <span class=${cx("small emu-ovr-hint", s.ovr_refused ? "warn-ink" : "muted")}>${s.ovr_hint}</span>
-    </div>`}
+    </div>
   <//>`;
 }
-
-// PAD-1186: a Spike 3 run is a whole card (the Spike 3 rig has no override
-// set), so a project's edits are seen by building them
-const S3_EDITS = "To see your replaced assets here, build the card on the Write tab, then use the last build (or pick the built card above).";
 
 // -------------------------------------------------------- save states
 // A cell cut short shows the whole of it on hover, and every column but the

@@ -1198,7 +1198,9 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 modes_on = bool(fn())
             except Exception:                            # noqa: BLE001
                 modes_on = False
-        return rig.ovr_carries(n, scenes, modes_on, scenes_on=self._scene_edits_on())
+        # PAD-2115: a Spike 3 set always carries the Scenes tab's edits (no tick for them there)
+        return rig.ovr_carries(n, scenes, modes_on,
+                               scenes_on=self._scene_edits_on() or self._spike3_era())
 
     def _overrides_wanted(self):
         if not self.emulate_overrides_var.get() or self._assets_var is None:
@@ -3564,6 +3566,122 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             return None
         return list(more)
 
+    # -- PAD-2115: a Spike 3 run with the project's edits, no card built ------
+    @staticmethod
+    def _s3_title_index(path):
+        """``("<title>-<version>.sidx",)`` of a Spike 3 card (what ``override_base_card``
+        compares two cards by), or ``()`` when it can't be read."""
+        try:
+            from ...plugins.stern import spike3_card
+            title, version = spike3_card.card_title(path)
+        except Exception:                                # noqa: BLE001 - no key, unreadable
+            return ()
+        if not title or not version:
+            return ()
+        return ("%s-%s.sidx" % (title, version.replace(".", "_")),)
+
+    @staticmethod
+    def _s3_card_rec(path):
+        st = os.stat(path)
+        return {"path": os.path.abspath(path), "size": st.st_size, "mtime": int(st.st_mtime)}
+
+    def _s3_prepare_overrides(self, picked, assets):
+        """The Spike 3 override set for a Start with "apply my edits" ticked
+        (plugins/stern/spike3_write.write_overrides): ``(mode_so, files)`` for the
+        launcher's ``--mode-so`` / ``--mode-files`` (``(None, None)``: nothing to apply,
+        a plain run), or None when it was refused or canceled (said, as on Spike 2).
+        A set still current for this card, project and edits is reused where it is."""
+        import json
+        from ...core.checksums import read_checksums
+        from ...plugins.stern import engine as stern_engine, spike3_write
+        if not os.path.isdir(assets):
+            self._overrides_refuse("There is no assets folder to apply: %s" % (assets or "(none)"))
+            return None
+        if not read_checksums(assets):
+            self._overrides_refuse(
+                "%s has no .checksums.md5 baseline, so nothing there can be told apart from the "
+                "card's own assets. Re-extract the card and the edits you make in the new folder "
+                "can be run here." % assets)
+            return None
+        if self._stage_fn() is not None and not self._stage_pending(assets):
+            return None
+        base, note = rig.override_base_card(picked, assets, self._s3_title_index)
+        if note:
+            self._log("[emulate] " + note)
+        out = rig.spike3_overrides_dir()
+        mpath = os.path.join(out, spike3_write.SET_MANIFEST)
+        try:
+            with open(mpath, encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            manifest = None
+        why = rig.overrides_reason(manifest, base, assets, rig.assets_fingerprint(assets),
+                                   run_card=picked)
+        if not why:
+            why = rig.preview_modes_reason(manifest, assets)
+        if not why:
+            res = manifest.get("result") or {}
+            self._log("[emulate] your edits are unchanged since the set in %s was prepared: "
+                      "reusing it" % out)
+            return res.get("mode_so"), res.get("files")
+        self._log("[emulate] preparing your edits (%s)" % why)
+        head = "Preparing your edits"
+        self._preparing = head + "…"
+        self._preparing_kind = "edits"
+        self._post(self._repaint_preparing)
+
+        def progress(done, total, words=""):
+            words = str(words or "").strip().rstrip(".…")
+            self._show_preparing("%s: %s%s" % (head, words[:1].lower(), words[1:])
+                                 if words else head + "…",
+                                 int(done * 100 / total) if total else None)
+
+        try:
+            # another card than the one the edits were measured on (one PAD built, whose
+            # files may have grown): each changed file goes on whole, not as byte ranges
+            other = (os.path.normcase(os.path.abspath(base))
+                     != os.path.normcase(os.path.abspath(picked)))
+            res = spike3_write.write_overrides(
+                base, assets, out, progress=progress, whole_files=other,
+                log=lambda msg, level="info": self._log("[emulate] " + msg),
+                cancel=lambda: self._stopping or self._stopped or self._cancel_prepare)
+        except stern_engine.NothingToWrite:
+            self._log("[emulate] nothing to apply: no edit in your assets folder differs from "
+                      "the card, so it runs as it is")
+            return None, None
+        except Exception as exc:                         # noqa: BLE001
+            self._overrides_refuse("Your edits could not be prepared: %s" % exc)
+            return None
+        finally:
+            self._preparing = None
+            self._preparing_pct = None
+            self._preparing_kind = None
+            self._post(self._paint_run_btn)
+        if res is None:
+            self._overrides_refuse("the preparation was canceled; nothing was started")
+            return None
+        from ...core import colour_profile
+        from ...plugins.stern import mode_write
+        from ...plugins.stern.image_compact import IMAGE_REV
+        rec = {"spike3": True, "card": self._s3_card_rec(base), "run_card": self._s3_card_rec(picked),
+               "assets": os.path.abspath(assets),
+               "assets_fingerprint": rig.assets_fingerprint(assets),
+               "colour_profile": colour_profile.signature(assets), "image_rev": IMAGE_REV,
+               "result": res}
+        try:
+            if mode_write.held_modes(assets):
+                rec["modes_preview"] = bool(mode_write.preview_on())
+        except Exception:                                # noqa: BLE001
+            pass
+        with open(mpath, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=1)
+        files = res["whole"] + [p for p in res["ranges"] if p not in res["whole"]]
+        self._log("[emulate] %d card file(s) will be applied on top of the card: %s%s"
+                  % (len(files), ", ".join(files[:6]), ", ..." if len(files) > 6 else ""))
+        if res.get("modes"):
+            self._log("[emulate] with your modes: %s" % ", ".join(res["modes"]))
+        return res.get("mode_so"), res.get("files")
+
     # -- PAD-1090: a Spike 3 card, on the Spike 3 rig ----------------------
     #: How long a Spike 3 run may last before the rig ends it itself, like
     #: the Spike 2 run's BACKSTOP_MIN.
@@ -3589,6 +3707,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             return
         slot = slot or 1                    # 0 = no ticket: the first slot
         card = self._card()
+        # PAD-2115: "apply my edits" - the project's edits as an override set, no card built
+        ovr = self._overrides_wanted() if prepare is None else None
         # sound on, and the panel's volume / Mute follow it LIVE through
         # audio_ctl.json, as on Spike 2 - deciding Mute once at Start meant a
         # box unticked after Start never sounded (David). Off only for the
@@ -3646,6 +3766,16 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 if keyfile:
                     self._log("[emulate] Spike 3 key: %s" % keyfile)
                 mode_so = mode_files = None
+                if ovr is not None:
+                    got = self._s3_prepare_overrides(card, ovr[1])
+                    if got is None:
+                        self._starting = False
+                        self._s3_slot = self._s3_label = None
+                        rigslot.release_claimed()
+                        self._post(lambda: (self._set("state", "Not running"),
+                                            self._paint_run_btn()))
+                        return
+                    mode_so, mode_files = got
                 if prepare is not None:
                     more = self._s3_prepare(prepare, card)
                     if more is None:
@@ -3661,7 +3791,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 cmd = rig.spike3_launch_cmd(card, slot, self.S3_MINUTES, audio=audio,
                                             keyfile=keyfile,
                                             audio_ctl=audio_ctl_file() if audio else None,
-                                            restore=None if mode_so else restore,
+                                            restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,

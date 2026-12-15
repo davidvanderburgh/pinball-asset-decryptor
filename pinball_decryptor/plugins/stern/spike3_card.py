@@ -36,17 +36,24 @@ class GamesVolume(_s3.DecryptingSegmentReader):
 
     ``writable`` needs *fileobj* opened ``r+b``.  Written sectors stay in the
     cache (already re-encrypted on the file), so a read after a write sees
-    the new bytes."""
+    the new bytes.
+
+    PAD-2115: ``cow`` takes writes WITHOUT touching the card: each written
+    sector's plaintext is kept in memory (``_cow``) and every read sees it, so a
+    Write's in-place steps can run over a stock card to learn what they would
+    change (the Emulate tab's Spike 3 override set) and the card stays as it is."""
 
     #: the engine's marker: a Spike 3 games volume (engine._SPIKE3_CARD)
     pad_spike3 = True
 
-    def __init__(self, fileobj, part, header, master_key, writable=False):
+    def __init__(self, fileobj, part, header, master_key, writable=False, cow=False):
         super().__init__(fileobj, part["start_lba"], header, master_key)
         self.part = part
         self.header = header
         self.master_key = master_key
-        self.writable = writable
+        self.writable = writable or cow
+        #: PAD-2115: sector -> plaintext written, when the volume is copy-on-write
+        self._cow = {} if cow else None
         #: every ``(volume offset, length)`` written, in order: what a Send to a machine patches in place
         #: (PAD-1397, spike3_write's ``send_ranges``)
         self.written = []
@@ -86,6 +93,16 @@ class GamesVolume(_s3.DecryptingSegmentReader):
         else:
             buf += data
         plain = bytes(buf)
+        if self._cow is not None:
+            for i in range(last - first + 1):
+                s = first + i
+                body = plain[i * sec:(i + 1) * sec]
+                self._cow[s] = body
+                if s in self._cache:
+                    self._cache[s] = body
+            self.sectors_written += last - first + 1
+            self._pos = end
+            return n
         ct = self._enc(self.master_key, plain, first * self._iv_step, sec, self._iv_step)
         self._f.seek(self._phys_base + first * sec)
         self._f.write(ct)
@@ -96,6 +113,22 @@ class GamesVolume(_s3.DecryptingSegmentReader):
         self.sectors_written += last - first + 1
         self._pos = end
         return n
+
+    def _plain_run(self, first, count):
+        plain = super()._plain_run(first, count)
+        if not self._cow:
+            return plain
+        end = first + count
+        hits = ([s for s in self._cow if first <= s < end] if len(self._cow) < count
+                else [s for s in range(first, end) if s in self._cow])
+        if not hits:
+            return plain
+        sec = self._sector
+        buf = bytearray(plain)
+        for s in hits:
+            k = (s - first) * sec
+            buf[k:k + sec] = self._cow[s]
+        return bytes(buf)
 
     def flush(self):
         try:
@@ -124,9 +157,10 @@ def image_id(path):
     return os.path.basename(path).split(".", 1)[0]
 
 
-def open_games(path, writable=False, key_source=None):
+def open_games(path, writable=False, key_source=None, cow=False):
     """Unlock the games volume of the Spike 3 card at *path* and return a
-    :class:`GamesVolume` over it.  Raises :class:`Spike3KeyError` when no key
+    :class:`GamesVolume` over it (*cow*: writes kept in memory, the card never
+    written, PAD-2115).  Raises :class:`Spike3KeyError` when no key
     the user gave opens it, ``ValueError`` when *path* is not a Spike 3 card."""
     f = _s3.open_card_file(path, writable)          # PAD-1998: an SD card in the reader too
     try:
@@ -151,7 +185,7 @@ def open_games(path, writable=False, key_source=None):
         if not otp.verify_master_key(header, mk):
             raise Spike3KeyError("the key did not unlock this card's games "
                                  "partition")
-        return GamesVolume(f, games, header, mk, writable=writable)
+        return GamesVolume(f, games, header, mk, writable=writable, cow=cow)
     except BaseException:
         f.close()
         raise

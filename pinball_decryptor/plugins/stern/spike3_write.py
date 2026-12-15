@@ -765,6 +765,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
         # PAD-1325: our operator-menu rows (EDITION; PAD-1326: CO-OP PLAY): the game program grown,
         # put on whole. Planned first: coop.cfg names the CO-OP PLAY row's live value.
         from . import menu_settings as MS, spike3_menu
+        if progress:
+            progress(97, 100, "Planning the operator menu, modes and sounds...")
         menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log)
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
@@ -782,9 +784,14 @@ def write_card(original_path, assets_dir, output_path, log=None,
         # PAD-1621: the Godot game's changed pictures and clips, its pack rebuilt
         from . import godot_pck, spike3_godot
         try:
+            # PAD-2166: it says how far it is (the last step's words stayed up
+            # through it), and an emulator set takes the quicker settings
+            if progress:
+                progress(98, 100, "Checking the Godot game's pictures...")
             godot = spike3_godot.plan_write(assets_dir, reader, baseline,
                                             os.path.join(work, "godot"), log,
-                                            cancel_fn)
+                                            cancel_fn, progress=progress,
+                                            fast=_set is not None)
         except godot_pck.PckError as e:
             raise PipelineError("Encode", "Godot game: %s" % e) from None
         check()

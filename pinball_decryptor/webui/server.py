@@ -8,6 +8,8 @@ Routes
   GET  /                      the page (static/index.html)
   GET  /static/<path>         the page's css, js, fonts, images
   POST /api                   one call: {"m": "ns.method", "a": [...], "k": {...}}
+  POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
+  POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
   POST /api/reply             a modal's answer: {"id": ..., "v": ...}
   GET  /api/state             the whole UI state and the event number it is at
   GET  /events?since=N        Server-Sent Events after N (or ?poll=1: JSON)
@@ -22,6 +24,8 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+
+from . import ui_prefs
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "static")
@@ -102,7 +106,7 @@ class _Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         path = url.path
         if path in ("/", "/index.html"):
-            return self._static("index.html")
+            return self._index()
         if path.startswith("/static/"):
             return self._static(unquote(path[len("/static/"):]))
         if path == "/favicon.ico":
@@ -139,12 +143,20 @@ class _Handler(BaseHTTPRequestHandler):
                               HTTPStatus.BAD_REQUEST)
         if url.path == "/api":
             return self._json(self.app.registry.dispatch(payload))
+        if url.path == "/api/prefs":
+            return self._json({"ok": ui_prefs.apply(payload)})
         if url.path == "/api/reply":
             ok = self.app.dialogs.reply(payload.get("id"), payload.get("v"))
             return self._json({"ok": ok})
         return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
 
     # ------------------------------------------------------------------
+    def _index(self):
+        """PAD-2114: the page, with what it remembers from earlier launches."""
+        with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        self._send(HTTPStatus.OK, ui_prefs.page(html), "text/html; charset=utf-8")
+
     def _static(self, rel):
         rel = rel.replace("\\", "/").lstrip("/")
         full = os.path.normpath(os.path.join(STATIC_DIR, rel))

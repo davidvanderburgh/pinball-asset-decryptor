@@ -3033,6 +3033,7 @@ TITLE_SOUND_UNHEARD = {}      # item 163: Jaws's and The Beatles' callouts are h
 #: backglass says it. Every latest Spike 2 build is here; a directory not listed is written
 #: out from its words (``_title_words``).
 _TITLE_NAMES = {
+    "ac_dc_remastered": "AC/DC Remastered",          # PAD-2150: the Spike 3 build
     "aerosmith": "Aerosmith",
     "avengers_infinity": "Avengers: Infinity Quest",
     "batman": "Batman 66",

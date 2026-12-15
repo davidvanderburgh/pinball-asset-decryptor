@@ -279,6 +279,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_godot" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_pck" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_textures" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_spk" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2_spk" \
@@ -472,6 +474,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_godot" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_pck" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_textures" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_selfextract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_spk" \

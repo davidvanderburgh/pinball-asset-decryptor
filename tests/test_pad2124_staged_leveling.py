@@ -206,3 +206,10 @@ def test_bof_staging_paths_are_a_runs_own():
     # the WSL disk view still names the game, not the run's tag
     assert _bof_detail(_wsl_tmp("winchester", "_extracted").rsplit("/", 1)[-1]) \
         == _bof_detail("bof_winchester_extracted")
+
+
+def test_cgc_partition_copy_time_grows_with_its_size():
+    from pinball_decryptor.plugins.cgc.pipeline import _dd_timeout
+    assert _dd_timeout(100 << 20) == 900                 # small: the old floor
+    assert _dd_timeout(3 << 30) == 3072                  # 3 GiB: a second per MiB
+    assert _dd_timeout(100 << 20, 1800) == 1800

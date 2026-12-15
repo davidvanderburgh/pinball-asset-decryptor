@@ -48,6 +48,7 @@ const T = {
   fromFolder: "Pick a folder of your own files and each one becomes the replacement for the slot with the same name — for a whole set you reworked outside the app, like every clip made black and white. The file type and capital letters don't have to match (Intro.mp4 is used for Intro.mov and converted to suit it), and subfolders are fine. Nothing changes until you confirm, and every file left out is named in the log.\n\nKeep the extract's own files where they are: files dropped into the project folder only count under the card's exact name.",
   clear: "Drop every replacement picked on this tab in one go — for starting a project over without clearing 48 rows one at a time. It only drops the picks: your own files are untouched, and a slot already built into the project folder keeps the bytes it has (use “Revert all changes…” on the Write tab for those). To clear only some, select the rows — click, then Shift-click or Ctrl-click — and right-click the selection.",
   csv: "Save the whole audio table (every slot, not just the filtered view) as a CSV — name, length, format, type, replacement and changed-on-disk status — for tracking a big replacement project in a spreadsheet.",
+  mixer: "Names the songs with the names the game's DJ Mixer shows, without extracting the card again. The names are read from the card this project came from. A name from the game's Sound Test, or one you gave a song, stays. The songs are filed under Music.",
   callouts: "Rename every sound to the words in the text column of this project's callouts.csv, the file Auto-name call-outs writes. Correct the words there (by hand or in a spreadsheet), save it in the project folder, then press this to bring them all back in one go. Each sound keeps its idx number, characters a file name can't hold become _, and the names are remembered for future extracts like a rename in Audio Properties.",
   updCallouts: "The other way round: write every sound's name as it is now into this project's callouts.csv, so names you gave in Audio Properties are kept there too. A row whose sound was renamed gets the new file name and words, a named sound with no row gets one, and rows for sounds this project doesn't have are kept as they are. Makes the file if the project has none. A rename in Audio Properties also updates its own row from now on.",
   comCallouts: "Take every sound's comment from the comment column of this project's callouts.csv as it is now, after you filled it in by hand, in a spreadsheet or with another tool. Each row finds its sound by its file name, or its idx number when the sound was renamed since. Only the comments change: names, types and the other columns stay as they are. A header of comment, comments or notes all work.",
@@ -1241,11 +1242,13 @@ export default function AudioTab() {
       ${s.shots ? html`<${ShotsButton} g=${s.shots} onOpen=${openShots} />` : null}
       ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${s.level_staged ? T.advLoud : T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More" busy=${s.profile_busy}
-        title=${"More: Export CSV, Rename from callouts.csv, Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_full ? ", Profile vs stock" : "")}
+        title=${"More: Export CSV, Rename from callouts.csv" + (s.mixer ? ", Name songs from the DJ Mixer" : "") + ", Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_full ? ", Profile vs stock" : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("audio.export_csv") },
           { label: "Rename from callouts.csv…", icon: "edit", title: T.callouts, disabled: s.running,
             onClick: () => call("audio.rename_from_callouts") },
+          s.mixer ? { label: s.mixer_busy ? "Reading the DJ Mixer…" : "Name songs from the DJ Mixer…", icon: "edit", title: T.mixer,
+            disabled: s.running || s.mixer_busy, onClick: () => call("audio.name_mixer_songs") } : null,
           { label: "Update callouts.csv from the names…", icon: "upload", title: T.updCallouts, disabled: s.running,
             onClick: () => call("audio.update_callouts") },
           { label: "Update comments from callouts.csv…", icon: "edit", title: T.comCallouts,

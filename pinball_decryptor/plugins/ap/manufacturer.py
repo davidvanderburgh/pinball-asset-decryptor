@@ -18,7 +18,7 @@ class AmericanPinballManufacturer(Manufacturer):
     display = "American Pinball"
     games = _GAMES
     capabilities = Capabilities(
-        extract=True, write=True, modpack=False, apply_delta=False, iso=False,
+        extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True,
         # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
         # (core/video_mode/deliver.py).

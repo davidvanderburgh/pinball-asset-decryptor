@@ -11,8 +11,8 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
-- **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write,
-  Compare, Emulate, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write, Mod
+  Pack, Compare, Emulate, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -259,7 +259,7 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Images, Color Profile, Write,
-  Compare
+  Mod Pack, Compare
 
 ### Funhouse 2.0
 

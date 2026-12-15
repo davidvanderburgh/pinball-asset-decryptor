@@ -6,7 +6,7 @@ import struct
 import tarfile
 import zipfile
 
-from ...core.checksums import NON_ASSET_DIRS, read_baseline_any
+from ...core.checksums import NON_ASSET_DIRS
 from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
@@ -40,17 +40,8 @@ def generated_at_root(source_dir):
     ours" would silently drop one from the update the day a game does, and
     that failure surfaces on the machine rather than here.
     """
-    skips = set(GENERATED_DIRS)
-    try:
-        names = os.listdir(source_dir)
-    except OSError:
-        return skips
-    if not any(n.startswith(".") for n in names):
-        return skips
-    shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
-    skips.update(n for n in names
-                 if n.startswith(".") and n not in shipped)
-    return skips
+    from ...core.checksums import pad_entries_at_root
+    return pad_entries_at_root(source_dir, GENERATED_DIRS)
 
 
 class GameFile:

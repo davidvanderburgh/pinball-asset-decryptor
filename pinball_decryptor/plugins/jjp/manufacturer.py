@@ -214,6 +214,7 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Per-slot "keep full length" override on the Replace-Audio tab: JJP
         # trims every track to its original slot length by default
         # (audio_forces_length_match), but a slot the game doesn't immediately

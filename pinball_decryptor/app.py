@@ -6138,11 +6138,22 @@ class App:
         try:
             # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
             from .core import staged_changes as _sc
-            eqs = (_sc.load(assets_dir) or {}).get("audio_eq") or {}
+            sidecar = _sc.load(assets_dir) or {}
+            eqs = sidecar.get("audio_eq") or {}
+            levels, rule = None, None
+            mfr = getattr(self, "_current_mfr", None)
+            if mfr is not None and getattr(mfr.capabilities,
+                                           "audio_level_at_staging", False):
+                # PAD-2124: these makers' games play the staged file as it
+                # is, so it is leveled here, as a Stern encoder levels it
+                from .plugins.stern import audio_profiles as _APr
+                levels, eqs = _APr.shown_set(sidecar)
+                rule = self._audio_level_rule()
             staged, failures = stage_replacements(
                 slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
                 assets_dir=assets_dir, keep_full_rels=keep_full,
-                eq_by_rel=eqs, progress_cb=progress_cb)
+                eq_by_rel=eqs, progress_cb=progress_cb,
+                level_by_rel=levels, level_rule=rule)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6159,6 +6170,20 @@ class App:
             self.msg_queue.put(LogMsg(
                 f"Audio replacement failed: {e}", "error"))
             return (len(assignments), 0, [("audio replacements", str(e))])
+
+    def _audio_level_rule(self):
+        """PAD-2124: how staging levels replacements, from the Advanced Audio
+        Options' Replacement loudness row: ``{"how", "project"}``, "how" the
+        match to the stock sound (the default) or the file's own level."""
+        from .core import audio_balance as AB
+        d = dict(self._AUDIO_ADV_DEFAULTS)
+        d.update(self._settings.get("audio_advanced") or {})
+        try:
+            ldb = int(d.get("loudness_db") or 0)
+        except (TypeError, ValueError):
+            ldb = 0
+        return {"how": AB.MATCH if d.get("loudness", "match") == "match" else AB.OWN,
+                "project": max(min(ldb, AB.OFFSET_MAX), -AB.OFFSET_MAX)}
 
     def _stage_pending_video(self, assets_dir, cancel_cb=None,
                              progress_cb=None, staging=None):

@@ -23,6 +23,7 @@ class PBManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PB re-archives the tar member-by-member with no extension filter, so
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.

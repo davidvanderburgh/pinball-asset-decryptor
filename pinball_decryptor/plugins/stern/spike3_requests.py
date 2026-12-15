@@ -283,7 +283,7 @@ def apply_names(audio_dir, name_map, log=None):
         except OSError:
             pass
     if renamed and log:
-        log("Named %d sound(s) from the game's Sound Test menu." % renamed, "success")
+        log("Named %d sounds with the names the game gives them." % renamed, "success")
     return renamed
 
 
@@ -403,7 +403,8 @@ def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
     write :data:`.clip_sounds.REQUESTS_TSV` into *output_dir* (the Audio tab's Requests column;
     ``None``: no map) and,
     with *audio_dir* (the folder its ``idxNNNN.wav`` were decoded to), name the sounds the
-    game's Sound Test names, as a Spike 2 extract does.  Returns ``(requests mapped, sounds
+    game's Sound Test names, as a Spike 2 extract does, and the music its DJ Mixer names
+    (:mod:`.dj_mixer`; a Sound Test name wins).  Returns ``(requests mapped, sounds
     named)``; ``(0, 0)`` writes nothing, and the Audio tab then says it could not be read.
     ``PINBALL_SOUND_REQUESTS=0`` / ``PINBALL_SFX_NAMES=0`` turn either off (Spike 2's)."""
     from . import clip_sounds as _cs
@@ -424,11 +425,26 @@ def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
             return 0, 0
         parts = sound_parts(image_path)
         entries = menu_entries(prog, lists)
+        idx_of, also = resolve(lists, parts)
+        # PAD-2118: a request the Sound Test leaves unnamed takes its DJ Mixer song name
+        from . import dj_mixer
+        req_names = dict(entries)
+        songs = {}
+        mixer = dj_mixer.names_from_program(game_raw, max_request=len(lists))
+        for req, song in mixer.items():
+            if not req_names.get(req):
+                req_names[req] = song
+                if idx_of.get(req):
+                    songs.setdefault(idx_of[req][0], song)
+        if mixer and log and output_dir:
+            log("Found %d song names in the game's DJ Mixer." % len(mixer), "info")
+        if output_dir:
+            dj_mixer.write_songs(output_dir, [(r, idx_of[r][0], s) for r, s in mixer.items()
+                                              if idx_of.get(r)])
         if output_dir and os.environ.get("PINBALL_SOUND_REQUESTS") != "0":
-            idx_of, also = resolve(lists, parts)
             if idx_of:
                 _cs.write_requests(os.path.join(output_dir, _cs.REQUESTS_TSV), lists, idx_of,
-                                   dict(entries), also=also)
+                                   req_names, also=also)
                 mapped = len(idx_of)
                 if log:
                     log("Mapped %d of the game's %d sound requests to their sounds (%s)."
@@ -437,7 +453,7 @@ def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
                 log("The game's sound requests couldn't be matched to its sounds.", "info")
         if audio_dir and os.environ.get("PINBALL_SFX_NAMES") != "0":
             names = sound_names(entries, lists, parts, seconds_by_idx(image_path), log)
-            named = apply_names(audio_dir, names, log)
+            named = apply_names(audio_dir, {**songs, **names}, log)
     except Exception as e:                                   # noqa: BLE001
         if log:
             log("The sound request map couldn't be written (%s)." % e, "info")

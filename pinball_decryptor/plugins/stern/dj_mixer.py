@@ -1,0 +1,240 @@
+"""Song names from the game's own DJ Mixer (Jukebox) lists (PAD-2118).
+
+Most Spike 2 and Spike 3 titles carry a DJ Mixer: a Free Play adjustment that
+lets the player pick the music, by name, from one or more song lists (ALL
+SONGS plus playlists).  The lists are plain data in the game program, so the
+names can be read without running anything:
+
+* a song record is 16 bytes, ``<HHIII``: the sound request it plays, the text
+  id of its name, a zero word and two fade times in ms (0..a few thousand);
+* a list is a run of such records ended by an all-zero record, at least one
+  of them with a fade time set and all its requests within one block;
+* a text id counts back FROM THE END of the game's text table (the same
+  reversed numbering the Sound Test uses).  Spike 2's table is 24-byte
+  entries of 5 language pointers + 0; Spike 3's is 48-byte entries of 5
+  relocated pointers + 0.
+
+:func:`names_from_program` returns ``{request: name}`` for either platform,
+``{}`` for a title without a DJ Mixer (Beatles, Deadpool) or an unreadable
+program.  Names the game itself marks as placeholders ("UNUSED 3") are left
+out.  Lists overlap; a request named in several keeps the name its longest
+list gives it.
+"""
+
+import os
+import re
+import struct
+
+#: Fewest records a song list may have (shorter runs are chance matches).
+MIN_SONGS = 3
+#: Highest fade time accepted in a song record, ms.
+MAX_FADE_MS = 60000
+#: Widest gap between a list's lowest and highest request (real lists keep
+#: their songs in one block: Venom's 64 span 63).
+MAX_SPREAD = 255
+
+_UNUSED = re.compile(r"^\s*UNUSED\b", re.I)
+
+
+def _clean(s):
+    s = (s or "").strip()
+    if not s or not s.isprintable() or len(s) > 80:
+        return None
+    return s
+
+
+# ---- text tables -----------------------------------------------------------
+
+def spike2_text(raw):
+    """``(count, text_of)`` for a 32-bit ARM Spike 2 game program: the longest
+    run of 24-byte text entries in its data segments, *text_of(id)* the first
+    language's string of entry *id* counted from the end.  ``(0, None)`` when
+    none is found."""
+    from .spike2.elf import parse_elf
+    segs, _ = parse_elf(raw)
+
+    def v2o(v):
+        for va, off, fs, _ms in segs:
+            if va <= v < va + fs:
+                return off + v - va
+        return None
+
+    best = None
+    for _va, off, fs, _ms in segs[1:]:
+        end = min(off + fs, len(raw))
+        a, run, start = off - off % 4, 0, None
+        while a + 24 <= end:
+            w = struct.unpack_from("<6I", raw, a)
+            if w[5] == 0 and all(w[:5]) and \
+                    all(v2o(x) is not None for x in w[:5]):
+                if not run:
+                    start = a
+                run += 1
+                a += 24
+                continue
+            if run and (best is None or run > best[1]):
+                best = (start, run)
+            run = 0
+            a += 4
+        if run and (best is None or run > best[1]):
+            best = (start, run)
+    if best is None or best[1] < 200:
+        return 0, None
+    last = best[0] + (best[1] - 1) * 24
+
+    def text_of(i):
+        if not 0 <= i < best[1]:
+            return None
+        o = v2o(struct.unpack_from("<I", raw, last - i * 24)[0])
+        if o is None:
+            return None
+        e = raw.find(b"\0", o, o + 256)
+        return raw[o:e].decode("latin-1") if e > o else None
+    return best[1], text_of
+
+
+def spike3_text(prog):
+    """``(count, text_of)`` for a Spike 3 :class:`.spike3_requests.Program`:
+    the longest run of 48-byte entries whose five pointer slots are all
+    relocated and whose sixth is a plain zero.  Translated entries point at
+    five different strings, so the slots are not required to match."""
+    rel = prog.rel
+    starts = sorted(va for va in rel
+                    if all((va + 8 * k) in rel for k in range(1, 5))
+                    and (va + 40) not in rel and prog.u64(va + 40) == 0)
+    ok = set(starts)
+    best = None
+    for va in starts:
+        if va - 48 in ok:
+            continue                        # not the start of a run
+        n = 1
+        while va + 48 * n in ok:
+            n += 1
+        if best is None or n > best[1]:
+            best = (va, n)
+    if best is None or best[1] < 200:
+        return 0, None
+    last = best[0] + (best[1] - 1) * 48
+
+    def text_of(i):
+        if not 0 <= i < best[1]:
+            return None
+        p = rel.get(last - i * 48)
+        return prog.cstr(p) if p else None
+    return best[1], text_of
+
+
+# ---- song lists ------------------------------------------------------------
+
+def song_lists(raw, count, text_of):
+    """Every DJ Mixer song list in *raw*: ``[[(request, name), ...], ...]``,
+    found at every 4-byte alignment.  *count* / *text_of* from
+    :func:`spike2_text` or :func:`spike3_text`."""
+    import numpy as np
+    out = []
+    usable = len(raw) - len(raw) % 16
+    for ph in range(0, 16, 4):
+        n = (usable - ph) // 16
+        if n <= MIN_SONGS:
+            continue
+        a = np.frombuffer(raw, dtype="<u4", count=n * 4, offset=ph)
+        a = a.reshape(n, 4)
+        req, txt = a[:, 0] & 0xFFFF, a[:, 0] >> 16
+        ok = ((req > 0) & (txt > 0) & (txt < count) & (a[:, 1] == 0)
+              & (a[:, 2] < MAX_FADE_MS) & (a[:, 3] < MAX_FADE_MS))
+        zero = ~a.any(axis=1)
+        edges = np.flatnonzero(np.diff(np.concatenate(
+            ([0], ok.astype(np.int8), [0]))))
+        for s, e in zip(edges[::2], edges[1::2]):
+            if e >= n or not zero[e]:
+                continue                    # a list ends in an all-zero record
+            songs, s = [], int(s)
+            # walk back from the terminator while the records name songs
+            for j in range(int(e) - 1, s - 1, -1):
+                name = _clean(text_of(int(txt[j])))
+                if name is None:
+                    break
+                songs.append((int(req[j]), name))
+            songs.reverse()
+            k = len(songs)
+            if k < MIN_SONGS:
+                continue
+            rows = a[e - k:e]
+            reqs = [r for r, _ in songs]
+            # a song list sets fade times; wire and lamp tables of the same
+            # shape leave them all 0, and their requests are scattered
+            if len(set(txt[e - k:e].tolist())) == k and len(set(reqs)) == k \
+                    and rows[:, 2:].any() \
+                    and max(reqs) - min(reqs) <= MAX_SPREAD:
+                out.append(songs)
+    return out
+
+
+def merge_lists(lists, max_request=None):
+    """``{request: name}`` from :func:`song_lists`; the longest list's name
+    wins, placeholders ("UNUSED n") and requests past *max_request* dropped."""
+    names = {}
+    for songs in sorted(lists, key=len, reverse=True):
+        for r, name in songs:
+            if _UNUSED.match(name) or r in names:
+                continue
+            if max_request is not None and r >= max_request:
+                continue
+            names[r] = name
+    return names
+
+
+#: The extract's list of the sounds DJ Mixer songs play (``request idx name``), at the
+#: project root beside ``sound_requests.tsv``: the Audio tab files them under Music.
+SONGS_TSV = "dj_mixer_songs.tsv"
+
+
+def write_songs(output_dir, songs):
+    """Write :data:`SONGS_TSV` from *songs* ``[(request, idx, name)]``; with none, remove
+    an earlier extract's.  Never raises."""
+    path = os.path.join(output_dir, SONGS_TSV)
+    try:
+        if not songs:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("# The game's DJ Mixer songs and the sound each plays (audio/idxNNNN.wav).\n"
+                    "# Written by Extract; the Audio tab files these sounds under Music.\n"
+                    "request\tidx\tname\n")
+            for req, idx, name in sorted(songs):
+                f.write("%d\t%d\t%s\n" % (req, idx, name.replace("\t", " ")))
+    except OSError:
+        pass
+
+
+def song_sounds(assets_dir):
+    """``{idx}`` of the sounds :data:`SONGS_TSV` lists (empty without one)."""
+    out = set()
+    try:
+        with open(os.path.join(assets_dir, SONGS_TSV), encoding="utf-8") as f:
+            for line in f:
+                cols = line.split("\t")
+                if len(cols) >= 2 and cols[0].isdigit() and cols[1].isdigit():
+                    out.add(int(cols[1]))
+    except OSError:
+        pass
+    return out
+
+
+def names_from_program(raw, max_request=None):
+    """``{request: DJ Mixer song name}`` for a Spike 2 (32-bit ARM) or Spike 3
+    (aarch64) game program; ``{}`` when it has none.  Never raises."""
+    try:
+        if len(raw) < 20 or raw[:4] != b"\x7fELF":
+            return {}
+        if raw[4] == 2:                     # ELFCLASS64: Spike 3
+            from .spike3_requests import Program
+            count, text_of = spike3_text(Program(raw))
+        else:
+            count, text_of = spike2_text(raw)
+        if not count:
+            return {}
+        return merge_lists(song_lists(raw, count, text_of), max_request)
+    except Exception:                                               # noqa: BLE001
+        return {}

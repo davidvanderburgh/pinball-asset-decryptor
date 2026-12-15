@@ -4,8 +4,9 @@ Four buckets cover what the naming pipelines can tell apart (a tester's
 "working on callouts, hide everything else"):
 
 * ``music``    — jukebox/bank tracks: ``music_cat``-stem decodes, files the
-                 transcriber isolation-tagged " - music", and AcoustID-titled
-                 rows from ``music_titles.csv``.
+                 transcriber isolation-tagged " - music", AcoustID-titled
+                 rows from ``music_titles.csv``, and the sounds the game's DJ
+                 Mixer songs play (``dj_mixer_songs.tsv``, PAD-2118).
 * ``sfx``      — effects the game's own Sound Test menu names ("SE FX ...").
 * ``callouts`` — speech: rows ``callouts.csv`` classified as speech, plus any
                  other user/transcript-labelled file.
@@ -47,7 +48,7 @@ def name_duration_seconds(basename):
     return int(m.group(1)) * 60 + int(m.group(2)) + int(m.group(3)) / 1000.0
 
 
-def needs_length_fallback(categories):
+def needs_length_fallback(categories, songs=()):
     """True when a folder's own naming can't identify music at all, so the
     Music filter has to fall back to play length (see
     :func:`effective_category`).
@@ -57,8 +58,12 @@ def needs_length_fallback(categories):
     title) can be trusted to say which tracks are music, and the length rule
     is then pure damage: it drags long effects into Music under a Type column
     that still reads "Sound FX" — a tester photographed exactly that, a 1:01
-    "Cheering" SFX sitting in a Music-filtered list (2026-08-11)."""
-    return not any(c == MUSIC for c in (categories or {}).values())
+    "Cheering" SFX sitting in a Music-filtered list (2026-08-11).
+
+    *songs* (:func:`mixer_songs`) don't count: the DJ Mixer lists only some
+    of a title's music, so its songs alone must not hide the rest."""
+    return not any(c == MUSIC for rel, c in (categories or {}).items()
+                   if rel not in songs)
 
 
 def effective_category(category, duration, length_fallback=True):
@@ -132,9 +137,33 @@ def classify(assets_dir, rel_paths):
     callouts = _load_callouts(assets_dir)
     titled = _load_music_titles(assets_dir)
     remembered = _load_renamed_cats(assets_dir)
+    songs = mixer_songs(assets_dir, rel_paths)
     out = {}
     for rel in rel_paths:
-        out[rel] = remembered.get(rel) or _classify_one(rel, callouts, titled)
+        out[rel] = remembered.get(rel) or (
+            MUSIC if rel in songs else _classify_one(rel, callouts, titled))
+    return out
+
+
+def mixer_songs(assets_dir, rel_paths):
+    """The paths in *rel_paths* that are sounds the game's DJ Mixer songs play
+    (``audio/idxNNNN...`` listed in ``dj_mixer_songs.tsv``, PAD-2118)."""
+    try:
+        from ..plugins.stern.dj_mixer import song_sounds
+        idx = song_sounds(assets_dir)
+    except Exception:                                   # noqa: BLE001
+        return set()
+    if not idx:
+        return set()
+    out = set()
+    for rel in rel_paths:
+        folder, _s, base = rel.replace("\\", "/").rpartition("/")
+        if folder != "audio":
+            continue
+        m = _DECODE_RE.match(_DUR_PREFIX_RE.sub("", os.path.splitext(base)[0]))
+        if m and m.group("stem").lower().startswith("idx") and \
+                int(m.group("stem")[3:]) in idx:
+            out.add(rel)
     return out
 
 

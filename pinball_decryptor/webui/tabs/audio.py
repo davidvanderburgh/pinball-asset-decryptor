@@ -574,6 +574,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         # PAD-1005: the machine-memory estimate's generation (a newer one drops an older's answer)
         self._mem_gen = 0
         self._cats = {}
+        self._songs = set()      # PAD-2118: DJ Mixer songs (Music, not the length rule's say)
         self._music_by_length = True
         self._sort = ("#0", False)
         self._scan_id = 0
@@ -949,6 +950,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._slots = []
             self._by_rel = {}
             self._cats = {}
+            self._songs = set()
             self._refresh_type_filter()
             if self._scanning:
                 self._set_scanning(False)
@@ -1068,6 +1070,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return
         self._set_scanning(False)
         self._cats = cats or {}
+        try:
+            from ...core import audio_categories as _ac
+            self._songs = _ac.mixer_songs(scan_dir, self._cats)
+        except Exception:                               # noqa: BLE001
+            self._songs = set()
         self._uses = uses if isinstance(uses, dict) else None
         self._variants = variants if isinstance(variants, dict) else {}
         self._parts = parts if isinstance(parts, dict) else {}
@@ -1632,7 +1639,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     # ------------------------------------------------------------------
     def _refresh_type_filter(self):
         from ...core import audio_categories as _ac
-        self._music_by_length = _ac.needs_length_fallback(self._cats)
+        self._music_by_length = _ac.needs_length_fallback(self._cats, self._songs)
         useful = any(c != "other" for c in self._cats.values())
         if not useful:
             self.audio_type_var.set("All types")

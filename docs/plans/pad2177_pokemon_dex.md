@@ -62,17 +62,31 @@ never picked, and the "just met" exclusion still works. The stock round trip is 
 `tests/test_pad2177_pokemon_pools.py`. The real-program tests need `PAD_S3_PROGRAMS` pointing at a
 folder holding `pokemon_le-0.88.game` and `pokemon_pro-0.88.game`.
 
-## Next (phase 2): more catchable species
+## Next (phase 2): more catchable species = more Insider properties
 
-The 132 species with slot 0 (mostly evolved forms) can only be had by evolving. To make one catchable,
-it needs a collection slot. Still to find:
+The 132 species with slot 0 (mostly evolved forms) can only be had by evolving. Found on LE 0.88:
 
-- what reads +44 (ldr with #0x2c off a species record);
-- how big the caught-set storage is (245 slots), and where it is saved (NVRAM or the game's save file);
-- which Insider properties carry it (`pok_pk_*`; see PAD-2091's properties.txt).
+- The record's +44 is read by the getter 0x586d00 (node+0x4c).
+- Its 8 callers pass the slot to 0x7d23d0 or 0x7d22b0.
+- Those return the player's u64 property value at that index. The value is either `player+0x1b8`
+  (the Insider-logged player) or a per-player local array at 0x337ebc8 (16-byte stride).
+- The index is bounds-checked against the global property count `*[0x3207e30]`.
 
-If storage is a fixed 245-entry array, a new slot needs that array grown. That is the mode runtime's
-job (phase 3), not a same-size patch.
+**So a collection slot is a player-property index.** The 245 catchable species are the 245
+`pok_pk_NNNN` properties (`pok_pk_0001`, `pok_pk_0004`, and so on: dex numbers, Ivysaur's 0002 absent),
+out of 265 `pok_pk_` names.
+
+Making another species catchable means:
+
+- adding a property row (16-byte rows after "invalid", see PAD-2091) named `pok_pk_<dex>`;
+- raising the count;
+- giving the species that index as its slot.
+
+Still to check: whether the per-player arrays are sized from the count at boot (then a longer table
+is enough) or fixed. The table is relocated data, so it can't grow in place. The mode runtime would
+point the table pointer at a longer copy. Offline Insider (padagent's properties.txt and
+achievements export) then needs the new names too. That is PokeyCat's "collection storage through
+Offline Insider" item, and it is the same job.
 
 ## Next (phase 3): species beyond 377
 
@@ -87,8 +101,3 @@ modes card loads would:
 The species CSV PAD already exports (`dex,name,evolves_from,type1,type2,value,collection_slot`) would
 become the import format, plus an asset column. Pools can then name new species. `check()` must then
 take the expanded roster.
-
-## Next (phase 4): Offline Insider collection storage
-
-This follows phase 2. If more slots need more Insider properties, padagent's properties.txt and the
-achievements export need the new `pok_pk_` names.

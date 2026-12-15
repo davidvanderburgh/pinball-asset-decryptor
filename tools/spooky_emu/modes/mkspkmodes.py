@@ -170,7 +170,7 @@ SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck")
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)
 #: engines whose runtime scales the modes by the player's handicap and the difficulty (PAD-2130)
-LEVEL_ENGINES = ("proc", "freewpc", "unity", "godot")
+LEVEL_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
 LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
@@ -628,6 +628,9 @@ def check_modes(mode_dir, port=None, blocks=True):
         modes.append(m)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
+    if engine(port) == "pinheck":                       # PAD-2130: the build works the levels out (pinheck.py)
+        for m in modes:
+            m["_title"] = title
     return modes, problems
 
 

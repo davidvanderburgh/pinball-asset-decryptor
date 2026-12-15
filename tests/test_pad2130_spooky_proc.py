@@ -227,13 +227,13 @@ def test_mode_key_and_join_makes_the_page():
 # ------------------------------------------------------------------ the check (mkspkmodes)
 def test_the_check_takes_the_levels_where_the_runtime_runs_them():
     mk = _load("pad_mkspkmodes_t2130p", os.path.join(ROOT, "tools", "spooky_emu", "modes", "mkspkmodes.py"))
-    proc, unity = {"engine": "proc", "title": "Rick and Morty"}, {"engine": "pinheck", "title": "Alice"}
+    proc = {"engine": "proc", "title": "Rick and Morty"}
     assert mk.TITLE_KEYS["handicap"] == "handicap" and mk.TITLE_KEYS["difficulty"] == "difficulty"
     assert mk.KEYS["use_handicap"] == ("yes", "no")
-    for k, v in (("handicap", "1 2"), ("difficulty", "easy"), ("use_handicap", "no")):
-        assert mk._not_here(k, proc, v) is None
-        assert "not on Alice" in mk._not_here(k, unity, v)
-    for k, v in (("handicap", "off"), ("difficulty", "off"), ("use_handicap", "yes")):
-        assert mk._not_here(k, unity, v) is None
+    for eng in ("proc", "unity", "godot", "pinheck", "freewpc"):     # every Spooky runtime runs them now
+        port = {"engine": eng, "title": "Alice"}
+        for k, v in (("handicap", "1 2"), ("difficulty", "easy"), ("use_handicap", "no"),
+                     ("handicap", "off"), ("difficulty", "off"), ("use_handicap", "yes")):
+            assert mk._not_here(k, port, v) is None, (eng, k)
     assert mk.check_value("handicap", "1 2", proc) is None and mk.check_value("handicap", "9", proc)
     assert mk.check_value("difficulty", "hard", proc) is None and mk.check_value("difficulty", "huge", proc)

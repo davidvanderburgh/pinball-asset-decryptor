@@ -69,3 +69,18 @@ needs no new screen in a game.
   page's 48 rows. No capability bit is used.
 - Spooky and PB: the new page is the shared surface. Later tickets add rows to it and do not
   make pages of their own.
+
+## Proven (muted, hidden emulator rigs)
+
+Each run set handicap and difficulty, and the mode start logged the scaled line:
+- JJP: rows on the CUSTOM CODE page, then the mode scaled.
+- P-ROC, Rick and Morty: page opened by the 5 s hold, +2 to +3 and Easy to Medium, saved,
+  reloaded on the next boot; Portal Rush 39 s (30), shots 2 (3); 20 s idle close.
+- Pinball Brothers, Queen: +1 to +2, Easy to Medium, saved; Ramp Frenzy 36 s (30), shots 3 (4).
+  Queen shows its own short tournament offer during the hold; it times out unless Start is pressed.
+- Unity, Halloween 78 and Scooby-Doo: page, save, then Trick or Treat / Snack Attack 36 s (30),
+  shots 2 (3). All six titles' PadModes.dll rebuilt; the other four built, not run.
+- Godot, Looney Tunes: page, save (user://), Carrot Chase 40 s (30), starts 1 (2). Godot can't
+  keep the presses from the game, so its attract screens step behind the page (cosmetic).
+- pinHeck, Jetsons (emulator): title.cfg levels only, packed as a per-player "PHL1" table after
+  the modes; 1_rush 40 s (30), shots 2 (3), ball save 13 s (10). Domino's and Rob Zombie built.

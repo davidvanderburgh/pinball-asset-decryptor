@@ -2059,10 +2059,9 @@ static void blk_extra_lines(u8 mask)
 /* ------------------------------------------------------------------ loading */
 static void blk_load(void)
 {
-    u32 at = (u32)&PAD_DATA + sizeof(struct pad_data), k;
+    u32 at = blk_section(), k;                      /* past PAD_DATA (and PAD-2130's levels) */
     const struct phb *x;
     int i;
-    __asm__("" : "+r"(at));                         /* past PAD_DATA on purpose: the section after it */
     x = (const struct phb *)at;
     for (k = 0; k < sizeof(struct bglob); k++)
         ((u8 *)BLK_RAM)[k] = 0;

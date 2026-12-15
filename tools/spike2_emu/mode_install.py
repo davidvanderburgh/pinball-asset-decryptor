@@ -104,8 +104,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("comp.cfg", 0o100644), ("scorefeed.cfg", 0o100644),
                ("records.cfg", 0o100644), ("settings.cfg", 0o100644), ("scenes.cfg", 0o100644),
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
-               ("videomodes.cfg", 0o100644), ("history.cfg", 0o100644),
-               ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644))
+               ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644), ("history.cfg", 0o100644),
+               ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
 #: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the
@@ -118,6 +118,9 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: the modes that keep it. The progress itself (/dump/pad_saved_progress) is the machine's and no install touches it.
 #: PAD-1668: videomodes.cfg, where the service menu's VIDEO MODES row keeps its value (pad_mode_runtime.c "VIDEO
 #: MODES") - never alone: it comes with the video modes that read it.
+#: PAD-2167: battleidle.cfg, where the service menu's BATTLE AUTO QUIT row keeps its value (pad_mode_runtime.c
+#: pm_cfg_setting, PAD-2078 round 6) - never alone: it comes with Kaiju Battle. PAD-2078 shipped it unlisted, so every
+#: Godzilla Write with Kaiju Battle was refused here and its card carried no mode runtime at all.
 #: PAD-1790: history.cfg, where the service menu's GAME HISTORY row keeps its value (pad_mode_runtime.c "GAME
 #: HISTORY"); a whole install too (a row of its own needs nothing else).
 #: PAD-2004: modeselect.cfg, the service menu's MODE SELECT row and the game's modes its start menu lists
@@ -125,6 +128,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: PAD-2059: practice.padgfx, the font set the practice menu is drawn with (mode_select.GFX_NAME, pm_gfx_load beside
 #: mode.so) - never alone: it comes with modeselect.cfg. PAD-2004 shipped it unlisted, so every Write with PRACTICE
 #: MODE was refused here and its card carried no mode runtime at all.
+#: PAD-2167: makers, each mode's maker for the crash reports the machine shares (PAD-1794, pad-cloud.sh) - never
+#: alone: it comes with the modes it names. PAD-1794 shipped it unlisted, so a Write of a maker's modes was refused.
 #: the extra file that is enough for an install without a mode (PAD-446)
 CLIPS_FILE = "clips.cfg"
 #: the extra files that are each enough for an install without a mode (PAD-446, PAD-494, PAD-537)

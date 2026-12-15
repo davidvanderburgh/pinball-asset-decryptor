@@ -32,7 +32,7 @@ def test_offered_on_every_latest_title_without_its_own_coop():
     latest = _latest()
     own = [p for p in latest if SMo.title_key(p).startswith(CP.OWN_COOP)]
     offered = [p for p in latest if not CP.title_refusal(p)]
-    assert len(latest) == 60 and len(own) == 15       # PAD-1287: + Walking Dead Remastered (Spike 3), refused;
+    assert len(latest) == 61 and len(own) == 15       # PAD-2150: + AC/DC Remastered 0.87 (Spike 3), refused; PAD-1287: + Walking Dead Remastered (Spike 3), refused;
     # PAD-1289: + Pokemon LE (Spike 3), refused; PAD-1288: + Fallout LE (Spike 3), refused
     # PAD-1290: + Star Wars 2025 LE (Spike 3), refused
     # PAD-1291: + Star Wars 2025 Pro (Spike 3), refused

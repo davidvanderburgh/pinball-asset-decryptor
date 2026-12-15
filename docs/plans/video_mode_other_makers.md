@@ -382,6 +382,15 @@ Every title in the ticket now plays a video mode in a real game in the emulator,
   into the game's score: player 1 0 -> 500000", the game running on.
 - **Spike 1.** The card takes the grown game program (`plugins/stern/spike1_video_modes.write_card`, above).
 
+**PAD-2119: the tab on every maker, and Spike 1's Write.** The Video Modes tab shows on Barrels of Fun, Dutch Pinball,
+American Pinball, Pinball Brothers, CGC and Stern Spike 1 (`Capabilities.video_modes`, `pb_modes`; the window's
+`video_modes_on`). Spike 1's Write (`Spike1WritePipeline`, phase *Video mode*) grows the project's first video mode by
+name (`modes/<slug>/video_mode.json`, the folder the tab works in, as CGC's Write) into the copy's game program
+(`spike1_video_modes.plan` before the copy, refusing a title with no switch map; `write_project_mode` after it). The
+runtime builds with zig when it is installed, else with the executor's `arm-linux-gnueabihf-gcc` and GNU ld (what the
+installer has: ziglang is not shipped). Proven on the gcc build from the app's own Write of each card, booted in the
+emulator off that card: GOT LE, Whoa Nellie and WWE LE (results in the ticket).
+
 **In the app.** The video mode editor's Pack card has *Make the machine's files…* for Barrels of Fun, Pinball
 Brothers, Dutch Pinball and American Pinball (`core/video_mode/deliver.py`): the user brings the game's own file (its
 update or game-code package), which also says the title; the mode is packed (refused over budget, as Pack for the

@@ -564,7 +564,9 @@ class WebWindow:
             # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
             # PAD-1675 Spooky (its runtimes load the engine as a native library)
-            "Video Modes": bool(g("modes") or g("jjp_modes") or g("spooky_modes")) and self.modes_preview_on(mfr),
+            # PAD-2119: and every other platform the engine delivers to: Pinball Brothers (pb_modes), Barrels of Fun,
+            # Dutch Pinball, American Pinball, Chicago Gaming and Stern Spike 1 (video_modes)
+            "Video Modes": self.video_modes_on(mfr),
             # PAD-1204: the play options ride it too, and keep Insider Connected
             "Play Options": g("modes"),
             # PR #38 review: the score feed and remote access, both for a machine on the owner's network.
@@ -611,6 +613,18 @@ class WebWindow:
         return preview.enabled("modes")
 
     _modes_preview_on = modes_preview_on
+
+    #: the capabilities that each put the Video Modes tab on the rail (PAD-2119)
+    VIDEO_MODE_FLAGS = ("modes", "jjp_modes", "spooky_modes", "pb_modes", "video_modes")
+
+    def video_modes_on(self, mfr=None):
+        """The Video Modes tab: on every platform the video mode engine delivers to, behind the mode maker's
+        preview switch (released, so on with no code)."""
+        mfr = mfr if mfr is not None else self.current_mfr
+        if mfr is None or not any(getattr(mfr.capabilities, f, False) for f in self.VIDEO_MODE_FLAGS):
+            return False
+        from ..core import preview
+        return preview.enabled("modes")
 
     def _mfr_state(self, mfr):
         eras = []

@@ -292,6 +292,9 @@ _SAM_CAPS = Capabilities(
 _SPIKE1_CAPS = Capabilities(
     extract=True,
     write=True,
+    # PAD-2119: the Video Modes tab; Write grows the card's game program by the
+    # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
+    video_modes=True,
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,

@@ -622,6 +622,7 @@ function Pack({ s }) {
       ${((s.machines || []).find((m) => m.key === s.machine) || {}).files ? html`<${Button} icon="folder" disabled=${s.packing || !(s.pictures || []).length || s.running} title=${T.files}
         onClick=${() => call("vmodes.make_files")}>Make the machine's files…<//>` : null}
     </div>
+    ${((s.machines || []).find((m) => m.key === s.machine) || {}).note ? html`<div class="small muted vm-write-note">${s.machines.find((m) => m.key === s.machine).note}</div>` : null}
     ${!r && s.written ? html`<div class=${cx("small", /^Not /.test(s.written) ? "err" : "muted")}>${s.written}</div>` : null}
     ${!r ? html`<div class="small muted vm-none">Check the cost to see what the pictures take on ${((s.machines || []).find((m) => m.key === s.machine) || {}).label || "the machine"}.</div>`
       : html`<div class="vm-report">
@@ -754,7 +755,7 @@ export default function VideoModesTab() {
       <${Backgrounds} s=${s} />
       <${SoundCard} s=${s} />
       <${Pack} s=${s} />
-      ${s.place ? null : html`<${Card} title="Recorded games" cls="vm-recorded"
+      ${s.place || s.recorded === false ? null : html`<${Card} title="Recorded games" cls="vm-recorded"
         sub="Games your machine recorded that this video mode was played in. Open one to see it on a timeline with the switches and coils.">
         <${RecordedGamesList} ns="vmodes" arg=${s.slug} />
       <//>`}` : null}

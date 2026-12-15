@@ -244,24 +244,43 @@ def try_it_first_words(label):
             "until a Try it has run the game with them, a card gets no modes." % label)
 
 
-#: Why a Mac cannot carry modes yet (the pinned delivery runs Linux tools; see host_refusal).
-MAC_REFUSAL = ("a Mac cannot put a mode's files on the card yet (the tools that copy them "
-               "onto the card run only on Windows and Linux); write the card on Windows or "
-               "Linux to carry the project's modes")
+#: Why a Mac cannot put files on a Spike 3 card (see spike3_host_refusal).
+MAC_REFUSAL = ("a Mac cannot put files on a Spike 3 card yet (they go inside the card's "
+               "encrypted volume, which only Windows and Linux can open); write the card on "
+               "Windows or Linux to carry them")
 
 
 def host_refusal(platform=None):
-    """Why THIS host cannot carry modes at all, or ``""``. On macOS ``ext4_grow.available``
-    says yes once Homebrew's e2fsprogs is installed, but a mode build's delivery
-    (``ext4_grow.grow_files_pinned`` and ``mode_install.py``, bash through the Mac executor)
-    uses ``declare -A`` (bash 4; macOS ships bash 3.2) and GNU ``stat -c%s``, which BSD stat
-    refuses (the executor does put Homebrew's keg-only e2fsprogs on PATH now): no whole file
-    lands while the in-place firmware writes do, which is a card not to be used. So modes are
-    refused up front, with a sentence; since PAD-2173 the Score feed and Online co-op boxes
-    say so too, before the write."""
+    """Why THIS host cannot carry Spike 2 modes at all, or ``""``. Always ``""`` since
+    PAD-2173: a Mac's delivery (``ext4_grow.grow_files_pinned`` and ``mode_install.py``)
+    runs with the app's own e2fsprogs and Python and the Mac's bash 3.2 and BSD tools,
+    which it was made to run under (no ``declare -A``, no GNU ``stat -c``). Kept, and
+    kept taking *platform*, for the callers and tests that ask it."""
+    return ""
+
+
+def spike3_host_refusal(platform=None):
+    """Why THIS host cannot put files on a Spike 3 card, or ``""``: a Mac, which cannot
+    open the card's LUKS volume (``spike3_modes._luks_run`` mounts it through dm-crypt)."""
     if (platform or sys.platform) == "darwin":
         return MAC_REFUSAL
     return ""
+
+
+def mode_install_runner(platform=None, frozen=None, executable=None):
+    """The words that start ``mode_install.py`` in the executor's shell, run from
+    :func:`tools_dir`. Windows and Linux: ``python3 mode_install.py`` (WSL's or the
+    system's Python). A Mac has no Python of its own to count on (``python3`` there may be
+    the developer tools' installer stub), so the app's own runs it (PAD-2173): the frozen
+    app with ``--mode-install`` (installer/pyinstaller_entry.py), a source run's
+    interpreter with the script."""
+    import shlex
+    if (platform or sys.platform) != "darwin":
+        return "python3 mode_install.py"
+    exe = shlex.quote(executable or sys.executable)
+    if getattr(sys, "frozen", False) if frozen is None else frozen:
+        return exe + " --mode-install"
+    return exe + " mode_install.py"
 
 
 def gate(dest_is_device, ext4_available=None, platform=None):
@@ -3282,8 +3301,9 @@ def install_command(ex, image_path, payload, epoch):
     if rec:
         args += ["--rec", ex.to_exec_path(ab(rec))]                      # PAD-1787
     # PAD-314: run as a plain Linux user, debugfs and e2fsck sit in /sbin, off the PATH
-    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d python3 mode_install.py %s"
-            % (q(ex.to_exec_path(tools_dir())), int(epoch), " ".join(q(a) for a in args)))
+    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d %s %s"
+            % (q(ex.to_exec_path(tools_dir())), int(epoch), mode_install_runner(),
+               " ".join(q(a) for a in args)))
 
 
 def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900, modes=True,

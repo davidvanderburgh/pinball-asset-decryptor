@@ -838,7 +838,7 @@ DEV=@DEV@
 Z1=; Z2=; Z3=; [ -z "${PAD_Z:-}" ] || { Z1="-z $PAD_Z/w.undo"; Z2="-z $PAD_Z/m.undo"; Z3="-z $PAD_Z/f.undo"; }
 command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
 LOG=$(mktemp /var/tmp/pad_pinned_XXXXXX)
-trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.x" "$LOG.exq" "$LOG.exo"' EXIT
+trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.ix" "$LOG.x" "$LOG.exq" "$LOG.exo"' EXIT
 # one debugfs -f session's "stat" answers -> "<path>\t<size> <mode> <uid> <gid>"
 # per path that is there (each command is echoed as "debugfs: stat "<path>"")
 stparse() {
@@ -851,17 +851,22 @@ stparse() {
         /^User:/  { u = $2; g = $4; for (i = 1; i < NF; i++) if ($i == "Size:") s = $(i + 1) }
         END { out() }' "$1"
 }
-# stat of a path -> "<size> <mode> <uid> <gid>" in FST[path], or nothing when it
-# is not there: a table in bash, not an awk per question, since three of those
-# for each of 548 files cost 9 s of a build (PAD-1777)
-declare -A FST
-fstload() { FST=(); local p v; while IFS=$'\t' read -r p v; do FST["$p"]=$v; done < "$LOG.fst"; }
+# stat of a path -> "<size> <mode> <uid> <gid>" in FST[n], n the path's number in
+# $LOG.ix, or nothing when it is not there: a table in bash, not an awk per
+# question, since three of those for each of 548 files cost 9 s of a build
+# (PAD-1777). Numbered, not keyed by path: a Mac's bash 3.2 has no tables keyed by name
+# (PAD-2173)
+cat > "$LOG.ix" <<'PAD_IX_EOF'
+@INDEX@
+PAD_IX_EOF
+fstix() { awk -F'\t' 'NR == FNR { ix[$1] = $2; next } ($1 in ix) { printf "%s\t%s\n", ix[$1], $2 }' "$LOG.ix" -; }
+fstload() { FST=(); local i v; while IFS=$'\t' read -r i v; do FST[$i]=$v; done < "$LOG.fst"; }
 cat > "$LOG.q" <<'PAD_STAT_EOF'
 stats
 @STATS@
 PAD_STAT_EOF
 debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
-stparse "$LOG.st" > "$LOG.fst"
+stparse "$LOG.st" | fstix > "$LOG.fst"
 fstload
 fb=$(awk -F: '/^Free blocks:/ { gsub(/ /, "", $2); print $2; exit }' "$LOG.st")
 bs=$(awk -F: '/^Block size:/ { gsub(/ /, "", $2); print $2; exit }' "$LOG.st")
@@ -872,19 +877,19 @@ echo "PAD_GROW_BS $bs"
 need=0
 '''
 
-_PINNED_NEED = r'''v=${FST[@TGT@]}; cur=${v%% *}; new=@SIZE@
+_PINNED_NEED = r'''v=${FST[@KTGT@]}; cur=${v%% *}; new=@SIZE@
 d=$((new - ${cur:-0}))
 if [ "$d" -gt 0 ]; then need=$((need + d))
 echo "PAD_GROW_ITEM $d @REL@"; fi
 '''
 
 # a directory made here is answered by fst from then on, as a fresh stat would
-_PINNED_MKDIR = r'''if [ -z "${FST[@DIR@]}" ] && [ -n "${FST[@UP@]}" ]; then
-    set -- ${FST[@UP@]}; printf -v dmode "%o" $((8#40000 | 8#$2))
+_PINNED_MKDIR = r'''if [ -z "${FST[@KDIR@]}" ] && [ -n "${FST[@KUP@]}" ]; then
+    set -- ${FST[@KUP@]}; printf -v dmode "%o" $((8#40000 | 8#$2))
     printf 'mkdir "%s"\nset_inode_field "%s" mode 0%s\nset_inode_field "%s" uid %s\nset_inode_field "%s" gid %s\n' \
         @DIR@ @DIR@ "$dmode" @DIR@ "$3" @DIR@ "$4" >> "$LOG.cmd"
-    printf '%s\t%s %s %s %s\n' @DIR@ 4096 "$2" "$3" "$4" >> "$LOG.fst"
-    FST[@DIR@]="4096 $2 $3 $4"
+    printf '%s\t%s %s %s %s\n' @KDIR@ 4096 "$2" "$3" "$4" >> "$LOG.fst"
+    FST[@KDIR@]="4096 $2 $3 $4"
     echo "PAD_GROW_MKDIR "@DIR@
 fi
 '''
@@ -894,12 +899,12 @@ if [ "$need" -gt "$avail" ]; then echo "PAD_GROW_ENOSPC need=$need avail=$avail"
 echo "PAD_GROW_SPACE need=$need avail=$avail"
 '''
 
-_PINNED_JOB = r'''old=${FST[@TGT@]}
+_PINNED_JOB = r'''old=${FST[@KTGT@]}
 if [ -n "$old" ]; then
     set -- $old; mode=$2; uid=$3; gid=$4
     printf 'kill_file "%s"\nrm "%s"\n' @TGT@ @TGT@ >> "$LOG.cmd"
 else
-    par=${FST[@PARENT@]}
+    par=${FST[@KPARENT@]}
     [ -n "$par" ] || { echo "PAD_GROW_NODIR "@REL@ >&2; exit 4; }
     set -- $par; mode=@NEWMODE@; uid=$3; gid=$4
 fi
@@ -945,24 +950,24 @@ printf 'extent_close\n' >> "$LOG.ecmd"
 
 _PINNED_MARK = r'''if [ -s "$LOG.ecmd" ]; then
     debugfs -w $Z2 -f "$LOG.ecmd" "$DEV" > "$LOG" 2>&1
-    bad=$(grep -v '^debugfs\|^extent: \|^Overwriting existing filesystem\|^    e2undo \|^$' "$LOG" || true)
+    bad=$(grep -Ev '^(debugfs|extent: |Overwriting existing filesystem|    e2undo |$)' "$LOG" || true)
     if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
 fi
 '''
 
 # every job's commands in one session, then every size read back in another
 _PINNED_WRITE = r'''debugfs -w $Z1 -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1
-bad=$(grep -v '^debugfs\|^Allocated inode:\|^Overwriting existing filesystem\|^    e2undo \|^$' "$LOG" || true)
+bad=$(grep -Ev '^(debugfs|Allocated inode:|Overwriting existing filesystem|    e2undo |$)' "$LOG" || true)
 if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
 cat > "$LOG.q" <<'PAD_STAT_EOF'
 @STATS@
 PAD_STAT_EOF
 debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
-stparse "$LOG.st" > "$LOG.fst"
+stparse "$LOG.st" | fstix > "$LOG.fst"
 fstload
 '''
 
-_PINNED_CHECK = r'''v=${FST[@TGT@]}; got=${v%% *}; want=@SIZE@
+_PINNED_CHECK = r'''v=${FST[@KTGT@]}; got=${v%% *}; want=@SIZE@
 if [ "$got" != "$want" ]; then echo "PAD_GROW_SHORT "@REL@" $got/$want" >&2; exit 6; fi
 echo "PAD_GROW_OK @I@ "@REL@
 '''
@@ -972,6 +977,13 @@ _PINNED_TAIL = r'''rc=0; e2fsck -fy $Z3 "$DEV" > "$LOG" 2>&1 || rc=$?
 if [ "$rc" -gt 2 ]; then echo "PAD_GROW_FSCK rc=$rc" >&2; tail -n 20 "$LOG" >&2; exit 8; fi
 echo "PAD_GROW_DONE fsck=$rc"
 '''
+
+
+def _run_b64(path):
+    """The command that runs the base64 script at *path* with bash. A Mac's base64 takes
+    ``-D`` on every macOS (``-d`` only from macOS 13), Linux's ``-d`` (PAD-2173)."""
+    flag = "-D" if sys.platform == "darwin" else "-d"
+    return "base64 %s < %s | bash" % (flag, shlex.quote(path))
 
 
 def _stat_lines(paths):
@@ -1005,7 +1017,7 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
     native = frozenset(native)
 
     def size(i, src):
-        return str(int(sizes[i])) if sizes is not None else "$(stat -c%%s %s)" % q(src)
+        return str(int(sizes[i])) if sizes is not None else "$(wc -c < %s | tr -d ' ')" % q(src)
     for rel, src in jobs_exec:
         if '"' in src or '"' in rel:
             raise Ext4GrowError("a path contains a double quote, which debugfs "
@@ -1021,22 +1033,32 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
         made = _makes_dir(rel)
         if made:
             looked += ["/" + made[0], "/" + made[1]]
+    num = {}
+    for p in looked:
+        num.setdefault(p, len(num))
+
+    def k(path):
+        return str(num[path])
     out = [_PINNED_HEAD.replace("@EPOCH@", str(int(epoch))).replace(
         "@DEV@", dev or q("%s?offset=%d" % (image_exec, int(part_offset))))
-        .replace("@STATS@", _stat_lines(looked))]
+        .replace("@STATS@", _stat_lines(looked))
+        .replace("@INDEX@", "\n".join("%s\t%d" % (p, n) for p, n in num.items()))]
     for i, (rel, src) in enumerate(jobs_exec):
-        out.append(_PINNED_NEED.replace("@TGT@", q("/" + rel))
+        out.append(_PINNED_NEED.replace("@KTGT@", k("/" + rel)).replace("@TGT@", q("/" + rel))
                    .replace("@SIZE@", size(i, src)).replace("@REL@", q(rel)))
     out.append(_PINNED_SPACE)
     for i, (rel, src) in enumerate(jobs_exec):
         tgt = "/" + rel
         made = _makes_dir(rel)
         if made:
-            out.append(_PINNED_MKDIR.replace("@DIR@", q("/" + made[0])).replace("@UP@", q("/" + made[1])))
+            out.append(_PINNED_MKDIR.replace("@KDIR@", k("/" + made[0])).replace("@KUP@", k("/" + made[1]))
+                       .replace("@DIR@", q("/" + made[0])))
         alloc = (_PINNED_ALLOC.replace("@TGT@", q(tgt)).replace("@SIZE@", size(i, src))
                  if i in native else "")
         out.append(_PINNED_JOB.replace("@ALLOC@", alloc)
                    .replace("@WSRC@", "/dev/null" if i in native else q(src))
+                   .replace("@KTGT@", k(tgt))
+                   .replace("@KPARENT@", k(tgt.rsplit("/", 1)[0] or "/"))
                    .replace("@TGT@", q(tgt))
                    .replace("@PARENT@", q(tgt.rsplit("/", 1)[0] or "/"))
                    .replace("@SRC@", q(src))
@@ -1057,7 +1079,7 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
             # written again further down: only the last copy's size is there
             out.append('echo "PAD_GROW_OK %d "%s\n' % (i, q(rel)))
             continue
-        out.append(_PINNED_CHECK.replace("@TGT@", q("/" + rel))
+        out.append(_PINNED_CHECK.replace("@KTGT@", k("/" + rel)).replace("@TGT@", q("/" + rel))
                    .replace("@SIZE@", size(i, src)).replace("@REL@", q(rel))
                    .replace("@I@", str(i)))
     out.append(_PINNED_TAIL)
@@ -1126,7 +1148,7 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
         os.write(fd, b64.encode("ascii"))
         os.close(fd)
         if out is None:
-            out = ex.run("base64 -d < %s | bash" % shlex.quote(ex.to_exec_path(tmp)),
+            out = ex.run(_run_b64(ex.to_exec_path(tmp)),
                          timeout=timeout)
     except Exception as e:  # noqa: BLE001 - executor raises CommandError
         text = str(e)
@@ -1493,7 +1515,7 @@ def remove_paths(image_path, part_offset, paths, epoch, log=None, timeout=600):
     try:
         os.write(fd, base64.b64encode(script.encode("utf-8")))
         os.close(fd)
-        out = ex.run("base64 -d < %s | bash" % shlex.quote(ex.to_exec_path(tmp)), timeout=timeout)
+        out = ex.run(_run_b64(ex.to_exec_path(tmp)), timeout=timeout)
     except Exception as e:  # noqa: BLE001 - executor raises CommandError
         raise Ext4GrowError("Couldn't take files off the card:\n%s" % e) from e
     finally:

@@ -216,8 +216,6 @@ def test_the_modes_scoring_page_keeps_a_modes_online_counts(tmp_path):
 
 def test_the_network_tab_sets_up_online_coop(tmp_path, monkeypatch):
     from tests.test_webui_modes import _card_project, _project
-    from pinball_decryptor.plugins.stern import mode_write as MW
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")      # PAD-2173: as on Windows or Linux
     from tests.webui_harness import web_app
     from pinball_decryptor.plugins.stern import online_coop as OC
     proj = _card_project(tmp_path / "le", "godzilla_le-1_16_0.raw")
@@ -237,11 +235,6 @@ def test_the_network_tab_sets_up_online_coop(tmp_path, monkeypatch):
         o = w.state("network")["online"]
         assert o["on"] and o["kind"] == "ok" and "Team Godzilla" in o["note"]
         assert OC.wanted(str(proj))["team"] == "Team Godzilla"
-        monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)   # PAD-2173: on a Mac
-        assert w.call("network.online_on", True) is True
-        o = w.state("network")["online"]
-        assert o["kind"] == "err" and o["note"] == OC.MAC_NOTE
-        monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")
         assert w.call("network.online_set", {"url": "https://x/"}) is False
         out = tmp_path / "kaiju.json"
         assert w.call("network.online_save_campaign", str(out)) == str(out)

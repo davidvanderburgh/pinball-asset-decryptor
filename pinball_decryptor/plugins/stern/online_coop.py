@@ -34,9 +34,6 @@ WORD_MAX, KEY_MAX, COUNT_NAME_MAX, COUNTS_MAX = 31, 47, 23, 8
 TEAMS_MAX, REGIONS_MAX = 8, 24
 TARGET_MAX = 10 ** 15
 PLACEHOLDER = "http://203.0.113.10:8090/"
-#: PAD-2173: on a Mac, which cannot put it on a Stern card (mode_write.host_refusal)
-MAC_NOTE = ("A card written on a Mac does not get online co-op yet. Write the card, or Send it, from a Windows or "
-            "Linux computer to have it.")
 #: what the card does, for the tab and the log (%s: campaign, team, address)
 HOW = ("each game's report names campaign \"%s\" and team \"%s\" and is posted to the campaign's server at %s, with "
        "the game's online counts")

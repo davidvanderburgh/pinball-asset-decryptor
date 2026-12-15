@@ -379,7 +379,7 @@ def test_a_mac_build_leaves_the_modes_out_and_says_why(monkeypatch, tmp_path):
     with pytest.raises(FileNotFoundError, match="Nothing to write") as got:
         _compute(project, log, device=False)
     assert _said(msgs, "left out of this build") and _said(msgs, "a Mac cannot put")
-    assert "a Mac cannot put a mode's files on the card yet" in str(got.value)
+    assert "a Mac cannot put files on a Spike 3 card yet" in str(got.value)
 
 
 def test_nothing_to_write_without_modes_reads_as_it_always_did():

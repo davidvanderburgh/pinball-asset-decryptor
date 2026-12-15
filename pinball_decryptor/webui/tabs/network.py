@@ -406,9 +406,6 @@ class NetworkTab(TabService):
             return
         st = OC.load(project)
         why = OC.problems(st) if st['on'] else []
-        from ...plugins.stern import mode_write as _MW
-        if st['on'] and not why and not note and _MW.host_refusal():     # PAD-2173: a Mac leaves it off the card
-            note, kind = OC.MAC_NOTE, 'err'
         if st['on'] and not why and not note:
             note = 'Every game played on this machine is posted to %s for %s in campaign %s.' % (
                 st['url'], st['team'], st['campaign'])

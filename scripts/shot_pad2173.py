@@ -2,8 +2,10 @@
 
     python scripts/shot_pad2173.py <out-dir> <prefix>
 
+PAD_SHOT_PROJECT names another project than the saved one.
+
 writes <out-dir>/<prefix>_score_feed.png (the Score feed box, ticked with an address, on a Mac: the server's
-``mode_write.host_refusal`` answers as it does on macOS) and <prefix>_remote_keys.png (the Remote access panel
+``mode_write``'s host checks answer as they do on macOS) and <prefix>_remote_keys.png (the Remote access panel
 with its Advanced box open).  Uses a COPY of David's saved settings (Stern, his Spike 2 card and project); the
 project's staged-changes file, which ticking the Score feed writes, is put back byte for byte afterwards.
 """
@@ -23,13 +25,18 @@ HOST = r'''
 import sys
 sys.path.insert(0, %(repo)r)
 from pinball_decryptor.plugins.stern import mode_write as MW
-MW.host_refusal = lambda platform=None: MW.MAC_REFUSAL      # this run stands in for a Mac
+# this run stands in for a Mac: each host check answers as it does on macOS (main has host_refusal only)
+for _n in ('host_refusal', 'spike3_host_refusal'):
+    if hasattr(MW, _n):
+        setattr(MW, _n, (lambda f: lambda platform=None: f('darwin'))(getattr(MW, _n)))
 from pinball_decryptor.webui import host
 sys.exit(host.main(sys.argv[1:]))
 '''
 
 
 def _project():
+    if os.environ.get("PAD_SHOT_PROJECT"):                 # another project than the saved one
+        return os.environ["PAD_SHOT_PROJECT"]
     with open(os.path.join(os.environ["APPDATA"], "pinball_decryptor", "settings.json"), encoding="utf-8") as f:
         s = json.load(f)
     return (s.get("manufacturers", {}).get("stern", {}) or {}).get("extract_output") or ""
@@ -45,6 +52,13 @@ def main():
     staged = os.path.join(_project(), ".staged_changes.json")
     kept = open(staged, "rb").read() if os.path.isfile(staged) else None
     settings = os.path.join(os.environ["APPDATA"], "pinball_decryptor", "settings.json")
+    if os.environ.get("PAD_SHOT_PROJECT"):                 # a copy of the settings, pointed at that project
+        with open(settings, encoding="utf-8") as f:
+            s = json.load(f)
+        s.setdefault("manufacturers", {}).setdefault("stern", {}).update(extract_output=_project(), write_assets=_project(), write_output=os.path.join(_project(), "build"))
+        settings = os.path.join(scratch, "settings_in.json")
+        with open(settings, "w", encoding="utf-8") as f:
+            json.dump(s, f)
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, hostpy],
         extra_env={"PYTHONPATH": site.getusersitepackages(),

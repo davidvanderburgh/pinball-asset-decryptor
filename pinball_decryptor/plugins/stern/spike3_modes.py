@@ -378,7 +378,7 @@ def feed_wanted(project, real_card=True):
     the engine's Write (``_feed_for_build``) has already said why one is left out."""
     from . import score_feed as SF
     url = SF.wanted(project)
-    if not url or MW.host_refusal():
+    if not url or MW.spike3_host_refusal():
         return "", None
     if real_card:
         from ...core import ext4_grow
@@ -396,7 +396,7 @@ def coop_wanted(project, real_card=True):
     port has them: title_refusal), a teammate joining with the right flipper button held. Quiet: the engine's Write
     (``_coop_for_build``) has already said why it is left out."""
     from . import coop_play as CP
-    if not CP.load(project) or not MW.preview_on() or MW.host_refusal():
+    if not CP.load(project) or not MW.preview_on() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -413,7 +413,7 @@ def hand_wanted(project, real_card=True):
     answers the game's adjustment getter with the player's level while they are up, each player picking theirs with
     the flippers at their first ball. Quiet: the engine's Write (``_handicap_for_build``) has already said why not."""
     from . import handicap as HC
-    if not (HC.load(project) or HC.load_difficulty(project)) or MW.host_refusal():   # PAD-2061: or the difficulty
+    if not (HC.load(project) or HC.load_difficulty(project)) or MW.spike3_host_refusal():   # PAD-2061: or the difficulty
         return None
     if real_card:
         from ...core import ext4_grow
@@ -431,7 +431,7 @@ def comp_wanted(project, real_card=True):
     appended by hook_full, the pick played as Standard), the event bus and the game's flags. Quiet: the engine's
     Write (``_comp_for_build``) has already said why it is left out."""
     from . import prolonged_comp as PCo
-    if not PCo.load(project) or MW.host_refusal():
+    if not PCo.load(project) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -449,7 +449,7 @@ def wifi_wanted(project, real_card=True):
     read off the card's own program by portwifi.lines_a64 when the title's port lacks it). Quiet: the engine's Write
     (``_wifi_qr_for_build``) has already said why it is left out."""
     from . import wifi_qr as WQ
-    if not WQ.load(project) or MW.host_refusal():
+    if not WQ.load(project) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -468,7 +468,7 @@ def records_wanted(project, real_card=True):
     Quiet: the engine's Write (``_records_for_build``) has already said why they are left out."""
     from . import mode_records as MRec
     recs = MRec.load(project)
-    if not recs or not MW.preview_on() or MW.host_refusal():
+    if not recs or not MW.preview_on() or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -487,7 +487,7 @@ def cabs_wanted(project, real_card=True):
     Write (``_cabs_for_build``) has already said why they are left out."""
     from . import cab_shows as CS
     shows = CS.load(project)
-    if not shows or MW.host_refusal():
+    if not shows or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -543,7 +543,7 @@ def attract_wanted(project, real_card=True):
     attract table, read off the 64-bit sequencer, and a clip route). Quiet: the engine's Write
     (``_attract_for_build``) has already said why they are left out."""
     from . import attract_items as AI, clip_variants as CV
-    if AI.load(project).empty() or MW.host_refusal():
+    if AI.load(project).empty() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -563,7 +563,7 @@ def access_wanted(project, real_card=True):
     from . import accessibility as AC
     from . import handicap as HC
     preset, spoken = AC.load_cvd(project), AC.load_spoken(project)
-    if (not preset and not spoken) or MW.host_refusal():
+    if (not preset and not spoken) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -640,7 +640,7 @@ def variants_wanted(project, real_card=True):
     Write (``_variants_for_build``) has already said why they are left out."""
     from . import clip_variants as CV
     slots = CV.load(project)
-    if not slots or not CV.enabled() or MW.host_refusal():
+    if not slots or not CV.enabled() or MW.spike3_host_refusal():
         return {}, None
     if real_card:
         from ...core import ext4_grow

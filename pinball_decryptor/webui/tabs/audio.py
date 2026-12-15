@@ -6684,18 +6684,16 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             m = _IDX_RE.search(parts[0]) if parts else None
             if m:
                 by_idx.setdefault(int(m.group(1)), rel)
-        # a Sound Test name or one typed in Audio Properties stays, as on a fresh extract; an
-        # auto-name ("music", a guess at words) gives way to the song's name
-        keep = dj_mixer.sound_test_labels(project)
-        mem = name_memory.load()
+        # only a placeholder gives way (no name, Auto-name's "music" tag or words it guessed):
+        # a Sound Test name, a music ID title or one typed in Audio Properties stays
+        guesses = dj_mixer.placeholder_labels(project)
         plan, named = [], 0
         for _req, idx, name in songs:
             rel = by_idx.get(idx)
             if rel is None:
                 continue
             have = name_memory.split_decode_name(rel.rpartition("/")[2])[1]
-            md5 = name_memory.baseline_md5(project, rel) if have else None
-            if have and (have.lower() in keep or (md5 and mem.get(md5) == have)):
+            if not dj_mixer.is_placeholder(rel, have, guesses):
                 named += 1
                 continue
             label = self._fit_label(rel, name_memory.sanitize_label(name))
@@ -6703,9 +6701,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 plan.append((rel, label))
         if plan and not compat.messagebox.askyesno(
                 title, "Name %d song(s) with the names the game's DJ Mixer gives them?\n\n"
-                       "Each keeps its idx number, a name from the game's Sound Test or one "
-                       "you gave it stays, and every DJ Mixer song is filed under Music."
-                       % len(plan)):
+                       "Each keeps its idx number, a song that already has a real name keeps "
+                       "it, and every DJ Mixer song is filed under Music." % len(plan)):
             return
         dj_mixer.write_songs(project, songs)
         dj_mixer.fill_request_names(project, names)
@@ -6730,10 +6727,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._scan_async()
         msg = ("Named %d song(s)." % len(renames) if renames else
                "Every DJ Mixer song already has its name, so none were renamed.")
-        notes = ["The game's DJ Mixer has %d song(s); %d of them are sounds in this project, "
-                 "now filed under Music." % (len(names), len(songs))]
+        notes = ["All %d of the game's DJ Mixer songs are now filed under Music." % len(songs)
+                 if len(songs) == len(names) else
+                 "%d of the game's %d DJ Mixer songs are sounds in this project. They are now "
+                 "filed under Music." % (len(songs), len(names))]
         if named and renames:
-            notes.append("%d kept the name the game's Sound Test or you gave it." % named)
+            notes.append("%d already had a real name and kept it." % named)
         if failed:
             notes.append("%d couldn't be renamed:\n%s" % (
                 len(failed), "\n".join(failed[:10]) + ("\n…" if len(failed) > 10 else "")))

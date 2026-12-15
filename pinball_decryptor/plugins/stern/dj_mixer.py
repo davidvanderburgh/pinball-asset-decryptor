@@ -379,22 +379,35 @@ def fill_request_names(project, names):
     return filled
 
 
-def sound_test_labels(project):
-    """The names *project*'s extract gave its sounds from the game's Sound Test, as file
-    labels in lower case (``sound_test_names.csv`` and the names in ``sound_requests.tsv``).
-    A song already called one of these keeps it, as on a fresh extract; any other name a
-    song has (an auto-name's "music" tag, a guess at words in it) gives way to the DJ
-    Mixer's."""
-    import csv
-    from ...core.name_memory import sanitize_label
-    from .clip_sounds import read_requests
-    out = {sanitize_label(r["name"]).lower() for r in read_requests(project).values()
-           if r["name"]}
+
+def placeholder_labels(project):
+    """``{"audio/idxNNNN": label}`` (lower case) of the names Auto-name guessed for
+    *project*'s sounds from words it heard (``callouts.csv``'s text).  With the bare "music"
+    tag it gives what it hears as music, these are the names a DJ Mixer song gives way to;
+    any other name (the game's Sound Test, a music ID title, one the user typed) stays."""
+    from ...core.name_memory import sanitize_label, split_decode_name
+    from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
+    out = {}
     try:
-        with open(os.path.join(project, "sound_test_names.csv"), encoding="utf-8",
-                  newline="") as f:
-            out |= {sanitize_label(row.get("name") or "").lower() for row in csv.DictReader(f)}
-    except (OSError, csv.Error):
-        pass
-    out.discard("")
+        callouts = CalloutsFile(os.path.join(project, CALLOUTS_CSV))
+    except Exception:                                               # noqa: BLE001
+        return out
+    for row in callouts.rows:
+        parts = split_decode_name(callouts.get(row, "file") or "")
+        text = sanitize_label(callouts.get(row, "text") or "")
+        if parts and text:
+            folder = (callouts.get(row, "folder") or "").replace("\\", "/").strip("/")
+            out["%s/%s" % (folder.lower(), parts[0].lower())] = text.lower()
     return out
+
+
+def is_placeholder(rel, label, guesses):
+    """True when sound *rel* (``audio/idxNNNN - <label>.wav``) has no real name: no *label*,
+    Auto-name's "music" tag, or the words it guessed (*guesses*, :func:`placeholder_labels`)."""
+    from ...core.name_memory import split_decode_name
+    if not label or label.strip().lower() == "music":
+        return True
+    folder, _s, base = rel.replace("\\", "/").rpartition("/")
+    parts = split_decode_name(base)
+    return bool(parts) and guesses.get("%s/%s" % (folder.lower(), parts[0].lower())) \
+        == label.lower()

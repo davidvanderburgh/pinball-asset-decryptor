@@ -3,8 +3,8 @@ DJ Mixer names existed (PAD-2118), without extracting it again.
 
 The game program is read off the project's card (faked here with the synthetic program of
 test_pad2118); the project's own sound_requests.tsv says which sound each song is. A song
-called by an auto-name ("music", a guess at words) takes its song name; one with a Sound
-Test name, or a name the user typed, keeps it, as on a fresh extract.
+with no real name (none, Auto-name's "music" tag, words it guessed) takes its song name; a
+Sound Test name, a music ID title or a name the user typed stays.
 """
 import csv
 import os
@@ -43,6 +43,12 @@ def _project(tmp_path):
         w = csv.writer(f)
         w.writerow(["sound_number", "name"])
         w.writerow([7, "SE GZ MX SHOOTER GROOVE"])
+    with open(os.path.join(assets, "callouts.csv"), "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["folder", "file", "seconds", "classification", "text"])
+        w.writerow(["audio", FILES[10], "93.1", "music", ""])
+        w.writerow(["audio", "idx0013.wav", "60.0", "speech", "Thank you for watching!"])
+        w.writerow(["audio", FILES[14], "0.4", "speech", "Jackpot"])
     return assets
 
 
@@ -58,7 +64,12 @@ def test_songs_map_through_the_projects_requests_and_fill_its_names(tmp_path):
     assert got[127]["name"] == "GODZILLA" and got[3]["name"] == "SE JACKPOT"
     assert got[127]["also"] == []                  # the other columns are kept
     assert DJ.fill_request_names(assets, names) == 0          # already named
-    assert DJ.sound_test_labels(assets) >= {"se gz mx shooter groove", "se jackpot"}
+    guesses = DJ.placeholder_labels(assets)
+    assert guesses["audio/idx0013"] == "thank you for watching!"
+    ph = lambda rel: DJ.is_placeholder(rel, rel.partition(" - ")[2][:-4], guesses)  # noqa: E731
+    assert [ph("audio/" + FILES[i]) for i in (10, 11, 12, 13)] == [True, True, False, True]
+    assert not ph("audio/idx0013 - Godzilla theme.wav")                  # typed by the user
+    assert not ph("audio/idx0010 - music - AC_DC - War Machine.wav")     # a music ID title
 
 
 def test_a_project_without_a_request_map_has_no_songs(tmp_path):
@@ -96,19 +107,18 @@ def test_the_audio_tab_names_the_songs_and_files_them_under_music(tmp_path, boxe
     assets = _project(tmp_path)
     raw, _ids = _program(SONGS)
     monkeypatch.setattr(DJ, "project_program", lambda p, card=None: (raw, "card.raw"))
-    # a name the user typed for the song idx0013 plays stays
-    NM.remember(NM.baseline_md5(assets, "audio/" + FILES[13]), "Thank you for watching!")
     with web_app(tmp_path, mfr="stern") as w:
         _load(w, assets)
         assert w.state("audio")["mixer"] is True
         assert w.call("audio.name_mixer_songs") is True
         assert _wait(w, lambda: boxes and boxes[-1].startswith("Named"), timeout=20), boxes
-        assert "Name 2 song(s)" in boxes[0]
-        assert "Named 2 song(s)." in boxes[-1]
-        assert "2 kept the name" in boxes[-1]
+        assert "Name 3 song(s)" in boxes[0]
+        assert "Named 3 song(s)." in boxes[-1]
+        assert "1 already had a real name" in boxes[-1]
+        assert "All 4 of the game's DJ Mixer songs" in boxes[-1]
         want = ["audio/idx0010 - GODZILLA.wav", "audio/idx0011 - MAIN PLAY THEME.wav",
                 "audio/idx0012 - SE GZ MX SHOOTER GROOVE.wav",
-                "audio/idx0013 - Thank you for watching!.wav", "audio/idx0014 - Jackpot.wav"]
+                "audio/idx0013 - MECHAGODZILLA BATTLE.wav", "audio/idx0014 - Jackpot.wav"]
         assert _wait(w, lambda: sorted(_rows(w)) == want and not w.state("audio")["scanning"],
                      timeout=20), _rows(w)
         svc = w.window.service("audio")

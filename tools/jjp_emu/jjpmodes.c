@@ -280,6 +280,9 @@ typedef struct {
     struct stage *stage; long linger_until;   /* the stage (API 5, PAD-1948) */
     /* balls (PAD-1353), all through the engine's one ball saver (see "balls") */
     int mb_balls, mb_save;     /* multiball = <balls in play> [ball save s]; 0 = no multiball */
+    /* PAD-2130: the values as the file has them; each start sets the live ones from the player up's handicap
+     * and the difficulty (use_handicap = no: as written) */
+    int hc_off, b_seconds, b_complete, b_mb_save, b_ball_save;
     int nmb_on, mb_on_sw[MAX_LIST];    /* multiball_on: the balls come at the first hit, not at the start */
     int nadd, add_sw[MAX_LIST], add_max;   /* add_ball = <switches> [times] */
     int ball_save;             /* ball_save = <s>, a mode without a multiball */
@@ -384,6 +387,8 @@ static const char *gs_file_of(const void *b);
 static int load_code(pm_t *m);
 static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
 static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
+static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title.cfg handicap / difficulty */
+static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
 static volatile int cc_modes_loaded;
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
 static int vm_playing(const pm_t *m);
@@ -1003,6 +1008,11 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (strcmp(m->file, "title.cfg")) lg("%s: stock_setting belongs in title.cfg (ignored)", m->file);
         else cc_stock_cfg(v);
     }
+    else if (!strcmp(k, "handicap") || !strcmp(k, "difficulty")) {   /* PAD-2130: rows of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
+        else hc_cfg(k, v);
+    }
+    else if (!strcmp(k, "use_handicap")) m->hc_off = !strcmp(v, "no") || !strcmp(v, "off");   /* PAD-2130 */
     else if (!strcmp(k, "setting")) {                         /* PAD-2019: a row of its own under CUSTOM CODE */
         if (!strcmp(m->file, "title.cfg")) lg("title.cfg: setting belongs in a .mode file (ignored)");
         else cc_declare(m->file, v);
@@ -1220,6 +1230,7 @@ static void load_modes(void)
             lg("%s: balls: multiball %d%s (ball save %d s), add a ball on %d switch(es) up to %d, ball save %d s",
                m->file, m->mb_balls, m->nmb_on ? " on its switch" : m->mb_code ? " when its code asks" : m->mb_balls ? " at the start" : "",
                m->mb_save, m->nadd, m->add_max, m->ball_save);
+        m->b_seconds = m->seconds; m->b_complete = m->complete; m->b_mb_save = m->mb_save; m->b_ball_save = m->ball_save;
         if (m->gs_key || m->hold_key || m->nstart_at)
             lg("%s: the game's sounds while it runs: %s; ball %s; %s", m->file, sg_words(m->gs_key),
                m->hold_key ? "held from its start until its code lets go" : "not held",
@@ -3966,8 +3977,10 @@ static void mode_score(pm_t *m, long long pts)
 }
 static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i])) return 1; return 0; }
 
+static void hc_apply(pm_t *m, int p);
 static void start_mode(pm_t *m, int idx)
 {
+    hc_apply(m, player_now());                   /* PAD-2130: the player up's handicap and the difficulty */
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
     m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
@@ -4608,7 +4621,8 @@ static void raise_start(pm_t *m, const char *why)
     const char *no = start_blocked(m);
     if (no) { lg("\"%s\" %s: not counted - %s", m->name, why, no); return; }
     if (running(m) || m->pending) return;
-    if (++m->count < m->start_count) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, m->start_count); return; }
+    int need = hc_need(m);                      /* PAD-2130: start_count for the player up */
+    if (++m->count < need) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, need); return; }
     m->count = 0;
     m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
     lg("\"%s\" start raised: %s", m->name, why);
@@ -5419,7 +5433,7 @@ JMAPI int jm_multiball(int balls, int save)
 {
     pm_t *m = jm("jm_multiball");
     if (!m || !running(m) || balls < 2 || balls > 6) return 0;
-    m->mb_balls = balls; m->mb_save = save < 0 ? 0 : save > 120 ? 120 : save;
+    m->mb_balls = balls; m->mb_save = m->b_mb_save = save < 0 ? 0 : save > 120 ? 120 : save;
     serve_multiball(m, "its code");
     return 1;
 }
@@ -5456,7 +5470,7 @@ JMAPI int jm_ball_save(int s)
 {
     pm_t *m = jm("jm_ball_save");
     if (!m || !running(m) || s < 1) return 0;
-    m->ball_save = s > 120 ? 120 : s;
+    m->ball_save = m->b_ball_save = s > 120 ? 120 : s;
     ball_save_start(m);
     return 1;
 }
@@ -6331,11 +6345,12 @@ static void on_switch(int si)
                 m->also[a].got++;
                 lg("\"%s\" start_also %d, %s: %d of %d", m->name, a + 1, wsw[si].name, m->also[a].got, m->also[a].count);
             }
-        if (in_start && m->count < m->start_count && ++m->count < m->start_count) {
-            lg("\"%s\" start shot %s: %d of %d", m->name, wsw[si].name, m->count, m->start_count);
+        int need = hc_need(m);                    /* PAD-2130: start_count for the player up */
+        if (in_start && m->count < need && ++m->count < need) {
+            lg("\"%s\" start shot %s: %d of %d", m->name, wsw[si].name, m->count, need);
             break;
         }
-        if (m->count < m->start_count) continue;  /* a start_also hit before the start shots are made */
+        if (m->count < need) continue;  /* a start_also hit before the start shots are made */
         int waiting = 0;
         for (int a = 0; a < m->nalso; a++) if (m->also[a].got < m->also[a].count) waiting++;
         if (waiting) {
@@ -8416,6 +8431,119 @@ static void cc_hook_timers(void)
     cc_timer_hooked = 1;
 }
 
+/* ---- PAD-2130: a handicap for each player, and a difficulty for every player ------
+ * title.cfg `handicap = on` (or the four players' levels, `handicap = 0 2 -1 0`) puts a row per player on
+ * CUSTOM CODE, -3 to +3; `difficulty = on` (or the level it starts at, `difficulty = hard`) one more,
+ * Very Easy to Extra Hard.  They change our modes only, never the game's own rules: at each start a mode's
+ * seconds and ball saves are the player up's share of what the file says, and its shots to finish and
+ * starts needed (start_count above 1) the other way round.  A handicap level is 10% a step (+3: 130% of
+ * the time, 70% of the shots), a difficulty Spike 2's GAME DIFFICULTY presets (Very Easy 125% / 75%,
+ * Easy 110 / 90, Medium as written, Hard 90 / 110, Extra Hard 75 / 125); both on: one share times the
+ * other, rounded, never below 1.  The same sums on every runtime: MODES.md "Handicap and difficulty".
+ * A title whose menu builds no page plays the levels the title.cfg lines name. */
+static int hc_on, hc_def[4];
+static int df_on, df_def = 2;
+static const char *const DF_NAMES[5] = { "Very Easy", "Easy", "Medium", "Hard", "Extra Hard" };
+static const int HC_TIME[7] = { 70, 80, 90, 100, 110, 120, 130 }, DF_TIME[5] = { 125, 110, 100, 90, 75 };
+
+static int hc_name(const char *v)
+{
+    static const char *const keys[5] = { "very_easy", "easy", "medium", "hard", "extra_hard" };
+    for (int i = 0; i < 5; i++) if (!strcasecmp(v, keys[i]) || !strcasecmp(v, DF_NAMES[i])) return i;
+    return -1;
+}
+
+static void hc_cfg(const char *k, const char *v)
+{
+    if (!strcmp(k, "difficulty")) {
+        df_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+        int d = hc_name(v);
+        df_def = d >= 0 ? d : 2;
+        if (df_on && d < 0 && strcasecmp(v, "on") && strcasecmp(v, "yes"))
+            lg("title.cfg: difficulty = %s: want on, off or very_easy, easy, medium, hard, extra_hard; Medium used", v);
+        return;
+    }
+    hc_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+    memset(hc_def, 0, sizeof hc_def);
+    if (!hc_on || !strcasecmp(v, "on") || !strcasecmp(v, "yes")) return;
+    const char *p = v;
+    for (int i = 0; i < 4 && *p; i++) {
+        while (*p == ' ' || *p == ',') p++;
+        int neg = *p == '-';
+        if (*p == '-' || *p == '+') p++;
+        if (*p < '0' || *p > '9') { lg("title.cfg: handicap = %s: want on, off or up to four levels -3 to 3", v); break; }
+        int n = 0;
+        while (*p >= '0' && *p <= '9') n = n * 10 + (*p++ - '0');
+        if (neg) n = -n;
+        hc_def[i] = n < -3 ? -3 : n > 3 ? 3 : n;
+    }
+}
+
+static void hc_rows(void)
+{
+    if (hc_on)
+        for (int p = 1; p <= 4; p++) {
+            char line[200];
+            snprintf(line, sizeof line, "hcap%d | Player %d Handicap | -3-3 | %d | Player %d's custom modes: + easier, - harder. %d by default.",
+                     p, p, hc_def[p - 1], p, hc_def[p - 1]);
+            cc_declare("", line);
+        }
+    if (df_on) {
+        char line[200];
+        snprintf(line, sizeof line, "difficulty | Custom Mode Difficulty | Very Easy, Easy, Medium, Hard, Extra Hard | %s | "
+                 "Makes custom modes easier or harder. %s by default.", DF_NAMES[df_def], DF_NAMES[df_def]);
+        cc_declare("", line);
+    }
+}
+
+/* the operator's level (the row once built, else title.cfg's) */
+static int hc_level(int p)
+{
+    if (!hc_on || p < 1 || p > 4) return 0;
+    char key[8]; snprintf(key, sizeof key, "hcap%d", p);
+    int found; long long v = cc_value("", key, &found);
+    if (!found) v = hc_def[p - 1];
+    return v < -3 ? -3 : v > 3 ? 3 : (int)v;
+}
+static int df_level(void)
+{
+    if (!df_on) return 2;
+    int found; long long v = cc_value("", "difficulty", &found);
+    if (!found) v = df_def;
+    return v < 0 || v > 4 ? 2 : (int)v;
+}
+
+/* n's share: a time (count = 0) or a count of shots the other way round; 0 stays 0 */
+static int hc_scale(int n, int h, int d, int count)
+{
+    if (n <= 0) return n;
+    long th = HC_TIME[h + 3], td = DF_TIME[d];
+    if (count) { th = 200 - th; td = 200 - td; }
+    long r = ((long)n * th * td + 5000) / 10000;
+    return r < 1 ? 1 : (int)r;
+}
+
+static int hc_need(pm_t *m)
+{
+    if ((!hc_on && !df_on) || m->hc_off || m->start_count <= 1) return m->start_count;
+    return hc_scale(m->start_count, hc_level(player_now()), df_level(), 1);
+}
+
+static void hc_apply(pm_t *m, int p)
+{
+    m->seconds = m->b_seconds; m->complete = m->b_complete; m->mb_save = m->b_mb_save; m->ball_save = m->b_ball_save;
+    if ((!hc_on && !df_on) || m->hc_off) return;
+    int h = hc_level(p), d = df_level();
+    if (!h && d == 2) return;
+    if (!m->no_clock) m->seconds = hc_scale(m->b_seconds, h, d, 0);
+    m->complete = hc_scale(m->b_complete, h, d, 1);
+    int s = hc_scale(m->b_mb_save, h, d, 0); m->mb_save = s > 120 ? 120 : s;
+    s = hc_scale(m->b_ball_save, h, d, 0); m->ball_save = s > 120 ? 120 : s;
+    lg("\"%s\": player %d handicap %+d, difficulty %s: %d s (%d), shots to finish %d (%d), starts %d (%d), ball save %d s (%d), multiball save %d s (%d)",
+       m->name, p, h, DF_NAMES[d], m->seconds, m->b_seconds, m->complete, m->b_complete, hc_need(m), m->start_count,
+       m->ball_save, m->b_ball_save, m->mb_save, m->b_mb_save);
+}
+
 /* title.cfg "stock_setting = <key> | <default>" (one of its values), or "<key> | off the card":
  * what the Service menu tab ticked.  No line: the row is on the card with its own default. */
 #define CC_STOCK_CFG 8
@@ -8437,6 +8565,7 @@ static void cc_stock_cfg(const char *v)
 }
 
 /* One stock row, as title.cfg says: left off, or with the default it names (the help says which). */
+static void hc_rows(void);
 static void cc_stock_row(const char *key, const char *label, const char *vals, const char *def, const char *help)
 {
     for (int i = 0; i < ncc_scfg; i++) if (!strcmp(cc_scfg[i].key, key)) {
@@ -8465,6 +8594,7 @@ static void cc_stock(void)
     if (cc_timer_hooked)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
+    hc_rows();
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -8513,7 +8643,8 @@ static void *cc_thread(void *arg)
             int live = 0;
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
-        } else snprintf(r->group, sizeof r->group, "STOCK GAME");
+        } else snprintf(r->group, sizeof r->group, "%s", !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
+                        ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
         for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
         const char *group = r->group;                      /* one heading per group: the page compares the pointers */
         for (int k = 0; k < i; k++) if (cc_rows[k].adj && !strcmp(cc_rows[k].group, r->group)) { group = cc_rows[k].group; break; }

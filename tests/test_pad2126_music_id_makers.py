@@ -161,3 +161,13 @@ def test_stern_still_renames(manufacturers_by_key, tmp_path):
     p = mfr.make_music_id_pipeline(str(tmp_path), None, None, None, None,
                                    rename_after=True)
     assert p.rename_after and not p.comment_after
+
+
+def test_spooky_extract_shows_auto_name_music(manufacturers_by_key):
+    """The Extract tab shows its Naming options only where the card's audio
+    exports; that used to follow call-out naming alone, which Spooky lacks,
+    so Auto-name music never showed there."""
+    from pinball_decryptor.webui import extract_helpers as H
+    mfr = manufacturers_by_key["spooky"]
+    assert mfr.audio_export_supported("rzupdate_V26.zip") is True
+    assert H.probe_input(mfr, [mfr], "rzupdate_V26.zip")["audio_supported"] is True

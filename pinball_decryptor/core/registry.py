@@ -1222,10 +1222,14 @@ class Manufacturer(ABC):
 
         Drives the per-game visibility of the Auto-transcribe controls
         and the "Extract audio" phase.  Default: tied to the static
-        ``transcribe`` capability (path-independent).  Williams
-        overrides this — only DCS-era ROMs have decodable audio.
+        sound-naming capabilities (path-independent): ``transcribe``, and
+        since PAD-2126 ``music_id`` and ``audio_duration_names`` too, so a
+        maker with Auto-name music but no call-out naming (Spooky) shows it.
+        Williams overrides this — only DCS-era ROMs have decodable audio.
         """
-        return self.capabilities.transcribe
+        caps = self.capabilities
+        return bool(caps.transcribe or getattr(caps, "music_id", False)
+                    or getattr(caps, "audio_duration_names", False))
 
     def decode_dmd_applies(self, input_path) -> bool:
         """Whether the optional "decode DMD" checkbox applies to *input_path*.

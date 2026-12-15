@@ -75,6 +75,8 @@ def main():
             page.screenshot(path=os.path.join(out_dir, "extract.png"))
             webui_shot.api(url, "ui.select_tab", "audio")
             time.sleep(4)
+            webui_shot.api(url, "audio.set_show_comments", True)
+            time.sleep(1)
             webui_shot.api(url, "ui.set", "audio", "search", "_FZ/")
             time.sleep(3)
             page.mouse.move(5, 5)

@@ -198,6 +198,8 @@ class BOFManufacturer(Manufacturer):
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2160: the Scenes tab lays out the Godot project's scenes
+        godot_scenes=True,
         # Emulate tab (PAD-257): run the .fun's game on this PC against the
         # emulated boards in tools/bof_emu.
         emulate_bof=True,

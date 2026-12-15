@@ -7,10 +7,16 @@ The scenes' state and calls stay where they always were, in the Text tab's
 and Fonts jumps ("Show in Scenes…", "Scenes…") open it there and it brings this tab forward.
 This service only says which project the page shows and keeps it in step with the project
 folder.  The page is ``static/js/tabs/scenes.js``.
+
+PAD-2160: a game made with Godot (Barrels of Fun, Looney Tunes, Stern Spike 3 Pokemon) has its
+scenes in the Godot project the Extract tab recovers; those open in :mod:`..godot_scenes`
+instead (``kind`` "godot", the state under ``godot``).
 """
 
 import os
 
+from ..godot_scenes import GodotScenes
+from ..rpc import rpc
 from .base import TabService
 
 
@@ -21,7 +27,8 @@ class ScenesTab(TabService):
     def __init__(self, window):
         super().__init__(window)
         self._folder_var = None
-        self.set(folder="", empty="")
+        self.godot = GodotScenes(self)
+        self.set(folder="", empty="", kind="", godot={"on": False})
 
     def _scenes(self):
         text = self.window.service("text")
@@ -59,6 +66,16 @@ class ScenesTab(TabService):
         self._hook_folder()
         svc = self._scenes()
         assets = self._assets()
+        # PAD-2160: a Godot game's scenes (and Spike 3 Pokemon's, which has no Stern scene trees)
+        if self.cap("godot_scenes") or self.cap("scenes"):
+            if assets and os.path.isdir(assets) and self.godot.open(assets):
+                self.set(empty="", folder=assets, kind="godot")
+                return True
+            if not self.cap("scenes"):
+                self.set(empty="no_godot" if assets and os.path.isdir(assets) else "no_project",
+                         folder="", kind="godot", maker=getattr(self.mfr, "key", "") or "")
+                return False
+        self.set(kind="")
         if svc is None:
             self.set(empty="unavailable", folder="")
             return False
@@ -83,6 +100,51 @@ class ScenesTab(TabService):
                 pass
         return opened
 
+    # -- the Godot scenes (PAD-2160) ----------------------------------------
+    @rpc
+    def g_project(self, i):
+        self.godot.pick_project(i)
+
+    @rpc
+    def g_scene(self, rel):
+        self.godot.pick_scene(rel)
+
+    @rpc
+    def g_select(self, path):
+        self.godot.select(path)
+
+    @rpc
+    def g_move(self, path, dx, dy):
+        return self.godot.move(path, dx, dy)
+
+    @rpc
+    def g_box(self, path, x, y, w, h):
+        return self.godot.set_box(path, x, y, w, h)
+
+    @rpc
+    def g_colour(self, path, hex_rgb, alpha=None):
+        return self.godot.set_colour(path, hex_rgb, alpha)
+
+    @rpc
+    def g_tint(self, path, hex_rgb, alpha=None):
+        return self.godot.set_tint(path, hex_rgb, alpha)
+
+    @rpc
+    def g_visible(self, path, on):
+        return self.godot.set_visible(path, on)
+
+    @rpc
+    def g_text(self, path, value):
+        return self.godot.set_text(path, value)
+
+    @rpc
+    def g_undo(self):
+        return self.godot.undo_last()
+
+    @rpc
+    def g_revert(self):
+        return self.godot.revert()
+
     # -- hooks -------------------------------------------------------------
     def refresh_after_revert(self):
         """PAD-569: Reset… closed the scenes (their undo could put back what it reset); the
@@ -96,7 +158,8 @@ class ScenesTab(TabService):
     def on_manufacturer(self, mfr):
         # the Text tab closed the scenes of the previous manufacturer; if this page stays
         # the selected one it opens the scenes again
-        self.set(folder="", empty="")
+        self.set(folder="", empty="", kind="")
+        self.godot.close()
         if getattr(self, "_visible", False):
             self.ctx.loop.post(self._folder_changed)
 

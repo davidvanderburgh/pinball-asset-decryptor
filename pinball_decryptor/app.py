@@ -3114,6 +3114,8 @@ class App:
             log_cb, phase_cb, progress_cb, done_cb,
             **write_kwargs,
         )
+        # PAD-2140: another maker's default settings ride inside its build
+        self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(
@@ -7042,7 +7044,10 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
-                self._defaults_baked = False
+                # (PAD-2140: a non-Stern Write set it when it took the values)
+                self._defaults_baked = bool(
+                    getattr(self, "_defaults_baked", False)
+                    and getattr(self._current_mfr, "key", "") != "stern")
                 if not flash_run:
                     self._apply_active_preset_to_build()
                     # Then the folder's staged settings (Defaults tab "Apply
@@ -9267,6 +9272,40 @@ class App:
                 "warning")
         return True
 
+    def _defaults_for_run(self, assets_dir):
+        """PAD-2140: what a non-Stern Write bakes into its build - the
+        active Default Settings preset, then the project's staged settings
+        and high-score names over it (``core.default_settings.for_run``).
+        None for Stern (baked after the build, below) and for a maker the
+        tab doesn't cover."""
+        mfr = self._current_mfr
+        if (mfr is None or getattr(mfr, "key", "") == "stern"
+                or not getattr(mfr.capabilities, "settings_editor", False)):
+            return None
+        from .core import default_settings
+        from .plugins.stern.adjustments import PRESET_RANGES_KEY
+        blob = self._settings.get("default_settings_presets") or {}
+        active = blob.get("active")
+        preset = dict((blob.get("presets") or {}).get(active) or {})
+        preset.pop(PRESET_RANGES_KEY, None)
+        staged, names = {}, {}
+        if assets_dir and os.path.isdir(assets_dir):
+            try:
+                staged = self.window.staged_default_settings(assets_dir)
+                names = self.window.staged_high_scores(assets_dir)
+            except AttributeError:
+                pass
+        want = default_settings.for_run(preset, staged, names)
+        return None if default_settings.is_empty(want) else want
+
+    def _hand_default_settings(self, pipeline, assets_dir):
+        self._defaults_baked = False
+        want = self._defaults_for_run(assets_dir)
+        if want is None or not hasattr(pipeline, "default_settings"):
+            return
+        pipeline.default_settings = want
+        self._defaults_baked = True
+
     def _apply_active_preset_to_build(self):
         """After a successful Stern build, bake the active Default Settings
         preset into the output card image (only the adjustments that title
@@ -9276,6 +9315,8 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         from .plugins.stern.adjustments import PRESET_RANGES_KEY
         blob = self._settings.get("default_settings_presets") or {}
         active = blob.get("active")
@@ -9327,6 +9368,12 @@ class App:
         default only for a setting it still has at the old one, and keeps any
         changed on it (emulator-proven, plugins/stern/machine_settings.py).
         A reporter read the build's "Applied" as the machine's settings."""
+        if getattr(self._current_mfr, "key", "stern") != "stern":
+            self.window.append_log(
+                "The build carries your default settings. A fresh machine, "
+                "or one after a factory reset, starts with them. A machine "
+                "that already has settings of its own keeps those.", "info")
+            return
         from .plugins.stern.machine_settings import RESET_PATH
         self.window.append_log(
             "These are the card's default settings. A fresh card starts with "
@@ -9347,6 +9394,8 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         assets_dir = self.window.write_assets_var.get().strip()
         if not assets_dir or not os.path.isdir(assets_dir):
             return

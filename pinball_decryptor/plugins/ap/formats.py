@@ -73,12 +73,15 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None):
+def create_zip(source_dir, out_path, progress_cb=None, replace=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
     Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package.
+    rebuilt package.  *replace* (``{relative path: bytes}``, PAD-2140) puts
+    those bytes in the package in place of the folder's own file, so the
+    default settings ride in without the project folder being changed.
     """
+    replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()}
     files = []
     for root, _dirs, names in os.walk(source_dir):
         for name in names:
@@ -92,6 +95,11 @@ def create_zip(source_dir, out_path, progress_cb=None):
     total = len(files)
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for i, (full, rel) in enumerate(files):
-            zf.write(full, rel)
+            if rel in replace:
+                info = zipfile.ZipInfo.from_file(full, rel)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(info, replace[rel])
+            else:
+                zf.write(full, rel)
             if progress_cb and (i % 50 == 0 or i == total - 1):
                 progress_cb(i + 1, total, rel)

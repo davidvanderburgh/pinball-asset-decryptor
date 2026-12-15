@@ -364,8 +364,9 @@ class Capabilities:
     # decodes the game firmware's compiled operator-adjustment DEFAULTS, and
     # lets the user preset them (free play, volume, pricing, …) for a fresh
     # flash / factory-reset machine — the only card-side settings lever, since
-    # a configured machine keeps its board-NVRAM values.  Stern Spike 2 only
-    # (plugins.stern.explorer + plugins.stern.adjustments).
+    # a configured machine keeps its board-NVRAM values.  Stern Spike 1/2/3
+    # (plugins.stern.explorer + plugins.stern.adjustments); PAD-2140 the
+    # other makers through core.default_settings (a settings module each).
     settings_editor: bool = False
     # Compare path: surfaces a "Compare" tab that takes two card images (two
     # releases, or a mod against its stock base) and reports what changed —

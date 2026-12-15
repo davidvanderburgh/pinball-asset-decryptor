@@ -185,6 +185,9 @@ class WritePipeline(BasePipeline):
         self.original_upd = original_upd
         self.assets_dir = assets_dir
         self.output_upd = output_upd
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
 
     def _run(self):
         self._set_phase(0)
@@ -268,13 +271,43 @@ class WritePipeline(BasePipeline):
         """PAD-1732: *changed* plus each game program with edited Text-tab
         lines, patched into a scratch copy (the project keeps the original
         program, so its checksum and the next edit start from it)."""
-        if not pb_text.text_edits(self.assets_dir):
+        if pb_text.text_edits(self.assets_dir):
+            self._log("Applying text edits...", "info")
+            patched = pb_text.patched_programs(
+                self.assets_dir, self._scratch(), self._log)
+            changed = dict(changed, **patched)
+        return self._with_defaults(changed)
+
+    def _scratch(self):
+        if not getattr(self, "_text_tmp", None):
+            self._text_tmp = pad_temp.mkdtemp(prefix="pad_pbtext_")
+        return self._text_tmp
+
+    def _with_defaults(self, changed):
+        """PAD-2140: *changed* plus the game program with the Default
+        Settings tab's factory defaults and high-score names written in, on
+        top of any Text-tab edits (plugins/pb/settings.py)."""
+        ds = self.default_settings or {}
+        values, names = ds.get("settings") or {}, ds.get("high_scores") or {}
+        if not (values or names):
             return changed
-        self._log("Applying text edits...", "info")
-        self._text_tmp = pad_temp.mkdtemp(prefix="pad_pbtext_")
-        patched = pb_text.patched_programs(
-            self.assets_dir, self._text_tmp, self._log)
-        return dict(changed, **patched)
+        from . import settings as pb_settings
+        try:
+            n, files = pb_settings.bake(self.assets_dir, values, names,
+                                        self._log, programs=changed)
+        except (ValueError, OSError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return changed
+        out = dict(changed)
+        for rel, data in files.items():
+            dst = os.path.join(self._scratch(), "defaults",
+                               rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            out[rel] = dst
+        return out
 
     def _changed_files(self):
         """``{rel: abs path}`` of every extracted file that differs from its

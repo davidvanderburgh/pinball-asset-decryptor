@@ -1,0 +1,73 @@
+# gdb Python script (PAD-2177): log every Discover pick the running Pokemon LE 0.88 game makes.
+# Set in gdb before sourcing: $elftext = the ELF's .text VA (python reads it), PICKLOG = log path (env).
+import gdb, os, re, time
+
+LOG = open(os.environ.get("PICKLOG", "/tmp/picks.log"), "a", buffering=1)
+TEXT_VA = int(os.environ["TEXT_VA"], 16)
+
+
+def base():
+    out = gdb.execute("info files", to_string=True)
+    for line in out.splitlines():
+        m = re.match(r"\s*0x([0-9a-f]+) - 0x([0-9a-f]+) is \.text\b", line)
+        if m:
+            return int(m.group(1), 16) - TEXT_VA
+    raise RuntimeError("no .text in info files:\n" + out)
+
+
+B = base()
+LOG.write("# %s PIE base 0x%x\n" % (time.strftime("%T"), B))
+state = {}
+ROT = [0, 1, 3, 2] if os.environ.get("ROTATE") == "1" else []
+ROTN = [0]
+
+
+def reg(n):
+    return int(gdb.parse_and_eval("$" + n)) & 0xFFFFFFFFFFFFFFFF
+
+
+def u32(a):
+    return int(gdb.parse_and_eval("*(unsigned int *)0x%x" % a)) & 0xFFFFFFFF
+
+
+class Bp(gdb.Breakpoint):
+    def __init__(self, va, what):
+        super().__init__("*0x%x" % (B + va), internal=True)
+        self.what = what
+        self.silent = True
+
+    def stop(self):
+        try:
+            if self.what == "entry":
+                state.clear()
+                state["caller"] = reg("x30") - B
+                state["skip"] = reg("x1") & 0xFFFFFFFF
+            elif self.what == "biome":      # 0x592264: x19 = obj+0x74, w0 = player-1
+                idx = reg("x0") & 0xFFFFFFFF
+                if ROT:   # ROTATE=1: the player "travels" to the next biome before the pick reads it
+                    nb = ROT[ROTN[0] % len(ROT)]; ROTN[0] += 1
+                    gdb.execute("set *(unsigned int *)0x%x = %d" % (reg("x19") + 4 * idx, nb))
+                state["player"] = idx + 1
+                state["biome"] = u32(reg("x19") + 4 * idx)
+            elif self.what == "rand":       # 0x592300: w0 = the roll; w1 total was in w22 before
+                state["roll"] = reg("x0") & 0xFFFFFFFF
+            elif self.what == "total":      # 0x5922fc (bl rand): w1 = total
+                state["total"] = reg("x1") & 0xFFFFFFFF
+            elif self.what == "ret":
+                LOG.write("PICK %s biome=%s player=%s skip=%s total=%s roll=%s caller=0x%x -> %d\n" % (
+                    time.strftime("%T"), state.get("biome"), state.get("player"), state.get("skip"),
+                    state.get("total"), state.get("roll"), state.get("caller", 0), reg("x0") & 0xFFFFFFFF))
+        except Exception as e:  # never stop the game
+            LOG.write("ERR %s %r\n" % (self.what, e))
+        return False
+
+
+Bp(0x592240, "entry")
+Bp(0x592264, "biome")
+Bp(0x5922fc, "total")
+Bp(0x59236c, "total")
+Bp(0x592300, "rand")
+Bp(0x592370, "rand")
+Bp(0x592340, "ret")
+LOG.write("# breakpoints set\n")
+gdb.execute("continue")

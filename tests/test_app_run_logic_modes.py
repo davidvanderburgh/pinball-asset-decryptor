@@ -2894,7 +2894,7 @@ def test_the_write_scan_says_a_mac_leaves_the_modes_out(manufacturers_by_key, tm
     project = str(tmp_path / "project")
     for _name, spec in MX.example_specs()[:2]:
         MP.new_mode(project, spec=spec)
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "a Mac cannot put files on this card")   # any host refusal
     rows = [r[0] for r in WS.mode_rows(stern, project, direct=False)]
     assert len(rows) == 2
     assert all("left out of this Write: a Mac cannot put" in r for r in rows), rows

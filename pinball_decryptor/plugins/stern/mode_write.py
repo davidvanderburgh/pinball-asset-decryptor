@@ -65,7 +65,7 @@ class ModeWriteError(RuntimeError):
 #: The preview feature (core/preview.py) the whole mode editor family rides on.
 PREVIEW_FEATURE = "modes"
 #: Why a copy of the app with the switch off leaves a project's modes out. One clause,
-#: for "... are left out of this build: <this>." (the same shape as :data:`MAC_REFUSAL`).
+#: for "... are left out of this build: <this>."
 #: NEUTRAL ON PURPOSE: a copy without a code names no preview feature anywhere, and this
 #: is what it says when it meets a tester's project.
 PREVIEW_REFUSAL = ("a preview feature it needs is not switched on in this copy of the app "
@@ -244,12 +244,6 @@ def try_it_first_words(label):
             "until a Try it has run the game with them, a card gets no modes." % label)
 
 
-#: Why a Mac cannot put files on a Spike 3 card (see spike3_host_refusal).
-MAC_REFUSAL = ("a Mac cannot put files on a Spike 3 card yet (they go inside the card's "
-               "encrypted volume, which only Windows and Linux can open); write the card on "
-               "Windows or Linux to carry them")
-
-
 def host_refusal(platform=None):
     """Why THIS host cannot carry Spike 2 modes at all, or ``""``. Always ``""`` since
     PAD-2173: a Mac's delivery (``ext4_grow.grow_files_pinned`` and ``mode_install.py``)
@@ -260,10 +254,10 @@ def host_refusal(platform=None):
 
 
 def spike3_host_refusal(platform=None):
-    """Why THIS host cannot put files on a Spike 3 card, or ``""``: a Mac, which cannot
-    open the card's LUKS volume (``spike3_modes._luks_run`` mounts it through dm-crypt)."""
-    if (platform or sys.platform) == "darwin":
-        return MAC_REFUSAL
+    """Why THIS host cannot put files on a Spike 3 card, or ``""``. Always ``""`` since
+    PAD-2175: where there is no dm-crypt (a Mac, a Linux desktop) the app opens the card's
+    encrypted volume itself (``ext4_grow.run_on_luks_debugfs``). Kept, as
+    :func:`host_refusal` is, for the callers and tests that ask it."""
     return ""
 
 

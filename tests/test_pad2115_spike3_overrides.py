@@ -152,9 +152,9 @@ def test_s3run_puts_a_set_in_without_a_mode_runtime():
 
 def test_the_launch_hands_over_the_set_without_a_mode(monkeypatch):
     from pinball_decryptor.webui import emulate_core
-    monkeypatch.setattr(emulate_core, "_wsl_head",
-                        lambda root=False: ["wsl.exe"] + (["-u", "root"] if root else []) + ["-e"])
-    cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240, mode_files=r"C:\w\files")
+    # the arguments only: the root wrapper is None on a Linux PC without password-free sudo
+    monkeypatch.setattr(emulate_core, "_s3_argv", lambda *a: [str(x) for x in a])
+    cmd =emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240, mode_files=r"C:\w\files")
     assert "--mode-files" in cmd and "--mode-so" not in cmd
     assert cmd[cmd.index("--mode-files") + 1].endswith("files")
 

@@ -507,13 +507,7 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
     if not os.path.isfile(checksums_file):
         raise FileNotFoundError(f"No {CHECKSUMS_FILE} found in {assets_folder}")
 
-    baseline = {}
-    with open(checksums_file, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if "\t" in line:
-                path, md5 = line.rsplit("\t", 1)
-                baseline[path] = md5
+    baseline = _read_baseline(assets_folder)
 
     changed = []
     for rel_path, orig_md5 in baseline.items():
@@ -561,6 +555,27 @@ def _md5_file(path):
     return h.hexdigest()
 
 
+def _read_baseline(folder):
+    """``{rel path: md5}`` from *folder*'s ``.checksums.md5``.  Extracts
+    before PAD-2125 wrote it in the Windows code page, so a line that isn't
+    UTF-8 is read as cp1252."""
+    baseline = {}
+    path = os.path.join(folder, CHECKSUMS_FILE)
+    if not os.path.isfile(path):
+        return baseline
+    with open(path, "rb") as f:
+        for raw in f:
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                line = raw.decode("cp1252", "replace")
+            line = line.strip()
+            if "\t" in line:
+                rel, md5 = line.rsplit("\t", 1)
+                baseline[rel.replace("\\", "/")] = md5
+    return baseline
+
+
 def _generate_checksums(folder, log_cb, progress_cb):
     """Walk folder and write .checksums.md5. Returns file count."""
     files = []
@@ -573,7 +588,9 @@ def _generate_checksums(folder, log_cb, progress_cb):
             files.append((rel_path, abs_path))
 
     checksums_path = os.path.join(folder, CHECKSUMS_FILE)
-    with open(checksums_path, "w") as out:
+    # UTF-8 whatever the Windows code page: names like "we’ll" must read
+    # back the same, or Write takes those files as changed (PAD-2125)
+    with open(checksums_path, "w", encoding="utf-8") as out:
         for i, (rel_path, abs_path) in enumerate(files):
             md5 = _md5_file(abs_path)
             out.write(f"{rel_path}\t{md5}\n")
@@ -594,12 +611,14 @@ class DecryptPipeline(_BasePipeline):
 
     def __init__(self, fun_path, output_dir, executor,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 unpack_pck=False, videos_only=False):
+                 unpack_pck=False, godot_project=False, videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.fun_path = fun_path
         self.output_dir = output_dir
         self.executor = executor
         self.unpack_pck = unpack_pck
+        #: PAD-2125: also save the game as a Godot editor project
+        self.godot_project = godot_project
         # The Video tab's quality check and source search need the clips
         # alone: skip the editable-format conversion and the checksums
         # (PAD-2127).
@@ -1015,6 +1034,9 @@ class DecryptPipeline(_BasePipeline):
                         f"binary): {e.output}")
                     self._log(unpack_error, "error")
 
+        if self.godot_project and not unpack_error:
+            self._godot_project(binary_name)
+
         # Phase 3 — Checksums
         self._set_phase(3)
         if not self.videos_only:
@@ -1052,6 +1074,27 @@ class DecryptPipeline(_BasePipeline):
         self._done(True,
             f"{game_info['display']} decrypted successfully.\n\n"
             f"Output: {self.output_dir}\n\n{tail}".rstrip())
+
+
+    def _godot_project(self, binary_name):
+        """PAD-2125: the game's Godot pack as a project the Godot editor
+        opens, in ``godot_project/``."""
+        from . import godot_project as GPJ
+        local = (os.path.join(self.output_dir, os.path.basename(binary_name))
+                 if binary_name else "")
+        if not (local and os.path.isfile(local)):
+            self._log("Godot project left out: no copy of the game program "
+                      "in the output folder.", "warning")
+            return
+        self._log("Saving the game's Godot screens as a Godot editor "
+                  "project...", "info")
+        self._progress(0, 100, "Godot project...")
+        try:
+            GPJ.extract(local, self.output_dir, self._log,
+                        cancel=lambda: self._cancelled,
+                        executor=self.executor)
+        except Exception as e:                            # noqa: BLE001
+            self._log(f"Godot project left out: {e}", "warning")
 
 
 # ---------------------------------------------------------------------------
@@ -1344,7 +1387,16 @@ class ModifyPipeline(_BasePipeline):
         except OSError:
             pass  # best-effort; iteration still works if installs advance it
 
-    def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck):
+    def _godot_project_todo(self):
+        """PAD-2125: ``{program: (project, engine, items)}`` for the Godot
+        editor project's files changed since Extract (``{}`` for none)."""
+        from . import godot_project as GPJ
+        if not os.path.isdir(os.path.join(self.assets_dir, GPJ.PROJECT_DIR)):
+            return {}
+        return GPJ.changed(self.assets_dir, _read_baseline(self.assets_dir))
+
+    def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck,
+                         project_todo=None):
         """Use our native may_packer to replace the modified files
         directly inside a BOF May 2026+ binary, in place via the
         executor's filesystem.
@@ -1393,11 +1445,31 @@ class ModifyPipeline(_BasePipeline):
             # Forward the packer's byte-level progress to the GUI (banded)
             # so the native pack shows a moving, monotonic bar instead of
             # sitting frozen at 0% for the whole multi-minute rebuild.
+            project = None
+            if project_todo:
+                from . import godot_project as GPJ
+                work = tempfile.mkdtemp(prefix="pad_bof_godot_")
+                try:
+                    project = GPJ.build(local_tmp_in, project_todo, work,
+                                        _packer_log,
+                                        cancel=lambda: self._cancelled,
+                                        name=os.path.basename(binary_wsl))
+                except Exception as e:                    # noqa: BLE001
+                    raise PipelineError("Patch",
+                        f"The Godot project's changes can't go into the "
+                        f"game: {e}")
+                finally:
+                    shutil.rmtree(work, ignore_errors=True)
+                if project is None:
+                    self._check_cancel()
+                    raise PipelineError("Patch",
+                        "The Godot project's changes can't go into the game.")
             stats = pack_pck(local_tmp_in, pck_dir, local_tmp_out,
                              log_cb=_packer_log,
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
-                             changed_pck=changed_pck)
+                             changed_pck=changed_pck,
+                             project=project)
             self._check_cancel()
             self._log(
                 f"  Replaced {stats['files_replaced']} files "
@@ -1971,15 +2043,7 @@ class ModifyPipeline(_BasePipeline):
             # not inside pck/ — it covers the whole extract.  Each
             # line is `<rel_path_from_assets_dir>\t<md5>`.
             checksums_file = os.path.join(self.assets_dir, ".checksums.md5")
-            baseline_md5 = {}
-            if os.path.isfile(checksums_file):
-                with open(checksums_file, "r", encoding="utf-8",
-                          errors="replace") as f:
-                    for line in f:
-                        line = line.strip()
-                        if "\t" in line:
-                            path, md5 = line.rsplit("\t", 1)
-                            baseline_md5[path.replace("\\", "/")] = md5
+            baseline_md5 = _read_baseline(self.assets_dir)
 
             # First: re-encode anything the user edited under
             # pck/_EDITABLE ASSETS/ back into the corresponding imported
@@ -2052,7 +2116,14 @@ class ModifyPipeline(_BasePipeline):
                 f"{len(changed_pck)} changed since Extract.",
                 "info")
 
-        if changed_pck:
+        # PAD-2125: scripts and scenes changed in the Godot editor project
+        project_todo = self._godot_project_todo()
+        if project_todo:
+            n = sum(len(v[2]) for v in project_todo.values())
+            self._log(f"Godot project: {n} changed file(s) since Extract.",
+                      "info")
+
+        if changed_pck or project_todo:
             self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
             for f in changed_pck[:20]:
                 self._log(f"  {f}", "info")
@@ -2066,7 +2137,8 @@ class ModifyPipeline(_BasePipeline):
             self._log("Reimporting assets for Godot...", "info")
             self._set_band(30, 33)
             self._bp(0, 100, "Reimporting assets...")
-            extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
+            extra = (self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
+                     if changed_pck else [])
             if extra:
                 self._log(f"Reimported {len(extra)} imported asset(s)", "success")
                 changed_pck.extend(extra)
@@ -2106,11 +2178,17 @@ class ModifyPipeline(_BasePipeline):
             else:
                 was_bof_magic = True   # will be preserved by may_packer
 
+            if project_todo and not use_may_packer:
+                raise PipelineError("Patch",
+                    "The Godot project's changes can't go into this game: "
+                    "PAD can only rebuild Godot 4 packs that list their "
+                    "files.")
             if use_may_packer:
                 self._log(f"Detected {native_why} — using native packer.",
                           "info")
                 self._set_band(33, 78)   # native pack owns 33–78%
-                self._may_pack_binary(binary_wsl, pck_dir, changed_pck)
+                self._may_pack_binary(binary_wsl, pck_dir, changed_pck,
+                                      project_todo)
                 # may_packer preserves the GBOF magic natively, so no
                 # post-patch magic restore is needed.
             else:

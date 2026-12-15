@@ -64,7 +64,8 @@ class _ExtractWrapper(DecryptPipeline):
     """Adapt the BOF DecryptPipeline ctor to the unified factory signature."""
 
     def __init__(self, fun_path, output_dir,
-                 log_cb, phase_cb, progress_cb, done_cb, videos_only=False):
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 extract_categories=None, videos_only=False):
         super().__init__(
             fun_path=fun_path,
             output_dir=output_dir,
@@ -74,6 +75,7 @@ class _ExtractWrapper(DecryptPipeline):
             progress_cb=progress_cb,
             done_cb=done_cb,
             unpack_pck=True,
+            godot_project=bool((extract_categories or {}).get("godot")),
             videos_only=videos_only,
         )
 
@@ -193,6 +195,10 @@ class BOFManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        # PAD-2125: the game's Godot screens as a Godot editor project (off
+        # by default: recovering the pack adds minutes)
+        extract_categories=(("godot", "Godot project", False),),
+        extract_categories_extra=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -337,9 +343,11 @@ class BOFManufacturer(Manufacturer):
         return (".wav",)
 
     def make_extract_pipeline(self, input_path, output_dir,
-                              log_cb, phase_cb, progress_cb, done_cb):
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              extract_categories=None):
         return _ExtractWrapper(input_path, output_dir,
-                               log_cb, phase_cb, progress_cb, done_cb)
+                               log_cb, phase_cb, progress_cb, done_cb,
+                               extract_categories=extract_categories)
 
     def extract_videos(self, image_path, out_dir, log=None, progress=None,
                        cancel=None):

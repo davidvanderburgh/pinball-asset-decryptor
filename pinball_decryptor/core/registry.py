@@ -210,7 +210,12 @@ class Capabilities:
     # non-empty the Extract tab shows a default-all-on checkbox per entry, and
     # app.py passes ``extract_categories={key: bool}`` to the extract factories so
     # the user can skip slow/unwanted categories.  Empty -> no checkboxes.
+    # An entry may carry a third field, the box's default (PAD-2125).
     extract_categories: tuple = ()
+    # PAD-2125: the boxes only add extras (BoF's and Spooky's Godot project)
+    # to an Extract that writes everything else regardless, so they say
+    # nothing about which output folders an Extract overwrites.
+    extract_categories_extra: bool = False
     # Update-version date field: surfaces an "Update version date" control
     # on the Write tab (an Auto checkbox + an editable YYYY.MM.DD entry).
     # Used by BOF, whose game only applies a .fun whose embedded version

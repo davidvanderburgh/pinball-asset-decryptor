@@ -249,6 +249,19 @@ class Capabilities:
     # per clip.  The values are persisted per slot in the folder's
     # .staged_changes.json and read straight off it by the write pipeline.
     audio_level_offset: bool = False
+    # PAD-2124: the replacements are leveled when they are staged into the
+    # project folder, by the same rule a Stern build's encoder levels them
+    # (core/audio_balance.py: matched to the stock sound's loudness, plus the
+    # Level column and the project's offset, soft-limited at the ceiling).
+    # For the makers whose sounds are loose files the game plays as they are
+    # (JJP, Spooky, American Pinball, Pinball Brothers, Barrels of Fun, Dutch
+    # Pinball, Chicago Gaming, Pedretti): their build carries the staged file,
+    # so leveling it there is what lands on the card. Stern leaves it off: its
+    # encoder levels each sound itself, and leveling twice would double it.
+    # Audio profiles on these makers: the build takes the profile the Audio
+    # tab shows, as these games have no PAD menu row to pick one at the
+    # machine (Stern's AUDIO PROFILE row rides its mode runtime).
+    audio_level_at_staging: bool = False
     # Optional WPC-DMD decode pass: surfaces a "Decode DMD scenes
     # (experimental, extract-only)" checkbox on the Extract tab.
     # When True, app.py passes ``decode_dmd`` to the extract factory.

@@ -218,6 +218,7 @@ class BOFManufacturer(Manufacturer):
         # there back into the PCK.  audio_slot_dirs() restricts the scan to
         # that folder so the dot-prefixed import cache never shows up.
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Replace-Video tab.  BOF ships its mode videos as plain standalone
         # Ogg Theora entries in the PCK (Dune: 297 clips, 1280x720) — not as
         # imported binaries — so they extract to their res:// path and Write

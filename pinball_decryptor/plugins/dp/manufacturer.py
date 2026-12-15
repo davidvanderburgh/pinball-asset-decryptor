@@ -25,6 +25,7 @@ class DutchPinballManufacturer(Manufacturer):
         video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
         # inverse encoder, so video_slot_dirs() hides its decoded derivatives.

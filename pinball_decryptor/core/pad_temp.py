@@ -151,6 +151,7 @@ NAMES = (
     _n("pad-game-", APP, "game file export"),
     _n("pad-game-code-", APP, "game file code staging"),
     _n("pad_vidbudget_", APP, "video fitting staging"),
+    _n("pad_vidq_", APP, "video quality check / source search clips"),
     _n("pad-encprobe-", APP, "video encoder check"),
     # PAD-2080: a mod pack shared without movie and music clips, or rebuilt from your own copies
     _n("pad-ownmedia-", APP, "mod pack clips left out or rebuilt from your own movies and music"),

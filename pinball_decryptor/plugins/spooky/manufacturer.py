@@ -42,6 +42,10 @@ class SpookyManufacturer(Manufacturer):
         # doesn't is the engine derivatives Extract generates — see
         # video_slot_dirs().
         replace_video=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
+        # the shipped clips with a clips-only Extract (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # Emulate tab (PAD-266): run a game's update on this PC against the
         # emulated Warden board in tools/spooky_emu.  Beetlejuice only so
         # far; the tab lists the games it runs.
@@ -159,6 +163,15 @@ class SpookyManufacturer(Manufacturer):
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
         )
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The Extract with only the shipped clips (PAD-2127)."""
+        from ...core.image_videos import run_extract
+        return run_extract(
+            lambda *cbs: ExtractPipeline(image_path, out_dir, *cbs,
+                                         videos_only=True),
+            log=log, progress=progress, cancel=cancel)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

@@ -496,7 +496,97 @@ def _fda_guidance(path):
         "reopen it, and flash again." % path)
 
 
-def _authopen_fd(path, flags):
+def _mac_read_guidance(path):
+    """What a read of the card says when macOS's password prompt for it was
+    cancelled or could not be shown (PAD-2176)."""
+    return ("macOS needs your password to read the card in %s. Pick the "
+            "card again and enter your password when macOS asks." % path)
+
+
+# ---------------------------------------------------------------------------
+# PAD-2176: reading a card on a Mac without root.
+#
+# The app runs as the user, and /dev/rdiskN is root:operator 0640, so every
+# read of a card in the reader (the Card details, naming the card when it is
+# picked) failed with "[Errno 13] Permission denied".  Full Disk Access does
+# not help: that is TCC, and this is plain Unix permissions.  authopen asks
+# macOS for the right to open the node read-only - the system's own
+# administrator password dialog - and hands the open fd back.  One prompt per
+# card: the fd is kept and every later read-only open of the same node gets a
+# dup of it, so naming the card, its details and the readers behind them do
+# not ask again.  Only reads made inside :func:`card_read_may_ask` may show
+# the prompt; any other open (a flash preflight, PAD-1887's disk checks)
+# still fails plainly unless the card was already approved.
+# ---------------------------------------------------------------------------
+
+_mac_ask = threading.local()
+_mac_read_fds = {}           # raw node -> the authopen fd kept for it
+_mac_declined = {}           # raw node -> monotonic time the prompt failed
+_mac_read_lock = threading.Lock()
+#: A cancelled prompt is not shown again for this long, so the burst of reads
+#: behind one pick of the card asks once, not once per read.
+_MAC_DECLINE_HOLD_S = 30.0
+#: authopen waits for the person to type a password, so give it time.
+_MAC_PROMPT_WAIT_S = 300
+
+
+@contextlib.contextmanager
+def card_read_may_ask():
+    """Reads of a card inside this block may show macOS's password prompt
+    (PAD-2176).  Per thread; does nothing off a Mac."""
+    prev = getattr(_mac_ask, "on", False)
+    _mac_ask.on = True
+    try:
+        yield
+    finally:
+        _mac_ask.on = prev
+
+
+def mac_card_read_declined(path):
+    """Whether macOS's password prompt for reading *path* was just cancelled
+    (or could not be shown)."""
+    node = _rdisk_path(path)
+    with _mac_read_lock:
+        t = _mac_declined.get(node)
+    return t is not None and time.monotonic() - t < _MAC_DECLINE_HOLD_S
+
+
+def _fd_still_reads(fd):
+    try:
+        return bool(os.pread(fd, 4096, 0))
+    except OSError:
+        return False
+
+
+def _mac_kept_read_fd(path):
+    """A read-only fd for the card at *path*: a dup of the one kept from an
+    earlier approval, or a new authopen one when this thread may ask.
+    ``None`` when there is neither."""
+    may_ask = getattr(_mac_ask, "on", False)
+    with _mac_read_lock:
+        kept = _mac_read_fds.get(path)
+        if kept is not None:
+            if _fd_still_reads(kept):
+                return os.dup(kept)
+            # the card was taken out (or swapped): its fd reads nothing now
+            del _mac_read_fds[path]
+            with contextlib.suppress(OSError):
+                os.close(kept)
+        if not may_ask:
+            return None
+        t = _mac_declined.get(path)
+        if t is not None and time.monotonic() - t < _MAC_DECLINE_HOLD_S:
+            return None
+        fd = _authopen_fd(path, os.O_RDONLY, wait=_MAC_PROMPT_WAIT_S)
+        if fd is None:
+            _mac_declined[path] = time.monotonic()
+            return None
+        _mac_declined.pop(path, None)
+        _mac_read_fds[path] = fd
+        return os.dup(fd)
+
+
+def _authopen_fd(path, flags, wait=30):
     """Open *path* via ``/usr/libexec/authopen`` and return the fd (macOS).
 
     authopen opens the device node itself (an Apple system binary the TCC
@@ -522,9 +612,9 @@ def _authopen_fd(path, flags):
              path],
             stdout=theirs, stderr=subprocess.DEVNULL)
         theirs.close()
-        ours.settimeout(30)
+        ours.settimeout(wait)
         _msg, fds, _flags, _addr = socket.recv_fds(ours, 16, 1)
-        proc.wait(timeout=30)
+        proc.wait(timeout=wait)
         return fds[0] if fds else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -574,17 +664,31 @@ class _FdIO:
 
     def __init__(self, path, writable):
         self.path = path
+        # A dup of a kept fd shares its file offset with every other dup, so
+        # those read at their own position instead (PAD-2176).
+        self._pos = None
         flags = (os.O_RDWR if writable else os.O_RDONLY) | _O_BINARY
         try:
             self.fd = os.open(path, flags)
         except PermissionError as e:
+            euid = getattr(os, "geteuid", lambda: -1)()
+            if (sys.platform == "darwin" and is_device_path(path)
+                    and not writable and euid != 0):
+                fd = _mac_kept_read_fd(path)
+                if fd is None:
+                    if getattr(_mac_ask, "on", False):
+                        raise PermissionError(
+                            e.errno, _mac_read_guidance(path)) from e
+                    raise
+                self.fd = fd
+                self._pos = 0
+                return
             # macOS TCC denies raw-disk opens with EPERM even as root unless
             # the app is on the Full Disk Access list.  authopen (Apple's own
             # disk-open broker) is exempt and silent for root, so try it
             # before turning the failure into one-time setup instructions.
-            # Non-root opens keep the plain error: there EPERM just means
-            # "needs elevation", which the callers already handle.
-            euid = getattr(os, "geteuid", lambda: -1)()
+            # Other non-root opens keep the plain error: there EPERM just
+            # means "needs elevation", which the callers already handle.
             if not (sys.platform == "darwin" and is_device_path(path)
                     and euid == 0):
                 raise
@@ -595,9 +699,16 @@ class _FdIO:
             self.fd = fd
 
     def seek(self, pos):
+        if self._pos is not None:
+            self._pos = pos
+            return
         os.lseek(self.fd, pos, os.SEEK_SET)
 
     def read(self, n):
+        if self._pos is not None:
+            data = os.pread(self.fd, n, self._pos)
+            self._pos += len(data)
+            return data
         return os.read(self.fd, n)
 
     def write(self, data):

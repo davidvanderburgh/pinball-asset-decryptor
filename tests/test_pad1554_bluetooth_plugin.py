@@ -557,7 +557,12 @@ def test_the_spike3_block_runs_the_launcher_with_bluez5_and_hands_on_the_games_e
     assert on.split('(exit "$PADBT")\n')[1].startswith('\t\tGAME_EXIT_REASON="$?"')
     assert block.count('PADBT=$?') == 2
     # a normal end (reboot asked for, power off, deep sleep) does not leave the launcher switched off
-    assert 'case "$PADBT" in 1|3|6) rm -f /dump/spikebt/disabled ;; esac' in block
+    # ... nor does a restart of the game (PAD-2111: this app's and the card's own are kill -9, 137) or a TERM (143)
+    assert 'case "$PADBT" in 1|3|6|137|143) rm -f /dump/spikebt/disabled ;; esac' in block
+    # a card with the block from before PAD-2111 is still known: taken off cleanly, or brought up to date
+    old = S3_STOCK.replace('\t\t$GAME\n', '\n'.join(BT.PRE2111_S3_HOOK_LINES) + '\n', 1)
+    assert old != S3_STOCK and 'in 1|3|6) rm' in old
+    assert BT.s3_monitor_text(old, False) == S3_STOCK and BT.s3_monitor_text(old, True) == on
     for bad in ('#!/bin/sh\nexec /games/game\n', S3_STOCK.replace('\t\tGAME_EXIT_REASON="$?"\n', ''),
                 S3_STOCK + '\t\t$GAME\n\t\tGAME_EXIT_REASON="$?"\n'):
         with pytest.raises(ExtrasError, match='not one this app knows'):
@@ -578,8 +583,11 @@ def test_the_block_sets_the_exit_code_in_a_real_shell(tmp_path):
         f.chmod(0o755)
     block = '\n'.join(BT.S3_HOOK_LINES).replace('/usr/local/spikebt', str(tmp_path)).replace(
         '/dump/spikebt', str(tmp_path))
-    for code, kept in ((0, False), (3, False), (1, False), (6, False), (4, True), (139, True)):
-        game.write_text('#!/bin/sh\nexit %d\n' % code)
+    for code, kept in ((0, False), (3, False), (1, False), (6, False), (4, True), (139, True), (137, False),
+                       (143, False)):
+        # 137 and 143: the game killed from outside, as a restart does (PAD-2111)
+        game.write_text('#!/bin/sh\n%s\n' % ({137: 'kill -9 $$', 143: 'kill -TERM $$'}.get(code)
+                                               or 'exit %d' % code))
         game.chmod(0o755)
         (tmp_path / 'disabled').unlink(missing_ok=True)
         out = subprocess.run([sh, '-c', 'GAME=%s\n%s\necho "reason=$?"' % (game, block)], capture_output=True,
@@ -790,8 +798,9 @@ def test_a_spike2_cards_game_program_is_read_through_its_link(tmp_path):
 class Machine:
     """A machine over remote access: what its card and its own data hold."""
 
-    def __init__(self, files, stuck=False):
+    def __init__(self, files, stuck=False, keeps_on=True, last_exit=None):
         self.files, self.ran, self.stuck, self.closed = set(files), [], stuck, False
+        self.keeps_on, self.last_exit = keeps_on, last_exit          # PAD-2111: its start-up script, its log
 
     def sh(self, script, timeout=20, check=True):
         self.ran.append(script)
@@ -807,6 +816,10 @@ class Machine:
         out.append('release v0.3.0' if BT.RELEASE in self.files else 'release ')
         if 'helper' in self.files:
             out.append('helper-running')
+        if self.keeps_on:
+            out.append('keeps-on')
+        if self.last_exit is not None:
+            out.append('last-exit %d' % self.last_exit)
         return 0, '\n'.join(out) + '\n'
 
     def close(self):
@@ -815,9 +828,10 @@ class Machine:
 
 def test_a_plugin_that_switched_itself_off_is_switched_back_on_from_here():
     assert BT.parse_status('on-card\nswitched-off\nrelease v0.3.0\n') == dict(
-        on_card=True, switched_off=True, release='v0.3.0', helper=False, no_profile=False)
+        on_card=True, switched_off=True, release='v0.3.0', helper=False, no_profile=False, keeps_on=False,
+        last_exit=None)
     assert BT.parse_status('release \n') == dict(on_card=False, switched_off=False, release='', helper=False,
-                                                 no_profile=False)
+                                                 no_profile=False, keeps_on=False, last_exit=None)
     assert BT.parse_status('release ; rm -rf /\n')['release'] == ''
     assert 'has no Bluetooth headphones on it' in BT.check_machine(Machine([]))
     m = Machine([BT.ENABLED, BT.RELEASE, 'helper'])
@@ -825,7 +839,8 @@ def test_a_plugin_that_switched_itself_off_is_switched_back_on_from_here():
     assert not any(x.startswith('rm') for x in m.ran)                # nothing is touched when nothing is wrong
     m = Machine([BT.ENABLED, BT.RELEASE, BT.DISABLED])
     said = BT.check_machine(m)
-    assert 'had switched itself off after a game that ended badly; it is switched back on' in said
+    assert 'It had switched itself off after a game that ended badly. It is switched back on from the next time' \
+        in said and 'restart the game on the Network tab' in said
     assert 'rm -f /dump/spikebt/disabled' in m.ran and BT.DISABLED not in m.files
     with pytest.raises(ExtrasError, match='could not be taken away'):
         BT.check_machine(Machine([BT.ENABLED, BT.RELEASE, BT.DISABLED], stuck=True))
@@ -851,7 +866,7 @@ def test_the_plugins_tab_checks_the_machine_the_network_tab_knows(tmp_path, monk
         monkeypatch.setattr(remote_send, 'connect', lambda address: m)
         assert w.call('plugins.check_machine', 'bluetooth')
         row = _settle(w, lambda r: not r['busy'] and r['note'])
-        assert row['kind'] == 'ok' and 'it is switched back on' in row['note'] and m.closed
+        assert row['kind'] == 'ok' and 'It is switched back on' in row['note'] and m.closed
 
         def down(address):
             raise remote_send.SendError('Nothing answered at 192.168.1.40.')
@@ -859,6 +874,78 @@ def test_the_plugins_tab_checks_the_machine_the_network_tab_knows(tmp_path, monk
         assert w.call('plugins.check_machine', 'bluetooth')
         row = _settle(w, lambda r: not r['busy'] and r['kind'] == 'err')
         assert row['note'] == 'Nothing answered at 192.168.1.40.'
+
+
+# ------------------------------------------------------------------ PAD-2111: a restart left Bluetooth switched off
+def test_the_spike2_block_takes_the_switched_off_mark_away_after_a_restart_only():
+    from pinball_decryptor.core import remote_buttons as B
+    import importlib
+    mh = importlib.import_module('tools.spike2_emu.modehook')
+    new, old = '\n'.join(B.BT_HOOK_LINES), '\n'.join(B.PRE2111_BT_HOOK_LINES)
+    assert 'case $? in 137|143) rm -f /dump/spikebt/disabled ;; esac' in new and '137' not in old
+    assert BT.KEEPS_ON in new and BT.KEEPS_ON not in old and BT.DISABLED == B.BT_DISABLED == mh.BT_DISABLED
+    assert (B.PRE2111_BT_HOOK_LINES, B.BT_KEEP_LINES) == (mh.PRE2111_BT_HOOK_LINES, mh.BT_KEEP_LINES)
+    # right after the launcher, inside the branch that runs it: $? is the launcher's, which is the game's
+    k = B.BT_HOOK_LINES.index(B.BT_KEEP_LINES[1])
+    assert B.BT_HOOK_LINES[k - 2:k] == ['\t\tfi', B.BT_KEEP_LINES[0]] and B.BT_HOOK_LINES[k + 1] == '\telse'
+    stock = 'while [ true ] ;\ndo\n\t$1\n\t/usr/local/bin/boot_display&\ndone\n'
+    card = stock.replace('\t$1\n', old + '\n')
+    # a card with the block from before is known as carrying it, and brought up to date by every path
+    assert B.has_block(card, B.BT_HOOK_LINES) and mh.has_bluetooth_hook(card)
+    assert B.strip_blocks(card) == stock and mh.strip_hook(card) == stock
+    assert B.monitor_text(card, False) == stock.replace('\t$1\n', new + '\n')
+    assert mh.hook_game_monitor(card) == stock.replace('\t$1\n', new + '\n')
+    assert B.monitor_text(B.monitor_text(card, False), False, bluetooth=False) == stock
+
+
+def test_the_spike2_block_in_a_real_shell_keeps_it_on_after_a_restart_not_after_a_crash(tmp_path):
+    import subprocess
+    from pinball_decryptor.core import remote_buttons as B
+    sh = shutil.which('sh')
+    if not sh or sys.platform == 'win32':
+        pytest.skip('a POSIX sh is required')
+    run = tmp_path / 'run-live.sh'                                 # his launcher's rule: off after any exit but 0
+    run.write_text('#!/bin/sh\n"$1"; r=$?; [ $r -ne 0 ] && touch %s/disabled; exit $r\n' % tmp_path)
+    run.chmod(0o755)
+    (tmp_path / 'enabled').write_text('')
+    game = tmp_path / 'game'
+    for lines, keeps in ((B.BT_HOOK_LINES, True), (B.PRE2111_BT_HOOK_LINES, False)):
+        block = '\n'.join(lines).replace('/usr/local/spikebt', str(tmp_path)).replace('/dump/spikebt', str(tmp_path))
+        for body, kept in (('kill -9 $$', not keeps), ('kill -TERM $$', not keeps), ('kill -SEGV $$', True),
+                           ('exit 1', True), ('exit 0', False)):
+            game.write_text('#!/bin/sh\n%s\n' % body)
+            game.chmod(0o755)
+            (tmp_path / 'disabled').unlink(missing_ok=True)
+            subprocess.run([sh, '-c', 'set -- %s\n%s' % (game, block)], capture_output=True, text=True)
+            assert (tmp_path / 'disabled').exists() is kept, (keeps, body)
+
+
+def test_the_check_says_why_it_was_off_and_what_an_older_start_up_script_does():
+    assert BT.KEEPS_ON in BT.STATUS and BT.HELPER_LOG in BT.STATUS
+    state = BT.parse_status('on-card\nswitched-off\nrelease v0.4.4\nkeeps-on\nlast-exit 137\n')
+    assert state['keeps_on'] and state['last_exit'] == 137
+    assert BT.parse_status('last-exit 99999\n')['last_exit'] is None
+    assert BT.parse_status('last-exit ; rm\n')['last_exit'] is None
+    # the current script: a restart is said, and a restart from here brings it back
+    m = Machine([BT.ENABLED, BT.RELEASE, BT.DISABLED], last_exit=137)
+    got = BT.machine_report(m, 'v0.3.0')
+    assert 'It had switched itself off when the game was restarted.' in got['text']
+    assert 'restart the game on the Network tab' in got['text'] and not got['behind']
+    # a crash: its code
+    said = BT.check_machine(Machine([BT.ENABLED, BT.RELEASE, BT.DISABLED], last_exit=139))
+    assert 'when the game crashed (exit code 139)' in said
+    # a script from before PAD-2111: no restart advice (it would switch it off again), and the way out, as a warning
+    m = Machine([BT.ENABLED, BT.RELEASE, BT.DISABLED], keeps_on=False, last_exit=137)
+    got = BT.machine_report(m, 'v0.3.0')
+    assert got['behind'] and BT.OLD_SCRIPT in got['text'] and 'Network tab' not in got['text']
+    assert 'from the next time the machine is switched off and on' in got['text']
+    assert BT.DISABLED not in m.files
+    # switched on, older script: still said
+    got = BT.machine_report(Machine([BT.ENABLED, BT.RELEASE], keeps_on=False), 'v0.3.0')
+    assert got['behind'] and got['text'].endswith(BT.OLD_SCRIPT)
+    # no plugin on the machine: nothing about its script
+    got = BT.machine_report(Machine([], keeps_on=False), 'v0.3.0')
+    assert not got['behind'] and BT.OLD_SCRIPT not in got['text']
 
 
 # ------------------------------------------------------------------ PAD-1678: a machine left on an older release

@@ -55,6 +55,11 @@ class SpookyManufacturer(Manufacturer):
         # Custom modes (PAD-1417): the Modes tab's Spooky editor - mode files PAD's runtime
         # runs inside the Unity titles (tools/spooky_emu/modes), built into the update.
         spooky_modes=True,
+        # PAD-2126: Auto-name music.  Rob Zombie's songs come out code-named
+        # (SFX/_FZ/ZAA.wav ... ZAJ.wav) and AcoustID knows several of them;
+        # Alice Cooper's file names already say the song, so those get no
+        # comment (musicid._name_has_title).
+        music_id=True,
     )
     input_spec = InputSpec(
         label="Spooky game files",

@@ -26,6 +26,9 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
+        # (plugins/cgc/video_modes.py, PAD-1676).
+        video_modes=True,
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.

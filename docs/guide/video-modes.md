@@ -11,7 +11,7 @@ You make one on the **Video modes** tab and play it right there on this PC. What
 machine plays: the same game code runs in both.
 
 Which machines can play one is in [What a mode can and can't do](../../tools/spike2_emu/modes/sdk/MODE_LIMITS.md#video-modes):
-the newest version of every Stern Spike 2 title, every Spike 1 title and most Spike 3 titles, most Jersey Jack and Spooky
+the newest version of every Stern Spike 2 title, seven Spike 1 titles and most Spike 3 titles, most Jersey Jack and Spooky
 titles, all four Chicago Gaming remakes, American Pinball, Barrels of Fun, Dutch Pinball's The Big Lebowski, and Pinball
 Brothers' Alien, ABBA, Queen and Predator. Not Multimorphic.
 
@@ -103,6 +103,20 @@ On a Stern Spike 2 or Spike 3 game a video mode goes on the card like any of you
 **Write** puts it on the card. Another of your modes starts it (in Blocks: **Play video mode**) and hears how it went;
 the operator can set it Off, Short, Normal or Long with **VIDEO MODES** in the game's service menu. On Jersey Jack and
 Spooky games it is made from that game's Modes page.
+
+On the other makers' games the **Video modes** tab shows when you pick that maker at the top, and the mode gets onto
+the machine like this:
+
+- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** on the Pack card takes the game's update and
+  makes the mode's folder. Pick that folder in the **Video mode** row of the Multi-boot tab, and the multi-boot update
+  carries the mode.
+- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same package with the
+  mode in it.
+- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the machine
+  installs from a USB stick. On Predator it makes the next FAST update.
+- **Chicago Gaming and Stern Spike 1:** **Write** builds the video mode into the card. A card takes one video mode: the
+  first in the project, by name. On Spike 1 it plays on Game of Thrones LE, KISS LE, WWE LE, Ghostbusters LE, Whoa
+  Nellie, can crusher and Primus; on any other Spike 1 game, Write says so before it starts.
 
 ## Share it
 

@@ -1,0 +1,168 @@
+"""PAD-2177: Pokemon's native roster and Discover encounter pools (Spike 3, LE and Pro 0.88).
+
+The real-program tests read ``PAD_S3_PROGRAMS/<title>-0.88.game`` (skipped without it) and run
+the game's own Discover pick under unicorn (scripts/proof_pad2177_pools.py) on an edited
+program; the rest use a :class:`Dex` built by hand.
+"""
+
+import importlib.util
+import os
+import struct
+
+import pytest
+
+from pinball_decryptor.plugins.stern import pokemon_dex as P
+
+PROGS = os.environ.get("PAD_S3_PROGRAMS", "")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _raw(title):
+    path = os.path.join(PROGS, "%s-0.88.game" % title)
+    if not PROGS or not os.path.isfile(path):
+        pytest.skip("PAD_S3_PROGRAMS has no %s-0.88.game" % title)
+    with open(path, "rb") as f:
+        return f.read()
+
+
+_DEX = {}
+
+
+def _dex(title):
+    if title not in _DEX:
+        _DEX[title] = P.Dex(_raw(title))
+    return _DEX[title]
+
+
+def _proof():
+    spec = importlib.util.spec_from_file_location(
+        "proof_pad2177", os.path.join(ROOT, "scripts", "proof_pad2177_pools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# -- a Dex by hand ---------------------------------------------------------------------------
+
+def _species(dex, name, slot=1):
+    rec = struct.pack("<I4xI4xQIIIIIII", dex, dex, 0, 40, 0, 1, 0, 0x300 + dex, slot, 0)
+    return P.Species(rec + bytes(P._REC - len(rec)), name)
+
+
+def _fake():
+    d = P.Dex.__new__(P.Dex)
+    d.species = {s.dex: s for s in (_species(1, "Bulbasaur"), _species(4, "Charmander"),
+                                    _species(7, "Squirtle"), _species(25, "Pikachu"),
+                                    _species(143, "Snorlax", slot=0))}
+    d.pools = {b: [(1, 20)] for b in range(4)}
+    return d
+
+
+def test_a_file_names_species_by_dex_or_by_name_with_tabs_or_commas():
+    d = _fake()
+    csv_text = "biome,dex,weight\nForest,1,20\nLake,7,5\nDesert,4,1\nMountain,25,3\n"
+    tsv_text = "Biome\tName\tWeight\nforest\tbulbasaur\t20\ncoast\tSquirtle\t5\n" \
+               "Desert\tCharmander\t1\nMountain\tPikachu\t3\n"
+    want = {2: [(1, 20)], 0: [(7, 5)], 1: [(4, 1)], 3: [(25, 3)]}
+    assert d.parse_pools(csv_text) == want
+    assert d.parse_pools(tsv_text) == want
+
+
+@pytest.mark.parametrize("text, says", [
+    ("biome,dex,weight\nSwamp,1,20\n", "line 2: 'Swamp' is not a biome"),
+    ("biome,dex,weight\nForest,999,20\n", "the game has no species 999"),
+    ("biome,name,weight\nForest,Mewthree,20\n", "no species called 'Mewthree'"),
+    ("biome,dex,weight\nForest,143,20\nLake,1,1\nDesert,1,1\nMountain,1,1\n",
+     "Snorlax (143) can't be caught"),
+    ("biome,dex,weight\nForest,1,0\nLake,1,1\nDesert,1,1\nMountain,1,1\n",
+     "Forest needs at least one species with a weight above 0"),
+    ("biome,dex,weight\nForest,1,20001\nLake,1,1\nDesert,1,1\nMountain,1,1\n",
+     "weights go from 0 to 10000"),
+    ("dex,weight\n1,20\n", "the first line has to name the columns"),
+])
+def test_a_bad_file_is_refused_with_its_line(text, says):
+    with pytest.raises(P.DexError) as e:
+        _fake().parse_pools(text)
+    assert says in str(e.value)
+
+
+def test_the_four_pools_share_the_block_desert_and_mountain_one_length():
+    pools = {2: [(1, 1)] * 100, 0: [(1, 1)] * 41, 1: [(1, 1)] * 10, 3: [(1, 1)] * 49}
+    first, need = P._layout(pools)
+    # Forest at the start, each next one on a 16-byte (2-row) boundary
+    assert first == {2: 0, 0: 100, 1: 142, 3: 192}
+    assert need == 241 <= P.TOTAL_ROWS
+    assert P._layout({2: [(1, 1)] * 75, 0: [(1, 1)] * 53, 1: [(1, 1)] * 56,
+                      3: [(1, 1)] * 56}) == ({2: 0, 0: 76, 1: 130, 3: 186}, 242)
+    d = _fake()
+    with pytest.raises(P.DexError, match="room for 242"):
+        d.check({2: [(1, 1)] * 100, 0: [(1, 1)] * 41, 1: [(1, 1)], 3: [(1, 1)] * 51})
+
+
+def test_the_staged_pools_are_kept_in_the_project(tmp_path):
+    assert P.load(str(tmp_path)) is None
+    pools = {2: [(1, 20), (25, 5)], 0: [(7, 10)], 1: [(4, 1)], 3: [(25, 0), (1, 3)]}
+    P.save(str(tmp_path), pools)
+    assert P.load(str(tmp_path)) == pools
+    P.save(str(tmp_path), None)
+    assert P.load(str(tmp_path)) is None
+
+
+def test_the_card_write_puts_staged_pools_into_the_program(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import spike3_write, spike3_settings
+    P.save(str(tmp_path), {b: [(1, 20)] for b in range(4)})
+    seen = []
+    monkeypatch.setattr(spike3_settings, "_patch_programs",
+                        lambda vol, patch, log, whole=None: seen.append((vol, patch, whole)))
+    spike3_write._stock_words(None, "orig.img", str(tmp_path), lambda *a, **k: None,
+                              key_source=object(), vol="VOL", whole={"game": "host"})
+    assert len(seen) == 1 and seen[0][0] == "VOL" and seen[0][2] == {"game": "host"}
+
+
+# -- the real programs -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_the_roster_and_pools_are_read_from_the_program(title):
+    d = _dex(title)
+    assert len(d.species) == 377
+    assert sum(s.collectible for s in d.species.values()) == 245
+    bulba, ivy = d.species[1], d.species[2]
+    assert (bulba.name, bulba.value, bulba.evolves_from, bulba.slot) == ("Bulbasaur", 40, 0, 1)
+    assert (ivy.name, ivy.evolves_from, ivy.slot) == ("Ivysaur", 1, 0)
+    assert d.species[1011].name == "Dipplin"
+    assert {P.BIOMES[b]: len(r) for b, r in d.pools.items()} == \
+        {"Lake": 53, "Desert": 56, "Forest": 75, "Mountain": 56}
+    assert sum(len(r) for r in d.pools.values()) == 240
+    assert d.pools[2][0] == (10, 20)                  # Forest opens with Caterpie
+    assert d.pools[0][0] == (54, 20)                  # Lake with Psyduck
+    assert all(d.species[x].collectible for r in d.pools.values() for x, _w in r)
+
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_the_stock_pools_give_the_program_back_byte_for_byte(title):
+    d = _dex(title)
+    assert d.parse_pools(d.pools_text(sep="\t")) == d.pools
+    assert d.patched(d.pools) == d.raw
+    assert d.roster_text().splitlines()[1] == "1,Bulbasaur,,10,14,40,1"
+
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_the_games_own_pick_follows_the_edited_pools(title):
+    d = _dex(title)
+    text = ("biome,name,weight\nForest,Pikachu,30\nForest,Bulbasaur,10\nForest,Eevee,0\n"
+            "Forest,Caterpie,60\nDesert,Charmander,1\nLake,Squirtle,5\nLake,Magikarp,95\n"
+            "Lake,Lapras,25\nMountain,Onix,7\nMountain,Larvitar,3\nMountain,Dratini,10\n")
+    new = d.patched(d.parse_pools(text))
+    assert len(new) == len(d.raw)
+    proof = _proof()
+    f = proof.picker(d)
+    # dex: rolls (Caterpie 10, Pikachu 25, Bulbasaur 1; Eevee at 0 is never met)
+    want = {2: {10: 60, 25: 30, 1: 10}, 0: {7: 5, 129: 95, 131: 25}, 1: {4: 1},
+            3: {95: 7, 246: 3, 147: 10}}
+    for b, odds in want.items():
+        got, total = proof.odds(new, b, f)
+        assert dict(got) == odds and total == sum(odds.values()), (P.BIOMES[b], got)
+    got, _t = proof.odds(new, 2, f, exclude=25)        # the species just met is skipped
+    assert dict(got) == {10: 60, 1: 10}
+    stock, total = proof.odds(d.raw, 2, f)
+    assert total == 880 and len(stock) == 75

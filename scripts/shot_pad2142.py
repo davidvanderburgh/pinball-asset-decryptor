@@ -1,10 +1,11 @@
 """PAD-2142 screenshots: the Service menu tab on a Pokemon LE 0.88 (Spike 3) project with online co-op set up
 and its ONLINE CO-OP row ticked.
 
-    python scripts/shot_pad2142.py <repo> <out dir> [--prefix before|after] [--card <Spike 3 card image>]
+    python scripts/shot_pad2142.py <repo> <out dir> [--prefix before|after] [--screen svcmenu|chars] [--card <image>]
 
 Serves the app from <repo> on scratch settings (Stern, Spike 3) with a scratch project that names the card, and
-shoots <prefix>_svcmenu.png. Nothing is written to a card.
+shoots <prefix>_svcmenu.png, or with --screen chars the Play options tab's Co-op characters dialog (two characters
+with pictures, End of Ball Bonus option on) as <prefix>_coopchars.png. Nothing is written to a card.
 """
 import json
 import os
@@ -25,6 +26,7 @@ def main():
     repo, out = (os.path.abspath(a) for a in sys.argv[1:3])
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
     card = sys.argv[sys.argv.index("--card") + 1] if "--card" in sys.argv else CARD
+    screen = sys.argv[sys.argv.index("--screen") + 1] if "--screen" in sys.argv else "svcmenu"
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2142-")
     project = os.path.join(scratch, "project")
@@ -35,6 +37,18 @@ def main():
               "machine": "Arcade1", "key": ""}
     with open(os.path.join(project, ".staged_changes.json"), "w", encoding="utf-8") as f:
         json.dump({"online_coop": online, "service_menu": {"on": ["online_coop"]}}, f)
+    if screen == "chars":
+        sys.path.insert(0, repo)
+        from PIL import Image
+        from pinball_decryptor.plugins.stern import coop_play as CP
+        with open(os.path.join(project, ".staged_changes.json"), "w", encoding="utf-8") as f:
+            json.dump({"coop_play": {"on": True}}, f)
+        CP.save_characters(project, {"pick": True, "bonus": True, "list": [{"name": "BLAZE", "ability": "longer_save"},
+                                                                             {"name": "TIDE", "ability": "addball"}]})
+        for i, rgb in enumerate([(220, 90, 30), (40, 120, 220)]):
+            pic = os.path.join(scratch, "pic%d.png" % i)
+            Image.new("RGB", (400, 320), rgb).save(pic)
+            CP.save_picture(project, i, pic)
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
@@ -60,6 +74,22 @@ def main():
             time.sleep(1)
             api("ui.set_era", "spike3")
             time.sleep(2)
+            if screen == "chars":
+                api("ui.select_tab", "playopts")
+                time.sleep(12)                              # the title probe reads the card's index off the UI thread
+                api("playopts.open_sub", "coop")
+                time.sleep(3)
+                page.get_by_role("button", name="Characters…").click()
+                page.locator(".modal").first.wait_for(timeout=20000)
+                page.mouse.move(2, 2)
+                time.sleep(3)
+                page.screenshot(path=os.path.join(out, "%s_coopchars.png" % prefix))
+                for line in page.locator(".modal").first.inner_text().splitlines():
+                    if "bonus" in line.lower() or "minute" in line.lower() or "second" in line.lower():
+                        print("chars:", line[:240], flush=True)
+                print("page errors:", errors, flush=True)
+                browser.close()
+                return
             api("ui.select_tab", "svcmenu")
             for _ in range(60):                             # the game program is read off the card
                 time.sleep(3)

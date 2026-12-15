@@ -68,7 +68,7 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) and Pokemon LE / Pro 0.88 (PAD-2016) (below) |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553), Pokemon LE / Pro 0.88 (PAD-2016) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (frame sheets, up to 6 s looped). Still left out: the End of Ball Bonus character (it swaps the game's own bonus clip, unmapped on Spike 3); characters get the general powers only (ball saves, Action save, add a ball) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (PAD-2142: film files streamed at full quality, up to 2 minutes looped); PAD-2142: the End of Ball Bonus character card and the ONLINE CO-OP row. Still left out: characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1890,3 +1890,25 @@ the game's frames at the page flip:
   ended it mid-ceremony). Pokemon LE 0.87's card is no longer on D: (0.88 replaced it), so it was not rerun; its
   0.82 pick card was drawn in the first run. A 119 MB set (films before the budget) was refused by the runtime's 96 MB
   cap - that is why the films now share the set's room with the cards.
+
+### PAD-2142: online co-op, the bonus card and full-quality films on Spike 3
+
+- **ONLINE CO-OP row.** `spike3_menu` grows the row as it does on Spike 2 (`online_row_asked`), and the score feed's
+  `online_row` reads it; 0 is Off.
+- **Films streamed.** PAD-2015's frame sheets (10 frames a second, at most 6 s, sharing the 96 MB picture set) are
+  gone. `coop_play.film_file` has ffmpeg write each video's first 2 minutes as a FILM FILE beside mode.so:
+  `PADFILM1`, width, height, frames a second, count, then an index of (offset, size) and the JPEG frames, each followed
+  by 64 zero bytes (the decoder's padding). A character's film is its card's window times 1920/1360 (the glass's
+  pixels, not the stage's); the ceremony's is 960x540. coop.cfg gets `drawn_video NAME x y w h FILE`. The runtime
+  (`gfx_stream_*`, a64 only) maps the file, decodes the frames on a thread with the game's own FFmpeg (libavcodec.so.59
+  MJPEG, libswscale to RGBA; no copy of FFmpeg ships), keeps three frames and uploads the newest with
+  glTexSubImage2D each display frame. A film shown twice (a character's pick card and bonus card) is one stream. On
+  take-off it logs frames decoded, drawn, skipped (late) and bad.
+- **End of Ball Bonus.** Spike 2 swaps the game's bonus clip; on Spike 3 the clips are not mapped, but every port names
+  the bus events `bonus_start` (0x27) and `bonus_end` (0x28). With the bonus option on, each character with a picture
+  or video gets a drawn card (`coop_play.bonus_card`, kept at twice its 360x290 and drawn at half, in `bonus_strip`'s
+  bottom-right place) and `bonus_card N SCREEN @FILM|-`; a video plays in its portrait (`bonus_film_window`, the same
+  film file). The runtime (`bcard_*`) shows the card of the teammate whose ball ended (`coop_pick_of[coop.turn]`) on
+  `bonus_start` and takes it off on `bonus_end`, the next ball start, game over or the awards ceremony.
+- **Room.** `DRAWN_MAX` 96 (16 characters' cards come to 70) and `DRAWN_FILMS` 36 (pick and bonus films and the
+  ceremony); `GFX_STREAMS` 20 files.

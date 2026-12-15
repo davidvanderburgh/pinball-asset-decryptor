@@ -17,6 +17,8 @@
 #   sound_start/_shot/_complete/_end   the game's own sounds (Audio.voice_lines: play_voice
 #                                      queued; Audio.sfx: play_sfx)
 #   title, panel, fonts, colors        a panel of ours over the game's screen, in its fonts
+#   handicap / difficulty (title.cfg), use_handicap   PAD-2130: each start scaled for the player up; the
+#                                      operator's page (both flipper buttons held 5 s in attract) sets them
 #
 # Switches: Warden.sw_active (every switch the game sees, after its own events), only while a
 # ball is in play (Game.gameplay_active, not tilted, not the switch test).  Points go through
@@ -110,11 +112,15 @@ func _ready() -> void:
 	Game.ball_ending.connect(func(): _stop_all("the ball ended"))
 	Game.ball_ended.connect(func(): _stop_all("the ball ended"))
 	Game.game_ended.connect(func(): _stop_all("the game ended"))
+	Game.game_started.connect(func(): game_on = true)      # PAD-2130: attract = no game in progress
+	Game.game_ended.connect(func(): game_on = false)
 	Game.tilt_warning.connect(_on_tilt)
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
 	Game.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	_trace_join()
+	if lv_hc_on or lv_df_on:     # PAD-2130: the operator's page, in attract
+		page_setup()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
 		all.size(), Modes.all_modes.size()])
 
@@ -134,6 +140,7 @@ func load_modes() -> void:
 	var title := {}
 	if FileAccess.file_exists(dir.path_join("title.cfg")):
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
+	load_levels(title)      # PAD-2130
 	var files := []
 	for fn in DirAccess.get_files_at(dir):
 		if fn.ends_with(".mode"):
@@ -157,6 +164,10 @@ func load_modes() -> void:
 		_start_rules(fn, m, cfg)
 		_spike2_rules(fn, m, cfg)
 		_lamps_coils_balls(fn, m, cfg)
+		# PAD-2130: the values as written; each start scales them for the player up
+		m["base"] = {"seconds": m["seconds"], "complete": m["complete"], "ball_save": m["ball_save"],
+			"mb_save": m["mb_save"], "start_count": m["start_count"]}
+		m["hc_off"] = str(cfg.get("use_handicap", "yes")).strip_edges().to_lower() == "no"
 		m["title0"] = m["title"]     # PAD-2039: a run of a blocks mode starts with its own title and music
 		m["music0"] = m["music"]
 		_load_blocks(fn, m)
@@ -719,7 +730,7 @@ func _on_switch(sw) -> void:
 		var also := _also_hit(m, sw)
 		if not m["running"] and sw in m["start"]:
 			_fire(m, "start switch %s hit" % Switches.items[sw].name, true)
-		elif also and not m["running"] and m["hits"] >= m["start_count"]:
+		elif also and not m["running"] and m["hits"] >= _need(m):
 			_fire(m, "start_also met on %s" % Switches.items[sw].name, true, false)
 	if blocks != null:      # PAD-2039: shot, switch and combo blocks, the lit switch
 		blocks.switch(Switches.items[sw].name, ran)
@@ -780,10 +791,11 @@ func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> voi
 	if no != "":
 		plog("%s: %s - not counted (%s)" % [m["name"], why, no])
 		return
-	if count and m["hits"] < m["start_count"]:
+	var need := _need(m)      # PAD-2130: the player up's start count
+	if count and m["hits"] < need:
 		m["hits"] += 1
-		plog("%s: %s (%d of %d)" % [m["name"], why, m["hits"], m["start_count"]])
-	if m["hits"] < m["start_count"]:
+		plog("%s: %s (%d of %d)" % [m["name"], why, m["hits"], need])
+	if m["hits"] < need:
 		return
 	var waiting := 0
 	for a in m["start_also"]:
@@ -1079,6 +1091,7 @@ func _start(m: Dictionary) -> void:
 	m["running"] = true
 	m["made"] = 0
 	m["total"] = 0
+	_levels(m)      # PAD-2130: the player up's handicap and the difficulty
 	m["left"] = float(m["seconds"])
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
 	_sound(m, "sound_start")
@@ -1214,6 +1227,8 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	if page_ready:      # PAD-2130: the operator's page, in attract
+		page_tick()
 	if feed_http != null:
 		_feed_tick()
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
@@ -1252,6 +1267,348 @@ func _process(delta: float) -> void:
 				_unhold(m)
 	if shown != null and shown["running"] and box != null:
 		_timer(shown)
+
+
+# ------------------------------------------------------------------ handicap and difficulty (PAD-2130)
+# tools/jjp_emu/mkjjpmodes.py level_scale is the reference; every runtime works it out the same way
+# (padmodes_proc.py on P-ROC).  title.cfg: handicap = on | off | <p1> [p2 p3 p4] (-3 .. 3) and
+# difficulty = on | off | very_easy ... extra_hard, both off by default; a mode's use_handicap = no plays
+# it as written.  Each start scales the mode's values as written for the player up.  The operator's page
+# (both flipper buttons held 5 s in attract) changes them and keeps them in user://pad_settings.cfg, which
+# is read after title.cfg, so what the operator saved wins.
+const HC_PLAYERS := 4
+const HC_TIME := [70, 80, 90, 100, 110, 120, 130]       # -3 .. +3
+const DF_KEYS := ["very_easy", "easy", "medium", "hard", "extra_hard"]
+const DF_NAMES := ["Very Easy", "Easy", "Medium", "Hard", "Extra Hard"]
+const DF_TIME := [125, 110, 100, 90, 75]                 # Stern's DIFF_TIMER_PCT
+const DF_MEDIUM := 2
+const PAGE_HOLD := 5.0      # both flipper buttons held this long in attract open the page
+const PAGE_IDLE := 20.0     # no press for this long saves and closes it
+const SETTINGS_FILE := "user://pad_settings.cfg"
+var lv_hc_on := false
+var lv_df_on := false
+var lv_hc := [0, 0, 0, 0]
+var lv_df := DF_MEDIUM
+var settings_path := SETTINGS_FILE
+var game_on := false        # a game in progress (Game.game_started .. Game.game_ended)
+var page_ready := false     # the page can open (levels on, both flipper buttons found)
+var page_open := false
+var page_left := -1         # the flipper buttons' switch numbers
+var page_right := -1
+var page_down := {}         # switch number -> held
+var page_holding := false   # both held in attract, since page_held_at
+var page_held_at := 0.0
+var page_row := 0
+var page_last := 0.0
+var page_chord := false
+var page_opening := false
+var page_flippers_were := false
+
+
+# title.cfg handicap -> [on, [four levels]], or null when it cannot be read
+static func parse_handicap(v: String):
+	var w := v.strip_edges().to_lower()
+	if w in ["", "off", "no"]:
+		return [false, [0, 0, 0, 0]]
+	if w in ["on", "yes"]:
+		return [true, [0, 0, 0, 0]]
+	var got := w.replace(",", " ").replace("\t", " ").split(" ", false)
+	if got.size() > HC_PLAYERS:
+		return null
+	var lv := [0, 0, 0, 0]
+	for i in got.size():
+		if not got[i].is_valid_int():
+			return null
+		var x := got[i].to_int()
+		if x < -3 or x > 3:
+			return null
+		lv[i] = x
+	return [true, lv]
+
+
+# title.cfg difficulty -> [on, index], or null when it cannot be read
+static func parse_difficulty(v: String):
+	var w := v.strip_edges().to_lower()
+	if w in ["", "off", "no"]:
+		return [false, DF_MEDIUM]
+	if w in ["on", "yes"]:
+		return [true, DF_MEDIUM]
+	for i in DF_KEYS.size():
+		if w == DF_KEYS[i] or w == str(DF_NAMES[i]).to_lower():
+			return [true, i]
+	return null
+
+
+# n seconds (or, with count, a count of shots) at handicap h and difficulty d; 0 stays 0, never below 1
+@warning_ignore("integer_division")
+static func level_scale(n: int, h: int = 0, d: int = DF_MEDIUM, count := false) -> int:
+	if n <= 0:
+		return n
+	var th: int = HC_TIME[h + 3]
+	var td: int = DF_TIME[d]
+	if count:
+		th = 200 - th
+		td = 200 - td
+	return maxi(1, (n * th * td + 5000) / 10000)
+
+
+# [handicap, difficulty] for player index p (0 = player 1)
+func level_of(p: int) -> Array:
+	var h: int = lv_hc[p] if lv_hc_on and p >= 0 and p < HC_PLAYERS else 0
+	return [h, lv_df if lv_df_on else DF_MEDIUM]
+
+
+func _hc_text() -> String:
+	var out := PackedStringArray()
+	for x in lv_hc:
+		out.append("%+d" % x)
+	return " ".join(out)
+
+
+# The levels title.cfg asks for, then the operator's saved choices over them
+func load_levels(title: Dictionary) -> void:
+	var hc = parse_handicap(str(title.get("handicap", "")))
+	if hc == null:
+		plog("title.cfg handicap = %s: not -3 to 3 for up to 4 players; no handicap" % title.get("handicap"))
+		hc = [false, [0, 0, 0, 0]]
+	var df = parse_difficulty(str(title.get("difficulty", "")))
+	if df == null:
+		plog("title.cfg difficulty = %s: not a difficulty; no difficulty" % title.get("difficulty"))
+		df = [false, DF_MEDIUM]
+	lv_hc_on = hc[0]
+	lv_hc = hc[1].duplicate()
+	lv_df_on = df[0]
+	lv_df = df[1]
+	if not (lv_hc_on or lv_df_on):
+		return
+	var got := {}
+	if FileAccess.file_exists(settings_path):
+		got = parse(FileAccess.get_file_as_string(settings_path))
+	for p in HC_PLAYERS:
+		var v := str(got.get("hcap%d" % (p + 1), "")).strip_edges()
+		if v.is_valid_int() and v.to_int() >= -3 and v.to_int() <= 3:
+			lv_hc[p] = v.to_int()
+	if str(got.get("difficulty", "")) in DF_KEYS:
+		lv_df = DF_KEYS.find(str(got["difficulty"]))
+	plog("handicap %s, difficulty %s (title.cfg, then %s)" % [_hc_text() if lv_hc_on else "off",
+		DF_NAMES[lv_df] if lv_df_on else "off",
+		ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved"])
+
+
+# -> "saved to <path>" or "NOT saved (<why>)"; written to a temp file, then renamed over the old one
+func save_levels() -> String:
+	var text := "# PAD custom mode settings, changed on the machine (PAD-2130)\n"
+	if lv_hc_on:
+		for p in HC_PLAYERS:
+			text += "hcap%d = %d\n" % [p + 1, lv_hc[p]]
+	if lv_df_on:
+		text += "difficulty = %s\n" % DF_KEYS[lv_df]
+	var tmp := settings_path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return "NOT saved (%s)" % error_string(FileAccess.get_open_error())
+	f.store_string(text)
+	f.close()
+	var err := DirAccess.rename_absolute(tmp, settings_path)
+	if err != OK:
+		return "NOT saved (%s)" % error_string(err)
+	return "saved to %s" % ProjectSettings.globalize_path(settings_path)
+
+
+# The start count for the player up
+func _need(m: Dictionary) -> int:
+	var b: Dictionary = m.get("base", {})
+	var n: int = b.get("start_count", m["start_count"])
+	if n <= 1 or m.get("hc_off", false):
+		return n
+	var l := level_of(Game.current_player_index)
+	return level_scale(n, l[0], l[1], true)
+
+
+# Scale m's clock, shots to finish and ball saves for the player up, from the values as written
+func _levels(m: Dictionary) -> void:
+	var b: Dictionary = m.get("base", {})
+	if b.is_empty():
+		return
+	for k in ["seconds", "complete", "ball_save", "mb_save"]:
+		m[k] = b[k]
+	if not (lv_hc_on or lv_df_on) or m.get("hc_off", false):
+		return
+	var p: int = Game.current_player_index
+	var l := level_of(p)
+	var h: int = l[0]
+	var d: int = l[1]
+	m["seconds"] = level_scale(b["seconds"], h, d)
+	m["complete"] = level_scale(b["complete"], h, d, true)
+	m["ball_save"] = mini(120, level_scale(b["ball_save"], h, d))
+	m["mb_save"] = mini(120, level_scale(b["mb_save"], h, d))
+	plog('"%s": player %d handicap %+d, difficulty %s: %d s (%d), shots to finish %d (%d), starts %d (%d), ball save %d s (%d), multiball save %d s (%d)' % [
+		m["name"], p + 1, h, DF_NAMES[d], m["seconds"], b["seconds"], m["complete"], b["complete"],
+		_need(m), b["start_count"], m["ball_save"], b["ball_save"], m["mb_save"], b["mb_save"]])
+
+
+# [[label, [value texts], index of the value now, player index or -1 for the difficulty]] of the page
+func page_rows() -> Array:
+	var rows := []
+	if lv_hc_on:
+		var vals := []
+		for x in range(-3, 4):
+			vals.append("%+d" % x if x != 0 else "0")
+		for p in HC_PLAYERS:
+			rows.append(["Player %d Handicap" % (p + 1), vals, lv_hc[p] + 3, p])
+	if lv_df_on:
+		rows.append(["Custom Mode Difficulty", DF_NAMES.duplicate(), lv_df, -1])
+	return rows
+
+
+func page_put(row: Array, i: int) -> void:
+	if row[3] >= 0:
+		lv_hc[row[3]] = i - 3
+	else:
+		lv_df = i
+
+
+# The left and right flipper buttons' switch numbers (Looney Tunes: flipper_button_ll, flipper_button_lr), -1 if none
+func _flipper_buttons() -> Array:
+	var by := {}
+	for n in Switches.items:
+		by[str(Switches.items[n].name).to_lower()] = n
+	var out := []
+	for side in [["ll", "left"], ["lr", "right"]]:
+		var got := -1
+		for w in ["flipper_button_" + side[0], "flipper_button_" + side[1], side[1] + "_flipper_button",
+				side[1] + "_flipper", "flipper_" + side[1]]:
+			if by.has(w):
+				got = by[w]
+				break
+		if got < 0:
+			for name in by:
+				if "flipper" in name and not ("eos" in name) and not ("up" in name) \
+						and (name.begins_with(side[1]) or name.ends_with("_" + side[0]) or name.ends_with(side[1])):
+					got = by[name]
+					break
+		out.append(got)
+	return out
+
+
+func page_setup() -> void:
+	var f := _flipper_buttons()
+	page_left = f[0]
+	page_right = f[1]
+	if page_left < 0 or page_right < 0:
+		plog("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % [
+			Switches.items[page_left].name if page_left >= 0 else "none",
+			Switches.items[page_right].name if page_right >= 0 else "none"])
+		return
+	Warden.sw_active.connect(func(sw): _page_edge(sw, true))
+	Warden.sw_inactive.connect(func(sw): _page_edge(sw, false))
+	page_ready = true
+	plog("settings page ready: hold %s and %s for %d s in attract" % [Switches.items[page_left].name,
+		Switches.items[page_right].name, int(PAGE_HOLD)])
+
+
+# attract: no game in progress, no ball, not the switch test
+func _attract() -> bool:
+	return not game_on and not ball_live and not Warden.sw_test_active
+
+
+func _page_held(n: int) -> bool:
+	return page_down.get(n, false)
+
+
+func _page_edge(sw, on: bool) -> void:
+	var n := int(sw)
+	if n != page_left and n != page_right:
+		return
+	if on:
+		page_down[n] = true
+		if _page_held(page_left) and _page_held(page_right):
+			page_chord = true
+		return
+	page_down[n] = false
+	if not page_open:
+		return
+	page_last = b_now()
+	if page_chord or page_opening:      # the hold that opened it, or both together: only once both are up
+		if not (_page_held(page_left) or _page_held(page_right)):
+			if page_opening:
+				page_opening = false
+			else:
+				page_close("both flippers")
+			page_chord = false
+		return
+	var rows := page_rows()
+	if n == page_left:
+		page_row = (page_row + 1) % rows.size()
+	else:
+		var r: Array = rows[page_row]
+		page_put(r, (r[2] + 1) % r[1].size())
+		var now_r: Array = page_rows()[page_row]
+		plog("settings page: %s = %s" % [now_r[0], now_r[1][now_r[2]]])
+	page_draw()
+
+
+func page_tick() -> void:
+	var now := b_now()
+	if page_open:
+		if not _attract():
+			page_close("a game started")
+		elif now - page_last >= PAGE_IDLE and not (_page_held(page_left) or _page_held(page_right)):
+			page_close("%d s with no press" % int(PAGE_IDLE))
+		return
+	if _page_held(page_left) and _page_held(page_right) and _attract():
+		if not page_holding:
+			page_holding = true
+			page_held_at = now
+		elif now - page_held_at >= PAGE_HOLD:
+			page_show()
+	else:
+		page_holding = false
+
+
+func page_show() -> void:
+	page_open = true
+	page_opening = true
+	page_row = 0
+	page_last = b_now()
+	page_holding = false
+	page_flippers_were = Flippers.flippers_enabled
+	if page_flippers_were:
+		Flippers.disable()      # the flipper buttons work the page, not the flippers
+	plog("settings page: OPEN")
+	page_draw()
+
+
+func page_close(why: String) -> void:
+	page_open = false
+	page_chord = false
+	page_opening = false
+	var saved := save_levels()
+	plog("settings page: CLOSED (%s), %s: handicap %s, difficulty %s" % [why, saved,
+		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off"])
+	if page_flippers_were:
+		Flippers.enable()
+	page_flippers_were = false
+	draw()      # a mode's panel again, or none
+
+
+# Our panel, opaque black (the attract stays under it): the row and its value, then how to work it
+func page_draw() -> void:
+	var rows := page_rows()
+	if rows.is_empty():
+		return
+	page_row = clampi(page_row, 0, rows.size() - 1)
+	var r: Array = rows[page_row]
+	var cfg := {"panel_color": "000000"}
+	var at := _panel_box(cfg)
+	labels["title"].text = "%s  (%d of %d)" % [str(r[0]).to_upper(), page_row + 1, rows.size()]
+	labels["value"].text = str(r[1][r[2]])
+	labels["timer"].text = "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE"   # inside the box, over no game text
+	labels["timer"].set_meta("secs", -2)
+	_fit(labels["title"])
+	_fit(labels["value"])
+	_fit(labels["timer"])
+	_draw_lines(cfg, at[0], at[1], at[2], [])
 
 
 # ------------------------------------------------------------------ the game's scoring
@@ -1330,15 +1687,34 @@ func _make_panel() -> void:
 
 
 func draw() -> void:
+	if page_open:      # PAD-2130: the operator's page has the panel
+		page_draw()
+		return
 	if shown == null or not shown["running"] or shown["cfg"].get("panel", "middle") == "none" \
 			or (shown["blocks"] != null and not shown["blocks"]["panel_on"]):     # PAD-2039: blocks can hide it
 		if panel != null:
 			panel.visible = false
 		return
+	var cfg: Dictionary = shown["cfg"]
+	var at := _panel_box(cfg)
+	var view: Vector2 = at[0]
+	var w: float = at[1]
+	var h: float = at[2]
+	labels["title"].text = shown["title"]
+	var prog = shown["blocks"]["prog"] if shown["blocks"] != null else null      # PAD-2039: a number of its blocks'
+	labels["value"].text = commas(prog if prog != null else shown["total"])
+	_fit(labels["title"])
+	_fit(labels["value"])
+	labels["timer"].set_meta("secs", -2)
+	_timer(shown)
+	_draw_lines(cfg, view, w, h)
+
+
+# The panel shown and laid out for cfg (a mode's, or the settings page's) -> [view size, width, height]
+func _panel_box(cfg: Dictionary) -> Array:
 	if panel == null:
 		_make_panel()
 	panel.visible = true
-	var cfg: Dictionary = shown["cfg"]
 	var view := get_viewport().get_visible_rect().size
 	var w := view.x * 0.56
 	var h := view.y * 0.27
@@ -1352,19 +1728,13 @@ func draw() -> void:
 	_style(labels["title"], cfg.get("font_title", ""), cfg.get("title_color", "ffffff"), w, h, 0.0, 0.45)
 	_style(labels["value"], cfg.get("font_value", ""), cfg.get("value_color", "ffdc00"), w, h, 0.42, 0.36)
 	_style(labels["timer"], cfg.get("font_timer", ""), cfg.get("timer_color", "ffffff"), w, h, 0.76, 0.24)
-	labels["title"].text = shown["title"]
-	var prog = shown["blocks"]["prog"] if shown["blocks"] != null else null      # PAD-2039: a number of its blocks'
-	labels["value"].text = commas(prog if prog != null else shown["total"])
-	_fit(labels["title"])
-	_fit(labels["value"])
-	labels["timer"].set_meta("secs", -2)
-	_timer(shown)
-	_draw_lines(cfg, view, w, h)
+	return [view, w, h]
 
 
-# PAD-2039: a blocks mode's text lines (words, screen text, counters, award) under the panel; over it at the bottom
-func _draw_lines(cfg: Dictionary, view: Vector2, w: float, h: float) -> void:
-	var got: Array = PadBlocks.screen_lines(shown) if PadBlocks != null else []
+# PAD-2039: a blocks mode's text lines (words, screen text, counters, award) under the panel; over it at the bottom.
+# PAD-2130: the settings page passes its own lines.
+func _draw_lines(cfg: Dictionary, view: Vector2, w: float, h: float, lines = null) -> void:
+	var got: Array = lines if lines != null else (PadBlocks.screen_lines(shown) if PadBlocks != null else [])
 	if got.is_empty():
 		if lines_label != null:
 			lines_label.visible = false

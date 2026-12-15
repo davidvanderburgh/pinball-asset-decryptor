@@ -186,6 +186,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.jjp" \
     --hidden-import "pinball_decryptor.plugins.jjp.remote_access" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.cgc" \
     --hidden-import "pinball_decryptor.plugins.williams" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic" \
@@ -272,6 +273,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.shader_profile" \
     --hidden-import "pinball_decryptor.plugins.stern.radium_grow" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.picture_sizes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_sizes" \
     --hidden-import "pinball_decryptor.plugins.stern.layered_test" \
@@ -438,6 +440,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.music_gain" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

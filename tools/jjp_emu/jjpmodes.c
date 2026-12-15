@@ -388,6 +388,7 @@ static int load_code(pm_t *m);
 static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
 static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
 static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title.cfg handicap / difficulty */
+static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
 static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
 static volatile int cc_modes_loaded;
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
@@ -3980,7 +3981,7 @@ static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&p
 static void hc_apply(pm_t *m, int p);
 static void start_mode(pm_t *m, int idx)
 {
-    hc_apply(m, player_now());                   /* PAD-2130: the player up's handicap and the difficulty */
+    hc_apply(m, hc_player());                    /* PAD-2130: the player up's handicap and the difficulty */
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
     m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
@@ -8523,10 +8524,18 @@ static int hc_scale(int n, int h, int d, int count)
     return r < 1 ? 1 : (int)r;
 }
 
+/* The player up for a handicap.  game_flow_get_player_up is looked up only when a mode uses start
+   rules, so look it up here too: without it every player read as none and got no handicap. */
+static int hc_player(void)
+{
+    if (!player_up) player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
+    return player_now();
+}
+
 static int hc_need(pm_t *m)
 {
     if ((!hc_on && !df_on) || m->hc_off || m->start_count <= 1) return m->start_count;
-    return hc_scale(m->start_count, hc_level(player_now()), df_level(), 1);
+    return hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1);
 }
 
 static void hc_apply(pm_t *m, int p)

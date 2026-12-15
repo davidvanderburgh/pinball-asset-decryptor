@@ -329,13 +329,15 @@ class ExtractTab(TabService):
 
         # the per-type categories, rebuilt default-on, then the saved state
         self._extract_category_vars = {}
+        self._extract_category_defaults = {}
         rows = []
         for entry in tuple(getattr(caps, "extract_categories", ()) or ()):
             key, label = entry[0], entry[1]
             # a third field is the box's default (PAD-2125: a Godot project
             # of a BoF or Looney Tunes pack is slow, so it starts off)
-            var = self.var("cat_" + key, "bool",
-                           bool(entry[2]) if len(entry) > 2 else True)
+            on = bool(entry[2]) if len(entry) > 2 else True
+            self._extract_category_defaults[key] = on
+            var = self.var("cat_" + key, "bool", on)
             var.trace_add("write",
                           lambda *_a: self._update_autoname_state())
             var.trace_add("write", lambda *_a: self._refresh_gate())
@@ -404,7 +406,8 @@ class ExtractTab(TabService):
             self._vcs_quiet = False
         cats = opts.get("categories", {})
         for key, var in self._extract_category_vars.items():
-            var.set(bool(cats.get(key, True)))
+            var.set(bool(cats.get(
+                key, getattr(self, "_extract_category_defaults", {}).get(key, True))))
         filt = opts.get("asset_filters", {})
         self.extract_graphics_var.set(bool(filt.get("graphics", True)))
         self.extract_sounds_var.set(bool(filt.get("sounds", True)))

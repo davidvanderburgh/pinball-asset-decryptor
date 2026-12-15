@@ -86,7 +86,7 @@ LAYOUT = {
     # key: (input_label, direct, categories, filters, dongle, capture,
     #       capture_primary)
     "ap": (".pkg", False, [], False, False, False, False),
-    "bof": (".fun", False, [], False, False, False, False),
+    "bof": (".fun", False, ["godot"], False, False, False, False),
     "cgc": (".img", False, [], False, False, False, False),
     "data_east": (".zip", False, [], False, False, True, True),
     "dp": (".zip", True, [], False, False, False, False),
@@ -94,7 +94,7 @@ LAYOUT = {
     "pb": (".upd", False, [], False, False, False, False),
     "sega": (".zip", False, [], False, False, True, True),
     "capcom": (".zip", False, [], False, False, True, False),
-    "spooky": (".pkg", False, [], False, False, False, False),
+    "spooky": (".pkg", False, ["godot"], False, False, False, False),
     "stern": ("Card image", True, ["audio", "video", "images", "text"],
               False, False, False, False),
     "williams": (".zip", False, [], False, False, True, False),
@@ -112,6 +112,9 @@ def test_layout_per_manufacturer(tmp_path, key):
         assert st["input_label"] == label
         assert st["direct"] is direct
         assert [c["key"] for c in st["categories"]] == cats
+        if "godot" in cats:
+            # PAD-2125: a Godot project is slow to make, so it starts off
+            assert st["cat_godot"] is False
         assert st["asset_filters"] is filters
         assert st["dongle_cap"] is dongle
         assert st["capture_cap"] is capture

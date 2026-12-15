@@ -1119,7 +1119,11 @@ class NetworkTab(TabService):
         except Exception:                               # noqa: BLE001 - no rigs, the machine only
             runs = []
         for r in runs:
-            out.append({'id': 'rig:%d' % r['slot'], 'label': 'Emulator rig %d (%s)' % (r['slot'], r['game'])})
+            if r.get('emu') == 'spike3':                # PAD-2147: Spike 3 rigs number their slots on their own
+                out.append({'id': 'rig:spike3:%d' % r['slot'],
+                            'label': 'Spike 3 emulator rig %d (%s)' % (r['slot'], r['game'])})
+            else:
+                out.append({'id': 'rig:%d' % r['slot'], 'label': 'Emulator rig %d (%s)' % (r['slot'], r['game'])})
         return out, runs
 
     @rpc
@@ -1189,9 +1193,16 @@ class NetworkTab(TabService):
             if stopping is not None:
                 stopping.join(25)       # the old view's stop first: it kills what the pid file names
             try:
-                if target.startswith('rig:'):
+                if target.startswith('rig:spike3:'):
+                    slot = int(target[len('rig:spike3:'):])
+                    s3run = next((r for r in runs if r.get('emu') == 'spike3' and r['slot'] == slot), {})
+                    src = machine_health.RigSource(slot, state, log=say, distro=s3run.get('distro') or None,
+                                                   emu='spike3', record=s3run.get('record', ''),
+                                                   top=s3run.get('pid', 0))
+                elif target.startswith('rig:'):
                     slot = int(target[4:])
-                    distro = next((r.get('distro') for r in runs if r['slot'] == slot), None) or None
+                    distro = next((r.get('distro') for r in runs if r['slot'] == slot and r.get('emu', 'spike2') ==
+                                   'spike2'), None) or None
                     src = machine_health.RigSource(slot, state, log=say, distro=distro)
                 else:
                     src = machine_health.RemoteSource(address, state, log=say)
@@ -1283,11 +1294,14 @@ class NetworkTab(TabService):
                 if target == 'zip':
                     ev = machine_check.evidence_from_zip(zip_path, names_for)
                 elif target.startswith('rig:'):
-                    slot = int(target[4:])
-                    r = next((r for r in runs if r['slot'] == slot), None)
+                    # PAD-2147: a Spike 3 rig ('rig:spike3:N') keeps its game's /dump in connectivity.up
+                    s3 = target.startswith('rig:spike3:')
+                    slot = int(target.rsplit(':', 1)[1])
+                    r = next((r for r in runs if r['slot'] == slot and (r.get('emu') == 'spike3') == s3), None)
                     if not r or not r.get('root') or not r.get('distro'):
                         raise machine_check.CheckError('That emulator rig has stopped.')
-                    ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], r['root']),
+                    root = r['root'].rstrip('/') + ('/connectivity.up' if s3 else '')
+                    ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], root),
                                                          source='emulator rig %d' % slot, names_for=names_for,
                                                          emulated=True)
                 else:

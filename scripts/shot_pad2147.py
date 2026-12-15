@@ -80,6 +80,16 @@ def main():
                 if b.count():
                     b.first.click()
                     time.sleep(0.5)
+            if len(sys.argv) > 4 and sys.argv[4] == "health":
+                # the Machine health page on a running Spike 3 rig: argv[5] is its id (rig:spike3:N)
+                print("health:", webui_shot.api(url, "network.open_health", sys.argv[5] if len(sys.argv) > 5 else None),
+                      flush=True)
+                time.sleep(40)
+                out = os.path.join(out_dir, "%s_health_spike3.png" % prefix)
+                page.screenshot(path=out)
+                print("shot", out, flush=True)
+                browser.close()
+                return
             sec = page.locator("section[aria-label='Remote access']")
             sec.evaluate("e => e.scrollIntoView({block: 'start'})")
             time.sleep(1)

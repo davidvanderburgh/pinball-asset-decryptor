@@ -35,6 +35,10 @@ class SpookyManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        # PAD-2125: Looney Tunes' Godot screens as a Godot editor project
+        # (off by default: recovering the pack adds minutes)
+        extract_categories=(("godot", "Godot project", False),),
+        extract_categories_extra=True,
         replace_audio=True,
         # Spooky games ship their video as loose files inside the archive,
         # and Write re-packs the folder as it finds it, so those round-trip
@@ -154,10 +158,12 @@ class SpookyManufacturer(Manufacturer):
                     manufacturer_key="spooky", notes=notes)
 
     def make_extract_pipeline(self, input_path, output_dir,
-                              log_cb, phase_cb, progress_cb, done_cb):
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              extract_categories=None):
         return ExtractPipeline(
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
+            extract_categories=extract_categories,
         )
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,

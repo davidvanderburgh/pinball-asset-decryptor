@@ -336,7 +336,7 @@ def test_the_extract_tab_offers_the_godot_project():
     from pinball_decryptor.plugins.stern import spike3_extract
     from pinball_decryptor.webui.extract_helpers import EXTRACT_CATEGORY_TIPS
     assert ("godot", "Godot project") in spike3_extract.CATEGORIES
-    assert EXTRACT_CATEGORY_TIPS["godot"].startswith("Saves the game's Godot")
+    assert EXTRACT_CATEGORY_TIPS["godot"].startswith("Saves the game's screens")
     assert spike3_extract.summary({"godot": 1}, "P") == "Extracted 1 Godot project to P"
     assert spike3_extract.summary({"images": 3, "godot": 1}, "P") == \
         "Extracted 3 image file(s) and 1 Godot project to P"

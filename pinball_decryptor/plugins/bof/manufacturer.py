@@ -64,7 +64,8 @@ class _ExtractWrapper(DecryptPipeline):
     """Adapt the BOF DecryptPipeline ctor to the unified factory signature."""
 
     def __init__(self, fun_path, output_dir,
-                 log_cb, phase_cb, progress_cb, done_cb):
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 extract_categories=None):
         super().__init__(
             fun_path=fun_path,
             output_dir=output_dir,
@@ -74,6 +75,7 @@ class _ExtractWrapper(DecryptPipeline):
             progress_cb=progress_cb,
             done_cb=done_cb,
             unpack_pck=True,
+            godot_project=bool((extract_categories or {}).get("godot")),
         )
 
 
@@ -192,6 +194,10 @@ class BOFManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        # PAD-2125: the game's Godot screens as a Godot editor project (off
+        # by default: recovering the pack adds minutes)
+        extract_categories=(("godot", "Godot project", False),),
+        extract_categories_extra=True,
         # Emulate tab (PAD-257): run the .fun's game on this PC against the
         # emulated boards in tools/bof_emu.
         emulate_bof=True,
@@ -329,9 +335,11 @@ class BOFManufacturer(Manufacturer):
         return (".wav",)
 
     def make_extract_pipeline(self, input_path, output_dir,
-                              log_cb, phase_cb, progress_cb, done_cb):
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              extract_categories=None):
         return _ExtractWrapper(input_path, output_dir,
-                               log_cb, phase_cb, progress_cb, done_cb)
+                               log_cb, phase_cb, progress_cb, done_cb,
+                               extract_categories=extract_categories)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,

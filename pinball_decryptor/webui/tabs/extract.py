@@ -332,7 +332,10 @@ class ExtractTab(TabService):
         rows = []
         for entry in tuple(getattr(caps, "extract_categories", ()) or ()):
             key, label = entry[0], entry[1]
-            var = self.var("cat_" + key, "bool", True)
+            # a third field is the box's default (PAD-2125: a Godot project
+            # of a BoF or Looney Tunes pack is slow, so it starts off)
+            var = self.var("cat_" + key, "bool",
+                           bool(entry[2]) if len(entry) > 2 else True)
             var.trace_add("write",
                           lambda *_a: self._update_autoname_state())
             var.trace_add("write", lambda *_a: self._refresh_gate())

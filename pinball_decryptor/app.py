@@ -2761,6 +2761,9 @@ class App:
             return False
         cats = (self._collect_extract_category_kwargs()
                 .get("extract_categories"))
+        if getattr(self._current_mfr.capabilities if self._current_mfr
+                   else None, "extract_categories_extra", False):
+            cats = None
         try:
             if not cats:
                 return bool(os.listdir(output_path))

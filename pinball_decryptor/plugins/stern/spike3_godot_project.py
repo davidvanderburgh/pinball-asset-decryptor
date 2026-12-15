@@ -33,6 +33,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 
 from . import godot_pck as G
 
@@ -254,6 +255,12 @@ def _dump(read, pack, dest, cancel):
             b = read(pos, n)
             if not b:
                 break
+            if pos == 0 and len(b) >= 32:
+                # a pack cut out of a program (PAD-2125) may count its
+                # file_base from the program's start; on its own it counts
+                # from the pack's
+                b = bytearray(b)
+                struct.pack_into("<Q", b, 24, pack.file_base)
             f.write(b)
             pos += len(b)
     return True
@@ -265,9 +272,13 @@ def engine_version(pack):
 
 
 def extract_projects(packs, output_dir, log, progress=None, cancel=None,
-                     executor=None):
+                     executor=None, standins=True, origins=None):
     """Recover every pack of *packs* (``[(card path, read)]``) into a Godot
-    project under ``godot_project/``.  The number of projects made."""
+    project under ``godot_project/``.  The number of projects made.
+    *standins* adds the editor stand-ins for Stern's own node types (Spike 3
+    only); *origins* (``{card path: offset}``) is where a pack embedded in a
+    program starts in it (PAD-2125)."""
+    origins = origins or {}
     cancel = cancel or (lambda: False)
     progress = progress or (lambda *a: None)
     if not packs:
@@ -284,7 +295,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
         for i, (card_path, read) in enumerate(packs):
             if cancel():
                 break
-            pack = G.parse(read)
+            pack = G.parse(read, origins.get(card_path, 0))
             dest = project_dir(output_dir, card_path, len(packs) > 1)
             progress(i, len(packs), "Godot project: %s" % card_path)
             log("Godot project: recovering %s (Godot %s, %d files)..."
@@ -298,7 +309,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
             out = _gdre(executor, "--recover=%s --output=%s"
                         % (_q(executor, pck), _q(executor, dest)), timeout=3600)
             os.remove(pck)
-            finish_project(dest, card_path, pack)
+            finish_project(dest, card_path, pack, standins=standins)
             stats = [ln.strip() for ln in out.splitlines()
                      if re.match(r"\s*(Successfully converted|Failed conversions|"
                                  r"Scripts not decompiled)", ln)]
@@ -313,9 +324,10 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
     return made
 
 
-def finish_project(dest, card_path, pack):
+def finish_project(dest, card_path, pack, standins=True):
     """The PAD parts of a recovered project: ``.pad/pack.json``, the editor
-    stand-ins and their entries in the editor's class cache."""
+    stand-ins and their entries in the editor's class cache (*standins*:
+    only Stern's games have the node types they stand in for)."""
     meta = os.path.join(dest, META_DIR)
     os.makedirs(meta, exist_ok=True)
     log_file = os.path.join(dest, "gdre_export.log")
@@ -342,7 +354,10 @@ def finish_project(dest, card_path, pack):
                 if new != text:
                     with open(src, "w", encoding="utf-8", newline="\n") as f:
                         f.write(new)
-    sdir =os.path.join(dest, *STANDIN_DIR.split("/"))
+    if not standins:
+        fresh_texture_imports(dest)
+        return
+    sdir = os.path.join(dest, *STANDIN_DIR.split("/"))
     os.makedirs(sdir, exist_ok=True)
     for name, text in _STANDINS.items():
         with open(os.path.join(sdir, name), "w", encoding="utf-8",
@@ -812,11 +827,14 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             b.n_other += 1
             continue
         if ext == ".gd":
-            gdc = compile_script(executor, path, stage, engine)
             target = _remap_target(pack, read, rel)
-            if target is None and rel in pack.by_path:
+            if target is None and (rel in pack.by_path
+                                   or not compiles_scripts(engine)):
+                # the pack keeps this script as text (all of them before
+                # Godot 4.3, whose GDRE has no compiler: PAD-2125)
                 put(rel, open(path, "rb").read(), path)
             else:
+                gdc = compile_script(executor, path, stage, engine)
                 if target is None:
                     target = stem + ".gdc"
                     put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
@@ -1055,6 +1073,16 @@ def check_scripts(executor, scripts, stage, log=None):
                            for k, v in sorted(bad.items()))
         raise ProjectError("the Godot project's script(s) have an error, so "
                            "nothing was written. %s" % detail)
+
+
+def compiles_scripts(engine):
+    """Whether Godot *engine* ("4.1.2") exports GDScript compiled: from
+    4.3 on.  Before it, packs keep the scripts as text."""
+    try:
+        v = tuple(int(x) for x in str(engine).split(".")[:2])
+    except ValueError:
+        return True
+    return v >= (4, 3)
 
 
 def compile_script(executor, path, stage, engine):

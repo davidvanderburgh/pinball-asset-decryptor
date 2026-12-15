@@ -192,7 +192,9 @@ def _cover(im, size):
 
 
 def placeholder(fighter, face):
-    """A portrait for a fighter with no picture: a panel in its colour, its name and ability on it."""
+    """A portrait for a fighter with no picture: a panel in its colour, its name on it. PAD-2169: not its ability -
+    the battle writes that on the card itself (``drawn`` lines of battle.cfg), and only while the operator's BATTLE
+    ABILITIES row is On."""
     from PIL import Image, ImageDraw, ImageFont
     w, h = PORTRAIT
     r, g, b = _hex(fighter.get("color"))
@@ -231,10 +233,6 @@ def placeholder(fighter, face):
                 break
         for k, line in enumerate(lines[:2]):
             d.text((w / 2, h * 0.42 + 36 + k * (px + 4)), line, font=fs, fill=(235, 235, 235, 255), anchor="mm")
-    ab = str((fighter.get("ability") or {}).get("name") or "")
-    if ab:
-        fa = face_at(24)
-        d.text((w / 2, h - 34), ab, font=fa, fill=(255, 230, 90, 255), anchor="mm")
     return im
 
 

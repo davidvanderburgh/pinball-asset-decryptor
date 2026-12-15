@@ -127,6 +127,10 @@ PRACTICE_IDLE = "practice_idle"
 #: PAD-2078 round 6: BATTLE AUTO QUIT (:mod:`.split_battle`): seconds with no flipper before the Split Flipper Battle
 #: ends the game (0 Off, 5 .. 120), on a card that carries the battle
 BATTLE_IDLE = "battle_idle"
+#: PAD-2169 (DoomWalrus666): SPLIT FLIPPER BATTLE (Off / On, its start menu entry), BATTLE ROUNDS (1 - 3), BATTLE COMBO
+#: PHASE and BATTLE ABILITIES (Off / On) - :data:`.split_battle.ROWS`, with the battle, read by battle_mode.c
+BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER = "battle_menu", "battle_rounds", "battle_combo", "battle_power"
+BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER)
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -188,6 +192,10 @@ SETTINGS = {
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
     BATTLE_IDLE: (None, "BATTLE AUTO QUIT", "Battle Auto Quit", 16),                # PAD-2078 round 6
+    BATTLE_MENU: (None, "SPLIT FLIPPER BATTLE", "Split Flipper Battle", 16),        # PAD-2169
+    BATTLE_ROUNDS: (None, "BATTLE ROUNDS", "Battle Rounds", 16),
+    BATTLE_COMBO: (None, "BATTLE COMBO PHASE", "Battle Combo Phase", 16),
+    BATTLE_POWER: (None, "BATTLE ABILITIES", "Battle Abilities", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
@@ -2046,7 +2054,7 @@ PAGE_KINDS = (
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,
-                                                                        VIDEO_MODES, BATTLE_IDLE,
+                                                                        VIDEO_MODES, BATTLE_IDLE, *BATTLE_ROWS,
                                                                         SAVED_PROGRESS)),
 )
 #: the navigation stack (a std::deque of 28-byte entries {page, cursor, ...}) sits after the page nodes' vector:

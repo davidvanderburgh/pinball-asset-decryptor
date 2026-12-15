@@ -43,6 +43,11 @@ NAME = "SPLIT FLIPPER KAIJU BATTLE"
 R6 = "--round6" in sys.argv or "--idle-quit" in sys.argv     # round 6: bonus shots, combo pauses, the new end, auto quit
 SWAP = "--swap" in sys.argv     # round 9: the right ramp changes hands, 10 s each in round 1, 15 s in round 2 (P2 first)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
+#: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
+#: Service menu tab keeps them: 1 = Off on an Off / On row, BATTLE ROUNDS 1 = one round); mode.log must say the battle
+#: read them, and with menu=1 the start menu must not offer the battle
+ROWV = ({"battle_" + k: int(v) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--rows") + 1].split(","))}
+        if "--rows" in sys.argv else {})
 
 
 def make_art(folder, tag="p1", skin=((40, 160, 60), (30, 120, 50), (25, 100, 40), (20, 90, 35))):
@@ -176,6 +181,14 @@ def main():
         result["swap_cfg"] = [{k: r[k] for k in ("seconds", "swap", "swap_every", "swap_first")}
                               for r in SB.load(project, *BB.game_and_port(project))["rounds"]]
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
+    if ROWV:                                                # PAD-2169: the rows' values, on the Service menu tab
+        from pinball_decryptor.plugins.stern import service_menu as SM
+        d = SB.load(project, *BB.game_and_port(project))
+        d["idle"] = 0                                       # the proof hits ramps, never a flipper: no auto quit
+        SB.save(project, d)
+        BB.refresh(project, log=say)
+        SM.save(project, {"values": ROWV})
+        result["rows"] = SM.load(project)["values"]
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
     launcher = os.path.join(scratch, "launch2078.py")
@@ -258,6 +271,9 @@ def main():
             return 1
         time.sleep(60)                                       # into attract
         shot("attract")
+        if ROWV.get("battle_menu") == 1:                     # PAD-2169: SPLIT FLIPPER BATTLE Off
+            rc = rows_menu_off(rig, wait, shot, result, keep, pos)
+            return rc
         for _ in range(3):
             rig("coin")
         time.sleep(3)
@@ -303,6 +319,9 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
+        if ROWV:
+            rc = rows_fight(rig, wait, shot, result, keep)
+            return rc
         if SWAP:
             rc = swap_proof(rig, wait, shot, result)
             return rc
@@ -543,6 +562,88 @@ def main():
         proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("DONE rc=%s" % rc)
+
+
+def rows_menu_off(rig, wait, shot, result, keep, pos):
+    """PAD-2169: SPLIT FLIPPER BATTLE Off - taken off the start menu in attract; a whole lap of MODE CHALLENGE
+    never shows it."""
+    result["menu_off"] = wait(r"battle: SPLIT FLIPPER BATTLE Off - taken off the start menu", 60)[0]
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("both", 3500)
+    time.sleep(2)
+    seen, total = [], 0
+    for k in range(40):
+        rig("press", LEFT, 150)
+        time.sleep(1.2)
+        new = rig.new_lines()
+        keep.extend(new)
+        pos[0] = len(keep)
+        for ln2 in new:
+            m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
+            if m:
+                seen.append(m.group(1))
+                total = int(m.group(3))
+        if total and len(set(seen)) >= total:
+            break
+        if k == 1:
+            shot("menu_off")
+    result["menu_seen"] = sorted(set(seen))
+    rc = 0 if result["menu_off"] and NAME not in [x.upper() for x in seen] else 1   # none of ours: the stock entry
+    say("PAD-2169 menu Off:", result["menu_off"], "- the start menu showed", result["menu_seen"])
+    return rc
+
+
+def rows_fight(rig, wait, shot, result, keep):
+    """PAD-2169: the battle reads its rows as the fight starts; BATTLE ROUNDS 1 ends it after round 1, with no combo
+    phase; BATTLE ABILITIES Off: ramps hit, no power, nothing fired."""
+    want = ROWV
+    result["rows_read"] = next((x.strip()[-160:] for x in keep if "battle: " in x and "round" in x and
+                                "power bars and abilities" in x), None) or wait(
+        r"battle: \d+ rounds?, combo phase \w+, power bars and abilities \w+", 20)[0]
+    result["round1"] = wait(r"battle: round 1 - ", 30)[0]
+    time.sleep(3)
+    say("plunge", rig("plunge").strip()[-100:])
+    time.sleep(4)
+    shot("rows_round1_hud")
+    mark = len(keep)
+    for k in range(6):
+        rig("press", RIGHT_RAMP, 150)
+        time.sleep(2.5)
+    keep.extend(rig.new_lines())
+    tail = keep[mark:]
+    result["power_lines"] = [x.strip()[-120:] for x in tail if re.search(r"power is full|fires", x)][:4]
+    result["round1_over"] = wait(r"battle: round 1 over", 150)[0]
+    rig("drain")
+    rounds = [1]
+    for _ in range(3):
+        nxt, m = wait(r"battle: round (\d) - |the last round is over", 90)
+        if not m or not m.group(1):
+            result["ended_by"] = nxt
+            break
+        rounds.append(int(m.group(1)))
+        time.sleep(3)
+        rig("plunge")
+        time.sleep(3)
+        shot("rows_round%d" % rounds[-1])
+        result["round%d_over" % rounds[-1]] = wait(r"battle: round %d over" % rounds[-1], 150)[0]
+        rig("drain")
+    result["rounds_played"] = rounds
+    time.sleep(1.5)
+    shot("rows_after_last_round")
+    result["over"] = wait(r"battle: over", 180)[0]
+    log = "\n".join(keep)
+    result["combo_seen"] = bool(re.search(r"battle: the combo", log))
+    ok = bool(result["rows_read"]) and bool(result["round1_over"]) and bool(result["over"])
+    ok = ok and rounds == list(range(1, want.get("battle_rounds", 3) + 1))
+    if want.get("battle_combo") == 1:
+        ok = ok and not result["combo_seen"]
+    if want.get("battle_power") == 1:
+        ok = ok and not result["power_lines"]
+    say("PAD-2169 rows:", json.dumps({k: result.get(k) for k in ("rows_read", "power_lines", "rounds_played", "ended_by",
+                                                                  "over", "combo_seen")}))
+    return 0 if ok else 1
 
 
 def swap_proof(rig, wait, shot, result):

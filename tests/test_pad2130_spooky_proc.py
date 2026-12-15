@@ -227,7 +227,7 @@ def test_mode_key_and_join_makes_the_page():
 # ------------------------------------------------------------------ the check (mkspkmodes)
 def test_the_check_takes_the_levels_where_the_runtime_runs_them():
     mk = _load("pad_mkspkmodes_t2130p", os.path.join(ROOT, "tools", "spooky_emu", "modes", "mkspkmodes.py"))
-    proc, unity = {"engine": "proc", "title": "Rick and Morty"}, {"engine": "unity", "title": "Alice"}
+    proc, unity = {"engine": "proc", "title": "Rick and Morty"}, {"engine": "pinheck", "title": "Alice"}
     assert mk.TITLE_KEYS["handicap"] == "handicap" and mk.TITLE_KEYS["difficulty"] == "difficulty"
     assert mk.KEYS["use_handicap"] == ("yes", "no")
     for k, v in (("handicap", "1 2"), ("difficulty", "easy"), ("use_handicap", "no")):

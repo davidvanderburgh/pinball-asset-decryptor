@@ -590,3 +590,90 @@ def test_round7_music_select_and_eight_music_modes():
     assert '"select" }' in src and "#define NMUSIC 8" in src
     assert "music(bed_of(M_SELECT)[0] ? M_SELECT : 0)" in src
     assert "if (bed_of(M_SELECT)[0]) music(0);" in _fn(src, "intros")
+
+
+# ---- round 8: save the battle to a file and load it in another project ------------------------------------------
+
+def test_battle_file_round_trip_to_another_project(tmp_path):
+    import zipfile
+    from PIL import Image
+    le, pro = _port("godzilla_le-1.16.port"), _port("godzilla_pro-1.16.port")
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    _wav(tmp_path / "s.wav")
+    Image.new("RGB", (20, 30), (200, 0, 0)).save(tmp_path / "f.png")
+    d = sb.load(str(a), "godzilla_le", le)
+    d["on"] = True
+    d["title"] = "MONSTER MASH"
+    d["fighters"][0][0]["name"] = "BIG G"
+    d["fighters"][0][0]["picture"] = sb.store_file(str(a), str(tmp_path / "f.png"), "fighters_0_0_picture")
+    d["music"]["select"] = sb.store_file(str(a), str(tmp_path / "s.wav"), "music_select")
+    d["music"]["round1@6"] = sb.store_file(str(a), str(tmp_path / "s.wav"), "music_round1@6")
+    d["locations"][0]["picture"] = "battle/gone.png"                       # named but its file is not there
+    d["rounds"][2]["bonus3"] = 1
+    d["sides"][0]["shots"] = d["sides"][0]["shots"] + ["NOT ON THIS GAME"]
+    sb.save(str(a), d)
+    out = str(tmp_path / ("mine" + sb.FILE_EXT))
+    n, gone = sb.export_file(str(a), sb.load(str(a), "godzilla_le", le), out)
+    assert n == 3 and gone == ["battle/gone.png"]
+    with zipfile.ZipFile(out) as z:
+        names = set(z.namelist())
+    assert names == {"battle.json", "battle/fighters_0_0_picture.png", "battle/music_select.wav",
+                     "battle/music_round1@6.wav"}
+    assert not os.path.exists(out + ".part")
+    sb.set_on(str(b), False)
+    got = sb.import_file(str(b), "godzilla_pro", pro, out)
+    assert got["files"] == 3 and got["gone"] == ["battle/gone.png"]
+    assert "NOT ON THIS GAME" in got["shots_dropped"]
+    c = sb.load(str(b), "godzilla_pro", pro)
+    assert not c["on"]                                                      # on or off stays as the project had it
+    assert c["title"] == "MONSTER MASH" and c["fighters"][0][0]["name"] == "BIG G" and c["rounds"][2]["bonus3"] == 1
+    assert c["music"] == {"select": "battle/music_select.wav", "round1@6": "battle/music_round1@6.wav"}
+    assert sb.asset_path(str(b), c["fighters"][0][0]["picture"]) and c["locations"][0]["picture"] == ""
+    have = {x for x, _ in sb.port_shot_places(pro)}
+    assert c["sides"][0]["shots"] and set(c["sides"][0]["shots"]) <= have
+
+
+def test_battle_file_refuses_junk_and_stray_paths(tmp_path):
+    import zipfile, json
+    port = _port("godzilla_le-1.16.port")
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (tmp_path / "x.padbattle").write_bytes(b"not a zip")
+    with pytest.raises(sb.BattleError):
+        sb.import_file(str(proj), "godzilla_le", port, str(tmp_path / "x.padbattle"))
+    with zipfile.ZipFile(tmp_path / "y.padbattle", "w") as z:
+        z.writestr("other.json", "{}")
+    with pytest.raises(sb.BattleError):
+        sb.import_file(str(proj), "godzilla_le", port, str(tmp_path / "y.padbattle"))
+    d = sb.load(str(proj), "godzilla_le", port)
+    d["music"]["intro"] = "battle/../../evil.wav"
+    d["fighters"][0][0]["picture"] = "battle/ok.png"
+    with zipfile.ZipFile(tmp_path / "z.padbattle", "w") as z:
+        z.writestr("battle.json", json.dumps({"format": 1, "settings": d}))
+        z.writestr("battle/../../evil.wav", b"x")
+        z.writestr("battle/ok.png", b"png")
+        z.writestr("battle/run.exe", b"x")
+    got = sb.import_file(str(proj), "godzilla_le", port, str(tmp_path / "z.padbattle"))
+    assert got["files"] == 1 and not (tmp_path / "evil.wav").exists()
+    assert sorted(os.listdir(proj / "battle")) == ["ok.png"]
+    c = sb.load(str(proj), "godzilla_le", port)
+    assert "intro" not in c["music"] and c["fighters"][0][0]["picture"] == "battle/ok.png"
+    with zipfile.ZipFile(tmp_path / "f.padbattle", "w") as z:
+        z.writestr("battle.json", json.dumps({"format": 99, "settings": d}))
+    with pytest.raises(sb.BattleError):
+        sb.import_file(str(proj), "godzilla_le", port, str(tmp_path / "f.padbattle"))
+    assert sb.load(str(proj), "jaws", "") is None
+    with pytest.raises(sb.BattleError):
+        sb.import_file(str(proj), "jaws", "", str(tmp_path / "z.padbattle"))
+
+
+def test_battle_page_has_save_and_load():
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "playopts.py"), encoding="utf-8") as f:
+        py = f.read()
+    for name in ("battle_export", "battle_import"):
+        assert 'call("playopts.%s")' % name in js and "def %s(self):" % name in py

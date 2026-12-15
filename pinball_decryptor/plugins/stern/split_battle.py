@@ -585,6 +585,124 @@ def store_file(project, src, stem):
     return ASSET_DIR + "/" + stem + ext
 
 
+# ---- PAD-2078 round 8: the settings in a file, to take to another project ----------------------------------------
+
+#: the file the page saves: a zip of ``battle.json`` and the ``battle/`` files the settings use
+FILE_EXT = ".padbattle"
+FILE_FORMAT = 1
+_FILE_JSON = "battle.json"
+_FILE_MAX = 2 * 1024 ** 3                           # all the kept files unpacked; more is not a battle file
+
+
+def file_refs(cfg):
+    """Every kept file the settings name (``battle/f1_1.png``), once each, in order."""
+    refs = []
+    for side in cfg.get("fighters") or []:
+        for f in side:
+            refs += [f.get("picture"), f.get("intro")] + [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
+    refs += [x.get("picture") for x in cfg.get("locations") or []]
+    refs += list((cfg.get("music") or {}).values())
+    return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
+
+
+def export_file(project, cfg, dst):
+    """Write the battle settings and the files they use to *dst*. Returns (files written, names whose file is gone)."""
+    import zipfile
+    cfg = clean(cfg)
+    body = {"format": FILE_FORMAT, "settings": {k: v for k, v in cfg.items() if k != "on"}}
+    done, gone = 0, []
+    tmp = dst + ".part"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(_FILE_JSON, json.dumps(body, indent=1))
+        for rel in file_refs(cfg):
+            src = asset_path(project, rel)
+            if src:
+                z.write(src, rel)
+                done += 1
+            else:
+                gone.append(rel)
+    os.replace(tmp, dst)
+    return done, gone
+
+
+def _member_name(name):
+    """The kept-file name a zip entry may land on (``battle/<file>`` with a picture, video or sound extension), or ""."""
+    parts = name.replace("\\", "/").split("/")
+    if len(parts) != 2 or parts[0] != ASSET_DIR or not parts[1] or parts[1].startswith("."):
+        return ""
+    if os.path.splitext(parts[1])[1].lower() not in SPRITE_EXTS + MUSIC_EXTS:
+        return ""
+    return ASSET_DIR + "/" + parts[1]
+
+
+def import_file(project, game, port_text, src):
+    """Load a battle file into the project: its settings replace the project's (whether the battle is on stays as it
+    is), its files go into the project's ``battle`` folder. Shots the project's game doesn't have are dropped (a player
+    left with none gets the game's own). Returns {"files", "shots_dropped", "gone"}."""
+    import zipfile
+    base = load(project, game, port_text)
+    if base is None:
+        raise BattleError("This game has no Split Flipper Battle.")
+    try:
+        z = zipfile.ZipFile(src)
+    except (zipfile.BadZipFile, OSError):
+        raise BattleError("%s is not a battle settings file." % os.path.basename(src))
+    with z:
+        try:
+            body = json.loads(z.read(_FILE_JSON).decode("utf-8"))
+        except (KeyError, ValueError, UnicodeDecodeError):
+            raise BattleError("%s is not a battle settings file." % os.path.basename(src))
+        got = body.get("settings") if isinstance(body, dict) else None
+        if not isinstance(got, dict) or not isinstance(body.get("format"), int) or body["format"] > FILE_FORMAT:
+            raise BattleError("%s is not a battle settings file this version can read." % os.path.basename(src))
+        members = {}
+        for info in z.infolist():
+            rel = _member_name(info.filename)
+            if rel and not info.is_dir():
+                members[rel] = info
+        if sum(i.file_size for i in members.values()) > _FILE_MAX:
+            raise BattleError("%s is too big to be a battle settings file." % os.path.basename(src))
+        cfg = clean(dict(got, on=base["on"]))
+        wanted = [r for r in file_refs(cfg) if r in members]
+        if wanted:
+            folder = os.path.join(project, ASSET_DIR)
+            os.makedirs(folder, exist_ok=True)
+            for rel in wanted:
+                out = os.path.join(folder, rel.split("/", 1)[1])
+                with z.open(members[rel]) as fi, open(out + ".part", "wb") as fo:
+                    while True:
+                        chunk = fi.read(1 << 20)
+                        if not chunk:
+                            break
+                        fo.write(chunk)
+                os.replace(out + ".part", out)
+    gone = [r for r in file_refs(cfg) if not asset_path(project, r)]
+    if gone:                                        # a file neither in the battle file nor in this project: unset it
+        cfg = _unset_files(cfg, set(gone))
+    have = [n for n, _x in port_shot_places(port_text)] if port_text else None
+    dropped = []
+    if have is not None:
+        dflt = default_sides(port_text)
+        for k in range(2):
+            keep = [x for x in cfg["sides"][k]["shots"] if x in have]
+            dropped += [x for x in cfg["sides"][k]["shots"] if x not in have]
+            cfg["sides"][k]["shots"] = keep or [x for x in dflt[k] if x not in cfg["sides"][1 - k]["shots"]]
+    save(project, cfg)
+    return {"files": len(wanted), "shots_dropped": dropped, "gone": gone}
+
+
+def _unset_files(cfg, gone):
+    def fix(v):
+        if isinstance(v, dict):
+            return {k: fix(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [fix(x) for x in v]
+        return "" if isinstance(v, str) and v in gone else v
+    out = fix(cfg)
+    out["music"] = {k: v for k, v in out["music"].items() if v}
+    return out
+
+
 def asset_path(project, rel):
     """The full path of a kept file (``battle/f1_1.png``), or "" when it is gone."""
     if not rel:

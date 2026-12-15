@@ -781,7 +781,7 @@ function SpecDialog({ spec, onClose }) {
 // usable while a check runs, a click elsewhere never closes it, and only
 // Close, its × and Escape do (Tk: a non-modal transient Toplevel).  Drag it
 // by its title bar.
-function QualityWindow({ q }) {
+function QualityWindow({ q, w = {} }) {
   const card = useRef(q.card || "");
   useEffect(() => { card.current = q.card || ""; }, [q.card]);
   const ref = useRef(null);
@@ -816,14 +816,14 @@ function QualityWindow({ q }) {
   };
   function close() { call("video.quality_close"); }
   return html`<div class="modal wide vid-qwin" ref=${ref} role="dialog" aria-modal="false"
-      aria-label="Check the videos on a card" tabindex="-1" onKeyDown=${onKey}
+      aria-label=${w.q_win || "Check the videos on a card"} tabindex="-1" onKeyDown=${onKey}
       style=${`transform:translate(calc(-50% + ${off.x}px), calc(-50% + ${off.y}px))`}>
-    <div class="hd vid-qwin-hd" onMouseDown=${startDrag}><${Icon} name="film" cls="lg" /><span class="h2">Check the videos on a card</span>
+    <div class="hd vid-qwin-hd" onMouseDown=${startDrag}><${Icon} name="film" cls="lg" /><span class="h2">${w.q_win || "Check the videos on a card"}</span>
       <${Button} kind="ghost" size="sm" icon="x" title="Close" onClick=${close} /></div>
     <div class="bd">
-      <div><div class="h2">${T.qTitle}</div><p class="muted small" style="margin:4px 0 0">${T.qIntro}</p></div>
+      <div><div class="h2">${w.q_title || T.qTitle}</div><p class="muted small" style="margin:4px 0 0">${w.q_intro || T.qIntro}</p></div>
       <div class="row" style="gap:8px">
-        <label class="lbl nw" for="vid-q-card">Card image:</label>
+        <label class="lbl nw" for="vid-q-card">${w.q_label || "Card image:"}</label>
         <${Field} id="vid-q-card" value=${q.card} mono cls="grow" disabled=${q.busy}
           onChange=${(v) => { card.current = v; }} onCommit=${(v) => call("video.quality_set_card", v)} />
         <${Button} drop onClick=${() => call("video.quality_browse")} disabled=${q.busy}>Browse…<//>
@@ -847,7 +847,7 @@ function QualityWindow({ q }) {
 // "Best quality…": the option, and finding the files a built card's clips
 // were made from (webui/video_best.py).  A window over the tab like the
 // quality report: a search can run for minutes and the tab stays usable.
-function BestWindow({ b }) {
+function BestWindow({ b, w = {} }) {
   const ref = useRef(null);
   // what is typed in each field, sent when Find is pressed; each follows the
   // store only when ITS value changes there (one field's commit must not
@@ -911,14 +911,14 @@ function BestWindow({ b }) {
     <div class="bd">
       <p class="muted small" style="margin:0">${b.intro}</p>
       <div class="row" style="gap:12px">
-        <${Check} checked=${b.on} label="Convert replacements at best quality" onChange=${(v) => call("video.set_best_quality", v)} />
+        ${w.best_tick === false ? null : html`<${Check} checked=${b.on} label="Convert replacements at best quality" onChange=${(v) => call("video.set_best_quality", v)} />`}
         <span class="small muted grow">${b.summary}</span>
       </div>
       <div class="vid-bfind">
         <div class="eyebrow">Find your source files</div>
         <p class="muted small" style="margin:2px 0 6px">${b.find_intro}</p>
-        ${field("vid-b-card", "card", "Built card:")}
-        ${field("vid-b-stock", "stock", "Stock card:")}
+        ${field("vid-b-card", "card", w.b_card || "Built card:")}
+        ${field("vid-b-stock", "stock", w.b_stock || "Stock card:")}
         <div class="row" style="gap:8px">
           <label class="lbl nw vid-blbl" for="vid-b-folder">Your videos:</label>
           <${Field} id="vid-b-folder" value=${b.folder} mono cls="grow" disabled=${b.busy}
@@ -939,7 +939,7 @@ function BestWindow({ b }) {
       <span class="grow"></span>
       <${Button} onClick=${close}>Close<//>
       <${Button} kind="primary" onClick=${() => call("video.best_apply")} disabled=${b.busy}
-        title="Turn best quality on, and use every ticked file as its clip's replacement.">${b.can_apply ? "Use these files at best quality" : "Use best quality"}<//>
+        title=${w.best_tick === false ? "Use every ticked file as its clip's replacement." : "Turn best quality on, and use every ticked file as its clip's replacement."}>${w.best_tick === false ? "Use these files" : b.can_apply ? "Use these files at best quality" : "Use best quality"}<//>
     </div>
   </div>`;
 }
@@ -1384,9 +1384,9 @@ export default function VideoTab() {
       <${Button} icon="compare" cls="vid-cmp-open" onClick=${() => openCompare(compareRels())} disabled=${!currentRel}
         title=${T.compare}>Compare<//>
       <${Button} drop icon="folder" onClick=${() => call("video.replace_from_folder")} disabled=${running} title=${T.folder}>Replace from folder…<//>
-      ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${T.best}>Best quality…<//>` : null}
+      ${s.best_supported ? html`<${Button} kind="ghost" icon="star" onClick=${() => call("video.best_open")} title=${(s.words || {}).best_btn_tip || T.best}>${(s.words || {}).best_tick === false ? "Find source files…" : "Best quality…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More"
-        title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", Check card…" : "")}
+        title=${"More: Export CSV, Export compare report, " + (s.color_offered ? "Save clips with their color profiles…, " : "") + "Clear replacements…, Save / load settings" + (s.var_share ? ", Save / load random clips" : "") + (s.quality_report ? ", " + ((s.words || {}).check_menu || "Check card…") : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("video.export_csv") },
           { label: "Export compare report (CSV)…", icon: "download", title: T.compareCsv, disabled: s.report_busy,
@@ -1409,7 +1409,7 @@ export default function VideoTab() {
             title: "Give this project's clips the random clips in a file saved here or on another PC. A clip this card names otherwise is found by what it is.",
             onClick: () => call("video.variants_load") } : null,
           s.quality_report ? { sep: true } : null,
-          s.quality_report ? { label: "Check card…", icon: "check", title: T.check,
+          s.quality_report ? { label: (s.words || {}).check_menu || "Check card…", icon: "check", title: (s.words || {}).check_tip || T.check,
             onClick: () => call("video.quality_open") } : null,
         ], { align: "right" })} />
     <//>
@@ -1434,7 +1434,7 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_no_conversion", v)} />
           <${Check} checked=${s.trim} label=${T.trim} title=${s.trim_tip} cls="small" disabled=${!s.trim_enabled}
             onChange=${(v) => call("video.set_trim", v)} />
-          ${s.best_supported ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
+          ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
         </span>
       </div>
@@ -1493,7 +1493,7 @@ export default function VideoTab() {
       </div>
     </section>
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}
-    ${q.open ? html`<${QualityWindow} q=${q} />` : null}
-    ${best.open ? html`<${BestWindow} b=${best} />` : null}
+    ${q.open ? html`<${QualityWindow} q=${q} w=${s.words || {}} />` : null}
+    ${best.open ? html`<${BestWindow} b=${best} w=${s.words || {}} />` : null}
   </div>`);
 }

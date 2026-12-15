@@ -1,5 +1,7 @@
 """American Pinball manufacturer plugin."""
 
+import os
+
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
 from .formats import detect_game as _detect_game
 from .games import GAME_DB
@@ -28,6 +30,10 @@ class AmericanPinballManufacturer(Manufacturer):
         # any loose video clip (LCD attract / mode footage) round-trips the
         # same way audio does.  The tab self-empties for games that ship none.
         replace_video=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
+        # the clips straight out of the .pkg (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
@@ -57,6 +63,23 @@ class AmericanPinballManufacturer(Manufacturer):
         return ExtractPipeline(
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The .pkg's clips only, decrypted in place (PAD-2127): the ZIP's
+        directory and its video members, not the whole archive."""
+        import zipfile
+        from ...core.image_videos import extract_zip_videos
+        from .crypto import AesPkgReader
+        with AesPkgReader(image_path) as raw:
+            if raw.read(4) != b"PK\x03\x04":
+                raise ValueError("%s isn't an American Pinball package (wrong "
+                                 "key or a damaged file)."
+                                 % os.path.basename(image_path))
+            raw.seek(0)
+            with zipfile.ZipFile(raw) as zf:
+                return extract_zip_videos(zf, out_dir, log=log,
+                                          progress=progress, cancel=cancel)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

@@ -192,6 +192,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.dp" \
     --hidden-import "pinball_decryptor.plugins.stern" \
     --hidden-import "pinball_decryptor.plugins.stern.engine" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \

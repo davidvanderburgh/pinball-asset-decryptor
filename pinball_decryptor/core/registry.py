@@ -399,18 +399,19 @@ class Capabilities:
     # Video-quality report: surfaces a "Check card…" button on the Replace
     # Video tab that measures every clip ALREADY on a card image and lists the
     # ones below the bitrate the Write-time "it will look very blocky" warning
-    # uses.  Only for plugins whose clips sit in fixed-size slots a Write can
-    # squeeze them into — the report's whole point is telling a squeezed clip
-    # apart from one that is simply a small file (a tester with a year of
-    # built editions and no build logs left).  The plugin implements
-    # ``video_quality``.  Stern Spike 2 only.
+    # uses (a tester with a year of built editions and no build logs left).
+    # On a card whose clips sit in fixed-size slots it also tells a clip a
+    # Write squeezed apart from one that is simply a small file.  The plugin implements
+    # ``video_quality``; Stern Spike 2 and 3 read the card itself, every
+    # other maker's clips come out through ``extract_videos`` (PAD-2127).
     video_quality_report: bool = False
     # "Best quality…" on the Replace Video tab: re-encode every replaced clip
     # at constant quality for a card built with room to spare, and find the
     # files a built card's clips were made from by what they look like (a
     # modder picked 500 clips by hand from files named nothing like the
     # slots, and the card was all that was left to go on).  The plugin
-    # implements ``find_video_sources``.  Stern Spike 2 only.
+    # implements ``find_video_sources`` (the default compares the clips
+    # ``extract_videos`` pulls out of the two images, PAD-2127).
     video_source_search: bool = False
 
 
@@ -809,12 +810,19 @@ class Manufacturer(ABC):
 
         The after-the-fact form of the Write's "it will look very blocky"
         warning, for a user asking about a card that was built long ago.  Must
-        stay read-only and answer without extracting the card (it runs while
-        the user waits); *log* / *progress* / *cancel* are the usual pipeline
-        callbacks, all optional.  Only meaningful for plugins advertising
-        ``capabilities.video_quality_report`` — the default finds nothing.
+        stay read-only (it runs while the user waits); *log* / *progress* /
+        *cancel* are the usual pipeline callbacks, all optional.  Only
+        meaningful for plugins advertising
+        ``capabilities.video_quality_report``.  The default (PAD-2127) pulls
+        the clips out with :meth:`extract_videos` and measures those
+        (:func:`core.image_videos.quality_report`); Stern reads them straight
+        off the card instead.
         """
-        return []
+        if not getattr(self.capabilities, "video_quality_report", False):
+            return []
+        from .image_videos import quality_report
+        return quality_report(self, path, log=log, progress=progress,
+                              cancel=cancel)
 
     def find_video_sources(self, card, stock, assets_dir, roots,
                            cache_dir=None, log=None, progress=None,
@@ -824,10 +832,32 @@ class Manufacturer(ABC):
         content -> the dict :func:`plugins.stern.source_find.find_video_sources`
         returns.  Read-only on both images; runs on a worker thread.  Only
         meaningful for plugins advertising
-        ``capabilities.video_source_search``.
+        ``capabilities.video_source_search``; the default (PAD-2127) compares
+        the clips :meth:`extract_videos` pulls out of each image.
         """
-        raise NotImplementedError("finding video sources isn't supported "
-                                  "for this manufacturer")
+        if not getattr(self.capabilities, "video_source_search", False):
+            raise NotImplementedError("finding video sources isn't supported "
+                                      "for this manufacturer")
+        from .image_videos import find_video_sources
+        return find_video_sources(self, card, stock, assets_dir, roots,
+                                  cache_dir=cache_dir, log=log,
+                                  progress=progress, cancel=cancel)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """Put the video clips of the game image *image_path* into *out_dir*,
+        laid out exactly as this plugin's Extract lays them out (so a clip's
+        path there is its Video-tab slot), for the quality report and the
+        source search (PAD-2127).  Anything else that lands in *out_dir* is
+        ignored; the caller removes the folder.
+
+        The default runs the plugin's whole Extract, which is right but slow;
+        plugins override it to skip everything that isn't a video.
+        """
+        from .image_videos import run_extract
+        return run_extract(
+            lambda *cbs: self.make_extract_pipeline(image_path, out_dir, *cbs),
+            log=log, progress=progress, cancel=cancel)
 
     def extract_report_file(self, image_path, ref, out_dir):
         """Copy the file *ref* names off *image_path* into *out_dir* and

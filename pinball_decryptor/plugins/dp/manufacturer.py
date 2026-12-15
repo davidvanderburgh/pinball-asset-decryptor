@@ -30,6 +30,9 @@ class DutchPinballManufacturer(Manufacturer):
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
         # inverse encoder, so video_slot_dirs() hides its decoded derivatives.
         replace_video=True,
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
         # Emulate tab: The Big Lebowski off a machine's disk image, on the
         # game's own FakePinPROC (tools/dp_emu).
         emulate_dp=True,

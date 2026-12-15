@@ -65,13 +65,22 @@ class _BasePipeline(_CoreBasePipeline):
 class ExtractPipeline(_BasePipeline):
 
     def __init__(self, input_path, output_dir, log_cb, phase_cb, progress_cb,
-                 done_cb, indeterminate_cb=None, convert_vids=False):
+                 done_cb, indeterminate_cb=None, convert_vids=False,
+                 videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb,
                          indeterminate_cb)
         self.input_path = input_path
         self.output_dir = output_dir
         self.game_file = None
         self.convert_vids = convert_vids
+        # PAD-2127: just the shipped clips, for the Video tab's quality
+        # report and source search -- no Unity / Godot derivatives (never a
+        # slot) and no checksums (the folder is thrown away).
+        self.videos_only = videos_only
+        self._only = None
+        if videos_only:
+            from ...core.image_videos import is_video_name
+            self._only = is_video_name
 
     def _run_phases(self):
         # Phase 0: Detect
@@ -127,6 +136,10 @@ class ExtractPipeline(_BasePipeline):
             self.done(False, "Canceled")
             return
 
+        if self.videos_only:
+            self.done(True, "Read the clips of %s." % self.game_file.game_name)
+            return
+
         # Engine-specific loose-asset extraction
         if self.game_file.game_name in UNITY_GAMES:
             self._extract_unity_assets_from_output()
@@ -166,6 +179,17 @@ class ExtractPipeline(_BasePipeline):
     def _extract_aes_pkg(self):
         fmt = self.game_file.format_type
         key = AES_KEYS[fmt]
+        if self.videos_only:
+            # Same container as American Pinball's: decrypt the ZIP's
+            # directory and its clips in place, not the whole archive.
+            from ..ap.crypto import AesPkgReader
+            self.log("Reading the clips out of the AES-256-CBC package...")
+            with AesPkgReader(self.input_path, key) as raw:
+                files = extract_zip(raw, self.output_dir,
+                                    progress_cb=lambda d, t, n:
+                                    self.progress(d, t, n), only=self._only)
+            self.log(f"Extracted {len(files)} files", "success")
+            return
         self.log("Decrypting AES-256-CBC...")
         temp_zip = os.path.join(self.output_dir, "_temp_decrypted.zip")
         try:
@@ -189,7 +213,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_zip(
                 temp_zip, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_zip)
@@ -218,7 +243,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -230,7 +256,8 @@ class ExtractPipeline(_BasePipeline):
             return
         files = extract_tar_gz(
             self.input_path, self.output_dir,
-            progress_cb=lambda d, t, n: self.progress(d, t, n))
+            progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
         self.log(f"Extracted {len(files)} files", "success")
 
     def _extract_gpg_tar_gz(self):
@@ -255,7 +282,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -267,7 +295,8 @@ class ExtractPipeline(_BasePipeline):
             return
         files = extract_zip(
             self.input_path, self.output_dir,
-            progress_cb=lambda d, t, n: self.progress(d, t, n))
+            progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
         self.log(f"Extracted {len(files)} files", "success")
 
     # ------------------------------------------------------------------

@@ -86,7 +86,8 @@ def test_manufacturer_state(tmp_path, mfr):
         assert tabs["video"]["visible"]
         st = w.state("video")
         assert st["rows"] == [] and st["view"] == []
-        assert st["quality_report"] is (mfr == "stern")
+        # PAD-2127: every maker with a Video tab checks its clips
+        assert st["quality_report"] is True
         assert st["stern"] is (mfr == "stern")
         assert st["trim_tip"].startswith("When on, a replacement longer")
         note = (w.window.current_mfr.video_length_note() or "").strip()
@@ -690,10 +691,14 @@ def test_best_quality_option_is_kept_per_project(tmp_path):
 
 
 @pytest.mark.parametrize("mfr", ["jjp", "spooky"])
-def test_best_quality_is_stern_only(tmp_path, mfr):
+def test_source_search_is_offered_off_stern(tmp_path, mfr):
+    # PAD-2127: the source search runs on every maker.  JJP pins each
+    # clip's byte size, so it gets no Best quality tick there.
     with web_app(tmp_path, mfr=mfr) as w:
-        assert w.state("video")["best_supported"] is False
-        assert w.call("video.best_open") is False
+        st = w.state("video")
+        assert st["best_supported"] is True
+        assert st["words"]["noun"] == "image"
+        assert st["words"]["best_tick"] is (mfr != "jjp")
 
 
 def test_best_quality_window_finds_and_uses_the_files(tmp_path, monkeypatch):

@@ -28,6 +28,11 @@ class PBManufacturer(Manufacturer):
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.
         replace_video=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab: a
+        # .upd's clips stream out of its tarball, an ISO's come out of the
+        # usual game-folder extract (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # PAD-1732: the lines on screen are C strings inside vidprog/pinprog
         # (plugins/pb/text.py); edited in place, so never longer
         replace_text=True,
@@ -77,6 +82,19 @@ class PBManufacturer(Manufacturer):
         return ExtractPipeline(
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """A .upd's clips only, at their tar paths (PAD-2127); an ISO goes
+        through the Extract itself, which copies only the game folder."""
+        if image_path.lower().endswith(".iso"):
+            return super().extract_videos(image_path, out_dir, log=log,
+                                          progress=progress, cancel=cancel)
+        import tarfile
+        from ...core.image_videos import extract_tar_videos
+        with tarfile.open(image_path, "r|gz") as tf:
+            return extract_tar_videos(tf, out_dir, log=log,
+                                      progress=progress, cancel=cancel)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

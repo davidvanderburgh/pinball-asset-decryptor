@@ -610,6 +610,9 @@ class SternManufacturer(Manufacturer):
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     music_id_phases = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: Write finds a renamed sound by the idx number kept in its
+    # name, so Auto-name music renames each song file it titles.
+    music_id_renames = True
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
     _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",

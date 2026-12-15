@@ -437,6 +437,14 @@ class Manufacturer(ABC):
     # Phase labels for the auto-transcribe path (Whisper-based) —
     # used when ``capabilities.transcribe`` is True.
     transcribe_phases: Tuple[str, ...] = ()
+    # Phase labels for the music-ID path (``capabilities.music_id``).
+    music_id_phases: Tuple[str, ...] = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: whether Auto-name music may rename a song file it titles.
+    # Only Stern does: its Write finds a renamed sound by the idx number left
+    # in its name.  Every other maker's Write finds each sound by the game's
+    # own file name, so there the song name goes on the sound as its comment
+    # instead.
+    music_id_renames: bool = False
     # Phase labels for the Direct-SSD paths (only meaningful when
     # ``capabilities.direct_ssd`` is True).  Mount/Decrypt/Cleanup
     # for extract; Scan/Mount/Encrypt/Cleanup for write — same shape
@@ -873,10 +881,16 @@ class Manufacturer(ABC):
 
         Only meaningful when ``capabilities.music_id`` is True.  Identifies
         each extracted music WAV under ``assets_dir`` by acoustic fingerprint
-        and emits ``music_titles.csv``.
+        and emits ``music_titles.csv``.  ``rename_after`` names each
+        confident match by song: in its file name where
+        :attr:`music_id_renames` allows, else as its comment.
         """
-        raise NotImplementedError(
-            f"{self.display} does not implement a music-ID pipeline.")
+        from .musicid import MusicIdPipeline
+        renames = self.music_id_renames
+        return MusicIdPipeline(
+            assets_dir, log_cb, phase_cb, progress_cb, done_cb,
+            rename_after=bool(rename_after and renames),
+            comment_after=bool(rename_after and not renames))
 
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,

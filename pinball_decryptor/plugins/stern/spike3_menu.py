@@ -99,6 +99,22 @@ def _saved_row():
     return (MS.SAVED_PROGRESS, len(SP.MENU_NAMES), SP.MENU_NAMES, {"default": SP.MENU_DEFAULT})
 
 
+def image_row_asked(project):
+    """PAD-2144: the project's image set names when IMAGE SET goes in this Spike 3 build's operator menu (the project
+    has image sets and IMAGE SET is ticked on the Service menu tab), else ``[]``. The Write's other gates (a card
+    image, a host that can add files, a known title) are the engine's (``_scenes_for_build``)."""
+    from . import scene_variants as SV
+    from . import service_menu as SvM
+    sets = SV.load(project)
+    if not sets or "image_set" in SvM.off_keys(project):
+        return []
+    return list(sets["names"])
+
+
+def _image_row(names):
+    return (MS.IMAGE_SET, len(names), tuple(names), {"default": 1})
+
+
 def _coop_row():
     from . import coop_play as CP
     return (MS.COOP_PLAY, CP.MENU_VALUES_A64, (), {"default": 1, "help_text": CP.MENU_HELP_A64, "from_zero": True})
@@ -138,6 +154,9 @@ def rows_wanted(project):
     if saved_row_asked(project):                        # PAD-1402
         rows.append(_saved_row())
     rows += access_rows(project)                        # PAD-1607
+    names = image_row_asked(project)                    # PAD-2144
+    if names:
+        rows.append(_image_row(names))
     return rows
 
 
@@ -181,6 +200,8 @@ _LEFT = {
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
                        "says no scores."),
+    MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
+                   "of this card."),                                               # PAD-2144
 }
 #: PAD-1326: a row whose absence is no warning (the part goes on without it)
 _QUIET = (MS.HANDICAP, MS.COLOUR_BLIND)
@@ -209,14 +230,18 @@ def _placed(s, names, log):
     elif s.key == MS.SPOKEN_SCORES:
         log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off to start with: set it to On and the "
             "machine says each player's score at the end of each ball." % s.where, "info")
+    elif s.key == MS.IMAGE_SET:                         # PAD-2144
+        log("Image sets: IMAGE SET is in the operator menu (%s). It picks the theme the screens show, 1 to %d, "
+            "1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
 
 
-def plan(project, reader, work, log=None):
+def plan(project, reader, work, log=None, image_names=()):
     """The grown game program for the Spike 3 games volume *reader* (an Ext4Reader over it), or
     None when the project asks for no row this card can take (each reason in the log, as a Spike 2
     Write leaves EDITION out: the rest of the project is still written). PAD-1326: CO-OP PLAY too,
     when co-op goes on and the project switches it in the menu (its live value goes in coop.cfg:
-    :meth:`MenuPlan.live`)."""
+    :meth:`MenuPlan.live`). PAD-2144: IMAGE SET too, with *image_names* (the image sets the engine built for this
+    card: :func:`.engine.spike3_scene_sets`)."""
     from . import spike3_modes
     log = log or (lambda *a, **k: None)
     names = editions_wanted(project, log)
@@ -224,7 +249,8 @@ def plan(project, reader, work, log=None):
     hand = hand_row_asked(project)
     wanted = (([(MS.EDITION, len(names), names)] if names else [])
               + ([_coop_row()] if coop else []) + ([_hand_row()] if hand else [])
-              + access_rows(project))                   # PAD-1607: COLOR BLIND, SPOKEN SCORES
+              + access_rows(project)                    # PAD-1607: COLOR BLIND, SPOKEN SCORES
+              + ([_image_row(image_names)] if image_names else []))   # PAD-2144
     if not wanted:
         return None
 

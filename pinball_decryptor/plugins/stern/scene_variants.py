@@ -738,11 +738,12 @@ def import_slots(elf):
 def cfg_text(slots, live, sets, lines, only=False, force=0):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
     the last start's set stays), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
-    carries no modes, *force* a rig run's own set."""
+    carries no modes, *force* a rig run's own set. PAD-2144: *slots* None on Spike 3 - no ``got`` lines (the 64-bit
+    runtime finds the game's drmModePageFlip slot itself, and the program is position-independent)."""
     out = ["# image sets: which scene file a screen reads, by the operator's IMAGE SET"]
     if only:
         out.append("only")
-    for sym in SYMBOLS:
+    for sym in (SYMBOLS if slots is not None else ()):
         out.append("got\t%s\t0x%08x" % (sym, slots[sym]))
     out.append("setting\t0x%08x\t%d" % (live or 0, sets))
     for card, n, name in lines:
@@ -752,16 +753,18 @@ def cfg_text(slots, live, sets, lines, only=False, force=0):
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None):
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, arch="arm"):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
-    off the card being written."""
+    off the card being written. PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
     log = log or (lambda *a, **k: None)
-    try:
-        slots = import_slots(game_elf)
-    except SceneVariantError as e:
-        log("Image sets: left out - %s." % e, "warning")
-        return "", []
+    slots = None
+    if arch != "a64":
+        try:
+            slots = import_slots(game_elf)
+        except SceneVariantError as e:
+            log("Image sets: left out - %s." % e, "warning")
+            return "", []
     os.makedirs(work, exist_ok=True)
     lines, files = [], []
     for card, by_set in sorted(sets["scenes"].items()):

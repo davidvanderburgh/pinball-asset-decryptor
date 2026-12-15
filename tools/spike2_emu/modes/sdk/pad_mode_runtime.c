@@ -38522,20 +38522,33 @@ int pm_cfg_setting(const char *name, int fallback)
 #define SCNV_PATH_MAX   200
 #define SCNV_SETS       16
 static const char *const SCNV_FILES[] = { "/usr/local/padmode/scenes.cfg", "/dump/scenes.cfg" };
+#if !PM_A64
 static const char *const SCNV_DIRS[] = { "/usr/local/padmode/", "/dump/" };
+#else
+/* PAD-2144: scenes.cfg itself is read with open(), which pm_card_open sends to the games partition; a variant's file
+ * is opened with fopen by the game, which nothing redirects - so its folder on a Spike 3 card is named as it is */
+static const char *const SCNV_DIRS[] = { "/games/pad/padmode/", "/dump/" };
+#endif
 static char scnv_paths[SCNV_LINES][SCNV_PATH_MAX + 24];
 static unsigned scnv_from;
 static const char SCNV_STATE[] = "/dump/pad_imageset.state";
 enum { SCNV_FOPEN64, SCNV_SWAP, SCNV_GOTS };
 static const char *const SCNV_SYMS[SCNV_GOTS] = { "fopen64", "eglSwapBuffers" };
 static char scnv_raw[SCNV_FILE_MAX + 1];
-static unsigned scnv_got[SCNV_GOTS];
+static pm_addr scnv_got[SCNV_GOTS];
 static struct { const char *tail; const char *file; unsigned set, tail_len, said; } scnv_line[SCNV_LINES];
 static int scnv_n, scnv_only, scnv_bad;
-static unsigned scnv_live, scnv_sets, scnv_force, scnv_ran, scnv_boot;
-static void *(*scnv_real_fopen64)(const char *, const char *);
+static pm_addr scnv_live;                     /* PAD-2144: a 64-bit address on Spike 3 */
+static unsigned scnv_sets, scnv_force, scnv_ran, scnv_boot;
+typedef void *(*scnv_fopen_fn)(const char *, const char *);
+static scnv_fopen_fn scnv_real_fopen64;
 static int scnv_on, scnv_seen;
 static unsigned (*scnv_real_swap)(void *, void *);
+#if PM_A64
+static scnv_fopen_fn scnv_real_fopen;        /* PAD-2144: the Spike 3 program imports fopen as well as fopen64 */
+static int (*scnv_real_flip)(int, unsigned, unsigned, unsigned, void *);
+static void *hl_slot(const char *sym, const char *lib, void *wrap);
+#endif
 
 static unsigned scnv_strlen(const char *s)
 {
@@ -38572,7 +38585,7 @@ static void scnv_line_read(char *s)
         for (k = 0; k < SCNV_GOTS; k++)
             if (str_eq(f[1], SCNV_SYMS[k])) {
                 p = f[2];
-                scnv_got[k] = (unsigned)number(&p, &ok);
+                scnv_got[k] = (pm_addr)number(&p, &ok);
                 if (!ok) { scnv_got[k] = 0; scnv_bad++; }
                 return;
             }
@@ -38581,9 +38594,9 @@ static void scnv_line_read(char *s)
     }
     if (n >= 3 && str_eq(f[0], "setting")) {
         p = f[1];
-        scnv_live = (unsigned)number(&p, &ok);
+        scnv_live = (pm_addr)number(&p, &ok);
         if (!ok) { scnv_live = 0; scnv_bad++; return; }
-        scnv_live = (unsigned)setting_addr(scnv_live);   /* PAD-1390: a row of its own, or its word on the MORE SETTINGS rows */
+        scnv_live = setting_addr(scnv_live);   /* PAD-1390: a row of its own, or its word on the MORE SETTINGS rows */
         p = f[2];
         scnv_sets = (unsigned)number(&p, &ok);
         if (!ok || scnv_sets < 2 || scnv_sets > SCNV_SETS) { scnv_sets = 0; scnv_bad++; }
@@ -38680,7 +38693,7 @@ static unsigned scnv_value(void)
 }
 
 /* the game's fopen64: a listed scene's file is opened as its variant's while the set says so */
-__attribute__((unused)) static void *scnv_fopen64(const char *path, const char *mode)
+static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mode)
 {
     int i;
     unsigned set = scnv_boot;
@@ -38692,7 +38705,7 @@ __attribute__((unused)) static void *scnv_fopen64(const char *path, const char *
         for (i = 0; i < scnv_n; i++) {
             void *f;
             if (scnv_line[i].set != set || !scnv_tail_is(path, scnv_line[i].tail, scnv_line[i].tail_len)) continue;
-            f = scnv_real_fopen64(scnv_line[i].file, mode);
+            f = real(scnv_line[i].file, mode);
             if (f) {
                 if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, scnv_line[i].file);
                 return f;
@@ -38706,26 +38719,38 @@ __attribute__((unused)) static void *scnv_fopen64(const char *path, const char *
         unsigned n = scnv_strlen(path);
         if (n > 7 && scnv_tail_is(path, "scene.radium", 12)) say("image sets: the game opens %s", path), scnv_seen++;
     }
-    return scnv_real_fopen64(path, mode);
+    return real(path, mode);
 }
 
-#if !PM_A64
-/* the one symbol this object exports (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream and the game
- * program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image sets - and
- * in any process of the preload that is not the game, where it never is. */
+/* the one symbol this object exports on Spike 2 (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
+ * and the game program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image
+ * sets - and in any process of the preload that is not the game, where it never is. */
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode);
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode)
 {
     if (!scnv_real_fopen64) {
-        scnv_real_fopen64 = (void *(*)(const char *, const char *))dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
+        scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
         if (!scnv_real_fopen64) return 0;
     }
-    return scnv_on ? scnv_fopen64(path, mode) : scnv_real_fopen64(path, mode);
+    return scnv_on ? scnv_fopen_via(scnv_real_fopen64, path, mode) : scnv_real_fopen64(path, mode);
+}
+
+#if PM_A64
+/* PAD-2144: Spike 3's program and its libraries import plain fopen too (on aarch64 the two are one function in libc,
+ * but each is its own symbol to bind): exported the same way, so a scene is swapped whichever one opens it */
+__attribute__((visibility("default"))) void *fopen(const char *path, const char *mode);
+__attribute__((visibility("default"))) void *fopen(const char *path, const char *mode)
+{
+    if (!scnv_real_fopen) {
+        scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
+        if (!scnv_real_fopen) return 0;
+    }
+    return scnv_on ? scnv_fopen_via(scnv_real_fopen, path, mode) : scnv_real_fopen(path, mode);
 }
 #endif
 
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
-static unsigned scnv_swap(void *dpy, void *surf)
+static void scnv_note(void)
 {
     unsigned v = scnv_value();
     if (v >= 1 && v <= scnv_sets && v != scnv_ran) {
@@ -38733,26 +38758,56 @@ static unsigned scnv_swap(void *dpy, void *surf)
         scnv_ran = v;
         scnv_state_write(v);
     }
+}
+
+__attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)
+{
+    scnv_note();
     return scnv_real_swap(dpy, surf);
 }
+
+#if PM_A64
+/* PAD-2144: a Spike 3 game shows each frame with drmModePageFlip, not eglSwapBuffers (PAD-1673) */
+static int scnv_flip(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
+{
+    scnv_note();
+    return scnv_real_flip(fd, crtc, fb, flags, data);
+}
+#endif
 
 /* from the constructor, after the picture settings (whose eglSwapBuffers this one calls on to): read
  * scenes.cfg, check both slots, re-point them. All or nothing. */
 static void scnv_arm(void)
 {
-    unsigned k, v;
-#if PM_A64
-    if (scnv_read()) say("image sets: off - Spike 3 is not supported yet");
-    return;
-#endif
+    unsigned k;
+    pm_addr v;
     if (!scnv_read()) return;
     if (scnv_bad) say("image sets: %d line(s) of scenes.cfg not read", scnv_bad);
     if (!scnv_sets || !scnv_n) { say("image sets: scenes.cfg names no setting or no scene - nothing hooked"); return; }
     if (scnv_live && !maps_has(scnv_live, 4, MAP_R)) {
-        say("image sets: IMAGE SET's value at 0x%08x is not in the game's memory - the last start's set stays",
+        say("image sets: IMAGE SET's value at 0x%08" PMA " is not in the game's memory - the last start's set stays",
             scnv_live);
         scnv_live = 0;
     }
+#if PM_A64
+    /* PAD-2144: Spike 3. Both fopen exports call on to libc's; the frame is the game's drmModePageFlip, its import slot
+     * found in the program's own tables (no "got" line: the program is position-independent) */
+    (void)k; (void)v;
+    if (!scnv_real_fopen64) scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
+    if (!scnv_real_fopen) scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
+    if (!scnv_real_fopen64 || !scnv_real_fopen) { say("image sets: off - no fopen after this object's own"); return; }
+    scnv_boot = scnv_force ? scnv_force : scnv_state_read();
+    if (scnv_boot > scnv_sets) scnv_boot = 1;
+    scnv_ran = scnv_boot;
+    scnv_real_flip = (int (*)(int, unsigned, unsigned, unsigned, void *))hl_slot("drmModePageFlip", "libdrm.so.2",
+                                                                                 (void *)scnv_flip);
+    if (!scnv_real_flip)
+        say("image sets: the game's drmModePageFlip cannot be watched - a change of IMAGE SET is not kept for the "
+            "next start");
+    scnv_on = 1;
+    say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08" PMA "; this start shows set %u%s",
+        scnv_sets, scnv_n, scnv_live, scnv_boot, scnv_force ? " (FORCED by the file)" : "");
+#else
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still
      * holding the program's own lazy-binding stub cannot be called from C, so the function is looked up in libEGL */
@@ -38784,6 +38839,7 @@ static void scnv_arm(void)
     scnv_on = 1;
     say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08x; this start shows set %u%s",
         scnv_sets, scnv_n, scnv_live, scnv_boot, scnv_force ? " (FORCED by the file)" : "");
+#endif
 }
 
 /* PAD-1071: the Emulate tab's Sound and video log. /dump/soundlog.on at the start logs every request the

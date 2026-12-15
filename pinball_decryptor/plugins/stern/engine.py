@@ -428,6 +428,14 @@ def _spike3_card(path):
 _SPIKE3_RUN = threading.local()
 
 
+def spike3_scene_sets():
+    """PAD-2144: ``(sets, folder)`` - the image sets the last Spike 3 :func:`_compute_patches` on this thread built
+    (each theme's scene files in *folder*, which the caller removes), or ``(None, "")``; taken, so asked once."""
+    got = getattr(_SPIKE3_RUN, "scene_sets", None)
+    _SPIKE3_RUN.scene_sets = None
+    return got if got else (None, "")
+
+
 def _is_spike3(disk_f):
     """Is *disk_f* a Stern Spike 3 games volume (PAD-1186)?  Its sounds are
     plain PCM that spike3_sound writes itself, and it has no Spike 2 game
@@ -9312,6 +9320,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     picture_prof = _picture_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     # image sets: a scene's variants, the one IMAGE SET picks read in its place (the modes' delivery)
     scenes_prof, scenes_sets = _scenes_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _s3_scene_sets = None                               # PAD-2144: a Spike 3 card's (below)
     if scenes_sets and "image_set" in _menu_off:
         scenes_prof, scenes_sets = None, None
         log("Image sets: IMAGE SET is not ticked on the Service menu tab, so the scenes' variants are left out of "
@@ -9371,12 +9380,14 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # asked for is left out with its own sentence.
         from . import spike3_modes as _S3M
         for _line in _S3M.family_left_out_lines([w for w, on in (
-                ("picture settings", picture_prof is not None),
-                ("image sets", scenes_prof is not None)) if on]):
+                ("picture settings", picture_prof is not None),) if on]):
             log(_line, "warning")
         variant_slots, variant_prof, sound_modes, sound_modes_prof = {}, None, None, None
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
+        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET
+        # spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
+        _s3_scene_sets = scenes_sets if scenes_prof is not None else None
         scenes_prof, scenes_sets = None, None
         if _wqr_on:                                     # PAD-1894: a Spike 2 port's feature only
             log("Phone Wi-Fi QR codes: left out of this build: a Spike 3 card cannot have them yet.", "warning")
@@ -9417,6 +9428,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
             and not own_clips and not score_edits and not wifi_menu
+            and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
             and not (not _is_spike3(disk_f)
                      and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))):
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
@@ -11267,6 +11279,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     _MWs.lookup(reader, _card)),
                 os.path.join(grow_work, "scenes"), live=image_setting,
                 only=not (mode_list or code_list), log=log)
+        if _s3_scene_sets:
+            # PAD-2144: a Spike 3 card's themes: each one's scene files built the same way, into a folder of their own
+            # that spike3_write takes (spike3_scene_sets) and removes once spike3_modes.plan has staged them
+            _s3w = _work_dir(label, base="spike3_scenes_")
+            _old = getattr(_SPIKE3_RUN, "scene_sets", None)
+            if _old:
+                _rmtree(_old[1])
+            _SPIKE3_RUN.scene_sets = (_theme_scenes(
+                reader, assets_dir, _s3_scene_sets, grown_radium, grown_overlays, tree_whole,
+                os.path.join(_s3w, "scene_sets"), log, cancel, dest_is_device=dest_is_device), _s3w)
         _scenes_on = bool(scenes_staged[0])
         # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
         # of theirs goes on the card
@@ -11662,6 +11684,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and not clip_files
                 and not stock_mode_edits and not n_score and not n_retired
                 and bank_plan is None and not n_lists):
+            if getattr(_SPIKE3_RUN, "on", False):
+                # PAD-2144: on a Spike 3 card the modes, the operator-menu rows and the themes' scene files are
+                # planned after this, by spike3_write, which says whether anything at all goes on
+                raise NothingToWrite("Nothing to write on the card's own files.")
             if wifi_menu_only:
                 # PAD-1913: the 5 GHz Wi-Fi menu wording was all that was staged and the game program already
                 # has it (a card built from this project, as Keep my network settings copies): nothing to

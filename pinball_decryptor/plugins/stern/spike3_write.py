@@ -657,7 +657,7 @@ def _sidx_new_files(reader, jobs, work, log):
 
 
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
-                cvd_setting=0, spk_setting=0, diff_setting=0):
+                cvd_setting=0, spk_setting=0, diff_setting=0, scene_sets=None, image_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -668,7 +668,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   log, coop_setting=coop_setting, coop_ok=coop_ok,
                                   hand_setting=hand_setting, saved_setting=saved_setting,
                                   cvd_setting=cvd_setting, spk_setting=spk_setting,    # PAD-1607
-                                  diff_setting=diff_setting)                          # PAD-2061
+                                  diff_setting=diff_setting,                          # PAD-2061
+                                  scene_sets=scene_sets, image_setting=image_setting)   # PAD-2144
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -680,7 +681,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                 line = "Handicaps: " + line[len("handicaps: "):] if line.startswith("handicaps: ") else "H" + line[1:]
             log(line if line.startswith(("Score feed:", "Random clips:", "Screen times:", "Co-op play:", "Handicap",
                                         "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
-                                        "Color-blind inserts:", "Spoken scores:"))                 # PAD-1607
+                                        "Color-blind inserts:", "Spoken scores:",                  # PAD-1607
+                                        "Image sets:"))                                            # PAD-2144
                 else "Modes: %s" % line,
                 "info")
         return mplan, False
@@ -744,6 +746,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
     src = spike3_card.open_games(original_path, key_source=key_source)
     work = engine._work_dir(None, base="spike3_write_")
     grow_plan = copier = None
+    scene_dir = engine.spike3_scene_sets()[1]           # PAD-2144: an earlier run's on this thread, never used
+    if scene_dir:
+        engine._rmtree(scene_dir)
+    scene_dir = ""
     try:
         reader = Ext4Reader(src, 0, src.size)
         baseline = read_checksums(assets_dir)
@@ -759,13 +765,16 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if writes is None:
             raise _Cancelled()
         writes = engine._as_write_list(writes)
+        # PAD-2144: the image sets (each theme's scene files) the engine built for this card, for spike3_modes
+        scene_sets, scene_dir = engine.spike3_scene_sets()
         # PAD-1272: the project's modes, onto the games partition (spike3_modes); a card an
         # earlier build put modes on, written with none now, has them taken off. Planned
         # before the sounds: PAD-1296's own sounds are records appended to image.bin.
         # PAD-1325: our operator-menu rows (EDITION; PAD-1326: CO-OP PLAY): the game program grown,
         # put on whole. Planned first: coop.cfg names the CO-OP PLAY row's live value.
         from . import menu_settings as MS, spike3_menu
-        menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log)
+        menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log,
+                                image_names=(scene_sets or {}).get("names") or ())
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
         hand_setting = menu.live(MS.HANDICAP) if menu is not None else 0
@@ -773,9 +782,11 @@ def write_card(original_path, assets_dir, output_path, log=None,
         saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
         cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
         spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
+        image_setting = menu.live(MS.IMAGE_SET) if menu is not None else 0          # PAD-2144
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
-                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting)
+                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
+                                     scene_sets=scene_sets, image_setting=image_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))
@@ -963,6 +974,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
         src.close()
         engine._rmtree(work)
         engine._rmtree_grow_plan(grow_plan)
+        if scene_dir:
+            engine._rmtree(scene_dir)
 
 
 #: PAD-2115: a ``ranges`` patch file of an override set is records of ``<offset u64><length u32>``

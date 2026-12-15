@@ -764,11 +764,47 @@ def test_runtime_and_page_fighter_size():
     with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
         c = f.read()
     assert 's_eq(w, "size")' in c and "cfg.size = 200;" in c
-    assert "static float big(void)" in c and "top = (FEET - 6) / FIGHTER_H" in c    # never taller than the screen
-    assert "z = big(), sc = z" in _fn(c, "draw_fighter") and "z = big(), sc = z" in _fn(c, "draw_ending")
+    assert "static float big(int s)" in c and "top = (FEET - 6) / FIGHTER_H" in c    # never taller than the screen
+    assert "z = big(s), sc = z" in _fn(c, "draw_fighter") and "z = big(w), sc = z" in _fn(c, "draw_ending")
     assert "FIGHTER_W / (float)an->fw" in _fn(c, "body")       # frames fit the box whatever size they were built
     assert bb.SPRITE_BOX == (300, 380)
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
               encoding="utf-8") as f:
         js = f.read()
     assert 'path="size"' in js and "Fighter size" in js
+
+
+def test_each_fighter_own_size(tmp_path):
+    """Round 11 ("adjust different characters on-screen size ... Ghidorah bigger than Godzilla"): a Size per
+    fighter, 100 by default, written as an fsize line only when it differs, kept in battle files."""
+    port = _port("godzilla_le-1.16.port")
+    masks = _masks(port)
+    d = sb.defaults("godzilla_le", port)
+    c = sb.clean(d)
+    assert all(f["size"] == 100 for side in c["fighters"] for f in side)
+    assert not any(ln.startswith("fsize ") for ln in sb.cfg_text(c, masks).splitlines())
+    c = sb.set_path(c, "fighters.1.0.size", 130)
+    c = sb.set_path(c, "fighters.0.0.size", 10)
+    assert c["fighters"][1][0]["size"] == 130 and c["fighters"][0][0]["size"] == 50
+    lines = sb.cfg_text(c, masks).splitlines()
+    assert "fsize 2 1 130" in lines and "fsize 1 1 50" in lines
+    assert sb.clean_fighter({"size": "x"})["size"] == 100 and sb.clean_fighter({"size": 999})["size"] == 150
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    sb.save(str(a), c)
+    assert sb.load(str(a), "godzilla_le", port)["fighters"][1][0]["size"] == 130
+    out = str(tmp_path / ("s" + sb.FILE_EXT))
+    sb.export_file(str(a), sb.load(str(a), "godzilla_le", port), out)
+    sb.import_file(str(b), "godzilla_le", port, out)
+    assert sb.load(str(b), "godzilla_le", port)["fighters"][1][0]["size"] == 130
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
+        src = f.read()
+    assert 's_eq(w, "fsize")' in src and "unsigned size; };" in src
+    bg = src[src.index("static float big(int s)"):]; bg = bg[:bg.index("\n}\n")]
+    assert "if (most > top) k *= top / most;" in bg and "fsize(fig(s))" in bg     # the tallest kept on screen
+    assert "0.85f * big(l)" in _fn(src, "draw_ending")                            # the loser at its own size
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    assert 'path=${at(i, "size")}' in js and "b.fsize_max" in js

@@ -56,7 +56,8 @@ static struct pa_assets own = { .folder = BATTLE_SLUG };
 
 /* ---- the settings ------------------------------------------------------------------------------------------ */
 struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char pic[12];
-                 char name[16]; char sub[62]; char ability[18]; char bio[92]; };
+                 char name[16]; char sub[62]; char ability[18]; char bio[92];
+                 unsigned size; };              /* round 11: its own size, % of the battle's (0 = 100) */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_N };
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
@@ -265,6 +266,15 @@ static void parse(void)
                     an->fps = v[4] ? v[4] : 12; an->loop = v[5];
                     if (!an->fw || !an->fh || !an->n) an->pic[0] = 0;
                 }
+            }
+        } else if (s_eq(w, "fsize")) {     /* round 11: fsize <side> <fighter> <percent> - one fighter's own size */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            word(s, w, sizeof w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
+                unsigned v = (unsigned)num(w);
+                cfg.f[k - 1][i - 1].size = v < 50 ? 50 : v > 150 ? 150 : v;
             }
         } else if (s_eq(w, "drawn")) {     /* PAD-2169: drawn <side> <fighter> - the app drew its card, no ability on it */
             unsigned k, i;
@@ -977,11 +987,24 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
 #define FIGHTER_H 380.0f                     /* a fighter's height at size 100 (its frames fit 300 x 380 there) */
 #define FIGHTER_W 300.0f
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
-/* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground */
-static float big(void)
+/* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground.
+ * round 11: times side s's fighter's own size (Ghidorah bigger than Godzilla). The tallest fighter of the battle
+ * (either side, picked or not) is kept to the screen and all shrink with it, so the sizes keep their difference
+ * and a fighter is the same size whoever it fights */
+static unsigned fsize(const struct fighter *f) { return f->size ? f->size : 100; }
+static float big(int s)
 {
-    float k = (float)(cfg.size ? cfg.size : 200) / 100.0f, top = (FEET - 6) / FIGHTER_H;
-    return k < 1 ? 1 : k > top ? top : k;
+    float k = (float)(cfg.size ? cfg.size : 200) / 100.0f, top = (FEET - 6) / FIGHTER_H, most;
+    unsigned hi = 0, i, j;
+    for (j = 0; j < 2; j++)
+        for (i = 0; i < cfg.nf[j]; i++)
+            if (fsize(&cfg.f[j][i]) > hi) hi = fsize(&cfg.f[j][i]);
+    if (!hi) hi = 100;
+    k = k < 1 ? 1 : k;
+    most = k * (float)hi / 100.0f;
+    if (most > top) k *= top / most;
+    k *= (float)fsize(fig(s)) / 100.0f;
+    return k < 0.3f ? 0.3f : k;
 }
 
 /* fighter s's body, its anchor (feet: ay 1, middle: ay 0.5) at x, y: its own frames for `what` (else its standing
@@ -1026,7 +1049,7 @@ static void draw_fighter(int s)
     int what = b.act[s];
     unsigned long now = now_ms(), age = now - b.act_t0[s];
     struct fighter *f = fig(s);
-    float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, z = big(), sc = z, turn = 0, k, grow;
+    float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, z = big(s), sc = z, turn = 0, k, grow;
     unsigned tint = 0;
     if (what != A_IDLE && age >= b.act_ms[s]) { b.act[s] = what = A_IDLE; age = now - b.t0; }
     k = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[s] ? b.act_ms[s] : 1);
@@ -1052,7 +1075,7 @@ static void draw_fighter(int s)
     body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, 2 + 0.1f * (float)s, 1.0f);
     /* the move's light: a hit's burst on the rival, the ability's flash and rings */
     if (what == A_HIT && k < 1) {
-        float rx = fighter_x(!s), ry = FEET - FIGHTER_H * z * 0.55f, r = (40 + 160 * k) * z;
+        float rx = fighter_x(!s), ry = FEET - FIGHTER_H * big(!s) * 0.55f, r = (40 + 160 * k) * z;
         int j;
         for (j = 0; j < 8; j++)
             spark(rx, ry, r * 1.6f, 10, (float)j * 22.5f + k * 40, f->rgb, 0.9f * (1 - k), 3);
@@ -1274,7 +1297,7 @@ static void draw_ending(void)
     if (b.winner >= 0) {
         unsigned long now = now_ms(), age = now - b.act_t0[w];
         int what = b.act[w];
-        float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, z = big(), sc = z, ka;
+        float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, z = big(w), sc = z, ka;
         float lx0 = SW / 2 + dir * 130, lx = lx0 + (bx + 110 - lx0) * k;
         float ly = 470 - 220 * arc(k * 0.9f) + 150 * k * k;
         if (what != A_IDLE && age >= b.act_ms[w]) b.act[w] = what = A_IDLE;
@@ -1283,7 +1306,7 @@ static void draw_ending(void)
         if (what == A_HIT) { wx += dir * 150 * arc(ka); wy -= 30 * arc(ka); }
         else if (what == A_SPECIAL) { sc += 0.08f * z * arc(ka); wy -= 50 * arc(ka); }
         /* the loser's fighter: knocked through the building, left lying in it */
-        body(l, A_IDLE, 0, lx, ly, 0.85f * z, k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
+        body(l, A_IDLE, 0, lx, ly, 0.85f * big(l), k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
              k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
         if (k > 0 && k < 1)
             spark(lx, ly, (200 + 200 * k) * z, (200 + 200 * k) * z, 45, fig(w)->rgb, 0.7f * (1 - k), 2.5f);

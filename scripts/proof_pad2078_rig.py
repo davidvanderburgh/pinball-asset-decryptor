@@ -41,6 +41,7 @@ SCOOP = 53                     # the right scoop: where the game's own battles s
 
 NAME = "SPLIT FLIPPER KAIJU BATTLE"
 R6 = "--round6" in sys.argv or "--idle-quit" in sys.argv     # round 6: bonus shots, combo pauses, the new end, auto quit
+SWAP = "--swap" in sys.argv     # round 9: the right ramp changes hands, 10 s each in round 1, 15 s in round 2 (P2 first)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 
 
@@ -161,6 +162,15 @@ def main():
         d["idle"] = IDLEQ                                   # 0: the proof hits ramps for whole rounds, no flipper
         SB.save(project, d)
         result["round6_cfg"] = {"rounds": SB.load(project, *BB.game_and_port(project))["rounds"], "idle": IDLEQ}
+    if SWAP:                                                # round 9's settings, the author's own
+        d = SB.load(project, *BB.game_and_port(project))
+        d["rounds"][0].update(seconds=40, swap=["Right ramp"], swap_every=10, swap_first=1)
+        d["rounds"][1].update(seconds=45, add_balls=0, swap=["Right ramp"], swap_every=15, swap_first=2)
+        d["health"] = 400                                   # nobody knocked out by the ramp hits
+        d["idle"] = 0                                       # the proof hits ramps, never a flipper
+        SB.save(project, d)
+        result["swap_cfg"] = [{k: r[k] for k in ("seconds", "swap", "swap_every", "swap_first")}
+                              for r in SB.load(project, *BB.game_and_port(project))["rounds"]]
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
     with open(os.path.expandvars(r"%APPDATA%\pinball_decryptor\settings.json"), encoding="utf-8") as f:
         codes = json.load(f).get("preview_codes", [])
@@ -289,6 +299,9 @@ def main():
         time.sleep(0.8)
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
+        if SWAP:
+            rc = swap_proof(rig, wait, shot, result)
+            return rc
         if IDLEQ:                                            # nobody touches a flipper from here
             result["auto_quit"] = wait(r"battle: auto quit - no flipper pressed for \d+ s", IDLEQ + 90)[0]
             time.sleep(1.0)
@@ -526,6 +539,65 @@ def main():
         proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("DONE rc=%s" % rc)
+
+
+def swap_proof(rig, wait, shot, result):
+    """Round 9: the right ramp (player 1's) changes hands on its clock; a hit on it hurts whoever does not hold it."""
+    names = {}
+    for k in (1, 2):
+        m = re.search(r"player %d picks (.+?) \(" % k, result.get("p%d" % k) or "")
+        names[k] = m.group(1) if m else "?"
+    checks = []
+
+    def hit(rnd, holder):                                   # a hit by the holder hurts the other one
+        rig("press", RIGHT_RAMP, 150)
+        ln = wait(r"battle: .+ loses \d+ \(a lit hit\)", 4)[0] or ""
+        ok = ("battle: %s loses" % names[3 - holder]) in ln
+        checks.append({"round": rnd, "holder": holder, "line": ln.strip()[-110:], "ok": ok})
+        say("  round %d, player %d holds the ramp: %s %s" % (rnd, holder, "OK" if ok else "WRONG", ln.strip()[-90:]))
+
+    if wait(r"battle: round 1's card", 30)[0]:
+        time.sleep(1.0)
+    shot("swap_r1_card")                                     # the round's card: the swap line
+    result["swap_r1"] = wait(r"battle: round 1 - shots 0x[0-9a-f]+ swap every 10 s, player 1 first", 60)[0]
+    t1 = time.time()
+    say("plunge", rig("plunge").strip()[-100:])
+    time.sleep(1.5)
+    shot("swap_r1_hud")
+    hit(1, 1)
+    time.sleep(max(0.0, t1 + 8.6 - time.time()))
+    shot("swap_r1_warning")                                  # the last 2 s: the countdown blinks
+    result["swap_r1_to2"] = wait(r"battle: round 1 - shots 0x[0-9a-f]+ swap to player 2", 6)[0]
+    time.sleep(0.3)
+    shot("swap_r1_note")
+    hit(1, 2)
+    result["swap_r1_to1"] = wait(r"battle: round 1 - shots 0x[0-9a-f]+ swap to player 1", 14)[0]
+    time.sleep(0.5)
+    hit(1, 1)
+    result["round1_over"] = wait(r"battle: round 1 over", 40)[0]
+    time.sleep(1.0)
+    shot("swap_r2_card")                                     # the next round's card while the ball drains
+    rig("drain")
+    result["swap_r2"] = wait(r"battle: round 2 - shots 0x[0-9a-f]+ swap every 15 s, player 2 first", 90)[0]
+    say("plunge", rig("plunge").strip()[-100:])
+    time.sleep(1.5)
+    hit(2, 2)
+    result["swap_r2_to1"] = wait(r"battle: round 2 - shots 0x[0-9a-f]+ swap to player 1", 18)[0]
+    time.sleep(0.5)
+    shot("swap_r2_after")
+    hit(2, 1)
+    result["swap_hits"] = checks
+    log_r1 = rig("modelog")
+    r1 = log_r1[log_r1.find("round 1 - shots"):log_r1.find("round 1 over")]
+    result["swap_r1_count"] = r1.count("swap to player")       # 40 s at 10 s each: 3 swaps, none as it ends
+    lines = [x.strip()[-110:] for x in rig("modelog").splitlines() if "swap" in x and "battle:" in x]
+    result["swap_lines"] = lines[:12]
+    gap = [x for x in lines if "swap to player" in x]
+    result["swap_count"] = len(gap)
+    ok = (len(checks) == 5 and all(c["ok"] for c in checks) and result["swap_r1"] and result["swap_r2"]
+          and result["swap_r1_to2"] and result["swap_r1_to1"] and result["swap_r2_to1"]
+          and result["swap_r1_count"] == 3)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

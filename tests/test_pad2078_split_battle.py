@@ -677,3 +677,63 @@ def test_battle_page_has_save_and_load():
         py = f.read()
     for name in ("battle_export", "battle_import"):
         assert 'call("playopts.%s")' % name in js and "def %s(self):" % name in py
+
+
+# ---- round 9: shots that change hands between the players -----------------------------------------------------------
+
+def test_swap_shots_clean_and_cfg_line():
+    port = _port("godzilla_le-1.16.port")
+    masks = _masks(port)
+    d = sb.defaults("godzilla_le", port)
+    assert all(r["swap"] == [] and r["swap_every"] == 10 and r["swap_first"] == 1 for r in d["rounds"])
+    assert not any(x.startswith("swap ") for x in sb.cfg_text(d, masks).splitlines())
+    d["rounds"][0].update(swap=["Right ramp", "Right ramp", ""], swap_every=1, swap_first="2")
+    d["rounds"][1].update(swap=["Right ramp", "Left ramp"], swap_every=30, swap_first=7)
+    c = sb.clean(d)
+    assert c["rounds"][0]["swap"] == ["Right ramp"] and c["rounds"][0]["swap_every"] == 2
+    assert c["rounds"][0]["swap_first"] == 2 and c["rounds"][1]["swap_first"] == 1
+    assert sb.clean(dict(d, rounds=[dict(d["rounds"][0], swap_every=999)]))["rounds"][0]["swap_every"] == 120
+    lines = sb.cfg_text(c, masks).splitlines()
+    assert "swap 1 0x%x 2 2" % masks["Right ramp"] in lines
+    assert "swap 2 0x%x 30 1" % (masks["Right ramp"] | masks["Left ramp"]) in lines
+    assert lines.index("swap 1 0x%x 2 2" % masks["Right ramp"]) == lines.index(
+        [x for x in lines if x.startswith("round 1 ")][0]) + 1
+    c["rounds"][2]["swap"] = ["NOT ON THIS GAME"]
+    assert any("Round 3's swapping shot NOT ON THIS GAME is not on this game" in p
+               for p in sb.problems(c, list(masks)))
+
+
+def test_battle_file_drops_swap_shots_the_game_lacks(tmp_path):
+    le, pro = _port("godzilla_le-1.16.port"), _port("godzilla_pro-1.16.port")
+    have = {x for x, _ in sb.port_shot_places(pro)}
+    lacks = sorted({x for x, _ in sb.port_shot_places(le)} - have)
+    assert lacks, "the LE has a shot the Pro lacks"
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    d = sb.load(str(a), "godzilla_le", le)
+    d["rounds"][0].update(swap=["Right ramp", lacks[0]], swap_every=10, swap_first=2)
+    d["rounds"][1].update(swap=["Right ramp"], swap_every=30)
+    sb.save(str(a), d)
+    out = str(tmp_path / ("s" + sb.FILE_EXT))
+    sb.export_file(str(a), sb.load(str(a), "godzilla_le", le), out)
+    got = sb.import_file(str(b), "godzilla_pro", pro, out)
+    assert lacks[0] in got["shots_dropped"]
+    c = sb.load(str(b), "godzilla_pro", pro)
+    assert c["rounds"][0]["swap"] == ["Right ramp"] and c["rounds"][0]["swap_first"] == 2
+    assert c["rounds"][1]["swap"] == ["Right ramp"] and c["rounds"][1]["swap_every"] == 30
+    assert not sb.problems(c, [x for x, _ in sb.port_shot_places(pro)])
+
+
+def test_runtime_and_page_swap_shots():
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
+        c = f.read()
+    assert 's_eq(w, "swap")' in c and "b.swap_who = !b.swap_who" in c
+    assert "SWAP IN %lu" in c and "%u %s EVERY %u SECONDS" in c and "SHOT SWAPS" in c and "shots 0x%llx swap to player %d" in c
+    assert "b.lit[s] |= held;" in c                         # always lit for whoever holds them
+    assert "r->swap && b.next_swap < b.round_t0 + b.round_ms" in c   # no swap as the round ends
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    assert "rounds.${i}.swap`" in js and "rounds.${i}.swap_every" in js and "rounds.${i}.swap_first" in js
+    assert "Shots that change hands" in js

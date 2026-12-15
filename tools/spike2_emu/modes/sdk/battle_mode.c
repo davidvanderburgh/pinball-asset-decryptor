@@ -11,7 +11,9 @@
  *   rounds    each round lights each player's shots (the side across from their flipper) in their colour: all of
  *             them, a few moving on, or a few at random; in any round the owner's number of them are bonus shots
  *             (round 6), worth 2x or 3x, blinking or fading, staying put or moving once hit and/or every few
- *             seconds. The challenge's ball is served only as round 1's card shows. A lit hit harms the rival and fills
+ *             seconds. A round's swap shots (round 9) are one player's for a few seconds, then the other's, back
+ *             and forth, lit for whoever holds them and blinking for 2 s before they change hands. The challenge's
+ *             ball is served only as round 1's card shows. A lit hit harms the rival and fills
  *             the power bar; a full bar fires the ability by itself (both players may fill theirs at once, so no
  *             button fires it). The ball save lasts the round. At its end the flippers go dead and the next screen
  *             (the next round's card, the combos, the ending) comes at once: the balls drain behind it, the last
@@ -61,7 +63,10 @@ struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
 /* a bonus group (round 6, two of them from round 7): n of a player's lit shots, g[0] worth 2x and g[1] 3x, both lit
  * at once; look 0 blink, 1 fade; move 0 stay, 1 once hit, 2 every *every* s, 3 both */
 struct bgrp { unsigned n, look, move, every; };
-struct round { unsigned secs; char lit[8]; unsigned count, every, balls, add_balls, add_at; struct bgrp g[2]; };
+/* round 9: the round's swap shots (mask) are one player's for swap_secs, then the other's, back and forth, player
+ * swap_first (0, 1) first; 0 none */
+struct round { unsigned secs; char lit[8]; unsigned count, every, balls, add_balls, add_at; struct bgrp g[2];
+               uint64_t swap; unsigned swap_secs, swap_first; };
 #define NMUSIC 8                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
 #define NSLOT 7                              /* the music parts; SLOTS */
 static struct {
@@ -188,6 +193,16 @@ static void parse(void)
                     }
                 }
             }
+        } else if (s_eq(w, "swap")) {             /* round 9: swap <round> <mask> <seconds> <first player> */
+            unsigned k;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            if (k >= 1 && k <= 3) {
+                struct round *r = &cfg.r[k - 1];
+                s = word(s, w, sizeof w); r->swap = num64(w);
+                s = word(s, w, sizeof w); r->swap_secs = (unsigned)num(w);
+                s = word(s, w, sizeof w); r->swap_first = (unsigned)num(w) == 2 ? 1u : 0u;
+                if (r->swap_secs < 2) r->swap_secs = 10;
+            }
         } else if (s_eq(w, "combo")) {
             s = word(s, w, sizeof w); cfg.combo_on = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.combo_count = (unsigned)num(w);
@@ -285,6 +300,8 @@ static struct {
     unsigned long until_freeze[2], until_steal[2], until_shield[2], until_double[2], until_all[2];
     uint64_t lit[2], bon[2][2];              /* each side's lit shots; its 2x and 3x bonus shots among them */
     unsigned long next_bonus[2];             /* round 6: each bonus group moves on every few seconds */
+    int swap_who, swap_warn;                 /* round 9: who holds the round's swap shots; they blink before a swap */
+    unsigned long next_swap;
     unsigned rot[2];
     unsigned long next_move;                 /* rotate / random: the next change */
     int added;                               /* round 2's balls were added */
@@ -373,6 +390,14 @@ static uint64_t bit_n(uint64_t mask, unsigned n)      /* the n-th set bit of mas
 }
 static unsigned bits(uint64_t m) { unsigned n = 0; while (m) { m &= m - 1; n++; } return n; }
 
+/* side s's shots now: its own, less the round's swap shots, and those while it holds them (round 9) */
+static uint64_t shots_of(int s)
+{
+    const struct round *r = &cfg.r[b.round];
+    if (b.phase != P_ROUND && b.phase != P_READY) return cfg.side[s];
+    return (cfg.side[s] & ~r->swap) | (b.swap_who == s ? r->swap : 0);
+}
+
 static void light(void)
 {
     int s;
@@ -380,15 +405,18 @@ static void light(void)
     for (s = 0; s < 2; s++) {
         unsigned rgb = fig(s)->rgb;
         uint64_t m = b.lit[s];
-        if (b.until_all[s] > now_ms()) m = cfg.side[s];
+        if (b.until_all[s] > now_ms()) m = shots_of(s);
         uint64_t any = b.bon[s][0] | b.bon[s][1];
+        uint64_t warn = b.swap_warn ? m & ~any & cfg.r[b.round].swap : 0;   /* round 9: about to change hands */
         int g;
         for (g = 0; g < 2; g++) {                  /* each bonus group its own look (round 7: both at once) */
             const struct bgrp *bg = &cfg.r[b.round].g[g];
             if (b.bon[s][g] & m) pm_lamp_shot(b.bon[s][g] & m, rgb, bg->look ? PM_LAMP_PULSE : PM_LAMP_BLINK,
                                               bg->look ? (g ? 500 : 700) : (g ? 110 : 160));
         }
-        if (m & ~any) pm_lamp_shot(m & ~any, rgb, b.until_steal[!s] > now_ms() ? PM_LAMP_PULSE : PM_LAMP_SOLID, 600);
+        if (warn) pm_lamp_shot(warn, rgb, PM_LAMP_BLINK, 250);
+        if (m & ~any & ~warn)
+            pm_lamp_shot(m & ~any & ~warn, rgb, b.until_steal[!s] > now_ms() ? PM_LAMP_PULSE : PM_LAMP_SOLID, 600);
     }
 }
 
@@ -419,18 +447,20 @@ static void pick_bonus(int s, uint64_t avoid, int fresh)
 static void pick_lit(int s, int fresh)
 {
     struct round *r = &cfg.r[b.round];
-    unsigned n = bits(cfg.side[s]), k, want;
-    if (s_eq(r->lit, "all") || !n) { b.lit[s] = cfg.side[s]; pick_bonus(s, 0, fresh); return; }
+    uint64_t mine = cfg.side[s] & ~r->swap, held = b.swap_who == s ? r->swap : 0;   /* round 9: swap shots apart */
+    unsigned n = bits(mine), k, want;
+    if (s_eq(r->lit, "all") || !n) { b.lit[s] = mine | held; pick_bonus(s, 0, fresh); return; }
     want = r->count ? r->count : 2;
     if (want > n) want = n;
     b.lit[s] = 0;
     if (s_eq(r->lit, "rotate")) {
         if (!fresh) b.rot[s] = (b.rot[s] + want) % n;
-        for (k = 0; k < want; k++) b.lit[s] |= bit_n(cfg.side[s], (b.rot[s] + k) % n);
+        for (k = 0; k < want; k++) b.lit[s] |= bit_n(mine, (b.rot[s] + k) % n);
     } else {
         unsigned guard = 0;
-        while (bits(b.lit[s]) < want && guard++ < 64) b.lit[s] |= bit_n(cfg.side[s], rnd(n));
+        while (bits(b.lit[s]) < want && guard++ < 64) b.lit[s] |= bit_n(mine, rnd(n));
     }
+    b.lit[s] |= held;                              /* the swap shots are always lit for whoever holds them */
     pick_bonus(s, 0, fresh);
 }
 
@@ -524,7 +554,7 @@ static void on_shot(uint64_t shot)
     int s, changed = 0;
     if (!running || b.phase != P_ROUND) return;
     for (s = 0; s < 2; s++) {                       /* the shots on side s are player s's */
-        uint64_t m = b.until_all[s] > now_ms() ? cfg.side[s] : b.lit[s];
+        uint64_t m = b.until_all[s] > now_ms() ? shots_of(s) : b.lit[s];
         uint64_t hit = shot & m;
         int by = s, x;
         if (!hit) continue;
@@ -562,6 +592,9 @@ static void round_begin(void)
 {
     struct round *r = &cfg.r[b.round];
     int s;
+    b.swap_who = (int)r->swap_first;               /* round 9: the swap shots' first holder */
+    b.swap_warn = 0;
+    b.next_swap = now_ms() + (unsigned long)r->swap_secs * 1000u;
     for (s = 0; s < 2; s++) { b.rot[s] = 0; pick_lit(s, 1); }
     b.next_move = now_ms() + (r->every ? r->every : 6u) * 1000u;
     for (s = 0; s < 2; s++) b.next_bonus[s] = now_ms() + (unsigned long)r->g[s].every * 1000u;   /* s: group */
@@ -580,6 +613,9 @@ static void round_begin(void)
     light();
     phase(P_ROUND);
     pm_log("battle: round %d - %u s, %s lit", b.round + 1, r->secs, r->lit);
+    if (r->swap)
+        pm_log("battle: round %d - shots 0x%llx swap every %u s, player %d first", b.round + 1,
+               (unsigned long long)r->swap, r->swap_secs, b.swap_who + 1);
     for (s = 0; s < 2; s++)
         if (r->g[s].n)
             pm_log("battle: round %d - %u %ux bonus shot(s) %s %s", b.round + 1, r->g[s].n, 2u + (unsigned)s,
@@ -1045,6 +1081,12 @@ static void draw_hud(void)
         text(line, SW / 2, 44, 64, PM_ALIGN_CENTER, left < 10000 && blink(250) ? PM_RGB(255, 80, 60)
              : PM_RGB(255, 230, 90), 1, 5.3f);
     }
+    if (b.phase == P_ROUND && cfg.r[b.round].swap && b.next_swap > now_ms()       /* round 9: the swap's clock */
+        && b.next_swap < b.round_t0 + b.round_ms) {
+        pm_snprintf(line, sizeof line, "SWAP IN %lu", (b.next_swap - now_ms() + 999) / 1000);
+        text(line, SW / 2, 186, 26, PM_ALIGN_CENTER, b.swap_warn && blink(250) ? PM_RGB(255, 255, 255)
+             : fig(!b.swap_who)->rgb, 1, 5.3f);
+    }
     if (b.note_until > now_ms())
         text(b.note, SW / 2, 140, 40, PM_ALIGN_CENTER, b.note_rgb ? b.note_rgb : PM_RGB(255, 255, 255), 1, 5.4f);
     for (s = 0; s < 2; s++)
@@ -1064,7 +1106,7 @@ static void draw_ready(void)
     pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
     text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 2);
     {                       /* round 7: the lines sit on a dark band in front of the portraits, none cut off by them */
-        int n = (r->g[0].n != 0) + (r->g[1].n != 0);
+        int n = (r->g[0].n != 0) + (r->g[1].n != 0) + (r->swap != 0);
         float h = n ? 510.0f + 44.0f * (float)n - 398.0f : (r->balls >= 2 || r->add_balls) ? 104.0f : 60.0f;
         box(390, 398, 580, h, PM_RGB(6, 6, 14), 0.82f, 4.9f);
     }
@@ -1080,6 +1122,11 @@ static void draw_ready(void)
                          r->g[g].n > 1 ? "S" : "", r->g[g].look ? "FADING" : "BLINKING");
             text(line, 680, (float)y, 30, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.0f);
             y += 44;
+        }
+        if (r->swap) {                             /* round 9 */
+            pm_snprintf(line, sizeof line, "%u %s EVERY %u SECONDS", bits(r->swap),
+                         bits(r->swap) > 1 ? "SHOTS SWAP" : "SHOT SWAPS", r->swap_secs);
+            text(line, 680, (float)y, 30, PM_ALIGN_CENTER, PM_RGB(120, 220, 255), 1, 5.0f);
         }
     }
     if (r->balls >= 2) {
@@ -1427,6 +1474,26 @@ static void step_round(const struct pm_input *in)
             pm_log("battle: the %dx bonus shots move on (player 1 0x%llx, player 2 0x%llx)", 2 + g,
                    (unsigned long long)b.bon[0][g], (unsigned long long)b.bon[1][g]);
             b.next_bonus[g] = now_ms() + (unsigned long)r->g[g].every * 1000u;
+            moved = 1;
+        }
+    }
+    if (r->swap && b.next_swap < b.round_t0 + b.round_ms) {   /* round 9: they change hands on their clock; never
+                                                              * as the round ends (its note would sit on the next card) */
+        if (!b.swap_warn && now_ms() + 2000u >= b.next_swap) { b.swap_warn = 1; moved = 1; }
+        if (now_ms() >= b.next_swap) {
+            uint64_t from = r->swap;
+            b.swap_who = !b.swap_who;
+            b.swap_warn = 0;
+            b.next_swap = now_ms() + (unsigned long)r->swap_secs * 1000u;
+            for (s = 0; s < 2; s++) {
+                b.lit[s] = (b.lit[s] & ~from) | (b.swap_who == s ? from : 0);
+                b.bon[s][0] &= b.lit[s];
+                b.bon[s][1] &= b.lit[s];
+                pick_bonus(s, 0, 0);
+            }
+            note(b.swap_who ? "SHOTS SWAP TO PLAYER 2" : "SHOTS SWAP TO PLAYER 1", fig(b.swap_who)->rgb, 1500);
+            pm_log("battle: round %d - shots 0x%llx swap to player %d", b.round + 1, (unsigned long long)from,
+                   b.swap_who + 1);
             moved = 1;
         }
     }

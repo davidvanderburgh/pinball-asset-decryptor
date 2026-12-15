@@ -8,6 +8,8 @@ shoots:
 * <prefix>_playopts.png - the Play options tab's overview (its pages in the left column);
 * after only: after_battle.png - Play options > Split Flipper Battle;
 * after only: after_battle_bonus.png - its Bonus shots table, round 3 with 2x and 3x shots;
+* after only: after_battle_swap.png - round 9's Shots that change hands: the right ramp passed back and forth
+  in round 1 (10 s each) and round 2 (30 s each, player 2 first), set through the page;
 * after only: after_battle_music.png - its Music card, the music mode list open;
 * after only: after_battle_fighters.png - its Fighters dialog.
 
@@ -85,6 +87,24 @@ def main():
                 page.locator("h4.bt-h:has-text('Bonus shots')").first.scroll_into_view_if_needed()
                 time.sleep(1)
                 page.screenshot(path=os.path.join(out, "after_battle_bonus.png"))
+                # round 9: Shots that change hands, set as an owner would
+                swap = page.locator("h4.bt-h:has-text('Shots that change hands') ~ table").first
+                swap.scroll_into_view_if_needed()
+                for r in (0, 1):
+                    swap.locator("tbody tr").nth(r).locator("label.chk:has-text('Right ramp')").first.click()
+                    time.sleep(1.5)
+                box_ = swap.locator("tbody tr").nth(1).locator("input[type=number]").first
+                box_.fill("30")
+                box_.press("Tab")
+                time.sleep(1.5)
+                swap.locator("tbody tr").nth(1).locator("select").last.select_option("2")
+                time.sleep(1.5)
+                page.locator("h4.bt-h:has-text('Shots that change hands')").first.scroll_into_view_if_needed()
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, "after_battle_swap.png"))
+                print("swap rounds:", [{k: r[k] for k in ("swap", "swap_every", "swap_first")}
+                                       for r in json.load(open(os.path.join(project, ".staged_changes.json"),
+                                                               encoding="utf-8"))["battle"]["rounds"]])
                 card = page.locator(".po-opt:has(h3:has-text('Music')), .po-opt:has-text('Your own music')").first
                 card.scroll_into_view_if_needed()
                 time.sleep(1)

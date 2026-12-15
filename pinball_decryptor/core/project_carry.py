@@ -58,7 +58,7 @@ NAMES = {"coop_play": "co-op and team play", "battle": "split flipper", "practic
          "insider": "Insider Connected", "boot_show": "the boot show", "boot_timer": "the boot timer",
          "boot_flip": "the boot picture", "picture_settings": "the picture settings",
          "score_colors": "the score colors", "own_clips": "added clips", "spoken_scores": "spoken scores",
-         "prolonged_comp": "prolonged competition", "mode_select": "mode select", "colour_blind": "colour blind",
+         "prolonged_comp": "prolonged competition", "mode_select": "mode select", "colour_blind": "color blind",
          "difficulty": "difficulty", "wifi_qr": "the Wi-Fi QR code", "project_on_card": "the project on the card"}
 
 

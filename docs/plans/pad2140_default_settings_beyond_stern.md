@@ -42,7 +42,7 @@ not done says why.
   package, and the project folder is never touched.
 - **Rig proof.** See the A/B in the ticket record.
 
-### Pinball Brothers (Queen, Alien): in progress
+### Pinball Brothers (Queen, Alien): done
 
 - **Where the defaults live.** FreeWPC adjustment tables are compiled into `pinprog`
   as 32-byte records `{name, values → {min, max, step, render}, factory default,
@@ -114,6 +114,11 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   (slot 1, hidden, muted), the game's live `game_user_settings.yaml` says
   `Free Play: 'On'` and `Balls Per Game: 5`, and attract shows
   GRAND CHAMPION PAD.
-- Pinball Brothers: the tab and the bake are done and tested (Queen and Alien
-  pinprog tables). The rig proof on tools/pbio_emu with fresh NVRAM is still
-  to do.
+- Pinball Brothers, Queen 2.1G (restore ISO plus a pbq0210G.upd rebuilt by the
+  Write pipeline, with FREE PLAY No, BALLS/GAME 5 and PAD as the first name).
+  The restore image ships a 2020 `queen.nvr`, and the rig's PBIO_FRESH copies
+  it in. So the proof boots with an empty NVRAM folder instead, which is a
+  factory-blank machine. Stock shows FREE PLAY / PRESS START with F M on top.
+  Baked shows 0 CREDITS / INSERT COINS with PAD on top, and Adjustments ->
+  System -> Adjustment 2 reads BALLS/GAME 5 (FACTORY DEFAULT). On this
+  cabinet, Up steps forward in the menus.

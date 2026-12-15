@@ -12,6 +12,8 @@
 #                                           state instead of booting (PAD-1147)
 #   ... --mode-so SO --mode-files DIR      (with the run) Try it: preload a mode
 #                                           build into the game (PAD-1272)
+#   ... --screen-glsl FILE                  (with the run) draw the window through
+#                                           the Machine screen (PAD-408, PAD-2149)
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
@@ -188,6 +190,8 @@ while [ $# -gt 0 ]; do
         # s3run.sh's PAD_S3_MODE_SO / PAD_S3_MODE_FILES (both Linux paths)
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
+        # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL
+        --screen-glsl) export PAD_SCREEN_GLSL=${2:-}; shift ;;
     esac
     shift
 done

@@ -1608,14 +1608,16 @@ def spike3_keyfile(card, project=None):
 
 def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
                       audio_ctl=None, restore=None, mode_so=None,
-                      mode_files=None):
+                      mode_files=None, screen_glsl=None):
     """The run: the card into the Spike 3 store if needed (decrypted with
     *keyfile*, the user's padkeys.json), then the game in a window on rig
     slot *slot* for *minutes* - started from save state *restore*
     (``game/slot``, PAD-1147) instead of booted when one is given.
     PAD-1272: *mode_so* / *mode_files* (host paths) - Try it's mode build,
     preloaded into the game with its files in /dump.  PAD-2115: *mode_files*
-    alone is an override set with no modes (its games.patch only)."""
+    alone is an override set with no modes (its games.patch only).  PAD-2149: *screen_glsl*
+    (a path the rig reads, already converted) - the Machine screen the window is drawn
+    through (PAD_SCREEN_GLSL, PAD-408)."""
     conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
     args = [conv(card), int(slot), int(minutes)] + (["--audio"] if audio else [])
     if keyfile:
@@ -1630,6 +1632,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
         args += ["--mode-so", conv(mode_so)]
     if mode_files:
         args += ["--mode-files", conv(mode_files)]
+    if screen_glsl:
+        args += ["--screen-glsl", screen_glsl]
     return _s3_argv(*args)
 
 

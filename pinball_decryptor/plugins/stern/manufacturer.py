@@ -816,10 +816,11 @@ class SternManufacturer(Manufacturer):
         return video_sizes.player_zooms(assets_dir)
 
     def colour_profile_on_display(self):
-        """Spike 2: the Write patches the game's drawing shaders
+        """Spike 2 and Spike 3: the Write patches the game's drawing shaders
         (shader_profile.py), which reach every picture, clip and line of
-        text, the user's replacements included."""
-        return self._era == "spike2"
+        text, the user's replacements included.  PAD-2149: Spike 3's 64-bit
+        program in place (shader_profile.patch64, spike3_settings.colour)."""
+        return self._era in ("spike2", "spike3")
 
     @property
     def capabilities(self):

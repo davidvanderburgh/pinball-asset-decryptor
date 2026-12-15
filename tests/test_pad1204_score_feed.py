@@ -581,9 +581,11 @@ def test_pad1479_online_fields_and_counts_ride_in_the_report(tmp_path):
     assert only["counts"] == {"pokemon": 5} and "campaign" not in only
 
 
-def test_on_a_mac_the_score_feed_says_a_card_written_there_goes_without_it(tmp_path, monkeypatch):
-    """PAD-2173 (a Mac user: "It also looks like the Mac can't setup score feeds"): a Mac leaves the feed off a
-    Stern card (mode_write.host_refusal), so the box says so where it is set up, not only in the Write's log."""
+def test_on_a_mac_the_score_feed_says_a_spike3_card_written_there_goes_without_it(tmp_path, monkeypatch):
+    """PAD-2173 (a Mac user: "It also looks like the Mac can't setup score feeds"): a Mac writes the feed onto a
+    Spike 2 card now, and leaves it off a Spike 3 one (mode_write.spike3_host_refusal), so for that card the box
+    says so where it is set up, not only in the Write's log."""
+    import types
     from pinball_decryptor.plugins.stern import mode_write as MW, score_feed as SF
     from pinball_decryptor.webui.tabs import modes as M
     svc = M.ModesTab.__new__(M.ModesTab)
@@ -591,15 +593,21 @@ def test_on_a_mac_the_score_feed_says_a_card_written_there_goes_without_it(tmp_p
     monkeypatch.setattr(svc, "set", lambda **kw: state.update(kw), raising=False)
     monkeypatch.setattr(svc, "project", lambda: str(tmp_path), raising=False)
     monkeypatch.setattr(svc, "_say", lambda text: None, raising=False)
-    monkeypatch.setattr(SF, "project_title", lambda project, probe=False: object())
+    prof = types.SimpleNamespace(arch="a64")
+    monkeypatch.setattr(SF, "project_title", lambda project, probe=False: prof)
     monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)
+    monkeypatch.setattr(MW, "spike3_host_refusal", lambda platform=None: MW.MAC_REFUSAL)
     svc._publish_feed(str(tmp_path))
     assert state["feed_shown"] is True and state["feed_note"] == SF.MAC_NOTE and state["feed_note_kind"] == ""
     assert svc.set_score_feed(True, "http://192.168.1.50:8080/scores") is True
     assert state["feed_note"] == SF.MAC_NOTE and state["feed_note_kind"] == "err"
     assert svc.set_score_feed(True, "http://pinball.local/") is True       # a bad address still says what is wrong
     assert "IP address" in state["feed_note"]
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")
+    assert svc.set_score_feed(True, "http://192.168.1.50:8080/scores") is True
+    prof.arch = "arm"                                  # a Spike 2 card: the Mac writes it
+    svc._publish_feed(str(tmp_path))
+    assert state["feed_note"] != SF.MAC_NOTE and state["feed_note_kind"] != "err"
+    prof.arch = "a64"
+    monkeypatch.setattr(MW, "spike3_host_refusal", lambda platform=None: "")
     svc._publish_feed(str(tmp_path))
     assert state["feed_note"] != SF.MAC_NOTE

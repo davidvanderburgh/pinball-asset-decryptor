@@ -9,6 +9,7 @@ is what is tested.
 import itertools
 import os
 import struct
+from pathlib import Path
 
 import pytest
 
@@ -46,37 +47,50 @@ def test_a_direct_sd_write_or_a_host_without_ext4_cannot_carry_modes(monkeypatch
 
 
 def test_the_host_gate_follows_the_running_platform(monkeypatch):
-    """With no *platform* the gate reads ``sys.platform`` - a Mac refuses, anything else asks
-    the ext4 driver. Pinned both ways, so the test means the same on every CI leg."""
+    """With no *platform* the checks read ``sys.platform``: since PAD-2173 every host asks the
+    ext4 driver for a Spike 2 card, and only a Mac refuses a Spike 3 one. Pinned both ways, so
+    the test means the same on every CI leg."""
     import types
     monkeypatch.delenv(MW.GATE_ENV, raising=False)
-    for host, want in (("darwin", (False, MW.MAC_REFUSAL)), ("linux", (True, ""))):
+    for host in ("darwin", "linux"):
         monkeypatch.setattr(MW, "sys", types.SimpleNamespace(platform=host))
-        assert MW.host_refusal() == ("" if want[0] else MW.MAC_REFUSAL)
-        assert MW.gate(False, lambda: (True, "")) == want
+        assert MW.host_refusal() == ""
+        assert MW.gate(False, lambda: (True, "")) == (True, "")
+        assert MW.spike3_host_refusal() == (MW.MAC_REFUSAL if host == "darwin" else "")
 
 
-def test_a_mac_cannot_carry_modes_and_says_why(monkeypatch):
-    """On macOS ext4_grow.available() says yes once Homebrew's e2fsprogs is installed, but a mode
-    build's delivery (grow_files_pinned and mode_install.py through the Mac executor) finds no
-    debugfs on its PATH and runs GNU ``stat -c%s``: no whole file lands while the in-place
-    firmware writes do, and the dialog said "Wrote". The gate refuses modes there first, with a
-    sentence, and never asks the ext4 driver."""
+def test_a_mac_carries_spike2_modes_and_refuses_only_spike3(monkeypatch):
+    """PAD-2173 (a Mac user: "the Mac can't setup score feeds"): a Spike 2 card's delivery runs on a
+    Mac's own bash 3.2 and BSD tools with the app's e2fsprogs, so the gate asks the ext4 driver
+    there as anywhere. A Spike 3 card's files go inside its LUKS volume, which only dm-crypt opens:
+    that alone is refused on a Mac, with a sentence."""
     monkeypatch.delenv(MW.GATE_ENV, raising=False)
 
     def never():
-        raise AssertionError("the ext4 check is not asked on a Mac")
-    ok, why = MW.gate(False, never, platform="darwin")
-    assert not ok and why == MW.MAC_REFUSAL
-    assert "Mac" in why and "Windows or Linux" in why
-    assert MW.host_refusal("darwin") == MW.MAC_REFUSAL
-    for host in ("win32", "linux"):
+        raise AssertionError("the ext4 check is not asked")
+    for host in ("darwin", "win32", "linux"):
         assert MW.host_refusal(host) == ""
         assert MW.gate(False, lambda: (True, ""), platform=host) == (True, "")
+    assert MW.gate(False, lambda: (False, "no debugfs"), platform="darwin")[0] is False
+    assert MW.spike3_host_refusal("darwin") == MW.MAC_REFUSAL
+    assert "Mac" in MW.MAC_REFUSAL and "Spike 3" in MW.MAC_REFUSAL and "Windows or Linux" in MW.MAC_REFUSAL
+    assert MW.spike3_host_refusal("win32") == MW.spike3_host_refusal("linux") == ""
     # the kill switch and a device write keep their own reasons on a Mac too
     assert "direct-SD" in MW.gate(True, never, platform="darwin")[1]
     monkeypatch.setenv(MW.GATE_ENV, "0")
     assert "PAD_STERN_MODES=0" in MW.gate(False, never, platform="darwin")[1]
+
+
+def test_a_mac_runs_the_mode_installer_with_the_apps_own_python():
+    """PAD-2173: Windows and Linux start mode_install.py with their Linux's python3; a Mac may have
+    none (python3 there can be the developer tools' installer stub), so the app's own Python runs
+    it: the frozen app's --mode-install (installer/pyinstaller_entry.py), or a source run's."""
+    assert MW.mode_install_runner("win32") == MW.mode_install_runner("linux") == "python3 mode_install.py"
+    app = "/Applications/Pinball Asset Decryptor.app/Contents/MacOS/Pinball Asset Decryptor"
+    assert MW.mode_install_runner("darwin", frozen=True, executable=app) == "'%s' --mode-install" % app
+    assert MW.mode_install_runner("darwin", frozen=False, executable="/usr/bin/py") == "/usr/bin/py mode_install.py"
+    entry = (Path(__file__).resolve().parents[1] / "installer" / "pyinstaller_entry.py").read_text(encoding="utf-8")
+    assert '["--mode-install"]' in entry and "mod.main(sys.argv[2:])" in entry
 
 
 def test_the_own_end_sound_ships_by_default(monkeypatch):

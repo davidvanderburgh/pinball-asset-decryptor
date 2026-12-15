@@ -29,9 +29,9 @@ HOW = ("at the end of each game the players' final scores, and the Insider Conne
        "logged in, are posted to %s")
 #: the Modes tab's line under the tick
 NOTE = "After each game the machine posts the final scores here."
-#: PAD-2173: in place of NOTE on a Mac, which cannot put the feed on a Stern card (mode_write.host_refusal)
-MAC_NOTE = ("A card written on a Mac does not get the score feed yet. Write the card, or Send it, from a Windows "
-            "or Linux computer to have it.")
+#: PAD-2173: in place of NOTE for a Spike 3 card on a Mac, which cannot open its encrypted volume (mode_write.spike3_host_refusal)
+MAC_NOTE = ("A Spike 3 card written on a Mac does not get the score feed. Write the card, or Send it, from a "
+            "Windows or Linux computer to have it.")
 #: the box's hint
 PLACEHOLDER = "http://192.168.1.50:8080/scores"
 

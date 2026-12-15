@@ -2144,6 +2144,10 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                 note, kind = why, "err"
             else:
                 note = _SF.NOTE
+        if shown and not kind:                              # PAD-2173: a Mac leaves it off the card; say so here
+            from ...plugins.stern import mode_write as _MW
+            if _MW.host_refusal():
+                note, kind = _SF.MAC_NOTE, "err" if on else ""
         live = bool(project) and _SF.live_on(project)                   # PAD-1575: also during the game
         self.set(feed_shown=shown or on, feed_modes=False, feed_tip=self.FEED_TIP, feed_on=on, feed_url=url, feed_note=note, feed_note_kind=kind,
                  feed_placeholder=_SF.PLACEHOLDER, feed_contract=_SF.contract(url),   # the Network tab shows it

@@ -254,9 +254,16 @@ function ProjectRemote({ n }) {
       access on lets this computer into any machine that runs it, so a shared image must not have it: with this
       on, ${cards} and images from this project carry no remote access, and none of this machine's own settings,
       scores or logs.</span>
-    <${Advanced} title="Advanced: let your own SSH programs in too">
-      <p class="small">PAD needs nothing here: it keeps its own key. To log in with a program of your own as well,
-        paste your SSH key's <b>public</b> half below (the line that starts${" "}
+    <${Advanced} title="Advanced: let another computer or your own SSH program in">
+      <p class="small">This computer needs nothing here: PAD keeps its own key.</p>
+      ${n.pad_key ? html`<p class="small"><b>Another computer of yours with PAD:</b> copy this computer's key, paste
+        it into this box on the computer that already reaches the machine, and press Let them in now there.</p>
+      <div class="row net-send-row">
+        <input class="field mono net-padkey" readonly value=${n.pad_key} aria-label="This computer's key"
+          onFocus=${(e) => e.target.select()} />
+        <${Button} onClick=${() => call("network.copy_pad_key")}>Copy this computer's key<//>
+      </div>` : null}
+      <p class="small"><b>Your own SSH program:</b> paste your key's <b>public</b> half below (the line that starts${" "}
         <span class="mono">ssh-ed25519</span>, <span class="mono">ssh-rsa</span> or <span class="mono">ecdsa-</span>),
         one per line, then connect as <span class="mono">root</span> on port 22 at the machine's address.</p>
       <${Note} kind="warn">Anyone with a matching key has full control of the machine. There is no password login.<//>
@@ -266,6 +273,16 @@ function ProjectRemote({ n }) {
         onInput=${(e) => { setKeys(e.target.value); setDirty(true); }}
         onBlur=${() => { if (dirty && !locked) { save(enabled, keys); setDirty(false); } }} />
       <span class="small muted">${dirty ? "Saving…" : `Saved with this project and put on the ${jjp ? "install" : "card"} when you ${jjp ? "build" : "Write"} it. Never included in a mod pack you share.`}</span>
+      <div class="row net-send-row">
+        <${Button} disabled=${!keys.trim() || !n.address || n.running || !!n.direct_busy}
+          title=${n.address ? "Adds them to the keys the machine trusts now, over your network. None is taken off, and it does not restart."
+            : "Find your machine first"}
+          onClick=${() => call("network.keys_on_machine", keys)}>Let them in now<//>
+        <span class="small muted">No card to pull: the machine trusts these keys from now on.</span>
+      </div>
+      ${n.direct_for === "keys" && n.direct_busy ? html`<span class="small">${n.direct_busy}…</span>` : null}
+      ${n.direct_for === "keys" ? html`<${Said} text=${n.direct_note} kind=${n.direct_kind} />` : null}
+      <${Said} text=${n.key_note} kind=${n.key_kind} />
     <//>
     ${n.error ? html`<p role="alert" class="err-ink">${n.error}</p>` : null}
   </div>`;

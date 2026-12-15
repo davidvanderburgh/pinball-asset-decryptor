@@ -355,6 +355,68 @@ def to_machine(machine, *, wifi=None, buttons=None, stern_module=None, log=None,
     return 'done'
 
 
+# ---- PAD-2173: let another computer in, over remote access, without pulling the card ------------------------------
+#: where remote access keeps the keys it trusts on a running machine: Stern Spike 2, then Spike 3 and JJP
+KEY_FILES = ('/home/root/.ssh/authorized_keys', '/root/.ssh/authorized_keys')
+
+
+def keys_to_machine(machine, keys, log=None):
+    """Add *keys* (authorized_keys lines: another computer's PAD key, your own SSH program's) to the keys *machine*
+    (a connected ``remote_send`` machine) already trusts, and this computer's own.  None is taken off, so the
+    computer doing it can never lock itself or anyone else out; taking a key off is a Write without it.  The
+    machine reads the file at every login, so it is not restarted.  ``'done'``, or ``'already'`` when it trusted
+    them all (nothing is written)."""
+    from . import card_extras
+    say = log or (lambda *_a: None)
+    wanted = card_extras.validate_keys(card_extras.with_pad_key(keys or ''))
+    path = next((p for p in KEY_FILES if _read(machine, p) is not None), '')
+    if not path:
+        raise ExtrasError("This machine's remote access keeps its keys somewhere PAD does not know, so none "
+                          "were added.")
+    had = _read(machine, path).decode('utf-8', 'replace').replace('\r\n', '\n')
+    had_ids = {card_extras.key_id(line.strip()) for line in had.splitlines()} - {None}
+    seen, lines = set(), []
+    for line in had.splitlines() + wanted.splitlines():
+        line = line.strip()
+        ident = card_extras.key_id(line)
+        if line and ident is None:
+            lines.append(line)                          # a comment the machine had stays where it was
+            continue
+        if not line or ident in seen:
+            continue
+        seen.add(ident)
+        lines.append(line)
+    data = ('\n'.join(lines) + '\n').encode('utf-8')
+    added = len(seen - had_ids)
+    if not added:
+        say('The machine already lets these computers in.', 'ok')
+        return 'already'
+    path = _real(machine, path)
+    tmp = path + '.pad-new'
+    rc, out = _sh(machine, 'touch %s 2>/dev/null && echo PAD_W' % _q(tmp), 30)
+    remounted = 'PAD_W' not in out
+    if remounted:                                       # Stern's system partition is read-only while it runs
+        rc, out = _sh(machine, 'mount -o remount,rw / 2>&1 && echo PAD_RW', 60)
+        if 'PAD_RW' not in out:
+            raise ExtrasError("The machine's system partition could not be opened for writing: %s"
+                              % out.strip()[-160:])
+    try:
+        with machine.sftp.open(tmp, 'wb') as f:
+            f.write(data)
+        rc, out = _sh(machine, 'sha1sum %s' % _q(tmp), 60)
+        if (out.split() or [''])[0] != hashlib.sha1(data).hexdigest():
+            _sh(machine, 'rm -f %s' % _q(tmp), 30)
+            raise ExtrasError('The keys did not arrive on the machine as sent; nothing was changed.')
+        rc, out = _sh(machine, 'chmod 600 %s && mv -f %s %s && sync && echo PAD_PUT' % (_q(tmp), _q(tmp), _q(path)), 60)
+        if 'PAD_PUT' not in out:
+            raise ExtrasError('The machine did not take the keys: %s' % out.strip()[-200:])
+    finally:
+        if remounted:
+            _sh(machine, 'sync; mount -o remount,ro / 2>/dev/null; true', 60)
+    say('The machine trusts %d more key%s now.' % (added, '' if added == 1 else 's'), 'ok')
+    return 'done'
+
+
 # ---- PAD-1627: a machine that says where it is ------------------------------------------------------------------
 #: where remote access's start script sits on a machine, and the card platform each place means
 ANNOUNCE_SCRIPTS = (('/etc/init.d/sshd', 'stern'), ('/usr/local/sbin/pad-sshd', 'jjp'))

@@ -425,6 +425,8 @@ def test_the_modes_tab_tick_and_its_address(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_say", lambda text: said.append(text), raising=False)
     monkeypatch.setattr(SF, "project_title", lambda project, probe=False: object())
     monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")      # PAD-2173: as on Windows or Linux
     staged_changes.save(str(tmp_path), {"audio": {"x": "y"}})
     assert svc.set_score_feed(True) is True                         # ticked, no address yet: says what to type
     assert state["feed_shown"] is True and state["feed_on"] is True and state["feed_note_kind"] == "err"
@@ -577,3 +579,27 @@ def test_pad1479_online_fields_and_counts_ride_in_the_report(tmp_path):
     assert "11111110 full 8" in out           # cities_saved + 7 more: the 9th name is refused
     only = _json.loads(next(l for l in out if l.startswith("countsonly "))[11:])
     assert only["counts"] == {"pokemon": 5} and "campaign" not in only
+
+
+def test_on_a_mac_the_score_feed_says_a_card_written_there_goes_without_it(tmp_path, monkeypatch):
+    """PAD-2173 (a Mac user: "It also looks like the Mac can't setup score feeds"): a Mac leaves the feed off a
+    Stern card (mode_write.host_refusal), so the box says so where it is set up, not only in the Write's log."""
+    from pinball_decryptor.plugins.stern import mode_write as MW, score_feed as SF
+    from pinball_decryptor.webui.tabs import modes as M
+    svc = M.ModesTab.__new__(M.ModesTab)
+    state = {}
+    monkeypatch.setattr(svc, "set", lambda **kw: state.update(kw), raising=False)
+    monkeypatch.setattr(svc, "project", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(svc, "_say", lambda text: None, raising=False)
+    monkeypatch.setattr(SF, "project_title", lambda project, probe=False: object())
+    monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)
+    svc._publish_feed(str(tmp_path))
+    assert state["feed_shown"] is True and state["feed_note"] == SF.MAC_NOTE and state["feed_note_kind"] == ""
+    assert svc.set_score_feed(True, "http://192.168.1.50:8080/scores") is True
+    assert state["feed_note"] == SF.MAC_NOTE and state["feed_note_kind"] == "err"
+    assert svc.set_score_feed(True, "http://pinball.local/") is True       # a bad address still says what is wrong
+    assert "IP address" in state["feed_note"]
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")
+    svc._publish_feed(str(tmp_path))
+    assert state["feed_note"] != SF.MAC_NOTE

@@ -4915,6 +4915,9 @@ class App:
                           % res["sound_modes"])
         if res.get("defaults"):
             tags_note += ", %d staged default(s)" % res["defaults"]
+        tags_note += mod_transfer.carried_words(res).replace("; ", ", ")
+        for level, line in res.get("carry_lines") or ():
+            self.window.append_log(line, level)
         # An earlier transfer of the same mods onto this folder is replaced,
         # not added to — say so, and say it in the log as well as the dialog
         # (PAD-108: the run that fixes the first run's over-broad result must
@@ -5795,10 +5798,12 @@ class App:
                        % totals["flagged"], "warning")
             res = mod_transfer.apply_transfer(src, ws, plan,
                                               include_flagged=False)
+            for level, line in res.get("carry_lines") or ():
+                log_cb(line, level)
             more = post(ws) if callable(post) else ""
-            return ("%d audio, %d video, %d image, %d text transferred%s%s%s"
+            return ("%d audio, %d video, %d image, %d text transferred%s%s%s%s"
                     % (res["audio"], res["video"], res["image"],
-                       res["text"],
+                       res["text"], mod_transfer.carried_words(res),
                        ("; %d slot(s) with random clips"
                         % res["video_variants"])
                        if res.get("video_variants") else "",

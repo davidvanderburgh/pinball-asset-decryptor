@@ -435,7 +435,7 @@ def card_print(card_path, table=None):
         parts.sort(key=lambda pt: pt.size, reverse=True)
         for pt in parts:
             reader = card.reader(pt.index)
-            nodes = _file_nodes(reader)
+            nodes = _spike3_multi_img0(_file_nodes(reader))
             # PAD-1100: the card's own versioned index, whatever order the
             # directory lists it in beside a bare <game>.sidx
             from .info import index_name
@@ -454,6 +454,23 @@ def card_print(card_path, table=None):
                 return None
             return _print_answer(sidx_path, nodes, manifest, table)
     return None
+
+
+#: PAD-2122: a Spike 3 multi-boot card (tools/spike3_emu/mks3multi.py) keeps image 0's games tree in
+#: /games/pad/img0 and only LINKS spk/ to it, so the walk sees no spk/index at the top
+_S3_MULTI_IMG0 = "pad/img0/"
+
+
+def _spike3_multi_img0(nodes):
+    """*nodes* as they are, or, for a Spike 3 multi-boot card's games partition (no ``spk/index`` of its own,
+    image 0's under ``pad/img0/``), image 0's tree as if it were the card's: the machine's first game, as a
+    Spike 2 multi-boot card's primary image is."""
+    if any(p.startswith("spk/index/") for p in nodes):
+        return nodes
+    if not any(p.startswith(_S3_MULTI_IMG0 + "spk/index/") for p in nodes):
+        return nodes
+    n = len(_S3_MULTI_IMG0)
+    return {p[n:]: nd for p, nd in nodes.items() if p.startswith(_S3_MULTI_IMG0)}
 
 
 def _print_answer(sidx_path, nodes, manifest, table):

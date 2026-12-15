@@ -39,6 +39,13 @@ from ...core.checksums import CHECKSUMS_FILE
 
 log = logging.getLogger(__name__)
 
+#: PAD-2126: the Auto-name music tooltip for makers whose Write needs the
+#: game's own file names (the stock one, which renames, is in extract.js)
+MUSIC_COMMENT_TIP = (
+    "Finds each full song online (AcoustID) and puts its artist and title in "
+    "the sound's comment on the Audio tab, e.g. \u201cRob Zombie - Living "
+    "Dead Girl\u201d. The file keeps its own name. Needs internet.")
+
 _EXPORTS = (
     "extract_input_var", "extract_output_var", "extract_input_source_var",
     "extract_drive_var", "extract_drive_display_var",
@@ -253,7 +260,7 @@ class ExtractTab(TabService):
                  capture_help="", capture_help_kind="",
                  decode_show=False, decode_label="",
                  deltas_show=False, deltas_help=H.DEFAULT_DELTAS_HELP,
-                 deltas=[], opt_transcribe=False, opt_music=False,
+                 deltas=[], opt_transcribe=False, opt_music=False, music_tip="",
                  opt_duration=False, autoname_enabled=True,
                  vcs_choices=[{"value": k, "label": l} for k, l in project_vcs.CHOICES],
                  autoname_reason="",
@@ -454,6 +461,10 @@ class ExtractTab(TabService):
             "opt_music": bool(getattr(caps, "music_id", False) and base),
             "opt_duration": bool(getattr(caps, "audio_duration_names", False)
                                  and base),
+            # PAD-2126: where Write needs the game's own file names, the song
+            # name goes in the sound's comment instead of its file name
+            "music_tip": ("" if getattr(self.mfr, "music_id_renames", False)
+                          else MUSIC_COMMENT_TIP),
         }
         for key, var in (("opt_transcribe", self.transcribe_var),
                          ("opt_music", self.music_id_var),

@@ -198,6 +198,9 @@ class BOFManufacturer(Manufacturer):
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         # Emulate tab (PAD-257): run the .fun's game on this PC against the
         # emulated boards in tools/bof_emu.
         emulate_bof=True,

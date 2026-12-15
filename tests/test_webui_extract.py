@@ -130,6 +130,9 @@ def test_layout_per_manufacturer(tmp_path, key):
         # the auto-name options follow the capabilities
         assert st["opt_transcribe"] == bool(caps.transcribe and not primary)
         assert st["opt_music"] == bool(getattr(caps, "music_id", False))
+        # PAD-2126: makers that can't take a renamed song say it goes in the
+        # comment; Stern's stock tooltip (it renames) stays in extract.js
+        assert bool(st["music_tip"]) == (not mfr.music_id_renames)
         assert st["opt_duration"] == bool(
             getattr(caps, "audio_duration_names", False))
         # no paths: the gate names the input first

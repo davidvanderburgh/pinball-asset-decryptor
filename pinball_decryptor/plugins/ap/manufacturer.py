@@ -20,6 +20,9 @@ class AmericanPinballManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=False, apply_delta=False, iso=False,
         replace_audio=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
+        # (core/video_mode/deliver.py).
+        video_modes=True,
         # AP re-zips the whole game tree on Write with no extension filter, so
         # any loose video clip (LCD attract / mode footage) round-trips the
         # same way audio does.  The tab self-empties for games that ship none.

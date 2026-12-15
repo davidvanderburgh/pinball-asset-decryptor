@@ -121,3 +121,16 @@ class PedrettiManufacturer(Manufacturer):
                 "2. Plug the drive into the USB cable inside the coin door.\n"
                 "3. In the menu, pick 2026 REMAKE MENU, then NETWORK, then "
                 "UPDATE FROM USB DRIVE.")
+
+
+# My machines (PAD-2128): a Pedretti machine is the update it runs, and
+# Pedretti's help desk says when newer TOTAN code is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "pedretti", "Pedretti Gaming", _machine_info.identify,
+    _machine_info.titles(), _machine_info.version_words, "update file",
+    [("Pedretti updates", "*.code *.zip")],
+    "a Pedretti .code or TOTAN .zip update", "pedretti-file",
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="Pedretti's update articles")

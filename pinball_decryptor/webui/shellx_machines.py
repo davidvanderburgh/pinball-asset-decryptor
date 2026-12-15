@@ -57,13 +57,17 @@ def card_types():
 def not_a_card():
     """The message for a file no manufacturer's printer can read."""
     from ..core import machines
-    whats = [k["what"] for k in machines.kinds().values()]
-    if len(whats) > 1:
-        whats = ", ".join(whats[:-1]) + " or " + whats[-1]
+    # PAD-2128: nine makers' "what"s made one sentence too long to read;
+    # name the makers instead
+    makers = sorted({k["maker"] for k in machines.kinds().values()},
+                    key=lambda m: (m != "Stern", m.lower()))
+    if len(makers) > 1:
+        makers = ", ".join(makers[:-1]) + " and " + makers[-1]
     else:
-        whats = "".join(whats) or "a card image"
+        makers = "".join(makers) or "Stern"
     return ("This file isn't one PAD can read the game and build of.\n\n"
-            "Pick the file your machine runs: %s." % whats)
+            "Pick the file your machine runs: its SD card image, install ISO "
+            "or update file. PAD reads files from %s." % makers)
 
 
 class MachinesMixin:
@@ -562,7 +566,7 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machines
+        from ..core import code_watch, machine_kinds, machines
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
         found = machines.projects_for(m, folders)
@@ -601,7 +605,8 @@ class MachinesMixin:
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
             newest = code_watch.newest(mfr, info["key"])
-            if newest and newest > tuple(info["version"]):
+            # PAD-2128: like with like (a dated base image is no "1.21"), never for a build the card doesn't say
+            if machine_kinds.newer(newest, info.get("version")):
                 row["newer"] = machines.version_words(mfr, newest)
                 row["newer_url"] = code_watch.page_url(mfr, info["key"])
         return row

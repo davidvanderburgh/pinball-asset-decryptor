@@ -983,11 +983,12 @@ function Toasts({ shell }) {
 // the maker's game-code page once the daily check sees newer code.  The
 // buttons go straight into the working view for that machine.  A machine's
 // "card" is the file it runs: a Stern SD card image, a JJP install ISO, a
-// BoF .fun update (PAD-787); r.noun names it and r.maker its maker.
+// BoF .fun update (PAD-787), or the other makers' code files and images
+// (PAD-2128); r.noun names it and r.maker its maker.
 const MACH = {
-  intro: "Add the file each of your machines runs: a Stern SD card image, a Jersey Jack install ISO or a Barrels of Fun .fun update. Its title, build and project show here, and PAD tells you when the maker puts out newer game code for it.",
-  add: "Pick the file a machine runs: the .raw or .img of a Stern SD card, a Jersey Jack full-install .iso or a Barrels of Fun .fun update. PAD reads which game and build it is; nothing in the file changes.",
-  watch: { head: "Check for new game code", lines: ["Off until you tick it. Ticked, PAD reads the makers' public game-code pages once a day (Stern's, and the pages of your Jersey Jack and Barrels of Fun titles) and shows here when a machine's game has a newer build, with a link to that page.", "Nothing is ever downloaded: you click through to the maker yourself.", "Only the makers you have a machine of here."] },
+  intro: "Add the file each of your machines runs: its SD card image or its maker's update file. Its title, build and project show here, and PAD tells you when the maker puts out newer game code for it.",
+  add: "Pick the file a machine runs: its SD card image, install ISO or update file. Stern, Jersey Jack, Barrels of Fun, Spooky, American Pinball, Dutch Pinball, Chicago Gaming, Pinball Brothers and Pedretti files all work. PAD reads which game and build it is. Nothing in the file changes.",
+  watch: { head: "Check for new game code", lines: ["Off by default. Ticked, PAD reads the public game-code page of each machine's maker once a day and shows here when its game has a newer build, with a link to that page.", "Nothing is ever downloaded: you click through to the maker yourself.", "Only the makers you have a machine of here.", "Pinball Brothers machines are never checked: their site turns PAD away."] },
   newer: (r) => ({ head: r.maker + " has " + r.title + " " + r.build_next + " out", lines: ["This machine's " + r.noun + " is " + r.build + ". Click to open " + r.page_words.replace(/pages$/, "page") + "; nothing is downloaded.",
     r.transfer ? "Once you have the new card image: Update to " + r.build_next + " carries this project's changes onto it and builds the update." : "Once you have the new " + r.noun + ": export this project's Mod Pack, extract the new one and import the pack into it."] }),
   update: (r) => ({ head: "Update to " + r.newer, lines: [r.multi ? "A multi-boot card: every image of this game on it is updated onto " + r.maker + "'s " + r.newer + " card image (each image's own project carried; Stern's own image replaced by the new one), the other games left as they are, and the card updated in place. Pick the new image (download it from " + r.maker + " first; nothing is downloaded here)." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update: pick the new image (download it from " + r.maker + " first; nothing is downloaded here).", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
@@ -996,7 +997,7 @@ const MACH = {
   noProject: (r) => "No project of this " + r.noun + " yet. Extract opens the Extract tab with it picked; the project you make from it joins this row.",
   lede: "The pinball machines you own, each by the file it runs. PAD shows the build and project of each, tells you when the maker has newer code, and updates your work onto it.",
   wayCard: "No network? Add a machine from a file.",
-  wayCardText: "The .raw or .img of its Stern SD card (Select card's Save card as image makes one), a Jersey Jack install ISO or a Barrels of Fun .fun.",
+  wayCardText: "The SD card image or update file it runs, from any maker PAD opens. For a Stern card, Select card's Save card as image makes one.",
   netSecHead: "On your network",
   netSecText: "The quickest way to add a machine. PAD looks over your home network for pinball machines. Nothing on a machine changes.",
   padHead: "Machines PAD can work with",

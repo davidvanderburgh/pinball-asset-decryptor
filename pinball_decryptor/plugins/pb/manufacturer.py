@@ -109,3 +109,14 @@ class PBManufacturer(Manufacturer):
                 "2. With the machine running, insert the USB drive.\n"
                 "3. From the coin door menu, select GAME UPDATE and press ENTER.\n"
                 "4. The machine reboots automatically when the update finishes.")
+
+
+# My machines (PAD-2128): a Pinball Brothers machine is the update or
+# installer it runs.  No code check: the maker's site refuses the app.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "pb", "Pinball Brothers", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "update file",
+    [("Pinball Brothers updates", "*.upd *.iso")],
+    "a Pinball Brothers .upd update or installer", "pb-file")

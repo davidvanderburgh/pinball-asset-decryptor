@@ -9378,8 +9378,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
         scenes_prof, scenes_sets = None, None
-        if _wqr_on:                                     # PAD-1894: a Spike 2 port's feature only
-            log("Phone Wi-Fi QR codes: left out of this build: a Spike 3 card cannot have them yet.", "warning")
+        # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
+        # they go on)
         attract_prof = coop_prof = idle_prof = wqr_prof = hand_prof = comp_prof = None
         _attract_on = _coop_on = _idle_on = _wqr_on = _hand_on = _comp_on = False
         # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said

@@ -130,11 +130,70 @@ def data_header(slug, title, pack, set_blob, band_top, bands, pay, wire, var=Non
     return "\n".join(lines) + "\n"
 
 
-def _zig(args):
-    subprocess.run([sys.executable, "-m", "ziglang"] + args, check=True)
+#: PAD-2119: the toolchain with no zig here - PAD-Runtime's (and the Mac/Linux toolbox's) ARM gcc and GNU ld, which
+#: every install has for the Chicago Gaming mod build (plugins/cgc/mods.py), run through the executor
+GCC, GNU_LD = "arm-linux-gnueabihf-gcc", "arm-linux-gnueabihf-ld"
+GCC_FLAGS = ["-mcpu=arm926ej-s", "-marm", "-mfloat-abi=soft", "-ffreestanding", "-fno-builtin", "-fno-pic", "-fno-pie",
+             "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-O2", "-std=gnu11"]
 
 
-def build(folder, doc, out_dir, slug, title, game_elf=None, log=None):
+def toolchain():
+    """"zig" when zig is here (the wheel, $VM_ZIG or PATH: the toolchain PAD-1677 proved), else "gcc" (the
+    executor's). $PAD_S1_CC picks one."""
+    want = os.environ.get("PAD_S1_CC", "")
+    if want in ("zig", "gcc"):
+        return want
+    from ...core.video_mode.engine import build as EB
+    return "zig" if EB.zig() else "gcc"
+
+
+class _Chain:
+    """Compiles and links the runtime for the game's CPU with :func:`toolchain`'s compiler."""
+
+    def __init__(self, kind=None, executor=None):
+        self.kind = kind or toolchain()
+        if self.kind == "zig":
+            from ...core.video_mode.engine import build as EB
+            self.zig = EB.zig()
+            if not self.zig:
+                raise Spike1VideoModeError("zig is not here to build the video mode with")
+        else:
+            from ...core.executor import create_executor
+            self.ex = executor or create_executor()
+
+    def x(self, path):
+        return path if self.kind == "zig" else self.ex.to_exec_path(path)
+
+    def cc(self, src, obj, incs):
+        inc = [a for i in incs for a in ("-I", self.x(i))]
+        if self.kind == "zig":
+            self._host(self.zig + ["cc"] + CFLAGS + inc + ["-c", src, "-o", obj])
+        else:
+            self._exec([GCC] + GCC_FLAGS + inc + ["-c", self.x(src), "-o", self.x(obj)])
+
+    def ld(self, args):
+        if self.kind == "zig":
+            self._host(self.zig + ["ld.lld"] + args)
+        else:
+            self._exec([GNU_LD] + args)
+
+    @staticmethod
+    def _host(argv):
+        kw = {"creationflags": 0x08000000} if os.name == "nt" else {}       # CREATE_NO_WINDOW
+        r = subprocess.run(argv, capture_output=True, text=True, **kw)
+        if r.returncode:
+            raise Spike1VideoModeError("the video mode did not build: %s" % (r.stderr or r.stdout).strip()[-600:])
+
+    def _exec(self, argv):
+        import shlex
+        from ...core.executor import CommandError
+        try:
+            self.ex.run(" ".join(shlex.quote(a) for a in argv), timeout=300)
+        except CommandError as e:
+            raise Spike1VideoModeError("the video mode did not build: %s" % str(e).strip()[-600:]) from None
+
+
+def build(folder, doc, out_dir, slug, title, game_elf=None, log=None, chain=None):
     """Grow ``game_elf`` (the title's stock game program) by the video mode ``slug`` into ``out_dir/game``, with
     ``out_dir/padvm/`` for its files. Returns a summary (also the files ``host_files`` would name: none here)."""
     from ...core.video_mode import dots as DT
@@ -158,22 +217,27 @@ def build(folder, doc, out_dir, slug, title, game_elf=None, log=None):
     with open(os.path.join(work, "s1_data.h"), "w", encoding="utf-8", newline="\n") as f:
         var = variant(game_elf)
         f.write(data_header(slug, doc.get("title") or slug, comp.pack, blob, band_top, bands, pay, wire, var))
+    chain = chain or _Chain()
     objs = []
     for src in (os.path.join(S1_DIR, "padvm_s1.c"), os.path.join(ENGINE, "vm_engine.c"), os.path.join(ENGINE, "vm_dots.c")):
         o = os.path.join(work, os.path.splitext(os.path.basename(src))[0] + ".o")
-        _zig(["cc"] + CFLAGS + ["-I", ENGINE, "-I", work, "-c", src, "-o", o])
+        chain.cc(src, o, [ENGINE, work])
         objs.append(o)
     blob_elf = os.path.join(work, "padvm_s1.elf")
-    s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf)
     os.makedirs(os.path.join(out_dir, "padvm"), exist_ok=True)
     hooks = [h for h in HOOKS if not (var["no_plunger"] and h.startswith(PLUNGER + "="))]
     if var.get("pdi_pack"):
         hooks = [SHOW_PDI + "=pad_show_pdi" if h.startswith(PACK4 + "=") else h for h in hooks]
     if var.get("transfer"):
         hooks.append(TRANSFER + "=pad_transfer")
-    r = s1grow.grow(game_elf, blob_elf, hooks, os.path.join(out_dir, "game"))
-    say("Video mode %s: grown into %s's game program at %#x (%d bytes, %d in memory); calls retargeted: %s" % (
-        slug, title, r["base"], r["size"], r["memsz"], r["calls"]))
+    try:                                                    # s1grow says what it cannot do by SystemExit
+        s1grow.link(objs, game_elf, s1grow.base_for(game_elf, BASE), blob_elf, run=chain.ld,
+                    gnu=chain.kind == "gcc", x=chain.x)
+        r = s1grow.grow(game_elf, blob_elf, hooks, os.path.join(out_dir, "game"))
+    except SystemExit as e:
+        raise Spike1VideoModeError(str(e).replace("s1grow: ", "")) from None
+    say("Video mode %s: grown into %s's game program at %#x (%d bytes, %d in memory, built with %s); calls "
+        "retargeted: %s" % (slug, title, r["base"], r["size"], r["memsz"], chain.kind, r["calls"]))
     r.update({"files": ["game"], "pack": comp.pack, "dots_set": blob, "band_top": band_top, "bands": bands,
               "wiring": wire, "pack_bytes": len(comp.pack),
               "pictures": len(DT.read_set(blob)) if hasattr(DT, "read_set") else 0})
@@ -239,3 +303,108 @@ def write_card(card_path, grown_game, log=None):
         disk.flush()
     say("Video mode: %s grown to %d bytes on the card, its .sidx record rewritten" % (key, emap.size))
     return emap.size
+
+
+# -- the Spike 1 Write (PAD-2119) ------------------------------------------------------------------------------------
+#: where a project keeps its video modes: ``<project>/modes/<slug>/video_mode.json``, as the Video Modes tab saves them
+MODES_DIR = "modes"
+
+
+def project_mode(assets_dir):
+    """``(slug, folder)`` of the video mode a Write puts on the card: the first by name, as on Chicago Gaming's (one
+    plays on a card); None when the project has none."""
+    from ...core.video_mode import document as D
+    root = os.path.join(assets_dir or "", MODES_DIR)
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return None
+    for slug in names:
+        md = os.path.join(root, slug)
+        if not slug.startswith(".") and os.path.isfile(os.path.join(md, D.FILE_NAME)):
+            return slug, md
+    return None
+
+
+def title_for(card_name, game_dir=""):
+    """The title's switch map (``titles()``) for a card: by its file name, as the emulator picks one
+    (``GOT_LE-1_37.iso`` -> GOT_LE), else by its game folder; "" when PAD has none."""
+    have = {t.lower(): t for t in titles()}
+    stem = os.path.basename(card_name or "")
+    for cand in (stem.rsplit("-", 1)[0] if "-" in stem else os.path.splitext(stem)[0], game_dir or ""):
+        if cand.lower() in have:
+            return have[cand.lower()]
+    return ""
+
+
+def _card_game(card_path):
+    """``(game program bytes, its folder on the card)``."""
+    from . import spike1 as S1C
+    from .formats import spike1_linux_partitions
+    parts = spike1_linux_partitions(card_path)
+    if not parts:
+        raise Spike1VideoModeError("no ext partitions found in the card image")
+    with open(S1C._lp(card_path), "rb") as disk:
+        reader, game_dir, _img, _sp, _sn = S1C.locate_assets(disk, parts)
+        node = S1C._find_game_elf_node(reader, game_dir)
+        if node is None:
+            raise Spike1VideoModeError("no game program found on the card")
+        return reader.read_file_bytes(node), game_dir
+
+
+def plan(card_path, assets_dir):
+    """What a Write of ``card_path`` with the project ``assets_dir`` does about video modes, checked before anything
+    is copied: None when the project has none, else ``{"slug", "folder", "title"}``. Raises
+    :class:`Spike1VideoModeError`, in words for the person, when this game cannot take one."""
+    pm = project_mode(assets_dir)
+    if pm is None:
+        return None
+    slug, md = pm
+    game, game_dir = _card_game(card_path)
+    title = title_for(card_path, game_dir)
+    if not title:
+        raise Spike1VideoModeError(
+            "The project has a video mode (%s), and video modes play on %s, not on this game (%s). Move the mode out "
+            "of the project's modes folder to write the card without it." % (slug, ", ".join(titles()), game_dir))
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix="pad_s1_vmode_", suffix=".elf")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(game)
+        variant(tmp)
+    finally:
+        os.remove(tmp)
+    return {"slug": slug, "folder": md, "title": title}
+
+
+def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None):
+    """The Write's last step: the project's video mode (:func:`project_mode`) grown into the game program on the
+    written card ``card_path`` (the copy, so with the Text tab's edits in it) and the card's ``.sidx`` record
+    rewritten. Returns the slug written, or None when the project has none."""
+    from ...core import pad_temp
+    from ...core.video_mode import document as D
+    pm = project_mode(assets_dir)
+    if pm is None:
+        return None
+    slug, md = pm
+    try:
+        doc = D.load(os.path.join(md, D.FILE_NAME))
+    except (OSError, ValueError) as e:
+        raise Spike1VideoModeError("video mode %s does not load: %s" % (slug, e)) from None
+    game, game_dir = _card_game(card_path)
+    title = title or title_for(card_path, game_dir)
+    if not title:
+        raise Spike1VideoModeError("no switch map for this game (%s): video modes play on %s"
+                                   % (game_dir, ", ".join(titles())))
+    import shutil
+    work = pad_temp.mkdtemp(prefix="pad_s1_vmode_")
+    try:
+        elf = os.path.join(work, "game.stock")
+        with open(elf, "wb") as f:
+            f.write(game)
+        out = os.path.join(work, "vm")
+        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain)
+        write_card(card_path, os.path.join(out, "game"), log=log)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return slug

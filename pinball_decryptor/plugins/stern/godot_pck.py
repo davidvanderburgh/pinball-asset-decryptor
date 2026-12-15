@@ -319,8 +319,15 @@ def decode_texture(data):
     return im
 
 
-def _levels(im, width, height, mipmaps, data_format):
-    """The image files of *im*'s *mipmaps* + 1 levels, each length-prefixed."""
+#: PAD-2166: bump when what encode_texture / new_texture make changes, so the
+#: texture cache (:mod:`.godot_textures`) stops handing back the old output
+ENCODE_REV = 1
+
+
+def _levels(im, width, height, mipmaps, data_format, fast=False):
+    """The image files of *im*'s *mipmaps* + 1 levels, each length-prefixed.
+    *fast* (PAD-2166, an emulator set): WebP method 0, still lossless, about
+    7x quicker than method 4 for files about a sixth bigger."""
     from PIL import Image
     out = bytearray()
     for i in range(mipmaps + 1):
@@ -328,8 +335,8 @@ def _levels(im, width, height, mipmaps, data_format):
         lvl = im if size == im.size else im.resize(size, Image.LANCZOS)
         buf = io.BytesIO()
         if data_format == DF_WEBP:
-            lvl.save(buf, "WEBP", lossless=True, quality=100, method=4,
-                     exact=True)
+            lvl.save(buf, "WEBP", lossless=True, quality=100,
+                     method=0 if fast else 4, exact=True)
         else:
             lvl.save(buf, "PNG")
         b = buf.getvalue()
@@ -337,7 +344,7 @@ def _levels(im, width, height, mipmaps, data_format):
     return bytes(out)
 
 
-def encode_texture(image, orig):
+def encode_texture(image, orig, fast=False):
     """A ctex like the original *orig* (its header, its level count and
     format) holding the Pillow *image*: scaled to the texture's size when it
     is not that size, every mip level made from it, each saved as the
@@ -360,7 +367,7 @@ def encode_texture(image, orig):
     out = bytearray(tex.prefix)
     out += struct.pack("<IHHII", data_format, width, height, tex.mipmaps,
                        image_format)
-    out += _levels(im, width, height, tex.mipmaps, data_format)
+    out += _levels(im, width, height, tex.mipmaps, data_format, fast)
     return bytes(out)
 
 
@@ -368,7 +375,7 @@ def encode_texture(image, orig):
 _NEW_FLAGS, _NO_LIMIT = 0, 0xFFFFFFFF
 
 
-def new_texture(image):
+def new_texture(image, fast=False):
     """A ctex for a picture the game never had (PAD-2090): the Pillow *image*
     at its own size, one level, a lossless WebP, RGBA when it has alpha."""
     has_alpha = image.mode in ("RGBA", "LA", "PA") or (
@@ -381,5 +388,5 @@ def new_texture(image):
     out = bytearray(CTEX_MAGIC)
     out += struct.pack("<5I", 1, w, h, _NEW_FLAGS, _NO_LIMIT) + b"\0" * 12
     out += struct.pack("<IHHII", DF_WEBP, w, h, 0, image_format)
-    out += _levels(im, w, h, 0, DF_WEBP)
+    out += _levels(im, w, h, 0, DF_WEBP, fast)
     return bytes(out)

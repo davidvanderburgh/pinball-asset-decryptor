@@ -2348,11 +2348,13 @@ class App:
             if os.path.exists(out):
                 out = os.path.join(os.path.dirname(in_path), "%s (original)%s" % (stem, ext or ".raw"))
             return {"original_out": out}
+        why = ("a Spike 3 card never keeps them" if POC.is_spike3(in_path)      # PAD-2146
+               else "the card had no room for them")
         messagebox.showinfo(
             "Pick the original card",
-            "This card's project was written without the original card's bytes (the card had no room for them), "
+            "This card's project was written without the original card's bytes (%s), "
             "so PAD needs the card it was built from: %s.\n\nPick that card image next. It is the official "
-            "release, downloadable from Stern." % name)
+            "release, downloadable from Stern." % (why, name))
         picked = self.window.ask_open("extract_input", "Pick the original card image (%s)" % name)
         if not picked:
             return None
@@ -5172,6 +5174,11 @@ class App:
             return False
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
+            return False
+        if card and game_update.spike3_multiboot(card):
+            # PAD-2122: the Spike 3 multi-boot builder cannot read a card back or update one in place, and the
+            # one-game way would build a one-game card over the machine's multi-boot one
+            messagebox.showinfo("Update", game_update.SPIKE3_MULTI_WORDS)
             return False
         raw = filedialog.askopenfilename(
             title="The new card image from Stern, for this machine",

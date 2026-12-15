@@ -3298,6 +3298,11 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         if self._starting or self._stopping:
             self._refuse_start("the emulator is already starting or stopping")
             return
+        # PAD-2166: an earlier Start's refusal ("the preparation was canceled")
+        # is old news once this one begins; one of this Start's own shows again
+        if getattr(self, "_last_refusal", ""):
+            self._last_refusal = ""
+            self._post(self._overrides_paint)
         try:            # PAD-1198: a Stop the last run's window left behind
             os.remove(stop_req_file())
         except OSError:

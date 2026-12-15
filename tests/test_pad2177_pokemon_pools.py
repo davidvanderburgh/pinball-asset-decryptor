@@ -166,3 +166,59 @@ def test_the_games_own_pick_follows_the_edited_pools(title):
     assert dict(got) == {10: 60, 1: 10}
     stock, total = proof.odds(d.raw, 2, f)
     assert total == 880 and len(stock) == 75
+
+
+# -- the app's Encounters page ---------------------------------------------------------------
+
+def test_the_page_shows_each_place_with_weights_and_chances(tmp_path):
+    d, project = _fake(), str(tmp_path)
+    st = P.page_state(project, d)
+    assert not st["edited"] and not st["problem"] and st["species"] == 5 and st["catchable"] == 4
+    assert [x["name"] for x in st["places"]] == ["Forest", "Lake", "Desert", "Mountain"]
+    with pytest.raises(P.DexError, match="Forest"):          # no one left to meet there: refused, nothing staged
+        P.set_weight(project, d, 2, 1, 0)
+    assert P.load(project) is None
+    P.save(project, {0: [(1, 20)], 1: [(1, 20)], 2: [(25, 30), (1, 10)], 3: [(1, 20)]})
+    forest = P.page_state(project, d)["places"][0]["rows"]
+    assert [(r["name"], r["weight"], r["pct"]) for r in forest] == [("Pikachu", 30, 75.0), ("Bulbasaur", 10, 25.0)]
+    with pytest.raises(P.DexError):
+        P.set_weight(project, d, 2, 25, P.MAX_WEIGHT + 1)
+
+
+def test_the_page_saves_and_loads_files(tmp_path):
+    d, project = _fake(), str(tmp_path / "proj")
+    os.makedirs(project)
+    tsv = tmp_path / "pools.tsv"
+    tsv.write_text("biome\tname\tweight\nforest\tPikachu\t30\nlake\tSquirtle\t5\n"
+                   "desert\tCharmander\t1\nmountain\tBulbasaur\t3\n", encoding="utf-8")
+    P.import_file(project, d, str(tsv))
+    assert P.load(project)[2] == [(25, 30)]
+    out = tmp_path / "back.csv"
+    P.export_pools(project, d, str(out))
+    assert out.read_text(encoding="utf-8").splitlines()[:2] == ["biome,dex,name,weight", "Forest,25,Pikachu,30"]
+    P.export_species(d, str(tmp_path / "all.tsv"))
+    assert (tmp_path / "all.tsv").read_text(encoding="utf-8").splitlines()[1].split("\t")[:2] == ["1", "Bulbasaur"]
+    P.save(project, None)
+    assert P.load(project) is None
+
+
+def test_the_play_options_tab_offers_encounters_on_pokemon_only(tmp_path, monkeypatch):
+    from pinball_decryptor.webui.tabs import playopts as PO
+    assert ("encounters", "Encounters", "list") in PO.SUBS
+    card = tmp_path / "pokemon.raw"
+    card.write_bytes(b"x")
+    tab = PO.PlayOptionsTab.__new__(PO.PlayOptionsTab)
+    tab.window = type("W", (), {"service": lambda self, ns: None})()
+    monkeypatch.setattr(tab, "_enc_card", lambda project: "", raising=False)
+    assert tab._encounters("P") == {"offered": False}
+    assert "encounters" not in [x["key"] for x in tab._subs("P")]
+    monkeypatch.setattr(tab, "_enc_card", lambda project: str(card), raising=False)
+    st = os.stat(card)
+    monkeypatch.setitem(P._CARD_DEX, (os.path.abspath(card), st.st_mtime_ns, st.st_size), _fake())
+    got = tab._encounters(str(tmp_path))
+    assert got["offered"] and len(got["places"]) == 4
+    assert "encounters" in [x["key"] for x in tab._subs(str(tmp_path))]
+    page = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "playopts.js"),
+                encoding="utf-8").read()
+    for rpc in ("playopts.enc_import", "playopts.enc_export", "playopts.enc_set_weight", "playopts.enc_reset"):
+        assert rpc in page and hasattr(PO.PlayOptionsTab, rpc.split(".")[1])

@@ -28,6 +28,7 @@ species list. A species has to be one the program knows (in the roster) and coll
 
 import csv
 import io
+import os
 import struct
 
 STAGED_KEY = "pokemon_pools"
@@ -417,6 +418,86 @@ def save(project, pools):
         data.pop(STAGED_KEY, None)
     staged_changes.save(project, data)
 
+
+
+# ---- the app's Encounters page (webui/tabs/playopts.py)
+_CARD_DEX = {}
+
+
+def card_dex(card):
+    """The :class:`Dex` of *card*'s game program, read once per card file (it runs the game's roster builder)."""
+    st = os.stat(card)
+    key = (os.path.abspath(card), st.st_mtime_ns, st.st_size)
+    d = _CARD_DEX.get(key)
+    if d is None:
+        from .title_reader import spike3_game_program
+        game, _ver, raw = spike3_game_program(card)
+        if game not in TITLES:
+            raise DexError("this card's game is not Pokemon")
+        d = Dex(raw)
+        _CARD_DEX.clear()
+        _CARD_DEX[key] = d
+    return d
+
+
+def current(project, d):
+    """The pools the card will carry: the project's, else the game's own."""
+    pools = load(project)
+    return pools if pools is not None else {b: list(r) for b, r in d.pools.items()}
+
+
+def page_state(project, d):
+    """What the Encounters page draws: each place's species with weight and chance, and whether it all fits."""
+    pools = current(project, d)
+    try:
+        d.check(pools)
+        problem = ""
+    except DexError as e:
+        problem = str(e)
+    places = []
+    for b in ORDER:
+        rows = pools.get(b, [])
+        total = sum(w for _x, w in rows)
+        places.append({"biome": b, "name": BIOMES[b], "total": total,
+                       "rows": [{"dex": x, "name": d.name(x) or "#%d" % x, "weight": w,
+                                 "pct": round(100.0 * w / total, 1) if total else 0.0} for x, w in rows]})
+    return {"offered": True, "edited": load(project) is not None, "problem": problem, "places": places,
+            "used": _layout(pools)[1], "room": TOTAL_ROWS, "species": len(d.species),
+            "catchable": sum(1 for s in d.species.values() if s.collectible), "max_weight": MAX_WEIGHT}
+
+
+def set_weight(project, d, biome, dex, weight):
+    """Change one species' weight in one place (0: never met there). Raises DexError when it can't be."""
+    pools = current(project, d)
+    biome, dex, weight = int(biome), int(dex), int(weight)
+    pools[biome] = [(x, weight if x == dex else w) for x, w in pools[biome]]
+    d.check(pools)
+    save(project, pools)
+    return pools
+
+
+def import_file(project, d, path):
+    """Stage the pools in a CSV/TSV file (they replace the project's). Raises DexError or OSError."""
+    with open(path, encoding="utf-8-sig") as f:
+        pools = d.parse_pools(f.read())
+    save(project, pools)
+    return pools
+
+
+def _sep(path):
+    return "\t" if path.lower().endswith((".tsv", ".txt")) else ","
+
+
+def export_pools(project, d, path):
+    """Save the pools the card will carry to *path* (tab-separated for .tsv/.txt)."""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(d.pools_text(current(project, d), sep=_sep(path)))
+
+
+def export_species(d, path):
+    """Save the game's whole species list to *path*."""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(d.roster_text(sep=_sep(path)))
 
 def patch(pools, log=None):
     """A ``patch(raw, rel, first)`` callback for :func:`.spike3_settings._patch_in_place`

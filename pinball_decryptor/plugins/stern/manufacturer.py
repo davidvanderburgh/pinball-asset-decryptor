@@ -148,7 +148,7 @@ from .machine_info import short_version as _short_version  # noqa: E402
 _machines.register_kind(
     "stern", "Stern", _spike2_release, _short_version, "card image",
     [("Stern card images", "*.raw *.img *.bin")],
-    "a Stern Spike 2 card image (.raw or .img of the SD card)")
+    "a Stern Spike 2 or Spike 3 card image (.raw or .img of the SD card)")
 
 _SPIKE2_GAMES = tuple(
     Game(key=k, display=info["display"], manufacturer_key="stern",
@@ -292,6 +292,9 @@ _SAM_CAPS = Capabilities(
 _SPIKE1_CAPS = Capabilities(
     extract=True,
     write=True,
+    # PAD-2119: the Video Modes tab; Write grows the card's game program by the
+    # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
+    video_modes=True,
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,
@@ -610,6 +613,9 @@ class SternManufacturer(Manufacturer):
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     music_id_phases = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: Write finds a renamed sound by the idx number kept in its
+    # name, so Auto-name music renames each song file it titles.
+    music_id_renames = True
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
     _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",

@@ -613,7 +613,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.set(rows=[], sel=[], cur=None, status="", empty="",
                  scanning=False, folder="", folder_note=_NO_PROJECT_NOTE,
                  ffmpeg_missing=False, ffmpeg_text=_FFMPEG_WARN,
-                 col=None, level_cap=False, dups_cap=False, adv_cap=False,
+                 col=None, level_cap=False, level_staged=False, dups_cap=False, adv_cap=False,
                  trim_visible=True, trim_tip="", type_useful=False,
                  level="0", level_enabled=False, level_label="", level_all=True, level_modes=[],
                  can_clear=False,
@@ -737,11 +737,16 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._adv_full = (mfr.key == "stern"
                           and getattr(mfr, "current_era", "spike2")
                           == "spike2")
+        # PAD-2124: the makers leveled at staging get the Level column beside
+        # their Loop / Full one, and the Advanced dialog's loudness row alone
+        staged = bool(getattr(caps, "audio_level_at_staging", False))
+        self._level_staged = staged
         self.set(col=col, req_cap=False, req_note="",
                  level_cap=bool(getattr(caps, "audio_level_offset", False)),
+                 level_staged=staged,
                  dups_cap=getattr(mfr, "find_duplicate_sounds", None)
                  is not None,
-                 adv_cap=(mfr.key == "stern"), adv_full=self._adv_full,
+                 adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
                  sel=[],
                  pex=bool(getattr(caps, "partition_explorer", False)),
                  profile_busy=False)
@@ -3365,7 +3370,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         if name is None:
             name = compat.simpledialog.askstring(
-                "Audio profiles", "The profile's name, as the operator menu shows it (up to %d characters):"
+                "Audio profiles", ("The profile's name (up to %d characters):"
+                                   if getattr(self, "_level_staged", False) else
+                                   "The profile's name, as the operator menu shows it (up to %d characters):")
                 % APr.NAME_MAX, initialvalue=pr["names"][p - 1] or APr.default_name(p))
             if name is None:
                 return False

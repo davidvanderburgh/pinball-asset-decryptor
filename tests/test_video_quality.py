@@ -346,8 +346,12 @@ def test_a_rom_zip_is_refused_rather_than_opened(tmp_path):
 
 
 def test_the_default_plugin_reports_nothing():
+    # Without the capability the default doesn't open the image at all.
+    from types import SimpleNamespace
     from pinball_decryptor.core.registry import Manufacturer
-    assert Manufacturer.video_quality(object(), "/some/card.raw") == []
+    plain = SimpleNamespace(
+        capabilities=SimpleNamespace(video_quality_report=False))
+    assert Manufacturer.video_quality(plain, "/some/card.raw") == []
 
 
 # ---- which card the window opens on ---------------------------------------

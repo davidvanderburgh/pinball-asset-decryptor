@@ -3244,6 +3244,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
+ *   songs <table> <rows> <pixels> <ids> <n>  PAD-2150: a 64-bit program's (AC/DC Remastered): rows of {u32 period,
+ *                                            u32 frames, u64 ORIGINAL, u64 REMIX}, found through <n> entries of
+ *                                            {u16 request, u16 0, s32 row} at <ids>; both moved by the load address
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
@@ -3278,9 +3281,10 @@ static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request p
 static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 0 a speaker; lane 0 blades, 1 speakers */
 /* PAD-1063: the game's own song shows (`songs`, `songspk`); each cabinet light's source in a frame: its pixel (a
  * blade), -2 - n (speaker n + 1's group), -1 none */
-#define CAB_SPK_MAX  32
+#define CAB_SPK_MAX  48                       /* PAD-2150: AC/DC Remastered has 40 */
 #define CAB_SPK_PX   8
-static unsigned cab_songs, cab_songs_rows, cab_songs_px;
+static pm_addr cab_songs, cab_songs_ids;             /* PAD-2150: ids set = the 64-bit layout */
+static unsigned cab_songs_rows, cab_songs_px;
 static unsigned short cab_spk[CAB_SPK_MAX][CAB_SPK_PX];
 static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
@@ -3364,22 +3368,41 @@ static long cab_song_ms(void)
 static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
 {
     const unsigned char *row = 0, *fr;
-    unsigned r, per, n, frames, f, at;
+    unsigned long frames;
+    unsigned r, per, n, f, at;
     int src = k >= 0 && k < N_CAB ? cab_src[k] : -1, i, c, sum[3] = { 0, 0, 0 };
     if (!cab_songs || !cab_songs_px || src == -1) return 0;
-    for (r = 0; r < cab_songs_rows; r++) {
-        const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
-        if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
-        if (*(const unsigned short *)x == st->a) { row = x; break; }
+    if (cab_songs_ids) {                             /* PAD-2150: {u16 request, u16 0, s32 row} -> a 24-byte row */
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs_ids + (pm_addr)game_base + r * 8u);
+            int at_row;
+            if (!maps_has((unsigned long)x, 8, MAP_R)) return 0;
+            if (*(const unsigned short *)x != st->a) continue;
+            at_row = *(const int *)(x + 4);
+            if (at_row < 0 || at_row > 1024) return 0;
+            row = (const unsigned char *)(unsigned long)(cab_songs + (pm_addr)game_base + (unsigned)at_row * 24u);
+            if (!maps_has((unsigned long)row, 24, MAP_R)) return 0;
+            break;
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)row;
+        n = *(const unsigned *)(row + 4);
+        frames = (unsigned long)*(const unsigned long long *)(row + (st->b ? 16 : 8));
+    } else {
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
+            if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
+            if (*(const unsigned short *)x == st->a) { row = x; break; }
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)(row + 4);
+        n = *(const unsigned *)(row + 8);
+        frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     }
-    if (!row) return 0;
-    per = *(const unsigned *)(row + 4);
-    n = *(const unsigned *)(row + 8);
-    frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     if (!per || !frames) return 0;
     f = (st->rate + t) / per;
     if (f >= n) return 0;
-    fr = (const unsigned char *)(unsigned long)(frames + f * cab_songs_px * 3u);
+    fr = (const unsigned char *)(frames + (unsigned long)f * cab_songs_px * 3u);
     if (!maps_has((unsigned long)fr, cab_songs_px * 3u, MAP_R)) return 0;
     if (src >= 0)
         return (unsigned)src < cab_songs_px ? (unsigned)fr[3 * src] << 16 | (unsigned)fr[3 * src + 1] << 8
@@ -3426,13 +3449,41 @@ static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, 
 }
 
 /* a cabinet light's place in the game's frames, by its name: "EXPRESSIVE LIGHTING [L |R ]n" pixel n - 1, "[LEFT
- * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1 */
-static int cab_src_of(const char *name)
+ * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1. PAD-2150, a Spike 3 cabinet's: "CABINET L-IN UPPER n" (and LOWER, and
+ * R-IN) pixel n - 1, "SPEAKER L n" -2 - (n - 1), "SPEAKER R n" -2 - (n_left + n - 1) (the left ring's count first);
+ * the outer strips (CABINET L-OUT n) are in no frame */
+static int cab_src_of(const char *name, int n_left)
 {
     const char *s = name;
     int ok = 0;
     long n;
-    if (str_starts(s, "EXPRESSIVE LIGHTING ")) {
+    if (str_starts(s, "CABINET L-IN ") || str_starts(s, "CABINET R-IN ")) {
+        s += 13;
+        if (str_starts(s, "UPPER ")) s += 6;
+        else if (str_starts(s, "LOWER ")) s += 6;
+        n = (long)number(&s, &ok);
+        return ok && n >= 1 && !*s ? (int)n - 1 : -1;
+    }
+    /* PAD-2150: the outer strips are in no frame: the game copies inner pixels onto them (measured on AC/DC
+     * Remastered 0.87's rig run: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72) */
+    if (str_starts(s, "CABINET L-OUT ") || str_starts(s, "CABINET R-OUT ")) {
+        int right = s[8] == 'R';
+        s += 14;
+        n = (long)number(&s, &ok);
+        if (!ok || *s) return -1;
+        if (!right && n >= 97 && n <= 120) return (int)n - 97;
+        if (right && n >= 121 && n <= 144) return 216 - (int)n;
+        return -1;
+    }
+    if (str_starts(s, "SPEAKER L ") || str_starts(s, "SPEAKER R ")) {
+        int right = s[8] == 'R';
+        s += 10;
+        n = (long)number(&s, &ok);
+        if (!ok || n < 1 || *s) return -1;
+        n += right ? n_left : 0;
+        return n <= CAB_SPK_MAX ? -2 - ((int)n - 1) : -1;
+    }
+    if (str_starts(s, "EXPRESSIVE LIGHTING ") || str_starts(s, "EXPRESSION LIGHTING ")) {
         s += 20;
         if ((s[0] == 'L' || s[0] == 'R') && s[1] == ' ') s += 2;
         n = (long)number(&s, &ok);
@@ -3649,9 +3700,16 @@ static void cabs_arm(void)
         if (str_starts(s, "songs ")) {                  /* PAD-1063: the game's own shows */
             int ok1, ok2, ok3;
             s += 6;
-            cab_songs = (unsigned)number(&s, &ok1);
+            int ok4 = 0, ok5 = 0;
+            pm_addr ids;
+            unsigned n_ids;
+            cab_songs = (pm_addr)number(&s, &ok1);
             cab_songs_rows = (unsigned)number(&s, &ok2);
             cab_songs_px = (unsigned)number(&s, &ok3);
+            ids = (pm_addr)number(&s, &ok4);            /* PAD-2150: a 64-bit program's ids and their count */
+            n_ids = ok4 ? (unsigned)number(&s, &ok5) : 0;
+            cab_songs_ids = ok4 && ok5 ? ids : 0;
+            if (cab_songs_ids) cab_songs_rows = n_ids;
             if (!ok1 || !ok2 || !ok3 || cab_songs_rows > 256 || cab_songs_px > 1024) cab_songs = 0;
             continue;
         }
@@ -3750,11 +3808,13 @@ static void cabs_arm(void)
             cabs[c].st[lane][cabs[c].n[lane]++] = st;
         }
     }
+    for (k = 0, i = 0; k < (unsigned)n_cab; k++)        /* PAD-2150: the left speaker ring's count, for SPEAKER R n */
+        i += str_starts(lamps[CAB0 + k].name, "SPEAKER L ");
     for (k = 0; k < (unsigned)n_cab; k++) {
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
-        cab_src[k] = cab_src_of(x->name);               /* PAD-1063 */
+        cab_src[k] = cab_src_of(x->name, (int)i);          /* PAD-1063 */
     }
     if (!n_cabs) return;
     if (!n_cab) {
@@ -3767,8 +3827,8 @@ static void cabs_arm(void)
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");
     if (cab_songs)
-        say("expression lights: the game's own shows: %u song(s) at 0x%x, %u pixel(s) a frame, %d speaker group(s)",
-            cab_songs_rows, cab_songs, cab_songs_px, n_cab_spk);
+        say("expression lights: the game's own shows: %u song(s) at 0x%lx%s, %u pixel(s) a frame, %d speaker group(s)",
+            cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
 }
 
 
@@ -30734,13 +30794,20 @@ static int wqr_rewrite(const char *s, unsigned n, char *out, unsigned cap)
     return (int)o;
 }
 
-/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns) */
+/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns).
+ * PAD-2143: on Spike 3 the length is a 16-bit argument and "in the menu" a bool (the store reads `and w22, w1, #0xffff`
+ * and `tbz w2, #0`): the rest of x1 and x2 is whatever the caller left there, so only those bits are read. */
 static unsigned long wqr_wrap(unsigned long r0, unsigned long r1, unsigned long r2, unsigned long r3)
 {
-    int m = r1 < 4096 ? wqr_rewrite((const char *)r0, (unsigned)r1, wqr_out, sizeof wqr_out) : -1;
+#if PM_A64
+    unsigned long len = r1 & 0xffffu, menu = r2 & 1u;
+#else
+    unsigned long len = r1, menu = r2;
+#endif
+    int m = len < 4096 ? wqr_rewrite((const char *)r0, (unsigned)len, wqr_out, sizeof wqr_out) : -1;
     if (m < 0) return wqr_game(r0, r1, r2, r3);
-    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", r1,
-        r2 ? ", in the operator menu" : "", m);
+    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", len,
+        menu ? ", in the operator menu" : "", m);
     return wqr_game((unsigned long)wqr_out, (unsigned long)m, r2, r3);
 }
 

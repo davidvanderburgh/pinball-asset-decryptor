@@ -9378,8 +9378,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
         scenes_prof, scenes_sets = None, None
-        if _wqr_on:                                     # PAD-1894: a Spike 2 port's feature only
-            log("Phone Wi-Fi QR codes: left out of this build: a Spike 3 card cannot have them yet.", "warning")
+        # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
+        # they go on)
         attract_prof = coop_prof = idle_prof = wqr_prof = hand_prof = comp_prof = None
         _attract_on = _coop_on = _idle_on = _wqr_on = _hand_on = _comp_on = False
         # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said
@@ -16989,12 +16989,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         _MW.install_p2(output_path, modes["payload"], modes["p2_epoch"],
                        log=log, modes=who == "Modes", who=who)
     except Exception as e:                   # the executor's CommandError too
+        # PAD-2168: the game program and scenes that need it are already on the card by now (menu rows named
+        # "Setting 1", co-op screens, a start menu missing its items), so say so plainly as the branch above does
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
                if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that picks them",
                _p2_lost_words(modes, who), e),
             "error")
+        log("%s: the game's own changes that need it are already on the card, so its menus and screens will look "
+            "wrong. Do not use this card: fix the issue above and Write again." % who, "error")
         return None, False
     for rel in modes.get("added") or ():
         log("%s: added %s." % (who, rel), "info")

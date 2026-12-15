@@ -60,7 +60,7 @@ def test_the_runtime_knows_the_same_words():
 
 def test_the_preload_carries_the_interpreter():
     h = _read("tools", "padvm", "pbmodes.h")
-    assert '#include "pbblocks.h"' in h and "0x504d4434u" in h        # "PMD4": PAD-2036's gauge and menu
+    assert '#include "pbblocks.h"' in h and "0x504d4435u" in h        # "PMD5": PAD-2130 added the menu hint
     assert "pbblocks.h" in _read("tools", "padvm", "build.py")
 
 

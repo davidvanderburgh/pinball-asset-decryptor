@@ -12,7 +12,11 @@ names can be read without running anything:
 * a text id counts back FROM THE END of the game's text table (the same
   reversed numbering the Sound Test uses).  Spike 2's table is 24-byte
   entries of 5 language pointers + 0; Spike 3's is 48-byte entries of 5
-  relocated pointers + 0.
+  relocated pointers + 0, its strings UTF-8 or Latin-1 ("POKÉMON THEME");
+* the newer Spike 3 framework (Pokemon) keeps one list of ``<HHIQ>`` records
+  instead: request, text id, a zero word and a relocated pointer to the name
+  of the video the mixer shows behind the song.  It has no fade times and no
+  all-zero end: the list stops at the first record that is not a song.
 
 :func:`names_from_program` returns ``{request: name}`` for either platform,
 ``{}`` for a title without a DJ Mixer (Beatles, Deadpool) or an unreadable
@@ -120,8 +124,24 @@ def spike3_text(prog):
         if not 0 <= i < best[1]:
             return None
         p = rel.get(last - i * 48)
-        return prog.cstr(p) if p else None
+        return _utf8(prog, p) if p else None
     return best[1], text_of
+
+
+def _utf8(prog, va, limit=96):
+    """The NUL-ended string at *va* of *prog*: UTF-8, else Latin-1 (Pokemon's
+    "POK\xc9MON" is one Latin-1 byte).  ``None``: not a string."""
+    o = prog.off(va)
+    if o is None:
+        return None
+    end = prog.raw.find(b"\x00", o, o + limit)
+    if end <= o:
+        return None
+    s = prog.raw[o:end]
+    try:
+        return s.decode("utf-8")
+    except UnicodeDecodeError:
+        return s.decode("latin-1")
 
 
 # ---- song lists ------------------------------------------------------------
@@ -167,6 +187,43 @@ def song_lists(raw, count, text_of):
                     and rows[:, 2:].any() \
                     and max(reqs) - min(reqs) <= MAX_SPREAD:
                 out.append(songs)
+    return out
+
+
+def spike3_song_lists(prog, count, text_of):
+    """The newer Spike 3 framework's song lists in *prog*: ``[[(request, name), ...]]``
+    from runs of 16-byte ``<HHIQ>`` records whose pointer is relocated to a clip
+    name.  A run ends at the first record that is not a song."""
+    rel, raw = prog.rel, prog.raw
+
+    def song(va):
+        p = rel.get(va + 8)
+        o = prog.off(va)
+        if p is None or o is None or o + 16 > len(raw):
+            return None
+        req, txt, zero = struct.unpack_from("<HHI", raw, o)
+        if not req or zero or not 0 < txt < count or not prog.cstr(p):
+            return None
+        name = _clean(text_of(txt))
+        return (req, txt, name) if name else None
+    found = {}
+    for slot in rel:
+        s = song(slot - 8)
+        if s:
+            found[slot - 8] = s
+    out = []
+    for va in sorted(found):
+        if va - 16 in found:
+            continue                        # not the start of a run
+        run = []
+        while va in found:
+            run.append(found[va])
+            va += 16
+        reqs = [r for r, _t, _n in run]
+        if len(run) >= MIN_SONGS and len(set(reqs)) == len(run) \
+                and len({t for _r, t, _n in run}) == len(run) \
+                and max(reqs) - min(reqs) <= MAX_SPREAD:
+            out.append([(r, n) for r, _t, n in run])
     return out
 
 
@@ -228,13 +285,17 @@ def names_from_program(raw, max_request=None):
     try:
         if len(raw) < 20 or raw[:4] != b"\x7fELF":
             return {}
+        newer = []
         if raw[4] == 2:                     # ELFCLASS64: Spike 3
             from .spike3_requests import Program
-            count, text_of = spike3_text(Program(raw))
+            prog = Program(raw)
+            count, text_of = spike3_text(prog)
+            if count:
+                newer = spike3_song_lists(prog, count, text_of)
         else:
             count, text_of = spike2_text(raw)
         if not count:
             return {}
-        return merge_lists(song_lists(raw, count, text_of), max_request)
+        return merge_lists(song_lists(raw, count, text_of) + newer, max_request)
     except Exception:                                               # noqa: BLE001
         return {}

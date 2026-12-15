@@ -314,4 +314,5 @@ def test_both_mode_pages_share_the_recorded_games_list():
     modes = open(os.path.join(js, 'modes.js'), encoding='utf-8').read()
     assert '<${RecordedGamesList} ns="vmodes" arg=${s.slug} />' in vm
     assert '<${RecordedGamesList} ns="modes" arg=${name} />' in modes
-    assert 's.place ? null : html`<${Card} title="Recorded games"' in vm      # a JJP or Spooky folder records none
+    # a JJP or Spooky folder records none, nor a machine other than Stern Spike 2 / Spike 3 (PAD-2119)
+    assert 's.place || s.recorded === false ? null : html`<${Card} title="Recorded games"' in vm

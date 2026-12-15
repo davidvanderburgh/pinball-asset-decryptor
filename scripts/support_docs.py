@@ -125,7 +125,8 @@ DETAIL_FLAGS = {
     # options and details inside a tab
     "iso", "audio_duration_names", "dongle_extract", "asset_filters",
     "write_version_date", "audio_loop_inject", "audio_keep_length_override",
-    "audio_level_offset", "decode_dmd", "chain_deltas", "identify_card",
+    "audio_level_offset", "audio_level_at_staging", "decode_dmd",
+    "chain_deltas", "identify_card",
     "mod_transfer", "video_quality_report", "video_source_search",
 }
 

@@ -15,6 +15,7 @@ match — that music isn't in any database — so callers should fall back to th
 ``music`` isolation tag for those.
 """
 
+import csv
 import gzip
 import json
 import os
@@ -43,6 +44,10 @@ DEFAULT_CLIENT_KEY = "GpHGLK0jmy"
 
 # Only try to identify WAVs at least this long (music, not SFX/callouts).
 DEFAULT_MIN_MUSIC_SECONDS = 20.0
+# PAD-2126: the sound files a song can be in.  Stern decodes to WAV; JJP,
+# Spooky, Pinball Brothers and Barrels of Fun games ship much of their music
+# as Ogg Vorbis (and a Unity game's clips can come out as MP3).
+MUSIC_EXTS = (".wav", ".ogg", ".mp3", ".flac", ".opus")
 # AcoustID match scores run 0..1; below this we treat it as "no confident id".
 DEFAULT_MIN_SCORE = 0.50
 
@@ -95,6 +100,57 @@ def _keep_earlier_titles(assets_dir, lines):
     if not kept:
         return lines
     return sorted(lines + kept, key=lambda ln: ln[0].lower())
+
+
+def _words(text):
+    """*text* lower-cased with everything but letters and digits as one
+    space, for comparing a song title with a file name."""
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", text.lower()).split())
+
+
+def _name_has_title(rel, title):
+    """True when the file name of *rel* already says song *title* (Spooky's
+    Alice Cooper ships "04 Billion Dollar Babies Loopable.wav"), so naming
+    it again would only repeat the name.  Run-together names count too
+    (Pinball Brothers' "ABBA_MammaMia_30fps_MU_Loop.ogg") once the title
+    is long enough not to turn up inside another word by chance."""
+    stem = _words(os.path.splitext(rel.rpartition("/")[2])[0])
+    want = _words(title)
+    if not want:
+        return False
+    if (" %s " % want) in (" %s " % stem):
+        return True
+    squashed = want.replace(" ", "")
+    return len(squashed) >= 6 and squashed in stem.replace(" ", "")
+
+
+def _row_rel(callouts, row):
+    """The ``/``-separated relative path a callouts.csv *row* is about."""
+    fname = callouts.get(row, "file")
+    if not fname:
+        return ""
+    folder = callouts.get(row, "folder").replace("\\", "/").strip("/")
+    return (folder + "/" + fname) if folder else fname
+
+
+def _load_comments(assets_dir):
+    """``{rel.lower(): comment}`` from the comment column of *assets_dir*'s
+    callouts.csv, for the sounds that have one."""
+    from .transcribe import CALLOUTS_CSV, COMMENT, CalloutsFile
+    path = os.path.join(assets_dir, CALLOUTS_CSV)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        callouts = CalloutsFile(path)
+    except (OSError, ValueError, csv.Error):
+        return {}
+    out = {}
+    for row in callouts.rows:
+        note = callouts.get(row, COMMENT)
+        rel = _row_rel(callouts, row)
+        if note and rel:
+            out.setdefault(rel.lower(), note)
+    return out
 
 
 NO_KEY_HINT = (
@@ -318,16 +374,27 @@ class MusicIdPipeline(BasePipeline):
     def __init__(self, assets_dir, log_cb, phase_cb, progress_cb, done_cb,
                  client_key=None, min_music_seconds=DEFAULT_MIN_MUSIC_SECONDS,
                  min_score=DEFAULT_MIN_SCORE, rename_after=False,
-                 expected_artist=None):
+                 expected_artist=None, comment_after=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.assets_dir = assets_dir
         self.client_key = resolve_client_key(client_key)
         self.min_music_seconds = float(min_music_seconds)
         self.min_score = float(min_score)
         self.rename_after = rename_after
+        # PAD-2126: name a confident match by putting "Artist - Title" in its
+        # comment (callouts.csv's comment column, the Comment column of
+        # Replace Audio) and leave its file name alone, for makers whose Write
+        # finds each sound by the game's own file name.
+        self.comment_after = bool(comment_after) and not rename_after
         # The pin's band, if known by the caller; else auto-detected as the
         # artist that dominates the jukebox corpus.
         self.expected_artist = expected_artist
+
+    def _seconds(self, path):
+        """Play length of *path*: read from a WAV's header, else probed."""
+        if not path.lower().endswith(".wav"):
+            return probe_duration(path)
+        return self._wav_seconds(path)
 
     def _wav_seconds(self, path):
         import wave
@@ -349,19 +416,24 @@ class MusicIdPipeline(BasePipeline):
                 "Assets folder not found: %s" % self.assets_dir)
         music = []
         skipped_named = 0
+        commented = (set(_load_comments(self.assets_dir))
+                     if self.comment_after else set())
         for dp, _dn, fns in os.walk(self.assets_dir):
             for fn in fns:
-                if fn.lower().endswith(".wav") and not fn.startswith("."):
-                    if _already_named(fn):
+                if fn.lower().endswith(MUSIC_EXTS) and not fn.startswith("."):
+                    p = os.path.join(dp, fn)
+                    rel = os.path.relpath(p, self.assets_dir).replace("\\", "/")
+                    if _already_named(fn) or rel.lower() in commented:
                         skipped_named += 1
                         continue
-                    p = os.path.join(dp, fn)
-                    if self._wav_seconds(p) >= self.min_music_seconds:
+                    if self._seconds(p) >= self.min_music_seconds:
                         music.append(p)
         music.sort()
         if skipped_named:
-            self._log("  Skipping %d already-named file(s) — Sound-Test "
-                      "SFX and call-outs keep their names." % skipped_named,
+            self._log(("  Skipping %d sound(s) that already have a comment."
+                       if self.comment_after else
+                       "  Skipping %d already-named file(s) — Sound-Test "
+                       "SFX and call-outs keep their names.") % skipped_named,
                       "info")
         if not music and skipped_named:
             # Auto-name now over a folder that is named already (PAD-460)
@@ -371,9 +443,9 @@ class MusicIdPipeline(BasePipeline):
             return
         if not music:
             raise PipelineError("Identify music",
-                "No WAV >= %.0fs found under %s.\nRun Extract first, or lower "
-                "the music-length threshold." % (self.min_music_seconds,
-                                                 self.assets_dir))
+                "No sound of %.0f s or longer found under %s.\nRun Extract "
+                "first, or lower the music-length threshold."
+                % (self.min_music_seconds, self.assets_dir))
         backend = find_fingerprint_backend()
         if backend is None:
             raise PipelineError("Identify music", FFMPEG_HINT)
@@ -420,6 +492,7 @@ class MusicIdPipeline(BasePipeline):
 
         self._set_phase(2)
         renamed = self._rename(rows) if self.rename_after else 0
+        noted = self._comment(rows) if self.comment_after else 0
         out = os.path.join(self.assets_dir, MUSIC_IDS_CSV)
         import csv
         # a run over a folder named before (Auto-name now, PAD-460) skips
@@ -433,6 +506,15 @@ class MusicIdPipeline(BasePipeline):
         conf = sum(1 for r in rows if r[1] and r[3] >= self.min_score)
         extra = ("\nRenamed %d confident match(es)." % renamed
                  if self.rename_after else "")
+        if self.comment_after:
+            extra = ("\nPut the song name on %d sound(s) as their comment "
+                     "on the Audio tab. File names stay as the game has "
+                     "them, so Write still finds each sound." % noted
+                     if noted else "")
+            if getattr(self, "named_by_file", 0):
+                extra += ("\n%d song(s) it found already have the song in "
+                          "their file name, so they need no comment."
+                          % self.named_by_file)
         self._log("Done.", "success")
         # A low hit-rate is normal for some titles and is NOT a failure:
         # AcoustID does exact-recording matching, so it only IDs a clip when the
@@ -458,6 +540,64 @@ class MusicIdPipeline(BasePipeline):
             "Identified %d of %d music clip(s) (score >= %.2f).%s\n\n"
             "Output: %s\n\n%s"
             % (conf, len(rows), self.min_score, extra, out, note))
+
+    def _comment(self, rows):
+        """PAD-2126: write "Artist - Title" into the comment of each sound
+        *rows* titles confidently, in the project's callouts.csv (made when
+        there is none).  A sound that has a comment already keeps it.  Returns
+        how many got one."""
+        from .transcribe import CALLOUTS_CSV, COMMENT, CalloutsFile
+        want = {}
+        self.named_by_file = 0
+        for rel, title, artist, score in rows:
+            if title and score >= self.min_score:
+                if _name_has_title(rel, title):
+                    self.named_by_file += 1
+                    continue        # "04 Billion Dollar Babies Loopable.wav"
+                want[rel] = " ".join(("%s - %s" % (artist, title)
+                                      if artist else title).split())
+        if not want:
+            return 0
+        path = os.path.join(self.assets_dir, CALLOUTS_CSV)
+        try:
+            callouts = (CalloutsFile(path) if os.path.isfile(path)
+                        else CalloutsFile.empty(path))
+        except (OSError, ValueError, csv.Error) as e:
+            self._log("  Couldn't read %s, so no comments were written: %s"
+                      % (CALLOUTS_CSV, e), "warning")
+            return 0
+        if callouts.key(COMMENT) is None:
+            callouts.fields.append(COMMENT)
+        key = {k: callouts.key(k) for k in
+               ("folder", "file", "seconds", "classification", "text",
+                COMMENT)}
+        by_rel = {}
+        for row in callouts.rows:
+            rel = _row_rel(callouts, row)
+            if rel:
+                by_rel.setdefault(rel.lower(), row)
+        n = 0
+        for rel, label in sorted(want.items()):
+            row = by_rel.get(rel.lower())
+            if row is None:
+                folder, _, fname = rel.rpartition("/")
+                row = {key["file"]: fname, key["text"]: ""}
+                if key["folder"]:
+                    row[key["folder"]] = folder
+                if key["classification"]:
+                    row[key["classification"]] = "music"
+                callouts.rows.append(row)
+                by_rel[rel.lower()] = row
+            elif callouts.get(row, COMMENT):
+                continue
+            row[key[COMMENT]] = label
+            n += 1
+        try:
+            callouts.save()
+        except OSError as e:
+            self._log("  Couldn't write %s: %s" % (CALLOUTS_CSV, e), "error")
+            return 0
+        return n
 
     def _rename(self, rows):
         n = 0

@@ -230,6 +230,9 @@ static void pm_box(int *at, const char *v)
     if (sscanf(v, "%d %d %d %d", &b[0], &b[1], &b[2], &b[3]) == 4) memcpy(at, b, sizeof b);
 }
 
+static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
+static void pb_feed_arm(const char *dir);
+
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
 static void pm_init(void)
 {
@@ -363,7 +366,7 @@ static void pm_init(void)
     }
     free(ln);
     fclose(f);
-    if (!PM.n) { say("modes: %s has no modes", p); return; }
+    if (!PM.n && (role == 2 || !pbf_wanted(d))) { say("modes: %s has no modes", p); return; }   /* PAD-2120: the feed alone */
     for (int i = 0; i < PM.n; i++) {                              /* a mode inside itself, or one not there: none */
         int in = PM.m[i].inside;
         if (in < 0 || in >= PM.n || in == i) PM.m[i].inside = -1;
@@ -454,6 +457,7 @@ static void pm_init(void)
     for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
     pm_place_hook();
+    pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
         PM.ball_set ? "" : "; an older cfg: no balls, ball save, holds, music or lamp colours");
 }
@@ -468,6 +472,8 @@ static long pm_player_score(int up)
     }
     return v;
 }
+
+#include "pb_feed.h"                                              /* PAD-2120: the score feed */
 
 static void pm_pay(long pts)
 {
@@ -1089,6 +1095,7 @@ static void pm_tick(void)
         pm_mode_t *m = &PM.m[shown];
         if (PM.sh && (PM.sh->mode != shown || PM.sh->secs != (m->clock ? (int)(m->t_end - now + 0.999) : -1))) pm_panel(shown);
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
+    pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     pm_busy = 0;
 }

@@ -10,6 +10,7 @@ shoots:
 * after only: after_battle_bonus.png - its Bonus shots table, round 3 with 2x and 3x shots;
 * after only: after_battle_swap.png - round 9's Shots that change hands: the right ramp passed back and forth
   in round 1 (10 s each) and round 2 (30 s each, player 2 first), set through the page;
+* after only: after_battle_size.png - The fight card with round 10's Fighter size (200 % by default);
 * after only: after_battle_music.png - its Music card, the music mode list open;
 * after only: after_battle_fighters.png - its Fighters dialog.
 
@@ -102,6 +103,11 @@ def main():
                 page.locator("h4.bt-h:has-text('Shots that change hands')").first.scroll_into_view_if_needed()
                 time.sleep(1)
                 page.screenshot(path=os.path.join(out, "after_battle_swap.png"))
+                size = page.locator(".po-opt:has-text('Fighter size')").first     # round 10: the fighters' size
+                size.scroll_into_view_if_needed()
+                page.mouse.wheel(0, 260)
+                time.sleep(0.5)
+                page.screenshot(path=os.path.join(out, "after_battle_size.png"))
                 print("swap rounds:", [{k: r[k] for k in ("swap", "swap_every", "swap_first")}
                                        for r in json.load(open(os.path.join(project, ".staged_changes.json"),
                                                                encoding="utf-8"))["battle"]["rounds"]])

@@ -32,7 +32,8 @@ GEN_DIR = "machine"                 # video_mode_build.GEN_DIR: set_files takes 
 PORTRAIT = (280, 340)
 PLACE = (680, 384)
 FONT_PX = 48
-SPRITE_BOX = (300, 380)             # a fighter's animation frames fit in this (the fight screen draws them 1:1)
+SPRITE_BOX = (300, 380)             # a fighter's animation frames fit in this (the fight screen scales them by the
+                                    # fighter size, PAD-2078 round 10: 600 x 760 frames ran Try it past its start time)
 SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
 SPRITE_CLIP_S = 3.0                 # a video clip: its first seconds
 SPRITE_BUDGET_PX = 16_000_000       # all the animation frames together (RGBA: 64 MB); over it they are all shrunk

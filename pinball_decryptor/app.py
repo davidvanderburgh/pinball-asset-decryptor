@@ -2348,11 +2348,13 @@ class App:
             if os.path.exists(out):
                 out = os.path.join(os.path.dirname(in_path), "%s (original)%s" % (stem, ext or ".raw"))
             return {"original_out": out}
+        why = ("a Spike 3 card never keeps them" if POC.is_spike3(in_path)      # PAD-2146
+               else "the card had no room for them")
         messagebox.showinfo(
             "Pick the original card",
-            "This card's project was written without the original card's bytes (the card had no room for them), "
+            "This card's project was written without the original card's bytes (%s), "
             "so PAD needs the card it was built from: %s.\n\nPick that card image next. It is the official "
-            "release, downloadable from Stern." % name)
+            "release, downloadable from Stern." % (why, name))
         picked = self.window.ask_open("extract_input", "Pick the original card image (%s)" % name)
         if not picked:
             return None

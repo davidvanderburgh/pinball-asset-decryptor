@@ -77,6 +77,7 @@ static struct {
     unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
     unsigned combo_intro, combo_pause;       /* round 6: both portraits first; the next player's before each turn */
     unsigned idle;                           /* round 6: seconds with no flipper before the battle quits, 0 never */
+    unsigned size;                           /* round 10: the fighters' height on the fight screen, % of FIGHTER_H */
     uint64_t side[2];
     char side_title[2][24];
     struct fighter f[2][NF];
@@ -148,7 +149,7 @@ static void parse(void)
     const char *s = BATTLE_CFG;
     char w[64];
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
-    cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60;
+    cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200;
     while (*s) {
         const char *line = s;
         s = word(s, w, sizeof w);
@@ -159,6 +160,10 @@ static void parse(void)
             s = word(s, w, sizeof w); cfg.health = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.damage = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.power = (unsigned)num(w);
+        } else if (s_eq(w, "size")) {      /* round 10: size <percent> */
+            word(s, w, sizeof w); cfg.size = (unsigned)num(w);
+            if (cfg.size < 100) cfg.size = 100;
+            if (cfg.size > 200) cfg.size = 200;
         } else if (s_eq(w, "idle")) {
             word(s, w, sizeof w); cfg.idle = (unsigned)num(w);
         } else if (s_eq(w, "round")) {
@@ -949,9 +954,16 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
     q.turn = turn; q.alpha = a; q.tint = rgb; q.depth = d; q.blend = PM_GFX_ADD;
     pm_gfx_quad(&q);
 }
-#define FEET  (SH - 34)
-#define FIGHTER_H 380.0f
+#define FEET  (SH - 14)
+#define FIGHTER_H 380.0f                     /* a fighter's height at size 100 (its frames fit 300 x 380 there) */
+#define FIGHTER_W 300.0f
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
+/* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground */
+static float big(void)
+{
+    float k = (float)(cfg.size ? cfg.size : 200) / 100.0f, top = (FEET - 6) / FIGHTER_H;
+    return k < 1 ? 1 : k > top ? top : k;
+}
 
 /* fighter s's body, its anchor (feet: ay 1, middle: ay 0.5) at x, y: its own frames for `what` (else its standing
  * ones) `age` ms in, else its portrait in its colour's frame. The fight screen, the combos and the ending all show it */
@@ -971,7 +983,10 @@ static void body(int s, int what, unsigned long age, float x, float y, float sc,
         q.pic = pic_a[s][i][art];
         q.sx = (float)((no % an->cols) * an->fw); q.sy = (float)((no / an->cols) * an->fh);
         q.sw = (float)an->fw; q.sh = (float)an->fh;
-        q.scale_x = q.scale_y = sc;
+        {                  /* round 10: frames fit FIGHTER_W x FIGHTER_H at scale 1, whatever size they were built */
+            float fx = an->fw ? FIGHTER_W / (float)an->fw : 1, fy = an->fh ? FIGHTER_H / (float)an->fh : 1;
+            q.scale_x = q.scale_y = sc * (fx < fy ? fx : fy);
+        }
         pm_gfx_quad(&q);
     } else {
         unsigned pw = 0, ph = 0;
@@ -991,53 +1006,56 @@ static void draw_fighter(int s)
     int what = b.act[s];
     unsigned long now = now_ms(), age = now - b.act_t0[s];
     struct fighter *f = fig(s);
-    float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, sc = 1, turn = 0, k;
+    float dir = s ? -1.0f : 1.0f, x = fighter_x(s), y = FEET, z = big(), sc = z, turn = 0, k, grow;
     unsigned tint = 0;
     if (what != A_IDLE && age >= b.act_ms[s]) { b.act[s] = what = A_IDLE; age = now - b.t0; }
     k = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[s] ? b.act_ms[s] : 1);
     y += 8 * wave(now + (unsigned long)s * 650u, 1300);  /* standing: breathing */
-    sc += 0.015f * wave(now + (unsigned long)s * 650u, 1300);
+    sc += 0.015f * z * wave(now + (unsigned long)s * 650u, 1300);
+    /* the ability's swell: a third bigger, less for a big fighter (a little past the screen's top at the most) */
+    grow = (FEET - 6) / (FIGHTER_H * z) - 1;
+    grow = grow > 0.35f ? 0.35f : grow < 0.08f ? 0.08f : grow;
     if (what == A_HIT) { x += dir * 150 * arc(k); y -= 30 * arc(k); turn = dir * 8 * arc(k); }
-    else if (what == A_SPECIAL) { sc += 0.35f * arc(k); y -= 50 * arc(k); }
+    else if (what == A_SPECIAL) { sc += grow * z * arc(k); y -= 50 * arc(k); }
     if (b.hurt_until[s] > now) { x += (now / 40) & 1 ? 12 : -12; x -= dir * 30; tint = PM_RGB(255, 120, 110); }
     if (b.until_freeze[!s] > now) tint = PM_RGB(150, 210, 255);             /* frozen by the rival */
     /* the ground: a shadow and the fighter's colour under its feet */
-    box(fighter_x(s) - 120, FEET - 6, 240, 14, PM_RGB(0, 0, 0), 0.5f, 1);
-    box(fighter_x(s) - 110, FEET + 8, 220, 5, f->rgb, 0.95f, 1.05f);
-    text(s ? "P2" : "P1", fighter_x(s), FEET + 14, 18, PM_ALIGN_CENTER, f->rgb, 1, 1.05f);
+    box(fighter_x(s) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1);
+    box(fighter_x(s) - 110 * z, FEET + 8, 220 * z, 5, f->rgb, 0.95f, 1.05f);
+    text(s ? "P2" : "P1", fighter_x(s) + dir * (110 * z + 30), FEET - 12, 18, PM_ALIGN_CENTER, f->rgb, 1, 1.05f);
     /* auras of what holds: a shield round it, a glow for double / steal / all lit */
     if (b.until_shield[s] > now)
-        frame(x - 170, y - FIGHTER_H * sc - 30, 340, FIGHTER_H * sc + 40, 6, PM_RGB(120, 220, 255),
+        frame(x - 170 * z, y - FIGHTER_H * sc - 30, 340 * z, FIGHTER_H * sc + 40, 6, PM_RGB(120, 220, 255),
               0.55f + 0.35f * wave(now, 500), 2.4f);
     if (b.until_double[s] > now || b.until_steal[s] > now || b.until_all[s] > now)
         spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 30, 0, f->rgb, 0.18f + 0.1f * wave(now, 400), 1.9f);
     body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, 2 + 0.1f * (float)s, 1.0f);
     /* the move's light: a hit's burst on the rival, the ability's flash and rings */
     if (what == A_HIT && k < 1) {
-        float rx = fighter_x(!s), ry = FEET - 210, r = 40 + 160 * k;
+        float rx = fighter_x(!s), ry = FEET - FIGHTER_H * z * 0.55f, r = (40 + 160 * k) * z;
         int j;
         for (j = 0; j < 8; j++)
             spark(rx, ry, r * 1.6f, 10, (float)j * 22.5f + k * 40, f->rgb, 0.9f * (1 - k), 3);
         spark(rx, ry, r, r, 45, PM_RGB(255, 255, 255), 0.6f * (1 - k), 3.1f);
-        text("HIT!", rx, ry - 140 - 40 * k, 44, PM_ALIGN_CENTER, f->rgb, 1 - k, 3.2f);
+        text("HIT!", rx, ry - 140 * z - 40 * k, 44 * z, PM_ALIGN_CENTER, f->rgb, 1 - k, 3.2f);
     }
     if (what == A_SPECIAL && k < 1) {
         int j;
         spark(SW / 2, SH / 2, SW, SH, 0, f->rgb, 0.45f * (1 - k), 4);
         for (j = 0; j < 3; j++) {
-            float r = 80 + 420 * clamp01(k * 1.4f - (float)j * 0.15f);
-            frame(x - r, y - 190 - r, r * 2, r * 2, 6, f->rgb, 0.8f * (1 - k), 3);
+            float r = (80 + 420 * clamp01(k * 1.4f - (float)j * 0.15f)) * z;
+            frame(x - r, y - 190 * z - r, r * 2, r * 2, 6, f->rgb, 0.8f * (1 - k), 3);
         }
         if (s_eq(f->kind, "blast") || s_eq(f->kind, "drain") || s_eq(f->kind, "freeze") || s_eq(f->kind, "steal")) {
             float bx = fighter_x(s), ex = fighter_x(!s), len = (ex - bx) * clamp01(k * 2.5f);
-            spark(bx + len / 2, FEET - 230, len < 0 ? -len : len, 46 * (1 - k * 0.5f), 0,
+            spark(bx + len / 2, FEET - FIGHTER_H * z * 0.6f, len < 0 ? -len : len, 46 * z * (1 - k * 0.5f), 0,
                   s_eq(f->kind, "freeze") ? PM_RGB(150, 220, 255) : f->rgb, 0.9f * (1 - k), 3.3f);
         }
         if (s_eq(f->kind, "heal"))
-            text("+", x + 60 * wave(now, 600), y - 300 - 200 * k, 90, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1 - k, 3.3f);
+            text("+", x + 60 * z * wave(now, 600), y - (300 + 200 * k) * z, 90 * z, PM_ALIGN_CENTER, PM_RGB(90, 255, 120), 1 - k, 3.3f);
     }
     if (b.until_freeze[!s] > now)                       /* the frozen fighter's ice */
-        spark(fighter_x(s), FEET - 182, 320, 370, 0, PM_RGB(60, 120, 200), 0.35f, 2.6f);
+        spark(fighter_x(s), FEET - 190 * z, 320 * z, 390 * z, 0, PM_RGB(60, 120, 200), 0.35f, 2.6f);
 }
 
 static void draw_stage(float dim)
@@ -1235,21 +1253,21 @@ static void draw_ending(void)
     if (b.winner >= 0) {
         unsigned long now = now_ms(), age = now - b.act_t0[w];
         int what = b.act[w];
-        float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, sc = 1, ka;
+        float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, z = big(), sc = z, ka;
         float lx0 = SW / 2 + dir * 130, lx = lx0 + (bx + 110 - lx0) * k;
         float ly = 470 - 220 * arc(k * 0.9f) + 150 * k * k;
         if (what != A_IDLE && age >= b.act_ms[w]) b.act[w] = what = A_IDLE;
         ka = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[w] ? b.act_ms[w] : 1);
         wy += 8 * wave(now, 1300);
         if (what == A_HIT) { wx += dir * 150 * arc(ka); wy -= 30 * arc(ka); }
-        else if (what == A_SPECIAL) { sc += 0.3f * arc(ka); wy -= 50 * arc(ka); }
+        else if (what == A_SPECIAL) { sc += 0.08f * z * arc(ka); wy -= 50 * arc(ka); }
         /* the loser's fighter: knocked through the building, left lying in it */
-        body(l, A_IDLE, 0, lx, ly, 0.85f, k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
+        body(l, A_IDLE, 0, lx, ly, 0.85f * z, k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
              k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
         if (k > 0 && k < 1)
-            spark(lx, ly, 200 + 200 * k, 200 + 200 * k, 45, fig(w)->rgb, 0.7f * (1 - k), 2.5f);
+            spark(lx, ly, (200 + 200 * k) * z, (200 + 200 * k) * z, 45, fig(w)->rgb, 0.7f * (1 - k), 2.5f);
         /* the winner's: the blow, then its special move */
-        box(wx - 120, FEET - 6, 240, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
+        box(wx - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
         body(w, what, what == A_IDLE ? now - b.t0 : age, wx, wy, sc, 0, 1, 0, 2.2f, 1.0f);
         pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);
         text(line, 680, 40, 72, PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 2.0f), 3);

@@ -737,3 +737,38 @@ def test_runtime_and_page_swap_shots():
         js = f.read()
     assert "rounds.${i}.swap`" in js and "rounds.${i}.swap_every" in js and "rounds.${i}.swap_first" in js
     assert "Shots that change hands" in js
+
+def test_fighter_size_clean_cfg_and_battle_file(tmp_path):
+    """Round 10 ("make the on-screen characters much larger"): the fighters' size, 200 % by default."""
+    port = _port("godzilla_le-1.16.port")
+    masks = _masks(port)
+    d = sb.defaults("godzilla_le", port)
+    c = sb.clean(d)
+    assert c["size"] == sb.SIZE_DEFAULT == 200 and "size 200" in sb.cfg_text(c, masks).splitlines()
+    assert sb.clean(dict(d, size=40))["size"] == 100 and sb.clean(dict(d, size=900))["size"] == 200
+    assert sb.clean(dict(d, size="x"))["size"] == 200
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    d = sb.load(str(a), "godzilla_le", port)
+    d["size"] = 150
+    sb.save(str(a), d)
+    assert sb.load(str(a), "godzilla_le", port)["size"] == 150
+    out = str(tmp_path / ("s" + sb.FILE_EXT))
+    sb.export_file(str(a), sb.load(str(a), "godzilla_le", port), out)
+    sb.import_file(str(b), "godzilla_le", port, out)
+    assert sb.load(str(b), "godzilla_le", port)["size"] == 150
+
+
+def test_runtime_and_page_fighter_size():
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
+        c = f.read()
+    assert 's_eq(w, "size")' in c and "cfg.size = 200;" in c
+    assert "static float big(void)" in c and "top = (FEET - 6) / FIGHTER_H" in c    # never taller than the screen
+    assert "z = big(), sc = z" in _fn(c, "draw_fighter") and "z = big(), sc = z" in _fn(c, "draw_ending")
+    assert "FIGHTER_W / (float)an->fw" in _fn(c, "body")       # frames fit the box whatever size they were built
+    assert bb.SPRITE_BOX == (300, 380)
+    with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    assert 'path="size"' in js and "Fighter size" in js

@@ -89,6 +89,10 @@ NUMBERS = {"health": 100, "damage": 5, "power": 20, "idle": 60}
 #: ends the game, 0 never, IDLE_MAX at most in steps of IDLE_STEP. The card's operator menu gets BATTLE AUTO QUIT
 #: (menu_settings.BATTLE_IDLE, stored as the seconds) starting at the owner's time; battleidle.cfg says where it keeps
 #: its value and the mode reads it (pm_cfg_setting); with no row the mode keeps the owner's time
+#: PAD-2078 round 10 ("make the on-screen characters much larger"): the fighters' height on the fight screen, in
+#: percent of the first build's 380 px. 200 is about the screen's full height (the mode keeps them on it).
+SIZE = (100, 200)
+SIZE_DEFAULT = 200
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -350,6 +354,7 @@ def clean(cfg):
         "damage": _int(cfg.get("damage"), 1, 50, NUMBERS["damage"]),
         "power": _int(cfg.get("power"), 5, 100, NUMBERS["power"]),
         "idle": idle_clean(cfg.get("idle", NUMBERS["idle"])),
+        "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
     }
 
@@ -491,6 +496,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("button %s %d" % (k, int(v)))
     L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
     L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
+    L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
@@ -757,6 +763,7 @@ def page_state(project, game, port_text):
         "bonus_moves": [{"value": "stay", "label": "Stay put"}, {"value": "hit", "label": "Move when hit"},
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
+        "size_min": SIZE[0], "size_max": SIZE[1],
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
         "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],
     }

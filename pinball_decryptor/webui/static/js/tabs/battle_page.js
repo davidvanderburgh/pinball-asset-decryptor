@@ -102,6 +102,9 @@ function FightCard({ b }) {
       <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
         title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
         <span class="small muted"> seconds</span></span>
+      <span class="k">Fighter size</span><span><${NumField} value=${c.size} path="size" min=${b.size_min || 100} max=${b.size_max || 200}
+        title="How tall the fighters stand during the battle. 200 makes them nearly as tall as the screen, 100 about half as tall. 200 by default." />
+        <span class="small muted"> %</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."

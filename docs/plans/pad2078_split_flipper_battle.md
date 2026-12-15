@@ -65,3 +65,15 @@ they change hands; the HUD counts down to the swap. battle.cfg: `swap <round> <m
 4. Write: battle.cfg + picture set (gfx_set.py; placeholder art made by the app, owner's pictures) + music.
 5. Emulator proof on Godzilla LE 1.16 and Pro 1.16 (rig): menu entry, picks, rounds, freeze, multiball, ending.
    After shots.
+
+## Round 10: bigger fighters
+
+"Can we please make the on-screen characters much larger?" (at least 2x). The battle has a Fighter size on The fight
+card, 100 to 200 %, 200 by default (`size <percent>` in battle.cfg). The mode fits each fighter's frames to 300 x 380
+times that size, capped so a fighter is never taller than the screen above the ground (about 1.97x at 200 %), so the
+heads rise behind the health bars. The ground moved down 20 px and the P1 / P2 tag sits beside the colour bar. The
+shadow, shield, glow, hit burst, beam, rings, heal sign and ice scale with the fighter; the ability's swell is smaller
+for a big fighter. The ending's winner and the loser thrown into the building scale too.
+Sprites are still built at most 300 x 380 and the screen enlarges them: a 600 x 760 build box (sharper art) made Try it
+miss its start time on every run with music beds (4 of 4, slots 2 and 3), the shipped box went live every time.
+Rig proof: proof_pad2078_rig.py --art --round6 (and --size N) on Godzilla LE 1.16, slot 3, rc=0, start to GAME OVER.

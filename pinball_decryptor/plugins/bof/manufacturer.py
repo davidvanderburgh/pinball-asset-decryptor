@@ -222,6 +222,13 @@ class BOFManufacturer(Manufacturer):
         # not match the original size: pck_directory.rewrite() re-points the
         # PCK's absolute offsets.
         replace_video=True,
+        # Replace-Images tab (PAD-2158): the pictures are imported .ctex
+        # textures in the PCK.  Extract writes their PNG / WebP under
+        # pck/_EDITABLE ASSETS/images/; Write turns an edited one back into
+        # the texture, every mipmap level (inverse_converter), and the PCK
+        # directory rewrite takes any size.  VRAM-compressed textures are
+        # never decoded, so they never show as slots.
+        replace_image=True,
     )
     input_spec = InputSpec(
         label="Barrels of Fun game files",
@@ -303,6 +310,19 @@ class BOFManufacturer(Manufacturer):
     def audio_slot_dirs(self, assets_dir):
         """Restrict the Replace-Audio scan to the editable folder(s)."""
         return self._editable_roots(assets_dir)
+
+    def image_slot_dirs(self, assets_dir):
+        """The Images tab lists the editable folder's pictures only: the
+        textures' copies Write re-imports (PAD-2158).  A project without
+        one lists nothing (the folder named is not there), never the whole
+        tree."""
+        from .source_converter import EDITABLE_DIR_NAME
+        return (self._editable_roots(assets_dir)
+                or [os.path.join(assets_dir, EDITABLE_DIR_NAME)])
+
+    def image_slot_exts(self, assets_dir):
+        """The two kinds a Godot texture holds and Extract writes out."""
+        return (".png", ".webp")
 
     # NOTE: no video_slot_dirs override — unlike audio, BOF's video is NOT
     # in the editable folder.  Its clips are plain standalone PCK entries

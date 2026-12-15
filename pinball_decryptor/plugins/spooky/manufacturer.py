@@ -42,6 +42,13 @@ class SpookyManufacturer(Manufacturer):
         # doesn't is the engine derivatives Extract generates — see
         # video_slot_dirs().
         replace_video=True,
+        # PAD-2158: pictures.  The loose ones a game ships round-trip like
+        # its video.  A Unity title's textures live inside its .assets
+        # files: Extract writes each out as a PNG under
+        # _extracted_assets/textures/ and Write puts an edited one back
+        # into its Texture2D (unity.apply_texture_edits).  See
+        # image_slot_dirs() for what stays out.
+        replace_image=True,
         # Emulate tab (PAD-266): run a game's update on this PC against the
         # emulated Warden board in tools/spooky_emu.  Beetlejuice only so
         # far; the tab lists the games it runs.
@@ -119,6 +126,25 @@ class SpookyManufacturer(Manufacturer):
         return [os.path.join(assets_dir, n) for n in names
                 if n not in GENERATED_DIRS
                 and os.path.isdir(os.path.join(assets_dir, n))]
+
+    def image_slot_dirs(self, assets_dir):
+        """The shipped tree, as for video, plus the Unity textures folder.
+
+        The Unity texture PNGs are the one derivative Write feeds back
+        (into their .assets file, PAD-2158).  Everything else Extract
+        writes (Godot and P3 derivatives, the raw PCK dump) has no way
+        back, so it stays out of the list.
+        """
+        roots = self.video_slot_dirs(assets_dir)
+        if roots is None:
+            return None
+        from .unity import TEXTURES_DIR
+        tex = os.path.join(assets_dir, "_extracted_assets", TEXTURES_DIR)
+        if os.path.isdir(tex):
+            roots.append(tex)
+        # an empty list would mean "scan everything"; a missing folder
+        # lists nothing
+        return roots or [tex]
 
     def detect(self, path):
         gf = _detect_game(path)

@@ -30734,13 +30734,20 @@ static int wqr_rewrite(const char *s, unsigned n, char *out, unsigned cap)
     return (int)o;
 }
 
-/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns) */
+/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns).
+ * PAD-2143: on Spike 3 the length is a 16-bit argument and "in the menu" a bool (the store reads `and w22, w1, #0xffff`
+ * and `tbz w2, #0`): the rest of x1 and x2 is whatever the caller left there, so only those bits are read. */
 static unsigned long wqr_wrap(unsigned long r0, unsigned long r1, unsigned long r2, unsigned long r3)
 {
-    int m = r1 < 4096 ? wqr_rewrite((const char *)r0, (unsigned)r1, wqr_out, sizeof wqr_out) : -1;
+#if PM_A64
+    unsigned long len = r1 & 0xffffu, menu = r2 & 1u;
+#else
+    unsigned long len = r1, menu = r2;
+#endif
+    int m = len < 4096 ? wqr_rewrite((const char *)r0, (unsigned)len, wqr_out, sizeof wqr_out) : -1;
     if (m < 0) return wqr_game(r0, r1, r2, r3);
-    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", r1,
-        r2 ? ", in the operator menu" : "", m);
+    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", len,
+        menu ? ", in the operator menu" : "", m);
     return wqr_game((unsigned long)wqr_out, (unsigned long)m, r2, r3);
 }
 

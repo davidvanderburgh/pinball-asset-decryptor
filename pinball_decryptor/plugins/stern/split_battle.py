@@ -93,6 +93,10 @@ NUMBERS = {"health": 100, "damage": 5, "power": 20, "idle": 60}
 #: percent of the first build's 380 px. 200 is about the screen's full height (the mode keeps them on it).
 SIZE = (100, 200)
 SIZE_DEFAULT = 200
+#: PAD-2078 round 11 ("adjust different characters on-screen size ... Ghidorah bigger than Godzilla"): each
+#: fighter's own size, percent of SIZE; the mode keeps the tallest of them on the screen, the rest shrink with it
+FIGHTER_SIZE = (50, 150)
+FIGHTER_SIZE_DEFAULT = 100
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -318,6 +322,7 @@ def clean_fighter(f):
         "picture": str(f.get("picture") or ""),
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
+        "size": _int(f.get("size"), FIGHTER_SIZE[0], FIGHTER_SIZE[1], FIGHTER_SIZE_DEFAULT),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
                     "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt)},
     }
@@ -573,6 +578,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
                 k + 1, _rgb(f["color"]), a["kind"], a["value"], 1, picture_name(k, i),
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
+            if f.get("size", FIGHTER_SIZE_DEFAULT) != FIGHTER_SIZE_DEFAULT:   # round 11: its own size
+                L.append("fsize %d %d %d" % (k + 1, i + 1, f["size"]))
             if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
                 L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
     for a in anims:
@@ -818,6 +825,7 @@ def page_state(project, game, port_text):
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
+        "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
         "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],
     }

@@ -1,6 +1,6 @@
 """PAD-2078 rig proof: the Split Flipper Battle (KAIJU BATTLE) on Godzilla, start to GAME OVER.
 
-python scripts/proof_pad2078_rig.py <out> --slot N [--title godzilla_le|godzilla_pro|godzilla_pro_115] [--art] [--size %]
+python scripts/proof_pad2078_rig.py <out> --slot N [--title godzilla_le|godzilla_pro|godzilla_pro_115] [--art] [--size %] [--fsize side.index=%,...]
 
 A project of the card with the battle ticked goes through Try it on rig slot N (taken for PAD-2078 first). In attract
 the start menu's MODE CHALLENGE is walked to KAIJU BATTLE and Start picks it. Player 1 picks the second Godzilla
@@ -140,6 +140,13 @@ def main():
     if "--size" in sys.argv:                                # round 10: the fighters' size on the fight screen, %
         d = SB.load(project, *BB.game_and_port(project))
         d["size"] = int(sys.argv[sys.argv.index("--size") + 1])
+        SB.save(project, d)
+    if "--fsize" in sys.argv:                               # round 11: fighters' own sizes, "side.index=%,..."
+        d = SB.load(project, *BB.game_and_port(project))
+        for item in sys.argv[sys.argv.index("--fsize") + 1].split(","):
+            at, pct = item.split("=")
+            side, i = (int(x) for x in at.split("."))
+            d["fighters"][side][i]["size"] = int(pct)
         SB.save(project, d)
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
         vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)

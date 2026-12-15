@@ -213,6 +213,12 @@ export function FightersDialog({ b, onClose }) {
           <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
+          <span class="small muted">Size</span>
+          <${NumField} value=${f.size} path=${at(i, "size")} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
+            title="Makes this fighter bigger or smaller than the others during the battle, so Ghidorah can stand taller than Godzilla. 100 is the battle's Fighter size. The biggest fighter is kept to the screen's height and the others shrink with it. 100 by default." />
+          <span class="small muted">%</span>
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px">
           <span class="small muted" title="How the fighter looks on the fight screen. With no file, its portrait stands there and moves.">On screen</span>
           <${FileBtn} path=${at(i, "sprite.idle")} kind="sprite" file=${f.sprite.idle} label="Standing…"
             tip="Pick how the fighter looks while it waits: a picture, an animated GIF or a short video clip. It plays over and over." />

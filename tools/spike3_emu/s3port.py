@@ -3438,6 +3438,14 @@ def main(argv=None):
         text, M, core_missing, missing = draft(ref, a.ref_port, tgt, a.game, a.version)
     with open(a.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
+    try:                                            # PAD-2153: the game's own rules for counts-as / rules in C
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+        from pinball_decryptor.plugins.stern import stock_rules64 as R64
+        with open(a.target_elf, "rb") as f:
+            R64.apply(a.out, f.read())
+        print("%s: the game's own rules written (counts-as rows and rules in C)" % a.out)
+    except Exception as e:                          # noqa: BLE001 - a title with none (crule, plain C) says why
+        print("%s: no game rules block: %s" % (a.out, e))
     print("%s: %d functions matched; %d port site(s) not written%s" % (a.out, len(M.m), len(missing),
           (": " + ", ".join(missing)) if missing else ""))
     if core_missing:

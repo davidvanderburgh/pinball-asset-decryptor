@@ -59,7 +59,10 @@ class StockRemapMixin:
             pb = (build.game, build.version) if build is not None else None
         if not pb:
             return "", "This project names no card, so the game's own rules are not known."
-        prof = MP.profile_for_card(pb[0], pb[1])
+        # PAD-2153: a Spike 3 card takes its Spike 3 port (Fallout, Transformers), as Write does
+        card = MP.project_card(project)
+        arch = MP.card_arch(card.image) if card is not None and card.image else "arm"
+        prof = MP.profile_for_card(pb[0], pb[1], arch=arch)
         if prof is None or not prof.port:
             return "", ("There is no port for %s %s, so its rules cannot take another shot."
                         % (pb[0], pb[1]))

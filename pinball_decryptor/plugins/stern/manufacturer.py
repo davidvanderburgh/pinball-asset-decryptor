@@ -148,7 +148,7 @@ from .machine_info import short_version as _short_version  # noqa: E402
 _machines.register_kind(
     "stern", "Stern", _spike2_release, _short_version, "card image",
     [("Stern card images", "*.raw *.img *.bin")],
-    "a Stern Spike 2 card image (.raw or .img of the SD card)")
+    "a Stern Spike 2 or Spike 3 card image (.raw or .img of the SD card)")
 
 _SPIKE2_GAMES = tuple(
     Game(key=k, display=info["display"], manufacturer_key="stern",

@@ -276,6 +276,8 @@ def test_the_load_credit_is_the_time_the_game_perceives_and_errs_short():
         # shares our time namespace, so no offset applies
         'FZ=$(( $(python3 -c "import time; print(int(time.monotonic()*1000))") - 7500 ))\n'
         'python3 $T/credit.py $T/padsw $FZ "$(cat /proc/sys/kernel/random/boot_id)" $$ "$SWPY" -\n'
+        # the real gap, however long WSL took to start python: the credit's upper bound
+        'echo gap $(( $(python3 -c "import time; print(int(time.monotonic()*1000))") - FZ ))\n'
         'python3 -c "import struct,sys; print(\'total\', struct.unpack_from(\'<I\', open(sys.argv[1],\'rb\').read(), 1088)[0])" $T/padsw\n'
         # and a save from another boot, with no time namespace: no credit
         'python3 $T/credit.py $T/padsw $FZ not-this-boot $$ "$SWPY" -\n'
@@ -292,9 +294,12 @@ def test_the_load_credit_is_the_time_the_game_perceives_and_errs_short():
     assert r.returncode == 0, r.stderr.decode()
     total = int(out.split("total ")[1].split()[0])
     # 700 the save held + ~7.5 s since the seize - 1 ms; never more than the
-    # real gap (that would step the game's clock backwards)
-    assert 700 + 7499 <= total <= 700 + 7499 + 300, out
-    assert "wakes 7.5 s after it was saved" in out or "wakes 7.6 s" in out, out
+    # real gap (that would step the game's clock backwards). The gap is
+    # measured: a cold WSL can take a good part of a second to start python.
+    gap = int(out.split("gap ")[1].split()[0])
+    assert 700 + 7499 <= total <= 700 + gap, out
+    wakes = float(out.split("wakes ")[1].split()[0])
+    assert 7.5 <= wakes <= gap / 1000.0 + 0.1, out
     assert int(out.split("again ")[1].split()[0]) == total, out
     assert "before WSL last restarted" in out, out
 

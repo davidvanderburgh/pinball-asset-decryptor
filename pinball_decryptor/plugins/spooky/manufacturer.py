@@ -198,3 +198,18 @@ class SpookyManufacturer(Manufacturer):
                 "log (e.g. rm-gamecode-YYYYMMDD.pkg, vYYYY.MM.DD.HH.scooby).\n"
                 "3. Insert USB into the machine and follow on-screen prompts.\n"
                 "\n" + PINHECK_INSTALL)
+
+
+# My machines (PAD-2128): a Spooky machine is the code file or base image it
+# runs, and Spooky's game-support page says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "spooky", "Spooky Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "code file",
+    [("Spooky code and images",
+      "*.pkg *.ed *.scooby *.beetlejuice *.looney *.iso *.zip")],
+    "a Spooky code file or base image", "spooky-file",
+    stock=_machine_info.STOCK, page=_machine_info.PAGE,
+    parse=_machine_info.parse_code_page,
+    page_words="Spooky's game-support page")

@@ -200,3 +200,17 @@ class DutchPinballManufacturer(Manufacturer):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
 
+
+
+# My machines (PAD-2128): a Dutch Pinball machine is the update or image it
+# runs, and each game's page on dutchpinball.com says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "dp", "Dutch Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "update file",
+    [("Dutch Pinball updates and images", "*.zip *.img")],
+    "a Dutch Pinball update .zip or full image", "dp-file",
+    stock=_machine_info.STOCK,
+    page=_machine_info.HUB, parse=_machine_info.parse_code_page,
+    pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")

@@ -432,6 +432,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spks" \
     --hidden-import "pinball_decryptor.plugins.stern.game_check" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.final_wizard" \
     --hidden-import "pinball_decryptor.plugins.stern.memory_budget" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \

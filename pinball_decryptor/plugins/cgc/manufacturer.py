@@ -299,3 +299,16 @@ class CGCManufacturer(Manufacturer):
                 "image to the internal eMMC, then you reseat the original "
                 "card / reboot into the new build (keep a backup of the "
                 "untouched card first).")
+
+
+# My machines (PAD-2128): a Chicago Gaming machine is the card image it runs,
+# and CGC's code-update article says when a newer image is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "cgc", "Chicago Gaming", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "card image",
+    [("Chicago Gaming card images", "*.img")],
+    "a Chicago Gaming card image", "cgc-img",
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="Chicago Gaming's code-update page")

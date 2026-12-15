@@ -99,3 +99,17 @@ class AmericanPinballManufacturer(Manufacturer):
                 "3. Insert the USB drive and run CODE UPDATE from the coin-door "
                 "menu.\n"
                 "4. The machine decrypts, unzips, and reboots into the new code.")
+
+
+# My machines (PAD-2128): an American Pinball machine is the game code it
+# runs, and AP's updates page says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "ap", "American Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "game code",
+    [("American Pinball game code", "*.pkg")],
+    "an American Pinball game code .pkg", "ap-pkg",
+    stock=_machine_info.STOCK,
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="American Pinball's updates page")

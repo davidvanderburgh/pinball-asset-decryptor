@@ -170,7 +170,7 @@ SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck")
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)
 #: engines whose runtime scales the modes by the player's handicap and the difficulty (PAD-2130)
-LEVEL_ENGINES = ("proc",)
+LEVEL_ENGINES = ("proc", "freewpc")
 LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity

@@ -67,7 +67,7 @@ class _ExtractWrapper(StandaloneDecryptPipeline):
     def __init__(self, image_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  extract_graphics=True, extract_sounds=True,
-                 full_dump=False):
+                 full_dump=False, videos_only=False):
         super().__init__(
             image_path=image_path,
             output_path=output_dir,
@@ -77,6 +77,7 @@ class _ExtractWrapper(StandaloneDecryptPipeline):
             extract_graphics=extract_graphics,
             extract_sounds=extract_sounds,
             full_dump=full_dump,
+            videos_only=videos_only,
         )
 
 
@@ -186,6 +187,9 @@ class JJPManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
         # Direct-SSD: read/write against the game SSD directly (no
         # ISO intermediate).  Surfaces the "From ISO / From SSD"
         # radio on the Extract + Write tabs.
@@ -214,6 +218,7 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Per-slot "keep full length" override on the Replace-Audio tab: JJP
         # trims every track to its original slot length by default
         # (audio_forces_length_match), but a slot the game doesn't immediately
@@ -428,6 +433,15 @@ class JJPManufacturer(Manufacturer):
                                extract_graphics=extract_graphics,
                                extract_sounds=extract_sounds,
                                full_dump=full_dump)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """Decrypt only the install ISO's video clips (PAD-2127)."""
+        from ...core.image_videos import run_extract
+        return run_extract(
+            lambda *cbs: _ExtractWrapper(image_path, out_dir, *cbs,
+                                         videos_only=True),
+            log=log, progress=progress, cancel=cancel)
 
     def make_dongle_extract_pipeline(self, input_path, output_dir,
                                      log_cb, phase_cb, progress_cb, done_cb,

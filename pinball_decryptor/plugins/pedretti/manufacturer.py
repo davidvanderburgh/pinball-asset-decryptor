@@ -28,8 +28,9 @@ class PedrettiManufacturer(Manufacturer):
              Game(key=TOTAN_KEY, display=TOTAN_DISPLAY,
                   manufacturer_key="pedretti"))
     capabilities = Capabilities(
-        extract=True, write=True, modpack=False, apply_delta=False,
+        extract=True, write=True, modpack=True, apply_delta=False,
         iso=False, replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # TOTAN Remake's display pictures (Funhouse 2.0 has none to swap:
         # image_slot_dirs finds no pictures folder in its projects)
         replace_image=True)

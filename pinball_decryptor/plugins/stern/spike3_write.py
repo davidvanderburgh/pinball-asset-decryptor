@@ -765,6 +765,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
         # PAD-1325: our operator-menu rows (EDITION; PAD-1326: CO-OP PLAY): the game program grown,
         # put on whole. Planned first: coop.cfg names the CO-OP PLAY row's live value.
         from . import menu_settings as MS, spike3_menu
+        if progress:
+            progress(97, 100, "Planning the operator menu, modes and sounds...")
         menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log)
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
@@ -782,9 +784,14 @@ def write_card(original_path, assets_dir, output_path, log=None,
         # PAD-1621: the Godot game's changed pictures and clips, its pack rebuilt
         from . import godot_pck, spike3_godot
         try:
+            # PAD-2166: it says how far it is (the last step's words stayed up
+            # through it), and an emulator set takes the quicker settings
+            if progress:
+                progress(98, 100, "Checking the Godot game's pictures...")
             godot = spike3_godot.plan_write(assets_dir, reader, baseline,
                                             os.path.join(work, "godot"), log,
-                                            cancel_fn)
+                                            cancel_fn, progress=progress,
+                                            fast=_set is not None)
         except godot_pck.PckError as e:
             raise PipelineError("Encode", "Godot game: %s" % e) from None
         check()
@@ -1182,6 +1189,10 @@ def _write_record(output_path, original_path, complete, counts=None, send_ranges
            "original": os.path.basename(original_path),
            "source_path": os.path.abspath(original_path),
            "complete": bool(complete)}
+    try:
+        rec["original_size"] = os.path.getsize(original_path)    # PAD-2146: names the original a restore asks for
+    except OSError:
+        pass
     if counts is not None:
         rec["counts"] = dict(zip(("audio", "video", "image", "text"), counts))
     if send_ranges is not None:
@@ -1381,9 +1392,31 @@ class Spike3WritePipeline(BasePipeline):
         # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
         dflt_note = ('The settings staged on the Defaults tab go in next.'
                      if not bits and _defaults_staged(self.assets_dir) else '')
-        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, dflt_note) if n)
+        # PAD-2146: the card carries the project it was built from, last, so nothing changes the card after it
+        project_note = '' if self._cancelled else self._put_project()
+        if project_note:
+            project_note = 'The card carries %s.' % project_note
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, project_note, dflt_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
+
+    def _put_project(self):
+        """PAD-2146 (Simon's ask on Spike 2, 2026-12-04): the project this card was built from, on the card
+        (plugins/stern/project_on_card.py) at the level the Write tab names; at "minimum" a project the starting card
+        carried is taken off. A project that cannot go on is said; the card is written and good without it."""
+        from . import engine, project_on_card as POC
+        out = self.output_path
+        if not out or not os.path.isfile(out) or not (engine.read_build_manifest(out) or {}).get('complete'):
+            return ''
+        POC.remember_keys(out, self.key_source)
+        try:
+            if POC.wanted(self.assets_dir):
+                return POC.put_on_card(out, self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
+            POC.clear_from_card(out, log=self._log)
+        except Exception as e:                          # noqa: BLE001 - the card itself is written and good
+            self._log("The project could not be put on the card (%s). The card is written without it." % e,
+                      "warning")
+        return ''
 
     def _guard_updater(self, marker):
         """PAD-1585: Stern's own updater guarded on the built image (core/update_guard.py), as on Spike 2: a Stern

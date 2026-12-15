@@ -6,7 +6,7 @@ import struct
 import tarfile
 import zipfile
 
-from ...core.checksums import NON_ASSET_DIRS, read_baseline_any
+from ...core.checksums import NON_ASSET_DIRS
 from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
@@ -44,17 +44,8 @@ def generated_at_root(source_dir):
     ours" would silently drop one from the update the day a game does, and
     that failure surfaces on the machine rather than here.
     """
-    skips = set(GENERATED_DIRS)
-    try:
-        names = os.listdir(source_dir)
-    except OSError:
-        return skips
-    if not any(n.startswith(".") for n in names):
-        return skips
-    shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
-    skips.update(n for n in names
-                 if n.startswith(".") and n not in shipped)
-    return skips
+    from ...core.checksums import pad_entries_at_root
+    return pad_entries_at_root(source_dir, GENERATED_DIRS)
 
 
 class GameFile:
@@ -180,10 +171,12 @@ def _is_clonezilla_zip(path):
 # Archive helpers (extract / create)
 # ---------------------------------------------------------------------------
 
-def extract_zip(zip_path, output_dir, progress_cb=None):
-    """Extract a ZIP archive to *output_dir*."""
+def extract_zip(zip_path, output_dir, progress_cb=None, only=None):
+    """Extract a ZIP archive to *output_dir* (*zip_path* a path or an open
+    file).  *only(name)* picks the members to extract (PAD-2127: just the
+    clips, for the Video tab's quality report and source search)."""
     with zipfile.ZipFile(zip_path, "r") as zf:
-        members = zf.namelist()
+        members = [m for m in zf.namelist() if only is None or only(m)]
         total = len(members)
         extracted = []
         for i, member in enumerate(members):
@@ -194,11 +187,13 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
     return extracted
 
 
-def extract_tar_gz(tar_path, output_dir, progress_cb=None):
-    """Extract a tar.gz (or plain tar) archive with path-traversal protection."""
+def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None):
+    """Extract a tar.gz (or plain tar) archive with path-traversal protection.
+    *only(name)* picks the members, as :func:`extract_zip`."""
     abs_output = os.path.abspath(output_dir)
     with tarfile.open(tar_path, "r:*") as tf:
-        members = tf.getmembers()
+        members = [m for m in tf.getmembers()
+                   if only is None or (m.isfile() and only(m.name))]
         total = len(members)
         extracted = []
         for i, member in enumerate(members):

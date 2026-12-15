@@ -40,12 +40,17 @@ class SpookyManufacturer(Manufacturer):
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
         # and Write re-packs the folder as it finds it, so those round-trip
         # as-is (the same loose-file path Replace-Audio already uses).  What
         # doesn't is the engine derivatives Extract generates — see
         # video_slot_dirs().
         replace_video=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
+        # the shipped clips with a clips-only Extract (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # Emulate tab (PAD-266): run a game's update on this PC against the
         # emulated Warden board in tools/spooky_emu.  Beetlejuice only so
         # far; the tab lists the games it runs.
@@ -170,6 +175,15 @@ class SpookyManufacturer(Manufacturer):
             log_cb, phase_cb, progress_cb, done_cb,
             extract_categories=extract_categories,
         )
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The Extract with only the shipped clips (PAD-2127)."""
+        from ...core.image_videos import run_extract
+        return run_extract(
+            lambda *cbs: ExtractPipeline(image_path, out_dir, *cbs,
+                                         videos_only=True),
+            log=log, progress=progress, cancel=cancel)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

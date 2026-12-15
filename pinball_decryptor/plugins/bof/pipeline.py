@@ -113,6 +113,15 @@ def _parse_import_remap(import_file_path):
         pass
     return None
 
+
+def _wsl_tmp(game_key, suffix):
+    """A /var/tmp staging path of this run's own: two runs on one game (two
+    sessions, or the app and a test) shared one name, and the second gpg
+    overwrote the first's tarball under it (PAD-2124)."""
+    import uuid
+    return "/var/tmp/bof_%s_%d_%s%s" % (game_key, os.getpid(), uuid.uuid4().hex[:8], suffix)
+
+
 class _nullctx:
     """No-op context manager."""
     def __enter__(self): return self
@@ -602,7 +611,7 @@ class DecryptPipeline(_BasePipeline):
 
     def __init__(self, fun_path, output_dir, executor,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 unpack_pck=False, godot_project=False):
+                 unpack_pck=False, godot_project=False, videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.fun_path = fun_path
         self.output_dir = output_dir
@@ -610,6 +619,10 @@ class DecryptPipeline(_BasePipeline):
         self.unpack_pck = unpack_pck
         #: PAD-2125: also save the game as a Godot editor project
         self.godot_project = godot_project
+        # The Video tab's quality check and source search need the clips
+        # alone: skip the editable-format conversion and the checksums
+        # (PAD-2127).
+        self.videos_only = videos_only
         self._tmp_dir = None
 
     def _extract_ddi_binaries(self, game_key):
@@ -666,7 +679,7 @@ class DecryptPipeline(_BasePipeline):
         # extracted tree can run to several GiB, and on WSL configs where
         # systemd mounts /tmp as a RAM-backed tmpfs that staging truncates once
         # it exceeds RAM.  /var/tmp is always on the persistent ext4 disk.
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}.tar.gz"
+        tmp_tar_wsl = self._tmp_tar_wsl = _wsl_tmp(game_key, ".tar.gz")
         try:
             with self._poll_file_progress(tmp_tar_wsl, fun_size, "Decrypting..."):
                 self.executor.run(
@@ -701,7 +714,7 @@ class DecryptPipeline(_BasePipeline):
             pass
         estimated_uncompressed = tar_size * 2 if tar_size else 0
 
-        tmp_extract_wsl = f"/var/tmp/bof_{game_key}_extracted"
+        tmp_extract_wsl = self._tmp_extract_wsl = _wsl_tmp(game_key, "_extracted")
         try:
             self.executor.run(
                 f"rm -rf {tmp_extract_wsl!r} && mkdir -p {tmp_extract_wsl!r}",
@@ -891,15 +904,17 @@ class DecryptPipeline(_BasePipeline):
                     # clips are standalone .ogv PCK entries, already sitting
                     # at pck/assets/videos/ in a playable form.  Only the
                     # imported Godot binaries need decoding.
-                    self._log(
-                        "Converting imported assets to editable formats "
-                        "(audio→wav, textures→webp, fonts→ttf/otf)...",
-                        "info")
+                    if not self.videos_only:
+                        self._log(
+                            "Converting imported assets to editable formats "
+                            "(audio→wav, textures→webp, fonts→ttf/otf)...",
+                            "info")
                     from .source_converter import EDITABLE_DIR_NAME
                     src_dir = os.path.join(pck_win, EDITABLE_DIR_NAME)
-                    conv_stats = convert_imported_tree(
-                        pck_win, src_dir, log_cb=self._log,
-                        progress_cb=_convert_progress)
+                    conv_stats = ({"success": False} if self.videos_only
+                                  else convert_imported_tree(
+                                      pck_win, src_dir, log_cb=self._log,
+                                      progress_cb=_convert_progress))
                     if conv_stats["success"]:
                         ext_summary = ", ".join(
                             f"{n} {ext}" for ext, n in
@@ -1024,9 +1039,10 @@ class DecryptPipeline(_BasePipeline):
 
         # Phase 3 — Checksums
         self._set_phase(3)
-        self._log("Generating baseline checksums...", "info")
-        _generate_checksums(self.output_dir, self._log,
-                            lambda c, t, d: self._progress(c, t, d))
+        if not self.videos_only:
+            self._log("Generating baseline checksums...", "info")
+            _generate_checksums(self.output_dir, self._log,
+                                lambda c, t, d: self._progress(c, t, d))
         self._check_cancel()
 
         # Phase 4 — Cleanup
@@ -1034,7 +1050,9 @@ class DecryptPipeline(_BasePipeline):
         self._log("Cleaning up temporary files...", "info")
         try:
             self.executor.run(
-                f"rm -rf {tmp_tar_wsl!r} {tmp_extract_wsl!r} 2>/dev/null; true",
+                "rm -rf %s 2>/dev/null; true" % " ".join(
+                    repr(p) for p in (getattr(self, "_tmp_tar_wsl", None),
+                                      getattr(self, "_tmp_extract_wsl", None)) if p),
                 timeout=30,
             )
         except Exception:
@@ -1945,8 +1963,8 @@ class ModifyPipeline(_BasePipeline):
 
         fun_wsl = self.executor.to_exec_path(self.original_fun)
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}_mod.tar.gz"
-        tmp_dir_wsl = f"/var/tmp/bof_{game_key}_repack"
+        tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
+        tmp_dir_wsl = _wsl_tmp(game_key, "_repack")
 
         # Phase 0 — Decrypt original .fun → tar.gz → extract to temp dir.
         # Banded progress (0→100 across all 5 phases, never resetting):
@@ -2274,7 +2292,7 @@ class ModifyPipeline(_BasePipeline):
         self._log("Repacking archive...", "info")
         self._bp(0, 100, "Creating tar.gz...")
 
-        repack_tar_wsl = f"/var/tmp/bof_{game_key}_repack.tar.gz"
+        repack_tar_wsl = tmp_dir_wsl + ".tar.gz"
         try:
             # Use * glob (not .) to avoid ./ prefix and ./ directory entry,
             # matching the original tar structure exactly.

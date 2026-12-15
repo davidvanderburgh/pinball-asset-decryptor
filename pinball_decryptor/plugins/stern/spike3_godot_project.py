@@ -782,11 +782,15 @@ def _exported_dir(pack):
 
 
 def build(pack, read, proj, engine, items, work_dir, log, executor=None,
-          cancel=None):
+          cancel=None, lazy=False, cache_dir=None):
     """The :class:`Build` for *items* (``[(rel, file)]``) of project *proj*
     against *pack*.  Raises :class:`ProjectError` for a script that doesn't
-    parse or a file that can't go in."""
-    from PIL import Image
+    parse or a file that can't go in.  *lazy* (PAD-2166): its pictures are
+    left as :class:`.godot_textures.Job` s for the caller to encode, once it
+    knows which of two sources of the same texture goes in.  *cache_dir*: where
+    what GDRE Tools made of each file is kept, so an unchanged one is not
+    converted again (:func:`.godot_textures.cached`)."""
+    from . import godot_textures as T
     cancel = cancel or (lambda: False)
     b = Build()
     os.makedirs(work_dir, exist_ok=True)
@@ -805,6 +809,13 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                              if r.lower().endswith(".gd")],
                   os.path.join(work_dir, "check"), log)
 
+    def conv(kind, rel, src, make, extra=""):
+        # PAD-2166: one GDRE run per file; the same input gives the same bytes
+        if not cache_dir:
+            return make()
+        return T.cached(cache_dir, "%s|%s|%s" % (proj, kind, rel),
+                        "%s|%s|%s|%s" % (kind, engine, T.md5_of(src), extra), make)
+
     def put(entry, data, path, new=False):
         if entry in pack.by_path:
             b.subs[entry] = data
@@ -822,8 +833,8 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
         stage = os.path.join(work_dir, "f%d" % n)
         os.makedirs(stage, exist_ok=True)
         if rel == "project.godot":
-            put("project.binary", _txt_to_bin(executor, path, stage, "project.binary"),
-                path)
+            put("project.binary", conv("bin", rel, path, lambda: _txt_to_bin(
+                executor, path, stage, "project.binary"), "project.binary"), path)
             b.n_other += 1
             continue
         if ext == ".gd":
@@ -834,7 +845,9 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                 # Godot 4.3, whose GDRE has no compiler: PAD-2125)
                 put(rel, open(path, "rb").read(), path)
             else:
-                gdc = compile_script(executor, path, stage, engine)
+                gdc = conv("gdc", rel, path,
+                           lambda: compile_script(executor, path, stage,
+                                                  engine))
                 if target is None:
                     target = stem + ".gdc"
                     put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
@@ -885,8 +898,9 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                 put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
                                      % target).encode(), path)
                 b.n_new += 1
-            put(target, _txt_to_bin(executor, src, stage,
-                                    os.path.basename(target)), path)
+            put(target, conv("bin", rel, src, lambda: _txt_to_bin(
+                executor, src, stage, os.path.basename(target)),
+                os.path.basename(target)), path)
             b.n_scene += 1
             continue
         imp = _read_entry(pack, read, rel + ".import")
@@ -896,8 +910,10 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             dests = [p for p in _IMPORT_PATH_RE.findall(text) if p in pack.by_path]
             if importer == _FONT_IMPORTER and dests:
                 for d in dests:
-                    put(d, build_font(executor, path, stage,
-                                      _read_entry(pack, read, d)), path)
+                    orig = _read_entry(pack, read, d)
+                    put(d, conv("font", rel + "|" + d, path,
+                                lambda: build_font(executor, path, stage, orig),
+                                hashlib.md5(orig).hexdigest()), path)
                 b.n_other += 1
                 continue
             if importer != "texture" or not dests:
@@ -905,10 +921,10 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                 log("Godot project: %s left out: PAD can't rebuild a %s import "
                     "yet." % (rel, importer or "non-picture"), "warning")
                 continue
-            with Image.open(path) as im:
-                im.load()
-                for d in dests:
-                    put(d, G.encode_texture(im, _read_entry(pack, read, d)), path)
+            for d in dests:
+                e = pack.by_path[d]
+                put(d, T.Job(path, d, orig=lambda e=e: read(e.offset, e.size),
+                             orig_md5=e.md5), path)
             b.n_picture += 1
             continue
         if rel in pack.by_path:
@@ -920,9 +936,7 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             ctex = ".godot/imported/%s-%s.ctex" % (
                 os.path.basename(rel),
                 hashlib.md5(("res://" + rel).encode()).hexdigest())
-            with Image.open(path) as im:
-                im.load()
-                put(ctex, G.new_texture(im), path)
+            put(ctex, T.Job(path, ctex), path)
             put(rel + ".import", (
                 '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n'
                 + ('uid="%s"\n' % uid if uid else "")
@@ -935,7 +949,9 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             fontdata = ".godot/imported/%s-%s.fontdata" % (
                 os.path.basename(rel),
                 hashlib.md5(("res://" + rel).encode()).hexdigest())
-            put(fontdata, build_font(executor, path, stage, None), path)
+            put(fontdata, conv("font", rel, path,
+                               lambda: build_font(executor, path, stage, None),
+                               "new"), path)
             put(rel + ".import", (
                 '[remap]\n\nimporter="%s"\ntype="FontFile"\n' % _FONT_IMPORTER
                 + ('uid="%s"\n' % _own_uid(path) if _own_uid(path) else "")
@@ -948,6 +964,15 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
         b.n_new += 1
     if class_text is not None:
         put(_CLASS_CACHE, class_text.encode("utf-8"), proj)
+    if not lazy:
+        jobs = [v for d in (b.subs, b.adds) for v in d.values()
+                if isinstance(v, T.Job)]
+        if not T.encode(jobs, cancel=cancel):
+            return None
+        for d in (b.subs, b.adds):
+            for k, v in d.items():
+                if isinstance(v, T.Job):
+                    d[k] = v.data
     return b
 
 

@@ -136,8 +136,10 @@ def test_the_tick_is_for_spike_2_and_spike_3_games():
     assert WQ.title_refusal(None) == WQ.NO_TITLE
     pok = MP.profiles()["pokemon_le_0_88_spike3"]
     assert WQ.title_refusal(pok) == ""                                    # PAD-2143: a Spike 3 title with a port
-    none = NS(arch="a64", port=MP.SPIKE3_PORT_PREFIX + "ac_dc_remastered-0.87.port", label="AC/DC Remastered 0.87")
-    assert WQ.title_refusal(none) == WQ.NO_PORT % "AC/DC Remastered 0.87"     # no port: no runtime there
+    none = NS(arch="a64", port=MP.SPIKE3_PORT_PREFIX + "no_such_title-0.01.port", label="No Such Title 0.01")
+    assert WQ.title_refusal(none) == WQ.NO_PORT % "No Such Title 0.01"     # no port: no runtime there
+    acdc = MP.profiles()["ac_dc_remastered_0_87_spike3"]
+    assert WQ.title_refusal(acdc) == ""                                   # PAD-2150 gave it a port
     assert WQ.title_refusal(NS(arch="arm")) == ""
     assert WQ.cfg_text(True).splitlines()[-2:] == ["wifiqr on", "only"] and "only" not in WQ.cfg_text(False)
 

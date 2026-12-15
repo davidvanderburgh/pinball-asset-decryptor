@@ -12,6 +12,7 @@ The options' state and actions stay the Modes service's (``modes.set_handicap``,
 the project and its page draws them from the ``modes`` namespace."""
 
 import os
+import re
 
 from .base import TabService, rpc
 
@@ -267,6 +268,52 @@ class PlayOptionsTab(TabService):
         data[SB.STAGED_KEY] = {"on": cfg["on"]}
         staged_changes.save(project, data)
         return self._battle_done(project, "back to the preset")
+
+    @rpc
+    def battle_export(self):
+        """Save the battle settings, with the pictures, videos and music they use, to one file the owner names."""
+        from ...plugins.stern import split_battle as SB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return False
+        stem = re.sub(r"[^A-Za-z0-9 _-]+", "", cfg["title"].title()).strip() or "Battle"
+        dst = self.window.ask_save("battle_settings_file", "Save the battle settings to a file",
+                                   initialfile=stem + SB.FILE_EXT,
+                                   filetypes=[("Battle settings", "*" + SB.FILE_EXT)], defaultextension=SB.FILE_EXT)
+        if not dst:
+            return False
+        try:
+            n, gone = SB.export_file(project, cfg, dst)
+        except OSError as e:
+            return self._battle_done(project, "could not save: %s" % e) and False
+        words = "saved to %s with %d file%s" % (os.path.basename(dst), n, "" if n == 1 else "s")
+        if gone:
+            words += " (%d file%s missing from the project: %s)" % (len(gone), "" if len(gone) == 1 else "s",
+                                                                    ", ".join(gone))
+        return self._battle_done(project, words)
+
+    @rpc
+    def battle_import(self):
+        """Load battle settings saved from this or another project (they replace these; on or off stays)."""
+        from ...plugins.stern import split_battle as SB
+        project = self._project()
+        game, port = self._battle_game(project)
+        if not game:
+            return False
+        src = self.window.ask_open("battle_settings_file", "Load battle settings from a file",
+                                   [("Battle settings", "*" + SB.FILE_EXT)])
+        if not src:
+            return False
+        try:
+            got = SB.import_file(project, game, port, src)
+        except (SB.BattleError, OSError) as e:
+            return self._battle_done(project, str(e)) and False
+        words = "loaded %s with %d file%s" % (os.path.basename(src), got["files"], "" if got["files"] == 1 else "s")
+        if got["shots_dropped"]:
+            words += "; shots this game doesn't have were left out: " + ", ".join(got["shots_dropped"])
+        if got["gone"]:
+            words += "; files not in it were left unset: " + ", ".join(got["gone"])
+        return self._battle_done(project, words)
 
     @rpc
     def battle_file(self, path, kind, clear=False):

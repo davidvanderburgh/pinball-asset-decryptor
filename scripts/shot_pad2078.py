@@ -96,11 +96,58 @@ def main():
                 btn.click()
                 time.sleep(4)
                 page.screenshot(path=os.path.join(out, "after_battle_fighters.png"))
+            if prefix == "after" and "--roundtrip" in sys.argv:
+                roundtrip(api, page, project, scratch, out)
             print("page errors:", errors, flush=True)
             browser.close()
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def roundtrip(api, page, project, scratch, out):
+    """Round 8: Save to a file, back to the preset with the files gone, Load from a file - all through the page."""
+    import wave
+    import zipfile
+    page.keyboard.press("Escape")                       # the Fighters window the shots above left open
+    time.sleep(1)
+    wav = os.path.join(scratch, "select.wav")
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(b"\0\0\0\0" * 44100)
+    staged = os.path.join(project, ".staged_changes.json")
+    battle = lambda: json.load(open(staged, encoding="utf-8")).get("battle", {})      # noqa: E731
+    api("playopts.battle_set", "title", "MONSTER MASH")
+    api("playopts.battle_set", "rounds.2.bonus3", 1)
+    api("agent.use_files", [wav])
+    api("playopts.battle_file", "music.select", "music")
+    time.sleep(2)
+    saved = os.path.join(scratch, "Monster Mash.padbattle")
+    page.locator("button", has_text="Save to a file").first.scroll_into_view_if_needed()
+    api("agent.use_files", [saved])
+    page.locator("button", has_text="Save to a file").first.click()
+    time.sleep(3)
+    print("saved:", os.path.isfile(saved), sorted(zipfile.ZipFile(saved).namelist()) if os.path.isfile(saved) else "",
+          flush=True)
+    api("playopts.battle_reset")
+    for f in os.listdir(os.path.join(project, "battle")):
+        os.remove(os.path.join(project, "battle", f))
+    time.sleep(2)
+    b0 = battle()
+    print("after reset: title=%r music=%r on=%r" % (b0.get("title"), b0.get("music"), b0.get("on")), flush=True)
+    page.screenshot(path=os.path.join(out, "after_battle_reset.png"))
+    api("agent.use_files", [saved])
+    page.locator("button", has_text="Load from a file").first.click()
+    time.sleep(3)
+    b1 = battle()
+    print("after load: title=%r music=%r bonus3=%r on=%r files=%r" % (
+        b1.get("title"), b1.get("music"), b1.get("rounds", [{}] * 3)[2].get("bonus3"), b1.get("on"),
+        os.listdir(os.path.join(project, "battle"))), flush=True)
+    page.locator("button", has_text="Save to a file").first.scroll_into_view_if_needed()
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "after_battle_loaded.png"))
 
 
 if __name__ == "__main__":

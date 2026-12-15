@@ -236,6 +236,12 @@ export function BattlePage({ p }) {
           <${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("playopts.battle_reset")}
             title="Put back the game's own fighters, places and rounds. Your picture and music files stay in the project.">Back to the preset<//>
         </div>
+        <div class="row po-coop-btns">
+          <${Button} size="sm" kind="ghost" icon="save" onClick=${() => call("playopts.battle_export")}
+            title="Saves every battle setting to one file, with the pictures, videos and music they use. Load it in another project to get the same battle there.">Save to a file…<//>
+          <${Button} size="sm" kind="ghost" icon="folder" onClick=${() => call("playopts.battle_import")}
+            title="Replaces these battle settings with ones saved to a file, pictures, videos and music included. Shots this game doesn't have are left out.">Load from a file…<//>
+        </div>
         <p class="hint">An ability fires by itself the moment its power bar is full. ${c.fighters[0].length} fighters for player 1, ${c.fighters[1].length} for player 2.</p>
       <//>
       <${RoundsCard} b=${b} />

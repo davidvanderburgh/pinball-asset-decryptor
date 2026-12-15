@@ -449,6 +449,7 @@ def pending_rows(window, mfr, assets_path, *, grow_on, direct):
     rows.extend(chosen_files_rows(mfr, assets_path))
     rows.extend(score_colour_rows(mfr, assets_path))
     rows.extend(service_menu_rows(mfr, assets_path))
+    rows.extend(defaults_rows(mfr, assets_path))
     rows.extend(theme_rows(mfr, assets_path))
     from ..core import card_extras, ssh_card
     try:
@@ -604,6 +605,24 @@ def theme_rows(mfr, assets_path):
 
 #: the Service menu tab's rows (PAD-1382)
 PENDING_SERVICE_MENU = "Pending (Service menu)"
+
+
+PENDING_DEFAULTS = "Pending (Defaults)"
+
+
+def defaults_rows(mfr, assets_path):
+    """PAD-2112: what the Defaults tab staged for the next Write, a row each. The reporter staged the topper and six
+    settings, and the change scan said "0 total change(s)"."""
+    if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
+        return []
+    from ..core import staged_changes
+    out = []
+    for words, n in staged_changes.defaults_staged(assets_path):
+        label = "Defaults: " + words
+        if words in ("default settings", "setting ranges", "high score names"):
+            label += " (%d)" % n
+        out.append((label, "program", PENDING_DEFAULTS, "pending"))
+    return out
 
 
 def service_menu_rows(mfr, assets_path):

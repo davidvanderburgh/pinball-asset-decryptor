@@ -4486,7 +4486,11 @@ def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwa
         if not restore_ok and not allow_empty:
             raise
     if allow_empty:
-        log('No game changes to make: building the complete image with its network settings.', 'info')
+        if allow_empty == "defaults":
+            # PAD-2112: only the Defaults tab's changes are staged; the app puts them in once the card is built
+            log("No game files to change: building the card as it is, then setting its defaults.", "info")
+        else:
+            log('No game changes to make: building the complete image with its network settings.', 'info')
         return (_empty_build_bypass(args[0], args[1], log) if len(args) >= 2 else [],
                 _with_stock_modes((0, 0, 0, 0)), None, None, None)
     log("Nothing is staged any more (the game's own modes are all back at "

@@ -621,6 +621,17 @@ def _without_hidden_data(assets_dir, log):
         log("Hidden personal data removed from %d replaced file(s) before the Write." % n, "info")
 
 
+def _defaults_staged(assets_dir):
+    """PAD-2112: True when the Defaults tab staged changes for *assets_dir* (settings, the topper, the coin door ...).
+    The app bakes them into the card once it is built, so a Write with nothing else to change still builds the card
+    (the reporter only wanted the topper treated as installed and got "Nothing to write")."""
+    try:
+        from ...core import staged_changes
+        return bool(staged_changes.defaults_staged(assets_dir))
+    except Exception:                                   # noqa: BLE001 - no record, no Defaults
+        return False
+
+
 class SternWritePipeline(BasePipeline):
     """Re-encode edited WAVs back into a copy of the card image (size-neutral)."""
 
@@ -818,7 +829,8 @@ class SternWritePipeline(BasePipeline):
                 label=display_for_key(key, self.original_path),
                 update=self.update,
                 **({'project_room': prepared.room} if prepared is not None else {}),
-                **({'allow_empty': True} if extras_on or recovering_ssh else {}))
+                **({'allow_empty': True} if extras_on or recovering_ssh
+                   else {'allow_empty': 'defaults'} if _defaults_staged(self.assets_dir) else {}))
         except CardSizeError as e:
             # the SD card size option's refusal is an answer, not a crash:
             # its sentence, without the traceback an unexpected error gets.
@@ -937,6 +949,10 @@ class SternWritePipeline(BasePipeline):
                                              ('Bluetooth headphones', bluetooth_note),
                                              ('Offline Insider', insider_note)) if said]
             summary = named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' and ' + named[-1]
+        if summary == 'no changes' and _defaults_staged(self.assets_dir):
+            # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
+            summary = 'the card as it was'
+            guard_note = (guard_note + '\n' if guard_note else '') + 'The settings staged on the Defaults tab go in next.'
         if project_note:
             guard_note = (guard_note + '\n' if guard_note else '') + 'The card carries %s.' % project_note
         for extra in (wifi_note, buttons_note, bluetooth_note, insider_note, guard_note):

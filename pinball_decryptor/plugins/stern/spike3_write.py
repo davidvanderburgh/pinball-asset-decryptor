@@ -1110,6 +1110,16 @@ class _Copier:
             "info")
 
 
+def _defaults_staged(assets_dir):
+    """PAD-2112: True when the Defaults tab staged changes for *assets_dir*: the app bakes them into the card once it
+    is built, so a Write with nothing else to change still builds it."""
+    try:
+        from ...core import staged_changes
+        return bool(staged_changes.defaults_staged(assets_dir))
+    except Exception:                                   # noqa: BLE001 - no record, no Defaults
+        return False
+
+
 class Spike3WritePipeline(BasePipeline):
     """The Write tab's job for a Spike 3 card."""
 
@@ -1169,7 +1179,8 @@ class Spike3WritePipeline(BasePipeline):
                                 phase=self._set_phase,
                                 key_source=self.key_source,
                                 **({'allow_empty': True} if config is not None or bt_config is not None
-                                   or ins_config is not None or recovering else {}))
+                                   or ins_config is not None or recovering
+                                   or _defaults_staged(self.assets_dir) else {}))
         except _Cancelled:
             _discard(self.output_path)
             self._check_cancel()
@@ -1226,7 +1237,10 @@ class Spike3WritePipeline(BasePipeline):
         guard_note = '' if self._cancelled else self._guard_updater(marker)
         named = ' and '.join(n for n, said in (('remote access (SSH)', note), ('Bluetooth headphones', bt_note),
                                                ('Offline Insider', ins_note)) if said)
-        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note) if n)
+        # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
+        dflt_note = ('The settings staged on the Defaults tab go in next.'
+                     if not bits and _defaults_staged(self.assets_dir) else '')
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, dflt_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
 

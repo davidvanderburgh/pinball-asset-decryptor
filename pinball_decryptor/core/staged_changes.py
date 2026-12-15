@@ -295,6 +295,43 @@ def same_stem_sibling(path):
     return None
 
 
+#: PAD-2112: what the Defaults tab stages for the next Write (webui/tabs/defaults.py keeps the same keys), each
+#: ``(key, the value that means "on", or None for a non-empty record, its words for the Write tab)``.  The app bakes
+#: them into the card after the build, so the build itself has nothing to change for them.
+DEFAULTS_STAGED = (
+    ("settings", None, "default settings"),
+    ("setting_ranges", None, "setting ranges"),
+    ("high_scores", None, "high score names"),
+    ("menu_expose_through", None, "more operator menu settings shown"),
+    ("coin_door", "fitted", "coin door fitted"),
+    ("final_wizard", "plays_on", "final wizard plays on"),
+    ("topper", "unlocked", "topper treated as installed"),
+)
+
+
+def defaults_staged(assets_dir, data=None):
+    """PAD-2112: the Defaults tab's changes staged for *assets_dir*, ``[(words, count)]`` in
+    :data:`DEFAULTS_STAGED`'s order (*count* the settings in a record, 1 for an on/off one); ``[]`` when none."""
+    if data is None:
+        if not assets_dir:
+            return []
+        try:
+            data = load(assets_dir)
+        except Exception:                               # noqa: BLE001 - an unreadable record stages nothing
+            return []
+    out = []
+    for key, on, words in DEFAULTS_STAGED:
+        val = data.get(key)
+        if on is not None:
+            if val == on:
+                out.append((words, 1))
+        elif isinstance(val, dict) and val:
+            out.append((words, len(val)))
+        elif isinstance(val, str) and val:
+            out.append((words, 1))
+    return out
+
+
 #: PAD-494: a Stern project's music modes (``plugins.stern.sound_modes``):
 #: ``{"names": [...], "slots": {rel: {"2": file}}, "levels": {rel: {"2": dB}}}``
 #: and (PAD-565) its sounds in turn, ``"turns": {rel: [file 2, file 3, ...]}``,

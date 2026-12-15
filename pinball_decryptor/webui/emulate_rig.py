@@ -32,7 +32,7 @@ from .emulate_core import (  # noqa: F401  (re-exported)
     _NEEDS_WSL_RESTART, _OVERRIDE_EXPLAIN, _WSL_BOOT_TEXT, _WSL_BOOT_TICKS,
     DOCKER_URL, assets_fingerprint, cache_boot_text, card_copy_progress,
     docker_cli, docker_engine, docker_state, engine_setup_plan, human_size,
-    kill_cmd, load_cmd, multiboot_cmd, overrides_dir, overrides_reason,
+    kill_cmd, load_cmd, multiboot_cmd, overrides_dir, overrides_reason, spike3_overrides_dir,
     linux_root_head, restart_cmd, savestates_possible,
     override_base_card, parse_cache_list, parse_cache_meta, parse_multiboot,
     parse_spike3, cache_last_used, cache_unused, CACHE_UNUSED_DAYS,

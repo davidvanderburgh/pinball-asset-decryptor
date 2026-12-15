@@ -192,7 +192,7 @@ def test_the_spike3_write_hands_the_finished_card_to_stock_words(tmp_path, monke
     from pinball_decryptor.plugins.stern import engine, spike3_settings as SS, spike3_write as W
     calls = []
     monkeypatch.setattr(engine, "_stock_mode_managed", lambda d: True)
-    monkeypatch.setattr(SS, "stock_words", lambda card, d, log=None, key_source=None:
+    monkeypatch.setattr(SS, "stock_words", lambda card, d, log=None, key_source=None, **_k:
                         calls.append((card, d, key_source)) or 3)
     assert W._stock_words("out.raw", "orig.raw", "proj", None, "KEY") == 3
     assert calls == [("out.raw", "proj", "KEY")]

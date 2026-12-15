@@ -85,8 +85,7 @@ def _patch_in_place(card, patch, log=None, key_source=None):
     built Spike 3 card *card* (:func:`programs`; *first* is True for the title's own) and
     write what changed in place, through the encrypted games volume: the program's ``.sidx``
     record is refreshed and the build manifest's ``send_ranges`` get the changed runs."""
-    from . import engine, spike3_card, spike3_write
-    from .ext4 import Ext4Reader
+    from . import engine, spike3_card
     log = log or (lambda *a, **k: None)
     if key_source is None:
         from .spike3_keys import Spike3KeySource
@@ -95,39 +94,8 @@ def _patch_in_place(card, patch, log=None, key_source=None):
         key_source = Spike3KeySource.discover(
             image_path=src, image_id=spike3_card.image_id(src))
     vol = spike3_card.open_games(card, writable=True, key_source=key_source)
-    sent = {}
     try:
-        reader = Ext4Reader(vol, 0, vol.size)
-        found = programs(reader)
-        if not found:
-            raise ValueError("this card has no game program at /games/game")
-        for i, (rel, node) in enumerate(found):
-            raw = bytes(reader.read_file_bytes(node))
-            new = bytes(patch(raw, rel, i == 0))
-            if len(new) != len(raw):
-                raise ValueError("a patch changed the game program's size")
-            runs = changed_runs(raw, new)
-            if not runs:
-                continue
-            for off, n in runs:
-                body = new[off:off + n]
-                for d, k in reader.disk_ranges(node, off, n):
-                    vol.seek(d)
-                    vol.write(body[:k])
-                    body = body[k:]
-            vol.flush()
-            fd, staged = tempfile.mkstemp(prefix="pad_s3prog_")
-            try:
-                with os.fdopen(fd, "wb") as f:
-                    f.write(new)
-                spike3_write._sidx_refresh(vol, reader, "/" + rel, node, staged, log)
-            finally:
-                try:
-                    os.remove(staged)
-                except OSError:
-                    pass
-            sent["/games/" + rel] = [[off, n] for off, n in runs]
-        vol.flush()
+        sent = _patch_programs(vol, patch, log)
     finally:
         vol.close()
     if sent:
@@ -141,6 +109,60 @@ def _patch_in_place(card, patch, log=None, key_source=None):
                 engine._write_build_manifest(card, rec)
             except OSError:
                 pass
+    return sent
+
+
+def _patch_programs(vol, patch, log, whole=None):
+    """:func:`_patch_in_place`'s work on the open games volume *vol*. PAD-2115: *whole*
+    ``{path in /games: host file}`` names programs that go on the card whole (a menu-grown
+    program, the music modes' one): those are patched in their host file, whose ``.sidx``
+    record the caller refreshes as it puts them on, and *vol* is left alone for them."""
+    from . import spike3_write
+    from .ext4 import Ext4Reader
+    whole = {k.lstrip("/"): v for k, v in (whole or {}).items()}
+    sent = {}
+    reader = Ext4Reader(vol, 0, vol.size)
+    found = programs(reader)
+    if not found:
+        raise ValueError("this card has no game program at /games/game")
+    for i, (rel, node) in enumerate(found):
+        host = whole.get(rel.lstrip("/"))
+        if host:
+            with open(host, "rb") as f:
+                raw = f.read()
+        else:
+            raw = bytes(reader.read_file_bytes(node))
+        new = bytes(patch(raw, rel, i == 0))
+        if len(new) != len(raw):
+            raise ValueError("a patch changed the game program's size")
+        runs = changed_runs(raw, new)
+        if not runs:
+            continue
+        if host:
+            with open(host, "r+b") as f:
+                for off, n in runs:
+                    f.seek(off)
+                    f.write(new[off:off + n])
+            continue
+        for off, n in runs:
+            body = new[off:off + n]
+            for d, k in reader.disk_ranges(node, off, n):
+                vol.seek(d)
+                vol.write(body[:k])
+                body = body[k:]
+        vol.flush()
+        fd, staged = tempfile.mkstemp(prefix="pad_s3prog_")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(new)
+            spike3_write._sidx_refresh(vol, reader, "/" + rel, node, staged, log)
+        finally:
+            try:
+                os.remove(staged)
+            except OSError:
+                pass
+        sent["/games/" + rel] = [[off, n] for off, n in runs]
+    vol.flush()
     return sent
 
 
@@ -159,7 +181,7 @@ def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
     return took[0] if took else 0
 
 
-def stock_words(card, assets_dir, log=None, key_source=None):
+def stock_words(card, assets_dir, log=None, key_source=None, vol=None, whole=None):
     """PAD-2001: the numbers the Modes tab staged in the game's own modes (their word rows:
     a title, a timer, a count) written into the built Spike 3 card *card*'s game programs,
     in place.  Operator-setting rows are left to :func:`bake`.  Returns how many numbers
@@ -184,5 +206,8 @@ def stock_words(card, assets_dir, log=None, key_source=None):
             buf[off:off + len(body)] = body
         return bytes(buf)
 
-    _patch_in_place(card, patch, log=log, key_source=key_source)
+    if vol is not None:             # PAD-2115: the override set's copy-on-write volume
+        _patch_programs(vol, patch, log, whole=whole)
+    else:
+        _patch_in_place(card, patch, log=log, key_source=key_source)
     return took[0] if took else 0

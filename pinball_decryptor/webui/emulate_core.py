@@ -562,6 +562,12 @@ def overrides_dir():
     return os.path.join(tempfile.gettempdir(), "spike2_overrides")
 
 
+def spike3_overrides_dir():
+    """PAD-2115: where the Spike 3 override set is staged (:func:`overrides_dir`'s
+    reasons, its own name: a Spike 2 set and a Spike 3 one are different shapes)."""
+    return os.path.join(tempfile.gettempdir(), "spike2_overrides_s3")
+
+
 def assets_fingerprint(assets_dir):
     """``"<files> <newest-mtime>"`` for everything under *assets_dir*.
 
@@ -1608,7 +1614,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
     slot *slot* for *minutes* - started from save state *restore*
     (``game/slot``, PAD-1147) instead of booted when one is given.
     PAD-1272: *mode_so* / *mode_files* (host paths) - Try it's mode build,
-    preloaded into the game with its files in /dump."""
+    preloaded into the game with its files in /dump.  PAD-2115: *mode_files*
+    alone is an override set with no modes (its games.patch only)."""
     conv = _wsl_path if sys.platform == "win32" else (lambda p: p)
     args = [conv(card), int(slot), int(minutes)] + (["--audio"] if audio else [])
     if keyfile:
@@ -1621,8 +1628,8 @@ def spike3_launch_cmd(card, slot, minutes, audio=False, keyfile=None,
         args += ["--restore", restore]
     if mode_so:
         args += ["--mode-so", conv(mode_so)]
-        if mode_files:
-            args += ["--mode-files", conv(mode_files)]
+    if mode_files:
+        args += ["--mode-files", conv(mode_files)]
     return _s3_argv(*args)
 
 

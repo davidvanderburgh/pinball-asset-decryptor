@@ -166,10 +166,39 @@ if [ -f "$SD/games.patched" ]; then
     while IFS= read -r f; do [ -n "$f" ] && rm -f "$SD/games.up/$f"; done < "$SD/games.patched"
     rm -f "$SD/games.patched"
 fi
+# PAD-2115: THE EMULATE TAB'S OVERRIDE SET (plugins/stern/spike3_write.py write_overrides) comes the same
+# way, with or without a mode runtime: a project's edits run without a card being built. Its in-place edits
+# are "<path>|ranges|<file>|" lines - the card's file with <file>'s "<offset u64><length u32><bytes>"
+# records written over it.
 GPATCH=${PAD_S3_MODE_FILES:+$PAD_S3_MODE_FILES/games.patch}
-if [ -n "${PAD_S3_MODE_SO:-}" ] && [ -n "$GPATCH" ] && [ -f "$GPATCH/patches" ]; then
+if [ -n "$GPATCH" ] && [ -f "$GPATCH/patches" ]; then
     while IFS='|' read -r rel cut head tail; do
         case "$rel" in ""|/*|*..*) continue ;; esac
+        if [ "$cut" = ranges ]; then
+            case "$head" in ""|/*|*..*) continue ;; esac
+            dst=$SD/games.up/$rel
+            mkdir -p "$(dirname "$dst")"
+            if cp "$TREE/games/$rel" "$dst" && python3 - "$GPATCH/$head" "$dst" <<'PYEOF'
+import struct, sys
+src = open(sys.argv[1], "rb").read()
+with open(sys.argv[2], "r+b") as f:
+    i = 0
+    while i < len(src):
+        off, n = struct.unpack_from("<QI", src, i)
+        i += 12
+        f.seek(off)
+        f.write(src[i:i + n])
+        i += n
+PYEOF
+            then
+                echo "$rel" >> "$SD/games.patched"
+                echo "[s3run] /games/$rel: your edits put in ($(stat -c %s "$GPATCH/$head") bytes of changes)"
+            else
+                rm -f "$dst"
+                echo "[s3run] /games/$rel: your edits could NOT be put in; the card's own file runs" >&2
+            fi
+            continue
+        fi
         # PAD-1284: "<path>|whole|<file>|": a scene the modes' screens and clips rewrote, or a new file
         # (a mode's clip), put in whole - and taken away at the next run's start like a patch
         if [ "$cut" = whole ]; then
@@ -178,10 +207,10 @@ if [ -n "${PAD_S3_MODE_SO:-}" ] && [ -n "$GPATCH" ] && [ -f "$GPATCH/patches" ];
             mkdir -p "$(dirname "$dst")"
             if cp "$GPATCH/$head" "$dst"; then
                 echo "$rel" >> "$SD/games.patched"
-                echo "[s3run] /games/$rel: the modes' screens and clips put in ($(stat -c %s "$dst") bytes)"
+                echo "[s3run] /games/$rel: put in whole ($(stat -c %s "$dst") bytes)"
             else
                 rm -f "$dst"
-                echo "[s3run] /games/$rel: the modes' screens and clips could NOT be put in; the card's own file runs" >&2
+                echo "[s3run] /games/$rel: could NOT be put in whole; the card's own file runs" >&2
             fi
             continue
         fi

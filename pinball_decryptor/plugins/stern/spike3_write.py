@@ -691,9 +691,10 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
     return None, state == "modes"
 
 
-def _stock_words(output_path, original_path, assets_dir, log, key_source):
+def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None):
     """PAD-2001: the numbers the Modes tab staged in the game's own modes, written into the
-    finished card's game program(s) in place (:func:`.spike3_settings.stock_words`)."""
+    finished card's game program(s) in place (:func:`.spike3_settings.stock_words`).
+    PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files."""
     from . import engine, spike3_settings
     if not engine._stock_mode_managed(assets_dir):
         return 0
@@ -704,16 +705,23 @@ def _stock_words(output_path, original_path, assets_dir, log, key_source):
             image_path=original_path, image_id=spike3_card.image_id(original_path))
     try:
         return spike3_settings.stock_words(output_path, assets_dir, log=log,
-                                           key_source=key_source)
+                                           key_source=key_source, vol=vol, whole=whole)
     except (OSError, ValueError) as e:
         raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
                             "complete." % e) from None
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
-               progress=None, cancel=None, phase=None, key_source=None, allow_empty=False):
+               progress=None, cancel=None, phase=None, key_source=None, allow_empty=False,
+               _set=None):
     """Build *output_path* from the Spike 3 card *original_path* with the
-    project's edits.  Returns ``(n_audio, n_video, n_image, n_text)``."""
+    project's edits.  Returns ``(n_audio, n_video, n_image, n_text)``.
+
+    PAD-2115: *_set* (a dict, :func:`write_overrides`) builds no card: the same steps
+    run over a copy-on-write view of *original_path* (nothing copied, nothing written
+    to it), and *_set* is filled with what they would change - ``whole`` ``{path in
+    /games: host file}``, ``ranges`` ``{path in /games: [(file offset, bytes)]}`` and
+    the modes' plan ``mplan`` - for the caller to stage before *work* is removed."""
     from ...core.checksums import read_checksums
     from ...core import ext4_grow
     from . import engine
@@ -808,14 +816,18 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 "Nothing to write: no sound, video, image, scene or text in "
                 "this project differs from the card it was extracted from.")
         check()
-        # the card is copied with the OS's own copy, on a thread of its own
-        _write_record(output_path, original_path, complete=False)
-        copier = _Copier(original_path, output_path)
+        if _set is None:
+            # the card is copied with the OS's own copy, on a thread of its own
+            _write_record(output_path, original_path, complete=False)
+            copier = _Copier(original_path, output_path)
 
         phase(3)  # Write card
-        copier.wait(log, progress, check)
-        out = spike3_card.open_games(output_path, writable=True,
-                                     key_source=key_source)
+        if _set is None:
+            copier.wait(log, progress, check)
+            out = spike3_card.open_games(output_path, writable=True,
+                                         key_source=key_source)
+        else:
+            out = spike3_card.open_games(original_path, key_source=key_source, cow=True)
         try:
             for off, b in writes:
                 out.seek(off)
@@ -850,6 +862,17 @@ def write_card(original_path, assets_dir, output_path, log=None,
                             out.write(body[:n])
                             body = body[n:]
             out.flush()
+            if _set is not None:
+                # PAD-2115: no hook on the rig - the music modes' program (MUSIC MODE and the
+                # menu rows) runs in the stock program's place, as Try it puts it (s3run.sh)
+                prog, tgt = getattr(mplan, "program", ""), getattr(mplan, "target", "")
+                if prog and tgt:
+                    rel = tgt[len("/games/"):] if tgt.startswith("/games/") else tgt.lstrip("/")
+                    jobs = [j for j in jobs if j[0].lstrip("/") != rel] + [(rel, prog)]
+                # the Modes tab's numbers in the game's own modes, before the .sidx records
+                # below are read off the programs they change
+                _stock_words(None, original_path, assets_dir, log, key_source, vol=out,
+                             whole={r.lstrip("/"): w for r, w in jobs})
             # .sidx records: an in-place sound container's from the card; a
             # file that goes on whole (a grown container, and the engine's
             # grown videos and scenes, whose records the Spike 2 core leaves
@@ -878,6 +901,16 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     "the files written whole or in the sound containers."
                     % n_rec, "info")
             out.flush()
+            if _set is not None:
+                rr = Ext4Reader(out, 0, out.size)
+                _set["whole"] = {r.lstrip("/"): w for r, w in jobs}
+                _set["reader"] = rr
+                _set["ranges"] = _set_ranges(rr, out.written, _set["whole"],
+                                             full=bool(_set.get("full")))
+                _set["mplan"] = mplan
+                _set["counts"] = (n_audio, n_video, n_image, n_text)
+                _set["sink"](_set)     # staged now: *work* (the whole files) goes below
+                return (n_audio, n_video, n_image, n_text)
             luks = {"key": out.master_key, "offset": out.segment_offset,
                     "sector_size": out._sector,
                     "cipher": out.header.segment("0")["encryption"]}
@@ -930,6 +963,114 @@ def write_card(original_path, assets_dir, output_path, log=None,
         src.close()
         engine._rmtree(work)
         engine._rmtree_grow_plan(grow_plan)
+
+
+#: PAD-2115: a ``ranges`` patch file of an override set is records of ``<offset u64><length u32>``
+#: then that many bytes, little-endian (s3run.sh applies them over the store's copy of the file)
+RANGE_REC = "<QI"
+#: the override set's own record (beside ``files``, so it never reaches the rig's /dump)
+SET_MANIFEST = "overrides.json"
+
+
+def _set_ranges(reader, written, whole, full=False):
+    """``{path in /games: [(file offset, bytes)]}`` - what the copy-on-write *written*
+    ``[(volume offset, n)]`` changed in each file, read back through *reader* (which sees the
+    writes), for every file not in *whole* (a file that goes on whole carries them anyway).
+    *full*: ``{path in /games: inode}`` instead, each such file to go on whole."""
+    by_file = written_by_file(reader, written)
+    want = {p[len("/games/"):]: rr for p, rr in by_file.items()
+            if p[len("/games/"):] not in whole}
+    if not want:
+        return {}
+    out = {}
+    for path, _ino, node in reader.iter_regular_files(max_depth=32, min_size=1):
+        rel = path.lstrip("/")
+        rr = want.get(rel)
+        if rr is None:
+            continue
+        out[rel] = node if full else [(int(off), bytes(reader.read_range(node, off, n)))
+                                      for off, n in rr]
+    return out
+
+
+def write_overrides(original_path, assets_dir, out_dir, log=None, progress=None, cancel=None,
+                    phase=None, key_source=None, whole_files=False):
+    """PAD-2115: the Emulate tab's Spike 3 OVERRIDE SET - what a Write of *assets_dir* would
+    change on *original_path*, without building a card.  The Write's own steps run over a
+    copy-on-write view of the card (:func:`write_card`), and their result is staged in
+    *out_dir* (emptied first) the way Try it hands files to the rig:
+
+    * ``files/games.patch/patches`` - one ``<path in /games>|whole|<file>|`` line per file that
+      goes on whole (a grown sound container, a rebuilt Godot pack, a scene, the menu-grown
+      game program) and one ``<path in /games>|ranges|<file>|`` line per file changed in place
+      (:data:`RANGE_REC` records); s3run.sh builds each in the rig slot's /games overlay from
+      the card store's copy, and takes them away at the next run's start.
+    * with modes, ``mode.so`` (preloaded by s3run.sh) and the mode files in ``files`` (copied
+      to the rig's /dump), as Try it does.
+
+    *whole_files*: every changed file goes on whole, none as ranges - for a run on a card
+    other than *original_path* (one PAD built, whose files may have grown and moved), where
+    the card's own copy of a file is not the one the ranges were measured on.
+
+    Returns ``{"counts", "whole", "ranges", "mode_so", "files", "modes"}`` (paths in /games
+    for whole and ranges), or None when canceled.  Raises ``engine.NothingToWrite`` when the
+    project changes nothing."""
+    import shutil
+    import struct
+    from . import spike3_modes
+    from .spike3_music import PROGRAM_NAME
+    files = os.path.join(out_dir, "files")
+    gp = os.path.join(files, spike3_modes.GAMES_PATCH)
+    shutil.rmtree(out_dir, ignore_errors=True)
+    staged = {}
+
+    def sink(st):
+        os.makedirs(gp, exist_ok=True)
+        lines = []
+        for k, (rel, src) in enumerate(sorted(st["whole"].items())):
+            name = "w%d" % k
+            shutil.copyfile(src, os.path.join(gp, name))
+            lines.append("%s|whole|%s|" % (rel, name))
+        if whole_files:
+            n0 = len(lines)
+            for k, (rel, node) in enumerate(sorted(st["ranges"].items())):
+                name = "w%d" % (n0 + k)
+                with open(os.path.join(gp, name), "wb") as f:
+                    for _off, body in st["reader"].read_file_chunks(node):
+                        f.write(body)
+                lines.append("%s|whole|%s|" % (rel, name))
+            st = dict(st, whole=dict(st["whole"], **{r: "" for r in st["ranges"]}), ranges={})
+        for k, (rel, runs) in enumerate(sorted(st["ranges"].items())):
+            name = "r%d" % k
+            with open(os.path.join(gp, name), "wb") as f:
+                for off, body in runs:
+                    f.write(struct.pack(RANGE_REC, off, len(body)))
+                    f.write(body)
+            lines.append("%s|ranges|%s|" % (rel, name))
+        with open(os.path.join(gp, "patches"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("".join(l + "\n" for l in lines))
+        mplan = st.get("mplan")
+        mode_so, names = None, []
+        if mplan is not None:
+            mode_so = os.path.join(out_dir, "mode.so")
+            shutil.copyfile(mplan.payload["so"], mode_so)
+            for name, src, _mode in mplan.files():
+                if name not in ("mode.so", PROGRAM_NAME):      # the program is in games.patch
+                    shutil.copyfile(src, os.path.join(files, name))
+            names = list(mplan.names)
+        staged.update(counts=tuple(st["counts"]), whole=sorted(st["whole"]),
+                      ranges=sorted(st["ranges"]), mode_so=mode_so, files=files, modes=names)
+
+    try:
+        write_card(original_path, assets_dir, None, log=log, progress=progress, cancel=cancel,
+                   phase=phase, key_source=key_source, _set={"sink": sink, "full": whole_files})
+    except _Cancelled:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        return None
+    except BaseException:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+    return staged
 
 
 def own_clip_jobs(reader, assets_dir, records, menu, mplan, grow_jobs, work, log):

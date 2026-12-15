@@ -415,10 +415,10 @@ def _bash_script_luks(loop_off, jobs_exec, image_exec, luks, part_size,
     ]
     # PAD-1272: *body* (lines over the mounted "$MP") in place of the copies
     return "\n".join(lines + (list(body) if body is not None
-                               else _job_lines(jobs_exec)))
+                               else _job_lines(jobs_exec, new_mode=LUKS_NEW_MODE & 0o7777)))
 
 
-def _job_lines(jobs_exec):
+def _job_lines(jobs_exec, new_mode=None):
     """The free-space check, the copies and the done marker, over ``$MP``."""
     lines = [
         # Sum the net growth (new size - current size) and compare to free bytes
@@ -453,7 +453,11 @@ def _job_lines(jobs_exec):
         lines.append(
             'if [ ! -e "$(dirname %s)" ]; then '
             'echo "PAD_GROW_NODIR %s" >&2; exit 4; fi' % (tgt, shlex.quote(card_rel)))
-        lines.append("cp %s %s" % (shlex.quote(src), tgt))
+        if new_mode is None:
+            lines.append("cp %s %s" % (shlex.quote(src), tgt))
+        else:       # PAD-2175: a new file the card's stock mode, not the Windows drive's 0777
+            lines.append('n=; [ -e %s ] || n=1; cp %s %s; [ -z "$n" ] || chmod %o %s'
+                         % (tgt, shlex.quote(src), tgt, new_mode, tgt))
         lines.append('echo "PAD_GROW_OK %d %s"' % (i, shlex.quote(card_rel)))
     lines += ['sync -f "$MP"', 'echo "PAD_GROW_DONE"']
     return lines
@@ -495,12 +499,9 @@ def grow_files(image_path, part_offset, jobs, log=None, cancel=None,
                 "it was time to copy them onto the card." % len(missing))
         return 0
 
-    if luks is not None and uses_debugfs():
-        raise Ext4GrowUnavailable(
-            "Can't grow files on an encrypted card on this system: it needs "
-            "the Linux kernel's dm-crypt, which the app reaches on Windows "
-            "(WSL2). The affected file(s) keep their stock content on the "
-            "card.")
+    if luks is not None and luks_userspace():      # PAD-2175: a Mac, a Linux desktop
+        return _grow_files_luks(image_path, part_offset, jobs, luks, part_size,
+                                log, timeout)
     if uses_debugfs():                   # macOS, and native Linux (PAD-314)
         return _grow_files_debugfs(image_path, part_offset, jobs, log, cancel,
                                    timeout)
@@ -585,9 +586,8 @@ def run_on_luks(image_path, part_offset, body, luks, part_size, timeout=900):
     :class:`Ext4GrowError` with the output when the script fails."""
     if uses_debugfs():
         raise Ext4GrowUnavailable(
-            "Can't change files on an encrypted card on this system: it needs "
-            "the Linux kernel's dm-crypt, which the app reaches on Windows "
-            "(WSL2).")
+            "Can't change files on an encrypted card on this system through "
+            "dm-crypt (run_on_luks_debugfs is this system's way).")
     ex = create_executor()
     ok, msg = ex.check_available()
     if not ok:
@@ -819,6 +819,9 @@ def _grow_files_debugfs(image_path, part_offset, jobs, log, cancel, timeout):
 
 #: The mode a new file gets: what every stock asset on a Spike 2 card carries.
 PINNED_NEW_MODE = 0o100664
+#: PAD-2175: and on an encrypted (Spike 3) card's games volume, where every stock file is
+#: 0644 - by either way of writing it (dm-crypt or the app's own), so the two cards match.
+LUKS_NEW_MODE = 0o100644
 
 # Every debugfs run opens the card's filesystem afresh, and on Windows the card
 # sits on a Windows drive the executor's Linux reads over 9p: about 0.2 s an
@@ -997,7 +1000,7 @@ def _stat_lines(paths):
 
 
 def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None,
-                   dev=None):
+                   dev=None, new_mode=PINNED_NEW_MODE):
     """The bash script :func:`grow_files_pinned` runs: one read-only debugfs
     session statting every path it needs (with the free-space ``stats``), a
     free-space check, every job's commands (kill_file/rm when the file
@@ -1063,7 +1066,7 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
                    .replace("@PARENT@", q(tgt.rsplit("/", 1)[0] or "/"))
                    .replace("@SRC@", q(src))
                    .replace("@REL@", q(rel))
-                   .replace("@NEWMODE@", "%o" % PINNED_NEW_MODE))
+                   .replace("@NEWMODE@", "%o" % new_mode))
     out.append(_PINNED_WRITE.replace("@STATS@", _stat_lines(targets)))
     if native:
         out.append(_PINNED_EXQ.replace("@EXQ@", "\n".join(
@@ -1425,10 +1428,9 @@ def _native_jobs(image_path, jobs):
     return tuple(out)
 
 
-def _write_native(image_path, part_offset, jobs, native, out):
-    """Write each *native* job's source into the blocks the script's
-    ``PAD_GROW_EXT`` lines name (the last block's tail zeroed).  Raises
-    :class:`Ext4GrowError` when the extents do not cover the file exactly."""
+def _native_extents(out):
+    """``(block size, {job: [(logical, length, physical)]})`` from the script's
+    ``PAD_GROW_BS`` / ``PAD_GROW_EXT`` lines."""
     bs, exts = None, {}
     for line in out.splitlines():
         f = line.split()
@@ -1439,36 +1441,331 @@ def _write_native(image_path, part_offset, jobs, native, out):
                 tuple(int(v) for v in f[2:5]))
     if not bs:
         raise Ext4GrowError("the card's block size was not reported", grown=0)
-    chunk = max(bs, (8 << 20) // bs * bs)
+    return bs, exts
+
+
+def _write_native(image_path, part_offset, jobs, native, out):
+    """Write each *native* job's source into the blocks the script's
+    ``PAD_GROW_EXT`` lines name (the last block's tail zeroed).  Raises
+    :class:`Ext4GrowError` when the extents do not cover the file exactly."""
+    bs, exts = _native_extents(out)
     with open(image_path, "r+b") as img:
-        for i in native:
-            rel, src = jobs[i]
-            size = os.path.getsize(src)
-            want = -(-size // bs)
-            got = sorted(exts.get(i, ()))
-            nxt = 0
-            for lblk, n, _p in got:
-                if lblk != nxt or n <= 0:
-                    break
-                nxt += n
-            if nxt != want or sum(n for _l, n, _p in got) != want:
-                raise Ext4GrowError(
-                    "%s: its blocks on the card cover %d of its %d blocks"
-                    % (rel, nxt, want), grown=i)
-            with open(src, "rb") as f:
-                for lblk, n, pblk in got:
-                    f.seek(lblk * bs)
-                    img.seek(int(part_offset) + pblk * bs)
-                    left = n * bs
-                    while left:
-                        data = f.read(min(chunk, left))
-                        if len(data) < min(chunk, left):
-                            # the file's end: the rest of its last block is zeros
-                            data += b"\0" * (min(chunk, left) - len(data))
-                        img.write(data)
-                        left -= len(data)
+        _write_native_into(img, part_offset, jobs, native, bs, exts)
         img.flush()
         os.fsync(img.fileno())
+
+
+def _write_native_into(img, part_offset, jobs, native, bs, exts):
+    """:func:`_write_native`'s writes into the open *img* (PAD-2175: also an encrypted
+    card's plaintext view, whose writes are encrypted on their way to the card)."""
+    chunk = max(bs, (8 << 20) // bs * bs)
+    for i in native:
+        rel, src = jobs[i]
+        size = os.path.getsize(src)
+        want = -(-size // bs)
+        got = sorted(exts.get(i, ()))
+        nxt = 0
+        for lblk, n, _p in got:
+            if lblk != nxt or n <= 0:
+                break
+            nxt += n
+        if nxt != want or sum(n for _l, n, _p in got) != want:
+            raise Ext4GrowError(
+                "%s: its blocks on the card cover %d of its %d blocks"
+                % (rel, nxt, want), grown=i)
+        with open(src, "rb") as f:
+            for lblk, n, pblk in got:
+                f.seek(lblk * bs)
+                img.seek(int(part_offset) + pblk * bs)
+                left = n * bs
+                while left:
+                    data = f.read(min(chunk, left))
+                    if len(data) < min(chunk, left):
+                        # the file's end: the rest of its last block is zeros
+                        data += b"\0" * (min(chunk, left) - len(data))
+                    img.write(data)
+                    left -= len(data)
+
+
+# --------------------------------------------------------------------------
+# PAD-2175: an encrypted (Stern Spike 3) card WITHOUT the kernel's dm-crypt.
+# A Mac has no dm-crypt and a Linux desktop app no root to map one, so there
+# the card's volume is opened in the app itself: every block e2fsprogs reads
+# as metadata (ext4_meta) is decrypted into a sparse copy the size of the
+# volume, debugfs and e2fsck change that copy with an undo file per session
+# (PAD-1798's way of knowing what they wrote), and only the blocks those undo
+# files name are encrypted back onto the card, each through the volume's own
+# key (AES-XTS works sector by sector, so nothing else on the card changes).
+# A big file's bytes go straight through the encrypting view (PAD-599's
+# native write).  Until the e2fsck of the copy is clean the card is not
+# touched.  PAD_LUKS_USERSPACE=1 takes this way on Windows too (0: never).
+# --------------------------------------------------------------------------
+
+def luks_userspace(platform=None):
+    """Change files on an encrypted card in the app (this section) rather than
+    through dm-crypt?  Where the debugfs route is (macOS, native Linux), or
+    when ``PAD_LUKS_USERSPACE`` says so."""
+    v = os.environ.get("PAD_LUKS_USERSPACE", "")
+    if v in ("0", "1"):
+        return v == "1"
+    return uses_debugfs(platform)
+
+
+def _luks_view(image_path, part_offset, luks, part_size, writable):
+    """The volume's plaintext as a seekable file (spike3_card.GamesVolume):
+    offset 0 is the filesystem's first byte; writes are encrypted onto the card."""
+    from ..plugins.stern import spike3 as _s3, spike3_card
+    f = _s3.open_card_file(image_path, writable)
+    try:
+        return spike3_card.GamesVolume.from_luks(f, part_offset, luks, part_size,
+                                                 writable=writable)
+    except Exception:
+        f.close()
+        raise
+
+
+def _sparse_file(path, size):
+    """An empty file of *size* bytes that takes no disk until written: on
+    Windows (NTFS) only once it is marked sparse, else writing the last
+    group's metadata would fill the whole volume's size with zeros first."""
+    with open(path, "wb") as f:
+        if sys.platform == "win32":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            done = wintypes.DWORD()
+            if not ctypes.windll.kernel32.DeviceIoControl(
+                    wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno())),
+                    0x900C4, None, 0, None, 0, ctypes.byref(done), None):  # FSCTL_SET_SPARSE
+                raise OSError("could not make %s a sparse file" % path)
+        f.truncate(int(size))
+
+
+def undo_blocks(paths, bs):
+    """Every filesystem block the e2fsprogs undo files at *paths* name (their
+    E2UNDO02 key blocks; the same reading as the Linux-side pack-back)."""
+    import struct
+    blocks = set()
+    for u in paths:
+        with open(u, "rb") as f:
+            d = f.read()
+        if d[:8] != b"E2UNDO02":
+            raise Ext4GrowError("not an undo file: %s" % u)
+        nkeys, _sup, koff, ubs, fbs = struct.unpack_from("<QQQII", d, 8)
+        if ubs != bs or fbs != bs:
+            raise Ext4GrowError("undo block size %d/%d, filesystem %d" % (ubs, fbs, bs))
+        pos, left, per = koff * ubs, nkeys, (ubs - 16) // 16
+        while left > 0:
+            if struct.unpack_from("<I", d, pos)[0] != 0xCADECADE:
+                raise Ext4GrowError("bad key block in %s" % u)
+            n = min(left, per)
+            data = pos + ubs
+            for k in range(n):
+                fsblk, _crc, size = struct.unpack_from("<QII", d, pos + 16 + 16 * k)
+                blocks.update(range(fsblk, fsblk + -(-size // bs)))
+                data += -(-size // ubs) * ubs
+            left -= n
+            pos = data
+    return blocks
+
+
+def _block_runs(blocks):
+    runs = []
+    for b in sorted(blocks):
+        if runs and runs[-1][0] + runs[-1][1] == b:
+            runs[-1][1] += 1
+        else:
+            runs.append([b, 1])
+    return runs
+
+
+def superblock_epoch(f, part_offset=0):
+    """:func:`partition_epoch` of the filesystem at *part_offset* of the open *f*."""
+    import struct
+    f.seek(int(part_offset) + 1024)
+    sb = f.read(1024)
+    if len(sb) < 1024 or sb[0x38:0x3A] != b"\x53\xef":
+        raise Ext4GrowError("no ext4 superblock in the card's games volume (wrong key?)")
+    mtime, wtime = struct.unpack_from("<II", sb, 0x2C)
+    return max(mtime, wtime, struct.unpack_from("<I", sb, 0x40)[0])
+
+
+def _luks_local(image_path, part_offset, luks, part_size, make_script, log, timeout,
+                after=None):
+    """Run the bash *make_script(view, z, ex)* returns - its tools pointed at
+    ``"$PAD_Z/fs.img"``, an undo file of each writing session and e2fsck's log
+    in ``$PAD_Z`` - on a sparse decrypted copy of the volume's metadata, then
+    encrypt every block the undo files name back onto the card; *after(view,
+    out)* runs last, with the card's view still open (a native write).  *z* is
+    the host folder ``$PAD_Z`` names.  Returns the script's output.  Raises
+    :class:`Ext4GrowUnavailable` when the volume cannot be read this way, or
+    :class:`Ext4GrowError` (the card untouched) when the script or the check fails."""
+    from . import ext4_meta
+    import glob
+    import shutil
+    import tempfile
+    import time
+    if luks.get("cipher", "aes-xts-plain64") != "aes-xts-plain64":
+        raise Ext4GrowUnavailable(
+            "Can't change files on this encrypted card: its volume uses %s, which the "
+            "app does not open." % luks.get("cipher"))
+    if not part_size:
+        raise ValueError("an encrypted partition needs its size")
+    ex = create_executor()
+    ok, msg = ex.check_available()
+    if not ok:
+        raise Ext4GrowUnavailable("Can't change files on this card on this system: %s." % msg)
+    t0 = time.monotonic()
+    z = tempfile.mkdtemp(prefix="pad_luks_")
+    view = _luks_view(image_path, part_offset, luks, part_size, writable=True)
+    try:
+        try:
+            bs, size, runs = ext4_meta.metadata_runs(view, 0)
+        except ext4_meta.Ext4MetaUnsupported as e:
+            raise Ext4GrowUnavailable(
+                "Can't change files on this encrypted card: its games volume is "
+                "not one the app can read this way (%s)." % e) from None
+        img = os.path.join(z, "fs.img")
+        _sparse_file(img, size)
+        nread = 0
+        zero = bytes(bs)
+        with open(img, "r+b") as o:
+            for a, c in runs:
+                view.seek(a * bs)
+                left = c * bs
+                o.seek(a * bs)
+                while left:
+                    chunk = view.read(min(left, 8 << 20))
+                    if not chunk:
+                        raise Ext4GrowError("the card ends inside its games volume")
+                    if chunk.count(0) == len(chunk) and chunk == zero * (len(chunk) // bs):
+                        o.seek(len(chunk), os.SEEK_CUR)      # a hole reads as zeros
+                    else:
+                        o.write(chunk)
+                    left -= len(chunk)
+                nread += c
+        script = make_script(view, z, ex)
+        sfile = os.path.join(z, "run.sh")
+        with open(sfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(script)
+        try:
+            out = ex.run("PAD_Z=%s; export PAD_Z; bash %s"
+                         % (shlex.quote(ex.to_exec_path(z)),
+                            shlex.quote(ex.to_exec_path(sfile))), timeout=timeout)
+        except Exception as e:  # noqa: BLE001 - executor raises CommandError
+            raise Ext4GrowError(str(e)) from e
+        flog = os.path.join(z, "fsck.log")
+        fsck = open(flog, encoding="utf-8", errors="replace").read() if os.path.isfile(flog) else ""
+        odd = [line for line in fsck.splitlines()
+               if not _LOCAL_FSCK_OK.fullmatch(line.rstrip())]
+        if odd:
+            raise Ext4GrowError(
+                "The card's games volume did not check clean after the change, so the "
+                "card was left as it was:\n%s" % "\n".join(odd[:20]))
+        back = _block_runs(undo_blocks(sorted(glob.glob(os.path.join(z, "*.undo"))), bs))
+        nback = 0
+        with open(img, "rb") as src:
+            for a, c in back:
+                src.seek(a * bs)
+                data = src.read(c * bs)
+                if len(data) != c * bs:
+                    raise Ext4GrowError("the volume copy ends before block %d" % a)
+                view.seek(a * bs)
+                view.write(data)
+                nback += c
+        if after is not None:
+            after(view, out)
+        view.flush()
+        try:
+            os.fsync(view._f.fileno())
+        except (AttributeError, OSError, ValueError):
+            pass
+        log("Changed the card's encrypted games volume in the app: %d blocks read, %d "
+            "written back, %.1f s." % (nread, nback, time.monotonic() - t0), "debug")
+        return out
+    finally:
+        view.close()
+        shutil.rmtree(z, ignore_errors=True)
+
+
+#: The bash :func:`run_on_luks_debugfs` runs: the plan's debugfs commands in one
+#: writing session, then e2fsck (both with an undo file), the clock pinned
+_LUKS_PLAN = r'''set -e
+export E2FSPROGS_FAKE_TIME=@EPOCH@ E2FSCK_TIME=@EPOCH@
+DEV="$PAD_Z/fs.img"
+command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
+debugfs -w -z "$PAD_Z/w.undo" -f "$PAD_Z/plan.cmd" "$DEV" > "$PAD_Z/debugfs.log" 2>&1
+bad=$(grep -Ev '^(debugfs|Allocated inode:|Overwriting existing filesystem|    e2undo |$)' "$PAD_Z/debugfs.log" || true)
+if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
+rc=0; e2fsck -fy -z "$PAD_Z/f.undo" "$DEV" > "$PAD_Z/fsck.log" 2>&1 || rc=$?
+if [ "$rc" -gt 2 ]; then echo "PAD_GROW_FSCK rc=$rc" >&2; tail -n 20 "$PAD_Z/fsck.log" >&2; exit 8; fi
+echo "PAD_GROW_DONE fsck=$rc"
+'''
+
+
+def run_on_luks_debugfs(image_path, part_offset, plan, luks, part_size, log=None,
+                        timeout=900):
+    """PAD-2175: :func:`run_on_luks` without dm-crypt.  *plan(reader, to_exec, z)*
+    reads the volume (an :class:`.ext4.Ext4Reader` over its plaintext) and returns
+    ``(commands, said)``: debugfs commands (host paths turned by *to_exec*; *z* a
+    host folder for any file they write) and the lines to add to the output when
+    they are done.  A plan that refuses raises :class:`Ext4GrowError` (the card is
+    untouched).  Returns the output."""
+    from ..plugins.stern.ext4 import Ext4Reader
+    log = log or (lambda *a, **k: None)
+    said = []
+
+    def make(view, z, ex):
+        cmds, lines = plan(Ext4Reader(view, 0, view.size), ex.to_exec_path, z)
+        for c in cmds:
+            if "\n" in c:
+                raise Ext4GrowError("a debugfs command spans lines: %r" % c)
+        with open(os.path.join(z, "plan.cmd"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(cmds) + "\n")
+        said.extend(lines)
+        return _LUKS_PLAN.replace("@EPOCH@", str(int(superblock_epoch(view))))
+    out = _luks_local(image_path, part_offset, luks, part_size, make, log, timeout)
+    return out + "".join(line + "\n" for line in said)
+
+
+def _grow_files_luks(image_path, part_offset, jobs, luks, part_size, log, timeout):
+    """:func:`grow_files` onto an encrypted card without dm-crypt: the pinned
+    script (:func:`_pinned_script`) on the volume's sparse copy, every file of
+    :data:`NATIVE_MIN` or more written straight through the encrypting view."""
+    sizes = [os.path.getsize(src) for _rel, src in jobs]
+    seen = {}
+    for rel, _src in jobs:
+        seen[rel] = seen.get(rel, 0) + 1
+    native = tuple(i for i, (rel, _src) in enumerate(jobs)
+                   if sizes[i] >= NATIVE_MIN and seen[rel] == 1)
+    log("Copying %d file(s) onto the card's encrypted games volume..." % len(jobs), "info")
+
+    def make(view, _z, ex):
+        jobs_exec = [(rel, ex.to_exec_path(os.path.abspath(src))) for rel, src in jobs]
+        return _pinned_script(0, jobs_exec, "", superblock_epoch(view), native=native,
+                              sizes=sizes, dev='"$PAD_Z/fs.img"', new_mode=LUKS_NEW_MODE)
+
+    def after(view, out):
+        if native:
+            bs, exts = _native_extents(out)
+            _write_native_into(view, 0, jobs, native, bs, exts)
+    try:
+        out = _luks_local(image_path, part_offset, luks, part_size, make, log, timeout,
+                          after=after)
+    except Ext4GrowError as e:
+        text = str(e)
+        if "PAD_GROW_ENOSPC" in text:
+            raise _no_space(text, grown=0) from e
+        if isinstance(e, Ext4GrowUnavailable):
+            raise
+        raise Ext4GrowError("Couldn't copy files onto the card:\n%s" % text, grown=0) from e
+    grown = out.count("PAD_GROW_OK ")
+    for line in out.splitlines():
+        if line.startswith("PAD_GROW_OK "):
+            log("  wrote %s" % line.split(" ", 2)[-1], "info")
+    log("Copied %d file(s) onto the card's encrypted games volume (filesystem checked)."
+        % grown, "success")
+    return grown
 
 
 _REMOVE_SCRIPT = r'''set -e

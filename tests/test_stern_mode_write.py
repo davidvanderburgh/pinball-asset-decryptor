@@ -48,7 +48,7 @@ def test_a_direct_sd_write_or_a_host_without_ext4_cannot_carry_modes(monkeypatch
 
 def test_the_host_gate_follows_the_running_platform(monkeypatch):
     """With no *platform* the checks read ``sys.platform``: since PAD-2173 every host asks the
-    ext4 driver for a Spike 2 card, and only a Mac refuses a Spike 3 one. Pinned both ways, so
+    ext4 driver for a Spike 2 card, and since PAD-2175 no host refuses a Spike 3 one. Pinned both ways, so
     the test means the same on every CI leg."""
     import types
     monkeypatch.delenv(MW.GATE_ENV, raising=False)
@@ -56,14 +56,14 @@ def test_the_host_gate_follows_the_running_platform(monkeypatch):
         monkeypatch.setattr(MW, "sys", types.SimpleNamespace(platform=host))
         assert MW.host_refusal() == ""
         assert MW.gate(False, lambda: (True, "")) == (True, "")
-        assert MW.spike3_host_refusal() == (MW.MAC_REFUSAL if host == "darwin" else "")
+        assert MW.spike3_host_refusal() == ""
 
 
-def test_a_mac_carries_spike2_modes_and_refuses_only_spike3(monkeypatch):
+def test_a_mac_carries_spike2_and_spike3_modes(monkeypatch):
     """PAD-2173 (a Mac user: "the Mac can't setup score feeds"): a Spike 2 card's delivery runs on a
     Mac's own bash 3.2 and BSD tools with the app's e2fsprogs, so the gate asks the ext4 driver
-    there as anywhere. A Spike 3 card's files go inside its LUKS volume, which only dm-crypt opens:
-    that alone is refused on a Mac, with a sentence."""
+    there as anywhere. PAD-2175: a Spike 3 card's files go inside its LUKS volume, which the app
+    opens itself where there is no dm-crypt, so a Mac refuses that card no more."""
     monkeypatch.delenv(MW.GATE_ENV, raising=False)
 
     def never():
@@ -72,9 +72,8 @@ def test_a_mac_carries_spike2_modes_and_refuses_only_spike3(monkeypatch):
         assert MW.host_refusal(host) == ""
         assert MW.gate(False, lambda: (True, ""), platform=host) == (True, "")
     assert MW.gate(False, lambda: (False, "no debugfs"), platform="darwin")[0] is False
-    assert MW.spike3_host_refusal("darwin") == MW.MAC_REFUSAL
-    assert "Mac" in MW.MAC_REFUSAL and "Spike 3" in MW.MAC_REFUSAL and "Windows or Linux" in MW.MAC_REFUSAL
-    assert MW.spike3_host_refusal("win32") == MW.spike3_host_refusal("linux") == ""
+    assert MW.spike3_host_refusal("darwin") == MW.spike3_host_refusal("win32") == ""
+    assert MW.spike3_host_refusal("linux") == "" and not hasattr(MW, "MAC_REFUSAL")
     # the kill switch and a device write keep their own reasons on a Mac too
     assert "direct-SD" in MW.gate(True, never, platform="darwin")[1]
     monkeypatch.setenv(MW.GATE_ENV, "0")

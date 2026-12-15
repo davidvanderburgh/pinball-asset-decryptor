@@ -1022,12 +1022,104 @@ def remove_body(_to_exec=None):
     ]
 
 
-def _luks_run(card_path, vol, body, log, what):
+# PAD-2175: the same two changes as debugfs commands, for a host without dm-crypt
+# (a Mac, a Linux desktop): ext4_grow.run_on_luks_debugfs runs them on a decrypted
+# copy of the volume's metadata and encrypts what they wrote back onto the card.
+
+def _dq(path):
+    if '"' in path or "\n" in path or "\\" in path:
+        raise MW.ModeWriteError("a mode file name the card can't take: %r" % path)
+    return '"%s"' % path
+
+
+def _owned(path, mode):
+    return ['sif %s mode 0%o' % (_dq(path), mode), 'sif %s uid 0' % _dq(path),
+            'sif %s gid 0' % _dq(path)]
+
+
+def _rm_tree(reader, rel):
+    """debugfs commands taking *rel* (and all in it) off, deepest first."""
+    node = MW.lookup(reader, rel)
+    if node is None:
+        return []
+    if (node["mode"] & 0xF000) != 0x4000:
+        return ['rm %s' % _dq(rel)]
+    cmds = []
+    for name, _ino, _t in reader._iter_dir(node):
+        if name not in (".", ".."):
+            cmds += _rm_tree(reader, rel + "/" + name)
+    return cmds + ['rmdir %s' % _dq(rel)]
+
+
+def _relink(target):
+    return ['rm "game"', 'symlink "game" %s' % _dq(target)] + [
+        'sif "game" uid 0', 'sif "game" gid 0']
+
+
+def _refuse(why):
+    from ...core import ext4_grow
+    raise ext4_grow.Ext4GrowError("PAD_MODE_REFUSED %s" % why)
+
+
+def install_plan(files):
+    """:func:`install_body` as a debugfs plan (``ext4_grow.run_on_luks_debugfs``)."""
+    def plan(reader, to_exec, z):
+        state, target = card_state(reader)
+        if state == "unknown":
+            _refuse("/games/game is not a link")
+        if state == "multiboot":
+            _refuse("multi-boot card")
+        if not target:
+            _refuse("no stock game link")
+        d = MODE_DIR                     # debugfs's paths: from the volume's root
+        cmds = _rm_tree(reader, MODE_DIR)
+        if MW.lookup(reader, "pad") is None:
+            cmds += ['mkdir "pad"']
+        cmds += _owned("pad", 0o40755) + ['mkdir %s' % _dq(d)] + _owned(d, 0o40755)
+        said = []
+        hook = os.path.join(z, HOOK_NAME)
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write(HOOK_SCRIPT)
+        tfile = os.path.join(z, TARGET_NAME)
+        with open(tfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(target + "\n")
+        for name, src, mode in list(files) + [(HOOK_NAME, hook, 0o755), (TARGET_NAME, tfile, 0o644)]:
+            tgt = "%s/%s" % (d, name)
+            cmds += ['write %s %s' % (_dq(to_exec(os.path.abspath(src))), _dq(tgt))]
+            cmds += _owned(tgt, 0o100000 | mode)
+            if name not in (HOOK_NAME, TARGET_NAME):
+                said.append("PAD_MODE_FILE %s" % name)
+        cmds += _relink(HOOK_LINK)
+        return cmds, said + ["PAD_MODE_OK %s" % target]
+    return plan
+
+
+def remove_plan(reader, _to_exec, _z):
+    """:func:`remove_body` as a debugfs plan."""
+    state, target = card_state(reader)
+    if state != "modes" or not target:
+        _refuse("no stock game link kept")
+    cmds = _relink(target) + _rm_tree(reader, MODE_DIR)
+    pad = MW.lookup(reader, "pad")
+    if pad is not None and (pad["mode"] & 0xF000) == 0x4000 and not any(
+            n not in (".", "..", "padmode") for n, _i, _t in reader._iter_dir(pad)):
+        cmds += ['rmdir "pad"']
+    return cmds, ["PAD_MODE_OK %s" % target]
+
+
+def _luks_run(card_path, vol, body, log, what, plan=None):
+    """Run *body* (shell lines over the mounted volume) through dm-crypt, or, where the
+    app changes the encrypted volume itself (``ext4_grow.luks_userspace``), *plan*."""
     from ...core import ext4_grow
     luks = {"key": vol["key"], "offset": vol["offset"], "sector_size": vol["sector_size"],
             "cipher": vol["cipher"]}
     try:
-        out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks, vol["part_size"])
+        if plan is not None and ext4_grow.luks_userspace():
+            out = ext4_grow.run_on_luks_debugfs(card_path, vol["part_offset"], plan, luks,
+                                                vol["part_size"], log=log)
+        else:
+            out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks,
+                                        vol["part_size"])
     except ext4_grow.Ext4GrowUnavailable as e:
         raise MW.ModeWriteError("the modes could not be %s: %s" % (what, e)) from None
     except ext4_grow.Ext4GrowError as e:
@@ -1047,7 +1139,8 @@ def install(card_path, vol, mplan, log=None):
     the number of files placed."""
     log = log or (lambda *a, **k: None)
     files = mplan.files()
-    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log, "put on the card")
+    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log,
+                    "put on the card", plan=install_plan(files))
     n = out.count("PAD_MODE_FILE ")
     log("Modes: put %s on the card's games partition (/games/%s: %d file(s)); the game starts "
         "through %s." % (", ".join(mplan.names), MODE_DIR, n, HOOK_LINK), "info")
@@ -1058,6 +1151,6 @@ def install(card_path, vol, mplan, log=None):
 def remove(card_path, vol, log=None):
     """Take a card's modes off (it was built with modes; this build carries none)."""
     log = log or (lambda *a, **k: None)
-    _luks_run(card_path, vol, remove_body, log, "taken off the card")
+    _luks_run(card_path, vol, remove_body, log, "taken off the card", plan=remove_plan)
     log("Modes: took the earlier build's modes off the card; /games/game is the game's own "
         "again.", "info")

@@ -92,6 +92,7 @@ def test_every_build_whose_start_menu_the_app_knows_is_offered_it():
     offered = {k for k, p in MP.profiles().items() if not PCo.title_refusal(p)}
     # every port but Venom's and D&D's (theirs) and three older builds (latest versions only, as co-op)
     assert sorted(set(MP.profiles()) - offered) == [
+        "ac_dc_remastered_0_87_spike3",                                       # PAD-2150: its port has no start menu
         "dungeons_and_dragons_le_1_00", "dungeons_and_dragons_le_1_10", "dungeons_and_dragons_le_1_11",
         "dungeons_and_dragons_pro_1_10", "dungeons_and_dragons_pro_1_11",                # PAD-1555: + D&D 1.11
         "john_wick_le_1_01", "metallica_spike_1_03",                         # PAD-1477: + Godzilla Pro 1.15

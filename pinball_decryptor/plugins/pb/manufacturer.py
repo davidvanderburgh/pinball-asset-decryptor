@@ -27,6 +27,10 @@ class PBManufacturer(Manufacturer):
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.
         replace_video=True,
+        # PAD-2158: the pictures are loose .png files the programs load from
+        # disk (Queen's media/pics/service menu art, UI sprites), re-archived
+        # by the same member-by-member repack.
+        replace_image=True,
         # PAD-1732: the lines on screen are C strings inside vidprog/pinprog
         # (plugins/pb/text.py); edited in place, so never longer
         replace_text=True,

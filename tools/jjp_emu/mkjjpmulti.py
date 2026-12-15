@@ -1342,9 +1342,12 @@ def partclone_root(raw, chunks_dir, split_size, meter=None, budget=None):
     os.makedirs(chunks_dir)
     prefix = os.path.join(chunks_dir, ROOT_PIECE + ".gz.")
     log = os.path.join(chunks_dir, "partclone.log")
-    cmd = ('set -o pipefail; partclone.ext4 -c -s "$0" -o - 2>"$1" | %s | split -b %d -a 2 - "$2"'
+    # split's own complaint (PAD-2113: "Read-only file system" when the disk filled) goes in
+    # the refusal too, so the run can say in plain words that the disk is full
+    split_err = os.path.join(chunks_dir, "split.err")
+    cmd = ('set -o pipefail; partclone.ext4 -c -s "$0" -o - 2>"$1" | %s | split -b %d -a 2 - "$2" 2>"$3"'
            % (comp, int(split_size)))
-    proc = subprocess.Popen(["bash", "-c", cmd, raw, log, prefix])
+    proc = subprocess.Popen(["bash", "-c", cmd, raw, log, prefix, split_err])
     while proc.poll() is None:
         time.sleep(1.0)
         if meter is not None:
@@ -1359,12 +1362,16 @@ def partclone_root(raw, chunks_dir, split_size, meter=None, budget=None):
         if os.path.isfile(log):
             with open(log, "r", encoding="utf-8", errors="replace") as f:
                 tail = f.read().replace("\r", "\n")[-1200:]
+        if os.path.isfile(split_err):
+            with open(split_err, "r", encoding="utf-8", errors="replace") as f:
+                tail = (tail.rstrip("\n") + "\n" + f.read().strip()).strip()
         raise Refused("partclone.ext4 of %s failed (rc=%d)\n%s" % (raw, proc.returncode, tail))
     chunks = sorted(os.path.join(chunks_dir, n) for n in os.listdir(chunks_dir) if n.startswith(ROOT_PIECE))
     if not chunks:
         raise Refused("partclone.ext4 of %s wrote no pieces" % raw)
-    if os.path.isfile(log):
-        os.unlink(log)
+    for f in (log, split_err):
+        if os.path.isfile(f):
+            os.unlink(f)
     return chunks
 
 
@@ -1593,6 +1600,252 @@ def _budget(infos, cached1, media, used0):
     return {"restore0": restore0, "restore1": restore1, "copy0": copy0, "stage": stage, "partclone": part, "iso": iso}
 
 
+# ============================================================================= room (PAD-2113)
+# A restored root takes about 1.4x its compressed pieces on disk (Sonic 00.970: 8.24 GB of
+# pieces, 11.36 GB used).  A build holds up to three of them at once (both restores and the
+# scratch copy) plus the new pieces, and nothing used to check that they fit: on a Mac the
+# toolbox's /var/tmp is Docker's own disk, which grows on the Mac's drive, so a drive with
+# 9 GB free filled mid-build, the disk went read-only and the tab said only "partclone.ext4
+# failed".  So each writing run now adds up what it will write, where, and refuses first.
+ROOT_USED_RATIO = 1.4
+#: what the app knows and this tool cannot see from inside Linux: the free bytes and size of
+#: the drive the Linux side keeps its own disk on, what that Linux is called ("Docker", "WSL")
+#: and the drive in words.  Set from --host-disk in main().
+HOST_DISK = None
+#: work files the estimates leave out (the installer squashfs, the ISO mounts, logs)
+ROOM_SLACK = 300_000_000
+#: two folders on drives of the same size (within this) are taken as one drive: APFS volumes
+#: in one container, and the C: that WSL's disk and /mnt/c both sit on, share their free space
+_SAME_DRIVE_TOLERANCE = 0.001
+
+
+def parse_host_disk(text):
+    """``FREE:TOTAL:LABEL:WHERE`` -> dict, or None for an empty or unreadable value (the check
+    then works from the Linux side alone)."""
+    parts = (text or "").split(":", 3)
+    if len(parts) != 4:
+        return None
+    try:
+        free, total = int(parts[0]), int(parts[1])
+    except ValueError:
+        return None
+    if free < 0 or total <= 0:
+        return None
+    return {"free": free, "total": total, "label": parts[2].strip() or "Linux", "where": parts[3].strip() or "its drive"}
+
+
+def _allocated(path):
+    """Bytes *path* (a file or a tree) holds on disk: blocks, not sizes, as a 32 GiB root is
+    sparse."""
+    try:
+        if not os.path.isdir(path):
+            return os.lstat(path).st_blocks * 512 if os.path.lexists(path) else 0
+    except OSError:
+        return 0
+    total = 0
+    for dp, _dn, fn in os.walk(path):
+        for n in fn:
+            try:
+                total += os.lstat(os.path.join(dp, n)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def _existing_dir(path):
+    d = path
+    while d and not os.path.isdir(d):
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    return d or "/"
+
+
+def _on_host_share(path):
+    """A folder of the computer itself (Docker's /host bind mounts, WSL's /mnt/<drive>), not
+    the Linux side's own disk."""
+    return path.startswith("/host/") or re.match(r"^/mnt/[a-z]/", path + "/") is not None
+
+
+def shown_path(path):
+    """A folder as the user knows it: /host/Volumes/x -> /Volumes/x, /mnt/c/x -> C:\\x."""
+    if path.startswith("/host/"):
+        return path[len("/host"):]
+    m = re.match(r"^/mnt/([a-z])(/.*)?$", path)
+    if m:
+        return m.group(1).upper() + ":" + (m.group(2) or "/").replace("/", "\\")
+    return path
+
+
+def _gb1(n, round_up=False):
+    tenths = n / 1e8
+    tenths = max(1, int(-(-tenths // 1))) if round_up else round(tenths)
+    return "%.1f GB" % (tenths / 10)
+
+
+def _drive(path):
+    d = _existing_dir(path)
+    st = os.statvfs(d)
+    return {"dev": os.stat(d).st_dev, "dir": d, "free": st.f_bavail * st.f_frsize,
+            "total": st.f_blocks * st.f_frsize, "linux": not _on_host_share(d), "need": 0, "work": False}
+
+
+def room_shortfalls(needs, replaced=(), host=None):
+    """What will not fit: [(kind, need, free, drive)], [] when all of it does.
+
+    *needs* is ``[(path, bytes, is_work)]``: what the run writes and where (is_work: a work
+    file, as against the new ISO).  *replaced* are paths the run deletes or overwrites first,
+    so their blocks count as free.  *host* is :data:`HOST_DISK`.  Kinds: ``"linux"`` (the
+    Linux side's own disk is too small), ``"host"`` (the computer's drive that disk grows on),
+    ``"out"`` (the drive the ISO is saved to)."""
+    drives = collections.OrderedDict()
+    for path, n, is_work in needs:
+        d = _drive(path)
+        g = drives.setdefault(d["dev"], d)
+        g["need"] += n
+        g["work"] = g["work"] or is_work
+    reuse = 0
+    for p in replaced:
+        if not p or not os.path.lexists(p):
+            continue
+        dev = os.stat(_existing_dir(p) if os.path.isdir(p) else os.path.dirname(p) or "/").st_dev
+        if dev in drives:
+            n = _allocated(p)
+            drives[dev]["free"] += n
+            if drives[dev]["linux"]:
+                reuse += n
+    out = []
+    for g in drives.values():
+        if g["need"] > g["free"]:
+            out.append(("linux" if g["linux"] else "out", g["need"], g["free"], g))
+    if host:
+        need = 0
+        shares = []
+        for g in drives.values():
+            same = (not g["linux"] and abs(g["total"] - host["total"]) <= host["total"] * _SAME_DRIVE_TOLERANCE)
+            if g["linux"] or same:
+                need += g["need"]
+                shares.append(g)
+        # blocks the Linux disk already holds and will write again do not grow it
+        free = host["free"] + reuse
+        if need > free:
+            out = [s for s in out if s[0] != "out" or s[3] not in shares]
+            out.append(("host", need, free, {"shares": shares}))
+    return out
+
+
+def room_message(kind, need, free, drive, host=None, what="build this multi-boot ISO"):
+    """One plain refusal for a :func:`room_shortfalls` row."""
+    short = _gb1(need - free, round_up=True)
+    if kind == "out":
+        return ("There isn't enough free space to save the multi-boot ISO. It needs about %s in %s, and "
+                "that drive has %s free. Free up at least %s on that drive, then try again."
+                % (_gb1(need), shown_path(drive["dir"]), _gb1(free), short))
+    if kind == "host":
+        iso_too = any(not g["linux"] for g in drive.get("shares", []))
+        return ("There isn't enough free space to %s. %s keeps its work files on %s, and %s about %s "
+                "there. That drive has %s free. Free up at least %s on it, then try again."
+                % (what, host["label"], host["where"],
+                   "together with the new ISO they need" if iso_too else "they need",
+                   _gb1(need), _gb1(free), short))
+    label = host["label"] if host else ""
+    if label == "WSL":
+        fix = "Make room on it from the app's settings (Manage disk space), then try again."
+    elif label == "Docker":
+        fix = "Raise Docker's disk limit (Docker Desktop: Settings, Resources), then try again."
+    elif label:
+        fix = "Give %s a bigger disk in its settings, then try again." % label
+    else:
+        fix = "Free up at least %s there, then try again." % short
+    return ("There isn't enough free space to %s. Its work files need about %s in %s, and %s has %s free. %s"
+            % (what, _gb1(need), drive["dir"], ("%s's own disk" % label) if label else "that disk", _gb1(free), fix))
+
+
+def _stale_caches(cache_dir, keep, dev):
+    """Restored roots of OTHER ISOs on that disk, oldest first: a cache the rig restores again
+    when it needs one, so the room a build is short of may come from them."""
+    base = cache_dir or CACHE_DIR_DEFAULT
+    keep = set(os.path.abspath(k) for k in keep)
+    rows = []
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return []
+    for n in names:
+        p = os.path.abspath(os.path.join(base, n))
+        if not n.startswith("jjp_") or p in keep or not os.path.isfile(os.path.join(p, "sda3.raw")):
+            continue
+        try:
+            if os.stat(p).st_dev != dev:
+                continue
+            rows.append((os.path.getmtime(os.path.join(p, "sda3.raw")), p))
+        except OSError:
+            continue
+    return [p for _t, p in sorted(rows)]
+
+
+def ensure_room(needs, replaced=(), cache_dir=None, keep=(), what="build this multi-boot ISO"):
+    """Refuse a run that cannot fit, before it writes a byte (see :data:`ROOT_USED_RATIO`).
+
+    Short on the Linux disk only, and the restored roots of other ISOs would cover it: those
+    are removed (oldest first, each said in the log) rather than refusing.  A check that
+    cannot read a drive lets the run go: it only ever stops a run that would fail."""
+    try:
+        short = room_shortfalls(needs, replaced, HOST_DISK)
+    except OSError:
+        return
+    if not short:
+        return
+    linux_devs = set(s[3]["dev"] for s in short if s[0] == "linux")
+    if all(s[0] in ("linux", "host") for s in short):
+        stale = []
+        for dev in linux_devs or set(_drive(p)["dev"] for p, _n, w in needs if not _on_host_share(p)):
+            stale += _stale_caches(cache_dir, keep, dev)
+        gap = max(s[1] - s[2] for s in short)
+        if stale and sum(_allocated(p) for p in stale) >= gap:
+            gained = 0
+            for p in stale:
+                gained += _allocated(p)
+                say("making room: removed %s (another ISO's restored root, restored again when needed)" % p)
+                shutil.rmtree(p, ignore_errors=True)
+                if gained >= gap:
+                    break
+            try:
+                short = room_shortfalls(needs, replaced, HOST_DISK)
+            except OSError:
+                return
+            if HOST_DISK:
+                # removed blocks are reused by the Linux disk without it growing
+                short = [s for s in short if not (s[0] == "host" and s[1] <= s[2] + gained)]
+            if not short:
+                return
+    kind, need, free, drive = short[0]
+    raise Refused(room_message(kind, need, free, drive, HOST_DISK, what))
+
+
+#: what a write prints when the disk under it filled up; a Linux disk that hit a full drive
+#: under it goes read-only, which is how the Mac build in PAD-2113 died
+_DISK_FULL_MARKS = ("No space left on device", "Read-only file system")
+
+
+def disk_full_words(text):
+    """Plain words for a run that died because a disk filled up, or '' for any other error."""
+    if not any(m in (text or "") for m in _DISK_FULL_MARKS):
+        return ""
+    ro = "Read-only file system" in text and "No space left on device" not in text
+    head = ("The work disk turned read-only during the run, which happens when it fills up."
+            if ro else "The disk ran out of space during the run.")
+    h = HOST_DISK
+    if h and h["label"] != "WSL":
+        tail = " Free up space on %s, restart %s, then try again." % (h["where"], h["label"])
+    elif h:
+        tail = " Free up space on %s, then try again." % h["where"]
+    else:
+        tail = " Free up space, then try again."
+    return head + tail
+
+
 def build_iso(a):
     require_root("build")
     need_tools("partclone.ext4", "partclone.restore", "gunzip", "split", "e2fsck", "losetup", "mount", "umount",
@@ -1624,6 +1877,17 @@ def build_iso(a):
             b = _budget(infos, cache1 is not None, media, None)
             if cache0 is not None:
                 b["restore0"] = 0
+            c0 = infos[0].piece_bytes(ROOT_PART)
+            needs = []
+            if cache1 is None:
+                needs.append((cache_base(extras[0], a.cache_dir), int(infos[1].piece_bytes(ROOT_PART) * ROOT_USED_RATIO), True))
+            if cache0 is None:
+                needs.append((cache_base(primary, a.cache_dir), int(c0 * ROOT_USED_RATIO), True))
+            copy0 = _allocated(cache0) if cache0 is not None else int(c0 * ROOT_USED_RATIO)
+            needs += [(work, copy0 + b["partclone"] + b["stage"] + ROOM_SLACK, True),
+                      (os.path.dirname(out), b["iso"], False)]
+            ensure_room(needs, replaced=[os.path.join(work, n) for n in ("sda3.raw", "chunks", "sq")] + [out],
+                        cache_dir=a.cache_dir, keep=[cache_base(primary, a.cache_dir), cache_base(extras[0], a.cache_dir)])
             PROGRESS.start(sum(b.values()), "restore")
             # image 1's root: restored only for the gate (its pieces go on the ISO verbatim)
             PROGRESS.step("restore image 1", b["restore1"])
@@ -1934,6 +2198,8 @@ def verify_iso(iso, primary=None, extra=None, quick=False, workdir=None):
                     check("split size kept", info.split_size() == info0.split_size(), "%d" % info.split_size())
             if not quick and build and isinstance(build.get("staged"), dict):
                 raw = os.path.join(work, "verify_sda3.raw")
+                ensure_room([(work, int(info.piece_bytes(ROOT_PART) * ROOT_USED_RATIO), True)], replaced=[raw],
+                            what="check this multi-boot ISO")
                 restore_pieces(piece_paths(m, info, ROOT_PART), raw, None, "verify sda3")
                 bad = []
                 for path, sha in build["staged"].items():
@@ -2004,9 +2270,13 @@ def inject_iso(a):
             c0 = info.piece_bytes(ROOT_PART)
             b = {"restore": c0, "stage": (media["total"] if media else 0) + 1_000_000, "partclone": int(c0 * 1.02),
                  "iso": os.path.getsize(iso)}
+            work_raw = os.path.join(work, "sda3.raw")
+            ensure_room([(work, int(c0 * ROOT_USED_RATIO) + b["partclone"] + b["stage"] + ROOM_SLACK, True),
+                         (os.path.dirname(iso), b["iso"], False)],
+                        replaced=[work_raw, os.path.join(work, "chunks"), tmp_out],
+                        what="update the menu on this multi-boot ISO")
             PROGRESS.start(sum(b.values()), "restore")
             PROGRESS.step("restore root A", b["restore"])
-            work_raw = os.path.join(work, "sda3.raw")
             restore_pieces(piece_paths(m, info, ROOT_PART), work_raw, PROGRESS, "root A")
             id0 = root_identity(work_raw)
             sources = [getattr(a, "primary", None), (a.extra[0] if getattr(a, "extra", None) else None)]
@@ -3594,6 +3864,7 @@ def main(argv=None):
     s.add_argument("--workdir", help="scratch directory (default: beside --out); needs ~2x image 0's root")
     s.add_argument("--cache-dir")
     s.add_argument("--keep-work", action="store_true", help="leave the scratch directory behind")
+    s.add_argument("--host-disk", default="", help="FREE:TOTAL:LABEL:WHERE of the drive the Linux side keeps its own disk on (the app passes it; the run refuses early when the work will not fit)")
     s = sub.add_parser("inject", help="redo the menu staging on an existing multi-boot ISO in place (root)")
     s.add_argument("--iso", required=True, help="the multi-boot ISO to modify IN PLACE")
     _add_conf_flags(s)
@@ -3601,12 +3872,14 @@ def main(argv=None):
     s.add_argument("--extra", action="append", default=[], metavar="ISO", help="RECORD this path as image 1's source")
     s.add_argument("--workdir")
     s.add_argument("--keep-work", action="store_true")
+    s.add_argument("--host-disk", default="", help="FREE:TOTAL:LABEL:WHERE of the drive the Linux side keeps its own disk on (the app passes it; the run refuses early when the work will not fit)")
     s = sub.add_parser("verify", help="check a multi-boot ISO (root)")
     s.add_argument("--iso", required=True)
     s.add_argument("--primary", help="also compare the untouched pieces against image 0's ISO")
     s.add_argument("--extra", action="append", default=[], metavar="ISO", help="also compare sda5 against image 1's sda3")
     s.add_argument("--quick", action="store_true", help="skip gunzip -t, the piece shas and the root restore")
     s.add_argument("--workdir")
+    s.add_argument("--host-disk", default="", help="FREE:TOTAL:LABEL:WHERE of the drive the Linux side keeps its own disk on (the app passes it; the run refuses early when the work will not fit)")
     s = sub.add_parser("install", help="write an install ISO onto a disk (a docked SSD) the way JJP's installer does on "
                                        "the machine, then verify it (root; WIPES the disk)")
     s.add_argument("--iso", required=True, help="a multi-boot ISO (root B = image 1) or a stock JJP install ISO (root B = a copy of A)")
@@ -3646,6 +3919,8 @@ def main(argv=None):
     s.add_argument("dir")
     s.add_argument("--selector", help="a real jjpselect to stage instead of a stand-in")
     a = ap.parse_args(list(sys.argv[1:]) if argv is None else list(argv))
+    global HOST_DISK
+    HOST_DISK = parse_host_disk(getattr(a, "host_disk", ""))
     try:
         if a.cmd == "plan":
             print_plan(make_plan(a.primary, a.extra, a.media_dir, a.cache_dir))
@@ -3670,7 +3945,14 @@ def main(argv=None):
         if a.cmd == "selftest":
             return selftest(a.dir, a.selector)
     except Refused as e:
-        say("error: %s" % e)
+        full = disk_full_words(str(e))
+        say("error: %s" % ("%s\n%s" % (full, e) if full else e))
+        return 2
+    except OSError as e:
+        full = disk_full_words(str(e))
+        if not full:
+            raise
+        say("error: %s\n%s" % (full, e))
         return 2
     except KeyboardInterrupt:
         say("error: interrupted")

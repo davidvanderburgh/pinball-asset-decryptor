@@ -195,6 +195,7 @@ import os
 import queue
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -248,6 +249,28 @@ def s3_key_args(be):
 #: Where the JJP builder keeps its scratch (a loop-mounted copy of root A, the
 #: re-imaged pieces): a Linux path, never beside the output on a Windows drive.
 JJP_WORKDIR = "/var/tmp/pad_jjpmulti_work"
+
+
+def host_disk_args():
+    """``--host-disk`` for a JJP build, check or menu update (PAD-2113): the computer's
+    drive that the Linux side's own disk (Docker's on a Mac, WSL's on Windows) grows on.
+    Linux cannot see that drive, and when it filled half way through a build the disk went
+    read-only and the run died; with this the tool refuses first, saying how much to free.
+    [] when it cannot be read: the tool then checks the Linux side alone."""
+    value = ""
+    try:
+        if sys.platform == "win32":
+            from ..core import wsl_disk
+            vhdx = wsl_disk._default_distro_vhdx()[1]
+            if vhdx:
+                u = shutil.disk_usage(os.path.dirname(vhdx))
+                drive = os.path.splitdrive(vhdx)[0] or os.path.dirname(vhdx)
+                value = "%d:%d:WSL:drive %s" % (u.free, u.total, drive)
+        elif _mac.enabled():
+            value = _mac.host_disk()
+    except Exception:                                   # noqa: BLE001
+        value = ""
+    return ["--host-disk", value] if value else []
 
 # Pillow reads the preview's frames and the pictures the owner picks.  It
 # is a hard dependency of the app, but the guard keeps the module importable
@@ -3096,7 +3119,7 @@ def _jjp_build_args(form):
         "--timeout", str(int(form.timeout)),
         "--default", str(int(form.default)),
         "--volume", str(int(form.volume)),
-    ] + heading_args(form) + text_size_args(form) + menu_text_args(form) \
+    ] + host_disk_args() + heading_args(form) + text_size_args(form) + menu_text_args(form) \
         + theme_args(form)
     if any(subtitles):
         args += ["--subtitles", ";".join(subtitles)]
@@ -3223,7 +3246,8 @@ def verify_args(form):
     if be.key == "jjp":
         # the deep check restores root A to scratch: the Linux side, as build
         return ([be.tool, "verify", "--iso", wsl(form.out.strip().strip('"'))]
-                + _image_args(form) + ["--workdir", JJP_WORKDIR + "_verify"])
+                + _image_args(form) + ["--workdir", JJP_WORKDIR + "_verify"]
+                + host_disk_args())
     if be.key == "s3":
         # a Spike 3 card (PAD-1263): its links, its menu against the installed
         # one, and every games tree against the card it came from, file by file
@@ -3291,7 +3315,7 @@ def inject_args(form, card):
                 "--subtitles", ";".join(subtitles),
                 "--timeout", str(int(form.timeout)),
                 "--default", str(int(form.default)),
-                "--volume", str(int(form.volume))]
+                "--volume", str(int(form.volume))] + host_disk_args()
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         if form.media_dir:

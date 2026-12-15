@@ -137,7 +137,9 @@ def test_build_args_go_to_mkjjpmulti():
     assert mt.build_args(form)[mt.build_args(form).index("--selector-dir") + 1] == "/tmp/sel"
 
 
-def test_plan_verify_inject_inspect_args():
+def test_plan_verify_inject_inspect_args(monkeypatch):
+    # the computer's own free space (PAD-2113 --host-disk) is not part of what this pins
+    monkeypatch.setattr(mt, "host_disk_args", lambda: [])
     form = jjp_form()
     assert mt.plan_args(form) == [JJP.tool, "plan", "--primary", wsl(ISO0), "--extra", wsl(ISO1)]
     form.media_dir = r"D:\m"

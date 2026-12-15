@@ -2718,7 +2718,7 @@ def _requests_cache_path(fp):
 
 
 def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
-                          log, sid_map=None):
+                          log, sid_map=None, song_names=None):
     """Write ``sound_requests.tsv`` at the assets root: every sound REQUEST the
     game code can ask for, the ``idx`` records its sound ids resolve to, the
     records it plays as later parts, and its Sound Test name
@@ -2733,7 +2733,12 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
 
     *sid_map* {bank sid: game sid}: on a card an earlier Write put sounds in
     banks, the request lists name the banks' sids; each is read as the game
-    sid it stands in for, so those sounds keep their requests (PR #85 review)."""
+    sid it stands in for, so those sounds keep their requests (PR #85 review).
+
+    A request the Sound Test leaves unnamed takes the name the game's DJ
+    Mixer gives it (PAD-2118, :mod:`.dj_mixer`); *song_names* (a dict), when
+    given, is filled with ``{idx: song name}`` for the first sound each such
+    request plays, for the extract to name those files."""
     if os.environ.get("PINBALL_SOUND_REQUESTS") == "0":
         return 0
     import json
@@ -2779,9 +2784,20 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
                                    for k in set(idx_of) | set(also)}, f)
                 except Exception:
                     pass
+        from . import dj_mixer as _dj
+        names = _cs.menu_names(fw, menu_lists)
+        songs = _dj.names_from_program(fw, max_request=len(lists))
+        for req, song in songs.items():
+            if not names.get(req):
+                names[req] = song
+                if song_names is not None and idx_of.get(req):
+                    song_names.setdefault(idx_of[req][0], song)
+        _dj.write_songs(output_dir, [(r, idx_of[r][0], s) for r, s in songs.items()
+                                     if idx_of.get(r)])
         _cs.write_requests(os.path.join(output_dir, _cs.REQUESTS_TSV), lists,
-                           idx_of, _cs.menu_names(fw, menu_lists),
-                           also=also if idx_of else None)
+                           idx_of, names, also=also if idx_of else None)
+        if log and songs:
+            log("Found %d song names in the game's DJ Mixer." % len(songs), "info")
         if log:
             log("Mapped %d of the game's %d sound requests to their sounds (%s)."
                 % (len(idx_of), count, _cs.REQUESTS_TSV), "info")
@@ -2859,7 +2875,7 @@ def _apply_sfx_names(audio_dir, name_map, params, duration_names, log=None):
         except OSError:
             pass
     if renamed and log:
-        log("Named %d sound effect(s) from the Sound Test menu." % renamed,
+        log("Named %d sounds with the names the game gives them." % renamed,
             "success")
     return renamed
 
@@ -3122,8 +3138,13 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         _write_sound_test_names(gr_path, output_dir, log)
         # Which sounds each request plays, for the Video tab's "sounds this
         # clip's code plays" (clip_sounds); the resolver needs this emu.
+        _songs = {}
         _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
-                              sid_map=_bank_sids)
+                              sid_map=_bank_sids, song_names=_songs)
+        # PAD-2118: the DJ Mixer's song names title the music the Sound Test
+        # leaves unnamed (a Sound Test name always wins).
+        if _songs and os.environ.get("PINBALL_SFX_NAMES") != "0":
+            sfx_name_map = {**_songs, **(sfx_name_map or {})}
         if name_emu is not emu:
             name_emu.close()
         name_emu = None

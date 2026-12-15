@@ -5,15 +5,20 @@
 The Emulate tabs run a machine's own game program on this PC, so you can
 watch what you built before it goes near the machine.
 
-| | Stern Spike 2 | Jersey Jack | Dutch Pinball |
-|---|---|---|---|
-| Runs on | Windows (WSL2), Linux, macOS (container) | Windows (WSL2) | Windows (WSL2), Linux |
-| Needs | a card image | the game ISO + its purple USB key | the disk image |
-| Playfield window | Yes, clickable | Switch matrix | Switch window |
-| Save states | Yes (Windows, macOS, Linux run as root) | No | No |
+| Machine | Runs on | Needs | Playfield window | Save states |
+|---|---|---|---|---|
+| Stern Spike 2 | Windows (WSL2), Linux, macOS (container) | a card image | Clickable playfield | Yes (on Linux, run as root) |
+| Stern Spike 3 | Windows (WSL2), Linux | a card image and your own OTP key | Clickable playfield | Yes |
+| Stern Spike 1 | Windows (WSL2) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Yes |
+| Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
+| Dutch Pinball | Windows (WSL2) | the disk image | Switch window | No |
+| American Pinball | Windows (WSL2) | the `.pkg` | Clickable playfield | No |
+| Barrels of Fun | Windows (WSL2) | the `.fun` | Switch window on the game's playfield drawing | No |
+| Spooky | Windows (WSL2), macOS (container) | the update file or zip | Clickable playfield | No |
+| Pinball Brothers | Windows (WSL2) | the update file, or the restore `.iso` for Alien and Queen | Clickable playfield | No |
 
-The American Pinball, Barrels of Fun, Pinball Brothers and Spooky Emulate
-tabs are described with their manufacturers in [Supported
+Stern Spike 1, American Pinball, Barrels of Fun, Pinball Brothers and Spooky
+are described with their manufacturers in [Supported
 manufacturers](manufacturers.md).
 
 ## Stern Spike 2
@@ -267,7 +272,7 @@ emulation. Pick the game ISO, plug in the key and press Start.
 
 ## Dutch Pinball
 
-*Windows via WSL2, or Linux*
+*Windows via WSL2*
 
 Plays The Big Lebowski or Alice's Adventures in Wonderland from the
 machine's disk image.

@@ -116,6 +116,7 @@ NAMES = (
     _n("pad_aaiw_", "Dutch Pinball", "Alice in Wonderland staging"),
     _n("pad_totan_", "Pedretti Gaming",
        "Tales of the Arabian Nights Remake update staging"),
+    _n("pad_s1_vmode_", STERN, "Spike 1 video mode grown into the game program (Write)"),
     _n("pad_pbtext_", "Pinball Brothers", "game programs patched with Text-tab edits"),
     _n("pad_pb_modes_", "Pinball Brothers", "custom modes update staging"),
     _n("spooky_", "Spooky Pinball", "build scratch"),

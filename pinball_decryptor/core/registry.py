@@ -158,6 +158,13 @@ class Capabilities:
     # the game's own programs by the video modes' preload (tools/padvm/pbmodes.h), built
     # into a small update of PAD's.  Its own flag, as jjp_modes.  See webui/modes_pb.py.
     pb_modes: bool = False
+    # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
+    # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
+    # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
+    # modes into the card: plugins/cgc/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
+    # plugins/stern/spike1_video_modes.py). Never ``modes``: that one also gates Stern Spike 2's Attract, Play
+    # Options, Service Menu and Expression Lights tabs, and the Modes tab.
+    video_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
     # spoken text (non-speech samples are skipped via VAD).  Used by

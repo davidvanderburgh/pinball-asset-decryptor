@@ -213,6 +213,7 @@ class NetworkTab(TabService):
         self.set(intro=INTRO, project='', source='', supported=False,
                  reason='Select a card image and project first.',
                  enabled=False, public_keys='', error='', running=False, send_intro=SEND_INTRO,
+                 pad_key='', key_note='', key_kind='',                  # PAD-2173: another computer of yours
                  address=pad_ssh_key.last_address(), check='', check_kind='', checking=False, known=False,
                  # PAD-1427: remote access on a card with one button, and the machine found by a scan
                  cards=[], cards_state='', card='', setup_busy=False, setup_note='', setup_kind='', setup_pct=0,
@@ -370,7 +371,7 @@ class NetworkTab(TabService):
         self.set(project=project, source=self._source(), supported=bool(info['supported'] and os.path.isdir(project)),
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
-                 known=self._known(), maker=_maker(self.mfr),
+                 known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
                  send_intro=JJP_SEND_INTRO if _maker(self.mfr) == 'jjp' else SEND_INTRO)
 
     # ---- PAD-1479: online co-op - machines in different places, one shared goal (plugins/stern/online_coop.py)
@@ -405,6 +406,9 @@ class NetworkTab(TabService):
             return
         st = OC.load(project)
         why = OC.problems(st) if st['on'] else []
+        from ...plugins.stern import mode_write as _MW
+        if st['on'] and not why and not note and _MW.host_refusal():     # PAD-2173: a Mac leaves it off the card
+            note, kind = OC.MAC_NOTE, 'err'
         if st['on'] and not why and not note:
             note = 'Every game played on this machine is posted to %s for %s in campaign %s.' % (
                 st['url'], st['team'], st['campaign'])
@@ -2053,6 +2057,48 @@ class NetworkTab(TabService):
         if write is not None:
             write.reload_assets_tabs()
         return True
+
+    @rpc
+    def copy_pad_key(self):
+        """PAD-2173: this computer's own key on the clipboard, to paste into the box on another computer of yours."""
+        line = pad_ssh_key.public_line()
+        if line:
+            self.ctx.bus.publish("clipboard", text=line)
+            self.set(key_note='Copied. Paste it into this box on the computer that already reaches the machine.',
+                     key_kind='ok')
+        return bool(line)
+
+    @rpc
+    def keys_on_machine(self, public_keys):
+        """PAD-2173 (a reporter with two computers: "if PAD will do it, I'll save myself the hassle"): the keys in
+        the box, and this computer's, added to the ones the machine trusts now, over remote access. Nothing is
+        taken off and the machine does not restart (asked first)."""
+        from ...core import network_apply
+        address = self.get('address')
+        if not address or self.get('running'):
+            return False
+        try:
+            keys = card_extras.validate_keys(public_keys or '')
+        except card_extras.ExtrasError as e:
+            self.set(key_note=str(e), key_kind='err')
+            return False
+        if not compat.messagebox.askyesno(
+                'Let them in now',
+                "Add the keys in the box to the ones the machine at %s trusts?\n\nThe computers they belong to "
+                "can then reach it over your network. None of the keys it has now is taken off, and it does not "
+                "restart." % address, icon='warning'):
+            return False
+
+        def work(log, progress):
+            from ...core import remote_send
+            m = remote_send.connect(address)
+            try:
+                res = network_apply.keys_to_machine(m, keys, log=log)
+            finally:
+                m.close()
+            return ('The machine already lets these computers in; nothing was changed.' if res == 'already'
+                    else 'Done: the machine lets these computers in now.')
+        return self._direct_start('keys', 'Changing the machine', work)
 
     @rpc
     def configure_share(self, on, project):

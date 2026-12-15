@@ -254,10 +254,11 @@ def host_refusal(platform=None):
     """Why THIS host cannot carry modes at all, or ``""``. On macOS ``ext4_grow.available``
     says yes once Homebrew's e2fsprogs is installed, but a mode build's delivery
     (``ext4_grow.grow_files_pinned`` and ``mode_install.py``, bash through the Mac executor)
-    finds no debugfs on its PATH (Homebrew keeps e2fsprogs keg-only) and uses GNU
-    ``stat -c%s``, which BSD stat refuses: no whole file lands while the in-place firmware
-    writes do, which is a card not to be used. So modes are refused up front, with a
-    sentence."""
+    uses ``declare -A`` (bash 4; macOS ships bash 3.2) and GNU ``stat -c%s``, which BSD stat
+    refuses (the executor does put Homebrew's keg-only e2fsprogs on PATH now): no whole file
+    lands while the in-place firmware writes do, which is a card not to be used. So modes are
+    refused up front, with a sentence; since PAD-2173 the Score feed and Online co-op boxes
+    say so too, before the write."""
     if (platform or sys.platform) == "darwin":
         return MAC_REFUSAL
     return ""

@@ -203,16 +203,32 @@ def model_codes(program, game_dir):
 FALLBACK_MODEL = "0B"
 
 
-def _spike3_program(path, key_source):
-    """``(program bytes, its game folder)`` from the Spike 3 card's games volume, or (b"", "")."""
+def card_added_properties(text):
+    """``[(name, flags)]`` from the ``prop <name> <flags>`` lines of a card's dex.cfg (PAD-2177): the player
+    properties the mode runtime adds after the game's own, which padagent must know to keep."""
+    rows = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "prop" and parts[2].isdigit():
+            rows.append((parts[1], int(parts[2])))
+    return rows
+
+
+def _spike3_program(path, key_source, added=None):
+    """``(program bytes, its game folder)`` from the Spike 3 card's games volume, or (b"", ""). With a list
+    *added*, the player properties the card's mode runtime adds (its dex.cfg) go into it."""
     from . import ssh_spike3
     from ..plugins.stern import spike3_modes
+    from ..plugins.stern import mode_write as MW
     with ssh_spike3.open_volume(path, "games", key_source=key_source) as vol:
         reader = Ext4Reader(vol, 0, vol.size)
         _state, target = spike3_modes.card_state(reader)
         node = spike3_modes.game_program(reader, target) if target else None
         if node is None:
             return b"", ""
+        dex = MW.lookup(reader, "pad/padmode/dex.cfg") if added is not None else None
+        if dex is not None and (dex["mode"] & 0xF000) == 0x8000:
+            added.extend(card_added_properties(bytes(reader.read_file_bytes(dex)).decode("utf-8", "replace")))
         rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
         return bytes(reader.read_file_bytes(node)), rel.split("/")[0]
 
@@ -223,13 +239,14 @@ def card_game(path, platform=SPIKE2, key_source=None):
     can't be read)."""
     if platform == SPIKE3:
         try:
-            program, game_dir = _spike3_program(path, key_source)
+            added = []
+            program, game_dir = _spike3_program(path, key_source, added)
         except (ValueError, OSError, Ext4Error, ExtrasError):
             return FALLBACK_MODEL, "", ""
         if not program:
             return FALLBACK_MODEL, "", ""
-        return (pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program),
-                properties_text(program))
+        return (pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program, added),
+                properties_text(program, added))
     try:
         from ..plugins.stern.explorer import CardImage
         with CardImage(path) as c:
@@ -364,10 +381,11 @@ def _title(name, prefix):
     return " ".join(w.capitalize() for w in words)
 
 
-def achievement_list(program):
+def achievement_list(program, added=()):
     """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000; a numbered entry
-    (Pokemon's Pokedex: pok_pk_0001 ...) once, when found."""
+    (Pokemon's Pokedex: pok_pk_0001 ...) once, when found. *added*: rows the card's mode runtime adds."""
     rows = property_table(program)
+    rows = rows + list(added) if rows else rows
     plain = [n for n, flags in rows if not flags & 1 and not ACH_SKIP.search(n)]
     picked = [n for n, flags in rows if flags & 1] or plain
     if bytes(program)[4:5] == b"\x02" and picked is not plain:
@@ -387,18 +405,20 @@ def achievement_list(program):
     return out
 
 
-def achievements_json(program):
+def achievements_json(program, added=()):
     """``achievements.json`` for padagent: the game's descriptor list, or "" when it has no counters."""
-    items = achievement_list(program)
+    items = achievement_list(program, added)
     if not items:
         return ""
     return json.dumps({"descriptor_version": "1", "achievement_descriptors": items}, separators=(",", ":"))
 
 
-def properties_text(program):
-    """``properties.txt`` for padagent: "<name> <flags>" per row of the game's property table ("" when none).
+def properties_text(program, added=()):
+    """``properties.txt`` for padagent: "<name> <flags>" per row of the game's property table ("" when none),
+    then the *added* rows the card's mode runtime puts after them (PAD-2177).
     padagent saves progress under these names (the game reads back no other) and adds up the 0x80 counters."""
     rows = property_table(program)
+    rows = rows + list(added) if rows else rows
     return "".join("%s %d\n" % row for row in rows)
 
 

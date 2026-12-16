@@ -355,7 +355,7 @@ function PlaceCard({ pl, max }) {
     <div style="max-height:340px;overflow:auto">
       <table class="bt-rounds enc-table"><thead><tr><th>No.</th><th>Pokémon</th><th>Weight</th><th>Chance</th></tr></thead>
       <tbody>${pl.rows.map((r, i) => html`<tr key=${i}>
-        <td>${r.dex}</td><td>${r.name}</td>
+        <td>${r.dex}</td><td>${r.name}${r.added ? html` <span class="chip sm" title="The game can't catch this Pokémon. The card makes it catchable.">new</span>` : null}</td>
         <td><${Field} sm type="number" width=${76} value=${String(r.weight)} min=0 max=${max}
           title="How often this Pokémon turns up here. 0 means never."
           onCommit=${(v) => { const n = parseInt(v, 10); if (Number.isFinite(n) && n !== r.weight) call("playopts.enc_set_weight", pl.biome, r.dex, n); }} /></td>
@@ -374,8 +374,9 @@ function EncountersPage({ p }) {
       <p class="po-does">A Pokémon's weight sets how often it turns up in that place. A weight of 20 turns up twice as
         often as 10. A weight of 0 is never met.</p>
       <p class="po-does">To make big changes, save the encounters to a file, edit it in a spreadsheet and load it back.
-        The file has the columns biome, dex (or name) and weight. Only Pokémon the game lets you catch can go in a
-        place: ${e.catchable} of the ${e.species} it knows.</p>
+        The file has the columns biome, dex (or name) and weight.</p>
+      <p class="po-does">The game lets you catch ${e.catchable} of the ${e.species} Pokémon it knows. Put any of the
+        others in a place and the card makes it catchable too, kept in the player's collection like the rest.</p>
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <${Button} size="sm" icon="save" title="Saves the four places' Pokémon and weights as a CSV file."
           onClick=${() => call("playopts.enc_export", "pools")}>Save to a file<//>
@@ -387,6 +388,7 @@ function EncountersPage({ p }) {
           onClick=${() => call("playopts.enc_reset")}>Back to the game's own<//>
       </div>
       <p class="hint">Rows used: ${e.used} of ${e.room}. Desert and Mountain always take the same number of rows.</p>
+      ${(e.added || []).length ? html`<p class="hint">Made catchable on the card: ${e.added.join(", ")}.</p>` : null}
       ${e.problem ? html`<${Note} kind="err">${e.problem}<//>` : null}
     <//>
     <div class="po-grid">${e.places.map((pl) => html`<${PlaceCard} key=${pl.biome} pl=${pl} max=${e.max_weight} />`)}</div>

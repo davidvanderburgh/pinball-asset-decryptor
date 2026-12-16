@@ -55,6 +55,7 @@ def _fake():
                                     _species(7, "Squirtle"), _species(25, "Pikachu"),
                                     _species(143, "Snorlax", slot=0))}
     d.pools = {b: [(1, 20)] for b in range(4)}
+    d.props, d.map_addr = None, 0      # no property table found: nothing can be made catchable
     return d
 
 
@@ -222,3 +223,64 @@ def test_the_play_options_tab_offers_encounters_on_pokemon_only(tmp_path, monkey
                 encoding="utf-8").read()
     for rpc in ("playopts.enc_import", "playopts.enc_export", "playopts.enc_set_weight", "playopts.enc_reset"):
         assert rpc in page and hasattr(PO.PlayOptionsTab, rpc.split(".")[1])
+
+
+# ---------- phase 2: species the game can't catch, made catchable by the card ----------
+
+@pytest.mark.parametrize("title, table, count, smap", [
+    ("pokemon_le", 0x3208240, 0x3207e30, 0x33375e8),
+    ("pokemon_pro", 0x320a250, 0x3209e38, 0x33377a8)])
+def test_the_player_property_table_and_species_map_are_found(title, table, count, smap):
+    d = _dex(title)
+    assert (d.props.table_got, d.props.count_got, d.props.count, d.props.flags) == (table, count, 266, 380)
+    assert d.map_addr == smap
+    assert sum(1 for n in d.props.names if n[7:].isdigit() and n.startswith("pok_pk_")) == 245
+
+
+def test_a_species_the_game_cant_catch_gets_a_property_of_its_own():
+    d = _dex("pokemon_le")
+    ivysaur = d.species[2]
+    assert ivysaur.slot == 0                         # the stock game can't catch Ivysaur
+    forest = P.BIOMES.index("Forest")
+    pools = {b: list(v) + ([(2, 900)] if b == forest else []) for b, v in d.pools.items()}
+    d.check(pools)                                   # no longer refused
+    assert d.made_catchable(pools) == [2]
+    assert d.extra_properties(pools) == [("pok_pk_0002", 380)]
+    cfg = d.dex_cfg(pools).splitlines()
+    assert "props 0x3208240 0x3207e30 266" in cfg
+    assert "map 0x33375e8 %d" % len(d.species) in cfg
+    assert "prop pok_pk_0002 380" in cfg and "slot 2 266" in cfg
+    # a weight of 0 makes nothing catchable; the stock pools need no dex.cfg at all
+    assert d.dex_cfg({b: list(v) + ([(2, 0)] if b == forest else []) for b, v in d.pools.items()}) == ""
+    assert d.dex_cfg(d.pools) == ""
+
+
+def test_the_card_gets_dex_cfg_and_says_so(tmp_path):
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    result = MW.ModePlan(project=str(tmp_path), profile=None, port="", build=None)
+    text = "props 0x1 0x2 266\nmap 0x3 377\nprop pok_pk_0002 380\nslot 2 266\n"
+    MW.dex_into(result, str(tmp_path / "scratch"), text)
+    assert open(result.dex_file, encoding="utf-8").read() == text
+    assert any(ln.startswith("species: 1 Pokemon") for ln in result.lines)
+
+
+def test_offline_insider_keeps_the_added_properties():
+    from pinball_decryptor.core import offline_insider as OI
+    rows = OI.card_added_properties("# x\nprops 0x1 0x2 266\nprop pok_pk_0002 380\nslot 2 266\nprop bad\n")
+    assert rows == [("pok_pk_0002", 380)]
+    raw = _raw("pokemon_le")
+    text = OI.properties_text(raw, rows)
+    assert text.startswith(OI.properties_text(raw)) and text.endswith("pok_pk_0002 380\n")
+    assert "pok_pk_0002" in {i["property"] for i in OI.achievement_list(raw, rows)}
+    assert OI.properties_text(b"not a program", rows) == ""
+
+
+def test_the_runtime_adds_the_rows_before_the_game_starts_and_the_slots_on_its_first_tick():
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+               encoding="utf-8").read()
+    start = src.index("addcab_arm();", src.index("pad_mode_start"))
+    assert src.index("dex_arm();", start) - start < 200
+    tick = src.index("if (!started)", src.index("static void on_tick"))
+    assert tick < src.index("dex_slots();", tick) < src.index("m->init", tick)
+    for words in ('"invalid")', "dex_map + 0x28", "node + 0x20", "node + 0x4c"):
+        assert words.replace(" ", "") in src.replace(" ", ""), words

@@ -86,7 +86,8 @@ class Dex:
         except ScanError as e:
             raise DexError(str(e)) from None
         self.raw = bytes(raw)
-        self.species = _roster(p, self.raw)
+        self.species, self.map_addr = _roster(p, self.raw)
+        self.props = _props(p, self.raw)
         self.base, self.sites = _pool_sites(p, self.raw, set(self.species))
         self.base_off = p.va2off(self.base)
         self.pools = {}
@@ -182,7 +183,7 @@ class Dex:
                 if s is None:
                     raise DexError("%s: the game has no species %d (it knows %d, up to %d)"
                                    % (BIOMES[b], dex, len(self.species), max(self.species)))
-                if not s.collectible:
+                if not s.collectible and self.props is None:
                     raise DexError("%s: %s (%d) can't be caught in this game"
                                    % (BIOMES[b], s.name, dex))
                 if not 0 <= w <= MAX_WEIGHT:
@@ -192,6 +193,35 @@ class Dex:
         if need > TOTAL_ROWS:
             raise DexError("the pools need %d rows and the game has room for %d (Desert and "
                            "Mountain each take the longer one's length)" % (need, TOTAL_ROWS))
+
+    # -- species made catchable (PAD-2177 phase 2) --------------------------------------
+    def made_catchable(self, pools):
+        """The dex numbers *pools* meet (weight above 0) that the game can't keep: each gets a
+        player property of its own on the card (:meth:`dex_cfg`), in dex order."""
+        return sorted({d for rows in (pools or {}).values() for d, w in rows
+                       if w > 0 and d in self.species and not self.species[d].collectible})
+
+    def extra_properties(self, pools):
+        """``[(name, flags)]``: the player properties the card adds after the game's own, in
+        table order (``pok_pk_0002`` for Ivysaur, as the game names its own)."""
+        if self.props is None:
+            return []
+        return [("pok_pk_%04d" % d, self.props.flags) for d in self.made_catchable(pools)]
+
+    def dex_cfg(self, pools):
+        """``dex.cfg`` for the 64-bit runtime: the property table and species map of THIS
+        program, the rows it adds and the slot each species is kept in. "" when *pools*
+        make no species catchable."""
+        dexes = self.made_catchable(pools)
+        if not dexes or self.props is None:
+            return ""
+        pr = self.props
+        out = ["# PAD-2177: Pokemon species the card makes catchable",
+               "props 0x%x 0x%x %d" % (pr.table_got, pr.count_got, pr.count),
+               "map 0x%x %d" % (self.map_addr, len(self.species))]
+        out += ["prop %s %d" % (n, f) for n, f in self.extra_properties(pools)]
+        out += ["slot %d %d" % (d, pr.count + i) for i, d in enumerate(dexes)]
+        return "\n".join(out) + "\n"
 
     # -- the patch -----------------------------------------------------------------------
     def patched(self, pools):
@@ -234,6 +264,56 @@ def _layout(pools):
         first[b] = row
         row += n
     return first, row
+
+
+# -- the player properties (PAD-2177 phase 2) ------------------------------------------------
+
+class Props:
+    """Where the program keeps its player properties: ``table_got`` and ``count_got`` (the GOT
+    words the code reaches the table and its count through), ``count`` (rows, "invalid" first),
+    ``names`` (in table order) and ``flags`` (a dex row's, ``pok_pk_0001``'s)."""
+
+    def __init__(self, table_got, count_got, count, names, flags):
+        self.table_got, self.count_got, self.count = table_got, count_got, count
+        self.names, self.flags = names, flags
+
+
+def _props(p, raw):
+    """:class:`Props` of the program, or None when its table isn't found. The table is 24-byte
+    rows ``{-1, name, flags}`` opening with an "invalid" row; each player's store is malloc'd as
+    count x 8 at boot, so a longer table (the runtime's dex.cfg) is all a new property needs."""
+    got_lo, _o, got_n = p.sections.get(".got", (0, 0, 0))
+    ptrs = p.ptrs
+    for at, to in ptrs.items():
+        if _cstr(raw, p, to) != "invalid" or (at + 24) not in ptrs:
+            continue
+        names, k = ["invalid"], 1
+        while True:
+            nm = _cstr(raw, p, ptrs.get(at + 24 * k, 0)) if (at + 24 * k) in ptrs else ""
+            if not nm or not nm.replace("_", "a").isalnum():
+                break
+            names.append(nm)
+            k += 1
+        if k < 50:
+            continue
+        base, count = at - 8, k
+        tgot = [a for a, t in ptrs.items() if t == base and got_lo <= a < got_lo + got_n]
+        users = {p.func_start(r) for g in tgot for r in p.references(g)}
+        best, cgot = 0, 0
+        for a, t in ptrs.items():
+            if not got_lo <= a < got_lo + got_n:
+                continue
+            o = p.va2off(t)
+            if o is None or o + 8 > len(raw) or struct.unpack_from("<Q", raw, o)[0] != count:
+                continue
+            n = len({p.func_start(r) for r in p.references(a)} & users)
+            if n > best:
+                best, cgot = n, a
+        if len(tgot) != 1 or not cgot:
+            return None
+        o = p.va2off(base + 24 * names.index(next((n for n in names if n[-4:].isdigit()), names[1])) + 16)
+        return Props(tgot[0], cgot, count, names, struct.unpack_from("<Q", raw, o)[0])
+    return None
 
 
 # -- the roster ------------------------------------------------------------------------------
@@ -286,7 +366,7 @@ def _roster(p, raw):
     def x(n):
         return mu.reg_read(UC_ARM64_REG_X0 + n)
 
-    got = []
+    got, held = [], []
     cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
     o = p.va2off(start)
     targets = {int(ins.op_str.lstrip("#"), 16)
@@ -301,6 +381,7 @@ def _roster(p, raw):
                 first = 0
             if first == name_va:
                 got.append(bytes(uc.mem_read(a, n * _REC)))
+                held.append(x(0))
                 uc.emu_stop()
                 return
         d, c = x(0), x(1)
@@ -322,7 +403,7 @@ def _roster(p, raw):
         rec = blob[k:k + _REC]
         s = Species(rec, _cstr(raw, p, struct.unpack_from("<Q", rec, 16)[0]))
         out[s.dex] = s
-    return dict(sorted(out.items()))
+    return dict(sorted(out.items())), held[0]
 
 
 # -- the pools -------------------------------------------------------------------------------
@@ -460,10 +541,12 @@ def page_state(project, d):
         total = sum(w for _x, w in rows)
         places.append({"biome": b, "name": BIOMES[b], "total": total,
                        "rows": [{"dex": x, "name": d.name(x) or "#%d" % x, "weight": w,
-                                 "pct": round(100.0 * w / total, 1) if total else 0.0} for x, w in rows]})
+                                 "pct": round(100.0 * w / total, 1) if total else 0.0,
+                                 "added": x in d.species and not d.species[x].collectible} for x, w in rows]})
     return {"offered": True, "edited": load(project) is not None, "problem": problem, "places": places,
             "used": _layout(pools)[1], "room": TOTAL_ROWS, "species": len(d.species),
-            "catchable": sum(1 for s in d.species.values() if s.collectible), "max_weight": MAX_WEIGHT}
+            "catchable": sum(1 for s in d.species.values() if s.collectible), "max_weight": MAX_WEIGHT,
+            "added": [d.name(x) for x in d.made_catchable(pools)]}
 
 
 def set_weight(project, d, biome, dex, weight):

@@ -62,7 +62,7 @@ never picked, and the "just met" exclusion still works. The stock round trip is 
 `tests/test_pad2177_pokemon_pools.py`. The real-program tests need `PAD_S3_PROGRAMS` pointing at a
 folder holding `pokemon_le-0.88.game` and `pokemon_pro-0.88.game`.
 
-## Next (phase 2): more catchable species = more Insider properties
+## Phase 2 (done): more catchable species = more Insider properties
 
 The 132 species with slot 0 (mostly evolved forms) can only be had by evolving. Found on LE 0.88:
 
@@ -76,17 +76,31 @@ The 132 species with slot 0 (mostly evolved forms) can only be had by evolving. 
 `pok_pk_NNNN` properties (`pok_pk_0001`, `pok_pk_0004`, and so on: dex numbers, Ivysaur's 0002 absent),
 out of 265 `pok_pk_` names.
 
-Making another species catchable means:
+What was found:
 
-- adding a property row (16-byte rows after "invalid", see PAD-2091) named `pok_pk_<dex>`;
-- raising the count;
-- giving the species that index as its slot.
+- The table is 266 rows of 24 bytes, `{i64 -1, char *name, u64 flags}`, "invalid" first, at 0x3217568
+  (LE). The code reaches it only through GOT word 0x3208240 (35 sites), and its count (a .rodata 266)
+  only through GOT word 0x3207e30 (41 sites). Pro 0.88: 0x320a250 and 0x3209e38.
+- Nothing is fixed at 266. The static constructor 0x4a9200 mallocs each per-player store as count x 8,
+  and every loop and getter reads the count through its GOT word.
+- The species map (std::map at 0x33375e8 LE, 0x33377a8 Pro) is built by a static initialiser, so it
+  is complete by the game's first tick.
 
-Still to check: whether the per-player arrays are sized from the count at boot (then a longer table
-is enough) or fixed. The table is relocated data, so it can't grow in place. The mode runtime would
-point the table pointer at a longer copy. Offline Insider (padagent's properties.txt and
-achievements export) then needs the new names too. That is PokeyCat's "collection storage through
-Offline Insider" item, and it is the same job.
+What the card does (`pokemon_dex.Dex.dex_cfg`, `dex.cfg` next to the 64-bit runtime):
+
+- `props <table GOT> <count GOT> <count>`, one `prop pok_pk_<dex> <flags>` per species a pool names
+  that has no slot, `map <map> <species>`, `slot <dex> <index>`.
+- The runtime (`dex_arm`, in its constructor, before the game's own) checks the count and the
+  "invalid" row, copies the table with the new rows after it, and points both GOT words at the copy
+  and the new count.
+- On the first tick (`dex_slots`) it checks the map's size and walks it, giving each species its index.
+- Offline Insider reads the card's dex.cfg and adds the same names to properties.txt and the
+  achievements, so padagent keeps them.
+
+Rig proof (slot 177, LE 0.88, Forest with Ivysaur at weight 900, `tools/spike3_emu/proofs/pad2177`):
+mode.log "1 player property added after the game's 266 (pok_pk_0002 .. )" and "1 of 1 species made
+catchable"; the game's own reset (0x7d1640) stores into index 266 at boot; Ivysaur is picked and shown
+on the Discover screen and offered for CATCH.
 
 ## Next (phase 3): species beyond 377
 

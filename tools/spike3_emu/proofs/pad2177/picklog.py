@@ -69,5 +69,27 @@ Bp(0x59236c, "total")
 Bp(0x592300, "rand")
 Bp(0x592370, "rand")
 Bp(0x592340, "ret")
+class PropBp(gdb.Breakpoint):
+    """PAD-2177 phase 2: a store into a player's property array at index >= 266 (the rows the card adds)."""
+    def __init__(self, va, ireg, vreg):
+        super().__init__("*0x%x" % (B + va), internal=True)
+        self.va, self.ireg, self.vreg = va, ireg, vreg
+        self.silent = True
+
+    def stop(self):
+        try:
+            i = reg(self.ireg)
+            if i >= 266:
+                LOG.write("PROP %s store at 0x%x: property %d = %d\n" % (time.strftime("%T"), self.va, i, reg(self.vreg)))
+        except Exception as e:
+            LOG.write("ERR prop %r\n" % (e,))
+        return False
+
+
+if os.environ.get("PROPS") == "1":
+    for va, ir, vr in ((0x7d167c, "x2", "x0"), (0x7d1680, "x2", "x0"), (0x7d180c, "x2", "x19"),
+                       (0x7d1a14, "x2", "x0"), (0x7d2b00, "x4", "x0"), (0x7d3bbc, "x26", "x20")):
+        PropBp(va, ir, vr)
+
 LOG.write("# breakpoints set\n")
 gdb.execute("continue")

@@ -23,12 +23,14 @@ PICKLOG=$OUT/picks.log; : > "$PICKLOG"
     echo "[run] game qemu pid ${QP:-none} after ${i}s"
     [ -n "$QP" ] || exit 1
     sleep 1
-    ROTATE=${ROTATE:-0} PICKLOG=$PICKLOG TEXT_VA=480000 nsenter -t "$QP" -n gdb-multiarch -q -batch -nx \
+    PROPS=${PROPS:-0} ROTATE=${ROTATE:-0} PICKLOG=$PICKLOG TEXT_VA=480000 nsenter -t "$QP" -n gdb-multiarch -q -batch -nx \
         -ex "set pagination off" -ex "set confirm off" \
         -ex "file $K/game_$WHICH" -ex "target remote 127.0.0.1:$PORT" -ex "source $K/picklog.py" \
         > "$OUT/gdb.out" 2>&1
     echo "[run] gdb exit $?"
 ) &
+# phase 2: MODESO=<host mode64.so> preloads the runtime; dexfiles/ (dex.cfg, game.port) goes to /dump
+if [ -n "${MODESO:-}" ]; then cp "$K"/dexfiles/* "$W/files/"; export PAD_S3_MODE_SO=$MODESO; fi
 env PAD_LABEL=PAD-2177-rig PAD_HIDDEN=1 PAD_S3_QEMU=/home/david/.pad-s3/qemu-aarch64 PAD_S3_GDB=$PORT \
     PAD_S3_MODE_FILES="$W/files" ${GLX:+GALLIUM_DRIVER=llvmpipe PAD_GL_ADAPTER=default} \
     bash $T/s3run.sh "$C" --slot "$SLOT" --fresh --bus --bridge --secs "$SECS" > "$OUT/run.out" 2>&1

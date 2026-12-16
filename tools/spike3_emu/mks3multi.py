@@ -30,6 +30,9 @@ sees exactly the tree it shipped in.
                        --selector-dir DIR [--keyfile K] [--titles ...] [...]
     mks3multi.py verify --card OUT.raw [--primary A.raw --extra ...] [--keyfile K]
     mks3multi.py media  --primary A.raw --extra ... --out DIR [...]
+    mks3multi.py inspect --card OUT.raw [--json] [--media-out DIR]       (PAD-2148)
+    mks3multi.py update  --card OUT.raw --primary A.raw --extra ... [--dry-run] [...]
+    mks3multi.py extract --card OUT.raw --out-dir DIR [--image N ...] [--media-out DIR]
 
 EDITIONS (PAD-1325, --editions): every image is an edition of one game at one
 version, in order, each Written with EDITION in its operator menu
@@ -39,8 +42,26 @@ image the game's EDITION setting names, read off the store the game keeps its
 settings in (codeselect nvm.c reads Spike 3's layout too); whatever cannot be
 read boots image 0. --no-editions gives the card its menu back.
 
-`build` and `verify` need root (losetup, the dm-crypt mapping, mount);
-`plan` reads the cards with PAD's own decryptor and needs nothing.
+`build`, `verify`, `update` and `extract` need root (losetup, the dm-crypt
+mapping, mount); `plan`, `inspect` and `update --dry-run` read the cards with
+PAD's own decryptor and need nothing.
+
+PAD-2148, what a Stern Spike 2 card has, on this one:
+  * UPDATE IN PLACE (`update`): only what changed since the card was written. An
+    image whose .raw is the one recorded (path, size, time) is kept, renamed when
+    it moved; one whose file changed, or another image put in its slot, is synced
+    file by file against the tree already there; a new one is copied whole; one
+    taken off is removed. The menu is written again every time.
+  * RECOVER (`extract`): each image's games tree as a card of its own, named after
+    the .raw it was built from. Its boot and rootfs are the card's (image 0's):
+    the card holds no other.
+  * OWN SETTINGS (--own-scores, images.conf scores=<N>|<name>): the hook binds
+    /data/nv.own/<name>/<title> over /data/nv/<title> for that image.
+  * NO VALIDATOR BYPASS: none is needed. A Spike 3 game checks its tree against
+    its own /spk/index/<title>-<ver>.sidx, which lists only the game's folder
+    (fallout_le 0.82: 2,918 entries, all under fallout_le/; pokemon_le 0.88: 854,
+    all under pokemon_le/), and the hook binds each image's own tree over /games,
+    so every image passes as it does on its own card.
 
 THE KEY. The user's own board key (padkeys.json with `otp_keyfile`), the one
 Extract and Emulate use: --keyfile, else $PAD_SPIKE3_KEYFILE, a padkeys.json
@@ -51,12 +72,15 @@ through an ioctl and is never written to a file.
 import argparse
 import collections
 import contextlib
+import filecmp
 import datetime
+import errno
 import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -228,15 +252,28 @@ def make_plan(a):
     # the copies land beside image 0's tree in its own games filesystem; ext4
     # keeps ~5 % for root and the trees' metadata grows, so a tenth is held back
     room = p0.fs_bytes - p0.used
-    need = sum(c.used for c in cards[1:]) + menu_bytes(media)
-    return {"cards": cards, "media": media, "room": room, "need": need,
-            "fits": need * 1.10 + (256 << 20) <= room, "total": p0.size}
+    layout = getattr(a, "layout", None) or "copy"
+    layout = layout if layout in LAYOUTS else "copy"
+    shared = shared_estimate(cards, getattr(a, "keyfile", None)) if layout == "store" else [0] * len(cards)
+    need = sum(c.used - shared[i] for i, c in enumerate(cards) if i) - shared[0] + menu_bytes(media)
+    # PAD-2148 store: each tree is copied whole and its shared files are made links after, so
+    # the most the partition holds is the trees before it as stored plus the one being copied
+    peak, before = need, -shared[0]
+    for i, c in enumerate(cards[1:], 1):
+        peak = max(peak, before + c.used + menu_bytes(media))
+        before += c.used - shared[i]
+    return {"cards": cards, "media": media, "room": room, "need": need, "layout": layout,
+            "shared": shared, "peak": peak,
+            "fits": max(need, peak) * 1.10 + (256 << 20) <= room, "total": p0.size}
 
 
 def print_plan(plan):
     cards = plan["cards"]
     print("== layout: image 0's card with every image's games tree in its games partition "
           "(/games/pad/imgN); the boot and rootfs partitions are image 0's, untouched")
+    if plan.get("layout") == "store":
+        print("== layout: store - a file with the same bytes in more than one tree is kept once "
+              "(hard links in the games partition)")
     print("== game code versions")
     for i, c in enumerate(cards):
         print("  %d  img%d  %s  %s  %s" % (i, i, os.path.basename(c.path), c.title, c.version))
@@ -247,10 +284,15 @@ def print_plan(plan):
     if any(c.version != cards[0].version for c in cards[1:]):
         print("note: every image runs on image 0's rootfs (%s %s)" % (cards[0].title, cards[0].version))
     print("== bytes in the games partition")
-    print("image-size 0 img0 %d %s, already on the card" % (cards[0].used, cards[0].iid))
+    # store: what each image brings on its own (its shared files are the `shared` row)
+    own = [c.used - n for c, n in zip(cards, plan.get("shared") or [0] * len(cards))]
+    print("image-size 0 img0 %d %s, already on the card" % (own[0], cards[0].iid))
     for i, c in enumerate(cards[1:], 1):
-        print("image-size %d img%d %d %s's games tree" % (i, i, c.used, c.iid))
+        print("image-size %d img%d %d %s's games tree" % (i, i, own[i], c.iid))
     print("image-size overhead %d the menu and its pictures" % menu_bytes(plan["media"]))
+    if plan.get("layout") == "store":
+        print("image-size shared %d stored once, shared by content" % sum(plan["shared"]))
+        print("image-size free %d left in the games partition" % max(0, plan["room"] - plan["need"]))
     print("games-room %d free in image 0's games partition, %d needed (%s)"
           % (plan["room"], plan["need"], "fits" if plan["fits"] else "TOO BIG"))
     print("card-size %d the card image (image 0's size)" % plan["total"])
@@ -475,7 +517,9 @@ def conf_from_args(a, cards, media):
                        countdown_word=a.countdown_word, footer=footer,
                        back_hold=getattr(a, "back_hold", None))
     # PAD-2088: which high-score table each image plays into
-    return with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
+    text = with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
+    # PAD-2148: which images keep a store of their own
+    return with_scores(text, getattr(a, "own_scores", None), len(dirs))
 
 
 #: a high-score group name, as padselect.sh accepts one (PAD-2088; Spike 2's SCORES_NAME_RE)
@@ -507,6 +551,35 @@ def with_hiscores(text, spec, n):
             raise Refused("--hiscores: %r is not a group name (letters, digits, . _ -)" % x)
     keep = [ln for ln in text.splitlines() if not re.match(r"^\s*hiscores\s*=", ln)]
     keep += ["hiscores=%d|%s" % (i, x) for i, x in enumerate(names) if x]
+    return "\n".join(keep) + "\n"
+
+
+def conf_scores(text):
+    """images.conf *text*'s own stores (PAD-2148): ``{index: name}``."""
+    out = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^\s*scores\s*=\s*(\d+)\s*\|\s*(\S*)\s*$", line)
+        if m and HISCORES_NAME_RE.match(m.group(2)):
+            out[int(m.group(1))] = m.group(2)
+    return out
+
+
+def with_scores(text, spec, n):
+    """images.conf *text* with its scores= lines replaced by *spec*'s (PAD-2148): ';'-separated,
+    one store name per image in index order, '' = the image shares the title's store. An image
+    with a name keeps its own settings, audits and high scores: the hook binds
+    /data/nv.own/<name>/<title> over /data/nv/<title> before its game starts (the Stern Spike 2
+    card's own machine store). None leaves *text* as it is."""
+    if spec is None:
+        return text
+    names = [x.strip() for x in spec.split(";")] if spec.strip() else []
+    if len(names) > n:
+        raise Refused("--own-scores names %d images, the card has %d" % (len(names), n))
+    for x in names:
+        if x and not HISCORES_NAME_RE.match(x):
+            raise Refused("--own-scores: %r is not a store name (letters, digits, . _ -)" % x)
+    keep = [ln for ln in text.splitlines() if not re.match(r"^\s*scores\s*=", ln)]
+    keep += ["scores=%d|%s" % (i, x) for i, x in enumerate(names) if x]
     return "\n".join(keep) + "\n"
 
 
@@ -690,12 +763,28 @@ def _lay_out(mnt, conf, selector_dir, media, media_dir, build_doc):
     with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
         f.write(conf)
     if media:
-        md = os.path.join(pad, "media")
-        os.makedirs(md, exist_ok=True)
-        for fn in media["files"]:
-            shutil.copyfile(os.path.join(media_dir, fn), os.path.join(md, fn))
-    with open(os.path.join(pad, "build.json"), "w", encoding="utf-8") as f:
-        json.dump(build_doc, f, indent=1)
+        _put_media(pad, media, media_dir)
+    _write_build(mnt, build_doc)
+
+
+def _put_media(pad, media, media_dir):
+    """The menu's pictures and sounds into pad/media, and media.json beside them
+    (PAD-2148: what the tab reads back to make them again)."""
+    md = os.path.join(pad, "media")
+    shutil.rmtree(md, ignore_errors=True)
+    os.makedirs(md)
+    for fn in media["files"]:
+        shutil.copyfile(os.path.join(media_dir, fn), os.path.join(md, fn))
+    man = os.path.join(media_dir, mkc.MEDIA_MANIFEST)
+    if os.path.isfile(man):
+        shutil.copyfile(man, os.path.join(pad, mkc.MEDIA_MANIFEST))
+
+
+def _write_build(mnt, doc):
+    p = os.path.join(mnt, PAD, "build.json")
+    with open(p + ".new", "w", encoding="utf-8") as f:
+        json.dump(doc, f, indent=1)
+    os.replace(p + ".new", p)
 
 
 def _link_top(mnt):
@@ -704,6 +793,136 @@ def _link_top(mnt):
         if os.path.lexists(p):
             os.unlink(p)
         os.symlink(target, p)
+
+
+# ============================================================================== PAD-2148: compact layout
+#: --layout: copy (every tree whole) or store (a file shared by trees kept once)
+LAYOUTS = ("copy", "store")
+
+
+class FileStore:
+    """PAD-2148 compact layout (Spike 2's ``--layout store``): a file of a games tree with the
+    same bytes, mode and owner as one already on the card is made a hard link to it, so it is
+    stored once. Every write to a tree makes a new file (`cp -a`, :func:`apply_diff`), never one
+    through a link, so a tree never changes another."""
+
+    def __init__(self):
+        self.files = {}          # (size, mode, uid, gid) -> [path]
+        self.sums = {}
+
+    @staticmethod
+    def _key(st):
+        return (st.st_size, stat.S_IMODE(st.st_mode), st.st_uid, st.st_gid)
+
+    def _sum(self, p):
+        if p not in self.sums:
+            h = hashlib.md5()
+            with open(p, "rb") as f:
+                for b in iter(lambda: f.read(8 << 20), b""):
+                    h.update(b)
+            self.sums[p] = h.digest()
+        return self.sums[p]
+
+    @staticmethod
+    def _walk(d):
+        for root, dirs, fs in os.walk(d):
+            if root == d and "lost+found" in dirs:
+                dirs.remove("lost+found")
+            for f in sorted(fs):
+                p = os.path.join(root, f)
+                st = os.lstat(p)
+                if stat.S_ISREG(st.st_mode) and st.st_size > 0:
+                    yield root, p, st
+
+    def add(self, d):
+        """Tree *d*'s files as ones later trees may share, left as they are."""
+        for _r, p, st in self._walk(d):
+            self.files.setdefault(self._key(st), []).append(p)
+
+    def share(self, d):
+        """Every file of tree *d* that has the bytes, mode and owner of one in the store made a
+        link to it (its folder's time kept); *d*'s other files join the store. ``(files, bytes)``."""
+        n = saved = 0
+        times = {}
+        for root, p, st in list(self._walk(d)):
+            key = self._key(st)
+            hit = None
+            if st.st_nlink == 1:
+                for c in self.files.get(key, ()):
+                    if os.lstat(c).st_ino != st.st_ino and self._sum(c) == self._sum(p):
+                        hit = c
+                        break
+            if hit is None:
+                self.files.setdefault(key, []).append(p)
+                continue
+            if root not in times:
+                rs = os.lstat(root)
+                times[root] = (rs.st_atime_ns, rs.st_mtime_ns)
+            tmp = p + ".pad_link"
+            try:
+                os.link(hit, tmp)
+            except OSError as e:                 # EMLINK: that file has all the links ext4 allows
+                if e.errno != errno.EMLINK:
+                    raise
+                self.files[key].append(p)
+                continue
+            os.replace(tmp, p)
+            n += 1
+            saved += st.st_size
+        for root, t in times.items():
+            os.utime(root, ns=t)
+        return n, saved
+
+
+def _say_shared(i, got):
+    n, b = got
+    if n:
+        say("image %d: %d files (%s) have the same bytes as files already on the card: kept once"
+            % (i, n, _gb(b)))
+
+
+def card_contents(path, keyfile=None):
+    """``[(size, md5 hex)]`` of the files a card's release index lists (its game's folder, the
+    bulk of a games tree), read without root; ``[]`` when it has none."""
+    from pinball_decryptor.plugins.stern import sidx
+    from pinball_decryptor.plugins.stern.info import index_name
+    with card_reader(path, keyfile) as r:
+        names = [n for n in _listdir(r, "spk/index") if n.lower().endswith(".sidx")]
+        first = index_name(names)
+        data = None
+        for n in [first] + [x for x in names if x != first]:
+            data = _read(r, "spk/index/" + n) if n else None
+            if data:
+                break
+    return list(sidx.manifest_files(data).values()) if data else []
+
+
+def shared_estimate(cards, keyfile=None):
+    """Per card, the bytes the compact layout keeps once: its indexed files whose size and MD5
+    are already on the card (an earlier image's, or its own again). From the indexes alone."""
+    seen, out = set(), []
+    for c in cards:
+        n = 0
+        for s, m in card_contents(c.path, keyfile):
+            if s > 0 and (s, m) in seen:
+                n += s
+            seen.add((s, m))
+        out.append(n)
+    return out
+
+
+def _own_bytes(r, rel):
+    """What taking tree *rel* off a compact card frees: its files no other tree shares."""
+    ino = _ino(r, rel)
+    if ino is None:
+        return 0
+    return sum(node["size"] for _p, kind, _i, node in r.iter_tree(root_ino=ino, skip=("lost+found",))
+               if kind == "file" and node.get("links", 1) == 1)
+
+
+def _untimed(m):
+    """A manifest without file times: a shared file of a compact card has its first tree's."""
+    return {p: (v[0], v[1], 0, v[3]) for p, v in m.items()}
 
 
 def build_card(a):
@@ -735,9 +954,8 @@ def build_card(a):
                 raise Refused("--media-dir %s has no %s" % (a.media_dir, fn))
     build_id = uuid.uuid4().hex
     doc = {"tool": TOOL, "version": VERSION, "built": datetime.datetime.now().isoformat(timespec="seconds"),
-           "build_id": build_id, "images": [
-               {"dir": "img%d" % i, "card": os.path.basename(c.path), "title": c.title,
-                "version": c.version, "bytes": c.used} for i, c in enumerate(cards)]}
+           "build_id": build_id, "layout": plan["layout"],
+           "images": [source_record(c, i) for i, c in enumerate(cards)]}
     print_plan(plan)
     work = sum(c.used for c in cards[1:])
     PROGRESS.start(cards[0].size + work, "building")
@@ -760,6 +978,10 @@ def build_card(a):
         with games_mounted(cards[0], part, True, os.path.join(tmp, "out")) as mo:
             _lay_out(mo, conf, a.selector_dir, media, a.media_dir, doc)
             say("image 0 (%s) moved to /games/pad/img0" % cards[0].iid)
+            _record_tree(doc["images"][0], os.path.join(mo, PAD, "img0"))
+            store = FileStore() if plan["layout"] == "store" else None
+            if store:
+                _say_shared(0, store.share(os.path.join(mo, PAD, "img0")))
             for i, c in enumerate(cards[1:], 1):
                 dst = os.path.join(mo, PAD, "img%d" % i)
                 os.makedirs(dst)
@@ -775,6 +997,10 @@ def build_card(a):
                     raise Refused("image %d copied %d files / %d bytes of %d / %d" % (i, dst_f, dst_n, src_f, src_n))
                 PROGRESS.add(c.used)
                 say("image %d: %d files, %s, in /games/pad/img%d" % (i, dst_f, _gb(dst_n), i))
+                if store:
+                    _say_shared(i, store.share(dst))
+                _record_tree(doc["images"][i], dst)
+            _write_build(mo, doc)
             _link_top(mo)
             say("/games/game -> %s: the menu runs first at every power-up" % TOP_LINKS["game"])
     except BaseException:
@@ -942,6 +1168,11 @@ def inject_card(a):
                 with open(conf_p, encoding="utf-8") as f:
                     groups = conf_hiscores(f.read())
                 a.hiscores = ";".join(groups.get(i, "") for i in range(len(dirs)))
+            # PAD-2148: and its images' own stores
+            if getattr(a, "own_scores", None) is None:
+                with open(conf_p, encoding="utf-8") as f:
+                    own = conf_scores(f.read())
+                a.own_scores = ";".join(own.get(i, "") for i in range(len(dirs)))
             stand_ins = [type("C", (), {"label": lambda self: "", "path": d})() for d in dirs]
             conf = conf_from_args(a, stand_ins, media)
             # PAD-1325: --editions reads every image's EDITION; without either flag the card keeps
@@ -965,11 +1196,7 @@ def inject_card(a):
                 f.write(conf)
             os.replace(conf_p + ".new", conf_p)
             if media:
-                md = os.path.join(pad, "media")
-                shutil.rmtree(md, ignore_errors=True)
-                os.makedirs(md)
-                for fn in media["files"]:
-                    shutil.copyfile(os.path.join(a.media_dir, fn), os.path.join(md, fn))
+                _put_media(pad, media, a.media_dir)
             _link_top(m)
             say("the menu rewritten on %s (%d images)" % (a.card, len(dirs)))
     finally:
@@ -1069,6 +1296,630 @@ def verify_card(a):
     return 0 if not bad else 1
 
 
+# ============================================================================== PAD-2148: records
+def _ts():
+    """treesync (beside mkmulticard): a card file's stamp, as the Stern card records it."""
+    return mkc._treesync()
+
+
+def source_record(c, i):
+    """build.json's row for image *i* (:class:`Card` *c*): where it came from and the stamp of that
+    file when it was copied - what `update` tells an unchanged image by, and what `inspect` gives
+    the tab to put the image's file back on its row."""
+    return collections.OrderedDict([
+        ("index", i), ("dir", "img%d" % i), ("card", os.path.basename(c.path)), ("source", c.path),
+        ("stamp", _ts().source_stamp(c.path)), ("title", c.title), ("version", c.version),
+        ("bytes", c.used), ("files", None), ("tree_bytes", None)])
+
+
+def _record_tree(rec, tree):
+    n, files = _tree_bytes(tree)
+    rec["tree_bytes"], rec["files"] = n, files
+
+
+# ============================================================================== PAD-2148: reading a card without root
+@contextlib.contextmanager
+def card_reader(path, keyfile=None):
+    """An ``Ext4Reader`` over *path*'s games filesystem, through PAD's own decryptor (no root)."""
+    from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
+    try:
+        vol = _card_mod().open_games(path, key_source=_key_source(keyfile, path))
+    except Refused:
+        raise
+    except Exception as e:                       # Spike3KeyError, ValueError: say which card
+        raise Refused("%s: %s" % (os.path.basename(path), e))
+    try:
+        yield Ext4Reader(vol, 0, vol.size)
+    finally:
+        vol.close()
+
+
+def _ino(r, rel):
+    """The inode NUMBER of *rel* on reader *r*, or None."""
+    ino = 2
+    for name in rel.strip("/").split("/"):
+        if not name:
+            continue
+        node = r.read_inode(ino)
+        if (node["mode"] & 0xF000) != 0x4000:
+            return None
+        ino = next((c for n, c, _t in r._iter_dir(node) if n == name), None)
+        if ino is None:
+            return None
+    return ino
+
+
+def _read(r, rel):
+    """The bytes of file *rel* on reader *r*, or None."""
+    ino = _ino(r, rel)
+    if ino is None:
+        return None
+    node = r.read_inode(ino)
+    if (node["mode"] & 0xF000) != 0x8000:
+        return None
+    return bytes(r.read_file_bytes(node))
+
+
+def _listdir(r, rel):
+    ino = _ino(r, rel)
+    if ino is None:
+        return []
+    node = r.read_inode(ino)
+    if (node["mode"] & 0xF000) != 0x4000:
+        return []
+    return sorted(n for n, _c, _t in r._iter_dir(node) if n not in (".", ".."))
+
+
+def reader_manifest(r, rel=""):
+    """``{path: (kind, size, mtime, link)}`` of the tree under *rel* on reader *r* - the shape
+    :func:`dir_manifest` gives for a mounted one, so the two compare."""
+    ino = _ino(r, rel) if rel else 2
+    if ino is None:
+        raise Refused("the card has no /games/%s" % rel)
+    out = {}
+    for p, kind, _i, node in r.iter_tree(root_ino=ino, skip=("lost+found",)):
+        if kind == "file":
+            out[p] = ("f", node["size"], node["mtime"], "")
+        elif kind == "symlink":
+            out[p] = ("l", 0, 0, r.read_symlink(node))
+        elif kind == "dir":
+            out[p] = ("d", 0, 0, "")
+        else:
+            out[p] = ("o", 0, 0, "")
+    return out
+
+
+def dir_manifest(d):
+    """``{path: (kind, size, mtime, link)}`` of the mounted tree *d* (lost+found left out)."""
+    out = {}
+    for root, dirs, fs in os.walk(d):
+        if root == d and "lost+found" in dirs:
+            dirs.remove("lost+found")
+        for name in dirs + fs:
+            p = os.path.join(root, name)
+            rel = os.path.relpath(p, d)
+            st = os.lstat(p)
+            if stat.S_ISLNK(st.st_mode):
+                out[rel] = ("l", 0, 0, os.readlink(p))
+            elif stat.S_ISDIR(st.st_mode):
+                out[rel] = ("d", 0, 0, "")
+            elif stat.S_ISREG(st.st_mode):
+                out[rel] = ("f", st.st_size, int(st.st_mtime), "")
+            else:
+                out[rel] = ("o", 0, 0, "")
+    return out
+
+
+def tree_diff(old, new):
+    """What turns tree *old* into tree *new*: ``(remove, write, bytes)`` - the paths to take away
+    first (gone, or another kind or link now), the paths to write (new or changed: a file by
+    size and time, as `cp -a` keeps them) and the bytes those writes carry."""
+    remove = [p for p, v in old.items()
+              if p not in new or new[p][0] != v[0] or (v[0] in "lo" and new[p] != v)]
+    write = [p for p, v in new.items() if p not in old or old[p] != v or p in remove]
+    gone = set(remove)
+    write = sorted(set(write) | {p for p in new if p in gone})
+    return remove, write, sum(new[p][1] for p in write if new[p][0] == "f")
+
+
+def apply_diff(src, dst, old, new):
+    """Tree *dst* (manifest *old*) made the copy of *src* (manifest *new*), writing only what
+    :func:`tree_diff` names. Owners, modes and times are the source's, as `cp -a` gives them.
+    A file of the same size is compared first: the same bytes are not written again.
+    ``(bytes written, files found the same)``."""
+    remove, write, _n = tree_diff(old, new)
+    done, same, written = set(), [], [0]
+    for p in sorted(remove, reverse=True):
+        if any(p.startswith(x + "/") for x in done):
+            continue
+        q = os.path.join(dst, p)
+        if os.path.isdir(q) and not os.path.islink(q):
+            shutil.rmtree(q)
+            done.add(p)
+        elif os.path.lexists(q):
+            os.unlink(q)
+    for p in write:                              # sorted: a directory before what is in it
+        s_, q = os.path.join(src, p), os.path.join(dst, p)
+        st = os.lstat(s_)
+        kind = new[p][0]
+        if kind == "d":
+            os.makedirs(q, exist_ok=True)
+        elif kind == "f":
+            o = old.get(p)
+            qs = os.lstat(q) if o and o[0] == "f" and p not in remove else None
+            if qs and qs.st_size == st.st_size and filecmp.cmp(s_, q, shallow=False) and (
+                    qs.st_nlink == 1 or (qs.st_uid, qs.st_gid, stat.S_IMODE(qs.st_mode))
+                    == (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))):
+                # the same bytes under another time (each release stamps every file anew): only
+                # the time, owner and mode are the source's - nothing is written
+                same.append(p)
+                if qs.st_nlink > 1:
+                    # PAD-2148 compact layout: shared with another tree, whose time it keeps
+                    continue
+            else:
+                if os.path.lexists(q):
+                    os.unlink(q)                 # never written through: a new inode
+                shutil.copy2(s_, q)
+                written[0] += st.st_size
+            os.chown(q, st.st_uid, st.st_gid)
+            os.chmod(q, stat.S_IMODE(st.st_mode))
+            os.utime(q, ns=(st.st_atime_ns, st.st_mtime_ns))
+        elif kind == "l":
+            os.symlink(os.readlink(s_), q)
+            os.lchown(q, st.st_uid, st.st_gid)
+        else:
+            _run(["cp", "-a", s_, q])
+    # every directory's owner, mode and time last (a write into one moves its time)
+    for p in sorted((p for p, v in new.items() if v[0] == "d"), reverse=True):
+        s_, q = os.path.join(src, p), os.path.join(dst, p)
+        st = os.lstat(s_)
+        os.chown(q, st.st_uid, st.st_gid)
+        os.chmod(q, stat.S_IMODE(st.st_mode))
+        os.utime(q, ns=(st.st_atime_ns, st.st_mtime_ns))
+    return written[0], len(same)
+
+
+# ============================================================================== PAD-2148: inspect
+def _card_menu(r, path):
+    """``(conf text, parsed conf, build.json, media.json)`` of the multi-boot card on reader *r*."""
+    raw = _read(r, PAD + "/images.conf")
+    if raw is None:
+        raise Refused("%s carries no boot menu (no /games/pad/images.conf): it is not a Spike 3 "
+                      "multi-boot card" % os.path.basename(path))
+    text = raw.decode("utf-8", "replace")
+    docs = []
+    for name in ("build.json", mkc.MEDIA_MANIFEST):
+        b = _read(r, PAD + "/" + name)
+        try:
+            docs.append(json.loads(b.decode("utf-8")) if b else None)
+        except ValueError:
+            docs.append(None)
+    return text, parse_conf(text), docs[0] or {}, docs[1]
+
+
+def _src_state(b):
+    """``(source, exists, stamp now or None, changed: True / False / None)`` of build.json row *b*."""
+    src = b.get("source")
+    if not src or not os.path.isfile(src):
+        return src, False, None, None
+    st = _ts().source_stamp(src)
+    rec = b.get("stamp")
+    return src, True, st, (None if not rec else not _ts().stamps_equal(rec, st))
+
+
+def inspect_card(a):
+    card = Card(a.card, a.keyfile)
+    with card_reader(card.path, a.keyfile) as r:
+        text, conf, build, media_man = _card_menu(r, card.path)
+        media_files = [n for n in _listdir(r, PAD + "/media")]
+        if a.media_out:
+            os.makedirs(a.media_out, exist_ok=True)
+            for n in media_files:
+                b = _read(r, PAD + "/media/" + n)
+                if b is not None:
+                    with open(os.path.join(a.media_out, n), "wb") as f:
+                        f.write(b)
+            if media_man is not None:
+                with open(os.path.join(a.media_out, mkc.MEDIA_MANIFEST), "w", encoding="utf-8") as f:
+                    json.dump(media_man, f, indent=1)
+    recs = {b.get("dir"): b for b in build.get("images") or [] if isinstance(b, dict)}
+    groups, own = conf_hiscores(text), conf_scores(text)
+    warnings, images, trees = [], [], []
+    for i, ((prog, t, s), (art, anim, music, confirm)) in enumerate(zip(conf["images"], conf["media"])):
+        b = recs.get(prog, {})
+        m = {}
+        if isinstance(media_man, dict) and isinstance(media_man.get("images"), list) \
+                and i < len(media_man["images"]) and isinstance(media_man["images"][i], dict):
+            m = media_man["images"][i]
+        src, exists, st, changed = _src_state(b)
+        if src and not exists:
+            warnings.append("image %d: its source %s is not on this machine" % (i, src))
+
+        def msrc(k):
+            return m.get(k) if m.get(k) not in (None, "none") else None
+        images.append(collections.OrderedDict([
+            ("index", i), ("device", prog), ("title_dir", prog), ("title", t), ("subtitle", s),
+            ("art", art or None), ("anim", anim or None), ("music", music or None), ("confirm", confirm or None),
+            ("art_source", msrc("art_source")), ("anim_source", msrc("anim_source")),
+            ("music_source", msrc("music_source")), ("confirm_source", msrc("confirm_source")),
+            ("source", src), ("source_exists", exists), ("card", b.get("card")),
+            ("name", b.get("title")), ("version", b.get("version")), ("game_version", b.get("version")),
+            ("own_scores", own.get(i, "")), ("hiscores", groups.get(i, "")),
+            ("size", b.get("tree_bytes") or b.get("bytes"))]))
+        trees.append(collections.OrderedDict([
+            ("index", i), ("device", prog), ("files", b.get("files")), ("tree_bytes", b.get("tree_bytes")),
+            ("source_stamp", b.get("stamp")), ("source_changed", changed)]))
+    rep = collections.OrderedDict([
+        ("card", card.path), ("size", card.size), ("title", card.title),
+        ("tool", build.get("tool")), ("tool_version", build.get("version")), ("written", build.get("built")),
+        ("layout", build.get("layout") or "copy"), ("images", images), ("groups", []),
+        ("default_card", None), ("timeout", conf["timeout"]), ("back_hold", conf.get("back_hold")),
+        ("default", conf["default"]), ("heading", conf.get("heading")),
+        ("text_size", conf.get("text_size")), ("counter", conf.get("counter")),
+        ("countdown_word", conf.get("countdown_word")), ("footer", conf.get("footer")),
+        ("volume", conf["volume"]), ("sound_move", conf["sound_move"]), ("sound_confirm", conf["sound_confirm"]),
+        ("theme", conf.get("theme")), ("colors", conf.get("colors") or {}),
+        # no colour correction on this card (the Spike 3 menu has no settings tile)
+        ("settings", "off"), ("edition", conf_edition(text)),
+        ("media_files", media_files), ("media", media_man),
+        ("trees", collections.OrderedDict([
+            ("recorded", bool(recs)), ("written", build.get("updated") or build.get("built")),
+            ("free_bytes", card.fs_bytes - card.used), ("layout", build.get("layout") or "copy"),
+            ("synced", []), ("dirty", []), ("images", trees)])),
+        ("warnings", warnings)])
+    if a.media_out:
+        rep["media_out"] = os.path.abspath(a.media_out)
+    return rep
+
+
+def print_inspect(rep):
+    print("== %s (%s, %s)" % (rep["card"], _gb(rep["size"]), rep["title"]))
+    print("written by %s %s at %s; layout %s; %s free in its games partition"
+          % (rep["tool"] or "?", rep["tool_version"] or "?", rep["trees"]["written"] or "?", rep["layout"],
+             _gb(rep["trees"]["free_bytes"])))
+    for im, tr in zip(rep["images"], rep["trees"]["images"]):
+        print("image %d %s '%s' '%s' version=%s source=%s%s%s"
+              % (im["index"], im["device"], im["title"], im["subtitle"], im["version"], im["source"],
+                 {True: " (changed since)", False: "", None: ""}[tr["source_changed"]],
+                 " own-store=%s" % im["own_scores"] if im["own_scores"] else ""))
+    print("timeout=%s default=%s volume=%s back_hold=%s"
+          % (rep["timeout"], rep["default"], rep["volume"], rep["back_hold"]))
+    for w in rep["warnings"]:
+        print("warning: " + w)
+
+
+# ============================================================================== PAD-2148: update in place
+#: what an update leaves as an old tree's name while it is put in its new place
+UPD_PREFIX = ".pad_update_"
+
+
+def plan_update(a, card, r, cards, old_dirs, recs):
+    """What `update` would do: ``{"acts": [...], "removed": [...], "rows": u}``, read off the card
+    (reader *r*) and the sources without root. An act is a dict: index, dir, action (keep, rename,
+    sync, replace, new), base (the old dir it starts from), how, files, bytes."""
+    ts = _ts()
+    stamps = [ts.source_stamp(c.path) for c in cards]
+    taken, acts = set(), [None] * len(cards)
+    # an image whose file is the one recorded: kept as it is, renamed if it moved
+    for i, c in enumerate(cards):
+        for d in old_dirs:
+            b = recs.get(d) or {}
+            if d in taken or not b.get("source") or not b.get("stamp"):
+                continue
+            if os.path.normcase(b["source"]) == os.path.normcase(c.path) and ts.stamps_equal(b["stamp"], stamps[i]):
+                taken.add(d)
+                acts[i] = {"index": i, "dir": "img%d" % i, "base": d, "how": "unchanged", "files": 0, "bytes": 0,
+                           "action": "keep" if d == "img%d" % i else "rename"}
+                break
+    # any other: synced against the tree in its slot (or one of its title's), else copied whole
+    for i, c in enumerate(cards):
+        if acts[i] is not None:
+            continue
+        mine = "img%d" % i
+        base = mine if mine in old_dirs and mine not in taken else next(
+            (d for d in old_dirs if d not in taken and (recs.get(d) or {}).get("title") == c.title), None)
+        act = {"index": i, "dir": mine, "base": base, "how": "read", "files": 0, "bytes": 0}
+        with card_reader(c.path, a.keyfile) as rs:
+            new = reader_manifest(rs)
+        if base is None:
+            act.update(action="new", files=sum(1 for v in new.values() if v[0] != "d"),
+                       bytes=sum(v[1] for v in new.values() if v[0] == "f"))
+        else:
+            taken.add(base)
+            old = reader_manifest(r, PAD + "/" + base)
+            rem, wr, n = tree_diff(old, new)
+            b = recs.get(base) or {}
+            same_file = bool(b.get("source")) and os.path.normcase(b["source"]) == os.path.normcase(c.path)
+            if rem or wr:
+                action = "sync" if same_file else "replace"
+            else:
+                action = "keep" if base == mine else "rename"
+            act.update(action=action, files=len(rem) + len(wr), bytes=n)
+        acts[i] = act
+    removed = [d for d in old_dirs if d not in taken]
+    removed_bytes = sum(int((recs.get(d) or {}).get("tree_bytes") or (recs.get(d) or {}).get("bytes") or 0)
+                        for d in removed)
+    if getattr(a, "layout", None) == "store":
+        # a compact card's tree frees only what it does not share
+        removed_bytes = sum(_own_bytes(r, PAD + "/" + d) for d in removed)
+    size = sum(x["bytes"] for x in acts)
+    free = card.fs_bytes - card.used
+    room = free + removed_bytes
+    # the margin keeps the partition from being filled to its last block (ext4's reserve and
+    # the trees' metadata); nothing written needs none
+    fits = size == 0 or size * 1.02 + (128 << 20) <= room
+    return {"acts": acts, "removed": removed, "size": size, "free": free, "room": room, "fits": fits,
+            "image0_changed": acts[0]["action"] not in ("keep",) or acts[0]["base"] != "img0"}
+
+
+def print_update_rows(card, u, old_dirs, layout="copy"):
+    print("update-card %s layout %s" % (card.path, layout))
+    for x in u["acts"]:
+        print("update-source %d img%d %s %s" % (x["index"], x["index"], x["how"],
+                                                os.path.basename(x.get("path") or "-")))
+    for x in u["acts"]:
+        print("update-files %d img%d %d %d %s %s" % (x["index"], x["index"], x["files"], x["bytes"],
+                                                     x["action"], x["base"] or "-"))
+    for d in u["removed"]:
+        print("update-files %d %s 0 0 remove -" % (old_dirs.index(d), d))
+    print("update-inject yes")
+    print("update-size %d" % u["size"])
+    print("update-peak %d" % u["size"])
+    print("update-free %d" % (u["room"] - u["size"]))
+    print("update-grow none")
+    print("update-fits %s" % ("YES" if u["fits"] else "NO"))
+    if u["image0_changed"]:
+        print("update-note image 0 changed: the card keeps the boot and system partitions it was "
+              "built with")
+
+
+def update_card(a):
+    if not a.dry_run:
+        _need_root()
+    card = Card(a.card, a.keyfile)
+    paths = [a.primary] + list(a.extra or [])
+    missing = [(i, p) for i, p in enumerate(paths) if not os.path.isfile(p)]
+    if missing:
+        for i, p in missing:
+            print("update-source %d img%d missing %s" % (i, i, os.path.basename(p)))
+        raise Refused("image%s %s: the file is not on this machine (%s)" % (
+            "s" if len(missing) > 1 else "", ", ".join(str(i) for i, _p in missing),
+            ", ".join(p for _i, p in missing)))
+    cards = _inputs(a)
+    for c in cards:
+        if os.path.normcase(c.path) == os.path.normcase(card.path):
+            raise Refused("the card is one of its own images")
+    with card_reader(card.path, a.keyfile) as r:
+        old_text, old_conf, build, _mm = _card_menu(r, card.path)
+        if any(n.startswith(UPD_PREFIX) for n in _listdir(r, PAD)):
+            raise Refused("an earlier update of this card stopped half way (%s/%s* is there): build a "
+                          "fresh card" % (PAD_DIR, UPD_PREFIX))
+        old_dirs = [p for p, _t, _s in old_conf["images"]]
+        recs = {b.get("dir"): b for b in build.get("images") or [] if isinstance(b, dict)}
+        a.layout = build.get("layout") or "copy"
+        u = plan_update(a, card, r, cards, old_dirs, recs)
+    for x, c in zip(u["acts"], cards):
+        x["path"] = c.path
+    print_update_rows(card, u, old_dirs, a.layout)
+    if a.expect_bytes is not None and int(a.expect_bytes) != u["size"]:
+        raise Refused("a source changed since the size was shown: the update now writes %s, not %s - "
+                      "check the size again" % (_gb(u["size"]), _gb(int(a.expect_bytes))))
+    if a.dry_run:
+        return 0
+    if not u["fits"]:
+        raise Refused("the update writes %s and the card's games partition has %s free"
+                      % (_gb(u["size"]), _gb(u["room"])))
+    check_selector_dir(a.selector_dir)
+    media = mkc.plan_media(a.media_dir, len(cards)) if a.media_dir else None
+    a.default = a.default or 0
+    conf = conf_from_args(a, cards, media)
+    edition = conf_edition(old_text)
+    if getattr(a, "editions", False):
+        edition = edition_contract(card_programs(cards, a.keyfile))
+        _say_edition(edition)
+    elif getattr(a, "no_editions", False):
+        edition = None
+    conf = with_edition(conf, edition)
+    if u["image0_changed"]:
+        say("image 0 changed: the card keeps the boot and system partitions it was built with (%s)"
+            % card.iid)
+    t0 = time.time()
+    big = u["size"] > (256 << 20)
+    on_windows = bool(re.match(r"^/mnt/[a-z]/", card.path))
+    # THE LOOP DEVICE STAYS ON THE LINUX SIDE for anything big (build's rule): a card on a
+    # Windows drive that takes more than the menu is updated in a Linux copy, copied back
+    work = card.path
+    PROGRESS.start(u["size"] + (2 * card.size if on_windows and big else 0), "updating")
+    if on_windows and big:
+        wd = _work_dir(a.workdir, card.size + (1 << 30))
+        work = os.path.join(wd, os.path.basename(card.path) + ".update")
+        say("the card is on a Windows drive: updating a copy in %s" % wd)
+        _copy_image_file(card.path, work, card.size)
+    tmp = tempfile.mkdtemp(prefix="pad_s3update_", dir="/var/tmp")
+    doc = dict(build)
+    doc.update({"tool": TOOL, "version": VERSION, "layout": a.layout,
+                "updated": datetime.datetime.now().isoformat(timespec="seconds"),
+                "build_id": uuid.uuid4().hex})
+    try:
+        with games_mounted(card, work, True, os.path.join(tmp, "card")) as m:
+            pad = os.path.join(m, PAD)
+            for d in old_dirs:
+                os.rename(os.path.join(pad, d), os.path.join(pad, UPD_PREFIX + d))
+            for d in u["removed"]:
+                say("%s: removed (its image is no longer on the card)" % d)
+                shutil.rmtree(os.path.join(pad, UPD_PREFIX + d))
+            rows = []
+            for x, c in zip(u["acts"], cards):
+                dst = os.path.join(pad, x["dir"])
+                rec = source_record(c, x["index"])
+                rows.append(rec)
+                if x["action"] == "new":
+                    os.makedirs(dst)
+                    PROGRESS.step("copying image %d's games" % x["index"], x["bytes"])
+                    with games_mounted(c, c.path, False, os.path.join(tmp, "src%d" % x["index"])) as ms:
+                        say("image %d: copying %s's games tree (%s)" % (x["index"], c.iid, _gb(x["bytes"])))
+                        _run(["cp", "-a", ms + "/.", dst + "/"])
+                        with contextlib.suppress(OSError):
+                            shutil.rmtree(os.path.join(dst, "lost+found"))
+                        want = dir_manifest(ms)
+                    PROGRESS.add(x["bytes"])
+                else:
+                    os.rename(os.path.join(pad, UPD_PREFIX + x["base"]), dst)
+                    if x["action"] in ("keep", "rename"):
+                        say("image %d: %s kept%s" % (x["index"], c.iid,
+                                                     "" if x["action"] == "keep" else " (was %s)" % x["base"]))
+                        _record_tree(rec, dst)
+                        continue
+                    PROGRESS.step("syncing image %d's games" % x["index"], x["bytes"])
+                    with games_mounted(c, c.path, False, os.path.join(tmp, "src%d" % x["index"])) as ms:
+                        want = dir_manifest(ms)
+                        wrote, same = apply_diff(ms, dst, dir_manifest(dst), want)
+                    say("image %d: %s synced from %s: %d entries changed, %s written (%d files had "
+                        "the same bytes)" % (x["index"], c.iid, x["base"], x["files"], _gb(wrote), same))
+                    PROGRESS.add(x["bytes"])
+                got = dir_manifest(dst)
+                if a.layout == "store":
+                    got, want = _untimed(got), _untimed(want)
+                if got != want:
+                    bad = sorted(set(want.items()) ^ set(got.items()))[:3]
+                    raise Refused("image %d is not its source after the update: %r" % (x["index"], bad))
+                _record_tree(rec, dst)
+            if a.layout == "store":
+                store = FileStore()
+                changed = [x for x in u["acts"] if x["action"] in ("new", "sync", "replace")]
+                for x in u["acts"]:
+                    if x not in changed:
+                        store.add(os.path.join(pad, x["dir"]))
+                for x in changed:
+                    _say_shared(x["index"], store.share(os.path.join(pad, x["dir"])))
+            for name, (mode, _req) in SELECTOR_FILES.items():
+                src = _selector_src(a.selector_dir, name)
+                if src is None:
+                    continue
+                shutil.copyfile(src, os.path.join(pad, name + ".new"))
+                os.chmod(os.path.join(pad, name + ".new"), mode)
+                os.replace(os.path.join(pad, name + ".new"), os.path.join(pad, name))
+            conf_p = os.path.join(pad, "images.conf")
+            with open(conf_p + ".new", "w", encoding="utf-8", newline="\n") as f:
+                f.write(conf)
+            os.replace(conf_p + ".new", conf_p)
+            if media:
+                _put_media(pad, media, a.media_dir)
+            doc["images"] = rows
+            _write_build(m, doc)
+            _link_top(m)
+    except BaseException:
+        if work != card.path:
+            with contextlib.suppress(OSError):
+                os.unlink(work)
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if work != card.path:
+        say("copying the updated card back to %s" % card.path)
+        _copy_image_file(work, card.path + ".part", card.size)
+        os.unlink(work)
+        os.replace(card.path + ".part", card.path)
+    rec_p = card.path + ".pad-build.json"
+    with open(rec_p, "w", encoding="utf-8") as f:
+        json.dump({"build_id": doc["build_id"], "tool": TOOL, "multiboot": True, "updated": doc["updated"],
+                   "images": [os.path.basename(c.path) for c in cards]}, f, indent=1)
+    PROGRESS.finish()
+    say("updated %s: %d images, %s written in %.0f s" % (card.path, len(cards), _gb(u["size"]), time.time() - t0))
+    return 0
+
+
+# ============================================================================== PAD-2148: recover the images
+def _recovered_name(out_dir, b, i, title):
+    name = (b or {}).get("card") or "%s-img%d.raw" % (title or "spike3", i)
+    stem, dot, rest = name.partition(".")
+    p = os.path.join(out_dir, name)
+    n = 1
+    while os.path.exists(p):
+        # the stem before the first dot is the card's identity (its key's name): kept
+        p = os.path.join(out_dir, "%s.recovered%d%s%s" % (stem, n, dot, rest))
+        n += 1
+    return p
+
+
+def extract_card(a):
+    """Each image's games tree back out as a card of its own: the card copied, its games partition
+    left holding that image's tree alone at the top, as on the card it came from. The boot and
+    rootfs partitions are the multi-boot card's (image 0's): the card keeps no other."""
+    _need_root()
+    card = Card(a.card, a.keyfile)
+    with card_reader(card.path, a.keyfile) as r:
+        _text, conf, build, media_man = _card_menu(r, card.path)
+        media_files = _listdir(r, PAD + "/media")
+        if a.media_out:
+            os.makedirs(a.media_out, exist_ok=True)
+            for n in media_files:
+                b = _read(r, PAD + "/media/" + n)
+                if b is not None:
+                    with open(os.path.join(a.media_out, n), "wb") as f:
+                        f.write(b)
+            if media_man is not None:
+                with open(os.path.join(a.media_out, mkc.MEDIA_MANIFEST), "w", encoding="utf-8") as f:
+                    json.dump(media_man, f, indent=1)
+    dirs = [p for p, _t, _s in conf["images"]]
+    recs = {b.get("dir"): b for b in build.get("images") or [] if isinstance(b, dict)}
+    want = sorted(set(a.image)) if a.image else list(range(len(dirs)))
+    for i in want:
+        if not 0 <= i < len(dirs):
+            raise Refused("the card has no image %d (it holds %d)" % (i, len(dirs)))
+    out_dir = os.path.abspath(a.out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    on_windows = bool(re.match(r"^/mnt/[a-z]/", out_dir))
+    PROGRESS.start(len(want) * card.size * (2 if on_windows else 1), "recovering")
+    for i in want:
+        d = dirs[i]
+        out = _recovered_name(out_dir, recs.get(d), i, card.title)
+        if on_windows:
+            wd = _work_dir(a.workdir, card.size + (1 << 30))
+            part = os.path.join(wd, os.path.basename(out) + ".part")
+        else:
+            if shutil.disk_usage(out_dir).free < card.size + (1 << 30):
+                raise Refused("%s has too little room for a %s card" % (out_dir, _gb(card.size)))
+            part = out + ".part"
+        say("image %d (%s): copying the card to %s" % (i, d, part))
+        _copy_image_file(card.path, part, card.size)
+        tmp = tempfile.mkdtemp(prefix="pad_s3extract_", dir="/var/tmp")
+        try:
+            with games_mounted(card, part, True, os.path.join(tmp, "card")) as m:
+                for name in os.listdir(m):
+                    if name in (PAD, "lost+found"):
+                        continue
+                    p = os.path.join(m, name)
+                    if os.path.isdir(p) and not os.path.islink(p):
+                        shutil.rmtree(p)
+                    else:
+                        os.unlink(p)
+                src = os.path.join(m, PAD, d)
+                for name in os.listdir(src):
+                    os.rename(os.path.join(src, name), os.path.join(m, name))
+                shutil.rmtree(os.path.join(m, PAD))
+                if not os.path.lexists(os.path.join(m, "game")):
+                    raise Refused("image %d's tree has no game link" % i)
+                n, files = _tree_bytes(m)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(part)
+            raise
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if on_windows:
+            _copy_image_file(part, out + ".part", card.size)
+            os.unlink(part)
+            part = out + ".part"
+        os.replace(part, out)
+        say("image %d: %d files, %s, in its own card's games partition" % (i, files, _gb(n)))
+        print("[extract] image %d: %s" % (i, out), flush=True)
+    if a.media_out:
+        print("[extract] media: %s" % os.path.abspath(a.media_out), flush=True)
+    PROGRESS.finish()
+    return 0
+
+
 def _sha(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -1145,6 +1996,10 @@ def _add_conf_flags(s):
                         "one set for the cabinet; '' for every image = one table for all (the default)")
     s.add_argument("--no-editions", action="store_true",
                    help="take edition= off a card of editions: its menu comes back")
+    s.add_argument("--own-scores", metavar="NAMES",
+                   help="';'-separated own store name per image, in index order (images.conf scores=; "
+                        "PAD-2148): an image with a name keeps its own settings, audits and high scores "
+                        "in /data/nv.own/<name>; '' = it shares the title's store (the default)")
 
 
 def main(argv=None):
@@ -1156,6 +2011,8 @@ def main(argv=None):
         s.add_argument("--extra", action="append", default=[], metavar="RAW", help="another Spike 3 card image")
         s.add_argument("--keyfile", help="the padkeys.json holding your board's OTP key")
         s.add_argument("--cache-dir", help="(accepted for the tab; nothing is cached)")
+        s.add_argument("--layout", choices=LAYOUTS + ("auto",), default="copy",
+                       help="PAD-2148: store keeps a file that more than one tree has once (auto = copy)")
         if name == "plan":
             s.add_argument("--media-dir")
         else:
@@ -1208,6 +2065,29 @@ def main(argv=None):
     s.add_argument("--size")
     s.add_argument("--visual-only", action="store_true")
     s.add_argument("--work")
+    s = sub.add_parser("inspect", help="PAD-2148: what a Spike 3 multi-boot card carries (no root)")
+    s.add_argument("--card", required=True)
+    s.add_argument("--keyfile")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--media-out", help="copy the card's menu media (and media.json) here")
+    s = sub.add_parser("update", help="PAD-2148: only what changed, into the card in place")
+    s.add_argument("--card", required=True)
+    s.add_argument("--primary", required=True)
+    s.add_argument("--extra", action="append", default=[])
+    s.add_argument("--keyfile")
+    s.add_argument("--default-card", type=int, help="(accepted for the tab; a Spike 3 card has no random cards)")
+    s.add_argument("--cache-dir", help="(accepted for the tab; nothing is cached)")
+    s.add_argument("--dry-run", action="store_true", help="say what would be written; write nothing (no root)")
+    s.add_argument("--expect-bytes", type=int, help="refuse when the update would write another number")
+    s.add_argument("--workdir")
+    _add_conf_flags(s)
+    s = sub.add_parser("extract", help="PAD-2148: the card's images back out as cards of their own")
+    s.add_argument("--card", required=True)
+    s.add_argument("--out-dir", required=True)
+    s.add_argument("--image", type=int, action="append", default=[])
+    s.add_argument("--media-out")
+    s.add_argument("--keyfile")
+    s.add_argument("--workdir")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "plan":
@@ -1230,6 +2110,17 @@ def main(argv=None):
             return 0
         if a.cmd == "media":
             return cmd_media(a)
+        if a.cmd == "inspect":
+            rep = inspect_card(a)
+            if a.json:
+                print(json.dumps(rep, indent=1))
+            else:
+                print_inspect(rep)
+            return 0
+        if a.cmd == "update":
+            return update_card(a)
+        if a.cmd == "extract":
+            return extract_card(a)
     except Refused as e:
         print("[card] REFUSED: %s" % e, flush=True)
         return 2

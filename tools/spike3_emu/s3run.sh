@@ -894,6 +894,20 @@ fi
 echo "[s3run] exec $PROG $* (${SECS}s cap)"
 [ "$STRACE" = 1 ] && export QEMU_STRACE=1
 export HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# PAD-2091 OFFLINE INSIDER: a card written with it carries padagent and a hooked conagent_monitor, which on the
+# machine starts padagent in place of Stern's conagent. This run starts the game itself and never runs the card's
+# init scripts, so without this step the game finds no agent: no Insider, no Home Team at Start (PokeyCat,
+# 2026-12-16). It runs here, in the run's own namespace and network (the game reaches it on its loopback), with
+# its store in the card's /dump/pad_insider (the slot's connectivity.up), so progress is kept from run to run.
+# Its stdio is the root's own /dev/null and the inherited fds are closed, so a checkpoint takes it as it is.
+OI=/usr/local/padinsider
+if [ -x "$R$OI/padagent" ] && grep -qF "# PAD-2091 Offline Insider" "$R/etc/init.d/conagent_monitor" 2>/dev/null; then
+    (
+        for fd in $(seq 3 63); do eval "exec $fd>&-" 2>/dev/null; done
+        exec chroot "$R" ${QEMU_INTERP%% *} $OI/padagent -c $OI </dev/null >/dev/null 2>&1
+    ) &
+    echo "[s3run] Offline Insider: the card's padagent started in place of conagent (log /dump/log/connectivity/padagent.log)"
+fi
 T0=$(date +%s.%N)
 # STDOUT ON A PTY. To a plain file the game's stdout is block-buffered, and
 # neither a SIGKILL at the cap nor its own TERM handler (which exits without a

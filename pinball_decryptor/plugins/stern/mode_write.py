@@ -667,6 +667,8 @@ class ModePlan:
     idle_file: str = ""
     #: PAD-1894: ``wifiqr.cfg`` beside the mode files, phone Wi-Fi QR codes ("" = none)
     wifiqr_file: str = ""
+    #: PAD-2177: ``dex.cfg`` beside the mode files, the Pokemon species the card makes catchable ("" = none)
+    dex_file: str = ""
     #: PAD-1040: ``cabshow.cfg`` beside the mode files, the card's expression light shows ("" = none)
     cabshow_file: str = ""
     #: PAD-1448: ``addcab.cfg`` beside it, the cabinet lights the owner's cabinet adds ("" = none)
@@ -929,7 +931,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
          video_setting=0, comp_setting=0, battle_idle_setting=0,
-         battle_row_settings=None):
+         battle_row_settings=None, dex="", dex_prof=None):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1093,6 +1095,12 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                                      or screen_prof or comp_prof or handicap_prof or idle_prof or coop_prof
                                      or attract_prof or variants_prof or sound_modes_prof or picture_prof)
             access_into(result, game_elf, scratch, access, only=True)
+        if dex:                                      # PAD-2177: Pokemon's added species, alone or with the above
+            if result is None:
+                result = dex_plan(project, game_elf, dex_prof or access_prof or scenes_prof or records_prof
+                                  or score_feed_prof or screen_prof or comp_prof or handicap_prof or idle_prof
+                                  or coop_prof or attract_prof or variants_prof or sound_modes_prof or picture_prof)
+            dex_into(result, scratch, dex)
         if result is None and menu_prof is not None:  # BOOT MENU FLIPPER (or shared rows) and nothing else
             result = menu_plan(project, game_elf, menu_prof)
         return result
@@ -1194,6 +1202,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                       difficulty=difficulty_setting)
     if access:                                       # PAD-1589
         access_into(result, game_elf, scratch, access, only=False)
+    if dex:                                          # PAD-2177
+        dex_into(result, scratch, dex)
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
@@ -1693,6 +1703,31 @@ def addcab_into(result, scratch, added):
 
 
 # ---- PAD-1589: colour-blind insert colours and spoken scores ------------------------------------
+def dex_plan(project, game_elf, prof):
+    """PAD-2177: a plan carrying only the Pokemon species the card makes catchable: no mode, no scene; the 64-bit
+    runtime and the title's port with ``dex.cfg`` (:func:`dex_into`)."""
+    if prof is None:
+        raise ModeWriteError("the app cannot tell which game this project is for")
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows" % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def dex_into(result, scratch, text):
+    """PAD-2177: ``dex.cfg`` (*text*, :meth:`.pokemon_dex.Dex.dex_cfg`) for *result*'s card."""
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, "dex.cfg")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    result.dex_file = path
+    n = sum(1 for ln in text.splitlines() if ln.startswith("slot "))
+    result.lines.append("species: %d Pokemon the game can't catch become catchable, each kept in a player "
+                        "property of its own." % n)
+    return result
+
+
 def access_plan(project, game_elf, prof):
     """A plan carrying only the accessibility options: no mode, no scene; the runtime and the title's port on p2 with
     ``access.cfg`` (:func:`access_into`)."""
@@ -3150,6 +3185,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import idle_pause as IP
             dst = os.path.join(out_dir, IP.CFG_NAME)
             shutil.copyfile(result.idle_file, dst)
+            extras.append(dst)
+        if getattr(result, "dex_file", ""):            # PAD-2177: dex.cfg, Pokemon's added species
+            dst = os.path.join(out_dir, "dex.cfg")
+            shutil.copyfile(result.dex_file, dst)
             extras.append(dst)
         if getattr(result, "wifiqr_file", ""):         # PAD-1894: wifiqr.cfg, phone Wi-Fi QR codes
             from . import wifi_qr as WQ

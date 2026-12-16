@@ -25,13 +25,35 @@ Network tab said "The app cannot tell which game this project is for", and Write
   42,060,560).
 - Shots: work/artifacts/PAD-2185 (before/after of the Network tab; the read runs with the Modes tab never opened).
 
-## Why no 1.17 ports ship with this ticket
+## Godzilla 1.17 mode support (2026-12-16, folded into this ticket)
 
-Shipping a port makes 1.17 Godzilla's latest build, and the latest build must carry what the 1.16 port carries (the
-shipped-port invariant tests: backdrop, clip tick, rules, shows, magnet, shaker, the limits table). `newbuild/carry.py`
-through a port_tool transfer from 1.16 placed only 4 of them. Still to place and prove on 1.17: the Ebirah rule
-(awards, shield bit), the challenge menu frame and practice values (PAD-2004), more than 40 online co-op values
-(objects, counters, overlay state), mini-wizards 2 and 3 (globals.py places them: LE shift -0x2cd70, Pro -0x239f8),
-language_player, intro_state, game_play_modes, plunger_device (their neighbours disagree), the waiter calls, the
-shield motor / building vtables, and the shaker and magnet proofs. That is a new-build run like PAD-1555's. Until
-then a 1.17 card gets the port worked out on the PC, which is enough for the Score feed.
+What changed in 1.17: Stern removed adjustments 13 (AD_LAMP_TEST_BEHAVIOR) and 25 (AD_ACTION_BUTTON_SW_PRESENT), so
+ids 14-24 moved down 1 and 26 on down 2; game events from 0x96 up +1; messages 1200-3000 +3; audits +30; game process
+ids from 360 up +1. The menu still has three DEPRECATED spares (AD_FLASHER/LED/GI_MAX_BRIGHTNESS, now 33/31/29).
+
+Shipped: `ports/godzilla_{le,pro}-1.17.port` and their recipes (LE 171 sites, Pro 167; port_words 0 problems). Built
+by fill/fix/prune from 1.16; derive leaks pruned (spider_magnet_get, tower_post_get, orbit_post_get, spot_toy_get,
+right_post_get, kickback_set, kickback_count); magnet_procs +1; the Pro port's missing GamePlayModes lines added
+(game_play_modes 0x00782784, game_play_mode_at 8, challenge_mode_plain 1). Against 1.16 only the renumbered
+coop_cache_168/173/176 entries differ. The LE stock mode table carried (stock_mode_tables.py), KNOWN_STOCK has the
+1.17 cards, RULED has both (24 rules each), MODE_LIMITS.md has both rows.
+
+Proven on the stock 1.17 cards (rigbatch, hidden, muted), each keyed in mode_project.py: check (LE 49 lines, Pro 42),
+own game, multiball, ball save, scoop, shaker, mini-wizards, spare I/O, lights, all light shows (LE 10, Pro 12),
+game mode place / done / with, stack, media (HUD + clip + screen), cabinet buttons 15/15, challenges (King of the
+Monsters claimed and started, both), the Pro challenge menu frame, magnet (both), the LE Mechagodzilla magnet and
+bridge, shield and building. Score feed: HTTP 200 on both (see Proof above).
+
+Not keyed, on purpose: clip return (both builds have clip_play/clip_stop, so clip v1, which never arms a return, as
+on 1.16) and coiljob (no `text <coil>_drive` lines on any Godzilla port; held coils are proven by the toy runs).
+
+Still to do (the next run):
+- Switch edges: every switch pressed in both 1.16 and 1.17 check runs behaves the same, except the Right Scoop
+  (switch 53): 1.16 sent the unnamed shot bit 0x0100000000000000 on each press, 1.17 sends nothing (LE and Pro).
+  Find out why (the game's mode mask on that bit, or the scoop's switch descriptor) before keying SWITCH_EDGE_PROVEN.
+- LE challenge menu frame: chaljob twice "MODE CHALLENGE appended (entry 4 of 4) ... not picked" on LE 1.17, while
+  Pro 1.17 picked it. Compare the LE's menu walk (PAD-686) with the job's presses.
+- ROSTER_PROVEN (battle slot): no job exists; 1.16 was walked to BATTLE SELECTION by hand.
+- TURN_PROVEN (sound_modes.py), menu_settings PROVEN (MUSIC MODE, EDITION) and picture_settings PROVEN: the set
+  builders (turnjob/musicjob, PAD-1555) were in C:/tmp/PAD-1555, now gone. Recreate them in newbuild/ and run them.
+The Godzilla toy proofs are newbuild/gztoyjob.sh (TOY=magnet, magnet6, mgmagnet, bridge, shield, building, building2), run through rigbatch like the other newbuild jobs.

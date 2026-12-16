@@ -30,6 +30,7 @@ import shlex
 import subprocess
 import sys
 
+from . import pad_temp
 from .executor import bundled_e2fsprogs_dir, create_executor
 
 
@@ -1616,7 +1617,7 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
     if not ok:
         raise Ext4GrowUnavailable("Can't change files on this card on this system: %s." % msg)
     t0 = time.monotonic()
-    z = tempfile.mkdtemp(prefix="pad_luks_")
+    z = pad_temp.mkdtemp(prefix="pad_luks_")
     view = _luks_view(image_path, part_offset, luks, part_size, writable=True)
     try:
         try:
@@ -1649,7 +1650,9 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
         with open(sfile, "w", encoding="utf-8", newline="\n") as f:
             f.write(script)
         try:
-            out = ex.run("PAD_Z=%s; export PAD_Z; bash %s"
+            # run as root (sudo) on Linux, so its logs and undo files would be root's and
+            # unreadable here: opened up when it ends (the folder itself stays private)
+            out = ex.run("PAD_Z=%s; export PAD_Z; trap 'chmod -R a+rwX \"$PAD_Z\" 2>/dev/null' EXIT; bash %s"
                          % (shlex.quote(ex.to_exec_path(z)),
                             shlex.quote(ex.to_exec_path(sfile))), timeout=timeout)
         except Exception as e:  # noqa: BLE001 - executor raises CommandError

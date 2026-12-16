@@ -41,8 +41,8 @@ Every tab has a **?** button in the top bar with tips for that tab.
   the machine's whole project onto it: replacements, text, modes, add-ons
   like co-op, split flipper and practice, the Service menu rows, settings,
   themes and changes to the game's own modes. The project's own files
-  (random clips, music mode files, pictures) go into the new project too.
-  It says what can't be carried before it builds anything. On a multi-boot card every
+  (random clips, music mode files, pictures) go into the new project too,
+  and it says what can't be carried before it builds anything. On a multi-boot card every
   image of that game is updated and the other games stay as they are.
 - **Putting the update on the machine:** Send to machine, or Build / flash
   SD card with Keep the card's own settings ticked, keeps its settings,

@@ -144,6 +144,9 @@ if [ -n "$INCOMPLETE" ] && [ -d "$ROOT/lib" ]; then
     echo "[rootfs] finish. Extracting again."
 fi
 
+# A Spike 3 card is encrypted: say so, not debugfs's confusion (PAD-2186)
+if pad_spike3_refuse "$IMG" rootfs; then exit 1; fi
+
 echo "[rootfs] card   : $IMG"
 echo "[rootfs] rootfs : $ROOT"
 python3 "$RIG/parts.py" "$IMG" | sed 's/^/[rootfs]   /'
@@ -207,6 +210,16 @@ debugfs -R "rdump / $STAGE" "$IMG?offset=$OFF" > "$XLOG" 2>&1
 # That is a run under a root launch, where rdump keeps the card's ownership and
 # so warns about nothing at all. The count is already defaulted at its reader.
 CHOWN_WARN=$(grep -c 'changing ownership' "$XLOG" 2>/dev/null || true)
+# NOT EXT4 AT ALL. debugfs then runs e2fsprogs' "plausibility" check on the
+# literal "card.raw?offset=N", which is no file, and prints "Could not open
+# ...: No such file or directory / The device apparently does not exist" -
+# words that blame the card's path when the card is right there (PAD-2186).
+# Say what it is instead.
+if grep -q "Bad magic number in super-block" "$XLOG"; then
+    echo "[rootfs] the partition at offset $OFF is not an ext4 filesystem," >&2
+    echo "[rootfs] so there is no guest to extract from this card." >&2
+    rm -f "$XLOG"; exit 1
+fi
 grep -v 'changing ownership' "$XLOG" | grep -v '^debugfs' | grep -v '^$' | head -8
 [ "${CHOWN_WARN:-0}" -gt 0 ] && \
     echo "[rootfs] ($CHOWN_WARN ownership notices - expected without root, files still extracted)"

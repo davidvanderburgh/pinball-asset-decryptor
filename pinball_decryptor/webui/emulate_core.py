@@ -1527,9 +1527,10 @@ def spike3_cmd(path):
     Same shape as :func:`multiboot_cmd`: ``parts.py --spike3`` is the one place
     the question is answered (its docstring has the how), and the tab shells it
     rather than re-reading the MBR itself, so the Emulate tab and the rig's own
-    cardmount.sh / watch.sh can never disagree about a card.  macOS answers None
-    for the same reason - the card's host path is not one the probe, inside a
-    container, could open - so there the rig's own refusal speaks for itself.
+    cardmount.sh / watch.sh can never disagree about a card.  macOS answers
+    None: the card's host path is not one the probe, inside a container, could
+    open, so the tab asks the same parts.py in its own process there
+    (:func:`spike3_here`, PAD-2186).
     """
     if sys.platform == "darwin":
         return None
@@ -1571,10 +1572,39 @@ def spike3_rig_present():
     return os.path.isfile(os.path.join(rig_dir(), S3_LAUNCH))
 
 
+def spike3_here(path):
+    """``(True|False|None, why)`` for *path*, answered in THIS process by the
+    rig's own ``parts.spike3`` - for macOS, where :func:`spike3_cmd` is None
+    because the rig lives in a container that cannot see the card's host path.
+
+    Before PAD-2186 macOS simply never asked, and left it to the rig; but the
+    container's first run builds its guest filesystem from the card BEFORE the
+    rig's refusal, so a Spike 3 card died in debugfs with "Could not open
+    card.raw?offset=...: No such file or directory". parts.py is plain stdlib
+    and reads only the MBR and a few sectors, so the app reads it the same way
+    the rig would. None when the rig's parts.py is missing or unreadable."""
+    src = os.path.join(rig_dir(), "parts.py")
+    if not os.path.isfile(src):
+        return None, ""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_pad_rig_parts", src)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        is3, why = mod.spike3(path)
+    except Exception:                                    # noqa: BLE001
+        return None, ""
+    return bool(is3), why or ""
+
+
 def _s3_argv(*args):
     """``s3launch.sh ARGS`` as ROOT (the store's dm-crypt and s3run.sh's
-    overlay mounts need it) - Windows only, through ``wsl -u root``; None
-    where there is no password-free root (see rig_cmd_root)."""
+    overlay mounts need it): through ``wsl -u root`` on Windows; on macOS in a
+    privileged box of its own, which ``docker/padbox.sh`` starts and runs as
+    root (PAD-2186: its host paths it mounts and rewrites itself); None on a
+    Linux with no password-free root (see rig_cmd_root)."""
+    if sys.platform == "darwin":
+        return rig_cmd("s3launch.sh", *args)
     if sys.platform == "win32":
         return _wsl_head(root=True) + [
             "bash", "%s/%s" % (_wsl_path(rig_dir()), S3_LAUNCH.replace(os.sep, "/"))] + \

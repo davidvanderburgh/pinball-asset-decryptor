@@ -249,6 +249,11 @@ def _state_kind(text):
     return "acc"
 
 
+def _on_mac():
+    """macOS: the emulator runs in a container there (PAD-2186)."""
+    return sys.platform == "darwin"
+
+
 class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, TabService):
     ns = "emulate"
     key = "Emulate"
@@ -753,6 +758,14 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         def run():
             if not visible and self._rig_asleep():
                 self._spike3_probed = None
+                return
+            if _on_mac():
+                # PAD-2186: the container cannot be asked, so the app reads
+                # the card itself - the box would otherwise try to build its
+                # guest from it and fail in debugfs
+                is3, why = rig.spike3_here(path)
+                if is3 is not None:
+                    self._post(self._spike3_apply, path, is3, why)
                 return
             try:
                 cmd = rig.spike3_cmd(path)
@@ -3815,6 +3828,17 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                     fields = rig.playfield_launch(line)
                     if fields:                  # the virtual playfield (s3pf.py)
                         self._post(self._open_playfield, fields)
+                    if (line.startswith("[s3run] exec ") and _on_mac()
+                            and not self._vnc_opened):
+                        # PAD-2186: the game is on the Spike 3 box's display,
+                        # shown through Screen Sharing as a Spike 2 run's is
+                        self._vnc_opened = True
+                        try:
+                            self._popen(["open", "vnc://:pinball@localhost:5900"])
+                            self._log("[emulate] opening the picture in Screen "
+                                      "Sharing (VNC password: pinball)")
+                        except Exception:                    # noqa: BLE001
+                            pass
                     if foot:
                         self._s3_foot = foot
                         self._post(self._footer, *foot)
@@ -3834,6 +3858,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 self._starting = False
                 self._s3_label = None
                 self._s3_foot = None
+                self._vnc_opened = False
                 if not self._stopping:
                     self._s3_slot = None
                     rigslot.release_claimed()

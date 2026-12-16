@@ -907,7 +907,9 @@ function MenuMap({ lay, onOpen }) {
   const tileEl = (k, to, style, colour) => html`<div key=${k} draggable=${edit !== k}
       class=${cx("mm-tile", k === "edition" && "fixed", flash === k && "flash", drag && drag.key === k && "dragging",
         warning && warning.at === "tile:" + k && "deny",
-        to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank")}
+        to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank",
+        // Simon (2026-12-16): "any setting which has been setup - make it have a colour - perhaps a dim green"
+        info[k] && !info[k].empty && !info[k].standin && "mm-setup")}
       title=${[(info[k] || {}).standin ? "A stand-in: this setting is switched off, so its row is in the menu but does nothing.\nSwitch it on where it is set up to make it real."
         : (info[k] || {}).empty ? "Nothing set up for this yet. It can still go in the menu, where it shows 0 and does nothing." : "",
         k === "edition" ? "Edition: lets the operator choose which image a Multi-boot SD card starts when the machine is next turned on." : "",

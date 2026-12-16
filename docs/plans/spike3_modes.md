@@ -1937,3 +1937,15 @@ the game's frames at the page flip:
   `bonus_start` and takes it off on `bonus_end`, the next ball start, game over or the awards ceremony.
 - **Room.** `DRAWN_MAX` 96 (16 characters' cards come to 70) and `DRAWN_FILMS` 36 (pick and bonus films and the
   ceremony); `GFX_STREAMS` 20 files.
+- **Rig proof** (scripts/proof_pad2142_rig.py stages the card; muted, hidden; coop.cfg `hold on` so the held right
+  flipper adds the teammate): Fallout LE 0.82, two teammates, three characters. Teammate 1's pick played SAVER's
+  40 s 1280x720 test video in its card ("813 frames decoded, 785 on the glass, 0 skipped (late), 0 bad" over 32.5 s;
+  the frame counter on the glass matched 25 a second); each of SAVER's End of Ball Bonuses drew its card bottom-right
+  with the video playing (0 late, 0 bad) and took it off at `bonus_end`; GUARD, with no picture, got none; at game
+  over the ceremony video played behind the award cards (171 frames in 7 s). The films and cards were staged for
+  Star Wars ELG 1.10, Pokemon LE 0.88 and Pokemon Pro 0.88 too (every port names `bonus_start` / `bonus_end`).
+- **Menu room.** Spike 3 programs have three spare settings and no shared rows (`_shared_after` skips wide
+  tables). Grown on the real programs of those four cards: CO-OP PLAY, GAME DIFFICULTY and ONLINE CO-OP all go on;
+  with SAVED PROGRESS ticked as well, ONLINE CO-OP is the one left out (the plan says so) and online co-op then runs
+  as set up, always on, as with no row.
+- The added-ball save power's words no longer say "Anguirus's included" on games other than Godzilla.

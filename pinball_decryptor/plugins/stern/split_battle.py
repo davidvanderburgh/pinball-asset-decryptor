@@ -319,15 +319,22 @@ def _colour(v, dflt="#ffffff"):
 #: a fighter's animations on the fight screen (PAD-2078 round 2): standing, a hit of theirs, their ability
 SPRITE_STATES = ("idle", "hit", "special", "hurt")     # round 10: "hurt", shown as the rival hits it
 SPRITE_FPS_MAX = 30
+#: round 11 (DoomWalrus666: "adjust how long the special attack image is held ... vibrated"): the seconds a fighter's
+#: special move stays on screen at the least (a longer animation plays out), and whether it shakes while it shows
+SPECIAL_HOLD = (1, 6)
+SPECIAL_HOLD_DEFAULT = 2
 
 
 def clean_sprite(sp):
     """A fighter's own animation files (``idle``, ``hit``, ``special``, ``hurt``: a picture, an animated GIF / PNG / WebP or a
-    video clip), ``fps`` (0: each file's own speed) and ``flip`` (mirror them)."""
+    video clip), ``fps`` (0: each file's own speed), ``flip`` (mirror them), ``hold`` (the seconds its special move
+    shows at the least) and ``shake`` (the special move shakes)."""
     sp = sp if isinstance(sp, dict) else {}
     out = {k: str(sp.get(k) or "") for k in SPRITE_STATES}
     out["fps"] = _int(sp.get("fps"), 0, SPRITE_FPS_MAX, 0)
     out["flip"] = bool(sp.get("flip"))
+    out["hold"] = _int(sp.get("hold"), SPECIAL_HOLD[0], SPECIAL_HOLD[1], SPECIAL_HOLD_DEFAULT)
+    out["shake"] = bool(sp.get("shake", True))
     return out
 
 
@@ -616,6 +623,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
             if f.get("size", FIGHTER_SIZE_DEFAULT) != FIGHTER_SIZE_DEFAULT:   # round 11: its own size
                 L.append("fsize %d %d %d" % (k + 1, i + 1, f["size"]))
+            sp = clean_sprite(f.get("sprite"))           # round 11: how long its special move holds, and its shake
+            L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"])))
             if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
                 L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
     for a in anims:
@@ -863,6 +872,7 @@ def page_state(project, game, port_text):
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
         "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
+        "hold_min": SPECIAL_HOLD[0], "hold_max": SPECIAL_HOLD[1],
         "zoom_min": FRAME_ZOOM[0], "zoom_max": FRAME_ZOOM[1],
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
         "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],

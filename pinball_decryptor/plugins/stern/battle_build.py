@@ -630,3 +630,93 @@ def preview(project, cfg, side, index, rival=0, place=0):
     out = io.BytesIO()
     canvas.convert("RGB").save(out, "PNG")
     return out.getvalue()
+
+
+#: the select screen's grid (battle_mode.c SEL_X, SEL_Y, SEL_W, SEL_H, SEL_ASPECT) and the chosen fighter's big card
+_SEL = (40.0, 124.0, 800.0, 570.0)
+_SEL_ASPECT = 144.0 / 184.0
+_SEL_BIG = (1090, 300, 260, 300)        # its middle and size
+
+
+def select_grid(n):
+    """battle_mode.c draw_select's grid for *n* fighters: ``(cols, rows, card width, card height, x0, y0)``, the
+    columns that give the biggest cards, centred in the grid's part of the screen."""
+    sx, sy, sw, sh = _SEL
+    n, gx, gy = max(1, n), 20.0, 34.0
+    cols, cw = 1, 0.0
+    for c in range(1, n + 1):
+        r = (n + c - 1) // c
+        w, h = sw / c - gx, (sh / r - gy) * _SEL_ASPECT
+        if min(w, h) > cw + 0.5:
+            cw, cols = min(w, h), c
+    rows = (n + cols - 1) // cols
+    chh = cw / _SEL_ASPECT
+    return cols, rows, cw, chh, sx + (sw - cols * (cw + gx) + gx) / 2, sy + (sh - rows * (chh + gy) + gy) / 2
+
+
+def _portrait_of(project, f, face):
+    """The fighter's portrait as the set carries it: its picture cut as the owner framed it, else the drawn panel."""
+    src = SB.asset_path(project, f.get("picture", ""))
+    if src:
+        try:
+            from PIL import Image
+            with Image.open(src) as raw:
+                return framed(raw, PORTRAIT, f.get("frame"))
+        except Exception:                                   # noqa: BLE001 - a picture that does not open: drawn
+            pass
+    return placeholder(f, face)
+
+
+def select_preview(project, cfg, side, index):
+    """PNG bytes of the fighter select screen of *side* with fighter *index* chosen, as battle_mode.c draw_select lays
+    it out: the grid of cards and the chosen fighter's big card (the owner frames a portrait by it)."""
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+    W, H = SCREEN
+    face, _set_font = _font(FONT_PX)
+
+    def font(px):
+        try:
+            return ImageFont.truetype(face, max(8, round(px))) if face else ImageFont.load_default(max(8, round(px)))
+        except Exception:                                   # noqa: BLE001 - an old Pillow: its small one
+            return ImageFont.load_default()
+    fighters = cfg["fighters"][side]
+    index = min(max(0, index), len(fighters) - 1)
+    pics = [_portrait_of(project, f, face) for f in fighters]
+    canvas = Image.new("RGBA", SCREEN, (8, 8, 20, 255))
+
+    def card(i, cx, cy, w, h, alpha):
+        im = _cover(pics[i], (max(1, round(w)), max(1, round(h))))
+        if alpha < 1:
+            im.putalpha(im.getchannel("A").point(lambda v: round(v * alpha)))
+        canvas.alpha_composite(im, (round(cx - im.width / 2), round(cy - im.height / 2)))
+
+    cur = fighters[index]
+    col = _hex(cur.get("color"))
+    d = ImageDraw.Draw(canvas)
+    d.text((40, 24), "PLAYER %d - CHOOSE YOUR FIGHTER" % (side + 1), font=font(44), fill=col + (255,))
+    d.text((40, 78), str((cfg.get("sides") or [{}, {}])[side].get("title") or ""), font=font(26),
+           fill=(200, 200, 210, 255))
+    cols, _rows, cw, chh, x0, y0 = select_grid(len(fighters))
+    ts = min(max(cw / 8.0, 18), 28)
+    for i, f in enumerate(fighters):
+        x, y = x0 + (i % cols) * (cw + 20), y0 + (i // cols) * (chh + 34)
+        on = i == index
+        card(i, x + cw / 2, y + chh / 2, cw - 4, chh - 4, 1.0 if on else 0.55)
+        d = ImageDraw.Draw(canvas)
+        d.rectangle([x, y, x + cw, y + chh], outline=_hex(f.get("color")) + (255,), width=6 if on else 3)
+        d.text((x + cw / 2, y + chh + 4), str(f.get("name") or ""), font=font(ts), anchor="ma",
+               fill=(255, 255, 255, 255 if on else 180))
+    over = Image.new("RGBA", SCREEN, (0, 0, 0, 0))
+    ImageDraw.Draw(over).rectangle([860, 130, 1320, 730], fill=col + (46,))
+    canvas.alpha_composite(over)
+    d = ImageDraw.Draw(canvas)
+    d.rectangle([860, 130, 1320, 730], outline=col + (255,), width=4)
+    bx, by, bw, bh = _SEL_BIG
+    card(index, bx, by, bw, bh, 1.0)
+    d = ImageDraw.Draw(canvas)
+    d.text((bx, 460), str(cur.get("name") or ""), font=font(40), anchor="ma", fill=col + (255,))
+    d.text((bx, 506), str(cur.get("sub") or ""), font=font(22), anchor="ma", fill=(220, 220, 230, 255))
+    out = io.BytesIO()
+    canvas.convert("RGB").save(out, "PNG")
+    return out.getvalue()

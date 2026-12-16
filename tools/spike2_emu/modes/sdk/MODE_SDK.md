@@ -6698,6 +6698,14 @@ switch as the switch drain has it), 0 when none does, -1 where the port knows ne
 ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
 later (Rush, Godzilla), and from the enter on that launch is held.
 
+`pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
+game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.
+A ball save already running still serves. The next serve the mode asks for (`pm_ball_save`, `pm_multiball_start`)
+brings a ball back out, and `pm_trough_hold(0)` gives the drain back to the game. `pm_trough_kept()` is 1 while the
+hold is on and no ball is in play. It is refused (0) with no game, a tilt, or no drain hook, and given back by itself
+when the mode ends or gives the game back. The split flipper battle keeps the ball there through its combos, so no ball
+waits in the shooter lane while the players press their buttons (PAD-2078). Spike 2 only.
+
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
 search with the ball in the lane. Spike 2 only for now.

@@ -26,6 +26,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2078").replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
+    '    where)   python3 -c "import plunge as p; m=p._open(); g=p._mrg(m); print(\'trough\', p._model().count(g), \'lane\', g[p.SHOOTER])" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2078 battle proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else "godzilla_le"
@@ -45,6 +46,9 @@ SWAP = "--swap" in sys.argv     # round 9: the right ramp changes hands, 10 s ea
 #: round 12 (PAD-2078 reopened): six fighters a side (the select grid fits them), a hurt picture on player 2's, the
 #: pop bumper player 1's shot, the flippers dead through the combos, the victory screen skipped by Action
 R12 = "--r12" in sys.argv
+#: round 13: player 1's special is one still picture held 4 s and shaking (DoomWalrus666: "adjust how long the special
+#: attack image is held ... vibrated")
+R13 = "--r13" in sys.argv
 POP_BUMPER = 49                # Godzilla's pop bumper switch (shot 0x40 on the LE)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 #: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
@@ -178,6 +182,24 @@ def main():
         result["r12_cfg"] = {"fighters": [len(x) for x in d["fighters"]], "p1_shots": d["sides"][0]["shots"],
                              "hurt": d["fighters"][1][2]["sprite"].get("hurt")}
         say("round 12 cfg:", result["r12_cfg"])
+        BB.refresh(project, log=say)
+    if R13:
+        from PIL import Image, ImageDraw
+        d = SB.load(project, *BB.game_and_port(project))
+        still = os.path.join(scratch, "special.png")
+        im = Image.new("RGBA", (300, 380), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        dr.rectangle((30, 20, 270, 370), fill=(0, 255, 255, 255))
+        dr.line((50, 40, 250, 350), fill=(0, 0, 0, 255), width=20)
+        im.save(still)
+        for i in range(len(d["fighters"][0])):
+            sp = d["fighters"][0][i]["sprite"]
+            sp["special"] = SB.store_file(project, still, "p1_%d_special" % i)
+            sp["hold"], sp["shake"] = 4, True
+        d["idle"] = 0                                       # the proof hits ramps, never a flipper: no auto quit
+        SB.save(project, d)
+        result["r13_cfg"] = SB.load(project, *BB.game_and_port(project))["fighters"][0][0]["sprite"]
+        say("round 13 cfg:", result["r13_cfg"])
         BB.refresh(project, log=say)
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
         vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)
@@ -420,6 +442,16 @@ def main():
             say("  pop bumper:", result["pop_hit"])
         for k in range(5):                                   # player 1's side: the right ramp
             rig("press", RIGHT_RAMP, 150)
+            if R13 and k == 4:                               # the fifth fills the bar and fires: the still's time
+                t0, times = time.monotonic(), {}             # on screen, and its shake (the mode log lags seconds)
+                for name, at in (("sp_a", 0.3), ("sp_b", 0.35), ("sp_c", 1.5), ("sp_d", 2.6), ("sp_e", 3.4),
+                                 ("sp_gone", 5.5)):
+                    time.sleep(max(0.0, t0 + at - time.monotonic()))
+                    times[name] = round(time.monotonic() - t0, 2)
+                    shot(name)
+                result["r13_shot_times"] = times
+                say("  special shots at:", times)
+                continue
             if k == 0:
                 time.sleep(0.25)
                 shot("p1_hit")                               # player 1's hit animation, player 2 flinching
@@ -495,6 +527,12 @@ def main():
                         result["combo_over"] = ln
                         break
                     seen = time.time()
+                    if R13:                                  # no ball waits in the shooter lane while combos play
+                        result.setdefault("r13_combo_where", []).append(rig("where").strip()[-40:])
+                        say("  combo: where the balls are:", result["r13_combo_where"][-1])
+                        if first:
+                            result["r13_trough"] = [x.strip()[-130:] for x in keep
+                                                    if "trough" in x or "ball is home" in x][-6:]
                     if R12 and first:                        # the flippers stay dead while the combos play
                         rules("combo")
                         result["combo_flips"] = [x.strip()[-120:] for x in keep if "flippers are off" in x
@@ -521,6 +559,11 @@ def main():
                 shot("combo_over")
                 result["combo"] = [x for x in keep if "combo" in x or "gets back" in x][-16:]
             result["round%d" % rnd] = wait(r"battle: round %d - " % rnd, 90)[0]
+            if R13 and rnd == 3:                             # the kept ball is served as round 3 begins
+                time.sleep(1.5)
+                result["r13_round3_where"] = rig("where").strip()[-40:]
+                result["r13_out"] = wait(r"the ball comes out of the trough|the hold let go|the drain is the game's again", 10)[0]
+                say("  round 3: where the balls are:", result["r13_round3_where"])
             time.sleep(3)
             say("plunge", rig("plunge").strip()[-100:])
             time.sleep(4)

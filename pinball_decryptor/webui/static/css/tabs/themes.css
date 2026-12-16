@@ -33,3 +33,5 @@
 .btn.themes-blue:disabled { filter: grayscale(.7) brightness(.8); }
 .themes-row .sp { flex: 1 1 auto; }
 .themes-add .sp { flex: 1 1 auto; }
+/* Simon (2026-12-16): theme 1's move and delete shown greyed, the reason in the tooltip */
+.themes-acts-off .btn:disabled { opacity: .35; pointer-events: none; }

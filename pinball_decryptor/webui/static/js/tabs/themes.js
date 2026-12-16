@@ -175,7 +175,11 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         title=${t.saved ? `${TIPS.save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
           : `${TIPS.save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
         onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
-      ${one ? null : html`<span class="themes-acts">
+      ${one ? html`<span class="themes-acts themes-acts-off">
+        <span title="You cannot re-order the main theme"><${Button} size="sm" kind="ghost" icon="up" disabled /></span>
+        <span title="You cannot re-order the main theme"><${Button} size="sm" kind="ghost" icon="down" disabled /></span>
+        <span title="You cannot delete the main theme"><${Button} size="sm" kind="ghost" icon="trash" disabled /></span>
+      </span>` : html`<span class="themes-acts">
         <${Button} size="sm" kind="ghost" icon="up" title="Move up" disabled=${t.n < 3} onClick=${() => call("themes.move", t.n, t.n - 1)} />
         <${Button} size="sm" kind="ghost" icon="down" title="Move down" disabled=${last} onClick=${() => call("themes.move", t.n, t.n + 1)} />
         <${Button} size="sm" kind="ghost" icon="trash" title="Remove this theme and everything made for it"

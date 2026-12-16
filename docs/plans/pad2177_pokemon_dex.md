@@ -107,30 +107,31 @@ up, with no bounds failure. A full catch was not landed on the emulator (CATCH s
 the captive ball alone), so the store of a caught value into 266 is not seen yet; the reset store and
 those reads are the same index path a catch uses.
 
-## Next (phase 3): species beyond 377
+## Phase 3 (done): species beyond the program's 377
 
-The records are built by code, not data, so new species need code. The 64-bit mode runtime that a
-modes card loads would:
+How the game finds a species (LE 0.88, read from the pack with GDRE):
 
-- add rows after the map constructor returns (std::map insert, or call the constructor again with a
-  longer array);
-- give each row a name string and an asset id that the owner's Godot assets provide (PokeyCat's
-  project already has all 1,025).
+- `scripts/pokemon_data.gd` reads `res://data/pokemon_data.txt`, a CSV
+  (`number,name,energy_type_1,energy_type_2,biome,relative_scale,size,hit_points,evolves_from,...,in_game,collectable,batch`).
+- Pictures are found by listing `res://scenes/shared_items/gfx/char_3_up/left/` (and `right/`,
+  `pokedex_tiles/`) for files named `NNN_*.png`, by the dex prefix.
+- The stock CSV and pictures already hold 6 species the program has no record for: Articuno, Zapdos,
+  Moltres, Lugia, Ho-Oh, Rayquaza (in_game FALSE).
 
-What the record fields drive (LE 0.88):
+What PAD does:
 
-- Each field has its own getter, six in a row: 0x5869c0 (+24 value), 0x586a90 (+32 type1),
-  0x586b60 (+36 type2), 0x586c30 (+40 asset id), 0x586d00 (+44 slot), 0x586dd0 (+48 flag). Each walks
-  the map by dex and returns node+0x38 .. node+0x50.
-- The asset id has one reader, 0x5c75c0 at 0x5c81b4. It hands the 16-bit id to 0x7b7c20 and then twice
-  to 0x7b81b0, the sound calls, so the asset id is most likely the species' cry sound, not a picture.
-- The program embeds Godot. The species screens are Godot scenes in the game's asset pack, not in the
-  program: `res://scenes/pokedex_cine/pokedex_cine.tscn`, `pokemon_battle.tscn` and
-  `pokedex_char_select.tscn`. So a new species needs both halves: a map record from the runtime (name,
-  types, value, evolves_from, slot, cry), and its art plus whatever lookup those scenes use (by dex
-  number or by name) in the pack. Next step: open the pack with GDRE and read how those scenes
-  find a species' picture.
+- `pokemon_dex.godot_species` turns CSV rows that have a picture into records: value = hit_points,
+  evolves_from by name, types by the alphabetical type index the program uses (checked on all 377).
+- `card_dex` reads them from the card's pack, or from the Godot project PAD-2090 extracted, when the
+  project has one. So an owner's own species (row + picture added in that project) can be used too.
+- A species is added to the game only when a pool meets it (weight > 0) or it evolves from one that is
+  met. It is staged with the pools (`"new"`) and written as `species` lines in dex.cfg, each with its
+  own player property after the made-catchable ones.
+- The 64-bit runtime inserts each one in the species std::map (`_Rb_tree_insert_and_rebalance`,
+  dlsym'd from the program) after the constructor ran.
+- The cry id is 0 for added species: the sound reader skips id 0, so they are silent. Their art and
+  name come from the pack as for stock species.
 
-The species CSV PAD already exports (`dex,name,evolves_from,type1,type2,value,collection_slot`) would
-become the import format, plus an asset column. Pools can then name new species. `check()` must then
-take the expanded roster.
+Rig proof (Ubuntu slot 177, LE 0.88, Articuno weight 2000 in Forest): mode.log says "1 of 1 new species
+added (Articuno), the map holds 378"; gdb logs Discover picks of 144; the game reads property 266
+(Articuno's) after the pick; the DISCOVER screen shows Articuno (artifacts/PAD-2177/rig_articuno_discover.png).

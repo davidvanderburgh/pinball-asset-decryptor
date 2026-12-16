@@ -56,6 +56,7 @@ def _fake():
                                     _species(143, "Snorlax", slot=0))}
     d.pools = {b: [(1, 20)] for b in range(4)}
     d.props, d.map_addr = None, 0      # no property table found: nothing can be made catchable
+    d.stock_n, d.new = len(d.species), {}
     return d
 
 
@@ -144,7 +145,7 @@ def test_the_stock_pools_give_the_program_back_byte_for_byte(title):
     d = _dex(title)
     assert d.parse_pools(d.pools_text(sep="\t")) == d.pools
     assert d.patched(d.pools) == d.raw
-    assert d.roster_text().splitlines()[1] == "1,Bulbasaur,,10,14,40,1"
+    assert d.roster_text().splitlines()[1] == "1,Bulbasaur,,10,14,40,1,"
 
 
 @pytest.mark.parametrize("title", P.TITLES)
@@ -215,7 +216,7 @@ def test_the_play_options_tab_offers_encounters_on_pokemon_only(tmp_path, monkey
     assert "encounters" not in [x["key"] for x in tab._subs("P")]
     monkeypatch.setattr(tab, "_enc_card", lambda project: str(card), raising=False)
     st = os.stat(card)
-    monkeypatch.setitem(P._CARD_DEX, (os.path.abspath(card), st.st_mtime_ns, st.st_size), _fake())
+    monkeypatch.setitem(P._CARD_DEX, (os.path.abspath(card), st.st_mtime_ns, st.st_size), (_fake(), None))
     got = tab._encounters(str(tmp_path))
     assert got["offered"] and len(got["places"]) == 4
     assert "encounters" in [x["key"] for x in tab._subs(str(tmp_path))]
@@ -284,3 +285,127 @@ def test_the_runtime_adds_the_rows_before_the_game_starts_and_the_slots_on_its_f
     assert tick < src.index("dex_slots();", tick) < src.index("m->init", tick)
     for words in ('"invalid")', "dex_map + 0x28", "node + 0x20", "node + 0x4c"):
         assert words.replace(" ", "") in src.replace(" ", ""), words
+
+
+# -- phase 3: species the program has no record of -----------------------------------------------
+
+_GODOT = """number,name,energy_type_1,energy_type_2,biome,relative_scale,size,hit_points,evolves_from,char_color_1,char_color_2,is_mirror,category,description,H,in_game,collectable,batch
+0,,Grass,,N/A,1,Small,10,Blank,blue,yellow,TRUE,,,,FALSE,FALSE,1
+1,Bulbasaur,Grass,Poison,N/A,1,Small,40,Blank,blue,green,FALSE,Seed,"Seeds, on its back.",28,TRUE,TRUE,1
+144,Articuno,Ice,Flying,N/A,1,Large,120,Blank,blue,white,FALSE,Freeze,"A bird.",17,FALSE,FALSE,1
+152,Chikorita,Grass,,Forest,1,Small,40,Blank,green,yellow,FALSE,Leaf,"A leaf.",9,TRUE,TRUE,4
+153,Bayleef,Grass,,Forest,1,Medium,60,Chikorita,green,yellow,FALSE,Leaf,"Leaves.",12,TRUE,FALSE,4
+154,Meganium,Grass,,Forest,1,Large,80,Bayleef,green,pink,FALSE,Herb,"A flower.",18,TRUE,FALSE,4
+155,Cyndaquil,Fire,,Desert,1,Small,40,Blank,red,yellow,FALSE,Mouse,"No picture yet.",9,TRUE,TRUE,4
+9999,Skip,Skip,,N/A,1,Medium,0,Blank,grey,grey,FALSE,,,,,,
+"""
+
+
+def _with_props():
+    d = _fake()
+    d.props = P.Props(0x3208240, 0x3207e30, 266, ["invalid"], 380)
+    d.map_addr = 0x33375e8
+    return d
+
+
+def test_godot_rows_with_a_picture_become_species_records():
+    d = _fake()
+    found = {s.dex: s for s in P.godot_species(_GODOT, {0, 1, 144, 152, 153, 154, 9999}, d.species)}
+    assert sorted(found) == [1, 144, 152, 153, 154]       # no row 0 or 9999, Cyndaquil has no picture
+    a = found[144]
+    assert (a.name, a.value, a.evolves_from, a.type1, a.type2) == ("Articuno", 120, 0, 12, 8)
+    assert P.TYPES[a.type1] == "Ice" and P.TYPES[a.type2] == "Flying"
+    assert (a.asset, a.slot, a.flag) == (0, 0, 0)          # no cry, and kept only once the card gives it a property
+    assert found[154].evolves_from == 153 and found[153].evolves_from == 152
+    d.add_species(found.values())
+    assert sorted(d.new) == [144, 152, 153, 154] and d.species[1].name == "Bulbasaur"
+
+
+def test_added_species_go_into_dex_cfg_with_a_property_each_one_is_met():
+    d = _with_props()
+    d.add_species(P.godot_species(_GODOT, {144, 152, 153, 154}, d.species))
+    pools = {b: [(1, 20)] for b in range(4)}
+    pools[2] = [(1, 20), (152, 50), (143, 10)]
+    d.check(pools)
+    assert d.new_needed(pools) == [152, 153, 154]         # Chikorita, and what it evolves into
+    assert d.made_catchable(pools) == [143, 152]
+    cfg = d.dex_cfg(pools).splitlines()
+    assert "map 0x33375e8 5" in cfg                          # the program's own count, not the added ones
+    assert cfg.count("prop pok_pk_0143 380") == 1 and cfg.count("prop pok_pk_0152 380") == 1
+    assert "slot 143 266" in cfg and not any(ln.startswith("slot 152") for ln in cfg)
+    assert "species 152 40 0 10 0 0 267 1 Chikorita" in cfg
+    assert "species 153 60 152 10 0 0 0 0 Bayleef" in cfg
+    assert "species 154 80 153 10 0 0 0 0 Meganium" in cfg
+    pools[2] = [(1, 20), (152, 0)]
+    assert d.dex_cfg(pools) == ""                           # weight 0: never met, nothing added
+
+
+def test_added_species_are_staged_with_the_pools(tmp_path):
+    d = _with_props()
+    d.add_species(P.godot_species(_GODOT, {144}, d.species))
+    pools = {b: [(1, 20)] for b in range(4)}
+    pools[0] = [(1, 20), (144, 5)]
+    P.save(str(tmp_path), pools, d)
+    got = P.load_new(str(tmp_path))
+    assert [s.facts() for s in got] == [[144, "Articuno", 120, 0, 12, 8]]
+    again = _with_props()
+    again.add_species(got)
+    assert again.dex_cfg(pools) == d.dex_cfg(pools)
+    P.save(str(tmp_path), None)
+    assert P.load_new(str(tmp_path)) == []
+
+
+def test_a_names_file_can_name_an_added_species(tmp_path):
+    d = _with_props()
+    d.add_species(P.godot_species(_GODOT, {144}, d.species))
+    pools = d.parse_pools("biome,name,weight\nForest,Bulbasaur,10\nForest,Articuno,30\nLake,Pikachu,1\n"
+                          "Desert,Squirtle,1\nMountain,Charmander,1\n")
+    assert pools[2] == [(1, 10), (144, 30)]
+    assert "yes" in d.roster_text().splitlines()[-1]
+    P.save(str(tmp_path), pools, d)
+    page = P.page_state(str(tmp_path), d)
+    assert [r["extra"] for r in page["places"][0]["rows"]] == [False, True]
+    assert page["new"] == ["Articuno"] and page["can_add"] == 1 and page["species"] == 5
+
+
+def test_the_extracted_godot_project_gives_the_owners_own_species(tmp_path):
+    import json
+    from pinball_decryptor.plugins.stern import spike3_godot_project as GP
+    proj = tmp_path / GP.PROJECT_DIR
+    (proj / GP.META_DIR).mkdir(parents=True)
+    (proj / GP.META_DIR / GP.META_FILE).write_text(json.dumps({"pack": "games/pokemon_le/assets/godot/main.pck"}))
+    (proj / "data").mkdir()
+    (proj / "data" / "pokemon_data.txt").write_text(_GODOT, encoding="utf-8")
+    pics = proj.joinpath(*P.GODOT_PICTURES.rstrip("/").split("/"))
+    pics.mkdir(parents=True)
+    for n in ("152_CHIKORITA_3up.png", "153_BAYLEEF_3up.png.import", "notes.txt"):
+        (pics / n).write_bytes(b"")
+    text, dexes = P.project_godot(str(tmp_path))
+    assert text == _GODOT and dexes == {152, 153}
+    assert P.project_godot(str(tmp_path / "nothing")) is None
+
+
+def test_the_real_program_takes_an_added_species():
+    d = _dex("pokemon_le")
+    assert d.species[669].name == "Flab\u00e9b\u00e9"          # Latin-1 in the program
+    e = P.Dex(d.raw)
+    e.add_species(P.godot_species(_GODOT, {144}, e.species))
+    pools = {b: list(r) for b, r in e.pools.items()}
+    pools[2].append((144, 2000))
+    out = e.patched(pools)
+    assert len(out) == len(d.raw) and struct.pack("<II", 144, 2000) in out[e.base_off:e.base_off + 8 * P.TOTAL_ROWS]
+    cfg = e.dex_cfg(pools)
+    assert "species 144 120 0 12 8 0 266 1 Articuno" in cfg and "map 0x33375e8 377" in cfg
+    with pytest.raises(P.DexError):
+        P.Dex(d.raw).patched(pools)                          # not without the added species
+
+
+def test_the_runtime_puts_added_species_in_the_game_map():
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+               encoding="utf-8").read()
+    body = src[src.index("static int dex_insert"):src.index("#else", src.index("static int dex_insert"))]
+    assert '"_ZSt29_Rb_tree_insert_and_rebalancebPSt18_Rb_tree_node_baseS0_RS_"' in body
+    for words in ("malloc(0x58)", "n + 0x20) = dex_new[k].dex", "n + 0x4c) = dex_new[k].slot",
+                  "(dex_map + 0x28))++", "if (key == dex_new[k].dex) return 0;"):
+        assert words in body, words
+    assert 'str_starts(s, "species ")' in src

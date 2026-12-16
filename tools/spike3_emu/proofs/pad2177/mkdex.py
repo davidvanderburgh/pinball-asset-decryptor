@@ -1,4 +1,7 @@
-"""PAD-2177 phase 2 rig program: the edited pools plus Ivysaur (the game can't catch it) heavy in the Forest; dex.cfg beside it."""
+"""PAD-2177 rig program: the edited pools plus Ivysaur (the game can't catch it) heavy in the Forest; dex.cfg beside it.
+Phase 3 (`mkdex.py new [pokemon_data.txt]`): Articuno instead, a species the program has no record of, from the game's
+own Godot species data (data/pokemon_data.txt out of the card's main.pck; every row there is taken to have a picture,
+as the six legendaries in stock 0.88 do)."""
 import sys, os
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, r"C:\Users\david\Documents\development\pad-triage\work\tickets\PAD-2177")
@@ -6,10 +9,18 @@ from pinball_decryptor.plugins.stern import pokemon_dex as P
 from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
 raw = open(r"C:/tmp/PAD-2177/progs/pokemon_le-0.88.game", "rb").read()
 d = P.Dex(raw)
-text = open(r"C:/tmp/PAD-2177/edit.csv", encoding="utf-8").read().rstrip("\n") + "\nForest,Ivysaur,900\n"
+text = open(r"C:/tmp/PAD-2177/edit.csv", encoding="utf-8").read().rstrip("\n")
+if sys.argv[1:2] == ["new"]:
+    gd = open(sys.argv[2] if len(sys.argv) > 2 else r"C:/tmp/PAD-2177/data_pokemon_data.txt", encoding="utf-8").read()
+    import csv, io
+    pics = {int(r["number"]) for r in csv.DictReader(io.StringIO(gd)) if r["number"].strip().isdigit()}
+    d.add_species(P.godot_species(gd, pics, d.species))
+    text += "\nForest,Articuno,2000\n"
+else:
+    text += "\nForest,Ivysaur,900\n"
 pools = d.parse_pools(text)
 d.check(pools)
-print("made catchable:", d.made_catchable(pools))
+print("made catchable:", d.made_catchable(pools), "added:", d.new_needed(pools))
 cfg = d.dex_cfg(pools)
 print(cfg)
 os.makedirs(os.path.join(H, "dexfiles"), exist_ok=True)

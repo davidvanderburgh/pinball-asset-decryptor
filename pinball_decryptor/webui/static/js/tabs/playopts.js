@@ -355,7 +355,7 @@ function PlaceCard({ pl, max }) {
     <div style="max-height:340px;overflow:auto">
       <table class="bt-rounds enc-table"><thead><tr><th>No.</th><th>Pokémon</th><th>Weight</th><th>Chance</th></tr></thead>
       <tbody>${pl.rows.map((r, i) => html`<tr key=${i}>
-        <td>${r.dex}</td><td>${r.name}${r.added ? html` <span class="chip sm" title="The game can't catch this Pokémon. The card makes it catchable.">new</span>` : null}</td>
+        <td>${r.dex}</td><td>${r.name}${r.added ? html` <span class="chip sm" title=${r.extra ? "The game has no record of this Pokémon, only its picture. The card adds it, catchable." : "The game can't catch this Pokémon. The card makes it catchable."}>new</span>` : null}</td>
         <td><${Field} sm type="number" width=${76} value=${String(r.weight)} min=0 max=${max}
           title="How often this Pokémon turns up here. 0 means never."
           onCommit=${(v) => { const n = parseInt(v, 10); if (Number.isFinite(n) && n !== r.weight) call("playopts.enc_set_weight", pl.biome, r.dex, n); }} /></td>
@@ -377,18 +377,22 @@ function EncountersPage({ p }) {
         The file has the columns biome, dex (or name) and weight.</p>
       <p class="po-does">The game lets you catch ${e.catchable} of the ${e.species} Pokémon it knows. Put any of the
         others in a place and the card makes it catchable too, kept in the player's collection like the rest.</p>
+      ${e.can_add ? html`<p class="po-does">The game's screens also have ${e.can_add} Pokémon the game itself never
+        uses. Put one in a place, by its number or name in a loaded file, and the card adds it to the game. Pokémon you
+        add to the game's Godot project, with a row in its species data and a picture, can be added the same way.</p>` : null}
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <${Button} size="sm" icon="save" title="Saves the four places' Pokémon and weights as a CSV file."
           onClick=${() => call("playopts.enc_export", "pools")}>Save to a file<//>
         <${Button} size="sm" icon="folder" title="Loads a CSV or TSV file. It replaces the Pokémon and weights here."
           onClick=${() => call("playopts.enc_import")}>Load from a file<//>
-        <${Button} size="sm" icon="list" title="Saves every Pokémon this game knows as a CSV file, with its number, what it evolves from and whether it can be caught."
+        <${Button} size="sm" icon="list" title="Saves every Pokémon this game knows as a CSV file, with its number, what it evolves from and whether it can be caught. Pokémon the card can add are listed too."
           onClick=${() => call("playopts.enc_export", "species")}>Save the species list<//>
         <${Button} size="sm" kind="ghost" icon="trash" disabled=${!e.edited} title="Puts the game's own Pokémon and weights back."
           onClick=${() => call("playopts.enc_reset")}>Back to the game's own<//>
       </div>
       <p class="hint">Rows used: ${e.used} of ${e.room}. Desert and Mountain always take the same number of rows.</p>
       ${(e.added || []).length ? html`<p class="hint">Made catchable on the card: ${e.added.join(", ")}.</p>` : null}
+      ${(e.new || []).length ? html`<p class="hint">Added to the game on the card: ${e.new.join(", ")}.</p>` : null}
       ${e.problem ? html`<${Note} kind="err">${e.problem}<//>` : null}
     <//>
     <div class="po-grid">${e.places.map((pl) => html`<${PlaceCard} key=${pl.biome} pl=${pl} max=${e.max_weight} />`)}</div>

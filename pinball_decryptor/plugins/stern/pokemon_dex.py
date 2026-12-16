@@ -24,6 +24,13 @@ four biomes can share the 242 rows of room out any way (the program's size never
 and Mountain share one count, so the shorter of the two is filled up to the other's length
 with weight-0 copies of its own first row: never picked, listed twice in that biome's
 species list. A species has to be one the program knows (in the roster) and collectible.
+
+Phase 3, species the program lacks: the game's screens take a species' words and pictures
+from its Godot pack, keyed by dex number (``data/pokemon_data.txt``, one CSV row each, and
+``scenes/shared_items/gfx/char_3_up/left/<dex>_<NAME>...png``). Every row there with a
+picture that the program has no record for (six legendaries in stock 0.88, or any the owner
+adds in the Godot project) can be met: the card's runtime adds the record to the species map
+(``species`` lines in ``dex.cfg``) and a player property to keep it in.
 """
 
 import csv
@@ -56,6 +63,14 @@ MAX_WEIGHT = 10000
 
 _REC = 56
 
+#: The program's type numbers: 0 is none, then the types in alphabetical order (as the Godot
+#: data's energy_type columns name them).
+TYPES = ("", "Bug", "Dark", "Dragon", "Electric", "Fairy", "Fighting", "Fire", "Flying", "Ghost",
+         "Grass", "Ground", "Ice", "Normal", "Poison", "Psychic", "Rock", "Steel", "Water")
+#: Where the game's Godot pack keeps the species' words and the pictures it lists.
+GODOT_DATA = "data/pokemon_data.txt"
+GODOT_PICTURES = "scenes/shared_items/gfx/char_3_up/left/"
+
 
 class DexError(ValueError):
     """The program isn't one this reads, or a pool edit can't go in."""
@@ -74,6 +89,16 @@ class Species:
     def collectible(self):
         return self.slot > 0
 
+    @classmethod
+    def made(cls, dex, name, value, evolves_from, type1, type2):
+        """A species the program lacks, as the card's runtime will add it (no cry: asset 0)."""
+        rec = struct.pack("<I4xI4xQIIIIIII4x", dex, dex, 0, value, evolves_from, type1, type2,
+                          0, 0, 0)
+        return cls(rec, name)
+
+    def facts(self):
+        return [self.dex, self.name, self.value, self.evolves_from, self.type1, self.type2]
+
 
 class Dex:
     """What the program *raw* has: ``species`` ``{dex: Species}`` (the roster, in dex
@@ -87,6 +112,8 @@ class Dex:
             raise DexError(str(e)) from None
         self.raw = bytes(raw)
         self.species, self.map_addr = _roster(p, self.raw)
+        self.stock_n = len(self.species)
+        self.new = {}               # dex -> Species: what the Godot data adds (add_species)
         self.props = _props(p, self.raw)
         self.base, self.sites = _pool_sites(p, self.raw, set(self.species))
         self.base_off = p.va2off(self.base)
@@ -95,6 +122,28 @@ class Dex:
             o = self.base_off + 8 * row
             self.pools[biome] = [struct.unpack_from("<II", self.raw, o + 8 * i)
                                  for i in range(n)]
+
+    def add_species(self, found):
+        """Take the species *found* (``[Species]``, :func:`godot_species` or :func:`load_new`)
+        that the program has no record for: pools may then name them."""
+        for s in found:
+            if s.dex not in self.species or s.dex in self.new:
+                self.species[s.dex] = s
+                self.new[s.dex] = s
+        self.species = dict(sorted(self.species.items()))
+
+    def new_needed(self, pools):
+        """The added species the card must carry, in dex order: those *pools* meet, and any
+        added one that evolves (in steps) from one of them."""
+        want = {d for rows in (pools or {}).values() for d, w in rows if w > 0 and d in self.new}
+        grew = True
+        while grew:
+            grew = False
+            for s in self.new.values():
+                if s.dex not in want and s.evolves_from in want:
+                    want.add(s.dex)
+                    grew = True
+        return sorted(want)
 
     def name(self, dex):
         s = self.species.get(dex)
@@ -112,14 +161,15 @@ class Dex:
         return out.getvalue()
 
     def roster_text(self, sep=","):
-        """The roster as CSV / TSV, for reference: every species the program knows."""
+        """The roster as CSV / TSV, for reference: every species the program knows, then the
+        ones the card can add (``added`` yes)."""
         out = io.StringIO()
         w = csv.writer(out, delimiter=sep, lineterminator="\n")
         w.writerow(["dex", "name", "evolves_from", "type1", "type2", "value",
-                    "collection_slot"])
+                    "collection_slot", "added"])
         for s in self.species.values():
             w.writerow([s.dex, s.name, s.evolves_from or "", s.type1, s.type2, s.value,
-                        s.slot or ""])
+                        s.slot or "", "yes" if s.dex in self.new else ""])
         return out.getvalue()
 
     def parse_pools(self, text):
@@ -213,14 +263,21 @@ class Dex:
         program, the rows it adds and the slot each species is kept in. "" when *pools*
         make no species catchable."""
         dexes = self.made_catchable(pools)
-        if not dexes or self.props is None:
+        new = self.new_needed(pools)
+        if not (dexes or new) or self.props is None:
             return ""
         pr = self.props
-        out = ["# PAD-2177: Pokemon species the card makes catchable",
+        slot = {d: pr.count + i for i, d in enumerate(dexes)}
+        out = ["# PAD-2177: Pokemon species the card makes catchable or adds",
                "props 0x%x 0x%x %d" % (pr.table_got, pr.count_got, pr.count),
-               "map 0x%x %d" % (self.map_addr, len(self.species))]
+               "map 0x%x %d" % (self.map_addr, self.stock_n)]
         out += ["prop %s %d" % (n, f) for n, f in self.extra_properties(pools)]
-        out += ["slot %d %d" % (d, pr.count + i) for i, d in enumerate(dexes)]
+        out += ["slot %d %d" % (d, slot[d]) for d in dexes if d not in self.new]
+        for d in new:
+            s = self.new[d]
+            out.append("species %d %d %d %d %d 0 %d %d %s" % (
+                d, s.value, s.evolves_from, s.type1, s.type2, slot.get(d, 0), 1 if d in slot else 0,
+                _cfg_name(s.name)))
         return "\n".join(out) + "\n"
 
     # -- the patch -----------------------------------------------------------------------
@@ -323,7 +380,122 @@ def _cstr(raw, p, va):
     if o is None:
         return ""
     e = raw.find(b"\0", o, o + 64)
-    return raw[o:e].decode("utf-8", "replace") if e > o else ""
+    if e <= o:
+        return ""
+    try:
+        return raw[o:e].decode("utf-8")
+    except UnicodeDecodeError:
+        return raw[o:e].decode("latin-1")      # Flabebe's accents are Latin-1 in 0.88
+
+
+def _cfg_name(name):
+    """A name as dex.cfg carries it: one line, ASCII, at most 39 bytes."""
+    import unicodedata
+    n = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return " ".join(n.split())[:39] or "?"
+
+
+# -- the species the game's Godot data adds (phase 3) ---------------------------------------------
+
+def godot_species(text, pictures, known=None):
+    """``[Species]`` for the rows of the Godot species data *text* (``pokemon_data.txt``)
+    that have a picture (*pictures*: the dex numbers the picture folder has). *known*
+    (``{dex: Species}``, the program's) names the species a row evolves from."""
+    rows = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+    by_name = {}
+    for s in (known or {}).values():
+        by_name.setdefault(s.name.lower(), s.dex)
+    for r in rows:
+        try:
+            by_name.setdefault((r.get("name") or "").strip().lower(), int(r.get("number") or 0))
+        except ValueError:
+            pass
+    out = []
+    for r in rows:
+        try:
+            dex = int((r.get("number") or "").strip())
+        except ValueError:
+            continue
+        name = (r.get("name") or "").strip()
+        if not 0 < dex < 9999 or not name or dex not in pictures:
+            continue
+        try:
+            value = int((r.get("hit_points") or "").strip() or 40)
+        except ValueError:
+            value = 40
+        evo = (r.get("evolves_from") or "").strip()
+        evo_dex = 0 if evo.lower() in ("", "blank") else by_name.get(evo.lower(), 0)
+
+        def kind(col):
+            t = (r.get(col) or "").strip().capitalize()
+            return TYPES.index(t) if t in TYPES else 0
+        out.append(Species.made(dex, name, value, evo_dex, kind("energy_type_1"),
+                                kind("energy_type_2")))
+    return out
+
+
+def _picture_dexes(names):
+    out = set()
+    for n in names:
+        digits = ""
+        for c in n:
+            if not c.isdigit():
+                break
+            digits += c
+        if digits and n.lower().endswith((".png", ".png.import")):
+            out.add(int(digits))
+    return out
+
+
+def pack_godot(read):
+    """``(species data text, picture dex numbers)`` from a Godot pack (``read(offset, n)``),
+    or None when it has no species data."""
+    from . import godot_pck as G
+    pack = G.parse(read)
+    e = pack.by_path.get(GODOT_DATA)
+    if e is None or not G.readable(e):
+        return None
+    text = read(e.offset, e.size).decode("utf-8", "replace")
+    names = [x.path[len(GODOT_PICTURES):] for x in pack.entries
+             if x.path.startswith(GODOT_PICTURES) and "/" not in x.path[len(GODOT_PICTURES):]]
+    return text, _picture_dexes(names)
+
+
+def project_godot(project):
+    """The same from the Godot project an Extract made in *project*, when it has the species
+    data (the owner's own edits: new rows and pictures). None otherwise."""
+    if not project:
+        return None
+    from . import spike3_godot_project as GP
+    try:
+        found = GP.find_projects(project)
+    except OSError:
+        return None
+    for d, _pack, _engine in found:
+        data = os.path.join(d, *GODOT_DATA.split("/"))
+        pics = os.path.join(d, *GODOT_PICTURES.split("/"))
+        if os.path.isfile(data) and os.path.isdir(pics):
+            with open(data, encoding="utf-8", errors="replace") as f:
+                return f.read(), _picture_dexes(os.listdir(pics))
+    return None
+
+
+def card_godot(card):
+    """The same from the Godot pack on the Spike 3 card *card*, or None."""
+    from . import spike3_card, spike3_godot
+    from .ext4 import Ext4Reader
+    vol = spike3_card.open_games(card)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        for _path, node in spike3_godot.card_packs(reader):
+            got = pack_godot(spike3_godot.node_reader(reader, node))
+            if got is not None:
+                return got
+    finally:
+        close = getattr(vol, "close", None)
+        if close:
+            close()
+    return None
 
 
 def _roster(p, raw):
@@ -488,13 +660,31 @@ def load(project):
         return None
 
 
-def save(project, pools):
-    """Stage *pools* (None puts the game's own back)."""
+def load_new(project):
+    """``[Species]``: the added species staged with the pools (what the Godot data said of
+    them when the pools were saved), for the card write."""
+    if not project:
+        return []
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+        rows = raw.get("new") or [] if isinstance(raw, dict) else []
+        return [Species.made(int(d), str(n), int(v), int(e), int(t1), int(t2))
+                for d, n, v, e, t1, t2 in rows]
+    except (TypeError, ValueError, AttributeError):
+        return []
+
+
+def save(project, pools, d=None):
+    """Stage *pools* (None puts the game's own back), with the facts of the added species
+    they need (*d*'s :meth:`Dex.new_needed`)."""
     from ...core import staged_changes
     data = staged_changes.load(project)
     if pools:
-        data[STAGED_KEY] = {"pools": {str(b): [[d, w] for d, w in pools[b]]
+        data[STAGED_KEY] = {"pools": {str(b): [[x, w] for x, w in pools[b]]
                                       for b in range(4)}}
+        if d is not None and d.new_needed(pools):
+            data[STAGED_KEY]["new"] = [d.new[x].facts() for x in d.new_needed(pools)]
     else:
         data.pop(STAGED_KEY, None)
     staged_changes.save(project, data)
@@ -505,20 +695,32 @@ def save(project, pools):
 _CARD_DEX = {}
 
 
-def card_dex(card):
-    """The :class:`Dex` of *card*'s game program, read once per card file (it runs the game's roster builder)."""
+def card_dex(card, project=None):
+    """The :class:`Dex` of *card*'s game program, read once per card file (it runs the game's roster builder),
+    with the species its Godot data adds: the project's own Godot project when it has one, else the card's pack."""
+    import copy
     st = os.stat(card)
     key = (os.path.abspath(card), st.st_mtime_ns, st.st_size)
-    d = _CARD_DEX.get(key)
-    if d is None:
+    got = _CARD_DEX.get(key)
+    if got is None:
         from .title_reader import spike3_game_program
         game, _ver, raw = spike3_game_program(card)
         if game not in TITLES:
             raise DexError("this card's game is not Pokemon")
         d = Dex(raw)
+        try:
+            godot = card_godot(card)
+        except Exception:                               # noqa: BLE001 - no pack: the program's species only
+            godot = None
         _CARD_DEX.clear()
-        _CARD_DEX[key] = d
-    return d
+        _CARD_DEX[key] = got = (d, godot)
+    d, godot = got
+    godot = project_godot(project) or godot
+    out = copy.copy(d)
+    out.species, out.new = dict(d.species), {}
+    if godot:
+        out.add_species(godot_species(godot[0], godot[1], d.species))
+    return out
 
 
 def current(project, d):
@@ -542,11 +744,13 @@ def page_state(project, d):
         places.append({"biome": b, "name": BIOMES[b], "total": total,
                        "rows": [{"dex": x, "name": d.name(x) or "#%d" % x, "weight": w,
                                  "pct": round(100.0 * w / total, 1) if total else 0.0,
-                                 "added": x in d.species and not d.species[x].collectible} for x, w in rows]})
+                                 "added": x in d.species and not d.species[x].collectible,
+                                 "extra": x in d.new} for x, w in rows]})
     return {"offered": True, "edited": load(project) is not None, "problem": problem, "places": places,
-            "used": _layout(pools)[1], "room": TOTAL_ROWS, "species": len(d.species),
+            "used": _layout(pools)[1], "room": TOTAL_ROWS, "species": d.stock_n,
             "catchable": sum(1 for s in d.species.values() if s.collectible), "max_weight": MAX_WEIGHT,
-            "added": [d.name(x) for x in d.made_catchable(pools)]}
+            "added": [d.name(x) for x in d.made_catchable(pools) if x not in d.new],
+            "new": [d.name(x) for x in d.new_needed(pools)], "can_add": len(d.new)}
 
 
 def set_weight(project, d, biome, dex, weight):
@@ -555,7 +759,7 @@ def set_weight(project, d, biome, dex, weight):
     biome, dex, weight = int(biome), int(dex), int(weight)
     pools[biome] = [(x, weight if x == dex else w) for x, w in pools[biome]]
     d.check(pools)
-    save(project, pools)
+    save(project, pools, d)
     return pools
 
 
@@ -563,7 +767,7 @@ def import_file(project, d, path):
     """Stage the pools in a CSV/TSV file (they replace the project's). Raises DexError or OSError."""
     with open(path, encoding="utf-8-sig") as f:
         pools = d.parse_pools(f.read())
-    save(project, pools)
+    save(project, pools, d)
     return pools
 
 
@@ -582,14 +786,17 @@ def export_species(d, path):
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(d.roster_text(sep=_sep(path)))
 
-def patch(pools, log=None):
+def patch(pools, log=None, added=()):
     """A ``patch(raw, rel, first)`` callback for :func:`.spike3_settings._patch_in_place`
-    that puts *pools* into each game program (the title's and a modes card's copy)."""
+    that puts *pools* into each game program (the title's and a modes card's copy).
+    *added*: the species the card's runtime adds (:func:`load_new`), which pools may name."""
     log = log or (lambda *a, **k: None)
 
     def run(raw, _rel, first):
         try:
-            new = Dex(raw).patched(pools)
+            d = Dex(raw)
+            d.add_species(added)
+            new = d.patched(pools)
         except DexError as e:
             if first:
                 raise
@@ -608,7 +815,7 @@ def write(card, assets_dir, log=None, key_source=None, vol=None, whole=None):
     if not pools:
         return False
     from . import spike3_settings
-    run = patch(pools, log)
+    run = patch(pools, log, load_new(assets_dir))
     if vol is not None:
         spike3_settings._patch_programs(vol, run, log or (lambda *a, **k: None), whole=whole)
     else:

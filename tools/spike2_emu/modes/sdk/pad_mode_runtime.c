@@ -39070,6 +39070,11 @@ static void addcab_arm(void) { }
  *   prop <name> <flags>                               a row added after the game's own, in order
  *   map <species map> <species>                       the std::map of species (root at +0x10, count at +0x28; a node keys its dex at +0x20)
  *   slot <dex> <index>                                that species is kept in property <index>
+ *   species <dex> <value> <evolves from> <type1> <type2> <cry> <slot> <flag> <name>
+ *                                                     a species the program lacks (phase 3): on the first tick a map
+ *                                                     node is made like the game's own and put in with libstdc++'s
+ *                                                     own insert, so every lookup by dex finds it. Its picture and
+ *                                                     words come from the game's Godot data, keyed by the same dex.
  * 64-bit only (Spike 3). */
 #if PM_A64
 #define DEX_ROWS 2048                           /* the most properties, the game's and the card's */
@@ -39082,6 +39087,9 @@ static uint32_t dex_slot[DEX_ROWS][2];        /* {dex, index} */
 static unsigned dex_nslot;
 static pm_addr dex_map;
 static unsigned long dex_species;
+#define DEX_NEW 1024                            /* the most species a card adds */
+static struct { uint32_t dex, value, evo, t1, t2, cry, slot, flag; char name[40]; } dex_new[DEX_NEW];
+static unsigned dex_nnew;
 
 static void dex_line_end(char *s)
 {
@@ -39169,6 +39177,21 @@ static void dex_arm(void)
             const char *q = s + 5;
             uint32_t d = (uint32_t)number(&q, &ok1), x = (uint32_t)number(&q, &ok2);
             if (ok1 && ok2) { dex_slot[dex_nslot][0] = d; dex_slot[dex_nslot][1] = x; dex_nslot++; }
+        } else if (str_starts(s, "species ") && dex_nnew < DEX_NEW) {
+            const char *q = s + 8;
+            uint32_t v[8];
+            int ok = 1, okk;
+            for (k = 0; k < 8; k++) { v[k] = (uint32_t)number(&q, &okk); ok &= okk; }
+            while (*q == ' ' || *q == '\t') q++;
+            if (!ok || !v[0] || !*q) { dex_line_end(s); continue; }
+            dex_new[dex_nnew].dex = v[0]; dex_new[dex_nnew].value = v[1]; dex_new[dex_nnew].evo = v[2];
+            dex_new[dex_nnew].t1 = v[3]; dex_new[dex_nnew].t2 = v[4]; dex_new[dex_nnew].cry = v[5];
+            dex_new[dex_nnew].slot = v[6] < count + added + DEX_ROWS ? v[6] : 0; dex_new[dex_nnew].flag = v[7];
+            for (k = 0; q[k] && q[k] != '\r' && q[k] != '\n' && k < sizeof dex_new[0].name - 1; k++)
+                dex_new[dex_nnew].name[k] = q[k];
+            dex_new[dex_nnew].name[k] = 0;
+            dex_nnew++;
+            dex_line_end(s);
         } else
             dex_line_end(s);
     }
@@ -39185,8 +39208,10 @@ static void dex_arm(void)
     }
     for (k = 0; k < dex_nslot; k++)
         if (dex_slot[k][1] >= count + added) dex_slot[k][1] = 0;   /* never an index past the table */
-    say("species: %u player propert%s added after the game's %lu (%s .. ), %u species to keep in them",
-        added, added == 1 ? "y" : "ies", count, added ? dex_names[0] : "-", dex_nslot);
+    for (k = 0; k < dex_nnew; k++)
+        if (dex_new[k].slot >= count + added) dex_new[k].slot = 0;
+    say("species: %u player propert%s added after the game's %lu (%s .. ), %u species to keep in them, %u new",
+        added, added == 1 ? "y" : "ies", count, added ? dex_names[0] : "-", dex_nslot, dex_nnew);
 }
 
 static unsigned dex_walk(pm_addr node, int depth)
@@ -39202,17 +39227,66 @@ static unsigned dex_walk(pm_addr node, int depth)
                + dex_walk(*(const pm_addr *)(unsigned long)(node + 0x18), depth + 1);
 }
 
+/* a new species into the map: a node laid out like the game's (std::_Rb_tree_node: colour, parent, left, right,
+ * then the 56-byte record keyed by dex at +0x20), its parent found by dex, then libstdc++'s own insert-and-rebalance
+ * and the count at +0x28 one up. 0 when the dex is there already or no node could be had. */
+typedef void (*dex_rb_insert)(int, void *, void *, void *);
+static int dex_insert(dex_rb_insert ins, unsigned k)
+{
+    pm_addr hdr = dex_map + 8, x = *(const pm_addr *)(unsigned long)(dex_map + 0x10), parent = hdr;
+    unsigned char *n;
+    int left = 1, depth = 0;
+    while (x && depth++ < 64) {
+        uint32_t key = *(const uint32_t *)(unsigned long)(x + 0x20);
+        if (key == dex_new[k].dex) return 0;
+        parent = x;
+        left = dex_new[k].dex < key;
+        x = *(const pm_addr *)(unsigned long)(x + (left ? 0x10 : 0x18));
+    }
+    if (x) return 0;
+    n = malloc(0x58);
+    if (!n) return 0;
+    {
+        unsigned j;
+        for (j = 0; j < 0x58; j++) n[j] = 0;
+    }
+    *(uint32_t *)(n + 0x20) = dex_new[k].dex;
+    *(uint32_t *)(n + 0x28) = dex_new[k].dex;
+    *(const char **)(n + 0x30) = dex_new[k].name;
+    *(uint32_t *)(n + 0x38) = dex_new[k].value;
+    *(uint32_t *)(n + 0x3c) = dex_new[k].evo;
+    *(uint32_t *)(n + 0x40) = dex_new[k].t1;
+    *(uint32_t *)(n + 0x44) = dex_new[k].t2;
+    *(uint32_t *)(n + 0x48) = dex_new[k].cry;
+    *(uint32_t *)(n + 0x4c) = dex_new[k].slot;
+    *(uint32_t *)(n + 0x50) = dex_new[k].flag;
+    ins(parent == hdr || left, n, (void *)(unsigned long)parent, (void *)(unsigned long)hdr);
+    (*(unsigned long *)(unsigned long)(dex_map + 0x28))++;
+    return 1;
+}
+
 /* the first tick: the species map is built (a static constructor's) */
 static void dex_slots(void)
 {
-    unsigned got;
-    if (!dex_nslot || !dex_map) return;
+    unsigned got, k, made = 0;
+    if ((!dex_nslot && !dex_nnew) || !dex_map) return;
     if (!maps_has(dex_map, 0x30, MAP_R) || *(const unsigned long *)(unsigned long)(dex_map + 0x28) != dex_species) {
-        say("species: the species map is not where dex.cfg says - no species made catchable");
+        say("species: the species map is not where dex.cfg says - no species added or made catchable");
         return;
     }
     got = dex_walk(*(const pm_addr *)(unsigned long)(dex_map + 0x10), 0);
-    say("species: %u of %u species made catchable", got, dex_nslot);
+    if (dex_nslot) say("species: %u of %u species made catchable", got, dex_nslot);
+    if (dex_nnew) {
+        dex_rb_insert ins = (dex_rb_insert)dlsym((void *)0,
+                                                 "_ZSt29_Rb_tree_insert_and_rebalancebPSt18_Rb_tree_node_baseS0_RS_");
+        if (!ins) {
+            say("species: no new species - libstdc++'s map insert was not found");
+            return;
+        }
+        for (k = 0; k < dex_nnew; k++) made += dex_insert(ins, k);
+        say("species: %u of %u new species added (%s .. ), the map holds %lu", made, dex_nnew, dex_new[0].name,
+            *(const unsigned long *)(unsigned long)(dex_map + 0x28));
+    }
 }
 #else
 static void dex_arm(void) { }

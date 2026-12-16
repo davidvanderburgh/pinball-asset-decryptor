@@ -825,6 +825,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         from . import pokemon_dex as PD
         try:
             dd = PD.Dex(game_raw)
+            dd.add_species(PD.load_new(project))      # phase 3: the species the card adds
             dex_text = dd.dex_cfg(PD.current(project, dd))
         except PD.DexError as e:
             log("Pokemon species: left out of this build: %s." % e, "warning")

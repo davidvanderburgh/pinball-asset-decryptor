@@ -380,10 +380,9 @@ class PlayOptionsTab(TabService):
             key = (os.path.abspath(card), st.st_mtime_ns, st.st_size)
         except OSError as e:
             return {"offered": True, "error": str(e)}
-        d = PD._CARD_DEX.get(key)
-        if d is not None:
+        if key in PD._CARD_DEX:
             try:
-                return PD.page_state(project, d)
+                return PD.page_state(project, PD.card_dex(card, project))
             except Exception as e:                          # noqa: BLE001 - said on the page
                 return {"offered": True, "error": str(e)}
         if getattr(self, "_enc_reading", None) != key:
@@ -409,7 +408,7 @@ class PlayOptionsTab(TabService):
         project = self._project()
         card = self._enc_card(project)
         try:
-            return project, (PD.card_dex(card) if card else None)
+            return project, (PD.card_dex(card, project) if card else None)
         except Exception:                                   # noqa: BLE001 - the page says why
             return project, None
 

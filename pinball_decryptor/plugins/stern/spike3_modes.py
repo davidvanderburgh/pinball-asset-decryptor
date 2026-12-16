@@ -652,6 +652,47 @@ def spoken_words(project, reader, game_raw, prof, log=None, taken_requests=(), a
             {card_path: news})
 
 
+def _turns_and_attract(project, music, prof, reader, game_raw, log, adds, mus, taken_requests, only):
+    """PAD-2145: ``(sounds.cfg text, adds)`` of the project's sounds in turn and attract flipper sounds on this Spike 3
+    card (:mod:`.spike3_sounds`; ``""`` when none goes on, said in the log), *adds* grown by their records."""
+    from . import spike3_sounds as S3S
+    tl, rnd, used, att = [], [], [], None
+    adds = dict(adds)
+    n_turn = sum(map(len, music.turns.values())) + sum(len(f) for by in music.mode_turns.values()
+                                                       for f in by.values())
+    if n_turn:
+        why = SMo.NO_TITLE if prof is None else SMo.title_refusal(prof, turns=True)
+        if why:
+            log("Sounds in turn: %d file(s) the game would play in turn are left out of this build: %s."
+                % (n_turn, why.rstrip(".")), "warning")
+        else:
+            if music.mode_turns and mus is None:
+                log("Sounds in turn: the music modes' own files in turn are left out of this build: the music modes "
+                    "are not on it.", "warning")
+                music.mode_turns = {}
+            tl, rnd, used, news = S3S.turns(project, music, reader, log, adds=adds,
+                                            mswaps=getattr(mus, "mswaps", ()) if mus is not None else ())
+            for cp, nw in news.items():
+                adds[cp] = list(adds.get(cp) or ()) + list(nw)
+            if tl:
+                log("Sounds in turn: %d file(s) appended to the game's sounds, each played in its sound's turn (or "
+                    "picked at random, where its sound plays them at random)." % len(tl), "info")
+    if music.attract:
+        why = SMo.NO_TITLE_ATTRACT if prof is None else ""
+        if why:
+            log("Attract flipper sounds: %d file(s) for the flipper buttons in attract mode are left out of this "
+                "build: %s." % (len(music.attract), why.rstrip(".")), "warning")
+        else:
+            att, a_used, news = S3S.attract(project, music, prof, reader, game_raw, log,
+                                            taken_requests=taken_requests, adds=adds)
+            used += a_used
+            for cp, nw in news.items():
+                adds[cp] = list(adds.get(cp) or ()) + list(nw)
+    if not tl and att is None:
+        return "", adds
+    return S3S.cfg_lines(music, tl, rnd, att, used, only), adds
+
+
 def variants_wanted(project, real_card=True):
     """PAD-1323: ``(slots, profile)`` of the random clips (:mod:`.clip_variants`) this Spike 3 build carries,
     else ``({}, None)``. The 64-bit runtime hooks the game's ask on the video bank's surface (clip v2: a port
@@ -879,7 +920,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
 
     mus, mus_cfg, mus_prog = None, "", ""
-    if music is not None:
+    if music is not None and music.swaps:               # PAD-2145: turns or attract alone take no menu row
         try:
             mus = S3MU.plan(project, music, music_prof, reader, game_raw, log, only=not (modes or code),
                             adds=adds)
@@ -928,13 +969,32 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             adds = dict(adds)
             for cp, news in mus.news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
+    extra_cfg = ""                                  # PAD-2145: sounds in turn and the attract flipper sounds
+    if music is not None and (music.turns or music.mode_turns or music.attract):
+        extra_cfg, adds = _turns_and_attract(project, music, music_prof, reader, game_raw, log, adds, mus,
+                                             [u["request"] for u in used]
+                                             + ([speak["request"]] if speak is not None else []),
+                                             only=not (modes or code) and mus is None)
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
-        return None
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and not extra_cfg):   # PAD-1326: co-op or handicaps alone; PAD-1327:
+        return None                                                     # or Competition; PAD-2145: or turns/attract
+    if extra_cfg and mus is not None:               # PAD-2145: after the music modes' own lines
+        with open(mus_cfg, "a", encoding="utf-8", newline="\n") as f:
+            f.write("".join(l + "\n" for l in extra_cfg.rstrip("\n").split("\n")[1:] if l != "only"))
+    elif extra_cfg:
+        sdir = os.path.join(scratch, "sounds")
+        os.makedirs(sdir, exist_ok=True)
+        mus_cfg = os.path.join(sdir, SMo.CFG_NAME)
+        if speak is not None:                       # the spoken scores' words in the same file
+            extra_cfg += SMo.cfg_text(0, 0, [], False, speak=speak).split("\n", 1)[1]
+        with open(mus_cfg, "w", encoding="utf-8", newline="\n") as f:
+            f.write(extra_cfg)
 
     words_cfg = ""
-    if speak is not None:                           # PAD-1607: the words' sword lines, in the music modes' file or own
+    if speak is not None and extra_cfg and mus is None:
+        pass                                        # PAD-2145: already in the sounds in turn's file
+    elif speak is not None:                         # PAD-1607: the words' sword lines, in the music modes' file or own
         if mus is not None:
             with open(mus_cfg, "a", encoding="utf-8", newline="\n") as f:
                 f.write(SMo.cfg_text(0, 0, [], False, speak=speak).split("\n", 1)[1])
@@ -960,7 +1020,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof,
                      variants=bool(slots), variants_prof=var_prof,
                      screen_times=stime, screen_prof=stime_prof,
-                     sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None else None,
+                     sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None or extra_cfg else None,
                      coop=coop_prof is not None, coop_prof=coop_prof, coop_setting=coop_setting,   # PAD-1326
                      handicap=hand_prof is not None, handicap_prof=hand_prof, handicap_setting=hand_setting,
                      difficulty_setting=diff_setting,                                 # PAD-2061

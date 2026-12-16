@@ -159,15 +159,17 @@ def test_the_emulate_card_replays_a_spike3_game_on_its_rig(tmp_path, monkeypatch
         _wait(w, lambda: len(_mr(w)["games"]) == 1)
         w.call(NS + ".mreplay_select", 0)
         r = _mr(w)
-        assert r["platform"] == "spike3" and r["speeds"] == [] and r["jump"] is False
+        # PAD-2151: a Spike 3 game's replay has the speeds and the jump a Spike 2 one has
+        assert r["platform"] == "spike3" and r["speeds"] == [0.5, 1.0, 2.0, 4.0] and r["jump"] is True
         assert r["card"] == str(card)
         assert w.call(NS + ".mreplay_start") is True
         cmd = " ".join(str(c) for c in cmds[0])
         assert "spike3_emu/s3replay.sh" in cmd and "--ctl" in cmd and "--state" in cmd
         assert json.load(open(os.path.join(svc._mr_paths["rec"], "run.json")))["platform"] == "spike3"
         _wait(w, lambda: (_mr(w)["run"] or {}).get("slot") == 6)
-        # a Spike 3 game runs at its own speed: no speed change, no jump
-        assert w.call(NS + ".mreplay_speed", 2) is False and w.call(NS + ".mreplay_jump", 6) is False
+        assert w.call(NS + ".mreplay_speed", 2) is True and w.call(NS + ".mreplay_jump", 6) is True
+        ctl = open(svc._mr_paths["ctl"]).read().split()
+        assert ctl[:3] == ["speed", "2", "jump"] and int(ctl[3]) == svc._mr_paths["start_ms"] + 6000
         assert w.call(NS + ".mreplay_pause") is True and w.call(NS + ".mreplay_stop") is True
 
 

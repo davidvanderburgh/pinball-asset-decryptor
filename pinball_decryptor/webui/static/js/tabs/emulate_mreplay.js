@@ -62,7 +62,7 @@ export function MachineReplay({ s, ns = "emulate" }) {
             title=${spooky ? "Freezes the game and the replay together. A Spooky game runs at its own speed, so it cannot go faster or skip ahead." : ""}>
             ${run.paused ? "Resume" : "Pause"}<//>
         </div>
-        ${spooky ? null : r.jump === false ? html`<span class="small muted">A Spike 3 game replays at its own speed. You can pause or stop it, but not speed it up or jump ahead.</span>` : html`<div class="row">
+        ${spooky || r.jump === false ? null : html`<div class="row">
           <${Field} sm width="70px" value=${jump} placeholder="m:ss" onChange=${setJump} />
           <${Button} size="sm" disabled=${run.state !== "running" || !jump}
             title="Runs fast to that time in the game, then goes on at the speed it had. A replay cannot go back."

@@ -163,6 +163,7 @@ static int holds_every_slot(int c)
  * next one before it is called ended - well past the host's first frame
  * (40-60 ms) and the game's own ~275 ms Play() wait */
 #define EOF_WAIT_MS 400
+extern long long pad_real_us(void) __attribute__((weak));   /* s3speed.so: the wall clock (PAD-2151) */
 
 static int slot_fd[S3VID_CHANNELS][PADVID_SLOTS];
 
@@ -788,8 +789,14 @@ int avcodec_receive_frame(AVCodecContext *ctx, AVFrame *frame)
             pthread_mutex_lock(&mu);
             owed = st[c].npts + (int)st[c].sp_n;   /* PAD-1885: spilled are owed too */
             pthread_mutex_unlock(&mu);
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            ms = now.tv_sec * 1000L + now.tv_nsec / 1000000;
+            /* PAD-2151: a wait on the HOST's decoder, so on the wall clock even when s3speed.so runs the
+             * game's faster (pad_real_us; without s3speed.so the plain clock, as before) */
+            if (pad_real_us) {
+                ms = (long)(pad_real_us() / 1000);
+            } else {
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                ms = now.tv_sec * 1000L + now.tv_nsec / 1000000;
+            }
             if (!st[c].drain_since) st[c].drain_since = ms;
             if (!owed || v->eos || ms - st[c].drain_since >= EOF_WAIT_MS) {
                 if (owed && !st[c].eof_said++)

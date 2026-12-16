@@ -12988,7 +12988,7 @@ class MultibootPanel:
             want = MN.saved()
             out = self._out_var.get().strip().strip('"')
             if (not want["multiboot"] or not out or not os.path.isfile(out)
-                    or getattr(backend_for(self.form()), "key", "") != "stern"):
+                    or getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")):
                 return after() if after is not None else None
             if self._card_device:
                 self._write("[card] menu network: not added - the menu was written straight onto the SD card")

@@ -28,7 +28,7 @@ const ALL_TIP = "Every adjustment the firmware carries, with the caption the mac
   + "firmware's own order back.";
 const HIDDEN_TIP = "Leaves the settings the machine's Adjustments menu can't reach: the ones it edits on another "
   + "service screen, and the factory/debug ones it never shows at all.";
-const MENU_TIP = "Extends the machine's Feature Adjustments page so the settings below can be found and changed "
+const MENU_TIP = "Opens up the machine's Adjustments menu so the settings below can be found and changed "
   + "on the machine itself, instead of only being preset from here.";
 const COIN_TEXT = "This is a Home Edition: it ships without a coin door, and its game ignores the door's interlock switch, though the cabinet board still has the input for it. Tick this if you have fitted a coin door with its interlock switch, and the next Build makes the game use it as a Pro does: opening the door puts up 48V DISABLED / CLOSE COIN DOOR until it is shut.";
 const COIN_WARN = "Only with a door and its interlock switch fitted. With nothing on that input the game reads the door as open all the time and keeps the 48V DISABLED message up.";

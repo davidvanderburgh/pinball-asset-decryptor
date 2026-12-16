@@ -9281,7 +9281,7 @@ class App:
         return True
 
     def _apply_spike3_default_settings(self, out, vals, source, ranges=None,
-                                       names=None):
+                                       names=None, expose=None):
         """PAD-1998: bake staged/preset default settings (and high-score
         initials / names) into a built Spike 3 card's game program, through
         its encrypted games volume.  Returns True when *out* is a Spike 3 card
@@ -9289,12 +9289,13 @@ class App:
         from .plugins.stern import spike3
         if not spike3.is_spike3_card(out):
             return False
-        if not vals and not ranges and not names:
+        if not vals and not ranges and not names and not expose:
             return True
         try:
             from .plugins.stern import spike3_settings
+            # PAD-2154: the menu reveal and the start volume ride along
             n = spike3_settings.bake(out, vals, ranges=ranges, names=names,
-                                     log=self.window.append_log)
+                                     log=self.window.append_log, expose=expose)
             if n:
                 self.window.append_log(
                     "Applied %s (%d setting(s)) to the built Spike 3 card."
@@ -9423,7 +9424,7 @@ class App:
             return
         if self._apply_spike3_default_settings(
                 out, vals, "staged default setting(s)", ranges=ranges,
-                names=names):
+                names=names, expose=expose):
             return
         try:
             from .plugins.stern.adjustments import resolve_overrides

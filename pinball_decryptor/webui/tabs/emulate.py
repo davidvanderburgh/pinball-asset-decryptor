@@ -249,6 +249,12 @@ def _state_kind(text):
     return "acc"
 
 
+#: The Stern box's screen on a Mac (padbox.sh, Spike 2 and Spike 3 alike).
+#: Port 5902, never 5900: that is macOS's own Screen Sharing port, so Screen
+#: Sharing refuses vnc://localhost:5900 as "your own screen" (PAD-2189).
+STERN_BOX_VNC_URL = "vnc://:pinball@localhost:5902"
+
+
 def _on_mac():
     """macOS: the emulator runs in a container there (PAD-2186)."""
     return sys.platform == "darwin"
@@ -3853,7 +3859,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                         # shown through Screen Sharing as a Spike 2 run's is
                         self._vnc_opened = True
                         try:
-                            self._popen(["open", "vnc://:pinball@localhost:5900"])
+                            self._popen(["open", STERN_BOX_VNC_URL])
                             self._log("[emulate] opening the picture in Screen "
                                       "Sharing (VNC password: pinball)")
                         except Exception:                    # noqa: BLE001
@@ -4729,7 +4735,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 and not self._vnc_opened):
             self._vnc_opened = True
             try:
-                self._popen(["open", "vnc://:pinball@localhost:5900"])
+                self._popen(["open", STERN_BOX_VNC_URL])
                 self.log("[emulate] opening the picture in Screen "
                          "Sharing (VNC password: pinball)")
             except Exception:                            # noqa: BLE001

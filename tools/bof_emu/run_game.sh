@@ -165,6 +165,21 @@ else
     rm -f "$OVR"
 fi
 
+# PAD-2156: custom modes.  BOF_PAD_OVERLAY=<folder> (the Modes tab's Try it, a modes build's pad/)
+# goes into the rig as $BOF_RIG/pad, and override.cfg names its pad_modes.gd as one more autoload,
+# as Looney Tunes' does (Godot reads [autoload] from override.cfg too, after the game's own).
+# BOF_PADMODES_PORT=1 has the runtime write the title's port report to $BOF_RIG/padmodes_port.json.
+MODES_ARGS=()
+if [ -n "${BOF_PAD_OVERLAY:-}" ] && [ -f "$BOF_PAD_OVERLAY/pad_modes.gd" ]; then
+    rm -rf "$BOF_RIG/pad"; cp -r "$BOF_PAD_OVERLAY" "$BOF_RIG/pad"
+    rm -f "$BOF_RIG/pad/pad_modes.log" "$BOF_RIG/padmodes_port.json"
+    chown -R "$BOF_USER" "$BOF_RIG/pad"
+    printf '%s\n' '[autoload]' '' "PadModes=\"*$BOF_RIG/pad/pad_modes.gd\"" >> "$OVR"
+    MODES_ARGS=("PAD_MODES_LOG=$BOF_RIG/pad/pad_modes.log")
+    [ "${BOF_PADMODES_PORT:-0}" = 1 ] && MODES_ARGS+=("PADMODES_PORT=$BOF_RIG/padmodes_port.json")
+    echo "run_game.sh: custom modes $BOF_RIG/pad (from $BOF_PAD_OVERLAY), override.cfg loads pad_modes.gd"
+fi
+
 # PAD-1302: AN OLDER CPU'S memcpy INTO THE GPU'S MEMORY - the same fault as the
 # Spike 2 renderer's (watch.sh, PAD-357), here in the game itself: Godot draws
 # through Mesa d3d12 on WSLg, every frame goes up through an upload buffer in
@@ -223,7 +238,7 @@ setsid -f runuser -u "$BOF_USER" -- env -i \
     HOME="$HOMEDIR" USER="$BOF_USER" LANG=C.UTF-8 \
     DISPLAY="$DISP" XDG_RUNTIME_DIR="$BOF_RIG" $AUDIO_ENV "${GL_ENV[@]}" \
     BOFEMU_LOG_DIR="$BOF_RIG" GODOT_SILENCE_ROOT_WARNING=1 \
-    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
+    "${MENU_ARGS[@]}" "${VM_ARGS[@]}" "${MODES_ARGS[@]}" LD_PRELOAD="$VM_PRE$MENU_PRE$BOF_RIG/bofhwshim.so" BOFHW_DEV="$BOF_RIG/hw/dev" BOFHW_SYS="$BOF_RIG/hw/sys" \
     "$BIN" --display-driver x11 --rendering-method gl_compatibility \
         --audio-driver $AUDIO_ARG < /dev/null > "$BOF_RIG/game.log" 2>&1
 for _ in $(seq 1 50); do

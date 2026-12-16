@@ -297,7 +297,7 @@ def test_the_mode_maker_is_hidden_until_a_preview_code_unlocks_it(tmp_path,
         # a manufacturer without custom modes never shows it, code or not (Spooky has them
         # since PAD-1417)
         w.call("shellx.preview_unlock", code)
-        w.call("ui.pick_manufacturer", "bof")
+        w.call("ui.pick_manufacturer", "cgc")
         w.drain()
         assert not _modes_visible()
 

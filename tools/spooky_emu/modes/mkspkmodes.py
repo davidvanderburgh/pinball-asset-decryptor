@@ -468,7 +468,8 @@ def check_value(kind, v, port):
         bad = [p for p in parts if known and key(p) not in known and any(key(w) not in known for w in p.split())]
         if bad:
             return "not a game mode of %s: %s" % (port.get("title", "this game"), ", ".join(bad))
-        never = [(p, IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
+        never = [(p, (port.get("place_never") or {}).get(key(p))            # PAD-2156: a port's own list (BoF)
+                  or IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
         never = [(p, why) for p, why in never if why]
         return None if not never else "nothing can take the place of %s's %s: %s" % (
             port.get("title", "this game"), never[0][0], never[0][1])

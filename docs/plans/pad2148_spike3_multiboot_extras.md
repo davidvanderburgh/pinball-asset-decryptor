@@ -44,6 +44,17 @@ fresh build, not an update.
 
 ## Proof
 
-Rig (Spike 3 emulator, hidden, muted), real Pokemon LE 0.82 + 0.88 cards:
-build, inspect, update dry run and real update, recover, own store bound on
-boot. See the ticket's artifacts.
+Rig (Spike 3 emulator, hidden, muted), real Pokemon LE 0.82, LE 0.88, Pro 0.88 and Pro 0.87
+cards:
+
+- Build, plain and compact: three images on one card; `inspect` reads back titles, versions,
+  sources and the own store.
+- Update in place: Pro 0.88 swapped for Pro 0.87 on the compact card, synced through the
+  shared files; `verify` then finds every image IDENTICAL to its source card.
+- Own settings: the menu boots image 1 with its own store bound (a copy of the shared one);
+  image 0 keeps the shared store.
+- Recover: Pro 0.87 copied out of the compact card in 200 s. Its games tree has no
+  difference from the stock Pro 0.87 card. The first try kept 363 hard links the stock card
+  does not have (duplicates inside the one tree the compact layout had merged); recovery now
+  gives each its own copy again (183 copies on this card), so the recovered card is laid out
+  like the stock one. It boots as a plain card and plays its game for the full 150 s run.

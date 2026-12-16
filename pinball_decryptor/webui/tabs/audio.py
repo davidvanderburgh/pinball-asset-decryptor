@@ -1099,7 +1099,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         except Exception:                               # noqa: BLE001
             self._songs = set()
         self._uses = uses if isinstance(uses, dict) else None
-        self.set(mixer=self._uses is not None)
+        # PAD-2172: a project too old for a request map gets one off its card first
+        self.set(mixer=self._uses is not None or bool(req_why))
         self._variants = variants if isinstance(variants, dict) else {}
         self._parts = parts if isinstance(parts, dict) else {}
         if self._uses is None and self._sort[0] == "rq":
@@ -6621,19 +6622,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         song names the game's DJ Mixer shows, without extracting it again. The game program is
         read off the card the project came from (one picked by hand when that card has moved);
         the project's own request map says which sound each song is."""
-        from ...plugins.stern.clip_sounds import read_requests
         if self._running() or self._mixer_busy:
             return False
         if not self._slots or not self._scan_dir:
             compat.messagebox.showinfo(
                 self._MIXER_TITLE, "Scan an assets folder first: the audio table is empty.")
-            return False
-        if not any(r["idx"] for r in read_requests(self._scan_dir).values()):
-            compat.messagebox.showinfo(
-                self._MIXER_TITLE,
-                "This project has no list of which sound each game request plays, so the songs "
-                "can't be matched to their files.\n\nExtract the card again to get the song "
-                "names.")
             return False
         self._read_mixer(self._scan_dir, None)
         return True
@@ -6646,27 +6639,44 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.set(mixer_busy=True)
         self.log("Reading the game's DJ Mixer songs off the card…", "info")
 
+        def log(msg, level="info", *_a, **_k):
+            self._post(self.log, msg, level)
+
         def work():
             got = songs = err = None
+            built = 0
             try:
                 got = dj_mixer.project_program(project, card)
+                if got is not None and dj_mixer.needs_request_map(project):
+                    # PAD-2172: an extract older than the request map; read it off the card
+                    log("This project has no record of which sound each game request plays, "
+                        "so that is read off the card too. This can take a minute.")
+                    built = dj_mixer.build_request_map(project, got[1], log=log)
                 if got is not None:
                     songs = dj_mixer.project_songs(project, got[0])
             except Exception as e:                          # noqa: BLE001
                 err = e
-            self._post(self._mixer_read, project, got, songs, err)
+            self._post(self._mixer_read, project, got, songs, err, built)
 
         threading.Thread(target=work, daemon=True, name="pad-audio-mixer").start()
 
-    def _mixer_read(self, project, got, songs, err):
-        from ...core import name_memory
-        from ...plugins.stern import dj_mixer
-        from ...plugins.stern.clip_sounds import _IDX_RE
-        title = self._MIXER_TITLE
+    def _mixer_read(self, project, got, songs, err, built=0):
         self._mixer_busy = False
         self.set(mixer_busy=False)
         if project != self._scan_dir:
             return                       # the tab moved to another project meanwhile
+        if built:
+            self.log("Replace Audio: recorded which sounds %d of the game's requests play, off "
+                     "the card." % built, "info")
+        if not self._mixer_apply(project, got, songs, err) and built:
+            self._scan_async()           # the new map's Requests column, whatever was decided
+
+    def _mixer_apply(self, project, got, songs, err):
+        """The rest of :meth:`_mixer_read`; True when it rescanned."""
+        from ...core import name_memory
+        from ...plugins.stern import dj_mixer
+        from ...plugins.stern.clip_sounds import _IDX_RE
+        title = self._MIXER_TITLE
         if err is not None:
             self.log("Replace Audio: couldn't read the DJ Mixer songs (%s)." % err, "error")
             compat.messagebox.showerror(title, "Couldn't read the song names:\n%s" % err)
@@ -6687,7 +6697,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             if path:
                 self._read_mixer(project, path)
             return
-        names, songs = songs or ({}, [])
+        if songs is None:
+            compat.messagebox.showinfo(
+                title, "The card's sound requests couldn't be matched to this project's sounds, "
+                       "so the songs can't be named.\n\nExtract the card again to get the song "
+                       "names.")
+            return
+        names, songs = songs
         if not names:
             compat.messagebox.showinfo(
                 title, "This game has no DJ Mixer song list, so there are no song names to "
@@ -6753,6 +6769,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             notes.append("%d couldn't be renamed:\n%s" % (
                 len(failed), "\n".join(failed[:10]) + ("\n…" if len(failed) > 10 else "")))
         compat.messagebox.showinfo(title, msg + "".join("\n\n" + n for n in notes))
+        return True
 
     # ------------------------------------------------------------------
     # More > Update callouts.csv from the names (PAD-1048)

@@ -362,15 +362,31 @@ def test_dmcrypt_ioctl_layout_and_table():
     assert D._decode_dev(((300 & 0xff) | (254 << 8) | ((300 & ~0xff) << 12))) == (254, 300)
 
 
-def test_grow_refuses_an_encrypted_card_where_debugfs_writes(monkeypatch, tmp_path):
+def test_grow_on_an_encrypted_card_where_debugfs_writes_takes_the_apps_way(monkeypatch, tmp_path):
+    """PAD-2175: a Mac or a Linux desktop (no dm-crypt) changes the encrypted volume itself."""
     from pinball_decryptor.core import ext4_grow
     src = tmp_path / "f"
     src.write_bytes(b"x")
+    monkeypatch.delenv("PAD_LUKS_USERSPACE", raising=False)
     monkeypatch.setattr(ext4_grow, "uses_debugfs", lambda platform=None: True)
-    with pytest.raises(ext4_grow.Ext4GrowUnavailable, match="dm-crypt"):
-        ext4_grow.grow_files(str(tmp_path / "c.raw"), 0, [("a", str(src))],
-                             luks={"key": b"k" * 64, "offset": 16 << 20},
-                             part_size=1 << 30)
+    got = []
+    monkeypatch.setattr(ext4_grow, "_grow_files_luks", lambda *a: got.append(a) or 1)
+    luks = {"key": b"k" * 64, "offset": 16 << 20}
+    assert ext4_grow.grow_files(str(tmp_path / "c.raw"), 0, [("a", str(src))], luks=luks,
+                                part_size=1 << 30) == 1
+    assert got and got[0][3] is luks and got[0][4] == 1 << 30
+
+
+def test_a_new_file_on_an_encrypted_card_gets_the_stock_mode_both_ways():
+    """PAD-2175: every stock file on a Spike 3 games volume is 0644; a file the Write adds
+    is too, through dm-crypt (not the Windows drive's 0777 less the umask) or the app's way."""
+    from pinball_decryptor.core import ext4_grow
+    luks = {"key": b"\x01" * 64, "offset": 16 << 20, "sector_size": 512, "cipher": "aes-xts-plain64"}
+    s = ext4_grow._bash_script_luks(0, [("g/new.asset", "/src")], "/c.raw", luks, 1 << 30)
+    assert '[ -e "$MP"/g/new.asset ] || n=1; cp /src "$MP"/g/new.asset; [ -z "$n" ] || chmod 644' in s
+    p = ext4_grow._pinned_script(0, [("g/new.asset", "/src")], "", 0, new_mode=ext4_grow.LUKS_NEW_MODE)
+    assert "mode=100644;" in p and "mode=100664" not in p
+    assert "mode=100664;" in ext4_grow._pinned_script(0, [("g/new.asset", "/src")], "", 0)
 
 
 # -- the card store tells a rebuilt card from the last ---------------------------

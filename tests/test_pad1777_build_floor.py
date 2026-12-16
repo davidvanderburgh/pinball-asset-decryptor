@@ -127,9 +127,10 @@ def test_the_copy_script_looks_up_each_file_without_a_tool_of_its_own():
     assert "$(fst" not in s and "stat -c%s" not in s and "| cut" not in s
     assert "new=1049" in s and "want=1049" in s and "size=1048" in s
     assert s.count("fstload\n") == 2               # the table, read after each stat session
-    # without the sizes it still asks stat, as before
+    # without the sizes it asks the file itself, with a size any shell's tools give (PAD-2173: a
+    # Mac's BSD stat has no -c)
     s = ext4_grow._pinned_script(1 << 20, jobs[:1], "/x/card.raw", 1700000000)
-    assert "new=$(stat -c%s /src/x0)" in s
+    assert "new=$(wc -c < /src/x0 | tr -d ' ')" in s
 
 
 # -- one look at the game's resolver for every bank of a build ----------------------

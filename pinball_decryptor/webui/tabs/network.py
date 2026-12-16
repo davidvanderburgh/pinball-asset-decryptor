@@ -213,6 +213,7 @@ class NetworkTab(TabService):
         self.set(intro=INTRO, project='', source='', supported=False,
                  reason='Select a card image and project first.',
                  enabled=False, public_keys='', error='', running=False, send_intro=SEND_INTRO,
+                 pad_key='', key_note='', key_kind='',                  # PAD-2173: another computer of yours
                  address=pad_ssh_key.last_address(), check='', check_kind='', checking=False, known=False,
                  # PAD-1427: remote access on a card with one button, and the machine found by a scan
                  cards=[], cards_state='', card='', setup_busy=False, setup_note='', setup_kind='', setup_pct=0,
@@ -370,7 +371,7 @@ class NetworkTab(TabService):
         self.set(project=project, source=self._source(), supported=bool(info['supported'] and os.path.isdir(project)),
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
-                 known=self._known(), maker=_maker(self.mfr),
+                 known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
                  send_intro=JJP_SEND_INTRO if _maker(self.mfr) == 'jjp' else SEND_INTRO)
 
     # ---- PAD-1479: online co-op - machines in different places, one shared goal (plugins/stern/online_coop.py)
@@ -381,9 +382,19 @@ class NetworkTab(TabService):
     MISSING_NOT_MADE = ('Score feed and Online co-op are saved with a project, and this one is not made yet: '
                         'extract the card into it on the Extract tab, then set them up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
+    #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
+    #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
+    MISSING_READING = ('Working out how %s plays, so the Score feed and Online co-op can go on its cards. The first '
+                       'time takes a few minutes. They show here when it is done.')
+    MISSING_NO_IMAGE = ("the app does not know %s yet, and its card is not on this computer to work it out from. "
+                        "Put the card back where it was, or pick it again on the Extract tab.")
+    MISSING_READ_FAILED = "the app could not read the card of %s to work out how it plays: %s"
+    MISSING_NO_PORT = "the app could not work out how %s plays, so it cannot see when a game ends."
 
     def _online_missing(self, project):
-        """PAD-1486: why the Score feed and Online co-op boxes are not shown, or '' when they are (or do not apply)."""
+        """PAD-1486: why the Score feed and Online co-op boxes are not shown, or '' when they are (or do not apply).
+        PAD-2185: a build the app has no port for starts the card's read (:meth:`_read_new_build`)."""
+        self._feed_reading = False
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:
@@ -392,14 +403,48 @@ class NetworkTab(TabService):
             return self.MISSING_NOT_MADE
         from ...plugins.stern import score_feed as SF
         try:
-            why = SF.title_refusal(SF.project_title(project))
+            prof = SF.project_title(project)
+            why = SF.title_refusal(prof)
         except Exception:                                   # noqa: BLE001 - a project the reader cannot place
-            why = SF.NO_TITLE
+            prof, why = None, SF.NO_TITLE
+        if prof is None:
+            return self._read_new_build(project) or self.MISSING_TITLE % why
         return self.MISSING_TITLE % why if why else ''
+
+    def _read_new_build(self, project):
+        """PAD-2185: for a project whose card names a Spike 2 build the app has no port for, start (or follow) the
+        Modes tab's read of the card, which works one out, and say so; '' when the card names no build."""
+        from ...plugins.stern import mode_project as MP
+        try:
+            card = MP.project_card(project)
+        except Exception:                                   # noqa: BLE001 - a record the reader cannot read
+            card = None
+        modes = self.window.service('modes')
+        if card is None or not card.game_dir or modes is None or not hasattr(modes, 'title_read_now'):
+            return ''
+        label = MP.title_label(card.game_dir, card.version)
+        kind, got = modes.title_read_now(card)
+        if kind == 'reading':
+            self._feed_reading = True
+            return self.MISSING_READING % label
+        if kind == 'none':
+            return self.MISSING_TITLE % (self.MISSING_NO_IMAGE % label)
+        if kind == 'failed':
+            return self.MISSING_TITLE % (self.MISSING_READ_FAILED % (label, str(got or '').rstrip('.') + '.'))
+        if kind == 'done' and not getattr(got, 'port_path', ''):
+            return self.MISSING_TITLE % (self.MISSING_NO_PORT % label)
+        return ''
+
+    def title_read_over(self):
+        """PAD-2185: the Modes tab's read of the project's card landed: the Score feed box again, shown or why not."""
+        if self.shown():
+            project = self._project()
+            self._publish_feed()
+            self._publish_online(project)
 
     def _publish_online(self, project, note='', kind=''):
         from ...plugins.stern import online_coop as OC
-        self.set(online_missing=self._online_missing(project))
+        self.set(online_missing=self._online_missing(project), online_reading=self._feed_reading)
         if not project or not os.path.isdir(project):
             self.set(online=None)
             return
@@ -2053,6 +2098,48 @@ class NetworkTab(TabService):
         if write is not None:
             write.reload_assets_tabs()
         return True
+
+    @rpc
+    def copy_pad_key(self):
+        """PAD-2173: this computer's own key on the clipboard, to paste into the box on another computer of yours."""
+        line = pad_ssh_key.public_line()
+        if line:
+            self.ctx.bus.publish("clipboard", text=line)
+            self.set(key_note='Copied. Paste it into this box on the computer that already reaches the machine.',
+                     key_kind='ok')
+        return bool(line)
+
+    @rpc
+    def keys_on_machine(self, public_keys):
+        """PAD-2173 (a reporter with two computers: "if PAD will do it, I'll save myself the hassle"): the keys in
+        the box, and this computer's, added to the ones the machine trusts now, over remote access. Nothing is
+        taken off and the machine does not restart (asked first)."""
+        from ...core import network_apply
+        address = self.get('address')
+        if not address or self.get('running'):
+            return False
+        try:
+            keys = card_extras.validate_keys(public_keys or '')
+        except card_extras.ExtrasError as e:
+            self.set(key_note=str(e), key_kind='err')
+            return False
+        if not compat.messagebox.askyesno(
+                'Let them in now',
+                "Add the keys in the box to the ones the machine at %s trusts?\n\nThe computers they belong to "
+                "can then reach it over your network. None of the keys it has now is taken off, and it does not "
+                "restart." % address, icon='warning'):
+            return False
+
+        def work(log, progress):
+            from ...core import remote_send
+            m = remote_send.connect(address)
+            try:
+                res = network_apply.keys_to_machine(m, keys, log=log)
+            finally:
+                m.close()
+            return ('The machine already lets these computers in; nothing was changed.' if res == 'already'
+                    else 'Done: the machine lets these computers in now.')
+        return self._direct_start('keys', 'Changing the machine', work)
 
     @rpc
     def configure_share(self, on, project):

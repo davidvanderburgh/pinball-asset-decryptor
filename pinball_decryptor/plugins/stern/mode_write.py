@@ -65,7 +65,7 @@ class ModeWriteError(RuntimeError):
 #: The preview feature (core/preview.py) the whole mode editor family rides on.
 PREVIEW_FEATURE = "modes"
 #: Why a copy of the app with the switch off leaves a project's modes out. One clause,
-#: for "... are left out of this build: <this>." (the same shape as :data:`MAC_REFUSAL`).
+#: for "... are left out of this build: <this>."
 #: NEUTRAL ON PURPOSE: a copy without a code names no preview feature anywhere, and this
 #: is what it says when it meets a tester's project.
 PREVIEW_REFUSAL = ("a preview feature it needs is not switched on in this copy of the app "
@@ -244,23 +244,37 @@ def try_it_first_words(label):
             "until a Try it has run the game with them, a card gets no modes." % label)
 
 
-#: Why a Mac cannot carry modes yet (the pinned delivery runs Linux tools; see host_refusal).
-MAC_REFUSAL = ("a Mac cannot put a mode's files on the card yet (the tools that copy them "
-               "onto the card run only on Windows and Linux); write the card on Windows or "
-               "Linux to carry the project's modes")
-
-
 def host_refusal(platform=None):
-    """Why THIS host cannot carry modes at all, or ``""``. On macOS ``ext4_grow.available``
-    says yes once Homebrew's e2fsprogs is installed, but a mode build's delivery
-    (``ext4_grow.grow_files_pinned`` and ``mode_install.py``, bash through the Mac executor)
-    finds no debugfs on its PATH (Homebrew keeps e2fsprogs keg-only) and uses GNU
-    ``stat -c%s``, which BSD stat refuses: no whole file lands while the in-place firmware
-    writes do, which is a card not to be used. So modes are refused up front, with a
-    sentence."""
-    if (platform or sys.platform) == "darwin":
-        return MAC_REFUSAL
+    """Why THIS host cannot carry Spike 2 modes at all, or ``""``. Always ``""`` since
+    PAD-2173: a Mac's delivery (``ext4_grow.grow_files_pinned`` and ``mode_install.py``)
+    runs with the app's own e2fsprogs and Python and the Mac's bash 3.2 and BSD tools,
+    which it was made to run under (no ``declare -A``, no GNU ``stat -c``). Kept, and
+    kept taking *platform*, for the callers and tests that ask it."""
     return ""
+
+
+def spike3_host_refusal(platform=None):
+    """Why THIS host cannot put files on a Spike 3 card, or ``""``. Always ``""`` since
+    PAD-2175: where there is no dm-crypt (a Mac, a Linux desktop) the app opens the card's
+    encrypted volume itself (``ext4_grow.run_on_luks_debugfs``). Kept, as
+    :func:`host_refusal` is, for the callers and tests that ask it."""
+    return ""
+
+
+def mode_install_runner(platform=None, frozen=None, executable=None):
+    """The words that start ``mode_install.py`` in the executor's shell, run from
+    :func:`tools_dir`. Windows and Linux: ``python3 mode_install.py`` (WSL's or the
+    system's Python). A Mac has no Python of its own to count on (``python3`` there may be
+    the developer tools' installer stub), so the app's own runs it (PAD-2173): the frozen
+    app with ``--mode-install`` (installer/pyinstaller_entry.py), a source run's
+    interpreter with the script."""
+    import shlex
+    if (platform or sys.platform) != "darwin":
+        return "python3 mode_install.py"
+    exe = shlex.quote(executable or sys.executable)
+    if getattr(sys, "frozen", False) if frozen is None else frozen:
+        return exe + " --mode-install"
+    return exe + " mode_install.py"
 
 
 def gate(dest_is_device, ext4_available=None, platform=None):
@@ -653,6 +667,8 @@ class ModePlan:
     idle_file: str = ""
     #: PAD-1894: ``wifiqr.cfg`` beside the mode files, phone Wi-Fi QR codes ("" = none)
     wifiqr_file: str = ""
+    #: PAD-2177: ``dex.cfg`` beside the mode files, the Pokemon species the card makes catchable ("" = none)
+    dex_file: str = ""
     #: PAD-1040: ``cabshow.cfg`` beside the mode files, the card's expression light shows ("" = none)
     cabshow_file: str = ""
     #: PAD-1448: ``addcab.cfg`` beside it, the cabinet lights the owner's cabinet adds ("" = none)
@@ -914,7 +930,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0, comp_setting=0, battle_idle_setting=0):
+         video_setting=0, comp_setting=0, battle_idle_setting=0,
+         battle_row_settings=None, dex="", dex_prof=None):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1078,6 +1095,12 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                                      or screen_prof or comp_prof or handicap_prof or idle_prof or coop_prof
                                      or attract_prof or variants_prof or sound_modes_prof or picture_prof)
             access_into(result, game_elf, scratch, access, only=True)
+        if dex:                                      # PAD-2177: Pokemon's added species, alone or with the above
+            if result is None:
+                result = dex_plan(project, game_elf, dex_prof or access_prof or scenes_prof or records_prof
+                                  or score_feed_prof or screen_prof or comp_prof or handicap_prof or idle_prof
+                                  or coop_prof or attract_prof or variants_prof or sound_modes_prof or picture_prof)
+            dex_into(result, scratch, dex)
         if result is None and menu_prof is not None:  # BOOT MENU FLIPPER (or shared rows) and nothing else
             result = menu_plan(project, game_elf, menu_prof)
         return result
@@ -1179,6 +1202,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                       difficulty=difficulty_setting)
     if access:                                       # PAD-1589
         access_into(result, game_elf, scratch, access, only=False)
+    if dex:                                          # PAD-2177
+        dex_into(result, scratch, dex)
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
@@ -1197,6 +1222,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             video_modes_into(result, scratch, video_setting)
     if battle_idle_setting:                          # PAD-2078 round 6: BATTLE AUTO QUIT, with the battle
         battle_idle_into(result, scratch, battle_idle_setting)
+    if battle_row_settings:                          # PAD-2169: the battle's other rows, with the battle
+        battle_rows_into(result, scratch, battle_row_settings)
     return result
 
 
@@ -1295,6 +1322,25 @@ def battle_idle_into(result, scratch, setting):
         f.write(SB.idle_cfg_text(setting))
     result.battleidle_file = path
     result.lines.append("battle: the service menu's BATTLE AUTO QUIT (seconds, 0 Off) reaches the battle")
+    return result
+
+
+def battle_rows_into(result, scratch, settings):
+    """PAD-2169: a cfg file for each of the battle's other rows in *settings* ({key: where it keeps its value}):
+    SPLIT FLIPPER BATTLE (``battlemenu.cfg``), BATTLE ROUNDS, BATTLE COMBO PHASE and BATTLE ABILITIES, for the
+    battle's ``pm_cfg_setting``."""
+    from . import split_battle as SB
+    os.makedirs(scratch, exist_ok=True)
+    files = list(getattr(result, "battlerow_files", None) or [])
+    for key in SB.ROW_KEYS:
+        if not settings.get(key):
+            continue
+        path = os.path.join(scratch, SB.ROWS[key][2])
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(SB.row_cfg_text(key, settings[key]))
+        files.append(path)
+        result.lines.append("battle: the service menu's %s reaches the battle" % SB.ROWS[key][0])
+    result.battlerow_files = files
     return result
 
 
@@ -1657,6 +1703,31 @@ def addcab_into(result, scratch, added):
 
 
 # ---- PAD-1589: colour-blind insert colours and spoken scores ------------------------------------
+def dex_plan(project, game_elf, prof):
+    """PAD-2177: a plan carrying only the Pokemon species the card makes catchable: no mode, no scene; the 64-bit
+    runtime and the title's port with ``dex.cfg`` (:func:`dex_into`)."""
+    if prof is None:
+        raise ModeWriteError("the app cannot tell which game this project is for")
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows" % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def dex_into(result, scratch, text):
+    """PAD-2177: ``dex.cfg`` (*text*, :meth:`.pokemon_dex.Dex.dex_cfg`) for *result*'s card."""
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, "dex.cfg")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    result.dex_file = path
+    n = sum(1 for ln in text.splitlines() if ln.startswith("slot "))
+    result.lines.append("species: %d Pokemon the game can't catch become catchable, each kept in a player "
+                        "property of its own." % n)
+    return result
+
+
 def access_plan(project, game_elf, prof):
     """A plan carrying only the accessibility options: no mode, no scene; the runtime and the title's port on p2 with
     ``access.cfg`` (:func:`access_into`)."""
@@ -3115,6 +3186,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, IP.CFG_NAME)
             shutil.copyfile(result.idle_file, dst)
             extras.append(dst)
+        if getattr(result, "dex_file", ""):            # PAD-2177: dex.cfg, Pokemon's added species
+            dst = os.path.join(out_dir, "dex.cfg")
+            shutil.copyfile(result.dex_file, dst)
+            extras.append(dst)
         if getattr(result, "wifiqr_file", ""):         # PAD-1894: wifiqr.cfg, phone Wi-Fi QR codes
             from . import wifi_qr as WQ
             dst = os.path.join(out_dir, WQ.CFG_NAME)
@@ -3173,6 +3248,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import split_battle as SB
             dst = os.path.join(out_dir, SB.IDLE_CFG)
             shutil.copyfile(result.battleidle_file, dst)
+            extras.append(dst)
+        for src in getattr(result, "battlerow_files", None) or ():   # PAD-2169: the battle's other rows
+            dst = os.path.join(out_dir, os.path.basename(src))
+            shutil.copyfile(src, dst)
             extras.append(dst)
         if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
             from . import cabinet_buttons as CB
@@ -3281,8 +3360,9 @@ def install_command(ex, image_path, payload, epoch):
     if rec:
         args += ["--rec", ex.to_exec_path(ab(rec))]                      # PAD-1787
     # PAD-314: run as a plain Linux user, debugfs and e2fsck sit in /sbin, off the PATH
-    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d python3 mode_install.py %s"
-            % (q(ex.to_exec_path(tools_dir())), int(epoch), " ".join(q(a) for a in args)))
+    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d %s %s"
+            % (q(ex.to_exec_path(tools_dir())), int(epoch), mode_install_runner(),
+               " ".join(q(a) for a in args)))
 
 
 def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900, modes=True,

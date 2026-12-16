@@ -60,8 +60,11 @@ missing_pkgs() {
         m=${kv%%:*}; python3 -c "import $m" 2>/dev/null || pk+=("${kv#*:}")
     done
     # the game is aarch64: binfmt runs it through qemu-user, and inside a
-    # chroot only a FIXED (F) registration can still find the interpreter
-    grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 || pk+=(qemu-user-static binfmt-support)
+    # chroot only a FIXED (F) registration can still find the interpreter.
+    # An aarch64 host (an Apple silicon Mac's container, PAD-2186) runs it
+    # natively and needs neither.
+    [ "$(uname -m)" = aarch64 ] ||
+        grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 || pk+=(qemu-user-static binfmt-support)
     [ ${#pk[@]} -gt 0 ] && echo "${pk[*]}"
 }
 
@@ -89,7 +92,7 @@ setup() {
         DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq $pk 2>&1 | tail -3 | sed 's/^/s3launch:   /'
     fi
     # binfmt-support registers qemu-aarch64 without F on some releases
-    if ! grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 && [ -x /usr/bin/qemu-aarch64-static ]; then
+    if [ "$(uname -m)" != aarch64 ] && ! grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 && [ -x /usr/bin/qemu-aarch64-static ]; then
         [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] && echo -1 > /proc/sys/fs/binfmt_misc/qemu-aarch64
         echo ':qemu-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:POCF' \
             > /proc/sys/fs/binfmt_misc/register 2>/dev/null && echo "s3launch: registered qemu-aarch64 (binfmt, F)"

@@ -111,7 +111,7 @@ def test_the_build_reads_the_table_off_the_cards_own_program(tmp_path, monkeypat
 def test_the_runtime_paints_a_game_step_from_the_games_memory():
     rt = _read(os.path.join(SDK, "pad_mode_runtime.c"))
     assert '"meter", "game", "rec" };' in rt and "case CX_GAME: break;" in rt
-    for frag in ('str_starts(s, "songs ")', 'str_starts(s, "songspk ")', "cab_src[k] = cab_src_of(x->name);",
+    for frag in ('str_starts(s, "songs ")', 'str_starts(s, "songspk ")', "cab_src[k] = cab_src_of(x->name, (int)i);",
                  "frames = *(const unsigned *)(row + (st->b ? 16 : 12));", "f = (st->rate + t) / per;",
                  "if (!maps_has((unsigned long)fr, cab_songs_px * 3u, MAP_R)) return 0;"):
         assert frag in rt, frag
@@ -122,7 +122,7 @@ def test_the_runtime_paints_a_game_step_from_the_games_memory():
 # ---- the preview paints as the runtime ---------------------------------------------------------------------------
 def test_the_preview_paints_a_game_step_as_the_runtime_does(tmp_path):
     names = ["EXPRESSIVE LIGHTING L 1", "EXPRESSIVE LIGHTING R 96", "EXPRESSIVE LIGHTING 50", "SPEAKER 1",
-             "LEFT SPEAKER 2", "SPEAKER 33", "LEFT RAMP"]
+             "LEFT SPEAKER 2", "SPEAKER 49", "LEFT RAMP"]
     frames = bytes((f * 7 + p * 3 + c) % 256 for f in range(4) for p in range(96) for c in range(3))
     meta = {"pixels": 96, "speakers": STOCK["speakers"], "rows": {"63": {"period": 25, "frames": 4}}}
     want_src = [0, 95, 49, -2, -3, -1, -1]

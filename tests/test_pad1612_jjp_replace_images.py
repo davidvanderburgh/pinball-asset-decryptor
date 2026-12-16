@@ -29,6 +29,7 @@ SONIC_JPG = "/jjpe/gen1/Sonic/edata/graphics/UI/backdrop.jpg"
 def _gates(mfr):
     from pinball_decryptor.webui.window import WebWindow
     me = SimpleNamespace(modes_preview_on=lambda mfr=None: False,
+                         video_modes_on=lambda mfr=None: False,     # PAD-2119
                          vpx_preview_on=lambda: False)
     return WebWindow._gate(me, mfr)
 

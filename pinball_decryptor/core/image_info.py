@@ -64,7 +64,10 @@ def _device_section(path):
             if dev.size:
                 rows.append(("Size", _size_cell(dev.size)))
     except Exception as e:
-        rows.append(("Could not read the card", str(e)))
+        # a PermissionError's own sentence, without "[Errno 13]" before it
+        why = (e.strerror if isinstance(e, PermissionError) and e.strerror
+               and not e.filename else str(e))
+        rows.append(("Could not read the card", why))
     rows.append(("Read", "from the card itself — nothing is copied"))
     return ("Card", rows)
 
@@ -102,6 +105,16 @@ def collect(mfr, path, assets_dir=None, partial=None):
     plugin has an early one (see ``Manufacturer.image_info``), before the
     full report is returned (PAD-626).
     """
+    from .rawdevice import card_read_may_ask, is_device_path
+
+    if is_device_path(path):
+        # PAD-2176: a Mac asks for the password once to read the card
+        with card_read_may_ask():
+            return _collect(mfr, path, assets_dir, partial)
+    return _collect(mfr, path, assets_dir, partial)
+
+
+def _collect(mfr, path, assets_dir, partial):
     from .rawdevice import is_device_path
 
     sections = []

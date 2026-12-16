@@ -33,8 +33,12 @@ const TIPS = {
     + "it uses. Load it into this project or another one.",
   load: "Loads a saved theme as a new theme, or into one you have. Where something is already there and different, "
     + "you choose Replace or Skip.",
-  media: "Also puts the theme's videos and music files inside the theme file, so it is complete on its own. The file "
-    + "can get big. Without it, the theme file names them, and loading looks for them where they were.",
+  inPictures: "Puts the theme's pictures inside the theme file. Unticked, the file names where they are, and loading "
+    + "looks for them there. On by default.",
+  inVideos: "Puts the theme's videos inside the theme file. They can make it big. Unticked, the file names where they "
+    + "are, and loading looks for them there.",
+  inMusic: "Puts the music files of the theme's music mode inside the theme file. They can make it big. Unticked, the "
+    + "file names where they are, and loading looks for them there.",
   good: "Every file this theme uses is on this PC.",
   bad: "Some files this theme uses are not on this PC. Click to see which, and where they should be.",
   rowOn: "The Themes row is on the card. The operator picks a theme with it, and that also sets Image Set and Music "
@@ -244,8 +248,13 @@ export default function ThemesTab() {
         ${full ? html`<span class="small muted">That is the most the service menu can offer.</span>` : null}
         <span class="sp"></span>
         <${Button} size="sm" icon="upload" title=${TIPS.load} onClick=${startLoad}>Load a theme…<//>
-        <span title=${TIPS.media}><${Check} checked=${!!s.include_media} label="Save with its videos and music"
-          onChange=${(v) => call("themes.set_include_media", v)} /></span>
+        <span class="themes-include"><span class="small muted">Save with its:</span>
+          <span title=${TIPS.inPictures}><${Check} checked=${(s.include || {}).pictures !== false} label="Pictures"
+            onChange=${(v) => call("themes.set_include", "pictures", v)} /></span>
+          <span title=${TIPS.inVideos}><${Check} checked=${!!(s.include || {}).videos} label="Videos"
+            onChange=${(v) => call("themes.set_include", "videos", v)} /></span>
+          <span title=${TIPS.inMusic}><${Check} checked=${!!(s.include || {}).music} label="Music"
+            onChange=${(v) => call("themes.set_include", "music", v)} /></span></span>
       </div>
       ${loading ? html`<${LoadDialog} first=${loading} names=${themes.map((x) => x.name)}
         onClose=${() => setLoading(null)} />` : null}

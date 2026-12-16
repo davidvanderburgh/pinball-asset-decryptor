@@ -13,9 +13,9 @@ A ``.padtheme`` file is a zip:
   its own pictures (each with its color profile and Keep size), the color profiles it gives theme 1's pictures, its
   video look (on or off, and the profile), its own clips, and its music mode (the mode's name and, for each sound, the
   file it plays).
-* ``pictures/`` - the theme's own pictures themselves (always: a theme is nothing without them, and they are small).
-* ``media/`` - its clips and music files, only when the person ticks "include video and music files" (they can be
-  big). Otherwise the file names where they were, and loading looks for them there.
+* ``pictures/``, ``media/`` - the theme's own files, by the person's choice (Simon, 2026-12-16: "I want to have three
+  ticks - graphics, video, audio please. User needs choices"): its pictures (ticked to start with), its videos, its
+  music files. A kind left unticked is named where it was, and loading looks for it there.
 
 Loading makes a new theme (or fills one the person picks), puts the pictures in ``<project>/Theme files/<name>/``, and
 sets everything the Images, Video and Themes tabs show. Whatever is already there and different is a CONFLICT the
@@ -130,28 +130,35 @@ def gather(project, n):
     return out
 
 
-def save(project, n, path, include_media=False):
-    """Theme *n* into the theme file *path*. Returns the manifest written."""
+def save(project, n, path, pictures=True, videos=False, music=False):
+    """Theme *n* into the theme file *path*, with its picture, video and music files inside as *pictures*, *videos*
+    and *music* say (each other one by where it was). Returns the manifest written."""
     man = gather(project, n)
     if not path.lower().endswith(EXT):
         path += EXT
     tmp = path + ".part"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for k, p in enumerate(man["pictures"], 1):
-            src = p["source"]
-            if os.path.isfile(src):
-                arc = "pictures/%d_%s" % (k, _safe(p["name"]))
-                z.write(src, arc)
-                p["file"] = arc
-        if include_media:
-            k = 0
-            for item in man["clips"] + ((man["music"] or {}).get("files") or []):
-                if os.path.isfile(item["source"]):
+        if pictures:
+            for k, p in enumerate(man["pictures"], 1):
+                src = p["source"]
+                if os.path.isfile(src):
+                    arc = "pictures/%d_%s" % (k, _safe(p["name"]))
+                    z.write(src, arc)
+                    p["file"] = arc
+        k = 0
+        stored = {}                                     # one copy of a file several clips or sounds use
+        for kind, items in (("videos", man["clips"] if videos else []),
+                            ("music", ((man["music"] or {}).get("files") or []) if music else [])):
+            for item in items:
+                src = item["source"]
+                if src in stored:
+                    item["file"] = stored[src]
+                elif os.path.isfile(src):
                     k += 1
                     arc = "media/%d_%s" % (k, _safe(item["name"]))
-                    z.write(item["source"], arc, compress_type=zipfile.ZIP_STORED)
-                    item["file"] = arc
-        man["media"] = bool(include_media)
+                    z.write(src, arc, compress_type=zipfile.ZIP_STORED)
+                    item["file"] = stored[src] = arc
+        man["inside"] = {"pictures": bool(pictures), "videos": bool(videos), "music": bool(music)}
         z.writestr("theme.json", json.dumps(man, indent=2))
     os.replace(tmp, path)
     return man

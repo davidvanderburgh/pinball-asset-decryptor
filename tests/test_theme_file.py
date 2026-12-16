@@ -58,7 +58,7 @@ def test_a_theme_saved_and_loaded_into_another_project_is_whole(tmp_path):
     out = str(tmp_path / "Mono.padtheme")
     man = TF.save(src, 2, out)
     assert man["name"] == "Mono" and man["pictures"][0]["file"].startswith("pictures/")
-    assert "media" in man and not man["media"]               # clips and music by reference unless asked
+    assert man["inside"] == {"pictures": True, "videos": False, "music": False}   # pictures inside by default
     dst = _empty(tmp_path)
     got = TF.load(dst, out)
     assert got["n"] == 2 and got["name"] == "Mono" and not got["skipped"]
@@ -94,7 +94,7 @@ def test_files_that_are_not_there_are_listed_with_where_they_should_be(tmp_path)
 def test_media_go_inside_when_asked(tmp_path):
     src, files = _source(tmp_path)
     out = str(tmp_path / "Mono.padtheme")
-    TF.save(src, 2, out, include_media=True)
+    TF.save(src, 2, out, videos=True, music=True)
     os.remove(files["clip"])
     os.remove(files["song"])
     dst = _empty(tmp_path)
@@ -142,3 +142,26 @@ def test_not_a_theme_file_says_so(tmp_path):
         assert "not a theme file" in str(e)
     else:
         raise AssertionError("read a bad file")
+
+
+def test_pictures_left_out_are_found_where_they_were_or_listed(tmp_path):
+    """Simon: "three ticks - graphics, video, audio please" - pictures unticked are named, not carried."""
+    src, files = _source(tmp_path)
+    out = str(tmp_path / "Mono.padtheme")
+    man = TF.save(src, 2, out, pictures=False)
+    assert "file" not in man["pictures"][0] and man["inside"]["pictures"] is False
+    dst = _empty(tmp_path)
+    TF.load(dst, out)
+    assert SV.set_pictures(dst, 2)[PIC] == files["pic"]      # where it was, on this PC
+    os.remove(files["pic"])
+    assert [(x["what"], x["rel"]) for x in TF.missing(dst, 2)] == [("picture", PIC)]
+
+
+def test_a_file_several_clips_use_is_stored_once(tmp_path):
+    src, files = _source(tmp_path)
+    SV.set_clip(src, 2, "video/intro3.mp4", files["clip"])
+    out = str(tmp_path / "Mono.padtheme")
+    man = TF.save(src, 2, out, videos=True)
+    import zipfile
+    assert len([n for n in zipfile.ZipFile(out).namelist() if n.startswith("media/")]) == 1
+    assert {c["file"] for c in man["clips"]} == {"media/1_tilt.mp4"}

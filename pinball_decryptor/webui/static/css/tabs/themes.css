@@ -25,3 +25,4 @@
 .themes-missing { width: 100%; border-collapse: collapse; font-size: 13px; }
 .themes-missing th, .themes-missing td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line, rgba(127, 127, 127, .25)); }
 .themes-path { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.themes-include { display: inline-flex; align-items: center; gap: 10px; }

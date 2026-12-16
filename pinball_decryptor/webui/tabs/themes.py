@@ -83,6 +83,7 @@ class ThemesService(TabService):
             ticked = SM.on_keys(project)
         except Exception:                               # noqa: BLE001
             ticked = set()
+        self.set(include=self._include())
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
                  most=SV.MAX_SETS, edit=edit, why=why,
                  rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
@@ -96,9 +97,21 @@ class ThemesService(TabService):
         except Exception:                               # noqa: BLE001 - none known then
             return []
 
+    #: Simon (2026-12-16): "three ticks - graphics, video, audio please" - which files go inside a saved theme
+    INCLUDE = {"pictures": True, "videos": False, "music": False}
+
+    def _include(self):
+        got = dict(self.INCLUDE)
+        got.update({k: bool(v) for k, v in (self.get("include") or {}).items() if k in got})
+        return got
+
     @rpc
-    def set_include_media(self, on):
-        self.set(include_media=bool(on))
+    def set_include(self, kind, on):
+        if kind not in self.INCLUDE:
+            return False
+        got = self._include()
+        got[kind] = bool(on)
+        self.set(include=got)
         return True
 
     @rpc
@@ -116,14 +129,15 @@ class ThemesService(TabService):
         if not path:
             return False
         try:
-            man = TF.save(project, n, path, include_media=bool(self.get("include_media")))
+            man = TF.save(project, n, path, **self._include())
         except (OSError, TF.ThemeFileError) as e:
             self.publish(why="The theme was not saved: %s." % e)
             return False
         self.log("Themes: saved theme %d (%s) to %s - %d picture(s), %d video(s)%s%s%s." % (
             n, names[n - 1], path, len(man["pictures"]), len(man["clips"]),
             ", a video look" if man.get("look") else "", ", music" if man.get("music") else "",
-            ", with its video and music files" if man.get("media") else ""), "success")
+            (" - inside: %s" % ", ".join(k for k, v in man["inside"].items() if v)) if any(man["inside"].values())
+            else " - every file by where it is"), "success")
         return True
 
     @rpc

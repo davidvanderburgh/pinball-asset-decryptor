@@ -254,7 +254,8 @@ def _gif(path, n=30, size=(200, 260)):
 
 def test_sprite_settings_and_anim_lines():
     f = sb.clean_fighter({"name": "x", "sprite": {"hit": "battle/a.gif", "fps": 99, "flip": 1, "junk": 1}})
-    assert f["sprite"] == {"idle": "", "hit": "battle/a.gif", "special": "", "hurt": "", "fps": 30, "flip": True}
+    assert f["sprite"] == {"idle": "", "hit": "battle/a.gif", "special": "", "hurt": "", "fps": 30, "flip": True,
+                           "hold": 2, "shake": True}
     assert sb.clean_fighter({})["sprite"]["fps"] == 0
     d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
     masks = bb.shot_masks(_port("godzilla_le-1.16.port"))
@@ -802,7 +803,7 @@ def test_each_fighter_own_size(tmp_path):
     assert sb.load(str(b), "godzilla_le", port)["fighters"][1][0]["size"] == 130
     with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8") as f:
         src = f.read()
-    assert 's_eq(w, "fsize")' in src and "unsigned size; };" in src
+    assert 's_eq(w, "fsize")' in src and "unsigned size; " in src
     bg = src[src.index("static float big(int s)"):]; bg = bg[:bg.index("\n}\n")]
     assert "if (most > top) k *= top / most;" in bg and "fsize(fig(s))" in bg     # the tallest kept on screen
     assert "0.85f * big(l)" in _fn(src, "draw_ending")                            # the loser at its own size
@@ -862,6 +863,96 @@ def test_fighter_scale_follows_size_and_preview_draws(gz_project):
     import io
     assert Image.open(io.BytesIO(png)).size == bb.SCREEN
 
+
+def test_select_grid_matches_the_mode():
+    """Round 11: the app's select screen preview lays the cards out as battle_mode.c draw_select does."""
+    import re
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    got = {k: float(v) for k, v in re.findall(r"#define SEL_([XYWH]) ([0-9.]+)f", src)}
+    assert (got["X"], got["Y"], got["W"], got["H"]) == bb._SEL
+    assert "#define SEL_ASPECT (144.0f / 184.0f)" in src and bb._SEL_ASPECT == 144.0 / 184.0
+    assert "portrait(s, b.cur[s], 1090, 300, 260, 300," in _fn(src, "draw_select") and bb._SEL_BIG == (1090, 300, 260, 300)
+    assert bb.select_grid(6)[:2] == (3, 2)
+    assert bb.select_grid(1)[:2] == (1, 1)
+    for n in range(1, 13):
+        cols, rows, cw, ch, x0, y0 = bb.select_grid(n)
+        assert cols * rows >= n and x0 >= bb._SEL[0] - 0.5 and y0 >= bb._SEL[1] - 0.5
+        assert y0 + rows * (ch + 34) - 34 <= bb._SEL[1] + bb._SEL[3] + 0.5
+
+
+def test_select_preview_shows_the_portrait_as_framed(gz_project, tmp_path, monkeypatch):
+    """Round 11 ("I need to be able to preview the portrait"): the select screen preview cuts the portrait by its
+    zoom and place, so moving Across moves what the big card shows."""
+    import io
+    from PIL import Image
+    pic = tmp_path / "half.png"
+    im = Image.new("RGB", (400, 400), (0, 0, 255))
+    im.paste((255, 0, 0), (0, 0, 200, 400))                 # left half red, right half blue
+    im.save(pic)
+    cfg = sb.load(gz_project, "godzilla_le", _port("godzilla_le-1.16.port"))
+    f = cfg["fighters"][0][0]
+    f["picture"] = "half.png"
+    monkeypatch.setattr(sb, "asset_path", lambda project, rel: str(pic) if rel == "half.png" else "")
+
+    def big_card(x):
+        f["frame"] = {"zoom": 200, "x": x, "y": 50}
+        png = bb.select_preview(gz_project, cfg, 0, 0)
+        shot = Image.open(io.BytesIO(png)).convert("RGB")
+        assert shot.size == bb.SCREEN
+        return shot.getpixel((1090, 300))
+    left, right = big_card(0), big_card(100)
+    assert left[0] > 200 and left[2] < 60
+    assert right[2] > 200 and right[0] < 60
+
+
+def test_special_hold_and_shake(gz_project):
+    """Round 11 ("adjust how long the special attack image is held ... vibrated"): a fighter's special move holds 2 s
+    and shakes by default, the owner's seconds kept to 1-6, and battle.cfg carries both."""
+    assert sb.clean_sprite({}) ["hold"] == 2 and sb.clean_sprite({})["shake"] is True
+    assert sb.clean_sprite({"hold": 99})["hold"] == 6 and sb.clean_sprite({"hold": 0})["hold"] == 1
+    assert sb.clean_sprite({"shake": False})["shake"] is False
+    cfg = sb.load(gz_project, "godzilla_le", _port("godzilla_le-1.16.port"))
+    cfg = sb.set_path(cfg, "fighters.0.0.sprite.hold", 4)
+    cfg = sb.set_path(cfg, "fighters.0.0.sprite.shake", False)
+    assert cfg["fighters"][0][0]["sprite"]["hold"] == 4 and cfg["fighters"][0][0]["sprite"]["shake"] is False
+    text = sb.cfg_text(cfg, _masks(_port("godzilla_le-1.16.port")))
+    assert "special 1 1 4000 0" in text.splitlines() and "special 2 1 2000 1" in text.splitlines()
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert 's_eq(w, "special")' in src and "hold_ms" in _fn(src, "act")
+    assert "special_shake(s, now, z, 0)" in _fn(src, "draw_fighter")
+    assert "special_shake(w, now, z, 0)" in _fn(src, "draw_ending")
+    assert "if (!fig(s)->shake) return 0;" in src
+
+
+
+def test_combo_ball_stays_in_the_trough():
+    """Round 13 ("A ball should not be put into the shooter Lane during the combo battle"): the round before the
+    combos keeps its drained ball in the trough (the drain answered as handled, no ball save armed), and round 3's
+    start gives the drain back and serves."""
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    end = _fn(src, "round_end")
+    assert "b.trough = pm_trough_hold(1);" in end and "b.round + 2u == b.nrounds && b.combo" in end
+    assert end.index("pm_trough_hold(1)") < end.index("pm_drain_to_one()")
+    assert "if (!b.trough) pm_ball_save(30);" in end
+    begin = _fn(src, "round_begin")
+    assert begin.index("pm_trough_hold(0)") < begin.index("hold(0);")
+    assert "kept = b.trough && pm_trough_kept();" in _fn(src, "drain_tick")
+    rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    def body(sig):
+        i = rt.index(sig)
+        return rt[i:rt.index("\n}\n", i)]
+    assert "trh_on ? 2u : 1u" in body("static void og_drain_sync(void)\n{")
+    patch = body("static int og_drain_patch(pm_addr at)\n{")
+    assert "0x049d0004" in patch and "0xe2400001" in patch
+    hold = body("\nint pm_trough_hold(int on)\n{")
+    assert "og.hooked & (1u << OG_DRAIN)" in hold and "th_done(" in hold
+    assert 'th_done("the mode ended")' in body("static void og_mode_ended(const struct pm_mode *m)\n{")
+    assert 'th_done("the mode gave the game its rules back")' in rt
+    dto = body("static void dto_tick(void)\n{")
+    assert "the last ball stays in the trough" in dto and "kept in the trough" in dto
+    hdr = open(os.path.join(sdk, "pad_mode.h"), encoding="utf-8").read()
+    assert "int pm_trough_hold(int on);" in hdr and "int pm_trough_kept(void);" in hdr
 
 def test_round10_mode_source():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()

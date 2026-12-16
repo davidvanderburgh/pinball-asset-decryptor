@@ -266,9 +266,10 @@ class PlayOptionsTab(TabService):
         return self._battle_done(project)
 
     @rpc
-    def battle_preview(self, side, index, rival=0, place=0):
-        """Round 10: the fight screen with this fighter against a rival, their sizes as the battle shows them -
-        ``{"png": data URL}``, or ``{"error": why}``."""
+    def battle_preview(self, side, index, rival=0, place=0, screen="fight"):
+        """Round 10: the fight screen with this fighter against a rival, their sizes as the battle shows them, or
+        (*screen* "select", round 11: "I need to preview the portrait") the fighter select screen with this fighter
+        chosen, its portrait as framed - ``{"png": data URL}``, or ``{"error": why}``."""
         import base64
         from ...plugins.stern import battle_build as BB
         project, cfg = self._battle_cfg()
@@ -277,7 +278,10 @@ class PlayOptionsTab(TabService):
         try:
             side, index = int(side), int(index)
             cfg["fighters"][side][index]
-            png = BB.preview(project, cfg, side, index, int(rival or 0), int(place or 0))
+            if screen == "select":
+                png = BB.select_preview(project, cfg, side, index)
+            else:
+                png = BB.preview(project, cfg, side, index, int(rival or 0), int(place or 0))
         except (IndexError, ValueError, TypeError):
             return {"error": "That fighter is gone."}
         except Exception as e:                              # noqa: BLE001 - a picture that does not draw

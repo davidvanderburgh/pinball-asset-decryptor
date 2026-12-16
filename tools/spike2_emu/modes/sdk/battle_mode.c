@@ -57,7 +57,8 @@ static struct pa_assets own = { .folder = BATTLE_SLUG };
 /* ---- the settings ------------------------------------------------------------------------------------------ */
 struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char pic[12];
                  char name[16]; char sub[62]; char ability[18]; char bio[92];
-                 unsigned size; };              /* round 11: its own size, % of the battle's (0 = 100) */
+                 unsigned size;                 /* round 11: its own size, % of the battle's (0 = 100) */
+                 unsigned hold_ms; int shake; };  /* round 11: its special move's least time on screen, its shake */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
@@ -277,6 +278,17 @@ static void parse(void)
                 unsigned v = (unsigned)num(w);
                 cfg.f[k - 1][i - 1].size = v < 50 ? 50 : v > 150 ? 150 : v;
             }
+        } else if (s_eq(w, "special")) {   /* round 11: special <side> <fighter> <ms> <shake> - its special move held
+                                            * at least <ms> on screen, shaking when <shake> is 1 */
+            unsigned k, i, v;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            s = word(s, w, sizeof w); v = (unsigned)num(w);
+            word(s, w, sizeof w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
+                cfg.f[k - 1][i - 1].hold_ms = v > 6000u ? 6000u : v;
+                cfg.f[k - 1][i - 1].shake = num(w) ? 1 : 0;
+            }
         } else if (s_eq(w, "drawn")) {     /* PAD-2169: drawn <side> <fighter> - the app drew its card, no ability on it */
             unsigned k, i;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -340,6 +352,7 @@ static struct {
     int combo_won[2], combo_healed;
     /* a round's end: the balls drain behind the next screen */
     int draining, home;
+    int trough;                              /* round 13: the ball kept in the trough through the combos */
     int cheer;                               /* the ending: the winner's blow (1), then its special (2) */
     unsigned long drain_t0;
     int winner;                              /* -1 a draw */
@@ -537,6 +550,9 @@ static void act(int s, int what)
         if (ms < 400) ms = 400;
         if (ms > 3000) ms = 3000;
     }
+    /* round 11 (DoomWalrus666: "adjust how long the special attack image is held"): the owner's least time on
+     * screen; an animation shorter than it stays on its last frame */
+    if (what == A_SPECIAL && fig(s)->hold_ms > ms) ms = fig(s)->hold_ms;
     b.act[s] = what;
     b.act_t0[s] = now_ms();
     b.act_ms[s] = ms;
@@ -690,6 +706,12 @@ static void round_begin(void)
     b.last_save = 0;
     b.round_t0 = now_ms();
     b.round_ms = (unsigned long)r->secs * 1000u;
+    if (b.trough) {                                /* round 13: the ball kept through the combos is served now */
+        pm_trough_hold(0);
+        b.trough = 0;
+        pm_log("battle: round %d - the ball comes out of the trough", b.round + 1);
+        if (pm_balls_in_play() > 0) pm_log("battle: round %d - a ball was in play already", b.round + 1);
+    }
     hold(0);                                       /* the ball is let go: the game kicks it out */
     if (pm_flippers_off() && !pm_flippers(1)) pm_log("battle: round %d - the flippers did not come back", b.round + 1);
     pm_gfx_cover(1, PM_RGB(6, 6, 14));             /* the fight screen all round: none of the game's own screen */
@@ -720,18 +742,19 @@ static void ending(const char *why);
  * shooter lane or landing in the scoop stays there); it is home in the lane or the scoop */
 static void drain_tick(void)
 {
-    int lane, held;
+    int lane, held, kept;
     unsigned long el;
     if (!b.draining) return;
     el = now_ms() - b.drain_t0;
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
-    if (!b.sg && ((pm_balls_in_play() <= 1 && lane == 1) || el > 20000u)) hold(1);
-    if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP) && el > 600u) || el > 25000u) {
+    kept = b.trough && pm_trough_kept();
+    if (!b.sg && ((pm_balls_in_play() <= 1 && (lane == 1 || kept)) || el > 20000u)) hold(1);
+    if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || kept) && el > 600u) || el > 25000u) {
         b.draining = 0;
         b.home = 1;
         pm_log("battle: the ball is home (%s, %lu ms)", lane == 1 || held == PM_HELD_LANE ? "the shooter lane"
-               : held == PM_HELD_SCOOP ? "the scoop" : "not found", el);
+               : held == PM_HELD_SCOOP ? "the scoop" : kept ? "the trough" : "not found", el);
     }
 }
 
@@ -743,11 +766,19 @@ static void round_end(void)
     b.draining = 1;
     b.home = 0;
     b.drain_t0 = now_ms();
+    /* round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): before the
+     * combos the drained ball stays in the trough (no ball save, the drain handled), served as round 3 begins */
+    if (b.health[0] > 0 && b.health[1] > 0 && b.round + 2u == b.nrounds && b.combo) {
+        b.trough = pm_trough_hold(1);
+        pm_log("battle: the combos come next - the ball %s", b.trough ? "waits in the trough"
+               : "waits in the shooter lane (the trough hold was refused)");
+    }
     if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
     else {
-        pm_ball_save(30);
+        if (!b.trough) pm_ball_save(30);
         hold(1);                                   /* flippers dead; the served ball is held in the lane */
-        pm_log("battle: round %d over - the ball drains and comes back", b.round + 1);
+        pm_log("battle: round %d over - the ball drains and %s", b.round + 1, b.trough ? "stays in the trough"
+               : "comes back");
     }
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
     if (b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds) { ending("the last round is over"); return; }
@@ -1152,6 +1183,14 @@ static void body(int s, int what, unsigned long age, float x, float y, float sc,
     }
 }
 
+/* round 11 (DoomWalrus666: "nice if the special attack image vibrated"): its special move's shake, across (0) or
+ * down (1), while it shows - none when the owner unticked Shake */
+static float special_shake(int s, unsigned long now, float z, int down)
+{
+    if (!fig(s)->shake) return 0;
+    return down ? ((now / 45u) & 1u ? 4.0f : -4.0f) * z : ((now / 30u) & 1u ? 9.0f : -9.0f) * z;
+}
+
 static void draw_fighter(int s)
 {
     int what = b.act[s];
@@ -1167,7 +1206,8 @@ static void draw_fighter(int s)
     grow = (FEET - 6) / (FIGHTER_H * z) - 1;
     grow = grow > 0.35f ? 0.35f : grow < 0.08f ? 0.08f : grow;
     if (what == A_HIT) { x += dir * 150 * arc(k); y -= 30 * arc(k); turn = dir * 8 * arc(k); }
-    else if (what == A_SPECIAL) { sc += grow * z * arc(k); y -= 50 * arc(k); }
+    else if (what == A_SPECIAL) { sc += grow * z * arc(k); y -= 50 * arc(k); x += special_shake(s, now, z, 0);
+                                  y += special_shake(s, now, z, 1); }
     if (b.hurt_until[s] > now) {
         x += (now / 40) & 1 ? 12 : -12;
         x -= dir * 30;
@@ -1435,7 +1475,8 @@ static void draw_ending(void)
         ka = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[w] ? b.act_ms[w] : 1);
         wy += 8 * wave(now, 1300);
         if (what == A_HIT) { wx += dir * 150 * arc(ka); wy -= 30 * arc(ka); }
-        else if (what == A_SPECIAL) { sc += 0.08f * z * arc(ka); wy -= 50 * arc(ka); }
+        else if (what == A_SPECIAL) { sc += 0.08f * z * arc(ka); wy -= 50 * arc(ka); wx += special_shake(w, now, z, 0);
+                                      wy += special_shake(w, now, z, 1); }
         /* the loser's fighter: knocked through the building, left lying in it */
         body(l, A_IDLE, 0, lx, ly, 0.85f * big(l), k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
              k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
@@ -1513,6 +1554,7 @@ static void begin_fight(void)
     b.draining = 0;
     b.home = 0;
     b.served = b.ended = 0;
+    b.trough = 0;
     b.idle_t0 = now_ms();
     b.idle_secs = (unsigned)pm_cfg_setting("battleidle.cfg", (int)cfg.idle);    /* round 6: BATTLE AUTO QUIT */
     if (b.idle_secs > 600u) b.idle_secs = 600u;

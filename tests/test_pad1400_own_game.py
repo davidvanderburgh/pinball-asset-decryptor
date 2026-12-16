@@ -242,8 +242,11 @@ def test_the_drain_question_is_answered_no_on_every_newest_build():
     text = RUNTIME.read_text(encoding="utf-8")
     patch = text[text.index("static int og_drain_patch(pm_addr at)\n{"):]
     patch = patch[:patch.index("\n}\n")]
-    assert "(p[0] & 0xFFFF0FFFu) != 0xE3A0000Au" in patch and "s[5] = 0x13a00000u;" in patch
-    assert "og_drain_hold = og.owner && !og.tilted;" in text
+    assert "(p[0] & 0xFFFF0FFFu) != 0xE3A0000Au" in patch
+    # PAD-2078 round 13: the hold's value less one is the answer (1: 0, the drain ends the ball; 2: 1, handled - a
+    # mode's pm_trough_hold keeps the ball in the trough)
+    assert "s[4] = 0x049d0004u;" in patch and "s[7] = 0xe2400001u;" in patch
+    assert "og_drain_hold = og.owner && !og.tilted ? (trh_on ? 2u : 1u) : 0u;" in text
     ports = [p for p in (SDK / "ports").glob("*.port")]
     have = [p.stem for p in ports if "\nsite drain_rule_call " in p.read_text(encoding="utf-8")]
     assert len(have) == 65                                      # PAD-1555: the ten November 2026 builds too; PAD-2185: + Godzilla 1.17 x2

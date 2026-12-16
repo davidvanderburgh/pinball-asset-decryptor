@@ -1299,6 +1299,7 @@ static struct { const struct pm_mode *mode; unsigned long ended; int seen; } fin
 static void spare_outs_off(const char *why);   /* PAD-826: the spare outputs section */
 static int finish_on(void);
 static void og_mode_ended(const struct pm_mode *m);   /* PAD-1400, below */
+static void th_done(const char *why);                /* PAD-2078 round 13, below */
 /* PAD-1400: one of our own calls into the game runs (what it calls in turn is ours too, not the game's) */
 static volatile int og_self;
 #define OG_SELF(stmt) do { __sync_fetch_and_add(&og_self, 1); stmt; __sync_fetch_and_sub(&og_self, 1); } while (0)
@@ -13441,7 +13442,10 @@ static int event_bus_id(const char *name);
 static unsigned og_pass[OG_PASS_MAX];            /* PAD-1400: callers (bl addresses) whose award_screen / show_start
                                                   * result is used - those calls are never refused (sorted) */
 static int og_pass_n, og_ret_scanned;
-static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_rule_call trampoline: 1 = skip the call */
+static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_rule_call trampoline: 1 = skip the call, the
+                                                    drain ends the ball; 2 (PAD-2078 round 13) = skip it answering 1:
+                                                    the drain is handled, the ball stays in the trough */
+static int trh_on;                               /* PAD-2078 round 13: pm_trough_hold */
 static int og_drain_patch(pm_addr at);
 #define OG_RULE_H 192
 static unsigned og_rule_h[OG_RULE_H];            /* the game's rule handlers (switch_spawn), sorted */
@@ -13630,12 +13634,14 @@ static int og_rule_handlers_read(void)
  * tilted */
 static void og_drain_sync(void)
 {
-    og_drain_hold = og.owner && !og.tilted;
+    og_drain_hold = og.owner && !og.tilted ? (trh_on ? 2u : 1u) : 0u;
 }
 
 /* drain_rule_call: the site's two words (`mov rN, #10`, `blx reg`) move into a slot that first reads og_drain_hold:
- *   0 push {r0}   1 ldr r0,[pc,#36] -> t[12]   2 ldr r0,[r0]   3 cmp r0,#0   4 pop {r0}   5 movne r0,#0
- *   6 bne -> 9    7,8 the two words (the call returns to 9)   9 ldr pc,[pc,#-4] -> t[10]   10 at + 8   12 &og_drain_hold
+ *   0 push {r0}   1 ldr r0,[pc,#44] -> t[14]   2 ldr r0,[r0]   3 cmp r0,#0   4 popeq {r0}   5 beq -> 9
+ *   6 add sp,#4 (the pushed r0 dropped)   7 sub r0,#1 (the answer: 1 -> 0, the drain ends the ball; 2 -> 1, handled)
+ *   8 b -> 11   9,10 the two words (the call returns to 11)   11 nop   12 ldr pc,[pc,#-4] -> t[13]   13 at + 8
+ *   14 &og_drain_hold
  * The stack is as it was at every step that matters (push/pop balanced, the call made with the caller's sp). */
 static int og_drain_patch(pm_addr at)
 {
@@ -13650,17 +13656,20 @@ static int og_drain_patch(pm_addr at)
     s = tramp + tramp_used++ * 16;
     for (i = 0; i < 16; i++) s[i] = 0;
     s[0] = 0xe52d0004u;                          /* push {r0} */
-    s[1] = 0xe59f0024u;                          /* ldr r0, [pc, #36] -> s[12] */
+    s[1] = 0xe59f002cu;                          /* ldr r0, [pc, #44] -> s[14] */
     s[2] = 0xe5900000u;                          /* ldr r0, [r0] */
     s[3] = 0xe3500000u;                          /* cmp r0, #0 */
-    s[4] = 0xe49d0004u;                          /* pop {r0} */
-    s[5] = 0x13a00000u;                          /* movne r0, #0 */
-    s[6] = 0x1a000001u;                          /* bne s[9] */
-    s[7] = p[0];                                 /* mov rN, #10 */
-    s[8] = p[1];                                 /* blx rM: returns to s[9] */
-    s[9] = 0xe51ff004u;                          /* ldr pc, [pc, #-4] -> s[10] */
-    s[10] = at + 8u;
-    s[12] = (unsigned)(unsigned long)&og_drain_hold;
+    s[4] = 0x049d0004u;                          /* popeq {r0} */
+    s[5] = 0x0a000002u;                          /* beq s[9] */
+    s[6] = 0xe28dd004u;                          /* add sp, sp, #4 */
+    s[7] = 0xe2400001u;                          /* sub r0, r0, #1 */
+    s[8] = 0xea000001u;                          /* b s[11] */
+    s[9] = p[0];                                 /* mov rN, #10 */
+    s[10] = p[1];                                /* blx rM: returns to s[11] */
+    s[11] = 0xe1a00000u;                         /* nop */
+    s[12] = 0xe51ff004u;                         /* ldr pc, [pc, #-4] -> s[13] */
+    s[13] = at + 8u;
+    s[14] = (unsigned)(unsigned long)&og_drain_hold;
     mprotect(tramp, sizeof tramp, 7);
     mprotect((void *)(unsigned long)(at & ~0xfffu), 0x2000, 7);
     __builtin___clear_cache((char *)s, (char *)(s + 16));
@@ -13827,6 +13836,7 @@ int pm_own_game(int on)
             say("own game: %s gives the game its rules back", og.who);
             fl_done("the mode gave the game its rules back", 1);   /* PAD-1406 */
             fz_done("the mode gave the game its rules back", 1);   /* PAD-2078 */
+            th_done("the mode gave the game its rules back");      /* PAD-2078 round 13 */
             bd_give_back("the mode gave the game its rules back");
             og.owner = 0;
             og_drain_sync();
@@ -13858,6 +13868,7 @@ static void og_mode_ended(const struct pm_mode *m)
         say("own game: %s ended - the game has its rules back", og.who);
         fl_done("the mode ended", 1);                /* PAD-1406 */
         fz_done("the mode ended", 1);                /* PAD-2078 */
+        th_done("the mode ended");                   /* PAD-2078 round 13 */
         bd_give_back("the mode ended");
         if (og.blocked) pm_block_game_modes(0);   /* (a mode file's end lifted its own block already) */
         og.owner = 0;
@@ -13865,6 +13876,40 @@ static void og_mode_ended(const struct pm_mode *m)
         og.blocked = 0;
     }
 }
+
+/* PAD-2078 round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): THE BALL
+ * KEPT IN THE TROUGH. The mode that has the whole game asks pm_trough_hold(1): the trough's drain asks the game's own
+ * callback whether the ball is the game's to deal with (drain_rule_call, event 10), and while this lasts the answer is
+ * 1, handled (Godzilla LE 1.16 0x389428: the drain returns) - no serve, no end of the ball: the ball stays home with
+ * none in play. A ball save the game is running still serves (its branch is not that call), so the mode arms none,
+ * and the drain to one arms none while it lasts. The mode's next serve (pm_ball_save, pm_multiball_start) puts the
+ * ball in play again; pm_trough_hold(0) gives the drain back first. Given back by itself when the mode ends or gives
+ * the game back; a tilted ball is the game's (og_drain_sync). */
+static void th_done(const char *why)
+{
+    if (!trh_on) return;
+    trh_on = 0;
+    og_drain_sync();
+    say("trough: the drain is the game's again (%s) - %d ball(s) in play", why, pm_balls_in_play());
+}
+
+int pm_trough_hold(int on)
+{
+    if (!on) { th_done("the mode let go"); return 1; }
+    if (!og_has_it() || !pm_in_game() || og.tilted || ball_tilted() || !(og.hooked & (1u << OG_DRAIN))) {
+        say("trough: hold refused (%s)", !og_has_it() ? "only the mode that has the whole game may"
+            : !pm_in_game() ? "no game" : og.tilted || ball_tilted() ? "tilted"
+            : "this port's drain_rule_call is not patched");
+        return 0;
+    }
+    if (!trh_on) say("trough: %s keeps the ball in the trough - the drain serves none and ends no ball", og.who);
+    trh_on = 1;
+    og_drain_sync();
+    return 1;
+}
+
+/* 1 while the hold lasts and the ball is home: none in play */
+int pm_trough_kept(void) { return trh_on && pm_in_game() && pm_balls_in_play() == 0; }
 
 /* ---- the battle roster (item 146, optional, title specific) ------------------------------------
  * The port's `site roster_start` is the game's "start the picked battle" call: Godzilla Pro 1.15's
@@ -20351,9 +20396,18 @@ static void dto_tick(void)
         dto.armed_at = now;
         dto.trough = dto_trough_hits();
         dto.shooter = dto_shooter_hits();
+        if (trh_on) {                               /* PAD-2078 round 13: no save - the last ball stays home */
+            say("drain to one: down to %d ball(s) after %lu ms - no save: the last ball stays in the trough", n,
+                now - dto.t0);
+            return;
+        }
         say("drain to one: down to %d ball(s) after %lu ms - its save armed: when it drains it comes back to the "
             "shooter lane", n, now - dto.t0);
         if (!pm_ball_save(DTO_SAVE_S)) dto_done("the game would not arm the save - the last ball plays on", 1);
+        return;
+    }
+    if (trh_on) {                                  /* PAD-2078 round 13: home once none is in play */
+        if (n == 0) dto_done("the last ball is home - kept in the trough", 1);
         return;
     }
     if (dto_shooter_hits() != dto.shooter) {       /* the served ball (the two may come home together) */

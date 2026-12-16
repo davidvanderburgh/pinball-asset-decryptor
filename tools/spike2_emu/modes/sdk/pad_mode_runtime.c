@@ -974,6 +974,34 @@ static unsigned hook_call(unsigned addr, void *wrapper)
 #include "hook_a64.h"           /* PAD-1269: the 64-bit ARM layer (Spike 3) */
 #endif
 
+/* ---- PAD-2181: two hooks that only work together are both placed, or neither -------------------------------
+ * A gate that needs two sites (the Insider Connected gate's agent_header and agent_begin, the score feed's event bus
+ * and tick, the clip hand-over's frame end and kick, the backdrop's draw and scene show) used to hook the first and
+ * then try the second: when the second could not be hooked (the trampoline full, a word that cannot move) the first
+ * stayed hooked while the log said nothing was. site_keep() takes the first site's words before it is hooked;
+ * site_put_back() writes them back when the second fails, so the game runs that site as it did. Its trampoline slot
+ * stays used (unreached). Only in the constructor, before the game has a thread that could be running the site. One
+ * layer (32-bit) writes both words, the other (64-bit) the first: both go back. */
+struct site_words { pm_addr addr; unsigned w[2]; };
+static struct site_words site_keep(pm_addr addr)
+{
+    struct site_words k = { addr, { 0, 0 } };
+    if (addr) {
+        k.w[0] = ((const unsigned *)(unsigned long)addr)[0];
+        k.w[1] = ((const unsigned *)(unsigned long)addr)[1];
+    }
+    return k;
+}
+static void site_put_back(const struct site_words *k)
+{
+    unsigned *p = (unsigned *)(unsigned long)k->addr;
+    if (!p || (p[0] == k->w[0] && p[1] == k->w[1])) return;
+    mprotect((void *)((unsigned long)k->addr & ~0xffful), 0x2000, 7);
+    p[0] = k->w[0];
+    p[1] = k->w[1];
+    __builtin___clear_cache((char *)p, (char *)(p + 2));
+}
+
 /* ---- the game, right now ------------------------------------------------------------- */
 unsigned pm_player(void)
 {
@@ -4839,7 +4867,13 @@ static void frame_arm(void)
         say("clip: the frame hand-over lines are incomplete or not this build's - a full-screen clip is drawn from the tick");
         return;
     }
-    if (hook(fn("frame_end"), on_frame_end) && hook(fn("frame_kick"), on_frame_kick)) {
+    struct site_words kept = site_keep(fn("frame_end"));         /* PAD-2181: both hooks or neither */
+    if (!hook(fn("frame_end"), on_frame_end)) return;
+    if (!hook(fn("frame_kick"), on_frame_kick)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         frame_hooked = 1;
         frame_draws = pm_port_value("clip_draw_at_kick", 1) != 0;
         say("clip: %s (frame end 0x%08" PMA ", kick 0x%08" PMA ")", frame_draws
@@ -5441,7 +5475,13 @@ static void backdrop_arm(void)
         say("backdrop: off - the port's backdrop lines are incomplete or do not match this build");
         return;
     }
-    if (hook(fn("backdrop_draw"), on_backdrop_draw) && hook(fn("scene_show"), on_scene_show)) {
+    struct site_words kept = site_keep(fn("backdrop_draw"));                       /* PAD-2181: both hooks or neither */
+    if (!hook(fn("backdrop_draw"), on_backdrop_draw)) return;
+    if (!hook(fn("scene_show"), on_scene_show)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         can |= PM_CAN_BACKDROP;
         say("backdrop: on - a mode's clip plays behind the HUD in the main-play background's place "
             "(draw 0x%08" PMA ", scene show 0x%08" PMA ")", fn("backdrop_draw"), fn("scene_show"));
@@ -16172,7 +16212,19 @@ static pm_addr chg_status_at(void)
  * the game's "end this ball now" from its next bus call (the flippers off, its end of ball with no bonus: Godzilla LE
  * 1.16 0x2a7e94 skips the bonus on status 0x200); from the mode's .ball_end (the ball drained), the same status bits
  * set at once, so the ball ending now plays no bonus either. Nothing of ours starts again in that game. */
-static int prc_readable(unsigned long a, unsigned long n);   /* below */
+/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
+ * them again, at most once in 5 s */
+/* PAD-2181: defined here, outside the 32-bit-only block it was in, so the 64-bit object has it too (it
+ * called it, unresolved, from chg_status_ok) */
+static int prc_readable(unsigned long a, unsigned long n)
+{
+    static unsigned long at;
+    if (maps_has(a, n, MAP_R)) return 1;
+    if (at && pm_ms() - at < 5000u) return 0;
+    at = pm_ms() | 1ul;
+    maps_read();
+    return maps_has(a, n, MAP_R);
+}
 
 /* the status halfword can be written: it sits in the game's .bss past its file, an anonymous map that the maps read at
  * the start may not name as the game's (rig, LE 1.16: 0x7d116a refused) - any readable map read again will do */
@@ -32656,7 +32708,9 @@ static void feed_arm(void)
     feed.ball_id = (unsigned)ball;
     feed.over_id = over >= 0 ? (unsigned)over : ~0u;
     feed.over_named = over >= 0;
+    struct site_words kept = site_keep(bus->addr);                                 /* PAD-2181: both hooks or neither */
     if (!hook(bus->addr, on_feed_dispatch) || !hook(fn("tick"), on_feed_tick)) {
+        site_put_back(&kept);
         say("score feed: off - the event bus or the tick could not be hooked");
         return;
     }
@@ -33520,7 +33574,9 @@ static int insider_arm(void)
             "achievements on a card with modes - NOTHING IS HOOKED, the game runs stock");
         return 0;
     }
+    struct site_words kept = site_keep(fn("agent_header"));                        /* PAD-2181: both hooks or neither */
     if (!hook(fn("agent_header"), on_agent_header) || !hook_veto(fn("agent_begin"), on_agent_begin)) {
+        site_put_back(&kept);
         say("insider: the gate could not be hooked - NOTHING IS HOOKED, the game runs stock");
         insider_achq = -1;
         return 0;
@@ -40701,17 +40757,7 @@ static int prc_running(int i)
  * and back to the full time after the stop (rig, read through /proc). So a practice battle of the roster (a `rule`
  * route whose id is in a roster slot, not one of `value battle_own_stop_slots`) whose timer read more than 0 this ball
  * and reads 0 now is over, and its ball ends then. The id's roster slot, else -1 */
-/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
- * them again, at most once in 5 s */
-static int prc_readable(unsigned long a, unsigned long n)
-{
-    static unsigned long at;
-    if (maps_has(a, n, MAP_R)) return 1;
-    if (at && pm_ms() - at < 5000u) return 0;
-    at = pm_ms() | 1ul;
-    maps_read();
-    return maps_has(a, n, MAP_R);
-}
+/* (prc_readable: above, beside the challenge's status check, which both layers build) */
 
 static int prc_battle_slot(int i)
 {

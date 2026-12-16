@@ -39135,11 +39135,18 @@ static void addcab_arm(void) { }
  *                                                     node is made like the game's own and put in with libstdc++'s
  *                                                     own insert, so every lookup by dex finds it. Its picture and
  *                                                     words come from the game's Godot data, keyed by the same dex.
+ * Encounter pools too big for the program's own block (round 2, PokeyCat: "allow expansion of the rows"):
+ *   pools <rows>                                      the block's size in {u32 dex, u32 weight} rows
+ *   rows <first row> <dex> <weight> ...               one biome's rows, from that row on
+ *   anchor <adrp VA> <word> <add VA> <word>           a pair that makes the pools' base: made to give the block's
+ *   pin <VA> <word> <new word>                        an offset, count or size instruction, rewritten
+ * Every word is checked first; one that differs and nothing is changed (the game keeps its own pools). The block
+ * is mapped within an adrp's reach (4 GB) of the code, read-only once it is filled.
  * 64-bit only (Spike 3). */
 #if PM_A64
 #define DEX_ROWS 2048                           /* the most properties, the game's and the card's */
 static const char *const DEX_FILES[] = { "/usr/local/padmode/dex.cfg", "/dump/dex.cfg" };
-static char dex_raw[65536];
+static char dex_raw[196608];                  /* a big pools table is ~11 bytes a row */
 static unsigned char dex_tab[DEX_ROWS * 24] __attribute__((aligned(16)));
 static char dex_names[DEX_ROWS][32];
 static unsigned long dex_count;               /* the count the game reads now */
@@ -39150,6 +39157,146 @@ static unsigned long dex_species;
 #define DEX_NEW 1024                            /* the most species a card adds */
 static struct { uint32_t dex, value, evo, t1, t2, cry, slot, flag; char name[40]; } dex_new[DEX_NEW];
 static unsigned dex_nnew;
+
+extern int munmap(void *, __SIZE_TYPE__);
+#define POOL_ROWS 8192                          /* as pokemon_dex.MAX_ROWS */
+#define POOL_FIX 64
+static struct { pm_addr at; uint32_t old, neu; } pool_pin[POOL_FIX];
+static struct { pm_addr adrp, add; uint32_t wa, wd; } pool_anc[POOL_FIX];
+
+static int pool_reach(unsigned long blk, unsigned nanc)
+{
+    unsigned k;
+    for (k = 0; k < nanc; k++) {
+        long d = (long)(blk >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        if (d < -(1L << 20) || d >= (1L << 20)) return 0;
+    }
+    return 1;
+}
+
+/* the block, within reach of every anchor: a mapping asked for near the game, else the heap (which follows it) */
+static int pool_mapped;                         /* the block is a mapping of its own (else the heap's) */
+static uint32_t *pool_block(unsigned long bytes, unsigned nanc)
+{
+    static const unsigned long near[] = { 0x80000000UL, 0x40000000UL, 0xc0000000UL, 0x20000000UL };
+    unsigned k;
+    void *m;
+    bytes = (bytes + 0xfffUL) & ~0xfffUL;
+    for (k = 0; k < sizeof near / sizeof near[0]; k++) {
+        m = mmap((void *)(game_base + near[k]), bytes, 3 /* PROT_READ | PROT_WRITE */,
+                 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS */, -1, 0);
+        if (m == (void *)-1L || !m) continue;
+        if (pool_reach((unsigned long)m, nanc)) { pool_mapped = 1; return (uint32_t *)m; }
+        munmap(m, bytes);
+    }
+    m = malloc(bytes);
+    if (m && pool_reach((unsigned long)m, nanc)) return (uint32_t *)m;
+    return 0;
+}
+
+static int pool_write(pm_addr at, uint32_t w)
+{
+    if (mprotect((void *)((unsigned long)at & ~0xfffUL), 0x2000, 7)) return 0;
+    *(uint32_t *)(unsigned long)at = w;
+    __builtin___clear_cache((char *)(unsigned long)at, (char *)(unsigned long)at + 4);
+    return 1;
+}
+
+static void dex_pools_arm(long n)
+{
+    unsigned long rows = 0, filled = 0;
+    unsigned npin = 0, nanc = 0, k;
+    long i, start;
+    int ok1, ok2, ok3, ok4;
+    uint32_t *blk;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the block's size, the anchors and pins, checked */
+        const char *s, *q;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "pools ")) {
+            q = s + 6;
+            rows = (unsigned long)number(&q, &ok1);
+            if (!ok1) rows = 0;
+        } else if (str_starts(s, "anchor ") && nanc < POOL_FIX) {
+            q = s + 7;
+            pool_anc[nanc].adrp = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_anc[nanc].wa = (uint32_t)number(&q, &ok2);
+            pool_anc[nanc].add = (pm_addr)number(&q, &ok3) + (pm_addr)game_base;
+            pool_anc[nanc].wd = (uint32_t)number(&q, &ok4);
+            if (ok1 && ok2 && ok3 && ok4) nanc++;
+        } else if (str_starts(s, "pin ") && npin < POOL_FIX) {
+            q = s + 4;
+            pool_pin[npin].at = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_pin[npin].old = (uint32_t)number(&q, &ok2);
+            pool_pin[npin].neu = (uint32_t)number(&q, &ok3);
+            if (ok1 && ok2 && ok3) npin++;
+        }
+    }
+    if (!rows) return;
+    if (rows > POOL_ROWS || !nanc || !npin) {
+        say("pools: off - dex.cfg's pools are not whole (%lu rows, %u anchors, %u pins)", rows, nanc, npin);
+        return;
+    }
+    for (k = 0; k < nanc; k++)
+        if (*(const uint32_t *)(unsigned long)pool_anc[k].adrp != pool_anc[k].wa
+                || *(const uint32_t *)(unsigned long)pool_anc[k].add != pool_anc[k].wd) {
+            say("pools: off - this build's code is not what dex.cfg says (anchor at 0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_anc[k].adrp - (pm_addr)game_base));
+            return;
+        }
+    for (k = 0; k < npin; k++)
+        if (*(const uint32_t *)(unsigned long)pool_pin[k].at != pool_pin[k].old) {
+            say("pools: off - this build's code is not what dex.cfg says (0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_pin[k].at - (pm_addr)game_base));
+            return;
+        }
+    blk = pool_block(rows * 8, nanc);
+    if (!blk) {
+        say("pools: off - no memory within the game's reach for %lu rows - the game's own pools stay", rows);
+        return;
+    }
+    for (k = 0; k < rows * 2; k++) blk[k] = 0;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the rows */
+        const char *s, *q;
+        unsigned long r;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!str_starts(s, "rows ")) continue;
+        q = s + 5;
+        r = (unsigned long)number(&q, &ok1);
+        while (ok1 && r < rows) {
+            uint32_t d = (uint32_t)number(&q, &ok2), w = (uint32_t)number(&q, &ok3);
+            if (!ok2 || !ok3) break;
+            blk[2 * r] = d;
+            blk[2 * r + 1] = w;
+            r++;
+            filled++;
+        }
+    }
+    for (k = 0; k < nanc; k++) {
+        unsigned long b = (unsigned long)blk;
+        long d = (long)(b >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        uint32_t u = (uint32_t)d & 0x1fffffu;
+        uint32_t wa = (pool_anc[k].wa & 0x9f00001fu) | ((u & 3u) << 29) | ((u >> 2) << 5);
+        uint32_t wd = (pool_anc[k].wd & ~((1u << 22) | (0xfffu << 10))) | ((uint32_t)(b & 0xfff) << 10);
+        if (!pool_write(pool_anc[k].adrp, wa) || !pool_write(pool_anc[k].add, wd)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    }
+    for (k = 0; k < npin; k++)
+        if (!pool_write(pool_pin[k].at, pool_pin[k].neu)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    if (pool_mapped) mprotect(blk, (rows * 8 + 0xfffUL) & ~0xfffUL, 1);
+    say("pools: %lu encounter rows (%lu filled) at %p, the game's own block has room for 242; %u bases, %u sizes "
+        "repointed", rows, filled, (void *)blk, nanc, npin);
+}
 
 static void dex_line_end(char *s)
 {
@@ -39168,6 +39315,7 @@ static void dex_arm(void)
         n = pm_read_file(DEX_FILES[k], dex_raw, sizeof dex_raw - 1);
     if (n <= 0) return;
     dex_raw[n] = 0;
+    dex_pools_arm(n);                          /* the encounter pools, when they outgrow the game's block */
     for (i = 0; i <= n; i++) {                 /* props, first: nothing is copied until the table is checked */
         char *s;
         int ok1, ok2, ok3;

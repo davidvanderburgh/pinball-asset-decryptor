@@ -13517,6 +13517,10 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     prof = None
     if not why:
         prof = _SF.project_title(assets_dir, probe=True)
+        if prof is None:                                # PAD-2185: a build the app has no port for yet
+            prof = _SF.derive_title(assets_dir, say=lambda label: log(
+                "Score feed: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % label, "info"))
         why = _SF.title_refusal(prof)
     if why:
         log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")

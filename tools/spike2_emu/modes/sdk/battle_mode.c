@@ -59,7 +59,7 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
                  char name[16]; char sub[62]; char ability[18]; char bio[92];
                  unsigned size; };              /* round 11: its own size, % of the battle's (0 = 100) */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
-enum { A_IDLE, A_HIT, A_SPECIAL, A_N };
+enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
 /* a bonus group (round 6, two of them from round 7): n of a player's lit shots, g[0] worth 2x and g[1] 3x, both lit
  * at once; look 0 blink, 1 fade; move 0 stay, 1 once hit, 2 every *every* s, 3 both */
@@ -256,7 +256,8 @@ static void parse(void)
             s = word(s, a, sizeof a); i = (unsigned)num(a);
             s = word(s, st, sizeof st);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
-                int x = s_eq(st, "idle") ? A_IDLE : s_eq(st, "hit") ? A_HIT : s_eq(st, "special") ? A_SPECIAL : -1;
+                int x = s_eq(st, "idle") ? A_IDLE : s_eq(st, "hit") ? A_HIT : s_eq(st, "special") ? A_SPECIAL
+                      : s_eq(st, "hurt") ? A_HURT : -1;
                 struct anim *an;
                 if (x >= 0) {
                     an = &cfg.an[k - 1][i - 1][x];
@@ -326,6 +327,7 @@ static struct {
     unsigned rot[2];
     unsigned long next_move;                 /* rotate / random: the next change */
     int added;                               /* round 2's balls were added */
+    int last_save;                           /* round 10: the last ball's own save as the serves end */
     unsigned long flash_until[2];            /* a hit's flash on the HUD */
     int act[2];                              /* the fight screen: what each fighter is doing (A_*), since act_t0 */
     unsigned long act_t0[2], act_ms[2], hurt_until[2];
@@ -422,10 +424,22 @@ static uint64_t shots_of(int s)
     return (cfg.side[s] & ~r->swap) | (b.swap_who == s ? r->swap : 0);
 }
 
+/* PAD-2078 round 10 (DoomWalrus666: "blinking or fading bonus shots show the wrong colours"): only the shots that go
+ * dark are given back. Letting every insert go and holding them again showed the game's own colours between the two
+ * (a lamp tick), and the bonus shots that move in time are lit again every few seconds */
+static uint64_t lit_now;
+static void lamps_off(void) { pm_lamp_release_all(); lit_now = 0; }
 static void light(void)
 {
     int s;
-    pm_lamp_release_all();
+    uint64_t want = 0;
+    for (s = 0; s < 2; s++) {
+        uint64_t m = b.lit[s];
+        if (b.until_all[s] > now_ms()) m = shots_of(s);
+        want |= m;
+    }
+    if (lit_now & ~want) pm_lamp_release_shot(lit_now & ~want);
+    lit_now = want;
     for (s = 0; s < 2; s++) {
         unsigned rgb = fig(s)->rgb;
         uint64_t m = b.lit[s];
@@ -489,6 +503,12 @@ static void pick_lit(int s, int fresh)
 }
 
 /* ---- the fight ----------------------------------------------------------------------------------------------- */
+/* how long fighter s shows a hit: 450 ms of shaking red, 900 ms with the owner's picture of it hit (round 10) */
+static unsigned long hurt_ms(int s)
+{
+    return pic_a[s][b.pick[s] < NF ? b.pick[s] : 0][A_HURT] ? 900u : 450u;
+}
+
 static void freeze_apply(void)
 {
     unsigned m = 0;
@@ -573,10 +593,29 @@ static void power_up(int s, int amount)
     }
 }
 
+/* PAD-2078 round 10 (DoomWalrus666: "add the pop bumper as a shot"): a shot counts at most once every REPEAT_MS -
+ * a pop bumper kicks the ball back three or four times a second, a spinner spins on */
+#define REPEAT_MS 500u
+static uint64_t repeat_cut(uint64_t shot)
+{
+    static unsigned long last[64];
+    unsigned long now = now_ms();
+    uint64_t keep = 0;
+    unsigned i;
+    for (i = 0; i < 64; i++) {
+        if (!((shot >> i) & 1u)) continue;
+        if (last[i] && now - last[i] < REPEAT_MS) continue;
+        keep |= (uint64_t)1 << i;
+        last[i] = now;
+    }
+    return keep;
+}
+
 static void on_shot(uint64_t shot)
 {
     int s, changed = 0;
     if (!running || b.phase != P_ROUND) return;
+    if (!(shot = repeat_cut(shot))) return;
     for (s = 0; s < 2; s++) {                       /* the shots on side s are player s's */
         uint64_t m = b.until_all[s] > now_ms() ? shots_of(s) : b.lit[s];
         uint64_t hit = shot & m;
@@ -592,7 +631,7 @@ static void on_shot(uint64_t shot)
             if (b.until_double[by] > now_ms()) x *= 2;
             b.hits[by]++;
             act(by, A_HIT);
-            b.hurt_until[!by] = now_ms() + 450;
+            b.hurt_until[!by] = now_ms() + hurt_ms(!by);
             if (bonus) {
                 pm_snprintf(line, sizeof line, "%dX BONUS HIT!", bx);
                 note(line, fig(by)->rgb, 1000);
@@ -612,6 +651,30 @@ static void on_shot(uint64_t shot)
     if (changed) light();
 }
 
+/* round 10 (DoomWalrus666: "stop serving balls when 2 seconds are left"): a multiball's ball save, the seconds of
+ * the round left less SERVE_STOP_MS, so no ball comes into play as the round ends (1 to 120 s) */
+#define SERVE_STOP_MS 2000u
+static unsigned serve_secs(unsigned secs)
+{
+    unsigned s = secs > SERVE_STOP_MS / 1000u + 1u ? secs - SERVE_STOP_MS / 1000u : 1u;
+    return s > 120u ? 120u : s;
+}
+
+/* round 10 (DoomWalrus666: "flippers fire during the combo battle"): no round plays, no flippers - the cards between
+ * rounds, the combos, the ending and the auto quit. A drain to one has them dead and gives them back after its 30 s
+ * or as the ball comes home; the screen game kills them only once one ball is left. So they are put off here as well,
+ * asked again every half second while refused (a drain to one running). Back as a round begins */
+static void flips_tick(void)
+{
+    static unsigned long last;
+    int want = !b.ended && (b.phase == P_READY || b.phase == P_COMBO || b.phase == P_ENDING || b.phase == P_QUIT);
+    /* a drain to one still running has them dead already (and refuses ours): its end gives them back as the ball
+     * comes home, and the screen game takes them then */
+    if (!want || (b.draining && !b.sg) || pm_flippers_off() || now_ms() - last < 500u) return;
+    last = now_ms();
+    if (pm_flippers(0)) pm_log("battle: the flippers are off (no round playing)");
+}
+
 static void round_begin(void)
 {
     struct round *r = &cfg.r[b.round];
@@ -624,12 +687,14 @@ static void round_begin(void)
     for (s = 0; s < 2; s++) b.next_bonus[s] = now_ms() + (unsigned long)r->g[s].every * 1000u;   /* s: group */
     if (pm_challenge_serve_owed()) pm_challenge_serve();   /* round 6: the ball, if round 1's card did not get it */
     b.added = 0;
+    b.last_save = 0;
     b.round_t0 = now_ms();
     b.round_ms = (unsigned long)r->secs * 1000u;
     hold(0);                                       /* the ball is let go: the game kicks it out */
+    if (pm_flippers_off() && !pm_flippers(1)) pm_log("battle: round %d - the flippers did not come back", b.round + 1);
     pm_gfx_cover(1, PM_RGB(6, 6, 14));             /* the fight screen all round: none of the game's own screen */
     if (r->balls >= 2) {
-        if (!pm_multiball_start(r->balls, r->secs > 120 ? 120 : r->secs))
+        if (!pm_multiball_start(r->balls, serve_secs(r->secs)))
             pm_log("battle: round %d's multiball was refused", b.round + 1);
     } else if (!pm_ball_save(r->secs > 120 ? 120 : r->secs))
         pm_log("battle: round %d's ball save was refused", b.round + 1);
@@ -661,7 +726,7 @@ static void drain_tick(void)
     el = now_ms() - b.drain_t0;
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
-    if (!b.sg && pm_balls_in_play() <= 1 && (lane == 1 || el > 20000u)) hold(1);
+    if (!b.sg && ((pm_balls_in_play() <= 1 && lane == 1) || el > 20000u)) hold(1);
     if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP) && el > 600u) || el > 25000u) {
         b.draining = 0;
         b.home = 1;
@@ -674,7 +739,7 @@ static void round_end(void)
 {
     int n = pm_balls_in_play();
     clear_timed();
-    pm_lamp_release_all();
+    lamps_off();
     b.draining = 1;
     b.home = 0;
     b.drain_t0 = now_ms();
@@ -787,10 +852,20 @@ static void combo_over(void)
                        cfg.combo_heal, b.health[0], b.health[1]);
 }
 
+/* round 10 (DoomWalrus666: "the final victory screen freezes with no way back"): the ending and the auto quit's
+ * screen count down END_SECS to the game's end; Action, or both flippers at once, skip the wait */
+#define END_SECS 8u
+static int skip_pressed(const struct pm_input *in)
+{
+    if (in->b[PM_BTN_ACTION].pressed) return 1;
+    return (in->b[PM_BTN_LEFT].pressed || in->b[PM_BTN_RIGHT].pressed) && in->b[PM_BTN_LEFT].down
+           && in->b[PM_BTN_RIGHT].down;
+}
+
 static void ending(const char *why)
 {
     clear_timed();
-    pm_lamp_release_all();
+    lamps_off();
     b.winner = b.health[0] > b.health[1] ? 0 : b.health[1] > b.health[0] ? 1
              : b.hits[0] > b.hits[1] ? 0 : b.hits[1] > b.hits[0] ? 1 : -1;
     pm_log("battle: the end (%s) - health %d / %d, %s", why, b.health[0], b.health[1],
@@ -821,7 +896,7 @@ static int end_game(const char *why)
     b.ended = 1;
     b.ended_t0 = now_ms();
     clear_timed();
-    pm_lamp_release_all();
+    lamps_off();
     hold(0);                                       /* the game's own end runs; our cover stays */
     return 1;
 }
@@ -831,7 +906,7 @@ static void finish(const char *why)
     if (!running) return;
     running = 0;
     clear_timed();
-    pm_lamp_release_all();
+    lamps_off();
     hold(0);
     if (b.clip_on && pm_clip_playing()) pm_clip_stop();
     b.clip_on = 0;
@@ -863,6 +938,15 @@ static void card_ability(int side, int i, float x, float bottom, float h, float 
     text(cfg.f[side][i].ability, x, bottom - h * 46.0f / 340.0f, h * 24.0f / 340.0f, PM_ALIGN_CENTER,
          PM_RGB(255, 230, 90), a, d + 0.1f);
 }
+/* PAD-2078 round 10 (DoomWalrus666: "portraits are badly framed"): a portrait fills w x h without being stretched,
+ * its middle part shown (the owner frames it in the app: the set's portrait is cut from their picture as framed) */
+static void framed(struct pm_quad *q, unsigned pw, unsigned ph, float w, float h)
+{
+    float k = w / (float)pw > h / (float)ph ? w / (float)pw : h / (float)ph, sw = w / k, sh = h / k;
+    q->sx = ((float)pw - sw) / 2; q->sy = ((float)ph - sh) / 2; q->sw = sw; q->sh = sh;
+    q->scale_x = q->scale_y = k;
+}
+
 static void portrait(int side, int i, float x, float y, float w, float h, float a, float turn, float d)
 {
     struct pm_quad q;
@@ -873,9 +957,9 @@ static void portrait(int side, int i, float x, float y, float w, float h, float 
         text(cfg.f[side][i].name, x, y - 14, 26, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), a, d + 0.1f);
         return;
     }
-    q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
+    q.pic = pic;
+    framed(&q, pw, ph, w, h);
     q.x = x; q.y = y; q.ax = q.ay = 0.5f;
-    q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
     q.turn = turn; q.alpha = a; q.tint = 0; q.depth = d; q.blend = PM_GFX_NORMAL;
     pm_gfx_quad(&q);
     card_ability(side, i, x, y + h / 2, h, a, d);
@@ -894,6 +978,11 @@ static void picture_fill(int pic, float x, float y, float w, float h, float a, f
 static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static int blink(unsigned ms) { return (now_ms() / ms) & 1u; }
 
+#define SEL_X 40.0f                          /* the select screen's grid: its part of the screen */
+#define SEL_Y 124.0f
+#define SEL_W 800.0f
+#define SEL_H 570.0f
+#define SEL_ASPECT (144.0f / 184.0f)         /* a card's width to its height */
 static void draw_select(void)
 {
     int s = b.phase == P_SELECT ? b.who : 0, i;
@@ -903,12 +992,28 @@ static void draw_select(void)
     pm_snprintf(line, sizeof line, "PLAYER %d - CHOOSE YOUR FIGHTER", s + 1);
     text(line, 40, 24, 44, PM_ALIGN_LEFT, cfg.f[s][0].rgb ? cfg.f[s][b.cur[s]].rgb : PM_RGB(255, 255, 255), 1, 2);
     text(cfg.side_title[s], 40, 78, 26, PM_ALIGN_LEFT, PM_RGB(200, 200, 210), 1, 2);
-    for (i = 0; i < cfg.nf[s]; i++) {
-        float x = 40 + (float)(i % 5) * 160, y = 130 + (float)(i / 5) * 230;
-        int on = i == b.cur[s];
-        portrait(s, i, x + 72, y + 92, 140, 180, on ? 1.0f : 0.55f, 0, 1);
-        frame(x, y, 144, 184, on ? 6 : 3, cfg.f[s][i].rgb, on && blink(250) ? 0.6f : 1.0f, 3);
-        text(cfg.f[s][i].name, x + 72, y + 190, 18, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), on ? 1 : 0.7f, 2);
+    {   /* PAD-2078 round 10 (DoomWalrus666: "the select screen should resize to the number of characters"): the
+         * grid's columns and rows that give the biggest cards for this side's fighters, centred in its part */
+        int n = cfg.nf[s] > 0 ? cfg.nf[s] : 1, c, cols = 1, rows;
+        float cw = 0, chh, gx = 20, gy = 34, x0, y0, ts;
+        for (c = 1; c <= n; c++) {
+            int r = (n + c - 1) / c;
+            float w = SEL_W / (float)c - gx, h = (SEL_H / (float)r - gy) * SEL_ASPECT;
+            if ((w < h ? w : h) > cw + 0.5f) { cw = w < h ? w : h; cols = c; }
+        }
+        rows = (n + cols - 1) / cols;
+        chh = cw / SEL_ASPECT;
+        x0 = SEL_X + (SEL_W - (float)cols * (cw + gx) + gx) / 2;
+        y0 = SEL_Y + (SEL_H - (float)rows * (chh + gy) + gy) / 2;
+        ts = clampf(cw / 8.0f, 18, 28);
+        for (i = 0; i < cfg.nf[s]; i++) {
+            float x = x0 + (float)(i % cols) * (cw + gx), y = y0 + (float)(i / cols) * (chh + gy);
+            int on = i == b.cur[s];
+            portrait(s, i, x + cw / 2, y + chh / 2, cw - 4, chh - 4, on ? 1.0f : 0.55f, 0, 1);
+            frame(x, y, cw, chh, on ? 6 : 3, cfg.f[s][i].rgb, on && blink(250) ? 0.6f : 1.0f, 3);
+            text(cfg.f[s][i].name, x + cw / 2, y + chh + 4, ts, PM_ALIGN_CENTER, PM_RGB(255, 255, 255),
+                 on ? 1 : 0.7f, 2);
+        }
     }
     f = &cfg.f[s][b.cur[s]];
     box(860, 130, 460, 600, f->rgb, 0.18f, 1);
@@ -986,6 +1091,7 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
 #define FEET  (SH - 14)
 #define FIGHTER_H 380.0f                     /* a fighter's height at size 100 (its frames fit 300 x 380 there) */
 #define FIGHTER_W 300.0f
+#define FIGHTER_WMAX 600.0f                  /* round 10: the widest a fighter's frames show at size 100 */
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
 /* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground.
  * round 11: times side s's fighter's own size (Ghidorah bigger than Godzilla). The tallest fighter of the battle
@@ -1025,8 +1131,10 @@ static void body(int s, int what, unsigned long age, float x, float y, float sc,
         q.pic = pic_a[s][i][art];
         q.sx = (float)((no % an->cols) * an->fw); q.sy = (float)((no / an->cols) * an->fh);
         q.sw = (float)an->fw; q.sh = (float)an->fh;
-        {                  /* round 10: frames fit FIGHTER_W x FIGHTER_H at scale 1, whatever size they were built */
-            float fx = an->fw ? FIGHTER_W / (float)an->fw : 1, fy = an->fh ? FIGHTER_H / (float)an->fh : 1;
+        {   /* round 10: frames FIGHTER_H tall at scale 1, whatever size they were built; PAD-2078 round 12
+             * (DoomWalrus666: "Destoroyah at 135% looks much smaller than Desugoji at 100%"): by their height alone,
+             * so a winged fighter is as tall as the rest at the same size, no wider than FIGHTER_WMAX */
+            float fx = an->fw ? FIGHTER_WMAX / (float)an->fw : 1, fy = an->fh ? FIGHTER_H / (float)an->fh : 1;
             q.scale_x = q.scale_y = sc * (fx < fy ? fx : fy);
         }
         pm_gfx_quad(&q);
@@ -1036,8 +1144,8 @@ static void body(int s, int what, unsigned long age, float x, float y, float sc,
         float w = 300 * sc, h = 364 * sc, top = y - h * ay;
         if (turn == 0) frame(x - w / 2 - 5, top - 5, w + 10, h + 10, 5, f->rgb, a, d - 0.05f);
         if (pic && pm_gfx_picture_size(pic, &pw, &ph) && pw && ph) {
-            q.pic = pic; q.sx = q.sy = 0; q.sw = q.sh = 0;
-            q.scale_x = w / (float)pw; q.scale_y = h / (float)ph;
+            q.pic = pic;
+            framed(&q, pw, ph, w, h);
             pm_gfx_quad(&q);
             card_ability(s, i, x, top + h, h, a, d);
         } else box(x - w / 2, top, w, h, f->rgb, 0.9f * a, d);
@@ -1060,7 +1168,15 @@ static void draw_fighter(int s)
     grow = grow > 0.35f ? 0.35f : grow < 0.08f ? 0.08f : grow;
     if (what == A_HIT) { x += dir * 150 * arc(k); y -= 30 * arc(k); turn = dir * 8 * arc(k); }
     else if (what == A_SPECIAL) { sc += grow * z * arc(k); y -= 50 * arc(k); }
-    if (b.hurt_until[s] > now) { x += (now / 40) & 1 ? 12 : -12; x -= dir * 30; tint = PM_RGB(255, 120, 110); }
+    if (b.hurt_until[s] > now) {
+        x += (now / 40) & 1 ? 12 : -12;
+        x -= dir * 30;
+        if (pic_a[s][b.pick[s] < NF ? b.pick[s] : 0][A_HURT]) {   /* round 10: the owner's picture of it hit */
+            what = A_HURT;
+            age = now - (b.hurt_until[s] - hurt_ms(s));
+            sc = z;
+        } else tint = PM_RGB(255, 120, 110);
+    }
     if (b.until_freeze[!s] > now) tint = PM_RGB(150, 210, 255);             /* frozen by the rival */
     /* the ground: a shadow and the fighter's colour under its feet */
     box(fighter_x(s) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1);
@@ -1276,6 +1392,21 @@ static void draw_combo(void)
              b.combo_result > 0 ? PM_RGB(80, 255, 120) : PM_RGB(255, 70, 60), 1, 6.3f);
 }
 
+/* round 10: the end screens' count to the start menu, and what skips it */
+static void draw_count(void)
+{
+    char line[80];
+    unsigned long el = in_phase();
+    unsigned left = el >= END_SECS * 1000u ? 0u : (unsigned)((END_SECS * 1000u - el + 999u) / 1000u);
+    box(0, SH - 70, SW, 70, PM_RGB(0, 0, 0), 0.55f, 4);
+    if (b.ended) {
+        text("GAME OVER - BACK TO THE START MENU", 680, SH - 56, 34, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 5);
+        return;
+    }
+    pm_snprintf(line, sizeof line, "START MENU IN %u  -  PRESS ACTION OR BOTH FLIPPERS", left);
+    text(line, 680, SH - 56, 34, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 5);
+}
+
 static void draw_ending(void)
 {
     float t = (float)in_phase() / 1000.0f, k = clamp01((t - 1.0f) / 1.5f);
@@ -1323,7 +1454,8 @@ static void draw_ending(void)
         text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 3);
     }
     pm_snprintf(line, sizeof line, "%d  -  %d", b.health[0], b.health[1]);
-    text(line, 680, 680, 44, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, 3);
+    text(line, 680, 640, 40, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, 3);
+    draw_count();
 }
 
 static void draw(void)
@@ -1342,6 +1474,7 @@ static void draw(void)
         box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
         text("BATTLE OVER", 680, 280, 96, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 2);
         text("NO FLIPPER PRESSED", 680, 410, 40, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, 2);
+        draw_count();
         break;
     default: break;
     }
@@ -1494,7 +1627,7 @@ static void idle_tick(const struct pm_input *in)
     if (now_ms() - b.idle_t0 < (unsigned long)b.idle_secs * 1000u) return;
     pm_log("battle: auto quit - no flipper pressed for %u s", b.idle_secs);
     clear_timed();
-    pm_lamp_release_all();
+    lamps_off();
     b.draining = 0;
     phase(P_QUIT);
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
@@ -1503,14 +1636,31 @@ static void idle_tick(const struct pm_input *in)
 
 /* the auto quit's screen stays up until the ball is home (lane or scoop) or drains (on_ball_end): the game's own end
  * with a ball still out showed nothing new until it drained (rig: 45 s of a frozen battle screen) */
-static void quit_tick(void)
+static void quit_tick(const struct pm_input *in)
 {
-    int lane = pm_ball_in_shooter_lane(), held = pm_ball_held();
-    if (b.ended || in_phase() < 3000u) return;
-    if (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || in_phase() > 30000u) {
-        pm_log("battle: auto quit - the ball is %s", lane == 1 || held == PM_HELD_LANE ? "in the shooter lane"
-               : held == PM_HELD_SCOOP ? "in the scoop" : "still out after 30 s");
+    int lane = pm_ball_in_shooter_lane(), held = pm_ball_held(), skip = in_phase() > 1500u && skip_pressed(in);
+    if (b.ended) return;
+    /* round 10 (DoomWalrus666: "BATTLE OVER stays up very long until pinballs missing"): the screen counts down
+     * END_SECS and the game ends at 0 or at Action / both flippers, wherever the ball is - with the flippers dead a
+     * ball out drains, one in the lane goes out to drain as the game's challenges end (PAD-1715) */
+    if (skip || in_phase() >= END_SECS * 1000u) {
+        pm_log("battle: auto quit - %s, the ball %s", skip ? "a player skips the wait" : "the count is over",
+               lane == 1 || held == PM_HELD_LANE ? "in the shooter lane" : held == PM_HELD_SCOOP ? "in the scoop"
+               : "out");
         if (!end_game("nobody is playing")) finish("auto quit: nobody is playing");
+    }
+}
+
+/* the game is ending (its own end, as its challenges end): our cover says so, until the game is over. Action or both
+ * flippers, or ENDED_MAX_MS with the game still on, give the screen back to the game */
+#define ENDED_MAX_MS 20000u
+static void ended_tick(const struct pm_input *in)
+{
+    unsigned long el = now_ms() - b.ended_t0;
+    if (el > ENDED_MAX_MS) { finish("the game did not end"); return; }
+    if (el > 1500u && skip_pressed(in)) {
+        if (pm_ball_end_holding()) pm_ball_end_release();
+        finish("a player skips the game's end");
     }
 }
 
@@ -1577,9 +1727,17 @@ static void step_round(const struct pm_input *in)
         unsigned long rest = b.round_ms > el ? (b.round_ms - el) / 1000u : 5u;
         b.added = 1;
         note("MORE BALLS!", PM_RGB(255, 160, 60), 1500);
-        if (!pm_multiball_add(r->add_balls, rest > 120 ? 120 : (unsigned)rest + 1))
+        if (!pm_multiball_add(r->add_balls, serve_secs((unsigned)rest)))
             pm_log("battle: round %d's added balls were refused", b.round + 1);
         else pm_log("battle: round %d - %u balls added at %lu s", b.round + 1, r->add_balls, el / 1000u);
+    }
+    /* round 10: the multiball's serves end SERVE_STOP_MS before the clock does; a last ball left alone then keeps a
+     * save of its own, so its drain in those seconds does not end the battle */
+    if ((r->balls >= 2 || b.added) && !b.last_save && b.round_ms > SERVE_STOP_MS && el + SERVE_STOP_MS >= b.round_ms
+        && pm_balls_in_play() <= 1) {
+        b.last_save = 1;
+        pm_log("battle: round %d - one ball left as the serves end: its own save %s", b.round + 1,
+               pm_ball_save(5) ? "is on" : "was refused");
     }
     if (el >= b.round_ms || b.health[0] <= 0 || b.health[1] <= 0) round_end();
 }
@@ -1671,6 +1829,7 @@ static void on_tick(void)
     if (!pm_in_game()) { finish("the game ended"); return; }
     in = pm_input();
     idle_tick(in);
+    flips_tick();
     switch (b.phase) {
     case P_SELECT: step_select(in); break;
     case P_PLACE:  step_place(in); break;
@@ -1682,13 +1841,14 @@ static void on_tick(void)
     case P_ENDING:
         if (b.winner >= 0 && b.cheer == 0 && in_phase() > 1000u) { b.cheer = 1; act(b.winner, A_HIT); }
         if (b.winner >= 0 && b.cheer == 1 && in_phase() > 2600u) { b.cheer = 2; act(b.winner, A_SPECIAL); }
-        if (in_phase() > 9000u && !b.draining && !b.ended && !end_game("the ending is over"))
+        if (!b.ended && (in_phase() >= END_SECS * 1000u || (in_phase() > 1500u && skip_pressed(in)))
+            && !end_game(in_phase() >= END_SECS * 1000u ? "the ending is over" : "a player skips the ending"))
             finish("the ending is over");
-        if (b.ended && now_ms() - b.ended_t0 > 45000u) finish("the game did not end");
+        if (b.ended) ended_tick(in);
         break;
     case P_QUIT:
-        quit_tick();
-        if (b.ended && now_ms() - b.ended_t0 > 45000u) finish("the game did not end");
+        quit_tick(in);
+        if (b.ended) ended_tick(in);
         break;
     }
     drain_tick();
@@ -1703,10 +1863,10 @@ static void on_ball_end(void)
         return;
     }
     if (b.phase != P_ENDING) {
-        pm_ball_end_hold(9500);                    /* the ending plays before the game's own end of ball */
+        pm_ball_end_hold(END_SECS * 1000u + 500u); /* the ending plays before the game's own end of ball */
         ending("the ball drained for good");
-    } else if (in_phase() < 9000u)
-        pm_ball_end_hold((unsigned)(9500u - in_phase()));
+    } else if (in_phase() < END_SECS * 1000u)
+        pm_ball_end_hold((unsigned)(END_SECS * 1000u + 500u - in_phase()));
     end_game("the ball drained");                  /* round 6: from here, no bonus: the game is over */
 }
 

@@ -730,6 +730,12 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     comp_prof = comp_wanted(project, real_card=real_card)
     wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
     dex_prof = dex_wanted(project, real_card=real_card)                    # PAD-2177
+    if dex_prof is None:
+        from . import pokemon_dex as PD
+        _pools = PD.load(project)
+        if _pools and not PD.fits(_pools):
+            log("Encounters: more rows than the game's own %d, and this card can't carry the mode software that "
+                "holds them, so the game keeps its own encounters." % PD.TOTAL_ROWS, "warning")
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379

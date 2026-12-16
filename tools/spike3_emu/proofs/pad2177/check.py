@@ -24,6 +24,11 @@ cnt = {0: imm(0x5922ac), 2: imm(0x5922b0), 1: imm(0x5923a0), 3: imm(0x5923a0)}
 bo = p.va2off(BLOCK)
 pool = {b: [struct.unpack_from("<II", raw, bo + off[b] + 8 * i) for i in range(cnt[b])] for b in off}
 names = P.Dex(open(r"C:/tmp/PAD-2177/progs/pokemon_le-0.88.game", "rb").read())
+import os
+if os.environ.get("POOLS"):   # round 2: pools past the game's block, moved by the runtime - check against the file
+    pp = names.parse_pools(open(os.environ["POOLS"], encoding="utf-8").read())
+    n13 = max(len(pp[1]), len(pp[3]))
+    pool = {b: list(pp[b]) + [(pp[b][0][0], 0)] * ((n13 if b in (1, 3) else len(pp[b])) - len(pp[b])) for b in pp}
 
 tally = defaultdict(Counter)
 bad = 0

@@ -145,3 +145,31 @@ at 0x5885a4; DISCOVER shows the owner's picture on the Electric card (artifacts/
 Every species the program has (Turtwig and the later ones included) already has a picture in stock 0.88.
 A completed CATCH was never landed on the emulator (after Discover the driver's shots start other modes); the slot
 the catch stores into is the one the game is proven to read.
+
+## Round 2 (done): pools past the game's 242 rows
+
+Reopened: loading a file only re-split the 242 rows. Now the pools can grow to
+8192 rows (MAX_ROWS).
+
+- The 4 pools share one rodata block, which 18 instruction sites lay out (9
+  `add` offsets, 6 counts and 3 sizes, in the pick, the getter and the list
+  builder). An adrp+add pair sets the block's base, and the same base also
+  anchors later tables. `_pool_anchors` keeps only the 9 pairs whose register
+  next indexes a pool (an `add` below 8*242 or a load). The pick's pairs at
+  +0x800 are left alone.
+- When the pools don't fit, the program stays stock. dex.cfg carries
+  `pools`, `rows`, 9 `anchor` and 18 `pin` lines, all computed from the
+  card's stock program. mode64.so (`dex_pools_arm`) checks every word first
+  and moves nothing if one differs. It then maps a block within adrp reach
+  of the game, fills it and rewrites the anchors and pins.
+- In the big layout, an array whose offset passes 4095 bytes starts on the
+  next 4 KB and uses `add ... lsl #12`.
+- If the card can't carry the mode runtime, the game keeps its own pools and
+  the log says so.
+- The Encounters page adds a Pokemon to a place by number or name, and takes
+  one out (`enc_add`, `enc_remove`).
+- Proof: Unicorn `scripts/proof_pad2177_pools.py` on 1269 rows gave odds
+  exactly equal to the weights in all 4 places, on LE and Pro. On the rig (LE
+  0.88, slot 177), mode.log reported "1269 encounter rows ... 9 bases, 18
+  sizes repointed". 11 Discover picks matched `check.py` with POOLS= and 0
+  mismatches, including Parasect from Mountain row 1024+.

@@ -396,7 +396,8 @@ class _Ex:
         return "[mode] installed game.port, mode.cfg, mode.so, mode1.cfg into /usr/local/padmode\n"
 
 
-def test_the_install_runs_mode_install_with_the_clock_pinned():
+def test_the_install_runs_mode_install_with_the_clock_pinned(monkeypatch):
+    monkeypatch.setattr(MW.sys, "platform", "linux")       # a Mac runs it with the app's Python
     ex = _Ex()
     pay = {"so": "a/mode.so", "cfgs": ["a/mode.cfg", "a/mode1.cfg"], "port": "a/game.port"}
     said = []

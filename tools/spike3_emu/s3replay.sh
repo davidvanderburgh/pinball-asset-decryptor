@@ -16,7 +16,7 @@
 # input trace, which the app compares with the machine's. The bridge's ball model is OFF: every edge the balls
 # made on the machine is in the record, and the balls resting in the trough are in its start state, which
 # s3replay.py sets as soon as the switch files are there and holds until the game has settled in attract. Then
-# it says go and the machine's changes go in at their times (one speed: Spike 3 has no speed control).
+# it says go and the machine's changes go in at their times (the game's clock runs at the replay's speed: s3speed.so, PAD-2151).
 #
 # The step lines are replayrun.sh's ("[replay <ms> ms] ..."), so the Emulate tab reads the one as the other.
 set -u
@@ -96,7 +96,8 @@ fi
 GO=$SD.go; HANDS=$SD.hands; rm -f "$GO" "$HANDS"
 WIN=(); GUIDE=${PAD_S3_AUTOGUIDE:-1}
 [ -n "$SHOW" ] && { WIN=(--window); GUIDE=walk; }
-SECS=$(( SECS_REC + 420 + AFTER ))
+# only a backstop (the run ends when the feeder does): room for the slowest speed (0.25x) and half an hour paused
+SECS=$(( SECS_REC * 4 + 1800 + 420 + AFTER ))
 ( env PAD_LABEL="$WHO" PAD_HIDDEN=$([ -n "$SHOW" ] && echo 0 || echo 1) PAD_S3_BALLS=0 PAD_S3_AUTOGUIDE=$GUIDE \
       PAD_S3_KEEP_SLOT=1 ${SO:+PAD_S3_MODE_SO="$SO" PAD_S3_MODE_FILES="$MODES/files"} \
       bash "$S/s3run.sh" "$CARD" --slot "$SLOT" --bus --bridge ${WIN[@]+"${WIN[@]}"} --secs "$SECS" \

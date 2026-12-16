@@ -23,11 +23,16 @@ import time
 FB = '/dev/fb0'
 SYS = '/sys/class/graphics/fb0'
 #: the five facts, one a line, in this order; a machine without the device answers ``none``
-GEOMETRY = ('[ -e %s ] || { echo none; exit 0; }\n'
+# PAD-2147: a Spike 3 game draws through the graphics chip straight to the display (KMS), so any /dev/fb0 there is
+# the boot console's, never the game's picture: say so rather than show it
+GEOMETRY = ('grep -qs "Spike 3" /etc/issue && { echo spike3; exit 0; }\n'
+            '[ -e %s ] || { echo none; exit 0; }\n'
             'for f in virtual_size bits_per_pixel stride pan; do cat %s/$f 2>/dev/null || echo; done\n'
             'cat %s/modes 2>/dev/null | sed -n 1p\n' % (FB, SYS, SYS))
 NO_SCREEN = ("This machine's screen could not be read over remote access (it has no %s). It works on Spike 2 "
              'machines.' % FB)
+NO_SCREEN_S3 = ("PAD can't show a Stern Spike 3 machine's screen yet. Its game draws straight to the display "
+                'through the graphics chip, so there is no copy of the picture to read. It works on Spike 2 machines.')
 MAX_BYTES = 64 << 20
 #: the live view's own listener on the machine: ports beside Send's, its own pid file, and how long it may run
 LIVE_PORTS = (42314, 42315, 42316)
@@ -51,6 +56,8 @@ def parse_geometry(text):
     (from ``modes``, ``U:1360x768p-60``), not the taller virtual one; without a usable mode line it is the
     virtual height, halved when that is two pages."""
     lines = [l.strip() for l in (text or '').splitlines()]
+    if lines and lines[0] == 'spike3':
+        raise ScreenError(NO_SCREEN_S3)
     if not lines or lines[0] == 'none':
         raise ScreenError(NO_SCREEN)
     lines += [''] * 5

@@ -315,4 +315,4 @@ def test_the_proc_runtime_joins_for_the_feed_alone(proc, tmp_path):
 
 def test_network_tab_is_shown_for_spooky_and_jjp():
     src = open(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"), encoding="utf-8").read()
-    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),' in src
+    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),' in src

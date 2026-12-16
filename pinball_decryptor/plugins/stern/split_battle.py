@@ -93,6 +93,10 @@ NUMBERS = {"health": 100, "damage": 5, "power": 20, "idle": 60}
 #: percent of the first build's 380 px. 200 is about the screen's full height (the mode keeps them on it).
 SIZE = (100, 200)
 SIZE_DEFAULT = 200
+#: PAD-2078 round 11 ("adjust different characters on-screen size ... Ghidorah bigger than Godzilla"): each
+#: fighter's own size, percent of SIZE; the mode keeps the tallest of them on the screen, the rest shrink with it
+FIGHTER_SIZE = (50, 150)
+FIGHTER_SIZE_DEFAULT = 100
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -131,6 +135,58 @@ def idle_cfg_text(setting):
     shared MORE SETTINGS rows), for ``pm_cfg_setting``."""
     return ("# PAD-2078: the service menu's BATTLE AUTO QUIT, in seconds (pad_mode_runtime.c pm_cfg_setting)\n"
             "setting 0x%x\n" % int(setting))
+#: PAD-2169 (DoomWalrus666: "Please add a series of settings for split flipper battle in the service menu for the
+#: operator to adjust"): four more rows the card's operator menu gets with the battle, beside BATTLE AUTO QUIT. Each
+#: keeps its value where its cfg file beside the runtime says (``setting 0x<addr>``), and battle_mode.c reads it with
+#: pm_cfg_setting: the start menu's entry about once a second in attract, the other three as each fight starts. With
+#: no row the battle plays as the owner made it.
+#:   key: (caption, tab label, cfg file, values, default (1-based), menu options, help line on the machine, tooltip)
+ROWS = {
+    "battle_menu": ("SPLIT FLIPPER BATTLE", "Split Flipper Battle", "battlemenu.cfg", 2, 2, {"onoff": True},
+                    "On: the battle is on the start menu. Off: it is taken off",
+                    "Lets the operator take the Split Flipper Battle off the start menu. On by default. On the card "
+                    "when the project has the battle."),
+    "battle_rounds": ("BATTLE ROUNDS", "Battle Rounds", "battlerounds.cfg", 3, 3, {},
+                      "How many rounds a battle plays, 1 to 3. 3 by default",
+                      "How many rounds the Split Flipper Battle plays: 1, 2 or 3. 3 by default. With fewer, it plays "
+                      "its first rounds and the last one decides the winner."),
+    "battle_combo": ("BATTLE COMBO PHASE", "Battle Combo Phase", "battlecombo.cfg", 2, 2, {"onoff": True},
+                     "On: the button combos play before the last round",
+                     "Lets the operator switch off the button combo phase. On by default. It plays before the "
+                     "battle's last round, so a 1-round battle has none. On the card when the battle has a combo "
+                     "phase."),
+    "battle_power": ("BATTLE ABILITIES", "Battle Abilities", "battlepower.cfg", 2, 2, {"onoff": True},
+                     "On: lit shots fill the power bar and fire abilities",
+                     "Lets the operator switch off the power bars. On by default. Off: lit shots only do damage, and "
+                     "no fighter fires a special ability."),
+}
+ROW_KEYS = tuple(ROWS)
+
+
+def combo_on_of(project):
+    """PAD-2169: whether the project's battle has a combo phase (the BATTLE COMBO PHASE row goes on only then)."""
+    if not project:
+        return bool(COMBO["on"])
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001
+        return bool(COMBO["on"])
+    combo = raw.get("combo") if isinstance(raw, dict) and isinstance(raw.get("combo"), dict) else {}
+    return bool(combo.get("on", COMBO["on"]))
+
+
+def row_keys_of(project):
+    """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos)."""
+    return tuple(k for k in ROW_KEYS if k != "battle_combo" or combo_on_of(project))
+
+
+def row_cfg_text(key, setting):
+    """PAD-2169: row *key*'s cfg file: where it keeps its value *setting*, for the battle's ``pm_cfg_setting``."""
+    return ("# PAD-2169: the service menu's %s (pad_mode_runtime.c pm_cfg_setting)\nsetting 0x%x\n"
+            % (ROWS[key][0], int(setting)))
+
+
 #: the music slots, in the order the fight plays them
 MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending")
 MUSIC_LABELS = {"select": "Fighter select", "intro": "Intro", "round1": "Round 1", "round2": "Round 2",
@@ -153,6 +209,9 @@ MUSIC_KEYS = tuple(music_key(s, m) for m in range(1, MUSIC_MODES_MAX + 1) for s 
 
 #: shots that are no one's to light: the slings, lanes, pops and skill shot, and the cabinet's buttons
 _NOT_SIDES = re.compile(r"(?i)sling|return lane|outlane|pop bumper|skill shot|button|trough")
+#: round 10 (DoomWalrus666: "add the pop bumper as a shot option"): what the page's shot picker leaves out - the pops
+#: are offered (no one's by default; the battle counts a shot at most twice a second, so a pop's kicks count as one)
+_NOT_PICKED = re.compile(r"(?i)sling|return lane|outlane|skill shot|button|trough")
 
 
 class BattleError(ValueError):
@@ -206,6 +265,26 @@ def port_shot_places(port_text):
     return [(n, (sum(xs[n]) / len(xs[n])) if n in xs else None) for n, _b in shots]
 
 
+def one_colour_shots(port_text):
+    """Round 10: the shots whose inserts are all one-colour lamps (a ``lamp`` line with a single id): lit, they glow
+    in the colour of their own lens whatever the fighter's colour is (Godzilla's Shield ramp spinner, its Maser)."""
+    shots = {}
+    for line in port_text.splitlines():
+        m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
+        if m:
+            shots[m.group(2)] = int(m.group(1), 16)
+    rgb, mono = set(), set()
+    for line in port_text.splitlines():
+        m = re.match(r"lamp\s+(\S+)\s+(0x[0-9a-fA-F]+)\s", line)
+        if not m:
+            continue
+        mask = int(m.group(2), 16)
+        for name, bit in shots.items():
+            if mask & bit:
+                (rgb if "," in m.group(1) else mono).add(name)
+    return sorted(mono - rgb)
+
+
 def default_sides(port_text):
     """The shots each player has by default: player 1 (the left flipper) the right side of the playfield, player 2 the
     left, each shot by where its inserts are. Shots with no insert, and the slings, lanes, pops and buttons, are no
@@ -238,18 +317,37 @@ def _colour(v, dflt="#ffffff"):
 
 
 #: a fighter's animations on the fight screen (PAD-2078 round 2): standing, a hit of theirs, their ability
-SPRITE_STATES = ("idle", "hit", "special")
+SPRITE_STATES = ("idle", "hit", "special", "hurt")     # round 10: "hurt", shown as the rival hits it
 SPRITE_FPS_MAX = 30
+#: round 11 (DoomWalrus666: "adjust how long the special attack image is held ... vibrated"): the seconds a fighter's
+#: special move stays on screen at the least (a longer animation plays out), and whether it shakes while it shows
+SPECIAL_HOLD = (1, 6)
+SPECIAL_HOLD_DEFAULT = 2
 
 
 def clean_sprite(sp):
-    """A fighter's own animation files (``idle``, ``hit``, ``special``: a picture, an animated GIF / PNG / WebP or a
-    video clip), ``fps`` (0: each file's own speed) and ``flip`` (mirror them)."""
+    """A fighter's own animation files (``idle``, ``hit``, ``special``, ``hurt``: a picture, an animated GIF / PNG / WebP or a
+    video clip), ``fps`` (0: each file's own speed), ``flip`` (mirror them), ``hold`` (the seconds its special move
+    shows at the least) and ``shake`` (the special move shakes)."""
     sp = sp if isinstance(sp, dict) else {}
     out = {k: str(sp.get(k) or "") for k in SPRITE_STATES}
     out["fps"] = _int(sp.get("fps"), 0, SPRITE_FPS_MAX, 0)
     out["flip"] = bool(sp.get("flip"))
+    out["hold"] = _int(sp.get("hold"), SPECIAL_HOLD[0], SPECIAL_HOLD[1], SPECIAL_HOLD_DEFAULT)
+    out["shake"] = bool(sp.get("shake", True))
     return out
+
+
+#: round 10 (DoomWalrus666: "portraits are badly framed"): a portrait's framing - its zoom in percent, and the point of
+#: the picture (percent across, down) at the middle of its card. The default fills the card from the picture's middle
+FRAME_ZOOM = (100, 300)
+FRAME_DEFAULT = {"zoom": 100, "x": 50, "y": 50}
+
+
+def clean_frame(fr):
+    fr = fr if isinstance(fr, dict) else {}
+    return {"zoom": _int(fr.get("zoom"), FRAME_ZOOM[0], FRAME_ZOOM[1], 100),
+            "x": _int(fr.get("x"), 0, 100, 50), "y": _int(fr.get("y"), 0, 100, 50)}
 
 
 def clean_fighter(f):
@@ -266,6 +364,8 @@ def clean_fighter(f):
         "picture": str(f.get("picture") or ""),
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
+        "size": _int(f.get("size"), FIGHTER_SIZE[0], FIGHTER_SIZE[1], FIGHTER_SIZE_DEFAULT),
+        "frame": clean_frame(f.get("frame")),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
                     "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt)},
     }
@@ -521,6 +621,12 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
                 k + 1, _rgb(f["color"]), a["kind"], a["value"], 1, picture_name(k, i),
                 _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
+            if f.get("size", FIGHTER_SIZE_DEFAULT) != FIGHTER_SIZE_DEFAULT:   # round 11: its own size
+                L.append("fsize %d %d %d" % (k + 1, i + 1, f["size"]))
+            sp = clean_sprite(f.get("sprite"))           # round 11: how long its special move holds, and its shake
+            L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"])))
+            if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
+                L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
     for a in anims:
         L.append("anim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],
                                                         int(round(a[8])), int(bool(a[9]))))
@@ -750,7 +856,8 @@ def page_state(project, game, port_text):
     return {
         "offered": True, "on": cfg["on"], "cfg": cfg,
         "problems": problems(cfg, names or None),
-        "shots": [n for n in names if not _NOT_SIDES.search(n)],
+        "shots": [n for n in names if not _NOT_PICKED.search(n)],
+        "one_colour": [n for n in one_colour_shots(port_text) if not _NOT_PICKED.search(n)] if port_text else [],
         "abilities": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
                       for k, v in ABILITIES.items()],
         "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
@@ -764,6 +871,9 @@ def page_state(project, game, port_text):
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
+        "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
+        "hold_min": SPECIAL_HOLD[0], "hold_max": SPECIAL_HOLD[1],
+        "zoom_min": FRAME_ZOOM[0], "zoom_max": FRAME_ZOOM[1],
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
         "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],
     }

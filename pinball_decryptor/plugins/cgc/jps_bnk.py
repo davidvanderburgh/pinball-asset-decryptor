@@ -95,10 +95,10 @@ def _encode_length_prefix(length: int) -> bytes:
     expects in front of a zlib buffer of *length* bytes.
 
     Raises ValueError if the value doesn't round-trip through the loader's
-    decode (only possible for the vanishingly rare length that shares a
-    factor with the modulus) -- shipping a prefix the engine would decode to
-    the wrong length is exactly the desync bug we're fixing, so we refuse to
-    guess.
+    decode.  The modulus is square-free, so that only happens for a length
+    at or past it (about 3.9 GB) -- shipping a prefix the engine would
+    decode to the wrong length is exactly the desync bug we're fixing, so
+    we refuse to guess.
     """
     prefix_val = pow(length, JPS_LEN_ENCODE_EXP, JPS_LEN_MODULUS)
     if pow(prefix_val, JPS_LEN_DECODE_EXP, JPS_LEN_MODULUS) != length:
@@ -471,27 +471,31 @@ def extract_bnk(bnk_path: str, output_dir: str) -> BnkContents:
 # -----------------------------------------------------------------------------
 
 def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
-               output_bnk_path: str) -> dict:
+               output_bnk_path: str, grow=None) -> dict:
     """Rebuild a JPS `.bnk` with modified WAVs spliced in.
 
     Strategy: preserve every byte of the original bnk except the
-    sound-buffer payloads themselves. For each buffer:
+    sound-buffer payloads themselves (and, when a buffer changes length,
+    the bank's own length records). For each buffer:
 
       * If a corresponding WAV in *modified_wavs_dir* is identical to
         what we'd extract from the original, copy the original
         compressed bytes verbatim.
-      * Otherwise, re-encode the WAV's PCM with zlib, preserving the
-        original 44-byte JPS magic header (including the hash1/hash2
-        fields, which we don't know how to compute -- copying them
-        works fine in practice because JPS appears not to validate
-        them on load).
-      * For RIFF-storage buffers, the modified WAV bytes are written
-        directly (no zlib).
+      * Otherwise, re-encode the WAV's PCM with zlib behind the original
+        44-byte JPS magic header.
+      * For RIFF-storage buffers, only the PCM inside the stock WAV
+        header is swapped (no zlib).
 
-    Any 4-byte "gap" between consecutive buffers in the original is
-    preserved bit-for-bit; we don't know its purpose but unchanged is
-    the safe bet. Same for the header / ID table / command-chunk
-    regions before the first buffer and any trailing data after the
+    *grow* is an optional ``wav_path -> bool``.  When it says True for an
+    edited WAV, that buffer keeps the replacement's own length instead of
+    being cut or padded to the stock one -- see ``_GROW`` notes below for
+    the records that are rewritten so the game still loads it.  When it
+    is None (or says False) every edit is fitted to the stock length.
+
+    Any "gap" between consecutive buffers in the original is preserved
+    (bar the 4-byte length prefix in front of a zlib buffer, rewritten to
+    the new compressed length). Same for the header / ID table / command
+    chunk regions before the first buffer and any trailing data after the
     last buffer.
 
     Returns a summary dict with per-buffer change details so callers
@@ -507,18 +511,44 @@ def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
         data = f.read()
 
     bnk_basename = os.path.splitext(os.path.basename(original_bnk_path))[0]
-    new_data = bytearray()
     summary = {"buffers": [], "modified_count": 0, "total_count": len(bnk.buffers)}
 
-    # 1) Preserve everything up to the first buffer (header, ID table,
-    #    command chunks, per-buffer header table, etc.)
-    first_buf_offset = bnk.buffers[0].bnk_offset
-    new_data.extend(data[:first_buf_offset])
+    # 1) Decide what each buffer becomes: verbatim, fitted, or grown.
+    #    ``pcms[i]`` is the new PCM for an edited buffer.
+    table = None
+    pcms = {}
+    wavs = {}
+    grown = set()
+    for buf in bnk.buffers:
+        payload = data[buf.bnk_offset:buf.bnk_offset + buf.compressed_size]
+        wav_path = _resolve_wav_path(modified_wavs_dir, bnk_basename, buf.index)
+        wavs[buf.index] = wav_path
+        if not wav_path:
+            continue
+        own = bool(grow is not None and grow(wav_path))
+        if not _wav_pcm_differs_from_buffer(wav_path, buf, payload, full=own):
+            continue
+        pcm, stock_len = _read_edit(buf, wav_path, payload)
+        if own and len(pcm) != stock_len:
+            if table is None:
+                table = _read_table(data, bnk)
+            if table and buf.index in table:
+                pcms[buf.index] = pcm
+                grown.add(buf.index)
+                continue
+            summary.setdefault("clamp_notes", []).append(
+                f"buffer {buf.index}: kept at the original's length because "
+                f"this bank's sound list doesn't read as expected")
+        new_pcm, kind = _clamp_pcm(pcm, stock_len)
+        if kind:
+            summary.setdefault("clamp_notes", []).append(
+                _clamp_note(buf, kind, len(pcm), stock_len))
+        pcms[buf.index] = new_pcm
 
-    # 2) For each buffer in order: preserve the inter-buffer "gap"
-    #    bytes (for buffers after the first), then the buffer payload
-    #    -- either copied verbatim or rebuilt from the modified WAV.
-    prev_buf_end = first_buf_offset
+    # 2) Build the new bank.
+    new_data = bytearray(data[:bnk.buffers[0].bnk_offset])
+    prev_buf_end = bnk.buffers[0].bnk_offset
+    new_sizes = []
     for buf in bnk.buffers:
         # Bytes between previous buffer's end and this buffer's start
         # (zero-length for the first buffer; usually 4 bytes for the rest).
@@ -532,23 +562,15 @@ def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
 
         original_payload = data[buf.bnk_offset:
                                 buf.bnk_offset + buf.compressed_size]
-
-        wav_path = _resolve_wav_path(modified_wavs_dir, bnk_basename, buf.index)
-        if wav_path and _wav_pcm_differs_from_buffer(
-                wav_path, buf, original_payload):
-            # User-edited WAV -- re-encode and splice in.
-            new_payload, clamp_note = _encode_buffer_payload(
-                buf, wav_path, original_payload, data)
-            if clamp_note:
-                summary.setdefault("clamp_notes", []).append(clamp_note)
-            # A zlib re-compress almost never reproduces the stock byte length,
-            # and the loader reads each buffer's length from an obfuscated
-            # 4-byte prefix that sits immediately before the payload (the last
-            # 4 bytes we've appended so far -- part of the file header for
-            # buffer 0, otherwise the inter-buffer gap).  Rewrite it to match
-            # the new compressed length, else the loader mis-reads this buffer
-            # and desyncs every buffer after it.  (RIFF buffers are spliced
-            # size-neutrally and carry no such prefix, so they're left alone.)
+        if buf.index in pcms:
+            new_payload, dec_size = _encode_buffer_payload(
+                buf, pcms[buf.index], original_payload)
+            # The loader reads each zlib buffer's length from an obfuscated
+            # 4-byte prefix right before the payload (the last 4 bytes
+            # appended so far -- part of the file header for buffer 0,
+            # otherwise the inter-buffer gap).  A re-compress almost never
+            # hits the stock length, so rewrite it, else the loader mis-reads
+            # this buffer and desyncs every buffer after it.
             if (buf.storage == "zlib"
                     and len(new_payload) != buf.compressed_size
                     and len(new_data) >= JPS_LEN_PREFIX_SIZE):
@@ -559,23 +581,25 @@ def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
             summary["modified_count"] += 1
         else:
             # WAV missing OR identical to original -- preserve verbatim.
-            # (Preserving original bytes byte-for-byte is important; our
-            # re-zlib doesn't produce identical output to JPS's
-            # compiler even from identical PCM input, so re-encoding
-            # would falsely flip "unchanged" buffers as modified.)
+            # (Our re-zlib doesn't reproduce JPS's compiler output even
+            # from identical PCM, so re-encoding would falsely flip
+            # "unchanged" buffers as modified.)
             new_payload = original_payload
+            dec_size = buf.decompressed_size
             was_modified = False
+        new_sizes.append(dec_size)
         summary["buffers"].append({
             "index": buf.index,
             "original_size": len(original_payload),
             "new_size": len(new_payload),
             "size_delta": len(new_payload) - len(original_payload),
             "modified": was_modified,
+            "grown": buf.index in grown,
             # The WAV this buffer resolved to (None if no file matched).
             # Callers use this to verify every user-edited WAV was
             # actually consumed by some buffer -- an edited file the
             # resolver can't match would otherwise vanish silently.
-            "wav": wav_path,
+            "wav": wavs.get(buf.index),
         })
 
         new_data.extend(new_payload)
@@ -585,6 +609,10 @@ def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
     if prev_buf_end < len(data):
         new_data.extend(data[prev_buf_end:])
 
+    if grown:
+        _write_table(new_data, bnk, pcms, grown, new_sizes)
+        summary["grown"] = sorted(grown)
+
     summary["original_size"] = len(data)
     summary["new_size"] = len(new_data)
 
@@ -593,6 +621,92 @@ def repack_bnk(original_bnk_path: str, modified_wavs_dir: str,
         f.write(new_data)
 
     return summary
+
+
+# _GROW: what a buffer of a new length needs, read off the five stock Pulp
+# Fiction banks (every buffer of pfsnddiag, pfsndfx, pfsndui, pfspeech and
+# pfspeechBEEPD checks) and proven on the emulator rig:
+#   * a sound list before the first buffer, one 68-byte record per buffer.
+#     Record j holds the buffer's PCM length at JPS_TABLE_PCM_AT + 68*j and
+#     its position at JPS_TABLE_POS_AT + 68*j: the summed decompressed size
+#     (zlib: 44-byte header + PCM; RIFF: the whole WAV) of the buffers before
+#     it.  Both are stored through the same cipher as the length prefix.
+#   * a zlib buffer's 44-byte header: u32[10] is the PCM length and u32[1]
+#     the length of the WAV it was built from (the PCM plus 172-180 bytes of
+#     metadata), both through the cipher.
+#   * a RIFF buffer's own WAV header: the data chunk size and the RIFF size
+#     (which the compiler overshoots; the overshoot is kept).
+# Nothing else in the bank holds a length or total.  If a bank's sound list
+# doesn't read this way, its edits are fitted to the stock length instead.
+JPS_TABLE_PCM_AT = 660
+JPS_TABLE_POS_AT = 700
+JPS_TABLE_STRIDE = 68
+
+
+def _len_decode(value: int) -> int:
+    return pow(value, JPS_LEN_DECODE_EXP, JPS_LEN_MODULUS)
+
+
+def _len_encode(length: int) -> int:
+    """Cipher *length* for the bank.  The modulus is square-free, so every
+    length below it (about 3.9 GB) comes back out unchanged."""
+    value = pow(length, JPS_LEN_ENCODE_EXP, JPS_LEN_MODULUS)
+    if _len_decode(value) != length:
+        raise ValueError(f"a length of {length} bytes is too big for the "
+                         f"bank to record")
+    return value
+
+
+def _stock_pcm_len(buf: SoundBuffer, data: bytes) -> int:
+    if buf.storage == "riff":
+        payload = data[buf.bnk_offset:buf.bnk_offset + buf.compressed_size]
+        return _riff_data_span(payload)[1]
+    return buf.decompressed_size - JPS_BUFFER_HEADER_SIZE
+
+
+def _read_table(data: bytes, bnk: BnkContents) -> set:
+    """Return the indices of buffers that can change length: every
+    position record must check, and the buffer's own PCM record too.
+    An empty set means the bank's sound list isn't the expected one."""
+    n = len(bnk.buffers)
+    last = JPS_TABLE_POS_AT + JPS_TABLE_STRIDE * (n - 1) + 4
+    if last > bnk.buffers[0].bnk_offset:
+        return set()
+    ok = set()
+    pos = 0
+    for buf in bnk.buffers:
+        at = JPS_TABLE_STRIDE * buf.index
+        if _len_decode(struct.unpack_from(
+                "<I", data, JPS_TABLE_POS_AT + at)[0]) != pos:
+            return set()
+        if _len_decode(struct.unpack_from(
+                "<I", data, JPS_TABLE_PCM_AT + at)[0]) == _stock_pcm_len(buf, data):
+            ok.add(buf.index)
+        pos += buf.decompressed_size
+    return ok
+
+
+def _header_extra(buf: SoundBuffer) -> int:
+    """Bytes the zlib header's source-WAV length adds over the PCM."""
+    return _len_decode(buf.hash1) - (buf.decompressed_size
+                                     - JPS_BUFFER_HEADER_SIZE)
+
+
+def _write_table(new_data: bytearray, bnk: BnkContents, pcms: dict,
+                 grown: set, new_sizes: list) -> None:
+    """Rewrite the sound list for grown buffers: their PCM length, and the
+    position of every buffer after the first one that grew."""
+    first = min(grown)
+    pos = 0
+    for buf, size in zip(bnk.buffers, new_sizes):
+        at = JPS_TABLE_STRIDE * buf.index
+        if buf.index > first:
+            struct.pack_into("<I", new_data, JPS_TABLE_POS_AT + at,
+                             _len_encode(pos))
+        if buf.index in grown:
+            struct.pack_into("<I", new_data, JPS_TABLE_PCM_AT + at,
+                             _len_encode(len(pcms[buf.index])))
+        pos += size
 
 
 def _resolve_wav_path(wavs_dir: str, bnk_basename: str,
@@ -667,12 +781,10 @@ def _clamp_pcm(pcm: bytes, target_len: int):
     """Fit *pcm* to exactly *target_len* bytes.  Returns
     ``(clamped, note)`` where note is 'truncated'/'padded'/None.
 
-    JPS sound slots are fixed-length: the engine reads each buffer's PCM
-    size from an up-front record and seeks to the next buffer by that
-    size, so a replacement MUST be the stock byte length or it both
-    silences its own slot (the loaded length won't match the record) and
-    desyncs every later buffer.  *target_len* is already frame-aligned
-    (it's the stock slot length), so a head-truncation stays aligned.
+    Used when a replacement keeps the stock length (the "cut to the
+    original's length" choice, or a bank whose sound list can't be
+    rewritten).  *target_len* is already frame-aligned (it's the stock
+    slot length), so a head-truncation stays aligned.
     """
     if len(pcm) == target_len:
         return pcm, None
@@ -681,61 +793,47 @@ def _clamp_pcm(pcm: bytes, target_len: int):
     return pcm + b"\x00" * (target_len - len(pcm)), "padded"
 
 
+def _stock_pcm(buf: SoundBuffer, original_payload: bytes) -> Optional[bytes]:
+    if buf.storage == "riff":
+        off, plen = _riff_data_span(original_payload)
+        return None if off is None else original_payload[off:off + plen]
+    return zlib.decompressobj().decompress(
+        original_payload)[JPS_BUFFER_HEADER_SIZE:]
+
+
 def _wav_pcm_differs_from_buffer(wav_path: str, buf: SoundBuffer,
-                                 original_payload: bytes) -> bool:
+                                 original_payload: bytes,
+                                 full: bool = False) -> bool:
     """Return True if the WAV's PCM bytes differ from what the
     original buffer decodes to (i.e. the user actually edited it).
 
-    Compares only the PCM at the stock slot length -- a re-exported file
-    with identical audio but a different container (extra metadata chunk,
-    chunk reorder) is NOT treated as an edit, so it's preserved verbatim.
+    Compares only the PCM at the stock slot length, unless *full* (the
+    buffer may change length, so a longer or shorter file is an edit) --
+    a re-exported file with identical audio but a different container
+    (extra metadata chunk, chunk reorder) is NOT treated as an edit, so
+    it's preserved verbatim.
     """
     with wave.open(wav_path, "rb") as w:
         wav_pcm = w.readframes(w.getnframes())
-    if buf.storage == "riff":
-        off, plen = _riff_data_span(original_payload)
-        if off is None:
-            # Can't parse the stock payload -- treat as modified so the
-            # encode path runs its own validation and aborts loudly.
-            return True
-        stock_pcm = original_payload[off:off + plen]
-        clamped, _ = _clamp_pcm(wav_pcm, plen)
-        return clamped != stock_pcm
-    # zlib storage: decompress original, strip 44-byte JPS header,
-    # compare PCM.
-    d = zlib.decompressobj()
-    orig_decompressed = d.decompress(original_payload)
-    orig_pcm = orig_decompressed[JPS_BUFFER_HEADER_SIZE:]
-    clamped, _ = _clamp_pcm(wav_pcm, len(orig_pcm))
-    return clamped != orig_pcm
+    stock_pcm = _stock_pcm(buf, original_payload)
+    if stock_pcm is None:
+        # Can't parse the stock payload -- treat as modified so the
+        # encode path runs its own validation and aborts loudly.
+        return True
+    if full:
+        return wav_pcm != stock_pcm
+    clamped, _ = _clamp_pcm(wav_pcm, len(stock_pcm))
+    return clamped != stock_pcm
 
 
-def _encode_buffer_payload(buf: SoundBuffer, wav_path: str,
-                           original_payload: bytes,
-                           original_data: bytes):
-    """Encode a modified WAV into the buffer's storage format.
-
-    Returns ``(payload_bytes, clamp_note)`` where clamp_note is a
-    human-readable string when the replacement had to be truncated or
-    padded to the stock slot length, else None.
-
-    Both storage forms are edited SIZE-NEUTRALLY -- the re-packed buffer
-    is exactly the stock byte length, differing only in its PCM samples.
-    The game engine (SDL_mixer + the jps loader in ``pin``) frames every
-    buffer as a fixed header + a recorded PCM length, validates the
-    loaded length against that record (dropping the sound to silence on
-    mismatch), and seeks to the next buffer by that same length -- so a
-    longer/shorter splice silences its own slot AND desyncs the rest of
-    the bank.  The music bank additionally chains streams the extractor
-    doesn't surface, whose headers ride in each buffer's trailing bytes;
-    keeping the stock header + trailer verbatim preserves those too.
-    """
+def _read_edit(buf: SoundBuffer, wav_path: str, original_payload: bytes):
+    """Return ``(pcm, stock_pcm_len)`` for an edited WAV, after checking
+    its format matches the stock slot."""
     with wave.open(wav_path, "rb") as w:
         ch = w.getnchannels()
         sw = w.getsampwidth()
         sr = w.getframerate()
-        nf = w.getnframes()
-        pcm = w.readframes(nf)
+        pcm = w.readframes(w.getnframes())
 
     # Format must match the stock slot for BOTH storage forms (staging
     # normally guarantees this; a hand-dropped file might not).
@@ -747,49 +845,66 @@ def _encode_buffer_payload(buf: SoundBuffer, wav_path: str,
             f"{buf.sample_rate}Hz/{buf.channels}ch/"
             f"{buf.sample_width_bytes*8}bit. Re-export your edit at "
             f"the correct format.")
-
+    stock = _stock_pcm(buf, original_payload)
+    if stock is None:
+        raise ValueError(
+            f"Buffer {buf.index}: the stock music payload isn't a "
+            f"parseable RIFF/WAVE (no data chunk) -- refusing to "
+            f"splice, which would corrupt the bank.")
     frame = max(1, ch * sw)
+    return pcm[:len(pcm) // frame * frame], len(stock)
 
-    def _note(kind, target_len):
-        user_s = len(pcm) / frame / sr if sr else 0
-        slot_s = target_len / frame / sr if sr else 0
-        verb = "truncated" if kind == "truncated" else "padded with silence"
-        return (f"buffer {buf.index}: your {user_s:.1f}s clip was {verb} "
-                f"to the slot's fixed {slot_s:.1f}s -- JPS sound slots "
-                f"can't change length")
 
+def _clamp_note(buf: SoundBuffer, kind: str, user_len: int,
+                slot_len: int) -> str:
+    rate = buf.sample_rate * buf.channels * buf.sample_width_bytes or 1
+    if kind == "truncated":
+        what = "cut to"
+    else:
+        what = "padded with silence to"
+    return (f"buffer {buf.index}: your {user_len / rate:.1f} s clip was "
+            f"{what} the original's {slot_len / rate:.1f} s")
+
+
+def _encode_buffer_payload(buf: SoundBuffer, pcm: bytes,
+                           original_payload: bytes):
+    """Encode the new PCM for a buffer in its storage format.
+
+    Returns ``(payload_bytes, decompressed_size)``.  A *pcm* of the stock
+    length gives a size-neutral RIFF splice (and a zlib buffer of the
+    stock decompressed size); a different length also rewrites the
+    lengths the buffer itself carries (see the ``_GROW`` notes) -- the
+    bank's sound list is the caller's job.
+
+    The music bank's streams are each a whole WAV; the stock header and
+    anything after the PCM are kept byte-for-byte.
+    """
     if buf.storage == "riff":
-        # Keep the stock 44-byte header and everything after the PCM
-        # (the next chained stream's header) byte-for-byte; swap only the
-        # PCM, clamped to the stock data-chunk length.
         pcm_off, pcm_len = _riff_data_span(original_payload)
-        if pcm_off is None:
-            raise ValueError(
-                f"Buffer {buf.index}: the stock music payload isn't a "
-                f"parseable RIFF/WAVE (no data chunk) -- refusing to "
-                f"splice, which would corrupt the bank.")
-        new_pcm, kind = _clamp_pcm(pcm, pcm_len)
-        new_payload = (original_payload[:pcm_off] + new_pcm
+        delta = len(pcm) - pcm_len
+        head = bytearray(original_payload[:pcm_off])
+        if delta:
+            riff_size = struct.unpack_from("<I", head, 4)[0]
+            struct.pack_into("<I", head, 4, riff_size + delta)
+            struct.pack_into("<I", head, pcm_off - 4, len(pcm))
+        new_payload = (bytes(head) + pcm
                        + original_payload[pcm_off + pcm_len:])
-        if len(new_payload) != len(original_payload):
+        if len(new_payload) != len(original_payload) + delta:
             raise ValueError(
-                f"Buffer {buf.index}: size-neutral splice produced "
+                f"Buffer {buf.index}: the splice produced "
                 f"{len(new_payload)} bytes, expected "
-                f"{len(original_payload)} -- refusing to ship a "
+                f"{len(original_payload) + delta} -- refusing to ship a "
                 f"size-shifted bank.")
-        return bytes(new_payload), (_note(kind, pcm_len) if kind else None)
+        return new_payload, buf.decompressed_size + delta
 
-    # zlib storage: preserve the original 44-byte JPS magic header (its
-    # hash1/hash2 fields), clamp PCM to the stock decompressed length so
-    # the engine's decompressed-length check still passes, re-compress.
-    orig_d = zlib.decompressobj()
-    orig_decompressed = orig_d.decompress(original_payload)
-    jps_header = orig_decompressed[:JPS_BUFFER_HEADER_SIZE]
-    target_len = len(orig_decompressed) - JPS_BUFFER_HEADER_SIZE
-    new_pcm, kind = _clamp_pcm(pcm, target_len)
-    new_decompressed = jps_header + new_pcm
-    # Match the compression level JPS's compiler appears to use (0x78
-    # 0x9C header byte in original files).
-    return (zlib.compress(new_decompressed, 6),
-            _note(kind, target_len) if kind else None)
-
+    orig_decompressed = zlib.decompressobj().decompress(original_payload)
+    header = bytearray(orig_decompressed[:JPS_BUFFER_HEADER_SIZE])
+    stock_len = len(orig_decompressed) - JPS_BUFFER_HEADER_SIZE
+    if len(pcm) != stock_len:
+        extra = _header_extra(buf)
+        struct.pack_into("<I", header, 4, _len_encode(len(pcm) + extra))
+        struct.pack_into("<I", header, 40, _len_encode(len(pcm)))
+    new_decompressed = bytes(header) + pcm
+    # Match the compression level JPS's compiler appears to use (0x78 0x9C
+    # header byte in original files).
+    return zlib.compress(new_decompressed, 6), len(new_decompressed)

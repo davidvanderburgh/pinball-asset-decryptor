@@ -20,12 +20,19 @@ class DutchPinballManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
         # inverse encoder, so video_slot_dirs() hides its decoded derivatives.
         replace_video=True,
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
         # Emulate tab: The Big Lebowski off a machine's disk image, on the
         # game's own FakePinPROC (tools/dp_emu).
         emulate_dp=True,
@@ -195,3 +202,17 @@ class DutchPinballManufacturer(Manufacturer):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
 
+
+
+# My machines (PAD-2128): a Dutch Pinball machine is the update or image it
+# runs, and each game's page on dutchpinball.com says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "dp", "Dutch Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "update file",
+    [("Dutch Pinball updates and images", "*.zip *.img")],
+    "a Dutch Pinball update .zip or full image", "dp-file",
+    stock=_machine_info.STOCK,
+    page=_machine_info.HUB, parse=_machine_info.parse_code_page,
+    pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")

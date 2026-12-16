@@ -33,6 +33,14 @@ def test_geometry_is_the_screen_being_shown():
         MS.parse_geometry('1360,1536\n8\n1360\n0,0\n\n')
 
 
+
+def test_a_spike3_machine_says_why_there_is_no_picture():
+    """PAD-2147: a Spike 3 game draws through KMS; its console framebuffer is never shown as the game."""
+    assert MS.GEOMETRY.index('Spike 3') < MS.GEOMETRY.index('/dev/fb0')
+    with pytest.raises(MS.ScreenError, match='Spike 3') as e:
+        MS.parse_geometry('spike3\n')
+    assert 'graphics chip' in str(e.value)
+
 def test_a_page_becomes_a_picture_in_its_own_colours():
     from PIL import Image
     geo = dict(width=8, height=4, bpp=16, stride=20, pan_y=0)                 # a stride wider than the line

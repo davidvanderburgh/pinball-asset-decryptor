@@ -9,6 +9,7 @@ of each player who was logged in, to the address the owner gives (plain HTTP to 
 The Play options tab's Score feed (the project sidecar's ``score_feed: {"on": true, "url": "http://..."}``) puts
 ``scorefeed.cfg`` beside the runtime, so a card with no modes of its own carries it too. It changes no score: a card
 with nothing else on it stays on Insider Connected."""
+import os
 import re
 
 #: the project sidecar's key: ``{"on": true, "url": "http://192.168.1.50:8080/scores"}``
@@ -181,6 +182,29 @@ def project_title(project, probe=False):
     """The profile of the card ``project`` was made from, or None."""
     from .clip_variants import project_title as _pt
     return _pt(project, probe=probe)
+
+
+def derive_title(project, say=None):
+    """PAD-2185: the profile of the build ``project``'s card is, with a port worked out for it now when the app has
+    none (:func:`.port_derive.ensure_port`, as the Modes tab's read of the card does: a build new from Stern, like
+    Godzilla 1.17 before it shipped one). ``say(label)`` is called before the work starts. None when the card names
+    no build, is not on this computer, or no port could be worked out. Minutes the first time: never on the UI loop."""
+    from . import mode_project as MP
+    try:
+        card = MP.project_card(project)
+    except (OSError, ValueError):
+        return None
+    if card is None or not card.game_dir or not card.image or not os.path.isfile(card.image):
+        return None
+    if say is not None:
+        say(MP.title_label(card.game_dir, card.version))
+    from . import port_derive, title_reader
+    try:
+        game, version, elf = title_reader.game_program(card.image)
+        pr = port_derive.ensure_port(elf, game, version)
+        return MP.remember_profile(MP.profile_from_port(pr.path)) if pr.path else None
+    except Exception:                                   # noqa: BLE001 - "no port": the feed is left out, as before
+        return None
 
 
 def users_line(game_elf):

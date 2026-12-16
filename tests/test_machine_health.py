@@ -167,6 +167,40 @@ def test_scripts_fill_in():
     assert '[ "${s:-0}" = "3" ]' in smp and 'R=/proc/$G/root' in smp
 
 
+
+def test_spike3_rig_scripts_find_the_game_under_the_runs_record():
+    """PAD-2147: a Spike 3 rig's game is found under the pid its run record names (read again at each look), and
+    its mode log is read through /connectivity/dump, as /dump is a link to it."""
+    rec_s, smp, stop = mh.rig_scripts(2, 0, 'spike3', '/mnt/c/Users/x/.pad-rig/spike3-2.run', 777)
+    assert "'/mnt/c/Users/x/.pad-rig/spike3-2.run'" in smp and 't=${t:-777}' in smp
+    assert 'PPid' in smp and 'hwshim' not in smp and 'PAD_SLOT' not in smp
+    assert 'M=$R/connectivity/dump/mode.log' in smp and '/tmp/pad-health-s3-2.pid' in stop
+    rec_s, smp, stop = mh.rig_scripts(2, 0, 'spike3', "/x/'; rm -rf /; '", 1)
+    assert "rm -rf /;" not in smp                    # the record's path can't break out of its quotes
+    _, smp2, _ = mh.rig_scripts(2, 0)
+    assert 'M=$R/dump/mode.log' in smp2 and 'hwshim' in smp2
+
+
+def test_rig_runs_has_the_spike3_rigs(tmp_path, monkeypatch):
+    import json
+    import os
+    import time
+    from pinball_decryptor.core import rigslot
+    monkeypatch.setattr(rigslot, 'board_dir', lambda: str(tmp_path))
+    monkeypatch.setattr(rigslot, 'board', lambda now=None: [])
+    rec = {"emu": "spike3", "slot": 4, "game": "fallout_le", "distro": "Ubuntu", "pid": 4321,
+           "root": "/var/tmp/pad-s3/slot4"}
+    (tmp_path / 'spike3-4.run').write_text(json.dumps(rec) + '\n')
+    old = dict(rec, slot=5, pid=99)
+    (tmp_path / 'spike3-5.run').write_text(json.dumps(old) + '\n')
+    t = time.time() - rigslot.RUN_FRESH_S - 30                 # a run that has gone: its beater stopped
+    os.utime(tmp_path / 'spike3-5.run', (t, t))
+    runs = mh.rig_runs()
+    assert [(r['slot'], r['emu'], r['pid'], r['game']) for r in runs] == [(4, 'spike3', 4321, 'fallout_le')]
+    assert runs[0]['record'].endswith('/spike3-4.run') and runs[0]['root'] == '/var/tmp/pad-s3/slot4'
+    assert mh._wsl_path('C:\\Users\\x\\.pad-rig\\spike3-4.run') == '/mnt/c/Users/x/.pad-rig/spike3-4.run'
+
+
 def test_scripts_run_in_a_shell(tmp_path):
     """The numbers' loop, run for real by a POSIX shell against this computer's /proc when there is one."""
     import shutil
@@ -176,7 +210,7 @@ def test_scripts_run_in_a_shell(tmp_path):
     if not sh or not os.path.exists('/proc/stat'):
         import pytest
         pytest.skip('needs a POSIX shell and /proc')
-    script = mh.SAMPLE_SCRIPT.format(find_def='', find='G=m', count=1, every=0)
+    script = mh.SAMPLE_SCRIPT.format(find_def='', find='G=m', count=1, every=0, mlog=mh.MODE_LOG)
     out = subprocess.run([sh, '-c', script], capture_output=True, text=True, timeout=20).stdout
     s = state()
     s.lines(out)

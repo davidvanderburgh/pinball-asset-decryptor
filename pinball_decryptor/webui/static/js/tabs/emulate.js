@@ -233,10 +233,10 @@ function CardSource({ s }) {
         ${s.leave_out_offer.map((o) => html`<${Check} key=${o.key} checked=${o.on} label=${o.label} title=${o.tip}
           onChange=${(v) => call("emulate.set_leave_out", o.key, v)} />`)}
       </div>` : null}
-      ${s.overrides && !era3 ? html`<div class="emu-ovr-sub">
+      ${s.overrides ? html`<div class="emu-ovr-sub">
         ${s.colour_offer ? html`<${Check} ns="emulate" k="colour_stock" checked=${!!s.colour_stock}
           label="Stock colors: leave out my color profile"
-          title="Your color profile corrects colors for the machine's screen, so on this PC it can look darker or warmer than you made it. Tick this to see your pictures and videos here exactly as you made them. Builds still apply the profile. Flip it while the game runs to switch live: a video or a screen the game loads each time it shows changes the next time it shows; a screen loaded at boot changes at the next Start." />` : null}
+          title="Leaves your color profile out of this run, so this PC shows the game as you made it. Your profile corrects for the machine's screen, so here it can look darker or warmer. Builds on the Write tab still apply it. Takes effect at the next Start." />` : null}
         ${s.colour_live ? html`<div class="small muted">${s.colour_live}</div>` : null}
       </div>` : null}
       <div class="row emu-ovr-row">

@@ -119,8 +119,9 @@ def test_the_spike2_build_of_the_same_game_keeps_its_own_gate():
     assert not S3MU.is_spike3(_prof("star_wars_elg_1_10"))
 
 
-def test_sounds_in_turn_say_they_are_spike2s():
-    assert "only the music modes" in SMo.title_refusal(_prof("star_wars_elg_1_10_spike3"), turns=True)
+def test_sounds_in_turn_go_on_spike3_too():
+    # PAD-2145: they were Spike 2's only; a Spike 3 port with the record lookup takes them
+    assert SMo.title_refusal(_prof("star_wars_elg_1_10_spike3"), turns=True) == ""
 
 
 # ---- the records and sounds.cfg -------------------------------------------------------------------------------

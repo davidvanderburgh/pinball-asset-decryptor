@@ -1,0 +1,106 @@
+"""PAD-2169: the Split Flipper Battle's operator-menu rows: on the start menu, rounds, combo phase and abilities."""
+import os
+import types
+
+from pinball_decryptor.plugins.stern import battle_build as bb
+from pinball_decryptor.plugins.stern import engine as en
+from pinball_decryptor.plugins.stern import menu_settings as ms
+from pinball_decryptor.plugins.stern import mode_write as mw
+from pinball_decryptor.plugins.stern import service_menu as sm
+from pinball_decryptor.plugins.stern import split_battle as sb
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _fn(src, name):
+    i = src.index("static void %s(" % name) if "static void %s(" % name in src else src.index(" %s(" % name)
+    return src[i:src.index("\n}\n", i)]
+
+
+def test_rows_fit_the_machine_and_the_menu_tables():
+    assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_combo", "battle_power")
+    for key, (caption, label, cfg, values, default, opts, help_line, tip) in sb.ROWS.items():
+        assert len(help_line) <= 63 and caption.isupper() and cfg.endswith(".cfg") and tip
+        assert 1 <= default <= values
+        assert caption in [v[1] for v in ms.SETTINGS.values()]
+    assert sb.ROWS["battle_rounds"][3:5] == (3, 3)                       # 1 to 3 rounds, 3 by default
+    assert all(sb.ROWS[k][5].get("onoff") and sb.ROWS[k][4] == 2 for k in ("battle_menu", "battle_combo", "battle_power"))
+    assert list(sm.ENGINE_ORDER).index("battle_idle") + 1 == list(sm.ENGINE_ORDER).index("battle_menu")
+
+
+def test_engine_rows_ask_for_their_values_and_help():
+    for key in sb.ROW_KEYS:
+        menu = en._BattleRowMenu(key, lambda *a, **k: None)
+        k, n, names, extra = menu.wanted()
+        assert (k, n, names) == (key, sb.ROWS[key][3], ())
+        assert extra["default"] == sb.ROWS[key][4] and extra["help_text"] == sb.ROWS[key][6]
+        assert extra.get("onoff", False) == bool(sb.ROWS[key][5].get("onoff"))
+
+
+def test_rows_follow_the_battle_and_drop_combo_without_combos(tmp_path, monkeypatch):
+    proj = str(tmp_path)
+    assert en._battle_row_jobs(proj, None) == []                         # no battle: no rows
+    sb.save(proj, dict(sb.defaults("godzilla_le"), on=True))
+    monkeypatch.setattr(bb, "game_and_port", lambda _p: ("godzilla_le", "x.port"))
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == list(sb.ROW_KEYS)
+    from pinball_decryptor.core import staged_changes
+    data = staged_changes.load(proj)
+    data[sb.STAGED_KEY]["combo"] = dict(data[sb.STAGED_KEY].get("combo") or {}, on=False)
+    staged_changes.save(proj, data)
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_power"]
+
+
+def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
+    result = types.SimpleNamespace(lines=[])
+    mw.battle_rows_into(result, str(tmp_path), {"battle_menu": 0x1234, "battle_rounds": 0x1238, "battle_power": 0})
+    names = sorted(os.path.basename(p) for p in result.battlerow_files)
+    assert names == ["battlemenu.cfg", "battlerounds.cfg"]               # no place, no file
+    assert "setting 0x1238" in open(os.path.join(str(tmp_path), "battlerounds.cfg")).read()
+    inst = open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8").read()
+    for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg"):
+        assert '"%s"' % cfg in inst
+    for sh in ("cardmodes.sh", "tryit.sh"):
+        assert '"$DUMP"/battle[mrcp]*.cfg' in open(os.path.join(ROOT, "tools", "spike2_emu", "modes", sh),
+                                                   encoding="utf-8").read()
+
+
+def test_runtime_reads_the_rows():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    fight = _fn(src, "begin_fight")
+    assert 'pm_cfg_setting("battlerounds.cfg", 3)' in fight and 'pm_cfg_setting("battlepower.cfg", 1)' in fight
+    assert 'pm_cfg_setting("battlecombo.cfg", 1)' in fight
+    end = _fn(src, "round_end")
+    assert "b.round + 1u >= b.nrounds" in end and "b.round + 1u == b.nrounds && b.combo" in end
+    assert "if (!b.powers" in _fn(src, "power_up")
+    menu = _fn(src, "menu_sync")
+    assert 'pm_cfg_setting("battlemenu.cfg", 1)' in menu
+    assert "pm_challenge_release(" in menu and "pm_challenge_add(" in menu and "pm_challenge_hold_serve(" in menu
+    assert "menu_sync()" in _fn(src, "on_tick")
+
+
+def test_service_menu_tab_lists_the_rows():
+    from pinball_decryptor.webui.tabs import svcmenu
+    keys = [s[0] for s in svcmenu.SETTINGS]
+    assert keys.index("battle_idle") < keys.index("battle_menu") < keys.index("battle_power")
+    flat = repr(sm.DEFAULT_FOLDERS)
+    assert "Split Flipper Battle" in flat and "battle_rounds" in flat
+
+
+def test_drawn_cards_carry_no_ability_and_the_battle_writes_it_only_with_abilities_on():
+    from PIL import ImageChops
+    f = {"name": "KINGOJI", "sub": "King Kong vs. Godzilla", "color": "#22aa55",
+         "ability": {"name": "TAIL SWEEP", "kind": "freeze", "value": 5}}
+    g = dict(f, ability=dict(f["ability"], name="SOMETHING ELSE"))
+    face = bb._font(bb.FONT_PX)[0]
+    assert ImageChops.difference(bb.placeholder(f, face), bb.placeholder(g, face)).getbbox() is None
+    port = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "ports", "godzilla_le-1.16.port"),
+                encoding="utf-8").read()
+    cfg = sb.defaults("godzilla_le", port)
+    cfg["fighters"][0][1]["picture"] = "assets/own.png"
+    text = sb.cfg_text(cfg, bb.shot_masks(port))
+    drawn = [x for x in text.splitlines() if x.startswith("drawn ")]
+    assert "drawn 1 1" in drawn and "drawn 1 2" not in drawn and "drawn 2 1" in drawn
+    src = open(bb.source_file(), encoding="utf-8").read()
+    ca = _fn(src, "card_ability")
+    assert "!b.powers" in ca and "drawn_f[side][i]" in ca
+    assert "card_ability(side, i," in _fn(src, "portrait") and "card_ability(s, i," in _fn(src, "body")

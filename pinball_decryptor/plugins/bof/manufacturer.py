@@ -64,7 +64,8 @@ class _ExtractWrapper(DecryptPipeline):
     """Adapt the BOF DecryptPipeline ctor to the unified factory signature."""
 
     def __init__(self, fun_path, output_dir,
-                 log_cb, phase_cb, progress_cb, done_cb):
+                 log_cb, phase_cb, progress_cb, done_cb,
+                 extract_categories=None, videos_only=False):
         super().__init__(
             fun_path=fun_path,
             output_dir=output_dir,
@@ -74,6 +75,8 @@ class _ExtractWrapper(DecryptPipeline):
             progress_cb=progress_cb,
             done_cb=done_cb,
             unpack_pck=True,
+            godot_project=bool((extract_categories or {}).get("godot")),
+            videos_only=videos_only,
         )
 
 
@@ -192,6 +195,16 @@ class BOFManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
+        # PAD-2125: the game's Godot screens as a Godot editor project (off
+        # by default: recovering the pack adds minutes)
+        extract_categories=(("godot", "Godot project", False),),
+        extract_categories_extra=True,
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         # Emulate tab (PAD-257): run the .fun's game on this PC against the
         # emulated boards in tools/bof_emu.
         emulate_bof=True,
@@ -215,6 +228,7 @@ class BOFManufacturer(Manufacturer):
         # there back into the PCK.  audio_slot_dirs() restricts the scan to
         # that folder so the dot-prefixed import cache never shows up.
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Replace-Video tab.  BOF ships its mode videos as plain standalone
         # Ogg Theora entries in the PCK (Dune: 297 clips, 1280x720) — not as
         # imported binaries — so they extract to their res:// path and Write
@@ -222,6 +236,9 @@ class BOFManufacturer(Manufacturer):
         # not match the original size: pck_directory.rewrite() re-points the
         # PCK's absolute offsets.
         replace_video=True,
+        # PAD-2156: custom modes on Labyrinth, Dune and Winchester (tools/bof_emu/modes), run by
+        # Looney Tunes' Godot mode runtime; on the machine through the Multi-boot card.
+        bof_modes=True,
     )
     input_spec = InputSpec(
         label="Barrels of Fun game files",
@@ -329,9 +346,22 @@ class BOFManufacturer(Manufacturer):
         return (".wav",)
 
     def make_extract_pipeline(self, input_path, output_dir,
-                              log_cb, phase_cb, progress_cb, done_cb):
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              extract_categories=None):
         return _ExtractWrapper(input_path, output_dir,
-                               log_cb, phase_cb, progress_cb, done_cb)
+                               log_cb, phase_cb, progress_cb, done_cb,
+                               extract_categories=extract_categories)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """Unpack the .fun's PCK without converting its audio, textures and
+        fonts to editable files (PAD-2127): the clips are plain .ogv entries
+        and come out of the PCK as they are."""
+        from ...core.image_videos import run_extract
+        return run_extract(
+            lambda *cbs: _ExtractWrapper(image_path, out_dir, *cbs,
+                                         videos_only=True),
+            log=log, progress=progress, cancel=cancel)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,

@@ -73,6 +73,8 @@ def find_window_rect():
             return True
         buf = ctypes.create_unicode_buffer(n + 1)
         user32.GetWindowTextW(hwnd, buf, n + 1)
+        # PAD-2186: a Spike 3 run's windows say "Spike 3 emulator"
+        buf.value = buf.value.replace("Spike 3 emulator", "Spike 2 emulator")
         # Item 44: the second-display window ("<game> [display N] - Stern
         # Spike 2 emulator") also contains TITLE_SUB, and rects[0] takes
         # whichever enumerates first - a recorder aimed at the backbox must

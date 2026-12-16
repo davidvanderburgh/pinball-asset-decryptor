@@ -716,9 +716,9 @@ class MultibootTab(TabService):
 
     @rpc
     def custom_modes_pick(self):
-        """Custom modes' Choose…: the folder the Modes tab's Build made for a Big Lebowski game (PAD-2155)."""
+        """Custom modes' Choose…: the folder the Modes tab's Build wrote (PAD-2156; PAD-2155: The Big Lebowski)."""
         panel = self._live()
-        folder = mbp._FILEDIALOG.askdirectory(title="Pick the custom modes folder (the Modes tab's Build made it)")
+        folder = mbp._FILEDIALOG.askdirectory(title="Pick the custom modes folder (Build on the Modes tab wrote it)")
         if not folder:
             return False
         panel._cmodes_var.set(folder)

@@ -448,12 +448,12 @@ function VideoModeRow({ s }) {
   </div>`;
 }
 
-// PAD-2155: custom modes the update carries (The Big Lebowski): they play in the game
+// PAD-2156 / PAD-2155: custom modes the update carries (Barrels of Fun, The Big Lebowski): they play in the game
 function CustomModesRow({ s }) {
   const cm = s.custom_modes || "";
   const short = cm.split(String.fromCharCode(92)).join("/").split("/").filter(Boolean).slice(-2).join("/");
   return html`<div class="row wrap mb-vmode" style="gap:8px">
-    <span class="lbl nw" ...${tip({ head: "Custom modes", lines: ["Adds the modes you made on the Modes tab to the game. Make the folder there with Build, then choose it here.", "None: the game as it shipped."] })}>Custom modes</span>
+    <span class="lbl nw" ...${tip({ head: "Custom modes", lines: ["Puts your own modes in the game this update carries. Pick the folder that Build on the Modes tab wrote.", "None: the game's own modes only."] })}>Custom modes</span>
     <span class=${cx("small mono", !cm && "dim")}>${cm ? short : "none"}</span>
     <${Button} size="sm" icon="folder" onClick=${() => call("multiboot.custom_modes_pick")}>Choose…<//>
     ${cm ? html`<${Button} size="sm" onClick=${() => setField(NS, "custom_modes", "", { flush: true })}>Remove<//>` : null}
@@ -826,7 +826,7 @@ function CardPickDialog({ cp }) {
       ${cp.why ? html`<span></span><span class="small muted">${cp.why}</span>` : null}
       <span class="k">Read:</span>
       <div class="stack">
-        ${[["menu", cp.menu_text], ["whole", cp.whole_text]].map(([v, label]) => html`<label class="chk wrap-ok">
+        ${[["menu", cp.menu_text], ["whole", cp.whole_text]].filter(([, label]) => label).map(([v, label]) => html`<label class="chk wrap-ok">
           <input type="radio" name="mb-cp-mode" value=${v} checked=${cp.mode === v}
             onChange=${(e) => e.target.checked && call("multiboot.cardpick_pick", null, v)} />
           <span>${label}</span></label>`)}

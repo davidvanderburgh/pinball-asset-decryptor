@@ -127,6 +127,7 @@ KEYS = collections.OrderedDict([
     ("start_count_reset", ("game", "ball")), ("start_once", ("no", "ball", "game")),
     # PAD-1623: a challenge of its own on the game's START BUTTON HOLD setting (glue_pc.cs)
     ("start_hold", ("no", "yes")),
+    ("use_handicap", ("yes", "no")),                 # PAD-2130
     # PAD-1424: the game's lamps on a layer of ours, its coils, its balls (MODES.md "Balls and coils")
     ("lamps", "lamps"), ("lamp_color", "rgb"), ("lamp_blink", "int"),
     ("multiball", "multiball"), ("multiball_on", "switches"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
@@ -168,6 +169,9 @@ SPIKE2_ENGINES = ("proc", "unity", "godot", "pinheck")
 #: penalty takes points away through the game's own score call: SkeletonGame's game.score does; the
 #: other engines' award calls are not known to (Unity's titles each have their own)
 PENALTY_ENGINES = ("proc",)
+#: engines whose runtime scales the modes by the player's handicap and the difficulty (PAD-2130)
+LEVEL_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
+LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
 #: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
@@ -203,7 +207,8 @@ MEDIA = {
 MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music", "picture", "video")
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
-TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off"))])
+TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
+                                      ("handicap", "handicap"), ("difficulty", "difficulty")])
 #: what the build writes into the staged title.cfg (never the person's)
 BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version")
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
@@ -307,6 +312,8 @@ def keys_not_here(port):
         out.update(SPIKE2_KEYS)                  # PAD-1508: not in this engine's runtime yet
     if port is not None and engine(port) not in PENALTY_ENGINES:
         out.add("penalty")
+    if port is not None and engine(port) not in LEVEL_ENGINES:
+        out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and not (engine(port) in IN_PLACE_ENGINES and _place_ok(port)) \
             and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
@@ -333,6 +340,8 @@ def _not_here(k, port, v=""):
         return None
     if k == "start_hold" and (v or "").strip().lower() != "yes":
         return None                               # "no" is every title's
+    if k in LEVEL_KEYS and (v or "").strip().lower() in ("off", "yes", ""):
+        return None                               # PAD-2130: asks for nothing
     t = port.get("title", "this game")
     if engine(port) == "freewpc":                 # PAD-2032: Pinball Brothers (tools/padvm/pbmodes.h)
         return _pb_not_here(k, t)
@@ -459,7 +468,8 @@ def check_value(kind, v, port):
         bad = [p for p in parts if known and key(p) not in known and any(key(w) not in known for w in p.split())]
         if bad:
             return "not a game mode of %s: %s" % (port.get("title", "this game"), ", ".join(bad))
-        never = [(p, IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
+        never = [(p, (port.get("place_never") or {}).get(key(p))            # PAD-2156: a port's own list (BoF)
+                  or IN_PLACE_NEVER.get(port.get("framework"), {}).get(key(p))) for p in parts]
         never = [(p, why) for p, why in never if why]
         return None if not never else "nothing can take the place of %s's %s: %s" % (
             port.get("title", "this game"), never[0][0], never[0][1])
@@ -682,6 +692,9 @@ def check_modes(mode_dir, port=None, blocks=True):
         modes.append(m)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
+    if engine(port) == "pinheck":                       # PAD-2130: the build works the levels out (pinheck.py)
+        for m in modes:
+            m["_title"] = title
     return modes, problems
 
 

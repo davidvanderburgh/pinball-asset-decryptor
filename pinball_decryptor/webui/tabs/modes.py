@@ -49,6 +49,7 @@ from ..modes_tryit import TryItMixin
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
+from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, DpModesMixin   # PAD-2155: American Pinball, Dutch Pinball
 from .base import TabService, rpc
 from ...core import pad_temp
@@ -258,7 +259,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -618,8 +619,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
         if self._spk_on():
             self._post(self.spk_refresh)        # the sound folder may follow the project
             return
-        if self._pb_on():
-            return                              # PAD-2032: a PB title's modes need no project
+        if self._pb_on() or self._bof_on():
+            return                              # PAD-2032, PAD-2156: a PB or BoF title's modes need no project
         proc = self._proc_on()
         if proc:
             self._post(getattr(self, proc + "_refresh"))    # PAD-2155: the sound folder may follow the project
@@ -652,7 +653,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
     # -- hooks ------------------------------------------------------------
     def rail_needs(self):
         # PAD-1350: a JJP title's modes need no project (they are the person's own folder)
-        return "none" if self._jjp_on() or self._spk_on() or self._pb_on() or self._proc_on() else None
+        return "none" if (self._jjp_on() or self._spk_on() or self._pb_on() or self._bof_on()
+                          or self._proc_on()) else None
 
     def _proc_on(self):
         """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
@@ -660,6 +662,12 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
         return "apm" if self._apm_on() else "dpm" if self._dpm_on() else ""
 
     def on_manufacturer(self, mfr):
+        if self._bof_on():                      # PAD-2156
+            self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False})
+            if self._load_now():
+                self.bof_refresh()
+            return
+        self.set(bof={"on": False})
         proc = self._proc_on()                  # PAD-2155
         for ns in ("apm", "dpm"):
             if ns != proc:
@@ -697,6 +705,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
         (another tab or the person may have changed the modes folder); the open mode is
         reopened only when the project changed or it is gone, or the card the modes are for
         changed (PAD-434: a card saved into the same folder)."""
+        if self._bof_on():                      # PAD-2156
+            self.bof_refresh()
+            return
         proc = self._proc_on()                  # PAD-2155
         if proc:
             getattr(self, proc + "_refresh")()
@@ -2183,12 +2194,30 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
         if self._spk_feed_on():
             from ...plugins.spooky import custom_modes as _CM, score_feed as _KF
             return _KF, _CM.label_for_card(self._spk_card())
+        if self._pb_feed_on():                              # PAD-2120: a Pinball Brothers game's, the same way
+            from ...plugins.pb import custom_modes as _CM, score_feed as _PF
+            return _PF, _CM.label_for_card(self._pb_card())
+        if self._bof_feed_on():                             # PAD-2156: a Barrels of Fun game's, the same way
+            from ...plugins.bof import custom_modes as _CM, score_feed as _BF
+            return _BF, _CM.label_for_card(self._bof_card())
         proc = self._proc_feed_on()                         # PAD-2155: American Pinball / Dutch Pinball
         if proc:
             from ...plugins import proc_modes as _PM
             key = proc[:2]
             return _PM.score_feed(key), _PM.maker(key).label_for_card(getattr(self, "_%s_card" % proc)())
         return None
+
+    def _pb_feed_on(self):
+        try:
+            return self._pb_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            return False
+
+    def _bof_feed_on(self):
+        try:
+            return self._bof_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            return False
 
     def _proc_feed_on(self):
         try:
@@ -2222,8 +2251,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, ApModesMixin, DpMo
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
-        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"),
-                              ("_apm_label", "apm_refresh"), ("_dpm_label", "dpm_refresh")):
+        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
+                              ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
+                              ("_dpm_label", "dpm_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

@@ -1712,6 +1712,25 @@ static int my_rig_slot(void)
 /* "[rig 2: item/48] " - who this run is for, at the front of every window
  * title (watch.sh sets PAD_TITLE_TAG from padpath.sh's pad_title_tag). Empty
  * for David's own runs from main, so those titles are exactly as before. */
+/* The emulator the windows are named for (PAD-2186): "Spike 2" unless the rig
+ * says otherwise - s3run.sh says "Spike 3". The window matchers (zorder.py,
+ * padwinpos.py, screenrec.py) read either. */
+static const char *emu_label(void)
+{
+    const char *e = getenv("PAD_EMU_LABEL");
+    return (e && *e) ? e : "Spike 2";
+}
+
+/* The game the title names: PAD_GAME_TITLE when the rig's PAD_GAME is only a
+ * directory name (Spike 3's is "game"), else PAD_GAME, else the emulator. */
+static const char *title_game(void)
+{
+    const char *g = getenv("PAD_GAME_TITLE");
+    if (!(g && *g))
+        g = getenv("PAD_GAME");
+    return (g && *g) ? g : emu_label();
+}
+
 static const char *title_tag(void)
 {
     static char tag[96];
@@ -2367,7 +2386,7 @@ static void legend_open(int scr)
     win_place(legend_win, lx, ly);
     {
         char lt[160];
-        snprintf(lt, sizeof lt, "%sControls - Spike 2 emulator", title_tag());
+        snprintf(lt, sizeof lt, "%sControls - %s emulator", title_tag(), emu_label());
         XStoreName(xdpy, legend_win, lt);
     }
     win_brand(legend_win);
@@ -2552,9 +2571,8 @@ static int win_open(void)
      * game you are debugging. PAD_GAME is the rig's name for the directory
      * under games/; watch.sh always sets it. */
     {
-        const char *g = getenv("PAD_GAME");
-        snprintf(win_title, sizeof win_title, "%s%s - Stern Spike 2 emulator",
-                 title_tag(), (g && *g) ? g : "Spike 2");
+        snprintf(win_title, sizeof win_title, "%s%s - Stern %s emulator",
+                 title_tag(), title_game(), emu_label());
         XStoreName(xdpy, xwin, win_title);
     }
     win_brand(xwin);
@@ -3728,9 +3746,8 @@ static void win2_open(int disp)
          * key on it, ahead of their generic "- Stern Spike 2 emulator"
          * needles, so the second window cannot steal the game window's slot. */
         static char title[160];
-        const char *g = getenv("PAD_GAME");
-        snprintf(title, sizeof title, "%s%s [display %d] - Stern Spike 2 "
-                 "emulator", title_tag(), (g && *g) ? g : "Spike 2", disp);
+        snprintf(title, sizeof title, "%s%s [display %d] - Stern %s "
+                 "emulator", title_tag(), title_game(), disp, emu_label());
         XStoreName(xdpy, xwin2, title);
     }
     win_brand(xwin2);

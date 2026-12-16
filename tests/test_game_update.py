@@ -30,7 +30,7 @@ def test_versions_compare_as_numbers_not_text():
 def test_an_unreadable_new_image_is_refused_in_words():
     def boom(card):
         raise ValueError("no game program")
-    with pytest.raises(G.UpdateRefused, match="not a Stern Spike 2 card image"):
+    with pytest.raises(G.UpdateRefused, match="not a Stern card image"):
         G.check_new_card("old.raw", "x.raw", boom)
 
 

@@ -36,6 +36,22 @@ from the title's own name table, the ``cmp #63`` and the ``ldrb`` off a
 current value is a plausible volume), on the same reasoning as
 :mod:`.menu_visibility`: writing a wrong byte into the game program is worse
 than leaving the volume alone.
+
+SPIKE 3 (PAD-2154).  The 64-bit program has the same getter and the same
+byte (all nine Spike 3 titles ship the compiled default as 64 too)::
+
+    mov  w0, #16                 ; AD_SOUND_MASTER_VOLUME_SETTING
+    bl   get_adjustment
+    and  w19, w0, #0xff
+    cmp  w19, #0x3f
+    b.hi fallback                ; > 63 -> the built-in byte
+    ...
+  fallback:
+    adrp x1, <page> ; ldr x1, [x1, #<slot>]   ; a pointer filled at load time
+    ldrb w19, [x1]
+
+so :func:`find` reads either kind of program; the pointer is the
+``R_AARCH64_RELATIVE`` relocation at ``<page> + <slot>``.
 """
 import re
 import struct
@@ -75,12 +91,14 @@ def find(table):
     :class:`~.adjustments.AdjustmentTable`; its ``data`` is the ELF searched.
     """
     vol_id = table.by_name.get(ADJUSTMENT)
+    data = table.data
+    if len(data) > 5 and data[4] == 2:     # Spike 3's 64-bit program
+        return _find64(data, vol_id) if vol_id is not None else None
     if vol_id is None or vol_id > 0xff:
         # >255 can't be a bare `mov r0, #imm8`, so the shape below can't be
         # matched -- no title has needed it, and guessing at the alternative
         # encodings would be guessing.
         return None
-    data = table.data
     po, _pv, fsz = table._loads[0]
     end = po + (fsz & ~3)
     pattern = struct.pack("<I", _MOV_R0_IMM | vol_id)
@@ -95,6 +113,79 @@ def find(table):
     if len(hits) != 1:                     # nothing, or ambiguous: refuse
         return None
     return hits[0]
+
+
+# AArch64 encodings the 64-bit getter is made of
+_A64_MOVZ_W0 = 0x52800000       # mov w0, #imm16
+_A64_CMP_63 = 0x7100FC1F        # cmp wN, #0x3f (wN at bits 5-9)
+_A64_BHI = 0x54000008           # b.hi <imm19>
+_A64_ADRP = 0x90000000
+_A64_LDR_X = 0xF9400000         # ldr xT, [xN, #imm12 * 8]
+_A64_LDRB = 0x39400000          # ldrb wT, [xN, #imm12]
+
+
+def _find64(data, vol_id):
+    """:func:`find` on a Spike 3 (AArch64) program: every ``mov w0, #id`` whose call's result is
+    checked with ``cmp #0x3f`` and ``b.hi``, followed to the ``adrp``/``ldr``/``ldrb`` that
+    loads the built-in byte.  Exactly one byte, or None."""
+    if not 0 < vol_id < 0x10000:
+        return None
+    from .stock_scan64 import Program64
+    prog = Program64(data)
+    w = prog.tw
+    import numpy as np
+    want = _A64_MOVZ_W0 | (vol_id << 5)
+    hits = []
+    for i in np.nonzero(w == want)[0].tolist():
+        seq = w[i + 1:i + 1 + _CMP_WINDOW].tolist()
+        try:
+            k = next(j for j, x in enumerate(seq) if (x & 0xFC000000) == 0x94000000)   # bl
+        except StopIteration:
+            continue
+        for j in range(k + 1, len(seq)):
+            if (seq[j] & 0xFFFFFC1F) != _A64_CMP_63:
+                continue
+            for m in range(j + 1, min(j + 4, len(seq))):
+                if (seq[m] & 0xFF00001F) == _A64_BHI:
+                    off = (seq[m] >> 5) & 0x7FFFF
+                    if off & 0x40000:
+                        off -= 1 << 19
+                    tgt = prog.tlo + 4 * (i + 1 + m) + 4 * off
+                    spot = _tail64(prog, tgt, data)
+                    if spot is not None and spot not in hits:
+                        hits.append(spot)
+                    break
+            break
+    return hits[0] if len(hits) == 1 else None
+
+
+def _tail64(prog, va, data):
+    """The built-in byte the ``adrp``/``ldr``/``ldrb`` run at *va* loads, as a spot."""
+    page = {}
+    slot = {}
+    for k in range(_LOAD_WINDOW):
+        x = prog.word(va + 4 * k)
+        if x is None:
+            return None
+        if (x & 0x9F000000) == _A64_ADRP:
+            immlo, immhi = (x >> 29) & 3, (x >> 5) & 0x7FFFF
+            imm = (immhi << 2) | immlo
+            if imm & (1 << 20):
+                imm -= 1 << 21
+            page[x & 31] = ((va + 4 * k) & ~0xFFF) + (imm << 12)
+        elif (x & 0xFFC00000) == _A64_LDR_X and ((x >> 5) & 31) in page:
+            addr = page[(x >> 5) & 31] + ((x >> 10) & 0xFFF) * 8
+            slot[x & 31] = prog.ptr(addr)
+        elif (x & 0xFFC00000) == _A64_LDRB and ((x >> 10) & 0xFFF) == 0 \
+                and slot.get((x >> 5) & 31):
+            addr = slot[(x >> 5) & 31]
+            if prog.in_text(addr) or not prog.writable_file(addr):
+                return None                # not the data byte
+            off = prog.va2off(addr)
+            if off is None or data[off] > MAX_VOLUME:
+                return None
+            return {"va": addr, "offset": off, "value": data[off]}
+    return None
 
 
 def _match(table, data, off, end):

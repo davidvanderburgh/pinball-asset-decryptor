@@ -289,12 +289,13 @@ def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
                      replace)
 
 
-def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None):
-    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes* as
-    :func:`create_tar_gz` (Looney Tunes' update is a plain tar, PAD-1419)."""
+def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, replace=None):
+    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes* and *replace*
+    as :func:`create_tar_gz` (Looney Tunes' update is a plain tar, PAD-1419)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes)
+    _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes,
+                     replace)
 
 
 def _scan_for_modes(source_dir, pad_modes):

@@ -683,7 +683,8 @@ class WritePipeline(_BasePipeline):
             self.log("Creating tar archive...")
             create_tar(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes)
+                       pad_modes=self._modes_beside_defaults(),
+                       replace=self._baked)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -701,6 +702,30 @@ class WritePipeline(_BasePipeline):
         self.done(False, f"Cannot re-package format: {format_type}")
         return False
 
+    def _modes_beside_defaults(self):
+        """The custom modes as the tar writer takes them, with their
+        ``override.cfg`` folded into the default settings' one when both
+        carry one (Looney Tunes: one file names every autoload)."""
+        from .settings import OVERRIDE_CFG, merge_override
+        pm = self.pad_modes
+        if not pm or len(pm) < 4 or not self._baked:
+            return pm
+        mine = [k for k in self._baked
+                if k.rsplit("/", 1)[-1] == OVERRIDE_CFG]
+        if not mine:
+            return pm
+        top = []
+        for path, data, mode in pm[3]:
+            if path.rsplit("/", 1)[-1] == OVERRIDE_CFG:
+                text = data.decode("utf-8") if isinstance(data, bytes) \
+                    else open(data, encoding="utf-8").read()
+                k = mine[0]
+                self._baked[k] = merge_override(
+                    text, self._baked[k].decode("utf-8")).encode("utf-8")
+            else:
+                top.append((path, data, mode))
+        return tuple(pm[:3]) + (top,) + tuple(pm[4:])
+
     def _baked_defaults(self, format_type):
         """``{relative path: bytes}`` of the settings templates with the
         Default Settings tab's values written in ({} when none, or for a
@@ -709,7 +734,8 @@ class WritePipeline(_BasePipeline):
         want = self.default_settings
         if DS.is_empty(want):
             return {}
-        if format_type not in ("rm_pkg", "ac_pkg", "um_pkg", "h78_pkg"):
+        if format_type not in ("rm_pkg", "ac_pkg", "um_pkg", "h78_pkg",
+                               "plain_tar"):
             self.log("  This game keeps its factory settings inside the game "
                      "program, so the Default Settings tab's changes are "
                      "not in this update.", "warning")

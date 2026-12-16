@@ -29,12 +29,15 @@ import re
 import struct
 
 from ...core import default_settings as DS
+from . import gd_text as T
 from . import gdc_tokens as G
 
 STEM = "cooper/autoload_stems/settings_stem.gdc"
 GAME = "autoloads/settings.gdc"
 DATA = "autoloads/data.gdc"
 SCRIPTS = (STEM, GAME, DATA)
+#: the same scripts shipped as GDScript source (Spooky's Looney Tunes)
+SOURCES = {p[:-1]: p for p in SCRIPTS}
 
 # Tables a fresh machine shows in its operator menu (NET rows are the Wi-Fi
 # setup, not a default worth baking).
@@ -96,19 +99,27 @@ def _encrypt_entry(plain, key, like):
             + iv + body)
 
 
-def read_scripts(binary):
-    """``{pck path: (plain bytes, entry, raw bytes)}`` for SCRIPTS found
-    (paths without ``res://``, as Godot 4.4+ packs store them)."""
+def read_scripts(binary, start=0, length=None):
+    """``{script: (plain bytes, entry, raw bytes)}`` for SCRIPTS found, keyed
+    by their ``.gdc`` path (without ``res://``, as Godot 4.4+ packs store
+    them) also when the game ships the ``.gd`` source (``entry["praw"]`` has
+    the path as packed).  *start* / *length*: the game binary sits there
+    inside *binary* (an update's plain tar)."""
     from . import pck_directory
-    d = pck_directory.read(binary)
+    d = pck_directory.read(binary, start, length)
+    if d is None:
+        raise BofSettingsError("This isn't a Godot game with a readable "
+                               "file directory.")
     out = {}
-    with open(binary, "rb") as f:
+    with open(pck_directory._long_path(binary), "rb") as f:
         for e in d.entries:
             path = e["praw"].rstrip(b"\0").decode("utf-8", "replace")
             path = path[6:] if path.startswith("res://") else path
-            if path not in SCRIPTS:
+            path = SOURCES.get(path, path)
+            if path not in SCRIPTS or path in out and path.endswith(".gdc") \
+                    and out[path][0][:4] == b"GDSC":
                 continue
-            f.seek(d.pck_off + d.base + e["ofs"])
+            f.seek(start + d.pck_off + d.base + e["ofs"])
             raw = f.read(e["size"])
             plain = raw
             if e["flags"] & 1:
@@ -117,6 +128,14 @@ def read_scripts(binary):
                 plain = _decrypt_entry(raw, d.key)
             out[path] = (plain, e, raw)
     return out, d
+
+
+def _script(data):
+    """``(module, parsed)``: :mod:`gdc_tokens` for a compiled script,
+    :mod:`gd_text` for source."""
+    if bytes(data[:4]) == b"GDSC":
+        return G, G.Gdc(data)
+    return T, T.GdText(data)
 
 
 # -- rows -------------------------------------------------------------------
@@ -198,10 +217,10 @@ def settings_table(scripts):
     for path in (STEM, GAME):
         if path not in scripts:
             continue
-        g = G.Gdc(scripts[path][0])
-        for table, key, fields, _spots in G.dict_assignments(g):
+        M, g = _script(scripts[path][0])
+        for table, key, fields, _spots in M.dict_assignments(g):
             merged[(table, key)] = dict(fields)
-        for table, key, field, value, _spot in G.attr_assignments(g):
+        for table, key, field, value, _spot in M.attr_assignments(g):
             if (table, key) in merged and field in ("current", "default"):
                 merged[(table, key)][field] = value
     return merged
@@ -219,9 +238,9 @@ def rows_from(scripts):
 def slots_from(scripts):
     if DATA not in scripts:
         return []
-    g = G.Gdc(scripts[DATA][0])
+    M, g = _script(scripts[DATA][0])
     out = []
-    for table, key, f, spots in G.dict_assignments(g):
+    for table, key, f, spots in M.dict_assignments(g):
         ini = f.get("inits")
         if not isinstance(ini, str) or "inits" not in spots:
             continue
@@ -289,19 +308,20 @@ def bake_scripts(scripts, values, names, log=None):
     for path in (STEM, GAME):
         if path not in scripts or not want:
             continue
-        g = G.Gdc(scripts[path][0])
+        M, g = _script(scripts[path][0])
         hit = False
-        for table, key, _f, spots in G.dict_assignments(g):
+        for table, key, _f, spots in M.dict_assignments(g):
             if (table, key) in want:
                 for field in ("current", "default"):
                     if field in spots:
-                        G.set_value(g, spots[field], want[(table, key)][0])
+                        M.set_value(g, spots[field], want[(table, key)][0])
                         hit = True
-        for table, key, field, _v, spot in G.attr_assignments(g):
+        for table, key, field, _v, spot in M.attr_assignments(g):
             if (table, key) in want and field in ("current", "default"):
-                G.set_value(g, spot, want[(table, key)][0])
+                M.set_value(g, spot, want[(table, key)][0])
                 hit = True
-        if hit:
+        if hit and T.GdText is not type(g) or hit and \
+                g.to_bytes() != bytes(scripts[path][0]):
             out[path] = g.to_bytes()
     for (table, key), (gv, r) in want.items():
         n += 1
@@ -310,19 +330,20 @@ def bake_scripts(scripts, values, names, log=None):
                 r["labels"][int(gv)] if r["labels"] else gv)
         _log("  %s: %s" % (r["label"], shown), "info")
     if names and DATA in scripts:
-        g = G.Gdc(scripts[DATA][0])
+        M, g = _script(scripts[DATA][0])
         hit = False
-        for table, key, f, spots in G.dict_assignments(g):
+        for table, key, f, spots in M.dict_assignments(g):
             slot = names.get("%s.%s" % (table, key))
             if not slot or "inits" not in spots:
                 continue
             ini = str(slot.get("initials") or "").upper().strip()[:INITIALS_MAX]
             if not ini or ini == f.get("inits"):
                 continue
-            G.set_value(g, spots["inits"], ini)
+            M.set_value(g, spots["inits"], ini)
             hit, n = True, n + 1
             _log("  %s: %s" % (str(f.get("title") or key).title(), ini), "info")
-        if hit:
+        if hit and T.GdText is not type(g) or hit and \
+                g.to_bytes() != bytes(scripts[DATA][0]):
             out[DATA] = g.to_bytes()
     return n, out
 

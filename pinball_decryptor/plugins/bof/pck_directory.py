@@ -322,7 +322,33 @@ def _long_path(path):
     return "\\\\?\\" + path
 
 
-def read(binary_path):
+class _Window:
+    """Bytes *start* .. *start* + *length* of a memory map, indexed from 0:
+    a game binary inside a larger file (an update's plain tar)."""
+
+    def __init__(self, mm, start, length):
+        self.mm, self.start, self.length = mm, start, length
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            a, b, step = i.indices(self.length)
+            return self.mm[self.start + a:self.start + max(a, b):step]
+        if i < 0:
+            i += self.length
+        if not 0 <= i < self.length:
+            raise IndexError(i)
+        return self.mm[self.start + i]
+
+    def find(self, sub, lo=0, hi=None):
+        hi = self.length if hi is None else min(hi, self.length)
+        k = self.mm.find(sub, self.start + lo, self.start + hi)
+        return k - self.start if k >= 0 else -1
+
+
+def read(binary_path, start=0, length=None):
     """Parse the v3 PCK directory from a BOF binary.  Returns a
     ``PckDirectory`` or ``None`` if the binary has no usable v3 directory
     (e.g. the synthetic test stubs, or a pre-May pack).
@@ -330,7 +356,8 @@ def read(binary_path):
     The binary is memory-mapped (not read into RAM) so this stays cheap on
     a 2.7 GB game on a low-memory machine — only the resident pages touched
     by the header parse, the key-derivation fingerprint scan, and the .data
-    key brute are paged in."""
+    key brute are paged in.  *start* / *length*: the binary sits there inside
+    *binary_path*; offsets in the result are the binary's own."""
     import mmap
     f = open(_long_path(binary_path), "rb")
     try:
@@ -339,6 +366,12 @@ def read(binary_path):
             return None
         binary = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         try:
+            if start or (length is not None and length != size):
+                if length is None:
+                    length = size - start
+                if start < 0 or start + length > size or length < 12:
+                    return None
+                return _parse(binary_path, _Window(binary, start, length))
             return _parse(binary_path, binary)
         finally:
             binary.close()

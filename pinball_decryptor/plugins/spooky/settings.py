@@ -19,9 +19,21 @@ near its start, so reading it streams only the first few entries; the game
 program sits near its end, so the settings are read from the extracted
 project folder.
 
-Spooky's other Unity and Godot games (Beetlejuice, Scooby-Doo, Evil Dead,
-Texas Chainsaw, Looney Tunes) keep their defaults inside the game program,
-so they have no defaults this can change."""
+Looney Tunes (Godot 4.1) builds its settings and default high scores in its
+``autoloads/settings.gd`` and ``autoloads/data.gd``, shipped as GDScript
+source inside the game binary's PCK, in the same shape as Barrels of Fun's
+compiled scripts (:mod:`..bof.settings` reads both).  On boot it reads
+``user://user_settings.cfg``; with none (a fresh machine) it saves the
+literal values.  The update is a plain tar, so the tab reads the binary
+straight out of it.  The binary is 1.7 GB, so a Write doesn't rebuild it:
+the update carries patched copies of the two scripts in ``pad_defaults/``
+beside it and an ``override.cfg`` that points the game's ``Settings`` and
+``Data`` autoloads at them (the custom modes' runtime is loaded the same
+way, and the two share the one ``override.cfg``).
+
+Spooky's other Unity games (Beetlejuice, Scooby-Doo, Evil Dead, Texas
+Chainsaw) keep their defaults inside the game program, so they have no
+defaults this can change."""
 
 import os
 import re
@@ -30,6 +42,7 @@ import tarfile
 import tempfile
 
 from ..ap import settings as AP
+from ..bof import settings as BOF
 from . import unity_settings as US
 
 #: what the tab says for a Spooky game it can't change
@@ -57,6 +70,14 @@ UNITY_TIP = ("On the package: \"%s\".\nUp to 3 letters, A to Z. The game "
              "shows them on its high-score pages until someone beats the "
              "score.")
 _LETTERS = re.compile(r"[A-Z]{1,3}")
+
+#: Looney Tunes: where the update unpacks on the machine (beside main.x86_64,
+#: as the custom modes' RUNTIME_GD), and the folder the patched scripts go in
+LOONEY_HOME = "/game/code/uptest"
+LOONEY_DIR = "pad_defaults"
+LOONEY_AUTOLOADS = (("Settings", BOF.GAME, "settings.gd"),
+                    ("Data", BOF.DATA, "data.gd"))
+OVERRIDE_CFG = "override.cfg"
 
 
 # --------------------------------------------- Halloween / Ultraman scores
@@ -144,6 +165,90 @@ def _unity(text, title="", rows=None):
     return DS.Defaults(rows, slots, UNITY_WHERE, title)
 
 
+# ------------------------------------------------------------ Looney Tunes
+def _looney_binary(folder):
+    """``(relative path, full path)`` of a Godot project folder's game
+    binary (at its top, or under ``uptest/``), or None."""
+    for rel in ("main.x86_64", "uptest/main.x86_64"):
+        full = os.path.join(folder, *rel.split("/"))
+        if os.path.isfile(full):
+            return rel, full
+    return None
+
+
+def _looney_scripts(path, start=0, length=None):
+    """The Settings / Data scripts of a Godot game as GDScript source, or
+    None when *path* isn't one (a Unity player, or compiled scripts)."""
+    try:
+        scripts, _d = BOF.read_scripts(path, start, length)
+    except (ValueError, OSError):
+        return None
+    if BOF.GAME not in scripts or scripts[BOF.GAME][0][:4] == b"GDSC":
+        return None
+    return scripts
+
+
+def _looney_defaults(scripts):
+    from ...core import default_settings as DS
+    rows = [{k: v for k, v in r.items() if not k.startswith("_")}
+            for r in BOF.rows_from(scripts)]
+    return DS.Defaults(rows, BOF.slots_from(scripts), BOF.WHERE,
+                       "Looney Tunes")
+
+
+def _looney_pkg(path):
+    """The Looney Tunes update (a plain tar): its game binary's scripts,
+    read in place."""
+    try:
+        with tarfile.open(path, "r:") as tf:
+            for m in tf:
+                if m.isfile() and m.name.lstrip("./") in (
+                        "main.x86_64", "uptest/main.x86_64"):
+                    return _looney_scripts(path, m.offset_data, m.size)
+    except (tarfile.TarError, OSError):
+        return None
+    return None
+
+
+def merge_override(*texts):
+    """One ``override.cfg`` with every ``[autoload]`` line of *texts* (the
+    later text wins for a name both set)."""
+    lines = {}
+    for text in texts:
+        section = ""
+        for raw in (text or "").splitlines():
+            line = raw.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip()
+                continue
+            if section == "autoload" and "=" in line and not line.startswith(";"):
+                name = line.split("=", 1)[0].strip()
+                lines[name] = line
+    return "[autoload]\n\n" + "".join(l + "\n" for l in lines.values())
+
+
+def _looney_bake(source, rel, scripts, values, names, log=None):
+    """``(n, files)``: the patched scripts in ``pad_defaults/`` and the
+    ``override.cfg`` that loads them, beside the binary at *rel*."""
+    n, changed = BOF.bake_scripts(scripts, values, names, log)
+    if not changed:
+        return n, {}
+    top = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+    files, auto = {}, []
+    for name, script, fn in LOONEY_AUTOLOADS:
+        if script in changed:
+            files[top + LOONEY_DIR + "/" + fn] = changed[script]
+            auto.append('%s="*%s/%s/%s"' % (name, LOONEY_HOME, LOONEY_DIR, fn))
+    own = os.path.join(source, *(top + OVERRIDE_CFG).split("/"))
+    old = ""
+    if os.path.isfile(own):
+        with open(own, encoding="utf-8", errors="replace") as f:
+            old = f.read()
+    files[top + OVERRIDE_CFG] = merge_override(
+        old, "[autoload]\n" + "\n".join(auto)).encode("utf-8")
+    return n, files
+
+
 def prefer_project(src, project):
     """True when the tab should read *project* (the Write tab's project
     folder) instead of the game file *src*: a Halloween or Ultraman package
@@ -163,6 +268,10 @@ def read(path):
         except ValueError:
             hs = os.path.join(path, *HS_REL.split("/"))
             if not os.path.isfile(hs):
+                binary = _looney_binary(path)
+                scripts = binary and _looney_scripts(binary[1])
+                if scripts:
+                    return _looney_defaults(scripts)
                 raise ValueError(NOT_THIS_GAME)
         with open(hs, encoding="utf-8", errors="replace") as f:
             return _unity(f.read(), rows=US.read_rows(path) or None)
@@ -174,6 +283,10 @@ def read(path):
         return AP.read(path, AES_KEYS[fmt])
     if fmt in UNITY:
         return _unity(_pkg_scores(path, fmt), UNITY[fmt])
+    if fmt == "plain_tar":
+        scripts = _looney_pkg(path)
+        if scripts:
+            return _looney_defaults(scripts)
     if fmt == "aes_pkg":
         # a renamed package: its name no longer says which game's key
         for k in KEYED:
@@ -188,9 +301,15 @@ def bake(source, values, names, log=None):
     """``(n, {relative path: new bytes})`` for an extracted project folder:
     as :func:`..ap.settings.bake`, or for Halloween and Ultraman the
     starting-settings files (``config/_machine_*.json``) with *values* and
-    the high-score file with *names* written."""
+    the high-score file with *names* written; for Looney Tunes the patched
+    scripts and the ``override.cfg`` that loads them."""
     hs = os.path.join(source, *HS_REL.split("/"))
     if not os.path.isfile(hs):
+        binary = _looney_binary(source)
+        scripts = binary and _looney_scripts(binary[1])
+        if scripts:
+            return _looney_bake(source, binary[0], scripts, values, names,
+                                log)
         return AP.bake(source, values, names, log=log)
     try:
         AP.read(source)

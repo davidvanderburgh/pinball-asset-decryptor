@@ -77,7 +77,7 @@ not done says why.
   attached (`usbipd list` showed no 0529:0001). David has the Wonka and
   Guns N' Roses keys, one in at a time.
 
-### Spooky: Rick and Morty, Alice Cooper, Halloween and Ultraman done, the rest can't be
+### Spooky: Rick and Morty, Alice Cooper, Halloween, Ultraman and Looney Tunes done, the rest can't be
 
 - **Where the defaults live.** Rick and Morty and Alice Cooper's Nightmare
   Castle run SkeletonGame, so their defaults are the same two YAML templates
@@ -122,6 +122,19 @@ not done says why.
   settings from the extracted project folder when one is set
   (`prefer_project`). From the package alone it shows the names only.
   Coil, servo and audit classes are left out.
+- **Looney Tunes: done.** The game (Godot 4.1) ships plain GDScript source,
+  `res://autoloads/settings.gd` and `data.gd`, in the same dict shape as
+  Barrels of Fun, so `plugins/bof/gd_text.py` reads the source and the BoF
+  module does the rest: 151 rows and 26 high-score and champion names. With
+  no saved `user://user_settings.cfg` the game saves the literal `current`
+  values; a factory reset copies `default`. Both are set. The tab reads the
+  scripts straight out of `main.x86_64` inside the `.looney` tar (1.2 s) or
+  from the project folder. Rebuilding the 1.7 GB pack is not needed: the
+  update carries the patched copies in `pad_defaults/` beside the binary
+  and an `override.cfg` whose `[autoload]` lines point `Settings` and `Data`
+  at them (the same way the PadModes runtime loads). When modes are on the
+  card too, both go into one `override.cfg`. Only scripts that changed are
+  shipped.
 
 The other families keep their defaults inside the game program:
 
@@ -131,7 +144,7 @@ The other families keep their defaults inside the game program:
 | Rick and Morty, Alice Cooper (P-ROC) | Same SkeletonGame YAML templates as AP | AP module reused |
 | Halloween, Ultraman | `config/default_highscores.config` text; settings are `IOFeature` JSON seeded from `config/_machine_*.json` | Initials file + starting-settings JSON (done) |
 | Beetlejuice, Scooby-Doo, Evil Dead, Texas Chainsaw | Compiled into the Unity DLL | IL patch, or a seeded live JSON |
-| Looney Tunes (Godot) | GDScript literals in the PCK | Set at boot from the PadModes autoload |
+| Looney Tunes (Godot) | GDScript source dict literals in the PCK, same shape as BoF | Patched scripts + `override.cfg` autoloads (done) |
 | pinHeck | Compiled into the PRG; live data in EEPROM | Table offsets unknown |
 
 ### Barrels of Fun: done
@@ -203,6 +216,13 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
    file on Wonka or Guns N' Roses, then seed them from the runtime as above.
 
 ## Rig results (2026-12-15)
+
+- Looney Tunes 2025.10.08 (2026-12-16; `.looney` built by the Write
+  pipeline's `create_tar` with Free Play off, Balls per game 5, PAD as Grand
+  Champ and DVB; slot 1, hidden, muted, a fresh Godot user folder each boot).
+  Saved `user_settings.cfg`: balls 3 / free play true (stock), 5 / false
+  (baked). Stock attract shows PRESS START, FREE PLAY and GRAND CHAMP BUGS;
+  baked shows INSERT COIN, CREDITS: 0 and GRAND CHAMP PAD.
 
 - Barrels of Fun, Winchester (2026-12-16; game binary rebuilt by the real
   `pack_pck` with Free Play off, Balls per game 5, PAD as Grand Champion and

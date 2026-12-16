@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|dp|bof] [project]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|spooky-looney|dp|bof] [project]
 
 [project] is an extracted project folder to use as the Write tab's project
 (Halloween's settings are read from it); a fresh empty one otherwise.
@@ -10,6 +10,7 @@ main for the "before" shot).  The app opens with American Pinball picked and
 <pkg> set as the Extract tab's game file.
 
 - before: the Extract tab, with the tab strip (no Default Settings tab).
+- before-tab: the Default Settings tab as the old code shows <pkg>.
 - after:  the Default Settings tab, read from <pkg>, with Free Play turned on,
           five balls and new Grand Champion initials staged.
 """
@@ -47,6 +48,9 @@ ROWS = {
     "dp": (("Free play", "1"), ("Balls per game", "5")),
     # Winchester ships with free play on: the shot turns it off
     "bof": (("pricing.free_play", "0"), ("standard.balls_per_game", "5")),
+    # Looney Tunes (Spooky, Godot) ships with free play on: the shot turns it off
+    "spooky-looney": (("pricing.free_play", "0"),
+                      ("standard.balls_per_game", "5")),
 }
 
 
@@ -95,6 +99,9 @@ def main():
             if mode == "before":
                 webui_shot.api(url, "ui.select_tab", "extract")
                 time.sleep(3)
+            elif mode == "before-tab":           # the tab as it was, nothing staged
+                webui_shot.api(url, "ui.select_tab", "defaults")
+                time.sleep(8)
             else:
                 webui_shot.api(url, "ui.select_tab", "defaults")
                 for _ in range(60):
@@ -111,7 +118,7 @@ def main():
                 time.sleep(3)
             page.screenshot(path=out, full_page=False)
             print("shot", out, flush=True)
-            if mode != "before":
+            if mode not in ("before", "before-tab"):
                 page.locator(".dflt-card-hs").scroll_into_view_if_needed()
                 time.sleep(1)
                 hs = out[:-4] + "_hs.png"

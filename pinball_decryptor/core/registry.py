@@ -1082,6 +1082,19 @@ class Manufacturer(ABC):
         plays at any length (a free choice).  Default False."""
         return False
 
+    def audio_grows(self, assets_dir=None) -> bool:
+        """PAD-2161: whether this plugin's Write plays a longer replacement at
+        its own length by default, even though the slot's length is forced
+        (:meth:`audio_forces_length_match`).
+
+        When True the Audio tab shows "Cut to the original's length" (the box
+        for every replacement, a right-click tick for one) instead of the
+        Trim / pad box, previews a longer replacement whole, and stages it
+        untrimmed; the Write cuts only what the project asks to cut (the
+        ``audio_cut`` / ``audio_cut_rels`` keys in ``.staged_changes.json``,
+        read with :mod:`core.audio_cut`).  Default False."""
+        return False
+
     def video_slot_dirs(self, assets_dir):
         """Subdirectories of *assets_dir* that hold replaceable video slots.
 

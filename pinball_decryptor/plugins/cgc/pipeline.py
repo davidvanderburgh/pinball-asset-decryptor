@@ -984,6 +984,9 @@ class WritePipeline(BasePipeline):
             if game_key == "cactus_canyon":
                 self._fit_cc_bank(inner_exec, changed,
                                   inner_root_to_assets_root)
+            else:
+                self._fit_jps_banks(inner_exec, changed,
+                                    inner_root_to_assets_root)
             self._log("Writing modified files into inner ext4 via debugfs...",
                       "info")
             self._write_modified_files(
@@ -1165,6 +1168,72 @@ class WritePipeline(BasePipeline):
                       "warning")
         self._log("  Shorter files fit: about 10 s of sound per MB.",
                   "warning")
+
+    def _fit_jps_banks(self, inner_exec, changed, inner_root):
+        """Cut Pulp Fiction's longer sounds back if the card has no room.
+
+        The repack pre-step let each replacement keep its own length, so a
+        ``data/*.bnk`` grows with a longer one (PAD-2161).  Like Cactus
+        Canyon's bank, it may only grow while :data:`CC_BANK_HEADROOM` of
+        the game partition stays free.  Past that, every grown bank is
+        rebuilt from the card's own copy with each replacement fitted to its
+        original length, and each cut is named in the log.
+        """
+        from .jps_bnk import repack_bnk
+        root = inner_root.rstrip("/")
+
+        def card_size(r):
+            m = re.search(r"\bSize:\s*(\d+)",
+                          self._inner_stat(inner_exec, f"{root}/{r}"))
+            return int(m.group(1)) if m else 0
+
+        sizes = {r: card_size(r) for r in changed}
+        banks = [r for r, p in changed.items()
+                 if r.lower().endswith(".bnk") and os.path.isfile(p)
+                 and os.path.getsize(p) > sizes[r]
+                 and os.path.isdir(p[:-4])]
+        if not banks:
+            return
+        grow = sum(max(0, os.path.getsize(p) - sizes[r])
+                   for r, p in changed.items() if os.path.isfile(p))
+        stats = self.executor.run(
+            f"debugfs -R stats {shlex.quote(inner_exec)} 2>&1", timeout=60)
+        free = re.search(r"^Free blocks:\s*(\d+)", stats, re.M)
+        bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
+        if not (free and bsize):
+            raise PipelineError("Write",
+                f"Could not read the game partition's free space "
+                f"(debugfs stats):\n{stats.strip()[:400]}")
+        free = int(free.group(1)) * int(bsize.group(1))
+        mb = 1024 * 1024
+        if grow + CC_BANK_HEADROOM <= free:
+            self._log(
+                f"  The sound banks grow by {grow / mb:.1f} MB for the "
+                f"longer sounds; {(free - grow) / mb:.1f} MB of the card's "
+                f"game partition stays free.", "info")
+            return
+        self._log(
+            f"  The longer sounds need {grow / mb:.1f} MB more on the card, "
+            f"but its game partition has {free / mb:.1f} MB free and "
+            f"{CC_BANK_HEADROOM // mb} MB of that must stay free for the "
+            f"machine. Each was cut to its original length instead.",
+            "warning")
+        card = pad_temp.mkdtemp(prefix="pad_pf_bnk_")
+        try:
+            for rel in banks:
+                host = changed[rel]
+                card_bnk = os.path.join(card, os.path.basename(host))
+                dump = shlex.quote(
+                    f"dump {_quote_dbg(f'{root}/{rel}')} "
+                    f"{_quote_dbg(self.executor.to_exec_path(card_bnk))}")
+                self.executor.run(
+                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
+                    timeout=600)
+                summary = repack_bnk(card_bnk, host[:-4], host)
+                for note in summary.get("clamp_notes", []):
+                    self._log(f"    {rel}: {note}", "warning")
+        finally:
+            shutil.rmtree(card, ignore_errors=True)
 
     def _inner_stat(self, inner_exec, path):
         cmd = shlex.quote(f"stat {_quote_dbg(path)}")
@@ -2139,6 +2208,16 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
     byte-for-byte build that reported success while dropping the mod.
     """
     from .jps_bnk import repack_bnk
+    from ...core.audio_cut import cut_check
+    # A replacement keeps its own length unless the user ticked "Cut to the
+    # original's length" for it (or for all); the repack rewrites the
+    # bank's sound list to match (PAD-2161).  _fit_jps_banks cuts them back
+    # if the card hasn't the room.
+    cut = cut_check(assets_dir)
+
+    def grow(wav_path):
+        return not cut(os.path.relpath(wav_path, assets_dir))
+
     decoded_subdir_files = set()
     for dirpath, dirnames, filenames in os.walk(assets_dir):
         for d in dirnames:
@@ -2192,7 +2271,8 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
             # verbatim, so calling it is safe even if our gate is imprecise.
             tmp_path = bnk_sibling + ".repack_tmp"
             try:
-                summary = repack_bnk(bnk_sibling, subdir_path, tmp_path)
+                summary = repack_bnk(bnk_sibling, subdir_path, tmp_path,
+                                     grow=grow)
             except Exception as e:
                 if os.path.exists(tmp_path):
                     try:
@@ -2245,10 +2325,13 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
                     f"stray WAVs that don't belong to this bank, and "
                     f"build again.")
             if summary.get("modified_count", 0) > 0:
-                # Surface any length clamp -- a music replacement longer or
-                # shorter than the stock slot is trimmed/padded to fit (JPS
-                # slots are fixed-length), and the user should know their
-                # clip was cut rather than think the tool misbehaved.
+                # Surface any length clamp -- a replacement fitted to the
+                # stock length is cut or padded, and the user should know
+                # their clip was cut rather than think the tool misbehaved.
+                if summary.get("grown") and log:
+                    n = len(summary["grown"])
+                    log(f"  {d}: {n} sound{'s' if n != 1 else ''} keep "
+                        f"their own length.", "info")
                 for note in summary.get("clamp_notes", []):
                     if log:
                         log(f"  Note: {note}.", "warning")

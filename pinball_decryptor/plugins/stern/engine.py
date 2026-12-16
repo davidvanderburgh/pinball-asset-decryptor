@@ -5050,30 +5050,17 @@ _CUT_ONE_WHY = "\"Cut to the original's length\" is ticked for it on the Audio t
 def _cut_to_original(assets_dir):
     """PAD-1741: does the project ask for every longer replacement (and every music mode's
     file) to be cut to the length of the sound it replaces?  The Audio tab's "Cut to the
-    original's length" box, ``"audio_cut"`` in ``.staged_changes.json`` (read the way
-    :func:`_grow_priority_idxs` reads ``grow_keep_whole``, so a headless build agrees with
-    the app).  False for a project that never ticked it: such a build is unchanged."""
-    if not assets_dir:
-        return False
-    try:
-        from ...core import staged_changes as _sc
-        return bool((_sc.load(assets_dir) or {}).get("audio_cut"))
-    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
-        return False
+    original's length" box (:func:`core.audio_cut.cut_all`).  False for a project that
+    never ticked it: such a build is unchanged."""
+    from ...core import audio_cut
+    return audio_cut.cut_all(assets_dir)
 
 
 def _cut_rels(assets_dir):
     """PAD-1741: the replacements the project asks to cut one at a time (the Audio tab's
-    right-click "Cut to the original's length", ``"audio_cut_rels"`` in
-    ``.staged_changes.json``): their paths in the project, with forward slashes."""
-    if not assets_dir:
-        return set()
-    try:
-        from ...core import staged_changes as _sc
-        rels = (_sc.load(assets_dir) or {}).get("audio_cut_rels") or ()
-        return {str(r).replace("\\", "/") for r in rels if r}
-    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
-        return set()
+    right-click "Cut to the original's length", :func:`core.audio_cut.cut_rels`)."""
+    from ...core import audio_cut
+    return audio_cut.cut_rels(assets_dir)
 
 
 def _cut_idxs(assets_dir, audio_edits, rels=None):

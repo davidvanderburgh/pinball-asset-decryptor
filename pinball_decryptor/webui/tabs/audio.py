@@ -728,7 +728,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.audio_group_dups_var.set(False)
         if getattr(caps, "audio_loop_inject", False):
             col = "loop"
-        elif getattr(caps, "audio_keep_length_override", False):
+        elif getattr(caps, "audio_keep_length_override", False) \
+                and not self._audio_grow_active():
+            # PAD-2161: where the maker grows, "Cut to the original's length"
+            # takes the Full tick's place
             col = "keep"
         elif getattr(caps, "audio_level_offset", False):
             col = "lvl"
@@ -920,6 +923,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return frozenset()
         if not self._folder_matches(assets_dir):
             return frozenset()
+        if self._audio_grow_active():
+            # PAD-2161: every replacement keeps its own length unless it is
+            # cut to the original's (the box, or the right-click tick)
+            return frozenset(rel for rel, rep in self._assign.items()
+                             if rep and rel in self._by_rel
+                             and not self._cut_on(rel))
         return frozenset(rel for rel, rep in self._assign.items()
                          if rep and rel in self._by_rel
                          and self._keep.get(rel))
@@ -938,17 +947,17 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                          and self._loop.get(rel))
 
     def _audio_grow_active(self):
+        """Does this maker's Write play a longer replacement at its own length
+        (PAD-1186 Spike 3, PAD-843 Spike 2, PAD-2161 the rest)?  Then the tab
+        offers "Cut to the original's length" instead of Trim / pad."""
         mfr = self.mfr
-        if getattr(mfr, "key", None) != "stern":
+        grows = getattr(mfr, "audio_grows", None)
+        if grows is None:
             return False
-        # PAD-1186: a Spike 3 Write plays each sound at its own length too
-        # (spike3_write.plan_sounds: shorter in place, longer grows the
-        # container), so a replacement is staged whole there as well
-        if getattr(mfr, "current_era", "spike2") not in ("spike2", "spike3"):
+        try:
+            return bool(grows(self._scan_dir or None))
+        except Exception:                               # noqa: BLE001 - a plugin's guess is not fatal
             return False
-        # Always on since PAD-843 (no Advanced checkbox any more); only the
-        # engine-level PAD_STERN_AUDIO_GROW=0 turns it off.
-        return os.environ.get("PAD_STERN_AUDIO_GROW") != "0"
 
     # ------------------------------------------------------------------
     # scanning

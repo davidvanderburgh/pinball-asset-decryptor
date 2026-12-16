@@ -6929,16 +6929,14 @@ class StandaloneModPipeline(ModPipeline):
                                              frozenset()))
         if wants_full and pinned:
             self.log(
-                f"  {rel_path}: this game stores every sound at a fixed "
-                f"size, so the full-length option cannot apply — fitting to "
-                f"the original slot instead.", "info")
+                f"  {rel_path}: fitted to the original's length, because "
+                f"this game stores every sound at a fixed size.", "info")
         elif getattr(self, 'skip_duration_match', False):
             self.log(f"  Duration matching skipped (keep original length)",
                      "info")
             return content
         elif rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import io as _io
@@ -7175,8 +7173,7 @@ class StandaloneModPipeline(ModPipeline):
                      "info")
             return content
         if rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import os

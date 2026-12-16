@@ -67,7 +67,7 @@ def test_the_audio_tab_offers_them_on_0_87():
     if prof is None:
         pytest.skip("no Pokemon LE 0.87 Spike 3 profile")
     assert SMo.title_refusal(prof) == ""
-    assert "only the music modes" in SMo.title_refusal(prof, turns=True)   # the rest of the pane stays Spike 2's
+    assert SMo.title_refusal(prof, turns=True) == ""   # PAD-2145: sounds in turn play on Spike 3 too
 
 
 def test_edition_grows_onto_attract_mode():

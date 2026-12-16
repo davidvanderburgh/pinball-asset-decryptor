@@ -492,6 +492,67 @@ def not_on_screen(k, port, v=""):
     return None
 
 
+# ============================================================================ .stock (PAD-2155)
+#: a P-ROC game's .stock keys (padmodes_proc.load_stock); JJP's other two need its engine's own hooks
+STOCK_KEYS = ("mode", "points", "points_x", "shots_off")
+STOCK_JJP_ONLY = ("seconds", "shots_add")
+MAX_STOCK = 32
+
+
+def stock_files(mode_dir, port):
+    """The folder's .stock files the runtime reads (P-ROC games only; other engines leave them be)."""
+    if engine(port or {}) != "proc" or not os.path.isdir(mode_dir):
+        return []
+    return sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
+
+
+def check_stock(mode_dir, port):
+    """[problem] in the folder's .stock files, as padmodes_proc.load_stock reads them."""
+    port = port or {}
+    files = stock_files(mode_dir, port)
+    out = []
+    if len(files) > MAX_STOCK:
+        out.append("%d .stock files: the runtime takes %d" % (len(files), MAX_STOCK))
+    classes = set(port.get("game_modes") or ())
+    sws = set(port.get("switches") or ())
+    title = port.get("title", "this game")
+    for fn in files:
+        with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
+            rows = MJ.parse_cfg(f.read())
+        seen = {}
+        for n, k, v in rows:
+            if k in STOCK_JJP_ONLY:
+                out.append("%s:%d: %s works on Jersey Jack games only; take the line out" % (fn, n, k))
+            elif k not in STOCK_KEYS:
+                out.append("%s:%d: %s is not a .stock key (%s)" % (fn, n, k, ", ".join(STOCK_KEYS)))
+            else:
+                seen[k] = (n, v.strip())
+        if "mode" not in seen:
+            out.append("%s: no mode = line: name one of the game's modes" % fn)
+        elif classes and seen["mode"][1] not in classes:
+            out.append("%s:%d: %s is not one of %s's modes (%s)" % (fn, seen["mode"][0], seen["mode"][1], title,
+                                                                 ", ".join(sorted(classes)[:12]) + ", ..."))
+        if "points" in seen:
+            n, v = seen["points"]
+            if not v.replace(",", "").replace("_", "").isdigit() or int(v.replace(",", "").replace("_", "")) <= 0:
+                out.append("%s:%d: points must be a whole number above 0" % (fn, n))
+        if "points_x" in seen:
+            n, v = seen["points_x"]
+            try:
+                if float(v) <= 0:
+                    raise ValueError
+            except ValueError:
+                out.append("%s:%d: points_x must be a number above 0 (2, 1.5, 0.5)" % (fn, n))
+        if "shots_off" in seen:
+            n, v = seen["shots_off"]
+            for w in v.replace(",", " ").split():
+                if sws and w not in sws:
+                    out.append("%s:%d: shots_off: %s is not one of %s's switches" % (fn, n, w, title))
+        if "mode" in seen and not any(k in seen for k in ("points", "points_x", "shots_off")):
+            out.append("%s: changes nothing: give points, points_x or shots_off" % fn)
+    return out
+
+
 def check_modes(mode_dir, port=None, blocks=True):
     """-> (modes, problems), as the runtime will read the folder.  ``blocks=False``: leave the modes made of blocks
     to the caller (PB checks them with its own compiler, PAD-2035)."""
@@ -523,7 +584,9 @@ def check_modes(mode_dir, port=None, blocks=True):
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
                 title[k] = v
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
-    if not files and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):    # PAD-2101: the feed alone is fine
+    stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
+    problems.extend(check_stock(mode_dir, port))
+    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):   # PAD-2101: feed alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -760,6 +823,8 @@ def pad_files(mode_dir, port):
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
     if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
         out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
+    for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
+        out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()
     if any(m.get("video_mode") for m in modes) and engine(port) != "godot":   # PAD-1675: the engine it loads
         out.append(("libpadvm.so", LIBPADVM, 0o755))

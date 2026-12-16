@@ -1064,6 +1064,7 @@ class MultibootForm:
     # to make it optional. it should always be on now.")
     media_dir: str = ""            # a prepared media dir (holds media.json)
     video_mode: str = ""           # PAD-1677: a video mode folder for the game (BOF / Big Lebowski: --video-mode)
+    custom_modes: str = ""         # PAD-2155: the Modes tab's modes folder for the game (Big Lebowski: --modes)
     selector_dir: str = DEFAULT_SELECTOR_DIR
     force: bool = False
     #: PAD-1721: build although the images are not the same game code - set
@@ -1942,6 +1943,12 @@ def validate_form(form, sources=True):
         elif not os.path.isdir(vm) or not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
             errs.append("The video mode folder %s holds no video mode: make it again with the video mode "
                         "editor's Make the machine's files." % vm)
+    cm = (getattr(form, "custom_modes", "") or "").strip()
+    if cm:                                     # PAD-2155
+        if not getattr(backend_for(form), "custom_modes", False):
+            errs.append("Custom modes ride only in a Big Lebowski update.")
+        elif not os.path.isdir(cm) or not any(n.endswith((".mode", ".stock")) for n in os.listdir(cm)):
+            errs.append("The folder %s holds no custom modes: make it again with the Modes tab's Build." % cm)
     be = backend_for(form)
     n = len(form.images)
     if sources and n < 2:
@@ -3161,6 +3168,8 @@ def _bof_build_args(form):
         args += ["--media-dir", wsl(form.media_dir)]
     if form.video_mode and be.video_mode:      # PAD-1677: the video mode plays in the game
         args += ["--video-mode", wsl(form.video_mode)]
+    if getattr(form, "custom_modes", "") and getattr(be, "custom_modes", False):   # PAD-2155: modes in the game
+        args += ["--modes", wsl(form.custom_modes)]
     if form.force:
         args.append("--force")
     return args
@@ -7946,6 +7955,9 @@ class MultibootPanel:
         #: PAD-1677: the video mode folder the update carries ("" = none)
         if not hasattr(self, "_vmode_var"):
             self._vmode_var = tk.StringVar(value="")
+        #: PAD-2155: the custom modes folder the update carries ("" = none)
+        if not hasattr(self, "_cmodes_var"):
+            self._cmodes_var = tk.StringVar(value="")
         # THE SELECTOR BUILD PATH is no longer an entry box (David: the
         # Advanced section - "people are likely to mess it up").  It is the
         # default, overridable only by an env var for the rig.
@@ -11036,6 +11048,7 @@ class MultibootPanel:
             images=[replace(r) for r in self._rows],
             out=out,
             video_mode=(self._vmode_var.get().strip() if hasattr(self, "_vmode_var") else ""),
+            custom_modes=(self._cmodes_var.get().strip() if hasattr(self, "_cmodes_var") else ""),
             sound_move=self._move_var.get().strip() or "none",
             sound_confirm=self._confirm_var.get().strip() or "none",
             volume=_int(self._volume_var, self._backend.volume_default),

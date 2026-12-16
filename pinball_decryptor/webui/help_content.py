@@ -4927,6 +4927,15 @@ def _proc_modes_help(key):
             "is no panel: the mode plays and scores without one.",
             "**Check** runs after every change and lists anything the game would not take.",
         ]),
+        ("Changing the game's own modes", [
+            "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+            "to add one. Its `mode =` line names the game's mode, and the other lines say what changes.",
+            "`points_x = 2` doubles everything that mode scores (1.5 and 0.5 work too). `points = 5000` makes "
+            "each of its awards 5,000 points.",
+            "`shots_off = spinner` stops that mode scoring those switches. The game's other modes still score "
+            "them.",
+            "**Check** lists a mode or switch name the game does not have.",
+        ]),
         ("Trying and installing", [
             "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
             "anything. Start a game there and make a mode's start shots.",

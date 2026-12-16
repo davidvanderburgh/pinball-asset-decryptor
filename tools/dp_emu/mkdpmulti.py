@@ -48,6 +48,12 @@ import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# PAD-2155: the custom modes runtime, as pad/vm holds it (padvm_proc.py loads padmodes_dp.py, which joins the
+# shared padmodes_proc.py to the game's dp mode queue)
+MODES_RUNTIME = (("padvm_proc.py", "padvm/padvm_proc.py"), ("padmodes_dp.py", "proc_modes/padmodes_dp.py"),
+                 ("padmodes_proc.py", "spooky_emu/modes/proc/padmodes_proc.py"),
+                 ("padvideo_proc.py", "spooky_emu/modes/proc/padvideo_proc.py"),
+                 ("padblocks_proc.py", "spooky_emu/modes/proc/padblocks_proc.py"))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 SPIKE2_EMU = os.path.join(REPO_ROOT, "tools", "spike2_emu")
 BOF_EMU = os.path.join(REPO_ROOT, "tools", "bof_emu")
@@ -378,19 +384,42 @@ def _write_menu(zout, v, a, conf, builds_txt, manifest, media, media_dir):
         if not _req and name != "font.ttf" and not os.path.isfile(src):
             continue
         _write_file(zout, pad + name, src, mode)
+    vm_files = {}                                          # pad/vm name -> source
     if getattr(a, "video_mode", None):                     # PAD-1677: the app's built video mode -> pad/vm
         names = sorted(n for n in os.listdir(a.video_mode) if not n.startswith("padvm.") and
                        not n.endswith((".start", ".replay", ".inputs", ".holds", ".go")))
         if not any(n.endswith(".vmcfg") for n in names):
             raise Refused("--video-mode %s holds no .vmcfg: not a video mode the app built" % a.video_mode)
+        vm_files.update((n, os.path.join(a.video_mode, n)) for n in names)
+    modes = getattr(a, "modes", None)
+    if modes:                                              # PAD-2155: custom modes -> pad/vm/modes + the runtime
+        if not os.path.isdir(modes) or not any(n.endswith((".mode", ".stock")) or n == "scorefeed.cfg"
+                                               for n in os.listdir(modes)):
+            raise Refused("--modes %s holds no .mode or .stock file: not custom modes the app built" % modes)
+        tools = os.path.join(HERE, "..")
+        for n, src in MODES_RUNTIME:
+            src = os.path.join(tools, src)
+            if not os.path.isfile(src):
+                raise Refused("--modes needs %s (the modes runtime) in tools" % src)
+            vm_files[n] = src                              # newer than a video mode's copy: it loads the modes
+        for root, dirs, fns in os.walk(modes):              # pictures and sounds may sit in folders of their own
+            dirs.sort()
+            rel = os.path.relpath(root, modes).replace(os.sep, "/")
+            for n in sorted(fns):
+                if not n.endswith((".log", ".json")):
+                    vm_files["modes/" + ("" if rel == "." else rel + "/") + n] = os.path.join(root, n)
+    if vm_files:
         if not os.path.isfile(os.path.join(a.selector_dir, "padvm_py.so")):   # the app's menu dir: ours
             rt = os.path.join(HERE, "..", "padvm", "padvm_py.so")
             if not os.path.isfile(rt):
-                raise Refused("--video-mode needs padvm_py.so (tools/padvm) in the selector dir")
+                raise Refused("--video-mode and --modes need padvm_py.so (tools/padvm) in the selector dir")
             _write_file(zout, pad + "padvm_py.so", rt, 0o755)
         zout.writestr(_info(pad + "vm/", 0o777, is_dir=True), b"")
-        for n in names:
-            _write_file(zout, pad + "vm/" + n, os.path.join(a.video_mode, n), 0o666)
+        if modes:
+            for d in sorted({"modes/"} | {n.rsplit("/", 1)[0] + "/" for n in vm_files if n.count("/") > 1}):
+                zout.writestr(_info(pad + "vm/" + d, 0o777, is_dir=True), b"")
+        for n in sorted(vm_files):
+            _write_file(zout, pad + "vm/" + n, vm_files[n], 0o666)
     _write_bytes(zout, pad + "images.conf", conf.encode("utf-8"))
     _write_bytes(zout, pad + "builds.txt", builds_txt.encode("utf-8"))
     _write_bytes(zout, pad + mkc.BUILD_MANIFEST, (json.dumps(manifest, indent=1) + "\n").encode("utf-8"))
@@ -751,6 +780,9 @@ def _add_conf_flags(s):
     s.add_argument("--video-mode", dest="video_mode", metavar="DIR",
                    help="a video mode the app built for The Big Lebowski (plugins/dp/video_modes.py): it plays in the "
                         "game (PAD-1677; padvm_py.so must be in the selector dir)")
+    s.add_argument("--modes", metavar="DIR",
+                   help="custom modes the app built (.mode files and title.cfg) for The Big Lebowski: they play in "
+                        "the game through pad/vm/modes (PAD-2155; padvm_py.so must be in the selector dir)")
     s.add_argument("--titles", help="';'-separated titles, one per image (index order)")
     s.add_argument("--subtitles", help="';'-separated subtitles, one per image")
     s.add_argument("--timeout", type=int, help="images.conf timeout in seconds (default 15; 0 = wait for ever)")

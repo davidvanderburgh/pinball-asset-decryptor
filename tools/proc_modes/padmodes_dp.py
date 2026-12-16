@@ -79,6 +79,13 @@ def install():
             except Exception:
                 _state["failed"] = True
                 log("the modes failed, the game runs stock: %s" % traceback.format_exc())
+        elif _state["rt"] and not _state.get("loaded"):
+            try:    # the game loads its assets (Preloader) before attract: say once when that is over
+                if not any(type(m).__name__ == "Preloader" for m in self.modes):
+                    _state["loaded"] = True
+                    log("the game has loaded (no Preloader in its mode queue)")
+            except Exception:
+                _state["loaded"] = True
         return r
     cls.tick = tick
     log("loaded: PadModes runtime (dp) from %s, pid %d: the modes join at the game's first tick" % (_HERE, os.getpid()))
@@ -233,7 +240,7 @@ def _join(main):
     _hook_game(main, rt)
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
-        type(main).__name__, len(modes), PRIORITY, len(main.modes) - 1))
+        type(main).__name__, len(modes), getattr(rt, "priority", PRIORITY), len(main.modes) - 1))
     if port:
         rt.write_port()
 
@@ -347,6 +354,12 @@ def _pick_font(want, names, default):
 
 
 def _display_size(main):
+    try:    # dp's DisplayController draws on a surface of dp.Display.instance.size
+        w, h = sys.modules["dp"].Display.instance.size
+        if int(w) > 0 and int(h) > 0:
+            return int(w), int(h)
+    except Exception:
+        pass
     for obj in (main, getattr(sys.modules.get("dp"), "DisplayController", None)):
         inst = getattr(obj, "instance", obj)
         for a, b in (("dmd_width", "dmd_height"), ("width", "height")):

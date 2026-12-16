@@ -838,6 +838,7 @@ class WebMultibootPanel(_Base):
             "extract": bool(be.extract),
             "compact": bool(be.compact),
             "video_mode": bool(getattr(be, "video_mode", False)),   # PAD-1677: the Video mode row
+            "custom_modes": bool(getattr(be, "custom_modes", False)),   # PAD-2155: the Custom modes row
             "groups": bool(be.groups),
             "machine_volume": bool(be.machine_volume),
             "settings_tile": bool(be.settings_tile),

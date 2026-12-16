@@ -232,6 +232,10 @@ def join(game, mode_dir=None):
         return _state["runtime"]
     _state["made"] = True
     modes, title = load_modes(game, mode_dir or MODE_DIR)
+    try:
+        install_stock(game, load_stock(mode_dir or MODE_DIR))     # PAD-2155: the game's own modes, changed
+    except Exception:
+        log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
@@ -245,6 +249,113 @@ def join(game, mode_dir=None):
     if port:
         rt.write_port()
     return rt
+
+
+# ============================================================================ the game's own modes: .stock
+# PAD-2155: JJP's .stock files (PAD-1351) on a P-ROC game.  ``mode`` is one of the game's mode classes (the port
+# report's game_modes).  ``points`` / ``points_x``: every award that mode makes through game.score becomes that
+# many points / times that (the caller is found by the ``self`` of the frames that call game.score).
+# ``shots_off``: switches that mode no longer hears (procgame's Mode.handle_event answers "not handled" for it, so
+# the game's other modes still get them).  ``seconds`` and ``shots_add`` are JJP's only (the check refuses them).
+MAX_STOCK = 32
+_stock_state = {"on": False}
+
+
+def load_stock(d):
+    """[{file, mode, points, points_x, shots_off}] from the folder's ``*.stock``; [] when off."""
+    if not os.path.isdir(d) or os.path.exists(os.path.join(d, "off")):
+        return []
+    out = []
+    for fn in sorted(f for f in os.listdir(d) if f.endswith(".stock"))[:MAX_STOCK]:
+        c = parse(_read(os.path.join(d, fn)))
+        name = (c.get("mode") or "").strip()
+        if not name:
+            log("%s: no mode = line, left out" % fn)
+            continue
+        try:
+            x = float((c.get("points_x") or "1").strip())
+        except ValueError:
+            x = 1.0
+        out.append({"file": fn, "mode": name, "points": to_int(c.get("points"), 0), "points_x": x,
+                    "shots_off": set((c.get("shots_off") or "").replace(",", " ").split())})
+        log("STOCK %s: %s%s%s%s" % (fn, name, ", points %d" % out[-1]["points"] if out[-1]["points"] else "",
+                                    ", points x%g" % x if x != 1 else "",
+                                    ", shots off %s" % " ".join(sorted(out[-1]["shots_off"]))
+                                    if out[-1]["shots_off"] else ""))
+    return out
+
+
+def _mode_base():
+    pg = sys.modules.get("procgame.game")
+    return getattr(pg, "Mode", None)
+
+
+def _award_mode(frame, base, depth=10):
+    """The procgame Mode whose code made this game.score call (the first frame whose self is a Mode)."""
+    f = frame
+    for _ in range(depth):
+        if f is None:
+            return None
+        me = f.f_locals.get("self")
+        if me is not None and base is not None and isinstance(me, base):
+            return me
+        f = f.f_back
+    return None
+
+
+def _event_switch(game, event):
+    try:
+        v = event.get("value") if isinstance(event, dict) else None
+        if v is None:
+            return None
+        try:
+            return game.switches[v].name
+        except Exception:
+            return _by_number(game, str(v))
+    except Exception:
+        return None
+
+
+def install_stock(game, stock):
+    if not stock or _stock_state["on"]:
+        return
+    _stock_state["on"] = True
+    base = _mode_base()
+    by_cls = dict((s["mode"], s) for s in stock)
+    if any(s["points"] or s["points_x"] != 1 for s in stock):
+        orig_score = game.score
+
+        def score(points, *a, **k):
+            try:
+                me = _award_mode(sys._getframe(1), base)
+                s = by_cls.get(type(me).__name__) if me is not None else None
+                if s is not None and not isinstance(points, bool) and isinstance(points, (int, float)) and points:
+                    new = s["points"] if s["points"] else int(round(points * s["points_x"]))
+                    if new != points:
+                        log("STOCK %s: award %d (the game's %d)" % (s["mode"], new, points))
+                        points = new
+            except Exception:
+                pass
+            return orig_score(points, *a, **k)
+
+        game.score = score
+    off = dict((s["mode"], s["shots_off"]) for s in stock if s["shots_off"])
+    if off and base is not None:
+        orig_event = base.handle_event
+
+        def handle_event(self, event, *a, **k):
+            names = off.get(type(self).__name__)
+            if names:
+                sw = _event_switch(game, event)
+                if sw in names:
+                    log("STOCK %s: %s goes by it" % (type(self).__name__, sw))
+                    return False
+            return orig_event(self, event, *a, **k)
+
+        base.handle_event = handle_event
+    elif off:
+        log("STOCK: no procgame Mode class to hold shots_off back")
+    log("%d .stock file(s): %s" % (len(stock), ", ".join(s["mode"] for s in stock)))
 
 
 # ============================================================================ the mode files

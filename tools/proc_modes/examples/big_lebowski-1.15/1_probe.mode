@@ -1,0 +1,4 @@
+name = Probe
+start = startButton
+points = 1000
+seconds = 20

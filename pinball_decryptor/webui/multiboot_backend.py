@@ -127,6 +127,9 @@ class MultibootBackend:
     #: a video mode can ride in the update (PAD-1677: the builder's --video-mode, a folder the video mode editor's
     #: "Make the machine's files" wrote): Barrels of Fun and The Big Lebowski
     video_mode: bool = False
+    #: custom modes can ride in the update (PAD-2155: the builder's --modes, the folder the Modes tab's Build made):
+    #: The Big Lebowski
+    custom_modes: bool = False
     #: the subtitle under the tab's heading
     tab_sub: str = ("Several game images on one SD card, with a boot menu the "
                     "machine shows on power-up.")
@@ -420,7 +423,7 @@ BOF = MultibootBackend(
 #: (ensuredpselect.sh), the static menu also drawing the preview.
 _DP = "tools/dp_emu"
 DP = MultibootBackend(
-    key="dp", label="Dutch Pinball", video_mode=True,
+    key="dp", label="Dutch Pinball", video_mode=True, custom_modes=True,
     tool_dir=_DP, tool=_DP + "/mkdpmulti.py",
     media_tool=(_DP + "/mkdpmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_DP + "/ensuredpselect.sh",

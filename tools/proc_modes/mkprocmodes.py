@@ -242,7 +242,31 @@ def build(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda
 
 
 def build_dp(stock, mode_dir, out, port, log=print, progress=None, cancelled=lambda: False):
-    raise Refused("Dutch Pinball's update is not built here yet")
+    """Dutch Pinball: the modes folder *out* that the Multi-boot tab's Custom modes row carries.  The game is a
+    frozen program that only a Multi-boot card's launcher opens up (padvm_py.so), so the modes ride in that card's
+    update (mkdpmulti.py --modes puts them and the runtime in its pad/vm) and not in a game update of their own.
+    *stock* is the title's stock update, checked to be the one the port report was made on."""
+    if stock and port.get("version_match") and os.path.basename(stock) not in port["version_match"]:
+        log("note: %s is not the update the report was made on (%s)" % (os.path.basename(stock),
+                                                                         ", ".join(port["version_match"])))
+    files = [(rel[len("modes/"):], src, mode) for rel, src, mode in pad_files(mode_dir, port)
+             if rel.startswith("modes/")]
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    for i, (rel, src, mode) in enumerate(files):
+        if cancelled():
+            raise Refused("canceled")
+        dst = os.path.join(out, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        if isinstance(src, bytes):
+            with open(dst, "wb") as f:
+                f.write(src)
+        else:
+            shutil.copyfile(src, dst)
+        if progress:
+            progress(i + 1, len(files))
+    log("made %s: %d file(s). The Multi-boot tab's Custom modes row puts them on the card" % (out, len(files)))
+    return out
 
 
 # ============================================================================ the port report

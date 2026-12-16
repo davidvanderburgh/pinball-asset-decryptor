@@ -160,6 +160,14 @@ def _adapt(M, key):
             return "the game's Python starter (padvm) loads it"
         return "a few lines at the top of the game's launcher load it"
 
+    def default_out(stock, folder):
+        """AP: the new .pkg, under the stock one's name.  DP: the modes folder the Multi-boot tab's Custom modes
+        row carries (TBL-v1.15 modes), as the game cannot take them in an update of its own."""
+        out = _SM.default_out(stock, folder)
+        if key == "dp" and out:
+            out = os.path.splitext(out)[0] + " modes"
+        return out
+
     def refresh_video(label):
         return []                                   # no video modes started by a mode here yet
 
@@ -170,7 +178,7 @@ def _adapt(M, key):
                      ("labels_of", labels_of), ("version_of", version_of), ("label_for_card", label_for_card),
                      ("screen_keys_out", screen_keys_out), ("install_note", install_note),
                      ("loads_how", loads_how), ("refresh_video", refresh_video),
-                     ("label_for_extract", label_for_extract)):
+                     ("label_for_extract", label_for_extract), ("default_out", default_out)):
         setattr(M, name, fn)
 
 

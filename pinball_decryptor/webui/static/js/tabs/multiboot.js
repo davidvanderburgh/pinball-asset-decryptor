@@ -432,6 +432,7 @@ function CardCard({ s, w, busy }) {
     </div>
     <${SizeStrip} s=${s} w=${w} />
     ${w.video_mode ? html`<${VideoModeRow} s=${s} />` : null}
+    ${w.custom_modes ? html`<${CustomModesRow} s=${s} />` : null}
   <//>`;
 }
 
@@ -444,6 +445,18 @@ function VideoModeRow({ s }) {
     <span class=${cx("small mono", !vm && "dim")}>${vm ? short : "none"}</span>
     <${Button} size="sm" icon="folder" onClick=${() => call("multiboot.video_mode_pick")}>Choose…<//>
     ${vm ? html`<${Button} size="sm" onClick=${() => setField(NS, "video_mode", "", { flush: true })}>Remove<//>` : null}
+  </div>`;
+}
+
+// PAD-2155: custom modes the update carries (The Big Lebowski): they play in the game
+function CustomModesRow({ s }) {
+  const cm = s.custom_modes || "";
+  const short = cm.split(String.fromCharCode(92)).join("/").split("/").filter(Boolean).slice(-2).join("/");
+  return html`<div class="row wrap mb-vmode" style="gap:8px">
+    <span class="lbl nw" ...${tip({ head: "Custom modes", lines: ["Adds the modes you made on the Modes tab to the game. Make the folder there with Build, then choose it here.", "None: the game as it shipped."] })}>Custom modes</span>
+    <span class=${cx("small mono", !cm && "dim")}>${cm ? short : "none"}</span>
+    <${Button} size="sm" icon="folder" onClick=${() => call("multiboot.custom_modes_pick")}>Choose…<//>
+    ${cm ? html`<${Button} size="sm" onClick=${() => setField(NS, "custom_modes", "", { flush: true })}>Remove<//>` : null}
   </div>`;
 }
 

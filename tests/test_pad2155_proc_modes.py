@@ -274,3 +274,74 @@ def test_score_feed_is_kept_with_the_ap_modes(monkeypatch, tmp_path, mk):
     assert F.load(LABEL) == (True, "http://192.168.1.50:8080/scores")
     files = [rel for rel, _s, _m in mk.pad_files(os.path.join(str(tmp_path / "apm"), LABEL), mk.load_port(LABEL))]
     assert "modes/scorefeed.cfg" in files
+
+
+# ============================================================================ .stock: the game's own modes
+def test_stock_check_and_ship(mk, tmp_path):
+    port = mk.load_port(LABEL)
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "magic.stock").write_text("mode = MagicShop\npoints_x = 3\nshots_off = spinner\n")
+    _m, problems = mk.check(str(d), port)
+    assert problems == []                                    # .stock files alone are a mode folder
+    names = [rel for rel, _s, _mo in mk.pad_files(str(d), port)]
+    assert "modes/magic.stock" in names
+    (d / "bad.stock").write_text("mode = Nope\nseconds = 5\nshots_off = zzz\npoints = -2\n")
+    (d / "idle.stock").write_text("mode = Seance\n")
+    _m, problems = mk.check(str(d), port)
+    text = "\n".join(problems)
+    assert "seconds works on Jersey Jack games only" in text and "Nope is not one of" in text
+    assert "zzz is not one of" in text and "points must be a whole number" in text
+    assert "idle.stock: changes nothing" in text
+
+
+def test_stock_runtime_points_and_shots_off(pm, monkeypatch, tmp_path):
+    class Mode(object):
+        def handle_event(self, event):
+            self.heard.append(event["value"])
+            return True
+
+    class MagicShop(Mode):
+        def __init__(self, game):
+            self.game, self.heard = game, []
+
+        def award(self):
+            self.game.score(1000)
+
+    class Other(MagicShop):
+        pass
+
+    game_mod = types.ModuleType("procgame.game")
+    game_mod.Mode = Mode
+    monkeypatch.setitem(sys.modules, "procgame.game", game_mod)
+    monkeypatch.setattr(pm, "_stock_state", {"on": False})
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
+    orig_event = Mode.handle_event
+
+    class Sw(object):
+        def __init__(self, name, number):
+            self.name, self.number = name, number
+
+    class Game(object):
+        def __init__(self):
+            self.total = 0
+            self.switches = {7: Sw("spinner", 7), 8: Sw("leftPop", 8)}
+
+        def score(self, points):
+            self.total += points
+
+    g = Game()
+    (tmp_path / "magic.stock").write_text("mode = MagicShop\npoints_x = 3\nshots_off = spinner\n")
+    try:
+        pm.install_stock(g, pm.load_stock(str(tmp_path)))
+        shop, other = MagicShop(g), Other(g)
+        shop.award()
+        assert g.total == 3000                               # the mode's award, times 3
+        other.award()
+        g.score(500)
+        assert g.total == 4500                               # another mode's and nobody's: as they were
+        assert shop.handle_event({"value": 7}) is False and shop.heard == []      # spinner goes by it
+        assert shop.handle_event({"value": 8}) is True and shop.heard == [8]
+        assert other.handle_event({"value": 7}) is True                          # the other mode still hears it
+    finally:
+        Mode.handle_event = orig_event

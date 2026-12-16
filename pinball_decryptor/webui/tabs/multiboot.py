@@ -95,7 +95,7 @@ class MultibootTab(TabService):
     _BOUND = (
         ("card", "_out_var"), ("compact", "_compact_var"),
         ("pv_gain", "_pv_gain_var"), ("pv_mute", "_pv_mute_var"),
-        ("video_mode", "_vmode_var"),
+        ("video_mode", "_vmode_var"), ("custom_modes", "_cmodes_var"),
     )
 
     #: Edit image…'s fields.  Published, but NOT bound: a page edit reaches
@@ -712,6 +712,16 @@ class MultibootTab(TabService):
         if not folder:
             return False
         panel._vmode_var.set(folder)
+        return True
+
+    @rpc
+    def custom_modes_pick(self):
+        """Custom modes' Choose…: the folder the Modes tab's Build made for a Big Lebowski game (PAD-2155)."""
+        panel = self._live()
+        folder = mbp._FILEDIALOG.askdirectory(title="Pick the custom modes folder (the Modes tab's Build made it)")
+        if not folder:
+            return False
+        panel._cmodes_var.set(folder)
         return True
 
     @rpc

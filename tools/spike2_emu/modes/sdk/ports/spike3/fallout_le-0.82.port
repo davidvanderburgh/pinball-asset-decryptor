@@ -712,6 +712,101 @@ site device_fire_1       0x00930470 0xd10203ff 0xa90463f7
 site device_fire_2       0x009300b0 0xd10203ff 0xa90463f7
 site device_fire_3       0x00930c90 0xa9ba53f3 0xa90263f7
 data plunger_device      0x0674ff92
+# ---- PAD-2153: the game's own modes for counts-as rows and rules in C (stock_rules64) ----
+# The game's cmode modes, each a static object (rule <id> <vtable word> @<object> <name>); the base class's
+# shot entry v[19] asks v[18] (active) and hands (this, x1 shot, w2 factor) to v[47], the slot wrapped; the
+# per-player lit mask is the u64 at +0x30 + 8 * player (v[29] reads it). gshot lines are the game's own shot
+# bits (its cshot table, named by the insert of the shot's first lamp), not the switch bits above.
+value stock_slot_shot     47
+value stock_slot_active   18
+value stock_slot_lit      29
+value stock_field         0x30
+value stock_shot_arg      1
+value stock_factor_arg    2
+rule 0   0x01901aa8 @0x066b9308 Vault
+rule 1   0x018f7a48 @0x066b7930 Deathclaw Multiball 1
+rule 2   0x018f85f8 @0x066b79d8 Deathclaw Multiball 2
+rule 3   0x018f9190 @0x066b7a88 Deathclaw Multiball 3
+rule 4   0x01906910 @0x066b7b40 Wedding Day Multiball
+rule 5   0x01907308 @0x066b7bf8 The Kings Multiball
+rule 6   0x01907d10 @0x066b7cc0 Vault4 Multiball
+rule 7   0x01904158 @0x066b7d68 Vault Multiball
+rule 8   0x01906088 @0x066b7e38 Wasteland Multiball
+rule 9   0x018fea48 @0x066b7f00 Radaway Hurry Up
+rule 10  0x01905310 @0x066b7fa8 Vault Supplies
+rule 11  0x01904c58 @0x066b8050 Vault Raider
+rule 12  0x01902618 @0x066b80f8 Vault Escape
+rule 13  0x01903a40 @0x066b81a8 Vault Limiflip
+rule 14  0x01903388 @0x066b8260 Vault Lights
+rule 15  0x01901f60 @0x066b8308 Vault Cryo
+rule 16  0x01902cd0 @0x066b83c0 Vault Gary
+rule 17  0x019059c8 @0x066b8470 Virtual Vault
+rule 18  0x019006a8 @0x066b8570 Radscorpion Attack
+rule 19  0x018fe1a8 @0x066b8628 Novac
+rule 20  0x018fd6d8 @0x066b86e0 Mind Control
+rule 21  0x018f9be0 @0x066b87b8 Find the Target
+rule 22  0x018fa4b0 @0x066b8878 Gulper
+rule 23  0x018faef0 @0x066b8960 Filly Battle
+rule 24  0x018fbc00 @0x066b8a78 Superdupermart
+rule 25  0x01901058 @0x066b8b28 Steal Getaway
+rule 26  0x019001a8 @0x066b8bc8 Radio Uranium Fever
+rule 27  0x018ffb00 @0x066b8c98 Radio Big Iron
+rule 28  0x018ffd38 @0x066b8d60 Radio Enchanted Evening
+rule 29  0x018fff70 @0x066b8e30 Radio in the Mood
+rule 30  0x019003e0 @0x066b8f08 Radio Yellow Rose
+rule 31  0x018ff8c8 @0x066b8fe0 Radio Anything Goes
+gshot 0x4              @860   Nuka Cap Left
+gshot 0x8              @842   Left Rollover Button
+gshot 0x10             @841   Stimpak Left
+gshot 0x20             @849   Nuka Cap Right
+gshot 0x80             @1010  Pop Flash
+gshot 0x100            @861   Pop Target Left
+gshot 0x200            @862   Pop Target Center
+gshot 0x400            @863   Pop Target Right
+gshot 0x800            @880   Mini Nuke Top
+gshot 0x1000           @881   Mini Nuke Middle
+gshot 0x2000           @882   Mini Nuke Bottom
+gshot 0x4000           @857   Fallout Radio Junk Target
+gshot 0x8000           @892   Radroach Target 1
+gshot 0x10000          @956   Radroach Target 2
+gshot 0x20000          @960   Radroach Target 3
+gshot 0x40000          @970   Radio Tower Target 5
+gshot 0x80000          @876   Radroach Target 4
+gshot 0x200000         @968   Spinner Arrow
+gshot 0x400000         @968   Spinner Arrow 2
+gshot 0x800000         @1013  Bottle Cap Flash
+gshot 0x1000000        @968   Spinner Arrow 3
+gshot 0x2000000        @895   Pip-boy Left Ramp
+gshot 0x4000000        @923   Pip-boy Right Ramp
+gshot 0x8000000        @895   Pip-boy Left Ramp 2
+gshot 0x10000000       @923   Pip-boy Right Ramp 2
+gshot 0x40000000       @928   Center Ramp
+gshot 0x80000000       @950   Jump Ramp
+gshot 0x100000000      @981   Right Ramp
+gshot 0x200000000      @1018  Nuka Cola Quantum Flash
+gshot 0x800000000      @973   Begin Quest
+gshot 0x2000000000     @937   Mini Loop
+gshot 0x4000000000     @965   Outer Loop Bolt
+gshot 0x8000000000     @976   Deathclaw Fire
+gshot 0x1                     Shot 0x1
+gshot 0x2                     Shot 0x2
+gshot 0x40                    Shot 0x40
+gshot 0x100000                Shot 0x100000
+gshot 0x20000000              Shot 0x20000000
+gshot 0x400000000             Shot 0x400000000
+gshot 0x1000000000            Shot 0x1000000000
+gshot 0x10000000000           Shot 0x10000000000
+gshot 0x20000000000           Shot 0x20000000000
+gshot 0x40000000000           Shot 0x40000000000
+gshot 0x80000000000           Shot 0x80000000000
+gshot 0x100000000000          Shot 0x100000000000
+gshot 0x200000000000          Shot 0x200000000000
+gshot 0x400000000000          Shot 0x400000000000
+gshot 0x800000000000          Shot 0x800000000000
+gshot 0x1000000000000         Shot 0x1000000000000
+gshot 0x2000000000000         Shot 0x2000000000000
+gshot 0x4000000000000         Shot 0x4000000000000
+# ---- PAD-2153 end ----
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x007a8910 0xd0008ba3 0xf9474463

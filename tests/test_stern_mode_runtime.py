@@ -286,6 +286,7 @@ static void lamp_line(const char *s) { lamps++; }
 static int cabs;
 static void cab_line(const char *s) { cabs++; }   /* PAD-1040: `cablamp` lines, the cabinet's lights */
 static void rule_line(const char *s) { rules++; }      /* item 160: `rule` lines, the stock rules section */
+static void gshot_line(const char *s) { }              /* PAD-2153: `gshot` lines, the game's own shot bits */
 @HELPERS@
 @SECTION@
 int main(int argc, char **argv)

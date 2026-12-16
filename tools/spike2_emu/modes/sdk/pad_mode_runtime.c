@@ -382,6 +382,11 @@ static void event_line(const char *s);        /* `event <name> <id>`: the events
 static void lamp_line(const char *s);         /* `lamp <lights> <shots> <name>`: the lights section */
 static void cab_line(const char *s);          /* PAD-1040: `cablamp <lights> <u> <name>`: the cabinet's lights */
 static void rule_line(const char *s);         /* `rule <id> <vtable> <label>`: the stock rules section (item 160) */
+static void gshot_line(const char *s);        /* PAD-2153: `gshot <mask> [@<light>] <name>`: the game's own shot bits */
+#define N_GSHOTS 64
+static struct { uint64_t mask; unsigned light; char name[40]; } gshots[N_GSHOTS];
+static int n_gshots;
+static const char *stock_shot_label(uint64_t mask);
 
 static void port_line(const char *s)
 {
@@ -459,6 +464,7 @@ static void port_line(const char *s)
     if (str_eq(key, "lamp")) { lamp_line(s); return; }
     if (str_eq(key, "cablamp")) { cab_line(s); return; }   /* PAD-1040 */
     if (str_eq(key, "rule")) { rule_line(s); return; }
+    if (str_eq(key, "gshot")) { gshot_line(s); return; }   /* PAD-2153 */
     /* an unknown key is skipped: a newer port must not break an older runtime */
 }
 
@@ -11622,19 +11628,24 @@ static void wizf_arm(void)
  * row. The lit check reads the u64 field the rule itself writes.
  * One ramp = one spin: a ramp standing in for a spinner needs the spinner's count of hits
  * (Ebirah: 15 on the left spinner) unless the count word is lowered (item 159). */
-#define N_STOCK_RULES   32              /* PAD-699: every battle of Godzilla's (ids 0..26) can be named */
+#define N_STOCK_RULES   64              /* PAD-699: every battle of Godzilla's (ids 0..26); PAD-2153: Transformers' 36 modes */
 #define STOCK_ROWS      24
 #define STOCK_C_ROWS    8
 #define STOCK_FILE_MAX  4096
 #define STOCK_SAY_MAX   600
 #define STOCK_LINE_MAX  160
 
-typedef uint64_t (*stock_vfn8)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
-typedef uint64_t (*stock_vfn1)(unsigned);
+/* PAD-2153: eight words, the game's own width - r0..r3 and four stack words on Spike 2 (unsigned: the same object as
+ * before), x0..x7 on Spike 3, where every argument of the game's slots is in a register */
+typedef uint64_t (*stock_vfn8)(pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr);
+typedef uint64_t (*stock_vfn1)(pm_addr);
 static const char *const STOCK_FILES[] = { "/usr/local/padmode/stock.cfg", "/dump/stock.cfg" };
 
 struct stock_rule {
-    unsigned id, vt, obj;
+    unsigned id;
+    pm_addr vt, obj;
+    pm_addr at;                     /* PAD-2153: `rule <id> <vtable> @<object>`: the rule's object, named by the port (a
+                                     * Spike 3 mode is a static object: no manager's get), moved by game_base; 0 = the get */
     char label[40];
     int wrapped, refused;
     stock_vfn8 orig;                /* the slot's function before our wrap (a probe's wrap, maybe) */
@@ -11668,7 +11679,7 @@ static char stock_raw[STOCK_FILE_MAX];
 static long stock_raw_len = -1;
 static int stock_file_which = -1, stock_says, stock_armed;
 static const struct pm_mode stock_mode = { .name = "stock" };   /* the holder of this section's inserts */
-static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned s0);   /* item 161, below */
+static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned factor);   /* item 161, below */
 static void stock161_attach(void);
 
 static void stock_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -11682,20 +11693,29 @@ static void stock_say(const char *fmt, ...)
     va_end(ap);
 }
 
-/* `rule <id> <vtable> <label to the end of the line>` */
+/* `rule <id> <vtable> [@<object>] <label to the end of the line>`. PAD-2153: a Spike 3 program is a PIE, so the
+ * vtable word and the object are moved by its load address (game_base, 0 on Spike 2) */
 static void rule_line(const char *s)
 {
     struct stock_rule *x;
     int ok = 0;
-    unsigned id, vt;
+    unsigned id;
+    pm_addr vt, at = 0;
     if (n_stock_rules >= N_STOCK_RULES) { port.dropped++; return; }
     id = (unsigned)number(&s, &ok);
     if (!ok) return;
-    vt = (unsigned)number(&s, &ok);
+    vt = (pm_addr)number(&s, &ok);
     if (!ok || !vt) return;
+    if (*s == '@') {
+        s++;
+        at = (pm_addr)number(&s, &ok);
+        if (!ok || !at) return;
+        at += (pm_addr)game_base;
+    }
     x = &stock_rules[n_stock_rules];
     x->id = id;
-    x->vt = vt;
+    x->vt = vt + (pm_addr)game_base;
+    x->at = at;
     rest(s, x->label, sizeof x->label);
     {
         unsigned i;
@@ -11749,15 +11769,15 @@ static struct stock_rule *stock_rule(unsigned id)
     return 0;
 }
 
-static struct stock_rule *stock_find(unsigned self)
+static struct stock_rule *stock_find(pm_addr self)
 {
     int i;
     for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].obj == self) return &stock_rules[i];
-    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].vt == *(const unsigned *)(unsigned long)self) return &stock_rules[i];
+    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].vt == *(const pm_addr *)(unsigned long)self) return &stock_rules[i];
     return 0;
 }
 
-static unsigned *stock_vtab(const struct stock_rule *x) { return (unsigned *)(unsigned long)x->vt; }
+static pm_addr *stock_vtab(const struct stock_rule *x) { return (pm_addr *)(unsigned long)x->vt; }
 static int stock_slot(const char *name, long fallback) { return (int)pm_port_value(name, fallback); }
 
 /* PR #18 (Munsters Pro 1.28): `value stock_shot_bits 32` = the game's rules take a u32 shot, (this, shot) with no
@@ -11767,9 +11787,9 @@ static int stock_narrow(void) { return pm_port_value("stock_shot_bits", 64) == 3
 /* the rule's per-player lit mask: at obj + stock_field + 8 * player (u64), or + 4 * player (u32, stock_narrow) */
 static uint64_t stock_field(const struct stock_rule *x, unsigned p)
 {
-    unsigned a;
+    pm_addr a;
     if (!x->obj || p < 1 || p > 4) return 0;
-    a = x->obj + (unsigned)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * p;
+    a = x->obj + (pm_addr)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * p;
     if (stock_narrow()) return *(volatile const unsigned *)(unsigned long)a;
     return (uint64_t)*(volatile const unsigned *)(unsigned long)a | (uint64_t)*(volatile const unsigned *)(unsigned long)(a + 4) << 32;
 }
@@ -11783,18 +11803,23 @@ static int stock_active(const struct stock_rule *x)
 
 /* the rule's object through the manager's get, checked: 0 until the manager is built, or when the
  * object's vtable is not the port's word for it */
-static unsigned stock_object(struct stock_rule *x, int say_why)
+static pm_addr stock_object(struct stock_rule *x, int say_why)
 {
     pm_addr get = fn("stock_rule_get"), mgr = data("stock_mode_manager");
-    unsigned obj;
+    pm_addr obj;
     if (x->obj) return x->obj;
-    if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
-    obj = (unsigned)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
+    if (x->at) {                                 /* PAD-2153: the port's object; a vtable word of 0 = not built yet */
+        obj = x->at;
+        if (!*(volatile const pm_addr *)(unsigned long)obj) return 0;
+    } else {
+        if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
+        obj = (pm_addr)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
+    }
     if (!obj) return 0;
-    if (*(const unsigned *)(unsigned long)obj != x->vt) {
+    if (*(const pm_addr *)(unsigned long)obj != x->vt) {
         if (say_why && !x->refused)
-            stock_say("stock: rule %u %s NOT wrapped - its object 0x%x has vtable 0x%x, the port says 0x%x (another build?)",
-                      x->id, x->label, obj, *(const unsigned *)(unsigned long)obj, x->vt);
+            stock_say("stock: rule %u %s NOT wrapped - its object 0x%" PMA " has vtable 0x%" PMA ", the port says 0x%" PMA " (another build?)",
+                      x->id, x->label, obj, *(const pm_addr *)(unsigned long)obj, x->vt);
         x->refused = 1;
         return 0;
     }
@@ -11900,13 +11925,27 @@ static int stock_remap_shot(struct stock_rule *x, uint64_t *shot)
     return d;
 }
 
-static uint64_t stock_w_shot(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
-                             unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+/* PAD-2153: where a Spike 3 slot takes its shot and its factor (x1 and w2 for a cmode's handler; a crule's entry
+ * is (this, x1 shot, x2 bits, w3, w4 factor)): `value stock_shot_arg` / `stock_factor_arg`, x-register numbers */
+#if PM_A64
+static int stock_shot_arg(void) { long v = pm_port_value("stock_shot_arg", 1); return v >= 1 && v <= 7 ? (int)v : 1; }
+static int stock_factor_arg(void) { long v = pm_port_value("stock_factor_arg", 2); return v >= 1 && v <= 7 ? (int)v : 2; }
+#endif
+
+static uint64_t stock_w_shot(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3,
+                             pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock_find(r0);
+#if PM_A64
+    pm_addr a[8] = { r0, r1, r2, r3, s0, s1, s2, s3 };
+    int sa = stock_shot_arg();
+    uint64_t shot = a[sa];
+    unsigned s0f = (unsigned)a[stock_factor_arg()];
+#else
     int narrow = stock_narrow();                 /* (this, u32 shot): no factor, s0 is not the game's */
     uint64_t shot = narrow ? r1 : (uint64_t)r2 | (uint64_t)r3 << 32;
     unsigned s0f = narrow ? 1u : s0;
+#endif
     if (!x) return 0;                            /* cannot happen: only wrapped rules' vtables point here */
     if (x->obj != r0) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* another object of the class: not ours, untouched */
     if (x->in_original) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* item 161: a replay of the game's handler passes straight through */
@@ -11921,23 +11960,36 @@ static uint64_t stock_w_shot(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
     } else if (stock_remap_shot(x, &shot) == 2) {
         return 0;                                /* PAD-699: an instead_of row's old shot: the handler does not see it */
     }
+#if PM_A64
+    a[sa] = (pm_addr)shot;
+    return x->orig(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+#else
     if (narrow) return x->orig(r0, (unsigned)shot, r2, r3, s0, s1, s2, s3);
     return x->orig(r0, r1, (unsigned)shot, (unsigned)(shot >> 32), s0, s1, s2, s3);
+#endif
+}
+
+/* the vtable's pages up to slot `slot`, writable: a word of the game's own width each (PAD-2153) */
+static void stock_unprotect(pm_addr vt, int slot)
+{
+    unsigned long lo = (unsigned long)vt & ~0xffful;
+    unsigned long hi = ((unsigned long)vt + sizeof(pm_addr) * (unsigned long)slot + sizeof(pm_addr) + 0xffful) & ~0xffful;
+    mprotect((void *)lo, hi - lo, 7);
 }
 
 static int stock_wrap(struct stock_rule *x)
 {
     int slot = stock_slot("stock_slot_shot", -1);
-    unsigned *vt;
+    pm_addr *vt;
     if (x->wrapped) return 1;
     if (slot < 0 || slot > 96 || !stock_object(x, 1)) return 0;
     vt = stock_vtab(x);
     x->orig = (stock_vfn8)(unsigned long)vt[slot];
-    mprotect((void *)(unsigned long)(x->vt & ~0xfffu), ((x->vt & 0xfffu) + 4u * (unsigned)slot + 4u + 0xfffu) & ~0xfffu, 7);
+    stock_unprotect(x->vt, slot);
     x->wrapped = 1;
-    vt[slot] = (unsigned)(unsigned long)stock_w_shot;
-    stock_say("stock: rule %u %s obj 0x%x vtable 0x%x: shot v[%d] 0x%x wrapped (active v[%d], field +0x%lx)", x->id, x->label,
-              x->obj, x->vt, slot, (unsigned)(unsigned long)x->orig, stock_slot("stock_slot_active", -1),
+    vt[slot] = (pm_addr)(unsigned long)stock_w_shot;
+    stock_say("stock: rule %u %s obj 0x%" PMA " vtable 0x%" PMA ": shot v[%d] 0x%" PMA " wrapped (active v[%d], field +0x%lx)", x->id, x->label,
+              x->obj, x->vt, slot, (pm_addr)(unsigned long)x->orig, stock_slot("stock_slot_active", -1),
               pm_port_value("stock_field", 0x18));
     return 1;
 }
@@ -11990,8 +12042,12 @@ static uint64_t stock_shot(const char *s, unsigned len)
     if (s[0] >= '0' && s[0] <= '9') {
         const char *q = s;
         v = number(&q, &ok);
+        while (q > s && (q[-1] == ' ' || q[-1] == '\t')) q--;   /* PAD-2153: number() steps past the space before -> */
         return ok && (unsigned)(q - s) <= len ? v : 0;
     }
+    for (i = 0; i < n_gshots; i++)                      /* PAD-2153: a Spike 3 port's rules test the game's bits */
+        if (gshots[i].name[0] && stock_word_is(s, gshots[i].name, len)) return gshots[i].mask;
+    if (n_gshots) return 0;
     for (i = 0; i < port.n_shot; i++)
         if (stock_word_is(s, port.shot[i].name, len)) return port.shot[i].mask;
     return 0;
@@ -12057,7 +12113,8 @@ static void stock_line(const char *s)
         r.rgb = 0xffff00; r.ms = 500; r.on_ms = 300; r.pattern = PM_LAMP_BLINK;
         stock_file_rows[n_stock_file_rows++] = r;
         stock_say("stock: %s %u %s: 0x%llx (%s) -> 0x%llx (%s)", key, id, stock_rule(id)->label, (unsigned long long)from,
-                  pm_shot_name(from) ? pm_shot_name(from) : "?", (unsigned long long)to, pm_shot_name(to) ? pm_shot_name(to) : "?");
+                  stock_shot_label(from) ? stock_shot_label(from) : "?", (unsigned long long)to,
+                  stock_shot_label(to) ? stock_shot_label(to) : "?");
         return;
     }
     if (str_eq(key, "light")) {
@@ -12207,11 +12264,79 @@ static void stock_mirror_tick(void)
     current = was;
 }
 
+/* PAD-2153: `gshot <mask> [@<light id>] <name>` - one of the game's own shot bits and the first light of its
+ * insert. A Spike 3 port numbers its switch shots itself (its `lamp` lines' shots are those), while the game's
+ * rules test the game's bits, so on a port with gshot lines a counts-as row's inserts are found by these. */
+
+static void gshot_line(const char *s)
+{
+    int ok = 1;
+    unsigned light = 0;
+    uint64_t m = number(&s, &ok);
+    if (!ok || !m || n_gshots >= N_GSHOTS) return;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '@') {
+        s++;
+        light = (unsigned)number(&s, &ok);
+        if (!ok) light = 0;
+    }
+    while (*s == ' ' || *s == '\t') s++;
+    gshots[n_gshots].mask = m;
+    gshots[n_gshots].light = light;
+    rest(s, gshots[n_gshots].name, sizeof gshots[n_gshots].name);
+    n_gshots++;
+}
+
+/* the name a rule's shot bit goes by: its gshot line's on a port with them, else the port's own shot name */
+static const char *stock_shot_label(uint64_t mask)
+{
+    int i;
+    if (!n_gshots) return pm_shot_name(mask);
+    for (i = 0; i < n_gshots; i++)
+        if (gshots[i].mask == mask && gshots[i].name[0]) return gshots[i].name;
+    return 0;
+}
+
+/* the rule shot bits insert k stands for: its `lamp` line's, or (a port with gshot lines) the game's bits whose
+ * first light is its first */
+static uint64_t stock_lamp_bits(int k)
+{
+    uint64_t b = 0;
+    int i;
+    if (!n_gshots) return lamps[k].shot;
+    for (i = 0; i < n_gshots; i++)
+        if (gshots[i].light && gshots[i].light == lamps[k].light[0]) b |= gshots[i].mask;
+    return b;
+}
+
+static int stock_lamp_hold(uint64_t shots, unsigned rgb, int pattern, unsigned period_ms)
+{
+    int list[N_LAMPS], n = 0, k;
+    char what[48];
+    if (!n_gshots) return pm_lamp_shot(shots, rgb, pattern, period_ms);
+    if (!(can & PM_CAN_LAMPS) || !shots) return 0;
+    for (k = 0; k < n_lamps; k++)
+        if (stock_lamp_bits(k) & shots) list[n++] = k;
+    pm_snprintf(what, sizeof what, "game shots %08x_%08x", (unsigned)(shots >> 32), (unsigned)shots);
+    if (!n) lamp_say("lamps: no insert of %s in this game's port", what);
+    return lamp_hold(list, n, rgb, pattern, period_ms, what);
+}
+
+static int stock_lamp_release(uint64_t shots)
+{
+    int list[N_LAMPS], n = 0, k;
+    if (!n_gshots) return pm_lamp_release_shot(shots);
+    if (!(can & PM_CAN_LAMPS) || !shots) return 0;
+    for (k = 0; k < n_lamps; k++)
+        if (stock_lamp_bits(k) & shots) list[n++] = k;
+    return lamp_release_list(list, n, "a shot's inserts");
+}
+
 /* the first insert of the port's that carries a shot bit, -1 for none */
 static int stock_insert_of(uint64_t bits)
 {
     int k;
-    for (k = 0; k < n_lamps; k++) if (lamps[k].shot & bits) return k;
+    for (k = 0; k < n_lamps; k++) if (stock_lamp_bits(k) & bits) return k;
     return -1;
 }
 
@@ -12249,13 +12374,13 @@ static void stock_lamps_poll(void)
         if (from == x->lit_from && dark == x->dark_to && mfrom == x->mir_from
             && (!first || first->rgb == x->lit_rgb)) continue;
         current = &stock_mode;
-        if (x->lit_from) pm_lamp_release_shot(x->lit_from);
-        if (x->dark_to | x->mir_from) pm_lamp_release_shot(x->dark_to | x->mir_from);
+        if (x->lit_from) stock_lamp_release(x->lit_from);
+        if (x->dark_to | x->mir_from) stock_lamp_release(x->dark_to | x->mir_from);
         x->n_mir = 0;
         n = 0;
         if (from) {
             lamp_hold_on_ms = first->on_ms;
-            n = pm_lamp_shot(from, first->rgb, first->pattern, first->ms);
+            n = stock_lamp_hold(from, first->rgb, first->pattern, first->ms);
             lamp_hold_on_ms = 0;
         }
         if (mfrom) {                             /* each new insert paired with the first insert of its row's old shot */
@@ -12265,7 +12390,7 @@ static void stock_lamps_poll(void)
                 if (r->rule != x->id || !r->instead || !(r->from & mfrom) || !(r->to & dark)) continue;
                 kold = stock_insert_of(r->to);
                 for (kn = 0; kn < n_lamps && kold >= 0; kn++)
-                    if ((lamps[kn].shot & r->from) && kn != kold && x->n_mir < (int)(sizeof x->mir / sizeof x->mir[0])) {
+                    if ((stock_lamp_bits(kn) & r->from) && kn != kold && x->n_mir < (int)(sizeof x->mir / sizeof x->mir[0])) {
                         x->mir[x->n_mir].knew = (short)kn;
                         x->mir[x->n_mir].kold = (short)kold;
                         x->mir[x->n_mir].rgb = r->rgb;
@@ -12273,7 +12398,7 @@ static void stock_lamps_poll(void)
                     }
             }
             for (k = 0; k < (unsigned)n_lamps; k++)        /* old inserts no pair names (none of the new shot's): dark too */
-                if (lamps[k].shot & dark) pm_lamp_paint((int)k, 0);
+                if (stock_lamp_bits((int)k) & dark) pm_lamp_paint((int)k, 0);
         }
         current = was;
         if (from || mfrom) {
@@ -12320,13 +12445,23 @@ static void stock_tick(void)
     stock_mirror_tick();                          /* PAD-699: before lamps_tick writes this tick's levels */
 }
 
+/* PAD-2153: every rule line names its object (`@<object>`): no manager's get is needed */
+static int stock_rules_placed(void)
+{
+    int i;
+    for (i = 0; i < n_stock_rules; i++) if (!stock_rules[i].at) return 0;
+    return n_stock_rules > 0;
+}
+
 static void stock_arm(void)
 {
     struct site *g = site("stock_rule_get");
+    int found;
     if (!n_stock_rules) return;
-    if (!g || !g->ok || !data("stock_mode_manager") || stock_slot("stock_slot_shot", -1) < 0
+    found = stock_rules_placed() || (g && g->ok && data("stock_mode_manager"));   /* PAD-2153: placed, or the get */
+    if (!found || stock_slot("stock_slot_shot", -1) < 0
         || stock_slot("stock_slot_active", -1) < 0 || pm_port_value("stock_field", -1) < 0) {
-        say("stock rules: %d named, but the port lacks stock_rule_get (matching), stock_mode_manager, stock_slot_shot, stock_slot_active or stock_field - no counts-as",
+        say("stock rules: %d named, but the port lacks stock_rule_get (matching) and stock_mode_manager (or an @object on every rule), stock_slot_shot, stock_slot_active or stock_field - no counts-as",
             n_stock_rules);
         return;
     }
@@ -12433,7 +12568,7 @@ extern const struct pm_stock_handler *const __stop_pm_stock[] __attribute__((wea
 
 static struct stock_rule *stock161_of(struct pm_stock_rule *r) { return (struct stock_rule *)(void *)r; }
 static struct pm_stock_rule *stock161_handle(struct stock_rule *x) { return (struct pm_stock_rule *)(void *)x; }
-static uint64_t stock161_u64(unsigned a)
+static uint64_t stock161_u64(pm_addr a)
 {
     return (uint64_t)*(volatile const unsigned *)(unsigned long)a | (uint64_t)*(volatile const unsigned *)(unsigned long)(a + 4) << 32;
 }
@@ -12473,28 +12608,28 @@ static const struct pm_mode *stock161_mode(const struct stock_rule *x)
 }
 
 /* the C handler, first in the wrap: 1 = it took the shot, the game's handler does not run */
-static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned s0)
+static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned factor)
 {
     const struct pm_mode *was = current;
     int done;
     if (!x->h161->shot) return 0;
     current = stock161_mode(x);
-    done = x->h161->shot(stock161_handle(x), *shot, s0);
+    done = x->h161->shot(stock161_handle(x), *shot, factor);
     current = was;
     return done != 0;
 }
 
-static struct stock_rule *stock161_find(unsigned self)
+static struct stock_rule *stock161_find(pm_addr self)
 {
     int i;
     for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].obj == self) return &stock_rules[i];
     /* the wrap sits in the CLASS's vtable: another object of it reaches here too, and gets the game's slot untouched */
-    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].vt == *(const unsigned *)(unsigned long)self) return &stock_rules[i];
+    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].vt == *(const pm_addr *)(unsigned long)self) return &stock_rules[i];
     return 0;
 }
 
 /* the START wrap: the game's START first, then the record's started() */
-static uint64_t stock_w_start(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+static uint64_t stock_w_start(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3, pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock161_find(r0);
     uint64_t ret;
@@ -12510,14 +12645,14 @@ static uint64_t stock_w_start(unsigned r0, unsigned r1, unsigned r2, unsigned r3
 }
 
 /* the STOP wrap: the record's stopped(reason) first, then the game's STOP */
-static uint64_t stock_w_stop(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+static uint64_t stock_w_stop(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3, pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock161_find(r0);
     if (!x || !x->orig_stop) return 0;
     if (x->obj == r0 && x->h161 && x->h161->stopped) {
         const struct pm_mode *was = current;
         current = stock161_mode(x);
-        x->h161->stopped(stock161_handle(x), r1);
+        x->h161->stopped(stock161_handle(x), (unsigned)r1);
         current = was;
     }
     return x->orig_stop(r0, r1, r2, r3, s0, s1, s2, s3);
@@ -12527,16 +12662,16 @@ static uint64_t stock_w_stop(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
 static int stock161_wrap_slot(struct stock_rule *x, const char *slot_name, stock_vfn8 *orig, int *flag, stock_vfn8 wrapper)
 {
     int slot = stock_slot(slot_name, -1);
-    unsigned *vt;
+    pm_addr *vt;
     if (*flag) return 1;
     if (slot < 0) return stock161_missing(slot_name);
     if (slot > 96 || !x->obj) return 0;
     vt = stock_vtab(x);
     *orig = (stock_vfn8)(unsigned long)vt[slot];
-    mprotect((void *)(unsigned long)(x->vt & ~0xfffu), ((x->vt & 0xfffu) + 4u * (unsigned)slot + 4u + 0xfffu) & ~0xfffu, 7);
+    stock_unprotect(x->vt, slot);
     *flag = 1;
-    vt[slot] = (unsigned)(unsigned long)wrapper;
-    stock_say("stock: rule %u %s: %s v[%d] 0x%x wrapped", x->id, x->label, slot_name, slot, (unsigned)(unsigned long)*orig);
+    vt[slot] = (pm_addr)(unsigned long)wrapper;
+    stock_say("stock: rule %u %s: %s v[%d] 0x%" PMA " wrapped", x->id, x->label, slot_name, slot, (pm_addr)(unsigned long)*orig);
     return 1;
 }
 
@@ -12592,9 +12727,18 @@ uint64_t pm_stock_call_original(struct pm_stock_rule *r, uint64_t shot, unsigned
     uint64_t ret;
     if (!x || !x->wrapped || !x->orig || !x->obj) return 0;
     x->in_original++;
+#if PM_A64
+    {
+        pm_addr a[8] = { x->obj, 0, 0, 0, 0, 0, 0, 0 };
+        a[stock_factor_arg()] = factor;
+        a[stock_shot_arg()] = (pm_addr)shot;
+        ret = x->orig(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    }
+#else
     if (stock_narrow())
         ret = x->orig(x->obj, (unsigned)shot, 0, 0, 0, 0, 0, 0);
     else ret = x->orig(x->obj, 0, (unsigned)shot, (unsigned)(shot >> 32), factor, 0, 0, 0);
+#endif
     x->in_original--;
     return ret;
 }
@@ -12608,9 +12752,9 @@ uint64_t pm_stock_field(struct pm_stock_rule *r, unsigned player)
 int pm_stock_field_set(struct pm_stock_rule *r, unsigned player, uint64_t mask)
 {
     struct stock_rule *x = stock161_of(r);
-    unsigned a;
+    pm_addr a;
     if (!x || !x->obj || player < 1 || player > 4) return 0;
-    a = x->obj + (unsigned)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * player;
+    a = x->obj + (pm_addr)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * player;
     if (stock_narrow() && (mask >> 32)) return 0;  /* a bit the game's u32 mask has no room for */
     *(volatile unsigned *)(unsigned long)a = (unsigned)mask;
     if (!stock_narrow())
@@ -12639,7 +12783,7 @@ int pm_stock_running(struct pm_stock_rule *r, unsigned player)
     struct stock_rule *x = stock161_of(r);
     long at = x ? stock161_value("stock_running_at") : -1;
     if (!x || !x->obj || at < 0 || player < 1 || player > 4) return -1;
-    return *(volatile const unsigned char *)(unsigned long)(x->obj + (unsigned)at + player);
+    return *(volatile const unsigned char *)(unsigned long)(x->obj + (pm_addr)at + player);
 }
 
 long pm_stock_at(const char *value_name) { return stock161_value(value_name); }
@@ -12649,7 +12793,7 @@ static volatile unsigned *stock161_word(struct pm_stock_rule *r, long at, unsign
     struct stock_rule *x = stock161_of(r);
     if (!x || !x->obj || at < 0 || at > 0x10000) return 0;
     if (per_player && (player < 1 || player > 4)) return 0;
-    return (volatile unsigned *)(unsigned long)(x->obj + (unsigned)at + (per_player ? 4u * player : 0u));
+    return (volatile unsigned *)(unsigned long)(x->obj + (pm_addr)at + (per_player ? 4u * player : 0u));
 }
 
 int pm_stock_pw_get(struct pm_stock_rule *r, long at, unsigned player, int *out)
@@ -12690,15 +12834,19 @@ int pm_stock_b_get(struct pm_stock_rule *r, long at, int *out)
 
 /* an award the way the handlers pay one: caward_add / caward_build(the rule's award, 0, value, [sp] 0) */
 typedef uint64_t (*stock161_award_fn)(unsigned, unsigned, unsigned, unsigned, unsigned);
-static uint64_t stock161_pay(const char *site_name, unsigned obj, uint64_t value)
+static uint64_t stock161_pay(const char *site_name, pm_addr obj, uint64_t value)
 {
     pm_addr f = stock161_site(site_name);
-    unsigned award;
+    pm_addr award;
     long at = stock161_value("stock_award_at");
     if (!f || at < 0 || !obj) return 0;
-    award = *(volatile const unsigned *)(unsigned long)(obj + (unsigned)at);
+    award = *(volatile const pm_addr *)(unsigned long)(obj + (pm_addr)at);
     if (!award) return 0;
+#if PM_A64
+    return ((uint64_t (*)(pm_addr, pm_addr, uint64_t))(unsigned long)f)(award, 0, value);   /* (award, 0, x2 value) */
+#else
     return ((stock161_award_fn)(unsigned long)f)(award, 0, (unsigned)value, (unsigned)(value >> 32), 0);
+#endif
 }
 uint64_t pm_stock_award(struct pm_stock_rule *r, uint64_t value)
 {
@@ -12753,7 +12901,7 @@ static int stock161_call_slot(struct pm_stock_rule *r, const char *slot_name, un
     struct stock_rule *x = stock161_of(r);
     long slot = x ? stock161_value(slot_name) : -1;
     if (!x || !x->obj || slot < 0 || slot > 96) return 0;
-    ((stock_vfn8)(unsigned long)stock_vtab(x)[slot])(x->obj, r1, 0, 0, 0, 0, 0, 0);
+    ((stock_vfn8)(unsigned long)stock_vtab(x)[slot])(x->obj, (pm_addr)r1, 0, 0, 0, 0, 0, 0);
     return 1;
 }
 int pm_stock_stop(struct pm_stock_rule *r, int won) { return stock161_call_slot(r, "stock_slot_stop", won ? 1u : 0u); }
@@ -12812,21 +12960,21 @@ int pm_stock_final_blow(struct pm_stock_rule *r)
 
 uint64_t pm_ebirah_stage_value(unsigned index)
 {
-    unsigned base = stock161_data("ebirah_stage_awards");
+    pm_addr base = stock161_data("ebirah_stage_awards");
     long n = pm_port_value("ebirah_stage_award_count", 0);
     if (!base || (long)index >= n) return 0;
     return stock161_u64(base + 8u * index);
 }
 
 /* ---- Godzilla: tank attack multiball ---- */
-static int stock161_tank_vec(struct stock_rule *x, unsigned *begin, unsigned *n, unsigned *size)
+static int stock161_tank_vec(struct stock_rule *x, pm_addr *begin, unsigned *n, unsigned *size)
 {
     long at = stock161_value("tank_records_at"), sz = pm_port_value("tank_record_size", 40);
-    unsigned end;
+    pm_addr end;
     if (!x || !x->obj || at < 0 || sz < 8) return 0;
     *size = (unsigned)sz;
-    *begin = *(volatile const unsigned *)(unsigned long)(x->obj + (unsigned)at);
-    end = *(volatile const unsigned *)(unsigned long)(x->obj + (unsigned)at + 4);
+    *begin = *(volatile const pm_addr *)(unsigned long)(x->obj + (pm_addr)at);
+    end = *(volatile const pm_addr *)(unsigned long)(x->obj + (pm_addr)at + sizeof(pm_addr));
     if (!*begin || end < *begin) return 0;
     *n = (end - *begin) / *size;
     if (*n > 64) *n = 64;
@@ -12835,13 +12983,14 @@ static int stock161_tank_vec(struct stock_rule *x, unsigned *begin, unsigned *n,
 
 int pm_tank_records(struct pm_stock_rule *r, struct pm_tank_record *out, int max)
 {
-    unsigned begin, n, size, i;
+    pm_addr begin;
+    unsigned n, size, i;
     long a_act = pm_port_value("tank_record_active_at", 0), a_pos = pm_port_value("tank_record_pos_at", 8);
     long a_prev = pm_port_value("tank_record_prev_at", 0x10), a_dest = pm_port_value("tank_record_dest_at", 0x18);
     long a_val = pm_port_value("tank_record_value_at", 0x20);
     if (!stock161_tank_vec(stock161_of(r), &begin, &n, &size)) return 0;
     for (i = 0; i < n && (int)i < max; i++) {
-        unsigned rec = begin + i * size;
+        pm_addr rec = begin + i * size;
         out[i].active = *(volatile const unsigned char *)(unsigned long)(rec + (unsigned)a_act);
         out[i].pos = stock161_u64(rec + (unsigned)a_pos);
         out[i].prev = stock161_u64(rec + (unsigned)a_prev);
@@ -12871,9 +13020,10 @@ int pm_tank_maser_phase(struct pm_stock_rule *r)
 int pm_tank_destroy(struct pm_stock_rule *r, int index, int credit)
 {
     struct stock_rule *x = stock161_of(r);
-    unsigned f = stock161_site("tank_destroy"), begin, n, size;
+    pm_addr f = stock161_site("tank_destroy"), begin;
+    unsigned n, size;
     if (!f || !stock161_tank_vec(x, &begin, &n, &size) || index < 0 || (unsigned)index >= n) return 0;
-    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)f)(x->obj, begin + (unsigned)index * size, credit ? 1u : 0u);
+    ((void (*)(pm_addr, pm_addr, unsigned))(unsigned long)f)(x->obj, begin + (pm_addr)index * size, credit ? 1u : 0u);
     return 1;
 }
 static int stock161_tank_call(struct pm_stock_rule *r, const char *site_name)
@@ -12881,7 +13031,7 @@ static int stock161_tank_call(struct pm_stock_rule *r, const char *site_name)
     struct stock_rule *x = stock161_of(r);
     pm_addr f = stock161_site(site_name);
     if (!x || !x->obj || !f) return 0;
-    ((void (*)(unsigned))(unsigned long)f)(x->obj);
+    ((void (*)(pm_addr))(unsigned long)f)(x->obj);
     return 1;
 }
 int pm_tank_seed_wave(struct pm_stock_rule *r) { return stock161_tank_call(r, "tank_seed_wave"); }
@@ -12889,10 +13039,10 @@ int pm_tank_advance(struct pm_stock_rule *r) { return stock161_tank_call(r, "tan
 
 int pm_tank_path_entry(unsigned index, uint64_t *mask, unsigned *lamp)
 {
-    unsigned base = stock161_data("tank_path"), a;
+    pm_addr base = stock161_data("tank_path"), a;
     long n = pm_port_value("tank_path_entries", 0), sz = pm_port_value("tank_path_entry_size", 16);
     if (!base || sz < 10 || (long)index >= n) return 0;
-    a = base + index * (unsigned)sz;
+    a = base + (pm_addr)index * (unsigned)sz;
     *mask = stock161_u64(a);
     *lamp = *(volatile const unsigned short *)(unsigned long)(a + 8);
     return 1;
@@ -40344,8 +40494,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
-        unsigned obj;
-        if (!x || s < 0 || s > 255 || !fn("stock_rule_get") || !data("stock_mode_manager")) {
+        pm_addr obj;
+        if (!x || s < 0 || s > 255 || (!x->at && (!fn("stock_rule_get") || !data("stock_mode_manager")))) {
             *why = "this build's port cannot fetch that mode";
             return 0;
         }
@@ -40353,13 +40503,13 @@ static int startm_call(const char *route, unsigned n, const char **why)
             *why = "the game's mode manager did not give its object (another build?)";
             return 0;
         }
-        if (!maps_has(((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s], 8,
+        if (!maps_has(((const pm_addr *)(unsigned long)*(const pm_addr *)(unsigned long)obj)[s], 8,
                       MAP_R | MAP_X | MAP_GAME)) {
             *why = "its start is not in the game's code";
             return 0;
         }
-        ((void (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)
-             ((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s])(obj, 0u, 0u, 0u);
+        ((void (*)(pm_addr, pm_addr, pm_addr, pm_addr))(unsigned long)
+             ((const pm_addr *)(unsigned long)*(const pm_addr *)(unsigned long)obj)[s])(obj, 0, 0, 0);
         return 1;
     }
     if (str_eq(route, "wizard")) {

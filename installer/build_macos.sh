@@ -423,6 +423,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portswitch" \
     --hidden-import "pinball_decryptor.plugins.stern.title_reader" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_remap" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_rules64" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_rewrite" \
     --hidden-import "pinball_decryptor.plugins.stern.source_find" \
     --hidden-import "pinball_decryptor.plugins.stern.text_colors" \

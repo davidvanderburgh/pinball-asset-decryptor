@@ -1580,7 +1580,7 @@ HELP_CONTENT = {
     # Simon (2026-12-16): the Themes tab
     "Themes": [
         ("What a theme is",
-         "A theme is another look for the game that the operator picks in the service menu (the **Image Set** "
+         "A theme is another look for the game that the operator picks in the service menu (the **Themes** "
          "row). It shows from the next power up.\n\n"
          "Theme 1 is the project as it is. Each other theme starts the same as theme 1 and keeps only what you "
          "change for it:\n\n"
@@ -1595,8 +1595,9 @@ HELP_CONTENT = {
          "The machine changes the colors as it plays each video, so the videos are not stored twice and the card "
          "is no bigger. Pictures, text and scores drawn over the video are not changed."),
         ("Music",
-         "Pick one of the project's Music modes. While the theme is picked, the game plays it whatever the "
-         "**Music Mode** row says. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
+         "Pick one of the project's Music modes. Picking the theme in the service menu sets the **Music Mode** "
+         "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
+         "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
          "Make Music modes on the Audio tab first."),
     ],
     "Plugins": [

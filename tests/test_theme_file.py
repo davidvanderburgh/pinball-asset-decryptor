@@ -209,3 +209,24 @@ def test_loading_an_old_theme_back_asks_about_what_was_added_since(tmp_path):
     TF.load(src, out, into=2, answers={"clip-:video/adv_fighter2.mp4": "replace"})
     assert "video/adv_fighter2.mp4" not in SV.set_clips(src, 2)
     assert SV.set_clips(src, 2) == {CLIP: files["clip"]}      # the file's own stays
+
+
+def test_entries_named_dot_dot_are_left_out(tmp_path):
+    """A theme file with "pictures/.." or "media/." in it (made by hand, or by another zip tool) loads the rest:
+    nothing is written above the theme's own folder and nothing tries to replace a folder with a file."""
+    import zipfile
+    src, _ = _source(tmp_path)
+    out = str(tmp_path / "Mono.padtheme")
+    TF.save(src, 2, out)
+    with zipfile.ZipFile(out, "a") as z:
+        z.writestr("pictures/..", b"up one")
+        z.writestr("media/.", b"here")
+    dst = _empty(tmp_path)
+    TF.check(dst, out)
+    got = TF.load(dst, out)
+    assert got["n"] == 2
+    files = os.path.join(dst, TF.FILES_DIR)
+    assert all(os.path.isdir(os.path.join(files, d)) for d in os.listdir(files))   # only the theme's folder
+    assert sorted(os.listdir(dst)) == sorted(set(os.listdir(dst)))
+    assert not any(open(os.path.join(r, f), "rb").read() in (b"up one", b"here")
+                   for r, _, fs in os.walk(str(tmp_path)) for f in fs)

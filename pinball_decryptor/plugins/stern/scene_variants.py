@@ -266,7 +266,7 @@ def theme1_source(project, rel):
 # so the Colors bar switches and edits it as it does a clip's. On the card it is GLSL (shader_profile's maths) that the
 # runtime adds to the game's video shaders for a start on that theme (pad_mode_runtime.c THEME VIDEO): the clip files
 # are never re-encoded, nothing is stored twice. MUSIC: ``scene_variants.music = {"<n>": m}``, one of the project's
-# music modes; the runtime plays it whatever MUSIC MODE says (none: the row as it was).
+# music modes; picking the theme sets MUSIC MODE to it, a later change of the row wins (none: the row as it was).
 
 #: the video look's "file" name in the colour profile maps (never a file: a theme key "@<n>:theme video")
 THEME_VIDEO_REL = "theme video"

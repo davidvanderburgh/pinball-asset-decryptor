@@ -183,6 +183,12 @@ def _theme_dir(project, name):
     return os.path.join(project, FILES_DIR, _safe(name))
 
 
+def _not_a_file(arc):
+    """True for a theme file entry that is no file to unpack: theme.json, a folder, or a name of only
+    ``.``/``..`` (which would name the theme's own folder or the one above it)."""
+    return arc == "theme.json" or arc.endswith(("/", "\\")) or os.path.basename(arc) in ("", ".", "..")
+
+
 def _arc_target(project, name, arc):
     """Where a file the theme file carries goes: its own name, numbered as saved (two pictures may share a name)."""
     return os.path.join(_theme_dir(project, name), os.path.basename(arc))
@@ -247,7 +253,7 @@ def check(project, path, into=0):
     target_name = names[into - 1] if into >= 2 and into <= len(names) else name
     with zipfile.ZipFile(path) as z:
         for arc in z.namelist():
-            if arc == "theme.json" or arc.endswith("/"):
+            if _not_a_file(arc):
                 continue
             dst = _arc_target(project, target_name, arc)
             if os.path.isfile(dst):
@@ -358,7 +364,7 @@ def load(project, path, into=0, answers=None):
     tdir = _theme_dir(project, name)
     with zipfile.ZipFile(path) as z:
         for arc in z.namelist():
-            if arc == "theme.json" or arc.endswith("/"):
+            if _not_a_file(arc):
                 continue
             dst = _arc_target(project, name, arc)
             if os.path.isfile(dst):

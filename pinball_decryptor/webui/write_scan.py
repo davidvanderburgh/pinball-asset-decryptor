@@ -600,6 +600,20 @@ def theme_rows(mfr, assets_path):
         for card in sorted(scenes_by.get(n) or ()):
             out.append(("%s: scene %s  —  a scene file of its own" % (who, SV.scene_id(card)[:8]),
                         "image", status, "pending"))
+    # Simon (2026-12-16): a theme's video look and music, from the Themes tab
+    music = sets.get("music") or {}
+    looks = sets.get("video") or set()
+    for n in sorted(set(music) | set(looks)):
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        if n in looks:
+            prof = SV.video_look(assets_path, n)
+            out.append(("%s: video look  —  “%s” over every video" % (who, prof.label() if prof is not None else ""),
+                        "video", status, "pending"))
+        if n in music:
+            modes = SV.music_modes(assets_path)
+            m = music[n]
+            out.append(("%s: music  —  Music mode %d%s" % (who, m, (" (%s)" % modes[m - 1]) if m - 1 < len(modes)
+                                                               else ""), "audio", status, "pending"))
     return out
 
 

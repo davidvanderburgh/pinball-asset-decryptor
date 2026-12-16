@@ -11892,8 +11892,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 "service_menu": bool(getattr(mode_plan, "settings_file", "")),
+                # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
-                    {n for per in (scenes_sets.get("scenes") or {}).values() for n in per})
+                    {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
+                    | set(scenes_sets.get("music") or ()) | set(scenes_sets.get("video") or ()))
                     if n - 1 < len(scenes_sets["names"])] if scenes_staged[0] and scenes_sets else []),
                 "lines": list(mode_plan.lines),
                 "added": [r for r, _s in mode_plan.new] + [r for r, _s in bank_new],

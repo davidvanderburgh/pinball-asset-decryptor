@@ -222,7 +222,8 @@ def test_the_play_options_tab_offers_encounters_on_pokemon_only(tmp_path, monkey
     assert "encounters" in [x["key"] for x in tab._subs(str(tmp_path))]
     page = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "playopts.js"),
                 encoding="utf-8").read()
-    for rpc in ("playopts.enc_import", "playopts.enc_export", "playopts.enc_set_weight", "playopts.enc_reset"):
+    for rpc in ("playopts.enc_import", "playopts.enc_export", "playopts.enc_set_weight", "playopts.enc_reset",
+                "playopts.enc_add", "playopts.enc_remove"):
         assert rpc in page and hasattr(PO.PlayOptionsTab, rpc.split(".")[1])
 
 
@@ -409,3 +410,99 @@ def test_the_runtime_puts_added_species_in_the_game_map():
                   "(dex_map + 0x28))++", "if (key == dex_new[k].dex) return 0;"):
         assert words in body, words
     assert 'str_starts(s, "species ")' in src
+
+
+# -- round 2: pools past the game's own 242 rows (PokeyCat: "allow expansion of the rows") ---------
+
+def test_the_big_layout_starts_an_array_past_4k_on_the_next_4k():
+    pools = {2: [(1, 1)] * 300, 0: [(1, 1)] * 300, 1: [(1, 1)] * 10, 3: [(1, 1)] * 20}
+    assert not P.fits(pools)
+    first, need = P._layout(pools, big=True)
+    # Lake at row 300 (2400 bytes: an add's 12 bits); Desert would be at 600 (4800 bytes): on to 1024 (8 KB),
+    # and Mountain, after it at 1044 (8352 bytes, no add makes that), on to 1536 (12 KB)
+    assert first == {2: 0, 0: 300, 1: 1024, 3: 1536} and need == 1556
+    assert P._layout(pools)[1] == 640                      # the in-place layout, for comparison
+    w = 0x91098020                                          # add x0, x1, #0x260
+    assert P._site_word("off", 1, w, first, pools) == (w & ~((1 << 22) | (0xfff << 10))) | (1 << 22) | (2 << 10)
+    assert P._site_word("count", 13, 0xd2800714, first, pools) == 0xd2800014 | (20 << 5)
+    assert P._site_word("size", 2, 0xd2802580, first, pools) == 0xd2800000 | (1200 << 5)
+
+
+def test_a_build_without_the_base_pairs_keeps_the_242_limit():
+    d = _fake()                                             # no anchors found: the game's own block only
+    assert d.room == P.TOTAL_ROWS
+    with pytest.raises(P.DexError, match="game has room for 242"):
+        d.check({2: [(1, 1)] * 300, 0: [(1, 1)], 1: [(1, 1)], 3: [(1, 1)]})
+
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_big_pools_leave_the_program_and_the_games_own_pick_follows_them_moved(title):
+    d = _dex(title)
+    assert d.room == P.MAX_ROWS and len(d.anchors) == 9
+    sp = [x for x, s in d.species.items() if s.collectible]
+    pools = {2: [(x, 1 + x % 3) for x in sp[:240]], 0: [(x, 2) for x in sp[:200]],
+             1: [(x, 1) for x in sp[50:150]], 3: [(x, 1 + x % 2) for x in sp[:245]]}
+    d.check(pools)
+    assert d.patched(pools) == d.raw                        # the program keeps its own: the runtime moves them
+    rows, pins, anchors = d.moved(pools)
+    first = P._layout(pools, big=True)[0]
+    assert first[3] * 8 > 0xfff and len(pins) == 18 and len(anchors) == 9
+    assert rows[first[1]:first[1] + 245] == pools[1] + [(sp[50], 0)] * 145   # Desert filled to Mountain's length
+    proof = _proof()
+    new, block = d.relocated(pools, proof.BLOCK)
+    f = proof.picker(d)
+    for b in P.ORDER:
+        got, total = proof.odds(new, b, f, block=block)
+        assert dict(got) == {x: w for x, w in pools[b]}, P.BIOMES[b]
+    got, _t = proof.odds(new, 3, f, exclude=sp[0], block=block)
+    assert sp[0] not in got
+    # stock pools still go in place, byte for byte
+    assert d.patched(d.pools) == d.raw
+
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_big_pools_go_into_dex_cfg_whole(title):
+    d = _dex(title)
+    sp = [x for x, s in d.species.items() if s.collectible]
+    pools = {2: [(x, 5) for x in sp], 0: [(25, 1)], 1: [(4, 1)], 3: [(7, 1)]}
+    cfg = d.dex_cfg(pools).splitlines()
+    assert cfg[1].startswith("props ") and cfg[2].startswith("map ")
+    assert ("pools %d" % P._layout(pools, big=True)[1]) in cfg
+    rows = [ln for ln in cfg if ln.startswith("rows ")]
+    assert len(rows) == 4 and rows[0].split()[1:4] == ["0", str(sp[0]), "5"]
+    assert sum(ln.startswith("anchor ") for ln in cfg) == 9
+    assert sum(ln.startswith("pin ") for ln in cfg) == 18
+    for ln in cfg:
+        if ln.startswith("anchor "):
+            _a, adrp, wa, add, wd = ln.split()
+            assert int(wa, 16) == d._word(int(adrp, 16)) and int(wd, 16) == d._word(int(add, 16))
+    assert d.dex_cfg(d.pools) == ""                         # pools that fit: nothing for the runtime
+
+
+def test_the_page_adds_and_takes_out_a_pokemon(tmp_path):
+    d, project = _fake(), str(tmp_path)
+    P.add_row(project, d, 2, "pikachu", 15)
+    P.add_row(project, d, 2, "#4")
+    assert P.load(project)[2] == [(1, 20), (25, 15), (4, 10)]
+    with pytest.raises(P.DexError, match="already"):
+        P.add_row(project, d, 2, "Pikachu")
+    with pytest.raises(P.DexError, match="no Pokemon called"):
+        P.add_row(project, d, 2, "Mewtwo")
+    P.remove_row(project, d, 2, 1)
+    assert P.load(project)[2] == [(25, 15), (4, 10)]
+    with pytest.raises(P.DexError, match="Lake needs"):
+        P.remove_row(project, d, 0, 1)
+    st = P.page_state(project, d)
+    assert st["room"] == P.TOTAL_ROWS and st["stock_room"] == P.TOTAL_ROWS
+
+
+def test_the_runtime_moves_the_pools_only_when_every_word_is_the_builds():
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+               encoding="utf-8").read()
+    arm = src[src.index("static void dex_pools_arm"):src.index("static void dex_line_end")]
+    # every anchor and pin checked before the block is made, and before any word is written
+    assert arm.index("pool_anc[k].wa") < arm.index("pool_block(") < arm.index("pool_write(")
+    assert arm.index("pool_pin[k].old") < arm.index("pool_block(")
+    assert "#define POOL_ROWS %d" % P.MAX_ROWS in src
+    body = src[src.index("static void dex_arm(void)"):]
+    assert body.index("dex_pools_arm(n);") < body.index('"species: off - dex.cfg names no property table"')

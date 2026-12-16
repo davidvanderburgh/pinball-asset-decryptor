@@ -2,7 +2,8 @@
 Phase 3 (`mkdex.py new [pokemon_data.txt]`): Articuno instead, a species the program has no record of, from the game's
 own Godot species data (data/pokemon_data.txt out of the card's main.pck; every row there is taken to have a picture,
 as the six legendaries in stock 0.88 do).
-`mkdex.py owner <assets dir>`: Shinx, from the Godot project owner_species.py made in <assets dir>."""
+`mkdex.py owner <assets dir>`: Shinx, from the Godot project owner_species.py made in <assets dir>.
+`mkdex.py big <pools.csv>`: round 2, pools past the game's 242 rows (the program keeps its own; dex.cfg moves them)."""
 import sys, os
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, r"C:\Users\david\Documents\development\pad-triage\work\tickets\PAD-2177")
@@ -11,7 +12,9 @@ from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
 raw = open(r"C:/tmp/PAD-2177/progs/pokemon_le-0.88.game", "rb").read()
 d = P.Dex(raw)
 text = open(r"C:/tmp/PAD-2177/edit.csv", encoding="utf-8").read().rstrip("\n")
-if sys.argv[1:2] == ["new"]:
+if sys.argv[1:2] == ["big"]:
+    text = open(sys.argv[2], encoding="utf-8").read().rstrip("\n")
+elif sys.argv[1:2] == ["new"]:
     gd = open(sys.argv[2] if len(sys.argv) > 2 else r"C:/tmp/PAD-2177/data_pokemon_data.txt", encoding="utf-8").read()
     import csv, io
     pics = {int(r["number"]) for r in csv.DictReader(io.StringIO(gd)) if r["number"].strip().isdigit()}

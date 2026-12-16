@@ -25,6 +25,15 @@ and Mountain share one count, so the shorter of the two is filled up to the othe
 with weight-0 copies of its own first row: never picked, listed twice in that biome's
 species list. A species has to be one the program knows (in the roster) and collectible.
 
+Pools that outgrow those 242 rows (PAD-2177 round 2, PokeyCat: "allow expansion of the rows")
+leave the program as it is and go to the card's 64-bit runtime in ``dex.cfg``: it maps a block
+of its own within reach of the code (``adrp`` reaches 4 GB), fills it, and repoints the three
+functions' base (each makes it with ``adrp`` + ``add``; nine pairs, three a function) and their
+offset, count and size immediates. The same base is the program's anchor for other tables after
+the pools (+0x7a0 and on), so the pairs that lead to those (two in the pick) are left alone.
+An offset past 4095 bytes is a multiple of 4096 (``add`` with ``lsl #12``), so in the big
+layout an array that would start past 4 KB starts on the next 4 KB.
+
 Phase 3, species the program lacks: the game's screens take a species' words and pictures
 from its Godot pack, keyed by dex number (``data/pokemon_data.txt``, one CSV row each, and
 ``scenes/shared_items/gfx/char_3_up/left/<dex>_<NAME>...png``). Every row there with a
@@ -60,6 +69,9 @@ _OFFS = {0: 0x260, 1: 0x410, 3: 0x5d0}
 _COUNTS = {2: 0x4b, 0: 0x35, 13: 0x38}
 _SIZES = {2: 0x12c, 0: 0xd4, 13: 0xe0}
 MAX_WEIGHT = 10000
+#: The most rows the card's runtime lays out when the pools outgrow the game's own block (a
+#: count is a ``movz`` and a list size ``4 * count`` is one too, so a biome could have 16383).
+MAX_ROWS = 8192
 
 _REC = 56
 
@@ -104,6 +116,8 @@ class Dex:
     """What the program *raw* has: ``species`` ``{dex: Species}`` (the roster, in dex
     order) and ``pools`` ``{biome index: [(dex, weight)]}``."""
 
+    anchors = None                  # the pool base's pairs, when pools can outgrow the block
+
     def __init__(self, raw):
         from .stock_scan64 import Program64, ScanError
         try:
@@ -117,6 +131,7 @@ class Dex:
         self.props = _props(p, self.raw)
         self.base, self.sites = _pool_sites(p, self.raw, set(self.species))
         self.base_off = p.va2off(self.base)
+        self.anchors = _pool_anchors(p, self.raw, self.base, self.sites)
         self.pools = {}
         for biome, (row, n) in _STOCK.items():
             o = self.base_off + 8 * row
@@ -148,6 +163,22 @@ class Dex:
     def name(self, dex):
         s = self.species.get(dex)
         return s.name if s else ""
+
+    @property
+    def room(self):
+        """The most rows the pools can take: the game's own block, or the card runtime's."""
+        return MAX_ROWS if self.anchors else TOTAL_ROWS
+
+    def lookup(self, who):
+        """The dex number of *who* (a number, ``#25`` or a name), or None."""
+        who = str(who).strip()
+        if who.lstrip("#").isdigit():
+            dex = int(who.lstrip("#"))
+            return dex if dex in self.species else None
+        for s in self.species.values():
+            if s.name.lower() == who.lower():
+                return s.dex
+        return None
 
     # -- CSV / TSV -----------------------------------------------------------------------
     def pools_text(self, pools=None, sep=","):
@@ -239,10 +270,16 @@ class Dex:
                 if not 0 <= w <= MAX_WEIGHT:
                     raise DexError("%s: %s has weight %d; weights go from 0 to %d"
                                    % (BIOMES[b], s.name, w, MAX_WEIGHT))
-        need = _layout(pools)[1]
-        if need > TOTAL_ROWS:
+        if fits(pools):
+            return
+        if not self.anchors:
             raise DexError("the pools need %d rows and the game has room for %d (Desert and "
-                           "Mountain each take the longer one's length)" % (need, TOTAL_ROWS))
+                           "Mountain each take the longer one's length)"
+                           % (_layout(pools)[1], TOTAL_ROWS))
+        need = _layout(pools, big=True)[1]
+        if need > MAX_ROWS:
+            raise DexError("the pools need %d rows and the card has room for %d (Desert and "
+                           "Mountain each take the longer one's length)" % (need, MAX_ROWS))
 
     # -- species made catchable (PAD-2177 phase 2) --------------------------------------
     def made_catchable(self, pools):
@@ -264,13 +301,18 @@ class Dex:
         make no species catchable."""
         dexes = self.made_catchable(pools)
         new = self.new_needed(pools)
-        if not (dexes or new) or self.props is None:
+        big = bool(pools) and not fits(pools)
+        if big:
+            self.check(pools)
+        if not (dexes or new or big) or self.props is None:
             return ""
         pr = self.props
         slot = {d: pr.count + i for i, d in enumerate(dexes)}
         out = ["# PAD-2177: Pokemon species the card makes catchable or adds",
                "props 0x%x 0x%x %d" % (pr.table_got, pr.count_got, pr.count),
                "map 0x%x %d" % (self.map_addr, self.stock_n)]
+        if big:
+            out += self._moved_cfg(pools)
         out += ["prop %s %d" % (n, f) for n, f in self.extra_properties(pools)]
         out += ["slot %d %d" % (d, slot[d]) for d in dexes if d not in self.new]
         for d in new:
@@ -280,10 +322,68 @@ class Dex:
                 _cfg_name(s.name)))
         return "\n".join(out) + "\n"
 
+    # -- pools past the game's own block: the runtime's (PAD-2177 round 2) ---------------------
+    def moved(self, pools):
+        """``(rows, pins, anchors)`` for *pools* too big for the game's block: the block the
+        runtime lays out (``[(dex, weight)]``), ``[(VA, stock word, new word)]`` for the offset,
+        count and size instructions, and ``[(adrp VA, adrp word, add VA, add word)]`` for the
+        base the runtime repoints at its block."""
+        self.check(pools)
+        first, need = _layout(pools, big=True)
+        n13 = max(len(pools[1]), len(pools[3]))
+        rows = [(0, 0)] * need
+        for b in ORDER:
+            n = n13 if b in (1, 3) else len(pools[b])
+            r = list(pools[b])
+            r += [(r[0][0], 0)] * (n - len(r))
+            rows[first[b]:first[b] + n] = r
+        pins = []
+        for kind, va, old in self._site_words():
+            pins.append((va, old, _site_word(kind[0], kind[1], old, first, pools)))
+        anchors = []
+        for a, u in self.anchors:
+            anchors.append((a, self._word(a), u, self._word(u)))
+        return rows, pins, anchors
+
+    def _word(self, va):
+        return struct.unpack_from("<I", self.raw, self._p.va2off(va))[0]
+
+    def _site_words(self):
+        return [((kind, key), va, self._word(va)) for kind, key, va in self.sites]
+
+    def _moved_cfg(self, pools):
+        rows, pins, anchors = self.moved(pools)
+        first = _layout(pools, big=True)[0]
+        n13 = max(len(pools[1]), len(pools[3]))
+        out = ["pools %d" % len(rows)]
+        for b in ORDER:
+            n = n13 if b in (1, 3) else len(pools[b])
+            out.append("rows %d %s" % (first[b], " ".join(
+                "%d %d" % r for r in rows[first[b]:first[b] + n])))
+        out += ["anchor 0x%x 0x%08x 0x%x 0x%08x" % a for a in anchors]
+        out += ["pin 0x%x 0x%08x 0x%08x" % p for p in pins]
+        return out
+
+    def relocated(self, pools, at):
+        """The program as the runtime leaves it in memory with *pools* in a block at link
+        address *at*, and that block's bytes: what :meth:`moved` says, applied here (for the
+        proof that runs the game's own pick on it, and the tests)."""
+        rows, pins, anchors = self.moved(pools)
+        buf = bytearray(self.raw)
+        for va, _old, new in pins:
+            struct.pack_into("<I", buf, self._p.va2off(va), new)
+        for a, wa, u, wu in anchors:
+            struct.pack_into("<I", buf, self._p.va2off(a), adrp_word(wa, a, at))
+            struct.pack_into("<I", buf, self._p.va2off(u), add_lo_word(wu, at))
+        return bytes(buf), struct.pack("<%dI" % (2 * len(rows)), *[v for r in rows for v in r])
+
     # -- the patch -----------------------------------------------------------------------
     def patched(self, pools):
-        """The program with *pools* in place of its own (same size)."""
+        """The program with *pools* in place of its own (same size). Pools too big for the
+        game's block leave it as it is: the card's runtime puts them in (:meth:`moved`)."""
         self.check(pools)
+        if not fits(pools):
+            return self.raw
         first, _need = _layout(pools)
         n0, n2 = len(pools[0]), len(pools[2])
         n13 = max(len(pools[1]), len(pools[3]))
@@ -295,32 +395,96 @@ class Dex:
         buf = bytearray(self.raw)
         struct.pack_into("<%dI" % (2 * TOTAL_ROWS), buf, self.base_off,
                          *[v for r in rows for v in r])
-        offs = {b: 8 * first[b] for b in (0, 1, 3)}
-        counts = {0: n0, 2: n2, 13: n13}
-        for kind, key, va in self.sites:
-            o = self._p.va2off(va)
-            w = struct.unpack_from("<I", buf, o)[0]
-            if kind == "off":
-                w = (w & ~(0xfff << 10)) | (offs[key] << 10)
-            elif kind == "count":
-                w = (w & ~(0xffff << 5)) | (counts[key] << 5)
-            else:
-                w = (w & ~(0xffff << 5)) | ((4 * counts[key]) << 5)
-            struct.pack_into("<I", buf, o, w)
+        for (kind, key), va, old in self._site_words():
+            struct.pack_into("<I", buf, self._p.va2off(va),
+                             _site_word(kind, key, old, first, pools))
         return bytes(buf)
 
 
-def _layout(pools):
+def fits(pools):
+    """True when *pools* fit the game's own block (:data:`TOTAL_ROWS`)."""
+    return _layout(pools)[1] <= TOTAL_ROWS
+
+
+def _layout(pools, big=False):
     """``({biome: first row}, rows used)`` for *pools*: Forest, Lake, Desert, Mountain in
     that order (:data:`ORDER`), each after the first on a 16-byte boundary as the program's own arrays are
-    (so the stock pools give the stock block back byte for byte)."""
+    (so the stock pools give the stock block back byte for byte). *big*: the runtime's block,
+    where an array that would start past 4095 bytes starts on the next 4 KB (an ``add``
+    immediate is 12 bits, or 12 bits shifted 12)."""
     n13 = max(len(pools[1]), len(pools[3]))
     first, row = {}, 0
     for b, n in ((2, len(pools[2])), (0, len(pools[0])), (1, n13), (3, n13)):
         row += row & 1
+        if big and 8 * row > 0xfff:
+            row = (row + 511) // 512 * 512
         first[b] = row
         row += n
     return first, row
+
+
+def _site_word(kind, key, w, first, pools):
+    """The instruction *w* of one pool site with *pools* laid out from *first*."""
+    n13 = max(len(pools[1]), len(pools[3]))
+    if kind == "off":
+        off = 8 * first[key]
+        sh, imm = (1, off >> 12) if off > 0xfff else (0, off)
+        return (w & ~((1 << 22) | (0xfff << 10))) | (sh << 22) | (imm << 10)
+    n = n13 if key == 13 else len(pools[key])
+    return (w & ~(0xffff << 5)) | ((n if kind == "count" else 4 * n) << 5)
+
+
+def adrp_word(w, pc, target):
+    """``adrp`` *w* (at *pc*) made to give *target*'s 4 KB page."""
+    d = (target >> 12) - (pc >> 12)
+    if not -(1 << 20) <= d < (1 << 20):
+        raise DexError("0x%x is out of an adrp's reach of 0x%x" % (target, pc))
+    d &= (1 << 21) - 1
+    return (w & 0x9f00001f) | ((d & 3) << 29) | ((d >> 2) << 5)
+
+
+def add_lo_word(w, target):
+    """The ``add`` after an ``adrp`` (*w*) made to add *target*'s low 12 bits."""
+    return (w & ~((1 << 22) | (0xfff << 10))) | ((target & 0xfff) << 10)
+
+
+def _pool_anchors(p, raw, base, sites):
+    """``[(adrp VA, add VA)]``: the pairs in the three pool functions that make the pool
+    base for the pools (three a function), or None when this build has some other shape. The
+    base is also the program's anchor for tables after the pools; a pair whose register next
+    meets ``add #imm`` past the pools is one of those, and is left out."""
+    import capstone
+    import re
+    cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
+    funcs = {p.func_start(va) for _k, _b, va in sites}
+    out, per = [], {}
+    for a, u, _k in p.address_sites(base):
+        f = p.func_start(a)
+        if f not in funcs:
+            continue
+        o = p.va2off(u)
+        ins = list(cs.disasm(raw[o:o + 4 * 24], u))
+        if not ins or ins[0].mnemonic != "add":
+            return None
+        reg = ins[0].op_str.split(",")[0].strip()
+        pool = None
+        for i in ins[1:]:
+            ops = [x.strip() for x in i.op_str.split(",")]
+            if not any(re.fullmatch(reg, x) for x in ops[1:]):
+                continue
+            if i.mnemonic == "add" and len(ops) == 3 and ops[2].startswith("#"):
+                pool = int(ops[2][1:], 0) < 8 * TOTAL_ROWS
+            else:
+                pool = True                        # Forest: the base itself
+            break
+        if pool is None:
+            return None
+        if pool:
+            out.append((a, u))
+            per[f] = per.get(f, 0) + 1
+    if len(funcs) != 3 or sorted(per.values()) != [3, 3, 3]:
+        return None
+    return out
 
 
 # -- the player properties (PAD-2177 phase 2) ------------------------------------------------
@@ -747,7 +911,8 @@ def page_state(project, d):
                                  "added": x in d.species and not d.species[x].collectible,
                                  "extra": x in d.new} for x, w in rows]})
     return {"offered": True, "edited": load(project) is not None, "problem": problem, "places": places,
-            "used": _layout(pools)[1], "room": TOTAL_ROWS, "species": d.stock_n,
+            "used": _layout(pools, big=not fits(pools))[1], "room": d.room, "stock_room": TOTAL_ROWS,
+            "species": d.stock_n,
             "catchable": sum(1 for s in d.species.values() if s.collectible), "max_weight": MAX_WEIGHT,
             "added": [d.name(x) for x in d.made_catchable(pools) if x not in d.new],
             "new": [d.name(x) for x in d.new_needed(pools)], "can_add": len(d.new)}
@@ -758,6 +923,33 @@ def set_weight(project, d, biome, dex, weight):
     pools = current(project, d)
     biome, dex, weight = int(biome), int(dex), int(weight)
     pools[biome] = [(x, weight if x == dex else w) for x, w in pools[biome]]
+    d.check(pools)
+    save(project, pools, d)
+    return pools
+
+
+def add_row(project, d, biome, who, weight=10):
+    """Put the species *who* (number or name) in one place with *weight*. Raises DexError."""
+    pools = current(project, d)
+    biome, weight = int(biome), int(weight)
+    dex = d.lookup(who)
+    if dex is None:
+        raise DexError("the game has no Pokemon called %r" % str(who).strip())
+    if any(x == dex for x, _w in pools[biome]):
+        raise DexError("%s is in %s already" % (d.name(dex), BIOMES[biome]))
+    pools[biome] = pools[biome] + [(dex, weight)]
+    d.check(pools)
+    save(project, pools, d)
+    return pools
+
+
+def remove_row(project, d, biome, dex):
+    """Take the species *dex* out of one place. Raises DexError when that leaves it empty."""
+    pools = current(project, d)
+    biome, dex = int(biome), int(dex)
+    pools[biome] = [(x, w) for x, w in pools[biome] if x != dex]
+    if not pools[biome]:
+        raise DexError("%s needs at least one Pokemon" % BIOMES[biome])
     d.check(pools)
     save(project, pools, d)
     return pools
@@ -802,8 +994,10 @@ def patch(pools, log=None, added=()):
                 raise
             return raw
         if first:
-            log("Encounter pools: %s." % ", ".join(
-                "%s %d" % (BIOMES[b], len(pools[b])) for b in ORDER))
+            log("Encounter pools: %s%s." % (", ".join(
+                "%s %d" % (BIOMES[b], len(pools[b])) for b in ORDER),
+                "" if fits(pools) else " (more than the game's own %d rows: the card's mode "
+                "runtime holds them)" % TOTAL_ROWS))
         return new
 
     return run

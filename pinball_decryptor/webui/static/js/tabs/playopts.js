@@ -351,16 +351,27 @@ function InsiderPage({ p }) {
 
 // ---------------------------------------------------------------- PAD-2177: Pokémon encounters
 function PlaceCard({ pl, max }) {
+  const [who, setWho] = useState("");
+  const add = () => { if (who.trim()) call("playopts.enc_add", pl.biome, who.trim(), 10).then((ok) => ok && setWho("")); };
   return html`<${Card} cls="po-opt" title=${pl.name} extra=${html`<span class="chip sm">${pl.rows.length} Pokémon</span>`}>
     <div style="max-height:340px;overflow:auto">
-      <table class="bt-rounds enc-table"><thead><tr><th>No.</th><th>Pokémon</th><th>Weight</th><th>Chance</th></tr></thead>
+      <table class="bt-rounds enc-table"><thead><tr><th>No.</th><th>Pokémon</th><th>Weight</th><th>Chance</th><th></th></tr></thead>
       <tbody>${pl.rows.map((r, i) => html`<tr key=${i}>
         <td>${r.dex}</td><td>${r.name}${r.added ? html` <span class="chip sm" title=${r.extra ? "The game has no record of this Pokémon, only its picture. The card adds it, catchable." : "The game can't catch this Pokémon. The card makes it catchable."}>new</span>` : null}</td>
         <td><${Field} sm type="number" width=${76} value=${String(r.weight)} min=0 max=${max}
           title="How often this Pokémon turns up here. 0 means never."
           onCommit=${(v) => { const n = parseInt(v, 10); if (Number.isFinite(n) && n !== r.weight) call("playopts.enc_set_weight", pl.biome, r.dex, n); }} /></td>
         <td>${r.weight ? r.pct + "%" : "never"}</td>
+        <td><${Button} size="sm" kind="ghost" icon="trash" disabled=${pl.rows.length < 2}
+          title=${"Takes " + r.name + " out of " + pl.name + "."}
+          onClick=${() => call("playopts.enc_remove", pl.biome, r.dex)} /></td>
       </tr>`)}</tbody></table>
+    </div>
+    <div class="row" style="gap:6px;margin-top:6px">
+      <${Field} sm cls="grow" value=${who} placeholder="Number or name" onChange=${setWho}
+        title="A Pokémon to add here, by its Pokédex number or its name. It starts with a weight of 10." />
+      <${Button} size="sm" icon="plus" disabled=${!who.trim()} title=${"Adds this Pokémon to " + pl.name + " with a weight of 10."}
+        onClick=${add}>Add<//>
     </div>
   <//>`;
 }
@@ -373,7 +384,7 @@ function EncountersPage({ p }) {
     <${Card} cls="po-opt" title="Your encounters" extra=${html`<span class="chip sm">${e.edited ? "Changed" : "The game's own"}</span>`}>
       <p class="po-does">A Pokémon's weight sets how often it turns up in that place. A weight of 20 turns up twice as
         often as 10. A weight of 0 is never met.</p>
-      <p class="po-does">To make big changes, save the encounters to a file, edit it in a spreadsheet and load it back.
+      <p class="po-does">Add a Pokémon to a place by its number or name, or take one out. To make big changes, save the encounters to a file, edit it in a spreadsheet and load it back.
         The file has the columns biome, dex (or name) and weight.</p>
       <p class="po-does">The game lets you catch ${e.catchable} of the ${e.species} Pokémon it knows. Put any of the
         others in a place and the card makes it catchable too, kept in the player's collection like the rest.</p>
@@ -389,6 +400,7 @@ function EncountersPage({ p }) {
           onClick=${() => call("playopts.enc_reset")}>Back to the game's own<//>
       </div>
       <p class="hint">Rows used: ${e.used} of ${e.room}. Desert and Mountain always take the same number of rows.</p>
+      ${e.used > e.stock_room ? html`<p class="hint">That is more than the ${e.stock_room} rows the game holds itself, so the card's mode software holds them.</p>` : null}
       ${(e.added || []).length ? html`<p class="hint">Made catchable on the card: ${e.added.join(", ")}.</p>` : null}
       ${(e.new || []).length ? html`<p class="hint">Added to the game on the card: ${e.new.join(", ")}.</p>` : null}
       ${e.problem ? html`<${Note} kind="err">${e.problem}<//>` : null}

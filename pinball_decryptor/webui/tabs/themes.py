@@ -14,6 +14,7 @@ The themes themselves are the image sets service's (ns ``imgsets``: names, add, 
 on the Images and Scenes tabs stay in step; this tab reads them and adds what each theme holds.
 """
 import logging
+import os
 from .base import TabService, rpc
 
 
@@ -64,6 +65,7 @@ class ThemesService(TabService):
                 "n": n, "name": name,
                 "pictures": pictures,
                 "clips": len(SV.set_clips(project, n)) if n > 1 else 0,     # Simon (2026-12-16): its own videos
+                "missing": self._missing(project, n),                      # Simon: "GOOD" or how many are gone
                 "colours": len(colours.get(n) or ()),
                 "scenes": scenes.get(n, 0),
                 "video_on": SV.video_switched(project, n, side),
@@ -84,6 +86,125 @@ class ThemesService(TabService):
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
                  most=SV.MAX_SETS, edit=edit, why=why,
                  rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
+
+    # ---- Simon (2026-12-16): save a theme, load one ----------------------------------------------------------------
+    @staticmethod
+    def _missing(project, n):
+        from ...plugins.stern import theme_file as TF
+        try:
+            return TF.missing(project, n)
+        except Exception:                               # noqa: BLE001 - none known then
+            return []
+
+    @rpc
+    def set_include_media(self, on):
+        self.set(include_media=bool(on))
+        return True
+
+    @rpc
+    def save_theme(self, n):
+        """Theme *n* into a theme file the person names."""
+        from ...plugins.stern import theme_file as TF
+        project = self._project()
+        names = SV_names(project)
+        n = int(n)
+        if not project or not 1 <= n <= len(names):
+            return False
+        path = self.window.ask_save("theme_file", "Save theme %d (%s)" % (n, names[n - 1]),
+                                    initialfile=TF._safe(names[n - 1]) + TF.EXT, defaultextension=TF.EXT,
+                                    filetypes=[("Theme", "*" + TF.EXT), ("All files", "*.*")])
+        if not path:
+            return False
+        try:
+            man = TF.save(project, n, path, include_media=bool(self.get("include_media")))
+        except (OSError, TF.ThemeFileError) as e:
+            self.publish(why="The theme was not saved: %s." % e)
+            return False
+        self.log("Themes: saved theme %d (%s) to %s - %d picture(s), %d video(s)%s%s%s." % (
+            n, names[n - 1], path, len(man["pictures"]), len(man["clips"]),
+            ", a video look" if man.get("look") else "", ", music" if man.get("music") else "",
+            ", with its video and music files" if man.get("media") else ""), "success")
+        return True
+
+    @rpc
+    def load_pick(self):
+        """The theme file to load, and what loading it as a new theme would meet (:func:`.theme_file.check`)."""
+        from ...plugins.stern import theme_file as TF
+        project = self._project()
+        if not project:
+            return None
+        path = self.window.ask_open("theme_file", "Load a theme", [("Theme", "*" + TF.EXT), ("All files", "*.*")])
+        if not path:
+            return None
+        try:
+            info = TF.check(project, path)
+        except (OSError, TF.ThemeFileError) as e:
+            self.publish(why="The theme was not loaded: %s." % e)
+            return None
+        self._loading = path
+        info["path"] = path
+        info["names"] = SV_names(project)
+        return info
+
+    @rpc
+    def load_check(self, into=0):
+        """What loading the picked file into theme *into* (0: a new one) would meet."""
+        from ...plugins.stern import theme_file as TF
+        path = getattr(self, "_loading", None)
+        if not path:
+            return None
+        info = TF.check(self._project(), path, into=int(into or 0))
+        info["path"] = path
+        return info
+
+    @rpc
+    def load_apply(self, into=0, answers=None):
+        """Load the picked file (into theme *into*, 0: a new one), each conflict as *answers* says."""
+        from ...plugins.stern import theme_file as TF
+        path = getattr(self, "_loading", None)
+        project = self._project()
+        if not path or not project:
+            return None
+        try:
+            got = TF.load(project, path, into=int(into or 0), answers=answers or {})
+        except (OSError, TF.ThemeFileError) as e:
+            self.publish(why="The theme was not loaded: %s." % e)
+            return None
+        except Exception as e:                          # noqa: BLE001 - a theme the project cannot take
+            self.publish(why="The theme was not loaded: %s." % e)
+            return None
+        self._loading = None
+        # Simon: "loaded into images and video as well as the theme tab" - the tabs that show a theme re-read it
+        sets = self._sets()
+        cur = sets.current() if sets is not None else 1
+        for ns in ("images", "video", "text_scenes"):
+            svc = self.window.service(ns)
+            hook = getattr(svc, "on_image_set", None)
+            if hook is not None:
+                try:
+                    hook(cur)
+                except Exception:                       # noqa: BLE001 - one tab's trouble never stops the load
+                    logging.getLogger(__name__).exception("on_image_set %s", ns)
+        self.log("Themes: loaded %s as theme %d (%s): %d part(s) set, %d skipped, %d file(s) missing." % (
+            os.path.basename(path), got["n"], got["name"], len(got["done"]), len(got["skipped"]),
+            len(got["missing"])), "success" if not got["missing"] else "warning")
+        self._changed()
+        return got
+
+    @rpc
+    def reveal(self, path):
+        """Simon: "take the user to the file location in explorer" - the file where it is, else its folder."""
+        from ..shellx_common import reveal_in_file_manager
+        if not path:
+            return False
+        target = path
+        while target and not os.path.exists(target):
+            up = os.path.dirname(target)
+            if up == target:
+                return False
+            target = up
+        reveal_in_file_manager(target)
+        return True
 
     def _tick_row(self, on=True):
         """THEMES on the card or off it, through the Service menu tab's own switch."""
@@ -216,6 +337,12 @@ class ThemesService(TabService):
 
     def reload_assets_tabs(self):
         self.publish()
+
+
+
+def SV_names(project):
+    from ...plugins.stern import scene_variants as SV
+    return SV.set_names(project) if project else []
 
 
 TAB = ThemesService

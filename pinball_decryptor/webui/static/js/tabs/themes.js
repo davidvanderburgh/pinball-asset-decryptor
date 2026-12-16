@@ -5,7 +5,8 @@
 // Python: webui/tabs/themes.py (ns "themes"); the themes themselves are the image sets service's (ns "imgsets").
 // The video look is edited in the Colors bar (color_pane.js ColorBar, as Scenes and Video host it) on the theme's key
 // "@<n>:theme video" - a profile kept where a clip's own is.
-import { html, useState, useEffect, PageHead, Empty, Select, Button, Field, Note, Check, Icon, call } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Empty, Select, Button, Field, Note, Check, Icon, Modal, Chip, call }
+  from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
@@ -28,6 +29,14 @@ const TIPS = {
     + "the service menu decides, as without themes.",
   noMusic: "The project has no Music modes yet. Make them on the Audio tab.",
   add: "Adds a theme. It starts the same as theme 1.",
+  save: "Saves this theme to a file: its pictures, their color profiles, its video look, and which videos and music "
+    + "it uses. Load it into this project or another one.",
+  load: "Loads a saved theme as a new theme, or into one you have. Where something is already there and different, "
+    + "you choose Replace or Skip.",
+  media: "Also puts the theme's videos and music files inside the theme file, so it is complete on its own. The file "
+    + "can get big. Without it, the theme file names them, and loading looks for them where they were.",
+  good: "Every file this theme uses is on this PC.",
+  bad: "Some files this theme uses are not on this PC. Click to see which, and where they should be.",
   rowOn: "The Themes row is on the card. The operator picks a theme with it, and that also sets Image Set and Music "
     + "Mode to the theme's. Move or rename it on the Service menu tab.",
   rowOff: "Without the Themes row, the operator can't pick a theme on the machine, and the themes' video looks and "
@@ -46,6 +55,96 @@ function RowLine({ rows }) {
   </div>`;
 }
 
+// Simon (2026-12-16): "some kind of count with what we are missing - or perhaps 'GOOD' if everything is there"
+function FilesState({ t }) {
+  const [open, setOpen] = useState(false);
+  const gone = t.missing || [];
+  if (!gone.length) return html`<span title=${TIPS.good}><${Chip} kind="ok" sm>Files: GOOD<//></span>`;
+  return html`<span title=${TIPS.bad}><${Chip} kind="warn" sm onClick=${() => setOpen(true)}>Files: ${gone.length} missing<//>
+    ${open ? html`<${MissingList} title=${`Theme ${t.n} (${t.name}): files not on this PC`} gone=${gone}
+      onClose=${() => setOpen(false)} />` : null}</span>`;
+}
+
+// each file that is not there: what it is, where it should be, and the folder in Explorer
+function MissingList({ title, gone, onClose }) {
+  return html`<${Modal} title=${title} icon="warn" wide onClose=${onClose}
+      footer=${html`<${Button} kind="primary" onClick=${onClose}>Close<//>`}>
+    <p class="small muted">Put each file back where it was, or choose another one for it (Images or Video tab with
+      this theme picked, or the Audio tab for music). The theme plays theme 1's in its place until then.</p>
+    <table class="themes-missing"><thead><tr><th>What</th><th>For</th><th>Where it should be</th><th></th></tr></thead>
+      <tbody>${gone.map((g) => html`<tr>
+        <td>${g.what}</td><td class="mono small">${g.rel}</td>
+        <td class="mono small themes-path" title=${g.path}>${g.path || "(no file named)"}</td>
+        <td><${Button} size="xs" icon="folder" disabled=${!g.folder && !g.path}
+          title=${g.folder ? `Opens ${g.folder} in Explorer` : "No folder of it is on this PC"}
+          onClick=${() => call("themes.reveal", g.path || g.folder)}>Show in Explorer<//></td></tr>`)}</tbody></table>
+  <//>`;
+}
+
+// Simon: "if there are conflicts - ask user to replace or skip (like a file copy)"
+function LoadDialog({ first, names, onClose }) {
+  const [into, setInto] = useState(first.same_name ? String(first.same_name) : "0");
+  const [step, setStep] = useState("start");          // start -> ask -> done
+  const [conflicts, setConflicts] = useState([]);
+  const [at, setAt] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [rest, setRest] = useState(false);
+  const [result, setResult] = useState(null);
+  const options = [{ value: "0", label: "As a new theme" }]
+    .concat(names.slice(1).map((n, i) => ({ value: String(i + 2), label: `Into theme ${i + 2} (${n})` })));
+  const apply = async (got) => {
+    const r = await call("themes.load_apply", Number(into), got);
+    if (r) { setResult(r); setStep("done"); } else onClose();
+  };
+  const go = async () => {
+    const info = await call("themes.load_check", Number(into));
+    const cs = (info && info.conflicts) || [];
+    if (!cs.length) return apply({});
+    setConflicts(cs); setAt(0); setAnswers({}); setStep("ask");
+    return null;
+  };
+  const answer = (what) => {
+    const got = { ...answers };
+    const until = rest ? conflicts.length : at + 1;
+    for (let i = at; i < until; i++) got[conflicts[i].id] = what;
+    setAnswers(got);
+    if (until >= conflicts.length) apply(got);
+    else setAt(until);
+  };
+  if (step === "done" && result) {
+    return html`<${Modal} title=${`Loaded as theme ${result.n} (${result.name})`} icon="check" wide onClose=${onClose}
+        footer=${html`<${Button} kind="primary" onClick=${onClose}>Done<//>`}>
+      <p>${result.done.length} part(s) set. The Images, Video and Themes tabs show them with theme ${result.n} picked.</p>
+      ${result.skipped.length ? html`<p><b>Skipped:</b> ${result.skipped.join(", ")}</p>` : null}
+      ${result.missing.length ? html`<${Note} kind="warn">${result.missing.length} file(s) are not on this PC.<//>
+        <${MissingList} title="Files not on this PC" gone=${result.missing} onClose=${() => setResult({ ...result, missing: [] })} />`
+        : html`<${Note} kind="ok">Files: GOOD. Every file the theme uses is on this PC.<//>`}
+    <//>`;
+  }
+  if (step === "ask") {
+    const c = conflicts[at];
+    const left = conflicts.length - at;
+    return html`<${Modal} title="Already there" icon="warn" onClose=${onClose}
+        footer=${html`<${Button} kind="primary" onClick=${() => answer("replace")}>Replace<//>
+          <${Button} onClick=${() => answer("skip")}>Skip<//><${Button} kind="ghost" onClick=${onClose}>Cancel<//>`}>
+      <p>The theme you are loading has its own <b>${c.what}</b>.</p>
+      <p class="small">In this project now: ${c.mine}<br />In the theme file: ${c.theirs}</p>
+      ${left > 1 ? html`<${Check} checked=${rest} label=${`Do this for the other ${left - 1} as well`}
+        onChange=${setRest} />` : null}
+    <//>`;
+  }
+  const other = first.game && first.this_game && first.game !== first.this_game;
+  return html`<${Modal} title=${`Load theme "${first.name}"`} icon="upload" onClose=${onClose}
+      footer=${html`<${Button} kind="primary" onClick=${go}>Load<//><${Button} onClick=${onClose}>Cancel<//>`}>
+    <p>${first.pictures} picture(s), ${first.clips} video(s)${first.look ? ", a video look" : ""}${first.music
+      ? `, music (${first.music})` : ""}.</p>
+    ${other ? html`<${Note} kind="warn">It was made for ${first.game}; this project is ${first.this_game}. Pictures and
+      videos this game does not have are left out.<//>` : null}
+    ${first.same_name ? html`<p class="small">This project already has a theme called ${first.name}.</p>` : null}
+    <label class="small">Load it <${Select} sm value=${into} options=${options} onChange=${setInto} /></label>
+  <//>`;
+}
+
 function count(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 function ThemeCard({ t, last, s, editing, openLook }) {
@@ -62,6 +161,8 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         onChange=${() => {}} onCommit=${(v) => { if (v.trim() && v.trim() !== t.name) call("themes.rename", t.n, v.trim()); }} />
       ${one ? html`<span class="small muted">the project as it is</span>` : null}
       <span class="sp"></span>
+      <${FilesState} t=${t} />
+      <${Button} size="sm" kind="ghost" icon="download" title=${TIPS.save} onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
       ${one ? null : html`<span class="themes-acts">
         <${Button} size="sm" kind="ghost" icon="up" title="Move up" disabled=${t.n < 3} onClick=${() => call("themes.move", t.n, t.n - 1)} />
         <${Button} size="sm" kind="ghost" icon="down" title="Move down" disabled=${last} onClick=${() => call("themes.move", t.n, t.n + 1)} />
@@ -103,6 +204,8 @@ function ThemeCard({ t, last, s, editing, openLook }) {
 export default function ThemesTab() {
   const s = useNs("themes");
   const [fresh, setFresh] = useState("");
+  const [loading, setLoading] = useState(null);
+  const startLoad = async () => { const info = await call("themes.load_pick"); if (info) setLoading(info); };
   const [open, setOpenState] = useState(() => barOpenAtStart("video"));
   const setOpen = (v) => { setOpenState(v); rememberBarOpen(v, "video"); };
   // the Colors bar saves the look through the color service: this tab re-reads what each theme holds after it
@@ -139,7 +242,13 @@ export default function ThemesTab() {
         <${Button} size="sm" icon="plus" disabled=${full}
           onClick=${async () => { const got = await call("themes.add", fresh.trim()); if (got && got.ok) setFresh(""); }}>Add a theme<//>
         ${full ? html`<span class="small muted">That is the most the service menu can offer.</span>` : null}
+        <span class="sp"></span>
+        <${Button} size="sm" icon="upload" title=${TIPS.load} onClick=${startLoad}>Load a theme…<//>
+        <span title=${TIPS.media}><${Check} checked=${!!s.include_media} label="Save with its videos and music"
+          onChange=${(v) => call("themes.set_include_media", v)} /></span>
       </div>
+      ${loading ? html`<${LoadDialog} first=${loading} names=${themes.map((x) => x.name)}
+        onClose=${() => setLoading(null)} />` : null}
     </div>`;
   }
   return html`<div class="cpd-shell"><div class="page themes-page">

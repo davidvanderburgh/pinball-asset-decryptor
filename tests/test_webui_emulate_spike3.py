@@ -606,32 +606,50 @@ def test_spike3_here_reads_the_card_with_the_rigs_own_parts_py(tmp_path, monkeyp
     assert emulate_core.spike3_here(str(tmp_path / "x.raw")) == (None, "")
 
 
-def test_a_mac_probes_the_card_itself_and_says_spike3_is_not_on_a_mac(tmp_path, monkeypatch):
+def test_a_mac_probes_the_card_itself_and_runs_it_in_the_spike3_box(tmp_path, monkeypatch):
+    """PAD-2186: a Mac reads the card in-process (its container could not open
+    the host path), then Start runs the Spike 3 launcher - padbox.sh's Spike 3
+    box - and the picture opens in Screen Sharing once the game is up."""
     from tests.test_spike2_spike3_detect import _spike3_card
+    from tests.test_webui_emulate import _Recorder
     card = _spike3_card(tmp_path, "pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw")
     monkeypatch.setattr(emulate_tab, "_on_mac", lambda: True)
     monkeypatch.setattr(emulate_tab, "no_rig", lambda: False)
     monkeypatch.setattr(emulate_rig, "rig_dir", lambda: RIG)
     monkeypatch.setattr(emulate_core, "rig_dir", lambda: RIG)
-    # even with the Spike 3 launcher in the bundle, a Mac cannot run it
-    monkeypatch.setattr(emulate_rig, "spike3_rig_present", lambda: True)
     with web_app(tmp_path, mfr="stern") as w:
         svc = _svc(w)
-        rec = _patch(svc, monkeypatch)
+        answers = _s3_rig(monkeypatch)
+        rec = _Recorder(answers=answers, lines=(
+            "s3launch: starting slot 1 for 240 min",
+            "[s3run] exec /games/game  (14400s cap)"))
+        monkeypatch.setattr(svc, "_run", rec.run)
+        monkeypatch.setattr(svc, "_popen", rec.popen)
         w.run(lambda: w.window.emulate_card_var.set(str(card)))
         _wait(w, lambda: svc._spike3 is True)
         # answered in-process: nothing was shelled for it
         assert not any("--spike3" in " ".join(c) for c in rec.calls)
-        log = _lines(w)
-        assert any("cannot be emulated on a Mac yet" in ln for ln in log)
-        assert not any("Start runs it on the Spike 3 emulator" in ln for ln in log)
+        assert any("Start runs it on the Spike 3 emulator" in ln for ln in _lines(w))
         w.call(NS + ".toggle")
-        w.drain()
-        assert "cannot be emulated on a Mac yet" in svc.last_refusal
-        assert os.path.basename(card) in svc.last_refusal
-        # nothing started: no box, no guest build from an encrypted card
-        # (a save-state listing may be asked for; a launch never is)
-        assert not any("watch.sh" in " ".join(c) or
-                       ("s3launch.sh" in " ".join(c) and "--slots" not in c)
-                       for c in rec.calls)
-        assert svc._proc is None and not svc._starting
+        _wait(w, lambda: any("vnc://" in " ".join(c) for c in rec.calls))
+        assert not (svc.last_refusal or "")
+        assert any("s3launch.sh" in c and str(card) in c
+                   for c in (" ".join(x) for x in rec.calls))
+        assert not any("watch.sh" in " ".join(c) for c in rec.calls)
+        assert any("Screen Sharing" in ln for ln in _lines(w))
+
+
+def test_on_a_mac_the_spike3_launcher_runs_through_padbox(monkeypatch):
+    """PAD-2186: the Mac's launcher argv is padbox.sh's Spike 3 step, with the
+    host paths as they are (padbox.sh mounts them into the box itself)."""
+    monkeypatch.setattr(emulate_core.sys, "platform", "darwin")
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: "/App/tools/spike2_emu")
+    cmd = emulate_core.spike3_launch_cmd("/Users/s/cards/p.raw", 1, 240, audio=True,
+                                         keyfile="/Users/s/proj/padkeys.json")
+    assert cmd[0] == "/usr/bin/env" and "bash" in cmd
+    box = cmd.index("bash") + 1
+    assert cmd[box].replace("\\", "/").endswith("spike2_emu/docker/padbox.sh")
+    assert cmd[box + 1:] == ["s3launch.sh", "/Users/s/cards/p.raw", "1", "240", "--audio",
+                             "--keyfile", "/Users/s/proj/padkeys.json"]
+    assert emulate_core.spike3_check_cmd()[-2:] == ["s3launch.sh", "--check"]
+    assert emulate_core.spike3_stop_cmd(1)[-3:] == ["s3launch.sh", "--stop", "1"]

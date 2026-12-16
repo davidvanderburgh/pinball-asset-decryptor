@@ -1527,9 +1527,10 @@ def spike3_cmd(path):
     Same shape as :func:`multiboot_cmd`: ``parts.py --spike3`` is the one place
     the question is answered (its docstring has the how), and the tab shells it
     rather than re-reading the MBR itself, so the Emulate tab and the rig's own
-    cardmount.sh / watch.sh can never disagree about a card.  macOS answers None
-    for the same reason - the card's host path is not one the probe, inside a
-    container, could open - so there the rig's own refusal speaks for itself.
+    cardmount.sh / watch.sh can never disagree about a card.  macOS answers
+    None: the card's host path is not one the probe, inside a container, could
+    open, so the tab asks the same parts.py in its own process there
+    (:func:`spike3_here`, PAD-2186).
     """
     if sys.platform == "darwin":
         return None
@@ -1598,8 +1599,12 @@ def spike3_here(path):
 
 def _s3_argv(*args):
     """``s3launch.sh ARGS`` as ROOT (the store's dm-crypt and s3run.sh's
-    overlay mounts need it) - Windows only, through ``wsl -u root``; None
-    where there is no password-free root (see rig_cmd_root)."""
+    overlay mounts need it): through ``wsl -u root`` on Windows; on macOS in a
+    privileged box of its own, which ``docker/padbox.sh`` starts and runs as
+    root (PAD-2186: its host paths it mounts and rewrites itself); None on a
+    Linux with no password-free root (see rig_cmd_root)."""
+    if sys.platform == "darwin":
+        return rig_cmd("s3launch.sh", *args)
     if sys.platform == "win32":
         return _wsl_head(root=True) + [
             "bash", "%s/%s" % (_wsl_path(rig_dir()), S3_LAUNCH.replace(os.sep, "/"))] + \

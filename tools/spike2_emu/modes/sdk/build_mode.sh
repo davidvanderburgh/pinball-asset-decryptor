@@ -60,6 +60,13 @@ command -v "$CC" >/dev/null || { echo "build_mode.sh: $CC not found" >&2; exit 1
 if command -v "$NM" >/dev/null; then
     undefined=$("$NM" -D --undefined-only "$OUT" | awk '{print $NF}' | sed 's/@.*//')
     missing=$(echo "$undefined" | grep -E '^pm_' || true)
+    # PAD-2181: nor a function of the runtime's own that this machine's build leaves out (declared for both layers,
+    # defined only inside the other's #if: the 64-bit object called prc_readable, unresolved, from PAD-2078 on)
+    if [ -n "${RUNTIME:-}" ]; then
+        for sym in $undefined; do
+            if grep -qE "^static [^=;(]*[ *]${sym}\(" "$RUNTIME"; then missing="$missing $sym"; fi
+        done
+    fi
     # PAD-1295: the 64-bit runtime allocates the game's C++ strings itself (std_string, PAD-1284),
     # and PAD-1789: the 32-bit one has its own malloc and free (they count each mode's allocations),
     # so the rule is checked on the modes' own code: each source compiled alone, the runtime left

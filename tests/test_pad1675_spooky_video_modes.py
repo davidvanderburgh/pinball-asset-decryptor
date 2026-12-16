@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -148,10 +149,11 @@ def test_submit_and_take_hand_over_one_frame_each(lib):
     assert lib.pvm_submit(320, 180, 0) == 1
     step = ctypes.c_uint32()
     got = None
-    for _ in range(2000):
+    end = time.monotonic() + 10                  # a busy CI runner draws the frame late
+    while not got and time.monotonic() < end:
         got = lib.pvm_take(ctypes.byref(step))
-        if got:
-            break
+        if not got:
+            time.sleep(0.001)
     assert got and step.value == lib.pvm_list_step()
     assert not lib.pvm_take(ctypes.byref(step))                     # once
     lib.pvm_free()

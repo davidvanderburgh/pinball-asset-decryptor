@@ -347,7 +347,7 @@ def test_every_newest_port_names_its_launch_routines():
     newest = [p for p in PORTS.glob("*.port") if "launch_hold_0" in p.read_text(encoding="utf-8")]
     assert len(newest) >= 53
     for p in newest:
-        lines = [ln.split() for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("site  launch_hold_")]
+        lines = [ln.split() for ln in p.read_text(encoding="utf-8").splitlines() if re.match(r"site +launch_hold_", ln)]   # PAD-2185: 1.17's are one-space
         assert [ln[1] for ln in lines] == ["launch_hold_%d" % n for n in range(NEWEST_LINES)], p.name
         for ln in lines:
             assert int(ln[3], 16) & 0xFFFF4000 == 0xE92D4000, (p.name, ln)     # push {..., lr}: wrappable

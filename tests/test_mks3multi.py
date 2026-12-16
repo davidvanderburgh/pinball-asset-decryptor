@@ -271,3 +271,182 @@ def test_conf_from_args_carries_the_high_score_tables():
     assert mk.parse_conf(conf)["timeout"] == 15
     a.hiscores = None
     assert "hiscores=" not in mk.conf_from_args(a, cards, None)
+
+
+# ---------------------------------------------------------------------------- PAD-2148
+def test_own_stores_in_images_conf():
+    """An image named a store keeps its own settings, audits and scores: a scores=N|name line."""
+    base = "timeout=15\nimage=img0|A|x\nimage=img1|B|y\nscores=0|old\n"
+    assert mk.with_scores(base, None, 2) == base
+    text = mk.with_scores(base, ";mine", 2)
+    assert "scores=1|mine" in text.splitlines() and "scores=0|old" not in text
+    assert mk.conf_scores(text) == {1: "mine"}
+    assert mk.conf_scores(mk.with_scores(base, ";", 2)) == {}
+    with pytest.raises(mk.Refused, match="names 3 images"):
+        mk.with_scores(base, "a;b;c", 2)
+    with pytest.raises(mk.Refused, match="not a store name"):
+        mk.with_scores(base, "../x;", 2)
+    assert mk.conf_scores("scores=0|../x\nscores=1|ok\n") == {1: "ok"}
+
+
+def test_tree_diff_names_only_what_changed():
+    old = {"a": ("f", 3, 10, ""), "d": ("d", 0, 0, ""), "d/b": ("f", 4, 10, ""),
+           "game": ("l", 0, 0, "pokemon_le/game"), "gone": ("f", 1, 1, ""), "x": ("d", 0, 0, "")}
+    new = {"a": ("f", 3, 10, ""), "d": ("d", 0, 0, ""), "d/b": ("f", 5, 11, ""),
+           "game": ("l", 0, 0, "pokemon_le/game2"), "x": ("f", 7, 1, ""), "n": ("f", 9, 1, "")}
+    remove, write, n = mk.tree_diff(old, new)
+    assert sorted(remove) == ["game", "gone", "x"]
+    assert write == ["d/b", "game", "n", "x"]
+    assert n == 5 + 9 + 7
+    assert mk.tree_diff(new, new) == ([], [], 0)
+
+
+def test_apply_diff_makes_the_copy(tmp_path, monkeypatch):
+    for f in ("chown", "lchown"):
+        monkeypatch.setattr(mk.os, f, lambda *a, **k: None, raising=False)
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    for root, files in ((src, {"a": "same", "d/b": "new text", "n": "added"}),
+                        (dst, {"a": "same", "d/b": "old", "gone": "x", "old/z": "zz"})):
+        for rel, body in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body)
+    os.utime(str(dst / "a"), ns=(os.stat(str(src / "a")).st_atime_ns, os.stat(str(src / "a")).st_mtime_ns))
+    old, new = mk.dir_manifest(str(dst)), mk.dir_manifest(str(src))
+    mk.apply_diff(str(src), str(dst), old, new)
+    assert mk.dir_manifest(str(dst)) == new
+    assert (dst / "d/b").read_text() == "new text" and not (dst / "old").exists()
+
+
+def test_recovered_cards_are_named_after_the_card_they_came_from(tmp_path):
+    rec = {"card": "pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw"}
+    first = mk._recovered_name(str(tmp_path), rec, 1, "pokemon_le")
+    assert os.path.basename(first) == rec["card"]
+    open(first, "w").close()
+    second = os.path.basename(mk._recovered_name(str(tmp_path), rec, 1, "pokemon_le"))
+    # the stem (the key's name and the title the app reads) is kept
+    assert second == "pokemon_le-0_88_0_spike3.recovered1.Release.64G.sdcard-secure.raw"
+    assert os.path.basename(mk._recovered_name(str(tmp_path), None, 2, "fallout_le")) == "fallout_le-img2.raw"
+
+
+def test_update_plan_keeps_syncs_adds_and_removes(monkeypatch):
+    """Image 0's file unchanged: kept.  Image 1 another file of the same game: synced
+    from the tree it replaces.  An old tree nothing claims: removed."""
+    ts = SimpleNamespace(source_stamp=lambda p: {"path": p, "size": 1, "mtime_ns": 1},
+                         stamps_equal=lambda a, b: a == b)
+    monkeypatch.setattr(mk, "_ts", lambda: ts)
+    trees = {"src:/c/new.raw": {"game": ("l", 0, 0, "p/game"), "p": ("d", 0, 0, ""), "p/x": ("f", 50, 2, "")},
+             "pad/img1": {"game": ("l", 0, 0, "p/game"), "p": ("d", 0, 0, ""), "p/x": ("f", 40, 1, "")}}
+
+    class R:
+        pass
+    import contextlib
+
+    @contextlib.contextmanager
+    def reader(path, keyfile=None):
+        r = R()
+        r.src = path
+        yield r
+    monkeypatch.setattr(mk, "card_reader", reader)
+    monkeypatch.setattr(mk, "reader_manifest",
+                        lambda r, rel="": trees[rel] if rel else trees["src:" + r.src])
+    recs = {"img0": {"source": "/c/a.raw", "stamp": ts.source_stamp("/c/a.raw"), "title": "p"},
+            "img1": {"source": "/c/old.raw", "stamp": ts.source_stamp("/c/old.raw"), "title": "p"},
+            "img2": {"source": "/c/z.raw", "stamp": ts.source_stamp("/c/z.raw"), "title": "q",
+                     "tree_bytes": 1000}}
+    cards = [SimpleNamespace(path="/c/a.raw", title="p"), SimpleNamespace(path="/c/new.raw", title="p")]
+    card = SimpleNamespace(fs_bytes=10 << 30, used=1 << 30)
+    u = mk.plan_update(SimpleNamespace(keyfile=None), card, R(), cards, ["img0", "img1", "img2"], recs)
+    assert [(x["action"], x["base"]) for x in u["acts"]] == [("keep", "img0"), ("replace", "img1")]
+    assert u["acts"][1]["bytes"] == 50 and u["removed"] == ["img2"]
+    assert u["size"] == 50 and u["fits"] and not u["image0_changed"]
+    assert u["room"] == (9 << 30) + 1000
+
+
+def _files(root, files):
+    for rel, body in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(body)
+
+
+def test_compact_store_keeps_a_shared_file_once(tmp_path):
+    """PAD-2148: a file of a later tree with image 0's bytes becomes a link to image 0's; a file of
+    the same size and other bytes, and one of its own, stay files of their own."""
+    a, b = tmp_path / "img0", tmp_path / "img1"
+    _files(a, {"spk/x.bin": b"same" * 1000, "spk/z.bin": b"diff" * 1000, "game": b"elf0"})
+    _files(b, {"spk/x.bin": b"same" * 1000, "spk/z.bin": b"abcd" * 1000, "spk/y.bin": b"own" * 10,
+               "game": b"elf1"})
+    t = os.stat(str(b / "spk")).st_mtime_ns
+    store = mk.FileStore()
+    assert store.share(str(a)) == (0, 0)
+    assert store.share(str(b)) == (1, 4000)
+    assert os.path.samefile(str(a / "spk/x.bin"), str(b / "spk/x.bin"))
+    assert not os.path.samefile(str(a / "spk/z.bin"), str(b / "spk/z.bin"))
+    assert (b / "spk/z.bin").read_bytes() == b"abcd" * 1000 and (b / "game").read_bytes() == b"elf1"
+    assert os.stat(str(b / "spk")).st_mtime_ns == t, "the folder keeps its time"
+    assert not list(b.rglob("*.pad_link"))
+    # shared again: nothing more to do
+    assert mk.FileStore().share(str(a)) == (0, 0)
+
+
+def test_a_sync_never_writes_through_a_shared_file(tmp_path, monkeypatch):
+    """A tree synced on a compact card: a changed file is a new file (the other tree keeps its
+    bytes), a shared file of the same bytes is left as it is - its time is the other tree's."""
+    for f in ("chown", "lchown"):
+        monkeypatch.setattr(mk.os, f, lambda *a, **k: None, raising=False)
+    other, dst, src = tmp_path / "img0", tmp_path / "img1", tmp_path / "src"
+    _files(other, {"s": b"shared", "c": b"common"})
+    _files(dst, {"s": b"shared", "c": b"common"})
+    _files(src, {"s": b"shared", "c": b"CHANGED"})
+    store = mk.FileStore()
+    store.add(str(other))
+    assert store.share(str(dst))[0] == 2
+    os.utime(str(src / "s"), (1, 1))
+    t0 = os.stat(str(other / "s")).st_mtime_ns
+    old, new = mk.dir_manifest(str(dst)), mk.dir_manifest(str(src))
+    wrote, same = mk.apply_diff(str(src), str(dst), old, new)
+    assert (other / "c").read_bytes() == b"common" and (dst / "c").read_bytes() == b"CHANGED"
+    assert same == 1 and os.stat(str(other / "s")).st_mtime_ns == t0
+    assert os.path.samefile(str(other / "s"), str(dst / "s"))
+    assert mk._untimed(mk.dir_manifest(str(dst))) == mk._untimed(new)
+
+
+def test_the_compact_plan_shows_the_saving(monkeypatch, capsys):
+    """--layout store: the shared bytes from the cards' indexes, each image's row what it brings
+    on its own, and the `shared` and `free` rows the tab's size bar reads."""
+    cards = [SimpleNamespace(path="/c/a.raw", used=3000, fs_bytes=1 << 40, size=64 << 30, iid="pokemon_le-0_82_0",
+                             title="pokemon_le", version="0.82"),
+             SimpleNamespace(path="/c/b.raw", used=3500, fs_bytes=1 << 40, size=64 << 30, iid="pokemon_le-0_88_0",
+                             title="pokemon_le", version="0.88")]
+    monkeypatch.setattr(mk, "_inputs", lambda a: cards)
+    idx = {"/c/a.raw": [(1000, "aa"), (500, "bb")], "/c/b.raw": [(1000, "aa"), (500, "cc"), (500, "cc")]}
+    monkeypatch.setattr(mk, "card_contents", lambda p, keyfile=None: idx[p])
+    assert mk.shared_estimate(cards) == [0, 1500]
+    plan = mk.make_plan(SimpleNamespace(layout="store", keyfile=None, media_dir=None))
+    assert plan["need"] == 2000 + mk.menu_bytes(None) and plan["peak"] == 3500 + mk.menu_bytes(None)
+    mk.print_plan(plan)
+    out = capsys.readouterr().out
+    assert "image-size 1 img1 2000 " in out and "image-size shared 1500 " in out
+    assert "image-size free %d " % (plan["room"] - plan["need"]) in out
+    copy = mk.make_plan(SimpleNamespace(layout="auto", keyfile=None, media_dir=None))
+    assert copy["layout"] == "copy" and copy["need"] == 3500 + mk.menu_bytes(None)
+    mk.print_plan(copy)
+    assert "image-size shared" not in capsys.readouterr().out
+
+
+def test_a_recovered_tree_has_no_shared_files(tmp_path, monkeypatch):
+    """PAD-2148: an image recovered from a compact card gets its own copy of every file the
+    layout shared, so it is laid out like the stock card; bytes and folder times are kept."""
+    monkeypatch.setattr(mk.os, "chown", lambda *a, **k: None, raising=False)
+    root = tmp_path / "img"
+    _files(root, {"spk/a.bin": b"same" * 100, "spk/b.bin": b"other", "game": b"elf"})
+    os.link(str(root / "spk/a.bin"), str(root / "spk/a2.bin"))
+    t = os.stat(str(root / "spk")).st_mtime_ns
+    assert mk.unshare_tree(str(root)) == 1, "one copy splits a pair"
+    assert not os.path.samefile(str(root / "spk/a.bin"), str(root / "spk/a2.bin"))
+    assert (root / "spk/a2.bin").read_bytes() == b"same" * 100
+    assert os.stat(str(root / "spk/a.bin")).st_nlink == 1
+    assert os.stat(str(root / "spk")).st_mtime_ns == t, "the folder keeps its time"
+    assert not list(root.rglob("*.pad-unshare"))
+    assert mk.unshare_tree(str(root)) == 0

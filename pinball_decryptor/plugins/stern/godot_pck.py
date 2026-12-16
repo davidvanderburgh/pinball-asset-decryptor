@@ -46,6 +46,7 @@ CTEX_MAGIC = b"GST2"
 ALIGN = 16
 _HDR = 4 + 5 * 4 + 8 + 16 * 4          # through the reserved words
 _PACK_ENCRYPTED = 1
+_PACK_REL_FILEBASE = 2
 _FILE_ENCRYPTED = 1
 _FILE_REMOVAL = 2
 
@@ -83,11 +84,15 @@ class Entry:
 class Pack:
     """A parsed pack: its header bytes, its entries in directory order."""
 
-    def __init__(self, header, file_base, entries):
+    def __init__(self, header, file_base, entries, origin=0):
         self.header = header
         self.file_base = file_base
         self.entries = entries
         self.by_path = {e.path: e for e in entries}
+        # where the pack starts in the file it is embedded in (PAD-2125):
+        # a pack without the relative-file-base flag keeps its file_base
+        # from the start of that file, and a rewrite has to as well
+        self.origin = origin
 
     def version(self):
         return struct.unpack_from("<4I", self.header, 4)
@@ -97,8 +102,12 @@ def is_pack(head):
     return head[:4] == MAGIC
 
 
-def parse(read):
-    """The pack *read* reads from (``read(offset, n) -> bytes``)."""
+def parse(read, origin=0):
+    """The pack *read* reads from (``read(offset, n) -> bytes``).  *origin* is
+    where the pack starts in the program it is embedded in (PAD-2125,
+    Spooky's Looney Tunes): a pack without the relative-file-base flag
+    counts its file_base from there, and offsets come out relative to
+    *read* all the same."""
     head = read(0, _HDR + 4)
     if len(head) < _HDR + 4 or head[:4] != MAGIC:
         raise PckError("not a Godot pack")
@@ -109,6 +118,8 @@ def parse(read):
     if flags & _PACK_ENCRYPTED:
         raise PckError("the pack's directory is encrypted")
     file_base, = struct.unpack_from("<Q", head, 24)
+    if origin and not flags & _PACK_REL_FILEBASE:
+        file_base -= origin
     count, = struct.unpack_from("<I", head, _HDR)
     blob = read(_HDR + 4, max(0, file_base - _HDR - 4))
     pos, entries = 0, []
@@ -127,7 +138,7 @@ def parse(read):
             entries.append(Entry(path, file_base + off, size, md5, fl, raw))
     except (struct.error, UnicodeDecodeError) as e:
         raise PckError("the pack's directory is damaged (%s)" % e) from None
-    return Pack(bytes(head[:_HDR]), file_base, entries)
+    return Pack(bytes(head[:_HDR]), file_base, entries, origin)
 
 
 def parse_file(path):
@@ -185,7 +196,9 @@ def rewrite(pack, read, out, subs, chunk=4 << 20, adds=None):
         if e.path in subs:
             md5s[e.path] = hashlib.md5(subs[e.path]).digest()
     head = bytearray(pack.header)
-    struct.pack_into("<Q", head, 24, file_base)
+    flags, = struct.unpack_from("<I", head, 20)
+    struct.pack_into("<Q", head, 24, file_base + (
+        0 if flags & _PACK_REL_FILEBASE else getattr(pack, "origin", 0)))
     body = bytearray(struct.pack("<I", len(entries)))
     for e in entries:
         off, size = placed[e.path]
@@ -319,8 +332,15 @@ def decode_texture(data):
     return im
 
 
-def _levels(im, width, height, mipmaps, data_format):
-    """The image files of *im*'s *mipmaps* + 1 levels, each length-prefixed."""
+#: PAD-2166: bump when what encode_texture / new_texture make changes, so the
+#: texture cache (:mod:`.godot_textures`) stops handing back the old output
+ENCODE_REV = 1
+
+
+def _levels(im, width, height, mipmaps, data_format, fast=False):
+    """The image files of *im*'s *mipmaps* + 1 levels, each length-prefixed.
+    *fast* (PAD-2166, an emulator set): WebP method 0, still lossless, about
+    7x quicker than method 4 for files about a sixth bigger."""
     from PIL import Image
     out = bytearray()
     for i in range(mipmaps + 1):
@@ -328,8 +348,8 @@ def _levels(im, width, height, mipmaps, data_format):
         lvl = im if size == im.size else im.resize(size, Image.LANCZOS)
         buf = io.BytesIO()
         if data_format == DF_WEBP:
-            lvl.save(buf, "WEBP", lossless=True, quality=100, method=4,
-                     exact=True)
+            lvl.save(buf, "WEBP", lossless=True, quality=100,
+                     method=0 if fast else 4, exact=True)
         else:
             lvl.save(buf, "PNG")
         b = buf.getvalue()
@@ -337,7 +357,7 @@ def _levels(im, width, height, mipmaps, data_format):
     return bytes(out)
 
 
-def encode_texture(image, orig):
+def encode_texture(image, orig, fast=False):
     """A ctex like the original *orig* (its header, its level count and
     format) holding the Pillow *image*: scaled to the texture's size when it
     is not that size, every mip level made from it, each saved as the
@@ -360,7 +380,7 @@ def encode_texture(image, orig):
     out = bytearray(tex.prefix)
     out += struct.pack("<IHHII", data_format, width, height, tex.mipmaps,
                        image_format)
-    out += _levels(im, width, height, tex.mipmaps, data_format)
+    out += _levels(im, width, height, tex.mipmaps, data_format, fast)
     return bytes(out)
 
 
@@ -368,7 +388,7 @@ def encode_texture(image, orig):
 _NEW_FLAGS, _NO_LIMIT = 0, 0xFFFFFFFF
 
 
-def new_texture(image):
+def new_texture(image, fast=False):
     """A ctex for a picture the game never had (PAD-2090): the Pillow *image*
     at its own size, one level, a lossless WebP, RGBA when it has alpha."""
     has_alpha = image.mode in ("RGBA", "LA", "PA") or (
@@ -381,5 +401,5 @@ def new_texture(image):
     out = bytearray(CTEX_MAGIC)
     out += struct.pack("<5I", 1, w, h, _NEW_FLAGS, _NO_LIMIT) + b"\0" * 12
     out += struct.pack("<IHHII", DF_WEBP, w, h, 0, image_format)
-    out += _levels(im, w, h, 0, DF_WEBP)
+    out += _levels(im, w, h, 0, DF_WEBP, fast)
     return bytes(out)

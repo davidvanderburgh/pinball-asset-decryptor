@@ -2817,7 +2817,9 @@ def own_scores_args(form):
     off the card too.  A group's games carry the group card's name, so a
     random pick among modded images keeps one table between them.  JJP and
     BOF keep no such store: nothing."""
-    if backend_for(form).key != "stern":
+    # PAD-2148: a Spike 3 card too (padselect_s3.sh binds the image's own
+    # /data/nv store over the title's)
+    if backend_for(form).key not in ("stern", "s3"):
         return []
     names = []
     for _i, _path, ri, _mi in form_trees(form):
@@ -3093,6 +3095,8 @@ def plan_args(form):
     be = backend_for(form)
     if be.key == "jjp" or own_tool(be):
         args = [be.tool, "plan"] + _image_args(form) + group_roll_args(form) + s3_key_args(be)
+        if be.key == "s3" and form_compact(form):
+            args += ["--layout", "store"]    # PAD-2148: the saving, as a Stern plan shows it
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         if be.key == "dp" and (form.out or "").strip():
@@ -3162,7 +3166,9 @@ def _bof_build_args(form):
         + theme_args(form)
     args += default_card_args(form) + s3_key_args(be)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
-    args += hiscores_args(form)          # PAD-2088: a Spike 3 card's high-score tables
+    args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
+    if form_compact(form):
+        args += ["--layout", "store"]    # PAD-2148: a file the trees share kept once
     if any(subtitles):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
@@ -3310,7 +3316,7 @@ def inject_args(form, card):
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions
-        args += hiscores_args(form)      # PAD-2088: a Spike 3 card's high-score tables
+        args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         return args
@@ -3360,6 +3366,8 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
     inject's (every field spelled out); ``--dry-run`` says what it would
     write and writes nothing; ``--expect-bytes`` is the number the dialog
     showed, and the tool refuses when a source moved under it."""
+    if backend_for(form).key == "s3":
+        return s3_update_args(form, card, dry_run, expect_bytes)
     titles, subtitles = game_titles(form)
     args = [MKMULTICARD, "update",
             "--card", wsl(card.strip().strip('"'))] + _image_args(form)
@@ -3392,6 +3400,35 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
     return args
 
 
+def s3_update_args(form, card, dry_run=False, expect_bytes=None):
+    """PAD-2148: ``mks3multi.py update --card`` - the Spike 3 card's in-place
+    update.  Its menu flags are inject's; a Spike 3 card has no validator to
+    bypass (each image is checked against its own game's list, which names
+    only its own tree), no flipper way back and no random cards."""
+    be = backend_for(form)
+    titles, subtitles = game_titles(form, platform=be.key)
+    args = [be.tool, "update", "--card", wsl(card.strip().strip('"'))] + _image_args(form)
+    args += [
+        "--selector-dir", form.selector_dir or be.selector_default,
+        "--titles", ";".join(titles),
+        "--subtitles", ";".join(subtitles),
+        "--timeout", str(int(form.timeout)),
+        "--back-hold", str(int(form.back_hold)),
+        "--default", str(row_first_image(form, int(form.default))),
+        "--volume", str(int(form.volume))]
+    args += (heading_args(form) + text_size_args(form)
+             + menu_text_args(form) + theme_args(form))
+    args += own_scores_args(form) + hiscores_args(form) + editions_args(form)
+    args += s3_key_args(be)
+    if form.media_dir:
+        args += ["--media-dir", wsl(form.media_dir)]
+    if dry_run:
+        args.append("--dry-run")
+    if expect_bytes is not None:
+        args += ["--expect-bytes", str(int(expect_bytes))]
+    return args
+
+
 def inspect_args(card, media_out=None, as_json=False, platform="stern"):
     """``mkmulticard.py inspect --card``: what a card carries.  Plain it
     prints a table; ``--json`` prints one object for the tab to read, and
@@ -3400,7 +3437,7 @@ def inspect_args(card, media_out=None, as_json=False, platform="stern"):
     inspect --iso`` for a JJP ISO: the same object, read off the ISO's own
     copy of the menu without a mount.)"""
     be = backend_for(platform)
-    args = [be.tool, "inspect", be.card_flag, wsl(card.strip().strip('"'))]
+    args = [be.tool, "inspect", be.card_flag, wsl(card.strip().strip('"'))] + s3_key_args(be)
     if as_json:
         args.append("--json")
     if media_out:
@@ -4640,14 +4677,18 @@ def inspect_commands(card, media_out=None, cwd=None, platform="stern"):
                 inspect_args(card, media_out, as_json=True, platform=platform), cwd))]
 
 
-def extract_args(card, out_dir, media_out=None, indexes=()):
+def extract_args(card, out_dir, media_out=None, indexes=(), platform="stern"):
     """``mkmulticard.py extract --card``: the card's images written back out
     as stock-shaped .raw files of their own (the games tree as p3, the menu
     taken out of p2), each named after the .raw the card records it was
     built from, plus the card's menu media copied flat into *media_out*.
-    Reads the card; writes only into *out_dir*."""
-    args = [MKMULTICARD, "extract", "--card", wsl(card.strip().strip('"')),
-            "--out-dir", wsl(out_dir)]
+    Reads the card; writes only into *out_dir*.  PAD-2148: ``mks3multi.py
+    extract`` on a Spike 3 card - each image a card of its own, its games
+    partition holding that image's tree alone."""
+    be = backend_for(platform)
+    tool = be.tool if be.key == "s3" else MKMULTICARD
+    args = [tool, "extract", "--card", wsl(card.strip().strip('"')),
+            "--out-dir", wsl(out_dir)] + s3_key_args(be)
     for i in indexes:
         args += ["--image", str(int(i))]
     if media_out:
@@ -4655,11 +4696,14 @@ def extract_args(card, out_dir, media_out=None, indexes=()):
     return args
 
 
-def extract_commands(card, out_dir, media_out=None, indexes=(), cwd=None):
+def extract_commands(card, out_dir, media_out=None, indexes=(), cwd=None, platform="stern"):
     """The 'Recover images…' run: one tool step, as the user (debugfs and
-    mke2fs need no root to read a card and write files)."""
-    return [("extract", wsl_command(extract_args(card, out_dir, media_out,
-                                                 indexes), cwd))]
+    mke2fs need no root to read a card and write files).  A Spike 3 card's
+    is root's: its games partition is opened through dm-crypt and mounted."""
+    args = extract_args(card, out_dir, media_out, indexes, platform)
+    if "extract" in backend_for(platform).root_steps:
+        return [("extract", root_command(args, cwd))]
+    return [("extract", wsl_command(args, cwd))]
 
 
 #: What the tool prints for each image it wrote out, and for the media.
@@ -8333,7 +8377,7 @@ class MultibootPanel:
         here) that carries the record the update diffs against, and that
         the tool has not already refused.  The same test the write dialog's
         'Update the loaded card in place' makes (:meth:`_write_plan`)."""
-        if self._backend.key != "stern" or not self._loaded_card:
+        if not self._backend.update or not self._loaded_card:
             return False
         if getattr(self, "_card_device", None) \
                 or getattr(self, "_loaded_trees", None) is None:
@@ -8821,7 +8865,7 @@ class MultibootPanel:
             for line in notes:
                 self._write("[recover] " + line)
         return self._run_commands(
-            extract_commands(card, out_dir, media_out, want), on_done=done)
+            extract_commands(card, out_dir, media_out, want, **self._pk()), on_done=done)
 
     def load_from_card(self, device_path, drive, whole=False):
         """Read the card at *device_path* (elevated, off-thread) and load
@@ -8836,6 +8880,10 @@ class MultibootPanel:
             self._error("A run is already in progress.")
             return False
         name = getattr(drive, "display", None) or device_path
+        if self._backend.key == "s3":
+            # PAD-2148: a Spike 3 card's menu sits in its encrypted games
+            # partition, at its end - only the whole card holds it
+            whole = True
         if whole:
             path = self._ask_card_image_path(drive)
             if not path:
@@ -12954,7 +13002,7 @@ class MultibootPanel:
             want = MN.saved()
             out = self._out_var.get().strip().strip('"')
             if (not want["multiboot"] or not out or not os.path.isfile(out)
-                    or getattr(backend_for(self.form()), "key", "") != "stern"):
+                    or getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")):
                 return after() if after is not None else None
             if self._card_device:
                 self._write("[card] menu network: not added - the menu was written straight onto the SD card")

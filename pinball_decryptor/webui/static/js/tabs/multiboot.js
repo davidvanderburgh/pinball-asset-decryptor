@@ -826,7 +826,7 @@ function CardPickDialog({ cp }) {
       ${cp.why ? html`<span></span><span class="small muted">${cp.why}</span>` : null}
       <span class="k">Read:</span>
       <div class="stack">
-        ${[["menu", cp.menu_text], ["whole", cp.whole_text]].map(([v, label]) => html`<label class="chk wrap-ok">
+        ${[["menu", cp.menu_text], ["whole", cp.whole_text]].filter(([, label]) => label).map(([v, label]) => html`<label class="chk wrap-ok">
           <input type="radio" name="mb-cp-mode" value=${v} checked=${cp.mode === v}
             onChange=${(e) => e.target.checked && call("multiboot.cardpick_pick", null, v)} />
           <span>${label}</span></label>`)}

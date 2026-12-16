@@ -485,6 +485,8 @@ def _bof_detail(base):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
             break
+    # a run's own tag (pid + 8 hex, PAD-2124): bof_<game>_<pid>_<tag>_extracted
+    stem = re.sub(r"_\d+_[0-9a-f]{8}$", "", stem)
     if stem in ("convert.gd", "tex.webp", "gdc_compile"):
         return "build scratch"
     return _prettify(stem) if stem else "build scratch"

@@ -66,6 +66,8 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | random clips | clips.cfg, clips in the video bank | **goes on (PAD-1323)** | done: the clip v2 route asks for no `string_new` (the runtime builds the name), the name read as an 8-byte pointer, surfaces compared at full width. A port with the clip v2 lines: Star Wars ELG's today |
 | screen times | `stime` lines in clips.cfg | **goes on (PAD-1323)** | done: the slot read and written as 8 bytes, moved by the PIE's load address; screen_time.py reads 64-bit programs (Fallout LE, Pokemon LE, Transformers LE have the screens) |
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) and Pokemon LE / Pro 0.88 (PAD-2016) (below) |
+| sounds in turn, attract flipper sounds | sounds.cfg `turn` / `random` / `attract` lines, records appended to image.bin | **goes on (PAD-2145)** on all eleven ported programs | `spike3_sounds`: the files appended beside their sound's record; the runtime's `sndt` and `att` read the 8-byte record key; a music mode's own files in turn are keyed on its swapped record. No menu row, so the titles with no MUSIC MODE row take them too |
+| shot sounds, jukebox | sounds.cfg `shot` lines; JUKEBOX row | left out (PAD-2145 says why) | shots: no Spike 3 port names the game's mode objects, and the runtime's "is this mode running" call is 32-bit. Jukebox: Beatles 1.29 only, as on Spike 2 |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553), Pokemon LE / Pro 0.88 (PAD-2016) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
 | co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (frame sheets, up to 6 s looped). Still left out: the End of Ball Bonus character (it swaps the game's own bonus clip, unmapped on Spike 3); characters get the general powers only (ball saves, Action save, add a ball) |
@@ -1436,6 +1438,8 @@ RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too,
 BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
 line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
 0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
+AC/DC now has a port (PAD-2150, `ac_dc_remastered-0.87.port`) for its cabinet lights and song shows; it refuses
+handicaps for the reason above and co-op (no start-menu work for it yet).
 
 ## Music modes on Spike 3 (PAD-1324)
 
@@ -1470,7 +1474,9 @@ file under a 26 s carrier looped past it), so no descriptor of the game's is nee
   game stopped using; Transformers LE 0.96 joined PROVEN with PAD-1359 once PAD-1293 gave it its port. Before, a Spike 3 ELG project passed
   the Spike 2 gate by its shared `star_wars_elg-1.10` key and the Write then dropped the modes; Fallout's was refused
   with Spike 2's "update the machine's code". The rest of the sound pane that rides sounds.cfg (sounds in turn, attract
-  and shot sounds, the jukebox) says it is Spike 2's on a Spike 3 title, and a Write logs each one asked as left out.
+  and shot sounds, the jukebox) said it was Spike 2's on a Spike 3 title until PAD-2145: sounds in turn and attract
+  flipper sounds now go on every Spike 3 title with a port; shot sounds and the jukebox still say why not
+  (docs/plans/pad2145_spike3_sounds.md).
 
 Proof (2026-11-16, Spike 3 rig slot 1, hidden and MUTED, `PAD_S3_AUDIO_OUT=1` keeping the PCM; Star Wars ELG 1.10 from
 the library): a project giving 42 music beds (every stereo sound of 20 s or more) a 700 Hz tone for mode 2 and an
@@ -1737,6 +1743,25 @@ shows: the song timing, the app's Spike 3 side and the family line above.
   left to the game (no steps of its own there), then MAIN followed request 66 (16 ms after it) and node 2 went blue
   at 127.0 s, red at 137.0, green at 146.5 and back to the game at 156.6 (`over (its steps are over) after 30003
   ms`). The strips take G, R, B per pixel.
+
+### The game's own light shows on Spike 3 (PAD-2150)
+
+Of the nine Spike 3 programs, only AC/DC Remastered 0.87 keeps song shows of its own; Fallout keeps operator colour
+settings only, the rest hardware and brightness rows, so `cab_stock.read` gives None for them and the tab says so.
+AC/DC's rows (aarch64 PIE): 22 rows of 24 bytes `{u32 period, u32 frames, u64 original, u64 remix}` at 0x89b2b8
+(row 0 empty, period 50 ms), the requests in a list of `{u16 request, u16 0, s32 row}` at 0x752390 (21 songs,
+requests 90..110), 96 RGB pixels a frame, the frame pointers filled by the static constructor (read under unicorn).
+40 speakers take frame pixels through a fixed map (L1..L20 then R1..R20). The runtime's line is
+`songs <table> <rows> <pixels> <ids> <n>` with 64-bit rows.
+
+Rig proof (Spike 3 slot 7, AC/DC library card, hidden, muted with `PAD_S3_AUDIO_OUT=1`; kit C:/tmp/PAD-2150/rig):
+padled node 2 has 432 channels (144 pixels, G,R,B), node 7 120 (the 40 speakers). In play and attract the game's own
+painting matched the read frames exactly (request 110 original; attract songs 91, 95, 97, 104). The game copies inner
+pixels onto the outer strips: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72; the runtime, the
+editor and `cab_stock.pixel_of` map them the same way. A card show of request 110's remix followed its song 13 ms
+after the request and handed back after 7996 ms; a show playing request 102's frames on song 101 matched them on 156
+of 156 samples, outer strips included. Setup: fresh AC/DC settings are not free play (COINS=4, ATTRACT_WAIT=90), and
+padled needs its own folder (`PAD_S3_PADLED`), as the dump folder is made after the bridge opens it.
 
 ## Co-op and team games on the Spike 3 start menu (PAD-2002)
 

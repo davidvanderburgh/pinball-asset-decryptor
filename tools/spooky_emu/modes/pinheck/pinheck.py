@@ -18,7 +18,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load(name):
-    spec = importlib.util.spec_from_file_location("pad_pinheck_" + name, os.path.join(HERE, name + ".py"))
+    return _load_path("pad_pinheck_" + name, os.path.join(HERE, name + ".py"))
+
+
+def _load_path(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -38,6 +42,11 @@ MODE_SIZE = 352
 BLOCKS_MAGIC = 0x31424850       # "PHB1"
 BLK_FILE = 24
 BLOCKS_MAX = 32768
+#: PAD-2130: each mode's values for players 1..4 at title.cfg's handicap and difficulty, after struct pad_data
+#: (padheck.c's struct pad_levels); the blocks section comes after it
+LEVELS_MAGIC = 0x314C4850       # "PHL1"
+LEVEL_PLAYERS = 4
+LEVELS_SIZE = 4 + 4 + 4 + MAX_MODES + MAX_MODES * LEVEL_PLAYERS * 8
 #: start_on words -> padheck.c's EV_ bits (every one the runtime reads off the game, PAD-1469)
 EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8, "ball_saved": 16,
           "extra_ball": 32, "multiball_end": 64}
@@ -175,6 +184,14 @@ def lamp_level(rgb, port=None):
     return 0 if not v else max(1, round(v * mx / 255))
 
 
+def bases(m):
+    """A mode's values as written, as pack_mode packs them: seconds, complete, start_count, ball_save, mb_save."""
+    mb = _words(m.get("multiball"))
+    return dict(seconds=min(_int(m.get("seconds"), 20), 0xFFFF), complete=min(_int(m.get("complete")), 0xFFFF),
+                start_count=min(_int(m.get("start_count"), 1), 0xFFFF), ball_save=min(_int(m.get("ball_save")), 120),
+                mb_save=min(int(mb[1]), 120) if len(mb) > 1 else 10)
+
+
 def pack_mode(m, port):
     """One struct pad_mode (352 bytes) from a checked mode dict."""
     fn = m.get("file", "?")
@@ -188,11 +205,12 @@ def pack_mode(m, port):
             raise Refused("%s: %s %s is not a sound of this game (three letters/digits, SFX/_F?/xxx.wav)" % (fn, k, s))
         sounds += s.encode("ascii").ljust(4, b"\0")
     panel = PANELS.get((m.get("panel") or "middle").strip(), 1)
+    b = bases(m)
     flags = ((1 if (m.get("start_count_reset") or "game").strip() == "ball" else 0) |
              {"ball": 2, "game": 4}.get((m.get("start_once") or "no").strip(), 0))
     body = struct.pack("<16s8s8sHHHBBII", title.encode("ascii"), start, shots,
-                       min(_int(m.get("start_count"), 1), 0xFFFF), min(_int(m.get("seconds"), 20), 0xFFFF),   # PAD-1508: empty = the documented 20 s
-                       min(_int(m.get("complete")), 0xFFFF), panel, flags,
+                       b["start_count"], b["seconds"],   # PAD-1508: empty seconds = the documented 20 s
+                       b["complete"], panel, flags,
                        _int(m.get("points"), 1000000), _int(m.get("complete_points"))) + sounds
     # PAD-1469: start rules, lamps, balls, coils
     ev = 0
@@ -230,8 +248,7 @@ def pack_mode(m, port):
     body += bytes(combo).ljust(6, b"\0")
     cs = _int(m.get("combo_seconds"), 5) if (m.get("combo_seconds") or "").strip() else 5   # 0: no limit (PAD-1508)
     body += struct.pack("<BB", min(cs, 255), int(mb[0]) if mb else 0)
-    body += struct.pack("<BBBB", min(int(mb[1]), 120) if len(mb) > 1 else 10, min(times, 6),
-                        min(_int(m.get("ball_save")), 120), hold_mode)
+    body += struct.pack("<BBBB", b["mb_save"], min(times, 6), b["ball_save"], hold_mode)
     body += bytes(c for c, _t in coils) + bytes(min(t, 255) for _c, t in coils)
     body += struct.pack("<BBH", hold[0], hold[1], min(hold[2], 5000)) + b"\0\0"
     body += spike2_rules(m, port, fn)
@@ -320,6 +337,66 @@ def pack_data(modes, port, off=False):
     return struct.pack("<IBB", DATA_MAGIC, len(modes), 1 if off else 0) + title_head(port) + names + body
 
 
+_MJ = []
+
+
+def _mj():
+    """tools/jjp_emu/mkjjpmodes.py: the handicap and difficulty parsing and sums every runtime shares."""
+    if not _MJ:
+        _MJ.append(_load_path("pad_pinheck_mkjjpmodes", os.path.join(HERE, "..", "..", "..", "jjp_emu", "mkjjpmodes.py")))
+    return _MJ[0]
+
+
+def levels_of(title):
+    """(handicap on, [four levels], difficulty on, difficulty index) of title.cfg's keys (a dict); a value
+    that cannot be read is off (the check refuses it before a build)."""
+    J = _mj()
+    bad, hc = J.parse_handicap((title or {}).get("handicap", ""))
+    if bad:
+        hc = (False, [0] * LEVEL_PLAYERS)
+    bad, df = J.parse_difficulty((title or {}).get("difficulty", ""))
+    if bad:
+        df = (False, J.DIFFICULTY_MEDIUM)
+    return hc[0], list(hc[1]), df[0], df[1]
+
+
+def level_rows(m, title):
+    """[four dicts]: mode m's values for players 1..4 (bases' keys), as P-ROC's pad_levels works them out."""
+    J = _mj()
+    hc_on, hc, df_on, df = levels_of(title)
+    b = bases(m)
+    if not (hc_on or df_on) or (m.get("use_handicap") or "yes").strip().lower() == "no":
+        return [dict(b) for _p in range(LEVEL_PLAYERS)]
+    rows = []
+    for p in range(LEVEL_PLAYERS):
+        h, d = (hc[p] if hc_on else 0), (df if df_on else J.DIFFICULTY_MEDIUM)
+        rows.append(dict(seconds=min(J.level_scale(b["seconds"], h, d), 0xFFFF),
+                         complete=min(J.level_scale(b["complete"], h, d, True), 0xFFFF),
+                         start_count=b["start_count"] if b["start_count"] <= 1 else
+                         min(J.level_scale(b["start_count"], h, d, True), 0xFFFF),
+                         ball_save=min(120, J.level_scale(b["ball_save"], h, d)),
+                         mb_save=min(120, J.level_scale(b["mb_save"], h, d))))
+    return rows
+
+
+def pack_levels(modes, title):
+    """struct pad_levels (padheck.c), after struct pad_data: empty when title.cfg has neither handicap nor
+    difficulty on (the runtime then runs every mode as written)."""
+    hc_on, hc, df_on, df = levels_of(title)
+    if not (hc_on or df_on):
+        return b""
+    J = _mj()
+    out = struct.pack("<I4bB3x", LEVELS_MAGIC, *[(h if hc_on else 0) for h in hc], df if df_on else J.DIFFICULTY_MEDIUM)
+    out += bytes(0 if (m.get("use_handicap") or "yes").strip().lower() == "no" else 1 for m in modes).ljust(MAX_MODES, b"\0")
+    rows = b""
+    for i in range(MAX_MODES):
+        for r in (level_rows(modes[i], title) if i < len(modes) else [dict.fromkeys(bases({}), 0)] * LEVEL_PLAYERS):
+            rows += struct.pack("<HHHBB", r["seconds"], r["complete"], r["start_count"], r["ball_save"], r["mb_save"])
+    out += rows
+    assert len(out) == LEVELS_SIZE, len(out)
+    return out
+
+
 def _untext(tok):
     """A .blk text word ('<text>, %XX one byte) -> the text."""
     s, out, i = tok[1:], bytearray(), 0
@@ -384,15 +461,18 @@ def pack_blocks(modes, port):
     return out + b"\0" * (-len(out) % 4)
 
 
-def build_prg(stock, modes, port, off=False):
-    """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused."""
+def build_prg(stock, modes, port, off=False, title=None):
+    """The stock PRG with the runtime, the modes and the tick patch: bytes, or Refused.  *title*: title.cfg's keys
+    (the handicap and difficulty, PAD-2130); None takes the ones mkspkmodes.check_modes left on the modes."""
     stem = port.get("prg") or ""
     try:
         t = H.check(stock, stem)
     except H.Refused as e:
         raise Refused(str(e))
     rt, head = runtime(stem)
-    data = pack_data(modes, port, off) + pack_blocks(modes, port)
+    if title is None:
+        title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
+    data = pack_data(modes, port, off) + pack_levels(modes, title) + pack_blocks(modes, port)
     base = t["free_flash"] - H.FLASH
     end = head["data"] - H.FLASH + len(data)
     if base < len(stock) or end > H.FLASH_SIZE:

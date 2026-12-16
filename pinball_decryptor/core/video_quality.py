@@ -472,7 +472,45 @@ def _room(platform=None):
                     else _ROOM_WHERE)
 
 
-def summary_lines(clips, platform=None):
+#: PAD-2127: the advice for the makers whose clips are loose files (JJP,
+#: Spooky, Pinball Brothers, Barrels of Fun, Dutch Pinball, American Pinball).
+#: There is no SD card size to build for: a converted replacement is held to
+#: the bitrate of the clip it replaces unless Best quality is ticked
+#: (core.video.transcode_video_to), and JJP holds every clip to its stock
+#: byte size whatever the tick says.
+_LOOSE_BLOCKY = ("On a stock image these are the game's own clips. In a built "
+                 "one, a replacement the app had to convert went on at the "
+                 "bitrate of the clip it replaced. A clip that went on as your "
+                 "own file keeps the bitrate you exported it at.")
+_LOOSE_BEST = (" To convert at full quality instead, tick Best quality on this "
+               "tab and build again.")
+_LOOSE_SQUEEZED = ("%d clip(s) were squeezed to the byte size of the clip they "
+                   "replaced, which this game needs; %d of those are below the "
+                   "bar.")
+
+
+def _loose_lines(clips, best_offered):
+    total, blocky, squeezed, both, bad = summarize(clips)
+    if not total:
+        return ["No video clips found in this image."]
+    out = []
+    if blocky:
+        out.append("%d of %d clip(s) are below the quality bar (under %.2f "
+                   "bits per pixel per second) and may look blocky."
+                   % (blocky, total, BLOCKY_BPP))
+    else:
+        out.append("All %d clip(s) are at or above the quality bar (%.2f bits "
+                   "per pixel per second)." % (total, BLOCKY_BPP))
+    if squeezed:
+        out.append(_LOOSE_SQUEEZED % (squeezed, both))
+    if blocky:
+        out.append(_LOOSE_BLOCKY + (_LOOSE_BEST if best_offered else ""))
+    if bad:
+        out.append("%d clip(s) could not be read." % bad)
+    return out
+
+
+def summary_lines(clips, platform=None, card=True, best_offered=True):
     """The two or three sentences that go above the list.
 
     The split between "below the bar" and "squeezed into its slot" is the
@@ -483,7 +521,13 @@ def summary_lines(clips, platform=None):
     signature PAD's conversions do), so the line names both.  *platform* (a
     ``sys.platform`` value, this computer's by default) decides how the
     rebuild advice names the way to a bigger SD card.
+
+    *card* False is a maker whose clips are loose files in its image
+    (PAD-2127): no SD card to build for, so the advice is its own;
+    *best_offered* says whether the Video tab's Best quality tick can help.
     """
+    if not card:
+        return _loose_lines(clips, best_offered)
     room = _room(platform)
     total, blocky, squeezed, both, bad = summarize(clips)
     if not total:
@@ -521,12 +565,12 @@ def summary_lines(clips, platform=None):
     return out
 
 
-def as_text(clips, title=""):
+def as_text(clips, title="", card=True, best_offered=True):
     """The whole report as plain text, for the Copy button."""
     lines = []
     if title:
         lines += [title, "=" * len(title), ""]
-    lines += summary_lines(clips)
+    lines += summary_lines(clips, card=card, best_offered=best_offered)
     lines.append("")
     lines.append("%-46s %8s %11s %11s  %s"
                  % ("Clip", "Length", "Resolution", "Bitrate", "Quality"))

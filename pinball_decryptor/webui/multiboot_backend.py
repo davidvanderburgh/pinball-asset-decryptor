@@ -580,14 +580,20 @@ S3 = MultibootBackend(
     total_re=re.compile(r"^card-size\s+(\d+)"),
     status_checks=(("card", "Card image"), ("images", "Images"),
                    ("built", "Built"), ("ready", "Ready to flash")),
-    max_cards=9, groups=False, compact=False, machine_volume=False,
+    # PAD-2148: compact - a file more than one games tree has is kept once (hard links)
+    max_cards=9, groups=False, compact=True, machine_volume=False,
     volume_default=50, volume_max=100, attract_clip=False,
-    update=False, bypass=False, extract=False, read_card=False,
+    # PAD-2148: a loaded card is updated in place (only the trees that changed), its images recovered as
+    # cards of their own, and a card read off the SD card whole (its menu is in the encrypted games
+    # partition).  No validator bypass: each image is checked against its own game's file list, which
+    # names only its own tree, so a multi-boot card passes as it is.
+    update=True, bypass=False, extract=True, read_card=True,
     selector_default="/var/tmp/s3select",
     selector_suffix="/s3select", selector_binary="s3select",
     preview_native=True, conf_font="/var/tmp/s3select/font.ttf",
-    root_steps=frozenset(("selector", "build", "verify", "inject")),
-    sound=False, scores_column=True, own_settings=False, emulate=True, flash=True,
+    root_steps=frozenset(("selector", "build", "verify", "inject", "update", "extract")),
+    # PAD-2148: own_settings - the menu's hook binds an image's own /data/nv store over the title's
+    sound=False, scores_column=True, own_settings=True, emulate=True, flash=True,
     tab_sub=("Several Spike 3 game images on one SD card, with a boot menu the "
              "machine shows on power-up."),
     add_choices=frozenset({"_add_image"}),

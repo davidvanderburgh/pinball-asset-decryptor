@@ -4711,6 +4711,21 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
     ]),
 ]
 
+# PAD-2119: the tab shows on every machine the engine makes video modes for; how the mode gets onto each
+PREVIEW_HELP["modes"]["Video Modes"] += [
+    ("Getting it onto the machine", [
+        "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
+        "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
+        "update carries the mode.\n"
+        "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
+        "package with the mode in it.\n"
+        "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "
+        "machine installs from a USB stick. On Predator it makes the next FAST update.\n"
+        "- **CGC and Stern Spike 1:** Write builds the video mode into the card. A card takes one video mode: the "
+        "first in the project, by name. On Spike 1, if the game can't take one, Write says so before it starts.",
+    ]),
+]
+
 # PAD-1671: finding your way round the editor
 PREVIEW_HELP["modes"]["Video Modes"] += [
     ("The editor", [

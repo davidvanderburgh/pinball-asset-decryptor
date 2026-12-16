@@ -1,4 +1,5 @@
-"""Phone Wi-Fi QR codes on a Spike 2 card (PAD-1894; pad_mode_runtime.c "PAD-1894: phone Wi-Fi QR codes").
+"""Phone Wi-Fi QR codes on a Spike 2 or Spike 3 card (PAD-1894, PAD-2143; pad_mode_runtime.c "PAD-1894: phone Wi-Fi
+QR codes").
 
 DoomWalrus666: "Can we make the game read the QR code from a smart phone sharing the Wi-Fi access?" Stern's game joins
 Wi-Fi from a scanned code (Stern Insider Connected Setup > Scan WiFi QR Code), but reads Stern's own layout only. The
@@ -7,7 +8,11 @@ reads it.
 
 The runtime does this on any card it runs on whose port names the game's store of a scanned text (``PORT_SITES``,
 portwifi.py). The Play options tick (the project sidecar's ``wifi_qr: {"on": true}``) puts ``wifiqr.cfg`` beside the
-runtime so a card with no modes of its own carries it too. Off by default."""
+runtime so a card with no modes of its own carries it too. Off by default.
+
+PAD-2143: every Spike 3 title has the same scan (Scan WiFi QR Code, NetworkQrParser) and store; portwifi.lines_a64 reads
+it off the 64-bit program and mode64.so wraps it, on any title the app has a Spike 3 port of (AC/DC Remastered has
+none: no runtime feature reaches it)."""
 
 #: the project sidecar's key: ``{"on": true}``
 STAGED_KEY = "wifi_qr"
@@ -18,7 +23,8 @@ PORT_SITES = ("wifi_qr_store",)
 
 LABEL = "Phone Wi-Fi QR codes"
 NO_TITLE = "The app cannot tell which game this project is for."
-SPIKE3 = "Phone Wi-Fi QR codes are for Spike 2 games for now."
+#: PAD-2143: a Spike 3 title the app has no port of (the runtime cannot run on it)
+NO_PORT = "The app cannot run its own code on %s yet, so it cannot read a phone's Wi-Fi code there."
 #: the card's own program has no scan store the app can read (mode_write.wifi_qr_plan / wifi_qr_into)
 NO_SCAN = "this card's game program has no Wi-Fi QR scan the app can read"
 #: what the card does, for the tab and the log
@@ -79,8 +85,12 @@ def title_refusal(prof):
     store is read off the card itself when it is built (mode_write.wifi_qr_plan), so older builds get it too."""
     if prof is None:
         return NO_TITLE
-    if getattr(prof, "arch", "arm") == "a64":
-        return SPIKE3
+    if getattr(prof, "arch", "arm") == "a64":           # PAD-2143: Spike 3 needs the title's port to run on
+        from . import mode_project as MP
+        try:
+            MP.read_port(MP.port_path(prof))
+        except (OSError, MP.ModeProjectError):
+            return NO_PORT % prof.label
     return ""
 
 

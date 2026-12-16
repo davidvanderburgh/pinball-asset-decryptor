@@ -33,14 +33,16 @@ def _s3_profiles():
     return {k: p for k, p in MP.profiles().items() if p.arch == "a64"}
 
 
-def test_every_spike3_port_takes_screens_and_only_elg_keeps_its_graft():
+def test_every_spike3_port_takes_drawn_screens_elg_too():
     profs = _s3_profiles()
     assert len(profs) == len(S3_PORTS) >= 11
     for key, p in profs.items():
         assert p.can("screen"), key
-        assert p.drawn_screens == (key != "star_wars_elg_1_10_spike3"), key
+        assert p.drawn_screens, key
+    # ELG's HUD scene took a grafted screen, but it is drawn at twice the glass's scale: on the rig its meters ran
+    # off the edge with no bars and the game's portraits covered the screen. Drawn, like the rest; no scene read.
     elg = profs["star_wars_elg_1_10_spike3"]
-    assert elg.hud_scene and MW.scene_rels(elg)[0].endswith("/scene.radium")
+    assert elg.hud_scene and MW.scene_rels(elg)[0] == ""
 
 
 def test_a_drawn_title_reads_no_hud_scene_and_spike2_is_unchanged():
@@ -160,7 +162,7 @@ def test_the_runtime_draws_the_modes_set_for_hud():
 
 def test_form_modes_ask_for_hud_on_a_drawn_title():
     prof = MP.profile("fallout_le_0_82_spike3")
-    assert MP.profile("star_wars_elg_1_10_spike3").hud_scene
+    assert MP.profile("star_wars_elg_1_10_spike3").drawn_screens
     assert prof.drawn_screens and not prof.hud_scene
     src = open(MP.__file__, encoding="utf-8").read()
     assert '"screen_scene   %s" % ("hud" if p.drawn_screens else p.hud_scene)' in src

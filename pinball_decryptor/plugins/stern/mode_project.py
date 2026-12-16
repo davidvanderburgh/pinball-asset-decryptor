@@ -3388,8 +3388,11 @@ def profile_from_port(path):
     hud = scenes.get("hud", "")
     grafted = ("screens" in runtime and hud and measured.get("hud") and _hud_is_profiled(measured["hud"])
                and measured.get("screen_proven"))
-    # PAD-2152: a Spike 3 title whose HUD takes no grafted screen has the runtime draw its modes' screens
-    drawn_screens = arch == "a64" and not grafted
+    # PAD-2152: on Spike 3 the runtime draws the modes' screens over the display. Star Wars ELG's HUD did take a
+    # grafted screen, but its scene is drawn at twice the glass's scale: meters ran off the edge, unseen, and
+    # the game's own portraits covered the screen. Drawn, it matches the other Spike 3 titles.
+    drawn_screens = arch == "a64"
+    grafted = grafted and not drawn_screens
     if grafted or drawn_screens:
         pass
     elif "screens" not in runtime:

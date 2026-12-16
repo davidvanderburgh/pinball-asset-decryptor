@@ -44295,8 +44295,8 @@ static unsigned drawn_film_frames(const char *name)
 
 /* PAD-2152: screens.cfg - the modes' screens drawn (`screens @modes.padgfx`, then its drawn / drawn_layer lines).
  * Read at the arm, before any mode looks for a screen: from then the "hud" scene a mode asks for is the set, and
- * pm_can(PM_CAN_SCREENS) holds. On a title whose HUD scene takes the screens grafted (Star Wars ELG 1.10) the build
- * writes no screens.cfg. */
+ * pm_can(PM_CAN_SCREENS) holds. Every Spike 3 title takes them so, Star Wars ELG 1.10 too: its HUD scene took a
+ * grafted screen, but drawn at twice the glass's scale. A Spike 2 build writes no screens.cfg. */
 static const char *const DSCR_FILES[] = { "/usr/local/padmode/screens.cfg", "/dump/screens.cfg" };
 static void drawn_modes_arm(void)
 {

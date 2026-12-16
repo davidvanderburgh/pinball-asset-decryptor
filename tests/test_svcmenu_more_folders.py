@@ -49,6 +49,9 @@ def test_the_runtime_names_every_folder_a_write_can_make():
     t = AdjustmentTable(_elf())
     assert MS.MAX_NEW_PAGES == 30
     assert _msub_pages() >= MS.MAX_NEW_PAGES + len(MS.free_pages(t))     # 30 added + Godzilla 1.16's 3 free
+    # PR #91 review: the library's newest builds have 2 to 4 free pages (4 on King Kong, Jurassic Park, Avengers,
+    # Batman, D&D, Stranger Things, Star Wars ELG): 34 folders at most, every one of them named
+    assert _msub_pages() >= MS.MAX_NEW_PAGES + 4
 
 
 def test_thirty_three_folders(tmp_path):

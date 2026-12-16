@@ -21,6 +21,9 @@ static pm_addr fn(const char *n) { return n[6] == 'h' ? 0x1000u : 0x2000u; }
 static int achq_find(pm_addr a) { (void)a; return 28; }
 static int hook(pm_addr a, void *f) { (void)a; (void)f; return 1; }
 static int hook_veto(pm_addr a, void *f) { (void)a; (void)f; return 1; }
+struct site_words { pm_addr addr; unsigned w[2]; };   /* PAD-2181: the sites here are not mapped - nothing to keep */
+static struct site_words site_keep(pm_addr a) { struct site_words k = { a, { 0, 0 } }; return k; }
+static void site_put_back(const struct site_words *k) { (void)k; }
 static int on_agent_header(pm_reg *r) { (void)r; return 0; }
 static int on_agent_begin(pm_reg *r) { (void)r; return 0; }
 static int insider_achq = -1;

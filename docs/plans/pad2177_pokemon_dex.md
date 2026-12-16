@@ -117,6 +117,20 @@ modes card loads would:
 - give each row a name string and an asset id that the owner's Godot assets provide (PokeyCat's
   project already has all 1,025).
 
+What the record fields drive (LE 0.88):
+
+- Each field has its own getter, six in a row: 0x5869c0 (+24 value), 0x586a90 (+32 type1),
+  0x586b60 (+36 type2), 0x586c30 (+40 asset id), 0x586d00 (+44 slot), 0x586dd0 (+48 flag). Each walks
+  the map by dex and returns node+0x38 .. node+0x50.
+- The asset id has one reader, 0x5c75c0 at 0x5c81b4. It hands the 16-bit id to 0x7b7c20 and then twice
+  to 0x7b81b0, the sound calls, so the asset id is most likely the species' cry sound, not a picture.
+- The program embeds Godot. The species screens are Godot scenes in the game's asset pack, not in the
+  program: `res://scenes/pokedex_cine/pokedex_cine.tscn`, `pokemon_battle.tscn` and
+  `pokedex_char_select.tscn`. So a new species needs both halves: a map record from the runtime (name,
+  types, value, evolves_from, slot, cry), and its art plus whatever lookup those scenes use (by dex
+  number or by name) in the pack. Next step: open the pack with GDRE and read how those scenes
+  find a species' picture.
+
 The species CSV PAD already exports (`dex,name,evolves_from,type1,type2,value,collection_slot`) would
 become the import format, plus an asset column. Pools can then name new species. `check()` must then
 take the expanded roster.

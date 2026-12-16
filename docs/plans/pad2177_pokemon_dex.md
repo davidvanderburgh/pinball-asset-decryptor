@@ -173,3 +173,31 @@ Reopened: loading a file only re-split the 242 rows. Now the pools can grow to
   0.88, slot 177), mode.log reported "1269 encounter rows ... 9 bases, 18
   sizes repointed". 11 Discover picks matched `check.py` with POOLS= and 0
   mismatches, including Parasect from Mountain row 1024+.
+
+## Round 3 (done): "was caught" with no name
+
+Report: the catch screen and the side panel read "WAS CAUGHT!" with no name, for
+a species the program doesn't have. Discover, the end-of-ball Pokedex text and
+the encounter name all worked.
+
+- The catch text is the program's own. At 0x58b908, `bl 0x5868f0` looks the
+  caught dex up in the species map at 0x33375e8 (a lower_bound on node+0x20,
+  returning node+0x30, the name). A dex that isn't there gives "" (0x263ad10),
+  and that is the %s of text 3408 "%s WAS CAUGHT!". Eight call sites use this
+  lookup, all in catch code. Discover and the Pokedex text come from the Godot
+  data, so they name any species.
+- Only the 64-bit mode runtime (dex.cfg `species` lines) adds a species to that
+  map. A card that can't carry the runtime (multi-boot without the preview, a
+  host refusal, no room to grow the partition) gets no dex.cfg. Before this
+  round, its pools still sent the game to added species, which the game could
+  neither name nor keep.
+- Fix: `pokemon_dex.patch(..., carried=False)` now leaves out the rows that only
+  the runtime serves, whether they are added species or species made catchable.
+  A place left with no weight keeps the game's own rows. The write log names
+  what was left out. `spike3_write` passes `carried` from whether the mode
+  write kept a dex.cfg.
+- Proof: on the rig (LE 0.88, slot 177), with the runtime the program's lookup
+  (picklog.py NAMES=1 mirrors 0x5868f0) gave dex 144 -> 'Articuno' with the map
+  holding 378. Without the runtime it gave dex 144 -> '' with the map holding
+  377, which is the reported blank. Tests in test_pad2177_pokemon_pools.py
+  cover what a card without the runtime keeps.

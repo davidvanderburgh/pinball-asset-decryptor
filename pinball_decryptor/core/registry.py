@@ -1171,6 +1171,18 @@ class Manufacturer(ABC):
         """
         return None
 
+    def decoded_image_dirs(self, assets_dir):
+        """Top-level folders of *assets_dir* whose pictures Extract decodes
+        out of a packed file, so the checksum baseline has no entry for them.
+
+        The Images tab must not call those pictures foreign or changed just
+        for being missing from the baseline: they count as changed only
+        once a replacement leaves its pristine copy in ``.orig/``.  Write
+        finds edits there itself, by decoding the packed file again.
+        Default: none (PAD-2158).
+        """
+        return ()
+
     def image_slot_exts(self, assets_dir):
         """Image extensions the Replace-Image tab should surface as slots.
 

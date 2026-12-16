@@ -386,3 +386,38 @@ def test_ap_package_leaves_out_the_apps_own_files(tmp_path):
 @pytest.mark.parametrize("key", ["williams"])
 def test_rom_drawn_makers_have_no_images_tab(key):
     assert not _mfr(key).capabilities.replace_image
+
+
+def test_cgc_decoded_pictures_are_not_strays(tmp_path, monkeypatch):
+    # display_art/ is decoded from cgc.so and kept out of the baseline, so the
+    # Images tab called all 2044 Cactus Canyon pictures "changed" and "not
+    # part of this extract".  Only a replacement's .orig/ copy marks one.
+    import threading
+    from pinball_decryptor.core import checksums, staged_originals
+    from tests.test_gui_batch34 import _ImageScan, _Loop, _Slot, _SyncThread
+    monkeypatch.setattr(threading, "Thread", _SyncThread)
+    monkeypatch.setattr(checksums, "HASH_THREADS", 1)
+    out = tmp_path / "cc"
+    (out / "ccdata").mkdir(parents=True)
+    (out / "ccdata" / "logo.bmp").write_bytes(b"stock logo")
+    checksums.generate_checksums(str(out))
+    art = out / "display_art"
+    art.mkdir()
+    for n in ("0000_a.png", "0001_b.png"):
+        (art / n).write_bytes(b"decoded " + n.encode())
+    staged = art / "0001_b.png"
+    orig = out / staged_originals.ORIG_DIR / "display_art"
+    orig.mkdir(parents=True)
+    (orig / "0001_b.png").write_bytes(staged.read_bytes())
+    staged.write_bytes(b"my picture")
+    loop, logs = _Loop(), []
+    tab = _ImageScan(str(out), loop, logs, [], slots=[
+        _Slot("ccdata/logo.bmp"), _Slot("display_art/0000_a.png"),
+        _Slot("display_art/0001_b.png")])
+    registry.load_plugins()
+    tab.mfr = registry.get_manufacturer("cgc")
+    tab._start_change_scan()
+    loop.drain()
+    assert tab._changed_on_disk == {"display_art/0001_b.png"}
+    assert tab._foreign_rels == set()
+    assert not [t for lvl, t in logs if lvl == "warning"]

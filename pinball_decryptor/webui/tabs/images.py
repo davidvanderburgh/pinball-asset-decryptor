@@ -813,6 +813,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             self._mark_change_scan(False)
             return
         self._mark_change_scan(True)
+        mfr = getattr(self, "mfr", None)
 
         def _work():
             from ...core import folder_match
@@ -822,11 +823,21 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 rel_set = set(rels)
                 snaps = {r for r in staged_originals.snapshot_rels(assets_path)
                          if r in rel_set}
-                to_hash = [r for r in rels if r not in snaps]
+                # Pictures decoded from a packed file have no baseline entry:
+                # only their .orig/ snapshot says they changed (PAD-2158).
+                try:
+                    decoded = set(mfr.decoded_image_dirs(assets_path)
+                                  if mfr else ())
+                except Exception:                        # noqa: BLE001
+                    decoded = set()
+                hashable = [r for r in rels
+                            if r.split("/", 1)[0] not in decoded]
+                to_hash = [r for r in hashable if r not in snaps]
                 changed = snaps | checksums.changed_rels(
                     assets_path, to_hash, baseline=baseline)
                 if baseline:
-                    foreign, twins = folder_match.foreign_twins(rels, baseline)
+                    foreign, twins = folder_match.foreign_twins(hashable,
+                                                                baseline)
             except Exception:                            # noqa: BLE001
                 changed = set()
 

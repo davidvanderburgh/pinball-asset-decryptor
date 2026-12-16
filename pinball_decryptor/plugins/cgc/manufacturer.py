@@ -76,6 +76,12 @@ class CGCManufacturer(Manufacturer):
         # lists nothing
         return roots or [os.path.join(assets_dir, ART_SUBDIR)]
 
+    def decoded_image_dirs(self, assets_dir):
+        """display_art/ is decoded from cgc.so and left out of the baseline;
+        Write finds edited pictures by decoding cgc.so again (cc_art)."""
+        from .pipeline import ART_SUBDIR
+        return (ART_SUBDIR,)
+
     input_spec = InputSpec(
         label="CGC installer images",
         extensions=(".img",),

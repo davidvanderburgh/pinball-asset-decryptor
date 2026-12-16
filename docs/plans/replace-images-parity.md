@@ -35,6 +35,11 @@ through `open_picture`, so the tab needs no special case.
 * UnityPy's texture export needs `fmod_toolkit` / `pyfmodex`; a missing one
   made every texture silently fail. Extract now says so, and the Windows
   build's smoke test imports `UnityPy.export`.
+* The Images tab called all 2044 Cactus Canyon screen pictures changed
+  and "not part of this extract", because `display_art/` is decoded from
+  cgc.so and left out of the baseline. A maker now names such folders
+  (`decoded_image_dirs`); their pictures count as changed only once a
+  replacement leaves its `.orig/` copy.
 
 ## Proof
 

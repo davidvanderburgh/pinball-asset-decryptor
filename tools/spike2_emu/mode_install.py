@@ -107,7 +107,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),
                *((_b, 0o100644) for _b in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg")),
                ("history.cfg", 0o100644),
-               ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644))
+               ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644),
+               ("dex.cfg", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
 #: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the

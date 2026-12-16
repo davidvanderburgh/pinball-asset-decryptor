@@ -492,6 +492,32 @@ class PlayOptionsTab(TabService):
         return self._enc_done(project, "saved to %s" % os.path.basename(dst))
 
     @rpc
+    def enc_add(self, biome, who, weight=10):
+        """Put one more Pokemon (number or name) in one place."""
+        from ...plugins.stern import pokemon_dex as PD
+        project, d = self._enc()
+        if d is None:
+            return False
+        try:
+            PD.add_row(project, d, biome, who, weight)
+        except (PD.DexError, ValueError) as e:
+            return self._enc_done(project, str(e)) and False
+        return self._enc_done(project)
+
+    @rpc
+    def enc_remove(self, biome, dex):
+        """Take one Pokemon out of one place."""
+        from ...plugins.stern import pokemon_dex as PD
+        project, d = self._enc()
+        if d is None:
+            return False
+        try:
+            PD.remove_row(project, d, biome, dex)
+        except (PD.DexError, ValueError) as e:
+            return self._enc_done(project, str(e)) and False
+        return self._enc_done(project)
+
+    @rpc
     def enc_reset(self):
         """Put the game's own encounters back."""
         from ...plugins.stern import pokemon_dex as PD

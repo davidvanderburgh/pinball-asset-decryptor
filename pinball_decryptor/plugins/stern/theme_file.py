@@ -452,6 +452,41 @@ def _music_mode(project, mus, placed):
     return m
 
 
+# ---- saved or not (Simon, 2026-12-16: "Save is a major function - button - grey if already saved but clickable, orange
+# if not saved") ---------------------------------------------------------------------------------------------------------
+SAVES_KEY = "theme_saves"
+
+
+def fingerprint(project, n):
+    """What theme *n* holds now, as one digest (its name, game and number left out: a renamed theme is a new one)."""
+    man = gather(project, n)
+    for k in ("name", "game", "from_theme"):
+        man.pop(k, None)
+    return hashlib.sha256(json.dumps(man, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def remember(project, n, path):
+    """Theme *n* is what *path* holds now (saved there, or loaded from it)."""
+    name = SV.set_names(project)[int(n) - 1]
+    side = _side(project)
+    saves = dict(side.get(SAVES_KEY) or {})
+    saves[name] = {"fp": fingerprint(project, n), "path": path}
+    side[SAVES_KEY] = saves
+    _save_side(project, side)
+
+
+def saved(project, n, side=None):
+    """``(True, path)`` when theme *n* is as it was last saved (or loaded), else ``(False, path or "")``."""
+    try:
+        name = SV.set_names(project)[int(n) - 1]
+        rec = ((side if side is not None else _side(project)).get(SAVES_KEY) or {}).get(name) or {}
+        if not rec:
+            return False, ""
+        return rec.get("fp") == fingerprint(project, n), rec.get("path") or ""
+    except Exception:                                   # noqa: BLE001 - not known: not saved
+        return False, ""
+
+
 # ---- what is not there -----------------------------------------------------------------------------------------------
 def missing(project, n):
     """``[{"what", "rel", "path", "folder"}]``: each file theme *n* names that is not on this PC - its pictures, its

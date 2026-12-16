@@ -54,6 +54,7 @@ function RowLine({ rows }) {
     <${Icon} name=${on ? "check" : "warn"} />
     <span>${on ? "Service menu: the Themes row picks the theme on the machine."
       : "Service menu: the Themes row is not on the card, so the operator can't pick a theme."}</span>
+    <span class="sp"></span>
     ${on ? null : html`<${Button} size="xs" kind="primary" onClick=${() => call("themes.tick_row", true)}>Put it on the card<//>`}
     <${Button} size="xs" onClick=${() => goTo({ tab: "svcmenu" })}>Service menu tab<//>
   </div>`;
@@ -170,7 +171,10 @@ function ThemeCard({ t, last, s, editing, openLook }) {
       ${one ? html`<span class="small muted">the project as it is</span>` : null}
       <span class="sp"></span>
       <${FilesState} t=${t} />
-      <${Button} size="sm" kind="ghost" icon="download" title=${TIPS.save} onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
+      <${Button} size="sm" kind=${t.saved ? "" : "primary"} icon="download"
+        title=${t.saved ? `${TIPS.save} Saved: nothing has changed since it was saved to ${t.saved_to}. Click to save it again.`
+          : `${TIPS.save} ${t.saved_to ? "It has changed since it was saved." : "It has not been saved yet."}`}
+        onClick=${() => call("themes.save_theme", t.n)}>Save…<//>
       ${one ? null : html`<span class="themes-acts">
         <${Button} size="sm" kind="ghost" icon="up" title="Move up" disabled=${t.n < 3} onClick=${() => call("themes.move", t.n, t.n - 1)} />
         <${Button} size="sm" kind="ghost" icon="down" title="Move down" disabled=${last} onClick=${() => call("themes.move", t.n, t.n + 1)} />
@@ -247,11 +251,11 @@ export default function ThemesTab() {
       <div class="themes-add" title=${TIPS.add}>
         <${Field} sm value=${fresh} placeholder=${`Theme ${themes.length + 1}`} maxLength=${24} width=${220}
           disabled=${full} onChange=${setFresh} onCommit=${() => {}} />
-        <${Button} size="sm" icon="plus" disabled=${full}
+        <${Button} size="sm" icon="plus" cls="themes-blue" disabled=${full}
           onClick=${async () => { const got = await call("themes.add", fresh.trim()); if (got && got.ok) setFresh(""); }}>Add a theme<//>
         ${full ? html`<span class="small muted">That is the most the service menu can offer.</span>` : null}
         <span class="sp"></span>
-        <${Button} size="sm" icon="upload" title=${TIPS.load} onClick=${startLoad}>Load a theme…<//>
+        <${Button} size="sm" icon="upload" cls="themes-blue" title=${TIPS.load} onClick=${startLoad}>Load a theme…<//>
         <span class="themes-include"><span class="small muted">Save with its:</span>
           <span title=${TIPS.inPictures}><${Check} checked=${(s.include || {}).pictures !== false} label="Pictures"
             onChange=${(v) => call("themes.set_include", "pictures", v)} /></span>

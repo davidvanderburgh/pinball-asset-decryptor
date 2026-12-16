@@ -27,3 +27,9 @@
 .themes-path { word-break: break-all; }
 .themes-missing td:last-child { white-space: nowrap; }
 .themes-include { display: inline-flex; align-items: center; gap: 10px; }
+/* Simon (2026-12-16): "Add a theme and load a theme - coloured please" - the service menu map's blue */
+.btn.themes-blue { background: #4aa3df; border-color: #4aa3df; color: #0b1620; font-weight: 600; }
+.btn.themes-blue:hover { filter: brightness(1.08); }
+.btn.themes-blue:disabled { filter: grayscale(.7) brightness(.8); }
+.themes-row .sp { flex: 1 1 auto; }
+.themes-add .sp { flex: 1 1 auto; }

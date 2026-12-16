@@ -66,6 +66,7 @@ class ThemesService(TabService):
                 "pictures": pictures,
                 "clips": len(SV.set_clips(project, n)) if n > 1 else 0,     # Simon (2026-12-16): its own videos
                 "missing": self._missing(project, n),                      # Simon: "GOOD" or how many are gone
+                **dict(zip(("saved", "saved_to"), self._saved(project, n, side))),
                 "colours": len(colours.get(n) or ()),
                 "scenes": scenes.get(n, 0),
                 "video_on": SV.video_switched(project, n, side),
@@ -89,6 +90,11 @@ class ThemesService(TabService):
                  rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
 
     # ---- Simon (2026-12-16): save a theme, load one ----------------------------------------------------------------
+    @staticmethod
+    def _saved(project, n, side):
+        from ...plugins.stern import theme_file as TF
+        return TF.saved(project, n, side)
+
     @staticmethod
     def _missing(project, n):
         from ...plugins.stern import theme_file as TF
@@ -133,6 +139,8 @@ class ThemesService(TabService):
         except (OSError, TF.ThemeFileError) as e:
             self.publish(why="The theme was not saved: %s." % e)
             return False
+        TF.remember(project, n, path if path.lower().endswith(TF.EXT) else path + TF.EXT)
+        self.publish()
         self.log("Themes: saved theme %d (%s) to %s - %d picture(s), %d video(s)%s%s%s." % (
             n, names[n - 1], path, len(man["pictures"]), len(man["clips"]),
             ", a video look" if man.get("look") else "", ", music" if man.get("music") else "",
@@ -188,6 +196,10 @@ class ThemesService(TabService):
             self.publish(why="The theme was not loaded: %s." % e)
             return None
         self._loading = None
+        try:
+            TF.remember(project, got["n"], path)        # as the file holds it: not to be saved again yet
+        except Exception:                               # noqa: BLE001
+            pass
         # Simon: "loaded into images and video as well as the theme tab" - the tabs that show a theme re-read it
         sets = self._sets()
         cur = sets.current() if sets is not None else 1

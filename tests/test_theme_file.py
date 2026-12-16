@@ -176,3 +176,19 @@ def test_loading_the_same_theme_again_asks_about_nothing_that_is_the_same(tmp_pa
     got = TF.load(dst, out)
     again = TF.check(dst, out, into=got["n"])
     assert again["conflicts"] == []
+
+
+def test_a_saved_theme_reads_saved_until_it_changes(tmp_path):
+    """Simon: Save "grey if already saved but clickable, orange if not saved"."""
+    src, files = _source(tmp_path)
+    assert TF.saved(src, 2) == (False, "")
+    out = str(tmp_path / "Mono.padtheme")
+    TF.save(src, 2, out)
+    TF.remember(src, 2, out)
+    assert TF.saved(src, 2) == (True, out)
+    SV.set_clip(src, 2, "video/intro3.mp4", files["clip"])      # a change: not saved any more
+    assert TF.saved(src, 2) == (False, out)
+    dst = _empty(tmp_path)
+    got = TF.load(dst, out)
+    TF.remember(dst, got["n"], out)                             # loaded: as the file holds it
+    assert TF.saved(dst, got["n"])[0]

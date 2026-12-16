@@ -4,7 +4,8 @@ Stern's Default Settings tab patches compiled defaults in the game program
 (``plugins/stern/adjustments.py``).  Every other maker keeps its defaults
 somewhere of its own - a YAML template in the package (American Pinball), a
 table in the game program (Pinball Brothers), a SQLite file (Dutch
-Pinball) - so each one has a small *settings module* with two functions:
+Pinball), dict literals in the compiled GDScript inside the game's PCK
+(Barrels of Fun) - so each one has a small *settings module* with two functions:
 
 ``read(path) -> Defaults``
     What the game file at *path* (the Extract tab's input) ships as its
@@ -42,6 +43,7 @@ MODULES = {
     "dp": "..plugins.dp.settings",
     "spooky": "..plugins.spooky.settings",
     "pb": "..plugins.pb.settings",
+    "bof": "..plugins.bof.settings",
 }
 
 # What the Write passes on as "nothing to bake".

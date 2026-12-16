@@ -134,14 +134,30 @@ The other families keep their defaults inside the game program:
 | Looney Tunes (Godot) | GDScript literals in the PCK | Set at boot from the PadModes autoload |
 | pinHeck | Compiled into the PRG; live data in EEPROM | Table offsets unknown |
 
-### Barrels of Fun: needs .gdc token edits
+### Barrels of Fun: done
 
-- **Where the defaults live.** They are dict literals in compiled GDScript inside the
-  PCK: `settings_stem.gdc` and `data.gdc`.
-- **What's easy and what isn't.** The high-score strings are easy to patch, but
-  numbers need edits to the bytecode tokens.
-- **What's blocked.** `.gdc` substitution is disabled in may_packer, and Dune's PCK
-  directory is encrypted.
+- **Where the defaults live.** Dict literals in compiled GDScript (`.gdc`,
+  Godot 4) inside the game binary's PCK: `table["key"] = {"type", "min_value",
+  "max_value", "increments", "current", "default", "options", ...}` in
+  `cooper/autoload_stems/settings_stem.gdc`, with the title's own
+  `autoloads/settings.gdc` adding rows and `x.y.current = N` overrides. The
+  default high scores (with `"inits"`) are in `autoloads/data.gdc`. With no
+  saved `user_settings.cfg`, the game saves the literal `current` values.
+- **Reading.** `plugins/bof/gdc_tokens.py` decodes the token stream (4.4 =
+  version 100 with an unused fourth header word, 4.5 = version 101), the
+  XOR-ed identifiers and the `encode_variant` constants.
+  `plugins/bof/settings.py` maps each setting to a row (options -> enum,
+  bool -> toggle, int range -> number, float -> enum of steps; NET rows are
+  left out) and each `inits` dict to a high-score slot.
+- **Baking.** A new constant is appended and the LITERAL token re-pointed, so
+  the script's size and line maps don't change (a leading MINUS stores the
+  negated value). Both `current` and `default` are set. The rebuilt scripts
+  ride into the pack through `may_packer.pack_pck(extra=...)`, which needs
+  the pack's file directory; an encrypted directory (Winchester) is fine,
+  and an encrypted file entry is re-encrypted with the directory key.
+- **Not proven.** Dune and Bon Jovi encrypt their file entries; that path is
+  covered by code but not by a real build (none on hand). A `.fun` update
+  shows a note to extract it and pick the project folder.
 
 ### Dutch Pinball (The Big Lebowski): done
 
@@ -183,14 +199,18 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
 
 ## Next (in this order)
 
-1. Barrels of Fun: work out which titles' PCKs are not encrypted, then the
-   high-score strings (plain) and the `.gdc` number tokens in
-   `settings_stem.gdc` / `data.gdc`.
-2. JJP, once a key is attached: dump a first boot's `vf/adj` and high-score
+1. JJP, once a key is attached: dump a first boot's `vf/adj` and high-score
    file on Wonka or Guns N' Roses, then seed them from the runtime as above.
 
 ## Rig results (2026-12-15)
 
+- Barrels of Fun, Winchester (2026-12-16; game binary rebuilt by the real
+  `pack_pck` with Free Play off, Balls per game 5, PAD as Grand Champion and
+  DVB first; slot 1, hidden, muted, a fresh Godot user folder each boot).
+  The game's saved `user_settings.cfg` says free_play true / balls 3
+  (stock) and false / 5 (baked). Stock attract shows PRESS START and GRAND
+  CHAMPION SARAH; baked shows INSERT COIN, GRAND CHAMPION PAD and
+  1 - DVB 4,000,000.
 - American Pinball, Houdini 21.10.25: the first baked run changed only the
   initials. Houdini and Legends of Valhalla also ship
   `config/game_user_settings.yaml` (flow style), and a fresh machine takes its

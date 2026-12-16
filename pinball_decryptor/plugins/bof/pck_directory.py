@@ -311,6 +311,17 @@ def _serialize_body(entries):
     return bytes(out)
 
 
+def _long_path(path):
+    """*path* made absolute, with Windows' long-path prefix (``\\\\?\\UNC\\``
+    for a share or ``\\\\wsl.localhost`` path, which a bare ``\\\\?\\`` breaks)."""
+    path = os.path.abspath(path)
+    if sys.platform != "win32" or path.startswith("\\\\?\\"):
+        return path
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
 def read(binary_path):
     """Parse the v3 PCK directory from a BOF binary.  Returns a
     ``PckDirectory`` or ``None`` if the binary has no usable v3 directory
@@ -321,8 +332,7 @@ def read(binary_path):
     by the header parse, the key-derivation fingerprint scan, and the .data
     key brute are paged in."""
     import mmap
-    long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
-    f = open(long_prefix + os.path.abspath(binary_path), "rb")
+    f = open(_long_path(binary_path), "rb")
     try:
         size = os.fstat(f.fileno()).st_size
         if size < 12:
@@ -457,9 +467,8 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
     else:
         dir_blob = struct.pack("<I", pckdir.file_count) + new_body
 
-    long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
-    in_path = long_prefix + os.path.abspath(pckdir.binary_path)
-    out_path = long_prefix + os.path.abspath(output_path)
+    in_path = _long_path(pckdir.binary_path)
+    out_path = _long_path(output_path)
     _log(f"Rewriting PCK directory ({len(subs)} substitution(s), "
          f"net {total_delta:+d} bytes)...")
     if pckdir.version == 2:

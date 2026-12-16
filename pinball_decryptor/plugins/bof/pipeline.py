@@ -1129,6 +1129,33 @@ class ModifyPipeline(_BasePipeline):
         # version field (Auto unchecked).  None => auto-climb.  Used to
         # force-install, e.g. stamping official code above a higher-dated mod.
         self.version_date_override = version_date_override
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+
+    def _wants_defaults(self):
+        ds = self.default_settings or {}
+        return bool(ds.get("settings") or ds.get("high_scores"))
+
+    def _bake_defaults(self, local_binary):
+        """PAD-2140: ``{pck path: bytes}`` carrying the Default Settings
+        tab's factory settings and high-score names (the game's settings
+        and data scripts, plugins/bof/settings.py)."""
+        if not self._wants_defaults():
+            return {}
+        from . import settings as bof_settings
+        from .gdc_tokens import GdcError
+        ds = self.default_settings
+        self._log("Writing the default settings and high scores...", "info")
+        try:
+            _n, files = bof_settings.bake(
+                local_binary, ds.get("settings") or {},
+                ds.get("high_scores") or {}, self._log)
+        except (GdcError, ValueError, OSError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     # ------------------------------------------------------------------
     # BOF May 2026+ custom-format detection + native packer
@@ -1375,11 +1402,12 @@ class ModifyPipeline(_BasePipeline):
             # Forward the packer's byte-level progress to the GUI (banded)
             # so the native pack shows a moving, monotonic bar instead of
             # sitting frozen at 0% for the whole multi-minute rebuild.
+            baked = self._bake_defaults(local_tmp_in)
             stats = pack_pck(local_tmp_in, pck_dir, local_tmp_out,
                              log_cb=_packer_log,
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
-                             changed_pck=changed_pck)
+                             changed_pck=changed_pck, extra=baked)
             self._check_cancel()
             self._log(
                 f"  Replaced {stats['files_replaced']} files "
@@ -2034,24 +2062,32 @@ class ModifyPipeline(_BasePipeline):
                 f"{len(changed_pck)} changed since Extract.",
                 "info")
 
-        if changed_pck:
-            self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
-            for f in changed_pck[:20]:
-                self._log(f"  {f}", "info")
-            if len(changed_pck) > 20:
-                self._log(f"  ... and {len(changed_pck) - 20} more", "info")
+        want_defaults = self._wants_defaults()
+        if want_defaults and not changed_pck and not (
+                self._detect_may_format(binary_wsl)
+                or self._detect_pck_directory(binary_wsl)):
+            self._log("  ! This game's pack has no file directory, so the "
+                      "default settings can't be written into it.", "warning")
+            want_defaults = False
+        if changed_pck or want_defaults:
+            if changed_pck:
+                self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
+                for f in changed_pck[:20]:
+                    self._log(f"  {f}", "info")
+                if len(changed_pck) > 20:
+                    self._log(f"  ... and {len(changed_pck) - 20} more", "info")
 
-            # Reimport: for files with .import sidecars, regenerate the
-            # imported version (.sample, .oggvorbisstr, .ctex) so Godot
-            # picks up the change at runtime.
-            pck_dir_wsl = self.executor.to_exec_path(pck_dir)
-            self._log("Reimporting assets for Godot...", "info")
-            self._set_band(30, 33)
-            self._bp(0, 100, "Reimporting assets...")
-            extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
-            if extra:
-                self._log(f"Reimported {len(extra)} imported asset(s)", "success")
-                changed_pck.extend(extra)
+                # Reimport: for files with .import sidecars, regenerate the
+                # imported version (.sample, .oggvorbisstr, .ctex) so Godot
+                # picks up the change at runtime.
+                pck_dir_wsl = self.executor.to_exec_path(pck_dir)
+                self._log("Reimporting assets for Godot...", "info")
+                self._set_band(30, 33)
+                self._bp(0, 100, "Reimporting assets...")
+                extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
+                if extra:
+                    self._log(f"Reimported {len(extra)} imported asset(s)", "success")
+                    changed_pck.extend(extra)
 
             self._log(f"Patching {len(changed_pck)} file(s) into binary...", "info")
             self._bp(100, 100, "Patching PCK...")
@@ -2096,6 +2132,10 @@ class ModifyPipeline(_BasePipeline):
                 # may_packer preserves the GBOF magic natively, so no
                 # post-patch magic restore is needed.
             else:
+                if want_defaults:
+                    self._log("  ! This game's pack has no file directory, "
+                              "so the default settings can't be written "
+                              "into it.", "warning")
                 self._set_band(33, 78)   # GDRE patch owns 33–78%
                 pck_dir_wsl = self.executor.to_exec_path(pck_dir)
                 tmp_binary_wsl = f"/var/tmp/bof_{game_key}_patched.x86_64"

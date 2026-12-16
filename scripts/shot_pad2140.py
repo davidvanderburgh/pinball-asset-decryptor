@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|dp] [project]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|dp|bof] [project]
 
 [project] is an extracted project folder to use as the Write tab's project
 (Halloween's settings are read from it); a fresh empty one otherwise.
@@ -45,6 +45,8 @@ ROWS = {
                ("Machine (Standard)/Balls Per Game", "5")),
     # The Big Lebowski ships with free play on: the shot turns it off
     "dp": (("Free play", "1"), ("Balls per game", "5")),
+    # Winchester ships with free play on: the shot turns it off
+    "bof": (("pricing.free_play", "0"), ("standard.balls_per_game", "5")),
 }
 
 

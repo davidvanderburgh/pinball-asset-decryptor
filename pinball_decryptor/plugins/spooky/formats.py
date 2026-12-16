@@ -273,16 +273,19 @@ def _add_pad_modes_zip(zf, pad_modes):
         zf.writestr(zi, data)
 
 
-def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None):
+def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
+                  replace=None):
     """Create a tar.gz archive from *source_dir*.  *pad_modes* (PAD-1417): ``(files, rewrite,
     folder[, top])`` - the custom modes' ``pad/`` files (``[(rel, bytes or path, mode)]``) added
     under *folder* (beside main.x86_64: ``pad`` or ``uptest/pad``), any ``pad/`` the source has
     left out, and ``rewrite(rel, data) -> data`` run on every file (the launch lines, a Mono
     config); ``top`` (PAD-1419) files added at the archive's top in place of the source's own
-    (Looney Tunes' override.cfg)."""
+    (Looney Tunes' override.cfg).  *replace* (PAD-2140): ``{relative path: bytes}`` written in
+    place of those files (the Default Settings tab's high-score file)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes)
+    _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes,
+                     replace)
 
 
 def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None):
@@ -334,8 +337,10 @@ def _scan_for_tar(source_dir):
     return all_files, all_dirs
 
 
-def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pad_modes=None):
+def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pad_modes=None,
+                     replace=None):
     count = 0
+    replace = replace or {}
     with tarfile.open(out_path, mode) as tf:
         if pad_modes:
             _add_pad_modes(tf, pad_modes)
@@ -351,6 +356,15 @@ def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pa
             if progress_cb:
                 progress_cb(count, total, rel + "/")
         for full, rel in all_files:
+            new = replace.get(rel.replace("\\", "/"))
+            if new is not None:
+                ti = tf.gettarinfo(full, arcname=rel)
+                ti.size = len(new)
+                tf.addfile(ti, io.BytesIO(new))
+                count += 1
+                if progress_cb:
+                    progress_cb(count, total, rel)
+                continue
             if pad_modes and os.path.basename(rel) in getattr(pad_modes[1], "names", ()):
                 with open(full, "rb") as fh:
                     data = fh.read()

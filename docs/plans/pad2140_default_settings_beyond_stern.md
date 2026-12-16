@@ -80,6 +80,16 @@ not done says why.
   be read.
 - **Install hint.** Alice Cooper's `codeupdate` takes `ac-gamecode.pkg`
   only. Write used to tell every `.pkg` to use Rick and Morty's name.
+  Halloween's and Ultraman's games look for `code_H78.pkg` and `code_UM.pkg`
+  (`staticVars.correctUpdateFileName`), and Write now says those.
+- **Halloween and Ultraman high scores: done.** The defaults are
+  `config/default_highscores.config` (six initials/score line pairs under
+  `[CLASSIC]`). `highscoreHandler.load_scores` reads it when the machine has
+  no `/game/highscores.config`, and `reset_scores` copies it over that file.
+  The tab reads it from the `.pkg` by streaming gpg into the tar reader (it is
+  the ninth entry, so 0.1 s), and the GPG build swaps the patched file in
+  (`create_tar_gz(replace=...)`). Initials are 1 to 3 letters A to Z, like
+  the game's name entry. Mode champions are compiled in.
 
 The other families keep their defaults inside the game program:
 
@@ -141,8 +151,11 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
 
 ## Next (in this order)
 
-1. Spooky Halloween and Ultraman: high-score names only, from
-   `config/default_highscores.config`. The tab says the settings can't be.
+1. Spooky Halloween and Ultraman settings: `machineSettings..cctor` is nine
+   `add_setting` calls with small constant defaults (Balls Per Game
+   `ldc.i4.3`, Free Play index `ldc.i4.0`). Patch those constants in
+   `Assembly-CSharp.dll` in place (one-byte `ldc.i4.N` holds 0 to 8,
+   `ldc.i4.s` up to 127).
 2. JJP: override stock adjustment defaults from the PAD runtime
    (`tools/jjp_emu/jjpmodes.c`), after reading the stock names live.
 
@@ -182,3 +195,9 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   attract. The repacked `start` boots like the stock one. The rig's base
   image build (`TBL_justin_113_v10`) is only a `.partial`, with whole
   assets but a cut-short 1.13, so the proof builds borrow its assets.
+- Spooky, Halloween 1.18 (`code_H78.pkg` extracted, then rebuilt by the Write
+  pipeline with PAD as Grand Champion and DVB as 2nd Place; slot 1, hidden,
+  muted, `SPK_FRESH=1` so each boot has no saved scores). The game's live
+  `/game/highscores.config` reads MAT / CON (stock) and PAD / DVB (baked).
+  Attract shows GRAND CHAMPION PAD and 2ND PLACE DVB where stock shows
+  2ND PLACE CON.

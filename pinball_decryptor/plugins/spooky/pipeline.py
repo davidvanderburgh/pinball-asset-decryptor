@@ -709,7 +709,7 @@ class WritePipeline(_BasePipeline):
         want = self.default_settings
         if DS.is_empty(want):
             return {}
-        if format_type not in ("rm_pkg", "ac_pkg"):
+        if format_type not in ("rm_pkg", "ac_pkg", "um_pkg", "h78_pkg"):
             self.log("  This game keeps its factory settings inside the game "
                      "program, so the Default Settings tab's changes are "
                      "not in this update.", "warning")
@@ -756,7 +756,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_tar_gz(self.assets_dir, temp_tar,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
-                          pad_modes=self.pad_modes)
+                          pad_modes=self.pad_modes, replace=self._baked)
             self.log(f"tar.gz created: "
                      f"{os.path.getsize(temp_tar) / (1024**3):.2f} GB",
                      "success")

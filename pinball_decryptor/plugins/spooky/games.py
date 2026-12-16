@@ -202,7 +202,11 @@ USB_NAMING = {
 
 #: a format whose machine wants one exact name, ahead of USB_NAMING's by
 #: extension (PAD-2140: Alice Cooper's codeupdate looks for ac-gamecode.pkg
-#: only, so the Rick and Morty name the .pkg hint gave was never picked up)
+#: only, so the Rick and Morty name the .pkg hint gave was never picked up;
+#: Halloween's and Ultraman's games look for their own name, staticVars'
+#: correctUpdateFileName)
 USB_NAMING_BY_FORMAT = {
     "ac_pkg": "ac-gamecode.pkg",
+    "h78_pkg": "code_H78.pkg",
+    "um_pkg": "code_UM.pkg",
 }

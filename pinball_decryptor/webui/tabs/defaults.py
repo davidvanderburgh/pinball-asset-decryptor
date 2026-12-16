@@ -733,7 +733,7 @@ class DefaultsTab(TabService):
         self._publish_topper()
         if self._all_rows:
             self._fill_all()
-        if not rows:
+        if not rows and self._generic is None:
             # Only the curated form is empty - the all-settings list below it
             # still edits everything this firmware has.
             self.set(phase="ready", message=NO_CURATED_TEXT)

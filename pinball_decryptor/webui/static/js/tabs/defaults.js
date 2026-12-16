@@ -468,9 +468,12 @@ export default function DefaultsTab() {
       <${Note}>${TOPPER_NOTE}<//>
     <//>` : null}
 
-    <${Card} title="Settings" cls="dflt-card-form">
+    ${/* PAD-2140: a game with high scores but no settings this can change
+         (Halloween, Ultraman) shows its scores alone */
+      s.generic && s.phase === "ready" && !(s.form || []).length && showHs ? null
+      : html`<${Card} title="Settings" cls="dflt-card-form">
       <${StateBody} s=${s} onEdit=${openEdit} />
-    <//>
+    <//>`}
 
     ${showHs ? html`<${Card} cls="dflt-card-hs" head=${html`<span class="h2" ...${tip(w.hsTip)}>High Scores</span>
         <${InfoBadge} text=${w.hsTip} />`}>

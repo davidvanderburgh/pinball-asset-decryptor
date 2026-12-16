@@ -1169,8 +1169,8 @@ POWERS = (
      "Every multiball's and wizard mode's own ball save lasts twice its timer (Godzilla: 13 of them, read through the "
      "getter as each begins).", ("many", [("adj", m, "x200:%d:%d" % (lo, 2 * hi)) for m, lo, hi in _MB_SAVES])),
     ("addball_save_x2", "Ball save", "LONGER SAVE AFTER AN ADDED BALL",
-     "Ten seconds of ball save after every added ball, Anguirus's included.",
-     "The ball save after any added ball (Anguirus's, a multiball's add-a-ball) lasts twice its ADD A BALL SAVE "
+     "Ten seconds of ball save after every added ball.",
+     "The ball save after any added ball, a multiball's add-a-ball too, lasts twice the game's ADD A BALL SAVE "
      "TIMER: 5 to 10 seconds.", ("adj", "AD_ADD_A_BALL_SAVE_TIMER", "x200:5:20")),
     ("o2_x2", "Ball save", "LONGER OXYGEN DESTROYER", "Longer Oxygen Destroyer.",
      "The Oxygen Destroyer timer runs twice its setting.", ("adj", "AD_O2_DESTROYER_TIMER", "x200:8:40")),
@@ -1362,8 +1362,8 @@ _TIMED_TEXT = {
                      "The ball save at each of their balls lasts %(x)s the game's BALL SAVE TIME (at most its top)."),
     "multiball_saves_x2": ("%(X)s the ball save in multiball modes.",
                            "Every multiball's and wizard mode's own ball save lasts %(x)s its timer."),
-    "addball_save_x2": ("%(X)s the ball save after every added ball, Anguirus's included.",
-                        "The ball save after any added ball (Anguirus's, a multiball's add-a-ball) lasts %(x)s its ADD "
+    "addball_save_x2": ("%(X)s the ball save after every added ball.",
+                        "The ball save after any added ball, a multiball's add-a-ball too, lasts %(x)s the game's ADD "
                         "A BALL SAVE TIMER."),
     "o2_x2": ("The Oxygen Destroyer lasts %(x)s as long.", "The Oxygen Destroyer timer runs %(x)s its setting."),
     "rodan_x2": ("Rodan lasts %(x)s as long.", "Rodan's playfield multiplier runs %(x)s its timer."),

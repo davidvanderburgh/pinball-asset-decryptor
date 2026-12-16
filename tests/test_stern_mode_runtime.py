@@ -47,8 +47,10 @@ PORTS = [
     ("foo_fighters_pro", "1.04"),
     ("foo_fighters_pro", "1.05"),  # PAD-1555
     ("godzilla_le", "1.16"),
+    ("godzilla_le", "1.17"),          # PAD-2185
     ("godzilla_pro", "1.15"),
     ("godzilla_pro", "1.16"),
+    ("godzilla_pro", "1.17"),         # PAD-2185
     ("guardians", "1.15"),
     ("guardians_le", "1.14"),
     ("guardians_le", "1.15"),

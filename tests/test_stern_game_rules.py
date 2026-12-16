@@ -26,7 +26,9 @@ RULED = {"avengers_infinity_le-1.09": 23, "avengers_infinity_le-1.10": 23, "aven
          # PAD-1555: the November 2026 builds (King Kong 1.00 added the UI Bonus Screen rule)
          "king_kong_le-1.00": 22, "king_kong_le-1.01": 22, "king_kong_pro-1.01": 22, "avengers_infinity_le-1.12": 23,
          "avengers_infinity_pro-1.12": 23, "foo_fighters_le-1.05": 17, "foo_fighters_pro-1.05": 17,
-         "dungeons_and_dragons_le-1.11": 18, "dungeons_and_dragons_pro-1.11": 18}
+         "dungeons_and_dragons_le-1.11": 18, "dungeons_and_dragons_pro-1.11": 18,
+         # PAD-2185: Godzilla 1.17 (read_rules on both programs, 2026-12-15: 24, as 1.16)
+         "godzilla_le-1.17": 24, "godzilla_pro-1.17": 24}
 
 
 @pytest.mark.parametrize("cls, name", [

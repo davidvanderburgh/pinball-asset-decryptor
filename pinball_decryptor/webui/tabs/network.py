@@ -382,9 +382,19 @@ class NetworkTab(TabService):
     MISSING_NOT_MADE = ('Score feed and Online co-op are saved with a project, and this one is not made yet: '
                         'extract the card into it on the Extract tab, then set them up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
+    #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
+    #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
+    MISSING_READING = ('Working out how %s plays, so the Score feed and Online co-op can go on its cards. The first '
+                       'time takes a few minutes. They show here when it is done.')
+    MISSING_NO_IMAGE = ("the app does not know %s yet, and its card is not on this computer to work it out from. "
+                        "Put the card back where it was, or pick it again on the Extract tab.")
+    MISSING_READ_FAILED = "the app could not read the card of %s to work out how it plays: %s"
+    MISSING_NO_PORT = "the app could not work out how %s plays, so it cannot see when a game ends."
 
     def _online_missing(self, project):
-        """PAD-1486: why the Score feed and Online co-op boxes are not shown, or '' when they are (or do not apply)."""
+        """PAD-1486: why the Score feed and Online co-op boxes are not shown, or '' when they are (or do not apply).
+        PAD-2185: a build the app has no port for starts the card's read (:meth:`_read_new_build`)."""
+        self._feed_reading = False
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:
@@ -393,14 +403,48 @@ class NetworkTab(TabService):
             return self.MISSING_NOT_MADE
         from ...plugins.stern import score_feed as SF
         try:
-            why = SF.title_refusal(SF.project_title(project))
+            prof = SF.project_title(project)
+            why = SF.title_refusal(prof)
         except Exception:                                   # noqa: BLE001 - a project the reader cannot place
-            why = SF.NO_TITLE
+            prof, why = None, SF.NO_TITLE
+        if prof is None:
+            return self._read_new_build(project) or self.MISSING_TITLE % why
         return self.MISSING_TITLE % why if why else ''
+
+    def _read_new_build(self, project):
+        """PAD-2185: for a project whose card names a Spike 2 build the app has no port for, start (or follow) the
+        Modes tab's read of the card, which works one out, and say so; '' when the card names no build."""
+        from ...plugins.stern import mode_project as MP
+        try:
+            card = MP.project_card(project)
+        except Exception:                                   # noqa: BLE001 - a record the reader cannot read
+            card = None
+        modes = self.window.service('modes')
+        if card is None or not card.game_dir or modes is None or not hasattr(modes, 'title_read_now'):
+            return ''
+        label = MP.title_label(card.game_dir, card.version)
+        kind, got = modes.title_read_now(card)
+        if kind == 'reading':
+            self._feed_reading = True
+            return self.MISSING_READING % label
+        if kind == 'none':
+            return self.MISSING_TITLE % (self.MISSING_NO_IMAGE % label)
+        if kind == 'failed':
+            return self.MISSING_TITLE % (self.MISSING_READ_FAILED % (label, str(got or '').rstrip('.') + '.'))
+        if kind == 'done' and not getattr(got, 'port_path', ''):
+            return self.MISSING_TITLE % (self.MISSING_NO_PORT % label)
+        return ''
+
+    def title_read_over(self):
+        """PAD-2185: the Modes tab's read of the project's card landed: the Score feed box again, shown or why not."""
+        if self.shown():
+            project = self._project()
+            self._publish_feed()
+            self._publish_online(project)
 
     def _publish_online(self, project, note='', kind=''):
         from ...plugins.stern import online_coop as OC
-        self.set(online_missing=self._online_missing(project))
+        self.set(online_missing=self._online_missing(project), online_reading=self._feed_reading)
         if not project or not os.path.isdir(project):
             self.set(online=None)
             return

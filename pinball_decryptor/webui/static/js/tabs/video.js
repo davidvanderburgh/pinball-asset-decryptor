@@ -16,7 +16,14 @@ import { UnlockBox } from "../core/unlock_box.js";
 export const css = true;
 
 // Word for word from the Tk tab (gui/main_window.py _build_video_tab).
+// PAD-2180: the open / folded state of the clip notes above the players, kept between sessions
+const NOTES_KEY = "pad.video.notes";
+// a warning or an error about the clip stays in sight when the notes are folded
+const noteFolds = (n) => n.kind !== "err" && n.kind !== "warn";
+
 const T = {
+  notesHide: "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.",
+  notesShow: "Shows the notes about this clip again: its size, its sound and where it plays.",
   intro: "Assign a replacement clip to any slot — a matching clip is used as-is, anything else is auto-re-encoded — then build the update on the Write tab.",
   ffmpeg: "ffmpeg not found — replacing video needs ffmpeg to re-encode + preview clips. Install it with “Install Missing” above the tabs.",
   project: "The project folder — shared by every tab. It is set on the Extract tab. Click to open it.",
@@ -1341,6 +1348,12 @@ export default function VideoTab() {
     return () => ro.disconnect();
   }, [cmpOpen]);
 
+  // PAD-2180: the clip's info notes fold into one bar so the players get the room; remembered between sessions
+  const [notesOpen, setNotesOpen] = useState(() => { try { return localStorage.getItem(NOTES_KEY) !== "0"; } catch (e) { return true; } });
+  const infoCount = (pv.note && noteFolds(pv.note) ? 1 : 0) + (pv.modes && pv.modes.rel === currentRel ? 1 : 0)
+    + (pv.sounds && pv.sounds.rel === currentRel ? 1 : 0) + (pv.seen && pv.seen.rel === currentRel ? 1 : 0);
+  const flipNotes = () => setNotesOpen((o) => { try { localStorage.setItem(NOTES_KEY, o ? "0" : "1"); } catch (e) { /* private mode */ } return !o; });
+
   // PAD-369: the replacement's name over its player tells its color profile too
   const curRow = currentRel ? rows.find((x) => x.rel === currentRel) : null;
   const repLine = curRow ? profileLine(curRow, colorNs) : null;
@@ -1448,7 +1461,12 @@ export default function VideoTab() {
           empty=${emptyNode} />
       </div>
       <div class="vid-preview">
-        ${pv.note ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}
+        ${pv.note && !noteFolds(pv.note) ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}
+        ${infoCount ? html`<button type="button" class=${cx("vid-notes-bar", !notesOpen && "folded")} aria-expanded=${notesOpen ? "true" : "false"}
+          onClick=${flipNotes} ...${tip(notesOpen ? T.notesHide : T.notesShow)}><${Icon} name=${notesOpen ? "down" : "right"} />
+          <span>Clip notes</span>${notesOpen ? null : html`<span class="muted">${infoCount} hidden</span>`}</button>` : null}
+        ${infoCount && notesOpen ? html`<div class="vid-notes">
+        ${pv.note && noteFolds(pv.note) ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}
         ${pv.modes && pv.modes.rel === currentRel ? html`<div class="vid-modes">
           <${Note} kind="info" action=${pv.modes.back ? html`<${Button} size="sm" onClick=${() => call("video.shared_again", pv.modes.rel)}
             disabled=${running}>${pv.modes.back_label || `Use the same clip as ${pv.modes.back} again…`}<//>` : null}>${pv.modes.text}<//>
@@ -1480,6 +1498,7 @@ export default function VideoTab() {
             <ul class="vid-sound-list">${pv.seen.lines.map((t) => html`<li key=${t}>${t}</li>`)}</ul>` : null}
             ${pv.seen.prog_head ? html`<span>${pv.seen.prog_head}</span>
             <ul class="vid-sound-list">${pv.seen.prog_lines.map((t) => html`<li key=${t}>${t}</li>`)}</ul>` : null}</div><//>
+        </div>` : null}
         </div>` : null}
         <div class="lookbar-row">${look.offered ? html`<${LookRow} look=${look} ns="video" onOpen=${colorNs.has_project ? openColors : undefined} />` : null}
           <${UnlockBox} /></div>

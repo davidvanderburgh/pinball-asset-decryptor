@@ -663,6 +663,8 @@ export default function NetworkTab() {
           ${feed && !s.feed_modes ? html`<${OnlineCoop} n=${n} />` : null}
           ${!feed && n.online_missing ? html`<${Card} cls="net-opt" title="Score feed and Online co-op">
             <${Note}>${n.online_missing}<//>
+            ${n.online_reading && s.reading && s.reading.state === "reading"
+              ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
           <//>` : null}
           ${n.wifi_offered ? html`<${WifiStartup} n=${n} />` : null}
         </div>

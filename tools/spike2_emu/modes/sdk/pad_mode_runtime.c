@@ -974,6 +974,34 @@ static unsigned hook_call(unsigned addr, void *wrapper)
 #include "hook_a64.h"           /* PAD-1269: the 64-bit ARM layer (Spike 3) */
 #endif
 
+/* ---- PAD-2181: two hooks that only work together are both placed, or neither -------------------------------
+ * A gate that needs two sites (the Insider Connected gate's agent_header and agent_begin, the score feed's event bus
+ * and tick, the clip hand-over's frame end and kick, the backdrop's draw and scene show) used to hook the first and
+ * then try the second: when the second could not be hooked (the trampoline full, a word that cannot move) the first
+ * stayed hooked while the log said nothing was. site_keep() takes the first site's words before it is hooked;
+ * site_put_back() writes them back when the second fails, so the game runs that site as it did. Its trampoline slot
+ * stays used (unreached). Only in the constructor, before the game has a thread that could be running the site. One
+ * layer (32-bit) writes both words, the other (64-bit) the first: both go back. */
+struct site_words { pm_addr addr; unsigned w[2]; };
+static struct site_words site_keep(pm_addr addr)
+{
+    struct site_words k = { addr, { 0, 0 } };
+    if (addr) {
+        k.w[0] = ((const unsigned *)(unsigned long)addr)[0];
+        k.w[1] = ((const unsigned *)(unsigned long)addr)[1];
+    }
+    return k;
+}
+static void site_put_back(const struct site_words *k)
+{
+    unsigned *p = (unsigned *)(unsigned long)k->addr;
+    if (!p || (p[0] == k->w[0] && p[1] == k->w[1])) return;
+    mprotect((void *)((unsigned long)k->addr & ~0xffful), 0x2000, 7);
+    p[0] = k->w[0];
+    p[1] = k->w[1];
+    __builtin___clear_cache((char *)p, (char *)(p + 2));
+}
+
 /* ---- the game, right now ------------------------------------------------------------- */
 unsigned pm_player(void)
 {
@@ -3244,6 +3272,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
+ *   songs <table> <rows> <pixels> <ids> <n>  PAD-2150: a 64-bit program's (AC/DC Remastered): rows of {u32 period,
+ *                                            u32 frames, u64 ORIGINAL, u64 REMIX}, found through <n> entries of
+ *                                            {u16 request, u16 0, s32 row} at <ids>; both moved by the load address
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
@@ -3278,9 +3309,10 @@ static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request p
 static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 0 a speaker; lane 0 blades, 1 speakers */
 /* PAD-1063: the game's own song shows (`songs`, `songspk`); each cabinet light's source in a frame: its pixel (a
  * blade), -2 - n (speaker n + 1's group), -1 none */
-#define CAB_SPK_MAX  32
+#define CAB_SPK_MAX  48                       /* PAD-2150: AC/DC Remastered has 40 */
 #define CAB_SPK_PX   8
-static unsigned cab_songs, cab_songs_rows, cab_songs_px;
+static pm_addr cab_songs, cab_songs_ids;             /* PAD-2150: ids set = the 64-bit layout */
+static unsigned cab_songs_rows, cab_songs_px;
 static unsigned short cab_spk[CAB_SPK_MAX][CAB_SPK_PX];
 static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
@@ -3364,22 +3396,41 @@ static long cab_song_ms(void)
 static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
 {
     const unsigned char *row = 0, *fr;
-    unsigned r, per, n, frames, f, at;
+    unsigned long frames;
+    unsigned r, per, n, f, at;
     int src = k >= 0 && k < N_CAB ? cab_src[k] : -1, i, c, sum[3] = { 0, 0, 0 };
     if (!cab_songs || !cab_songs_px || src == -1) return 0;
-    for (r = 0; r < cab_songs_rows; r++) {
-        const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
-        if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
-        if (*(const unsigned short *)x == st->a) { row = x; break; }
+    if (cab_songs_ids) {                             /* PAD-2150: {u16 request, u16 0, s32 row} -> a 24-byte row */
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs_ids + (pm_addr)game_base + r * 8u);
+            int at_row;
+            if (!maps_has((unsigned long)x, 8, MAP_R)) return 0;
+            if (*(const unsigned short *)x != st->a) continue;
+            at_row = *(const int *)(x + 4);
+            if (at_row < 0 || at_row > 1024) return 0;
+            row = (const unsigned char *)(unsigned long)(cab_songs + (pm_addr)game_base + (unsigned)at_row * 24u);
+            if (!maps_has((unsigned long)row, 24, MAP_R)) return 0;
+            break;
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)row;
+        n = *(const unsigned *)(row + 4);
+        frames = (unsigned long)*(const unsigned long long *)(row + (st->b ? 16 : 8));
+    } else {
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
+            if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
+            if (*(const unsigned short *)x == st->a) { row = x; break; }
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)(row + 4);
+        n = *(const unsigned *)(row + 8);
+        frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     }
-    if (!row) return 0;
-    per = *(const unsigned *)(row + 4);
-    n = *(const unsigned *)(row + 8);
-    frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     if (!per || !frames) return 0;
     f = (st->rate + t) / per;
     if (f >= n) return 0;
-    fr = (const unsigned char *)(unsigned long)(frames + f * cab_songs_px * 3u);
+    fr = (const unsigned char *)(frames + (unsigned long)f * cab_songs_px * 3u);
     if (!maps_has((unsigned long)fr, cab_songs_px * 3u, MAP_R)) return 0;
     if (src >= 0)
         return (unsigned)src < cab_songs_px ? (unsigned)fr[3 * src] << 16 | (unsigned)fr[3 * src + 1] << 8
@@ -3426,13 +3477,41 @@ static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, 
 }
 
 /* a cabinet light's place in the game's frames, by its name: "EXPRESSIVE LIGHTING [L |R ]n" pixel n - 1, "[LEFT
- * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1 */
-static int cab_src_of(const char *name)
+ * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1. PAD-2150, a Spike 3 cabinet's: "CABINET L-IN UPPER n" (and LOWER, and
+ * R-IN) pixel n - 1, "SPEAKER L n" -2 - (n - 1), "SPEAKER R n" -2 - (n_left + n - 1) (the left ring's count first);
+ * the outer strips (CABINET L-OUT n) are in no frame */
+static int cab_src_of(const char *name, int n_left)
 {
     const char *s = name;
     int ok = 0;
     long n;
-    if (str_starts(s, "EXPRESSIVE LIGHTING ")) {
+    if (str_starts(s, "CABINET L-IN ") || str_starts(s, "CABINET R-IN ")) {
+        s += 13;
+        if (str_starts(s, "UPPER ")) s += 6;
+        else if (str_starts(s, "LOWER ")) s += 6;
+        n = (long)number(&s, &ok);
+        return ok && n >= 1 && !*s ? (int)n - 1 : -1;
+    }
+    /* PAD-2150: the outer strips are in no frame: the game copies inner pixels onto them (measured on AC/DC
+     * Remastered 0.87's rig run: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72) */
+    if (str_starts(s, "CABINET L-OUT ") || str_starts(s, "CABINET R-OUT ")) {
+        int right = s[8] == 'R';
+        s += 14;
+        n = (long)number(&s, &ok);
+        if (!ok || *s) return -1;
+        if (!right && n >= 97 && n <= 120) return (int)n - 97;
+        if (right && n >= 121 && n <= 144) return 216 - (int)n;
+        return -1;
+    }
+    if (str_starts(s, "SPEAKER L ") || str_starts(s, "SPEAKER R ")) {
+        int right = s[8] == 'R';
+        s += 10;
+        n = (long)number(&s, &ok);
+        if (!ok || n < 1 || *s) return -1;
+        n += right ? n_left : 0;
+        return n <= CAB_SPK_MAX ? -2 - ((int)n - 1) : -1;
+    }
+    if (str_starts(s, "EXPRESSIVE LIGHTING ") || str_starts(s, "EXPRESSION LIGHTING ")) {
         s += 20;
         if ((s[0] == 'L' || s[0] == 'R') && s[1] == ' ') s += 2;
         n = (long)number(&s, &ok);
@@ -3649,9 +3728,16 @@ static void cabs_arm(void)
         if (str_starts(s, "songs ")) {                  /* PAD-1063: the game's own shows */
             int ok1, ok2, ok3;
             s += 6;
-            cab_songs = (unsigned)number(&s, &ok1);
+            int ok4 = 0, ok5 = 0;
+            pm_addr ids;
+            unsigned n_ids;
+            cab_songs = (pm_addr)number(&s, &ok1);
             cab_songs_rows = (unsigned)number(&s, &ok2);
             cab_songs_px = (unsigned)number(&s, &ok3);
+            ids = (pm_addr)number(&s, &ok4);            /* PAD-2150: a 64-bit program's ids and their count */
+            n_ids = ok4 ? (unsigned)number(&s, &ok5) : 0;
+            cab_songs_ids = ok4 && ok5 ? ids : 0;
+            if (cab_songs_ids) cab_songs_rows = n_ids;
             if (!ok1 || !ok2 || !ok3 || cab_songs_rows > 256 || cab_songs_px > 1024) cab_songs = 0;
             continue;
         }
@@ -3750,11 +3836,13 @@ static void cabs_arm(void)
             cabs[c].st[lane][cabs[c].n[lane]++] = st;
         }
     }
+    for (k = 0, i = 0; k < (unsigned)n_cab; k++)        /* PAD-2150: the left speaker ring's count, for SPEAKER R n */
+        i += str_starts(lamps[CAB0 + k].name, "SPEAKER L ");
     for (k = 0; k < (unsigned)n_cab; k++) {
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
-        cab_src[k] = cab_src_of(x->name);               /* PAD-1063 */
+        cab_src[k] = cab_src_of(x->name, (int)i);          /* PAD-1063 */
     }
     if (!n_cabs) return;
     if (!n_cab) {
@@ -3767,8 +3855,8 @@ static void cabs_arm(void)
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");
     if (cab_songs)
-        say("expression lights: the game's own shows: %u song(s) at 0x%x, %u pixel(s) a frame, %d speaker group(s)",
-            cab_songs_rows, cab_songs, cab_songs_px, n_cab_spk);
+        say("expression lights: the game's own shows: %u song(s) at 0x%lx%s, %u pixel(s) a frame, %d speaker group(s)",
+            cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
 }
 
 
@@ -4779,7 +4867,13 @@ static void frame_arm(void)
         say("clip: the frame hand-over lines are incomplete or not this build's - a full-screen clip is drawn from the tick");
         return;
     }
-    if (hook(fn("frame_end"), on_frame_end) && hook(fn("frame_kick"), on_frame_kick)) {
+    struct site_words kept = site_keep(fn("frame_end"));         /* PAD-2181: both hooks or neither */
+    if (!hook(fn("frame_end"), on_frame_end)) return;
+    if (!hook(fn("frame_kick"), on_frame_kick)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         frame_hooked = 1;
         frame_draws = pm_port_value("clip_draw_at_kick", 1) != 0;
         say("clip: %s (frame end 0x%08" PMA ", kick 0x%08" PMA ")", frame_draws
@@ -5381,7 +5475,13 @@ static void backdrop_arm(void)
         say("backdrop: off - the port's backdrop lines are incomplete or do not match this build");
         return;
     }
-    if (hook(fn("backdrop_draw"), on_backdrop_draw) && hook(fn("scene_show"), on_scene_show)) {
+    struct site_words kept = site_keep(fn("backdrop_draw"));                       /* PAD-2181: both hooks or neither */
+    if (!hook(fn("backdrop_draw"), on_backdrop_draw)) return;
+    if (!hook(fn("scene_show"), on_scene_show)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         can |= PM_CAN_BACKDROP;
         say("backdrop: on - a mode's clip plays behind the HUD in the main-play background's place "
             "(draw 0x%08" PMA ", scene show 0x%08" PMA ")", fn("backdrop_draw"), fn("scene_show"));
@@ -12872,6 +12972,7 @@ static void sg_tick(void);                     /* PAD-1656: the same section */
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
+static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
 
 static void on_tick(pm_reg *r)
 {
@@ -12887,6 +12988,7 @@ static void on_tick(pm_reg *r)
      * (item 134, run A: pc in libpthread, lr in the resource manager). */
     if (!started) {
         started = 1;
+        dex_slots();                          /* PAD-2177: the species the card makes catchable */
         EACH_MODE(m) if (m->init) HL_CB(m, m->init());
     }
     clip_tick();
@@ -16110,7 +16212,19 @@ static pm_addr chg_status_at(void)
  * the game's "end this ball now" from its next bus call (the flippers off, its end of ball with no bonus: Godzilla LE
  * 1.16 0x2a7e94 skips the bonus on status 0x200); from the mode's .ball_end (the ball drained), the same status bits
  * set at once, so the ball ending now plays no bonus either. Nothing of ours starts again in that game. */
-static int prc_readable(unsigned long a, unsigned long n);   /* below */
+/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
+ * them again, at most once in 5 s */
+/* PAD-2181: defined here, outside the 32-bit-only block it was in, so the 64-bit object has it too (it
+ * called it, unresolved, from chg_status_ok) */
+static int prc_readable(unsigned long a, unsigned long n)
+{
+    static unsigned long at;
+    if (maps_has(a, n, MAP_R)) return 1;
+    if (at && pm_ms() - at < 5000u) return 0;
+    at = pm_ms() | 1ul;
+    maps_read();
+    return maps_has(a, n, MAP_R);
+}
 
 /* the status halfword can be written: it sits in the game's .bss past its file, an anonymous map that the maps read at
  * the start may not name as the game's (rig, LE 1.16: 0x7d116a refused) - any readable map read again will do */
@@ -30734,13 +30848,20 @@ static int wqr_rewrite(const char *s, unsigned n, char *out, unsigned cap)
     return (int)o;
 }
 
-/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns) */
+/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns).
+ * PAD-2143: on Spike 3 the length is a 16-bit argument and "in the menu" a bool (the store reads `and w22, w1, #0xffff`
+ * and `tbz w2, #0`): the rest of x1 and x2 is whatever the caller left there, so only those bits are read. */
 static unsigned long wqr_wrap(unsigned long r0, unsigned long r1, unsigned long r2, unsigned long r3)
 {
-    int m = r1 < 4096 ? wqr_rewrite((const char *)r0, (unsigned)r1, wqr_out, sizeof wqr_out) : -1;
+#if PM_A64
+    unsigned long len = r1 & 0xffffu, menu = r2 & 1u;
+#else
+    unsigned long len = r1, menu = r2;
+#endif
+    int m = len < 4096 ? wqr_rewrite((const char *)r0, (unsigned)len, wqr_out, sizeof wqr_out) : -1;
     if (m < 0) return wqr_game(r0, r1, r2, r3);
-    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", r1,
-        r2 ? ", in the operator menu" : "", m);
+    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", len,
+        menu ? ", in the operator menu" : "", m);
     return wqr_game((unsigned long)wqr_out, (unsigned long)m, r2, r3);
 }
 
@@ -32587,7 +32708,9 @@ static void feed_arm(void)
     feed.ball_id = (unsigned)ball;
     feed.over_id = over >= 0 ? (unsigned)over : ~0u;
     feed.over_named = over >= 0;
+    struct site_words kept = site_keep(bus->addr);                                 /* PAD-2181: both hooks or neither */
     if (!hook(bus->addr, on_feed_dispatch) || !hook(fn("tick"), on_feed_tick)) {
+        site_put_back(&kept);
         say("score feed: off - the event bus or the tick could not be hooked");
         return;
     }
@@ -33451,7 +33574,9 @@ static int insider_arm(void)
             "achievements on a card with modes - NOTHING IS HOOKED, the game runs stock");
         return 0;
     }
+    struct site_words kept = site_keep(fn("agent_header"));                        /* PAD-2181: both hooks or neither */
     if (!hook(fn("agent_header"), on_agent_header) || !hook_veto(fn("agent_begin"), on_agent_begin)) {
+        site_put_back(&kept);
         say("insider: the gate could not be hooked - NOTHING IS HOOKED, the game runs stock");
         insider_achq = -1;
         return 0;
@@ -37148,7 +37273,9 @@ static void pic_arm(void)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
  * Spike 2 only (the app never shares rows on a 64-bit program). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
+#define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
+#define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
+#define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
 static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
@@ -37172,7 +37299,7 @@ static unsigned mset_sel_room;
  * range, display kind and value - and an accepted change of a row is that option's new value (mset_word, kept in
  * MSET_STATE with the shared rows'). Read by the "more settings" thread. */
 #define MSUB_SLOTS 3
-#define MSUB_PAGES 16
+#define MSUB_PAGES 40                                     /* Simon (2026-12-15): menu_settings.MAX_NEW_PAGES + the free pages */
 #define MSUB_ENTRY 28u
 #define MSUB_BUF   504u
 static struct msub_slot { pm_addr rec, desc, help, row; unsigned help_room, row_room, k, seen; } msub_slot[MSUB_SLOTS];
@@ -37409,7 +37536,7 @@ static void mset_boot_card(void)
 /* the values the settings had when the machine last ran, by key ("music_mode 2"); a key not there takes its default */
 static void mset_state_read(void)
 {
-    static char raw[1024];
+    static char raw[MSET_KEEP];
     long n = pm_read_file(MSET_STATE, raw, sizeof raw - 1), i;
     unsigned k;
     for (k = 1; k <= mset_n; k++) mset_word[k] = (unsigned)mset_opt[k].def;
@@ -37441,7 +37568,7 @@ static void mset_state_read(void)
 extern int fsync(int);
 static void mset_state_write(void)
 {
-    static char b[1024];
+    static char b[MSET_KEEP];
     static const char tmp[] = "/dump/pad_settings.state.tmp";
     unsigned k;
     int n = 0, fd;
@@ -37458,7 +37585,7 @@ static void mset_state_write(void)
 /* settings.cfg, read once (the first setting_addr, or the arm) */
 static void mset_load(void)
 {
-    static char raw[4096];
+    static char raw[MSET_CFG];
     long n = -1, i, start = 0;
     unsigned k;
     if (mset_loaded) return;
@@ -37466,6 +37593,8 @@ static void mset_load(void)
     for (k = 0; k < sizeof MSET_FILES / sizeof MSET_FILES[0] && n < 0; k++)
         n = pm_read_file(MSET_FILES[k], raw, sizeof raw - 1);
     if (n <= 0) return;
+    if ((unsigned long)n >= sizeof raw - 1)              /* PAD-2184: a file cut short loses its last folders' names */
+        say("more settings: settings.cfg is bigger than the %u bytes read - its last lines are not read", MSET_CFG - 1u);
     raw[n] = 0;
     for (i = 0; i <= n; i++) {
         if (i < n && raw[i] != '\n') continue;
@@ -38988,6 +39117,390 @@ static void addcab_arm(void)
 static void addcab_arm(void) { }
 #endif
 
+/* ---- PAD-2177: Pokemon species the card makes catchable (dex.cfg) ---------------------------------------------
+ * PokeyCat: "enable extra species for Capture ... expand collection storage through Offline Insider". A species is
+ * kept (caught) in a player property: its roster record's collection slot (+44, the map node's +0x4c) is that
+ * property's index, and 132 of Pokemon's 377 species have slot 0, so they can never be kept. The properties are a
+ * table of 24-byte rows {-1, name, flags} opening with "invalid", reached through ONE GOT word, and their count is
+ * a constant reached through another; the game's static constructors malloc each player's store as count x 8 at
+ * boot. So, here in the loader's constructor (before those), the table is copied with the card's rows appended
+ * and both GOT words repointed; on the first tick (the species map is built by a static constructor) the listed
+ * species get their slots. dex.cfg is written by PAD from the very program on the card (link addresses):
+ *   props <table GOT word> <count GOT word> <count>   the game's own, checked before anything is written
+ *   prop <name> <flags>                               a row added after the game's own, in order
+ *   map <species map> <species>                       the std::map of species (root at +0x10, count at +0x28; a node keys its dex at +0x20)
+ *   slot <dex> <index>                                that species is kept in property <index>
+ *   species <dex> <value> <evolves from> <type1> <type2> <cry> <slot> <flag> <name>
+ *                                                     a species the program lacks (phase 3): on the first tick a map
+ *                                                     node is made like the game's own and put in with libstdc++'s
+ *                                                     own insert, so every lookup by dex finds it. Its picture and
+ *                                                     words come from the game's Godot data, keyed by the same dex.
+ * Encounter pools too big for the program's own block (round 2, PokeyCat: "allow expansion of the rows"):
+ *   pools <rows>                                      the block's size in {u32 dex, u32 weight} rows
+ *   rows <first row> <dex> <weight> ...               one biome's rows, from that row on
+ *   anchor <adrp VA> <word> <add VA> <word>           a pair that makes the pools' base: made to give the block's
+ *   pin <VA> <word> <new word>                        an offset, count or size instruction, rewritten
+ * Every word is checked first; one that differs and nothing is changed (the game keeps its own pools). The block
+ * is mapped within an adrp's reach (4 GB) of the code, read-only once it is filled.
+ * 64-bit only (Spike 3). */
+#if PM_A64
+#define DEX_ROWS 2048                           /* the most properties, the game's and the card's */
+static const char *const DEX_FILES[] = { "/usr/local/padmode/dex.cfg", "/dump/dex.cfg" };
+static char dex_raw[196608];                  /* a big pools table is ~11 bytes a row */
+static unsigned char dex_tab[DEX_ROWS * 24] __attribute__((aligned(16)));
+static char dex_names[DEX_ROWS][32];
+static unsigned long dex_count;               /* the count the game reads now */
+static uint32_t dex_slot[DEX_ROWS][2];        /* {dex, index} */
+static unsigned dex_nslot;
+static pm_addr dex_map;
+static unsigned long dex_species;
+#define DEX_NEW 1024                            /* the most species a card adds */
+static struct { uint32_t dex, value, evo, t1, t2, cry, slot, flag; char name[40]; } dex_new[DEX_NEW];
+static unsigned dex_nnew;
+
+extern int munmap(void *, __SIZE_TYPE__);
+#define POOL_ROWS 8192                          /* as pokemon_dex.MAX_ROWS */
+#define POOL_FIX 64
+static struct { pm_addr at; uint32_t old, neu; } pool_pin[POOL_FIX];
+static struct { pm_addr adrp, add; uint32_t wa, wd; } pool_anc[POOL_FIX];
+
+static int pool_reach(unsigned long blk, unsigned nanc)
+{
+    unsigned k;
+    for (k = 0; k < nanc; k++) {
+        long d = (long)(blk >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        if (d < -(1L << 20) || d >= (1L << 20)) return 0;
+    }
+    return 1;
+}
+
+/* the block, within reach of every anchor: a mapping asked for near the game, else the heap (which follows it) */
+static int pool_mapped;                         /* the block is a mapping of its own (else the heap's) */
+static uint32_t *pool_block(unsigned long bytes, unsigned nanc)
+{
+    static const unsigned long near[] = { 0x80000000UL, 0x40000000UL, 0xc0000000UL, 0x20000000UL };
+    unsigned k;
+    void *m;
+    bytes = (bytes + 0xfffUL) & ~0xfffUL;
+    for (k = 0; k < sizeof near / sizeof near[0]; k++) {
+        m = mmap((void *)(game_base + near[k]), bytes, 3 /* PROT_READ | PROT_WRITE */,
+                 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS */, -1, 0);
+        if (m == (void *)-1L || !m) continue;
+        if (pool_reach((unsigned long)m, nanc)) { pool_mapped = 1; return (uint32_t *)m; }
+        munmap(m, bytes);
+    }
+    m = malloc(bytes);
+    if (m && pool_reach((unsigned long)m, nanc)) return (uint32_t *)m;
+    return 0;
+}
+
+static int pool_write(pm_addr at, uint32_t w)
+{
+    if (mprotect((void *)((unsigned long)at & ~0xfffUL), 0x2000, 7)) return 0;
+    *(uint32_t *)(unsigned long)at = w;
+    __builtin___clear_cache((char *)(unsigned long)at, (char *)(unsigned long)at + 4);
+    return 1;
+}
+
+static void dex_pools_arm(long n)
+{
+    unsigned long rows = 0, filled = 0;
+    unsigned npin = 0, nanc = 0, k;
+    long i, start;
+    int ok1, ok2, ok3, ok4;
+    uint32_t *blk;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the block's size, the anchors and pins, checked */
+        const char *s, *q;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "pools ")) {
+            q = s + 6;
+            rows = (unsigned long)number(&q, &ok1);
+            if (!ok1) rows = 0;
+        } else if (str_starts(s, "anchor ") && nanc < POOL_FIX) {
+            q = s + 7;
+            pool_anc[nanc].adrp = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_anc[nanc].wa = (uint32_t)number(&q, &ok2);
+            pool_anc[nanc].add = (pm_addr)number(&q, &ok3) + (pm_addr)game_base;
+            pool_anc[nanc].wd = (uint32_t)number(&q, &ok4);
+            if (ok1 && ok2 && ok3 && ok4) nanc++;
+        } else if (str_starts(s, "pin ") && npin < POOL_FIX) {
+            q = s + 4;
+            pool_pin[npin].at = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_pin[npin].old = (uint32_t)number(&q, &ok2);
+            pool_pin[npin].neu = (uint32_t)number(&q, &ok3);
+            if (ok1 && ok2 && ok3) npin++;
+        }
+    }
+    if (!rows) return;
+    if (rows > POOL_ROWS || !nanc || !npin) {
+        say("pools: off - dex.cfg's pools are not whole (%lu rows, %u anchors, %u pins)", rows, nanc, npin);
+        return;
+    }
+    for (k = 0; k < nanc; k++)
+        if (*(const uint32_t *)(unsigned long)pool_anc[k].adrp != pool_anc[k].wa
+                || *(const uint32_t *)(unsigned long)pool_anc[k].add != pool_anc[k].wd) {
+            say("pools: off - this build's code is not what dex.cfg says (anchor at 0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_anc[k].adrp - (pm_addr)game_base));
+            return;
+        }
+    for (k = 0; k < npin; k++)
+        if (*(const uint32_t *)(unsigned long)pool_pin[k].at != pool_pin[k].old) {
+            say("pools: off - this build's code is not what dex.cfg says (0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_pin[k].at - (pm_addr)game_base));
+            return;
+        }
+    blk = pool_block(rows * 8, nanc);
+    if (!blk) {
+        say("pools: off - no memory within the game's reach for %lu rows - the game's own pools stay", rows);
+        return;
+    }
+    for (k = 0; k < rows * 2; k++) blk[k] = 0;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the rows */
+        const char *s, *q;
+        unsigned long r;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!str_starts(s, "rows ")) continue;
+        q = s + 5;
+        r = (unsigned long)number(&q, &ok1);
+        while (ok1 && r < rows) {
+            uint32_t d = (uint32_t)number(&q, &ok2), w = (uint32_t)number(&q, &ok3);
+            if (!ok2 || !ok3) break;
+            blk[2 * r] = d;
+            blk[2 * r + 1] = w;
+            r++;
+            filled++;
+        }
+    }
+    for (k = 0; k < nanc; k++) {
+        unsigned long b = (unsigned long)blk;
+        long d = (long)(b >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        uint32_t u = (uint32_t)d & 0x1fffffu;
+        uint32_t wa = (pool_anc[k].wa & 0x9f00001fu) | ((u & 3u) << 29) | ((u >> 2) << 5);
+        uint32_t wd = (pool_anc[k].wd & ~((1u << 22) | (0xfffu << 10))) | ((uint32_t)(b & 0xfff) << 10);
+        if (!pool_write(pool_anc[k].adrp, wa) || !pool_write(pool_anc[k].add, wd)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    }
+    for (k = 0; k < npin; k++)
+        if (!pool_write(pool_pin[k].at, pool_pin[k].neu)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    if (pool_mapped) mprotect(blk, (rows * 8 + 0xfffUL) & ~0xfffUL, 1);
+    say("pools: %lu encounter rows (%lu filled) at %p, the game's own block has room for 242; %u bases, %u sizes "
+        "repointed", rows, filled, (void *)blk, nanc, npin);
+}
+
+static void dex_line_end(char *s)
+{
+    while (*s && *s != '\r' && *s != '\n') s++;
+    *s = 0;
+}
+
+static void dex_arm(void)
+{
+    long n = -1, i, start = 0;
+    unsigned k, added = 0;
+    pm_addr gt = 0, gc = 0;
+    unsigned long count = 0, *cp;
+    unsigned char *old;
+    for (k = 0; k < sizeof DEX_FILES / sizeof DEX_FILES[0] && n < 0; k++)
+        n = pm_read_file(DEX_FILES[k], dex_raw, sizeof dex_raw - 1);
+    if (n <= 0) return;
+    dex_raw[n] = 0;
+    dex_pools_arm(n);                          /* the encounter pools, when they outgrow the game's block */
+    for (i = 0; i <= n; i++) {                 /* props, first: nothing is copied until the table is checked */
+        char *s;
+        int ok1, ok2, ok3;
+        if (i < n && dex_raw[i] != '\n') continue;
+        dex_raw[i] = 0;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "props ")) {
+            const char *q = s + 6;
+            gt = (pm_addr)number(&q, &ok1);
+            gc = (pm_addr)number(&q, &ok2);
+            count = (unsigned long)number(&q, &ok3);
+            if (!ok1 || !ok2 || !ok3) gt = 0;
+        } else if (str_starts(s, "map ")) {
+            const char *q = s + 4;
+            dex_map = (pm_addr)number(&q, &ok1);
+            dex_species = (unsigned long)number(&q, &ok2);
+            if (!ok1 || !ok2) dex_map = 0;
+        }
+    }
+    if (!gt || !count || count >= DEX_ROWS) {
+        say("species: off - dex.cfg names no property table");
+        return;
+    }
+    gt += (pm_addr)game_base;
+    gc += (pm_addr)game_base;
+    if (dex_map) dex_map += (pm_addr)game_base;
+    old = *(unsigned char **)(unsigned long)gt;
+    cp = *(unsigned long **)(unsigned long)gc;
+    if (!old || !cp || *cp != count || !*(const char **)(old + 8) || !str_eq(*(const char **)(old + 8), "invalid")) {
+        say("species: off - this build's property table is not where dex.cfg says (count %lu, dex.cfg %lu)",
+            cp ? *cp : 0UL, count);
+        return;
+    }
+    for (k = 0; k < count * 24; k++) dex_tab[k] = old[k];
+    start = 0;
+    for (i = 0; i < n; i++) if (!dex_raw[i]) dex_raw[i] = '\n';
+    for (i = 0; i <= n; i++) {
+        char *s, *nm;
+        int ok1, ok2;
+        if (i < n && dex_raw[i] != '\n') continue;
+        dex_raw[i] = 0;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "prop ") && count + added < DEX_ROWS) {
+            const char *q;
+            unsigned long flags;
+            unsigned char *row = dex_tab + (count + added) * 24;
+            s += 5;
+            while (*s == ' ') s++;
+            nm = s;
+            while (*s && *s != ' ' && *s != '\t' && *s != '\r') s++;
+            if (*s) *s++ = 0;
+            q = s;
+            flags = (unsigned long)number(&q, &ok1);
+            for (k = 0; nm[k] && k < sizeof dex_names[0]; k++) ;
+            if (!*nm || !ok1 || k >= sizeof dex_names[0]) continue;
+            for (k = 0; nm[k]; k++) dex_names[added][k] = nm[k];
+            dex_names[added][k] = 0;
+            for (k = 0; k < 8; k++) row[k] = old[24 + k];   /* the game's own first word (-1) */
+            *(const char **)(row + 8) = dex_names[added];
+            *(unsigned long *)(row + 16) = flags;
+            added++;
+        } else if (str_starts(s, "slot ") && dex_nslot < DEX_ROWS) {
+            const char *q = s + 5;
+            uint32_t d = (uint32_t)number(&q, &ok1), x = (uint32_t)number(&q, &ok2);
+            if (ok1 && ok2) { dex_slot[dex_nslot][0] = d; dex_slot[dex_nslot][1] = x; dex_nslot++; }
+        } else if (str_starts(s, "species ") && dex_nnew < DEX_NEW) {
+            const char *q = s + 8;
+            uint32_t v[8];
+            int ok = 1, okk;
+            for (k = 0; k < 8; k++) { v[k] = (uint32_t)number(&q, &okk); ok &= okk; }
+            while (*q == ' ' || *q == '\t') q++;
+            if (!ok || !v[0] || !*q) { dex_line_end(s); continue; }
+            dex_new[dex_nnew].dex = v[0]; dex_new[dex_nnew].value = v[1]; dex_new[dex_nnew].evo = v[2];
+            dex_new[dex_nnew].t1 = v[3]; dex_new[dex_nnew].t2 = v[4]; dex_new[dex_nnew].cry = v[5];
+            dex_new[dex_nnew].slot = v[6] < count + added + DEX_ROWS ? v[6] : 0; dex_new[dex_nnew].flag = v[7];
+            for (k = 0; q[k] && q[k] != '\r' && q[k] != '\n' && k < sizeof dex_new[0].name - 1; k++)
+                dex_new[dex_nnew].name[k] = q[k];
+            dex_new[dex_nnew].name[k] = 0;
+            dex_nnew++;
+            dex_line_end(s);
+        } else
+            dex_line_end(s);
+    }
+    if (added) {
+        dex_count = count + added;
+        if (mprotect((void *)((unsigned long)gt & ~0xfffUL), 0x1000, 3) ||
+            mprotect((void *)((unsigned long)gc & ~0xfffUL), 0x1000, 3)) {
+            say("species: off - the property table's pointers could not be written");
+            dex_nslot = 0;
+            return;
+        }
+        *(unsigned char **)(unsigned long)gt = dex_tab;
+        *(unsigned long **)(unsigned long)gc = &dex_count;
+    }
+    for (k = 0; k < dex_nslot; k++)
+        if (dex_slot[k][1] >= count + added) dex_slot[k][1] = 0;   /* never an index past the table */
+    for (k = 0; k < dex_nnew; k++)
+        if (dex_new[k].slot >= count + added) dex_new[k].slot = 0;
+    say("species: %u player propert%s added after the game's %lu (%s .. ), %u species to keep in them, %u new",
+        added, added == 1 ? "y" : "ies", count, added ? dex_names[0] : "-", dex_nslot, dex_nnew);
+}
+
+static unsigned dex_walk(pm_addr node, int depth)
+{
+    unsigned k, got = 0;
+    if (!node || depth > 64 || !maps_has(node, 0x58, MAP_R)) return 0;
+    for (k = 0; k < dex_nslot; k++)
+        if (dex_slot[k][1] && *(const uint32_t *)(unsigned long)(node + 0x20) == dex_slot[k][0]) {
+            *(uint32_t *)(unsigned long)(node + 0x4c) = dex_slot[k][1];
+            got++;
+        }
+    return got + dex_walk(*(const pm_addr *)(unsigned long)(node + 0x10), depth + 1)
+               + dex_walk(*(const pm_addr *)(unsigned long)(node + 0x18), depth + 1);
+}
+
+/* a new species into the map: a node laid out like the game's (std::_Rb_tree_node: colour, parent, left, right,
+ * then the 56-byte record keyed by dex at +0x20), its parent found by dex, then libstdc++'s own insert-and-rebalance
+ * and the count at +0x28 one up. 0 when the dex is there already or no node could be had. */
+typedef void (*dex_rb_insert)(int, void *, void *, void *);
+static int dex_insert(dex_rb_insert ins, unsigned k)
+{
+    pm_addr hdr = dex_map + 8, x = *(const pm_addr *)(unsigned long)(dex_map + 0x10), parent = hdr;
+    unsigned char *n;
+    int left = 1, depth = 0;
+    while (x && depth++ < 64) {
+        uint32_t key = *(const uint32_t *)(unsigned long)(x + 0x20);
+        if (key == dex_new[k].dex) return 0;
+        parent = x;
+        left = dex_new[k].dex < key;
+        x = *(const pm_addr *)(unsigned long)(x + (left ? 0x10 : 0x18));
+    }
+    if (x) return 0;
+    n = malloc(0x58);
+    if (!n) return 0;
+    {
+        unsigned j;
+        for (j = 0; j < 0x58; j++) n[j] = 0;
+    }
+    *(uint32_t *)(n + 0x20) = dex_new[k].dex;
+    *(uint32_t *)(n + 0x28) = dex_new[k].dex;
+    *(const char **)(n + 0x30) = dex_new[k].name;
+    *(uint32_t *)(n + 0x38) = dex_new[k].value;
+    *(uint32_t *)(n + 0x3c) = dex_new[k].evo;
+    *(uint32_t *)(n + 0x40) = dex_new[k].t1;
+    *(uint32_t *)(n + 0x44) = dex_new[k].t2;
+    *(uint32_t *)(n + 0x48) = dex_new[k].cry;
+    *(uint32_t *)(n + 0x4c) = dex_new[k].slot;
+    *(uint32_t *)(n + 0x50) = dex_new[k].flag;
+    ins(parent == hdr || left, n, (void *)(unsigned long)parent, (void *)(unsigned long)hdr);
+    (*(unsigned long *)(unsigned long)(dex_map + 0x28))++;
+    return 1;
+}
+
+/* the first tick: the species map is built (a static constructor's) */
+static void dex_slots(void)
+{
+    unsigned got, k, made = 0;
+    if ((!dex_nslot && !dex_nnew) || !dex_map) return;
+    if (!maps_has(dex_map, 0x30, MAP_R) || *(const unsigned long *)(unsigned long)(dex_map + 0x28) != dex_species) {
+        say("species: the species map is not where dex.cfg says - no species added or made catchable");
+        return;
+    }
+    got = dex_walk(*(const pm_addr *)(unsigned long)(dex_map + 0x10), 0);
+    if (dex_nslot) say("species: %u of %u species made catchable", got, dex_nslot);
+    if (dex_nnew) {
+        dex_rb_insert ins = (dex_rb_insert)dlsym((void *)0,
+                                                 "_ZSt29_Rb_tree_insert_and_rebalancebPSt18_Rb_tree_node_baseS0_RS_");
+        if (!ins) {
+            say("species: no new species - libstdc++'s map insert was not found");
+            return;
+        }
+        for (k = 0; k < dex_nnew; k++) made += dex_insert(ins, k);
+        say("species: %u of %u new species added (%s .. ), the map holds %lu", made, dex_nnew, dex_new[0].name,
+            *(const unsigned long *)(unsigned long)(dex_map + 0x28));
+    }
+}
+#else
+static void dex_arm(void) { }
+static void dex_slots(void) { }
+#endif
+
 /* ---- accessibility (PAD-1589): colour-blind insert colours and spoken scores -------------------------------------
  * access.cfg beside the runtime (/usr/local/padmode on a card, /dump in the rig; plugins/stern/accessibility.py writes
  * it), one TAB-separated line each:
@@ -40396,17 +40909,7 @@ static int prc_running(int i)
  * and back to the full time after the stop (rig, read through /proc). So a practice battle of the roster (a `rule`
  * route whose id is in a roster slot, not one of `value battle_own_stop_slots`) whose timer read more than 0 this ball
  * and reads 0 now is over, and its ball ends then. The id's roster slot, else -1 */
-/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
- * them again, at most once in 5 s */
-static int prc_readable(unsigned long a, unsigned long n)
-{
-    static unsigned long at;
-    if (maps_has(a, n, MAP_R)) return 1;
-    if (at && pm_ms() - at < 5000u) return 0;
-    at = pm_ms() | 1ul;
-    maps_read();
-    return maps_has(a, n, MAP_R);
-}
+/* (prc_readable: above, beside the challenge's status check, which both layers build) */
 
 static int prc_battle_slot(int i)
 {
@@ -41282,6 +41785,7 @@ static void pad_mode_start(void)
             port.n_switch, N_SWITCHES);
     if (!port_gate()) return;
     addcab_arm();                             /* PAD-1448: before the game's static initialisers read its tables */
+    dex_arm();                                /* PAD-2177: the card's species properties, before the same */
     startm_arm();                             /* PAD-1988: the Emulate tab's Start a mode (startmode.on), before the
                                                * sound log's stop: a stock card's runtime has it too */
     if (soundlog_arm()) return;               /* PAD-1071: the sound log, and a stock card's stops there */

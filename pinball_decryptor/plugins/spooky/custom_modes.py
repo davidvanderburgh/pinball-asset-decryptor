@@ -40,7 +40,7 @@ NOT_ON_FORM = ("video_mode",)
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
-              "complete_points")),
+              "complete_points", "use_handicap")),     # PAD-2130
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once")),
@@ -57,7 +57,8 @@ FORM_GROUPS = (
                             "inside", "in_place_of")),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds")
+              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
+              "handicap", "difficulty")                             # PAD-2130
 
 
 def screen_keys_out(port):
@@ -93,6 +94,7 @@ DEFAULTS = {
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "start_hold": "no",
     "points_ladder": "fixed",
+    "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -108,6 +110,9 @@ LABELS = {
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",
     "coil_hold_on": "Hold it on", "coil_holds": "Coil holds on this title",
+    # PAD-2130: settings on the machine that make our modes easier or harder
+    "handicap": "Handicap for each player", "difficulty": "Custom mode difficulty",
+    "use_handicap": "Handicap and difficulty change it",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",

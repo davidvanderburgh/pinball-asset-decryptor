@@ -44,7 +44,7 @@ class SupportDocsTest(unittest.TestCase):
     def test_a_stale_row_is_caught(self):
         with open(support_docs.README, encoding="utf-8") as fh:
             text = fh.read()
-        old = text.replace("| Stern Spike 3 | 8 |", "| Stern Spike 3 | 6 |")
+        old = text.replace("| Stern Spike 3 | 9 |", "| Stern Spike 3 | 6 |")
         self.assertNotEqual(old, text)
         self.assertEqual(support_docs.fix_readme(old, list(self.facts.values())), text)
 

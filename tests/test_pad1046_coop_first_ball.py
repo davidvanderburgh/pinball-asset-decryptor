@@ -173,5 +173,5 @@ def test_every_latest_port_carries_the_first_ball_read():
         text = open(p, encoding="utf-8").read()
         m = re.search(r"^site  coop_first_ball    0x[0-9a-f]{8} 0xeb[0-9a-f]{6} 0xe1a04000$", text, re.M)
         assert m, os.path.basename(p)
-    gz = open(next(p for p in ports if p.endswith("godzilla_le-1.16.port")), encoding="utf-8").read()
-    assert "site  coop_first_ball    0x002a7714 0xeb02445a 0xe1a04000" in gz
+    gz = open(next(p for p in ports if p.endswith("godzilla_le-1.17.port")), encoding="utf-8").read()   # PAD-2185: the latest
+    assert "site  coop_first_ball    0x004b4fc8 0xebfca1f0 0xe1a04000" in gz

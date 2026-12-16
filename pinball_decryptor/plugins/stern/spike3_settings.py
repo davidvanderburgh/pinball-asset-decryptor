@@ -166,6 +166,36 @@ def _patch_programs(vol, patch, log, whole=None):
     return sent
 
 
+def colour(card, prof, log=None, key_source=None, vol=None, whole=None):
+    """PAD-2149: the color profile *prof* applied to everything the game draws, written into
+    the built Spike 3 card *card*'s game programs in place (shader_profile.patch64: the
+    corrected drawing shaders in the program's own spare room).  *vol*/*whole* as
+    :func:`stock_words`.  Returns the title's program's report (shader_profile.plan's shape)."""
+    from . import shader_profile
+    log = log or (lambda *a, **k: None)
+    said = []
+
+    def patch(raw, _rel, first):
+        if not shader_profile.is_a64(raw):
+            return raw
+        new, report = shader_profile.patch64(raw, prof)
+        if first:
+            said.append(report)
+        return new
+
+    if vol is not None:
+        _patch_programs(vol, patch, log, whole=whole)
+    else:
+        _patch_in_place(card, patch, log=log, key_source=key_source)
+    report = said[0] if said else []
+    if any(r[3] == "corrected" for r in report):
+        log("Color profile (%s): %s." % (prof.label(), shader_profile.describe(report)), "info")
+    else:
+        log("Color profile: the app found no drawing shader it can correct in this game, so the "
+            "colors are left as they are.", "warning")
+    return report
+
+
 def bake(card, vals, ranges=None, names=None, log=None, key_source=None):
     """Write the settings into the built Spike 3 card *card*, in place.  Returns
     the number of settings (plus score slots) the title's own program took."""

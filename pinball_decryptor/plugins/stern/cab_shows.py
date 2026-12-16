@@ -325,7 +325,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None):
             continue
         keep.append((s, sids))
     if any(uses_game(s) for s, _sids in keep):
-        lines.append("songs 0x%x %d %d" % (stock["table"], len(stock["rows"]), stock["pixels"]))
+        lines.append("songs 0x%x %d %d" % (stock["table"], len(stock["rows"]), stock["pixels"])
+                     + (" 0x%x %d" % (stock["ids"], stock["n_ids"]) if stock.get("ids") else ""))   # PAD-2150
         if stock.get("speakers"):
             lines.append("songspk %s" % " ".join(",".join(str(p) for p in g) for g in stock["speakers"]))
     used = sorted({r for s, _sids in keep for r in recs_of(s)})

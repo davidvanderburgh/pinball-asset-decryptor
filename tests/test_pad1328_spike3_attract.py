@@ -188,7 +188,7 @@ def test_each_spike3_title_honours_or_lacks_the_setting(game):
 
 
 # ---- expression light shows: the Spike 3 cabinet's lights -------------------------------------------------------
-CAB_COUNTS = {"fallout_le_0_82_spike3": 184, "pokemon_le_0_82_spike3": 184,
+CAB_COUNTS = {"fallout_le_0_82_spike3": 184, "ac_dc_remastered_0_87_spike3": 184, "pokemon_le_0_82_spike3": 184,
               "walking_dead_remastered_le_0_92_spike3": 184, "transformers_mtmte_le_0_96_spike3": 184,
               "star_wars_2025_le_0_96_spike3": 136, "star_wars_2025_pro_0_84_spike3": 136,
               "star_wars_elg_1_10_spike3": 0}
@@ -287,4 +287,17 @@ def test_lights_tab_draws_a_spike3_cabinet_from_its_port(tmp_path, monkeypatch):
     monkeypatch.setattr(TR, "game_program", lambda c: pytest.fail("a Spike 3 program is not read by the Spike 2 reader"))
     why, lights = L.project_layout(str(tmp_path))
     assert why == "" and len(lights) == CAB_COUNTS["fallout_le_0_82_spike3"]
-    assert L.project_stock(str(tmp_path)) == (L.NO_STOCK, None)       # no 32-bit show table read off it
+    # PAD-2150: a 64-bit program is read for shows of its own; Fallout keeps none
+    monkeypatch.setattr(TR, "game_program", lambda c: ("fallout_le", "0.82", _tiny_elf64()))
+    monkeypatch.setattr(TR, "cache_dir", lambda name: str(tmp_path))
+    assert L.project_stock(str(tmp_path)) == (L.NO_STOCK, None)
+
+
+def _tiny_elf64():
+    """A 64-bit little-endian ELF header and nothing else: no LOAD segment, no show table."""
+    import struct
+    head = bytearray(0x40)
+    head[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<Q", head, 0x20, 0x40)                  # e_phoff
+    struct.pack_into("<HH", head, 0x36, 56, 0)                # e_phentsize, e_phnum: no program headers
+    return bytes(head)

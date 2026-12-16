@@ -79,19 +79,22 @@ def _select(w, rel):
     w.call("audio.select", [rel])
 
 
-def test_the_level_column_and_db_box_are_stern_only(tmp_path):
+def test_the_level_column_and_db_box_follow_the_capability(tmp_path):
     """An inert control is worse than none: the box and the column ride the
-    audio_level_offset capability, like Loop (BOF) and Full (JJP) do."""
+    audio_level_offset capability. Since PAD-2124 every maker with a Replace
+    Audio tab has it; where the maker has its own column (CGC's duplicates,
+    BoF's Loop, JJP's Full) the Level column shows beside it."""
     with web_app(tmp_path, mfr="stern") as w:
         st = w.state("audio")
         assert st["col"] == "lvl"
         assert st["level_cap"] is True
+        assert st["level_staged"] is False
 
         w.call("ui.pick_manufacturer", "cgc")
         w.drain()
         st = w.state("audio")
-        assert st["col"] != "lvl"
-        assert st["level_cap"] is False
+        assert st["level_cap"] is True
+        assert st["level_staged"] is True
 
 
 def test_a_clips_level_is_its_own_and_lands_in_the_sidecar(tmp_path):

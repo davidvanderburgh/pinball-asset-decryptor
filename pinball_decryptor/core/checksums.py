@@ -77,6 +77,26 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR}) | VCS_DIRS
 
+def pad_entries_at_root(source_dir, extra=()):
+    """Names at the root of *source_dir* that the app put there, not the game:
+    :data:`NON_ASSET_DIRS` (and *extra*) always, plus every root dot-entry the
+    Extract baseline doesn't list (the sidecars, ``.orig/`` stock snapshots,
+    ``.hashcache.json`` ...). A packer that zips the whole project folder
+    leaves these out (PAD-2124: an American Pinball build shipped them).
+
+    The baseline check keeps a game's own root dotfile in the build."""
+    skips = set(NON_ASSET_DIRS) | set(extra)
+    try:
+        names = os.listdir(source_dir)
+    except OSError:
+        return skips
+    if not any(n.startswith(".") for n in names):
+        return skips
+    shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
+    skips.update(n for n in names if n.startswith(".") and n not in shipped)
+    return skips
+
+
 # What the app keeps in a project folder for itself and no edit lives in, left
 # out of the "have the edits moved since the emulator's set was built?" walks
 # (the Emulate tab's and the Modes tab's Try it), at the top of the folder:

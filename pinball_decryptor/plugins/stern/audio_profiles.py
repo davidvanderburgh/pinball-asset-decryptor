@@ -217,6 +217,18 @@ def base_set(staged):
                       "mode_turn_levels": sm.get("mode_turn_levels") or {}, "mode_eqs": sm.get("eqs") or {}})
 
 
+def shown_set(staged):
+    """PAD-2124: the loudness and EQ of the profile the Audio tab shows, ``(levels, eq)`` as the
+    sidecar's ``audio_levels`` / ``audio_eq``: what a build of a maker with no machine menu for the
+    profiles takes (``Capabilities.audio_level_at_staging``). Profile 1 is the sidecar's own keys."""
+    prof = clean(staged.get(STAGED_KEY))
+    if prof and prof.get("shown", 1) != 1:
+        s = prof["sets"].get(prof["shown"]) or prof["sets"].get(str(prof["shown"]))
+        if s:
+            return dict(s.get("levels") or {}), dict(s.get("eq") or {})
+    return dict(staged.get("audio_levels") or {}), dict(staged.get("audio_eq") or {})
+
+
 def _own(s, rel):
     """Slot *rel*'s own sound in profile set *s*: ``(dB, eq, {k: dB} of its files in turn, {k: eq})``."""
     eqs = s["mode_eqs"].get(rel) or {}

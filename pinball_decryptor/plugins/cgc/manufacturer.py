@@ -26,6 +26,9 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
+        # (plugins/cgc/video_modes.py, PAD-1676).
+        video_modes=True,
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.
@@ -38,6 +41,14 @@ class CGCManufacturer(Manufacturer):
         # write straight back.  Default whole-tree scan is correct (the
         # extract-only dmd/ render holds no audio).
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # Leveling lands exactly for every sound the games play: the loose
+        # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
+        # The one exception is Cactus Canyon's dcs_audio/ streams: the
+        # external DCSEncoder is lossy and measured them 2-3 LU under what
+        # they were staged at, and nothing corrects that after encoding. It
+        # does not matter in play: the remake never opens the sound ROMs
+        # (PAD-2095), and Write already warns that those edits go unheard.
         # Flash a built installer .img straight onto the card / USB drive from
         # the GUI -- a dd-style whole-image write, so users don't need a
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same
@@ -288,3 +299,16 @@ class CGCManufacturer(Manufacturer):
                 "image to the internal eMMC, then you reseat the original "
                 "card / reboot into the new build (keep a backup of the "
                 "untouched card first).")
+
+
+# My machines (PAD-2128): a Chicago Gaming machine is the card image it runs,
+# and CGC's code-update article says when a newer image is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "cgc", "Chicago Gaming", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "card image",
+    [("Chicago Gaming card images", "*.img")],
+    "a Chicago Gaming card image", "cgc-img",
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="Chicago Gaming's code-update page")

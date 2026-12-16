@@ -6,7 +6,7 @@ import struct
 import tarfile
 import zipfile
 
-from ...core.checksums import NON_ASSET_DIRS, read_baseline_any
+from ...core.checksums import NON_ASSET_DIRS
 from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
@@ -22,7 +22,11 @@ from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
 # ``GENERATED_DIRS`` is also what the Replace-Video scan skips, for the
 # matching reason — nothing writes those files back.
 GENERATED_DIRS = frozenset(NON_ASSET_DIRS) | {"_extracted_assets",
-                                              "_pck_contents"}
+                                              "_pck_contents",
+                                              # PAD-2125: the Godot editor
+                                              # project; Write builds it
+                                              # into main.x86_64
+                                              "godot_project"}
 
 
 def generated_at_root(source_dir):
@@ -40,17 +44,8 @@ def generated_at_root(source_dir):
     ours" would silently drop one from the update the day a game does, and
     that failure surfaces on the machine rather than here.
     """
-    skips = set(GENERATED_DIRS)
-    try:
-        names = os.listdir(source_dir)
-    except OSError:
-        return skips
-    if not any(n.startswith(".") for n in names):
-        return skips
-    shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
-    skips.update(n for n in names
-                 if n.startswith(".") and n not in shipped)
-    return skips
+    from ...core.checksums import pad_entries_at_root
+    return pad_entries_at_root(source_dir, GENERATED_DIRS)
 
 
 class GameFile:
@@ -176,10 +171,12 @@ def _is_clonezilla_zip(path):
 # Archive helpers (extract / create)
 # ---------------------------------------------------------------------------
 
-def extract_zip(zip_path, output_dir, progress_cb=None):
-    """Extract a ZIP archive to *output_dir*."""
+def extract_zip(zip_path, output_dir, progress_cb=None, only=None):
+    """Extract a ZIP archive to *output_dir* (*zip_path* a path or an open
+    file).  *only(name)* picks the members to extract (PAD-2127: just the
+    clips, for the Video tab's quality report and source search)."""
     with zipfile.ZipFile(zip_path, "r") as zf:
-        members = zf.namelist()
+        members = [m for m in zf.namelist() if only is None or only(m)]
         total = len(members)
         extracted = []
         for i, member in enumerate(members):
@@ -190,11 +187,13 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
     return extracted
 
 
-def extract_tar_gz(tar_path, output_dir, progress_cb=None):
-    """Extract a tar.gz (or plain tar) archive with path-traversal protection."""
+def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None):
+    """Extract a tar.gz (or plain tar) archive with path-traversal protection.
+    *only(name)* picks the members, as :func:`extract_zip`."""
     abs_output = os.path.abspath(output_dir)
     with tarfile.open(tar_path, "r:*") as tf:
-        members = tf.getmembers()
+        members = [m for m in tf.getmembers()
+                   if only is None or (m.isfile() and only(m.name))]
         total = len(members)
         extracted = []
         for i, member in enumerate(members):
@@ -262,24 +261,35 @@ def _add_pad_modes_zip(zf, pad_modes):
         zf.writestr(zi, data)
 
 
-def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None):
+def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
+                  swaps=None):
     """Create a tar.gz archive from *source_dir*.  *pad_modes* (PAD-1417): ``(files, rewrite,
     folder[, top])`` - the custom modes' ``pad/`` files (``[(rel, bytes or path, mode)]``) added
     under *folder* (beside main.x86_64: ``pad`` or ``uptest/pad``), any ``pad/`` the source has
     left out, and ``rewrite(rel, data) -> data`` run on every file (the launch lines, a Mono
     config); ``top`` (PAD-1419) files added at the archive's top in place of the source's own
-    (Looney Tunes' override.cfg)."""
+    (Looney Tunes' override.cfg).  *swaps* (PAD-2125) ``{rel: file}``: files packed in place
+    of the source's own (main.x86_64 rebuilt from the Godot project)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
+    all_files = _swap(all_files, swaps)
     total = len(all_files) + len(all_dirs)
     _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes)
 
 
-def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None):
-    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes* as
-    :func:`create_tar_gz` (Looney Tunes' update is a plain tar, PAD-1419)."""
+def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, swaps=None):
+    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes* and *swaps*
+    as :func:`create_tar_gz` (Looney Tunes' update is a plain tar, PAD-1419)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
+    all_files = _swap(all_files, swaps)
     total = len(all_files) + len(all_dirs)
     _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes)
+
+
+def _swap(all_files, swaps):
+    """*all_files* with each ``(full, rel)`` whose rel *swaps* names read from its file."""
+    if not swaps:
+        return all_files
+    return [(swaps.get(rel.replace("\\", "/"), full), rel) for full, rel in all_files]
 
 
 def _scan_for_modes(source_dir, pad_modes):

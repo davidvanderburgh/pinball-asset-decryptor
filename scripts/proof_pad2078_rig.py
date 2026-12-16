@@ -42,6 +42,10 @@ SCOOP = 53                     # the right scoop: where the game's own battles s
 NAME = "SPLIT FLIPPER KAIJU BATTLE"
 R6 = "--round6" in sys.argv or "--idle-quit" in sys.argv     # round 6: bonus shots, combo pauses, the new end, auto quit
 SWAP = "--swap" in sys.argv     # round 9: the right ramp changes hands, 10 s each in round 1, 15 s in round 2 (P2 first)
+#: round 12 (PAD-2078 reopened): six fighters a side (the select grid fits them), a hurt picture on player 2's, the
+#: pop bumper player 1's shot, the flippers dead through the combos, the victory screen skipped by Action
+R12 = "--r12" in sys.argv
+POP_BUMPER = 49                # Godzilla's pop bumper switch (shot 0x40 on the LE)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 #: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
 #: Service menu tab keeps them: 1 = Off on an Off / On row, BATTLE ROUNDS 1 = one round); mode.log must say the battle
@@ -148,6 +152,33 @@ def main():
             side, i = (int(x) for x in at.split("."))
             d["fighters"][side][i]["size"] = int(pct)
         SB.save(project, d)
+    if R12:
+        from PIL import Image, ImageDraw
+        d = SB.load(project, *BB.game_and_port(project))
+        names = ["MOTHRA", "GIGAN", "ANGUIRUS", "BARAGON", "MANDA", "KUMONGA", "VARAN", "BIOLLANTE"]
+        for side in (0, 1):
+            del d["fighters"][side][6:]                       # DoomWalrus666 plays six a side
+            while len(d["fighters"][side]) < 6:
+                f = json.loads(json.dumps(d["fighters"][side][-1]))
+                f["name"] = names.pop(0)
+                d["fighters"][side].append(f)
+        hurt = os.path.join(scratch, "hurt.png")
+        im = Image.new("RGBA", (300, 380), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(im)
+        dr.ellipse((40, 20, 260, 370), fill=(255, 0, 255, 255))
+        dr.line((60, 60, 240, 330), fill=(255, 255, 0, 255), width=24)
+        dr.line((240, 60, 60, 330), fill=(255, 255, 0, 255), width=24)
+        im.save(hurt)
+        for i in range(len(d["fighters"][1])):
+            d["fighters"][1][i]["sprite"]["hurt"] = SB.store_file(project, hurt, "p2_%d_hurt" % i)
+        d = SB.move_shot(d, "Pop bumper", 0) or d
+        d["idle"] = 0                                       # the proof hits shots, never a flipper: no auto quit
+        SB.save(project, d)
+        d = SB.load(project, *BB.game_and_port(project))
+        result["r12_cfg"] = {"fighters": [len(x) for x in d["fighters"]], "p1_shots": d["sides"][0]["shots"],
+                             "hurt": d["fighters"][1][2]["sprite"].get("hurt")}
+        say("round 12 cfg:", result["r12_cfg"])
+        BB.refresh(project, log=say)
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
         vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)
         d = SB.load(project, *BB.game_and_port(project))
@@ -338,7 +369,9 @@ def main():
             shot("auto_quit")
             time.sleep(4.0)                                  # a ball with dead flippers drains (the rig has no physics)
             result["auto_quit_drain"] = rig("drain").strip()[-200:]
-            result["auto_quit_home"] = wait(r"auto quit - the ball is in|nobody is playing - the ball drained", 40)[0]
+            time.sleep(1.0)
+            shot("auto_quit_count")                          # round 12: the countdown, 8 s from the quit screen
+            result["auto_quit_home"] = wait(r"battle: auto quit - (a player skips|the count is over)", 40)[0]
             shot("auto_quit_home")
             result["auto_quit_end"] = wait(r"battle: nobody is playing.* - the game ends", 40)[0]
             for k, gap in enumerate((6, 10, 15, 30, 40)):
@@ -376,6 +409,15 @@ def main():
         time.sleep(4)
         shot("round1_hud")
         rules("before")
+        if R12:                                              # the pop bumper is player 1's shot: player 2 is hurt
+            mark = len(keep)
+            rig("press", POP_BUMPER, 150)
+            time.sleep(0.35)
+            shot("pop_hurt")
+            time.sleep(2.0)
+            keep.extend(rig.new_lines())
+            result["pop_hit"] = [x.strip()[-140:] for x in keep[mark:] if re.search(r"loses|shot|hits", x)][:6]
+            say("  pop bumper:", result["pop_hit"])
         for k in range(5):                                   # player 1's side: the right ramp
             rig("press", RIGHT_RAMP, 150)
             if k == 0:
@@ -453,6 +495,10 @@ def main():
                         result["combo_over"] = ln
                         break
                     seen = time.time()
+                    if R12 and first:                        # the flippers stay dead while the combos play
+                        rules("combo")
+                        result["combo_flips"] = [x.strip()[-120:] for x in keep if "flippers are off" in x
+                                                 or "flippers: " in x][-6:]
                     who, seq, show = int(m.group(1)), m.group(3), int(m.group(4))
                     if first:
                         time.sleep(0.3)
@@ -500,7 +546,8 @@ def main():
                 time.sleep(1.0)
                 shot("round2_over_next_screen")
         result["the_end"] = wait(r"battle: the end", 60)[0]
-        for name, gap in (("ending_hit", 1.2), ("ending_fall", 1.5), ("ending_win", 2.5), ("ending_rubble", 2.5)):
+        for name, gap in (() if R12 else (("ending_hit", 1.2), ("ending_fall", 1.5), ("ending_win", 2.5),
+                                           ("ending_rubble", 2.5))):
             time.sleep(gap)
             shot(name)
         if R6:
@@ -542,6 +589,26 @@ def main():
             rc = 0 if (result.get("music_order", "").startswith("sppi") and result.get("both_groups") and result["r1_3x"] and result.get("r3_3x_hit") and result["damage_3x"]
                        and result.get("r3_3x_moves") and result.get("over") and result.get("served_at_card") and result.get("no_bonus") and result.get("bonus_hits_r1")
                          and result.get("combo_intro") and "as its own" in (result.get("own_end") or "")) else 1
+            return rc
+        if R12:                                              # the victory screen: Action goes to the start menu
+            t_end = time.time()
+            time.sleep(2.5)                                  # a shot takes seconds on a busy rig: press first
+            rig("press", ACTION, 150)
+            result["end_skip"] = wait(r"battle: a player skips the ending - the game ends", 5)[0]
+            result["end_skip_at"] = round(time.time() - t_end, 1)
+            shot("ending_skipped")
+            time.sleep(2.0)
+            rig("press", ACTION, 150)
+            result["over"] = wait(r"battle: over", 25)[0]
+            result["over_at"] = round(time.time() - t_end, 1)
+            for k in range(3):
+                time.sleep(4)
+                shot("after_over_%d" % k)
+            log = rig("modelog")
+            result["serve_lines"] = [x.strip()[-140:] for x in log.splitlines()
+                                     if re.search(r"multiball|balls added|serves end|ball save", x)][:10]
+            result["flip_lines"] = [x.strip()[-120:] for x in log.splitlines() if "flippers" in x][:20]
+            rc = 0 if result.get("end_skip") and result.get("over") and result.get("pop_hit") else 1
             return rc
         result["over"] = wait(r"battle: over", 30)[0]
         time.sleep(8)

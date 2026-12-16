@@ -668,7 +668,9 @@ static void flips_tick(void)
 {
     static unsigned long last;
     int want = !b.ended && (b.phase == P_READY || b.phase == P_COMBO || b.phase == P_ENDING || b.phase == P_QUIT);
-    if (!want || pm_flippers_off() || now_ms() - last < 500u) return;
+    /* a drain to one still running has them dead already (and refuses ours): its end gives them back as the ball
+     * comes home, and the screen game takes them then */
+    if (!want || (b.draining && !b.sg) || pm_flippers_off() || now_ms() - last < 500u) return;
     last = now_ms();
     if (pm_flippers(0)) pm_log("battle: the flippers are off (no round playing)");
 }
@@ -979,7 +981,7 @@ static int blink(unsigned ms) { return (now_ms() / ms) & 1u; }
 #define SEL_X 40.0f                          /* the select screen's grid: its part of the screen */
 #define SEL_Y 124.0f
 #define SEL_W 800.0f
-#define SEL_H 596.0f
+#define SEL_H 570.0f
 #define SEL_ASPECT (144.0f / 184.0f)         /* a card's width to its height */
 static void draw_select(void)
 {
@@ -1393,7 +1395,7 @@ static void draw_combo(void)
 /* round 10: the end screens' count to the start menu, and what skips it */
 static void draw_count(void)
 {
-    char line[48];
+    char line[80];
     unsigned long el = in_phase();
     unsigned left = el >= END_SECS * 1000u ? 0u : (unsigned)((END_SECS * 1000u - el + 999u) / 1000u);
     box(0, SH - 70, SW, 70, PM_RGB(0, 0, 0), 0.55f, 4);

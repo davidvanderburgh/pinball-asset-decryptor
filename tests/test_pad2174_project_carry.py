@@ -191,3 +191,111 @@ def test_modes_tab_reads_a_carried_record(tmp_path):
     finally:
         S.tables = orig
     assert vals == {"7.start.caward_add": 500000}
+
+
+# ---- a port grows a card the project doesn't fit (DoomWalrus666's 16 GB project onto an 8 GB card) ----
+def test_port_grow_picks_the_size_the_refusal_names(monkeypatch):
+    from pinball_decryptor.plugins.stern import card_size as cs
+    monkeypatch.setattr(cs, "supported", lambda: True)
+    r = cs.WontFit(4.86e9, 333e6, fits="16G", fits_room=7.85e9, fixed=True)
+    assert cs.port_grow(r) == "16G"
+    assert cs.port_grow(r, tried=["16G"]) is None             # once per size
+    r32 = cs.WontFit(9e9, 7.85e9, fits="32G", fixed=True, current="16G")
+    assert cs.port_grow(r32, tried=["16G"]) == "32G"
+    assert cs.port_grow(cs.WontFit(9e9, 1e9, fixed=True)) is None   # nothing fits
+    assert cs.port_grow(cs.CardSizeError("multi-boot")) is None
+    assert cs.port_grow(cs.WontFit(9e9, 1e9, fits="16G", fixed=True,
+                                   current="32G")) is None    # never smaller
+    monkeypatch.setattr(cs, "supported", lambda: False)
+    assert cs.port_grow(r) is None
+
+
+def _chain_app(pipes, monkeypatch):
+    """A window-less App whose port chain runs only its real write()."""
+    import queue
+    from types import SimpleNamespace
+    from pinball_decryptor import app as A
+    from pinball_decryptor.core import mod_port
+    a = A.App.__new__(A.App)
+    a.msg_queue = queue.Queue()
+    a._cancel_requested = False
+    a._settings = {"card_size": ""}
+    a._report_news = lambda *x, **k: None
+    seen = []
+
+    def make(raw, ws, out, *cbs, **kw):
+        seen.append(os.environ.get("PAD_STERN_CARD_SIZE"))
+        return pipes.pop(0)
+    a._current_mfr = SimpleNamespace(make_write_pipeline=make)
+    real = mod_port.run_ports
+    monkeypatch.setattr(mod_port, "run_ports", lambda jobs, ex, tr, st, wr, lg, c: real(
+        jobs, ex, lambda ws: "3 video transferred", lambda ws: None, wr, lg, c))
+    monkeypatch.setattr(mod_port, "has_baseline", lambda ws: True)
+    monkeypatch.setattr("pinball_decryptor.core.build_output.ensure_dir_for", lambda p: None)
+    return a, seen
+
+
+class _Pipe:
+    def __init__(self, app_box, refusal=None):
+        self.refusal = refusal
+        self.card_size_refusal = None
+        self.box = app_box
+
+    def run(self):
+        ok = self.refusal is None
+        self.card_size_refusal = self.refusal
+        self.box[0](ok, "built" if ok else str(self.refusal))
+
+
+def test_the_port_builds_a_card_again_for_the_size_that_holds_it(monkeypatch):
+    from pinball_decryptor.plugins.stern import card_size as cs
+    from pinball_decryptor import app as A
+    monkeypatch.setattr(cs, "supported", lambda: True)
+    monkeypatch.delenv("PAD_STERN_CARD_SIZE", raising=False)
+    box = [None]
+    pipes = [_Pipe(box, cs.WontFit(4.86e9, 333e6, fits="16G", fits_room=7.85e9, fixed=True)),
+             _Pipe(box)]
+    a, seen = _chain_app(pipes, monkeypatch)
+    real_runner = A.App._port_sub_runner
+
+    def runner(self):
+        out = real_runner(self)
+        box[0] = out[3].step_done
+        return out
+    monkeypatch.setattr(A.App, "_port_sub_runner", runner)
+    a._run_port_chain("PROJECT", [{"workspace": "ws", "raw": "gz.8G.raw", "output": "o.raw"}])
+    assert seen == [None, "16G"]                  # own size first, then 16 GB
+    msgs = []
+    while not a.msg_queue.empty():
+        msgs.append(a.msg_queue.get())
+    logs = " ".join(getattr(m, "text", "") for m in msgs)
+    assert "built again for a 16 GB SD card" in logs
+    done = [m for m in msgs if type(m).__name__ == "DoneMsg"][0]
+    assert done.success
+    assert "Ported the project onto 1 of 1" in done.summary
+    assert "built for a 16 GB SD card, so the machine needs one that big" in done.summary
+    assert os.environ.get("PAD_STERN_CARD_SIZE") is None    # this card alone
+
+
+def test_the_port_gives_up_when_no_size_holds_it(monkeypatch):
+    from pinball_decryptor.plugins.stern import card_size as cs
+    from pinball_decryptor import app as A
+    monkeypatch.setattr(cs, "supported", lambda: True)
+    monkeypatch.delenv("PAD_STERN_CARD_SIZE", raising=False)
+    box = [None]
+    pipes = [_Pipe(box, cs.WontFit(70e9, 333e6, largest="64G", largest_room=60e9, fixed=True))]
+    a, seen = _chain_app(pipes, monkeypatch)
+    real_runner = A.App._port_sub_runner
+
+    def runner(self):
+        out = real_runner(self)
+        box[0] = out[3].step_done
+        return out
+    monkeypatch.setattr(A.App, "_port_sub_runner", runner)
+    a._run_port_chain("PROJECT", [{"workspace": "ws", "raw": "gz.8G.raw", "output": "o.raw"}])
+    assert seen == [None]
+    msgs = []
+    while not a.msg_queue.empty():
+        msgs.append(a.msg_queue.get())
+    done = [m for m in msgs if type(m).__name__ == "DoneMsg"][0]
+    assert not done.success and "FAILED" in done.summary

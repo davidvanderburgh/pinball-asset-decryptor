@@ -49,6 +49,10 @@ R12 = "--r12" in sys.argv
 #: round 13: player 1's special is one still picture held 4 s and shaking (DoomWalrus666: "adjust how long the special
 #: attack image is held ... vibrated")
 R13 = "--r13" in sys.argv
+# round 14: long bios wrap on the select screen, a 4x group (player 1's four shots all 4x in round 1), a swap shot on
+# the VS screen's playfield diagram, an 8 s round card; the WINS line outlined white
+R14 = "--r14" in sys.argv or "--r14ko" in sys.argv
+R14KO = "--r14ko" in sys.argv   # round 14: a knock out in round 1, its one ball drained during the victory screen
 POP_BUMPER = 49                # Godzilla's pop bumper switch (shot 0x40 on the LE)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 #: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
@@ -183,6 +187,29 @@ def main():
                              "hurt": d["fighters"][1][2]["sprite"].get("hurt")}
         say("round 12 cfg:", result["r12_cfg"])
         BB.refresh(project, log=say)
+    if R14:
+        d = SB.load(project, *BB.game_and_port(project))
+        bio = ("A three-headed golden dragon from space, pure evil incarnate, who levels whole cities with gravity "
+               "beams and leaves nothing but ash and ruin behind it")
+        for side in (0, 1):
+            for f in d["fighters"][side]:
+                f["bio"] = bio
+        keep = list(d["sides"][0]["shots"])
+        for n in keep[4:]:
+            d = SB.move_shot(d, n, -1)                      # player 1 keeps four shots: all of them 4x in round 1
+        if "Right ramp" not in d["sides"][0]["shots"]:
+            d = SB.move_shot(d, "Right ramp", 0) or d
+        d["rounds"][0].update(bonus=0, bonus3=0, bonus4=4, bonus4_look="fade", bonus4_move="stay")
+        d["rounds"][1].update(swap=["Left ramp"], swap_every=15, swap_first=1)
+        d["card"] = 8
+        d["health"] = 60 if R14KO else 1000                 # 4x hits: nobody knocked out before the ending (r14ko: 3 hits)
+        d["idle"] = 0
+        SB.save(project, d)
+        d = SB.load(project, *BB.game_and_port(project))
+        result["r14_cfg"] = {"p1": d["sides"][0]["shots"], "p2": d["sides"][1]["shots"], "card": d["card"],
+                             "r1": {k: v for k, v in d["rounds"][0].items() if k.startswith("bonus")},
+                             "swap2": d["rounds"][1]["swap"]}
+        say("round 14 cfg:", result["r14_cfg"])
     if R13:
         from PIL import Image, ImageDraw
         d = SB.load(project, *BB.game_and_port(project))
@@ -377,6 +404,8 @@ def main():
         shot("place")
         rig("press", RIGHT, 150)
         time.sleep(0.8)
+        if R14:                                              # round 14: the VS screen is 6.5 s, slow it to catch the map
+            result["slow"] = rig("speed", 0.2).strip()[-120:]
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
         if ROWV:
@@ -417,15 +446,29 @@ def main():
                     rig("both", 300)
                 result["intro%d_end" % side] = wait(r"battle: player %d's intro video (ended|skipped|was|ran)" % side,
                                                    40)[0]
-        time.sleep(2.5)
-        shot("intro")
-        time.sleep(3)
-        shot("intro_vs")
-        if R6:
+        if R14:
+            t_vs = time.monotonic()
+            for k in range(6):
+                shot("intro_vs_%d" % k)
+                result["intro_vs_%d_s" % k] = round(time.monotonic() - t_vs, 1)
+                time.sleep(3)
+            result["fast"] = rig("speed", 1).strip()[-120:]
+        else:
+            time.sleep(2.5)
+            shot("intro")
+            time.sleep(3)
+            shot("intro_vs")
+        if R6 or R14:
             result["served_at_card"] = wait(r"battle: round 1's card - the ball is served", 30)[0]
+            t_card = time.monotonic()
             time.sleep(1.0)
             shot("round1_card")                              # round 7: a line for the 2x shots, one for the 3x
+            if R14:                                          # round 14: an 8 s card is still up after the old 3 s
+                time.sleep(5.0)
+                shot("round1_card_6s")
         result["round1"] = wait(r"battle: round 1 - ", 30)[0]
+        if R14:
+            result["card_secs_wall"] = round(time.monotonic() - t_card, 1)
         time.sleep(3)
         say("plunge", rig("plunge").strip()[-100:])
         time.sleep(4)
@@ -456,6 +499,25 @@ def main():
                 time.sleep(0.25)
                 shot("p1_hit")                               # player 1's hit animation, player 2 flinching
             time.sleep(2.5)
+            if R14KO:
+                keep.extend(rig.new_lines())
+                if any("battle: the end" in x for x in keep):
+                    break
+        if R14KO:                                            # the ball drains for good while the winner is on screen
+            result["ko_end"] = next((x.strip() for x in keep if "battle: the end" in x), "") or wait(r"battle: the end", 20)[0]
+            time.sleep(2.0)
+            result["ko_drain"] = rig("drain").strip()[-200:]
+            t0 = time.monotonic()
+            for k in range(12):
+                shot("ko_%02d" % k)
+                result["ko_%02d_s" % k] = round(time.monotonic() - t0, 1)
+                time.sleep(1.2)
+            result["ko_over"] = wait(r"battle: over", 60)[0]
+            time.sleep(3)
+            shot("ko_after")
+            keep.extend(rig.new_lines())                     # round 14: the cover stays up to the game's own end of ball
+            result["ko_ball_end"] = next((x.strip() for x in keep if "the game's end of ball" in x), "")
+            return 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
         if R6:
             result["bonus_hits_r1"] = [x.strip()[-120:] for x in keep if "hits a bonus shot" in x][:6]

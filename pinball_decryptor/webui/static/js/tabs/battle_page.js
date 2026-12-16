@@ -42,11 +42,11 @@ function RoundsCard({ b }) {
     </tr>`)}</tbody></table>
     <h4 class="bt-h">Bonus shots</h4>
     <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x or 3x the harm and
-      fills more of the power bar. A round can have 2x and 3x shots lit at the same time, each with its own look and
+      fills more of the power bar. A round can have 2x, 3x and 4x shots lit at the same time, each with its own look and
       movement.</p>
     <table class="bt-rounds"><thead><tr><th></th><th>Worth</th><th>How many</th><th>Look</th><th>Moves</th>
       <th>Move every</th></tr></thead>
-    <tbody>${c.rounds.flatMap((r, i) => [["bonus", 2], ["bonus3", 3]].map(([g, x]) => html`<tr key=${`${i}-${g}`}>
+    <tbody>${c.rounds.flatMap((r, i) => [["bonus", 2], ["bonus3", 3], ["bonus4", 4]].map(([g, x]) => html`<tr key=${`${i}-${g}`}>
       <td>${x === 2 ? html`<b>Round ${i + 1}</b>` : ""}</td>
       <td>${x}x</td>
       <td><${NumField} value=${r[g]} path=${`rounds.${i}.${g}`} min=0 max=${b.bonus_max || 4}
@@ -62,9 +62,9 @@ function RoundsCard({ b }) {
         path=${`rounds.${i}.${g}_every`} min=2 max=60 title="Seconds before these shots move to other lit shots." />` : "-"}</td>`
       : html`<td>-</td><td>-</td><td>-</td>`}
     </tr>`))}</tbody></table>
-    ${c.rounds.map((r, i) => r.lit !== "all" && (r.bonus || 0) + (r.bonus3 || 0) > r.count ? html`<p class="po-does" key=${`over-${i}`}>
+    ${c.rounds.map((r, i) => r.lit !== "all" && (r.bonus || 0) + (r.bonus3 || 0) + (r.bonus4 || 0) > r.count ? html`<p class="po-does" key=${`over-${i}`}>
       Round ${i + 1} lights only ${r.count} shot${r.count === 1 ? "" : "s"} at a time, so it can't show
-      all ${(r.bonus || 0) + (r.bonus3 || 0)} bonus shots. The 3x shots get the lit shots first.</p>` : null)}
+      all ${(r.bonus || 0) + (r.bonus3 || 0) + (r.bonus4 || 0)} bonus shots. The 4x shots get the lit shots first, then the 3x.</p>` : null)}
     <${SwapRows} b=${b} />
   <//>`;
 }
@@ -105,6 +105,9 @@ function FightCard({ b }) {
       <span class="k">Fighter size</span><span><${NumField} value=${c.size} path="size" min=${b.size_min || 100} max=${b.size_max || 200}
         title="How tall the fighters stand during the battle. 200 makes them nearly as tall as the screen, 100 about half as tall. 200 by default." />
         <span class="small muted"> %</span></span>
+      <span class="k">Round card</span><span><${NumField} value=${c.card} path="card" min=${b.card_min || 2} max=${b.card_max || 15}
+        title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
+        <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
@@ -322,7 +325,7 @@ export function FightersDialog({ b, onClose }) {
             tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Pressing both flippers together skips it." />
         </div>
         <div class="row" style="margin-top:4px">
-          <${Field} sm width="100%" value=${f.bio} maxLength=${90} placeholder="A short bio for the select screen"
+          <${Field} sm width="100%" value=${f.bio} maxLength=${180} placeholder="A short bio for the select screen"
             onCommit=${(v) => { if (v !== f.bio) set(at(i, "bio"), v); }} />
         </div>
       </div>`;

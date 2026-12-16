@@ -16,7 +16,8 @@ from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GameFile, create_tar, create_tar_gz, create_zip,
                       detect_game, extract_tar_gz, extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
-                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING)
+                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
+                    USB_NAMING_BY_FORMAT)
 from .gpg import (decrypt_gpg_symmetric, encrypt_gpg_symmetric,
                   sign_beetlejuice, strip_gpg_signature)
 
@@ -557,6 +558,10 @@ class WritePipeline(_BasePipeline):
         self.audio_actions = {}
         #: PAD-1417: the Modes tab's custom modes for this title, packed with the update
         self.pad_modes = None
+        #: PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        #: from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+        self._baked = {}
 
     def _run_phases(self):
         # Phase 0: Detect
@@ -589,7 +594,11 @@ class WritePipeline(_BasePipeline):
         changed, added, removed = self._scan_changes()
         total_changes = len(changed) + len(added) + len(removed)
         self.pad_modes = self._custom_modes(meta, format_type)
-        if total_changes == 0 and self.pad_modes:
+        self._baked = self._baked_defaults(format_type)
+        total_changes += len(self._baked)
+        if total_changes == len(self._baked) and self._baked:
+            self.log("No asset changes: the update carries your default settings.")
+        elif total_changes == 0 and self.pad_modes:
             self.log("No asset changes: the update carries your custom modes alone.")
         elif total_changes == 0:
             self.done(False,
@@ -639,7 +648,8 @@ class WritePipeline(_BasePipeline):
                 f"Unzip it, then copy all of it onto a freshly formatted "
                 f"SD card.")
             return
-        naming = USB_NAMING.get(ext, os.path.basename(self.output_path))
+        naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
+            ext, os.path.basename(self.output_path))
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")
@@ -691,6 +701,29 @@ class WritePipeline(_BasePipeline):
         self.done(False, f"Cannot re-package format: {format_type}")
         return False
 
+    def _baked_defaults(self, format_type):
+        """``{relative path: bytes}`` of the settings templates with the
+        Default Settings tab's values written in ({} when none, or for a
+        game whose defaults this can't change)."""
+        from ...core import default_settings as DS
+        want = self.default_settings
+        if DS.is_empty(want):
+            return {}
+        if format_type not in ("rm_pkg", "ac_pkg"):
+            self.log("  This game keeps its factory settings inside the game "
+                     "program, so the Default Settings tab's changes are "
+                     "not in this update.", "warning")
+            return {}
+        from . import settings
+        try:
+            _n, files = settings.bake(self.assets_dir, want.get("settings"),
+                                      want.get("high_scores"), log=self.log)
+        except Exception as e:                          # noqa: BLE001
+            self.log("  Couldn't write the default settings (%s); the "
+                     "update keeps the game's own." % e, "warning")
+            return {}
+        return files
+
     def _build_aes_pkg(self, format_type):
         key = AES_KEYS[format_type]
         self.log("Creating ZIP archive...")
@@ -698,7 +731,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_zip(self.assets_dir, temp_zip,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes)
+                       pad_modes=self.pad_modes, replace=self._baked)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(temp_zip) / (1024**3):.2f} GB",
                      "success")

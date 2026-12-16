@@ -55,6 +55,10 @@ class SpookyManufacturer(Manufacturer):
         # Custom modes (PAD-1417): the Modes tab's Spooky editor - mode files PAD's runtime
         # runs inside the Unity titles (tools/spooky_emu/modes), built into the update.
         spooky_modes=True,
+        # Default Settings tab (PAD-2140): Rick and Morty and Alice Cooper keep
+        # their factory settings and high-score names in SkeletonGame's YAML
+        # templates, as American Pinball's games do (plugins/spooky/settings.py).
+        settings_editor=True,
     )
     input_spec = InputSpec(
         label="Spooky game files",

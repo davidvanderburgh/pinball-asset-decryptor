@@ -64,7 +64,25 @@ not done says why.
   adjustments for Custom Code rows. It can override the stock defaults at
   construction, but the stock names must first be read from live memory.
 
-### Spooky: per family
+### Spooky: Rick and Morty and Alice Cooper done, the rest can't be
+
+- **Where the defaults live.** Rick and Morty and Alice Cooper's Nightmare
+  Castle run SkeletonGame, so their defaults are the same two YAML templates
+  as American Pinball's, inside a `.pkg` ZIP with Spooky's own AES keys.
+  `plugins/spooky/settings.py` reads and bakes them through the AP module.
+- **High scores.** Besides `ClassicHighScores`, the tab lists each game's
+  named record tables: Rick and Morty's `...HSD` (22), Alice Cooper's
+  `...HighScoreData`, `...TimeData` and co-op `...ScoreData` (25). Rick and
+  Morty's several hundred `..._CHALLENGE` records are left out.
+- **How a build carries them.** The Write pipeline puts the patched templates
+  into the ZIP in place of the project's (`create_zip(replace=...)`).
+- **Total Nuclear Annihilation.** Its `.pkg` key is not known, so it can't
+  be read.
+- **Install hint.** Alice Cooper's `codeupdate` takes `ac-gamecode.pkg`
+  only. Write used to tell every `.pkg` to use Rick and Morty's name.
+
+The other families keep their defaults inside the game program:
+
 
 | Family | Defaults | Route |
 |---|---|---|
@@ -114,6 +132,13 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   (slot 1, hidden, muted), the game's live `game_user_settings.yaml` says
   `Free Play: 'On'` and `Balls Per Game: 5`, and attract shows
   GRAND CHAMPION PAD.
+- Spooky, Alice Cooper 1.1.0.5 (`ac-gamecode.pkg` extracted, then rebuilt
+  by the Write pipeline with Free Play No, Balls Per Game 5 and PAD as Grand
+  Champion; slot 1, hidden, muted). The rig starts each run from a fresh
+  copy of the game. The game's own live `game_user_settings.yaml` says
+  `Free Play: 'No'` and `Balls Per Game: 5`, and its `game_user_data.yaml`
+  puts PAD first in ClassicHighScores. Attract shows CREDITS 0 instead of
+  free play, and Start with no credit leaves all four balls in the trough.
 - Pinball Brothers, Queen 2.1G (restore ISO plus a pbq0210G.upd rebuilt by the
   Write pipeline, with FREE PLAY No, BALLS/GAME 5 and PAD as the first name).
   The restore image ships a 2020 `queen.nvr`, and the rig's PBIO_FRESH copies

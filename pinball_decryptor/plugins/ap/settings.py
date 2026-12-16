@@ -184,12 +184,23 @@ def settings_rows(text):
 
 _HS_LINE = re.compile(
     r"^(?P<lead>\s*-\s*\{\s*inits:\s*)(?P<inits>'[^']*'|\"[^\"]*\"|[^,}]*?)"
-    r"(?P<rest>\s*,\s*score:\s*(?P<score>[^,}]+?)\s*\}.*)$")
+    r"(?P<rest>\s*,\s*score:\s*(?P<score>[^,}]+?)\s*[,}].*)$")
+
+
+#: the other record tables a data template holds beside ClassicHighScores:
+#: AP's "...Champ", Spooky Rick and Morty's "...HSD", Alice Cooper's
+#: "...HighScoreData", "...TimeData" and co-op "...ScoreData1"
+_RECORD_BLOCK = re.compile(r"(Champ|HSD|ScoreData\d*|TimeData)$", re.I)
+#: what the tab leaves off a record table's name ("AliceHighScoreData" ->
+#: "Alice High Score", "1v3CoOPScoreData2" -> "1v3 Co OP Score 2")
+_RECORD_SUFFIX = re.compile(r"(?:HSD|Data(\d*))$")
 
 
 def _human(key):
-    """``JailEscapeChamp`` -> ``Jail Escape Champ``."""
-    s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", key)
+    """``JailEscapeChamp`` -> ``Jail Escape Champ``, ``ADVBloodDome`` ->
+    ``ADV Blood Dome``, ``CoOPScore1`` -> ``Co OP Score 1``."""
+    s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"
+               r"|(?<=[A-Za-z])(?=\d+$)", " ", key)
     return s[:1].upper() + s[1:]
 
 
@@ -204,7 +215,7 @@ def parse_data(text):
             n = 0
             continue
         if block is None or not (block == "ClassicHighScores"
-                                 or block.lower().endswith("champ")):
+                                 or _RECORD_BLOCK.search(block)):
             continue
         m = _HS_LINE.match(raw)
         if not m:
@@ -217,7 +228,8 @@ def parse_data(text):
                        else "High Score %d" % (n - 1))
         else:
             label = "%s/%d" % (block, n)
-            display = _human(block) + ("" if n == 1 else " %d" % n)
+            display = (_human(_RECORD_SUFFIX.sub(r"\1", block))
+                       + ("" if n == 1 else " %d" % n))
         out.append({"label": label, "display": display, "initials": inits,
                     "score": _scalar(m.group("score")), "line": no})
     return out
@@ -244,9 +256,9 @@ def _members(names):
     return pick(SETTINGS_FILE), pick(DATA_FILE), pick(USER_FILE)
 
 
-def _read_pkg(path):
+def _read_pkg(path, key=None):
     from .crypto import CbcReader
-    with CbcReader(path) as r:
+    with (CbcReader(path, key) if key else CbcReader(path)) as r:
         z = zipfile.ZipFile(r)
         sets, data, users = _members(z.namelist())
         if not sets:
@@ -256,9 +268,11 @@ def _read_pkg(path):
                 z.read(users[0]).decode("utf-8", "replace") if users else "")
 
 
-def read(path):
+def read(path, key=None):
     """:class:`~core.default_settings.Defaults` of an AP ``.pkg`` (or an
-    extracted project folder)."""
+    extracted project folder).  *key*: the package's AES key, for the other
+    makers whose games use the same SkeletonGame files (Spooky's Rick and
+    Morty and Alice Cooper)."""
     if os.path.isdir(path):
         sets, data, users = _members(_tree_names(path))
         if not sets:
@@ -267,7 +281,7 @@ def read(path):
         dtext = _read_text(os.path.join(path, data[0])) if data else ""
         utext = _read_text(os.path.join(path, users[0])) if users else ""
     else:
-        stext, dtext, utext = _read_pkg(path)
+        stext, dtext, utext = _read_pkg(path, key)
     return DS.Defaults(effective_rows(stext, utext), _slots(dtext),
                        where=WHERE)
 

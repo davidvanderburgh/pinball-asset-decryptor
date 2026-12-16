@@ -39,6 +39,7 @@ import importlib
 # manufacturer key -> its settings module (relative to this package's parent)
 MODULES = {
     "ap": "..plugins.ap.settings",
+    "spooky": "..plugins.spooky.settings",
     "pb": "..plugins.pb.settings",
 }
 

@@ -199,3 +199,10 @@ USB_NAMING = {
     ".beetlejuice": "vYYYY.MM.DD.HH.beetlejuice",
     ".looney": "YYYY.MM.DD.looney",
 }
+
+#: a format whose machine wants one exact name, ahead of USB_NAMING's by
+#: extension (PAD-2140: Alice Cooper's codeupdate looks for ac-gamecode.pkg
+#: only, so the Rick and Morty name the .pkg hint gave was never picked up)
+USB_NAMING_BY_FORMAT = {
+    "ac_pkg": "ac-gamecode.pkg",
+}

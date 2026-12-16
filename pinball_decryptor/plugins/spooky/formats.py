@@ -209,13 +209,17 @@ def extract_tar_gz(tar_path, output_dir, progress_cb=None):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None):
+def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
+               replace=None):
     """Create a ZIP archive from *source_dir*.  *pad_modes* as :func:`create_tar_gz` (PAD-1420:
     Rick and Morty's game code is a ZIP; its ``pad/`` goes in the game's folder, and the rewrite
     adds the runtime's line to its config.yaml).  A pinHeck card (PAD-1422, PAD-1423) has no
     ``pad/`` folder: its ``rewrite(rel, data)`` turns the card's PRG into the modes PRG
-    (``rewrite.names``: the file names it takes, matched whatever their case)."""
+    (``rewrite.names``: the file names it takes, matched whatever their case).
+    *replace*: ``{relative path: bytes}`` written in place of those files
+    (PAD-2140: the Default Settings tab's templates)."""
     all_files, _all_dirs = _scan_for_modes(source_dir, pad_modes)
+    replace = replace or {}
 
     total = len(all_files)
     names = {n.upper() for n in getattr(pad_modes[1], "names", ())} if pad_modes else set()
@@ -224,6 +228,13 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None):
             _add_pad_modes_zip(zf, pad_modes)
         for i, (full, rel) in enumerate(all_files):
             arc = rel.replace("\\", "/")
+            if arc in replace:
+                zi = zipfile.ZipInfo.from_file(full, arc)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(zi, replace[arc])
+                if progress_cb:
+                    progress_cb(i + 1, total, rel)
+                continue
             if names and os.path.basename(rel).upper() in names:
                 with open(full, "rb") as fh:
                     data = fh.read()

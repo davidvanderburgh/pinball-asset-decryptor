@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky]
 
 <repo> is the source tree to serve (the ticket branch, or a ``git archive`` of
 main for the "before" shot).  The app opens with American Pinball picked and
@@ -30,21 +30,32 @@ sys.exit(host.main())
 '''
 
 
+#: the rows each maker's shot stages: Free Play changed, five balls
+ROWS = {
+    "ap": (("Pricing/Free Play", "0"), ("Standard/Balls Per Game", "5")),
+    # Alice Cooper ships with free play on: the shot turns it off
+    "spooky": (("Machine (Pricing)/Free Play", "1"),
+               ("Machine (Standard)/Balls Per Game", "5")),
+}
+
+
 def main():
     repo = os.path.abspath(sys.argv[1])
     out = os.path.abspath(sys.argv[2])
     pkg = os.path.abspath(sys.argv[3])
     mode = sys.argv[4] if len(sys.argv) > 4 else "after"
+    mfr = sys.argv[5] if len(sys.argv) > 5 else "ap"
+    rows = ROWS[mfr]
     scratch = tempfile.mkdtemp(prefix="pad2140-")
-    project = os.path.join(scratch, "Houdini Extract")
+    project = os.path.join(scratch, "Game Extract")
     os.makedirs(project)
     launcher = os.path.join(scratch, "launch2140.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "last_manufacturer": "ap",
-                   "manufacturers": {"ap": {"extract_input": pkg,
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": mfr,
+                   "manufacturers": {mfr: {"extract_input": pkg,
                                             "extract_output": project,
                                             "write_assets": project}}}, f)
     import site
@@ -77,8 +88,7 @@ def main():
                     if isinstance(st, dict) and st.get("values"):
                         break
                     time.sleep(1)
-                for name, value in (("Pricing/Free Play", "0"),
-                                    ("Standard/Balls Per Game", "5")):
+                for name, value in rows:
                     webui_shot.api(url, "ui.set", "defaults",
                                    "val:" + name, value)
                 webui_shot.api(url, "ui.set", "defaults", "hs:0:initials",

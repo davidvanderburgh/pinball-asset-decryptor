@@ -4889,6 +4889,47 @@ PB_MODES_HELP = [
 ]
 
 
+def _bof_modes_games():
+    """The Barrels of Fun games and versions custom modes run on, read off their port reports now."""
+    from ..plugins.bof import custom_modes as BM
+    names = [t["name"] for t in BM.titles()]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            ".fun's. Select another .fun to make modes for another game.") if names else ""
+
+
+#: PAD-2156: the Modes tab on a Barrels of Fun game (webui/modes_bof.py) - the Spooky page's form
+BOF_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Barrels of Fun game. A mode runs inside the game. The game's own "
+        "switches start it, and its shots score through the game's own scoring. The game's own callouts, lamps "
+        "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes go on as they were.",
+    ]),
+    ("Which games", lambda: _bof_modes_games()),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one, made with blocks or with the form. Every switch, "
+        "sound, lamp and coil is picked from the game's own list, so nothing can be misspelt.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+        "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game tilts.",
+        "The game rounds its awards to 10 points, and its playfield multiplier counts for a mode's points as "
+        "for its own awards.",
+        "**Starts in place of the game's mode** runs your mode when the game would start one of its own, "
+        "instead of it.",
+        "**Coils** fires the game's own coils: no flippers, trough or plunger. Holding a magnet, post, peg or "
+        "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Trying and installing", [
+        "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
+        "a mode's start shots.",
+        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
+        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+    ]),
+]
+
+
 #: PAD-1417: the Modes tab on a Spooky game (webui/modes_spooky.py) - the JJP editor's form
 SPOOKY_MODES_HELP = [
     ("What it's for", [
@@ -4973,6 +5014,8 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(SPOOKY_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(PB_MODES_HELP)
+    if tab_name == "Modes" and getattr(caps, "bof_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(BOF_MODES_HELP)
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

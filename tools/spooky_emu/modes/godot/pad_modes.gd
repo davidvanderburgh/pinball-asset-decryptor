@@ -90,33 +90,123 @@ func plog(msg: String) -> void:
 		f.close()
 
 
+# PAD-2156: the game's autoloads, found by their node and never by their global name, so the one script compiles in
+# every game it runs in.  Looney Tunes (GDToons) and the Barrels of Fun games (their "cooper" framework) are the
+# same framework a few years apart: Game, Modes, Audio, Switches, Coils, Leds and Flippers are there in both.  The
+# board is Looney's Warden and BoF's Fast; the game's flow signals are on Looney's Game and on BoF's Events.
+var _Game = null
+var _Modes = null
+var _Audio = null
+var _Switches = null
+var _Coils = null
+var _Leds = null
+var _Flippers = null
+var _Hw = null
+var _Ev = null
+var host := ""     # "gdtoons" (Looney Tunes) or "cooper" (Barrels of Fun)
+
+
+func _find_game() -> bool:
+	var r := get_tree().root
+	for n in ["Game", "Modes", "Audio", "Switches", "Coils", "Leds", "Flippers"]:
+		set("_" + n, r.get_node_or_null(n))
+	_Hw = r.get_node_or_null("Warden")
+	if _Hw != null:
+		host = "gdtoons"
+		_Ev = _Game
+	else:
+		_Hw = r.get_node_or_null("Fast")
+		_Ev = r.get_node_or_null("Events")
+		host = "cooper"
+	var missing := []
+	for n in ["_Game", "_Modes", "_Audio", "_Switches", "_Coils", "_Leds", "_Hw", "_Ev"]:
+		if get(n) == null:
+			missing.append(n.trim_prefix("_"))
+	if not missing.is_empty():
+		plog("not this game's framework: no %s autoload; the modes stay off" % ", ".join(missing))
+		return false
+	return true
+
+
+func _game_version() -> String:
+	return str(_Game.version) if "version" in _Game else str(_Game.get("code_version"))
+
+
+func _multiplier():
+	return _Game.multiplier if "multiplier" in _Game else _Game.get("base_multiplier")
+
+
+# our colour [r, g, b] on an LED at LED_PRI: Looney's Leds takes the board's opcode and the bytes, BoF's a Color
+func _led_on(n: int, c: Array) -> void:
+	if host == "gdtoons":
+		_Leds.enable(n, LED_PRI, _Hw.OPCODE_SET_LED, c, 0, false)
+	else:
+		_Leds.enable(n, LED_PRI, Color8(int(c[0]), int(c[1]), int(c[2])), false)
+
+
+# a coil's own pulse, in ms (Looney: its item's pulse_ms; BoF: its FAST param_1)
+func _coil_own_ms(c: int) -> int:
+	if not _Coils.items.has(c):
+		return 0
+	var it = _Coils.items[c]
+	var v = it.get("pulse_ms", it.get("param_1", 0))
+	if v is int or v is float:
+		return int(v)
+	if v is String and v.is_valid_int():      # PAD-2156: a Labyrinth coil's param_1 is not always a number
+		return v.to_int()
+	return 0
+
+
+func _coil_pulse(c: int, ms: int) -> void:
+	if ms > 0 and _Coils.has_method("pulse_ms"):
+		_Coils.pulse_ms(c, ms)
+	else:
+		_Coils.pulse(c)
+
+
+# held on, at pct of full power on Looney (dangerous_hold); BoF's Coils holds at the power the game set for it
+func _coil_hold(c: int, pct: int) -> void:
+	if _Coils.has_method("dangerous_hold"):
+		_Coils.dangerous_hold(c, pct)
+	else:
+		_Coils.endless_hold(c)
+
+
 func _ready() -> void:
 	if OS.has_environment("PAD_MODES_LOG"):
 		log_path = OS.get_environment("PAD_MODES_LOG")
+	if not _find_game():
+		return
 	here = get_script().resource_path.get_base_dir()
 	dir = here.path_join("modes")
+	if host == "cooper" and not OS.has_environment("PAD_MODES_LOG"):
+		log_path = here.path_join("pad_modes.log")      # Barrels of Fun: no /game, the log goes beside the runtime
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	plog("loaded: PadModes runtime %s from %s, engine %s, game %s %s" % [VERSION,
-		get_script().resource_path, Engine.get_version_info().string, Game.game_title, Game.version])
+		get_script().resource_path, Engine.get_version_info().string, _Game.game_title, _game_version()])
 	_health()
 	_find_fonts()
 	load_modes()
 	if OS.has_environment("PADMODES_PORT"):
 		port_path = OS.get_environment("PADMODES_PORT")
 		write_port()
-	Warden.sw_active.connect(_on_switch)
-	Game.game_started.connect(_on_game_started)
-	Game.ball_started.connect(_on_ball_started)
-	Game.ball_ending.connect(func(): _stop_all("the ball ended"))
-	Game.ball_ended.connect(func(): _stop_all("the ball ended"))
-	Game.game_ended.connect(func(): _stop_all("the game ended"))
-	Game.tilt_warning.connect(_on_tilt)
+	_Hw.sw_active.connect(_on_switch)
+	_Ev.game_started.connect(_on_game_started)
+	_Ev.ball_started.connect(_on_ball_started)
+	_Ev.ball_ending.connect(func(): _stop_all("the ball ended"))
+	_Ev.ball_ended.connect(func(): _stop_all("the ball ended"))
+	_Ev.game_ended.connect(func(): _stop_all("the game ended"))
+	if host == "gdtoons":
+		_Ev.tilt_warning.connect(_on_tilt)
+	else:                 # BoF: a tilt is its own signal (tilt_warning only counts the warnings)
+		_Ev.game_tilted.connect(func(): _stop_all("tilt"))
 	# no ball-saved signal: a one-ball save plays the game's ball_save clip (trough.save_balls)
-	Game.quick_clip.connect(_on_quick_clip)
+	if _Ev.has_signal("quick_clip"):
+		_Ev.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	_trace_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
-		all.size(), Modes.all_modes.size()])
+		all.size(), _Modes.all_modes.size()])
 
 
 # ------------------------------------------------------------------ the mode files
@@ -318,7 +408,7 @@ func _spike2_rules(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["lamps"] = []
 	for w in _words(cfg.get("lamps", "")):
-		var n := _const_of(Leds, w)
+		var n := _const_of(_Leds, w)
 		if n < 0:
 			plog("%s: lamp %s is not one of this game's LEDs (ignored)" % [fn, w])
 		else:
@@ -339,9 +429,9 @@ func _lamps_coils_balls(fn: String, m: Dictionary, cfg: Dictionary) -> void:
 	m["ball_save"] = clampi(to_int(cfg.get("ball_save", "0")), 0, 120)
 	for k in ["coil_start", "coil_shot", "coil_complete"]:
 		var w := _words(cfg.get(k, ""))
-		m[k] = [_const_of(Coils, w[0]), to_int(w[1]) if w.size() > 1 else 0, w[0]] if w.size() > 0 else null
+		m[k] = [_const_of(_Coils, w[0]), to_int(w[1]) if w.size() > 1 else 0, w[0]] if w.size() > 0 else null
 	var h := _words(cfg.get("coil_hold", ""))
-	m["coil_hold"] = [_const_of(Coils, h[0]), clampi(to_int(h[1]), 100, 5000) if h.size() > 1 else 1000,
+	m["coil_hold"] = [_const_of(_Coils, h[0]), clampi(to_int(h[1]), 100, 5000) if h.size() > 1 else 1000,
 		clampi(to_int(h[2]), 1, 16) if h.size() > 2 else 8, h[0]] if h.size() > 0 else null
 	var on: String = cfg.get("coil_hold_on", "shots")
 	m["hold_on"] = on if on in ["shots", "start"] else "switches"
@@ -473,7 +563,7 @@ func _music(m: Dictionary, on: bool) -> void:
 		add_child(p)
 		p.play()
 		m["music_player"] = p
-		Audio.music_player.volume_db = -80.0
+		_Audio.music_player.volume_db = -80.0
 		plog("%s: music %s playing on the game's music bus, the game's own music down" % [m["name"], m["music"]])
 		return
 	var p = m["music_player"]
@@ -482,7 +572,7 @@ func _music(m: Dictionary, on: bool) -> void:
 	m["music_player"] = null
 	p.stop()
 	p.queue_free()
-	Audio.music_player.volume_db = 0.0
+	_Audio.music_player.volume_db = 0.0
 	plog("%s: music %s stopped, the game's own music back" % [m["name"], m["music"]])
 
 
@@ -594,10 +684,10 @@ func switches(fn: String, key: String, v: String) -> Array:
 
 
 func find_switch(w: String) -> int:
-	if w.is_valid_int() and Switches.items.has(int(w)):
+	if w.is_valid_int() and _Switches.items.has(int(w)):
 		return int(w)
-	for n in Switches.items:
-		if Switches.items[n].name == w:
+	for n in _Switches.items:
+		if _Switches.items[n].name == w:
 			return n
 	return -1
 
@@ -607,7 +697,7 @@ func names(l: Array) -> String:
 		return "-"
 	var out := []
 	for n in l:
-		out.append(Switches.items[n].name)
+		out.append(_Switches.items[n].name)
 	return " ".join(out)
 
 
@@ -635,8 +725,8 @@ func _on_ball_started(shoot_again) -> void:
 		blocks.ball_start()
 	if not place_early.is_empty():      # PAD-2042
 		_place_early(true)
-	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [Game.ball, Game.balls_per_game,
-		Game.current_player_index + 1, shoot_again])
+	plog("ball_started (ball %s of %s, player %d, shoot again %s)" % [_Game.ball, _Game.balls_per_game,
+		_Game.current_player_index + 1, shoot_again])
 	valid_seen = false
 	mb_since = 0.0
 	mb_was = false
@@ -650,16 +740,16 @@ func _on_ball_started(shoot_again) -> void:
 			for a in m["start_also"]:
 				a["got"] = 0
 	_event("ball_start")
-	if Game.ball == 1 and not shoot_again:
+	if _Game.ball == 1 and not shoot_again:
 		_event("first_ball")
-	if Game.ball >= Game.balls_per_game and _extra_left() <= 0:
+	if _Game.ball >= _Game.balls_per_game and _extra_left() <= 0:
 		_event("last_ball")
 	if port_path != "" and not measured:
 		measured = true
 		var before = _score()
-		var got = Game.score(1000)
+		var got = _Game.score(1000)
 		plog("points scale: Game.score(1000) scored %s (score %s -> %s, multiplier %s)" % [
-			got, before, _score(), Game.multiplier])
+			got, before, _score(), _multiplier()])
 		write_port(got)
 
 
@@ -691,15 +781,15 @@ func _health() -> void:
 
 
 func playing() -> bool:
-	return ball_live and Game.gameplay_active and not Game.tilted and Game.current_player != null \
-		and not Warden.sw_test_active
+	return ball_live and _Game.gameplay_active and not _Game.tilted and _Game.current_player != null \
+		and not _Hw.sw_test_active
 
 
 func _on_switch(sw) -> void:
 	if all.is_empty() or not playing() or video != null:     # PAD-1675: a play's buttons are its own
 		return
 	var now := Time.get_ticks_msec() / 1000.0
-	if not valid_seen and _is_playfield(Switches.items[sw].name):
+	if not valid_seen and _is_playfield(_Switches.items[sw].name):
 		valid_seen = true
 		_event("valid_playfield")
 	var ran := {}      # PAD-2039: which modes ran before the switch
@@ -713,16 +803,16 @@ func _on_switch(sw) -> void:
 			if m["running"] and value != null:
 				_shot(m, sw, value)
 			if m["running"] and sw in m["end_shots"]:
-				_stop(m, "end shot %s" % Switches.items[sw].name)
+				_stop(m, "end shot %s" % _Switches.items[sw].name)
 			continue
 		_combo(m, sw, now)
 		var also := _also_hit(m, sw)
 		if not m["running"] and sw in m["start"]:
-			_fire(m, "start switch %s hit" % Switches.items[sw].name, true)
+			_fire(m, "start switch %s hit" % _Switches.items[sw].name, true)
 		elif also and not m["running"] and m["hits"] >= m["start_count"]:
-			_fire(m, "start_also met on %s" % Switches.items[sw].name, true, false)
+			_fire(m, "start_also met on %s" % _Switches.items[sw].name, true, false)
 	if blocks != null:      # PAD-2039: shot, switch and combo blocks, the lit switch
-		blocks.switch(Switches.items[sw].name, ran)
+		blocks.switch(_Switches.items[sw].name, ran)
 
 
 # ------------------------------------------------------------------ start rules (PAD-1424)
@@ -764,11 +854,11 @@ func _also_hit(m: Dictionary, sw) -> bool:
 			continue
 		var no := _blocked(m)
 		if no != "":
-			plog("%s: start_also %s not counted - %s" % [m["name"], Switches.items[sw].name, no])
+			plog("%s: start_also %s not counted - %s" % [m["name"], _Switches.items[sw].name, no])
 			return false
 		a["got"] += 1
 		hit = true
-		plog("%s: start_also %d, %s: %d of %d" % [m["name"], i, Switches.items[sw].name, a["got"], a["count"]])
+		plog("%s: start_also %d, %s: %d of %d" % [m["name"], i, _Switches.items[sw].name, a["got"], a["count"]])
 	return hit
 
 
@@ -836,29 +926,29 @@ func _combo(m: Dictionary, sw, now: float) -> void:
 
 
 func _extra_left() -> int:
-	var p = Game.current_player
+	var p = _Game.current_player
 	return int(p.data.get("extra_balls_pending", 0)) if p != null else 0
 
 
 # extra balls earned (only ever goes up in a game), -1 with no player
 func _extra_earned() -> int:
-	var p = Game.current_player
+	var p = _Game.current_player
 	return int(p.data.get("extra_balls_earned", 0)) if p != null else -1
 
 
 func _balls_in_play() -> int:
-	var t = Modes.access("trough")
+	var t = _Modes.access("trough")
 	return int(t.num_balls_in_play) if t != null else -1
 
 
 # the game's modes running now, by their name in Modes.all_modes (the port report's game_modes)
 func _running_modes() -> Array:
 	var out := []
-	for md in Modes.modes:
+	for md in _Modes.modes:
 		if md == null:
 			continue
-		for k in Modes.all_modes:
-			if Modes.all_modes[k] == md:
+		for k in _Modes.all_modes:
+			if _Modes.all_modes[k] == md:
 				out.append(str(k).to_lower())
 				break
 	return out
@@ -871,7 +961,7 @@ func _rules() -> void:
 	if not playing() or now - rules_at < 0.1:
 		return
 	rules_at = now
-	var player: int = Game.current_player_index
+	var player: int = _Game.current_player_index
 	var score := _score()
 	for m in all:
 		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player):
@@ -916,7 +1006,7 @@ func _running_switch(m: Dictionary, sw) -> void:
 		_multiball(m)
 	if sw in m["add_ball"] and m["added"] < m["add_times"]:
 		m["added"] += 1
-		plog("%s: add a ball on %s (%d of %d): %s" % [m["name"], Switches.items[sw].name, m["added"], m["add_times"],
+		plog("%s: add a ball on %s (%d of %d): %s" % [m["name"], _Switches.items[sw].name, m["added"], m["add_times"],
 			_add_balls(1)])
 		_save(m, maxi(2, m["mb_save"] if m["mb_balls"] > 0 else 2))
 	if m["hold_on"] == "switches" and sw in m["hold_sw"]:
@@ -924,14 +1014,24 @@ func _running_switch(m: Dictionary, sw) -> void:
 
 
 func _trough():
-	return Modes.access("trough")
+	return _Modes.access("trough")
 
 
 func _add_balls(n: int) -> String:
 	var t = _trough()
 	if t == null:
 		return "no trough"
-	return "trough.add_balls(%d) added %s" % [n, t.add_balls(n, true)]
+	if _arg_count(t, "add_balls") < 2:     # PAD-2156: Labyrinth's cooper takes the count alone
+		return "trough.add_balls(%d) added %s" % [n, t.add_balls(n)]
+	return "trough.add_balls(%d) added %s" % [n, t.add_balls(n, host == "gdtoons")]
+
+
+# how many arguments an object's script method takes (get_method_argument_count is Godot 4.3 up)
+static func _arg_count(o: Object, method: String) -> int:
+	for md in o.get_method_list():
+		if md["name"] == method:
+			return (md["args"] as Array).size()
+	return -1
 
 
 func _save(m: Dictionary, secs: int) -> void:
@@ -961,11 +1061,8 @@ func _coil(m: Dictionary, key: String) -> void:
 	if c[0] < 0:
 		plog("%s: %s %s is not one of this game's coils" % [m["name"], key, c[2]])
 		return
-	var own: int = int(Coils.items[c[0]].pulse_ms) if Coils.items.size() > c[0] else 0
-	if c[1] > 0 and (own <= 0 or c[1] < own):
-		Coils.pulse_ms(c[0], c[1])
-	else:
-		Coils.pulse(c[0])
+	var own: int = _coil_own_ms(c[0])
+	_coil_pulse(c[0], c[1] if c[1] > 0 and (own <= 0 or c[1] < own) else 0)
 	plog("%s: %s pulsed %s (%s ms, its own %d)" % [m["name"], key, c[2], c[1] if c[1] > 0 and c[1] < own else "its own", own])
 
 
@@ -979,7 +1076,7 @@ func _hold(m: Dictionary) -> void:
 	if h[0] < 0:
 		plog("%s: coil_hold %s is not one of this game's coils" % [m["name"], h[3]])
 		return
-	Coils.dangerous_hold(h[0], int(h[2] * 100 / 32))
+	_coil_hold(h[0], int(h[2] * 100 / 32))
 	m["held_until"] = Time.get_ticks_msec() / 1000.0 + h[1] / 1000.0
 	plog("%s: holding %s for %d ms at %d of 32 (Coils.dangerous_hold %d%%, released by us)" % [m["name"], h[3], h[1], h[2],
 		int(h[2] * 100 / 32)])
@@ -989,7 +1086,7 @@ func _unhold(m: Dictionary) -> void:
 	if m["held_until"] <= 0.0:
 		return
 	m["held_until"] = 0.0
-	Coils.release_hold(m["coil_hold"][0])
+	_Coils.release_hold(m["coil_hold"][0])
 	plog("%s: let go of %s" % [m["name"], m["coil_hold"][3]])
 
 
@@ -1024,7 +1121,7 @@ func _lamps_tick(m: Dictionary, now: float) -> void:
 	# black then shows them (the ball-save lamp stayed lit through our flashes)
 	var i := 0
 	for n in m["lamps"]:
-		Leds.enable(n, LED_PRI, Warden.OPCODE_SET_LED, [0, 0, 0] if (pat == "chase" and i != phase) else rgb, 0, false)
+		_led_on(n, [0, 0, 0] if (pat == "chase" and i != phase) else rgb)
 		i += 1
 	if trace_lamps and (pat == "pulse" or pat == "chase"):     # proof runs: a trace_lamps file in the mode folder
 		plog("%s: lamps %s %s" % [m["name"], pat, ("lit %d" % phase) if pat == "chase" else ("level %s" % [rgb])])
@@ -1035,7 +1132,7 @@ func _lamps_tick(m: Dictionary, now: float) -> void:
 
 func _lamps_off(m: Dictionary) -> void:
 	for n in m["lamps"]:
-		Leds.disable(n, LED_PRI, true)
+		_Leds.disable(n, LED_PRI, true)
 	if not m["lamps"].is_empty():
 		plog("%s: lamps handed back to the game" % m["name"])
 
@@ -1127,7 +1224,7 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 	m["made"] += 1
 	m["total"] += got
 	plog("%s: shot %d%s on %s: %d points (player score %s)" % [m["name"], m["made"],
-		(" of %d" % m["complete"]) if m["complete"] > 0 else "", Switches.items[sw].name, got, _score()])
+		(" of %d" % m["complete"]) if m["complete"] > 0 else "", _Switches.items[sw].name, got, _score()])
 	if m["blocks"] != null and blocks != null:      # PAD-2039
 		blocks.any_shot(m)
 		if not m["running"]:
@@ -1189,9 +1286,9 @@ func _watch_voices() -> void:
 	_voice_poll()
 	while not voices.is_empty():
 		var v = voices[0]
-		var vp = Audio.voice_player
+		var vp = _Audio.voice_player
 		# one queued behind another clip counts once the channel has started a clip since
-		if Audio.active_voice_key == v[0] and vp != null and vp.playing and vp.stream != null \
+		if _Audio.active_voice_key == v[0] and vp != null and vp.playing and vp.stream != null \
 				and voice_starts >= v[2]:
 			plog("callout %s played on the game's voice channel (%s)" % [v[0], vp.stream.resource_path])
 		elif Time.get_ticks_msec() - v[1] > 30000:
@@ -1203,7 +1300,7 @@ func _watch_voices() -> void:
 
 func _voice_poll() -> void:
 	# counts the clips the voice channel starts: a new stream, or the same one from its start again
-	var vp = Audio.voice_player
+	var vp = _Audio.voice_player
 	if vp == null or not vp.playing:
 		voice_last = [null, 0.0]
 		return
@@ -1229,7 +1326,7 @@ func _process(delta: float) -> void:
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
-	if all.is_empty() or Game.timers_paused:
+	if all.is_empty() or _Game.timers_paused:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	for m in all:
@@ -1256,12 +1353,12 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ the game's scoring
 func _score() -> int:
-	return Game.current_player.data.score if Game.current_player != null else 0
+	return _Game.current_player.data.score if _Game.current_player != null else 0
 
 
 func _award(points: int) -> int:
 	var before := _score()
-	Game.score(points)
+	_Game.score(points)
 	return _score() - before
 
 
@@ -1273,16 +1370,16 @@ func _sound(m: Dictionary, key: String, which: String = "") -> void:
 		return
 	if name == "":
 		return
-	if Audio.voice_lines.has(name):
+	if _Audio.voice_lines.has(name):
 		_voice_poll()
-		var busy = Audio.active_voice_key if Audio.voice_player != null and Audio.voice_player.playing else null
-		Audio.play_voice(name, GameMode.PLAY_QUEUED)
-		plog("%s: %s %s (%s) to the game's voice channel%s" % [m["name"], key, name, Audio.voice_lines[name],
+		var busy = _Audio.active_voice_key if _Audio.voice_player != null and _Audio.voice_player.playing else null
+		_Audio.play_voice(name, GameMode.PLAY_QUEUED)
+		plog("%s: %s %s (%s) to the game's voice channel%s" % [m["name"], key, name, _Audio.voice_lines[name],
 			"" if busy == null else ", queued behind %s" % busy])
 		voices.append([name, Time.get_ticks_msec(), voice_starts + 1 if busy != null else 0])
 		_watch_voices()
-	elif Audio.sfx.has(name):
-		Audio.play_sfx(name)
+	elif _Audio.sfx.has(name):
+		_Audio.play_sfx(name)
 		plog("%s: %s %s queued as a sound effect (Audio.play_sfx)" % [m["name"], key, name])
 	else:
 		plog("%s: %s %s: no such sound in this game" % [m["name"], key, name])
@@ -1463,7 +1560,7 @@ func b_balls() -> int:
 
 
 func b_player() -> int:
-	return Game.current_player_index + 1
+	return _Game.current_player_index + 1
 
 
 func b_multiball(m: Dictionary, balls: int, save: int) -> void:
@@ -1497,17 +1594,17 @@ func b_music(m: Dictionary, name: String) -> void:
 
 # ms 0: a pulse; else held (only the port's hold-safe coils reach here held) and let go after ms
 func b_coil(m: Dictionary, name: String, ms: int) -> void:
-	var c := _const_of(Coils, name.replace(" ", "_"))
+	var c := _const_of(_Coils, name.replace(" ", "_"))
 	if c < 0:
 		plog("%s: coil %s is not one of this game's coils" % [m["name"], name])
 		return
 	if ms > 0:
 		ms = clampi(ms, 100, 5000)
-		Coils.dangerous_hold(c, 25)
+		_coil_hold(c, 25)
 		b_held.append([m, c, name, b_now() + ms / 1000.0])
 		plog("%s: coil %s held %d ms (Coils.dangerous_hold 25%%, released by us)" % [m["name"], name, ms])
 		return
-	Coils.pulse(c)
+	_Coils.pulse(c)
 	plog("%s: coil %s pulsed (Coils.pulse)" % [m["name"], name])
 
 
@@ -1515,15 +1612,15 @@ func b_coil(m: Dictionary, name: String, ms: int) -> void:
 func b_paint(name, rgb: int) -> void:
 	if name == null:
 		return
-	var n := _const_of(Leds, str(name).replace(" ", "_"))
+	var n := _const_of(_Leds, str(name).replace(" ", "_"))
 	if n < 0:
 		return
 	if rgb < 0:
 		b_lit.erase(n)
-		Leds.disable(n, LED_PRI, true)
+		_Leds.disable(n, LED_PRI, true)
 		return
 	b_lit[n] = rgb
-	Leds.enable(n, LED_PRI, Warden.OPCODE_SET_LED, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], 0, false)
+	_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
 
 
 func b_game_modes() -> Array:
@@ -1546,7 +1643,7 @@ func _b_tick() -> void:
 	b_lit_at = now
 	for n in b_lit:
 		var rgb: int = b_lit[n]
-		Leds.enable(n, LED_PRI, Warden.OPCODE_SET_LED, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], 0, false)
+		_led_on(n, [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255])
 
 
 # the mode ends: the coils its blocks hold let go
@@ -1559,7 +1656,7 @@ func _b_release(m: Dictionary) -> void:
 func _b_let_go(i: int) -> void:
 	var h: Array = b_held[i]
 	b_held.remove_at(i)
-	Coils.release_hold(h[1])
+	_Coils.release_hold(h[1])
 	plog("%s: let go of %s" % [h[0]["name"], h[2]])
 
 
@@ -1577,47 +1674,54 @@ func write_port(scored = null) -> void:
 	var sw := []
 	var ids := {}
 	var labs := {}
-	var keys := Switches.items.keys()
+	var keys: Array = _Switches.items.keys()
 	keys.sort()
 	for n in keys:
-		var it = Switches.items[n]
+		var it = _Switches.items[n]
 		sw.append(it.name)
 		ids[it.name] = n
 		labs[it.name] = it.get("display_name", it.name)
 	var lamps := []
-	var consts: Dictionary = Leds.get_script().get_script_constant_map()
+	var consts: Dictionary = _Leds.get_script().get_script_constant_map()
 	for k in consts:
 		if typeof(consts[k]) == TYPE_INT:
 			lamps.append(k)
-	var voice := Audio.voice_lines.keys()
+	var voice: Array = _Audio.voice_lines.keys()
 	voice.sort()
 	var effects := []
-	for k in Audio.sfx.keys():
-		if not Audio.voice_lines.has(k):
+	for k in _Audio.sfx.keys():
+		if not _Audio.voice_lines.has(k):
 			effects.append(k)
 	effects.sort()
 	var paths := {}
 	for k in voice:
-		paths[k] = str(Audio.voice_lines[k]).trim_prefix("res://")
+		paths[k] = str(_Audio.voice_lines[k]).trim_prefix("res://")
 	for k in effects:
-		var s = Audio.sfx[k]
+		var s = _Audio.sfx[k]
 		paths[k] = s.resource_path.trim_prefix("res://") if s is Resource else str(s)
 	var gm := []
 	var gm_types := {}
-	for k in Modes.all_modes:
+	for k in _Modes.all_modes:
 		gm.append(k)
-		gm_types[k] = [int(Modes.all_modes[k].mode_type), int(Modes.all_modes[k].priority)]
+		gm_types[k] = [int(_Modes.all_modes[k].mode_type), int(_Modes.all_modes[k].priority)]
 	var fl := fonts.keys()
 	fl.sort()
 	var p := {
 		"engine": "godot", "runtime": VERSION,
-		"godot": Engine.get_version_info().string, "game_title": Game.game_title, "game_version": Game.version,
+		"godot": Engine.get_version_info().string, "game_title": _Game.game_title, "game_version": _game_version(),
 		"switches": sw, "switch_ids": ids, "switch_labels": labs,
 		"lamps": lamps, "sounds": voice + effects, "voice_lines": voice.size(), "sound_paths": paths,
 		"game_modes": gm, "game_mode_types": gm_types, "fonts": fl,
 	}
+	# PAD-2156: every coil the game names, with its own pulse ms (the port picks the ones a mode may fire)
+	var coil_ms := {}
+	var cc: Dictionary = _Coils.get_script().get_script_constant_map()
+	for k in cc:
+		if typeof(cc[k]) == TYPE_INT and _Coils.items.has(cc[k]):
+			coil_ms[k] = _coil_own_ms(cc[k])
+	p["coil_names"] = coil_ms
 	if scored != null:
-		p["points_scale_measured"] = {"asked": 1000, "scored": scored, "multiplier": Game.multiplier}
+		p["points_scale_measured"] = {"asked": 1000, "scored": scored, "multiplier": _multiplier()}
 	var f := FileAccess.open(port_path, FileAccess.WRITE)
 	if f == null:
 		plog("port report: cannot write %s" % port_path)
@@ -1659,17 +1763,19 @@ var trace_flushed_at := 0
 
 
 func _trace_join() -> void:
+	if host == "cooper" and not OS.has_environment("PAD_INPUT_TRACE"):
+		return            # Barrels of Fun: no replay of a machine's games (the trace is Spooky's)
 	if FileAccess.file_exists(dir.path_join("no_input_trace")):
 		plog("input trace: off (%s/no_input_trace)" % dir)
 		return
 	if OS.has_environment("PAD_INPUT_TRACE"):
 		trace_path = OS.get_environment("PAD_INPUT_TRACE")
 	trace_on = true
-	Warden.sw_active.connect(func(sw): _trace_edge(sw, true))
-	Warden.sw_inactive.connect(func(sw): _trace_edge(sw, false))
-	Game.game_started.connect(_trace_game_start)
-	Game.ball_ending.connect(_trace_ball_end)
-	Game.game_ended.connect(_trace_game_over)
+	_Hw.sw_active.connect(func(sw): _trace_edge(sw, true))
+	_Hw.sw_inactive.connect(func(sw): _trace_edge(sw, false))
+	_Ev.game_started.connect(_trace_game_start)
+	_Ev.ball_ending.connect(_trace_ball_end)
+	_Ev.game_ended.connect(_trace_game_over)
 	plog("input trace: every switch edge of each game to %s" % trace_path)
 
 
@@ -1687,11 +1793,11 @@ func _trace_edge(sw, on: bool) -> void:
 
 
 func _trace_scores_now() -> void:
-	if Game.players.is_empty():
+	if _Game.players.is_empty():
 		return
 	var s := [0, 0, 0, 0]
-	for n in range(mini(4, Game.players.size())):
-		s[n] = int(Game.players[n].data.score)
+	for n in range(mini(4, _Game.players.size())):
+		s[n] = int(_Game.players[n].data.score)
 	trace_scores = s
 
 
@@ -1715,9 +1821,9 @@ func _trace_game_start() -> void:
 		trace_buf.append(e[1])
 	trace_lead.clear()
 	trace_buf.append("[trace] %d ms game %d start at %d - %s %s, switches 0..127, spooky godot" % [
-		ms, trace_game, int(Time.get_unix_time_from_system()), TRACE_KEY, str(Game.version)])
+		ms, trace_game, int(Time.get_unix_time_from_system()), TRACE_KEY, str(_game_version())])
 	var closed := []
-	var st = Warden.switch_states
+	var st = _Hw.switch_states
 	for n in (st.keys() if st is Dictionary else range(st.size())):
 		if int(st[n]) == 1:
 			closed.append(str(n))
@@ -1742,7 +1848,7 @@ func _trace_ball_end() -> void:
 	_trace_scores_now()
 	trace_balls += 1
 	trace_buf.append("[trace] %d ms ball_end %d player %d scores %d %d %d %d" % [Time.get_ticks_msec(),
-		trace_balls, Game.current_player_index + 1, trace_scores[0], trace_scores[1], trace_scores[2],
+		trace_balls, _Game.current_player_index + 1, trace_scores[0], trace_scores[1], trace_scores[2],
 		trace_scores[3]])
 	_trace_flush()
 
@@ -1786,7 +1892,7 @@ func _trace_to_stick() -> void:
 		"rm -rf \"$D/settings\"; [ -d '%s' ] && cp -rf '%s' \"$D/settings\"; " +
 		"printf 'title %s\nversion %s\nruntime godot\n' > \"$D/info.txt\"; sync") % [
 		STICK, dest, trace_path, trace_path, log_path, SETTINGS_AT_START, SETTINGS_AT_START, TRACE_KEY,
-		str(Game.version)]
+		str(_game_version())]
 	var pid := OS.create_process("/bin/sh", ["-c", sh])
 	plog("input trace: to the USB stick (%s), pid %d" % [dest, pid])
 
@@ -1807,32 +1913,32 @@ var place_letting := ""
 
 
 func _place_install() -> void:
-	var game = Modes.get_script()
+	var game = _Modes.get_script()
 	if game == null or game.resource_path == "":
 		plog("in the place of the game's modes cannot work: the game's Modes has no script of its own")
 		return
-	if "pad_place" in Modes:                # installed by an earlier load of the modes
-		Modes.pad_place = self
+	if "pad_place" in _Modes:                # installed by an earlier load of the modes
+		_Modes.pad_place = self
 		return
 	var sub := GDScript.new()
 	sub.source_code = PLACE_SRC % game.resource_path
 	if sub.reload() != OK:
 		plog("in the place of the game's modes cannot work: %s cannot be extended" % game.resource_path)
 		return
-	var was_changed = Modes.changed
-	var was_modes: Array = Modes.modes
-	var was_all: Dictionary = Modes.all_modes
-	Modes.set_script(sub)
+	var was_changed = _Modes.changed
+	var was_modes: Array = _Modes.modes
+	var was_all: Dictionary = _Modes.all_modes
+	_Modes.set_script(sub)
 	var made := 0
-	for k in Modes.all_modes:            # a script's _init ran again: the modes it made are not the game's
-		var n = Modes.all_modes[k]
+	for k in _Modes.all_modes:            # a script's _init ran again: the modes it made are not the game's
+		var n = _Modes.all_modes[k]
 		if n != null and n != was_all.get(k) and is_instance_valid(n) and not n.is_inside_tree():
 			n.free()
 			made += 1
-	Modes.changed = was_changed
-	Modes.modes = was_modes
-	Modes.all_modes = was_all
-	Modes.pad_place = self
+	_Modes.changed = was_changed
+	_Modes.modes = was_modes
+	_Modes.all_modes = was_all
+	_Modes.pad_place = self
 	plog("in the place of the game's modes: %s add() is looked at first (%d mode(s) kept%s)"
 		% [game.resource_path, was_all.size(), (", %d made again and freed" % made) if made else ""])
 
@@ -1847,7 +1953,7 @@ func place_hold(name) -> bool:
 		plog("the game starts its %s%s" % [key, "" if playing() else " (no ball in play)"])
 	# a game on, its ball about to start (its Skillshot comes a moment before ball_started): a start something
 	# takes the place of waits for the ball, then is looked at
-	if not ball_live and Game.gameplay_active and Game.current_player != null \
+	if not ball_live and _Game.gameplay_active and _Game.current_player != null \
 			and (all.any(func(x): return k in x["in_place"]) or (blocks != null and blocks.claims(key))):
 		if place_early.is_empty():
 			place_early_at = Time.get_ticks_msec()
@@ -1896,7 +2002,7 @@ var place_trace := false   # PAD-2042 proofs: a trace_place file in the mode fol
 
 func _place_go(key: String) -> void:
 	place_letting = key
-	Modes.add(key)
+	_Modes.add(key)
 	place_letting = ""
 
 
@@ -1961,24 +2067,24 @@ func _feed_join() -> void:
 		plog("score feed: %s is not an http:// address with an IPv4 server - nothing is sent" % feed_url)
 		return
 	if feed_title == "":
-		feed_title = str(Game.game_title)
+		feed_title = str(_Game.game_title)
 	feed_http = HTTPRequest.new()
 	feed_http.use_threads = true
 	add_child(feed_http)
 	feed_http.request_completed.connect(_feed_done)
-	Game.game_started.connect(_feed_game_start)
-	Game.ball_started.connect(_feed_ball_start)
-	Game.ball_ending.connect(_feed_ball_end)
-	Game.game_ended.connect(_feed_game_end)
+	_Ev.game_started.connect(_feed_game_start)
+	_Ev.ball_started.connect(_feed_ball_start)
+	_Ev.ball_ending.connect(_feed_ball_end)
+	_Ev.game_ended.connect(_feed_game_end)
 	plog("score feed: armed - each game's scores to %s%s" % [feed_url, " (and the live events)" if feed_live else ""])
 
 
 # The highest score seen for each player (the game empties its players before game_ended); true if one rose.
 func _feed_read() -> bool:
 	var rose := false
-	var n_players: int = Game.players.size()
+	var n_players: int = _Game.players.size()
 	for n in range(mini(4, n_players)):
-		var v := int(Game.players[n].data.score)
+		var v := int(_Game.players[n].data.score)
 		if v > feed_scores[n]:
 			feed_scores[n] = v
 			rose = true
@@ -2003,8 +2109,8 @@ func _feed_ball_start(_shoot_again = null) -> void:
 		return
 	_feed_read()
 	var was := feed_player
-	feed_player = Game.current_player_index + 1
-	feed_ball = int(Game.ball)
+	feed_player = _Game.current_player_index + 1
+	feed_ball = int(_Game.ball)
 	if was != 0 and feed_player != was:
 		_feed_live("player_change")
 	_feed_live("ball_start")

@@ -222,6 +222,9 @@ class BOFManufacturer(Manufacturer):
         # not match the original size: pck_directory.rewrite() re-points the
         # PCK's absolute offsets.
         replace_video=True,
+        # PAD-2156: custom modes on Labyrinth, Dune and Winchester (tools/bof_emu/modes), run by
+        # Looney Tunes' Godot mode runtime; on the machine through the Multi-boot card.
+        bof_modes=True,
     )
     input_spec = InputSpec(
         label="Barrels of Fun game files",

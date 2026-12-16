@@ -127,6 +127,9 @@ class MultibootBackend:
     #: a video mode can ride in the update (PAD-1677: the builder's --video-mode, a folder the video mode editor's
     #: "Make the machine's files" wrote): Barrels of Fun and The Big Lebowski
     video_mode: bool = False
+    #: custom modes can ride in the update (PAD-2156: the builder's --modes, the folder the Modes tab's Build wrote):
+    #: Barrels of Fun
+    custom_modes: bool = False
     #: the subtitle under the tab's heading
     tab_sub: str = ("Several game images on one SD card, with a boot menu the "
                     "machine shows on power-up.")
@@ -368,7 +371,7 @@ JJP = MultibootBackend(
 #: file system's 4 GiB, which the plan checks.
 _BOF = "tools/bof_emu"
 BOF = MultibootBackend(
-    key="bof", label="Barrels of Fun", video_mode=True,
+    key="bof", label="Barrels of Fun", video_mode=True, custom_modes=True,
     tool_dir=_BOF, tool=_BOF + "/mkbofmulti.py",
     media_tool=(_BOF + "/mkbofmulti.py", "media"),
     selector_src=_SPIKE2 + "/codeselect", ensure_tool=_BOF + "/ensurebofselect.sh",

@@ -51,4 +51,17 @@ worth watching.
 
 The shim works below the game (libc and the kernel's interface), and the dispatch watchdog is the Spike 3
 framework's, so it applies to every Spike 3 title. Proven per title by booting it with the shim, holding 20 s and
-running 2x 20 s (titles.sh in the proof kit): see the ticket's summary for the list.
+running 2x 20 s on rig 1/2, hidden and muted: every title's newest build took the hold (its 60 Hz timer put by and
+armed again), ran at 2x and was still running at the run's 260 s cap, no dispatch timeout.
+
+| Title (newest build) | Hold 20 s | 2x | Alive after |
+| --- | --- | --- | --- |
+| Star Wars ELG 1.10 | yes (full machine replay, above) | yes | yes |
+| AC/DC Remastered 0.87 | yes | yes | yes |
+| Fallout LE 0.82 | yes | yes | yes |
+| Pokemon LE 0.88 | yes | yes | yes |
+| Pokemon Pro 0.88 | yes | yes | yes |
+| Star Wars 2025 LE 0.96 | yes | yes | yes |
+| Star Wars 2025 Pro 0.84 | yes | yes | yes |
+| Transformers LE 0.96 | yes | yes | yes |
+| Walking Dead Remastered LE 0.92 | yes | yes | yes |

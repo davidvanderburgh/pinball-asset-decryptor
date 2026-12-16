@@ -543,6 +543,14 @@ if [ "$BUS" = 1 ]; then
         BUSPIDS="$BUSPIDS $!"
     fi
 fi
+# PAD-2151: GAME SPEED and a true pause (s3speed.so). The control block - the speed asked for, the speed in
+# effect, the ms the game has been held frozen - is a 16-byte file per run, bound at /run/padspeed; s3speed.py
+# asks for a speed through it, s3replay.py's pause adds to the frozen ms. A fresh one every run: 1x, never frozen.
+if [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; then
+    rm -f "$SD/speed"
+    python3 -c 'import struct,sys; open(sys.argv[1],"wb").write(struct.pack("<4I",0x50533353,0,1000,0))' "$SD/speed" \
+        && chmod 666 "$SD/speed" && RUNBINDS="${RUNBINDS:+$RUNBINDS }padspeed=$SD/speed"
+fi
 export DEVBINDS RUNBINDS
 # SOUND, only when asked (PAD_S3_AUDIO=1): rig runs are muted. s3alsa.so
 # writes the game's PCM, non-blocking, into $SD/audio/audio.fifo (bound at
@@ -720,6 +728,11 @@ if [ "$DEVMODE" != kernel ]; then
     mkdir -p "$R/usr/lib/pad"; cp "$B/s3dev.so" "$R/usr/lib/pad/"
     PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3dev.so"
 fi
+# PAD-2151: the game's clock (s3speed.so): 1x and untouched until a speed or a pause is asked for
+if [ -e "$SD/speed" ] && [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; then
+    mkdir -p "$R/usr/lib/pad"; cp "$B/s3speed.so" "$R/usr/lib/pad/"
+    PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3speed.so"
+fi
 # the video decoder (s3vid.so): takes the game's HEVC/H.264 decoding to the
 # host when /run/s3vid is there (--bus), and leaves it alone when it is not
 if [ -e "$B/s3vid.so" ]; then
@@ -786,6 +799,9 @@ if [ -n "${PAD_S3_BUTTONS:-}" ]; then
 fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
+[ -n "$PRELOAD" ] && [ -e "$R/run/padspeed" ] && PRELOAD="$PRELOAD PAD_S3_SPEED=/run/padspeed"
+# PAD-2151: PAD_S3_SPEED_LOG=1 - what the game times with (its clocks, timers, long waits), to game.err
+[ -n "$PRELOAD" ] && [ "${PAD_S3_SPEED_LOG:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_SPEED_LOG=1"
 # PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)
 [ -n "$PRELOAD" ] && [ "${PAD_S3_I2C_TRACE:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_I2C_TRACE=1"
 # PAD-1560: the speakers follow the game's volume (s3dev.so reads the amp);

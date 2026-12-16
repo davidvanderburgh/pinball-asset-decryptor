@@ -90,7 +90,7 @@ def test_contract_is_sterns_shape():
 
 def test_network_tab_and_feed_for_a_pb_game():
     win = open(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"), encoding="utf-8").read()
-    assert 'g("spooky_modes") or g("pb_modes") or _ssh_offered(mfr),' in win
+    assert 'g("spooky_modes") or g("pb_modes") or g("bof_modes") or _ssh_offered(mfr),' in win
     from pinball_decryptor.webui.tabs.modes import ModesTab
 
     class Stub:

@@ -978,38 +978,70 @@ def export_species(d, path):
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(d.roster_text(sep=_sep(path)))
 
-def patch(pools, log=None, added=()):
+def patch(pools, log=None, added=(), carried=True):
     """A ``patch(raw, rel, first)`` callback for :func:`.spike3_settings._patch_in_place`
     that puts *pools* into each game program (the title's and a modes card's copy).
-    *added*: the species the card's runtime adds (:func:`load_new`), which pools may name."""
+    *added*: the species the card's runtime adds (:func:`load_new`), which pools may name.
+    *carried*: False when the card has no ``dex.cfg`` (it can't carry the 64-bit runtime): the rows only the
+    runtime can serve come out first (:func:`without_runtime`), and pools that still outgrow the game's block
+    leave the program as it is."""
     log = log or (lambda *a, **k: None)
 
     def run(raw, _rel, first):
         try:
             d = Dex(raw)
             d.add_species(added)
-            new = d.patched(pools)
+            want = pools
+            if not carried:
+                want, out = without_runtime(d, pools)
+                if first and out:
+                    log("Encounters: %s left out, because this card can't carry the mode software the game needs "
+                        "to name and keep %s." % (_and(d.name(x) or "#%d" % x for x in out),
+                                                   "it" if len(out) == 1 else "them"), "warning")
+                if not fits(want):
+                    return raw
+            new = d.patched(want)
         except DexError as e:
             if first:
                 raise
             return raw
         if first:
             log("Encounter pools: %s%s." % (", ".join(
-                "%s %d" % (BIOMES[b], len(pools[b])) for b in ORDER),
-                "" if fits(pools) else " (more than the game's own %d rows: the card's mode "
+                "%s %d" % (BIOMES[b], len(want[b])) for b in ORDER),
+                "" if fits(want) else " (more than the game's own %d rows: the card's mode "
                 "runtime holds them)" % TOTAL_ROWS))
         return new
 
     return run
 
 
-def write(card, assets_dir, log=None, key_source=None, vol=None, whole=None):
-    """Put the project's staged pools into the built card *card*; True when it did."""
+def without_runtime(d, pools):
+    """``(pools, out)``: *pools* without the species only the card's runtime can serve (added ones: the game's
+    catch text names a Pokemon from its own species map, which lacks them; and ones made catchable: the game
+    has nowhere to keep them), and those species' dex numbers. A place left empty gets the game's own rows."""
+    need = set(d.new) | set(d.made_catchable(pools))
+    out = sorted({x for rows in pools.values() for x, _w in rows if x in need})
+    kept = {}
+    for b, rows in pools.items():
+        kept[b] = [(x, w) for x, w in rows if x not in need]
+        if not any(w > 0 for _x, w in kept[b]):
+            kept[b] = list(d.pools[b])
+    return kept, out
+
+
+def _and(names):
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def write(card, assets_dir, log=None, key_source=None, vol=None, whole=None, carried=True):
+    """Put the project's staged pools into the built card *card*; True when it did. *carried*: whether the card
+    has the runtime's ``dex.cfg`` (:func:`patch`)."""
     pools = load(assets_dir)
     if not pools:
         return False
     from . import spike3_settings
-    run = patch(pools, log, load_new(assets_dir))
+    run = patch(pools, log, load_new(assets_dir), carried=carried)
     if vol is not None:
         spike3_settings._patch_programs(vol, run, log or (lambda *a, **k: None), whole=whole)
     else:

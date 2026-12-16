@@ -37,6 +37,7 @@
 enum { T_ACK = 1, T_NACK, T_RESET, T_VERSION, T_HEARTBEAT, T_CFG_SECURITY, T_CFG_NETWORK, T_CFG_TITLE, T_CFG_DIAG,
        T_CFG_ACCEPT, T_CFG_DENY, T_COMMS_ENABLE, T_COMMS_DISABLE, T_COMMS_REJECT, T_SYSTEM_STATUS, T_REGISTER,
        T_SET_UUID, T_PING, T_PING_RESULT, T_SERVER_RESPONSE = 22, T_PLAYER_AUTH = 23, T_ACH_QUERY = 28,
+       T_FILE_REQUEST = 33, T_FILE_STATUS = 34,
        T_TIME_QUERY = 39, T_TIME = 40, T_POST = 41, T_GET = 42 };
 enum { K_REGISTER = 1, K_AUTH = 2, K_ACH = 7, K_POST = 8, K_GET = 9 };
 
@@ -417,6 +418,12 @@ static void earned_list(buf *j, const char *uuid)
     free(t);
 }
 
+/* PAD-2091: no picture of the player exists, and an empty avatar_url leaves Spike 3 games (Pokemon) showing a
+ * loading spinner for the player for good. A link to this machine's own loopback, where nothing answers, fails at
+ * once, and the game then shows its own default avatar, on or off the internet. */
+#define NO_AVATAR_URL "http://127.0.0.1:9/pad-no-avatar.png"
+#define NO_AVATAR_SHA "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 static void player_auth(const unsigned char *u16)
 {
     char uuid[40], hash[16], ini[8], name[40], path[512];
@@ -438,7 +445,7 @@ static void player_auth(const unsigned char *u16)
     b_jstr(&j, ini);
     b_str(&j, ",\"account_hash\":");
     b_jstr(&j, hash);
-    b_str(&j, ",\"background_color_rgb\":3355647,\"avatar_url\":\"\",\"avatar_sha256\":\"\",\"account_number_64\":1},"
+    b_str(&j, ",\"background_color_rgb\":3355647,\"avatar_url\":\"" NO_AVATAR_URL "\",\"avatar_sha256\":\"" NO_AVATAR_SHA "\",\"account_number_64\":1},"
               "\"groups\":{\"insider\":true,\"all_access\":false,\"pro_account\":false,\"team_stern\":false},"
               "\"achievements\":");
     earned_list(&j, uuid);
@@ -911,6 +918,27 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
         if (n >= 16) player_auth(body);
         break;
     case T_ACH_QUERY: achievement_descriptors(); break;
+    case T_FILE_REQUEST: {
+        /* The game asks the agent to fetch a file, a Home Team player's avatar on Pokemon, and waits for the
+         * answer: a player stays a loading spinner on its Home Team screen until one comes. Offline there is
+         * nothing to fetch, so the answer is at once "failed", and the game shows its own default avatar.
+         * Request: u64 id, u64, u32 x3, url, local path. Status: u64 id, bytes, u64 x2, u32 x5 (the 4th is the
+         * transfer's state: 5 done, 0-2 or 6-7 failed), url, local path. */
+        uint64_t id = r_u64(&r);
+        r_u64(&r); r_u32(&r); r_u32(&r); r_u32(&r);
+        size_t ul, pl;
+        const char *url = r_str(&r, &ul);
+        const char *lp = r_str(&r, &pl);
+        if (r.bad) { url = lp = ""; ul = pl = 0; }
+        buf b = { 0 };
+        b_u64(&b, id); b_u64(&b, 0); b_u64(&b, 0); b_u64(&b, 0);
+        b_u32(&b, 0); b_u32(&b, 404); b_u32(&b, 0); b_u32(&b, 2); b_u32(&b, 0);
+        b_wstr(&b, url, ul);
+        b_wstr(&b, lp, pl);
+        queue(T_FILE_STATUS, b);
+        lg("file %llu %.*s: nothing to fetch offline, answered failed", (unsigned long long)id, (int)pl, lp);
+        break;
+    }
     case T_POST: {
         uint64_t req = r_u64(&r);
         const char *ep = r_str(&r, &l);
@@ -944,7 +972,8 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
         break;
     }
     default:
-        lg("message type %u (%zu bytes) taken and not answered", type, n);
+        { char hx[1100]; size_t k = 0; for (size_t i = 0; i < n && k + 3 < sizeof hx; i++) k += (size_t)snprintf(hx + k, sizeof hx - k, "%02x", body[i]);
+          lg("message type %u (%zu bytes) taken and not answered: %s", type, n, hx); }
     }
 }
 

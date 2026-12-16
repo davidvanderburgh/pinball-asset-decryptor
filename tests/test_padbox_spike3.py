@@ -101,7 +101,8 @@ def test_a_run_starts_the_spike3_box_with_the_card_and_key_mounted():
     assert run.endswith("docker/s3box.sh /pad/s3in/card/p.raw 1 240 --audio "
                         "--keyfile /pad/s3in/keyfile/padkeys.json"), run
     assert "PAD_S3_BOX=1" in run and "PAD_AUDIO_SINK=relay" in run, run
-    assert "127.0.0.1:" in run and ":5900" in run, run
+    # PAD-2189: never the Mac's own 5900, which Screen Sharing refuses
+    assert "127.0.0.1:5902:5900" in run and "127.0.0.1:5900:" not in run, run
 
 
 @needs_bash

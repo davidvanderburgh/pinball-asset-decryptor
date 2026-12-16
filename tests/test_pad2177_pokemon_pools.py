@@ -506,3 +506,61 @@ def test_the_runtime_moves_the_pools_only_when_every_word_is_the_builds():
     assert "#define POOL_ROWS %d" % P.MAX_ROWS in src
     body = src[src.index("static void dex_arm(void)"):]
     assert body.index("dex_pools_arm(n);") < body.index('"species: off - dex.cfg names no property table"')
+
+
+# -- round 3: a card without the runtime (PokeyCat: "only shows 'was caught' instead of '<pokemon> was caught'") --
+
+@pytest.mark.parametrize("title", P.TITLES)
+def test_a_card_without_the_runtime_leaves_out_what_only_the_runtime_serves(title):
+    """The catch texts ("%s WAS CAUGHT!", "%s CAUGHT!") name the Pokemon from the game's species map (0x5868f0
+    on LE): an added species is in it only when the card's runtime put it there, and a species made catchable is
+    kept only in the runtime's property. Without dex.cfg on the card those rows stay out of the program."""
+    d = _dex(title)
+    added = P.godot_species(_GODOT, {144}, d.species)
+    pools = {b: list(r) for b, r in d.pools.items()}
+    forest = pools[2][:-2]                                   # room in the game's own block for two more
+    pools[2] = forest + [(144, 2000), (2, 900)]              # Articuno (added), Ivysaur (made catchable)
+    assert P.fits(pools)
+    pools[1] = [(144, 5)]                                    # a place with nothing else
+    logs = []
+    out = P.patch(pools, lambda m, *a: logs.append(m), added, carried=False)(d.raw, "game", True)
+    assert any("Ivysaur and Articuno left out" in m and "can't carry the mode software" in m for m in logs)
+    proof = _proof()
+    f = proof.picker(d)
+    got, _t = proof.odds(out, 2, f)
+    assert dict(got) == {x: w for x, w in forest}           # the Forest without the two
+    got, _t = proof.odds(out, 1, f)
+    assert dict(got) == {x: w for x, w in d.pools[1]}       # the emptied Desert: the game's own
+    assert struct.pack("<II", 144, 2000) not in out[d.base_off:d.base_off + 8 * P.TOTAL_ROWS]
+    # with the runtime on the card both stay (the pick meets 144 once the runtime has put it in the map)
+    out = P.patch(pools, None, added, carried=True)(d.raw, "game", True)
+    block = out[d.base_off:d.base_off + 8 * P.TOTAL_ROWS]
+    assert struct.pack("<II", 144, 2000) in block and struct.pack("<II", 2, 900) in block
+
+
+def test_without_the_runtime_a_card_keeps_only_what_the_game_can_name():
+    d = _fake()
+    d.add_species([_species(144, "Articuno", slot=0)])
+    pools = {2: [(1, 20), (144, 30)], 0: [(7, 10)], 1: [(144, 3)], 3: [(1, 3)]}
+    kept, out = P.without_runtime(d, pools)
+    assert out == [144] and kept[2] == [(1, 20)] and kept[1] == list(d.pools[1]) and kept[0] == [(7, 10)]
+
+
+def test_a_modes_plan_that_carries_dex_cfg_says_so(tmp_path):
+    """v1.849.1 asked the Spike 3 modes plan for dex_file, which only its mode_write result had, so every
+    Write and Emulate override set thought the runtime was missing and left the added species out."""
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import spike3_modes
+    cfg = tmp_path / "dex.cfg"
+    cfg.write_text("species 403 45 0 4 0 0 266 1 Shinx\n")
+    plan = spike3_modes.Spike3ModePlan(SimpleNamespace(replaced=[], new=[], dex_file=str(cfg)), {}, [], [])
+    assert plan.dex_file == str(cfg)
+    assert spike3_modes.Spike3ModePlan(SimpleNamespace(replaced=[], new=[]), {}, [], []).dex_file == ""
+
+
+def test_the_card_write_asks_the_plan_whether_dex_cfg_goes_along():
+    """Both Spike 3 write paths take dex_carried from the plan's dex_file."""
+    import inspect
+    from pinball_decryptor.plugins.stern import spike3_write
+    src = inspect.getsource(spike3_write)
+    assert src.count('dex_carried=bool(getattr(mplan, "dex_file", ""))') == 2

@@ -1,7 +1,7 @@
 #!/bin/bash
 # padbox.sh - run a rig script inside the container. The macOS entry point.
 #
-#   padbox.sh watch.sh 30        # run the emulator, then open vnc://localhost:5900
+#   padbox.sh watch.sh 30        # run the emulator, then open vnc://localhost:5902
 #   padbox.sh alive.sh           # what is still running
 #   padbox.sh killgame.sh        # stop everything
 #   padbox.sh --build            # (re)build the image
@@ -20,13 +20,18 @@ SELF=$(cd "$(dirname "$0")" && pwd)
 RIG=$(cd "$SELF/.." && pwd)
 IMAGE=${PAD_BOX_IMAGE:-}     # defaulted below, AFTER the rig's location is final
 NAME=${PAD_BOX_NAME:-pad-spike2}
-PORT=${PAD_VNC_PORT:-5900}
+# THE MAC'S PORT IS 5902, NOT VNC'S USUAL 5900 (PAD-2189). 5900 is the port
+# of macOS's own Screen Sharing service, so Screen Sharing takes
+# vnc://localhost:5900 for "this Mac" and refuses it ("you cannot control
+# your own screen") before it ever reaches the box. Inside the box x11vnc
+# stays on 5900. 5901 is the Spooky box's (spkbox.sh), so both can be up.
+PORT=${PAD_VNC_PORT:-5902}
 # A PASSWORD IS NOT OPTIONAL HERE, and not for security (the port is loopback
 # only): macOS Screen Sharing refuses a VNC server that offers no
 # authentication at all. Against the old -nopw default it put up a password
 # prompt anyway, and whatever was typed failed - a tester hit exactly that.
-# The Emulate tab opens vnc://:pinball@localhost:5900, so the two defaults
-# must match; see _apply() in pinball_decryptor/gui/emulate_tab.py.
+# The Emulate tab opens vnc://:pinball@localhost:5902 (STERN_BOX_VNC_URL in
+# pinball_decryptor/webui/tabs/emulate.py), so the defaults must match.
 PAD_VNC_PASSWD=${PAD_VNC_PASSWD:-pinball}
 
 # WHERE THE MAC KEEPS ITS TOOLS. This script is normally started BY THE APP,

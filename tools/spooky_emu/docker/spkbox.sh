@@ -20,8 +20,9 @@
 # brings up the screen, VNC and the sound), and every script, watch.sh
 # included, is a `docker exec` into it. Stop and Cancel remove the box.
 #
-# Ports differ from the Spike 2 box's (VNC 5901, sound 45998) so both can be
-# up at once; the picture is vnc://:pinball@localhost:5901.
+# Ports differ from the Stern box's (VNC 5901 against its 5902, sound 45998)
+# so both can be up at once; neither is 5900, which Screen Sharing refuses as
+# the Mac's own screen (PAD-2189); the picture is vnc://:pinball@localhost:5901.
 #
 # THE UPDATE FILE'S FOLDER IS MOUNTED READ ONLY: update files are often the
 # only copy someone has.

@@ -691,10 +691,12 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
     return None, state == "modes"
 
 
-def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None):
+def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None, dex_carried=False):
     """PAD-2001: the numbers the Modes tab staged in the game's own modes, written into the
     finished card's game program(s) in place (:func:`.spike3_settings.stock_words`).
-    PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files."""
+    PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files.
+    PAD-2177: *dex_carried* - the card has Pokemon's ``dex.cfg`` (the modes plan's), else the encounters leave out
+    the species only the card's runtime can name and keep."""
     from . import engine, spike3_settings, pokemon_dex
     words = engine._stock_mode_managed(assets_dir)
     pools = pokemon_dex.load(assets_dir) is not None      # PAD-2177: Pokemon's encounters
@@ -716,7 +718,7 @@ def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=No
     if pools:
         try:
             pokemon_dex.write(output_path, assets_dir, log=log, key_source=key_source,
-                              vol=vol, whole=whole)
+                              vol=vol, whole=whole, carried=dex_carried)
         except (OSError, ValueError) as e:
             raise PipelineError("Write card", "Encounter pools: %s, so this card is not "
                                 "complete." % e) from None
@@ -916,7 +918,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 # the Modes tab's numbers in the game's own modes, before the .sidx records
                 # below are read off the programs they change
                 _stock_words(None, original_path, assets_dir, log, key_source, vol=out,
-                             whole={r.lstrip("/"): w for r, w in jobs})
+                             whole={r.lstrip("/"): w for r, w in jobs},
+                             dex_carried=bool(getattr(mplan, "dex_file", "")))
                 # PAD-2149: the color profile in the same programs, same pass
                 _colour_pass(None, original_path, assets_dir, log, key_source, vol=out,
                              whole={r.lstrip("/"): w for r, w in jobs})
@@ -995,7 +998,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
                       counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
-        _stock_words(output_path, original_path, assets_dir, log, key_source)
+        _stock_words(output_path, original_path, assets_dir, log, key_source,
+                     dex_carried=bool(getattr(mplan, "dex_file", "")))
         _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s)%s)."

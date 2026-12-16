@@ -27,7 +27,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write, Mod
-  Pack, Compare, Emulate, Multi-boot, Video Modes, Visual Pinball
+  Pack, Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Visual
+  Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,

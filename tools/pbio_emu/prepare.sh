@@ -88,9 +88,12 @@ prep_os() {
 
 # An update -> upd-<name>/tree
 prep_upd() {
-    local upd=$1 key d
+    local upd=$1 key d stamp
     key=upd-$(stem "$upd"); d=$PBIO_CACHE/$key
-    if [ ! -d "$d/tree/game" ]; then
+    # PAD-2158: keyed by name, so a Write built again under the same name
+    # (a project's output) must be unpacked again: its size + time say so
+    stamp=$(stat -c '%s %Y' "$upd")
+    if [ ! -d "$d/tree/game" ] || [ "$(cat "$d/stamp" 2>/dev/null)" != "$stamp" ]; then
         rm -rf "$d"; mkdir -p "$d/tree.partial"
         need_space $(( $(stat -c %s "$upd") * 11 / 10 ))
         echo "Unpacking $(basename "$upd")..." >&2
@@ -103,6 +106,7 @@ prep_upd() {
             { rm -rf "$d"; echo "prepare.sh: $(basename "$upd") is not a PB update (tar.gz with game/)" >&2; exit 5; }
         mv "$d/tree.partial" "$d/tree"
         basename "$upd" > "$d/source"
+        echo "$stamp" > "$d/stamp"
     fi
     echo "$d/tree"
 }

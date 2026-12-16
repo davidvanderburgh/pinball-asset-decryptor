@@ -168,6 +168,12 @@ class Spike3ModePlan:
         self.jobs = [(rel.lstrip("/"), src) for rel, src in
                      list(result.replaced) + list(result.new)]
 
+    @property
+    def dex_file(self):
+        """PAD-2177: the dex.cfg the runtime reads (Pokemon's added species), or "" when the card carries none.
+        The program patch keeps the added species in the pools only when this is set."""
+        return getattr(self.result, "dex_file", "") or ""
+
     def files(self):
         """``[(name on the card, host path, mode)]`` in ``pad/padmode``."""
         p = self.payload

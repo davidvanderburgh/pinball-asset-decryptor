@@ -2675,7 +2675,8 @@ def variants_plan(project, stock_bank, game_elf, scratch, prof, log=None, progre
     if prof is None:
         raise ModeWriteError(CV.NO_TITLE)
     # PAD-685: a project whose only clips are its jukebox's intro videos needs a jukebox title
-    why = CV.title_refusal(prof) if CV.load(project) else JB.title_refusal(prof)
+    why = (CV.title_refusal(prof) if CV.load(project) or CV.theme_clips(project)   # Simon (2026-12-16): themes' clips
+           else JB.title_refusal(prof))
     if why:
         raise ModeWriteError(why)
     try:

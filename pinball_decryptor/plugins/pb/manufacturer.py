@@ -28,6 +28,10 @@ class PBManufacturer(Manufacturer):
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.
         replace_video=True,
+        # PAD-2158: the pictures are loose .png files the programs load from
+        # disk (Queen's media/pics/service menu art, UI sprites), re-archived
+        # by the same member-by-member repack.
+        replace_image=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab: a
         # .upd's clips stream out of its tarball, an ISO's come out of the
         # usual game-folder extract (extract_videos).

@@ -330,6 +330,62 @@ def project_program(project, card=None):
     return elf, card
 
 
+def needs_request_map(project):
+    """True when *project* has decoded sounds but no usable ``sound_requests.tsv`` (an extract
+    made before Extract wrote one, PAD-455 / PAD-635): :func:`build_request_map` reads it off
+    the card then, so the songs can be matched to their files without extracting again."""
+    from .clip_sounds import audio_files, sound_uses
+    return bool(audio_files(project)) and sound_uses(project) is None
+
+
+def build_request_map(project, card, log=None):
+    """PAD-2172: write *project*'s ``sound_requests.tsv`` from *card* (the one it was
+    extracted from), as Extract writes it: Spike 2 through the codec emulator
+    (:func:`.engine.write_card_requests`), Spike 3 off its program and ``image.bin``
+    (:func:`.spike3_requests.map_sounds`).  Only the map goes into the project: the DJ Mixer
+    songs file is written after the user agrees to the renames.  Returns the number of
+    requests mapped; 0 leaves the project as it was."""
+    import shutil
+    from ...core import pad_temp
+    from . import spike3
+    from .clip_sounds import REQUESTS_TSV
+    tmp = pad_temp.mkdtemp(prefix="pad_reqmap_")
+    try:
+        if spike3.is_spike3_card(card):
+            n = _spike3_request_map(card, tmp, log)
+        else:
+            from . import engine
+            n = engine.write_card_requests(card, tmp, log)
+        src = os.path.join(tmp, REQUESTS_TSV)
+        if not n or not os.path.isfile(src):
+            return 0
+        shutil.copyfile(src, os.path.join(project, REQUESTS_TSV))
+        return n
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _spike3_request_map(card, out_dir, log):
+    from . import mode_write as MW, spike3_card, spike3_modes as S3M, spike3_requests as S3R
+    from .ext4 import Ext4Reader
+    vol = spike3_card.open_games(card)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _state, target = S3M.card_state(reader)
+        node = S3M.game_program(reader, target) if target else None
+        if node is None:
+            return 0
+        game_dir = os.path.dirname(target[len("/games/"):] if target.startswith("/games/")
+                                   else target.lstrip("/"))
+        img = MW.lookup(reader, "%s/image.bin" % game_dir if game_dir else "image.bin")
+        if img is None:
+            return 0
+        return S3R.map_sounds(bytes(reader.read_file_bytes(node)), S3M._NodeFile(reader, img),
+                              out_dir, log=log)[0]
+    finally:
+        vol.close()
+
+
 def project_songs(project, raw):
     """The DJ Mixer songs of the game program *raw* that *project*'s sounds play, for an
     extract made before PAD-2118 named them: ``(names, songs)`` with *names*

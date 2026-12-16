@@ -396,14 +396,15 @@ class TestCardTab(TabService):
         try:
             s3 = tc.is_spike3_source(source)
             if s3:
-                # PAD-1586: a Spike 3 test card carries no sounds and no network extras
+                # PAD-1586: a Spike 3 test card carries no sounds; PAD-2147: remote access and the menu's Wi-Fi,
+                # but no extra room and no Wi-Fi start-up
                 if any(it.kind == "sound" for it in items):
                     self._say("test card: " + tc.S3_NO_SOUND)
                 items = [it for it in items if it.kind != "sound"]
                 net = tc.clean_network(net)
-                if net["room"] or net["ssh"] or net["wifi"]:
+                if net["room"] or net["wifi"]:
                     self._say("test card: " + tc.S3_NO_NETWORK)
-                net = dict(tc.NETWORK_DEFAULTS)
+                net = dict(tc.NETWORK_DEFAULTS, ssh=net["ssh"])
             staged = tc.stage(items, os.path.join(work, "files"), None, log=self._say,
                               cancel=lambda: self._cancel, clips=not s3)
             if self._cancel:

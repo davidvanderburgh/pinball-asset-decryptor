@@ -6,6 +6,8 @@
 Writes into <out_dir>:
 
 - <prefix>_network_spike3.png   the Network tab's Remote access section for a Fallout LE 0.82 (Spike 3) project
+- <prefix>_testcard_spike3.png  (argv[4] "testcard") the Test card tab with the library's Fallout LE 0.82 card as its
+                                source: what a Spike 3 test card gets
 """
 
 import json
@@ -62,6 +64,11 @@ def main():
 
     scratch = tempfile.mkdtemp(prefix="pad2147-")
     project = _project(scratch, "Fallout LE 0.82 Extract")
+    if len(sys.argv) > 4 and sys.argv[4] == "testcard":
+        os.makedirs(os.path.join(scratch, "cfg", "pinball_decryptor"), exist_ok=True)
+        with open(os.path.join(scratch, "cfg", "pinball_decryptor", "testcard.json"), "w", encoding="utf-8") as f:
+            json.dump({"items": [], "source": os.path.join(r"D:\Pinball\images\Stern\spike3", CARD), "out": "",
+                       "network": {"ssh": True}}, f)
     proc, url = _serve(repo, scratch, project)
     try:
         with sync_playwright() as p:
@@ -80,6 +87,20 @@ def main():
                 if b.count():
                     b.first.click()
                     time.sleep(0.5)
+            if len(sys.argv) > 4 and sys.argv[4] == "testcard":
+                print("tab:", webui_shot.api(url, "ui.select_tab", "testcard"), flush=True)
+                time.sleep(5)
+                try:
+                    page.get_by_text("Remote access").last.evaluate("e => e.scrollIntoView({block: 'center'})",
+                                                                     timeout=5000)
+                except Exception as exc:                        # noqa: BLE001
+                    print("no Remote access on the tab:", str(exc)[:80], flush=True)
+                time.sleep(1)
+                out = os.path.join(out_dir, "%s_testcard_spike3.png" % prefix)
+                page.screenshot(path=out)
+                print("shot", out, "errors", errors, flush=True)
+                browser.close()
+                return
             if len(sys.argv) > 4 and sys.argv[4] == "health":
                 # the Machine health page on a running Spike 3 rig: argv[5] is its id (rig:spike3:N)
                 print("health:", webui_shot.api(url, "network.open_health", sys.argv[5] if len(sys.argv) > 5 else None),

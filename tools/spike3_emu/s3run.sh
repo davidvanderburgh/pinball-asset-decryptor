@@ -438,7 +438,7 @@ if [ "$BUS" = 1 ]; then
     rm -f "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log"
     python3 "$S/s3vidhost.py" "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log" "$TREE" > "$SD/s3vidhost.out" 2>&1 &
     BUSPIDS="$BUSPIDS $!"
-    for i in $(seq 1 50); do
+    for i in $(seq 1 200); do   # PAD-2145: 20 s - a loaded machine (other rigs up) can take over 5 s
         { [ "$DEVMODE" != kernel ] || [ -e /dev/$SPIDEV ]; } && [ -s "$SD/bridge.path" ] && break; sleep 0.1
     done
     if [ "$DEVMODE" = kernel ]; then

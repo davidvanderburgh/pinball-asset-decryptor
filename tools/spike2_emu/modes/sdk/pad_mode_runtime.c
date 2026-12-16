@@ -2112,7 +2112,10 @@ static void on_sound_lookup(pm_reg *r)
     if (acl_live && r[1] && acl_lookup(r)) return;   /* PAD-1747: an attract item's sound */
     if (juke_live && r[1] && juke_lookup(r)) return;   /* PAD-685: a song mode's song, the jukebox's */
 #if PM_A64
-    if (msw_live && r[1] && msw_lookup(r)) return;     /* PAD-1324: the music mode's record, Spike 3 */
+    if (msw_live && r[1] && msw_lookup(r)) {           /* PAD-1324: the music mode's record, Spike 3 */
+        if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-2145: and its own files in turn, keyed on that record */
+        return;
+    }
 #endif
     if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-565: a sound's files in turn */
     if (swaps_live && r[1]) {

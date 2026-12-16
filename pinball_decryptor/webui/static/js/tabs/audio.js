@@ -655,6 +655,8 @@ function AdvancedModal({ data, onClose }) {
   // SAM and Spike 1 builds read only the loudness row (PAD-588): the rest
   // are Spike 2 encoder levers, left as they are when restoring from here
   const full = data.full !== false;
+  // PAD-2145: Spike 3 reads the loudness row alone, and normalizes as Spike 2 does
+  const norm = full || data.norm === true;
   const defaults = () => setCfg((c) => ({ ...c, loudness: "match", loudness_db: 0,
     ...(full ? { head_mode: "encode", leadout: "silence", previews: false,
       experiment_idxs: "", slot_seed: false, slot_seed_db: 65 } : {}) }));
@@ -669,7 +671,9 @@ function AdvancedModal({ data, onClose }) {
       <div class="row wrap"><span class="lbl nw">Replacement loudness:</span>
         <${Select} value=${cfg.loudness} options=${data.loudness} onChange=${put("loudness")} width=${340} />
         <span class="lbl">then</span>${num("loudness_db", -12, 12, 1)}<span class="lbl">dB</span></div>
-      ${full ? null : html`<p class="aud-expl">This row is the setting for the WHOLE build: it moves every replacement together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview (its dB stacks on top of this one).
+      ${full || !norm ? null : html`<p class="aud-expl">This row moves every replacement in the build together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview; its dB adds to this one.
+By default each replacement is matched to the loudness of the sound it replaces, so it sits with its neighbours. Use the dB box to sit above or below stock. "Normalize each replacement to full scale" turns the match off: each replacement is made as loud as it can go, plus the dB box. Boosts are soft-limited, never hard-clipped.</p>`}
+      ${full || norm ? null : html`<p class="aud-expl">This row is the setting for the WHOLE build: it moves every replacement together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview (its dB stacks on top of this one).
 By default every replacement is gained to the same loudness as the sound it replaces, so it sits with its neighbours instead of jumping out; the level you mixed your own file at does not change the build. Use the dB box to sit deliberately above or below stock. "Keep each replacement's own level" turns the match off: your file plays at the level you mixed it, plus the dB box. Boosts are soft-limited, never hard-clipped.</p>`}
       ${full ? html`<p class="aud-expl">This row is the setting for the WHOLE build: it moves every replacement together. For one clip on its own, use the "Loudness for this clip" box beside the Replacement preview on the Audio tab (its dB stacks on top of this one).
 By default every replacement is gained to the same loudness as the sound it replaces, so it sits with its neighbours instead of jumping out. That match ignores the level you mixed your own file at: exporting the same track louder and rebuilding produces exactly the same card. Use the dB box to sit deliberately above or below stock — handy for music, which Stern mixes as a bed under the callouts. "Normalize to full scale" ignores the stock level instead and pushes each replacement as loud as the codec will carry. Boosts are soft-limited, never hard-clipped. The build log records whichever setting built the card.</p>
@@ -1237,7 +1241,7 @@ export default function AudioTab() {
       ${s.shots ? html`<${ShotsButton} g=${s.shots} onOpen=${openShots} />` : null}
       ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More" busy=${s.profile_busy}
-        title=${"More: Export CSV, Rename from callouts.csv, Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_full ? ", Profile vs stock" : "")}
+        title=${"More: Export CSV, Rename from callouts.csv, Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_profile ? ", Profile vs stock" : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("audio.export_csv") },
           { label: "Rename from callouts.csv…", icon: "edit", title: T.callouts, disabled: s.running,
@@ -1261,8 +1265,8 @@ export default function AudioTab() {
           s.modes_share ? { label: "Load music modes from a file…", icon: "upload", disabled: s.running,
             title: "Give this project's sounds the music modes in a file saved here or on another PC. A sound this card names otherwise is found by what it is.",
             onClick: () => call("audio.modes_load") } : null,
-          s.adv_full ? { sep: true } : null,
-          s.adv_full ? { label: s.profile_busy ? "Profiling…" : "Profile vs stock", icon: "wave", title: T.profile,
+          s.adv_profile ? { sep: true } : null,
+          s.adv_profile ? { label: s.profile_busy ? "Profiling…" : "Profile vs stock", icon: "wave", title: T.profile,
             disabled: s.profile_busy, onClick: () => call("audio.profile") } : null,
         ], { align: "right" })} />
     <//>

@@ -22,6 +22,7 @@ them — a missing dep is reported by the manufacturer's prerequisite probe.
 import hashlib
 import hmac
 import os
+import posixpath
 import pickle
 import re
 import shutil
@@ -20428,23 +20429,28 @@ def audio_profile_report(assets_dir, log, progress=None):
     from ...core.checksums import read_checksums
 
     baseline = read_checksums(assets_dir)
+    # PAD-2145: keyed by folder and idx - a Spike 3 extract has two idx
+    # folders (the game's sounds and the service menu's), each from idx0000
     base_by_idx = {}
     rel_by_idx = {}
     for rel in baseline:
         idx = _wav_idx(os.path.splitext(os.path.basename(rel))[0])
         if idx is not None:
-            base_by_idx[idx] = baseline[rel]
-            rel_by_idx[idx] = rel
+            key = (posixpath.dirname(rel.replace("\\", "/")), idx)
+            base_by_idx[key] = baseline[rel]
+            rel_by_idx[key] = rel
 
     files = []
     for root, _dirs, fns in os.walk(assets_dir):
         _dirs[:] = [d for d in _dirs if not d.startswith(".")
                     and not is_other_extract(os.path.join(root, d))]
+        folder = os.path.relpath(root, assets_dir).replace(os.sep, "/")
+        folder = "" if folder == "." else folder
         for fn in fns:
             if fn.lower().endswith(".wav"):
                 idx = _wav_idx(os.path.splitext(fn)[0])
                 if idx is not None:
-                    files.append((idx, os.path.join(root, fn)))
+                    files.append(((folder, idx), os.path.join(root, fn)))
     # One row per idx (renamed twins share content; prefer the changed twin).
     by_idx = {}
     for idx, path in sorted(files):
@@ -20460,7 +20466,7 @@ def audio_profile_report(assets_dir, log, progress=None):
     stock_profiles = []
     n_rep = 0
     items = sorted(by_idx.items())
-    for i, (idx, (path, changed)) in enumerate(items):
+    for i, ((folder, idx), (path, changed)) in enumerate(items):
         if progress:
             progress(i, len(items), os.path.basename(path))
         try:
@@ -20473,7 +20479,7 @@ def audio_profile_report(assets_dir, log, progress=None):
         ref = None
         if changed:
             n_rep += 1
-            rel = rel_by_idx.get(idx)
+            rel = rel_by_idx.get((folder, idx))
             snap = staged_originals.snapshot_path(assets_dir, rel) if rel else None
             if snap:
                 try:
@@ -20482,7 +20488,8 @@ def audio_profile_report(assets_dir, log, progress=None):
                     ref = None
         else:
             stock_profiles.append(prof)
-        rows.append({"idx": idx, "file": os.path.basename(path),
+        rows.append({"idx": idx, "file": os.path.basename(path) if folder in ("", "audio")
+                     else folder + "/" + os.path.basename(path),
                      "status": "replaced" if changed else "stock",
                      "prof": prof, "ref": ref})
 

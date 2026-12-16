@@ -86,6 +86,7 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
         assert s["level_cap"] == bool(caps.audio_level_offset)
         assert s["adv_cap"] == (mfr == "stern")
         assert s["adv_full"] == (era == "spike2")
+        assert s["adv_profile"] == (era in ("spike2", "spike3"))
         assert s["dups_cap"] == (mfr == "cgc")
         forced = mfr in ("jjp", "stern")
         assert s["trim_visible"] == (not forced)
@@ -444,6 +445,22 @@ def test_advanced_dialog_is_loudness_only_off_spike2(tmp_path, era):
         assert w.state("audio")["adv_marker"] is False
         w.call("audio.advanced_set", dict(data["cfg"], loudness_db=3))
         assert w.state("audio")["adv_marker"] is True
+
+
+def test_advanced_dialog_on_spike3_normalizes_and_profiles(tmp_path):
+    """Spike 3 reads only the loudness row, but its encoder normalizes to
+    full scale when the match is off, as Spike 2's does, and Profile vs
+    stock is offered there too (PAD-2145)."""
+    with web_app(tmp_path, mfr="stern", era="spike3") as w:
+        s = w.state("audio")
+        assert s["adv_full"] is False
+        assert s["adv_profile"] is True
+        data = w.call("audio.advanced_get")
+        assert data["full"] is False and data["norm"] is True
+        assert [c["label"] for c in data["loudness"]][1] == \
+            "Normalize each replacement to full scale"
+        w.call("audio.advanced_set", dict(data["cfg"], slot_seed=True))
+        assert w.state("audio")["adv_marker"] is False
 
 
 def test_stern_keep_whole_menu(tmp_path):

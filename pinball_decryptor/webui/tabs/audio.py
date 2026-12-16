@@ -737,11 +737,18 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._adv_full = (mfr.key == "stern"
                           and getattr(mfr, "current_era", "spike2")
                           == "spike2")
+        # PAD-2145: Spike 3's encoder reads the loudness row alone, but its
+        # "full" normalizes to the peak cap as Spike 2's does, and Profile vs
+        # stock reads its idx files the same way
+        self._adv_norm = self._adv_full or (
+            mfr.key == "stern"
+            and getattr(mfr, "current_era", "spike2") == "spike3")
         self.set(col=col, req_cap=False, req_note="",
                  level_cap=bool(getattr(caps, "audio_level_offset", False)),
                  dups_cap=getattr(mfr, "find_duplicate_sounds", None)
                  is not None,
                  adv_cap=(mfr.key == "stern"), adv_full=self._adv_full,
+                 adv_profile=self._adv_norm,
                  sel=[],
                  pex=bool(getattr(caps, "partition_explorer", False)),
                  profile_busy=False)
@@ -3552,7 +3559,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         from ...core import audio_balance as AB
         adv = self._advanced or {}
         how = AB.MATCH if adv.get("loudness", "match") == "match" else (
-            AB.FULL if getattr(self, "_adv_full", True) else AB.OWN)
+            AB.FULL if getattr(self, "_adv_norm", getattr(self, "_adv_full", True)) else AB.OWN)
         try:
             project = int(float(adv.get("loudness_db") or 0))
         except (TypeError, ValueError):
@@ -7035,9 +7042,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         cfg["slot_seed_db"] = cfg.get("slot_seed_db") or 65
         cfg["experiment_idxs"] = str(cfg.get("experiment_idxs") or "")
         full = getattr(self, "_adv_full", True)
+        norm = getattr(self, "_adv_norm", full)
         return {"cfg": cfg, "defaults": dict(ADV_DEFAULTS), "full": full,
+                "norm": norm,
                 "loudness": [{"value": k, "label": v}
-                             for k, v in (LOUDNESS_CHOICES if full
+                             for k, v in (LOUDNESS_CHOICES if norm
                                           else LOUDNESS_CHOICES_OWN)],
                 "head": [{"value": k, "label": v} for k, v in HEAD_CHOICES],
                 "leadout": [{"value": k, "label": v}

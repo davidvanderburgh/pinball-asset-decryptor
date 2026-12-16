@@ -121,10 +121,14 @@ runner standing by.").
 ## Limits (audio)
 
 - **Length is the slot's.**  Samples are packed end to end, so a longer
-  replacement is trimmed.  Growing one is possible in principle (put it at
-  the end of the file and repoint the script's PLAY), but the file size is
-  bounded by the board's flash (32 MB SAM1 titles; 128 MB for the later
-  ones) and it hasn't been tried on a machine.  Not built.
+  replacement is trimmed.  PAD-2161 tried growing one in PinMAME and it
+  can't be done without taking another sound's room: PinMAME loads the file
+  at a fixed size, and a sample written into a bank's erased tail (after its
+  last stock sample, with every PLAY repointed and every checksum fixed)
+  never plays -- not even a byte-exact copy of a stock sample -- while the
+  same copy placed inside the sound data does.  Cutting a sample's header
+  count to shorten it changes the game's sound flow too (TRON 1.74: the coin
+  sound dropped out).  So every SAM sound stays fitted to its slot.
 - **Quality is the game's**: 4-bit ADPCM, mono, 24 kHz (12 or 8 kHz for
   most speech).  Moving a 12 kHz slot to 24 kHz doubles its bytes, the same
   growth problem.

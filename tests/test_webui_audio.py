@@ -80,7 +80,10 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
         s = w.state("audio")
         caps = w.window.current_mfr.capabilities
         want_col = ("loop" if caps.audio_loop_inject
-                    else "keep" if caps.audio_keep_length_override
+                    # PAD-2161: no per-file Full column where every
+                    # sound keeps its own length anyway
+                    else "keep" if (caps.audio_keep_length_override
+                                    and not w.window._audio_grow_active())
                     else "lvl" if caps.audio_level_offset else None)
         assert s["col"] == want_col
         assert s["level_cap"] == bool(caps.audio_level_offset)
@@ -120,13 +123,17 @@ def test_grow_active_on_every_spike2_card(tmp_path, monkeypatch):
         monkeypatch.setenv("PAD_STERN_AUDIO_GROW", "0")
         assert w.window._audio_grow_active() is False
         monkeypatch.delenv("PAD_STERN_AUDIO_GROW")
+        # PAD-2161: Spike 1 grows image.bin; SAM's flash image can't grow
         w.call("ui.set_era", "spike1")
+        assert w.window._audio_grow_active() is True
+        w.call("ui.set_era", "sam")
         assert w.window._audio_grow_active() is False
         # PAD-1186: a Spike 3 Write plays each sound at its own length too
         w.call("ui.set_era", "spike3")
         assert w.window._audio_grow_active() is True
+    # PAD-2161: JJP keeps every sound's own length by default
     with web_app(tmp_path / "b", mfr="jjp", settings=settings) as w:
-        assert w.window._audio_grow_active() is False
+        assert w.window._audio_grow_active() is True
 
 
 def test_profile_button_contract(tmp_path):

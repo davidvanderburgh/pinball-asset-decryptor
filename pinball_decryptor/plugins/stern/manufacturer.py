@@ -907,13 +907,29 @@ class SternManufacturer(Manufacturer):
         return ".raw" if self._era in ("spike2", "spike3") else ""
 
     def audio_forces_length_match(self, assets_dir=None):
-        # Spike audio (both generations) is a size-neutral in-place patch:
-        # each sound is fit to its original slot length (longer trimmed,
-        # shorter padded) and the body is written back in place — keeping a
-        # different length would strand every following offset in image.bin.
-        # So trim/pad is mandatory, not a user choice: the GUI forces the
-        # checkbox on and disables it.
+        # Trim / pad is never a user choice on Stern.  Where the era grows
+        # (audio_grows) the Audio tab offers "Cut to the original's length"
+        # instead; elsewhere (SAM) every sound is fit to its original slot.
         return True
+
+    #: PAD-2161: the eras whose Write plays a longer replacement at its own
+    #: length (Spike 2 since PAD-843, Spike 3 since PAD-1186, Spike 1 since
+    #: PAD-2161: spike1._grow_image_bin moves image.bin's tail down).
+    #: SAM can't, and not for want of trying (PAD-2161, proven in PinMAME):
+    #: the file is a fixed-size flash image, and a sample placed in a bank's
+    #: erased tail never plays -- even a byte-exact copy of a stock sample,
+    #: checksums fixed -- while the same copy inside the sound data does.
+    #: Cutting a sample's header count also changes the game's sound flow
+    #: (TRON's coin sound dropped out).  So a longer SAM sound could only
+    #: take another sound's room, and SAM stays fitted (sam_audio).
+    _GROW_ERAS = ("spike1", "spike2", "spike3")
+
+    def audio_grows(self, assets_dir=None):
+        # Always on where the era can grow; only the engine-level
+        # PAD_STERN_AUDIO_GROW=0 turns it off.  Whitestar is capture-only.
+        if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
+            return False
+        return self._era in self._GROW_ERAS
 
     def audio_length_note(self):
         # The Audio tab shows this only in the Trim / pad checkbox's tooltip,
@@ -921,17 +937,16 @@ class SternManufacturer(Manufacturer):
         # True, which it always is here.  Kept correct anyway: it is the
         # plugin's own summary of the rule (docs/architecture/stern.md).
         if self._era == "spike1":
-            return ("Replacements are patched in place as raw PCM: each "
-                    "sound is fit to its original slot length (longer is "
-                    "trimmed, shorter padded with silence) and loudness-"
-                    "matched to the original (soft-limited).")
+            return ("Each replacement plays at its own length, longer or "
+                    "shorter than the original, unless you tick Cut to the "
+                    "original's length. A longer one makes the game's sound "
+                    "file bigger, so it needs that much free room on the "
+                    "card.")
         if self._era == "sam":
-            return ("Replacements are re-encoded in place, in the game's own "
-                    "4-bit ADPCM at the original's rate (24 kHz, or 12 or "
-                    "8 kHz for most speech), mono: each sound is fit to its "
-                    "original slot length (longer is trimmed, shorter padded "
-                    "with silence) and loudness-matched to the original "
-                    "(soft-limited).")
+            return ("Each replacement is cut to the original's length, or "
+                    "padded with silence if it is shorter. The game file has "
+                    "a fixed size, and the game won't play sound stored past "
+                    "its own, so there is no room for a longer one.")
         if self._era == "spike3":
             return ("Each replacement plays at its own length, longer or "
                     "shorter than the original (always on), as 16-bit PCM "

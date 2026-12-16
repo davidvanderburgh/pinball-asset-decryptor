@@ -353,8 +353,9 @@ def test_the_proof_sweep_switch_offers_turns_on_any_build_with_the_record_lookup
 def test_the_turns_are_offered_on_one_build_per_game_its_latest():
     """David: "we don't need outdated versions, just the latest versions" - every one of them
     swept in the emulator (work/artifacts/PAD-565/emulator/sweep)."""
-    games = [k.rsplit("-", 1)[0] for k in SMo.TURN_PROVEN]
+    # PAD-2185: Godzilla LE/Pro 1.17 joined beside 1.16, which stays offered to the cards still on it
+    games = [k.rsplit("-", 1)[0] for k in SMo.TURN_PROVEN - {"godzilla_le-1.16", "godzilla_pro-1.16"}]
     assert len(games) == len(set(games)) == 53
-    assert {"james_bond_pro-1.06", "james_bond_le-1.06", "godzilla_le-1.16"} <= SMo.TURN_PROVEN
+    assert {"james_bond_pro-1.06", "james_bond_le-1.06", "godzilla_le-1.16", "godzilla_le-1.17", "godzilla_pro-1.17"} <= SMo.TURN_PROVEN
     assert "godzilla_pro-1.15" not in SMo.TURN_PROVEN
     assert {"avengers_infinity_le-1.12", "avengers_infinity_pro-1.12"} <= SMo.TURN_PROVEN     # PAD-481; PAD-1555: 1.12

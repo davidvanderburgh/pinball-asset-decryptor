@@ -34,7 +34,7 @@ def test_the_line_is_generated_per_build():
 
 def test_every_latest_port_has_the_store():
     have = {p.stem: _site(p) for p in PORTS.glob("*.port") if _site(p)}
-    assert len(have) == 53                                         # the latest build of every title
+    assert len(have) == 55                                         # the latest build of every title; PAD-2185: + Godzilla 1.17 beside 1.16
     assert have["godzilla_pro-1.16"][0] == 0x003D6A28             # found by hand in the game's program
     for name, (at, w0, w1) in have.items():
         assert w0 == portwifi.CMP_R2_0, name                      # cmp r2, #0 ; movw ip, "T"

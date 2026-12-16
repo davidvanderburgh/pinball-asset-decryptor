@@ -279,7 +279,7 @@ function Options({ s, shell }) {
         <span class="lbl">Naming</span>
         <div class="row wrap x-checks">
           ${s.opt_transcribe ? html`<${Check} ns="extract" k="transcribe" checked=${s.transcribe} disabled=${off} label="Auto-name call-outs" title=${TRANSCRIBE_TIP} />` : null}
-          ${s.opt_music ? html`<${Check} ns="extract" k="music_id" checked=${s.music_id} disabled=${off} label="Auto-name music" title=${MUSIC_TIP} />` : null}
+          ${s.opt_music ? html`<${Check} ns="extract" k="music_id" checked=${s.music_id} disabled=${off} label="Auto-name music" title=${s.music_tip || MUSIC_TIP} />` : null}
           ${s.opt_duration ? html`<${Check} ns="extract" k="duration_names" checked=${s.duration_names} disabled=${off} label="Length-prefix names" title=${DURATION_TIP} />` : null}
         </div>
         ${s.opt_transcribe ? html`<div class="row wrap x-voice">

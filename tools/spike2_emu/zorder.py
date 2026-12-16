@@ -81,7 +81,8 @@ EMU_ROLES = ("GAME", "GAME2", "CONTROLS", "PLAYFIELD", "VILLAIN")
 
 
 def role_of(title):
-    t = title.lower()
+    # PAD-2186: a Spike 3 run's windows say "Spike 3 emulator"; the roles are the same
+    t = title.lower().replace("spike 3 emulator", "spike 2 emulator")
     for needle, role in ROLES:
         if needle in t:
             return role

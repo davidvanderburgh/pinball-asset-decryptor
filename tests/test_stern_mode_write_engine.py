@@ -75,6 +75,9 @@ class _ModeCard:
                 return self.nodes[k]
         return None
 
+#: a host refusal (any: since PAD-2173/PAD-2175 no host refuses)
+_REFUSAL = "a Mac cannot put files on this card"
+
 
 def _mode_card(monkeypatch, tmp_path, with_sound=True, audio_edit=False, sound_idx=0, swapped=()):
     params = _params(4)
@@ -374,12 +377,12 @@ def test_a_mac_build_leaves_the_modes_out_and_says_why(monkeypatch, tmp_path):
     """The engine on a Mac (the gate's host refusal): the modes are left out with the reason,
     never a card whose mode files did not land."""
     _card, _staged, project, _enc, _h = _mode_card(monkeypatch, tmp_path)
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: _REFUSAL)
     msgs, log = _capture()
     with pytest.raises(FileNotFoundError, match="Nothing to write") as got:
         _compute(project, log, device=False)
     assert _said(msgs, "left out of this build") and _said(msgs, "a Mac cannot put")
-    assert "a Mac cannot put a mode's files on the card yet" in str(got.value)
+    assert _REFUSAL in str(got.value)
 
 
 def test_nothing_to_write_without_modes_reads_as_it_always_did():
@@ -829,11 +832,11 @@ def test_the_image_write_dialog_says_a_mac_left_the_modes_out(monkeypatch, tmp_p
                               lambda *a, **k: None,
                               lambda ok, summary: done.append((ok, summary))).run()
         return done
-    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: MW.MAC_REFUSAL)
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: _REFUSAL)
     [(ok, summary)] = run()
     assert ok and summary.startswith("Wrote 1 sound(s) to OUT\n\nModes: ")
     assert "the project's 2 mode(s) (ATOMIC BREATH, KAIJU RUSH) were left out: " in summary
-    assert MW.MAC_REFUSAL in summary
+    assert _REFUSAL in summary
     # the build carried them (a Windows or Linux Write): named, and no left-out sentence
     monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")
     monkeypatch.setattr(MW, "gate", lambda dev, ext4=None, platform=None: (True, ""))

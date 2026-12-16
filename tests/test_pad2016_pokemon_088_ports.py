@@ -32,7 +32,8 @@ CHANGED = {
 }
 TITLES = ("pokemon_le", "pokemon_pro")
 #: PAD-2074 gave 0.88 (the latest build) the Pikachu post, the Meowth balloon and the shaker; 0.87 stays as it was
-ADDED = ("shake", "drive_left", "meowth_balloon_", "pikachu_post_", "coil_rec_size", "magnet_proc")
+ADDED = ("shake", "drive_left", "meowth_balloon_", "pikachu_post_", "coil_rec_size", "magnet_proc",
+         "wifi_qr_store")                     # PAD-2143: the phone Wi-Fi QR line, placed on 0.88 only
 ADDED_PARTS = ("coils", "shaker")
 
 

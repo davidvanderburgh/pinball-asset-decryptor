@@ -158,6 +158,13 @@ class Capabilities:
     # the game's own programs by the video modes' preload (tools/padvm/pbmodes.h), built
     # into a small update of PAD's.  Its own flag, as jjp_modes.  See webui/modes_pb.py.
     pb_modes: bool = False
+    # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
+    # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
+    # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video
+    # modes into the card: plugins/cgc/video_modes.py) and Stern Spike 1 (its Write grows the game program by one:
+    # plugins/stern/spike1_video_modes.py). Never ``modes``: that one also gates Stern Spike 2's Attract, Play
+    # Options, Service Menu and Expression Lights tabs, and the Modes tab.
+    video_modes: bool = False
     # Auto-transcribe path: run faster-whisper across the extracted
     # audio files and emit a ``callouts.csv`` mapping each WAV to its
     # spoken text (non-speech samples are skipped via VAD).  Used by
@@ -203,7 +210,12 @@ class Capabilities:
     # non-empty the Extract tab shows a default-all-on checkbox per entry, and
     # app.py passes ``extract_categories={key: bool}`` to the extract factories so
     # the user can skip slow/unwanted categories.  Empty -> no checkboxes.
+    # An entry may carry a third field, the box's default (PAD-2125).
     extract_categories: tuple = ()
+    # PAD-2125: the boxes only add extras (BoF's and Spooky's Godot project)
+    # to an Extract that writes everything else regardless, so they say
+    # nothing about which output folders an Extract overwrites.
+    extract_categories_extra: bool = False
     # Update-version date field: surfaces an "Update version date" control
     # on the Write tab (an Auto checkbox + an editable YYYY.MM.DD entry).
     # Used by BOF, whose game only applies a .fun whose embedded version
@@ -242,6 +254,19 @@ class Capabilities:
     # per clip.  The values are persisted per slot in the folder's
     # .staged_changes.json and read straight off it by the write pipeline.
     audio_level_offset: bool = False
+    # PAD-2124: the replacements are leveled when they are staged into the
+    # project folder, by the same rule a Stern build's encoder levels them
+    # (core/audio_balance.py: matched to the stock sound's loudness, plus the
+    # Level column and the project's offset, soft-limited at the ceiling).
+    # For the makers whose sounds are loose files the game plays as they are
+    # (JJP, Spooky, American Pinball, Pinball Brothers, Barrels of Fun, Dutch
+    # Pinball, Chicago Gaming, Pedretti): their build carries the staged file,
+    # so leveling it there is what lands on the card. Stern leaves it off: its
+    # encoder levels each sound itself, and leveling twice would double it.
+    # Audio profiles on these makers: the build takes the profile the Audio
+    # tab shows, as these games have no PAD menu row to pick one at the
+    # machine (Stern's AUDIO PROFILE row rides its mode runtime).
+    audio_level_at_staging: bool = False
     # Optional WPC-DMD decode pass: surfaces a "Decode DMD scenes
     # (experimental, extract-only)" checkbox on the Extract tab.
     # When True, app.py passes ``decode_dmd`` to the extract factory.
@@ -379,18 +404,19 @@ class Capabilities:
     # Video-quality report: surfaces a "Check card…" button on the Replace
     # Video tab that measures every clip ALREADY on a card image and lists the
     # ones below the bitrate the Write-time "it will look very blocky" warning
-    # uses.  Only for plugins whose clips sit in fixed-size slots a Write can
-    # squeeze them into — the report's whole point is telling a squeezed clip
-    # apart from one that is simply a small file (a tester with a year of
-    # built editions and no build logs left).  The plugin implements
-    # ``video_quality``.  Stern Spike 2 only.
+    # uses (a tester with a year of built editions and no build logs left).
+    # On a card whose clips sit in fixed-size slots it also tells a clip a
+    # Write squeezed apart from one that is simply a small file.  The plugin implements
+    # ``video_quality``; Stern Spike 2 and 3 read the card itself, every
+    # other maker's clips come out through ``extract_videos`` (PAD-2127).
     video_quality_report: bool = False
     # "Best quality…" on the Replace Video tab: re-encode every replaced clip
     # at constant quality for a card built with room to spare, and find the
     # files a built card's clips were made from by what they look like (a
     # modder picked 500 clips by hand from files named nothing like the
     # slots, and the card was all that was left to go on).  The plugin
-    # implements ``find_video_sources``.  Stern Spike 2 only.
+    # implements ``find_video_sources`` (the default compares the clips
+    # ``extract_videos`` pulls out of the two images, PAD-2127).
     video_source_search: bool = False
 
 
@@ -437,6 +463,14 @@ class Manufacturer(ABC):
     # Phase labels for the auto-transcribe path (Whisper-based) —
     # used when ``capabilities.transcribe`` is True.
     transcribe_phases: Tuple[str, ...] = ()
+    # Phase labels for the music-ID path (``capabilities.music_id``).
+    music_id_phases: Tuple[str, ...] = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: whether Auto-name music may rename a song file it titles.
+    # Only Stern does: its Write finds a renamed sound by the idx number left
+    # in its name.  Every other maker's Write finds each sound by the game's
+    # own file name, so there the song name goes on the sound as its comment
+    # instead.
+    music_id_renames: bool = False
     # Phase labels for the Direct-SSD paths (only meaningful when
     # ``capabilities.direct_ssd`` is True).  Mount/Decrypt/Cleanup
     # for extract; Scan/Mount/Encrypt/Cleanup for write — same shape
@@ -781,12 +815,19 @@ class Manufacturer(ABC):
 
         The after-the-fact form of the Write's "it will look very blocky"
         warning, for a user asking about a card that was built long ago.  Must
-        stay read-only and answer without extracting the card (it runs while
-        the user waits); *log* / *progress* / *cancel* are the usual pipeline
-        callbacks, all optional.  Only meaningful for plugins advertising
-        ``capabilities.video_quality_report`` — the default finds nothing.
+        stay read-only (it runs while the user waits); *log* / *progress* /
+        *cancel* are the usual pipeline callbacks, all optional.  Only
+        meaningful for plugins advertising
+        ``capabilities.video_quality_report``.  The default (PAD-2127) pulls
+        the clips out with :meth:`extract_videos` and measures those
+        (:func:`core.image_videos.quality_report`); Stern reads them straight
+        off the card instead.
         """
-        return []
+        if not getattr(self.capabilities, "video_quality_report", False):
+            return []
+        from .image_videos import quality_report
+        return quality_report(self, path, log=log, progress=progress,
+                              cancel=cancel)
 
     def find_video_sources(self, card, stock, assets_dir, roots,
                            cache_dir=None, log=None, progress=None,
@@ -796,10 +837,32 @@ class Manufacturer(ABC):
         content -> the dict :func:`plugins.stern.source_find.find_video_sources`
         returns.  Read-only on both images; runs on a worker thread.  Only
         meaningful for plugins advertising
-        ``capabilities.video_source_search``.
+        ``capabilities.video_source_search``; the default (PAD-2127) compares
+        the clips :meth:`extract_videos` pulls out of each image.
         """
-        raise NotImplementedError("finding video sources isn't supported "
-                                  "for this manufacturer")
+        if not getattr(self.capabilities, "video_source_search", False):
+            raise NotImplementedError("finding video sources isn't supported "
+                                      "for this manufacturer")
+        from .image_videos import find_video_sources
+        return find_video_sources(self, card, stock, assets_dir, roots,
+                                  cache_dir=cache_dir, log=log,
+                                  progress=progress, cancel=cancel)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """Put the video clips of the game image *image_path* into *out_dir*,
+        laid out exactly as this plugin's Extract lays them out (so a clip's
+        path there is its Video-tab slot), for the quality report and the
+        source search (PAD-2127).  Anything else that lands in *out_dir* is
+        ignored; the caller removes the folder.
+
+        The default runs the plugin's whole Extract, which is right but slow;
+        plugins override it to skip everything that isn't a video.
+        """
+        from .image_videos import run_extract
+        return run_extract(
+            lambda *cbs: self.make_extract_pipeline(image_path, out_dir, *cbs),
+            log=log, progress=progress, cancel=cancel)
 
     def extract_report_file(self, image_path, ref, out_dir):
         """Copy the file *ref* names off *image_path* into *out_dir* and
@@ -873,10 +936,16 @@ class Manufacturer(ABC):
 
         Only meaningful when ``capabilities.music_id`` is True.  Identifies
         each extracted music WAV under ``assets_dir`` by acoustic fingerprint
-        and emits ``music_titles.csv``.
+        and emits ``music_titles.csv``.  ``rename_after`` names each
+        confident match by song: in its file name where
+        :attr:`music_id_renames` allows, else as its comment.
         """
-        raise NotImplementedError(
-            f"{self.display} does not implement a music-ID pipeline.")
+        from .musicid import MusicIdPipeline
+        renames = self.music_id_renames
+        return MusicIdPipeline(
+            assets_dir, log_cb, phase_cb, progress_cb, done_cb,
+            rename_after=bool(rename_after and renames),
+            comment_after=bool(rename_after and not renames))
 
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
@@ -1221,10 +1290,14 @@ class Manufacturer(ABC):
 
         Drives the per-game visibility of the Auto-transcribe controls
         and the "Extract audio" phase.  Default: tied to the static
-        ``transcribe`` capability (path-independent).  Williams
-        overrides this — only DCS-era ROMs have decodable audio.
+        sound-naming capabilities (path-independent): ``transcribe``, and
+        since PAD-2126 ``music_id`` and ``audio_duration_names`` too, so a
+        maker with Auto-name music but no call-out naming (Spooky) shows it.
+        Williams overrides this — only DCS-era ROMs have decodable audio.
         """
-        return self.capabilities.transcribe
+        caps = self.capabilities
+        return bool(caps.transcribe or getattr(caps, "music_id", False)
+                    or getattr(caps, "audio_duration_names", False))
 
     def decode_dmd_applies(self, input_path) -> bool:
         """Whether the optional "decode DMD" checkbox applies to *input_path*.

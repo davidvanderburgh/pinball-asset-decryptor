@@ -3,7 +3,8 @@
 Off unless the owner turns it on, per machine, in Machine care.  Turning it on puts three files on the card's system
 partition: ``/usr/local/bin/pad-cloud`` (``resources/remote/pad-cloud.sh``), its settings ``pad-cloud.cfg`` beside it
 (the server's address, this machine's key, whether crashes are shared with the mode's maker) and the boot link
-``/etc/rc5.d/S96padcloud`` that starts it after the game.  It runs beside the game at the lowest priority, never
+``/etc/rc5.d/S96padcloud`` that starts it after the game (on Spike 3, PAD-2147, ``/etc/init.d/S96padcloud``: its rcS
+starts every ``S??*`` there).  It runs beside the game at the lowest priority, never
 inside it: every minute it posts the crash and hang records PAD's flight recorder kept (``/dump/pad_crashes``) that
 it has not sent, and once a day one health line, over HTTPS with the card's own openssl checking the certificate.
 Nothing else leaves the machine (no recordings, no Wi-Fi names, no addresses, no initials: the script and the server
@@ -38,6 +39,8 @@ SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 BIN = '/usr/local/bin/pad-cloud'
 CFG = '/usr/local/bin/pad-cloud.cfg'
 LINK = '/etc/rc5.d/S96padcloud'
+#: Spike 3 has no rc5.d: its rcS starts /etc/init.d/S??* in order, the game at S95
+LINK_S3 = '/etc/init.d/S96padcloud'
 STATE_DIR = '/dump/pad_cloud'
 #: beside the mode runtime: ``<slug> <maker id>`` a line
 MAKERS = 'makers'
@@ -90,8 +93,9 @@ def _script_bytes():
 
 # ---- on the card ---------------------------------------------------------------------------------------------------
 #: what the card needs: its openssl, sysvinit's run level 5, and the recorder's crash folder's partition
-CAN = ('command -v openssl >/dev/null && [ -d /etc/rc5.d ] && [ -d /dump ] && [ -f /etc/ssl/certs/ca-certificates.crt ]'
-       ' && echo PAD_CAN')
+CAN = ('command -v openssl >/dev/null && [ -d /dump ] && [ -f /etc/ssl/certs/ca-certificates.crt ] && {'
+       ' if [ -d /etc/rc5.d ]; then echo PAD_CAN;'
+       ' elif grep -q "Spike 3" /etc/issue 2>/dev/null && [ -d /etc/init.d ]; then echo PAD_CAN /etc/init.d; fi; }')
 
 
 def _sh(machine, script, timeout=60):
@@ -176,19 +180,21 @@ def turn_on(machine, share=False, mid=None, server=None, ca=None):
     """Put the uploader on the card and start it.  Returns the machine's id."""
     from . import machine_care
     if machine_care.kind(machine) == 'jjp':
-        raise CloudError('Only a Stern Spike 2 machine can send its own reports for now.')
+        raise CloudError('Only a Stern Spike 2 or Spike 3 machine can send its own reports for now.')
     if not (server or url()):
         raise CloudError('This copy of the app has no report server set.')
-    if 'PAD_CAN' not in _sh(machine, CAN, 30):
+    can = _sh(machine, CAN, 30)
+    if 'PAD_CAN' not in can:
         raise CloudError("This machine's card can't send its own reports (it has no openssl or no start-up "
-                         'scripts where PAD looks). Only a Stern Spike 2 machine can, for now.')
+                         'scripts where PAD looks). Only a Stern Spike 2 or Spike 3 machine can, for now.')
+    link = LINK_S3 if 'PAD_CAN /etc/init.d' in can else LINK
     mid = mid or machine_history.id_of(machine)
     key = key_of(mid, create=True)
     _put_files(machine, {BIN: (_script_bytes(), 0o755),
                          CFG: (cfg_text(key, share, server, ca).encode('ascii'), 0o600)})
     # the boot link, then the loop started now (it waits a minute and a half, then looks every minute)
     out = _sh(machine, 'mount -o remount,rw / && ln -sfn %s %s && sync; mount -o remount,ro / 2>/dev/null; '
-                       '%s stop; %s start; echo PAD_STARTED' % (BIN, LINK, BIN, BIN), 60)
+                       '%s stop; %s start; echo PAD_STARTED' % (BIN, link, BIN, BIN), 60)
     if 'PAD_STARTED' not in out:
         raise CloudError('The machine did not start sending: %s' % out.strip()[-200:])
     machine_history._note(mid, cloud_on=True, cloud_share=bool(share))
@@ -199,7 +205,7 @@ def turn_off(machine, mid=None, forget=True):
     """Stop the uploader and take it off the card; with *forget*, the server's copy goes too.  The machine's id."""
     mid = mid or machine_history.id_of(machine)
     _sh(machine, '[ -x %s ] && %s stop; true' % (BIN, BIN), 30)
-    _put_files(machine, {}, removes=(LINK, CFG, BIN))
+    _put_files(machine, {}, removes=(LINK, LINK_S3, CFG, BIN))
     _sh(machine, 'rm -rf %s /run/pad-cloud.*; true' % STATE_DIR, 30)
     machine_history._note(mid, cloud_on=False)
     if forget:

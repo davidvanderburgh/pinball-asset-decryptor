@@ -182,7 +182,7 @@ def scan_audio_slots(assets_dir: str, roots=None, exts=None,
 
 
 def stage_replacement(slot: AudioSlot, replacement_path: str,
-                      trim_to_length: bool = False, eq=None):
+                      trim_to_length: bool = False, eq=None, level=None):
     """Stage a single replacement over *slot*.
 
     The replacement is converted into the slot's native container/format
@@ -192,6 +192,11 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
     *eq*, when given, is the sound's EQ settings (PAD-1774,
     :mod:`core.audio_eq`): the replacement goes through its filter chain on
     the way in, whatever its container.
+
+    *level*, when given (PAD-2124), is ``{"stock", "clip", "project",
+    "how"}``: the replacement is leveled as a Stern build levels it in its
+    encoder (:func:`_level`), for the makers whose sounds are loose files the
+    game plays as they are.
 
     Returns ``(ok, detail)`` — on success *detail* is a short string of the
     conversions applied (may be empty); on failure it's an error message.
@@ -211,14 +216,16 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
     actions: List[str] = []
 
     chain = audio_eq.filter_chain(eq)
-    try:
-        if chain:
-            # EQ: the replacement goes through ffmpeg whatever its container
+
+    def _render(af, extra):
+        """The replacement in the slot's format at *tmp*, through the filters *af*."""
+        if af:
             if not find_ffmpeg():
-                return False, "need ffmpeg to apply the EQ"
-            if not transcode_to(replacement_path, tmp, slot.info, af=chain):
-                return False, "ffmpeg failed applying the EQ"
-            actions.append("EQ: " + audio_eq.describe(eq))
+                return "need ffmpeg to " + ("apply the EQ" if chain else "set the loudness")
+            if not transcode_to(replacement_path, tmp, slot.info, af=af):
+                return "ffmpeg failed " + ("applying the EQ" if chain else "setting the loudness")
+            if chain:
+                extra.append("EQ: " + audio_eq.describe(eq))
         elif rep_ext == slot.ext:
             # Same container — copy, then let process_modified_audio align
             # channels / sample-rate / bit-depth (and length if asked).
@@ -226,16 +233,26 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
         else:
             # Different container — must transcode into the slot's codec.
             if not find_ffmpeg():
-                return False, (
-                    f"need ffmpeg to convert {rep_ext or 'this file'} "
-                    f"→ {slot.ext}")
+                return (f"need ffmpeg to convert {rep_ext or 'this file'} "
+                        f"→ {slot.ext}")
             if not transcode_to(replacement_path, tmp, slot.info):
-                return False, f"ffmpeg failed converting to {slot.ext}"
-            actions.append(f"{rep_ext.lstrip('.')}→{slot.ext.lstrip('.')}")
-
+                return f"ffmpeg failed converting to {slot.ext}"
+        if not chain and rep_ext != slot.ext:
+            extra.append(f"{rep_ext.lstrip('.')}→{slot.ext.lstrip('.')}")
         if slot.info is not None:
-            actions.extend(process_modified_audio(
+            extra.extend(process_modified_audio(
                 tmp, slot.info, keep_original_length=not trim_to_length))
+        return ""
+
+    try:
+        if level:
+            err = _level(slot, replacement_path, tmp, chain, level, _render, actions)
+        else:
+            err = _render(chain, actions)
+        if err:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return False, err
 
         _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
         replace_with_retry(tmp, slot.abs_path)
@@ -247,6 +264,50 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
             except OSError:
                 pass
         return False, str(e)
+
+
+def _level(slot, rep, tmp, chain, level, render, actions):
+    """PAD-2124: stage *rep* at *tmp* leveled by the build's rule (:mod:`.audio_balance`): its
+    loudness matched to the stock sound ``level["stock"]``, plus the clip's own and the project's
+    offset (``"clip"``, ``"project"``, together held to +/-12 dB), or with ``"how"`` OWN the file's
+    own level plus the offsets. The gain goes into the same ffmpeg pass as the EQ, with the Stern
+    build's soft limiter when it pushes peaks past the ceiling. What landed in the slot (its
+    format, its channels, its length) is measured, and when it is off what it was leveled to (a
+    stereo file folded to a mono slot, a cut, peaks the limiter folded) it is made again from the
+    replacement with the gain put right: never more than a few times, and never raised more than
+    the limiter's make-up past the first gain. Returns an error message, or ``""``."""
+    from . import audio_balance as AB
+    stock = AB.measure(level.get("stock")) if level.get("how") == AB.MATCH else None
+    got = AB.measure(rep, chain)
+    gain, target, makeup = AB.level_to(stock, got, level.get("clip") or 0,
+                                      level.get("project") or 0, level.get("how") or AB.MATCH)
+    if gain is None:
+        return render(chain, actions)
+    hi = gain + makeup
+    for _round in range(5):
+        extra = []
+        af = ",".join(f for f in (chain, AB.gain_filter(gain, got.get("peak"))) if f)
+        err = render(af, extra)
+        if err:
+            return err
+        landed = AB.measure(tmp)
+        peak = landed.get("peak") if landed else None
+        if peak is not None and peak > 0.0 and _round < 4:
+            # a lossy slot's encoder (Ogg Vorbis, MP3) overshot full scale, which clips
+            # on the machine: down by the overshoot, and never back up
+            gain -= peak - AB.CEILING_DB
+            hi = gain
+            continue
+        short = (target - landed["lufs"]) if landed and landed.get("lufs") is not None else 0.0
+        if abs(short) <= AB.TOLERANCE_LU or (short > 0 and gain >= hi - 1e-6):
+            break
+        gain = min(gain + short, hi) if short > 0 else gain + short
+    actions.extend(extra)
+    actions.append("loudness %+.1f dB" % gain if abs(gain) >= 0.05 else "loudness as stock")
+    if landed and landed.get("lufs") is not None and level.get("how") == AB.MATCH and stock \
+            and stock.get("lufs") is not None:
+        actions[-1] += " (%.1f LUFS, stock %.1f)" % (landed["lufs"], stock["lufs"])
+    return ""
 
 
 def _pristine_slot(slot: AudioSlot, orig: Optional[str]) -> AudioSlot:
@@ -310,12 +371,13 @@ def _staging_code():
     return _staging_print[0]
 
 
-def _audio_recipe(slot, rep, orig, trim, eq=None):
+def _audio_recipe(slot, rep, orig, trim, eq=None, level=None):
     """Everything that decides what staging *rep* into *slot* makes: the
     source's path, size and modification time, the stock sound it is
     matched to (its ``.orig/`` snapshot), the trim, the EQ, and the code that
     converts (:func:`_staging_code`; a release that changes it converts once
-    more, in case it converts differently)."""
+    more, in case it converts differently), and PAD-2124 the loudness it is
+    leveled to with the code that levels it."""
     import hashlib
     import json
     try:
@@ -327,8 +389,29 @@ def _audio_recipe(slot, rep, orig, trim, eq=None):
     blob = json.dumps([_staging_code(), os.path.normcase(origin(rep)),
                        st.st_size, st.st_mtime_ns, ost.st_size,
                        ost.st_mtime_ns, slot.ext, bool(trim)]
-                      + ([sorted(eq.items())] if eq else []))
+                      + ([sorted(eq.items())] if eq else [])
+                      + ([_level_code(), level.get("how"), level.get("clip") or 0,
+                          level.get("project") or 0] if level else []))
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()
+
+
+def _level_code():
+    """What leveling (PAD-2124) is a function of in this app's code: :mod:`.audio_balance`'s.
+    Only a leveled sound's recipe holds it, so a maker that does not level at staging (Stern's
+    encoder does it) is not converted again when that module changes."""
+    if not _level_print:
+        try:
+            from . import audio_balance
+            from .code_digest import file_code_digest
+            import hashlib
+            _level_print.append(hashlib.sha1(file_code_digest(audio_balance.__file__)).hexdigest()[:16])
+        except (OSError, TypeError, AttributeError):
+            from .. import __version__
+            _level_print.append(__version__)
+    return _level_print[0]
+
+
+_level_print = []
 
 
 def audio_workers(sounds: int) -> int:
@@ -347,7 +430,8 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
                        assignments: Dict[str, str],
                        trim_to_length: bool = False,
                        log_cb=None, progress_cb=None, assets_dir=None,
-                       keep_full_rels=None, eq_by_rel=None):
+                       keep_full_rels=None, eq_by_rel=None,
+                       level_by_rel=None, level_rule=None):
     """Stage every assignment in *assignments* (rel_path -> replacement path).
 
     *slots_by_rel* maps the same rel_path keys to their AudioSlot.  Returns
@@ -361,6 +445,13 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
 
     *eq_by_rel*, when given, maps rel_paths to their EQ settings (PAD-1774;
     the project file's ``"audio_eq"``).
+
+    *level_rule*, when given (PAD-2124), is ``{"how", "project"}``: every
+    replacement is leveled at staging (:func:`stage_replacement` *level*),
+    matched to its stock sound (its ``.orig/`` snapshot) with the clip's own
+    offset from *level_by_rel* (rel_path -> dB, the project file's
+    ``"audio_levels"``). For the makers whose game plays its loose sound files
+    as they are; a Stern build levels in its own encoder and passes neither.
 
     *assets_dir*, when given, enables the pristine-original snapshot: the first
     time each slot is overwritten its baseline-matching bytes are backed up under
@@ -396,7 +487,12 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
         orig = (staged_originals.snapshot_path(assets_dir, rel)
                 if assets_dir else None)
         eq = eqs.get(rel)
-        recipe = (_audio_recipe(slot, rep, orig, slot_trim, eq)
+        level = None
+        if level_rule:
+            level = {"how": level_rule.get("how"), "project": level_rule.get("project") or 0,
+                     "clip": int((level_by_rel or {}).get(rel) or 0),
+                     "stock": orig if orig and os.path.isfile(orig) else slot.abs_path}
+        recipe = (_audio_recipe(slot, rep, orig, slot_trim, eq, level)
                   if orig else None)
         with lock:
             fresh = cache.fresh(slot, recipe)
@@ -405,7 +501,7 @@ def stage_replacements(slots_by_rel: Dict[str, AudioSlot],
                           f"kept)", "success"))
             return True, True, "", lines
         ok, detail = stage_replacement(_pristine_slot(slot, orig), rep,
-                                       trim_to_length=slot_trim, eq=eq)
+                                       trim_to_length=slot_trim, eq=eq, level=level)
         with lock:
             if ok:
                 cache.record(slot, recipe)

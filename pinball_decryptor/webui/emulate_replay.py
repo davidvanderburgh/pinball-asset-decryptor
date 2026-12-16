@@ -9,7 +9,8 @@ mode.live.log); when it ends, the full check of the two and where they part.
 
 PAD-1804: a game played on a Spike 3 machine (its trace maps its switches, machine_replay.platform_of) goes to the
 Spike 3 rig instead: tools/spike3_emu/s3replay.sh boots it and s3replay.py feeds it, with the same step lines,
-control file and state file. That rig has no speed control, so the card offers no speeds and no jump for it.
+control file and state file. PAD-2151: the game's clock there runs at the replay's speed (s3speed.so), so the card
+offers the same speeds and jump as for a Spike 2 game.
 
 The Emulate Spooky tab has the same card (PAD-1806, :class:`SpookyMachineReplayMixin`): the logs are the pad_logs
 folder PAD's Spooky runtime puts on the machine's USB stick, the replay boots the update the machine ran
@@ -32,7 +33,7 @@ from ..plugins.stern import mode_runtime as MRT
 from ..plugins.stern import mode_tryit as MT
 from .tabs.base import rpc
 
-#: the speeds the card offers (a Spike 2 game's replay; a Spike 3 one runs at the game's own speed)
+#: the speeds the card offers (a Spike 2 or Spike 3 game's replay; PAD-2151 brought them to Spike 3)
 SPEEDS = (0.5, 1.0, 2.0, 4.0)
 #: PAD-1804: a game played on a Spike 3 machine is replayed by the Spike 3 rig's script, beside the Spike 2 rig's
 S3_REPLAY = "../spike3_emu/s3replay.sh"
@@ -220,9 +221,9 @@ class MachineReplayMixin:
 
     def _mr_push(self, **kw):
         self._mr.update(kw)
-        # PAD-1804: a Spike 3 rig has no speed control, so its replay runs at the game's own speed and cannot jump on.
-        # A Spooky game (PAD-1806) runs at its own speed too; its card says so itself.
-        fixed = self._MR_SPOOKY or self._mr.get("platform") == "spike3"
+        # A Spooky game (PAD-1806) runs at its own speed; its card says so itself. A Spike 3 game's clock follows the
+        # replay's speed (PAD-2151), as a Spike 2 game's does.
+        fixed = self._MR_SPOOKY
         self.set(mreplay=dict(self._mr, speeds=[] if fixed else list(SPEEDS), jump=not fixed,
                               spooky=self._MR_SPOOKY))
 
@@ -451,7 +452,7 @@ class MachineReplayMixin:
     @rpc
     def mreplay_speed(self, k):
         k = float(k)
-        if k not in SPEEDS or self._mr.get("platform") == "spike3":
+        if k not in SPEEDS:
             return False
         return self._mr_ctl("speed %g" % k)
 
@@ -465,8 +466,6 @@ class MachineReplayMixin:
         try:
             s = float(seconds)
         except (TypeError, ValueError):
-            return False
-        if self._mr.get("platform") == "spike3":
             return False
         return self._mr_ctl("jump %d" % (self._mr_paths["start_ms"] + int(s * 1000)))
 

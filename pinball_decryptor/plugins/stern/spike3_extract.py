@@ -33,6 +33,7 @@ A card we can't unlock still detects and reports cleanly.
 from __future__ import annotations
 
 import os
+import shutil
 import re
 
 from ...core.pipeline_base import BasePipeline, PipelineError
@@ -334,6 +335,9 @@ class Spike3ExtractPipeline(BasePipeline):
         self.extract_categories = extract_categories
         self.key_source = key_source
         self.duration_names = bool(duration_names)      # PAD-1998: length-prefixed WAV names
+        #: PAD-2146: set by the app when the user chose to restore the project the card carries
+        #: (plugins/stern/project_on_card.py): {"built": the card, "settings": True | "stock": the original picked}
+        self.restore_project = None
 
     # -- helpers -------------------------------------------------------------
     def _want(self, cat):
@@ -347,6 +351,59 @@ class Spike3ExtractPipeline(BasePipeline):
 
     # -- run -----------------------------------------------------------------
     def _run(self):
+        bundle = None
+        try:
+            bundle = self._restore_start()
+            summary = self._extract_card()
+            if bundle:
+                summary += self._restore_finish(bundle)
+            self._done(True, summary)
+        finally:
+            if bundle:
+                shutil.rmtree(bundle, ignore_errors=True)
+
+    def _restore_start(self):
+        """PAD-2146: the card's project read into a scratch folder, and the card to extract switched to the original
+        the user picked for a whole project (a Spike 3 card never carries the original's bytes); None when no
+        restore was asked for."""
+        r = self.restore_project
+        if not r:
+            return None
+        from . import project_on_card as POC
+        from ...core import pad_temp
+        if self.key_source is not None:
+            POC.remember_keys(r["built"], self.key_source)
+        self._log("This card carries the project it was built from: reading it...", "info")
+        bundle = pad_temp.mkdtemp(prefix="pad_restore_")
+        try:
+            POC.read_from_card(r["built"], bundle)
+        except Exception as e:                          # noqa: BLE001
+            shutil.rmtree(bundle, ignore_errors=True)
+            raise PipelineError("Detect", "The project this card carries could not be read (%s)." % e) from None
+        self._check_cancel()
+        if not r.get("settings"):
+            if not r.get("stock"):
+                shutil.rmtree(bundle, ignore_errors=True)
+                raise PipelineError("Detect", "Restoring this card's project needs the card it was built from.")
+            self.input_path = r["stock"]
+            self._log("Extracting the card it was built from: %s" % os.path.basename(self.input_path), "info")
+        return bundle
+
+    def _restore_finish(self, bundle):
+        """Lay the card's project (or its settings) over the fresh extract; returns the summary's extra line."""
+        from ...core import project_bundle as PB
+        if self.restore_project.get("settings"):
+            self._log("Putting the card's settings back...", "info")
+            PB.restore_settings(bundle, self.output_dir, log=self._log)
+            from .pipeline import _restore_card_modes
+            _restore_card_modes(self.input_path, self.output_dir, self._log)
+            return "\nThe card's settings are restored."
+        self._log("Putting the card's project back...", "info")
+        PB.restore_files(bundle, self.output_dir, log=self._log)
+        return "\nThe project the card was built from is restored."
+
+    def _extract_card(self):
+        """Extract :attr:`input_path`; returns the summary."""
         from . import spike3_card
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike 3 card...", "info")
@@ -399,7 +456,7 @@ class Spike3ExtractPipeline(BasePipeline):
                            progress_cb=self._progress,
                            cancel=lambda: self._cancelled)
         self._check_cancel()
-        self._done(True, self._summary(counts))
+        return self._summary(counts)
 
     def _extract_project(self, reader):
         """The Spike 2 extractors over the decrypted games volume, then the

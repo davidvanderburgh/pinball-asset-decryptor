@@ -253,7 +253,7 @@ class ExtractPipeline(BasePipeline):
             self.executor.run(
                 _dd_range(img_exec, p3_exec, data_part['start_bytes'],
                           data_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(data_part['size_bytes']),
             )
             self._progress(50, 100, "dump emmc.img")
             self._log("Dumping emmc.img from P3...", "info")
@@ -298,7 +298,7 @@ class ExtractPipeline(BasePipeline):
             self.executor.run(
                 _dd_range(emmc_exec, inner_exec, inner_part['start_bytes'],
                           inner_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(inner_part['size_bytes']),
             )
             # emmc.img is consumed too now -- the rest of Extract only reads
             # inner.img (rdump of the asset subtree).  Free it so the rdump
@@ -934,7 +934,7 @@ class WritePipeline(BasePipeline):
             self.executor.run(
                 _dd_range(out_exec, p3_exec, data_part['start_bytes'],
                           data_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(data_part['size_bytes']),
             )
             # CGC ships every installer with P3's journal DIRTY (the factory
             # pulled the card without unmounting; `needs_recovery` is set and
@@ -965,7 +965,7 @@ class WritePipeline(BasePipeline):
             self.executor.run(
                 _dd_range(emmc_exec, inner_exec, inner_part['start_bytes'],
                           inner_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(inner_part['size_bytes']),
             )
             # Stock inner game filesystems ship clean today, but this is the
             # other fs we edit with journal-bypassing debugfs -- same replay
@@ -1004,7 +1004,8 @@ class WritePipeline(BasePipeline):
             # dropped (same rounding trap as the extract dd's above).
             self.executor.run(
                 _dd_range(inner_exec, emmc_exec, 0, inner_part['size_bytes'],
-                          seek=inner_part['start_bytes']), timeout=900)
+                          seek=inner_part['start_bytes']),
+                timeout=_dd_timeout(inner_part['size_bytes']))
 
             self._log("Re-packing installer P3 (emmc.img into P3)...", "info")
             emmc_meta = _parse_inode_meta(
@@ -1039,7 +1040,8 @@ class WritePipeline(BasePipeline):
             try:
                 self.executor.run(
                     _dd_range(p3_exec, out_exec, 0, data_part['size_bytes'],
-                              seek=data_part['start_bytes']), timeout=1800)
+                              seek=data_part['start_bytes']),
+                    timeout=_dd_timeout(data_part['size_bytes'], 1800))
             except Exception:
                 # A failed/partial write-back leaves the output half-stock,
                 # half-modified: complete-looking, flashable, and broken.
@@ -2699,6 +2701,14 @@ def _pow2_dividing(*values, cap=1 << 20):
     while b > 1 and any(v % b for v in values):
         b >>= 1
     return b
+
+
+def _dd_timeout(size, floor=900):
+    """Seconds to allow a :func:`_dd_range` copy of *size* bytes: at least *floor*, and at
+    least one second per MiB. A card image on a slow USB drive or a network share reaches
+    Linux at a few MB/s, and a flat 15 minutes failed a 3 GiB partition copied at under
+    3.6 MB/s (PAD-2124, Cactus Canyon from D: through WSL at 2 MB/s)."""
+    return max(int(floor), int(size or 0) // (1 << 20))
 
 
 def _dd_range(src, dst, start, size, seek=0):

@@ -28,6 +28,7 @@ def test_the_note_names_each_reason(tmp_path):
     class Fake:
         mfr = Mfr()
         _online_missing = NS._online_missing
+        _read_new_build = lambda self, project: ""          # noqa: E731 - PAD-2185: a card naming no build
         MISSING_NO_PROJECT, MISSING_NOT_MADE, MISSING_TITLE = NS.MISSING_NO_PROJECT, NS.MISSING_NOT_MADE, NS.MISSING_TITLE
 
     f = Fake()

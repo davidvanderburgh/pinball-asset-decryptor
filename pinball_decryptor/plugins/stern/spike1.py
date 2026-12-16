@@ -935,7 +935,7 @@ def _slot_gains(assets_dir):
 
 
 def write_image(original_path, assets_dir, output_path, log=None,
-                progress=None, cancel=None, phase=None):
+                progress=None, cancel=None, phase=None, video_mode=False):
     """Copy *original_path* to *output_path* and patch the changed sounds,
     the edited display text (``text/strings.tsv``, PAD-869) and the edited
     DMD pictures (PAD-870, :mod:`.spike1_images`) in.
@@ -958,7 +958,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
         log("Edited display text: %d line(s)" % len(text_edits))
     if pictures:
         log("Changed DMD pictures: %d" % len(pictures))
-    if not changed and not text_edits and not pictures:
+    if not changed and not text_edits and not pictures and not video_mode:
         log("  ! no changed audio WAVs or pictures vs the extract baseline "
             "and no edited text — the build will be an unmodified copy of "
             "the original image", "warning")

@@ -527,3 +527,6 @@ site  attract_sleep       0x00315000 0x900021a1 0x910f4021
 #   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame
 site  attract_show        0x001b4aa0 0xa9be53f3 0xaa0003f4
 site  player_advance      0x001b4a70 0xaa0003e1 0xb4000080
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x003b70e0 0xd0001703 0xf9468463

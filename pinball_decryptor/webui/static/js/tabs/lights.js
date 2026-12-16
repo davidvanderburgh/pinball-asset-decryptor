@@ -158,9 +158,10 @@ function useClock(total, audioRef, src) {
 // ------------------------------------------------------------------ the cabinet, playing the show
 function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
   const lanes = LANES.map((k) => (show[k] || []).map(compileStep));
+  const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
   const game = (st, L, at, k) => (st.fx === CX_REC
     ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
-    : gameColour(st, srcOf(L.name), at, meta, frames(st.a, st.b ? "remix" : "original")));
+    : gameColour(st, srcOf(L.name, nLeft), at, meta, frames(st.a, st.b ? "remix" : "original")));
   const cols = showColours(lights, lanes, !!show.loop, Math.floor(t), game);
   const ring = lights.filter((l) => l.lane === 1);
   const blade = lights.filter((l) => l.lane === 0);

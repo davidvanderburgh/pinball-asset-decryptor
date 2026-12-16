@@ -2716,8 +2716,10 @@ def pages_cfg_text(settings):
 MSET_MAX = 24
 #: PAD-1861: why a setting past the sub-pages' room is left off the card (the Service menu tab shows it)
 ROOM_REFUSAL = "the pages under Special Settings are full"
-#: the most pages a Write adds to the game's page table
-MAX_NEW_PAGES = 8
+#: the most pages a Write adds to the game's page table. Simon (2026-12-15: "how hard was that limit?"): the 8 (11
+#: folders with Godzilla LE 1.16's 3 free pages) was ours, not the game's - 30 added pages (33 folders, 3 deep) were
+#: proven in the emulator, every folder listed and opened and its values kept; the runtime names up to MSUB_PAGES
+MAX_NEW_PAGES = 30
 
 
 def page_count_word(table, tree_fn, count):

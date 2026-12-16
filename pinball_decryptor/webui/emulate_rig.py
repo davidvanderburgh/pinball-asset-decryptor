@@ -39,7 +39,7 @@ from .emulate_core import (  # noqa: F401  (re-exported)
     parse_status,
     playfield_launch, preview_modes_reason, renderer_text, rig_available,
     spike3_cmd, spike3_check_cmd, spike3_setup_cmd, spike3_launch_cmd, spike3_stop_cmd, spike3_load_cmd, spike3_slots_cmd, spike3_keyfile,
-    spike3_rig_present, parse_s3check,
+    spike3_rig_present, spike3_here, parse_s3check,
     rig_cmd, rig_cmd_root, rig_dir, setup_fix_steps, setup_fixable,
     setup_notice,
     setup_ok, setup_report, setup_report_darwin, setup_settled, setup_state,

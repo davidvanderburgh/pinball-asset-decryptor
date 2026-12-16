@@ -15,6 +15,12 @@
 # /dev/mem.  pfball.py moves the balls.  The game's argument is its log
 # level: CGCPF_LOGLEVEL (default 5, every proc and ball move in z4.log).
 # Switches: sw.py.  Picture: shot.sh.  Stop: killgame.sh.
+# CGCPF_SEED=<dir>: its files go into the overlay's upper layer, at the same
+# paths in the machine's root (a rebuilt sound bank at home/ubuntu/pin/data/),
+# so the game runs them over the stock image without a new cache.
+# CGCPF_AUDIO_FILE=<path>: SDL's disk driver writes the game's sound mix there
+# (raw s16 stereo at the game's rate) instead of the dummy driver.  Still
+# muted: no speaker is ever opened.
 set -u
 . "$(dirname "$0")/cgcpfpath.sh"
 BUILD=${1:-}
@@ -36,6 +42,7 @@ bash "$CGCPF_TOOLS/killgame.sh" >/dev/null 2>&1
 
 rm -rf "$CGCPF_RIG"
 mkdir -p "$CGCPF_RIG"/{upper,work,root,io,lower,tmp}
+[ -n "${CGCPF_SEED:-}" ] && cp -a "$CGCPF_SEED"/. "$CGCPF_RIG/upper/"
 NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NAME
 [ "${CGCPF_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV"
@@ -47,6 +54,8 @@ echo "$BUILD" > "$CGCPF_RIG/build"
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
 PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
+# The disk driver writes inside the chroot: the io folder is /pfrig/io there.
+[ -n "${CGCPF_AUDIO_FILE:-}" ] && ENVS="${ENVS/SDL_AUDIODRIVER=dummy/SDL_AUDIODRIVER=disk} SDL_DISKAUDIOFILE=/pfrig/io/audio.raw"
 R=$CGCPF_RIG/root
 # ns.sh: the private mounts, then the game.  It records itself for
 # killgame.sh.  The loop mount lives in this namespace only and goes (with
@@ -95,6 +104,7 @@ LOG=$(cgcpf_log)
 for i in $(seq 1 ${CGCPF_BOOT_S:-600}); do
     if grep -q "Starting pin_gameloop" "$LOG" 2>/dev/null && [ "$(cgcpf_peek $CGCPF_STATE_ADDR)" = 1 ]; then
         echo "Ready: $NAME, slot $CGCPF_SLOT (attract)"
+        [ -n "${CGCPF_AUDIO_FILE:-}" ] && ln -sf "$CGCPF_RIG/io/audio.raw" "$CGCPF_AUDIO_FILE"
         rigboard_post cgcpf "$CGCPF_SLOT" "$(cgcpf_game_pid)" "$NAME" "Pulp Fiction" 0 0
         exit 0
     fi

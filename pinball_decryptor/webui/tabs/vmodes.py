@@ -1246,9 +1246,24 @@ class VideoModesTab(VmMachineMixin, TabService):
             home = home.get(getattr(mfr, "current_era", "") or "spike2", "")
         return home or ""
 
+    #: PAD-2119: the makers whose own Write builds the project's video mode into the card, with the words that say so
+    WRITE_NOTE = ("Write builds the video mode into the card. A card takes one video mode: the first in the "
+                  "project, by name.")
+
+    def _write_note(self):
+        mfr = getattr(self.window, "current_mfr", None)
+        key = getattr(mfr, "key", "") or ""
+        if key == "cgc" or (key == "stern" and (getattr(mfr, "current_era", "") or "") == "spike1"):
+            return self.WRITE_NOTE
+        return ""
+
     def _publish_machines(self):
         _, B, _, _ = _mods()
-        self.set(machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES}
+        note = "" if self._place is not None else self._write_note()
+        # PAD-2119: recorded games come from a Stern Spike 2 / Spike 3 card's flight recorder; other machines keep none
+        self.set(recorded=self._home_machine() in ("", "spike2", "spike3"))
+        self.set(machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES,
+                            "note": note if k == "dots" else ""}
                            for k in self._machine_keys(B)])
 
     def _machine_keys(self, B):

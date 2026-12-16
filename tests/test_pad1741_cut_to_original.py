@@ -193,7 +193,12 @@ def test_the_audio_tab_box(tmp_path):
     with web_app(tmp_path / "again", mfr="stern", era="spike2") as w:
         _open(w, folder)
         assert w.state("audio")["cut"] is True
+    # PAD-2161: JJP grows too, so it offers the box; SAM's fixed-size image
+    # can't, so there every longer sound is fitted and there is no box
     with web_app(tmp_path / "jjp", mfr="jjp") as w:
+        _open(w, folder)
+        assert w.state("audio")["cut_visible"] is True
+    with web_app(tmp_path / "sam", mfr="stern", era="sam") as w:
         _open(w, folder)
         assert w.state("audio")["cut_visible"] is False
         assert w.call("audio.set_cut", True) is False

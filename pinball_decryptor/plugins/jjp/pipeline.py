@@ -1133,6 +1133,12 @@ def _find_project_file(filename):
     return candidate  # fall back (caller checks isfile and reports)
 
 
+def _video_exts():
+    """The video file extensions the app knows, lower case with the dot."""
+    from ...core.video import VIDEO_EXTS
+    return {e.lower() for e in VIDEO_EXTS}
+
+
 def _stage_project_file(filename, cache_dir):
     """Copy a project file into the Docker cache directory.
 
@@ -1638,6 +1644,10 @@ EDATA_DIR = "{edata_dir}"
 GAME_NAME = "{game_name}"
 EXTRACT_GRAPHICS = {extract_graphics}
 EXTRACT_SOUNDS = {extract_sounds}
+# Only the video clips (PAD-2127: the Video tab's quality check and source
+# search read the clips alone, not the whole game).
+VIDEOS_ONLY = {videos_only}
+VIDEO_EXTS = {video_exts}
 
 # The engine's shared trees, which no game's fl.dat lists and which the
 # original pipeline never decrypted — they shipped into system/ as ciphertext
@@ -1828,6 +1838,13 @@ def main():
             print("Asset crypto: scheme 3 on {{}}/{{}} files "
                   "(key '{{}}')".format(len(SCHEME_BY_PATH), len(entries),
                                         GAME_NAME), flush=True)
+
+    if VIDEOS_ONLY:
+        before = len(entries)
+        entries = [e for e in entries
+                   if os.path.splitext(e.path)[1].lower() in VIDEO_EXTS]
+        print("Filtered to {{}}/{{}} video files".format(
+            len(entries), before), flush=True)
 
     # Filter entries by selected categories
     if not EXTRACT_GRAPHICS or not EXTRACT_SOUNDS:
@@ -5779,11 +5796,13 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
     def __init__(self, image_path, output_path, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  full_dump=False, extract_graphics=True,
-                 extract_sounds=True):
+                 extract_sounds=True, videos_only=False):
         super().__init__(image_path, output_path,
                          log_cb, phase_cb, progress_cb, done_cb)
         self.fl_dat_path = fl_dat_path  # can be None for fully dongle-free
         self.full_dump = full_dump
+        # Decrypt the video clips alone and skip the checksums (PAD-2127).
+        self.videos_only = videos_only
         self.extract_graphics = extract_graphics
         self.extract_sounds = extract_sounds
 
@@ -5875,7 +5894,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             # the output folder, so the mod pipeline can detect changes to
             # any of them.
             wsl_out = self.executor.to_exec_path(self.output_path)
-            self._generate_checksums(wsl_out)
+            if not getattr(self, "videos_only", False):
+                self._generate_checksums(wsl_out)
 
             self._succeeded = True
             self.on_phase(cleanup_phase)  # Cleanup
@@ -6012,6 +6032,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             game_name=game_name,
             extract_graphics="True" if self.extract_graphics else "False",
             extract_sounds="True" if self.extract_sounds else "False",
+            videos_only=repr(bool(getattr(self, "videos_only", False))),
+            video_exts=repr(tuple(sorted(_video_exts()))),
         )
 
         # Write script to WSL /tmp
@@ -6907,16 +6929,14 @@ class StandaloneModPipeline(ModPipeline):
                                              frozenset()))
         if wants_full and pinned:
             self.log(
-                f"  {rel_path}: this game stores every sound at a fixed "
-                f"size, so the full-length option cannot apply — fitting to "
-                f"the original slot instead.", "info")
+                f"  {rel_path}: fitted to the original's length, because "
+                f"this game stores every sound at a fixed size.", "info")
         elif getattr(self, 'skip_duration_match', False):
             self.log(f"  Duration matching skipped (keep original length)",
                      "info")
             return content
         elif rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import io as _io
@@ -7153,8 +7173,7 @@ class StandaloneModPipeline(ModPipeline):
                      "info")
             return content
         if rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import os

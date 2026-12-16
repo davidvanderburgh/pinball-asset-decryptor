@@ -256,13 +256,14 @@ class EmulateBoFTab(RigTabMixin, TabService):
                          name="pad-bof-switches").start()
         return True
 
-    def launch_fun(self, path):
-        """Start the rig on *path* (a .fun), exactly as the Start button."""
+    def launch_fun(self, path, pad_dir=None):
+        """Start the rig on *path* (a .fun), exactly as the Start button.  PAD-2156: *pad_dir*, the Modes tab's Try
+        it folder (the mode runtime and its modes), is loaded into the game for this start only."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
         self.bof_emulate_fun_var.set(path)
-        self._start_async()
+        self._start_async(pad_dir=pad_dir)
         return True
 
     # ------------------------------------------------------------------
@@ -464,7 +465,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
         kw["starting"] = self._starting
         self.set(**kw)
 
-    def _start_async(self):
+    def _start_async(self, pad_dir=None):
         fun = self.fun_path()
         if not fun:
             compat.messagebox.showinfo(
@@ -499,6 +500,8 @@ class EmulateBoFTab(RigTabMixin, TabService):
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         split_env = self._split_begin(fun)
+        if pad_dir:                                   # PAD-2156: custom modes (run_game.sh BOF_PAD_OVERLAY)
+            split_env = split_env + ["BOF_PAD_OVERLAY=" + _rig.wsl_path(pad_dir)]
 
         def work():
             try:

@@ -205,12 +205,13 @@ def test_bof_surfaces_wav_only_others_default(manufacturers_by_key):
 
 
 def test_audio_length_notes(manufacturers_by_key):
-    # JJP forces a length match on Write; DP is explicitly length-flexible;
-    # CGC's note explains Pulp Fiction's fixed-length bank slots; the rest
-    # get the neutral default.
-    assert "automatically matches" in manufacturers_by_key["jjp"].audio_length_note()
+    # PAD-2161: JJP and Pulp Fiction keep each sound's own length (Sonic-era
+    # JJP can't); DP is length-flexible; the rest get the neutral default.
+    jjp = manufacturers_by_key["jjp"].audio_length_note()
+    assert "own length" in jjp and "Sonic" in jjp
     assert "own length" in manufacturers_by_key["dp"].audio_length_note()
-    assert "fixed-length" in manufacturers_by_key["cgc"].audio_length_note()
+    cgc = manufacturers_by_key["cgc"].audio_length_note()
+    assert "Pulp Fiction plays each replacement at its own length" in cgc
     for key in ("spooky", "pb", "ap", "bof"):
         note = manufacturers_by_key[key].audio_length_note()
         assert "trimming usually" in note  # the base default

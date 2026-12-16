@@ -217,7 +217,7 @@ def test_every_renderer_window_carries_the_tag():
     assert 'getenv("PAD_TITLE_TAG")' in c
     # the game window, the second display and the Controls legend
     assert c.count("title_tag()") >= 3
-    assert '"%sControls - Spike 2 emulator", title_tag()' in c
+    assert '"%sControls - %s emulator", title_tag(), emu_label()' in c   # PAD-2186: Spike 2 / Spike 3 by name
 
 
 def test_the_playfield_title_tag_is_at_the_front():

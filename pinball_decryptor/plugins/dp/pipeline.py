@@ -487,9 +487,12 @@ class TblWritePipeline(BasePipeline):
             rel_dir = os.path.relpath(dirpath, self.assets_dir).replace("\\", "/")
             if rel_dir == ".":
                 rel_dir = ""
-            # Never re-pack the derived decoded-videos folder.
+            # Never re-pack the derived decoded-videos folder, nor PAD's own
+            # hidden folders (the .orig/ stock snapshots a replaced sound
+            # leaves, PAD-2124: they went onto the machine in the update)
             dirnames[:] = [d for d in dirnames
-                           if (f"{rel_dir}/{d}" if rel_dir else d) != DECODED_DIR]
+                           if (f"{rel_dir}/{d}" if rel_dir else d) != DECODED_DIR
+                           and not d.startswith(".")]
             for fn in filenames:
                 if fn.startswith("."):
                     continue

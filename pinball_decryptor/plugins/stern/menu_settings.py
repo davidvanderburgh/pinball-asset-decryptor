@@ -127,6 +127,10 @@ PRACTICE_IDLE = "practice_idle"
 #: PAD-2078 round 6: BATTLE AUTO QUIT (:mod:`.split_battle`): seconds with no flipper before the Split Flipper Battle
 #: ends the game (0 Off, 5 .. 120), on a card that carries the battle
 BATTLE_IDLE = "battle_idle"
+#: PAD-2169 (DoomWalrus666): SPLIT FLIPPER BATTLE (Off / On, its start menu entry), BATTLE ROUNDS (1 - 3), BATTLE COMBO
+#: PHASE and BATTLE ABILITIES (Off / On) - :data:`.split_battle.ROWS`, with the battle, read by battle_mode.c
+BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER = "battle_menu", "battle_rounds", "battle_combo", "battle_power"
+BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER)
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -188,6 +192,10 @@ SETTINGS = {
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
     BATTLE_IDLE: (None, "BATTLE AUTO QUIT", "Battle Auto Quit", 16),                # PAD-2078 round 6
+    BATTLE_MENU: (None, "SPLIT FLIPPER BATTLE", "Split Flipper Battle", 16),        # PAD-2169
+    BATTLE_ROUNDS: (None, "BATTLE ROUNDS", "Battle Rounds", 16),
+    BATTLE_COMBO: (None, "BATTLE COMBO PHASE", "Battle Combo Phase", 16),
+    BATTLE_POWER: (None, "BATTLE ABILITIES", "Battle Abilities", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
@@ -600,6 +608,9 @@ PROVEN = frozenset({
     "aerosmith-1.16", "aerosmith_le-1.16", "batman-1.14", "beatles-1.29", "deadpool_le-1.16", "deadpool_pro-1.16",
     "elvira3-1.13",
     "godzilla_le-1.16", "godzilla_pro-1.16",
+    # PAD-2185 2026-12-16 (musicjob.sh, stock 1.17 cards, rig at 1x): MUSIC MODE and EDITION walked on Special Settings, set
+    # to 2; "music modes: mode 2 from here on", the slot's 500 Hz before and the mode 2 file's 1000 Hz after; stored 2 and 2
+    "godzilla_le-1.17", "godzilla_pro-1.17",
     "guardians-1.15", "guardians_le-1.15", "iron_maiden_le-1.18", "iron_maiden_pro-1.18",
     "james_bond_pro-1.06", "jaws_le-1.02", "jaws_pro-1.02", "john_wick_le-1.02", "john_wick_pro-1.02",
     "jurassic_park_le-1.16", "jurassic_park_pro-1.16", "jurassic_park_the_pin-1.05",
@@ -2046,7 +2057,7 @@ PAGE_KINDS = (
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,
-                                                                        VIDEO_MODES, BATTLE_IDLE,
+                                                                        VIDEO_MODES, BATTLE_IDLE, *BATTLE_ROWS,
                                                                         SAVED_PROGRESS)),
 )
 #: the navigation stack (a std::deque of 28-byte entries {page, cursor, ...}) sits after the page nodes' vector:
@@ -2704,12 +2715,18 @@ def pages_cfg_text(settings):
     return "\n".join(lines) + "\n"
 
 
-#: the most settings the runtime keeps (pad_mode_runtime.c MSET_N)
-MSET_MAX = 24
+#: the most settings the runtime keeps (pad_mode_runtime.c MSET_N). PAD-2184: 64, more than PAD has (47) - it was 24,
+#: and a map with more on it (DoomWalrus666: 24 on rows, 2 in the Settings panel) lost the last two placed off the card
+#: as "the pages under Special Settings are full"
+MSET_MAX = 64
+#: the bytes of settings.cfg the runtime reads (pad_mode_runtime.c MSET_CFG less its end byte)
+MSET_CFG_MAX = 65535
 #: PAD-1861: why a setting past the sub-pages' room is left off the card (the Service menu tab shows it)
 ROOM_REFUSAL = "the pages under Special Settings are full"
-#: the most pages a Write adds to the game's page table
-MAX_NEW_PAGES = 8
+#: the most pages a Write adds to the game's page table. Simon (2026-12-15: "how hard was that limit?"): the 8 (11
+#: folders with Godzilla LE 1.16's 3 free pages) was ours, not the game's - 30 added pages (33 folders, 3 deep) were
+#: proven in the emulator, every folder listed and opened and its values kept; the runtime names up to MSUB_PAGES
+MAX_NEW_PAGES = 30
 
 
 def page_count_word(table, tree_fn, count):

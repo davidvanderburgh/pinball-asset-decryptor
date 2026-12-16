@@ -94,18 +94,29 @@ def base_for(game, floor=0x500000, step=0x100000):
     return max(floor, (top + step - 1) // step * step)
 
 
-def link(objs, game, base, out, entry=None):
+def link(objs, game, base, out, entry=None, run=None, gnu=False, x=None):
+    """Link the blob's objects at ``base`` with what they leave undefined resolved to the game's own symbols.
+    ``run(args)`` runs the linker with ``args`` (default: zig's ld.lld through the zig wheel); ``gnu``: the linker is
+    GNU ld (PAD-2119: PAD-Runtime's arm-linux-gnueabihf-ld, one segment from ``base`` with -N); ``x`` maps a path for
+    the linker's side (the executor's) when it runs elsewhere."""
+    x = x or (lambda p: p)
     graw = open(game, "rb").read()
     gsyms = symbols(graw)
     need = undefined(objs)
     missing = [n for n in need if n not in gsyms]
     if missing:
         raise SystemExit("s1grow: the game program has none of: %s" % ", ".join(missing))
-    cmd = [sys.executable, "-m", "ziglang", "ld.lld", "-m", "armelf", "-static", "--no-pie", "-Ttext=%#x" % base,
-           "--image-base=%#x" % base, "-z", "max-page-size=%#x" % PAGE, "-o", out] + objs
-    cmd += ["--defsym=%s=%#x" % (n, gsyms[n]) for n in need]
-    cmd += ["-e", entry or "0"]
-    subprocess.run(cmd, check=True)
+    if gnu:
+        args = ["-N", "-static", "--no-dynamic-linker", "-Ttext=%#x" % base, "-o", x(out)] + [x(o) for o in objs]
+    else:
+        args = ["-m", "armelf", "-static", "--no-pie", "-Ttext=%#x" % base, "--image-base=%#x" % base, "-z",
+                "max-page-size=%#x" % PAGE, "-o", x(out)] + [x(o) for o in objs]
+    args += ["--defsym=%s=%#x" % (n, gsyms[n]) for n in need]
+    args += ["-e", entry or "0"]
+    if run is None:
+        subprocess.run([sys.executable, "-m", "ziglang", "ld.lld"] + args, check=True)
+    else:
+        run(args)
     return {n: gsyms[n] for n in need}
 
 

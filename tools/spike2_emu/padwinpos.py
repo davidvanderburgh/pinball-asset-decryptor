@@ -79,7 +79,8 @@ def find_tracked():
             return True
         buf = ctypes.create_unicode_buffer(n + 1)
         user32.GetWindowTextW(hwnd, buf, n + 1)
-        title = buf.value
+        # PAD-2186: a Spike 3 run's windows say "Spike 3 emulator"; the roles are the same
+        title = buf.value.replace("Spike 3 emulator", "Spike 2 emulator")
         for key, needle in TRACK:
             if key not in out and needle in title:
                 out[key] = hwnd

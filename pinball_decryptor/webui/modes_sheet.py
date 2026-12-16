@@ -95,7 +95,7 @@ class RulesSheetMixin:
         """Rules sheet...: build the sheet on a worker and open the dialog on it. ``maker``: "jjp", "pb" or "spk" for
         the open Jersey Jack, Pinball Brothers or Spooky title's modes (PAD-2041); none, the project's."""
         if maker:
-            src = getattr(self, "_%s_sheet_source" % maker, lambda: None)() if maker in ("jjp", "pb", "spk") else None
+            src = getattr(self, "_%s_sheet_source" % maker, lambda: None)() if maker in ("jjp", "pb", "spk", "bof") else None
             if src is None:
                 return
         else:

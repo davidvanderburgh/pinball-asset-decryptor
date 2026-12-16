@@ -1,0 +1,16 @@
+name = Goblin Frenzy
+title = GOBLIN FRENZY
+start = target_fairy1 target_fairy2 target_fairy3
+start_count = 3
+shots = orbit_lower_left orbit_lower_right ramp_left_made
+points = 500000
+seconds = 40
+complete = 4
+complete_points = 3000000
+sound_start = tg_jackpot3
+sound_shot = tg_jackpot4
+sound_complete = tg_super_jackpot1
+coil_start = KNOCKER
+coil_shot = LV_FLASH
+ball_save = 10
+add_ball = target_wall 1

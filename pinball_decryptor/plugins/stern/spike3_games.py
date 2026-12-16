@@ -39,6 +39,8 @@ SPIKE3_DB = {
     # "Transformers Mtmte LE" off the filename
     "transformers_mtmte_le":   {"display": "Transformers LE",
                                 "supported": True},
+    "ac_dc_remastered":        {"display": "AC/DC Remastered",
+                                "supported": True},    # PAD-2150: without a row its card read as an unknown Spike 3 card
 }
 
 #: key used when a Spike 3 card's filename matches no known title.

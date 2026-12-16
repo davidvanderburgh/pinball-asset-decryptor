@@ -405,13 +405,16 @@ def _parse(binary_path, binary):
                         version=version, pck_size=pck_size)
 
 
-def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
+def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
+            adds=None):
     """Write a new binary with ``substitutions`` applied, of any size.
 
     ``substitutions``: dict ``{ofs: new_bytes}`` keyed by the entry's
     original ``ofs`` (the data start, file_base-relative).  Files not in
     the dict keep their original bytes; everything physically after a
-    grown/shrunk file is shifted and its directory ``ofs`` updated."""
+    grown/shrunk file is shifted and its directory ``ofs`` updated.
+    ``adds`` (PAD-2125): ``{pck path (str, no res://): bytes}``, new files
+    put after the pack's own, each with a new directory entry."""
     def _log(m, s="info"):
         if log_cb:
             log_cb(m, s)
@@ -443,19 +446,41 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
             ne["md5"] = new_md5_by_ofs[e["ofs"]]
         ne["ofs"] = e["ofs"] + cum_delta(e["ofs"])
         new_entries.append(ne)
+    # PAD-2125: new files after the last of the pack's own (a v3 pack's
+    # data ends where its directory starts, a v2 pack's at the pack's end)
+    data_end = (dir_off if pckdir.version != 2 else pckdir.pck_size) \
+        - base + total_delta
+    add_blobs = []
+    have = set(pckdir.by_path())
+    # the new paths written the way the pack writes its own
+    res = any(k.startswith(b"res://") for k in have)
+    for path, data in sorted((adds or {}).items()):
+        praw = (("res://" if res else "") + path).encode("utf-8")
+        if praw in have or path.encode("utf-8") in have \
+                or b"res://" + path.encode("utf-8") in have:
+            raise DirectoryError("already in the pack: %s" % path)
+        praw += b"\x00" * ((-len(praw)) % 4)
+        gap = (-data_end) % 16
+        add_blobs.append(b"\x00" * gap + data)
+        new_entries.append({"praw": praw, "ofs": data_end + gap,
+                            "size": len(data),
+                            "md5": hashlib.md5(data).digest(), "flags": 0})
+        data_end += gap + len(data)
+    added = b"".join(add_blobs)
+    file_count = len(new_entries)
     new_body = _serialize_body(new_entries)
-    new_dir_off = dir_off + total_delta
+    new_dir_off = dir_off + total_delta + len(added)
 
     if pckdir.encrypted:
         pad = (16 - len(new_body) % 16) % 16
         new_ct = _aes_cfb(pckdir.key, pckdir.iv, new_body + b"\x00" * pad,
                           encrypt=True)
-        dir_blob = (struct.pack("<I", pckdir.file_count)
+        dir_blob = (struct.pack("<I", file_count)
                     + hashlib.md5(new_body).digest()
                     + struct.pack("<Q", len(new_body))
                     + pckdir.iv + new_ct)
     else:
-        dir_blob = struct.pack("<I", pckdir.file_count) + new_body
+        dir_blob = struct.pack("<I", file_count) + new_body
 
     long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
     in_path = long_prefix + os.path.abspath(pckdir.binary_path)
@@ -464,7 +489,7 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
          f"net {total_delta:+d} bytes)...")
     if pckdir.version == 2:
         return _rewrite_v2(pckdir, subs, dir_blob, total_delta,
-                           in_path, out_path, progress_cb)
+                           in_path, out_path, progress_cb, added)
 
     pck_bytes_written = 0
     total_out = pck_off + new_dir_off + len(dir_blob) + 12
@@ -498,6 +523,7 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
             pck_bytes_written += len(new_bytes)
             cursor = base + ofs + old_size
         _copy(pck_off + cursor, pck_off + dir_off)
+        dst.write(added)                                  # PAD-2125
 
         # 3) New directory, then the 12-byte embedded-PCK trailer
         # (<u64 pck_size><4-byte magic>).  pck_size spans pck_off..end of
@@ -514,17 +540,23 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None):
 
 
 def _rewrite_v2(pckdir, subs, dir_blob, total_delta, in_path, out_path,
-                progress_cb):
+                progress_cb, added=b""):
     """``rewrite`` for a format v2 pack (Godot 4.0-4.4).  Its directory sits
-    in front of the file data at header offset 96, and a new one is the
-    same length as the old (same paths, fixed-width fields), so the header
-    and ``file_base`` stay put: only the directory, the data and the
-    trailer's ``pck_size`` change."""
+    in front of the file data at header offset 96.  With the same files a
+    new one is the same length as the old (same paths, fixed-width fields),
+    so the header and ``file_base`` stay put: only the directory, the data
+    and the trailer's ``pck_size`` change.  New files (*added*, PAD-2125)
+    lengthen the directory, so ``file_base`` moves on by as much as that
+    needs (offsets count from it, so they stay as they are)."""
     pck_off, base, dir_off = pckdir.pck_off, pckdir.base, pckdir.dir_off
     pck_end = pck_off + pckdir.pck_size
+    grow = 0
     if dir_off + len(dir_blob) > base:
-        raise DirectoryError("the new directory would overrun the file data")
-    total_out = pck_end + total_delta + 12
+        if not added:
+            raise DirectoryError("the new directory would overrun the file data")
+        grow = dir_off + len(dir_blob) - base
+        grow += (-grow) % 16
+    total_out = pck_end + total_delta + grow + len(added) + 12
     written = 0
 
     with open(in_path, "rb") as src, open(out_path, "wb") as dst:
@@ -543,10 +575,19 @@ def _rewrite_v2(pckdir, subs, dir_blob, total_delta, in_path, out_path,
                     progress_cb(written, total_out, "Writing binary…")
 
         # 1) ELF prefix + header, the new directory, padding up to file_base.
-        _copy(0, pck_off + dir_off)
-        dst.write(dir_blob)
-        written += len(dir_blob)
-        _copy(pck_off + dir_off + len(dir_blob), pck_off + base)
+        if grow:
+            _copy(0, pck_off + 24)
+            new_base = base + grow
+            dst.write(struct.pack("<Q", new_base if pckdir.flags
+                                  & PACK_REL_FILEBASE else pck_off + new_base))
+            _copy(pck_off + 32, pck_off + dir_off)
+            dst.write(dir_blob + b"\x00" * (new_base - dir_off - len(dir_blob)))
+            written += new_base - dir_off
+        else:
+            _copy(0, pck_off + dir_off)
+            dst.write(dir_blob)
+            written += len(dir_blob)
+            _copy(pck_off + dir_off + len(dir_blob), pck_off + base)
 
         # 2) File data to the end of the pack, with the substitutions.
         cursor = base
@@ -556,9 +597,10 @@ def _rewrite_v2(pckdir, subs, dir_blob, total_delta, in_path, out_path,
             written += len(new_bytes)
             cursor = base + ofs + old_size
         _copy(pck_off + cursor, pck_end)
+        dst.write(added)                                  # PAD-2125
 
         # 3) Trailer: <u64 pck_size><magic>, the magic preserved.
-        new_pck_size = pckdir.pck_size + total_delta
+        new_pck_size = pckdir.pck_size + total_delta + grow + len(added)
         src.seek(-4, os.SEEK_END)
         magic = src.read(4)
         dst.write(struct.pack("<Q", new_pck_size) + magic)

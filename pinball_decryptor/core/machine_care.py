@@ -615,6 +615,7 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/mode.log              the log of PAD\'s own modes (mode.log.1 to .3 are its older parts)\n'
           'dump/pad_crashes           every game crash (one crash-NN.txt each, the last 20), each game start and why,\n'
           '                           and each time the game stopped for a few seconds without crashing (hangs.log)\n'
+          '                           (oom.txt: the kernel\'s report when the machine ran out of memory and it stopped the game)\n'
           'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
           'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'

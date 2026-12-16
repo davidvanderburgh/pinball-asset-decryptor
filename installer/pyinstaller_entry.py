@@ -70,5 +70,21 @@ if __name__ == "__main__":
         spec.loader.exec_module(mod)
         sys.exit(mod.pace_main(sys.argv[sys.argv.index("--pace") + 1:]))
 
+    # A Stern card's modes on a Mac (PAD-2173): the frozen binary with
+    # --mode-install runs tools/spike2_emu/mode_install.py, as "python3
+    # mode_install.py" does on Windows and Linux; a Mac has no Python of its
+    # own for certain. Run from that folder (mode_write.install_command).
+    if sys.argv[1:2] == ["--mode-install"]:
+        import importlib.util
+        import os
+        script = os.path.join(os.getcwd(), "mode_install.py")
+        if not os.path.isfile(script):
+            print("[mode] no mode_install.py in %s" % os.getcwd(), file=sys.stderr)
+            sys.exit(2)
+        spec = importlib.util.spec_from_file_location("mode_install", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.exit(mod.main(sys.argv[2:]))
+
     from pinball_decryptor.webui.host import main
     sys.exit(main(sys.argv[1:]))

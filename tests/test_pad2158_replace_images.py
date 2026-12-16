@@ -12,6 +12,8 @@
   (Looney Tunes): the .ctex goes back into the PCK inside main.x86_64.
 * Dutch Pinball: AAIW's loose PNGs, and The Big Lebowski's single-frame
   .cdmd stills through core.image's picture-codec hook.
+* American Pinball: loose pictures the whole-tree re-zip puts back, minus
+  the app's own files (.orig/ copies, caches, project folders).
 * CGC: display_art/ (cc_art re-encodes it into cgc.so), never the
   folders Extract decodes for viewing.
 """
@@ -45,7 +47,7 @@ def _mfr(key):
 
 
 # ------------------------------------------------------------- the tabs
-@pytest.mark.parametrize("key", ["pb", "bof", "spooky", "dp", "cgc"])
+@pytest.mark.parametrize("key", ["pb", "bof", "spooky", "dp", "cgc", "ap"])
 def test_maker_shows_the_images_tab(key):
     m = _mfr(key)
     assert m.capabilities.replace_image
@@ -355,3 +357,32 @@ def test_looney_picture_goes_back_into_the_pck(tmp_path):
     # nothing edited any more: the binary goes back to the game's own
     G.apply_pck_texture_edits(str(tmp_path), str(b), [])
     assert _pck_read(b)["res://.godot/imported/logo.png-abc.ctex"] == old
+
+
+# ----------------------------------------------------- American Pinball
+def test_ap_package_leaves_out_the_apps_own_files(tmp_path):
+    import zipfile
+    from pinball_decryptor.plugins.ap.formats import create_zip
+    src = tmp_path / "proj"
+    (src / "assets" / "dmd").mkdir(parents=True)
+    (src / "assets" / "dmd" / "ACK.png").write_bytes(b"new")
+    (src / ".orig" / "assets" / "dmd").mkdir(parents=True)
+    (src / ".orig" / "assets" / "dmd" / "ACK.png").write_bytes(b"old")
+    (src / ".hashcache.json").write_text("{}")
+    (src / ".checksums.md5").write_text("")
+    (src / "build").mkdir()
+    (src / "build" / "out.pkg").write_bytes(b"x")
+    # a folder called build deeper down is the game's own
+    (src / "assets" / "build").mkdir()
+    (src / "assets" / "build" / "b.png").write_bytes(b"b")
+    out = tmp_path / "out.zip"
+    create_zip(str(src), str(out))
+    with zipfile.ZipFile(out) as zf:
+        assert sorted(zf.namelist()) == ["assets/build/b.png",
+                                         "assets/dmd/ACK.png"]
+        assert zf.read("assets/dmd/ACK.png") == b"new"
+
+
+@pytest.mark.parametrize("key", ["williams"])
+def test_rom_drawn_makers_have_no_images_tab(key):
+    assert not _mfr(key).capabilities.replace_image

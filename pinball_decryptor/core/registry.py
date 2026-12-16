@@ -286,8 +286,13 @@ class Capabilities:
     # replacement per slot.  Assignments are scaled to the original's pixel
     # dimensions (via Pillow) and staged over the extracted files so the normal
     # Write pipeline repacks them.  Set True only for plugins whose images are
-    # loose files Write round-trips — e.g. Stern Spike 2 (loose .png on the SD
-    # card, patched in place size-neutral).
+    # files Write round-trips — e.g. Stern Spike 2 (loose .png on the SD
+    # card, patched in place size-neutral).  PAD-2158 parity: Stern, JJP,
+    # Pedretti, Pinball Brothers (loose PNGs in the update), Barrels of Fun
+    # (.ctex in the PCK), Spooky (loose files, Unity .assets textures, the
+    # Godot PCK), Dutch Pinball (AAIW PNGs, TBL .cdmd stills through a
+    # core.image picture codec) and CGC (display_art into cgc.so).  Not
+    # Williams / classic PinMAME: no Write, the ROM draws every picture.
     replace_image: bool = False
     # The Scenes tab (and the Images tab's scene tools: Fonts…, Group by
     # scene; Replace Text's scene actions): only where the pictures sit in

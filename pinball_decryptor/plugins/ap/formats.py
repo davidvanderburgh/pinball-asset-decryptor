@@ -76,13 +76,21 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
 def create_zip(source_dir, out_path, progress_cb=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
-    Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package.
+    Skips the app's own files so they don't end up inside the rebuilt
+    package: the ``.checksums.md5`` baseline, every dot-file and dot-folder
+    (``.orig/`` keeps the pristine copy of each file a replacement changed,
+    ``.hashcache.json``; the game ships none) and the project folders at the
+    top (build output, mod-pack imports).
     """
+    from ...core.checksums import NON_ASSET_DIRS
     files = []
-    for root, _dirs, names in os.walk(source_dir):
+    for root, dirs, names in os.walk(source_dir):
+        top = os.path.normcase(os.path.abspath(root)) == os.path.normcase(
+            os.path.abspath(source_dir))
+        dirs[:] = [d for d in dirs if not d.startswith(".")
+                   and not (top and d in NON_ASSET_DIRS)]
         for name in names:
-            if name == CHECKSUMS_FILE:
+            if name == CHECKSUMS_FILE or name.startswith("."):
                 continue
             full = os.path.join(root, name)
             rel = os.path.relpath(full, source_dir).replace("\\", "/")

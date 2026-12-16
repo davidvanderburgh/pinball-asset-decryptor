@@ -24,6 +24,10 @@ class AmericanPinballManufacturer(Manufacturer):
         # any loose video clip (LCD attract / mode footage) round-trips the
         # same way audio does.  The tab self-empties for games that ship none.
         replace_video=True,
+        # Images tab (PAD-2158): the package's pictures (assets/dmd, the
+        # service-menu images, the playfield art) are loose PNG/JPG files the
+        # same whole-tree re-zip puts back.
+        replace_image=True,
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,

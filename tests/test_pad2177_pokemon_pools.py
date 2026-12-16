@@ -544,3 +544,23 @@ def test_without_the_runtime_a_card_keeps_only_what_the_game_can_name():
     pools = {2: [(1, 20), (144, 30)], 0: [(7, 10)], 1: [(144, 3)], 3: [(1, 3)]}
     kept, out = P.without_runtime(d, pools)
     assert out == [144] and kept[2] == [(1, 20)] and kept[1] == list(d.pools[1]) and kept[0] == [(7, 10)]
+
+
+def test_a_modes_plan_that_carries_dex_cfg_says_so(tmp_path):
+    """v1.849.1 asked the Spike 3 modes plan for dex_file, which only its mode_write result had, so every
+    Write and Emulate override set thought the runtime was missing and left the added species out."""
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import spike3_modes
+    cfg = tmp_path / "dex.cfg"
+    cfg.write_text("species 403 45 0 4 0 0 266 1 Shinx\n")
+    plan = spike3_modes.Spike3ModePlan(SimpleNamespace(replaced=[], new=[], dex_file=str(cfg)), {}, [], [])
+    assert plan.dex_file == str(cfg)
+    assert spike3_modes.Spike3ModePlan(SimpleNamespace(replaced=[], new=[]), {}, [], []).dex_file == ""
+
+
+def test_the_card_write_asks_the_plan_whether_dex_cfg_goes_along():
+    """Both Spike 3 write paths take dex_carried from the plan's dex_file."""
+    import inspect
+    from pinball_decryptor.plugins.stern import spike3_write
+    src = inspect.getsource(spike3_write)
+    assert src.count('dex_carried=bool(getattr(mplan, "dex_file", ""))') == 2

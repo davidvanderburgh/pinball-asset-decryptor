@@ -682,6 +682,85 @@ def convert_all_cdmd(input_dir, output_dir, progress_cb=None, log_cb=None,
     return converted, failed
 
 
+# ---------------------------------------------------------------------------
+# Replace-Image codec (PAD-2158): TBL's single-frame .cdmd stills (icons,
+# text strips, backgrounds) are pictures.  The picture is the frame's own
+# rectangle; a replacement is written back as one frame at the same place
+# on the same canvas, so the game draws it exactly where the old one was.
+# ---------------------------------------------------------------------------
+
+def _still_rect(data):
+    """``(canvas_w, canvas_h, x, y, w, h)`` of a single-frame cdmd still.
+    Raises ValueError for anything else (clips, font data, short files)."""
+    return _still_rect_sized(data, len(data))
+
+
+def _still_rect_sized(head, size):
+    """:func:`_still_rect` from the first 32 bytes and the file's size.
+    Font files share the magic and say one frame, but their rectangle
+    doesn't fit the canvas."""
+    nframes, cw, ch = parse_header(head)
+    if nframes != 1 or len(head) < 32:
+        raise ValueError("not a single-frame cdmd still")
+    x, y, w, h = struct.unpack_from("<4I", head, 16)
+    if (not w or not h or x + w > cw or y + h > ch
+            or size < 32 + w * h * 4):
+        raise ValueError("not a cdmd still")
+    return cw, ch, x, y, w, h
+
+
+def _rgba_to_argb(raw):
+    """Reorder packed RGBA bytes into the cdmd's ARGB."""
+    out = bytearray(len(raw))
+    out[0::4] = raw[3::4]   # A
+    out[1::4] = raw[0::4]   # R
+    out[2::4] = raw[1::4]   # G
+    out[3::4] = raw[2::4]   # B
+    return bytes(out)
+
+
+class _CdmdPictureCodec:
+    """Adapts cdmd stills to core.image's picture-codec interface."""
+
+    def is_slot(self, path):
+        try:
+            with open(path, "rb") as f:
+                head = f.read(32)
+            _still_rect_sized(head, os.path.getsize(path))
+        except (OSError, ValueError):
+            return False
+        return True
+
+    def open(self, path):
+        with open(path, "rb") as f:
+            data = f.read()
+        _cw, _ch, _x, _y, w, h = _still_rect(data)
+        return Image.frombytes("RGBA", (w, h),
+                               _argb_to_rgba(data[32:32 + w * h * 4]))
+
+    def save(self, im, dst_path, ref_path):
+        im = im.convert("RGBA")
+        cw, ch, x, y = im.width, im.height, 0, 0
+        if ref_path:
+            with open(ref_path, "rb") as f:
+                ref = f.read()
+            cw, ch, x, y, w, h = _still_rect(ref)
+            if (w, h) != im.size:
+                im = im.resize((w, h), Image.LANCZOS)
+        with open(dst_path, "wb") as f:
+            f.write(CDMD_MAGIC)
+            f.write(struct.pack("<3I", 1, cw, ch))
+            f.write(struct.pack("<4I", x, y, im.width, im.height))
+            f.write(_rgba_to_argb(im.tobytes()))
+
+
+try:
+    from ...core.image import register_codec as _register_codec
+    _register_codec(".cdmd", _CdmdPictureCodec())
+except Exception:  # never block plugin load
+    pass
+
+
 # Make .cdmd a first-class Replace-Video format (scan / preview / stage).
 try:
     from ...core.video import register_backend as _register_backend

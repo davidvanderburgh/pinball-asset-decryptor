@@ -293,7 +293,7 @@ Write-Host "  $keyExe" -ForegroundColor Green
 
 # --- Smoke tests ----------------------------------------------------------
 Write-Host "`nSmoke testing the bundled Python..." -ForegroundColor Cyan
-$testDeps = & $pythonExe -c "import Crypto, UnityPy, PIL, numpy, unicorn, capstone; print('deps OK')" 2>&1
+$testDeps = & $pythonExe -c "import Crypto, UnityPy, UnityPy.export, PIL, numpy, unicorn, capstone; print('deps OK')" 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Host "  $testDeps" -ForegroundColor Green
 } else {

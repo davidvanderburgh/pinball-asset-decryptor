@@ -433,3 +433,20 @@ def test_the_compact_plan_shows_the_saving(monkeypatch, capsys):
     assert copy["layout"] == "copy" and copy["need"] == 3500 + mk.menu_bytes(None)
     mk.print_plan(copy)
     assert "image-size shared" not in capsys.readouterr().out
+
+
+def test_a_recovered_tree_has_no_shared_files(tmp_path, monkeypatch):
+    """PAD-2148: an image recovered from a compact card gets its own copy of every file the
+    layout shared, so it is laid out like the stock card; bytes and folder times are kept."""
+    monkeypatch.setattr(mk.os, "chown", lambda *a, **k: None, raising=False)
+    root = tmp_path / "img"
+    _files(root, {"spk/a.bin": b"same" * 100, "spk/b.bin": b"other", "game": b"elf"})
+    os.link(str(root / "spk/a.bin"), str(root / "spk/a2.bin"))
+    t = os.stat(str(root / "spk")).st_mtime_ns
+    assert mk.unshare_tree(str(root)) == 1, "one copy splits a pair"
+    assert not os.path.samefile(str(root / "spk/a.bin"), str(root / "spk/a2.bin"))
+    assert (root / "spk/a2.bin").read_bytes() == b"same" * 100
+    assert os.stat(str(root / "spk/a.bin")).st_nlink == 1
+    assert os.stat(str(root / "spk")).st_mtime_ns == t, "the folder keeps its time"
+    assert not list(root.rglob("*.pad-unshare"))
+    assert mk.unshare_tree(str(root)) == 0

@@ -1842,6 +1842,32 @@ def _recovered_name(out_dir, b, i, title):
     return p
 
 
+def unshare_tree(root):
+    """Every file under *root* that is a hard link (a compact card stores a file the trees
+    share once) made a file of its own again, with the same bytes, mode, owner and times,
+    so a recovered card is laid out like the stock card.  Returns how many were split."""
+    n = 0
+    for d, _dirs, files in os.walk(root):
+        dst = os.lstat(d)
+        split = 0
+        for name in files:
+            p = os.path.join(d, name)
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink < 2:
+                continue
+            split += 1
+            tmp = p + ".pad-unshare"
+            shutil.copy2(p, tmp)
+            os.chown(tmp, st.st_uid, st.st_gid)
+            os.chmod(tmp, stat.S_IMODE(st.st_mode))
+            os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            os.replace(tmp, p)
+        if split:
+            os.utime(d, ns=(dst.st_atime_ns, dst.st_mtime_ns))
+            n += split
+    return n
+
+
 def extract_card(a):
     """Each image's games tree back out as a card of its own: the card copied, its games partition
     left holding that image's tree alone at the top, as on the card it came from. The boot and
@@ -1900,6 +1926,9 @@ def extract_card(a):
                 shutil.rmtree(os.path.join(m, PAD))
                 if not os.path.lexists(os.path.join(m, "game")):
                     raise Refused("image %d's tree has no game link" % i)
+                unshared = unshare_tree(m)
+                if unshared:
+                    say("image %d: %d shared files given their own copy again" % (i, unshared))
                 n, files = _tree_bytes(m)
         except BaseException:
             with contextlib.suppress(OSError):

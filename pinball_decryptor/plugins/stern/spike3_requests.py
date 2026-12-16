@@ -401,7 +401,7 @@ def seconds_by_idx(image_path):
 def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
     """From the Spike 3 game program's bytes *game_raw* and its ``image.bin`` at *image_path*:
     write :data:`.clip_sounds.REQUESTS_TSV` into *output_dir* (the Audio tab's Requests column;
-    ``None``: no map) and,
+    ``None``: no map; *image_path* may be an open binary file when *audio_dir* is not given) and,
     with *audio_dir* (the folder its ``idxNNNN.wav`` were decoded to), name the sounds the
     game's Sound Test names, as a Spike 2 extract does, and the music its DJ Mixer names
     (:mod:`.dj_mixer`; a Sound Test name wins).  Returns ``(requests mapped, sounds
@@ -411,8 +411,12 @@ def map_sounds(game_raw, image_path, output_dir, audio_dir=None, log=None):
     from .info import container_counts
     mapped = named = 0
     try:
-        with open(image_path, "rb") as f:
-            fragments = container_counts(f.read(0x100))[0]
+        if hasattr(image_path, "read"):          # PAD-2172: one open on a card's volume
+            image_path.seek(0)
+            fragments = container_counts(image_path.read(0x100))[0]
+        else:
+            with open(image_path, "rb") as f:
+                fragments = container_counts(f.read(0x100))[0]
         prog = Program(game_raw)
         lists = request_table(prog, fragments)
         if not lists:

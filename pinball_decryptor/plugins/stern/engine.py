@@ -2809,6 +2809,42 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
         return 0
 
 
+def write_card_requests(card, output_dir, log=None):
+    """PAD-2172: :func:`_write_sound_requests` for a Spike 2 *card* outside an extract, for a
+    project extracted before Extract wrote the map: reads the card's program and
+    ``image.bin``, boots the codec emulator as an extract does (its params and the map are
+    cached per card, so a card extracted here since is quick) and writes
+    ``sound_requests.tsv`` (and the DJ Mixer's ``dj_mixer_songs.tsv``) into *output_dir*.
+    Returns the number of requests mapped; 0 writes no map."""
+    log = log or (lambda *a, **k: None)
+    from .spike2.emulator import Spike2Emu
+    work = _work_dir("requests")
+    emu = name_emu = None
+    try:
+        parts = _linux_partitions(card)
+        with open(_lp(card), "rb") as disk_f:
+            gr_path, img_path, reader, _fw, _img = _extract_inputs(disk_f, parts, work, log)
+            try:
+                from . import bank_build as _BBn
+                sid_map = _BBn.card_sid_map(reader)
+            except Exception:  # noqa: BLE001 - named as a card with no banks
+                sid_map = {}
+        emu = Spike2Emu(gr_path, img_path)
+        emu.boot()
+        params = _load_or_derive_params(emu, gr_path, img_path, log, None)
+        name_emu = _resolver_emu(emu, gr_path, img_path)
+        return _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
+                                     sid_map=sid_map)
+    finally:
+        for e in ([name_emu] if name_emu is not emu else []) + [emu]:
+            if e is not None:
+                try:
+                    e.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        _rmtree(work)
+
+
 SOUND_TEST_NAMES_CSV = "sound_test_names.csv"
 
 

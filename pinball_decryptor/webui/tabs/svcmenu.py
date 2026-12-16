@@ -87,6 +87,7 @@ SETTINGS = (
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("battle_idle", "Battle Auto Quit", SB.IDLE_WHERE),               # PAD-2078 round 6
+    *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
@@ -306,9 +307,11 @@ class ServiceMenuTab(TabService):
             elif key == "video_modes":                  # PAD-1668: follows the video modes, not switched here
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: the project has no video mode.")
-            elif key == "battle_idle":                  # PAD-2078 round 6: follows the battle, not switched here
+            elif key == "battle_idle" or key in SB.ROWS:   # PAD-2078 round 6, PAD-2169: follow the battle
                 on = key in has
-                row.update(on=on, note="" if on else "Not on the card: the project has no Split Flipper Battle.")
+                row.update(on=on, note="" if on else "Not on the card: the battle has no combo phase."
+                           if key == "battle_combo" and SB.is_on(project) else
+                           "Not on the card: the project has no Split Flipper Battle.")
             # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
             # default"): the values it offers and the one chosen; "empty" when there is nothing behind it yet (it can go
             # in the menu with stand-in values, and does nothing)
@@ -321,7 +324,7 @@ class ServiceMenuTab(TabService):
             if key in SM.MOST_KEYS:                     # PAD-2068: the owner picks the row's top value
                 row["mosts"] = list(SM._most_choices(key))
                 row["most"] = SM.most_of(project, key) or SM.most_default(key)
-            row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes", "battle_idle")) and key not in has
+            row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes", "battle_idle", *SB.ROW_KEYS)) and key not in has
                             or key in SM.ALT_SUB_KEYS and not CP.load(project)
                             or key == "online_coop" and not _online_set_up(project)
                             or key in SM.EXTRA_KEYS and not _extra_set_up(project, key))
@@ -1038,6 +1041,9 @@ def _switched_off(key, project):
         if key == "battle_idle":                        # PAD-2078 round 6: 0 Off, 5 .. 120, the battle's own time
             from ...plugins.stern import split_battle as SB
             return E._BattleIdleMenu(lambda *a, **k: None, SB.idle_of(project)).wanted()
+        from ...plugins.stern import split_battle as _SBr
+        if key in _SBr.ROWS:                            # PAD-2169: the battle's other rows
+            return E._BattleRowMenu(key, lambda *a, **k: None).wanted()
         if key == "practice_idle":                      # PAD-2069: 0 Off, 5 .. the owner's top (120 s by default)
             from ...plugins.stern import service_menu as SM
             return E._PracticeIdleMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()

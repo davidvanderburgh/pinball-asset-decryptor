@@ -745,7 +745,7 @@ def main():
             return 1
         if found.get(key + "_guessed"):
             print("parts.py: %s identified by PARTITION ORDER, not contents "
-                  "(debugfs unavailable)" % key, file=sys.stderr)
+                  "(debugfs could not read them)" % key, file=sys.stderr)
         if key == "games":
             # A multi-image card: say so, once, on the channel nobody parses.
             # --games stays "the first games partition" so every card script

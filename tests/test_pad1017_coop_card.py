@@ -42,7 +42,7 @@ def test_offered_on_every_latest_title_without_its_own_coop():
     # PAD-2002: + Pokemon Pro 0.87, Star Wars 2025 LE 0.96 and Pro 0.84 (Spike 3: their ports carry co-op now), offered;
     # + Pokemon LE 0.87 (its own co-op sites, read off its program), offered
     assert len(offered) == 45
-    assert {SMo.title_key(p) for p in offered} >= {"godzilla_le-1.16", "james_bond_le-1.06", "jurassic_park_the_pin-1.05"}
+    assert {SMo.title_key(p) for p in offered} >= {"godzilla_le-1.17", "james_bond_le-1.06", "jurassic_park_the_pin-1.05"}
     for p in own:
         assert CP.title_refusal(p) == CP.OWN % p.label
     assert CP.title_refusal(None) == CP.NO_TITLE

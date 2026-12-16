@@ -781,6 +781,7 @@ def test_gdre_download_must_match_its_checksum(tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="file modes")
 def test_linux_fetches_gdre_into_the_users_folder(tmp_path, monkeypatch):
     from pinball_decryptor.core import gdre_linux
+    monkeypatch.setattr(sys, "platform", "linux")          # a Mac takes the Mac download
     got = _linux_download(monkeypatch, _linux_zip())
     monkeypatch.setattr(gdre_linux, "home", lambda: str(tmp_path / "gdre"))
     ex = _NoGdreRunner()

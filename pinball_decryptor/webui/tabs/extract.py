@@ -131,6 +131,14 @@ def _project_name_for(caption, card, parent, maker=""):
     return name
 
 
+def _mac_read_declined(device_path):
+    from ...core.rawdevice import mac_card_read_declined
+    try:
+        return bool(device_path and mac_card_read_declined(device_path))
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
 def _is_admin():
     from ...core.admin import is_admin
     try:
@@ -986,6 +994,12 @@ class ExtractTab(TabService):
         self.set(card_line="Reading the card…")
 
         def _work():
+            # PAD-2176: on a Mac, reading the card asks for the password once
+            from ...core.rawdevice import card_read_may_ask
+            with card_read_may_ask():
+                _identify()
+
+        def _identify():
             # PAD-1998: the card's era first, so a Spike 3 card picked while
             # the app is on Spike 2 (or the other way) switches it over
             era = ""
@@ -1025,6 +1039,9 @@ class ExtractTab(TabService):
         elif sys.platform == "win32" and not _is_admin():
             self.set(card_line="Card: needs Administrator to read — see "
                                "below")
+        elif sys.platform == "darwin" and _mac_read_declined(device_path):
+            self.set(card_line="Card: macOS needs your password to read "
+                               "it. Pick the card again to enter it.")
         else:
             self.set(card_line="Card: not recognized as a %s card"
                                % mfr.display)

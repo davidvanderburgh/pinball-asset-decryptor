@@ -695,20 +695,53 @@ def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=No
     """PAD-2001: the numbers the Modes tab staged in the game's own modes, written into the
     finished card's game program(s) in place (:func:`.spike3_settings.stock_words`).
     PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files."""
-    from . import engine, spike3_settings
-    if not engine._stock_mode_managed(assets_dir):
+    from . import engine, spike3_settings, pokemon_dex
+    words = engine._stock_mode_managed(assets_dir)
+    pools = pokemon_dex.load(assets_dir) is not None      # PAD-2177: Pokemon's encounters
+    if not (words or pools):
         return 0
     if key_source is None:
         from . import spike3_card
         from .spike3_keys import Spike3KeySource
         key_source = Spike3KeySource.discover(
             image_path=original_path, image_id=spike3_card.image_id(original_path))
+    n = 0
+    if words:
+        try:
+            n = spike3_settings.stock_words(output_path, assets_dir, log=log,
+                                            key_source=key_source, vol=vol, whole=whole)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
+                                "complete." % e) from None
+    if pools:
+        try:
+            pokemon_dex.write(output_path, assets_dir, log=log, key_source=key_source,
+                              vol=vol, whole=whole)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Write card", "Encounter pools: %s, so this card is not "
+                                "complete." % e) from None
+    return n
+
+
+def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None):
+    """PAD-2149: the project's color profile written into the card's game program(s), the way a
+    Spike 2 Write patches its drawing shaders (:func:`.spike3_settings.colour`).  Nothing when
+    no profile is staged (or an Emulate run holds it off)."""
+    from . import engine, spike3_settings
+    prof = engine._shader_colour_profile(assets_dir)
+    if prof is None:
+        return None
+    if key_source is None and vol is None:
+        from . import spike3_card
+        from .spike3_keys import Spike3KeySource
+        key_source = Spike3KeySource.discover(
+            image_path=original_path, image_id=spike3_card.image_id(original_path))
     try:
-        return spike3_settings.stock_words(output_path, assets_dir, log=log,
-                                           key_source=key_source, vol=vol, whole=whole)
+        return spike3_settings.colour(output_path, prof, log=log, key_source=key_source,
+                                      vol=vol, whole=whole)
     except (OSError, ValueError) as e:
-        raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
-                            "complete." % e) from None
+        raise PipelineError("Write card", "Color profile: %s, so this card is not complete."
+                            % e) from None
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
@@ -817,8 +850,12 @@ def write_card(original_path, assets_dir, output_path, log=None,
         n_project = godot.n_project if godot is not None else 0
         from . import clip_modes
         own_recs = clip_modes.records(assets_dir)       # PAD-2000: modes' own copies of shared clips
+        from . import pokemon_dex
+        pools = pokemon_dex.load(assets_dir)            # PAD-2177: they go into the program
         if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
-                and godot is None and mplan is None and not mremove and menu is None and not allow_empty:
+                and godot is None and mplan is None and not mremove and menu is None \
+                and not pools and not allow_empty \
+                and engine._shader_colour_profile(assets_dir) is None:
             raise engine.NothingToWrite(
                 "Nothing to write: no sound, video, image, scene or text in "
                 "this project differs from the card it was extracted from.")
@@ -879,6 +916,9 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 # the Modes tab's numbers in the game's own modes, before the .sidx records
                 # below are read off the programs they change
                 _stock_words(None, original_path, assets_dir, log, key_source, vol=out,
+                             whole={r.lstrip("/"): w for r, w in jobs})
+                # PAD-2149: the color profile in the same programs, same pass
+                _colour_pass(None, original_path, assets_dir, log, key_source, vol=out,
                              whole={r.lstrip("/"): w for r, w in jobs})
             # .sidx records: an in-place sound container's from the card; a
             # file that goes on whole (a grown container, and the engine's
@@ -956,6 +996,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
         _write_record(output_path, original_path, complete=True,
                       counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
         _stock_words(output_path, original_path, assets_dir, log, key_source)
+        _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s)%s)."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,

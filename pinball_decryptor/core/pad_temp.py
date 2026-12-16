@@ -120,6 +120,7 @@ NAMES = (
     _n("pad_pbtext_", "Pinball Brothers", "game programs patched with Text-tab edits"),
     _n("pad_pb_modes_", "Pinball Brothers", "custom modes update staging"),
     _n("spooky_", "Spooky Pinball", "build scratch"),
+    _n("pad_spooky_godot_", "Spooky Pinball", "Godot game programs rebuilt for the card"),
     _n("pad_spkmulti", "Spooky Pinball", "Multi-boot update index",
        exact=True, kept=True),
     _n("jjp_", "Jersey Jack Pinball", "staging"),

@@ -606,6 +606,94 @@ site  attract_sleep       0x005483f0 0xb0002ce1 0x91134021
 #   the attract pages' own clip loop: player_advance(player, ms) ; scene_show(player, 3) each frame
 site  attract_show        0x00413fc0 0xa9be53f3 0xaa0003f4
 site  player_advance      0x00413f90 0xaa0003e1 0xb4000080
+# ---- PAD-2153: the game's own modes for counts-as rows and rules in C (stock_rules64) ----
+# The game's cmode modes, each a static object (rule <id> <vtable word> @<object> <name>); the base class's
+# shot entry v[18] asks v[17] (active) and hands (this, x1 shot, w2 factor) to v[42], the slot wrapped; the
+# per-player lit mask is the u64 at +0x20 + 8 * player (v[28] reads it). gshot lines are the game's own shot
+# bits (its cshot table, named by the insert of the shot's first lamp), not the switch bits above.
+value stock_slot_shot     42
+value stock_slot_active   17
+value stock_slot_lit      28
+value stock_field         0x20
+value stock_shot_arg      1
+value stock_factor_arg    2
+rule 1   0x0098a008 @0x00aad138 Transformers Multiball
+rule 2   0x0097e778 @0x00aad330 Combiner Multiball
+rule 3   0x0097e130 @0x00aad3b8 Bumblebee Multiball
+rule 4   0x009812d0 @0x00aad620 Dinobot Wizard P1
+rule 5   0x00985120 @0x00aad430 One Shall Fall
+rule 6   0x009897c8 @0x00aaeca0 Tech Spec Mania
+rule 7   0x00988d38 @0x00aaed28 Stunt Loop
+rule 8   0x00989280 @0x00aaedb0 Super Feature
+rule 9   0x00986368 @0x00aaeae8 Rescue Optimus P1
+rule 10  0x00986a98 @0x00aaeb70 Rescue Optimus P2
+rule 11  0x009871e0 @0x00aaec00 Rescue Optimus P3
+rule 12  0x009819e8 @0x00aad6b8 Dinobot Wizard P2
+rule 13  0x00988620 @0x00aaded8 Starscream Frenzy
+rule 14  0x00988018 @0x00aae9b8 Soundwave
+rule 15  0x0097f110 @0x00aaea48 Countdown to Extinction
+rule 16  0x00982ec8 @0x00aadf60 Mission Default
+rule 17  0x009828d8 @0x00aae370 Mission Autobot Run
+rule 18  0x00983ae0 @0x00aae020 Mission Microbots
+rule 19  0x00984820 @0x00aae210 Mission Solar Needle
+rule 20  0x00984100 @0x00aae530 Mission Prime Target
+rule 21  0x009833c0 @0x00aae6e8 Mission Golden Lagoon
+rule 22  0x00985c08 @0x00aae870 Rescue Hurry Up
+rule 23  0x00987a20 @0x00aae910 Soundwave Hurry Up
+rule 24  0x00980e10 @0x00aad738 Dinobot Slings
+rule 25  0x00980780 @0x00aad7c0 Dinobot Objectives
+rule 26  0x0097f868 @0x00aad2b0 Dinobot Multiball
+rule 27  0x009800c0 @0x00aad900 Dinobot Multiball Post
+rule 28  0x0097b8d0 @0x00aad980 Challenge Op vs Meg
+rule 29  0x0097b0f8 @0x00aada50 Challenge Ghost Machine
+rule 30  0x0097c568 @0x00aadb60 Challenge the Movie
+rule 31  0x0097be90 @0x00aadc20 Challenge Prime Training
+rule 32  0x0097cc28 @0x00aadd38 Challenge the Movie Autobot City
+rule 33  0x0097d358 @0x00aaddc8 Challenge the Movie Optimus
+rule 34  0x0097da88 @0x00aade50 Challenge the Movie Showdown
+rule 1000 0x00989d98 @0x00aad0c8 Transformers
+rule 1001 0x00982008 @0x00aacf98 Mission
+gshot 0x2              @697   Left Sling Flash
+gshot 0x4              @698   Right Sling Flash
+gshot 0x8              @699   Upper Left Sling Flash
+gshot 0x10             @565   Autobot Inlane
+gshot 0x20             @564   Left Outlane
+gshot 0x40             @567   Decepticon Inlane
+gshot 0x80             @568   Countdown To Extinction
+gshot 0x100            @701   Pop Flash
+gshot 0x200            @655   Center Orbit
+gshot 0x400            @655   Center Orbit 2
+gshot 0x800            @655   Center Orbit 3
+gshot 0x1000           @655   Center Orbit 4
+gshot 0x2000           @592   Grimlock Target Left
+gshot 0x4000           @583   Grimlock Target Right
+gshot 0x8000           @630   Dead End
+gshot 0x10000          @638   Optimus Target Left
+gshot 0x20000          @648   Spinner Target Left
+gshot 0x40000          @658   Megatron Target Left
+gshot 0x80000          @661   Megatron Target Right
+gshot 0x100000         @680   Right Ramp Target Right
+gshot 0x200000         @664   Drop Target Left
+gshot 0x400000         @665   Drop Target Center
+gshot 0x800000         @666   Drop Target Right
+gshot 0x2000000        @612   Grimlock
+gshot 0x4000000        @586   Left Ramp
+gshot 0x8000000        @622   Side Loop
+gshot 0x10000000       @645   Vuk
+gshot 0x20000000       @655   Center Orbit 5
+gshot 0x40000000       @673   Right Ramp
+gshot 0x80000000       @683   Right Orbit
+gshot 0x100000000      @670   Megatron
+gshot 0x200000000      @670   Megatron 2
+gshot 0x800000000      @641   Optimus
+gshot 0x1000000000     @609   Pop Bumper
+gshot 0x4000000000     @605   Soundwave
+gshot 0x8000000000     @595   Captive Ball
+gshot 0x1                     Shot 0x1
+gshot 0x1000000               Shot 0x1000000
+gshot 0x400000000             Shot 0x400000000
+gshot 0x2000000000            Shot 0x2000000000
+# ---- PAD-2153 end ----
 
 # ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
 site wifi_qr_store  0x004abed0 0xf0002783 0xf9474c63

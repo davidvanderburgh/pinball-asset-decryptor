@@ -341,6 +341,7 @@ def test_a_mode_that_cannot_be_built_stops_the_write_before_the_copy(monkeypatch
 
 def test_install_runs_its_steps_on_the_encrypted_volume(monkeypatch):
     from pinball_decryptor.core import ext4_grow
+    monkeypatch.setenv("PAD_LUKS_USERSPACE", "0")         # the dm-crypt route (PAD-2175)
     got = {}
 
     def run(card, off, body, luks, size, timeout=900):
@@ -363,6 +364,7 @@ def test_install_runs_its_steps_on_the_encrypted_volume(monkeypatch):
 
 def test_an_install_the_card_refuses_says_why(monkeypatch):
     from pinball_decryptor.core import ext4_grow
+    monkeypatch.setenv("PAD_LUKS_USERSPACE", "0")         # the dm-crypt route (PAD-2175)
 
     def run(*a, **k):
         raise ext4_grow.Ext4GrowError("PAD_MODE_REFUSED multi-boot card\n")

@@ -378,7 +378,7 @@ def feed_wanted(project, real_card=True):
     the engine's Write (``_feed_for_build``) has already said why one is left out."""
     from . import score_feed as SF
     url = SF.wanted(project)
-    if not url or MW.host_refusal():
+    if not url or MW.spike3_host_refusal():
         return "", None
     if real_card:
         from ...core import ext4_grow
@@ -396,7 +396,7 @@ def coop_wanted(project, real_card=True):
     port has them: title_refusal), a teammate joining with the right flipper button held. Quiet: the engine's Write
     (``_coop_for_build``) has already said why it is left out."""
     from . import coop_play as CP
-    if not CP.load(project) or not MW.preview_on() or MW.host_refusal():
+    if not CP.load(project) or not MW.preview_on() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -413,7 +413,7 @@ def hand_wanted(project, real_card=True):
     answers the game's adjustment getter with the player's level while they are up, each player picking theirs with
     the flippers at their first ball. Quiet: the engine's Write (``_handicap_for_build``) has already said why not."""
     from . import handicap as HC
-    if not (HC.load(project) or HC.load_difficulty(project)) or MW.host_refusal():   # PAD-2061: or the difficulty
+    if not (HC.load(project) or HC.load_difficulty(project)) or MW.spike3_host_refusal():   # PAD-2061: or the difficulty
         return None
     if real_card:
         from ...core import ext4_grow
@@ -431,7 +431,7 @@ def comp_wanted(project, real_card=True):
     appended by hook_full, the pick played as Standard), the event bus and the game's flags. Quiet: the engine's
     Write (``_comp_for_build``) has already said why it is left out."""
     from . import prolonged_comp as PCo
-    if not PCo.load(project) or MW.host_refusal():
+    if not PCo.load(project) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -449,7 +449,7 @@ def wifi_wanted(project, real_card=True):
     read off the card's own program by portwifi.lines_a64 when the title's port lacks it). Quiet: the engine's Write
     (``_wifi_qr_for_build``) has already said why it is left out."""
     from . import wifi_qr as WQ
-    if not WQ.load(project) or MW.host_refusal():
+    if not WQ.load(project) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -461,6 +461,25 @@ def wifi_wanted(project, real_card=True):
     return prof
 
 
+def dex_wanted(project, real_card=True):
+    """PAD-2177: the profile Pokemon's added species (:mod:`.pokemon_dex`) go on in this Spike 3 build, else None: the
+    project's encounters meet a species the game can't catch, and ``dex.cfg`` beside the 64-bit runtime gives it a
+    player property of its own (the file is read off the card's own program once it is open). Quiet: the
+    Encounters page has already said which species these are."""
+    from . import pokemon_dex as PD
+    if PD.load(project) is None or MW.spike3_host_refusal():
+        return None
+    if real_card:
+        from ...core import ext4_grow
+        if not ext4_grow.available()[0]:
+            return None
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None or getattr(prof, "game_dir", "") not in PD.TITLES:
+        return None
+    return prof
+
+
 def records_wanted(project, real_card=True):
     """PAD-1327: ``(records, profile)`` of the owner's records (:mod:`.mode_records`) this Spike 3 build carries, else
     ``([], None)``: ``records.cfg`` beside the 64-bit runtime, filed through the game's own end-of-game high scores
@@ -468,7 +487,7 @@ def records_wanted(project, real_card=True):
     Quiet: the engine's Write (``_records_for_build``) has already said why they are left out."""
     from . import mode_records as MRec
     recs = MRec.load(project)
-    if not recs or not MW.preview_on() or MW.host_refusal():
+    if not recs or not MW.preview_on() or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -487,7 +506,7 @@ def cabs_wanted(project, real_card=True):
     Write (``_cabs_for_build``) has already said why they are left out."""
     from . import cab_shows as CS
     shows = CS.load(project)
-    if not shows or MW.host_refusal():
+    if not shows or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -543,7 +562,7 @@ def attract_wanted(project, real_card=True):
     attract table, read off the 64-bit sequencer, and a clip route). Quiet: the engine's Write
     (``_attract_for_build``) has already said why they are left out."""
     from . import attract_items as AI, clip_variants as CV
-    if AI.load(project).empty() or MW.host_refusal():
+    if AI.load(project).empty() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -563,7 +582,7 @@ def access_wanted(project, real_card=True):
     from . import accessibility as AC
     from . import handicap as HC
     preset, spoken = AC.load_cvd(project), AC.load_spoken(project)
-    if (not preset and not spoken) or MW.host_refusal():
+    if (not preset and not spoken) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -640,7 +659,7 @@ def variants_wanted(project, real_card=True):
     Write (``_variants_for_build``) has already said why they are left out."""
     from . import clip_variants as CV
     slots = CV.load(project)
-    if not slots or not CV.enabled() or MW.host_refusal():
+    if not slots or not CV.enabled() or MW.spike3_host_refusal():
         return {}, None
     if real_card:
         from ...core import ext4_grow
@@ -710,6 +729,13 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     slots, var_prof = variants_wanted(project, real_card=real_card)
     comp_prof = comp_wanted(project, real_card=real_card)
     wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
+    dex_prof = dex_wanted(project, real_card=real_card)                    # PAD-2177
+    if dex_prof is None:
+        from . import pokemon_dex as PD
+        _pools = PD.load(project)
+        if _pools and not PD.fits(_pools):
+            log("Encounters: more rows than the game's own %d, and this card can't carry the mode software that "
+                "holds them, so the game keeps its own encounters." % PD.TOTAL_ROWS, "warning")
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379
@@ -729,7 +755,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
 
     def left(why):
@@ -746,7 +772,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -782,6 +808,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if acc_opts is not None:                    # PAD-1607
             log("Accessibility: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the accessibility options go on"), "warning")
+        if dex_prof is not None:                    # PAD-2177
+            log("Pokemon species: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the added species go on"), "warning")
         if wqr_prof is not None:                    # PAD-2143
             log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "phone Wi-Fi QR codes go on"), "warning")
@@ -795,8 +824,19 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
+    dex_text = ""
+    if dex_prof is not None:                        # PAD-2177: read off the card's own program
+        from . import pokemon_dex as PD
+        try:
+            dd = PD.Dex(game_raw)
+            dd.add_species(PD.load_new(project))      # phase 3: the species the card adds
+            dex_text = dd.dex_cfg(PD.current(project, dd))
+        except PD.DexError as e:
+            log("Pokemon species: left out of this build: %s." % e, "warning")
+        if not dex_text:
+            dex_prof = None
     used, adds = [], {}
     hud, bank = b"", b""
     if modes or code:
@@ -890,7 +930,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
         return None
 
     words_cfg = ""
@@ -932,6 +972,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      cabs_sids=cab_sids(reader, os.path.dirname(target), game_raw, cabs, log) if cabs else None,
                      access=access, access_prof=acc_prof,                            # PAD-1607
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
+                     dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None
@@ -954,7 +995,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
                      ("spoken scores: ", "Spoken scores: "),
-                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: ")):             # PAD-2143
+                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
+                     ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
     if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
         lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."
@@ -1022,12 +1064,104 @@ def remove_body(_to_exec=None):
     ]
 
 
-def _luks_run(card_path, vol, body, log, what):
+# PAD-2175: the same two changes as debugfs commands, for a host without dm-crypt
+# (a Mac, a Linux desktop): ext4_grow.run_on_luks_debugfs runs them on a decrypted
+# copy of the volume's metadata and encrypts what they wrote back onto the card.
+
+def _dq(path):
+    if '"' in path or "\n" in path or "\\" in path:
+        raise MW.ModeWriteError("a mode file name the card can't take: %r" % path)
+    return '"%s"' % path
+
+
+def _owned(path, mode):
+    return ['sif %s mode 0%o' % (_dq(path), mode), 'sif %s uid 0' % _dq(path),
+            'sif %s gid 0' % _dq(path)]
+
+
+def _rm_tree(reader, rel):
+    """debugfs commands taking *rel* (and all in it) off, deepest first."""
+    node = MW.lookup(reader, rel)
+    if node is None:
+        return []
+    if (node["mode"] & 0xF000) != 0x4000:
+        return ['rm %s' % _dq(rel)]
+    cmds = []
+    for name, _ino, _t in reader._iter_dir(node):
+        if name not in (".", ".."):
+            cmds += _rm_tree(reader, rel + "/" + name)
+    return cmds + ['rmdir %s' % _dq(rel)]
+
+
+def _relink(target):
+    return ['rm "game"', 'symlink "game" %s' % _dq(target)] + [
+        'sif "game" uid 0', 'sif "game" gid 0']
+
+
+def _refuse(why):
+    from ...core import ext4_grow
+    raise ext4_grow.Ext4GrowError("PAD_MODE_REFUSED %s" % why)
+
+
+def install_plan(files):
+    """:func:`install_body` as a debugfs plan (``ext4_grow.run_on_luks_debugfs``)."""
+    def plan(reader, to_exec, z):
+        state, target = card_state(reader)
+        if state == "unknown":
+            _refuse("/games/game is not a link")
+        if state == "multiboot":
+            _refuse("multi-boot card")
+        if not target:
+            _refuse("no stock game link")
+        d = MODE_DIR                     # debugfs's paths: from the volume's root
+        cmds = _rm_tree(reader, MODE_DIR)
+        if MW.lookup(reader, "pad") is None:
+            cmds += ['mkdir "pad"']
+        cmds += _owned("pad", 0o40755) + ['mkdir %s' % _dq(d)] + _owned(d, 0o40755)
+        said = []
+        hook = os.path.join(z, HOOK_NAME)
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write(HOOK_SCRIPT)
+        tfile = os.path.join(z, TARGET_NAME)
+        with open(tfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(target + "\n")
+        for name, src, mode in list(files) + [(HOOK_NAME, hook, 0o755), (TARGET_NAME, tfile, 0o644)]:
+            tgt = "%s/%s" % (d, name)
+            cmds += ['write %s %s' % (_dq(to_exec(os.path.abspath(src))), _dq(tgt))]
+            cmds += _owned(tgt, 0o100000 | mode)
+            if name not in (HOOK_NAME, TARGET_NAME):
+                said.append("PAD_MODE_FILE %s" % name)
+        cmds += _relink(HOOK_LINK)
+        return cmds, said + ["PAD_MODE_OK %s" % target]
+    return plan
+
+
+def remove_plan(reader, _to_exec, _z):
+    """:func:`remove_body` as a debugfs plan."""
+    state, target = card_state(reader)
+    if state != "modes" or not target:
+        _refuse("no stock game link kept")
+    cmds = _relink(target) + _rm_tree(reader, MODE_DIR)
+    pad = MW.lookup(reader, "pad")
+    if pad is not None and (pad["mode"] & 0xF000) == 0x4000 and not any(
+            n not in (".", "..", "padmode") for n, _i, _t in reader._iter_dir(pad)):
+        cmds += ['rmdir "pad"']
+    return cmds, ["PAD_MODE_OK %s" % target]
+
+
+def _luks_run(card_path, vol, body, log, what, plan=None):
+    """Run *body* (shell lines over the mounted volume) through dm-crypt, or, where the
+    app changes the encrypted volume itself (``ext4_grow.luks_userspace``), *plan*."""
     from ...core import ext4_grow
     luks = {"key": vol["key"], "offset": vol["offset"], "sector_size": vol["sector_size"],
             "cipher": vol["cipher"]}
     try:
-        out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks, vol["part_size"])
+        if plan is not None and ext4_grow.luks_userspace():
+            out = ext4_grow.run_on_luks_debugfs(card_path, vol["part_offset"], plan, luks,
+                                                vol["part_size"], log=log)
+        else:
+            out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks,
+                                        vol["part_size"])
     except ext4_grow.Ext4GrowUnavailable as e:
         raise MW.ModeWriteError("the modes could not be %s: %s" % (what, e)) from None
     except ext4_grow.Ext4GrowError as e:
@@ -1047,7 +1181,8 @@ def install(card_path, vol, mplan, log=None):
     the number of files placed."""
     log = log or (lambda *a, **k: None)
     files = mplan.files()
-    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log, "put on the card")
+    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log,
+                    "put on the card", plan=install_plan(files))
     n = out.count("PAD_MODE_FILE ")
     log("Modes: put %s on the card's games partition (/games/%s: %d file(s)); the game starts "
         "through %s." % (", ".join(mplan.names), MODE_DIR, n, HOOK_LINK), "info")
@@ -1058,6 +1193,6 @@ def install(card_path, vol, mplan, log=None):
 def remove(card_path, vol, log=None):
     """Take a card's modes off (it was built with modes; this build carries none)."""
     log = log or (lambda *a, **k: None)
-    _luks_run(card_path, vol, remove_body, log, "taken off the card")
+    _luks_run(card_path, vol, remove_body, log, "taken off the card", plan=remove_plan)
     log("Modes: took the earlier build's modes off the card; /games/game is the game's own "
         "again.", "info")

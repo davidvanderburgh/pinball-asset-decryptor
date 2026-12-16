@@ -203,16 +203,32 @@ def model_codes(program, game_dir):
 FALLBACK_MODEL = "0B"
 
 
-def _spike3_program(path, key_source):
-    """``(program bytes, its game folder)`` from the Spike 3 card's games volume, or (b"", "")."""
+def card_added_properties(text):
+    """``[(name, flags)]`` from the ``prop <name> <flags>`` lines of a card's dex.cfg (PAD-2177): the player
+    properties the mode runtime adds after the game's own, which padagent must know to keep."""
+    rows = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "prop" and parts[2].isdigit():
+            rows.append((parts[1], int(parts[2])))
+    return rows
+
+
+def _spike3_program(path, key_source, added=None):
+    """``(program bytes, its game folder)`` from the Spike 3 card's games volume, or (b"", ""). With a list
+    *added*, the player properties the card's mode runtime adds (its dex.cfg) go into it."""
     from . import ssh_spike3
     from ..plugins.stern import spike3_modes
+    from ..plugins.stern import mode_write as MW
     with ssh_spike3.open_volume(path, "games", key_source=key_source) as vol:
         reader = Ext4Reader(vol, 0, vol.size)
         _state, target = spike3_modes.card_state(reader)
         node = spike3_modes.game_program(reader, target) if target else None
         if node is None:
             return b"", ""
+        dex = MW.lookup(reader, "pad/padmode/dex.cfg") if added is not None else None
+        if dex is not None and (dex["mode"] & 0xF000) == 0x8000:
+            added.extend(card_added_properties(bytes(reader.read_file_bytes(dex)).decode("utf-8", "replace")))
         rel = target[len("/games/"):] if target.startswith("/games/") else target.lstrip("/")
         return bytes(reader.read_file_bytes(node)), rel.split("/")[0]
 
@@ -223,13 +239,14 @@ def card_game(path, platform=SPIKE2, key_source=None):
     can't be read)."""
     if platform == SPIKE3:
         try:
-            program, game_dir = _spike3_program(path, key_source)
+            added = []
+            program, game_dir = _spike3_program(path, key_source, added)
         except (ValueError, OSError, Ext4Error, ExtrasError):
             return FALLBACK_MODEL, "", ""
         if not program:
             return FALLBACK_MODEL, "", ""
-        return (pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program),
-                properties_text(program))
+        return (pick_model(model_codes(program, game_dir)) or FALLBACK_MODEL, achievements_json(program, added),
+                properties_text(program, added))
     try:
         from ..plugins.stern.explorer import CardImage
         with CardImage(path) as c:
@@ -238,7 +255,8 @@ def card_game(path, platform=SPIKE2, key_source=None):
     except (ValueError, FileNotFoundError, OSError):
         return FALLBACK_MODEL, "", ""
     codes = model_codes(program, game.strip("/").split("/")[0])
-    return pick_model(codes) or FALLBACK_MODEL, achievements_json(program), properties_text(program)
+    return (choose_model(codes, accepted_models(program)) or FALLBACK_MODEL, achievements_json(program),
+            properties_text(program))
 
 
 def card_model(path):
@@ -364,10 +382,11 @@ def _title(name, prefix):
     return " ".join(w.capitalize() for w in words)
 
 
-def achievement_list(program):
+def achievement_list(program, added=()):
     """The achievement descriptors for the game *program*: each counter at 1, 10, 100 and 1000; a numbered entry
-    (Pokemon's Pokedex: pok_pk_0001 ...) once, when found."""
+    (Pokemon's Pokedex: pok_pk_0001 ...) once, when found. *added*: rows the card's mode runtime adds."""
     rows = property_table(program)
+    rows = rows + list(added) if rows else rows
     plain = [n for n, flags in rows if not flags & 1 and not ACH_SKIP.search(n)]
     picked = [n for n, flags in rows if flags & 1] or plain
     if bytes(program)[4:5] == b"\x02" and picked is not plain:
@@ -387,18 +406,20 @@ def achievement_list(program):
     return out
 
 
-def achievements_json(program):
+def achievements_json(program, added=()):
     """``achievements.json`` for padagent: the game's descriptor list, or "" when it has no counters."""
-    items = achievement_list(program)
+    items = achievement_list(program, added)
     if not items:
         return ""
     return json.dumps({"descriptor_version": "1", "achievement_descriptors": items}, separators=(",", ":"))
 
 
-def properties_text(program):
-    """``properties.txt`` for padagent: "<name> <flags>" per row of the game's property table ("" when none).
+def properties_text(program, added=()):
+    """``properties.txt`` for padagent: "<name> <flags>" per row of the game's property table ("" when none),
+    then the *added* rows the card's mode runtime puts after them (PAD-2177).
     padagent saves progress under these names (the game reads back no other) and adds up the 0x80 counters."""
     rows = property_table(program)
+    rows = rows + list(added) if rows else rows
     return "".join("%s %d\n" % row for row in rows)
 
 
@@ -409,6 +430,93 @@ def pick_model(codes):
         return ""
     family = [c for c in codes if c[0] == codes[-1][0]]
     return family[len(family) // 2]
+
+
+def accepted_models(program):
+    """The model codes a 32-bit (Spike 2) game takes in the machine status's ``game_model.number`` (PAD-2187).
+
+    The game stays offline ("INVALID game_number") unless the code's first 4 bytes match one of a few
+    strings it keeps behind pointers, compared one after another: ``movw/movt r3, <pointer>; ldr r1, [r3];
+    ...; mov r2, #4; bl strncmp``. Godzilla Pro takes T5 05 08 and Godzilla LE T6 0B, not the T8 its title
+    block names. Pointers filled in only at run time can't be read and are left out. [] when not found."""
+    d = bytes(program)
+    if d[:4] != b"\x7fELF" or d[4] != 1:
+        return []
+    phoff, = struct.unpack_from("<I", d, 0x1c)
+    count, = struct.unpack_from("<H", d, 0x2c)
+    segs = []
+    for i in range(count):
+        kind, off, va, _pa, fsz = struct.unpack_from("<5I", d, phoff + 32 * i)
+        if kind == 1:
+            segs.append((va, off, fsz))
+
+    def word(addr):
+        for va, off, fsz in segs:
+            if va <= addr and addr + 4 <= va + fsz:
+                return struct.unpack_from("<I", d, off + addr - va)[0]
+        return None
+
+    def code_at(addr):
+        p = word(addr)
+        if not p:
+            return None                    # run-time pointer (bss) or none
+        for va, off, fsz in segs:
+            if va <= p and p + 4 <= va + fsz:
+                s = d[off + p - va:off + p - va + 4]
+                return s[:2].decode() if re.fullmatch(rb"[0-9A-Z]{2}\0\0", s) else ""
+        return ""
+
+    hits = []
+    for m in re.finditer(re.escape(struct.pack("<I", 0xE5931000)), d):          # ldr r1, [r3]
+        o = m.start()
+        if o % 4 or o < 24:
+            continue
+        after = struct.unpack_from("<6I", d, o + 4)
+        k = next((n for n, w in enumerate(after) if w == 0xE3A02004), None)     # mov r2, #4
+        if k is None or k + 1 >= len(after) or (after[k + 1] & 0x0F000000) != 0x0B000000:   # then bl
+            continue
+        lo = hi = None
+        for j in range(1, 6):
+            w, = struct.unpack_from("<I", d, o - 4 * j)
+            if (w & 0x0FF0F000) == 0x03003000 and lo is None:                    # movw r3
+                lo = (w >> 4 & 0xF000) | (w & 0xFFF)
+            if (w & 0x0FF0F000) == 0x03403000 and hi is None:                    # movt r3
+                hi = (w >> 4 & 0xF000) | (w & 0xFFF)
+        if lo is not None and hi is not None:
+            hits.append((o, hi << 16 | lo))
+    groups, cur = [], []
+    def push_between(a, b):              # a function start (push {..., lr}) splits a run of compares
+        return any((w & 0xFFFF4000) == 0xE92D4000 for w in struct.unpack_from("<%dI" % ((b - a) // 4), d, a))
+
+    for o, p in hits:
+        if cur and (o - cur[-1][0] > 0x40 or push_between(cur[-1][0], o)):
+            groups.append(cur)
+            cur = []
+        cur.append((o, p))
+    if cur:
+        groups.append(cur)
+    found = []
+    for g in groups:
+        if len(g) < 2:
+            continue
+        codes = [code_at(p) for _o, p in g]
+        if "" in codes or not any(codes):
+            continue
+        codes = list(dict.fromkeys(c for c in codes if c))      # once each (Aerosmith compares I5 twice)
+        if codes not in found:
+            found.append(codes)
+    return found[0] if len(found) == 1 else []
+
+
+def choose_model(title_codes, accepted):
+    """The code to report: :func:`pick_model` of the title block's codes when the game takes it (or when
+    what it takes is unknown), else the taken code that shares a letter with the title's (T5 on Godzilla
+    Pro, T6 on LE, whose title block says T8), else the first taken one."""
+    pick = pick_model(title_codes)
+    if not accepted or pick in accepted:
+        return pick
+    letters = {c[0] for c in title_codes}
+    return next((c for c in accepted if c[0] in letters), accepted[0])
 
 
 def cfg_text(team, model=""):

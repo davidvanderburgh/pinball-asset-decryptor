@@ -32,7 +32,7 @@ GEN_DIR = "machine"                 # video_mode_build.GEN_DIR: set_files takes 
 PORTRAIT = (280, 340)
 PLACE = (680, 384)
 FONT_PX = 48
-SPRITE_BOX = (300, 380)             # a fighter's animation frames fit in this (the fight screen scales them by the
+SPRITE_BOX = (600, 380)             # a fighter's animation frames fit in this (the fight screen scales them by the
                                     # fighter size, PAD-2078 round 10: 600 x 760 frames ran Try it past its start time)
 SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
 SPRITE_CLIP_S = 3.0                 # a video clip: its first seconds
@@ -147,7 +147,7 @@ def intro_files(out, intros, say):
         wav = "intro_%s.wav" % cue
         try:
             film_cut.cut_sound(src, 0, SB.INTRO_MAX_S, os.path.join(out, wav))
-            calls[cue] = wav
+            calls[cue] = {"wav": wav, "duck": False}             # round 10: the music stays up under it
         except Exception as e:                              # noqa: BLE001 - no sound track, or no ffmpeg: silent
             say("Split Flipper Battle: player %d's fighter %d's intro video plays silent: %s" % (k + 1, i + 1, e))
     return clips, calls
@@ -191,8 +191,26 @@ def _cover(im, size):
     return im.crop((x, y, x + w, y + h))
 
 
+def framed(im, size, frame=None):
+    """Round 10 (DoomWalrus666: "portraits are badly framed"): *im* cut to *size* as the owner framed it - *frame*
+    ``{"zoom": %, "x": %, "y": %}``, the zoom past filling *size* and the picture's point at the middle (the
+    default: filled, the middle kept, as :func:`_cover`)."""
+    from PIL import Image
+    fr = SB.clean_frame(frame)
+    w, h = size
+    im = im.convert("RGBA")
+    k = max(w / im.width, h / im.height) * fr["zoom"] / 100.0
+    cw, ch = min(im.width, w / k), min(im.height, h / k)
+    cx = min(max(im.width * fr["x"] / 100.0, cw / 2), im.width - cw / 2)
+    cy = min(max(im.height * fr["y"] / 100.0, ch / 2), im.height - ch / 2)
+    box = (cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)
+    return im.resize((w, h), Image.LANCZOS, box=box)
+
+
 def placeholder(fighter, face):
-    """A portrait for a fighter with no picture: a panel in its colour, its name and ability on it."""
+    """A portrait for a fighter with no picture: a panel in its colour, its name on it. PAD-2169: not its ability -
+    the battle writes that on the card itself (``drawn`` lines of battle.cfg), and only while the operator's BATTLE
+    ABILITIES row is On."""
     from PIL import Image, ImageDraw, ImageFont
     w, h = PORTRAIT
     r, g, b = _hex(fighter.get("color"))
@@ -231,10 +249,6 @@ def placeholder(fighter, face):
                 break
         for k, line in enumerate(lines[:2]):
             d.text((w / 2, h * 0.42 + 36 + k * (px + 4)), line, font=fs, fill=(235, 235, 235, 255), anchor="mm")
-    ab = str((fighter.get("ability") or {}).get("name") or "")
-    if ab:
-        fa = face_at(24)
-        d.text((w / 2, h - 34), ab, font=fa, fill=(255, 230, 90, 255), anchor="mm")
     return im
 
 
@@ -388,7 +402,7 @@ def pictures(project, cfg, face):
             if src:
                 try:
                     with Image.open(src) as raw:
-                        im = _cover(raw, PORTRAIT)
+                        im = framed(raw, PORTRAIT, f.get("frame"))
                 except Exception:                           # noqa: BLE001 - a picture that does not open: drawn
                     im = None
             out.append((SB.picture_name(k, i), im if im is not None else placeholder(f, face)))
@@ -447,7 +461,8 @@ def refresh(project, log=None):
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 3,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 4,
+                 "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side]}
     digest = hashlib.sha1(json.dumps(made_from, sort_keys=True).encode()).hexdigest()
@@ -516,3 +531,102 @@ def refresh(project, log=None):
     say("Split Flipper Battle: built into the code mode %s (%d pictures, %d music beds, %d intro videos)."
         % (SLUG, len(pics), len(plan), len(clips)))
     return True
+
+
+# ---- round 10 (DoomWalrus666: "a PREVIEW button next to each fighter"): the fight screen as the battle draws it ----
+
+SCREEN = (1360, 768)                # the battle's screen (battle_mode.c SW x SH)
+_FEET = SCREEN[1] - 14              # its ground line (FEET)
+_FIGHTER_H, _FIGHTER_WMAX = 380.0, 600.0
+
+
+def fighter_scale(cfg, side, index):
+    """The fight screen's scale of fighter *index* of *side* (battle_mode.c ``big``): the battle's Fighter size times
+    its own, the tallest fighter of the battle kept to the screen and every other shrunk with it."""
+    k = max(1.0, (cfg.get("size") or SB.SIZE_DEFAULT) / 100.0)
+    hi = max([f.get("size") or 100 for s in cfg["fighters"] for f in s] or [100])
+    top = (_FEET - 6) / _FIGHTER_H
+    most = k * hi / 100.0
+    if most > top:
+        k *= top / most
+    k *= (cfg["fighters"][side][index].get("size") or 100) / 100.0
+    return max(0.3, k)
+
+
+def _standing(project, cfg, side, index, face):
+    """``(image, is_sprite)``: the fighter's first standing frame at scale 1 (its height 380), else its portrait."""
+    f = cfg["fighters"][side][index]
+    sp = f.get("sprite") or {}
+    src = SB.asset_path(project, sp.get("idle", ""))
+    if src:
+        try:
+            frames, _fps = sprite_frames(src, 0, sp.get("flip", False))
+            im = frames[0]
+            k = min(_FIGHTER_WMAX / im.width, _FIGHTER_H / im.height)
+            return im.resize((max(1, round(im.width * k)), max(1, round(im.height * k)))), True
+        except Exception:                                   # noqa: BLE001 - unreadable: the portrait stands there
+            pass
+    src = SB.asset_path(project, f.get("picture", ""))
+    im = None
+    if src:
+        try:
+            from PIL import Image
+            with Image.open(src) as raw:
+                im = framed(raw, PORTRAIT, f.get("frame"))
+        except Exception:                                   # noqa: BLE001
+            im = None
+    return (im if im is not None else placeholder(f, face)), False
+
+
+def preview(project, cfg, side, index, rival=0, place=0):
+    """PNG bytes of the fight screen with fighter *index* of *side* against the other side's fighter *rival*, in front
+    of place *place*: their sizes as the battle shows them (the owner sets a fighter's Size by it)."""
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+    W, H = SCREEN
+    face, _set_font = _font(FONT_PX)
+    try:
+        font = ImageFont.truetype(face, 40) if face else ImageFont.load_default(40)
+    except Exception:                                       # noqa: BLE001 - an old Pillow: its small one
+        font = ImageFont.load_default()
+    canvas = Image.new("RGBA", SCREEN, (10, 10, 24, 255))
+    locs = cfg.get("locations") or []
+    if locs:
+        p = locs[min(max(0, place), len(locs) - 1)]
+        src = SB.asset_path(project, p.get("picture", ""))
+        bg = None
+        if src:
+            try:
+                with Image.open(src) as raw:
+                    bg = _cover(raw, SCREEN)
+            except Exception:                               # noqa: BLE001
+                bg = None
+        if bg is None:
+            bg = place_placeholder(p, place).resize(SCREEN)
+        canvas.alpha_composite(bg.convert("RGBA"))
+    d = ImageDraw.Draw(canvas)
+    other = 1 - side
+    rival = min(max(0, rival), len(cfg["fighters"][other]) - 1)
+    for s, i in ((side, index), (other, rival)):
+        f = cfg["fighters"][s][i]
+        z = fighter_scale(cfg, s, i)
+        x = W - 330 if s else 330
+        im, sprite = _standing(project, cfg, s, i, face)
+        if sprite:
+            im = im.resize((max(1, round(im.width * z)), max(1, round(im.height * z))), Image.LANCZOS)
+        else:
+            im = _cover(im, (max(1, round(300 * z)), max(1, round(364 * z))))
+        r, g, b = _hex(f.get("color"))
+        d.ellipse([x - 120 * z, _FEET - 6, x + 120 * z, _FEET + 8], fill=(0, 0, 0, 128))
+        d.rectangle([x - 110 * z, _FEET + 8, x + 110 * z, _FEET + 13], fill=(r, g, b, 242))
+        top = _FEET - im.height
+        if not sprite:
+            d.rectangle([x - im.width / 2 - 5, top - 5, x + im.width / 2 + 5, _FEET + 5], outline=(r, g, b, 255),
+                        width=5)
+        canvas.alpha_composite(im, (round(x - im.width / 2), round(top)))
+        d = ImageDraw.Draw(canvas)
+        d.text((x, 20), "%s  %d%%" % (f.get("name") or "", f.get("size") or 100), fill=(r, g, b, 255),
+               font=font, anchor="ma")
+    out = io.BytesIO()
+    canvas.convert("RGB").save(out, "PNG")
+    return out.getvalue()

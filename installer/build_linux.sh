@@ -226,6 +226,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \
@@ -376,6 +377,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portswitch" \
     --hidden-import "pinball_decryptor.plugins.stern.title_reader" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_remap" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_rules64" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_rewrite" \
     --hidden-import "pinball_decryptor.plugins.stern.source_find" \
     --hidden-import "pinball_decryptor.plugins.stern.text_colors" \
@@ -421,6 +424,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \

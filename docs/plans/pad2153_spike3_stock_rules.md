@@ -36,7 +36,7 @@ adds the block to every Spike 3 port it drafts.
 | Title | Result |
 | --- | --- |
 | Fallout LE 0.82 | 32 rules, 51 game shots. Both features rig-proven (below). |
-| Transformers LE 0.96 | 36 rules, 40 game shots. Same framework and runtime path; slots read off its own code. |
+| Transformers LE 0.96 | 36 rules (ids 1-34, 1000, 1001), 40 game shots. Both features rig-proven (below). |
 | Pokemon LE 0.82/0.87/0.88, Pokemon Pro 0.87/0.88, Star Wars 2025 LE 0.96 / Pro 0.84 | Not applicable. These use the "crule" framework, where the manager hands each rule its lit mask, not a shot. There is no per-shot call to wrap, so there is nothing for a counts-as row or a C handler to take. `stock_rules64.read` says so. |
 | AC/DC 0.87, Star Wars ELG 1.10, Walking Dead 0.92 | Not applicable. Plain-C programs with no C++ rule objects. |
 | Fallout LE 0.81 | No Spike 3 port exists for this build, so no mode feature runs on it. |
@@ -52,6 +52,19 @@ adds the block to every Spike 3 port it drafts.
   `counts_as 31 Radio Anything Goes: 0x10000000 (Pip-boy Right Ramp 2) -> 0x10000 (Radroach Target 2)`, then
   `1 insert(s) of 0x10000000 lit ffff00`, then `rule 31 shot 0x10000001 counts as 0x10001`, and the inserts were
   handed back once the target bit cleared.
+- **Rules in C, Transformers LE 0.96.** The same probe (handlers for ids 0-35) wrapped all 34 of rules 1-34 through
+  slot v[42] (active v[17], field +0x20). Rules 21 (Mission Golden Lagoon) and 25 (Dinobot Objectives) got game-bit
+  shots with factor 1, and the game played on. Rule 21's lit field moved on Left Ramp through the game's own code:
+  `shot 0x4000001 … field 0xec001e00 -> 0xf8001e00`. The probe's handler for "rule 35" was refused as unnamed, as it
+  should be.
+- **Counts as, Transformers LE 0.96, shipped `mode64.so`.** stock.cfg by `stock_remap.write_file`: "Dead End" counts
+  as "Left Ramp" for rule 21. Log: `1 insert(s) of 0x8000 lit ffff00`, then
+  `rule 21 shot 0x8001 counts as 0x4000001 (p1, field 0xec001e00, #1)`, and the inserts were handed back as the
+  target bit cleared on that hit. The mission a game opens with depends on the start presses, so a run where
+  Golden Lagoon is not live shows the row loaded and nothing to swap.
+- A rule that has a C handler gets its shots there first; a counts-as row for the same rule then never sees them.
+  That is the Spike 2 order too: the C handler decides.
+- Both counts-as proofs were run again after main was merged in and `mode.so` / `mode64.so` rebuilt.
 - The same runs found an old bug: `stock_shot()` refused a numeric mask written before `->`, because `number()`
   steps past the following space. This is fixed for both platforms.
 

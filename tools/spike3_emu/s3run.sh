@@ -406,6 +406,8 @@ if [ "$BRIDGE" = 1 ]; then
         RENV+=(MESA_D3D12_DEFAULT_ADAPTER_NAME="$PAD_GL_ADAPTER")
         echo "[s3run] rendering on the $PAD_GL_ADAPTER"
     fi
+    # PAD-2149: the Machine screen the window is drawn through (Emulate's tick, PAD-408)
+    [ -n "${PAD_SCREEN_GLSL:-}" ] && RENV+=(PAD_SCREEN_GLSL="$PAD_SCREEN_GLSL")
     "${AS_USER[@]}" env "${RENV[@]}" GALLIUM_DRIVER=${GALLIUM_DRIVER:-d3d12} \
         PAD_GL_W=${PAD_S3_W:-1920} PAD_GL_H=${PAD_S3_H:-1080} PAD_GL_DUMP="$SD/frames" \
         PAD_GL_FRAME_EVERY=${PAD_GL_FRAME_EVERY:-30} PAD_GL_MAX_FRAMES=${PAD_GL_MAX_FRAMES:-$MAXFR} \

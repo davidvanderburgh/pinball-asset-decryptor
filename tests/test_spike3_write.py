@@ -429,7 +429,7 @@ def test_spike3_offers_the_replace_tabs_and_write():
     assert tuple(m.write_phases) == W.PHASES
     p = m.make_write_pipeline("in.raw", "proj", "out.raw", *([lambda *a, **k: None] * 4))
     assert isinstance(p, W.Spike3WritePipeline)
-    assert not m.colour_profile_on_display()   # the profile goes into the files
+    assert m.colour_profile_on_display()   # PAD-2149: each file its own colour, the screen through the shaders
     assert m.video_codecs() == ("h264", "hevc")
     assert _stern("spike2").video_codecs() == ("h264",)
 
@@ -455,15 +455,18 @@ def test_video_rules_take_the_machines_codecs(monkeypatch):
 
 
 def test_a_profiled_clip_never_goes_on_as_the_users_file(monkeypatch):
-    """On a Spike 3 card a color profile reaches the machine only baked into
-    the converted copy, so that copy goes on whole, not the user's file."""
+    """A clip with its own color profile reaches the machine baked into the
+    converted copy, so that copy goes on whole, not the user's file. Since
+    PAD-2149 the project's profile goes into the game program's shaders on
+    Spike 3 as on Spike 2, so it alone bakes nothing."""
     from types import SimpleNamespace as NS
     from pinball_decryptor.plugins.stern import engine as E
     from pinball_decryptor.core import colour_profile as CP
     edits = [("a.mp4", "/g/1.asset", "s/a.mp4"), ("b.mp4", "/g/2.asset", "s/b.mp4")]
     s3, s2 = NS(pad_spike3=True), NS()
     monkeypatch.setattr(CP, "active", lambda d: object())
-    assert E._colour_baked_videos("p", edits, s3) == {"video/a.mp4", "video/b.mp4"}
+    monkeypatch.setattr(CP, "asset_map", lambda d, kind, rels: {})
+    assert E._colour_baked_videos("p", edits, s3) == set()      # shaders, PAD-2149
     assert E._colour_baked_videos("p", edits, s2) == set()      # Spike 2: shaders
     monkeypatch.setattr(CP, "active", lambda d: None)
     monkeypatch.setattr(CP, "asset_map", lambda d, kind, rels: {"video/b.mp4": 1})

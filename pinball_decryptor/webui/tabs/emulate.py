@@ -3604,6 +3604,21 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         return {"path": os.path.abspath(path), "size": st.st_size, "mtime": int(st.st_mtime)}
 
     def _s3_prepare_overrides(self, picked, assets):
+        """PAD-2149: :meth:`_s3_prepare_overrides_inner` with "Stock colors: leave out my color
+        profile" held, as :meth:`_prepare_overrides` holds it on Spike 2: the set's game program
+        then keeps its stock shaders, and the set's record says so (a flip rebuilds it)."""
+        from ...core import colour_profile
+        stock = False
+        try:
+            stock = bool(self.emulate_colour_stock_var.get())
+        except Exception:                                # noqa: BLE001
+            pass
+        if stock and colour_profile.for_project(assets) is not None:
+            self._log("[emulate] stock colors: your color profile is left out of this run")
+        with colour_profile.forced(False if stock else None):
+            return self._s3_prepare_overrides_inner(picked, assets)
+
+    def _s3_prepare_overrides_inner(self, picked, assets):
         """The Spike 3 override set for a Start with "apply my edits" ticked
         (plugins/stern/spike3_write.write_overrides): ``(mode_so, files)`` for the
         launcher's ``--mode-so`` / ``--mode-files`` (``(None, None)``: nothing to apply,
@@ -3806,11 +3821,15 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                     kv = dict(e.split("=", 1) for e in more if "=" in e)
                     mode_so, mode_files = kv.get("PAD_S3_MODE_SO"), kv.get("PAD_S3_MODE_FILES")
                 restore, self._s3_restore = self._s3_restore, None
+                # PAD-2149: "Show it through the machine's screen" - the same renderer
+                # filter as a Spike 2 run's (PAD-408), handed through the launcher
+                screen = dict(e.split("=", 1) for e in self._screen_env()).get("PAD_SCREEN_GLSL")
                 cmd = rig.spike3_launch_cmd(card, slot, self.S3_MINUTES, audio=audio,
                                             keyfile=keyfile,
                                             audio_ctl=audio_ctl_file() if audio else None,
                                             restore=None if (mode_so or mode_files) else restore,
-                                            mode_so=mode_so, mode_files=mode_files)
+                                            mode_so=mode_so, mode_files=mode_files,
+                                            screen_glsl=screen)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT)

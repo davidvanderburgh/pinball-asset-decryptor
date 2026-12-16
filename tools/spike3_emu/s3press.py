@@ -258,7 +258,16 @@ def is_guided_setup(f):
     import numpy as np
     from PIL import Image
     a = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
-    return is_guided_title(a) and highlighted_row(f) is not None
+    return is_guided_title(a) and (highlighted_row(f) is not None or is_grey(a))
+
+
+def is_grey(a):
+    """PAD-2149: whether frame array A has no colour at all - a Spike 3 card
+    built with a black-and-white color profile, which the game program now
+    draws its whole screen through. Its Guided Setup highlight is then grey,
+    not cyan, so :func:`highlighted_row` finds none; BACK still puts it on
+    Save & Exit, so autoguide walks it blind."""
+    return int((a.max(axis=2) - a.min(axis=2)).max()) <= 2
 
 
 BOOT_S = 240    # --boot: Guided Setup is the boot's, if it comes at all
@@ -450,6 +459,14 @@ def autoguide(slot, secs=0, keep=60, boot=False):
             r = highlighted_row(g) if g else None
         except (OSError, ValueError):
             r = None
+        if r is None and g:
+            try:
+                from PIL import Image
+                import numpy as np
+                if is_grey(np.asarray(Image.open(g).convert("RGB")).astype(np.int16)):
+                    r = 7                # no colour to find it by: BACK put it on Save & Exit
+            except (OSError, ValueError):
+                pass
         if r is not None and r >= 7:
             press(slot, SELECT)
             walked += 1

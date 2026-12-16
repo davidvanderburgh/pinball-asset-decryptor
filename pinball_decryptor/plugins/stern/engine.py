@@ -3974,19 +3974,16 @@ def _intact_copy_source(src, staged, fname, slot_size, log, verdict=None):
 
 def _colour_baked_videos(assets_dir, video_edits, disk_f):
     """PAD-1186: the ``video/<name>`` rels whose staged copy has a color
-    profile baked in, on a Spike 3 card, where the profile reaches the
-    machine only that way (its plugin's colour_profile_on_display is False):
-    the project's profile while one is active, else each clip's own (as
+    profile baked in, on a Spike 3 card: each clip's own profile (as
     video_slots._staging_items bakes them).  Their user files never go on
-    intact, which would drop the colors.  A Spike 2 card's whole-screen
-    profile is its game program's shaders, so nothing changes there."""
+    intact, which would drop the colors.  PAD-2149: the project's profile is
+    the game program's shaders on Spike 3 too, so it is not in the files.
+    A Spike 2 card keeps its own intact check, so nothing changes there."""
     if not _is_spike3(disk_f):
         return set()
     rels = ["video/" + f for f, _cp, _s in video_edits]
     try:
         from ...core import colour_profile as _colour
-        if _colour.active(assets_dir) is not None:
-            return set(rels)
         return set(_colour.asset_map(assets_dir, "videos", rels) or {})
     except Exception:                                   # noqa: BLE001
         return set()
@@ -9083,8 +9080,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-305: the color profile, applied to everything the game draws by
     # patching its drawing shaders (plugins/stern/shader_profile.py) - a game
     # program edit with no file of the project behind it
-    # PAD-1186: a Spike 3 card's profile went into the replaced files as
-    # they were staged (colour_profile_on_display is Spike 2's alone)
+    # PAD-2149: a Spike 3 card's 64-bit program is patched in place after the
+    # card is written (spike3_write._colour_pass), not here
     shader_prof = (None if _is_spike3(disk_f)
                    else _shader_colour_profile(assets_dir))
     # PAD-444: a mode's own copy of a clip it shares with another mode - a new

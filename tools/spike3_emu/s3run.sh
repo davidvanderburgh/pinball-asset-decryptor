@@ -743,12 +743,23 @@ fi
 # rig. PAD_S3_MODE_SO=<host .so> is preloaded LAST (after the emulator's own shims); every file in the directory
 # PAD_S3_MODE_FILES (game.port, probe.sites, the mode files) is copied to /dump, where the runtime and the probe
 # look on a rig. Their logs (mode.log, probe.log) land in <slot>/connectivity.up/dump/.
+# PAD-2177 (PokeyCat): /connectivity/dump is kept from run to run (the player's progress), so a mode file an earlier
+# run staged and this set no longer has (a clips.cfg once the clip it timed fits the screen) stayed and was read
+# again. Every run first takes away the files the last one staged (.pad_staged lists them) and, from a slot older
+# than that list, any top-level .cfg: none of the game's own files there is one. The progress itself is untouched.
+MF=$R/connectivity/dump/.pad_staged
+{ [ -f "$MF" ] && cat "$MF"; (cd "$R/connectivity/dump" && ls -1 -- *.cfg 2>/dev/null); } | sort -u | while read -r f; do
+    case "$f" in ''|*/*) continue ;; esac
+    rm -f -- "$R/connectivity/dump/$f" && echo "[s3run] mode: retired /dump/$f from an earlier run"
+done
+rm -f "$MF"
 if [ -n "${PAD_S3_MODE_SO:-}" ]; then
     [ -f "$PAD_S3_MODE_SO" ] || { echo "[s3run] PAD_S3_MODE_SO $PAD_S3_MODE_SO: no such file" >&2; exit 1; }
     mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_MODE_SO" "$R/usr/lib/pad/padmode.so"
     PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/padmode.so"
     if [ -n "${PAD_S3_MODE_FILES:-}" ] && [ -d "$PAD_S3_MODE_FILES" ]; then
         find "$PAD_S3_MODE_FILES" -maxdepth 1 -type f -exec cp {} "$R/connectivity/dump/" \;
+        find "$PAD_S3_MODE_FILES" -maxdepth 1 -type f -printf '%f\n' > "$MF"
         chmod 666 "$R/connectivity/dump"/* 2>/dev/null
     fi
     echo "[s3run] mode: $PAD_S3_MODE_SO preloaded, files from ${PAD_S3_MODE_FILES:-(none)} in /dump"

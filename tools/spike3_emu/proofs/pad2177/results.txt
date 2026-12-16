@@ -62,3 +62,13 @@ Mountain pool 56 species with weight (sum 715); met 8 times:
     Sneasel      dex 215  met   1   weight  20 (3%)
     Nidoking     dex  34  met   1   weight   5 (1%)
     Blipbug      dex 824  met   1   weight  20 (3%)
+
+== Round 6 (PokeyCat, v1.851.1): a clips-only card (clips.cfg `only`) skipped species registration
+clips_only.sh, slot 177, the override set with Shinx (403) added, Pokemon LE 0.88:
+  run a, shipped mode64.so + clips.cfg only: pools + player property load, "armed: clip variants only",
+         NO "species:" line (the reporter's fault reproduced)
+  run b, fixed mode64.so + clips.cfg only:   "armed: clip variants only" then
+         "6631 [pad] species: 1 of 1 new species added (Shinx .. ), the map holds 378"
+  run c, fixed mode64.so, set without clips.cfg, slot kept: s3run "retired /dump/clips.cfg from an earlier run",
+         full arm, "5896 [pad] species: 1 of 1 new species added (Shinx .. ), the map holds 378";
+         scores_backup.txt and pad_health kept

@@ -49,16 +49,28 @@ current and default (stock 30). Frames in `work/artifacts/PAD-2154`.
 
 ## Topper
 
-Spike 2's unlock rewrites `device_usable(<topper device>)`. Spike 3 has no such
-device check for the topper content found:
+Spike 2's unlock rewrites `device_usable(<topper device>)`. Spike 3 has no
+such device check on the topper content:
 
 - Transformers' Ghost in the Machine ("EXCLUSIVE TOPPER MODE") is entry 9 of
-  the 13 64-byte mode-of-play records at 0xa9ba60 (flag bytes +0x10/+0x11,
-  read by 0x27d6c0 / 0x27d810). No code found writes those flags apart from
-  the static init, and the `RuleTopper` singleton's methods index a different
-  vector. The gate that makes the mode available was not found.
+  the 13 `GamePlayModeAdapter` mode-of-play records (64 bytes each, in .bss at
+  0xa9ba60, filled by the static init at 0x204190; entries 8-11 are the four
+  challenge modes, type 0x12, all with flags +0x10/+0x11 zero).
+- Availability is the adapter's vtable slot 0x27eed0: a mode is offered when
+  its +0x10 flag is set (0x60e3b0 calls the getter at 0x27d6c0 through the
+  singleton at 0xb2f1c0), otherwise only when the player's Insider Connected
+  profile (0x4f03e0) has it unlocked by name (0x58e3a0 with
+  `tf_cm_ghost_machine`).
+- The names come from the program's unlockables table at 0x9a79b0:
+  `cyber_coin_wallet`, the four `tf_cm_*` challenge modes and the
+  `mission_prep_*` items, all keyed 0x7c. Ghost in the Machine is gated
+  exactly like Optimus vs Megatron, The Movie and Prime Training. Nothing ties
+  it to the topper's node board; the topper code (`OptimusTopperHeadMotors`,
+  `AD_OPTIMUS_TOPPER_MOTORS_DISABLED`) only drives and tests the head.
 - Pokemon's topper rows are its Magikarp topper page (category 0x17), which
   is fitted hardware, not a locked mode.
 - Fallout's AD_TOPPER_* rows are topper light and motor settings.
 
-So the topper unlock stays off on Spike 3 until the Transformers gate is found.
+So no Spike 3 title has a topper-locked feature to unlock, and the topper row
+stays Spike 2 only. Opening Insider Connected unlockables without the
+player's profile is a different thing from a topper unlock and is not done.

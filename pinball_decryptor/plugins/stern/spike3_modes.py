@@ -741,7 +741,7 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
 
 
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
-         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0):
+         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -942,7 +942,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(mus_prog, "wb") as f:
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
-                    or spk_setting):
+                    or spk_setting or online_setting):
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
@@ -965,6 +965,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     saved_setting = live.get(MS.SAVED_PROGRESS, 0)   # PAD-1402: the same grow's row
                 if cvd_setting:
                     cvd_setting = live.get(MS.COLOUR_BLIND, 0)       # none: the preset always on, as on Spike 2
+                if online_setting:
+                    online_setting = live.get(MS.ONLINE_COOP, 0)     # PAD-2142: none, online co-op with no switch
                 if spk_setting:
                     spk_setting = live.get(MS.SPOKEN_SCORES, 0)
                     if not spk_setting and speak is not None:
@@ -1024,6 +1026,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      os.path.join(scratch, "modes"), sound_ok=(False, "a Spike 3 card"), log=log,
                      end_sound=None, own_sounds=used, code_ok=True, arch="a64",
                      modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof,
+                     online_setting=online_setting,                                   # PAD-2142
                      variants=bool(slots), variants_prof=var_prof,
                      screen_times=stime, screen_prof=stime_prof,
                      sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None or extra_cfg else None,

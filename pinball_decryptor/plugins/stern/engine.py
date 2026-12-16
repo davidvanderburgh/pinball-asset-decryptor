@@ -11866,8 +11866,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "names": ([s.name for _g, s in mode_list]
                           + [c.name for _g, c in code_list]),
                 # PAD-446: the slots that play one of several clips at random
-                "variants": ([v.rel for v in mode_plan.variants.slots]
-                             if mode_plan.variants is not None else []),
+                "variants": ([v.rel for v in mode_plan.variants.slots if v.names]   # Simon (2026-12-16): a theme's
+                             if mode_plan.variants is not None else []),                 # own clip is no random one
                 # PAD-494: the slots with files for other music modes
                 "music_modes": ([_SMo_tag(u["rel"], u["mode"]) for u in sound_mode_used]
                                 if getattr(mode_plan, "sounds_file", "") else []),

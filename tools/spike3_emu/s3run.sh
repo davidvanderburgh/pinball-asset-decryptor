@@ -772,6 +772,18 @@ if [ -n "${PAD_S3_REC:-}" ]; then
     PRELOAD="/usr/lib/pad/pad-rec.so${PRELOAD:+:$PRELOAD}"
     echo "[s3run] flight recorder: $PAD_S3_REC preloaded first"
 fi
+# PAD-2147: PAD_S3_BUTTONS=<host dir> - a built card's remote buttons (its usr/local/bin/pad-buttons.so and
+# pad-buttons-game, core/remote_buttons.py) put in the slot's root, and the shim preloaded first, the one step the
+# card's wrapper takes (on a machine game_monitor starts the game through it; s3run execs the program itself).
+# A press is a line in the game's /run/pad-buttons (/proc/<game pid>/root/run/pad-buttons from here).
+if [ -n "${PAD_S3_BUTTONS:-}" ]; then
+    for f in pad-buttons.so pad-buttons-game; do
+        [ -f "$PAD_S3_BUTTONS/usr/local/bin/$f" ] || { echo "[s3run] PAD_S3_BUTTONS: no usr/local/bin/$f" >&2; exit 1; }
+        mkdir -p "$R/usr/local/bin"; cp "$PAD_S3_BUTTONS/usr/local/bin/$f" "$R/usr/local/bin/$f"; chmod 755 "$R/usr/local/bin/$f"
+    done
+    PRELOAD="/usr/local/bin/pad-buttons.so${PRELOAD:+:$PRELOAD}"
+    echo "[s3run] remote buttons: the card's pad-buttons.so preloaded first"
+fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
 # PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)

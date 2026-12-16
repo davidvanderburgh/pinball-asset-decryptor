@@ -32,6 +32,7 @@ cat > "$T/sel" <<'EOF'
 #!/bin/sh
 case "$1" in --scores-save|--scores-load) echo "$*" >> "$SCOREARGS"; echo "[select] scores: fake ${1#--scores-}"; exit 0 ;; esac
 while [ $# -gt 0 ]; do [ "$1" = --out ] && o=$2; shift; done
+[ -n "${NETLOG:-}" ] && { sleep 1; echo menu >> "$NETLOG"; }
 [ -n "$CHOICE" ] && echo "$CHOICE" > "$o"
 exit ${MENU_RC:-0}
 EOF
@@ -193,5 +194,23 @@ hs_conf 'scores=1|../x\n'
 own 1 "--scores-save --store $NVO/league/poke --to $HST/league/poke
 --scores-load --from $HST/shared/poke --store $NVT/poke" "" "" "a bad store name: the shared store"
 conf_ok
+
+# PAD-2147: the menu network - padnet started before the menu shows, stopped once it returns and before the game
+cat > "$T/padnet" <<'EOF'
+#!/bin/sh
+echo "$1" >> "$NETLOG"
+EOF
+chmod +x "$T/padnet"
+net() {  # net WANT_LOG LABEL [VAR=value ...]
+    local want=$1 label=$2; shift 2
+    rm -f "$T/netlog"
+    run "GAME img0 ARG" "$label: boots the chosen game" CHOICE=0 NETLOG="$T/netlog" "$@"
+    got=$(tr '\n' ' ' < "$T/netlog" 2>/dev/null)
+    if [ "$got" = "$want" ]; then echo "ok   $label"; else
+        echo "FAIL $label: log=[$got] want=[$want]"; fails=$((fails + 1)); fi
+}
+net "start menu stop " "padnet joins the Wi-Fi while the menu shows and leaves it before the game" \
+    PADSELECT_PADNET="$T/padnet"
+net "menu " "a card without padnet starts no network of its own" PADSELECT_PADNET="$T/none"
 
 if [ "$fails" = 0 ]; then echo "padselect_s3_test: OK"; else echo "padselect_s3_test: $fails failed"; exit 1; fi

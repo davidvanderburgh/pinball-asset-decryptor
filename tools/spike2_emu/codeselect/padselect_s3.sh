@@ -64,6 +64,7 @@ MOUNT=${PADSELECT_MOUNTCMD:-mount}
 PKILL=${PADSELECT_PKILL:-pkill}
 LOG=${PADSELECT_LOG-/tmp/padselect.log}
 NV=${PADSELECT_NV:-/data/nv}
+PADNET=${PADSELECT_PADNET:-/etc/init.d/padnet}
 NV_HS=${PADSELECT_NV_HS:-/data/nv.hs}
 NV_OWN=${PADSELECT_NV_OWN:-/data/nv.own}
 
@@ -289,8 +290,24 @@ elif [ ! -x "$BIN" ]; then
     log "no $BIN: booting img0"
 else
     rm -f "$OUT"
+    # the menu and the test card on the owner's Wi-Fi with no game running (PAD-2147, core/menu_network.py):
+    # padnet joins it while the menu shows and leaves it the moment a game is chosen, so the game sets up its
+    # own Wi-Fi as Stern ships it. The wired port is the card's own (S40network) and stays up throughout.
+    PADNET_PID=
+    if [ -x "$PADNET" ]; then
+        "$PADNET" start >/dev/null 2>&1 &
+        PADNET_PID=$!
+    fi
     "$BIN" --conf "$CONF" --out "$OUT" --input hw --audio none ${LOG:+--log "$LOG"} </dev/null
     rc=$?
+    if [ -n "$PADNET_PID" ]; then
+        # logged after the menu: the menu starts its log afresh
+        how="its start had finished"
+        kill -0 "$PADNET_PID" 2>/dev/null && how="its start was still waiting for the Wi-Fi adapter"
+        kill "$PADNET_PID" 2>/dev/null      # a start still waiting for the Wi-Fi adapter goes no further
+        "$PADNET" stop >/dev/null 2>&1
+        log "menu network: $PADNET ran while the menu showed ($how); stopped, the game sets up its own"
+    fi
     idx=$(head -n 1 "$OUT" 2>/dev/null | tr -cd '0-9')
     [ -n "$idx" ] || log "the menu left no choice (exit $rc): booting img0"
 fi

@@ -889,7 +889,7 @@ value switch_level_at       0x18
 value switch_desc_via       0x8
 value switch_flags_at       0x1a
 value switch_polarity_at    0x1c
-value switch_edge_shots     0x0
+# PAD-2185: no `value switch_edge_shots 0` here (the November framework ports carry it, where the drain only sounds the flippers in attract): on Godzilla 1.17 the drain's edges are the shots, as on 1.16 - with it the switch_hit sites took over and the Right scoop (53) never reached a mode
 value own_ret_scanned      1
 value own_pass_0           0x00042534
 value own_pass_1           0x00045120

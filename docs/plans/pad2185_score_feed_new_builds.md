@@ -47,13 +47,24 @@ bridge, shield and building. Score feed: HTTP 200 on both (see Proof above).
 Not keyed, on purpose: clip return (both builds have clip_play/clip_stop, so clip v1, which never arms a return, as
 on 1.16) and coiljob (no `text <coil>_drive` lines on any Godzilla port; held coils are proven by the toy runs).
 
-Still to do (the next run):
-- Switch edges: every switch pressed in both 1.16 and 1.17 check runs behaves the same, except the Right Scoop
-  (switch 53): 1.16 sent the unnamed shot bit 0x0100000000000000 on each press, 1.17 sends nothing (LE and Pro).
-  Find out why (the game's mode mask on that bit, or the scoop's switch descriptor) before keying SWITCH_EDGE_PROVEN.
-- LE challenge menu frame: chaljob twice "MODE CHALLENGE appended (entry 4 of 4) ... not picked" on LE 1.17, while
-  Pro 1.17 picked it. Compare the LE's menu walk (PAD-686) with the job's presses.
-- ROSTER_PROVEN (battle slot): no job exists; 1.16 was walked to BATTLE SELECTION by hand.
-- TURN_PROVEN (sound_modes.py), menu_settings PROVEN (MUSIC MODE, EDITION) and picture_settings PROVEN: the set
-  builders (turnjob/musicjob, PAD-1555) were in C:/tmp/PAD-1555, now gone. Recreate them in newbuild/ and run them.
+Finished in the next run (2026-12-16, all on the stock 1.17 cards, hidden, muted):
+- Switch edges: the 1.17 ports had taken `value switch_edge_shots 0` from the November-framework donors' value block,
+  so shots came from the two switch_hit sites, which never see the Right Scoop (53). 1.16 has no such line. Dropped it
+  from both ports (recipes rebuilt, port_words clean). The Check this game run then matched 1.16 (LE 3 of 36, Pro 2 of
+  30 switches one shot a press), and a toy mode scored the scoop three times on each. SWITCH_EDGE_PROVEN keyed.
+- LE challenge menu frame: the two earlier misses were the rig at 4x. At --speed 1 chaljob picked PAD CHALLENGE.
+  CHALLENGE_MENU_FRAME_PROVEN keyed.
+- Battle slot: newbuild/rosterjob.sh claims all seven slots (the cursor's starting place varies and is not logged
+  until it moves), lights a battle with both ramps twice, holds the scoop 2.5 s and presses Action. LE 1.16 (control),
+  LE 1.17 and Pro 1.17 all passed: START (roster pick), then the pick ended as a WON battle. ROSTER_PROVEN keyed.
+- Sounds in turn and MUSIC MODE / EDITION: newbuild/soundset.py rebuilds PAD-1555's sets through engine.write_overrides.
+  turnjob: files 1 2 3 1 2 3, with the recording's tones in that order. musicjob: the setting walked and stored as 2,
+  and the 500 Hz tone gave way to the mode 2 file's 1000 Hz. TURN_PROVEN and menu_settings.PROVEN keyed. The capture
+  leaves out silence and these tones sit near the 0.005 floor, so turncheck/musiccheck's per-fire cut mis-read the
+  first fires. The whole-recording order was read instead.
+- picture_settings.PROVEN: not keyed. Picture settings are switched off for every title (picture_settings.OFFERED
+  is False since PAD-575), so a key would offer nothing.
+- The root-owned NVM generation on rig 1 makes musicjob's own copy fail (it still says "copied"). It was copied as
+  root by hand.
+
 The Godzilla toy proofs are newbuild/gztoyjob.sh (TOY=magnet, magnet6, mgmagnet, bridge, shield, building, building2), run through rigbatch like the other newbuild jobs.

@@ -1049,6 +1049,8 @@ ROSTER_PROVEN = frozenset({
     "godzilla_pro-1.15",               # item 146 runs 3, 4, 6, 8: MOTHRA START (roster pick) ~3000 ms after the pick, battle over at its end
     "godzilla_le-1.16",                # item 146 runs 5, 7: the same on the stock Premium/LE card
     "godzilla_pro-1.16",               # PAD-589 2026-10-15 rig 1, the stock card, hidden, muted: slot 0 claimed (its callout 1888 -> 0); ramps lit, the scoop held, BATTLE SELECTION, Action: START (roster pick) 3017 ms after the pick, the game's battle not started; END (time ran out), battle over for player 1, the pick counted for city 0; the tab's own seven files (one per battle) all claimed, Megalon picked: its mode started 3000 ms later, the same end
+    "godzilla_le-1.17",                # PAD-2185 2026-12-16 rigbatch --speed 1, newbuild/rosterjob.sh, the stock card, hidden, muted: seven mode files on slots 0-6, ramps lit, the scoop held, Action: MOTHRA START (roster pick) slot 0, its clock's end: the pick ends as a WON battle (slot 0, mode id 12, the battle's own stop ran); the LE 1.16 control the same (slot 1)
+    "godzilla_pro-1.17",               # PAD-2185 2026-12-16 the same on the stock Pro 1.17 card: slot 0 picked, START (roster pick), ended as a WON battle
 })
 
 
@@ -1176,6 +1178,7 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "godzilla_le-1.16": "PAD-686, 2026-10-22: one MODE CHALLENGE entry stepped through 13 modes; JET JAGUAR, KING KONG and OXYGEN DESTROYER picked, each started as the ball did (one ball)",
     "godzilla_pro-1.16": "PAD-2004, 2026-12-09 (scripts/proof_pad2004_rig.py, Try it on the stock card, hidden, muted, slot 3; credits dropped, both flipper buttons held in attract): MODE SELECT's 25 stock modes on the one MODE CHALLENGE entry, stepped 1 to 25 and round; BATTLE VS EBIRAH picked, START: lettered CHALLENGE / BATTLE VS EBIRAH, the game's own start of it (rule 12) as the ball started",
     "godzilla_pro-1.17": "PAD-2185 2026-12-16 rigbatch, the stock 1.17 card, hidden, muted, newbuild/chaljob.sh: MODE CHALLENGE appended (entry 4 of 4, the game-mode index 4); PAD CHALLENGE picked on the start menu, its mode started as the ball did (slot 0, player 1, 30 s)",
+    "godzilla_le-1.17": "PAD-2185 2026-12-16 rigbatch --speed 1, the stock Premium/LE 1.17 card, hidden, muted, newbuild/chaljob.sh: MODE CHALLENGE appended (entry 4 of 4, the game-mode index 4); PAD CHALLENGE picked on the start menu; PAD CHALLENGE START (challenge pick): slot 0, player 1, 30 s (two earlier runs at 4x missed the menu)",
     "fallout_le-0.82/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 9 of 9 (Standard's index again, lettered CHALLENGE / PAD CHALLENGE), picked; START (challenge pick) as the ball started, its ball launched for the player, its clock ended the ball (0x935490), the extra-ball test refused, one ball (the game's Standard plays 4), GAME OVER, PAD CHALLENGE's own high score filed",
     "pokemon_le-0.82/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 3 of 3, picked; START (challenge pick) as the ball started, launched for the player, the drain ended the ball with the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "pokemon_le-0.87/spike3": "PAD-1504, 2026-11-22 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the 0.87 card): the start menu 0.87 rebuilt for TOURNAMENT, its count kept as the last index (challenge_menu_frame_count_last); MODE CHALLENGE appended as entry 3 of 3, picked; START (challenge pick) as the ball started, launched for the player, its 30 s clock ended the ball, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed; beside Prolonged Competition both appended (3 of 3, 4 of 4)",
@@ -2857,8 +2860,12 @@ SWITCH_SHOTS_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10/spike3", "w
 #: PAD-1555 (2026-11-24, newbuild/checkjob.sh + edgecheck.py, stock cards, hidden, muted): Metallica 1.05 - each of the
 #: 49 playfield switches gamecheck presses (twice), 35 gave one shot a press on a bit of its own and the same 14 none
 #: (the Coffin locks 88-93 and the like), exactly as the 1.04 control in the same run.
+#: PAD-2185 (2026-12-16, newbuild/checkjob.sh + edgecheck.py, the stock 1.17 cards, hidden, muted): Godzilla 1.17
+#: Premium/LE gave 3 of 36 switches one shot a press and Pro 2 of 30, as the 1.16 controls; a toy mode started on the
+#: Right scoop (53) and scored it three times on each (the 1.17 ports had taken shots from switch_hit sites until then).
 SWITCH_EDGE_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10", "batman-1.13", "rush_le-1.18",
                                 "godzilla_pro-1.15", "godzilla_pro-1.16", "godzilla_le-1.16",
+                                "godzilla_le-1.17", "godzilla_pro-1.17",
                                 "metallica_spike-1.04", "metallica_spike-1.05",
                                 "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
                                 "transformers_mtmte_le-0.96/spike3"})

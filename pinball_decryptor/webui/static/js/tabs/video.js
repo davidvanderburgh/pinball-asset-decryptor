@@ -13,6 +13,7 @@ import { LookGL } from "./video_gl.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { goTo } from "../core/goto.js";
+import { SetPicker, SetStrip } from "../core/image_sets.js";
 
 export const css = true;
 
@@ -1460,6 +1461,7 @@ export default function VideoTab() {
           onChange=${(v) => call("video.set_mode_filter", v)} />`
           : md.busy ? html`<span class="small muted nw vid-modes-busy"><${Spinner} /> ${T.modesBusy}</span>`
           : md.why ? html`<span class="small muted nw vid-modes-why" ...${tip(md.why.tip)}>${md.why.line}</span>` : null}
+        <${SetPicker} cls="vid-theme-pick" />
         <span class="sp"></span>
         <span class="vid-opts">
           <${Check} cls="small" ns="video" k="play_through" checked=${s.play_through} label="Play sequentially" title=${T.seq} />
@@ -1471,6 +1473,7 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
         </span>
       </div>
+      <${SetStrip} what="clips" />
       <div class="vid-tblwrap" onMouseDownCapture=${onGripDown}>
         <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}

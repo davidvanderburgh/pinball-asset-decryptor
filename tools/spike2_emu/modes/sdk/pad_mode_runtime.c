@@ -33830,6 +33830,11 @@ static int insider_arm(void)
  *     only                                     the card carries no modes: arm this and nothing else
  *     clip <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
  *     sclip <TAB> <scene id> <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
+ *     tclip <TAB> <theme> <TAB> <scene id, or -> <TAB> <the game's name> <TAB> <name>
+ *
+ * Simon (2026-12-16: "a Theme with changed video"): a `tclip` names the clip a THEME plays in the clip's place while
+ * the game started on that theme (THEMES, image sets below: clipv_theme) - ahead of any random pick; the random clips
+ * play on the other themes. A clip with only themes' clips is a line of its own all the same.
  *
  * PAD-723: most titles keep their by-name clips in more than one bank scene (Venom Pro, Stranger Things Pro, The
  * Munsters, Rush, Metallica and Iron Maiden play theirs from 60ed7e50 while the port's video_bank is the HUD the
@@ -33871,6 +33876,8 @@ struct clipv {
     unsigned n, last, plays;
     unsigned played, game;                  /* PAD-1428: bit k: clip k played this round; the game it is of */
     struct rdraw rd;                        /* PAD-1824: its random draws */
+    unsigned nr;                            /* Simon (2026-12-16): name[0..nr-1] the random ones; the themes' after */
+    unsigned char tk[17];                   /* theme t's clip is name[tk[t]] (0: none) */
 };
 static char clipv_raw[CLIPV_FILE_MAX + 1];
 static struct clipv clipv[CLIPV_SLOTS];
@@ -33896,6 +33903,28 @@ static void clipv_line(char *s)
         *s++ = 0;
     }
     if (n == 1 && str_eq(f[0], "only")) { clipv_only = 1; return; }
+    if (str_eq(f[0], "tclip") && n >= 5) {                                 /* Simon (2026-12-16): a theme's clip */
+        const char *p = f[1], *scn = str_eq(f[2], "-") ? 0 : f[2];
+        int ok;
+        unsigned t = (unsigned)number(&p, &ok), i;
+        if (!ok || t < 2 || t > 16 || !*f[3] || !*f[4]) return;
+        v = 0;
+        for (i = 0; i < n_clipv; i++)
+            if (str_eq(clipv[i].name[0], f[3])) { v = &clipv[i]; break; }
+        if (!v) {
+            if (n_clipv >= CLIPV_SLOTS) { clipv_dropped++; return; }
+            v = &clipv[n_clipv++];
+            v->scene = scn;
+            if (v->scene && *v->scene == '*') { v->scene++; v->only = 1; }
+            v->name[0] = f[3];
+            v->n = v->nr = 1;
+            v->last = CLIPV_PICKS;
+        }
+        if (v->n >= CLIPV_PICKS) { clipv_dropped++; return; }
+        v->tk[t] = (unsigned char)v->n;
+        v->name[v->n++] = f[4];
+        return;
+    }
     if (str_eq(f[0], "stime")) { stime_line(f, n); return; }               /* PAD-1115 */
     if (str_eq(f[0], "sclip") && n >= 4 && *f[1]) k = 2;                 /* PAD-723: f[1] names the bank scene */
     else if (str_eq(f[0], "clip") && n >= 3) k = 1;
@@ -33908,6 +33937,7 @@ static void clipv_line(char *s)
     for (; k < n && v->n < CLIPV_PICKS; k++)
         if (*f[k]) v->name[v->n++] = f[k];
     if (v->n < 2) { v->n = 0; return; }
+    v->nr = v->n;
     v->last = CLIPV_PICKS;
     n_clipv++;
 }
@@ -34124,8 +34154,12 @@ static unsigned rand_game_now(void)
 /* which of the slot's clips plays: none twice in a game before all have played (bag_pick) */
 static unsigned clipv_pick(struct clipv *v)
 {
-    return bag_pick(&v->played, v->n, v->last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
+    unsigned last = v->last < v->nr ? v->last : v->nr;      /* a theme's pick last time: no random one to avoid */
+    if (v->nr < 2) return 0;                                 /* a clip with themes' clips only */
+    return bag_pick(&v->played, v->nr, last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
 }
+
+static unsigned clipv_theme(void);          /* the theme the game started on (image sets, below) */
 
 static int clipv_playing(void *surface)
 {
@@ -34144,7 +34178,11 @@ static unsigned clipv_choose(struct clipv *v, void *surface)
         v->game = rand_game_now();
         v->played = 0;
     }
-    k = clipv_pick(v);
+    {   /* Simon (2026-12-16): the theme the game started on plays its own clip, ahead of any random pick */
+        unsigned t = clipv_theme();
+        if (t >= 2 && t <= 16 && v->tk[t]) k = v->tk[t];
+        else k = clipv_pick(v);
+    }
     v->last = k;
     v->plays++;
     clipv_now = v;
@@ -38873,6 +38911,7 @@ int pm_cfg_setting(const char *name, int fallback)
  *     setting <TAB> <live> <TAB> <n>             IMAGE SET's value (1..n) in the game's memory (0: none, the state's)
  *     theme <TAB> <live> <TAB> <n>               Simon (2026-12-16): THEMES' value - the whole theme. Without IMAGE SET
  *                                               the pictures follow it; its video look and music need it
+ *     clips <TAB> 1                              the themes have clips of their own (clips.cfg tclip lines)
  *     scene <TAB> <path tail> <TAB> <set> <TAB> <file>
  *                                               a scene file whose path ENDS with <path tail> is opened as <file>
  *                                               while the set is <set> (2..n; set 1 is always the scene's own);
@@ -38921,6 +38960,7 @@ static struct { const char *tail; const char *file; unsigned set, tail_len, said
 static int scnv_n, scnv_only, scnv_bad;
 static unsigned scnv_live, scnv_sets, scnv_force, scnv_ran, scnv_boot;
 static unsigned scnv_tlive, scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
 static void *(*scnv_real_fopen64)(const char *, const char *);
 static int scnv_on, scnv_seen;
 static unsigned (*scnv_real_swap)(void *, void *);
@@ -39045,6 +39085,10 @@ static void scnv_line_read(char *s)
         p = f[2];
         scnv_sets = (unsigned)number(&p, &ok);
         if (!ok || scnv_sets < 2 || scnv_sets > SCNV_SETS) { scnv_sets = 0; scnv_bad++; }
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "clips")) {          /* Simon (2026-12-16): the themes' own clips (clips.cfg) */
+        scnv_clips = 1;
         return;
     }
     if (n >= 3 && str_eq(f[0], "theme")) {          /* Simon (2026-12-16): THEMES */
@@ -39336,7 +39380,7 @@ static void scnv_arm(void)
     {   /* a theme of only a video look and / or music has no scene file (Simon, 2026-12-16) */
         unsigned m, musics = 0;
         for (m = 1; m <= SCNV_SETS; m++) musics += scnv_music[m] != 0;
-        if (!scnv_sets || (!scnv_n && !scnv_looks && !musics)) {
+        if (!scnv_sets || (!scnv_n && !scnv_looks && !musics && !scnv_clips)) {
             say("image sets: scenes.cfg names no setting or nothing a theme changes - nothing hooked");
             return;
         }
@@ -39402,6 +39446,12 @@ static unsigned scnv_music_now(void)
     t = scnv_tvalue();
     if (t < 1 || t > scnv_sets) t = scnv_tboot;
     return t >= 1 && t <= SCNV_SETS ? scnv_music[t] : 0;
+}
+
+/* Simon (2026-12-16): the theme whose own clips play - THEMES at this start (0: no THEMES row, so none) */
+static unsigned clipv_theme(void)
+{
+    return scnv_on && scnv_tlive ? scnv_tboot : 0;
 }
 
 /* PAD-1071: the Emulate tab's Sound and video log. /dump/soundlog.on at the start logs every request the

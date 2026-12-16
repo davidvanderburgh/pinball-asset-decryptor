@@ -11906,7 +11906,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
                     {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
-                    | set(scenes_sets.get("music") or ()) | set(scenes_sets.get("video") or ()))
+                    | set(scenes_sets.get("music") or ()) | set(scenes_sets.get("video") or ())
+                    | set(scenes_sets.get("clips") or ()))
                     if n - 1 < len(scenes_sets["names"])] if scenes_staged[0] and scenes_sets else []),
                 "lines": list(mode_plan.lines),
                 "added": [r for r, _s in mode_plan.new] + [r for r, _s in bank_new],
@@ -12771,8 +12772,11 @@ def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     from . import clip_variants as _CV
     from . import mode_write as _MW
     slots = _CV.load(assets_dir)
-    if not slots:
+    themed = _CV.theme_clips(assets_dir)               # Simon (2026-12-16): the themes' own clips ride this road
+    if not slots and not themed:
         return {}, None
+    if not slots:
+        slots = {rel: [] for rel in themed}
     if not _CV.enabled():
         why = "%s=0 leaves them out" % _CV.GATE_ENV
     elif dest_is_device:
@@ -12795,8 +12799,11 @@ def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         log("Random clips: %d clip(s) set to play one of several at random are left out "
             "of this build: %s." % (len(slots), why.rstrip(".")), "warning")
         return {}, None
-    log("Found %d clip(s) that play one of several at random: %s."
-        % (len(slots), ", ".join(sorted(slots))), "info")
+    if any(slots.values()):
+        log("Found %d clip(s) that play one of several at random: %s."
+            % (len([r for r in slots if slots[r]]), ", ".join(sorted(r for r in slots if slots[r]))), "info")
+    if themed:
+        log("Themes: %d clip(s) have a theme's own clip: %s." % (len(themed), ", ".join(sorted(themed))), "info")
     return slots, prof
 
 

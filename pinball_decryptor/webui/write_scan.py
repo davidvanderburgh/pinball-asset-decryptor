@@ -608,6 +608,11 @@ def theme_rows(mfr, assets_path):
     music = sets.get("music") or {}
     looks = sets.get("video") or set()
     status = PENDING_THEMES_OFF if extras_off else PENDING_THEMES
+    for n, picks in sorted((sets.get("clips") or {}).items()):        # Simon (2026-12-16): a theme's own clips
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        for rel, path in sorted(picks.items()):
+            out.append(("%s: %s  —  ← %s" % (who, rel, os.path.basename(path)),
+                        os.path.splitext(rel)[1].lstrip(".") or "video", status, "pending"))
     for n in sorted(set(music) | set(looks)):
         who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
         if n in looks:
@@ -974,6 +979,7 @@ def fingerprint(window, assets_path, epoch, grow_on):
                       sorted((n, sorted(p.items())) for n, p in (sets.get("images") or {}).items()),
                       sorted((n, sorted(r)) for n, r in (sets.get("colour") or {}).items()),
                       sorted((sets.get("music") or {}).items()), sorted(sets.get("video") or ()),
+                      sorted((n, sorted(p.items())) for n, p in (sets.get("clips") or {}).items()),
                       _image_set_off(assets_path)))
     except Exception:                                   # noqa: BLE001
         parts.append(None)

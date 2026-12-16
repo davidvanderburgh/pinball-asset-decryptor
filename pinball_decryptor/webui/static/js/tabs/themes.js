@@ -18,6 +18,8 @@ const INTRO = "Each theme is a version of the game's look: its own pictures, a c
 
 const TIPS = {
   pictures: "Pictures this theme shows instead of theme 1's. Choose them on the Images tab with this theme picked.",
+  clips: "Videos this theme plays instead of theme 1's. Choose them on the Video tab with this theme picked. Each one "
+    + "is a whole video file on the card.",
   colours: "Pictures with a color profile of their own in this theme.",
   video: "A color look over every video the game plays while this theme is picked: black and white, sepia, warmer, "
     + "darker. The videos are not stored twice. Pictures and text are not changed.",
@@ -72,6 +74,11 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-k"><${Icon} name="image" /> Pictures</span>
         <span class="themes-v">${one ? "The project's own" : t.pictures ? count(t.pictures, "picture changed", "pictures changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "images" }); }}>Edit pictures<//>
+      </div>
+      <div class="themes-cell" title=${TIPS.clips}>
+        <span class="themes-k"><${Icon} name="video" /> Videos</span>
+        <span class="themes-v">${one ? "The project's own" : t.clips ? count(t.clips, "video changed", "videos changed") : "Same as theme 1"}</span>
+        <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "video" }); }}>Edit videos<//>
       </div>
       <div class="themes-cell" title=${TIPS.colours}>
         <span class="themes-k"><${Icon} name="brush" /> Picture colors</span>

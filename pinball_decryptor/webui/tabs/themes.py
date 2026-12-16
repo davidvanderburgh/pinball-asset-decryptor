@@ -63,6 +63,7 @@ class ThemesService(TabService):
             themes.append({
                 "n": n, "name": name,
                 "pictures": pictures,
+                "clips": len(SV.set_clips(project, n)) if n > 1 else 0,     # Simon (2026-12-16): its own videos
                 "colours": len(colours.get(n) or ()),
                 "scenes": scenes.get(n, 0),
                 "video_on": SV.video_switched(project, n, side),

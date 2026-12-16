@@ -94,6 +94,9 @@ def normalise(raw, colour=None, videos=None):
         if keep:
             images[n] = keep
             top = max(top, n)
+    clips = _theme_clips(raw)                           # Simon (2026-12-16): "a Theme with changed video"
+    if clips:
+        top = max(top, max(clips))
     if colour:
         top = max(top, max(colour))
     # Simon (2026-12-16): a theme may hold only a video look and / or a music mode - "we will need to have a theme
@@ -104,7 +107,7 @@ def normalise(raw, colour=None, videos=None):
         top = max(top, max(music))
     if videos:
         top = max(top, max(videos))
-    if not scenes and not images and not colour and not music and not videos:
+    if not scenes and not images and not colour and not music and not videos and not clips:
         return None
     names = [str(x) for x in (raw.get("names") or ()) if str(x).strip()][:MAX_SETS]
     while len(names) < top:
@@ -122,6 +125,8 @@ def normalise(raw, colour=None, videos=None):
         out["music"] = music
     if videos:
         out["video"] = videos
+    if clips:
+        out["clips"] = clips
     return out
 
 
@@ -435,7 +440,7 @@ def _put(project, side, raw):
     names = raw.get("names") or []
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
             and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
-            and not raw.get("video_on"):
+            and not raw.get("video_on") and not raw.get("clips"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -474,7 +479,7 @@ def set_names(project):
     top = max([int(k) for sets in (raw.get("scenes") or {}).values() if isinstance(sets, dict)
                for k in sets if str(k).isdigit()]
               + [int(k) for k, v in (raw.get("images") or {}).items() if str(k).isdigit() and v]
-              + list(theme_music(raw)) or [1])
+              + list(theme_music(raw)) + list(_theme_clips(raw)) or [1])
     while len(names) < max(1, min(top, MAX_SETS)):
         names.append(DEFAULT_NAMES[0] if not names else "Set %d" % (len(names) + 1))
     return names
@@ -569,6 +574,11 @@ def _renumber(raw, order):
         raw["music"] = music
     else:
         raw.pop("music", None)
+    clips = {str(new_of[n]): v for n, v in _theme_clips(raw).items() if n in new_of and new_of[n] >= 2}
+    if clips:
+        raw["clips"] = clips
+    else:
+        raw.pop("clips", None)
     force = raw.get("force")
     raw["force"] = new_of.get(force, 0) if isinstance(force, int) else 0
     if not raw["force"]:
@@ -646,6 +656,74 @@ def set_picture(project, n, rel, path):
         raw.pop("images", None)
     if not path:                                        # back to theme 1's: its Keep size tick goes with it
         _set_keep(raw, n, rel, False)
+    _put(project, side, raw)
+
+
+# ---- a theme's own video clips (Simon, 2026-12-16: "we have to have the facility to have a Theme with changed video",
+# then "Go with the tied version": one list of themes, the Video tab picking a theme's clips as the Images tab picks its
+# pictures). A theme keeps {"clips": {"2": {clip rel: file}}}; a clip it does not name is theme 1's. The Write adds each
+# to the game's video bank (clip_variants: a clip the game asks for by name plays the theme's while the game started on
+# that theme, pad_mode_runtime.c "clip variants" tclip lines).
+
+def _theme_clips(raw):
+    """``{theme: {clip rel: file}}`` in *raw* (themes 2 and up)."""
+    out = {}
+    for k, picks in ((raw or {}).get("clips") or {}).items():
+        try:
+            n = int(k)
+        except (TypeError, ValueError):
+            continue
+        keep = ({r: p for r, p in picks.items() if isinstance(r, str) and isinstance(p, str) and p}
+                if isinstance(picks, dict) and 2 <= n <= MAX_SETS else {})
+        if keep:
+            out[n] = keep
+    return out
+
+
+def set_clips(project, n):
+    """``{clip rel: file}`` theme *n* plays in place of theme 1's clips (empty for theme 1 and a theme with none)."""
+    if not project or int(n) < 2:
+        return {}
+    _side, raw = _raw(project)
+    return dict(_theme_clips(raw).get(int(n)) or {})
+
+
+def theme_clips(project):
+    """``{clip rel: {theme: file}}``: every clip a theme gives a file of its own."""
+    if not project:
+        return {}
+    _side, raw = _raw(project)
+    out = {}
+    for n, picks in _theme_clips(raw).items():
+        for rel, path in picks.items():
+            out.setdefault(rel, {})[n] = path
+    return out
+
+
+def set_clip(project, n, rel, path):
+    """Theme *n*'s own clip for *rel* (*path* empty or None: back to theme 1's)."""
+    n = int(n)
+    if n < 2:
+        raise SceneVariantError("theme 1 is the project itself: its clips are the Video tab's own")
+    names = set_names(project)
+    if n > len(names):
+        raise SceneVariantError("there is no theme %d" % n)
+    side, raw = _raw(project)
+    raw["names"] = names
+    clips = {str(k): dict(v) for k, v in _theme_clips(raw).items()}
+    picks = dict(clips.get(str(n)) or {})
+    if path:
+        picks[rel] = path
+    else:
+        picks.pop(rel, None)
+    if picks:
+        clips[str(n)] = picks
+    else:
+        clips.pop(str(n), None)
+    if clips:
+        raw["clips"] = clips
+    else:
+        raw.pop("clips", None)
     _put(project, side, raw)
 
 
@@ -926,7 +1004,7 @@ def import_slots(elf):
         PS.SYMBOLS = saved
 
 
-def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0):
+def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0, clips=False):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
     the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
@@ -942,6 +1020,8 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     out.append("setting\t0x%08x\t%d" % (live or 0, sets))
     if theme:       # Simon (2026-12-16): "We need a new service item in there for THEMES"
         out.append("theme\t0x%08x\t%d" % (theme, sets))
+        if clips:   # Simon (2026-12-16): the themes' own clips (clips.cfg's tclip lines) need the theme known
+            out.append("clips\t1")
     for card, n, name in lines:
         out.append("scene\t%s\t%d\t%s" % (tail(card), n, name))
     for n, m in sorted((music or {}).items()):
@@ -1015,12 +1095,13 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
         if looks and not marks:
             log("Themes: the video looks are left out - the game program's video shaders were not found.", "warning")
             looks = {}
-    if not lines and not music and not looks:
+    clips = bool(theme and sets.get("clips"))
+    if not lines and not music and not looks and not clips:
         return "", []
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
-                         music=music, marks=marks, looks=looks, theme=theme))
+                         music=music, marks=marks, looks=looks, theme=theme, clips=clips))
     if lines:
         log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
             len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),

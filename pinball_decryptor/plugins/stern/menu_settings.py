@@ -2715,8 +2715,12 @@ def pages_cfg_text(settings):
     return "\n".join(lines) + "\n"
 
 
-#: the most settings the runtime keeps (pad_mode_runtime.c MSET_N)
-MSET_MAX = 24
+#: the most settings the runtime keeps (pad_mode_runtime.c MSET_N). PAD-2184: 64, more than PAD has (47) - it was 24,
+#: and a map with more on it (DoomWalrus666: 24 on rows, 2 in the Settings panel) lost the last two placed off the card
+#: as "the pages under Special Settings are full"
+MSET_MAX = 64
+#: the bytes of settings.cfg the runtime reads (pad_mode_runtime.c MSET_CFG less its end byte)
+MSET_CFG_MAX = 65535
 #: PAD-1861: why a setting past the sub-pages' room is left off the card (the Service menu tab shows it)
 ROOM_REFUSAL = "the pages under Special Settings are full"
 #: the most pages a Write adds to the game's page table. Simon (2026-12-15: "how hard was that limit?"): the 8 (11

@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|dp]
 
 <repo> is the source tree to serve (the ticket branch, or a ``git archive`` of
 main for the "before" shot).  The app opens with American Pinball picked and
@@ -36,6 +36,8 @@ ROWS = {
     # Alice Cooper ships with free play on: the shot turns it off
     "spooky": (("Machine (Pricing)/Free Play", "1"),
                ("Machine (Standard)/Balls Per Game", "5")),
+    # The Big Lebowski ships with free play on: the shot turns it off
+    "dp": (("Free play", "1"), ("Balls per game", "5")),
 }
 
 

@@ -101,13 +101,30 @@ The other families keep their defaults inside the game program:
 - **What's blocked.** `.gdc` substitution is disabled in may_packer, and Dune's PCK
   directory is encrypted.
 
-### Dutch Pinball (TBL): settings possible, initials not
+### Dutch Pinball (The Big Lebowski): done
 
-- **Settings.** They are in the SQLite `database/database_default.db`, table
-  `setting`, columns default and options. This can be patched directly.
-- **Initials.** They are Python bytecode inside the PyInstaller `start`, so they
-  can't be changed.
-- **AAIW.** Its storage is unknown (an overlay, `/opt/eeprom`).
+- **Settings.** Every update zip carries `<version>/database/database_default.db`
+  (SQLite). Its `setting` table holds each row's options ("1,10" a range
+  stepped by `increments`, "1,0;yes,no" values then captions, "0,0.5,1" a
+  list), `default` and `value`. `game/main.py` copies that file to
+  `database.db` when the machine has none, and Factory Reset deletes
+  `database.db` and restarts. The bake writes both `default` and `value`.
+  Rows with no default (the coil times, which come from `machine.yaml`) are
+  left out. Groups are the menu page each setting sits on (`menuitem`, by
+  `order` and `level`).
+- **A machine already running** keeps its own `database.db` through the
+  update. `game/update.py` runs a fixed list of `update_<v>.sql` scripts, so
+  a new script would never run.
+- **Initials.** There are no stored high scores. The attract query
+  (`game.modes.attract`) adds five made-up ones (THE, NAM, TDK, DUD, SMK;
+  scores from "Default Highscores Level") with `UNION ALL`. That module is
+  Python 2.7 bytecode in the PyInstaller `start`. Three letters for three
+  letters keep the bytecode valid, so `plugins/dp/settings.py` repacks that
+  one module at the end of the PYZ, rewrites the PYZ's marshal table and the
+  CArchive table and cookie, and leaves the bootloader and every other module
+  as they were.
+- **Alice's Adventures in Wonderland.** It is a native program on its own
+  disk image, with no settings file to change.
 
 ### CGC: not found
 
@@ -124,12 +141,9 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
 
 ## Next (in this order)
 
-1. Dutch Pinball TBL: patch `setting.default` in `database/database_default.db`
-   on Write. The tab says the high-score names can't be changed. Rig proof
-   on the dp emulator.
-2. Spooky Halloween and Ultraman: high-score names only, from
+1. Spooky Halloween and Ultraman: high-score names only, from
    `config/default_highscores.config`. The tab says the settings can't be.
-3. JJP: override stock adjustment defaults from the PAD runtime
+2. JJP: override stock adjustment defaults from the PAD runtime
    (`tools/jjp_emu/jjpmodes.c`), after reading the stock names live.
 
 ## Rig results (2026-12-15)
@@ -157,3 +171,14 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   Baked shows 0 CREDITS / INSERT COINS with PAD on top, and Adjustments ->
   System -> Adjustment 2 reads BALLS/GAME 5 (FACTORY DEFAULT). On this
   cabinet, Up steps forward in the menus.
+- Dutch Pinball, The Big Lebowski 1.15 (`TBL-v1.15.zip` extracted, then
+  rebuilt by the Write pipeline as 1.16 with Free play No, Balls per game 5
+  and PAD for THE; slot 1, hidden, muted). The proof builds are the 1.15
+  build hard-linked without its leftover `database.db`, so each boot is a
+  fresh machine. The game made its own `database.db`: stock has Balls per
+  game 3 and Free play yes, baked has 5 and no. Stock attract shows no
+  credits line, and Start began BALL 1 PLAYER 1. Baked shows CREDITS 0 on
+  every page and Grand Champion PAD, and Start with no credit stays in
+  attract. The repacked `start` boots like the stock one. The rig's base
+  image build (`TBL_justin_113_v10`) is only a `.partial`, with whole
+  assets but a cut-short 1.13, so the proof builds borrow its assets.

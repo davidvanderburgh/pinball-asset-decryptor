@@ -49,6 +49,7 @@ def shoot(out_dir, name, upd, wait):
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")
             page = browser.new_page(viewport={"width": 1440, "height": int(os.environ.get("PAD2156_H", "1000"))})
+            page.add_init_script("try { localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")  # no My machines hint
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             time.sleep(wait)

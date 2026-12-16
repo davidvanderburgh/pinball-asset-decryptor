@@ -63,4 +63,16 @@ which today knows Labyrinth only (`mkbofmulti.py` `TITLES`). So:
   - Skill Swap (`in_place_of = skillshot`): the game's skillshot was held off at the plunge
     and ours started in its place.
   - The game logged no script errors.
-- Labyrinth and Dune: see the ports and their runs below.
+- 2026-12-16, after main was merged in (PB modes, PAD-2120; handicap and difficulty, PAD-2130), all
+  three titles again, each with four modes (a two-inlane rush, a three-target frenzy, a magnet
+  trap, Skill Swap in place of the skillshot) and the score feed on; muted, hidden, rig slot 1:
+  - Dune 2026.11.10 (`dune.fun`): every mode started; Spice Rush and Worm Frenzy completed with
+    their bonuses; Worm Trap held magnet_worm 1500 ms. Its port comes from this run. A one-player
+    game tilted on each ball reached game over: the feed sent `game_end` and the game's report
+    (HTTP 200).
+  - Winchester 2026.04.29: the same, Web Trap holding magnet_web.
+  - Labyrinth 2026.01.30 with `handicap = 0 2` and `difficulty = hard`: the levels page opened in
+    attract on both flipper buttons, two handicap rows changed, it saved to the game's user folder
+    and closed; each mode then scaled for the player up (player 2 at +3: Skill Swap 18 s, not 15).
+  - No game logged a script error.
+  - The rig's plain drain is always ball-saved: tilt three times, then drain, to end a ball.

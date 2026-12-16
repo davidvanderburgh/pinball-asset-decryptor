@@ -59,7 +59,7 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
     # of their own that scores nothing), before any setting's reader takes its address. PAD-1448: the cabinet lights a
     # card adds go straight after the port gate, before the game's start-up reads its light tables (they score nothing)
     assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n"
-                     r"\s*dex_arm\(\);[^\n]*\n"          # PAD-2177: a Pokemon card's added species (scores nothing)
+                     r"\s*dex_arm\(\);[^\n]*\n"          # PAD-2177: an owner's species, before the same tables are read
                      r"\s*startm_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1988: the Emulate tab's Start a mode (scores nothing)
                      r"\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
                      r"\s*mset_arm\(\);[^\n]*\n"

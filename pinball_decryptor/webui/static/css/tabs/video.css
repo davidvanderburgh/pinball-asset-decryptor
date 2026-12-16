@@ -203,3 +203,10 @@ a.vid-sound-go:hover { color: var(--accent); }
 .vid-res-unknown { font-style: italic; }
 .vid-keepcell { text-align: center; }
 .vid-keep:disabled { opacity: .45; cursor: not-allowed; }
+
+/* PAD-2180: the bar that folds the clip notes above the players */
+.vid-notes-bar { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 4px; margin: -4px 0 -4px;
+  border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+.vid-notes-bar:hover { background: var(--line); color: var(--ink); }
+.vid-notes-bar .i { width: 14px; height: 14px; }
+.vid-notes { display: flex; flex-direction: column; gap: 10px; }

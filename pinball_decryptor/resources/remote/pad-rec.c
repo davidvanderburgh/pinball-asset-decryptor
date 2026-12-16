@@ -1617,6 +1617,7 @@ __attribute__((destructor)) static void at_exit(void)  /* the game ending normal
 #define CR_SYS_LSEEK   62
 #define CR_SYS_RENAMEAT 38
 #define CR_SYS_GETTID  178
+#define CR_SYS_SYSLOG  116
 #else                                     /* 32-bit ARM EABI */
 #define CR_SYS_EXIT_GROUP 248
 #define CR_SYS_GETPID  20
@@ -1634,6 +1635,7 @@ __attribute__((destructor)) static void at_exit(void)  /* the game ending normal
 #define CR_SYS_LSEEK   19
 #define CR_SYS_RENAME  38
 #define CR_SYS_GETTID  224
+#define CR_SYS_SYSLOG  103
 #endif
 #define CR_MAPS_MAX    3000                 /* a game has well over a thousand (each scene file it maps) */
 
@@ -2621,10 +2623,86 @@ __attribute__((visibility("default"), noreturn)) void exit(int code)
     for (;;) ;
 }
 
+/* ---- PAD-2178: the game stopped for want of memory -------------------------------------------------------
+ * The kernel's out-of-memory killer ends the game with SIGKILL: no crash record is written, and the start after it
+ * looked like any stop from outside. Its report is still in the kernel's log, which a restart in the same boot
+ * keeps: "Killed process <pid> (<name>) total-vm:..kB, anon-rss:..kB, file-rss:..kB" (so from 3.14 on, with more
+ * after it on newer kernels). When it names the game's last pid, the start says so with what the game held, and
+ * the report (from its "invoked oom-killer" on: the kernel's own counts and every process's size) is kept in
+ * oom.txt, the newest one only. */
+#ifndef CR_KLOG_MAX
+#define CR_KLOG_MAX 65536
+#endif
+static char cr_klog[CR_KLOG_MAX];
+/* the kernel's log, its newest bytes, NUL-ended; its length (0 when it cannot be read) */
+static int cr_klog_read(void)
+{
+#ifdef CR_KLOG_FILE
+    return cr_slurp(CR_KLOG_FILE, cr_klog, (int)sizeof cr_klog);
+#else
+    long n = syscall(CR_SYS_SYSLOG, 3, cr_klog, (long)sizeof cr_klog - 1);   /* SYSLOG_ACTION_READ_ALL */
+    if (n < 0) n = 0;
+    cr_klog[n] = 0;
+    return (int)n;
+#endif
+}
+static const char *cr_sub(const char *h, const char *n)
+{
+    for (; *h; h++) {
+        const char *a = h, *b = n;
+        while (*b && *a == *b) { a++; b++; }
+        if (!*b) return h;
+    }
+    return 0;
+}
+static long cr_num(const char *q)
+{
+    long v = 0;
+    if (*q < '0' || *q > '9') return -1;
+    while (*q >= '0' && *q <= '9') v = v * 10 + (*q++ - '0');
+    return v;
+}
+/* the reason into *why, and oom.txt written, when the kernel's log says it killed the game *pid*; 1 when it did */
+static int cr_oom(long pid, long t, struct cr_w *why)
+{
+    const char *p = cr_klog, *q, *hit = 0, *from = 0, *end;
+    long anon = -1, file = -1;
+    struct cr_w w;
+    if (pid <= 0 || cr_klog_read() <= 0) return 0;
+    while ((q = cr_sub(p, "Killed process "))) {
+        const char *d = q + 15;
+        long v = cr_num(d);
+        while (*d >= '0' && *d <= '9') d++;
+        if (v == pid && *d == ' ') hit = q;
+        p = q + 15;
+    }
+    if (!hit) return 0;
+    for (end = hit; *end && *end != '\n'; end++) ;
+    if ((q = cr_sub(hit, "anon-rss:")) && q < end) anon = cr_num(q + 9);
+    if ((q = cr_sub(hit, "file-rss:")) && q < end) file = cr_num(q + 9);
+    for (p = cr_klog; (q = cr_sub(p, "invoked oom-killer")) && q < hit; p = q + 1) from = q;
+    if (!from) from = hit;
+    while (from > cr_klog && from[-1] != '\n') from--;
+    cr_s(why, "restarted after the machine ran out of memory and the system stopped the game");
+    if (anon >= 0 && file >= 0) {
+        cr_s(why, " (it held "); cr_d(why, (anon + file) / 1024); cr_s(why, " MB: ");
+        cr_d(why, anon / 1024); cr_s(why, " MB of its own and "); cr_d(why, file / 1024); cr_s(why, " MB of its files)");
+    }
+    if (cr_open_w(&w, CR_DIR "/oom.txt", 0)) {
+        cr_date(&w, t);
+        cr_s(&w, ": the game (pid "); cr_d(&w, pid);
+        cr_s(&w, ") was stopped by the kernel because the machine ran out of memory. The kernel's report:\n");
+        cr_sn(&w, from, (int)(end - from));
+        cr_c(&w, '\n');
+        cr_close_w(&w);
+    }
+    return 1;
+}
+
 /* at the game's start, from the constructor: why it started, the count, the handlers, the watchdog */
 static void cr_arm(void)
 {
-    static char prev[512], why[96], pstate[48], pboot[40], reason[160];
+    static char prev[512], why[96], pstate[48], pboot[40], reason[256];
     char buf[256];
     long t = cr_now(), wt = 0, n;
     int k, have_prev, new_boot;
@@ -2698,7 +2776,7 @@ static void cr_arm(void)
         CR_WHY("restarted after it hung");
     } else if (pstate[0] == 'e') {
         CR_WHY("restarted after the game exited (code "); cr_s(&w, pstate + 7); CR_WHY(")");
-    } else {
+    } else if (!cr_oom(cr_val(prev, "pid", 0), t, &w)) {
         CR_WHY("restarted after the game was stopped from outside (no crash record)");
     }
 #undef CR_WHY

@@ -60,11 +60,24 @@ not done says why.
 - **Live settings.** These are `/jjpe/perm/vf/adj/<name>` files, 8 bytes each.
 - **Why it isn't a file patch.** The game is encrypted, so nothing can be patched
   in a file.
-- **The route.** The PAD runtime (`tools/jjp_emu/jjpmodes.c`) already hooks
-  adjustments for Custom Code rows. It can override the stock defaults at
-  construction, but the stock names must first be read from live memory.
+- **The route.** The PAD runtime (`tools/jjp_emu/jjpmodes.c`) adds its own
+  Custom Code rows but hooks no stock `Adjustment`. A first boot creates
+  `<game>/vf/adj/<name>`, one 8-byte little-endian value per setting (the rig
+  shows `freeplay` = 1). So the simplest route is for the runtime to write
+  each baked `<name>` file at load, before the game reads its settings, only
+  when the file is missing. A fresh machine then starts with it, and a
+  machine with saved settings keeps its own. It still has to be proven that
+  the game accepts a partly seeded `vf/adj`. If it doesn't, the fallback is
+  to hook the `Adjustment` constructors (their symbols read plain; the code
+  doesn't).
+- **What it needs from a live boot.** The settings list (names and stock
+  values: a first boot's `vf/adj` listing), the high-score file's format
+  (`ClassicHSTD::fill_in_defaults` / `store_winner`), and the proof. Each
+  needs the title's Sentinel key attached. On 2026-12-16 no key was
+  attached (`usbipd list` showed no 0529:0001). David has the Wonka and
+  Guns N' Roses keys, one in at a time.
 
-### Spooky: Rick and Morty and Alice Cooper done, the rest can't be
+### Spooky: Rick and Morty, Alice Cooper, Halloween and Ultraman done, the rest can't be
 
 - **Where the defaults live.** Rick and Morty and Alice Cooper's Nightmare
   Castle run SkeletonGame, so their defaults are the same two YAML templates
@@ -170,8 +183,11 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
 
 ## Next (in this order)
 
-1. JJP: override stock adjustment defaults from the PAD runtime
-   (`tools/jjp_emu/jjpmodes.c`), after reading the stock names live.
+1. Barrels of Fun: work out which titles' PCKs are not encrypted, then the
+   high-score strings (plain) and the `.gdc` number tokens in
+   `settings_stem.gdc` / `data.gdc`.
+2. JJP, once a key is attached: dump a first boot's `vf/adj` and high-score
+   file on Wonka or Guns N' Roses, then seed them from the runtime as above.
 
 ## Rig results (2026-12-15)
 

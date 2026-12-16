@@ -37297,7 +37297,7 @@ static unsigned mset_sel_room;
  * range, display kind and value - and an accepted change of a row is that option's new value (mset_word, kept in
  * MSET_STATE with the shared rows'). Read by the "more settings" thread. */
 #define MSUB_SLOTS 3
-#define MSUB_PAGES 16
+#define MSUB_PAGES 40                                     /* Simon (2026-12-15): menu_settings.MAX_NEW_PAGES + the free pages */
 #define MSUB_ENTRY 28u
 #define MSUB_BUF   504u
 static struct msub_slot { pm_addr rec, desc, help, row; unsigned help_room, row_room, k, seen; } msub_slot[MSUB_SLOTS];

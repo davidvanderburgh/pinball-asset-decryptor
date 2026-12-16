@@ -12,6 +12,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { goTo } from "../core/goto.js";
 
 export const css = true;
 
@@ -952,6 +953,24 @@ function BestWindow({ b, w = {} }) {
 }
 
 // -------------------------------------------------------------------- tab
+// Simon (2026-12-16): the themes' video looks (Themes tab) are a filter over every video as it plays - say so here, so
+// they can be found from the Video tab, and take the owner to them
+const LOOK_TIP = "A theme's video look is a color filter the machine puts over every video as it plays, the game's own "
+  + "clips included. Nothing is re-encoded and no file is stored twice. It is made on the Themes tab, a look for each "
+  + "theme. A clip with a color profile of its own (here on the Video tab) gets the theme's look on top of it.";
+
+function ThemeLooks() {
+  const t = useNs("themes");
+  useEffect(() => { call("themes.refresh").catch(() => {}); }, []);
+  if (!t.stern || !t.on) return null;
+  const looks = (t.enabled && t.themes || []).filter((x) => x.video_on);
+  const words = looks.length
+    ? "Video looks: " + looks.map((x) => `theme ${x.n} (${x.name})${x.video_name ? " " + x.video_name : ""}`).join(", ")
+    : "Video looks: none";
+  return html`<${Button} kind="ghost" icon="palette" cls="vid-theme-looks" title=${LOOK_TIP}
+    onClick=${() => goTo({ tab: "themes" })}>${words}<//>`;
+}
+
 export default function VideoTab() {
   const s = useNs("video");
   const shell = useNs("shell");
@@ -1387,6 +1406,7 @@ export default function VideoTab() {
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
       ${s.status ? html`<${Chip} kind="acc">${s.status}<//>` : null}
+      <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}
       <${Button} kind="ghost" icon="undo" cls="vid-undo" disabled=${!undo.undo || running} onClick=${() => call("video.undo")}

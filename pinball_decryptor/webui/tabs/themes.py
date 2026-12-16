@@ -13,6 +13,7 @@ mode (one of the project's, chosen here). The operator picks the theme in the ga
 The themes themselves are the image sets service's (ns ``imgsets``: names, add, rename, move, remove), so the pickers
 on the Images and Scenes tabs stay in step; this tab reads them and adds what each theme holds.
 """
+import logging
 from .base import TabService, rpc
 
 
@@ -73,8 +74,30 @@ class ThemesService(TabService):
         edit = int(self.get("edit", 0) or 0)
         if edit > len(names):
             edit = 0
+        # Simon (2026-12-16): the THEMES row picks the theme on the machine (IMAGE SET the pictures only)
+        try:
+            from ...plugins.stern import service_menu as SM
+            ticked = SM.on_keys(project)
+        except Exception:                               # noqa: BLE001
+            ticked = set()
         self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
-                 most=SV.MAX_SETS, edit=edit, why=why)
+                 most=SV.MAX_SETS, edit=edit, why=why,
+                 rows={"themes": "themes" in ticked, "image_set": "image_set" in ticked})
+
+    def _tick_row(self, on=True):
+        """THEMES on the card or off it, through the Service menu tab's own switch."""
+        try:
+            svc = self.window.service("svcmenu")
+            return bool(svc.set_row("themes", bool(on)))
+        except Exception:                               # noqa: BLE001
+            logging.getLogger(__name__).exception("themes row")
+            return False
+
+    @rpc
+    def tick_row(self, on=True):
+        got = self._tick_row(on)
+        self.publish()
+        return got
 
     def _do(self, fn, *args):
         from ...plugins.stern import scene_variants as SV
@@ -106,7 +129,11 @@ class ThemesService(TabService):
     def set_enabled(self, on):
         """Themes on for the project (the same switch as the Images tab's Advanced "Themes")."""
         from ...plugins.stern import scene_variants as SV
-        return self._do(SV.set_themes_on, bool(on))
+        got = self._do(SV.set_themes_on, bool(on))
+        if on and got.get("ok"):
+            self._tick_row(True)                        # Simon (2026-12-16): themes on - the THEMES row goes on the card
+            self.publish()
+        return got
 
     @rpc
     def add(self, name=""):
@@ -178,6 +205,9 @@ class ThemesService(TabService):
         self.publish()
 
     def on_manufacturer(self, mfr):
+        # the Video tab's "Video looks" button is for a Stern project only (the themes are Spike 2's)
+        self.set(stern=getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None),
+                                                                           "dmd_shades", False))
         self.publish()
 
     def on_show(self):

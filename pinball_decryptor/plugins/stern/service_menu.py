@@ -78,7 +78,10 @@ def wanted(project, honour_off=True):
     from . import scene_variants as SV
     sets = SV.load(project)                             # PAD-1390: IMAGE SET, when the project has image sets
     if sets:
-        jobs.append(E._ImageSetMenu(sets["names"], log))
+        # Simon (2026-12-16): THEMES picks the whole theme; IMAGE SET the pictures only, so only themes with pictures
+        jobs.append(E._ThemesMenu(sets["names"], log))
+        if sets.get("scenes"):
+            jobs.append(E._ImageSetMenu(sets["names"], log))
     from . import saved_progress as SP
     if SP.project_wants(project):                       # PAD-1402: SAVED PROGRESS, when a mode keeps progress
         jobs.append(E._SavedProgressMenu(log))
@@ -121,7 +124,7 @@ def wanted(project, honour_off=True):
 
 #: the engine's order of the rows (engine.py's ``_menu_list``), before the owner's own order
 ENGINE_ORDER = ("music_mode",) + MS.MUSIC_GAINS + (
-                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "colour_blind", "spoken_scores",
+                "audio_profile", "edition", "brightness", "contrast", "saturation", "coop_play", "alt_avail", "alt_style", "alt_pick", "difficulty", "handicap", "themes", "image_set", "saved_progress", "video_modes", "battle_idle", "battle_menu", "battle_rounds", "battle_combo", "battle_power", "colour_blind", "spoken_scores",
                 "boot_flip", "boot_show", "boot_timer", "online_coop", "game_history", "mode_select", "practice_save", "practice_idle", "coop_awards", "coop_pick_time",
                 "prolonged_comp")
 
@@ -223,7 +226,8 @@ STAGED_KEY = "service_menu"
 #: Round 3 (DragonRR: "Everything should be unchecked by default - this is important"): these rows start unticked: a
 #: setting of them goes on the card only once the owner ticks its row (the sidecar's "on" list). The round-2 "off"
 #: list is read no more: everything is off until ticked.
-OFF_KEYS = ("music_mode", "edition", "image_set", "audio_profile")     # PAD-1908: AUDIO PROFILE too
+OFF_KEYS = ("music_mode", "edition", "image_set", "audio_profile",    # PAD-1908: AUDIO PROFILE too
+            "themes")                                               # Simon (2026-12-16): THEMES
 #: Simon (2026-11-25): BOOT MENU FLIPPER (:mod:`.boot_flip`) is ticked here too, and only here: it needs nothing in the
 #: project, so a ticked row is the real setting (never a placeholder) and an unticked one is not on the card
 FLIP_KEY = "boot_flip"
@@ -293,7 +297,7 @@ SPECIAL_ID = "special"
 #: folder takes the game's rows a page (two on Godzilla 1.16); more go on a sub-folder "<name> 2"
 DEFAULT_HOME = ("edition",)
 DEFAULT_FOLDERS = (
-    ("Look & Sound", ("image_set", "music_mode", "audio_profile"), (("Picture", ("brightness", "contrast", "saturation")),)),
+    ("Look & Sound", ("themes", "image_set", "music_mode", "audio_profile"), (("Picture", ("brightness", "contrast", "saturation")),)),
     ("Players", ("difficulty", "handicap", "saved_progress", "prolonged_comp"), ()),
     ("Co-op & Teams", ("alt_avail", "alt_pick", "coop_play"), (("Co-op Options", ("alt_style", "online_coop")),
                                                                 ("Characters & Awards", ("coop_pick_time",
@@ -316,7 +320,7 @@ DEFAULT_FOLDERS = (
 EXAMPLE_LAYOUT = {
     "machine": ["saved_progress", "edition"],
     "pages": [
-        {"id": "x_look", "name": "Look & Sound", "keys": ["image_set", "music_mode", "audio_profile"],
+        {"id": "x_look", "name": "Look & Sound", "keys": ["themes", "image_set", "music_mode", "audio_profile"],
          "under": "machine", "in": "x_cc"},
         {"id": "x_players", "name": "Players", "keys": ["difficulty", "handicap", "prolonged_comp"], "under": "machine", "in": "x_cc"},
         {"id": "x_alt", "name": "Alternative Modes", "keys": ["online_coop"], "under": "machine", "in": "x_cc"},

@@ -19,3 +19,6 @@
 .themes-v { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .themes-add { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 900px) { .themes-card > .bd.themes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.themes-row { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid var(--line, rgba(127, 127, 127, .25)); }
+.themes-row.off { border-color: var(--warn, #d9a441); }

@@ -112,20 +112,49 @@ def test_the_stock_program_shows_both_video_shaders():
     assert any("textureYSampler" in m for m in marks)
 
 
-def test_the_runtime_knows_the_lines_and_puts_the_theme_before_music_mode():
+def test_the_runtime_knows_the_lines_and_the_themes_row_sets_the_others():
+    """Simon (2026-12-16): THEMES picks the whole theme; a change of it sets IMAGE SET and MUSIC MODE to the theme's,
+    so a later change of either wins (the MUSIC MODE row is what plays)."""
     with open(RUNTIME, encoding="utf-8") as f:
         src = f.read()
-    for key in ('"music"', '"vmark"', '"vlook"', '"glShaderSource"'):
+    for key in ('"music"', '"vmark"', '"vlook"', '"glShaderSource"', '"theme"'):
         assert key in src
     music = src[re.search(r"static unsigned sndm_music\(void\)\r?\n\{", src).start():]
     music = music[:re.search(r"\r?\n}\r?\n", music).start()]
-    assert music.index("scnv_music_now()") < music.index("sndm_live")
-    # the music is the theme the start shows, as its pictures - not IMAGE SET's live value (emulator, 2026-12-16)
-    now = src[re.search(r"static unsigned scnv_music_now\(void\)\r?\n\{", src).start():]
-    now = now[:re.search(r"\r?\n}\r?\n", now).start()]
-    assert "scnv_boot" in now and "scnv_value" not in now
+    # with a MUSIC MODE row the row plays; the theme's music only where there is none
+    assert music.index("if (!sndm_live)") < music.index("scnv_music_now()")
+    swap = src[re.search(r"static unsigned scnv_swap\(void \*dpy, void \*surf\)\r?\n\{", src).start():]
+    swap = swap[:re.search(r"\r?\n}\r?\n", swap).start()]
+    assert "row_put(scnv_live, t)" in swap and "row_put(sndm_live, m)" in swap
+    assert swap.index("scnv_tvalue()") < swap.index("scnv_value()")       # the theme first, then the pictures
+    # the pictures follow IMAGE SET, else THEMES; the video look THEMES' start
+    value = src[re.search(r"static unsigned scnv_value\(void\)\r?\n\{", src).start():]
+    assert "scnv_tvalue()" in value[:value.index("\n}")]
+    assert "scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot" in src
+    assert "scnv_look[scnv_vset]" in src
     # a theme of no scene file still arms
     assert "a theme of only a video look and / or music has no scene file" in src
+
+
+def test_the_themes_row_goes_in_scenes_cfg_and_looks_need_it(tmp_path):
+    """IMAGE SET alone carries the pictures only: a theme's look and music need THEMES."""
+    slots = {s: 0x1000 + i for i, s in enumerate(SV.SYMBOLS)}
+    slots["glShaderSource"] = 0x2000
+    text = SV.cfg_text(slots, 0x7a4e58, 2, [], music={2: 2}, marks=["void main(){x}"], looks={2: "vec4 padv_cp(vec4 f){return f;}"},
+                       theme=0xfade000c)
+    assert "setting\t0x007a4e58\t2" in text and "theme\t0xfade000c\t2" in text
+    assert "music\t2\t2" in text and "vlook\t2\t" in text
+    assert "theme\t" not in SV.cfg_text(slots, 0x7a4e58, 2, [])
+
+
+def test_the_service_menu_offers_themes_and_image_set_only_with_pictures(tmp_path):
+    from pinball_decryptor.plugins.stern import menu_settings as MS, service_menu as SM
+    side = _look_on({SV.STAGED_KEY: {"names": ["Standard", "Mono"]}}, 2, Profile(saturation=0.0))
+    p = _project(tmp_path, side)
+    keys = {w[0] for w in SM.wanted(p, honour_off=False)}
+    assert MS.THEMES in keys and MS.IMAGE_SET not in keys          # no pictures of its own: no IMAGE SET job
+    assert MS.SETTINGS[MS.THEMES][1] == "THEMES" and MS.THEMES in MS.POWER_UP
+    assert "themes" in SM.OFF_KEYS and SM.ENGINE_ORDER.index("themes") < SM.ENGINE_ORDER.index("image_set")
 
 
 def test_the_video_tab_never_holds_the_switch(tmp_path):

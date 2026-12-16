@@ -9297,9 +9297,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     picture_prof = _picture_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     # image sets: a scene's variants, the one IMAGE SET picks read in its place (the modes' delivery)
     scenes_prof, scenes_sets = _scenes_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
-    if scenes_sets and "image_set" in _menu_off:
+    if scenes_sets and "image_set" in _menu_off and "themes" in _menu_off:
+        # Simon (2026-12-16): THEMES picks the whole theme, IMAGE SET the pictures only - either one carries them
         scenes_prof, scenes_sets = None, None
-        log("Image sets: IMAGE SET is not ticked on the Service menu tab, so the scenes' variants are left out of "
+        log("Themes: neither THEMES nor IMAGE SET is ticked on the Service menu tab, so the themes are left out of "
             "this card.", "info")
     # PAD-782: the owner's attract items: clips in the video bank and attract.cfg beside the runtime
     attract_prof = _attract_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
@@ -10807,7 +10808,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             log("Spoken scores: left out of this build: the card's sounds carry none of the spoken numbers.", "warning")
         spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
-        image_menu = _ImageSetMenu(scenes_sets["names"], log) if scenes_sets else None
+        image_menu = (_ImageSetMenu(scenes_sets["names"], log)
+                      if scenes_sets and scenes_sets.get("scenes") and "image_set" not in _menu_off else None)
+        # Simon (2026-12-16): THEMES, the whole theme - a change of it sets IMAGE SET and MUSIC MODE to the theme's
+        theme_menu = (_ThemesMenu(scenes_sets["names"], log)
+                      if scenes_sets and "themes" not in _menu_off else None)
         # PAD-1402: SAVED PROGRESS, when one of the card's modes keeps progress between games (Keep / Clear)
         from . import saved_progress as _SP
         _saved_modes = _SP.wanted(assets_dir, list(mode_list) + list(code_list))
@@ -10855,6 +10860,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
+                                                                          theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
@@ -10867,6 +10873,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     online_menu = _ph
                 elif _ph.KEY in _SvM.EXTRA_KEYS:        # Simon (2026-12-03): before awards / a pick are set up
                     extra_menus.append(_ph)
+                elif _ph.KEY == "themes":
+                    theme_menu = _ph
                 elif _ph.KEY not in ("music_mode", "audio_profile", "edition", "image_set"):
                     standin_menus.append(_ph)           # Simon (2026-12-03): the map's stand-ins
                 elif _ph.KEY == "music_mode":
@@ -10879,7 +10887,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
-                                              image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
+                                              theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *standin_menus], log)
@@ -10893,6 +10901,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         hand_setting = 0
         diff_setting = 0                     # PAD-2061: the GAME DIFFICULTY row's value (0: no row, no presets)
         image_setting = 0
+        theme_setting = 0                    # Simon (2026-12-16): the THEMES row's value (0: no row)
         saved_setting = 0
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
         bidle_setting = 0                    # PAD-2078 round 6: the BATTLE AUTO QUIT row's value (0: no row)
@@ -10931,10 +10940,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                  if m.ok and not m.placeholder and m.KEY == "prolonged_comp"), 0)
             if online_menu is not None and online_menu.ok and not online_menu.placeholder:
                 online_setting = online_menu.setting.live           # Simon: ONLINE CO-OP, for scorefeed.cfg
-            if image_menu is not None and image_menu.ok:
+            if image_menu is not None and image_menu.ok and not image_menu.placeholder:
                 image_setting = image_menu.setting.live
-            elif image_menu is not None:
-                # PAD-1390: no IMAGE SET, no way to pick a set: the variants stay off the card
+            if theme_menu is not None and theme_menu.ok and not theme_menu.placeholder:
+                theme_setting = theme_menu.setting.live
+            if scenes_sets and not image_setting and not theme_setting:
+                # PAD-1390: no IMAGE SET and no THEMES, no way to pick a theme: the themes stay off the card
                 scenes_sets = None
             if hand_menu is not None and hand_menu.ok:
                 # PAD-1033: no HANDICAP row (no spare setting left): the handicaps are always on
@@ -11257,7 +11268,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 assets_dir, scenes_sets, bytes(reader.read_file_bytes(fw_node)),
                 lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
                     _MWs.lookup(reader, _card)),
-                os.path.join(grow_work, "scenes"), live=image_setting,
+                os.path.join(grow_work, "scenes"), live=image_setting, theme=theme_setting,
                 only=not (mode_list or code_list), log=log)
         _scenes_on = bool(scenes_staged[0])
         # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
@@ -13866,6 +13877,34 @@ class _ImageSetMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Image sets: IMAGE SET could not be added to the operator menu (%s), so the scenes' variants are "
                  "left out of this card." % self.why, "warning")
+
+
+class _ThemesMenu(_MusicModeMenu):
+    """Simon (2026-12-16): "We need a new service item in there for THEMES" - which of the project's themes the game
+    shows, 1 to n by the themes' names: its pictures, its video look and its music. IMAGE SET (beside it, or not) then
+    picks the pictures only. A change of THEMES sets IMAGE SET and MUSIC MODE to the theme's (pad_mode_runtime.c
+    "IMAGE SETS"), so the rows always show what plays and a later change of either wins. Without it a theme's video
+    look and music stay off the card."""
+
+    KEY = "themes"
+
+    def __init__(self, names, log):
+        super().__init__(len(names), names, log)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Themes: THEMES is in the operator menu (%s), values 1 to %d, its help line \"%s\". A change shows "
+                 "from the next start of the game." % (self.setting.where, self.count, self.setting.help), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Themes: THEMES could not be added to the operator menu (%s)." % self.why, "warning")
 
 
 class _AudioProfileMenu(_MusicModeMenu):

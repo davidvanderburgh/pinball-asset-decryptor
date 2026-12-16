@@ -926,9 +926,9 @@ def import_slots(elf):
         PS.SYMBOLS = saved
 
 
-def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None):
+def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
-    the last start's set stays), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
+    the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
     game's video shaders' pieces (:func:`video_marks`), *looks* ``{set: GLSL}`` (:func:`video_look_glsl`); a look needs
     *slots* to name glShaderSource."""
@@ -940,6 +940,8 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     if looks and marks:
         out.append("got\tglShaderSource\t0x%08x" % slots["glShaderSource"])
     out.append("setting\t0x%08x\t%d" % (live or 0, sets))
+    if theme:       # Simon (2026-12-16): "We need a new service item in there for THEMES"
+        out.append("theme\t0x%08x\t%d" % (theme, sets))
     for card, n, name in lines:
         out.append("scene\t%s\t%d\t%s" % (tail(card), n, name))
     for n, m in sorted((music or {}).items()):
@@ -954,10 +956,12 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None):
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
-    off the card being written."""
+    off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
+    (2026-12-16): "Image set ... only should apply if we are ONLY changing images" - a theme's video look and music
+    need THEMES; IMAGE SET alone carries the pictures."""
     log = log or (lambda *a, **k: None)
     try:
         slots = import_slots(game_elf)
@@ -991,7 +995,11 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
     music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
     looks, marks = {}, []
-    for n in sorted(sets.get("video") or ()):
+    if not theme and (music or sets.get("video")):
+        log("Themes: the themes' video looks and music are left out - they need the THEMES row in the service menu "
+            "(IMAGE SET picks the pictures only).", "warning")
+        music = {}
+    for n in sorted(sets.get("video") or () if theme else ()):
         if n > len(sets["names"]):
             continue
         prof = video_look(project, n)
@@ -1012,7 +1020,7 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
-                         music=music, marks=marks, looks=looks))
+                         music=music, marks=marks, looks=looks, theme=theme))
     if lines:
         log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
             len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),

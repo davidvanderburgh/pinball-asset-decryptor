@@ -13,7 +13,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 export const css = true;
 
 const INTRO = "Each theme is a version of the game's look: its own pictures, a color look for every video, and its "
-  + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Image Set), and it "
+  + "own music. Theme 1 is the project as it is. The operator picks a theme in the service menu (Themes), and it "
   + "shows from the next power up.";
 
 const TIPS = {
@@ -26,7 +26,23 @@ const TIPS = {
     + "the service menu decides, as without themes.",
   noMusic: "The project has no Music modes yet. Make them on the Audio tab.",
   add: "Adds a theme. It starts the same as theme 1.",
+  rowOn: "The Themes row is on the card. The operator picks a theme with it, and that also sets Image Set and Music "
+    + "Mode to the theme's. Move or rename it on the Service menu tab.",
+  rowOff: "Without the Themes row, the operator can't pick a theme on the machine, and the themes' video looks and "
+    + "music are left off the card. Image Set alone picks only the pictures.",
 };
+
+// Simon (2026-12-16): "We need a new service item in there for THEMES" - whether it is on the card, and a way to it
+function RowLine({ rows }) {
+  const on = !!rows.themes;
+  return html`<div class=${`themes-row ${on ? "on" : "off"}`} title=${on ? TIPS.rowOn : TIPS.rowOff}>
+    <${Icon} name=${on ? "check" : "warn"} />
+    <span>${on ? "Service menu: the Themes row picks the theme on the machine."
+      : "Service menu: the Themes row is not on the card, so the operator can't pick a theme."}</span>
+    ${on ? null : html`<${Button} size="xs" kind="primary" onClick=${() => call("themes.tick_row", true)}>Put it on the card<//>`}
+    <${Button} size="xs" onClick=${() => goTo({ tab: "svcmenu" })}>Service menu tab<//>
+  </div>`;
+}
 
 function count(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
@@ -104,8 +120,9 @@ export default function ThemesTab() {
     body = html`<div class="themes-body">
       <div class="themes-count">
         <b>${count(themes.length, "theme", "themes")}</b>
-        <span class="muted small">At most ${s.most || 8}. The service menu row (Image Set) lists them by number.</span>
+        <span class="muted small">At most ${s.most || 8}. The service menu row (Themes) lists them by number.</span>
       </div>
+      <${RowLine} rows=${s.rows || {}} />
       ${s.why ? html`<${Note} kind="err">${s.why}<//>` : null}
       ${themes.map((th, i) => html`<${ThemeCard} key=${`${th.n}:${th.name}`} t=${th} s=${s}
         last=${i === themes.length - 1} editing=${open && s.edit === th.n} openLook=${openLook} />`)}

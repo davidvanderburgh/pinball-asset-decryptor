@@ -113,7 +113,7 @@ def test_image_set_unticked_the_rows_say_left_off(tmp_path):
     _tick_image_set(p, False)
     rows = W.theme_rows(_Stern(), p)
     assert len(rows) == 1 and rows[0][2] == W.PENDING_THEMES_OFF
-    assert "Image Set" in W.PENDING_THEMES_OFF
+    assert "Themes" in W.PENDING_THEMES_OFF
     assert W.fingerprint(window, p, 0, True) != on
 
 

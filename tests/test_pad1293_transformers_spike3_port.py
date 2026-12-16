@@ -119,7 +119,8 @@ def test_what_the_rig_proved_is_offered_and_the_rest_is_not():
     assert KEY not in MP.STACK_BALLS_PROVEN
     cannot = {k for k, _why in MP.profiles()["transformers_mtmte_le_0_96_spike3"].cannot}
     assert not cannot & {"ball_save", "multiball"}
-    assert {"stack", "lights", "screen", "place", "done"} <= cannot
+    assert {"stack", "lights", "place", "done"} <= cannot
+    assert "screen" not in cannot           # PAD-2152: the runtime draws the modes' screens
 
 
 def test_the_card_reads_as_transformers_le():

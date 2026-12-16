@@ -300,7 +300,7 @@ def scene_rels(prof):
     reads the other; item 148's TMNT Pro and Deadpool ports name no HUD scene at all, and a
     lookup of ``turtles_pro/assets/lcd/auto_loaded//scene.radium`` refused every mode there."""
     def rel(scene, part, which):
-        if not scene or not prof.can(part):
+        if not scene or not prof.can(part) or (part == "screen" and prof.drawn_screens):   # PAD-2152: drawn, no scene
             return ""
         return "%s/%s/scene.radium" % (prof.game_dir, prof.lcd(which))
     return rel(prof.hud_scene, "screen", "hud"), rel(prof.bank_scene, "clip", "bank")
@@ -1121,6 +1121,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         (result.new if rel in build.new_files else result.replaced).append((card, src))
     for name in build.mode_files:
         result.mode_files.append((name, os.path.join(tree, "padmode", name)))
+    result.asset_files.extend(build.assets)          # PAD-2152: the drawn screens (Spike 3)
     result.own_sounds = list(own_sounds or ())
     if result.own_sounds:
         # the modes whose own sounds went into the bank name their carriers (item 150's keys)

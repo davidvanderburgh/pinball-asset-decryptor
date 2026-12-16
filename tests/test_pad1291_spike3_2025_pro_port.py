@@ -142,7 +142,8 @@ def test_the_app_takes_the_pro_port_and_offers_what_the_rig_proved():
     cannot = {c[0] for c in prof_p.cannot}
     assert not cannot & {"multiball", "ball_save", "stack"}
     # never proven here: the Spike 2 tables' other rows stay off the Spike 3 build
-    assert {"place", "done", "coils", "lights", "screen"} <= cannot
+    assert {"place", "done", "coils", "lights"} <= cannot
+    assert "screen" not in cannot           # PAD-2152: the runtime draws the modes' screens
 
 
 # ---- on the real programs ---------------------------------------------------------------------------------------

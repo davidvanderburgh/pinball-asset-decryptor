@@ -3865,6 +3865,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
                 "roster_found": bool(getattr(p, "roster", ())) or "has found" in p.why_not("roster"),
                 # PAD-706: ... and whether a pick counts as the battle it replaced (Completed, the city's win)
                 "roster_counts": bool(getattr(p, "roster_counts", False)),
+                # PAD-2152: the runtime draws the modes' screens (Spike 3): placed by the app, no HUD scene to lay out in
+                "drawn_screens": bool(getattr(p, "drawn_screens", False)),
                 # PAD-615: the game's challenges a mode may take the place of, and whether it names any at all
                 "challenges": list(getattr(p, "challenges", ()) or ()),
                 # PAD-619: a build whose start menu takes only challenges of the modes' own (Deadpool, Mando, Star Wars,

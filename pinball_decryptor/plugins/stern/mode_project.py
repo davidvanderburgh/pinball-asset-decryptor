@@ -103,6 +103,7 @@ class TitleProfile:
     #                              commands: Godzilla), "inserts" (every insert held in the mode's colour), ""
     bank_tree: str = "auto_loaded"   # item 164: the lcd tree the video bank is in (JP LE, Avengers,
     hud_tree: str = "auto_loaded"    # Iron Maiden keep it in demand_loaded) - and the HUD scene's
+    drawn_screens: bool = False      # PAD-2152: Spike 3 - the runtime draws the modes' screens (modes.padgfx), no HUD graft
     magnet_shot: str = ""            # PAD-381: the shot whose hit is the ball over the magnet; "" = no magnet
     held_coils: tuple = ()           # PAD-381: ((name, label), ...) the other coils a mode may hold, proven ones only
     own_game_coils: tuple = ()       # PAD-1406: ((name, label), ...) held coils only the mode that IS the whole game may
@@ -3348,7 +3349,13 @@ def profile_from_port(path):
         no("lights", "The app does not know a light show of %(label)s's to sweep a color "
                      "with.")
     hud = scenes.get("hud", "")
-    if "screens" not in runtime:
+    grafted = ("screens" in runtime and hud and measured.get("hud") and _hud_is_profiled(measured["hud"])
+               and measured.get("screen_proven"))
+    # PAD-2152: a Spike 3 title whose HUD takes no grafted screen has the runtime draw its modes' screens
+    drawn_screens = arch == "a64" and not grafted
+    if grafted or drawn_screens:
+        pass
+    elif "screens" not in runtime:
         no("screen", "The app has not found how %(label)s draws its screens, so a mode cannot "
                      "show one of its own yet.")
     elif not hud:
@@ -3497,6 +3504,7 @@ def profile_from_port(path):
         light_route=light_route,
         bank_tree=measured.get("bank_tree", "auto_loaded"),
         hud_tree=measured.get("hud_tree", "auto_loaded"),
+        drawn_screens=drawn_screens,                                         # PAD-2152
         magnet_shot=_magnet_shot_name(port),                 # PAD-381
         held_coils=tuple((n, lab) for n, lab in _held_coils(port) if (key, n) in HELD_COILS_PROVEN),
         coil_caps=_coil_caps(port, [n for n, _l in _held_coils(port) if (key, n) in HELD_COILS_PROVEN]
@@ -6809,7 +6817,7 @@ def runtime_cfg(spec, slug, sound_key=None, own_sounds=None, own_sound_ms=None):
     lines += show_lines(spec, p)            # PAD-418: the game's own light shows at its start and end
     if spec.screen and p.can("screen"):
         lines += [
-            "screen_scene   %s" % p.hud_scene,
+            "screen_scene   %s" % ("hud" if p.drawn_screens else p.hud_scene),   # PAD-2152: hud = the drawn set
             "screen_node    %s" % names["screen_node"],
             "screen_text    %s" % names["screen_text"],
             "restore_after  %d" % int(spec.restore_after),

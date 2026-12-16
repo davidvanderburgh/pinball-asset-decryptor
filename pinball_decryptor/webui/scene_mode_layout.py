@@ -308,6 +308,8 @@ class ModeLayoutMixin:
                         else CM.profile_for(assets, [(slug, spec)]))
             except MP.ModeProjectError as e:
                 return str(e)
+        if prof is not None and getattr(prof, "drawn_screens", False):     # PAD-2152: no HUD scene (Spike 3)
+            return "on this game the app places a mode's screen itself"
         if prof is None or not prof.can("screen") or not prof.lcd("hud"):
             return "a mode cannot show a screen of its own on this game"
         parts = {}

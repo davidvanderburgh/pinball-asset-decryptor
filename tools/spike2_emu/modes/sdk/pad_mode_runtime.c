@@ -554,7 +554,9 @@ const char *pm_port_text(const char *name)
 
 const char *pm_game(void) { return port.game; }
 const char *pm_version(void) { return port.version; }
-int pm_can(unsigned what) { return (can & what) == what; }
+static char drawn_hud[72];
+/* PAD-2152: a title whose modes' screens are drawn (screens.cfg) takes screens though its port has no finder */
+int pm_can(unsigned what) { return ((can | (drawn_hud[0] ? PM_CAN_SCREENS : 0u)) & what) == what; }
 
 /* ---- rule 1: is this process the game? ----------------------------------------------
  * The machine's launcher and the emulator both pass the preload to every child the game
@@ -1115,7 +1117,7 @@ static int layer_of(const struct pm_mode *m)
 }
 /* m is running: the base, or a layer */
 /* PAD-2015: the co-op cards' own drawing (section "drawn screens") owns its pictures as a mode would, always running */
-static const struct pm_mode drawn_owner = { "co-op cards", 0, 0, 0, 0, 0 };
+static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };   /* PAD-2152: co-op cards and the modes' screens */
 static int runs_now(const struct pm_mode *m) { return m && (m == running || m == &drawn_owner || layer_of(m) >= 0); }
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
@@ -3896,14 +3898,26 @@ static void drawn_tick(void);
 static void drawn_film_add(const char *line);
 static int drawn_film_show(const char *name, int on);
 static unsigned drawn_film_frames(const char *name);
+#define DRAWN_COOP      0                      /* PAD-2152: the drawn sets - coop.cfg's */
+#define DRAWN_MODES     1                      /* and screens.cfg's, the modes' (drawn_hud: "@modes.padgfx") */
+static void drawn_set_file(int set, const char *file);
+static void drawn_modes_arm(void);
+
+/* PAD-2152: the scene a mode names - "hud" is the modes' drawn set where screens.cfg names one */
+static const char *drawn_where(const char *where)
+{
+    return where && drawn_hud[0] && str_eq(where, "hud") ? drawn_hud : where;
+}
 
 void *pm_node(const char *where, const char *path)
 {
+    where = drawn_where(where);
     if (where && where[0] == '@') return drawn_node(where + 1, path, 0);
     return find_with(fn("find_node"), where, path);
 }
 void *pm_text(const char *where, const char *path)
 {
+    where = drawn_where(where);
     if (where && where[0] == '@') return drawn_node(where + 1, path, 1);
     return find_with(fn("find_text"), where, path);
 }
@@ -29575,6 +29589,7 @@ static void coop_line(const char *s)
         str_copy(coop_scr_scene, sizeof coop_scr_scene, p, sizeof coop_scr_scene);
         for (ok = 0; coop_scr_scene[ok] && coop_scr_scene[ok] != ' ' && coop_scr_scene[ok] != '\r'; ok++) ;
         coop_scr_scene[ok] = 0;
+        if (coop_scr_scene[0] == '@') drawn_set_file(DRAWN_COOP, coop_scr_scene);   /* PAD-2152: the co-op set */
         return;
     }
     if (str_starts(s, "users ")) {                                        /* PAD-1108: the logins' tables */
@@ -41482,6 +41497,7 @@ static void pad_mode_start(void)
     challenges_arm();                               /* PAD-615: the game's Challenge list */
     msel_arm();                                     /* PAD-2004: MODE SELECT's stock modes on it (after challenges_arm) */
     attract_arm();                                  /* PAD-782: the owner's attract items */
+    drawn_modes_arm();                              /* PAD-2152: the modes' screens drawn on Spike 3 */
     coop_arm();                                     /* PAD-1017: co-op play */
     sg_arm();                                       /* PAD-1656: after co-op's wrap of the add a player */
     rec_arm();                                      /* PAD-1280: the owner's records on the high scores */
@@ -43071,28 +43087,46 @@ void pm_gfx_clear(void)
  * Spike 3 draws its display through Godot, so a co-op card cannot be grafted into one of the game's scenes as on
  * Spike 2 (scene_write.add_screens). The build packs the same pictures into a set (`coop.padgfx`, beside mode.so), and
  * coop.cfg names it as the screens' scene with an '@' (`screens @coop.padgfx`) and places each picture on the glass
- * (`drawn <name> <x> <y> <words x> <words y> <words scale x1000> <scale x1000>`, positions in tenths of a pixel of the
- * 1360x768 stage, as scene_write places a screen: its words centred across it, their middle at words y). pm_node /
- * pm_text on such a scene give one of these instead of a node, and pm_show / pm_set_text change it: each change draws
- * a new list (shown screens in the order coop.cfg names them, each one's words over it) that every frame of the game
- * then shows, until the next. The co-op code does not tell the two apart. The set is read on a thread of its own
- * first (pm_gfx_preload), so the game does not stop while it is read; until then the screens are "not found yet",
- * which the co-op code asks again for a second later. */
-#define DRAWN_MAX       64
+ * (`drawn <name> <x> <y> <words x> <words y> <words scale x1000> <scale x1000> [<store x1000> [#rrggbb]]`, positions in
+ * tenths of a pixel of the 1360x768 stage, as scene_write places a screen: its words centred across it, their middle at
+ * words y, in the colour given or yellow). pm_node / pm_text on such a scene give one of these instead of a node, and
+ * pm_show / pm_set_text change it: each change draws a new list (shown screens in the order their lines name them,
+ * each one's words over it) that every frame of the game then shows, until the next. The co-op code does not tell the
+ * two apart. The set is read on a thread of its own first (pm_gfx_preload), so the game does not stop while it is
+ * read; until then the screens are "not found yet", which the co-op code asks again for a second later.
+ * PAD-2152: the MODES' screens the same way, on every Spike 3 title whose HUD scene takes no grafted screen: the build
+ * packs a mode's screen, info line, meters, fades and menus into `modes.padgfx`, and screens.cfg names it
+ * (`screens @modes.padgfx`): the "hud" scene a mode asks for is then that set, so pm_can(PM_CAN_SCREENS) holds and the
+ * modes' code finds, shows and words its screens unchanged. A screen's LAYERS (a meter's levels, a fade's steps, a menu
+ * row's highlight: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000> [<sx> <sy> <sw> <sh>]`, its
+ * place on the screen's picture and, given, the part of its picture it is: a screen's layers share one sheet, as the
+ * set has 256 pictures in all) are found as "<screen>.<name>" and drawn only while their screen is shown too, as a
+ * scene's child is. A name may say its picture's own (`<name>=<picture>`): a set's names are 23 bytes at most, and
+ * screens alike share one picture. `drawn_words <words>` gives the screen before it the words it is built with (a
+ * meter's label, a mode's name), as a scene's text is. */
+#define DRAWN_MAX       1024                   /* PAD-2152: a mode's 4 meters are 84 pictures, its fades 16 a step */
+#define DRAWN_SETS      2
 #define DRAWN_WORDS_PX  44.0f                  /* the words' size at scale 1: ~32 px capitals, as the HUD's text draws */
 #define DRAWN_WORDS_RGB 0xffe600u              /* scene_write.screen's words colour (1.0, 0.9, 0.0) */
 static struct drawn_scr {
-    char name[24];
-    float x, y, wx, wy, ws, scale;             /* ws 0: no words line */
+    char name[64];
+    char pic_name[24];                         /* PAD-2152: its picture's name in the set ("" the name's) */
+    float x, y, wx, wy, ws, scale;             /* ws 0: no words line; a layer: x, y on its screen's picture */
+    unsigned src[4];                           /* PAD-2152: the part of the picture it is (src[2] 0: all of it) */
+    float sx, sy;                              /* a layer's own stretch (a fade's few pixels over the glass) */
     float store;                               /* PAD-2015: the picture's size in the set over the card's (<= 1) */
-    int pic, shown;
-    unsigned w, h;
+    int pic, shown, set, parent;               /* parent: the screen a layer is on, -1 a screen */
+    unsigned w, h, rgb;
     char words[96];
 } drawn[DRAWN_MAX];
-static int drawn_n, drawn_state;               /* state: 0 not loaded, 1 reading ahead, 2 loaded, -1 none (said why) */
-static int drawn_set, drawn_font, drawn_dirty, drawn_unready, drawn_cover, drawn_busy_said;
+static int drawn_n;
+static struct drawn_set_of {
+    char file[64];                             /* the set's file ("" none named) */
+    int state;                                 /* 0 not loaded, 1 reading ahead, 2 loaded, -1 none (said why) */
+    int set, font;
+} dset[DRAWN_SETS];
+static int drawn_dirty, drawn_unready, drawn_cover, drawn_busy_said, drawn_adding;
 static unsigned drawn_cover_rgb;
-static char drawn_file[64];
 /* a FILM: a video's first seconds as frames on one sheet (coop.cfg `drawn_film <name> <x> <y> <w> <h> <frame w>
  * <frame h> <frames> <columns> <fps>`, the box in tenths of a stage pixel), drawn in turn under the cards: a
  * character's video in its card's window, the ceremony video behind the award cards (Spike 3 has no backdrop to play
@@ -43102,7 +43136,7 @@ static struct drawn_film {
     char name[24];
     float x, y, w, h;
     unsigned fw, fh, frames, cols, fps, drawn;  /* drawn: frames put on the glass since it was shown */
-    int pic, shown, frame;
+    int pic, shown, frame, set;
     unsigned long at;
 } drawn_film[DRAWN_FILMS];
 static int drawn_film_n;
@@ -43119,17 +43153,66 @@ static long drawn_num(const char **p)
     return neg ? -v : v;
 }
 
+static unsigned drawn_word(const char **p, char *out, unsigned cap)
+{
+    unsigned k = 0;
+    const char *s = *p;
+    while (*s == ' ') s++;
+    while (*s && *s != ' ' && *s != '\r' && *s != '\n') {
+        if (k + 1 < cap) out[k++] = *s;
+        s++;
+    }
+    out[k] = 0;
+    *p = s;
+    return k;
+}
+
+/* PAD-2152: "<name>=<picture>": the picture's name moved into its own */
+static void drawn_pic_split(struct drawn_scr *d)
+{
+    unsigned k;
+    d->pic_name[0] = 0;
+    for (k = 0; d->name[k] && d->name[k] != '='; k++) ;
+    if (!d->name[k]) return;
+    d->name[k] = 0;
+    str_copy(d->pic_name, sizeof d->pic_name, d->name + k + 1, sizeof d->pic_name);
+}
+
+/* PAD-2152: an optional "#rrggbb" (0 when there is none) */
+static unsigned drawn_colour(const char **p)
+{
+    const char *s = *p;
+    unsigned v = 0, k;
+    while (*s == ' ') s++;
+    if (*s != '#') return 0;
+    for (k = 1; k <= 6; k++) {
+        char c = s[k];
+        unsigned d = c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a' + 10)
+                   : c >= 'A' && c <= 'F' ? (unsigned)(c - 'A' + 10) : 16u;
+        if (d > 15) return 0;
+        v = v << 4 | d;
+    }
+    *p = s + 7;
+    return v | 0x1000000u;                     /* set: black words are still words */
+}
+
+/* PAD-2152: the set a config's lines go into from now (DRAWN_COOP, DRAWN_MODES), and the file it names */
+static void drawn_set_file(int set, const char *file)
+{
+    if (set < 0 || set >= DRAWN_SETS || !file) return;
+    if (*file == '@') file++;
+    if (!dset[set].state) str_copy(dset[set].file, sizeof dset[set].file, file, sizeof dset[set].file);
+}
+
 static void drawn_add(const char *line)
 {
     struct drawn_scr *d;
-    unsigned k = 0;
     const char *p = line;
     if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
     d = &drawn[drawn_n];
-    while (*p == ' ') p++;
-    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof d->name) d->name[k++] = *p++;
-    d->name[k] = 0;
-    if (!k) return;
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    drawn_pic_split(d);
+    d->src[0] = d->src[1] = d->src[2] = d->src[3] = 0;
     d->x = drawn_num(&p) / 10.0f;
     d->y = drawn_num(&p) / 10.0f;
     d->wx = drawn_num(&p) / 10.0f;
@@ -43139,7 +43222,45 @@ static void drawn_add(const char *line)
     if (d->scale <= 0) d->scale = 1;
     d->store = drawn_num(&p) / 1000.0f;        /* optional: a big set keeps its cards smaller, drawn back up here */
     if (d->store <= 0 || d->store > 1) d->store = 1;
+    d->rgb = drawn_colour(&p);                 /* PAD-2152: optional, the words' colour */
+    d->sx = d->sy = 1;
     d->pic = d->shown = 0;
+    d->set = drawn_adding;
+    d->parent = -1;
+    d->words[0] = 0;
+    drawn_n++;
+}
+
+/* PAD-2152: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000>` - a picture on a screen's (the
+ * screen named before it, in this set) */
+static void drawn_layer_add(const char *line)
+{
+    struct drawn_scr *d;
+    char of[64];
+    const char *p = line;
+    int i, k;
+    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
+    if (!drawn_word(&p, of, sizeof of)) return;
+    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
+         i--) ;
+    if (i < 0) { say("drawn screens: a layer of %s, which no line before it names - left out", of); return; }
+    d = &drawn[drawn_n];
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    drawn_pic_split(d);
+    d->x = drawn_num(&p) / 10.0f;
+    d->y = drawn_num(&p) / 10.0f;
+    d->sx = drawn_num(&p) / 1000.0f;
+    d->sy = drawn_num(&p) / 1000.0f;
+    for (k = 0; k < 4; k++) d->src[k] = (unsigned)drawn_num(&p);     /* optional: its part of a sheet */
+    if (d->sx <= 0) d->sx = 1;
+    if (d->sy <= 0) d->sy = 1;
+    d->wx = d->wy = d->ws = 0;
+    d->scale = d->store = 1;
+    d->rgb = 0;
+    d->pic = 0;
+    d->shown = 1;                              /* a scene's child is built shown: drawn while its screen is */
+    d->set = drawn_adding;
+    d->parent = i;
     d->words[0] = 0;
     drawn_n++;
 }
@@ -43147,13 +43268,11 @@ static void drawn_add(const char *line)
 static void drawn_film_add(const char *line)
 {
     struct drawn_film *f;
-    unsigned k = 0;
     const char *p = line;
+    unsigned k;
     if (drawn_film_n >= DRAWN_FILMS) { say("drawn screens: more than %d films - the rest left out", DRAWN_FILMS); return; }
     f = &drawn_film[drawn_film_n];
-    while (*p == ' ') p++;
-    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->name) f->name[k++] = *p++;
-    f->name[k] = 0;
+    k = drawn_word(&p, f->name, sizeof f->name);
     f->x = drawn_num(&p) / 10.0f;
     f->y = drawn_num(&p) / 10.0f;
     f->w = drawn_num(&p) / 10.0f;
@@ -43169,39 +43288,65 @@ static void drawn_film_add(const char *line)
     }
     f->pic = f->shown = f->frame = 0;
     f->drawn = 0;
+    f->set = drawn_adding;
     drawn_film_n++;
 }
 
-/* the set loaded and its pictures named (2), or not yet (0) */
-static int drawn_load(const char *file)
+/* the set named `file`: its index, or -1 when no config names it */
+static int drawn_set_of_file(const char *file)
+{
+    int s;
+    for (s = 0; file && s < DRAWN_SETS; s++)
+        if (dset[s].file[0] && str_eq(dset[s].file, file)) return s;
+    return -1;
+}
+
+/* a set loaded and its pictures named (1), or not yet / never (0) */
+static int drawn_load(int s)
 {
     const struct pm_mode *was = current;
-    int i, got = 0, r;
-    if (drawn_state == 2 || drawn_state < 0) return drawn_state == 2;
-    if (!drawn_state) str_copy(drawn_file, sizeof drawn_file, file, sizeof drawn_file);
+    struct drawn_set_of *g;
+    int i, got = 0, of = 0, r;
+    if (s < 0 || s >= DRAWN_SETS) return 0;
+    g = &dset[s];
+    if (g->state == 2 || g->state < 0) return g->state == 2;
     current = &drawn_owner;
-    r = pm_gfx_preload(drawn_file);
+    r = pm_gfx_preload(g->file);
     if (r == 1) {                              /* still reading: asked again later */
-        if (!drawn_state) say("drawn screens: %s is being read ahead", drawn_file);
-        drawn_state = 1;
+        if (!g->state) say("drawn screens: %s is being read ahead", g->file);
+        g->state = 1;
         current = was;
         return 0;
     }
-    drawn_set = pm_gfx_load(drawn_file);
-    if (!drawn_set) {
-        drawn_state = -1;
+    g->set = pm_gfx_load(g->file);
+    if (!g->set) {
+        g->state = -1;
         current = was;
-        say("drawn screens: %s not loaded (the log's pictures line says why) - no co-op cards on the glass", drawn_file);
+        say("drawn screens: %s not loaded (the log's pictures line says why) - %s", g->file,
+            s == DRAWN_MODES ? "no mode screens on the glass" : "no co-op cards on the glass");
         return 0;
     }
-    drawn_font = pm_gfx_font(drawn_set, 0);
+    g->font = pm_gfx_font(g->set, 0);
     for (i = 0; i < drawn_n; i++) {
-        drawn[i].pic = pm_gfx_picture(drawn_set, drawn[i].name);
+        if (drawn[i].set != s) continue;
+        of++;
+        drawn[i].pic = pm_gfx_picture(g->set, drawn[i].pic_name[0] ? drawn[i].pic_name : drawn[i].name);
         if (drawn[i].pic) pm_gfx_picture_size(drawn[i].pic, &drawn[i].w, &drawn[i].h), got++;
+        if (drawn[i].pic && drawn[i].src[2] && drawn[i].src[3]) {    /* PAD-2152: a part of a sheet */
+            if (drawn[i].src[0] + drawn[i].src[2] > drawn[i].w || drawn[i].src[1] + drawn[i].src[3] > drawn[i].h) {
+                say("drawn screens: %s's part of its sheet is off it - left out", drawn[i].name);
+                drawn[i].pic = 0;
+                got--;
+                continue;
+            }
+            drawn[i].w = drawn[i].src[2];
+            drawn[i].h = drawn[i].src[3];
+        }
     }
     for (i = 0; i < drawn_film_n; i++) {
         unsigned w = 0, h = 0;
-        drawn_film[i].pic = pm_gfx_picture(drawn_set, drawn_film[i].name);
+        if (drawn_film[i].set != s) continue;
+        drawn_film[i].pic = pm_gfx_picture(g->set, drawn_film[i].name);
         if (drawn_film[i].pic) pm_gfx_picture_size(drawn_film[i].pic, &w, &h);
         if (drawn_film[i].pic && (w < drawn_film[i].fw * drawn_film[i].cols
                                   || h < drawn_film[i].fh * ((drawn_film[i].frames + drawn_film[i].cols - 1) / drawn_film[i].cols))) {
@@ -43214,23 +43359,32 @@ static int drawn_load(const char *file)
                 drawn_film[i].frames, drawn_film[i].fw, drawn_film[i].fh, drawn_film[i].fps, drawn_film[i].w, drawn_film[i].h);
     }
     current = was;
-    drawn_state = 2;
-    say("drawn screens: %s loaded - %d of its %d screens, %s", drawn_file, got, drawn_n,
-        drawn_font ? "with a font for their words" : "no font (no words drawn)");
+    g->state = 2;
+    say("drawn screens: %s loaded - %d of its %d pictures, %s", g->file, got, of,
+        g->font ? "with a font for their words" : "no font (no words drawn)");
     return 1;
 }
 
+/* the screen (or with *words* its words) at `path` in the set `where` names: "<screen>", "<screen>.<layer>",
+ * "<screen>.<screen>_Words" or "<screen>_Words" */
 static void *drawn_node(const char *where, const char *path, int words)
 {
-    int i;
+    int i, s = drawn_set_of_file(where);
     unsigned k;
-    if (!path || !*path || !drawn_load(where)) return 0;
+    if (!path || !*path || s < 0 || !drawn_load(s)) return 0;
     for (i = 0; i < drawn_n; i++) {
-        if (!drawn[i].pic) continue;
+        if (drawn[i].set != s || drawn[i].parent >= 0) continue;
         for (k = 0; drawn[i].name[k] && path[k] == drawn[i].name[k]; k++) ;
         if (drawn[i].name[k]) continue;
-        if (!words) { if (!path[k]) return &drawn[i]; continue; }
-        /* the words: "<name>.<name>_Words", or "<name>_Words" */
+        if (!words) {
+            int j;
+            if (!path[k]) return drawn[i].pic ? &drawn[i] : 0;
+            if (path[k] != '.') continue;
+            for (j = i + 1; j < drawn_n; j++)  /* PAD-2152: a layer of this screen's */
+                if (drawn[j].parent == i && str_eq(drawn[j].name, path + k + 1)) return drawn[j].pic ? &drawn[j] : 0;
+            continue;
+        }
+        if (!drawn[i].pic) continue;
         if (path[k] == '.' || (path[k] == '_' && str_eq(path + k, "_Words")))
             return drawn[i].ws > 0 ? (void *)drawn[i].words : 0;
     }
@@ -43239,20 +43393,30 @@ static void *drawn_node(const char *where, const char *path, int words)
 
 static struct drawn_scr *drawn_of(const void *p, int words)
 {
-    int i;
-    for (i = 0; i < drawn_n; i++)
-        if (p == (words ? (const void *)drawn[i].words : (const void *)&drawn[i])) return &drawn[i];
+    const struct drawn_scr *d = (const struct drawn_scr *)p;
+    if (!words) return d >= drawn && d < drawn + drawn_n ? (struct drawn_scr *)d : 0;
+    /* words: the screen whose words buffer it is */
+    if ((const char *)p < (const char *)drawn || (const char *)p >= (const char *)(drawn + drawn_n)) return 0;
+    d = drawn + ((const char *)p - (const char *)drawn) / sizeof *drawn;
+    return p == (const void *)d->words ? (struct drawn_scr *)d : 0;
+}
+
+static int drawn_loaded_any(void)
+{
+    int s;
+    for (s = 0; s < DRAWN_SETS; s++)
+        if (dset[s].state == 2) return 1;
     return 0;
 }
 
 static void drawn_publish(void)
 {
     const struct pm_mode *was = current;
-    int i, any = drawn_cover;
-    if (drawn_state != 2) return;
+    int i, any = drawn_cover, ready = 1;
+    if (!drawn_loaded_any()) return;
     if (gfx_drawer && gfx_drawer != &drawn_owner && runs_now(gfx_drawer)) {   /* a card's mode draws: after it */
         if (!drawn_busy_said)
-            say("drawn screens: %s draws pictures of its own - the co-op cards wait for it to end",
+            say("drawn screens: %s draws pictures of its own - the drawn screens wait for it to end",
                 mode_name(gfx_drawer, "a mode"));
         drawn_busy_said = 1;
         drawn_dirty = 1;
@@ -43260,7 +43424,7 @@ static void drawn_publish(void)
     }
     drawn_busy_said = 0;
     current = &drawn_owner;
-    for (i = 0; i < drawn_n; i++) any |= drawn[i].shown && drawn[i].pic;
+    for (i = 0; i < drawn_n; i++) any |= drawn[i].shown && drawn[i].pic && drawn[i].parent < 0;
     for (i = 0; i < drawn_film_n; i++) any |= drawn_film[i].shown && drawn_film[i].pic;
     drawn_dirty = 0;
     if (!any) {
@@ -43298,6 +43462,25 @@ static void drawn_publish(void)
         struct drawn_scr *d = &drawn[i];
         struct pm_quad q = { 0 };
         if (!d->shown || !d->pic) continue;
+        if (d->parent >= 0) {                  /* PAD-2152: a layer, on its screen's picture while that is shown */
+            const struct drawn_scr *o = &drawn[d->parent];
+            if (!o->shown || !o->pic) continue;
+            q.pic = d->pic;
+            if (d->src[2] && d->src[3]) {
+                q.sx = (float)d->src[0];
+                q.sy = (float)d->src[1];
+                q.sw = (float)d->src[2];
+                q.sh = (float)d->src[3];
+            }
+            q.x = o->x + d->x * o->scale;
+            q.y = o->y + d->y * o->scale;
+            q.scale_x = o->scale * d->sx;
+            q.scale_y = o->scale * d->sy;
+            q.alpha = 1;
+            q.depth = (float)d->parent + 0.25f + (i - d->parent) * 0.0001f;
+            pm_gfx_quad(&q);
+            continue;
+        }
         q.pic = d->pic;
         q.x = d->x;
         q.y = d->y;
@@ -43305,14 +43488,17 @@ static void drawn_publish(void)
         q.alpha = 1;
         q.depth = (float)i;
         pm_gfx_quad(&q);
-        if (d->ws > 0 && d->words[0] && drawn_font) {
+        if (d->ws > 0 && d->words[0] && dset[d->set].font) {
             float size = DRAWN_WORDS_PX * d->ws * d->scale;
-            pm_gfx_text(drawn_font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
-                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER, DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
+            pm_gfx_text(dset[d->set].font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
+                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER,
+                        d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
         }
     }
     pm_gfx_end();
-    drawn_unready = !pm_gfx_ready(drawn_set);  /* a picture not on the GPU yet is left out: drawn again when it is */
+    for (i = 0; i < DRAWN_SETS; i++)           /* a picture not on the GPU yet is left out: drawn again when it is */
+        if (dset[i].state == 2 && !pm_gfx_ready(dset[i].set)) ready = 0;
+    drawn_unready = !ready;
     current = was;
 }
 
@@ -43322,7 +43508,7 @@ static int drawn_show(void *node, int on)
     if (!d) return 0;
     if (d->shown != (on != 0)) {
         d->shown = on != 0;
-        drawn_publish();
+        if (d->parent < 0 || drawn[d->parent].shown) drawn_publish();
     }
     return 1;
 }
@@ -43342,7 +43528,7 @@ static int drawn_set_text(void *text, const char *words)
 
 static void drawn_cover_set(int on, unsigned rgb)
 {
-    if (drawn_state != 2 || drawn_cover == (on != 0)) return;
+    if (!drawn_loaded_any() || drawn_cover == (on != 0)) return;
     drawn_cover = on != 0;
     drawn_cover_rgb = rgb;
     drawn_publish();
@@ -43351,9 +43537,9 @@ static void drawn_cover_set(int on, unsigned rgb)
 static void drawn_tick(void)
 {
     const struct pm_mode *was = current;
-    int ready;
+    int ready = 1;
     int i;
-    if (drawn_state != 2) return;
+    if (!drawn_loaded_any()) return;
     for (i = 0; i < drawn_film_n && !drawn_dirty; i++) {   /* a film shown: its next frame is a new list */
         struct drawn_film *f = &drawn_film[i];
         if (f->shown && f->pic && (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames) != f->frame) drawn_dirty = 1;
@@ -43361,21 +43547,22 @@ static void drawn_tick(void)
     if (!(drawn_dirty || drawn_unready)) return;
     if (drawn_dirty) { drawn_publish(); return; }
     current = &drawn_owner;
-    ready = pm_gfx_ready(drawn_set);
+    for (i = 0; i < DRAWN_SETS; i++)
+        if (dset[i].state == 2 && !pm_gfx_ready(dset[i].set)) ready = 0;
     current = was;
     if (ready) drawn_publish();
 }
 
-/* a film shown (on 1) or taken off by its name ("@name" or "name"); 0 when no film has the name or the set is not
+/* a film shown (on 1) or taken off by its name ("@name" or "name"); 0 when no film has the name or its set is not
  * loaded */
 static int drawn_film_show(const char *name, int on)
 {
     int i;
     if (name && name[0] == '@') name++;
-    if (!name || drawn_state != 2) return 0;
+    if (!name) return 0;
     for (i = 0; i < drawn_film_n; i++) {
         struct drawn_film *f = &drawn_film[i];
-        if (!f->pic || !str_eq(f->name, name)) continue;
+        if (!f->pic || dset[f->set].state != 2 || !str_eq(f->name, name)) continue;
         if (f->shown == (on != 0)) return 1;
         f->shown = on != 0;
         if (on) f->at = pm_ms(), f->frame = 0, f->drawn = 0;
@@ -43393,6 +43580,50 @@ static unsigned drawn_film_frames(const char *name)
     for (i = 0; name && i < drawn_film_n; i++)
         if (str_eq(drawn_film[i].name, name)) return drawn_film[i].drawn;
     return 0;
+}
+
+/* PAD-2152: screens.cfg - the modes' screens drawn (`screens @modes.padgfx`, then its drawn / drawn_layer lines).
+ * Read at the arm, before any mode looks for a screen: from then the "hud" scene a mode asks for is the set, and
+ * pm_can(PM_CAN_SCREENS) holds. On a title whose HUD scene takes the screens grafted (Star Wars ELG 1.10) the build
+ * writes no screens.cfg. */
+static const char *const DSCR_FILES[] = { "/usr/local/padmode/screens.cfg", "/dump/screens.cfg" };
+static void drawn_modes_arm(void)
+{
+    static char raw[131072];                   /* ~110 bytes a picture, DRAWN_MAX of them */
+    long n = -1, i, start = 0;
+    unsigned k;
+    int was = drawn_adding, before = drawn_n;
+    for (k = 0; k < sizeof DSCR_FILES / sizeof DSCR_FILES[0] && n < 0; k++)
+        n = pm_read_file(DSCR_FILES[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    drawn_adding = DRAWN_MODES;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *s = raw + start;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_starts(s, "drawn_layer ")) drawn_layer_add(s + 12);
+            else if (str_starts(s, "drawn_words ") && drawn_n > before && drawn[drawn_n - 1].parent < 0)
+                str_copy(drawn[drawn_n - 1].words, sizeof drawn[0].words, s + 12, sizeof drawn[0].words);
+            else if (str_starts(s, "drawn ")) drawn_add(s + 6);
+            else if (str_starts(s, "screens @")) {
+                const char *p = s + 8;
+                char nm[64];
+                drawn_word(&p, nm, sizeof nm);
+                drawn_set_file(DRAWN_MODES, nm);
+                str_copy(drawn_hud, sizeof drawn_hud, nm, sizeof drawn_hud);
+            }
+        }
+    drawn_adding = was;
+    if (!drawn_hud[0] || drawn_n == before) {
+        say("drawn screens: screens.cfg names %s - the modes' screens are not drawn",
+            drawn_hud[0] ? "no screen" : "no picture set");
+        drawn_hud[0] = 0;
+        return;
+    }
+    say("drawn screens: the modes' %d screens and layers are drawn from %s - a mode's \"hud\" screens are these", drawn_n - before,
+        drawn_hud);
 }
 
 /* ---- PAD-1789: the health numbers - load, memory, heat, the game's pace and each mode's cost ---------------------

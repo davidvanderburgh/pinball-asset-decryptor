@@ -15,6 +15,11 @@ REL=$(readlink "$TREE/games/game"); REL=${REL#/games/}
 echo "[run] tree $TREE, program /games/$REL <- game_$WHICH"
 cp "$K/game_$WHICH" "$W/files/games.patch/game"
 echo "$REL|whole|game|" > "$W/files/games.patch/patches"
+# PCK=<host main.pck>: a rebuilt Godot pack (an owner's own species) put in whole too
+if [ -n "${PCK:-}" ]; then
+    cp "$PCK" "$W/files/games.patch/main.pck"
+    echo "pokemon_le/assets/godot/main.pck|whole|main.pck|" >> "$W/files/games.patch/patches"
+fi
 PICKLOG=$OUT/picks.log; : > "$PICKLOG"
 (   # the gdb side: attach as soon as the game's qemu waits on the port
     for i in $(seq 1 600); do

@@ -135,3 +135,13 @@ What PAD does:
 Rig proof (Ubuntu slot 177, LE 0.88, Articuno weight 2000 in Forest): mode.log says "1 of 1 new species
 added (Articuno), the map holds 378"; gdb logs Discover picks of 144; the game reads property 266
 (Articuno's) after the pick; the DISCOVER screen shows Articuno (artifacts/PAD-2177/rig_articuno_discover.png).
+
+Owner's own species, end to end (run 6): `proofs/pad2177/owner_species.py` makes a Godot project with a new row,
+Shinx (403, in neither the program nor the stock data), and three new pictures, and runs the app's Write planner
+(`spike3_godot.plan_write`) to rebuild main.pck ("4 project file(s) (3 new)"). `mkdex.py owner` reads that project the
+app's way (`project_godot`) and stages Shinx in the Forest. On the rig with the rebuilt pack and the program: the runtime
+says "1 of 1 new species added (Shinx), the map holds 378"; Discover picks 403; the game reads property 266 (Shinx's)
+at 0x5885a4; DISCOVER shows the owner's picture on the Electric card (artifacts/PAD-2177/rig_owner_shinx_discover.png).
+Every species the program has (Turtwig and the later ones included) already has a picture in stock 0.88.
+A completed CATCH was never landed on the emulator (after Discover the driver's shots start other modes); the slot
+the catch stores into is the one the game is proven to read.

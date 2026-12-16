@@ -1,7 +1,8 @@
 """PAD-2177 rig program: the edited pools plus Ivysaur (the game can't catch it) heavy in the Forest; dex.cfg beside it.
 Phase 3 (`mkdex.py new [pokemon_data.txt]`): Articuno instead, a species the program has no record of, from the game's
 own Godot species data (data/pokemon_data.txt out of the card's main.pck; every row there is taken to have a picture,
-as the six legendaries in stock 0.88 do)."""
+as the six legendaries in stock 0.88 do).
+`mkdex.py owner <assets dir>`: Shinx, from the Godot project owner_species.py made in <assets dir>."""
 import sys, os
 H = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, r"C:\Users\david\Documents\development\pad-triage\work\tickets\PAD-2177")
@@ -16,6 +17,10 @@ if sys.argv[1:2] == ["new"]:
     pics = {int(r["number"]) for r in csv.DictReader(io.StringIO(gd)) if r["number"].strip().isdigit()}
     d.add_species(P.godot_species(gd, pics, d.species))
     text += "\nForest,Articuno,2000\n"
+elif sys.argv[1:2] == ["owner"]:
+    # an owner's own species: the Godot project owner_species.py made (a new row and pictures: Shinx), read the app's way
+    d.add_species(P.godot_species(*P.project_godot(sys.argv[2]), d.species))
+    text += "\nForest,Shinx,2000\n"
 else:
     text += "\nForest,Ivysaur,900\n"
 pools = d.parse_pools(text)

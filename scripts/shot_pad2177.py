@@ -33,8 +33,8 @@ def main():
         sys.path.insert(0, repo)
         from pinball_decryptor.plugins.stern import pokemon_dex as P
         from pinball_decryptor.plugins.stern.title_reader import spike3_game_program
-        d = P.Dex(spike3_game_program(card)[2])
-        P.save(project, d.parse_pools(open(sys.argv[sys.argv.index("--pools") + 1], encoding="utf-8").read()))
+        d = P.card_dex(card, project)        # the app's own: the game's species plus those the card can add
+        P.import_file(project, d, sys.argv[sys.argv.index("--pools") + 1])
     with open(os.path.join(project, ".extract_source.json"), "w", encoding="utf-8") as f:
         json.dump({"input_path": card, "input_name": os.path.basename(card)}, f)
     settings = os.path.join(scratch, "settings.json")

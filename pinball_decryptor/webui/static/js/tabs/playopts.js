@@ -377,9 +377,7 @@ function EncountersPage({ p }) {
         The file has the columns biome, dex (or name) and weight.</p>
       <p class="po-does">The game lets you catch ${e.catchable} of the ${e.species} Pokémon it knows. Put any of the
         others in a place and the card makes it catchable too, kept in the player's collection like the rest.</p>
-      ${e.can_add ? html`<p class="po-does">The game's screens also have ${e.can_add} Pokémon the game itself never
-        uses. Put one in a place, by its number or name in a loaded file, and the card adds it to the game. Pokémon you
-        add to the game's Godot project, with a row in its species data and a picture, can be added the same way.</p>` : null}
+      ${e.can_add ? html`<p class="po-does">The game's pictures include ${e.can_add} Pokémon it never uses. Put one in a place in a loaded file, by number or name, and the card adds it to the game. The same works for a Pokémon you add to the game's Godot project, with a row in its species data and a picture.</p>` : null}
       <div class="row" style="gap:6px;flex-wrap:wrap">
         <${Button} size="sm" icon="save" title="Saves the four places' Pokémon and weights as a CSV file."
           onClick=${() => call("playopts.enc_export", "pools")}>Save to a file<//>

@@ -71,14 +71,14 @@ function FilesState({ t }) {
 
 // each file that is not there: what it is, where it should be, and the folder in Explorer
 function MissingList({ title, gone, onClose }) {
-  return html`<${Modal} title=${title} icon="warn" wide onClose=${onClose}
+  return html`<${Modal} title=${title} icon="warn" xwide sticky onClose=${onClose}
       footer=${html`<${Button} kind="primary" onClick=${onClose}>Close<//>`}>
     <p class="small muted">Put each file back where it was, or choose another one for it (Images or Video tab with
       this theme picked, or the Audio tab for music). The theme plays theme 1's in its place until then.</p>
     <table class="themes-missing"><thead><tr><th>What</th><th>For</th><th>Where it should be</th><th></th></tr></thead>
       <tbody>${gone.map((g) => html`<tr>
         <td>${g.what}</td><td class="mono small">${g.rel}</td>
-        <td class="mono small themes-path" title=${g.path}>${g.path || "(no file named)"}</td>
+        <td class="mono small themes-path">${g.path || "(no file named)"}</td>
         <td><${Button} size="xs" icon="folder" disabled=${!g.folder && !g.path}
           title=${g.folder ? `Opens ${g.folder} in Explorer` : "No folder of it is on this PC"}
           onClick=${() => call("themes.reveal", g.path || g.folder)}>Show in Explorer<//></td></tr>`)}</tbody></table>
@@ -87,7 +87,7 @@ function MissingList({ title, gone, onClose }) {
 
 // Simon: "if there are conflicts - ask user to replace or skip (like a file copy)"
 function LoadDialog({ first, names, onClose }) {
-  const [into, setInto] = useState(first.same_name ? String(first.same_name) : "0");
+  const [into, setInto] = useState("0");                // Simon (2026-12-16): a new theme unless he picks one
   const [step, setStep] = useState("start");          // start -> ask -> done
   const [conflicts, setConflicts] = useState([]);
   const [at, setAt] = useState(0);
@@ -116,11 +116,12 @@ function LoadDialog({ first, names, onClose }) {
     else setAt(until);
   };
   if (step === "done" && result) {
-    return html`<${Modal} title=${`Loaded as theme ${result.n} (${result.name})`} icon="check" wide onClose=${onClose}
+    return html`<${Modal} title=${`Loaded as theme ${result.n} (${result.name})`} icon="check" wide sticky onClose=${onClose}
         footer=${html`<${Button} kind="primary" onClick=${onClose}>Done<//>`}>
       <p>${result.done.length} part(s) set. The Images, Video and Themes tabs show them with theme ${result.n} picked.</p>
       ${result.skipped.length ? html`<p><b>Skipped:</b> ${result.skipped.join(", ")}</p>` : null}
-      ${result.missing.length ? html`<${Note} kind="warn">${result.missing.length} file(s) are not on this PC.<//>
+      ${result.missing.length ? html`<${Note} kind="warn">${result.missing.length} file(s) are not on this PC. The
+        theme's "Files" button on its card shows this list again whenever you need it.<//>
         <${MissingList} title="Files not on this PC" gone=${result.missing} onClose=${() => setResult({ ...result, missing: [] })} />`
         : html`<${Note} kind="ok">Files: GOOD. Every file the theme uses is on this PC.<//>`}
     <//>`;
@@ -128,7 +129,7 @@ function LoadDialog({ first, names, onClose }) {
   if (step === "ask") {
     const c = conflicts[at];
     const left = conflicts.length - at;
-    return html`<${Modal} title="Already there" icon="warn" onClose=${onClose}
+    return html`<${Modal} title="Already there" icon="warn" sticky onClose=${onClose}
         footer=${html`<${Button} kind="primary" onClick=${() => answer("replace")}>Replace<//>
           <${Button} onClick=${() => answer("skip")}>Skip<//><${Button} kind="ghost" onClick=${onClose}>Cancel<//>`}>
       <p>The theme you are loading has its own <b>${c.what}</b>.</p>
@@ -138,14 +139,17 @@ function LoadDialog({ first, names, onClose }) {
     <//>`;
   }
   const other = first.game && first.this_game && first.game !== first.this_game;
-  return html`<${Modal} title=${`Load theme "${first.name}"`} icon="upload" onClose=${onClose}
+  return html`<${Modal} title=${`Load theme "${first.name}"`} icon="upload" sticky onClose=${onClose}
       footer=${html`<${Button} kind="primary" onClick=${go}>Load<//><${Button} onClick=${onClose}>Cancel<//>`}>
     <p>${first.pictures} picture(s), ${first.clips} video(s)${first.look ? ", a video look" : ""}${first.music
       ? `, music (${first.music})` : ""}.</p>
     ${other ? html`<${Note} kind="warn">It was made for ${first.game}; this project is ${first.this_game}. Pictures and
       videos this game does not have are left out.<//>` : null}
-    ${first.same_name ? html`<p class="small">This project already has a theme called ${first.name}.</p>` : null}
+    ${first.same_name ? html`<p class="small">This project already has a theme called ${first.name}. As a new theme it
+      gets a name of its own.</p>` : null}
     <label class="small">Load it <${Select} sm value=${into} options=${options} onChange=${setInto} /></label>
+    <p class="small muted">${into === "0" ? "A new theme is added with everything in the file."
+      : "The file's parts go into that theme. Where the theme already has something different, you choose Replace or Skip."}</p>
   <//>`;
 }
 

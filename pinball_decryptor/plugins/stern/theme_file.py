@@ -204,7 +204,7 @@ def check(project, path, into=0):
     if into >= 2:
         have = SV.set_pictures(project, into)
         for p in man.get("pictures") or ():
-            if p.get("rel") in have:
+            if p.get("rel") in have and not _same(path, p, have[p["rel"]]):
                 cs.append({"id": "picture:" + p["rel"], "what": "picture " + p["rel"],
                            "mine": os.path.basename(have[p["rel"]]), "theirs": p.get("name") or ""})
         side = _side(project)
@@ -218,7 +218,7 @@ def check(project, path, into=0):
                            "mine": _prof_name(profs.get(key)), "theirs": _prof_name(c.get("profile"))})
         clips = SV.set_clips(project, into)
         for c in man.get("clips") or ():
-            if c.get("rel") in clips:
+            if c.get("rel") in clips and not _same(path, c, clips[c["rel"]]):
                 cs.append({"id": "clip:" + c["rel"], "what": "video " + c["rel"],
                            "mine": os.path.basename(clips[c["rel"]]), "theirs": c.get("name") or ""})
         look = man.get("look")
@@ -276,6 +276,25 @@ def free_name(names, name):
         k += 1
 
 
+def _same(path, item, existing):
+    """True when the theme file's *item* (a picture or clip) is the file *existing* already: the same file it names,
+    or the same bytes as the copy it carries (Simon, 2026-12-16: loading a theme again asked about "1_inside
+    picture.png" against "inside picture.png" - the same picture)."""
+    if not existing:
+        return False
+    if item.get("file"):
+        try:
+            with zipfile.ZipFile(path) as z, z.open(item["file"]) as f:
+                h = hashlib.sha256()
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    h.update(block)
+            return os.path.isfile(existing) and h.hexdigest() == _digest(existing)
+        except (OSError, KeyError):
+            return False
+    src = item.get("source") or ""
+    return bool(src) and os.path.normcase(os.path.normpath(src)) == os.path.normcase(os.path.normpath(existing))
+
+
 def _prof_name(prof):
     return (prof or {}).get("name") or ("a profile" if prof else "none")
 
@@ -323,6 +342,8 @@ def load(project, path, into=0, answers=None):
         rel = p.get("rel")
         if not rel or n < 2:
             continue
+        if rel in have_pics and _same(path, p, have_pics[rel]):
+            continue                                    # already this very picture
         if rel in have_pics and not ok("picture:" + rel):
             skipped.append("picture " + rel)
             continue
@@ -374,6 +395,8 @@ def load(project, path, into=0, answers=None):
         rel = c.get("rel")
         if not rel or n < 2:
             continue
+        if rel in have_clips and _same(path, c, have_clips[rel]):
+            continue                                    # already this very clip
         if rel in have_clips and not ok("clip:" + rel):
             skipped.append("video " + rel)
             continue

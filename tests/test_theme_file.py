@@ -165,3 +165,14 @@ def test_a_file_several_clips_use_is_stored_once(tmp_path):
     import zipfile
     assert len([n for n in zipfile.ZipFile(out).namelist() if n.startswith("media/")]) == 1
     assert {c["file"] for c in man["clips"]} == {"media/1_tilt.mp4"}
+
+
+def test_loading_the_same_theme_again_asks_about_nothing_that_is_the_same(tmp_path):
+    """Simon (2026-12-16): the second load asked about a picture that was the same picture under another file name."""
+    src, files = _source(tmp_path)
+    out = str(tmp_path / "Mono.padtheme")
+    TF.save(src, 2, out, videos=True)
+    dst = _empty(tmp_path)
+    got = TF.load(dst, out)
+    again = TF.check(dst, out, into=got["n"])
+    assert again["conflicts"] == []

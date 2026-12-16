@@ -321,8 +321,13 @@ class Capabilities:
     # replacement per slot.  Assignments are scaled to the original's pixel
     # dimensions (via Pillow) and staged over the extracted files so the normal
     # Write pipeline repacks them.  Set True only for plugins whose images are
-    # loose files Write round-trips — e.g. Stern Spike 2 (loose .png on the SD
-    # card, patched in place size-neutral).
+    # files Write round-trips — e.g. Stern Spike 2 (loose .png on the SD
+    # card, patched in place size-neutral).  PAD-2158 parity: Stern, JJP,
+    # Pedretti, Pinball Brothers (loose PNGs in the update), Barrels of Fun
+    # (.ctex in the PCK), Spooky (loose files, Unity .assets textures, the
+    # Godot PCK), Dutch Pinball (AAIW PNGs, TBL .cdmd stills through a
+    # core.image picture codec) and CGC (display_art into cgc.so).  Not
+    # Williams / classic PinMAME: no Write, the ROM draws every picture.
     replace_image: bool = False
     # The Scenes tab (and the Images tab's scene tools: Fonts…, Group by
     # scene; Replace Text's scene actions): only where the pictures sit in
@@ -1257,6 +1262,18 @@ class Manufacturer(ABC):
         derived/decoded image folders a plugin's Write can't repack).
         """
         return None
+
+    def decoded_image_dirs(self, assets_dir):
+        """Top-level folders of *assets_dir* whose pictures Extract decodes
+        out of a packed file, so the checksum baseline has no entry for them.
+
+        The Images tab must not call those pictures foreign or changed just
+        for being missing from the baseline: they count as changed only
+        once a replacement leaves its pristine copy in ``.orig/``.  Write
+        finds edits there itself, by decoding the packed file again.
+        Default: none (PAD-2158).
+        """
+        return ()
 
     def image_slot_exts(self, assets_dir):
         """Image extensions the Replace-Image tab should surface as slots.

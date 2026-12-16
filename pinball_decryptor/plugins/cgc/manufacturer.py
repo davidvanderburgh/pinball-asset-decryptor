@@ -41,6 +41,16 @@ class CGCManufacturer(Manufacturer):
         # write straight back.  Default whole-tree scan is correct (the
         # extract-only dmd/ render holds no audio).
         replace_audio=True,
+        # PAD-2158: pictures.  Cactus Canyon's colour LCD art is decoded from
+        # cgc.so to display_art/NNNN_*.png, and Write re-encodes an edited
+        # one back into cgc.so (cc_art.repack_art); a loose picture in the
+        # game partition ships as it is.  Two kinds can't go back, and Write
+        # says so when one was edited: an RLE-packed sprite (re-encoding
+        # changes its length, which would move every later frame and the
+        # offsets the pin program holds), and a picture of another size.
+        # The DMD scenes and fonts in dmd/ are decoded from the WPC ROM for
+        # viewing only, so image_slot_dirs() leaves them out.
+        replace_image=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
         # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
@@ -55,6 +65,34 @@ class CGCManufacturer(Manufacturer):
         # generic core.rawdevice path Stern uses, with a size guard.
         flash_image=True,
     )
+    def image_slot_dirs(self, assets_dir):
+        """The game partition's own folders plus display_art/; never the
+        folders Extract decodes for viewing (dmd/, dcs/, videos/...) or the
+        project's own (.orig, mods, modes, build), which Write never ships."""
+        from ...core.checksums import NON_ASSET_DIRS
+        from ...core.staged_originals import ORIG_DIR
+        from . import mods as M
+        from . import video_modes as VM
+        from .pipeline import ART_SUBDIR, _DERIVED_SUBDIRS
+        skip = ((set(_DERIVED_SUBDIRS) - {ART_SUBDIR}) | {ORIG_DIR, "build"}
+                | set(NON_ASSET_DIRS) | {M.MODS_DIR, VM.MODES_DIR})
+        try:
+            names = sorted(os.listdir(assets_dir))
+        except OSError:
+            return None
+        roots = [os.path.join(assets_dir, n) for n in names
+                 if n not in skip and not n.startswith(".")
+                 and os.path.isdir(os.path.join(assets_dir, n))]
+        # an empty list would mean "scan everything"; a missing folder
+        # lists nothing
+        return roots or [os.path.join(assets_dir, ART_SUBDIR)]
+
+    def decoded_image_dirs(self, assets_dir):
+        """display_art/ is decoded from cgc.so and left out of the baseline;
+        Write finds edited pictures by decoding cgc.so again (cc_art)."""
+        from .pipeline import ART_SUBDIR
+        return (ART_SUBDIR,)
+
     input_spec = InputSpec(
         label="CGC installer images",
         extensions=(".img",),

@@ -42,6 +42,49 @@ _EXT_FORMAT = {
 }
 
 
+# ---------------------------------------------------------------------------
+# Picture formats Pillow can't read (PAD-2158)
+# ---------------------------------------------------------------------------
+#
+# A plugin whose game keeps pictures in a format of its own (The Big
+# Lebowski's single-frame .cdmd stills) registers a codec for the extension:
+#
+#   is_slot(path) -> bool         is this file a picture (not a clip)?
+#   open(path) -> PIL.Image       the picture, RGBA
+#   save(im, dst_path, ref_path)  write *im* (already the slot's size) to
+#                                 *dst_path* in the format, laid out like the
+#                                 original at *ref_path*
+#
+# Info, thumbnails and staging below then treat the file like any picture,
+# so the Images tab needs no special case.  The video side has the same
+# hook for .cdmd clips (core.video.register_backend).
+_CODECS = {}
+
+
+def register_codec(ext, codec):
+    """Let *codec* read and write pictures with extension *ext*."""
+    _CODECS[ext.lower()] = codec
+
+
+def codec_for(path):
+    """The registered codec for *path*'s extension, or ``None``."""
+    return _CODECS.get(os.path.splitext(path or "")[1].lower())
+
+
+def codec_exts():
+    """Every extension a registered codec handles."""
+    return tuple(_CODECS)
+
+
+def open_picture(path):
+    """*path* as a ``PIL.Image``, through its codec when it has one.  The
+    caller closes it.  Raises like ``Image.open`` on failure."""
+    codec = codec_for(path)
+    if codec is not None:
+        return codec.open(path)
+    return Image.open(path)
+
+
 def pil_available():
     """True when Pillow is importable (the Replace-Image tab needs it)."""
     return _PIL_OK
@@ -74,9 +117,12 @@ def detect_image_info(path):
     image Pillow understands (the slot still lists, just without dimensions)."""
     if not _PIL_OK or not path or not os.path.isfile(path):
         return None
+    codec = codec_for(path)
     try:
-        with Image.open(path) as im:
-            return ImageInfo(path, im.format or "", im.width, im.height,
+        with open_picture(path) as im:
+            fmt = (os.path.splitext(path)[1][1:].upper() if codec
+                   else im.format or "")
+            return ImageInfo(path, fmt, im.width, im.height,
                              im.mode, _has_alpha(im))
     except Exception:
         return None
@@ -159,7 +205,7 @@ def thumbnail_png(path, max_w, max_h, rgb_fn=None):
     if not _PIL_OK or not path or not os.path.isfile(path):
         return None
     try:
-        with Image.open(path) as im:
+        with open_picture(path) as im:
             return _fit_png(im, max_w, max_h, rgb_fn)
     except Exception:
         return None
@@ -269,11 +315,12 @@ def transcode_image_to(src_path, dst_path, original_info, keep_size=False,
     if not _PIL_OK:
         return False, "need Pillow to convert images"
     ext = os.path.splitext(dst_path)[1].lower()
-    fmt = _format_for(ext)
+    codec = codec_for(dst_path)
+    fmt = "PNG" if codec else _format_for(ext)
     if fmt is None:
         return False, f"unsupported target format {ext}"
     try:
-        with Image.open(src_path) as im:
+        with open_picture(src_path) as im:
             im.load()
             actions = []
             alpha = bool(original_info and original_info.has_alpha)
@@ -287,6 +334,10 @@ def transcode_image_to(src_path, dst_path, original_info, keep_size=False,
             if colour is not None:
                 im = colour.apply_image(im)
                 actions.append(colour.label())
+            if codec is not None:
+                codec.save(im.convert("RGBA"), dst_path,
+                           original_info.path if original_info else None)
+                return True, ", ".join(actions)
             im = _prep_mode(im, fmt, alpha)
             save_kw = {}
             if fmt == "PNG":

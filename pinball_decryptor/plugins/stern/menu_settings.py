@@ -96,6 +96,9 @@ HANDICAP = "handicap"
 DIFFICULTY = "difficulty"
 #: PAD-1390: which of the project's image sets (:mod:`.scene_variants`, scene variants) the screens show: 1..n by name
 IMAGE_SET = "image_set"
+#: Simon (2026-12-16): "We need a new service item in there for THEMES" - the whole theme (pictures, video look, music);
+#: IMAGE SET then picks the pictures only, and a change of THEMES sets IMAGE SET and MUSIC MODE to the theme's
+THEMES = "themes"
 #: PAD-1402: SAVED PROGRESS (:mod:`.saved_progress`): 1 Keep, 2 Clear - Clear the default, so a factory reset clears the
 #: modes' saved progress with the game's settings; the mode runtime clears it and puts the row back to Keep
 SAVED_PROGRESS = "saved_progress"
@@ -180,6 +183,7 @@ SETTINGS = {
     HANDICAP: (None, "HANDICAP", "Handicap", 16),
     DIFFICULTY: (None, "GAME DIFFICULTY", "Game Difficulty", 16),     # PAD-2061
     IMAGE_SET: (None, "IMAGE SET", "Image Set", 16),
+    THEMES: (None, "THEMES", "Themes", 16),
     SAVED_PROGRESS: (None, "SAVED PROGRESS", "Saved Progress", 16),
     VIDEO_MODES: (None, "VIDEO MODES", "Video Modes", 16),              # PAD-1668: Off / Short / Normal / Long
     COLOUR_BLIND: (None, "COLOR BLIND", "Color Blind", 16),
@@ -264,7 +268,7 @@ OWN_HELP = "Settings added by this card's custom code."
 #: settings a change of shows only from the next power-up: IMAGE SET (the auto_loaded scenes are read at boot, before
 #: the game reads its settings) and EDITION (read off the board's store before the game starts, NOT_SHARED). Their
 #: row caption gets " (*)" where it has room, and the page's help line says what the mark means (Simon's words)
-POWER_UP = frozenset({IMAGE_SET, EDITION, BOOT_SHOW, BOOT_TIMER})     # Simon: the boot menu's, read at power-up
+POWER_UP = frozenset({IMAGE_SET, THEMES, EDITION, BOOT_SHOW, BOOT_TIMER})     # Simon: the boot menu's, read at power-up
 POWER_UP_MARK = " (*)"
 OWN_HELP_POWER_UP = ("Settings added by custom code. Items with (*) take effect on next power up",
                      "Items with (*) take effect on next power up.")
@@ -2056,7 +2060,7 @@ PAGE_KINDS = (
     ("Players", "Handicap and the players' own settings", (DIFFICULTY, HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
-    ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, IMAGE_SET,
+    ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, THEMES, IMAGE_SET,
                                                                         VIDEO_MODES, BATTLE_IDLE, *BATTLE_ROWS,
                                                                         SAVED_PROGRESS)),
 )

@@ -227,16 +227,25 @@ def test_the_refusal_with_no_bigger_size_on_offer():
     assert "SD card size" not in msg
 
 
-def test_a_ports_refusal_never_points_at_a_size_the_port_ignores():
-    """Port + build makes every card at its own original's size (app.py),
-    so its refusal says to build that card on its own for the bigger size."""
+def test_a_ports_refusal_never_points_at_a_size_the_port_ignores(monkeypatch):
+    """Port + build starts every card at its own original's size (app.py).
+    PAD-2174: a card that doesn't fit there is built again for the size that
+    holds it, so the refusal says so; where no size can be built (macOS) it
+    still says to build that card on its own for the bigger size."""
+    monkeypatch.setattr(cs, "supported", lambda: True)
+    msg = str(cs.WontFit(1_610_000_000, 351760384, fits="16G",
+                         fits_room=7867650048, fixed=True))
+    assert ("The port builds it again for a 16 GB SD card (7.87 GB free "
+            "there), so the machine needs an SD card that big.") in msg
+    assert "SD card size on the Write tab" not in msg
+    assert "on its own" not in msg
+    monkeypatch.setattr(cs, "supported", lambda: False)
     msg = str(cs.WontFit(1_610_000_000, 351760384, fits="16G",
                          fits_room=7867650048, fixed=True))
     assert ("If the SD card in that machine is 16 GB or bigger, build this "
             "card on its own from the Write tab for a 16 GB SD card (7.87 GB "
             "free there; a port builds every card at its original's size). "
             "Otherwise take something out") in msg
-    assert "SD card size on the Write tab" not in msg
 
 
 def test_the_port_flag_is_read_from_the_environment(monkeypatch):
@@ -1263,7 +1272,9 @@ def test_a_port_build_is_measured_as_one_that_cannot_take_a_size(
     with pytest.raises(cs.WontFit) as ei:
         build.run(proj, update=False)
     msg = str(ei.value)
-    assert "build this card on its own from the Write tab for a 16 GB" in msg
+    # PAD-2174: the port builds it again for that size (app.py port chain)
+    assert ei.value.fixed and ei.value.fits == "16G"
+    assert "The port builds it again for a 16 GB SD card" in msg
     assert "SD card size on the Write tab" not in msg
 
 

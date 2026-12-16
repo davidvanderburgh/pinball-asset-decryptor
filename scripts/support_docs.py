@@ -73,6 +73,7 @@ TAB_LABELS = {
     "Replace Text": ("Replace Text", "Replace Text"),
     "Scenes": ("Scenes", "Scenes"),
     "Color Profile": ("Color Profile", None),
+    "Themes": ("Themes", None),                 # Simon (2026-12-16): the Themes tab
     "Write": ("Write", "Write"),
     "Mod Pack": ("Mod Pack", "Mod Pack"),
     "Partition Explorer": ("Partition Explorer", "Partition Explorer"),

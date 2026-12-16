@@ -1577,6 +1577,29 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # Simon (2026-12-16): the Themes tab
+    "Themes": [
+        ("What a theme is",
+         "A theme is another look for the game that the operator picks in the service menu (the **Themes** "
+         "row). It shows from the next power up.\n\n"
+         "Theme 1 is the project as it is. Each other theme starts the same as theme 1 and keeps only what you "
+         "change for it:\n\n"
+         "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
+         "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
+         "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
+         "- **Music**: one of the project's Music modes.\n\n"
+         "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
+        ("Video look",
+         "Tick **Video look** and the Colors bar opens on the theme's look. Use it as you would for a picture: "
+         "presets, sliders, curves. Saturation at 0 gives black and white.\n\n"
+         "The machine changes the colors as it plays each video, so the videos are not stored twice and the card "
+         "is no bigger. Pictures, text and scores drawn over the video are not changed."),
+        ("Music",
+         "Pick one of the project's Music modes. Picking the theme in the service menu sets the **Music Mode** "
+         "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
+         "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
+         "Make Music modes on the Audio tab first."),
+    ],
     "Plugins": [
         ("What it's for", [
             "Optional add-ons that other people made and publish themselves. A plugin is not part of this app: "

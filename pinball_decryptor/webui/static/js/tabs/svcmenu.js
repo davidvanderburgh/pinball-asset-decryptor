@@ -24,7 +24,8 @@ const GOTO = {
   coop_awards: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
   coop_pick_time: { tab: "playopts", sub: "coop", sel: ".goto-coop-play" },
   online_coop: { tab: "playopts", sub: "online", sel: ".goto-online-row" },
-  image_set: { tab: "images", sel: ".unlock-box" },
+  image_set: { tab: "themes", sel: ".themes-body" },
+  themes: { tab: "themes", sel: ".themes-body" },          // Simon (2026-12-16): the Themes tab
   music_mode: { tab: "audio", sel: ".aud-card" },
   music_gain_1: { tab: "audio", sel: ".aud-card" },
   music_gain_2: { tab: "audio", sel: ".aud-card" },
@@ -349,7 +350,8 @@ const SET_UP_WHERE = {
   edition: "name the editions on the Write tab (Name the editions...)",
   music_mode: "give a sound more than one music choice on the Audio tab",
   audio_profile: "add a second audio profile at the top of the Audio tab",
-  image_set: "make themes on the Images tab (Themes, under Advanced)",
+  image_set: "make a theme with pictures of its own on the Themes tab",
+  themes: "make themes on the Themes tab",
   online_coop: "set up online co-op on the Network tab",
   saved_progress: "it follows a project that saves progress between games",
   video_modes: "it follows a project with a video mode",
@@ -905,7 +907,9 @@ function MenuMap({ lay, onOpen }) {
   const tileEl = (k, to, style, colour) => html`<div key=${k} draggable=${edit !== k}
       class=${cx("mm-tile", k === "edition" && "fixed", flash === k && "flash", drag && drag.key === k && "dragging",
         warning && warning.at === "tile:" + k && "deny",
-        to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank")}
+        to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank",
+        // Simon (2026-12-16): "any setting which has been setup - make it have a colour - perhaps a dim green"
+        info[k] && !info[k].empty && !info[k].standin && "mm-setup")}
       title=${[(info[k] || {}).standin ? "A stand-in: this setting is switched off, so its row is in the menu but does nothing.\nSwitch it on where it is set up to make it real."
         : (info[k] || {}).empty ? "Nothing set up for this yet. It can still go in the menu, where it shows 0 and does nothing." : "",
         k === "edition" ? "Edition: lets the operator choose which image a Multi-boot SD card starts when the machine is next turned on." : "",

@@ -5834,8 +5834,42 @@ class App:
             err = build_output.ensure_dir_for(out)
             if err:
                 raise RuntimeError(err)
-            run_sub(self._current_mfr.make_write_pipeline(
-                raw, ws, out, log_cb, phase_cb, progress_cb, step_done))
+            # PAD-2174: DoomWalrus666's 16 GB project ported onto Stern's 8 GB
+            # card of the new code was refused for room.  A card the project
+            # doesn't fit at its own size is built again for the smallest SD
+            # card size that holds it (card_size.port_grow), for this card
+            # alone; the replacements the first try converted are reused.
+            tried = []
+            try:
+                while True:
+                    pipe = self._current_mfr.make_write_pipeline(
+                        raw, ws, out, log_cb, phase_cb, progress_cb, step_done)
+                    try:
+                        run_sub(pipe)
+                        break
+                    except RuntimeError:
+                        refusal = getattr(pipe, "card_size_refusal", None)
+                        if refusal is None or self._cancel_requested:
+                            raise
+                        from .plugins.stern import card_size as cs
+                        grow = cs.port_grow(refusal, tried)
+                        if not grow:
+                            raise
+                        tried.append(grow)
+                        log_cb("The project doesn't fit on %s at its own size, "
+                               "so it is built again for a %s SD card, the "
+                               "smallest that holds it. The machine needs an "
+                               "SD card of %s or bigger for it."
+                               % (os.path.basename(raw), cs.words(grow),
+                                  cs.words(grow)), "warning")
+                        os.environ[self._CARD_SIZE_ENV] = grow
+            finally:
+                os.environ.pop(self._CARD_SIZE_ENV, None)
+            if tried:
+                from .plugins.stern import card_size as cs
+                return ("built for a %s SD card, so the machine needs one "
+                        "that big" % cs.words(tried[-1]))
+            return None
 
         # The SD card size on the Write tab (PAD_STERN_CARD_SIZE, process-wide)
         # is the size of the SD card in THIS project's machine.  The cards a
@@ -5844,14 +5878,16 @@ class App:
         # size; the Write tab's choice is back in force when the chain ends.
         # PAD_STERN_CARD_SIZE_FIXED tells a ported card that runs out of room
         # to build that card on its own for a bigger size, never to set a
-        # size this chain ignores.
+        # size this chain ignores.  PAD-2174: write() builds such a card
+        # again for the smallest size that holds it before it gives up.
         fixed_env = "PAD_STERN_CARD_SIZE_FIXED"     # card_size.FIXED_ENV
         asked = os.environ.pop(self._CARD_SIZE_ENV, None)
         os.environ[fixed_env] = "1"
         if asked:
-            log_cb("Each ported card is built at its own original's size: "
-                   "the SD card size on the Write tab (%s) is for this "
-                   "project's own card." % (
+            log_cb("Each ported card is built at its own original's size, "
+                   "or bigger when the project doesn't fit there: the SD "
+                   "card size on the Write tab (%s) is for this project's "
+                   "own card." % (
                        "smaller 16 GB" if asked == "16S"    # card_size.SMALL
                        else asked.replace("G", " GB")), "info")
         try:

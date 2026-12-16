@@ -1,0 +1,19 @@
+/* The Themes tab (Simon, 2026-12-16): a card per theme, its four parts in equal boxes */
+.themes-page { max-width: 1100px; }
+.themes-body { display: flex; flex-direction: column; gap: 12px; }
+.themes-count { display: flex; align-items: baseline; gap: 10px; }
+.themes-card { margin: 0; }
+.themes-card.themes-editing { outline: 2px solid var(--accent); outline-offset: -1px; }
+.themes-hd { display: flex; align-items: center; gap: 8px; }
+.themes-num { min-width: 22px; height: 22px; border-radius: 11px; display: inline-flex; align-items: center;
+  justify-content: center; background: var(--bg-3, rgba(127, 127, 127, .18)); font-weight: 600; }
+.themes-acts { display: inline-flex; gap: 2px; }
+.themes-card > .bd.themes-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.themes-cell { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 6px;
+  border: 1px solid var(--line, rgba(127, 127, 127, .25)); min-width: 0; }
+.themes-cell > .btn { align-self: flex-start; }
+.themes-k { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--ink-2); }
+.themes-v { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.themes-add { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 900px) { .themes-card > .bd.themes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

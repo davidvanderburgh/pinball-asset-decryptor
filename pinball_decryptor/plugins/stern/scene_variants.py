@@ -282,13 +282,41 @@ def video_themes(project, side=None):
 
 
 def video_switched(project, n, side=None):
-    """Is theme *n*'s video look switched on (the Colors bar's switch)?"""
-    from ...core import colour_profile as cp, staged_changes
+    """Is theme *n*'s video look switched on? Kept in the themes' own record (``video_on``: the theme numbers), not
+    with the clips' switches: the Video tab rebuilds video_color_slots from its own clips at every save."""
+    from ...core import staged_changes
     if not project:
         return False
     side = staged_changes.peek(project) if side is None else side
-    m = side.get(cp.VIDEO_SLOTS_KEY) if isinstance(side, dict) else None
-    return bool(isinstance(m, dict) and m.get(video_key(n)))
+    raw = side.get(STAGED_KEY) if isinstance(side, dict) else None
+    return int(n) in _video_on(raw)
+
+
+def _video_on(raw):
+    out = set()
+    for k in ((raw or {}).get("video_on") or ()) if isinstance(raw, dict) else ():
+        try:
+            n = int(k)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= MAX_SETS:
+            out.add(n)
+    return out
+
+
+def set_video_on(project, n, on):
+    """Switch theme *n*'s video look on or off."""
+    n = int(n)
+    if not 1 <= n <= len(set_names(project)):
+        raise SceneVariantError("there is no theme %s" % n)
+    side, raw = _raw(project)
+    now = _video_on(raw)
+    now = (now | {n}) if on else (now - {n})
+    if now:
+        raw["video_on"] = sorted(now)
+    else:
+        raw.pop("video_on", None)
+    _put(project, side, raw)
 
 
 def video_look(project, n, side=None):
@@ -340,7 +368,7 @@ def set_music(project, n, m):
     if m:
         count = len(music_modes(project))
         if not 1 <= m <= count:
-            raise SceneVariantError("the project has no music mode %d" % m)
+            raise SceneVariantError("the project has no Music mode %d" % m)
     side, raw = _raw(project)
     music = {str(k): v for k, v in theme_music(raw).items()}
     if m:
@@ -406,7 +434,8 @@ def _put(project, side, raw):
     from ...core import staged_changes
     names = raw.get("names") or []
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
-            and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music"):
+            and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
+            and not raw.get("video_on"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -489,7 +518,7 @@ def _renumber_colour(side, order):
     from ...core import colour_profile as cp
     new_of = {old: new for new, old in enumerate(order, 1)}
     for key in (cp.IMAGE_SLOTS_KEY, cp.FILE_PROFILES_KEY["images"],
-                cp.VIDEO_SLOTS_KEY, cp.FILE_PROFILES_KEY["videos"]):      # + the themes' video looks (2026-12-16)
+                cp.FILE_PROFILES_KEY["videos"]):                         # + the themes' video looks (2026-12-16)
         m = side.get(key)
         if not isinstance(m, dict):
             continue
@@ -530,7 +559,12 @@ def _renumber(raw, order):
         raw["keep"] = keep
     else:
         raw.pop("keep", None)
-    music = {str(new_of[n]): m for n, m in theme_music(raw).items() if n in new_of}   # Simon (2026-12-16)
+    video_on = sorted(new_of[n] for n in _video_on(raw) if n in new_of)                 # Simon (2026-12-16)
+    if video_on:
+        raw["video_on"] = video_on
+    else:
+        raw.pop("video_on", None)
+    music = {str(new_of[n]): m for n, m in theme_music(raw).items() if n in new_of}
     if music:
         raw["music"] = music
     else:

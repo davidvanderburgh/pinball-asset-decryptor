@@ -34,7 +34,8 @@ def _project(tmp_path, side):
 
 
 def _look_on(side, n, prof):
-    side.setdefault(cp.VIDEO_SLOTS_KEY, {})[SV.video_key(n)] = True
+    raw = side.setdefault(SV.STAGED_KEY, {})
+    raw["video_on"] = sorted(set(raw.get("video_on") or []) | {n})
     side.setdefault(cp.FILE_PROFILES_KEY["videos"], {})[SV.video_key(n)] = cp._profile_dict(prof)
     return side
 
@@ -49,7 +50,7 @@ def test_a_theme_of_only_a_video_look_is_a_theme(tmp_path):
 
 def test_a_look_switched_off_or_changing_nothing_is_none(tmp_path):
     side = _look_on({SV.STAGED_KEY: {"names": ["Standard", "Two"]}}, 2, Profile(saturation=0.0))
-    side[cp.VIDEO_SLOTS_KEY][SV.video_key(2)] = False
+    side[SV.STAGED_KEY]["video_on"] = []
     p = _project(tmp_path, side)
     assert SV.video_look(p, 2) is None and SV.load(p) is None
     side = _look_on({SV.STAGED_KEY: {"names": ["Standard", "Two"]}}, 2, Profile())
@@ -71,8 +72,9 @@ def test_removing_a_theme_moves_its_neighbours_music_and_look(tmp_path):
     SV.remove_set(p, 2)
     side = staged_changes.load(p)
     assert side[SV.STAGED_KEY]["music"] == {"2": 2}
-    assert SV.video_key(2) in side[cp.VIDEO_SLOTS_KEY] and SV.video_key(3) not in side[cp.VIDEO_SLOTS_KEY]
+    assert side[SV.STAGED_KEY]["video_on"] == [2]
     assert SV.video_key(2) in side[cp.FILE_PROFILES_KEY["videos"]]
+    assert SV.video_key(3) not in side[cp.FILE_PROFILES_KEY["videos"]]
 
 
 def test_the_look_is_premultiplied_glsl_with_names_of_its_own():
@@ -120,3 +122,15 @@ def test_the_runtime_knows_the_lines_and_puts_the_theme_before_music_mode():
     assert music.index("scnv_music_now()") < music.index("sndm_live")
     # a theme of no scene file still arms
     assert "a theme of only a video look and / or music has no scene file" in src
+
+
+def test_the_video_tab_never_holds_the_switch(tmp_path):
+    """The Video tab rebuilds video_color_slots from its own clips at every save: the switch is the themes' own."""
+    side = _look_on({SV.STAGED_KEY: {"names": ["Standard", "Two"]}}, 2, Profile(saturation=0.0))
+    p = _project(tmp_path, side)
+    side = staged_changes.load(p)
+    side.pop(cp.VIDEO_SLOTS_KEY, None)
+    staged_changes.save(p, side)
+    assert SV.video_look(p, 2) is not None
+    SV.set_video_on(p, 2, False)
+    assert SV.video_look(p, 2) is None and SV.load(p) is None

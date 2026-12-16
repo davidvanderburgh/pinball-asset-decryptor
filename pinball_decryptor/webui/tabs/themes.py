@@ -1,0 +1,190 @@
+"""The Themes tab (Simon, 2026-12-16): every theme of the project, what each holds, its music and its video look.
+
+Simon: "Themes should have its own tab, it should pick from an existing music mode in that tab. The service menu item
+simply chooses a theme. In the tab we expose how many themes and what each contains. The video look should leverage
+the colour profile setup - no independent controls, in the tab (like with scenes) have a side callout for the colour
+profiling - same code."
+
+A theme (plugins/stern/scene_variants.py, "image sets" in the code) is theme 1, the project as it is, and up to seven
+more, each holding only what differs: pictures and their colours (made on the Images tab with the theme picked), a
+video look (a colour profile over every clip, edited here in the Colors bar, the Scenes tab's side panel) and a music
+mode (one of the project's, chosen here). The operator picks the theme in the game's service menu (Image Set).
+
+The themes themselves are the image sets service's (ns ``imgsets``: names, add, rename, move, remove), so the pickers
+on the Images and Scenes tabs stay in step; this tab reads them and adds what each theme holds.
+"""
+from .base import TabService, rpc
+
+
+class ThemesService(TabService):
+    ns = "themes"
+    key = "Themes"
+    label = "Themes"
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.set(on=False, project="", themes=[], music=[], most=8, edit=0, enabled=False, why="")
+
+    # -- the project ---------------------------------------------------------
+    def _sets(self):
+        return self.window.service("imgsets")
+
+    def _project(self):
+        sets = self._sets()
+        try:
+            return sets._project() if sets is not None and sets._stern() else ""
+        except Exception:                               # noqa: BLE001
+            return ""
+
+    def publish(self, why=""):
+        from ...core import colour_profile as cp, staged_changes
+        from ...plugins.stern import scene_variants as SV
+        project = self._project()
+        if not project:
+            self.set(on=False, project="", themes=[], music=[], edit=0, enabled=False, why=why)
+            return
+        side = staged_changes.peek(project) or {}
+        raw = side.get(SV.STAGED_KEY) if isinstance(side.get(SV.STAGED_KEY), dict) else {}
+        names = SV.set_names(project)
+        colours = SV.theme_colour_rels(side)
+        scenes = {}
+        for sets in (raw.get("scenes") or {}).values():
+            for k in (sets or {}) if isinstance(sets, dict) else ():
+                if str(k).isdigit():
+                    scenes[int(k)] = scenes.get(int(k), 0) + 1
+        music = SV.music_modes(project)
+        themes = []
+        for n, name in enumerate(names, 1):
+            pictures = len(SV.set_pictures(project, n)) if n > 1 else 0
+            own = cp.own_profile(project, "videos", SV.video_key(n))
+            look = SV.video_look(project, n, side)
+            m = SV.music_of(project, n)
+            themes.append({
+                "n": n, "name": name,
+                "pictures": pictures,
+                "colours": len(colours.get(n) or ()),
+                "scenes": scenes.get(n, 0),
+                "video_on": SV.video_switched(project, n, side),
+                "video_own": own is not None,
+                "video_name": (look.label() if look is not None else (own.label() if own is not None else "")),
+                "video_shows": look is not None,
+                "music": m if 1 <= m <= len(music) else 0,
+            })
+        edit = int(self.get("edit", 0) or 0)
+        if edit > len(names):
+            edit = 0
+        self.set(on=True, project=project, enabled=SV.themes_on(project), themes=themes, music=music,
+                 most=SV.MAX_SETS, edit=edit, why=why)
+
+    def _do(self, fn, *args):
+        from ...plugins.stern import scene_variants as SV
+        project = self._project()
+        if not project:
+            self.publish()
+            return {"ok": False, "why": "Open a Stern Spike 2 project first."}
+        try:
+            got = fn(project, *args)
+        except SV.SceneVariantError as e:
+            why = str(e)
+            self.publish(why=why[:1].upper() + why[1:] + ".")
+            return {"ok": False, "why": self.get("why")}
+        self._changed()
+        return {"ok": True, "n": got}
+
+    def _changed(self):
+        """The themes changed: this tab, the pickers on Images and Scenes, the Write tab's list."""
+        sets = self._sets()
+        if sets is not None:
+            try:
+                sets.publish()
+            except Exception:                           # noqa: BLE001
+                pass
+        self.publish()
+
+    # -- the page's calls ----------------------------------------------------
+    @rpc
+    def set_enabled(self, on):
+        """Themes on for the project (the same switch as the Images tab's Advanced "Themes")."""
+        from ...plugins.stern import scene_variants as SV
+        return self._do(SV.set_themes_on, bool(on))
+
+    @rpc
+    def add(self, name=""):
+        from ...plugins.stern import scene_variants as SV
+        got = self._do(SV.add_set, name)
+        if got.get("ok"):
+            self.set(edit=0)
+        return got
+
+    @rpc
+    def rename(self, n, name):
+        from ...plugins.stern import scene_variants as SV
+        return self._do(SV.rename_set, int(n), name)
+
+    @rpc
+    def move(self, n, to):
+        sets = self._sets()
+        got = sets.move(n, to) if sets is not None else {"ok": False}
+        self.publish()
+        return got
+
+    @rpc
+    def remove(self, n):
+        sets = self._sets()
+        got = sets.remove(n) if sets is not None else {"ok": False}
+        if got.get("ok"):
+            self.set(edit=0)                            # (remove_set renumbers the looks and the music too)
+        self.publish()
+        return got
+
+    @rpc
+    def set_music(self, n, m):
+        """Theme *n* plays music mode *m* (0: the Music Mode row decides, as without themes)."""
+        from ...plugins.stern import scene_variants as SV
+        return self._do(SV.set_music, int(n), int(m or 0))
+
+    @rpc
+    def set_video(self, n, on):
+        """Theme *n*'s video look on or off (the Colors bar's switch for it)."""
+        from ...plugins.stern import scene_variants as SV
+        got = self._do(SV.set_video_on, int(n), bool(on))
+        if got.get("ok") and on:
+            self.set(edit=int(n))
+        return got
+
+    @rpc
+    def edit(self, n):
+        """The theme whose video look the Colors bar shows (0: none)."""
+        n = int(n or 0)
+        self.set(edit=n if 0 <= n <= len(self.get("themes") or []) else 0)
+        return self.get("edit")
+
+    @rpc
+    def pictures(self, n):
+        """Show theme *n* on the Images tab (the page then opens it)."""
+        sets = self._sets()
+        if sets is not None:
+            sets.pick(int(n))
+        return True
+
+    @rpc
+    def refresh(self):
+        self.publish()
+        return True
+
+    # -- the shell's events --------------------------------------------------
+    def on_project(self, folder):
+        self.set(edit=0)
+        self.publish()
+
+    def on_manufacturer(self, mfr):
+        self.publish()
+
+    def on_show(self):
+        self.publish()
+
+    def reload_assets_tabs(self):
+        self.publish()
+
+
+TAB = ThemesService

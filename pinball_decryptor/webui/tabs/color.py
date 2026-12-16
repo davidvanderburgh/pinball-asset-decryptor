@@ -612,7 +612,9 @@ class ColorTab(TabService):
         try:
             from ...plugins.stern import scene_variants as SV
             n_t, base = SV.split_theme_key(f["rel"])
-            if n_t > 1:
+            # a theme's video look (the Themes tab, 2026-12-16) is no picture of theme 1's: it falls back to the
+            # shared files profile like any clip, so the bar words it as a file of its own
+            if n_t > 1 and base != SV.THEME_VIDEO_REL:
                 falls_back = bool(self._project) and SV.theme_falls_back(self._project, n_t, base)
                 own1 = cp.own_profile(self._project, f["kind"], base) if falls_back else None
                 base_name = (own1 or self._asset or cp.recommended(self._project, files=True)).label()

@@ -585,3 +585,53 @@ def test_spike3_launch_cmd_hands_over_a_mode_build(monkeypatch):
     cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240, mode_so=r"C:\w\mode.so",
                                          mode_files=r"C:\w\files")
     assert cmd[-4:] == ["--mode-so", "/mnt/c/w/mode.so", "--mode-files", "/mnt/c/w/files"]
+
+
+# ---------------------------------------------------------------------------
+# PAD-2186: a Mac reads the card itself and refuses a Spike 3 card plainly
+# ---------------------------------------------------------------------------
+
+RIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "tools", "spike2_emu")
+
+
+def test_spike3_here_reads_the_card_with_the_rigs_own_parts_py(tmp_path, monkeypatch):
+    from tests.test_spike2_spike3_detect import _spike2_card, _spike3_card
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: RIG)
+    is3, why = emulate_core.spike3_here(str(_spike3_card(tmp_path)))
+    assert is3 is True and "LUKS" in why
+    assert emulate_core.spike3_here(str(_spike2_card(tmp_path)))[0] is False
+    # no rig: "could not tell", never "not a Spike 3 card"
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: str(tmp_path))
+    assert emulate_core.spike3_here(str(tmp_path / "x.raw")) == (None, "")
+
+
+def test_a_mac_probes_the_card_itself_and_says_spike3_is_not_on_a_mac(tmp_path, monkeypatch):
+    from tests.test_spike2_spike3_detect import _spike3_card
+    card = _spike3_card(tmp_path, "pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw")
+    monkeypatch.setattr(emulate_tab, "_on_mac", lambda: True)
+    monkeypatch.setattr(emulate_tab, "no_rig", lambda: False)
+    monkeypatch.setattr(emulate_rig, "rig_dir", lambda: RIG)
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: RIG)
+    # even with the Spike 3 launcher in the bundle, a Mac cannot run it
+    monkeypatch.setattr(emulate_rig, "spike3_rig_present", lambda: True)
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = _svc(w)
+        rec = _patch(svc, monkeypatch)
+        w.run(lambda: w.window.emulate_card_var.set(str(card)))
+        _wait(w, lambda: svc._spike3 is True)
+        # answered in-process: nothing was shelled for it
+        assert not any("--spike3" in " ".join(c) for c in rec.calls)
+        log = _lines(w)
+        assert any("cannot be emulated on a Mac yet" in ln for ln in log)
+        assert not any("Start runs it on the Spike 3 emulator" in ln for ln in log)
+        w.call(NS + ".toggle")
+        w.drain()
+        assert "cannot be emulated on a Mac yet" in svc.last_refusal
+        assert os.path.basename(card) in svc.last_refusal
+        # nothing started: no box, no guest build from an encrypted card
+        # (a save-state listing may be asked for; a launch never is)
+        assert not any("watch.sh" in " ".join(c) or
+                       ("s3launch.sh" in " ".join(c) and "--slots" not in c)
+                       for c in rec.calls)
+        assert svc._proc is None and not svc._starting

@@ -1571,6 +1571,31 @@ def spike3_rig_present():
     return os.path.isfile(os.path.join(rig_dir(), S3_LAUNCH))
 
 
+def spike3_here(path):
+    """``(True|False|None, why)`` for *path*, answered in THIS process by the
+    rig's own ``parts.spike3`` - for macOS, where :func:`spike3_cmd` is None
+    because the rig lives in a container that cannot see the card's host path.
+
+    Before PAD-2186 macOS simply never asked, and left it to the rig; but the
+    container's first run builds its guest filesystem from the card BEFORE the
+    rig's refusal, so a Spike 3 card died in debugfs with "Could not open
+    card.raw?offset=...: No such file or directory". parts.py is plain stdlib
+    and reads only the MBR and a few sectors, so the app reads it the same way
+    the rig would. None when the rig's parts.py is missing or unreadable."""
+    src = os.path.join(rig_dir(), "parts.py")
+    if not os.path.isfile(src):
+        return None, ""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_pad_rig_parts", src)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        is3, why = mod.spike3(path)
+    except Exception:                                    # noqa: BLE001
+        return None, ""
+    return bool(is3), why or ""
+
+
 def _s3_argv(*args):
     """``s3launch.sh ARGS`` as ROOT (the store's dm-crypt and s3run.sh's
     overlay mounts need it) - Windows only, through ``wsl -u root``; None

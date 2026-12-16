@@ -249,6 +249,18 @@ def _state_kind(text):
     return "acc"
 
 
+def _on_mac():
+    """macOS: the emulator is a Spike 2 container there (PAD-2186)."""
+    return sys.platform == "darwin"
+
+
+def _spike3_mac_words(card):
+    """What a Mac says about a Spike 3 card, at the pick and at Start (PAD-2186)."""
+    return ("%s is a Stern Spike 3 card. Spike 3 games cannot be emulated on "
+            "a Mac yet: the emulator runs them on Windows and Linux."
+            % (os.path.basename(card or "") or "This card"))
+
+
 class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, TabService):
     ns = "emulate"
     key = "Emulate"
@@ -754,6 +766,14 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             if not visible and self._rig_asleep():
                 self._spike3_probed = None
                 return
+            if _on_mac():
+                # PAD-2186: the container cannot be asked, so the app reads
+                # the card itself - the box would otherwise try to build its
+                # guest from it and fail in debugfs
+                is3, why = rig.spike3_here(path)
+                if is3 is not None:
+                    self._post(self._spike3_apply, path, is3, why)
+                return
             try:
                 cmd = rig.spike3_cmd(path)
             except Exception:                            # noqa: BLE001
@@ -817,7 +837,9 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         if bool(was) != bool(is3):
             # the save states listed are the Spike 3 rig's or Spike 2's
             self.slots_refresh()
-        if is3 and rig.spike3_rig_present():
+        if is3 and _on_mac():
+            self._log("[emulate] " + _spike3_mac_words(path))
+        elif is3 and rig.spike3_rig_present():
             self._log("[emulate] %s is a Stern Spike 3 card: Start runs it on "
                       "the Spike 3 emulator. The first run of a card decrypts "
                       "it with YOUR card's OTP key (Extract tab, Spike 3 "
@@ -3337,6 +3359,10 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             # PAD-1090: the Spike 3 rig, where this PC has it - the launcher
             # checks the rest (root, its build, qemu, CUSE) and says what is
             # missing; without it, PAD-367's refusal stands.
+            if _on_mac():
+                # PAD-2186: the Mac's container runs Spike 2 games only
+                self._refuse_start(_spike3_mac_words(self._card()))
+                return
             if not rig.spike3_rig_present() or rig.spike3_check_cmd() is None:
                 self._refuse_start(
                     "%s is a Stern Spike 3 card and cannot be emulated on "

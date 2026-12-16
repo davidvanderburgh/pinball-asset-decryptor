@@ -444,3 +444,23 @@ def test_the_codes_the_games_status_check_takes_are_read_from_its_code():
 ])
 def test_the_reported_code_is_one_the_game_takes(title, accepted, pick):
     assert OI.choose_model(title, accepted) == pick
+
+
+@pytest.mark.parametrize('runner', ['tools/spike3_emu/s3run.sh', 'tools/spike2_emu/run_game.sh'])
+def test_the_emulator_starts_the_cards_agent(runner):
+    # The emulator never runs the card's init scripts, so it starts padagent itself, and only for a card whose
+    # conagent_monitor carries the Offline Insider hook (PokeyCat: no Home Team on the emulator).
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / runner).read_text(encoding='utf-8')
+    assert OI.HOOK_BEGIN.startswith('# PAD-2091 Offline Insider')
+    assert '"# PAD-2091 Offline Insider"' in src and 'conagent_monitor' in src
+    assert 'padagent -c ' in src and '/usr/local/padinsider' in src
+
+
+def test_players_get_an_avatar_link_that_fails_at_once():
+    # An empty avatar_url leaves Pokemon showing a loading spinner for each Home Team player
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / 'tools/spike2_emu/insider/padagent.c').read_text(encoding='utf-8')
+    assert '"avatar_url\\":\\"\\"' not in src and '#define NO_AVATAR_URL "http://127.0.0.1:9/' in src
+    assert OI.agent_bytes(OI.SPIKE3).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0
+    assert OI.agent_bytes(OI.SPIKE2).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0

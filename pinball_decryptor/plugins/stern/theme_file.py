@@ -238,6 +238,11 @@ def check(project, path, into=0):
                 cs.append({"id": "music", "what": "music",
                            "mine": "music mode %d%s" % (m, " (%s)" % mine if mine else ""),
                            "theirs": theirs or "music mode %s" % man["music"].get("mode")})
+    if into >= 2:
+        # Simon (2026-12-16: "I changed a video, then loaded the old theme into the existing one - no questions were
+        # asked"): what the theme has that the file does not - Replace takes it back to the file's (theme 1's),
+        # Skip keeps it
+        cs.extend(_extras(project, man, into))
     # the files it would put in the project folder
     target_name = names[into - 1] if into >= 2 and into <= len(names) else name
     with zipfile.ZipFile(path) as z:
@@ -274,6 +279,41 @@ def free_name(names, name):
         if cand.lower() not in taken:
             return cand
         k += 1
+
+
+_THEIRS_NONE = "none - theme 1's"
+
+
+def _extras(project, man, n):
+    """The conflicts for what theme *n* holds that the theme file *man* does not."""
+    out = []
+    file_pics = {p.get("rel") for p in man.get("pictures") or ()}
+    for rel, path in sorted(SV.set_pictures(project, n).items()):
+        if rel not in file_pics:
+            out.append({"id": "picture-:" + rel, "what": "picture " + rel, "mine": os.path.basename(path),
+                        "theirs": _THEIRS_NONE})
+    file_clips = {c.get("rel") for c in man.get("clips") or ()}
+    for rel, path in sorted(SV.set_clips(project, n).items()):
+        if rel not in file_clips:
+            out.append({"id": "clip-:" + rel, "what": "video " + rel, "mine": os.path.basename(path),
+                        "theirs": _THEIRS_NONE})
+    side = _side(project)
+    pre = "@%d:" % n
+    keys = {k for k in set(side.get("image_color_slots") or {}) | set(side.get("image_color_profiles") or {})
+            if isinstance(k, str) and k.startswith(pre)}
+    for key in sorted(keys):
+        rel = key[len(pre):]
+        if rel not in (man.get("colours") or {}):
+            out.append({"id": "colour-:" + rel, "what": "color profile of " + rel,
+                        "mine": _prof_name((side.get("image_color_profiles") or {}).get(key)), "theirs": _THEIRS_NONE})
+    if not man.get("look") and SV.video_switched(project, n, side):
+        out.append({"id": "look-", "what": "video look",
+                    "mine": _prof_name((side.get("video_color_profiles") or {}).get(pre + LOOK_REL)),
+                    "theirs": "none - videos play as they are"})
+    if not man.get("music") and SV.music_of(project, n):
+        out.append({"id": "music-", "what": "music", "mine": "music mode %d" % SV.music_of(project, n),
+                    "theirs": "none - as the Music Mode row"})
+    return out
 
 
 def _same(path, item, existing):
@@ -420,6 +460,28 @@ def load(project, path, into=0, answers=None):
                 done.append("music (music mode %d)" % m)
             else:
                 skipped.append("music: the project has no room for another music mode (8 at most)")
+    if into >= 2:
+        for c in _extras(project, man, n):
+            cid = c["id"]
+            if not ok(cid):
+                skipped.append("kept " + c["what"])
+                continue
+            kind, _sep, rel = cid.partition(":")
+            if kind == "picture-":
+                SV.set_picture(project, n, rel, None)
+            elif kind == "clip-":
+                SV.set_clip(project, n, rel, None)
+            elif kind == "colour-":
+                side = _side(project)
+                for k in ("image_color_slots", "image_color_profiles"):
+                    if isinstance(side.get(k), dict):
+                        side[k].pop("@%d:%s" % (n, rel), None)
+                _save_side(project, side)
+            elif kind == "look-":
+                SV.set_video_on(project, n, False)
+            elif kind == "music-":
+                SV.set_music(project, n, 0)
+            done.append("took away " + c["what"])
     return {"n": n, "name": name, "done": done, "skipped": skipped, "missing": missing(project, n)}
 
 

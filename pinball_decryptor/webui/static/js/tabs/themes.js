@@ -133,8 +133,12 @@ function LoadDialog({ first, names, onClose }) {
     return html`<${Modal} title="Already there" icon="warn" sticky onClose=${onClose}
         footer=${html`<${Button} kind="primary" onClick=${() => answer("replace")}>Replace<//>
           <${Button} onClick=${() => answer("skip")}>Skip<//><${Button} kind="ghost" onClick=${onClose}>Cancel<//>`}>
-      <p>The theme you are loading has its own <b>${c.what}</b>.</p>
-      <p class="small">In this project now: ${c.mine}<br />In the theme file: ${c.theirs}</p>
+      ${/^[a-z]+-(:|$)/.test(c.id)
+        ? html`<p>This theme has its own <b>${c.what}</b>, and the theme file has none.</p>
+          <p class="small">In this project now: ${c.mine}<br />In the theme file: ${c.theirs}</p>
+          <p class="small muted">Replace takes it away, as the theme file has it. Skip keeps it.</p>`
+        : html`<p>The theme you are loading has its own <b>${c.what}</b>.</p>
+          <p class="small">In this project now: ${c.mine}<br />In the theme file: ${c.theirs}</p>`}
       ${left > 1 ? html`<${Check} checked=${rest} label=${`Do this for the other ${left - 1} as well`}
         onChange=${setRest} />` : null}
     <//>`;

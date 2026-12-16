@@ -192,3 +192,20 @@ def test_a_saved_theme_reads_saved_until_it_changes(tmp_path):
     got = TF.load(dst, out)
     TF.remember(dst, got["n"], out)                             # loaded: as the file holds it
     assert TF.saved(dst, got["n"])[0]
+
+
+def test_loading_an_old_theme_back_asks_about_what_was_added_since(tmp_path):
+    """Simon (2026-12-16): "I changed a video, then loaded the old theme into the existing one - no questions were
+    asked" - a clip the theme gained since it was saved is asked about: Replace takes it away, Skip keeps it."""
+    src, files = _source(tmp_path)
+    out = str(tmp_path / "Mono.padtheme")
+    TF.save(src, 2, out)
+    new = _write(str(tmp_path / "files" / "new.mp4"), b"new")
+    SV.set_clip(src, 2, "video/adv_fighter2.mp4", new)
+    ids = {c["id"] for c in TF.check(src, out, into=2)["conflicts"]}
+    assert "clip-:video/adv_fighter2.mp4" in ids
+    TF.load(src, out, into=2, answers={"clip-:video/adv_fighter2.mp4": "skip"})
+    assert "video/adv_fighter2.mp4" in SV.set_clips(src, 2)
+    TF.load(src, out, into=2, answers={"clip-:video/adv_fighter2.mp4": "replace"})
+    assert "video/adv_fighter2.mp4" not in SV.set_clips(src, 2)
+    assert SV.set_clips(src, 2) == {CLIP: files["clip"]}      # the file's own stays

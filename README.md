@@ -55,17 +55,17 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 
 | Manufacturer | Games | What you can do |
 |---|---|---|
-| American Pinball | 6 | Extract, Write, Mod Pack, Replace Audio/Video, Emulate, Modes, Network, Visual Pinball |
-| Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
+| American Pinball | 6 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Emulate, Modes, Network, Visual Pinball |
+| Barrels of Fun | 4 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for Labyrinth. Bon Jovi can only be extracted. |
 | Capcom | 6 | Extract, PinMAME capture. Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound. |
-| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio, Flash, Auto-transcribe, Modes |
+| Chicago Gaming Company | 5 | Extract, Write, Mod Pack, Replace Audio/Images, Flash, Auto-transcribe, Modes |
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |
-| Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video, Direct SSD, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
+| Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images, Direct SSD, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
 | Jersey Jack Pinball | 12 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Direct SSD, Flash, Emulate, Multi-boot, Modes, Network, Visual Pinball. Emulate needs the game's own purple USB key. |
 | Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Images. Funhouse 2.0 kit: swap its voices, sounds and music. Tales of the Arabian Nights Remake: swap its sounds and display pictures. |
-| Pinball Brothers | 4 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Text, Emulate, Modes, Network, Visual Pinball |
+| Pinball Brothers | 4 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Emulate, Modes, Network, Visual Pinball |
 | Sega (Whitestar DMD) | 19 | PinMAME capture. Records the DMD animations with sound. |
-| Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video, Emulate, Multi-boot, Modes, Network, Visual Pinball |
+| Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Emulate, Multi-boot, Modes, Network, Visual Pinball |
 | Stern Spike 3 | 9 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD (read only), Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Needs your own OTP key, pasted or as a keyfile. Write puts your edits back through the card's own encryption. |
 | Stern Spike 2 | 28 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Partition Explorer, Direct SD, Flash, Auto-transcribe, Emulate, Multi-boot, Modes, Network, Plugins, Visual Pinball. Extract also reads Stern's own `.spk.zip` download. |
 | Stern Spike 1 | 6 | Extract, Write, Mod Pack, Replace Audio/Images/Text, Default Settings, Flash, Auto-transcribe, Emulate, Modes, Visual Pinball |

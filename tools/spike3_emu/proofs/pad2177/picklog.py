@@ -86,10 +86,30 @@ class PropBp(gdb.Breakpoint):
         return False
 
 
+class GetBp(gdb.Breakpoint):
+    """PAD-2177 phase 2: the game's collection code asking for a property >= 266 (w1 at its bl to the getter)."""
+    def __init__(self, va):
+        super().__init__("*0x%x" % (B + va), internal=True)
+        self.va = va
+        self.silent = True
+
+    def stop(self):
+        try:
+            i = reg("x1") & 0xFFFFFFFF
+            if i >= 266:
+                LOG.write("GET %s collection read at 0x%x: property %d\n" % (time.strftime("%T"), self.va, i))
+        except Exception as e:
+            LOG.write("ERR get %r\n" % (e,))
+        return False
+
+
 if os.environ.get("PROPS") == "1":
     for va, ir, vr in ((0x7d167c, "x2", "x0"), (0x7d1680, "x2", "x0"), (0x7d180c, "x2", "x19"),
                        (0x7d1a14, "x2", "x0"), (0x7d2b00, "x4", "x0"), (0x7d3bbc, "x26", "x20")):
         PropBp(va, ir, vr)
+    for va in (0x5882ec, 0x588368, 0x588424, 0x588504, 0x5885a4, 0x588600, 0x5886b8, 0x5886cc, 0x5886e0,
+               0x588720, 0x5c779c):
+        GetBp(va)
 
 LOG.write("# breakpoints set\n")
 gdb.execute("continue")

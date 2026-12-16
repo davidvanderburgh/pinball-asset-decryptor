@@ -8,6 +8,7 @@ OUT=/mnt/c/tmp/PAD-2177/rig/out_$WHICH${TAG:-}; mkdir -p "$OUT/frames"
 PL=$OUT/picks.log; SD=/var/tmp/pad-s3/slot$SLOT
 frame() { F=$(ls $SD/frames/frame_*.png 2>/dev/null | sort -t_ -k2 -n | tail -2 | head -1); [ -n "$F" ] && cp "$F" "$OUT/frames/$1.png"; }
 SWS=("LEFT ORBIT" "BERRY TARGET CENTER" "SPINNER OPTO" "RIGHT ORBIT" "LOWER LEFT TARGET-TOP" "PSYDUCK TARGET" "BERRY TARGET LEFT" "LOWER RIGHT TARGET-TOP" "REAR RAMP MADE" "BERRY TARGET RIGHT")
+[ -n "${EXTRA:-}" ] && SWS+=("LEFT RAMP ENTER OPTO" "LEFT RAMP MADE 1 OPTO" "RIGHT RAMP MADE OPTO" "BOWL OPTO" "TOP LANE LEFT" "CAPTIVE BALL-TARGET")
 started() { grep -aq "node 8 coil 0 armed" $SD/bridge.log; }
 for k in 1 2 3 4; do
   $P sw $SLOT "START BUTTON"; sleep 10

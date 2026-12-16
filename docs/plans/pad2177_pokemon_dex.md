@@ -101,6 +101,11 @@ Rig proof (slot 177, LE 0.88, Forest with Ivysaur at weight 900, `tools/spike3_e
 mode.log "1 player property added after the game's 266 (pok_pk_0002 .. )" and "1 of 1 species made
 catchable"; the game's own reset (0x7d1640) stores into index 266 at boot; Ivysaur is picked and shown
 on the Discover screen and offered for CATCH.
+With `PROPS=1` the kit also breaks at the 11 getter calls behind the slot getter 0x586d00 and logs any
+read past 266: the game's own collection code (0x5885a4) reads property 266 every time Ivysaur comes
+up, with no bounds failure. A full catch was not landed on the emulator (CATCH stays at C-A-T-C with
+the captive ball alone), so the store of a caught value into 266 is not seen yet; the reset store and
+those reads are the same index path a catch uses.
 
 ## Next (phase 3): species beyond 377
 

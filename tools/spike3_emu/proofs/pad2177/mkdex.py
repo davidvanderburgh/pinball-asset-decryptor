@@ -15,7 +15,8 @@ print(cfg)
 os.makedirs(os.path.join(H, "dexfiles"), exist_ok=True)
 open(os.path.join(H, "dexfiles", "dex.cfg"), "w", newline="\n").write(cfg)
 out = AdjustmentTable(d.patched(pools), wide_ok=True).patched_bytes(
-    {"AD_RULE_AREA_DISCOVER_NUM_SWITCHES_TO_QUALIFY": 3, "AD_FREE_PLAY": 1, "AD_RULE_AREA_DISCOVER_TIMER": 10},
+    {"AD_RULE_AREA_DISCOVER_NUM_SWITCHES_TO_QUALIFY": 3, "AD_FREE_PLAY": 1, "AD_RULE_AREA_DISCOVER_TIMER": 60,
+     "AD_MODE_AREA_CATCH_TIMER": 30, "AD_POKEBALL_MECH_DISABLED": 1, "AD_POKEBALL_TRAP_DOOR_DISABLED": 1},
     {"AD_RULE_AREA_DISCOVER_NUM_SWITCHES_TO_QUALIFY": (1, 300)})
 open(os.path.join(H, "game_dex"), "wb").write(out)
 print("game_dex", len(out))

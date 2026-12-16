@@ -297,8 +297,9 @@ if [ "${1:-}" = s3launch.sh ]; then
             box3_up || { echo "s3launch: slot ${3:-} was not running"; exit 0; }
             docker exec -u 0 "$NAME3" bash "$S3_IN" "${@:2}"
             rc=$?
-            # the box ends with its run; one that does not goes with it
-            for _ in 1 2 3 4 5 6 7 8 9 10; do box3_up || exit $rc; sleep 1; done
+            # the box ends with its run, and takes this exec with it (137): a
+            # box that is gone is a stop that worked. One that stays goes now.
+            for _ in 1 2 3 4 5 6 7 8 9 10; do box3_up || exit 0; sleep 1; done
             docker stop -t 5 "$NAME3" >/dev/null 2>&1
             exit $rc ;;
         --load)
@@ -803,6 +804,7 @@ if [ "${1:-}" = s3launch.sh ]; then
     S3_RUN=(--privileged -u 0
             -v "${NAME3}-home:/var/lib/pad-s3" -v "${NAME3}-slots:/var/tmp/pad-s3"
             -e PAD_RIG=/pad/app/tools/spike2_emu -e PAD_S3_BOX=1
+            -e "PAD_VNC_GEOMETRY=${PAD_VNC_GEOMETRY:-3200x1800x24}"
             -e "PAD_S3_STORE_MODE=${PAD_S3_STORE_MODE:-user}")
     for p in $S3_PARTS; do
         [ -e "$APP/$p" ] && S3_RUN+=(-v "$APP/$p:/pad/app/$p:ro")

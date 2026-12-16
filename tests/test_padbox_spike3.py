@@ -59,7 +59,7 @@ export PATH="$W/bin:$PATH" HOME="$W/home"
 """
 
 
-def _box(where, args):
+def _box(where, args, extra=""):
     with open(BOX, "rb") as fh:
         body = fh.read().decode("utf-8")
     pin = 'SELF=$(cd "$(dirname "$0")" && pwd)'
@@ -67,6 +67,7 @@ def _box(where, args):
     body = body.replace(pin, "SELF=$(pwd)", 1)
     prelude = "\n".join([
         _FAKE,
+        extra,
         'cd "$W/%s/app/tools/spike2_emu/docker"' % where,
         "set -- s3launch.sh %s" % args,
         "export PAD_BOX_IMAGE=pad2186-test:1 PAD_AUDIO=0",
@@ -138,6 +139,29 @@ def test_stop_with_no_box_up_says_so_and_starts_nothing():
     assert not runs, text
 
 
+# a box that is up for the first look, whose exec its own ending kills (137)
+_ENDING_BOX = r"""
+cat > "$W/bin/docker" <<'EOF'
+#!/bin/bash
+echo "DOCKER $*" >&2
+case "$1" in
+    ps) [ -e "$HOME/.looked" ] || { touch "$HOME/.looked"; echo pad-spike3; } ;;
+    exec) exit 137 ;;
+esac
+exit 0
+EOF
+chmod +x "$W/bin/docker"
+"""
+
+
+@needs_bash
+def test_a_stop_that_ends_the_box_is_a_stop_that_worked():
+    rc, runs, text = _box("home/dev", "--stop 1", _ENDING_BOX)
+    assert rc == 0, text
+    assert ("exec -u 0 pad-spike3 bash /pad/app/tools/spike3_emu/s3launch.sh --stop 1"
+            in text), text
+
+
 def test_the_launcher_needs_no_qemu_on_an_arm_host():
     with open(S3LAUNCH, encoding="utf-8") as fh:
         body = fh.read()
@@ -155,3 +179,115 @@ def test_the_image_carries_what_the_spike3_rig_needs():
                 "binutils-aarch64-linux-gnu"):
         assert pkg in body, pkg
     assert os.path.isfile(S3BOX)
+
+
+# --- the box's own disk (PAD-2186): nothing else evicts the store there ---------
+
+def _s3store():
+    import importlib.util
+    import sys
+    spec = importlib.util.spec_from_file_location(
+        "s3store_pad2186", os.path.join(ROOT, "tools", "spike3_emu", "s3store.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _store(tmp_path, names):
+    cards = tmp_path / "cards"
+    for i, n in enumerate(names):
+        d = cards / n
+        d.mkdir(parents=True)
+        (d / "manifest.json").write_text("{}")
+        stamp = d / ".last_used"
+        stamp.write_text("")
+        os.utime(stamp, (1000 + i, 1000 + i))      # the first name is the oldest
+    (tmp_path / "objects").mkdir()
+    return tmp_path
+
+
+def test_box_room_takes_out_the_least_recently_run_cards_first(tmp_path, monkeypatch):
+    s3 = _s3store()
+    store = _store(tmp_path, ["old_a", "old_b", "newer", "this_one"])
+    (store / "cards" / "this_one.partial").mkdir()
+    monkeypatch.setenv("PAD_S3_BOX", "1")
+    monkeypatch.setattr(s3, "trees_in_use", lambda st: {"newer"})
+    gone = []
+    monkeypatch.setattr(s3, "_free_bytes",
+                        lambda p: (2 + 5 * len(gone)) * 10 ** 9)
+    real = s3.shutil.rmtree
+    monkeypatch.setattr(s3.shutil, "rmtree",
+                        lambda p, **k: (gone.append(os.path.basename(p)), real(p, **k)))
+    s3.box_make_room(str(store), "this_one", 4 * 10 ** 9)   # wants 4 + 8 spare = 12 GB
+    assert gone == ["old_a", "old_b"]                         # 2 -> 7 -> 12 GB, oldest first
+    left = sorted(os.listdir(store / "cards"))
+    assert left == ["newer", "this_one", "this_one.partial"]  # mounted, kept, the build itself
+
+
+def test_box_room_says_plainly_when_the_disk_cannot_hold_the_card(tmp_path, monkeypatch):
+    s3 = _s3store()
+    store = _store(tmp_path, ["this_one"])
+    monkeypatch.setenv("PAD_S3_BOX", "1")
+    monkeypatch.setattr(s3, "_free_bytes", lambda p: 3 * 10 ** 9)
+    with pytest.raises(SystemExit) as e:
+        s3.box_make_room(str(store), "this_one", 6 * 10 ** 9)
+    assert "too full to decrypt this card: 3.0 GB free, 14.0 GB needed" in str(e.value)
+    s3.box_make_room(str(store), "this_one", 0)               # after a build: best effort, no error
+
+
+def test_box_room_is_only_the_boxes_business(tmp_path, monkeypatch):
+    s3 = _s3store()
+    store = _store(tmp_path, ["old_a", "this_one"])
+    monkeypatch.delenv("PAD_S3_BOX", raising=False)
+    monkeypatch.setattr(s3, "_free_bytes", lambda p: 0)
+    s3.box_make_room(str(store), "this_one", 10 ** 12)        # the WSL store: cardmount.sh's cap
+    assert sorted(os.listdir(store / "cards")) == ["old_a", "this_one"]
+
+
+def test_the_build_makes_room_before_it_writes_and_after():
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "s3store.py"), encoding="utf-8") as fh:
+        body = fh.read()
+    assert "box_make_room(store, cid, meter.total)" in body
+    assert "    box_make_room(store, cid, 0)\n" in body.replace("\r\n", "\n")
+
+
+# --- a Spike 3 run's windows are named for Spike 3 (PAD-2186) -------------------
+
+def test_spike3_windows_are_titled_for_the_game_and_spike3():
+    with open(S3RUN, encoding="utf-8") as fh:
+        run = fh.read()
+    assert 'PAD_GAME_TITLE="$TGAME" PAD_EMU_LABEL="Spike 3"' in run
+    with open(os.path.join(ROOT, "tools", "spike2_emu", "padglhost.c"), encoding="utf-8") as fh:
+        c = fh.read()
+    assert '"%s%s - Stern %s emulator",\n                 title_tag(), title_game(), emu_label()' \
+        in c.replace("\r\n", "\n")
+    assert '"%sControls - %s emulator", title_tag(), emu_label()' in c
+    assert not [ln for ln in c.splitlines()                    # no hard-coded title left
+                if "snprintf" in ln and "Spike 2 emulator" in ln]
+
+
+def test_the_window_finders_take_a_spike3_title_as_the_same_window():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "zorder_pad2186", os.path.join(ROOT, "tools", "spike2_emu", "zorder.py"))
+    z = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(z)
+    assert z.role_of("fallout_le - Stern Spike 3 emulator") == "GAME"
+    assert z.role_of("fallout_le [display 2] - Stern Spike 3 emulator") == "GAME2"
+    assert z.role_of("Controls - Spike 3 emulator") == "CONTROLS"
+    for name in ("padwinpos.py", "screenrec.py"):
+        with open(os.path.join(ROOT, "tools", "spike2_emu", name), encoding="utf-8") as fh:
+            assert '.replace("Spike 3 emulator", "Spike 2 emulator")' in fh.read(), name
+
+
+def test_the_spike3_box_lays_its_windows_out_side_by_side():
+    with open(S3BOX, encoding="utf-8") as fh:
+        box = fh.read()
+    game = box.index('title="* - Stern Spike 3 emulator"')
+    disp = box.index('title="*[display *] - Stern Spike 3 emulator"')
+    assert game < disp                  # openbox: the later matching rule wins
+    assert 'title="*virtual playfield"' in box
+    assert "openbox --reconfigure" in box
+    with open(BOX, encoding="utf-8") as fh:
+        assert "PAD_VNC_GEOMETRY=${PAD_VNC_GEOMETRY:-3200x1800x24}" in fh.read()

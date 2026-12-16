@@ -368,7 +368,10 @@ if [ "$BRIDGE" = 1 ]; then
         if [ "${PAD_HIDDEN:-0}" != 1 ] && [ -z "${PAD_DISPLAY_CONF:-}" ] && type pad_board_dir >/dev/null 2>&1; then
             PAD_DISPLAY_CONF="$(pad_board_dir)/display.conf"
         fi
+        # PAD-2186: the windows say "fallout_le - Stern Spike 3 emulator", not "game - Stern Spike 2 emulator"
+        TGAME=$(basename "$CARD"); TGAME=${TGAME%%.*}; TGAME=${TGAME%%-*}
         RENV=(PAD_GL_WINDOW=1 PAD_SW_SHM="$SD/dump/padsw" PAD_TABLES="$SD/tables" PAD_GAME=game
+              PAD_GAME_TITLE="$TGAME" PAD_EMU_LABEL="Spike 3"
               PAD_GL2_WIN_W=$W2 PAD_GL2_WIN_H=$H2 PAD_DISPLAY_CONF="${PAD_DISPLAY_CONF:-}"
               PAD_SLOT="$SLOT" PAD_PAUSE_KEEPER=1)
         # AS THE DESKTOP'S USER, NOT ROOT (watch.sh learned it first): as

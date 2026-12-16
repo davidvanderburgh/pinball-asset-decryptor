@@ -266,6 +266,25 @@ class PlayOptionsTab(TabService):
         return self._battle_done(project)
 
     @rpc
+    def battle_preview(self, side, index, rival=0, place=0):
+        """Round 10: the fight screen with this fighter against a rival, their sizes as the battle shows them -
+        ``{"png": data URL}``, or ``{"error": why}``."""
+        import base64
+        from ...plugins.stern import battle_build as BB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return {"error": "The battle is not offered for this card's game."}
+        try:
+            side, index = int(side), int(index)
+            cfg["fighters"][side][index]
+            png = BB.preview(project, cfg, side, index, int(rival or 0), int(place or 0))
+        except (IndexError, ValueError, TypeError):
+            return {"error": "That fighter is gone."}
+        except Exception as e:                              # noqa: BLE001 - a picture that does not draw
+            return {"error": "The preview could not be drawn: %s" % e}
+        return {"png": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
+
+    @rpc
     def battle_reset(self):
         """Back to the game's preset and the default rounds (whether it is on stays)."""
         from ...plugins.stern import split_battle as SB

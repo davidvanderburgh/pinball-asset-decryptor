@@ -2,7 +2,7 @@
 // the left flipper and player 2 on the right, each picks a fighter and they fight three timed rounds. Everything here
 // is the owner's to change: fighters (names, colours, abilities, bios, portraits), places, rounds, the combo phase,
 // which shots are whose, and the music. The state is playopts.battle (plugins/stern/split_battle.py page_state).
-import { html, useState, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
+import { html, useState, useEffect, Card, Button, Check, Note, Select, Field, Modal, call, cx } from "../core/ui.js";
 
 const set = (path, v) => call("playopts.battle_set", path, v);
 const num = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
@@ -130,7 +130,8 @@ function ShotsCard({ b }) {
     <p class="po-does">Player 1 has the left flipper, so the shots on the right side are theirs. Player 2 has the shots
       on the left. Their inserts light in the player's color.</p>
     <div class="po-kvs bt-shots">${(b.shots || []).map((n) => html`
-      <span class="k" key=${n + "k"}>${n}</span>
+      <span class="k" key=${n + "k"}>${n}${(b.one_colour || []).includes(n) ? html` <span class="small muted"
+        title="This shot's inserts have one color of their own. Lit, they glow in that color, not in the player's color.">(one color)</span>` : null}</span>
       <span key=${n + "v"}><${Select} sm width=${110} value=${String(whose(n))} options=${opts}
         onChange=${(v) => call("playopts.battle_shot", n, parseInt(v, 10))} /></span>`)}</div>
   <//>`;
@@ -169,8 +170,45 @@ function MusicCard({ b }) {
   <//>`;
 }
 
+// round 10 (DoomWalrus666: "a PREVIEW button next to each fighter"): the fight screen with this fighter and a rival
+function PreviewDialog({ b, side, index, onClose }) {
+  const other = b.cfg.fighters[1 - side] || [];
+  const [rival, setRival] = useState(0);
+  const [place, setPlace] = useState(0);
+  const [got, setGot] = useState(null);
+  const f = (b.cfg.fighters[side] || [])[index] || {};
+  const key = JSON.stringify([f, other[rival], b.cfg.size, b.cfg.locations[place]]);
+  useEffect(() => {
+    let live = true;
+    setGot(null);
+    call("playopts.battle_preview", side, index, rival, place).then((r) => { if (live) setGot(r || {}); });
+    return () => { live = false; };
+  }, [side, index, rival, place, key]);
+  return html`<${Modal} xwide title=${"Preview: " + (f.name || "")} icon="image" onClose=${onClose}
+      footer=${html`<${Button} onClick=${onClose}>Close<//>`}>
+    <div class="row" style="gap:8px;margin-bottom:6px">
+      <span class="small muted">Against</span>
+      <${Select} sm width=${180} value=${String(rival)} options=${other.map((o, i) => ({ value: String(i), label: o.name }))}
+        onChange=${(v) => setRival(parseInt(v, 10))} title="The rival shown on the other side." />
+      <span class="small muted">In front of</span>
+      <${Select} sm width=${180} value=${String(place)} options=${b.cfg.locations.map((l, i) => ({ value: String(i), label: l.name }))}
+        onChange=${(v) => setPlace(parseInt(v, 10))} title="The place shown behind the fighters." />
+      <span class="small muted">Size</span>
+      <${NumField} value=${f.size} path=${`fighters.${side}.${index}.size`} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
+        title="Makes this fighter bigger or smaller than the others. 100 by default." />
+      <span class="small muted">%</span>
+    </div>
+    ${got && got.error ? html`<${Note} kind="warn">${got.error}<//>`
+      : got && got.png ? html`<img src=${got.png} alt="" style="width:100%;display:block;border-radius:4px" />`
+      : html`<p class="hint">Drawing the fight screen…</p>`}
+    <p class="hint">The fighters stand as they do in the battle, at their first standing frame. A fighter with no
+      standing animation shows its portrait.</p>
+  <//>`;
+}
+
 export function FightersDialog({ b, onClose }) {
   const [side, setSide] = useState(0);
+  const [preview, setPreview] = useState(-1);
   const list = b.cfg.fighters[side] || [];
   const ab = b.abilities || [];
   const kindOpts = ab.map((a) => ({ value: a.key, label: a.label }));
@@ -201,6 +239,8 @@ export function FightersDialog({ b, onClose }) {
             onCommit=${(v) => { if (v !== f.sub) set(at(i, "sub"), v); }} />
           <${FileBtn} path=${at(i, "picture")} kind="picture" file=${f.picture} label="Portrait…" />
           <span class="grow"></span>
+          <${Button} size="xs" kind="ghost" icon="eye" title="Shows the fight screen with this fighter and a rival at their sizes in the battle."
+            onClick=${() => setPreview(i)}>Preview<//>
           ${list.length > 1 ? html`<${Button} size="xs" kind="ghost" icon="x" title="Remove this fighter." onClick=${() => set(`fighters.${side}.${i}`, null)} />` : null}
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
@@ -217,6 +257,16 @@ export function FightersDialog({ b, onClose }) {
           <${NumField} value=${f.size} path=${at(i, "size")} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
             title="Makes this fighter bigger or smaller than the others during the battle, so Ghidorah can stand taller than Godzilla. 100 is the battle's Fighter size. The biggest fighter is kept to the screen's height and the others shrink with it. 100 by default." />
           <span class="small muted">%</span>
+          ${f.picture && f.frame ? html`
+          <span class="small muted" style="margin-left:12px">Portrait zoom</span>
+          <${NumField} value=${f.frame.zoom} path=${at(i, "frame.zoom")} width=${64} min=${b.zoom_min || 100} max=${b.zoom_max || 300}
+            title="Zooms into the portrait. 100 fills the card with the whole picture's middle. 100 by default." />
+          <span class="small muted">%  Across</span>
+          <${NumField} value=${f.frame.x} path=${at(i, "frame.x")} width=${56} min=${0} max=${100}
+            title="Which part of the picture is in the middle of the card, from 0 (its left edge) to 100 (its right edge). 50 by default." />
+          <span class="small muted">Down</span>
+          <${NumField} value=${f.frame.y} path=${at(i, "frame.y")} width=${56} min=${0} max=${100}
+            title="Which part of the picture is in the middle of the card, from 0 (its top) to 100 (its bottom). Lower it to show more of the head. 50 by default." />` : null}
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <span class="small muted" title="How the fighter looks on the fight screen. With no file, its portrait stands there and moves.">On screen</span>
@@ -226,6 +276,8 @@ export function FightersDialog({ b, onClose }) {
             tip="Pick what the fighter does when it hits a lit shot: a picture, an animated GIF or a short video clip. It plays once." />
           <${FileBtn} path=${at(i, "sprite.special")} kind="sprite" file=${f.sprite.special} label="Special…"
             tip="Pick what the fighter does when it uses its ability: a picture, an animated GIF or a short video clip. It plays once." />
+          <${FileBtn} path=${at(i, "sprite.hurt")} kind="sprite" file=${f.sprite.hurt} label="Hurt…"
+            tip="Pick how the fighter looks when the rival hits it: a picture, an animated GIF or a short video clip. It shows for about a second. With none, the fighter flashes red." />
           <${NumField} value=${f.sprite.fps} path=${at(i, "sprite.fps")} width=${56} min=${0} max=${30}
             title="Frames a second for the fighter's animations. 0 plays each file at its own speed." />
           <span class="small muted">fps</span>
@@ -242,6 +294,7 @@ export function FightersDialog({ b, onClose }) {
         </div>
       </div>`;
     })}</div>
+    ${preview >= 0 && preview < list.length ? html`<${PreviewDialog} b=${b} side=${side} index=${preview} onClose=${() => setPreview(-1)} />` : null}
   <//>`;
 }
 

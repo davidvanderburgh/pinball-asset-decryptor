@@ -41,13 +41,14 @@ cat > "$T/mount" <<EOF
 for a; do s=\$d; d=\$a; done
 if [ -n "\$MOUNT_FAIL" ]; then case "\$s" in *"\$MOUNT_FAIL"*) exit 1 ;; esac; fi
 echo "\$s" >> "$T/mounts"
-rm -f "$T/bound"; ln -s "\$s/game" "$T/bound"
+# only a bind over the games directory changes the game; a store bind is logged
+case "\$d" in */gamesdir) rm -f "$T/bound"; ln -s "\$s/game" "$T/bound" ;; *) echo "\$s \$d" >> "$T/storebinds" ;; esac
 EOF
 chmod +x "$T/sel" "$T/mount"
 
 run() {  # run WANT LABEL [VAR=value ...]
     local want=$1 label=$2; shift 2
-    rm -f "$T/mounts" "$T/out" "$T/bound"
+    rm -f "$T/mounts" "$T/out" "$T/bound" "$T/storebinds"
     out=$(env CHOICE= MOUNT_FAIL= PADSELECT_DIR="$T/games/pad" PADSELECT_GAMES="$T/gamesdir" \
         PADSELECT_BIN="$T/sel" PADSELECT_OUT="$T/out" PADSELECT_MOUNTCMD="$T/mount" \
         PADSELECT_PKILL=true PADSELECT_LOG= "$@" sh "$HERE/padselect_s3.sh" ARG 2>/dev/null)
@@ -137,17 +138,17 @@ hs() {  # hs CHOICE WANT_CALLS WANT_LAST LABEL
 }
 hs_conf 'hiscores=0|shared\nhiscores=1|custom\n'
 hs 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
---scores-load --from $HST/custom/poke --store $NVT/poke" custom \
+--scores-load --from $HST/custom/poke --store $NVT/poke" "custom|$NVT/poke" \
     "the custom image booted first: the stock table saved as shared's, then custom's loaded"
 hs 0 "--scores-save --store $NVT/poke --to $HST/custom/poke
---scores-load --from $HST/shared/poke --store $NVT/poke" shared \
+--scores-load --from $HST/shared/poke --store $NVT/poke" "shared|$NVT/poke" \
     "the stock image next: custom's table saved, the stock table loaded back"
-hs 0 "--scores-save --store $NVT/poke --to $HST/shared/poke" shared \
+hs 0 "--scores-save --store $NVT/poke --to $HST/shared/poke" "shared|$NVT/poke" \
     "the stock image again: its table saved, nothing to load"
 hs 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
---scores-load --from $HST/custom/poke --store $NVT/poke" custom "the custom image again: its own table back"
+--scores-load --from $HST/custom/poke --store $NVT/poke" "custom|$NVT/poke" "the custom image again: its own table back"
 hs_conf 'hiscores=1|../x\n'
-hs 1 "" custom "a bad group name hands nothing over"
+hs 1 "" "custom|$NVT/poke" "a bad group name hands nothing over"
 hs_conf ''
 hs 1 "--scores-save --store $NVT/poke --to $HST/custom/poke
 --scores-load --from $HST/shared/poke --store $NVT/poke" "" \
@@ -155,7 +156,42 @@ hs 1 "--scores-save --store $NVT/poke --to $HST/custom/poke
 hs 1 "" "" "a card that never split: nothing handed over"
 rm -rf "$NVT/poke"
 hs_conf 'hiscores=0|shared\nhiscores=1|custom\n'
-hs 1 "" custom "no store yet (the game's first boot): nothing to hand over, the group remembered"
+hs 1 "" "custom|$NVT/poke" "no store yet (the game's first boot): nothing to hand over, the group remembered"
+# a last file written before PAD-2148 names the group alone: its store was the shared one
+mkdir -p "$NVT/poke"; echo custom > "$HST/last.poke"
+hs 0 "--scores-save --store $NVT/poke --to $HST/custom/poke
+--scores-load --from $HST/shared/poke --store $NVT/poke" "shared|$NVT/poke" \
+    "an old group-only last file: saved from the shared store"
+# ---- PAD-2148: own settings (scores=<N>|<name>): the image's own store bound over the title's --
+NVO="$T/nvown"
+own() {  # own CHOICE WANT_CALLS WANT_LAST WANT_STOREBINDS LABEL
+    : > "$SCOREARGS"
+    run "GAME img$(( $1 + 3 )) ARG" "$5: boots its image" CHOICE=$1 PADSELECT_NV="$NVT" \
+        PADSELECT_NV_HS="$HST" PADSELECT_NV_OWN="$NVO"
+    got=$(cat "$SCOREARGS"); last=$(cat "$HST/last.poke" 2>/dev/null)
+    sb=$(cat "$T/storebinds" 2>/dev/null)
+    if [ "$got" = "$2" ] && [ "$last" = "$3" ] && [ "$sb" = "$4" ]; then echo "ok   $5"
+    else echo "FAIL $5: calls=[$got] want=[$2] last=[$last] want=[$3] binds=[$sb] want=[$4]"; fails=$((fails + 1)); fi
+}
+rm -rf "$HST" "$NVO"; echo settings > "$NVT/poke/NVM"
+hs_conf 'scores=1|league\nhiscores=0|shared\nhiscores=1|league\n'
+own 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
+--scores-load --from $HST/league/poke --store $NVO/league/poke" "league|$NVO/league/poke" \
+    "$NVO/league/poke $NVT/poke" "an image with its own settings: its store made from the shared one and bound"
+if [ "$(cat "$NVO/league/poke/NVM" 2>/dev/null)" = settings ]; then echo "ok   its store started as a copy of the shared one"
+else echo "FAIL the own store was not copied from the shared one"; fails=$((fails + 1)); fi
+own 0 "--scores-save --store $NVO/league/poke --to $HST/league/poke
+--scores-load --from $HST/shared/poke --store $NVT/poke" "shared|$NVT/poke" "" \
+    "the stock image next: the table saved from the own store, nothing bound"
+echo other > "$NVT/poke/NVM"
+own 1 "--scores-save --store $NVT/poke --to $HST/shared/poke
+--scores-load --from $HST/league/poke --store $NVO/league/poke" "league|$NVO/league/poke" \
+    "$NVO/league/poke $NVT/poke" "the own image again: the store it already has is bound"
+if [ "$(cat "$NVO/league/poke/NVM")" = settings ]; then echo "ok   an existing own store is never copied over"
+else echo "FAIL the own store was copied over"; fails=$((fails + 1)); fi
+hs_conf 'scores=1|../x\n'
+own 1 "--scores-save --store $NVO/league/poke --to $HST/league/poke
+--scores-load --from $HST/shared/poke --store $NVT/poke" "" "" "a bad store name: the shared store"
 conf_ok
 
 if [ "$fails" = 0 ]; then echo "padselect_s3_test: OK"; else echo "padselect_s3_test: $fails failed"; exit 1; fi

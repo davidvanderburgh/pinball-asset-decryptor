@@ -13,17 +13,17 @@ import { testCol } from "../core/testtick.js";
 export const css = true;
 
 // PAD-1908: the audio profile picker at the top of the tab: which profile's loudness and EQ the tab shows
-function Profiles({ pr }) {
+function Profiles({ pr, staged }) {
   const names = pr ? pr.names : ["Profile A"];
   const shown = pr ? pr.shown : 1;
   const opts = names.map((n, i) => ({ value: String(i + 1), label: `${i + 1}  ${n}` }));
   return html`<div class="row small aud-profiles">
     <span class="lbl nw">Audio profile:</span>
-    <${Select} sm value=${String(shown)} options=${opts} title=${T.profile} width=${240} disabled=${!pr}
+    <${Select} sm value=${String(shown)} options=${opts} title=${staged ? T.profileStaged : T.profile} width=${240} disabled=${!pr}
       onChange=${(v) => call("audio.profile_select", Number(v))} />
     <${Button} size="sm" kind="ghost" icon="plus" title=${T.profileAdd} disabled=${pr && names.length >= pr.max}
       onClick=${() => call("audio.profile_add")}>Add profile<//>
-    ${pr ? html`<${Button} size="sm" kind="ghost" icon="edit" title=${T.profileRename}
+    ${pr ? html`<${Button} size="sm" kind="ghost" icon="edit" title=${staged ? T.profileRenameStaged : T.profileRename}
       onClick=${() => call("audio.profile_rename", shown)}>Rename…<//>` : null}
     ${pr && shown > 1 ? html`<${Button} size="sm" kind="ghost" icon="trash" title=${T.profileDelete}
       onClick=${() => call("audio.profile_delete", shown)}>Delete…<//>` : null}
@@ -37,6 +37,10 @@ const T = {
   profile: "Picks the audio profile this tab shows and changes. Each profile has its own loudness and EQ for every sound and music mode file. On the machine, the operator picks one with the AUDIO PROFILE row (tick Audio Profile on the Service menu tab).",
   profileAdd: "Adds an audio profile: a copy of the one shown, which you then change. Up to 8.",
   profileRename: "Names the profile shown. The operator menu shows the name.",
+  // PAD-2124: a maker whose card has no menu row for the profiles
+  profileStaged: "Picks the audio profile this tab shows and changes. Each profile has its own loudness and EQ for every sound. The card is built with the profile shown here, so pick the one for the machine before you write.",
+  profileRenameStaged: "Names the profile shown.",
+  advLoud: "Sets how loud every replacement plays: matched to the sound it replaces (the default) or kept at its own level, with a dB offset for the whole build on top.",
   profileDelete: "Deletes the profile shown, with its loudness and EQ. Profile 1 stays.",
   intro: "Assign a replacement track to any slot — almost any audio format is accepted and auto-converted — then build the update on the Write tab.",
   folder: "The project folder — shared by every tab. It is set on the Extract tab. Click to open it.",
@@ -44,6 +48,7 @@ const T = {
   fromFolder: "Pick a folder of your own files and each one becomes the replacement for the slot with the same name — for a whole set you reworked outside the app, like every clip made black and white. The file type and capital letters don't have to match (Intro.mp4 is used for Intro.mov and converted to suit it), and subfolders are fine. Nothing changes until you confirm, and every file left out is named in the log.\n\nKeep the extract's own files where they are: files dropped into the project folder only count under the card's exact name.",
   clear: "Drop every replacement picked on this tab in one go — for starting a project over without clearing 48 rows one at a time. It only drops the picks: your own files are untouched, and a slot already built into the project folder keeps the bytes it has (use “Revert all changes…” on the Write tab for those). To clear only some, select the rows — click, then Shift-click or Ctrl-click — and right-click the selection.",
   csv: "Save the whole audio table (every slot, not just the filtered view) as a CSV — name, length, format, type, replacement and changed-on-disk status — for tracking a big replacement project in a spreadsheet.",
+  mixer: "Names the songs with the names the game's DJ Mixer shows, without extracting the card again. The names are read from the card this project came from. Only songs with no real name are renamed: a Sound Test name, a music ID title or a name you typed stays. The songs are filed under Music.",
   callouts: "Rename every sound to the words in the text column of this project's callouts.csv, the file Auto-name call-outs writes. Correct the words there (by hand or in a spreadsheet), save it in the project folder, then press this to bring them all back in one go. Each sound keeps its idx number, characters a file name can't hold become _, and the names are remembered for future extracts like a rename in Audio Properties.",
   updCallouts: "The other way round: write every sound's name as it is now into this project's callouts.csv, so names you gave in Audio Properties are kept there too. A row whose sound was renamed gets the new file name and words, a named sound with no row gets one, and rows for sounds this project doesn't have are kept as they are. Makes the file if the project has none. A rename in Audio Properties also updates its own row from now on.",
   comCallouts: "Take every sound's comment from the comment column of this project's callouts.csv as it is now, after you filled it in by hand, in a spreadsheet or with another tool. Each row finds its sound by its file name, or its idx number when the sound was renamed since. Only the comments change: names, types and the other columns stay as they are. A header of comment, comments or notes all work.",
@@ -60,7 +65,7 @@ const T = {
   cutOne: "This replacement is cut to the length of the sound it replaces when you Write. Its music mode files are cut the same way. Right-click the row to untick it.",
   cut: "Cut every replacement that runs longer than the sound it replaces to that sound's length when you Write, instead of playing it whole.\n\nMusic mode files are cut to their sound's length the same way, and so are files in turn or at random. A song the game plays in parts is cut to the whole song's length.\n\nA shorter replacement still ends at its own length.\n\nTo cut only some replacements, leave this unticked, right-click them and tick Cut to the original's length.",
   keep: "Keep this replacement's full length.\n\nBy default every track is trimmed (or padded) to its original slot length on Write. Tick Full to skip that for this one slot, so a longer replacement plays at its full length.\n\nThe file validates and boots at any length (the game's checksums are re-forged regardless of size). Whether it actually plays to the end is up to the game: best for a cue nothing plays over — e.g. the end-of-game track before attract — since the show may still cut it short. Test on the machine.",
-  level: "How loud THIS replacement lands, in dB.\n\nEvery replacement is normally gained to the loudness of the sound it replaces, so it sits with its neighbours instead of jumping out — and that ignores the level you mixed your own file at, so exporting the same track louder changes nothing. This is the way to overrule it for one clip.\n\nIt stacks on the build-wide \"Replacement loudness\" offset in Advanced Audio Options: that one moves every replacement together, this one moves this clip relative to the rest. 0 dB = whatever the rest of the build does.\n\nHandy for music, which Stern mixes as a bed under the callouts. Boosts are soft-limited, never hard-clipped, and the build log lists every clip you leveled by hand.\n\nA music mode's sound has a loudness of its own: play it from the row's Music modes menu and this box becomes \"Mode N's loudness\", for that file only. A sound's own offset never reaches its mode files, and on a sound with no replacement it leaves the stock sound as it is.\n\nThe Replacement preview redraws and plays at this offset, so you can see and hear it. What the preview can't show is the automatic match to the stock sound's own level: that happens when the card is built.",
+  level: "How loud THIS replacement lands, in dB.\n\nEvery replacement is normally gained to the loudness of the sound it replaces, so it sits with its neighbours instead of jumping out — and that ignores the level you mixed your own file at, so exporting the same track louder changes nothing. This is the way to overrule it for one clip.\n\nIt stacks on the build-wide \"Replacement loudness\" offset in Advanced Audio Options: that one moves every replacement together, this one moves this clip relative to the rest. 0 dB = whatever the rest of the build does.\n\nHandy for music, which most games mix as a bed under the callouts. Boosts are soft-limited, never hard-clipped, and the build log lists every clip you leveled by hand.\n\nA music mode's sound has a loudness of its own: play it from the row's Music modes menu and this box becomes \"Mode N's loudness\", for that file only. A sound's own offset never reaches its mode files, and on a sound with no replacement it leaves the stock sound as it is.\n\nThe Replacement preview redraws and plays at this offset, so you can see and hear it. What the preview can't show is the automatic match to the stock sound's own level: that happens when the card is built.",
   prev: "Play the row above in the list, as the sort, search and filters show it.",
   next: "Play the row below in the list, as the sort, search and filters show it.\n\nUnder Replacement, a row with a replacement plays the replacement; one without plays its original.",
   // PAD-1916: Audio balancing
@@ -1194,7 +1199,7 @@ export default function AudioTab() {
       render: (r) => r.g ? "" : html`<button type="button" role="checkbox" aria-checked=${!!r[col]} aria-label=${flagName}
         class=${cx("aud-flag", r[col] && "on")} onDblClick=${noDbl}
         onClick=${once(() => call("audio.toggle_flag", r.k, col))}>${r[col] ? html`<${Icon} name="check" />` : null}</button>` }] : []),
-    ...(col === "lvl" ? [{ key: "lvl", label: "Level", sort: "lvl", title: T.level, width: FIXED.lvl + "px", num: true,
+    ...(s.level_cap ? [{ key: "lvl", label: "Level", sort: "lvl", title: T.level, width: FIXED.lvl + "px", num: true,
       titleOf: () => T.level, render: (r) => r.lvl || "" }] : []),
     // PAD-1069: the user's comments, once a sound has one (Audio Properties)
     ...(s.comments ? [{ key: "cm", label: "Comment", sort: "cm", width: `minmax(${MIN_W.cm}px,0.8fr)`,
@@ -1235,13 +1240,15 @@ export default function AudioTab() {
         onClick=${() => call("ui.select_tab", "attract")}>Attract flipper sounds…<//>` : null}
       ${s.jukebox ? html`<${JukeboxButton} j=${s.jukebox} onOpen=${openJuke} />` : null}
       ${s.shots ? html`<${ShotsButton} g=${s.shots} onOpen=${openShots} />` : null}
-      ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
+      ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${s.level_staged ? T.advLoud : T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More" busy=${s.profile_busy}
-        title=${"More: Export CSV, Rename from callouts.csv, Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_full ? ", Profile vs stock" : "")}
+        title=${"More: Export CSV, Rename from callouts.csv" + (s.mixer ? ", Name songs from the DJ Mixer" : "") + ", Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_full ? ", Profile vs stock" : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("audio.export_csv") },
           { label: "Rename from callouts.csv…", icon: "edit", title: T.callouts, disabled: s.running,
             onClick: () => call("audio.rename_from_callouts") },
+          s.mixer ? { label: s.mixer_busy ? "Reading the DJ Mixer…" : "Name songs from the DJ Mixer…", icon: "edit", title: T.mixer,
+            disabled: s.running || s.mixer_busy, onClick: () => call("audio.name_mixer_songs") } : null,
           { label: "Update callouts.csv from the names…", icon: "upload", title: T.updCallouts, disabled: s.running,
             onClick: () => call("audio.update_callouts") },
           { label: "Update comments from callouts.csv…", icon: "edit", title: T.comCallouts,
@@ -1271,7 +1278,7 @@ export default function AudioTab() {
       ${s.folder ? html`<a class="mono ellip" href="#" onClick=${(e) => { e.preventDefault(); call("audio.open_folder"); }} ...${tip(T.folder)}>${s.folder}</a>`
         : html`<span class="muted ellip">${s.folder_note}</span>`}
     </div>
-    ${s.level_cap && s.folder ? html`<${Profiles} pr=${s.profiles} />` : null}
+    ${s.level_cap && s.folder ? html`<${Profiles} pr=${s.profiles} staged=${s.level_staged} />` : null}
     ${s.ffmpeg_missing ? html`<${Note} kind="err">${s.ffmpeg_text}<//>` : null}
     ${s.req_note && !s.scanning ? html`<${Note} kind="info">${s.req_note}<//>` : null}
     <${Card} cls="aud-card" bodyCls="flush aud-body" footer=${html`<div class="aud-panes">

@@ -171,6 +171,10 @@ pad_docker_can_share() {
     esac
 }
 
+# the app's tools folder, before the staging below swaps RIG for a copy of
+# spike2_emu alone: a Spike 3 box mounts its siblings too (PAD-2186)
+APP_TOOLS=$(cd "$RIG/.." && pwd)
+
 if [ "$(uname -s)" = Darwin ] && ! pad_docker_can_share "$RIG"; then
     STAGE=${PAD_BOX_STAGE:-$HOME/Library/Application Support/pinball_decryptor/spike2_emu}
     if ! pad_docker_can_share "$STAGE"; then
@@ -271,6 +275,43 @@ esac
 # rootfs volume, as root because the slots are root's. Never a BUILD for it,
 # though: a slot list is a status read, and minutes of image build behind one
 # would be a hang. No image yet means no run has ever been, so no slots.
+# SPIKE 3 (PAD-2186). The Emulate tab's s3launch.sh calls land here on a Mac:
+# `padbox.sh s3launch.sh ARGS`. A Spike 3 run is a box of its own (pad-spike3),
+# privileged and root - s3run.sh's overlay mounts and namespaces need both, as
+# they need root under WSL - with the decrypted cards, the built rig and the
+# save states on a volume of their own (/var/lib/pad-s3, the rig's home). The
+# steps that need no new box come first: a check before the image exists (so
+# the tab's 60 s check never waits on a build: it says so, and the tab's
+# setup step builds it), and the ones that talk to a running box.
+NAME3=${PAD_BOX3_NAME:-pad-spike3}
+box3_up() { docker ps --format '{{.Names}}' | grep -qx "$NAME3"; }
+S3_IN=/pad/app/tools/spike3_emu/s3launch.sh
+if [ "${1:-}" = s3launch.sh ]; then
+    case "${2:-}" in
+        --check)
+            docker image inspect "$IMAGE" >/dev/null 2>&1 || {
+                echo "s3check: missing - packages: the emulator's container image (built once, a few minutes)"
+                echo "s3setup: padbox.sh --build"
+                exit 1; } ;;
+        --stop)
+            box3_up || { echo "s3launch: slot ${3:-} was not running"; exit 0; }
+            docker exec -u 0 "$NAME3" bash "$S3_IN" "${@:2}"
+            rc=$?
+            # the box ends with its run, and takes this exec with it (137): a
+            # box that is gone is a stop that worked. One that stays goes now.
+            for _ in 1 2 3 4 5 6 7 8 9 10; do box3_up || exit 0; sleep 1; done
+            docker stop -t 5 "$NAME3" >/dev/null 2>&1
+            exit $rc ;;
+        --load)
+            box3_up || { echo "[loadgame] the emulator is not running - start it first"; exit 1; }
+            exec docker exec -u 0 "$NAME3" bash "$S3_IN" "${@:2}" ;;
+        --slots)
+            box3_up && exec docker exec -u 0 "$NAME3" bash "$S3_IN" "${@:2}"
+            docker image inspect "$IMAGE" >/dev/null 2>&1 ||
+                { echo "slots: the emulator has not been set up yet"; exit 1; } ;;
+    esac
+fi
+
 if [ "${1:-}" = slots.sh ]; then
     docker image inspect "$IMAGE" >/dev/null 2>&1 ||
         { echo "slots: the emulator has not been set up yet"; exit 1; }
@@ -344,6 +385,9 @@ fi
 # here on the Mac. It used to be served on a published loopback port, and
 # under Colima that port swallowed the stream (PAD-1109, see host_player).
 BOX_FIFO=/pad/rootfs/dump/audio.fifo
+# (and where the rig and the format file are, in the box: a Spike 3 box has its own)
+BOX_FMT=/pad/rootfs/dump/audio.fmt
+BOX_RIG=/pad/rig
 RUN_ARGS+=(-e "PAD_AUDIO_SINK=relay")
 # THE VOLUME AND MUTE GO IN WITH IT (PAD-957). ffplay cannot change its level
 # while it plays, so the box's relay scales the sound instead, by a copy of the
@@ -569,8 +613,8 @@ mac_outputs() {
 host_player() {
     [ "${PAD_AUDIO:-1}" = 0 ] && return 0
     fmt=""
-    for _ in $(seq 1 1200); do
-        fmt=$(docker exec "$NAME" cat /pad/rootfs/dump/audio.fmt 2>/dev/null) && [ -n "$fmt" ] && break
+    for _ in $(seq 1 "${BOX_FMT_WAIT:-1200}"); do
+        fmt=$(docker exec "$NAME" cat "$BOX_FMT" 2>/dev/null) && [ -n "$fmt" ] && break
         fmt=""; sleep 0.5
     done
     [ -n "$fmt" ] || { echo "[box] the guest never reported a PCM format; this run is silent" >&2; return 0; }
@@ -631,7 +675,7 @@ host_player() {
         # (an async list in a script), so -i only attached an input stream
         # that ends at once. The stream a Mac user heard through Docker came
         # from a command without it (PAD-1109).
-        docker exec "$NAME" python3 /pad/rig/padrelay.py --pipe \
+        docker exec "$NAME" python3 "$BOX_RIG/padrelay.py" --pipe \
                 "$BOX_FIFO" "${PAD_AUDIO_CTL:+$BOX_CTL}" |
             mac_pace |
             mac_meter |
@@ -718,12 +762,116 @@ ctl_sync() {
     while :; do
         if box_up; then
             ctl_feed "$dir" "$slot" |
-                docker exec -i -u 0 "$NAME" python3 /pad/rig/docker/boxctl.py "$BOX_CTL_DIR" |
+                docker exec -i -u 0 "$NAME" python3 "$BOX_RIG/docker/boxctl.py" "$BOX_CTL_DIR" |
                 ctl_apply "$dir" "$slot"
         fi
         sleep 1
     done
 }
+
+# ★ SPIKE 3 (PAD-2186), the steps that start a box of its own: the check, the
+# setup and the run (and the save-state list with no run up). The box mounts
+# what s3launch.sh reaches for, in the app's own layout under /pad/app: both
+# rigs, the rig board, and the Stern code s3store.py decrypts a card with (it
+# loads it from the app beside the rig, so the box needs no copy of the app).
+# Every host path an argument names (the card, the key file, a mode build) is
+# mounted read-only at /pad/s3in/<what>, so the card need not be under
+# PAD_CARD_DIR. Two volumes keep the rest: /var/lib/pad-s3 (the decrypted
+# cards, the built rig, the save states - minutes to remake) and
+# /var/tmp/pad-s3 (the slots: the game's own state between runs). The slots
+# CANNOT be in the container's own filesystem: s3run.sh lays overlay mounts
+# over them, and overlayfs refuses an upper directory on overlayfs, which is
+# what a container's root is.
+if [ "${1:-}" = s3launch.sh ]; then
+    shift
+    APP=$(cd "$APP_TOOLS/.." && pwd)
+    S3_PARTS="tools/spike2_emu tools/spike3_emu tools/rigboard.sh tools/stern-spike-3/tools pinball_decryptor/plugins/stern"
+    if [ "$(uname -s)" = Darwin ] && ! pad_docker_can_share "$APP"; then
+        STAGE3=${PAD_BOX3_STAGE:-$HOME/Library/Application Support/pinball_decryptor/spike3_box}
+        pad_docker_can_share "$STAGE3" || {
+            echo "s3launch: failed - Docker cannot share $APP or $STAGE3: point PAD_BOX3_STAGE at a folder in your home folder"
+            exit 1; }
+        for p in $S3_PARTS; do
+            [ -e "$APP/$p" ] || continue
+            mkdir -p "$STAGE3/$(dirname "$p")" &&
+                rsync -a --delete "$APP/$p" "$STAGE3/$(dirname "$p")/" || {
+                echo "s3launch: failed - could not copy the Spike 3 rig into $STAGE3"; exit 1; }
+        done
+        APP=$STAGE3
+    fi
+    docker volume create "${NAME3}-home" >/dev/null
+    docker volume create "${NAME3}-slots" >/dev/null
+    S3_RUN=(--privileged -u 0
+            -v "${NAME3}-home:/var/lib/pad-s3" -v "${NAME3}-slots:/var/tmp/pad-s3"
+            -e PAD_RIG=/pad/app/tools/spike2_emu -e PAD_S3_BOX=1
+            -e "PAD_VNC_GEOMETRY=${PAD_VNC_GEOMETRY:-3200x1800x24}"
+            -e "PAD_S3_STORE_MODE=${PAD_S3_STORE_MODE:-user}")
+    for p in $S3_PARTS; do
+        [ -e "$APP/$p" ] && S3_RUN+=(-v "$APP/$p:/pad/app/$p:ro")
+    done
+    S3_BOX=/pad/app/tools/spike2_emu/docker/s3box.sh
+    # s3_in HOSTPATH WHAT: mount it, and S3_ARG = its path in the box
+    s3_in() {
+        local d b=""
+        if [ -d "$1" ]; then d=${1%/}; else d=$(dirname "$1"); b=/$(basename "$1"); fi
+        if [ ! -e "$1" ]; then
+            echo "s3launch: failed - no such file: $1"; exit 1
+        fi
+        if [ "$(uname -s)" = Darwin ] && ! pad_docker_can_share "$d"; then
+            echo "s3launch: failed - $d is outside the folders Docker can share (your home folder): move it there and try again"
+            exit 1
+        fi
+        S3_RUN+=(-v "$d:/pad/s3in/$2:ro")
+        S3_ARG=/pad/s3in/$2$b
+    }
+    # --check, --setup, and --slots with no run up: a box for the one step
+    case "${1:-}" in
+        -*) exec docker run --rm "${S3_RUN[@]}" --entrypoint /bin/bash "$IMAGE" "$S3_BOX" "$@" ;;
+    esac
+    box3_up && {
+        echo "s3launch: failed - a Spike 3 game is already running in the emulator's container: stop it first"
+        exit 1; }
+    s3_in "$1" card; A=("$S3_ARG" "${2:-1}" "${3:-30}")
+    SLOT3=${2:-1}
+    shift 3 2>/dev/null || shift $#
+    PAD_AUDIO=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --keyfile|--mode-so|--mode-files)
+                s3_in "${2:-}" "${1#--}"; A+=("$1" "$S3_ARG"); shift ;;
+            --audio-ctl)
+                # the panel's volume / Mute file stays on the Mac: ctl_sync
+                # carries it into the box, where the sound relay reads it
+                PAD_AUDIO_CTL=$2; A+=(--audio-ctl "$BOX_CTL"); shift ;;
+            --audio) PAD_AUDIO=1; A+=("$1") ;;
+            *) A+=("$1") ;;
+        esac
+        shift
+    done
+    # the sound player and the volume sync, pointed at this box's slot
+    NAME=$NAME3
+    BOX_RIG=/pad/app/tools/spike2_emu
+    BOX_FIFO=/var/tmp/pad-s3/slot$SLOT3/audio/audio.fifo
+    BOX_FMT=/var/tmp/pad-s3/slot$SLOT3/audio/audio.fmt
+    # a first run decrypts the card and builds the rig before any sound: wait
+    # up to an hour for it, not the ten minutes a Spike 2 boot gets
+    BOX_FMT_WAIT=7200
+    PAD_SLOT=$SLOT3
+    echo "[box] starting the Spike 3 box; the picture appears at vnc://:$PAD_VNC_PASSWD@localhost:$PORT"
+    host_player & HOSTAUD=$!
+    ctl_sync & HOSTCTL=$!
+    # --init: a process of the box's own as its pid 1, so s3run.sh (which
+    # stops on TERM) is not pid 1, for which the kernel drops TERM
+    docker run --rm --init --name "$NAME3" "${S3_RUN[@]}" \
+        -p "127.0.0.1:$PORT:5900" -e PAD_VNC_PORT=5900 \
+        ${PAD_VNC_PASSWD:+-e "PAD_VNC_PASSWD=$PAD_VNC_PASSWD"} \
+        -e PAD_AUDIO_SINK=relay \
+        "$IMAGE" docker/s3box.sh "${A[@]}"
+    RC=$?
+    kill "$HOSTAUD" "$HOSTCTL" 2>/dev/null
+    wait "$HOSTAUD" "$HOSTCTL" 2>/dev/null
+    exit "$RC"
+fi
 
 # THE ENGINE HAS TO RUN 32-BIT ARM (PAD-884), and colima's does not out of the
 # box (Docker Desktop's does). binfmt.sh registers the image's own qemu handler

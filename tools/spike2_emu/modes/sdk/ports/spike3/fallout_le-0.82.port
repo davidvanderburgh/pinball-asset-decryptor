@@ -807,3 +807,6 @@ gshot 0x1000000000000         Shot 0x1000000000000
 gshot 0x2000000000000         Shot 0x2000000000000
 gshot 0x4000000000000         Shot 0x4000000000000
 # ---- PAD-2153 end ----
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x007a8910 0xd0008ba3 0xf9474463

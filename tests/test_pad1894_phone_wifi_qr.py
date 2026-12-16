@@ -111,7 +111,8 @@ def test_the_store_is_wrapped_whenever_the_port_names_it():
     arm = R._lift(src, "static void wqr_arm(void)")
     assert 'hook_wrap_at(fn("wifi_qr_store"), (void *)wqr_wrap, 0)' in arm     # opens with cmp, not a push
     wrap = R._lift(src, "static unsigned long wqr_wrap(")
-    assert "r1 < 4096" in wrap and wrap.count("wqr_game(") == 2               # anything else goes on as it came
+    assert "len < 4096" in wrap and wrap.count("wqr_game(") == 2              # anything else goes on as it came
+    assert "r1 & 0xffffu" in wrap and "r2 & 1u" in wrap                        # PAD-2143: Spike 3's u16 length, bool
     assert "wqr_arm();" in src and "wqr_cfg_only()" in src
 
 
@@ -129,10 +130,50 @@ def test_an_older_port_gets_the_line_from_the_cards_own_program(tmp_path):
         == str(PORTS / "godzilla_pro-1.16.port")                 # one that has it: as it is
 
 
-def test_the_tick_is_for_spike_2_games():
+def test_the_tick_is_for_spike_2_and_spike_3_games():
     from types import SimpleNamespace as NS
-    from pinball_decryptor.plugins.stern import wifi_qr as WQ
+    from pinball_decryptor.plugins.stern import mode_project as MP, wifi_qr as WQ
     assert WQ.title_refusal(None) == WQ.NO_TITLE
-    assert WQ.title_refusal(NS(arch="a64")) == WQ.SPIKE3
+    pok = MP.profiles()["pokemon_le_0_88_spike3"]
+    assert WQ.title_refusal(pok) == ""                                    # PAD-2143: a Spike 3 title with a port
+    none = NS(arch="a64", port=MP.SPIKE3_PORT_PREFIX + "no_such_title-0.01.port", label="No Such Title 0.01")
+    assert WQ.title_refusal(none) == WQ.NO_PORT % "No Such Title 0.01"     # no port: no runtime there
+    acdc = MP.profiles()["ac_dc_remastered_0_87_spike3"]
+    assert WQ.title_refusal(acdc) == ""                                   # PAD-2150 gave it a port
     assert WQ.title_refusal(NS(arch="arm")) == ""
     assert WQ.cfg_text(True).splitlines()[-2:] == ["wifiqr on", "only"] and "only" not in WQ.cfg_text(False)
+
+
+SPIKE3_PORTS = PORTS / "spike3"
+
+
+def test_every_latest_spike_3_port_has_the_store():
+    # PAD-2143: read off each build's program by portwifi.lines_a64; older builds get it from the card at Write
+    have = {p.stem: _site(p) for p in SPIKE3_PORTS.glob("*.port") if _site(p)}
+    assert set(have) == {"fallout_le-0.82", "pokemon_le-0.88", "pokemon_pro-0.88", "star_wars_2025_le-0.96",
+                         "star_wars_2025_pro-0.84", "star_wars_elg-1.10", "transformers_mtmte_le-0.96",
+                         "walking_dead_remastered_le-0.92"}
+    assert have["pokemon_le-0.88"][0] == 0x007ED130                       # found by hand in the game's program
+    for name, (at, w0, w1) in have.items():
+        assert w0 & 0x9F000000 == 0x90000000, name                        # opens with adrp (moved by hook_a64)
+
+
+def test_the_spike_3_finder_refuses_what_is_not_a_game():
+    from tests import test_pad1017_coop_lines as L
+    got, why = portwifi.lines(L._elf([0xE1A00000] * 16))                 # a 32-bit program goes the Spike 2 way
+    assert not got and why
+    assert not portwifi._is_a64(b"not an elf at all")
+
+
+GAMES = sorted(glob.glob(os.path.join(os.environ.get("PAD_SPIKE3_GAMES", "C:/tmp/PAD-2143/progs"), "*.game")))
+
+
+@pytest.mark.skipif(not GAMES, reason="no Spike 3 game programs here (PAD_SPIKE3_GAMES)")
+def test_the_spike_3_finder_reads_every_title():
+    for p in GAMES:
+        got, why = portwifi.lines(open(p, "rb").read())
+        assert got, (p, why)
+        stem = re.sub(r"-(\d+)_(\d+)_0\.game$", r"-\1.\2", os.path.basename(p))
+        port = SPIKE3_PORTS / (stem + ".port")
+        if port.exists():
+            assert got[0].split()[2] == "0x%08x" % _site(port)[0], port.name

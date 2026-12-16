@@ -50,7 +50,7 @@ from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
 from .. import look_switches
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
-from ..video_best import BEST_TIP, BestQualityMixin
+from ..video_best import BEST_TIP, BestQualityMixin, image_words
 from ..video_modes import ModesMixin
 from ..video_undo import UndoMixin, undoable
 from .base import TabService, rpc
@@ -256,6 +256,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
+                 words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
                  widths=self._saved_widths(), var_share=False,
@@ -309,6 +310,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
             stern=getattr(mfr, "key", "") == "stern",
+            # PAD-2127: a Stern card is a "card"; any other maker's an image.
+            words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
             quality=self._quality_state(open_=False))
         self._b_cancel = True
         self._b_run += 1
@@ -3966,7 +3969,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
     def _quality_state(self, open_=True, **kw):
         st = {"open": bool(open_), "card": self._q_card if hasattr(
             self, "_q_card") else "", "busy": False,
-              "summary": "Pick a card image and press Check.",
+              "summary": "Pick %s and press Check." % (
+                  "a card image" if self._words()["stern"]
+                  else "a game image"),
               "rows": [], "only_bad": True, "can_copy": False}
         st.update(kw)
         return st
@@ -4027,8 +4032,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         """VideoQualityDialog._browse."""
         card = (self.get("quality") or {}).get("card") or ""
         path = self.window.ask_open(
-            "video_quality_card", "Pick a card image to check",
-            [("Card images", "*.raw *.img *.bin"), ("All files", "*.*")],
+            "video_quality_card", "Pick %s to check" % (
+                "a card image" if self._words()["stern"] else "a game image"),
+            self._words()["filter"] + [("All files", "*.*")],
             initialdir=self.window._initialdir_for(card))
         if path:
             self._q_card = os.path.normpath(path)
@@ -4047,9 +4053,11 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._q_card = path
         path = (self._q_card or q.get("card") or "").strip().strip('"')
         if not os.path.isfile(path):
+            stern = self._words()["stern"]
             compat.messagebox.showwarning(
-                "Pick a card image",
-                "Pick the .raw / .img card image you want to check.")
+                "Pick a card image" if stern else "Pick a game image",
+                "Pick the .raw / .img card image you want to check." if stern
+                else "Pick the game image you want to check.")
             return False
         self._q_scan += 1
         scan_id = self._q_scan
@@ -4082,8 +4090,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if scan_id != self._q_scan:
             return
         if err:
-            self._quality_set(busy=False, summary="Could not read that card "
-                                                  "image: %s" % err)
+            self._quality_set(busy=False, summary="Could not read that %s: %s"
+                              % ("card image" if self._words()["stern"]
+                                 else "image", err))
             return
         if self._q_cancel and not clips:
             self._quality_set(busy=False, summary="Stopped.")
@@ -4091,7 +4100,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._q_clips = video_quality.sort_worst_first(clips)
         self._quality_set(
             busy=False,
-            summary=" ".join(video_quality.summary_lines(self._q_clips)),
+            summary=" ".join(video_quality.summary_lines(
+                self._q_clips, **self._quality_wording())),
             can_copy=bool(self._q_clips))
         self._quality_repaint()
 
@@ -4106,7 +4116,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                          "res": c.resolution_str(), "rate": c.bitrate_str(),
                          "quality": c.quality_str(), "verdict": c.verdict})
         if self._q_clips and not rows:
-            rows.append({"name": "Nothing below the bar on this card.",
+            rows.append({"name": "Nothing below the bar %s."
+                         % self._words()["on"].replace("the ", "this "),
                          "len": "", "res": "", "rate": "", "quality": "",
                          "verdict": "unknown"})
         self._quality_set(rows=rows)
@@ -4126,7 +4137,16 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             return ""
         title = "Video quality — %s" % os.path.basename(
             (self._q_card or "").strip())
-        return video_quality.as_text(self._q_clips, title=title)
+        return video_quality.as_text(self._q_clips, title=title,
+                                     **self._quality_wording())
+
+    def _quality_wording(self):
+        """summary_lines' card / best_offered for this maker (PAD-2127)."""
+        w = self._words()
+        return {"card": w["stern"],
+                "best_offered": bool(w["best_tick"] and getattr(
+                    getattr(self.mfr, "capabilities", None),
+                    "video_source_search", False))}
 
     @rpc
     def quality_copied(self):

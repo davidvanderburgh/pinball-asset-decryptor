@@ -369,6 +369,7 @@ def test_a_spike3_card_gets_the_emulate_tab_and_visual_pinball():
     mfr = SternManufacturer()
     mfr.set_era("spike3")
     fake = types.SimpleNamespace(modes_preview_on=lambda m: False,
+                                 video_modes_on=lambda m=None: False,   # PAD-2119
                                  vpx_preview_on=lambda: True)
     gates = WebWindow._gate(fake, mfr)
     assert gates["Emulate"] is True
@@ -584,3 +585,71 @@ def test_spike3_launch_cmd_hands_over_a_mode_build(monkeypatch):
     cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240, mode_so=r"C:\w\mode.so",
                                          mode_files=r"C:\w\files")
     assert cmd[-4:] == ["--mode-so", "/mnt/c/w/mode.so", "--mode-files", "/mnt/c/w/files"]
+
+
+# ---------------------------------------------------------------------------
+# PAD-2186: a Mac reads the card itself and refuses a Spike 3 card plainly
+# ---------------------------------------------------------------------------
+
+RIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "tools", "spike2_emu")
+
+
+def test_spike3_here_reads_the_card_with_the_rigs_own_parts_py(tmp_path, monkeypatch):
+    from tests.test_spike2_spike3_detect import _spike2_card, _spike3_card
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: RIG)
+    is3, why = emulate_core.spike3_here(str(_spike3_card(tmp_path)))
+    assert is3 is True and "LUKS" in why
+    assert emulate_core.spike3_here(str(_spike2_card(tmp_path)))[0] is False
+    # no rig: "could not tell", never "not a Spike 3 card"
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: str(tmp_path))
+    assert emulate_core.spike3_here(str(tmp_path / "x.raw")) == (None, "")
+
+
+def test_a_mac_probes_the_card_itself_and_runs_it_in_the_spike3_box(tmp_path, monkeypatch):
+    """PAD-2186: a Mac reads the card in-process (its container could not open
+    the host path), then Start runs the Spike 3 launcher - padbox.sh's Spike 3
+    box - and the picture opens in Screen Sharing once the game is up."""
+    from tests.test_spike2_spike3_detect import _spike3_card
+    from tests.test_webui_emulate import _Recorder
+    card = _spike3_card(tmp_path, "pokemon_le-0_88_0_spike3.Release.64G.sdcard-secure.raw")
+    monkeypatch.setattr(emulate_tab, "_on_mac", lambda: True)
+    monkeypatch.setattr(emulate_tab, "no_rig", lambda: False)
+    monkeypatch.setattr(emulate_rig, "rig_dir", lambda: RIG)
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: RIG)
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = _svc(w)
+        answers = _s3_rig(monkeypatch)
+        rec = _Recorder(answers=answers, lines=(
+            "s3launch: starting slot 1 for 240 min",
+            "[s3run] exec /games/game  (14400s cap)"))
+        monkeypatch.setattr(svc, "_run", rec.run)
+        monkeypatch.setattr(svc, "_popen", rec.popen)
+        w.run(lambda: w.window.emulate_card_var.set(str(card)))
+        _wait(w, lambda: svc._spike3 is True)
+        # answered in-process: nothing was shelled for it
+        assert not any("--spike3" in " ".join(c) for c in rec.calls)
+        assert any("Start runs it on the Spike 3 emulator" in ln for ln in _lines(w))
+        w.call(NS + ".toggle")
+        _wait(w, lambda: any("vnc://" in " ".join(c) for c in rec.calls))
+        assert not (svc.last_refusal or "")
+        assert any("s3launch.sh" in c and str(card) in c
+                   for c in (" ".join(x) for x in rec.calls))
+        assert not any("watch.sh" in " ".join(c) for c in rec.calls)
+        assert any("Screen Sharing" in ln for ln in _lines(w))
+
+
+def test_on_a_mac_the_spike3_launcher_runs_through_padbox(monkeypatch):
+    """PAD-2186: the Mac's launcher argv is padbox.sh's Spike 3 step, with the
+    host paths as they are (padbox.sh mounts them into the box itself)."""
+    monkeypatch.setattr(emulate_core.sys, "platform", "darwin")
+    monkeypatch.setattr(emulate_core, "rig_dir", lambda: "/App/tools/spike2_emu")
+    cmd = emulate_core.spike3_launch_cmd("/Users/s/cards/p.raw", 1, 240, audio=True,
+                                         keyfile="/Users/s/proj/padkeys.json")
+    assert cmd[0] == "/usr/bin/env" and "bash" in cmd
+    box = cmd.index("bash") + 1
+    assert cmd[box].replace("\\", "/").endswith("spike2_emu/docker/padbox.sh")
+    assert cmd[box + 1:] == ["s3launch.sh", "/Users/s/cards/p.raw", "1", "240", "--audio",
+                             "--keyfile", "/Users/s/proj/padkeys.json"]
+    assert emulate_core.spike3_check_cmd()[-2:] == ["s3launch.sh", "--check"]
+    assert emulate_core.spike3_stop_cmd(1)[-3:] == ["s3launch.sh", "--stop", "1"]

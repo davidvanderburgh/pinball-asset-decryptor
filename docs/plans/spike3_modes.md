@@ -1438,6 +1438,8 @@ RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too,
 BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
 line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
 0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
+AC/DC now has a port (PAD-2150, `ac_dc_remastered-0.87.port`) for its cabinet lights and song shows; it refuses
+handicaps for the reason above and co-op (no start-menu work for it yet).
 
 ## Music modes on Spike 3 (PAD-1324)
 
@@ -1741,6 +1743,25 @@ shows: the song timing, the app's Spike 3 side and the family line above.
   left to the game (no steps of its own there), then MAIN followed request 66 (16 ms after it) and node 2 went blue
   at 127.0 s, red at 137.0, green at 146.5 and back to the game at 156.6 (`over (its steps are over) after 30003
   ms`). The strips take G, R, B per pixel.
+
+### The game's own light shows on Spike 3 (PAD-2150)
+
+Of the nine Spike 3 programs, only AC/DC Remastered 0.87 keeps song shows of its own; Fallout keeps operator colour
+settings only, the rest hardware and brightness rows, so `cab_stock.read` gives None for them and the tab says so.
+AC/DC's rows (aarch64 PIE): 22 rows of 24 bytes `{u32 period, u32 frames, u64 original, u64 remix}` at 0x89b2b8
+(row 0 empty, period 50 ms), the requests in a list of `{u16 request, u16 0, s32 row}` at 0x752390 (21 songs,
+requests 90..110), 96 RGB pixels a frame, the frame pointers filled by the static constructor (read under unicorn).
+40 speakers take frame pixels through a fixed map (L1..L20 then R1..R20). The runtime's line is
+`songs <table> <rows> <pixels> <ids> <n>` with 64-bit rows.
+
+Rig proof (Spike 3 slot 7, AC/DC library card, hidden, muted with `PAD_S3_AUDIO_OUT=1`; kit C:/tmp/PAD-2150/rig):
+padled node 2 has 432 channels (144 pixels, G,R,B), node 7 120 (the 40 speakers). In play and attract the game's own
+painting matched the read frames exactly (request 110 original; attract songs 91, 95, 97, 104). The game copies inner
+pixels onto the outer strips: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72; the runtime, the
+editor and `cab_stock.pixel_of` map them the same way. A card show of request 110's remix followed its song 13 ms
+after the request and handed back after 7996 ms; a show playing request 102's frames on song 101 matched them on 156
+of 156 samples, outer strips included. Setup: fresh AC/DC settings are not free play (COINS=4, ATTRACT_WAIT=90), and
+padled needs its own folder (`PAD_S3_PADLED`), as the dump folder is made after the bridge opens it.
 
 ## Co-op and team games on the Spike 3 start menu (PAD-2002)
 

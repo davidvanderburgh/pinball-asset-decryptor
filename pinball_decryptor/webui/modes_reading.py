@@ -123,6 +123,20 @@ class TitleReadMixin:
         self._start_read(card, key)
         return "reading", None
 
+    def title_read_now(self, card):
+        """PAD-2185: :meth:`title_read` for another tab (the Network tab's Score feed): the read
+        starts even while this tab is hidden, so a build the app has no port for yet gets one
+        without a visit here. ``("none", None)`` only when the image is not on this computer."""
+        kind, got = self.title_read(card)
+        if kind not in ("none", "cancelled"):
+            return kind, got
+        key = card_key(card.image) if card is not None and card.image else None
+        if key is None:
+            return "none", None
+        self._read_errors.pop(key, None)                 # a stopped read starts again
+        self._start_read(card, key)
+        return "reading", None
+
     # ---- the worker ----------------------------------------------------------------------
     def _start_read(self, card, key):
         old = self._read_job
@@ -201,6 +215,9 @@ class TitleReadMixin:
         self._save_if_edited()
         self.refresh()
         self.refresh_stock_modes()
+        net = self.window.service("network") if hasattr(self.window, "service") else None
+        if net is not None and hasattr(net, "title_read_over"):    # PAD-2185: its Score feed box
+            net.title_read_over()
 
     # ---- the store ------------------------------------------------------------------------
     def _publish_reading(self, job, kind="reading", value=None, seconds=None):

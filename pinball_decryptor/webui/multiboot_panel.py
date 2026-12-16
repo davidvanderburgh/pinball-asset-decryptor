@@ -562,7 +562,9 @@ class _WebCardPick:
         self.why = ""
         self.looking = True
         self.picked = None
-        self.mode = "menu"
+        # PAD-2148: a Spike 3 card's menu is inside its encrypted games partition - the whole card or nothing
+        self.whole_only = self._panel._backend.key == "s3"
+        self.mode = "whole" if self.whole_only else "menu"
         self._panel._card_pick = self
         self._panel._svc.open_dialog("cardpick")
         self.refresh()
@@ -1344,7 +1346,8 @@ class WebMultibootPanel(_Base):
             "looking": c.looking,
             "drives": [getattr(dr, "display", str(dr)) for dr in c.drives],
             "picked": c.picked, "why": c.why, "mode": c.mode,
-            "menu_text": c.MENU_ONLY_TEXT, "whole_text": c.WHOLE_CARD_TEXT,
+            "menu_text": None if getattr(c, "whole_only", False) else c.MENU_ONLY_TEXT,
+            "whole_text": c.WHOLE_CARD_TEXT,
         }
 
     # -- the Tk painters, as store publishers -----------------------------

@@ -77,3 +77,17 @@ for a big fighter. The ending's winner and the loser thrown into the building sc
 Sprites are still built at most 300 x 380 and the screen enlarges them: a 600 x 760 build box (sharper art) made Try it
 miss its start time on every run with music beds (4 of 4, slots 2 and 3), the shipped box went live every time.
 Rig proof: proof_pad2078_rig.py --art --round6 (and --size N) on Godzilla LE 1.16, slot 3, rc=0, start to GAME OVER.
+
+## PAD-2169: operator rows
+Four more rows go on the card with the battle, beside BATTLE AUTO QUIT (`split_battle.ROWS`, engine `_BattleRowMenu`,
+one cfg file each: battlemenu / battlerounds / battlecombo / battlepower.cfg, read with `pm_cfg_setting`):
+- SPLIT FLIPPER BATTLE (Off / On, On): Off takes the battle off the start menu. Read about once a second in attract,
+  so a change counts for the next game (pm_challenge_release / pm_challenge_add again).
+- BATTLE ROUNDS (1 to 3, 3): the first N rounds are played. The combo phase comes before the last one played (none
+  with 1 round).
+- BATTLE COMBO PHASE (Off / On, On): only offered when the owner's battle has combos.
+- BATTLE ABILITIES (Off / On, On): Off hides the power bars and ability names; lit shots still do damage. The cards
+  the app draws for fighters with no picture no longer carry the ability: battle.cfg's `drawn <side> <fighter>`
+  lines let the battle write it on them (card_ability) only while the row is On.
+The last three are read as each fight starts. No row (no setting) = the owner's battle as made.
+Rig proof: proof_pad2078_rig.py --rows rounds=2,combo=1,power=1 / rounds=1 / menu=1 (Service menu tab start values).

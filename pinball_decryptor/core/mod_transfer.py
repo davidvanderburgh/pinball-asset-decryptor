@@ -1539,11 +1539,17 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
         "defaults": {k: dict(saved[k]) for k in _MERGE_KEYS
                      if isinstance(saved.get(k), dict) and saved[k]},
     }
+    # PAD-2174: everything else the project holds (co-op, split flipper, the Service menu rows, the themes, ...)
+    # and its own files (core/project_carry)
+    from . import project_carry
+    plan["sections"] = project_carry.plan_sections(saved, staged_changes.load(target_dir))
+    plan["files"] = project_carry.plan_files(source_dir, target_dir)
     n_defaults = sum(len(v) for v in plan["defaults"].values())
     transfer = (len(a_matched) + len(a_remapped) + len(v_matched)
                 + len(vv_matched) + len(i_matched) + len(t_matched)
                 + len(g_matched) + n_defaults
-                + len(m_matched) + len(m_remapped))
+                + len(m_matched) + len(m_remapped)
+                + len(plan["sections"]["carried"]) + len(plan["files"]))
     flagged = len(a_flagged) + len(m_flagged)
     dropped = (len(a_dropped) + len(v_dropped) + len(vv_dropped)
                + len(i_dropped) + len(t_dropped) + len(g_dropped)
@@ -1794,6 +1800,17 @@ def plan_detail_lines(plan, cap=_DETAIL_CAP):
     out").  These lines go in the log, which survives the dialog.
     """
     out = []
+    from . import project_carry
+    sec = plan.get("sections") or {}
+    if sec.get("carried"):
+        out.append(("info", "Transfer: carried as they are: %s."
+                    % project_carry.section_words(sec["carried"])))
+    if sec.get("kept"):
+        out.append(("info", "Transfer: the new project already has its own %s, so those stay as they are there."
+                    % project_carry.section_words(sec["kept"])))
+    if plan.get("files"):
+        out.append(("info", "Transfer: %d of the project's own files (random clips, music mode files, pictures, "
+                    "notes) go into the new project." % len(plan["files"])))
     a = plan.get("audio") or {}
     _detail_block(
         out, "info",
@@ -2069,6 +2086,19 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     for k, v in plan.get("toggles", {}).items():
         tgt.setdefault(k, v)
 
+    # PAD-2174: every other section of the project (co-op, split flipper, practice, the Service menu rows, the
+    # themes, the per-slot settings ...), the target's own winning, and the project folder's own files
+    from . import project_carry
+    carry_lines = []
+    sections = project_carry.apply_sections(src_saved, tgt, target_dir, carried)
+    moved = project_carry.carry_files(
+        source_dir, target_dir, project_carry.plan_files(source_dir, target_dir),
+        log=lambda t, level="info": carry_lines.append((level, t)))
+    if moved:
+        for k in list(tgt):
+            if k != "transfers":
+                tgt[k] = project_carry.repoint(tgt[k], moved)
+
     # PAD-782: the attract items (photos, clips and text cards between the game's attract screens) are the project's
     # as a whole: carried when the target has none of its own. Their files stay where they were picked.
     n_attract = 0
@@ -2132,7 +2162,21 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
             "image": len(plan["image"]["matched"]), "text": n_text,
             "group_tags": n_tags, "defaults": n_defaults,
             "attract_items": n_attract,
+            "sections": sections["sections"], "slot_sections": sections["slots"],
+            "slots_lost": sections["lost"], "files": len(moved), "carry_lines": carry_lines,
             "superseded": n_superseded}
+
+
+def carried_words(res):
+    """ "; co-op and team play, split flipper and handicap carried; 1,746 of the project's own files" for an
+    :func:`apply_transfer` result (PAD-2174), or "" when it carried none of those."""
+    from . import project_carry
+    parts = []
+    if res.get("sections"):
+        parts.append("%s carried" % project_carry.section_words(res["sections"]))
+    if res.get("files"):
+        parts.append("%s of the project's own files" % format(res["files"], ","))
+    return "".join("; " + p for p in parts)
 
 
 def _apply_sound_modes(tgt, plan, record, prior, include_flagged):

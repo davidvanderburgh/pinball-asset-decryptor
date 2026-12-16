@@ -720,8 +720,8 @@ def _card_key(card):
 
 
 #: the page's word for a game whose program keeps no shows of its own the app can read
-NO_STOCK = ("This game keeps no expression light shows of its own the app can read (Led Zeppelin and Rush do). "
-            "To use what it shows on these lights, run the card in the emulator and Record it.")
+NO_STOCK = ("This game has no light shows of its own for these lights. Led Zeppelin, Rush and AC/DC Remastered "
+            "have them. To reuse what this game shows, run the card in the emulator and Record it.")
 
 
 def project_stock(project):
@@ -736,10 +736,9 @@ def project_stock(project):
     card = getattr(got, "image", "") if got is not None else ""
     if not card or not os.path.isfile(card):
         return "", None
-    if MP.card_arch(card) == "a64":
-        # PAD-1379: cab_stock reads the 32-bit show table Led Zeppelin and Rush keep ("list index out of range" on a
-        # 64-bit program); no Spike 3 game keeps one the app can read
-        return NO_STOCK, None
+    # PAD-2150: a Spike 3 program's are read too (cab_stock.read_a64: AC/DC Remastered keeps them), its songs placed
+    # off the Spike 3 sound tables
+    a64 = MP.card_arch(card) == "a64"
     key = _card_key(card)
     base = os.path.join(TR.cache_dir("cab_stock"), hashlib.sha1(key.encode("utf-8")).hexdigest())
     cache = base + ".json"
@@ -757,7 +756,7 @@ def project_stock(project):
     stock = None
     if found:
         songs = ST.songs(found)
-        slots = ST.request_slots(card, [x["req"] for x in songs])
+        slots = (ST.request_slots_a64 if a64 else ST.request_slots)(card, [x["req"] for x in songs])
         row_of = {r["request"]: r["row"] for r in found["rows"]}
         for x in songs:
             x["slot"] = slots.get(x["req"])

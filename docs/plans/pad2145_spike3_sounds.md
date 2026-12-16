@@ -50,6 +50,6 @@ flipper buttons), the sound log on (2026-12-16):
 - Attract flipper sounds: all three, `switch 24 pressed in attract - file 1 of 2 (400 ms) on request 1296`, the next
   press file 2 (Fallout; Pokemon Pro on request 495, Transformers on 867, where the game's own press sounds, requests 9
   and 11, played the silence). Pokemon Pro needs ATTRACT_WAIT=60: at 20 s it is not in attract yet.
-- The rig: s3run.sh now waits up to 20 s for the switch bridge's pty (it was 5 s; with other tickets' Spike 3 rigs up
-  it failed `s3bridge made no pty` three runs running).
+- The rig: with other tickets' Spike 3 rigs up, s3run's 5 s wait for the switch bridge's pty failed three runs
+  running (`s3bridge made no pty`); main's PAD-2186 raised it to 30 s, which the merge took.
 

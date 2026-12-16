@@ -39,6 +39,13 @@ from ...core.checksums import CHECKSUMS_FILE
 
 log = logging.getLogger(__name__)
 
+#: PAD-2126: the Auto-name music tooltip for makers whose Write needs the
+#: game's own file names (the stock one, which renames, is in extract.js)
+MUSIC_COMMENT_TIP = (
+    "Finds each full song online (AcoustID) and puts its artist and title in "
+    "the sound's comment on the Audio tab, e.g. \u201cRob Zombie - Living "
+    "Dead Girl\u201d. The file keeps its own name. Needs internet.")
+
 _EXPORTS = (
     "extract_input_var", "extract_output_var", "extract_input_source_var",
     "extract_drive_var", "extract_drive_display_var",
@@ -122,6 +129,14 @@ def _project_name_for(caption, card, parent, maker=""):
     while parent and os.path.exists(os.path.join(parent, name)) and n < 100:
         name, n = "%s (%d)" % (base, n), n + 1
     return name
+
+
+def _mac_read_declined(device_path):
+    from ...core.rawdevice import mac_card_read_declined
+    try:
+        return bool(device_path and mac_card_read_declined(device_path))
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 def _is_admin():
@@ -253,7 +268,7 @@ class ExtractTab(TabService):
                  capture_help="", capture_help_kind="",
                  decode_show=False, decode_label="",
                  deltas_show=False, deltas_help=H.DEFAULT_DELTAS_HELP,
-                 deltas=[], opt_transcribe=False, opt_music=False,
+                 deltas=[], opt_transcribe=False, opt_music=False, music_tip="",
                  opt_duration=False, autoname_enabled=True,
                  vcs_choices=[{"value": k, "label": l} for k, l in project_vcs.CHOICES],
                  autoname_reason="",
@@ -329,10 +344,15 @@ class ExtractTab(TabService):
 
         # the per-type categories, rebuilt default-on, then the saved state
         self._extract_category_vars = {}
+        self._extract_category_defaults = {}
         rows = []
         for entry in tuple(getattr(caps, "extract_categories", ()) or ()):
             key, label = entry[0], entry[1]
-            var = self.var("cat_" + key, "bool", True)
+            # a third field is the box's default (PAD-2125: a Godot project
+            # of a BoF or Looney Tunes pack is slow, so it starts off)
+            on = bool(entry[2]) if len(entry) > 2 else True
+            self._extract_category_defaults[key] = on
+            var = self.var("cat_" + key, "bool", on)
             var.trace_add("write",
                           lambda *_a: self._update_autoname_state())
             var.trace_add("write", lambda *_a: self._refresh_gate())
@@ -401,7 +421,8 @@ class ExtractTab(TabService):
             self._vcs_quiet = False
         cats = opts.get("categories", {})
         for key, var in self._extract_category_vars.items():
-            var.set(bool(cats.get(key, True)))
+            var.set(bool(cats.get(
+                key, getattr(self, "_extract_category_defaults", {}).get(key, True))))
         filt = opts.get("asset_filters", {})
         self.extract_graphics_var.set(bool(filt.get("graphics", True)))
         self.extract_sounds_var.set(bool(filt.get("sounds", True)))
@@ -448,6 +469,10 @@ class ExtractTab(TabService):
             "opt_music": bool(getattr(caps, "music_id", False) and base),
             "opt_duration": bool(getattr(caps, "audio_duration_names", False)
                                  and base),
+            # PAD-2126: where Write needs the game's own file names, the song
+            # name goes in the sound's comment instead of its file name
+            "music_tip": ("" if getattr(self.mfr, "music_id_renames", False)
+                          else MUSIC_COMMENT_TIP),
         }
         for key, var in (("opt_transcribe", self.transcribe_var),
                          ("opt_music", self.music_id_var),
@@ -969,6 +994,12 @@ class ExtractTab(TabService):
         self.set(card_line="Reading the card…")
 
         def _work():
+            # PAD-2176: on a Mac, reading the card asks for the password once
+            from ...core.rawdevice import card_read_may_ask
+            with card_read_may_ask():
+                _identify()
+
+        def _identify():
             # PAD-1998: the card's era first, so a Spike 3 card picked while
             # the app is on Spike 2 (or the other way) switches it over
             era = ""
@@ -1008,6 +1039,9 @@ class ExtractTab(TabService):
         elif sys.platform == "win32" and not _is_admin():
             self.set(card_line="Card: needs Administrator to read — see "
                                "below")
+        elif sys.platform == "darwin" and _mac_read_declined(device_path):
+            self.set(card_line="Card: macOS needs your password to read "
+                               "it. Pick the card again to enter it.")
         else:
             self.set(card_line="Card: not recognized as a %s card"
                                % mfr.display)

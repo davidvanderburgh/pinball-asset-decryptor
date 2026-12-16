@@ -205,6 +205,10 @@ def shot_lit_words(lit):
 #: sound bank be rewritten). They need only the record lookup, not the resolver or the menu setting.
 #: Not here: every build older than its game's latest.
 TURN_PROVEN = frozenset({
+    # PAD-2185 2026-12-16 (turnjob.sh, sets built by engine.write_overrides, stock 1.17 cards, rig at 1x): LE idx 25 and Pro
+    # idx 2174 fired six times; the runtime played files 1 2 3 1 2 3 and the recording held 500 / 1000 / 2000 Hz in that
+    # order, each at its fire (turncheck's 1.6 s cut spans the next tone there: the capture leaves out the silence)
+    "godzilla_le-1.17", "godzilla_pro-1.17",
     # PAD-1555 2026-11-25 (newbuild/turnjob.sh + turncheck.py; sets built by engine.write_overrides: a slot one request
     # plays alone replaced by a 500 Hz tone, its files 2 and 3 in turn 1000 / 2000 Hz in the app's sound bank; the
     # request fired six times in attract): the tone after each fire was the file the runtime said it played, in turn;

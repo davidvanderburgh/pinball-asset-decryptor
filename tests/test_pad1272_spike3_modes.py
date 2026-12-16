@@ -267,6 +267,47 @@ def test_the_plan_is_mode_writes_own_with_the_64_bit_runtime(gates, monkeypatch,
     assert rec.endswith("pad-rec64.so") and open(rec, "rb").read(5) == b"\x7fELF\x02"
 
 
+def test_phone_wifi_qr_codes_alone_are_planned_for_the_64_bit_card(gates, monkeypatch, tmp_path):
+    """PAD-2143: the Play options tick (wifi_qr.py) is planned on a Spike 3 card with no modes: mode_write.plan gets
+    wifi_qr and the title's profile, and puts wifiqr.cfg beside the 64-bit runtime."""
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    prof = SimpleNamespace(arch="a64", label="Pokemon LE 0.88")
+    monkeypatch.setattr(MW, "project_modes", lambda p: [])
+    monkeypatch.setattr(MP, "project_profile", lambda p, probe=False: (None, None))
+    monkeypatch.setattr(S3M, "wifi_wanted", lambda p, real_card=True: prof)
+    seen = {}
+
+    class _Result:
+        replaced, new, lines, mode_names = [], [], [], []
+
+    monkeypatch.setattr(MW, "plan", lambda *a, **kw: seen.update(kw) or _Result())
+    monkeypatch.setattr(MW, "p2_payload", lambda result, out_dir, project=None, arch="arm": {
+        "so": "/o/mode.so", "cfgs": ["/o/wifiqr.cfg"], "port": "/o/game.port", "assets": [], "extras": [],
+        "bundle": ""})
+    mp = S3M.plan("proj", _Reader(_stock_tree()), str(tmp_path))
+    assert mp is not None and seen["wifi_qr"] is True and seen["wifi_qr_prof"] is prof
+    assert "wifiqr.cfg" in [n for n, _p, _m in mp.files()]
+    said, log = _logged()                                  # a multiboot card: left out, and said why
+    assert S3M.plan("proj", _Reader(_stock_tree(S3M.MULTIBOOT_LINK)), str(tmp_path), log=log) is None
+    assert any(k == "warning" and m.startswith("Phone Wi-Fi QR codes: left out of this build") for k, m in said)
+
+
+def test_phone_wifi_qr_codes_are_wanted_only_when_ticked_on_a_title_with_a_port(monkeypatch):
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import wifi_qr as WQ
+    prof = SimpleNamespace(arch="a64", label="Pokemon LE 0.88")
+    monkeypatch.setattr(MW, "host_refusal", lambda: "")
+    monkeypatch.setattr(WQ, "project_title", lambda p, probe=False: prof)
+    monkeypatch.setattr(WQ, "title_refusal", lambda p: "")
+    monkeypatch.setattr(WQ, "load", lambda p: False)
+    assert S3M.wifi_wanted("proj", real_card=False) is None          # not ticked
+    monkeypatch.setattr(WQ, "load", lambda p: True)
+    assert S3M.wifi_wanted("proj", real_card=False) is prof
+    monkeypatch.setattr(WQ, "title_refusal", lambda p: WQ.NO_PORT % p.label)
+    assert S3M.wifi_wanted("proj", real_card=False) is None          # no port: no runtime reaches the game
+
+
 def test_try_it_plans_without_the_card_write_gate(gates, monkeypatch, tmp_path):
     monkeypatch.setattr(MW, "gate", lambda dest_is_device: (False, "no ext4 here"))
     seen = []
@@ -300,6 +341,7 @@ def test_a_mode_that_cannot_be_built_stops_the_write_before_the_copy(monkeypatch
 
 def test_install_runs_its_steps_on_the_encrypted_volume(monkeypatch):
     from pinball_decryptor.core import ext4_grow
+    monkeypatch.setenv("PAD_LUKS_USERSPACE", "0")         # the dm-crypt route (PAD-2175)
     got = {}
 
     def run(card, off, body, luks, size, timeout=900):
@@ -322,6 +364,7 @@ def test_install_runs_its_steps_on_the_encrypted_volume(monkeypatch):
 
 def test_an_install_the_card_refuses_says_why(monkeypatch):
     from pinball_decryptor.core import ext4_grow
+    monkeypatch.setenv("PAD_LUKS_USERSPACE", "0")         # the dm-crypt route (PAD-2175)
 
     def run(*a, **k):
         raise ext4_grow.Ext4GrowError("PAD_MODE_REFUSED multi-boot card\n")

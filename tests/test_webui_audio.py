@@ -84,7 +84,10 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
                     else "lvl" if caps.audio_level_offset else None)
         assert s["col"] == want_col
         assert s["level_cap"] == bool(caps.audio_level_offset)
-        assert s["adv_cap"] == (mfr == "stern")
+        # PAD-2124: the makers leveled at staging get the loudness row too
+        assert s["adv_cap"] == (mfr == "stern"
+                                or caps.audio_level_at_staging)
+        assert s["level_staged"] == caps.audio_level_at_staging
         assert s["adv_full"] == (era == "spike2")
         assert s["adv_profile"] == (era in ("spike2", "spike3"))
         assert s["dups_cap"] == (mfr == "cgc")

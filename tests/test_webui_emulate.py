@@ -1732,3 +1732,25 @@ def test_start_refuses_a_game_code_package(tmp_path, monkeypatch):
             "iron_maiden_le-1_18_0.spk.zip is Stern's game code download")
         assert "SD card image" in svc.last_refusal
         assert claims == []
+
+
+def test_a_new_start_takes_down_an_old_refusal(tmp_path, monkeypatch):
+    """PAD-2166: "the preparation was canceled" stayed beside the edits box
+    through the next Start's own (successful) preparation."""
+    from pinball_decryptor.core import rigslot
+    from pinball_decryptor.webui import emulate_rig as rig
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = _svc(w)
+        assets = _own_assets(w, svc)
+        w.run(lambda: assets.set(str(tmp_path)))
+        w.call("ui.set", NS, "overrides", True)
+        w.run(svc._overrides_refuse, "the preparation was canceled; nothing was started")
+        w.drain()
+        assert w.state(NS)["ovr_refused"] is True
+        monkeypatch.setattr(rigslot, "claim_for_run", lambda *a, **k: None)
+        monkeypatch.setattr(rigslot, "board", lambda *a, **k: [{}])
+        w.run(svc.start)                         # refused (no rig), but past the old note
+        w.drain()
+        s = w.state(NS)
+        assert s["ovr_refused"] is False
+        assert s["ovr_hint"].startswith(rig.OVR_ON)

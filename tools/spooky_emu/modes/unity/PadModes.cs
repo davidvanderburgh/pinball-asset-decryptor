@@ -178,6 +178,9 @@ public class CMode : IBMode {
     public string Needs = "", Pattern = "", Inside = "";
     public CMode NeedsMode, InsideMode;      // start_needs; inside: the mode of ours it runs inside
     public List<At> SoundAt = new List<At>();
+    // PAD-2130: the values as written (each start scales them for the player up), and use_handicap = no
+    public int Seconds0, Complete0, BallSave0, MbSave0;
+    public bool HcOff;
 
     public string Get(string k, string dflt) {
         string v;
@@ -240,6 +243,7 @@ public class PadRuntime {
             foreach (var kv in Parse(System.IO.File.ReadAllText(tp))) Title[kv.Key] = kv.Value;
         long.TryParse(Get(Title, "points_scale", "1"), out Scale);
         Trace.Make(Dir, Title, Loader.LogPath);
+        PadLevels.Load(Title, Dir);           // PAD-2130: title.cfg's handicap and difficulty, then the operator's saved ones
         traceLamps = System.IO.File.Exists(Path.Combine(Dir, "trace_lamps"));
         placeTrace = System.IO.File.Exists(Path.Combine(Dir, "trace_place"));   // PAD-2042 proofs: every start the game makes
         if (Scale < 1) Scale = 1;
@@ -271,6 +275,9 @@ public class PadRuntime {
             m.Challenge = m.Get("start_hold", "no").ToLowerInvariant() == "yes";
             LampsCoilsBalls(m);
             Spike2Rules(m);
+            // PAD-2130: the values as written; each start scales them for the player up
+            m.Seconds0 = m.Seconds; m.Complete0 = m.Complete; m.BallSave0 = m.BallSave; m.MbSave0 = m.MbSave;
+            m.HcOff = m.Get("use_handicap", "yes").Trim().ToLowerInvariant() == "no";
             if (m.Get("video_mode", "").Length > 0) {            // PAD-1675: a video mode (PadVideo.cs)
                 Loader.Log(PadVideo.Prepare(this, m));
                 m.Cooldown = Math.Max(m.Cooldown, 5);              // the ball is still on its start switch when it ends
@@ -310,6 +317,9 @@ public class PadRuntime {
         Loader.Log(All.Count + " custom mode(s) from " + Dir + "; points scale " + Scale);
         bhost = new BlocksHost(this);
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
+        if (PadLevels.HcOn || PadLevels.DfOn) {      // PAD-2130: the operator's page, in attract
+            try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
+        }
         if (PlaceWanted()) {             // PAD-2042: a mode takes the place of one of the game's own
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
@@ -493,7 +503,7 @@ public class PadRuntime {
                 "; hold " + (m.HoldCoil ?? "-") + " " + m.HoldMs + " ms " + m.HoldPower + "/32 on " + m.HoldWhen);
     }
 
-    static Dictionary<string, string> Parse(string text) {
+    internal static Dictionary<string, string> Parse(string text) {
         var d = new Dictionary<string, string>();
         foreach (var raw in text.Split('\n')) {
             var line = raw.Trim();
@@ -511,7 +521,7 @@ public class PadRuntime {
         return d;
     }
 
-    static string Get(Dictionary<string, string> d, string k, string dflt) {
+    internal static string Get(Dictionary<string, string> d, string k, string dflt) {
         string v;
         return d.TryGetValue(k, out v) && v.Length > 0 ? v : dflt;
     }
@@ -707,11 +717,12 @@ public class PadRuntime {
         if (m.Running || !Playing()) return;
         string no = Blocked(m);
         if (no != null) { Loader.Log(m.Name + ": " + why + " - not counted (" + no + ")"); return; }
-        if (count && m.Hits < m.StartCount) {
+        int need = Need(m);                      // PAD-2130: the start count for the player up
+        if (count && m.Hits < need) {
             m.Hits++;
-            Loader.Log(m.Name + ": " + why + " (" + m.Hits + " of " + m.StartCount + ")");
+            Loader.Log(m.Name + ": " + why + " (" + m.Hits + " of " + need + ")");
         }
-        if (m.Hits < m.StartCount) return;
+        if (m.Hits < need) return;
         int waiting = m.StartAlso.Count(a => a.Got < a.Count);
         if (isSwitch && waiting > 0) { Loader.Log(m.Name + ": start shots made - waiting for " + waiting + " start_also line(s)"); return; }
         StartMode(m);
@@ -835,7 +846,7 @@ public class PadRuntime {
             Combo(m, sw, now);
             bool also = AlsoHit(m, sw);
             if (!m.Running && m.Start.Contains(sw)) Fire(m, "start switch " + Glue.SwitchName(sw) + " hit", true);
-            else if (also && !m.Running && m.Hits >= m.StartCount) Fire(m, "start_also met on " + Glue.SwitchName(sw), true, false);
+            else if (also && !m.Running && m.Hits >= Need(m)) Fire(m, "start_also met on " + Glue.SwitchName(sw), true, false);
         }
         if (ran != null) Blocks.Switch(Glue.SwitchName(sw), ran);     // PAD-2039: shot, switch and combo blocks, the lit switch
     }
@@ -850,6 +861,7 @@ public class PadRuntime {
         m.Running = true;
         m.Made = 0;
         m.Total = 0;
+        ApplyLevels(m);                          // PAD-2130: the player up's handicap and the difficulty
         m.EndsAt = m.Seconds > 0 ? Time.unscaledTime + m.Seconds : 0f;
         if (m.Blk != null) { m.Title = m.Title0; m.K["music"] = m.Music0; }    // PAD-2039: a run starts with its own
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
@@ -865,6 +877,32 @@ public class PadRuntime {
         if (m.Video != null) PadVideo.Begin(this, m);            // PAD-1675
         if (m.Blk != null && HasBlocks) Blocks.Started(m);
         Draw();
+    }
+
+    // ------------------------------------------------------------------ handicap and difficulty (PAD-2130)
+    // The start count for the player up.
+    int Need(CMode m) {
+        int n = m.StartCount;
+        if (n <= 1 || m.HcOff) return n;
+        int h, d;
+        PadLevels.Of(Glue.Player(), out h, out d);
+        return PadLevels.Scale(n, h, d, true);
+    }
+
+    // m's clock, shots to finish and ball saves for the player up, from the values as written.
+    void ApplyLevels(CMode m) {
+        m.Seconds = m.Seconds0; m.Complete = m.Complete0; m.BallSave = m.BallSave0; m.MbSave = m.MbSave0;
+        if (!(PadLevels.HcOn || PadLevels.DfOn) || m.HcOff) return;
+        int p = Glue.Player(), h, d;
+        PadLevels.Of(p, out h, out d);
+        m.Seconds = PadLevels.Scale(m.Seconds0, h, d, false);
+        m.Complete = PadLevels.Scale(m.Complete0, h, d, true);
+        m.BallSave = Math.Min(120, PadLevels.Scale(m.BallSave0, h, d, false));
+        m.MbSave = Math.Min(120, PadLevels.Scale(m.MbSave0, h, d, false));
+        Loader.Log("\"" + m.Name + "\": player " + (p + 1) + " handicap " + PadLevels.Signed(h) + ", difficulty " +
+            PadLevels.DfNames[d] + ": " + m.Seconds + " s (" + m.Seconds0 + "), shots to finish " + m.Complete + " (" +
+            m.Complete0 + "), starts " + Need(m) + " (" + m.StartCount + "), ball save " + m.BallSave + " s (" +
+            m.BallSave0 + "), multiball save " + m.MbSave + " s (" + m.MbSave0 + ")");
     }
 
     // PAD-1675: a video mode's play ended by itself, won or lost: the mode ends with it
@@ -931,6 +969,7 @@ public class PadRuntime {
 
     public void Frame() {
         float now = Time.unscaledTime;
+        try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
@@ -1092,6 +1131,291 @@ public class PadRuntime {
             if (panel == null) panel = new Panel();
             panel.Set(shown);
         } catch (Exception e) { Loader.Log("panel: " + e.Message); }
+    }
+}
+
+// PAD-2130: the player's handicap and the custom mode difficulty.  tools/jjp_emu/mkjjpmodes.py level_scale is
+// the reference (and the P-ROC runtime's padmodes_proc.py): every runtime works it out the same way.  title.cfg:
+// handicap = on | off | <p1> [p2 p3 p4] (-3 .. +3), difficulty = on | off | very_easy .. extra_hard; the
+// operator's choices from the settings page (PadPage) are kept in pad_settings.cfg and read after title.cfg.
+public static class PadLevels {
+    public const int Players = 4;
+    public static readonly int[] HcTime = { 70, 80, 90, 100, 110, 120, 130 };            // -3 .. +3
+    public static readonly string[] DfKeys = { "very_easy", "easy", "medium", "hard", "extra_hard" };
+    public static readonly string[] DfNames = { "Very Easy", "Easy", "Medium", "Hard", "Extra Hard" };
+    public static readonly int[] DfTime = { 125, 110, 100, 90, 75 };                      // Stern's DIFF_TIMER_PCT
+    public const int DfMedium = 2;
+    public const string SettingsFile = "pad_settings.cfg";
+    public static bool HcOn, DfOn;
+    public static int[] Hc = new int[Players];
+    public static int Df = DfMedium;
+    public static string SavePath;
+
+    [DllImport("libc.so.6")] static extern int rename(string from, string to);
+
+    public static string Signed(int v) { return (v >= 0 ? "+" : "") + v.ToString(CultureInfo.InvariantCulture); }
+
+    // handicap = on | off | <p1> [p2 p3 p4]: false when it cannot be read
+    public static bool ParseHandicap(string v, out bool on, out int[] lv) {
+        string w = (v ?? "").Trim().ToLowerInvariant();
+        on = false; lv = new int[Players];
+        if (w == "" || w == "off" || w == "no") return true;
+        on = true;
+        if (w == "on" || w == "yes") return true;
+        var got = w.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (got.Length > Players) return false;
+        for (int i = 0; i < got.Length; i++) {
+            int x;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(got[i], @"^[-+]?\d+$") ||
+                !int.TryParse(got[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x) || x < -3 || x > 3)
+                return false;
+            lv[i] = x;
+        }
+        return true;
+    }
+
+    // difficulty = on | off | very_easy ... extra_hard (or its name): false when it cannot be read
+    public static bool ParseDifficulty(string v, out bool on, out int d) {
+        string w = (v ?? "").Trim().ToLowerInvariant();
+        on = false; d = DfMedium;
+        if (w == "" || w == "off" || w == "no") return true;
+        on = true;
+        if (w == "on" || w == "yes") return true;
+        for (int i = 0; i < DfKeys.Length; i++)
+            if (w == DfKeys[i] || w == DfNames[i].ToLowerInvariant()) { d = i; return true; }
+        return false;
+    }
+
+    // n seconds (or, with count, a count of shots) at handicap h and difficulty d; 0 stays 0, never below 1
+    public static int Scale(int n, int h, int d, bool count) {
+        if (n <= 0) return n;
+        long th = HcTime[h + 3], td = DfTime[d];
+        if (count) { th = 200 - th; td = 200 - td; }
+        return (int)Math.Max(1L, (n * th * td + 5000) / 10000);
+    }
+
+    // (handicap, difficulty) for player index p (0 = player 1)
+    public static void Of(int p, out int h, out int d) {
+        h = HcOn && p >= 0 && p < Players ? Hc[p] : 0;
+        d = DfOn ? Df : DfMedium;
+    }
+
+    // The game's own folder for what it keeps (staticVars.safe_location: /game/ on a machine, on the titles that
+    // have it), else Unity's persistent data folder, else the mode folder.
+    static string Folder(string modeDir) {
+        try {
+            foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) {
+                Type t = null;
+                try { t = a.GetType("staticVars", false); } catch (Exception) { }
+                if (t == null) continue;
+                const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                object v = null;
+                var f = t.GetField("safe_location", any);
+                if (f != null) v = f.GetValue(null);
+                else { var p = t.GetProperty("safe_location", any); if (p != null) v = p.GetValue(null, null); }
+                var s = v as string;
+                if (!string.IsNullOrEmpty(s) && Directory.Exists(s)) return s;
+            }
+        } catch (Exception) { }
+        try {
+            string d = Application.persistentDataPath;
+            if (!string.IsNullOrEmpty(d)) { Directory.CreateDirectory(d); return d; }
+        } catch (Exception) { }
+        return modeDir ?? ".";
+    }
+
+    // The levels title.cfg asks for, then the operator's saved choices over them.
+    public static void Load(Dictionary<string, string> title, string modeDir) {
+        string hv = PadRuntime.Get(title, "handicap", ""), dv = PadRuntime.Get(title, "difficulty", "");
+        bool hon, don;
+        int[] lv;
+        int d;
+        if (!ParseHandicap(hv, out hon, out lv)) {
+            Loader.Log("title.cfg handicap = " + hv + ": not -3 to 3 for up to 4 players; no handicap");
+            hon = false; lv = new int[Players];
+        }
+        if (!ParseDifficulty(dv, out don, out d)) {
+            Loader.Log("title.cfg difficulty = " + dv + ": not a difficulty; no difficulty");
+            don = false; d = DfMedium;
+        }
+        HcOn = hon; Hc = lv; DfOn = don; Df = d;
+        if (!(HcOn || DfOn)) return;
+        SavePath = Path.Combine(Folder(modeDir), SettingsFile);
+        Dictionary<string, string> got = null;
+        if (File.Exists(SavePath)) {
+            try { got = PadRuntime.Parse(File.ReadAllText(SavePath)); }
+            catch (Exception) { Loader.Log("settings: " + SavePath + " cannot be read; title.cfg's levels"); }
+        }
+        if (got != null) {
+            for (int p = 0; p < Players; p++) {
+                int x;
+                string s;
+                if (got.TryGetValue("hcap" + (p + 1), out s) &&
+                    int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out x) && x >= -3 && x <= 3)
+                    Hc[p] = x;
+            }
+            string ds;
+            if (got.TryGetValue("difficulty", out ds) && Array.IndexOf(DfKeys, ds) >= 0) Df = Array.IndexOf(DfKeys, ds);
+        }
+        Loader.Log("handicap " + Now() + " (title.cfg, then " + (got != null ? SavePath : "nothing saved") + ")");
+    }
+
+    // "handicap +1 0 0 0, difficulty Easy" as the log says it
+    public static string Now() {
+        return (HcOn ? string.Join(" ", Hc.Select(Signed).ToArray()) : "off") + ", difficulty " + (DfOn ? DfNames[Df] : "off");
+    }
+
+    // pad_settings.cfg, written to a file beside it and renamed over it
+    public static void Save() {
+        var sb = new StringBuilder("# PAD custom mode settings, changed on the machine (PAD-2130)\n");
+        if (HcOn) for (int p = 0; p < Players; p++) sb.Append("hcap" + (p + 1) + " = " + Hc[p].ToString(CultureInfo.InvariantCulture) + "\n");
+        if (DfOn) sb.Append("difficulty = " + DfKeys[Df] + "\n");
+        string tmp = SavePath + ".tmp";
+        File.WriteAllText(tmp, sb.ToString());
+        bool moved = false;
+        try { moved = rename(tmp, SavePath) == 0; } catch (Exception) { }
+        if (!moved) {
+            if (File.Exists(SavePath)) File.Delete(SavePath);
+            File.Move(tmp, SavePath);
+        }
+    }
+
+    // The page's rows: label, value texts, the value now, and what picking value i does
+    public class Row { public string Label; public string[] Values; public int At; public Action<int> Put; }
+
+    public static List<Row> Rows() {
+        var rows = new List<Row>();
+        if (HcOn)
+            for (int p = 0; p < Players; p++) {
+                int q = p;
+                rows.Add(new Row { Label = "Player " + (p + 1) + " Handicap",
+                    Values = Enumerable.Range(-3, 7).Select(x => x == 0 ? "0" : Signed(x)).ToArray(),
+                    At = Hc[p] + 3, Put = i => Hc[q] = i - 3 });
+            }
+        if (DfOn) rows.Add(new Row { Label = "Custom Mode Difficulty", Values = (string[])DfNames.Clone(), At = Df, Put = i => Df = i });
+        return rows;
+    }
+}
+
+// PAD-2130: our settings page.  In attract (no game on), hold both flipper buttons 5 s to open it.  Left flipper
+// (on release) = the next row, right flipper (on release) = the next value, both = save and close; 20 s with no
+// press saves and closes it too.  The buttons are read as levels once a frame (Glue.SwitchHeld), so it works on
+// every title whatever its switch messages; the titles whose glue lets a mode stop a switch (glue_pc.cs: Halloween,
+// Ultraman, Texas Chainsaw) keep the flipper buttons from the game while it is open (Owns).
+public static class PadPage {
+    public const float Hold = 5f, Idle = 20f;
+    static int left = -1, right = -1;
+    static bool ready, open, chord, opening, lDown, rDown;
+    static float heldAt = -1f, last;
+    static int row;
+    static Panel panel;
+    static CMode style;
+
+    public static bool IsOpen { get { return open; } }
+    public static bool Owns(int sw) { return open && sw >= 0 && (sw == left || sw == right); }
+
+    // the left or right flipper button: the game's own names first (Scooby-Doo, Beetlejuice: left_flipper_button;
+    // pinballController, Evil Dead: leftFlipper), then any switch that says flipper and the side, not EOS or upper
+    static int Flipper(string side) {
+        string[] names = side == "left"
+            ? new[] { "left_flipper_button", "leftFlipper", "flipperLwL", "flipper_button_ll", "LEFT FLIPPER BUTTON", "LEFT FLIPPER" }
+            : new[] { "right_flipper_button", "rightFlipper", "flipperLwR", "flipper_button_lr", "RIGHT FLIPPER BUTTON", "RIGHT FLIPPER" };
+        foreach (var n in names) { int k = PadRuntime.FindSwitch(n); if (k >= 0) return k; }
+        foreach (var s in Glue.Switches()) {
+            string low = ((s.Sym ?? "") + " " + (s.Label ?? "")).ToLowerInvariant();
+            if (low.Contains("flipper") && low.Contains(side) && !low.Contains("eos") && !low.Contains("upper") && !low.Contains("up_"))
+                return s.Num;
+        }
+        return -1;
+    }
+
+    public static void Ready(Dictionary<string, string> title) {
+        left = Flipper("left"); right = Flipper("right");
+        if (left < 0 || right < 0) {
+            Loader.Log("settings page: no flipper buttons found (left " + (left < 0 ? "none" : Glue.SwitchName(left)) + ", right " +
+                (right < 0 ? "none" : Glue.SwitchName(right)) + "); title.cfg's levels only");
+            return;
+        }
+        style = new CMode { File = "settings", Name = "settings" };
+        foreach (var kv in title) style.K[kv.Key] = kv.Value;          // title.cfg's fonts and colours
+        style.K["panel"] = "middle";
+        style.K["panel_color"] = "000000";                             // opaque: the attract show stays under it
+        style.K["timer_color"] = "ffffff";
+        ready = true;
+        Loader.Log("settings page ready: hold " + Glue.SwitchName(left) + " and " + Glue.SwitchName(right) + " for " +
+            (int)Hold + " s in attract");
+    }
+
+    // once a frame
+    public static void Tick() {
+        if (!ready) return;
+        bool l = Glue.SwitchHeld(left), r = Glue.SwitchHeld(right);
+        if (l && !lDown) Down(true);
+        if (r && !rDown) Down(false);
+        if (!l && lDown) Up(true);
+        if (!r && rDown) Up(false);
+        float now = Time.unscaledTime;
+        if (open) {
+            if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
+            return;
+        }
+        if (lDown && rDown && !Glue.HasPlayers() && !PadVideo.Any()) {
+            if (heldAt < 0f) heldAt = now;
+            else if (now - heldAt >= Hold) Open();
+        } else heldAt = -1f;
+    }
+
+    static void Down(bool isLeft) {
+        if (isLeft) lDown = true; else rDown = true;
+        if (lDown && rDown) chord = true;
+    }
+
+    static void Up(bool isLeft) {
+        if (isLeft) lDown = false; else rDown = false;
+        if (!open) return;
+        last = Time.unscaledTime;
+        if (chord || opening) {
+            if (!(lDown || rDown)) {
+                if (opening) opening = false;
+                else Close("both flippers");
+                chord = false;
+            }
+            return;
+        }
+        var rows = PadLevels.Rows();
+        if (isLeft) row = (row + 1) % rows.Count;
+        else {
+            var x = rows[row];
+            x.Put((x.At + 1) % x.Values.Length);
+            var now = PadLevels.Rows()[row];
+            Loader.Log("settings page: " + now.Label + " = " + now.Values[now.At]);
+        }
+        Draw();
+    }
+
+    static void Open() {
+        open = true; opening = true; row = 0; last = Time.unscaledTime; heldAt = -1f;
+        Loader.Log("settings page: OPEN");
+        Draw();
+    }
+
+    static void Close(string why) {
+        open = chord = opening = false;
+        string saved;
+        try { PadLevels.Save(); saved = "saved to " + PadLevels.SavePath; }
+        catch (Exception e) { saved = "NOT saved (" + e.Message + ")"; }
+        Loader.Log("settings page: CLOSED (" + why + "), " + saved + ": handicap " + PadLevels.Now());
+        try { if (panel != null) panel.Show(false); } catch (Exception) { }
+    }
+
+    static void Draw() {
+        try {
+            var rows = PadLevels.Rows();
+            var x = rows[row];
+            if (panel == null) panel = new Panel();
+            style.Title = x.Label.ToUpperInvariant() + "  (" + (row + 1) + " of " + rows.Count + ")";
+            panel.Page(style, x.Values[x.At], "LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE\nBOTH FLIPPERS: SAVE AND CLOSE");
+        } catch (Exception e) { Loader.Log("settings page: drawing failed: " + e); }
     }
 }
 
@@ -1357,6 +1681,14 @@ public class Panel {
             "<color=#" + (kv.Value & 0xffffff).ToString("x6") + "><noparse>" + kv.Key + "</noparse></color>").ToArray());
         lastSecs = -1;
         Timer(m);
+    }
+
+    // PAD-2130: the settings page: the title and fonts as m has them, our value and the two lines of help
+    public void Page(CMode m, string val, string help) {
+        Set(m);
+        value.text = "<noparse>" + val + "</noparse>";
+        timer.text = "<noparse>" + help + "</noparse>";
+        lines.text = "";
     }
 
     public void Timer(CMode m) {

@@ -3975,19 +3975,16 @@ def _intact_copy_source(src, staged, fname, slot_size, log, verdict=None):
 
 def _colour_baked_videos(assets_dir, video_edits, disk_f):
     """PAD-1186: the ``video/<name>`` rels whose staged copy has a color
-    profile baked in, on a Spike 3 card, where the profile reaches the
-    machine only that way (its plugin's colour_profile_on_display is False):
-    the project's profile while one is active, else each clip's own (as
+    profile baked in, on a Spike 3 card: each clip's own profile (as
     video_slots._staging_items bakes them).  Their user files never go on
-    intact, which would drop the colors.  A Spike 2 card's whole-screen
-    profile is its game program's shaders, so nothing changes there."""
+    intact, which would drop the colors.  PAD-2149: the project's profile is
+    the game program's shaders on Spike 3 too, so it is not in the files.
+    A Spike 2 card keeps its own intact check, so nothing changes there."""
     if not _is_spike3(disk_f):
         return set()
     rels = ["video/" + f for f, _cp, _s in video_edits]
     try:
         from ...core import colour_profile as _colour
-        if _colour.active(assets_dir) is not None:
-            return set(rels)
         return set(_colour.asset_map(assets_dir, "videos", rels) or {})
     except Exception:                                   # noqa: BLE001
         return set()
@@ -9084,8 +9081,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-305: the color profile, applied to everything the game draws by
     # patching its drawing shaders (plugins/stern/shader_profile.py) - a game
     # program edit with no file of the project behind it
-    # PAD-1186: a Spike 3 card's profile went into the replaced files as
-    # they were staged (colour_profile_on_display is Spike 2's alone)
+    # PAD-2149: a Spike 3 card's 64-bit program is patched in place after the
+    # card is written (spike3_write._colour_pass), not here
     shader_prof = (None if _is_spike3(disk_f)
                    else _shader_colour_profile(assets_dir))
     # PAD-444: a mode's own copy of a clip it shares with another mode - a new
@@ -9379,8 +9376,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
         scenes_prof, scenes_sets = None, None
-        if _wqr_on:                                     # PAD-1894: a Spike 2 port's feature only
-            log("Phone Wi-Fi QR codes: left out of this build: a Spike 3 card cannot have them yet.", "warning")
+        # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
+        # they go on)
         attract_prof = coop_prof = idle_prof = wqr_prof = hand_prof = comp_prof = None
         _attract_on = _coop_on = _idle_on = _wqr_on = _hand_on = _comp_on = False
         # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said
@@ -10836,6 +10833,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import battle_build as _BB_i
         bidle_menu = (_BattleIdleMenu(log, _BB_i.idle_row_secs(assets_dir))
                       if not _is_spike3(disk_f) and _BB_i.row_wanted(assets_dir) else None)
+        # PAD-2169: the battle's other rows (start menu entry, rounds, combo phase, abilities)
+        battle_menus = _battle_row_jobs(assets_dir, log) if bidle_menu is not None else []
         # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
         from . import service_menu as _SvM_f
         flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
@@ -10873,7 +10872,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                                                           *gain_menus,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
                                                                           saved_menu,
-                                                                          video_menu, bidle_menu, flip_menu, show_menu,
+                                                                          video_menu, bidle_menu, *battle_menus,
+                                                                          flip_menu, show_menu,
                                                                           timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
@@ -10892,7 +10892,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
-                                              image_menu, saved_menu, video_menu, bidle_menu, cvd_menu, spk_menu, flip_menu,
+                                              image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
+                                              cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
@@ -10908,6 +10909,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         saved_setting = 0
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
         bidle_setting = 0                    # PAD-2078 round 6: the BATTLE AUTO QUIT row's value (0: no row)
+        battle_row_settings = {}             # PAD-2169: the battle's other rows' values, by key (none: no row)
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
@@ -10971,6 +10973,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if bidle_menu is not None and bidle_menu.ok:
                 # PAD-2078 round 6: no BATTLE AUTO QUIT row: the battle keeps the owner's idle time
                 bidle_setting = bidle_menu.setting.live
+            # PAD-2169: a battle row that did not go on: the battle plays that part as the owner made it
+            battle_row_settings = {m.KEY: m.setting.live for m in battle_menus if m.ok and m.setting.live}
             if cvd_menu is not None and cvd_menu.ok:
                 # PAD-1589: no COLOR BLIND row: the project's preset always on
                 cvd_setting = cvd_menu.setting.live
@@ -11431,6 +11435,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
                     video_setting=video_setting,                       # PAD-1668: VIDEO MODES
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
+                    battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
                     menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
@@ -13510,6 +13515,10 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     prof = None
     if not why:
         prof = _SF.project_title(assets_dir, probe=True)
+        if prof is None:                                # PAD-2185: a build the app has no port for yet
+            prof = _SF.derive_title(assets_dir, say=lambda label: log(
+                "Score feed: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % label, "info"))
         why = _SF.title_refusal(prof)
     if why:
         log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
@@ -13986,6 +13995,48 @@ class _BattleIdleMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Split Flipper Battle: BATTLE AUTO QUIT could not be added to the operator menu (%s), so the battle "
                  "keeps its own idle time (%d seconds)." % (self.why, self.secs), "warning")
+
+
+class _BattleRowMenu(_MusicModeMenu):
+    """PAD-2169 (DoomWalrus666): one of the Split Flipper Battle's other rows in the game's own service menu
+    (:data:`.split_battle.ROWS`): SPLIT FLIPPER BATTLE (its start menu entry), BATTLE ROUNDS, BATTLE COMBO PHASE and
+    BATTLE ABILITIES. A row of its own, or one of the MORE SETTINGS rows' settings. Without it the battle plays as the
+    owner made it."""
+
+    def __init__(self, key, log):
+        from . import split_battle as _SB
+        self.KEY = key
+        self.spec = _SB.ROWS[key]
+        super().__init__(self.spec[3], (), log)
+
+    def wanted(self):
+        _cap, _label, _cfg, _n, default, opts, help_text, _where = self.spec
+        return self.KEY, self.count, (), dict(opts, default=default, help_text=help_text)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Split Flipper Battle: %s is in the operator menu (%s), its help line \"%s\"."
+                 % (self.spec[0], self.setting.where, self.setting.help), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Split Flipper Battle: %s could not be added to the operator menu (%s), so the battle plays that part "
+                 "as it was made." % (self.spec[0], self.why), "warning")
+
+
+def _battle_row_jobs(project, log):
+    """PAD-2169: the :class:`_BattleRowMenu` jobs of *project*'s battle (none without the battle on the card)."""
+    from . import battle_build as _BB
+    from . import split_battle as _SB
+    if not _BB.row_wanted(project):
+        return []
+    return [_BattleRowMenu(k, log) for k in _SB.row_keys_of(project)]
 
 
 class _CoopMenu(_MusicModeMenu):
@@ -16990,12 +17041,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         _MW.install_p2(output_path, modes["payload"], modes["p2_epoch"],
                        log=log, modes=who == "Modes", who=who)
     except Exception as e:                   # the executor's CommandError too
+        # PAD-2168: the game program and scenes that need it are already on the card by now (menu rows named
+        # "Setting 1", co-op screens, a start menu missing its items), so say so plainly as the branch above does
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
                if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that picks them",
                _p2_lost_words(modes, who), e),
             "error")
+        log("%s: the game's own changes that need it are already on the card, so its menus and screens will look "
+            "wrong. Do not use this card: fix the issue above and Write again." % who, "error")
         return None, False
     for rel in modes.get("added") or ():
         log("%s: added %s." % (who, rel), "info")
